@@ -4,6 +4,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	ChatGroupsChangeSchema,
+	ChatGroupsSchema,
+} from "../schemas/chat-groups";
+import {
 	WorkspaceChatApprovalsSchema,
 	WorkspaceChatNotificationsInputSchema,
 	WorkspaceMarkReadInputSchema,
@@ -128,6 +132,15 @@ export const workspaceUnreadContract = oc
 				}),
 			)
 			.output(WorkspaceRecentChatsSchema),
+		/** The caller's own named groups in their chat list; agents use env.chat. */
+		chatGroups: oc
+			.route({ mcp: { hidden: true } })
+			.input(z.strictObject({}))
+			.output(ChatGroupsSchema),
+		changeChatGroups: oc
+			.route({ mcp: { hidden: true } })
+			.input(ChatGroupsChangeSchema)
+			.output(ChatGroupsSchema),
 		/**
 		 * Which of the linked chats' workspaces only the caller can open while
 		 * the destination can be opened by others. The composer warns first.

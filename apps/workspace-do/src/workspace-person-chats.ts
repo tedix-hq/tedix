@@ -1,4 +1,8 @@
 import { announceUnreadChange } from "@tedix/db/core-store/work-change";
+import type {
+	ChatGroups,
+	ChatGroupsChange,
+} from "@tedix/api-contract/schemas/chat-groups";
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import {
@@ -7,14 +11,18 @@ import {
 } from "@tedix/worker-kit/durable-objects";
 import {
 	applyPersonChats,
+	changePersonChatGroups as changeGroupsInStore,
+	conversationParticipants,
 	forgetPersonChatWorkspace as forgetWorkspaceInStore,
 	listPersonChats as listChatsInStore,
 	PERSON_CHATS_SCHEMA,
+	personChatGroups as groupsInStore,
 	personChatsIn,
 	personChatsName,
 	personChatWorkspaces,
 	personHasChatIn,
 	queuePersonChats,
+	renameGroupedChat as renameGroupedInStore,
 	type PersonChat,
 	type PersonChatEntry,
 	type PersonChatsOwner,
@@ -22,6 +30,7 @@ import {
 } from "./person-chats";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog } from "./log";
+import { personChatsStub } from "./workspace-service-stubs";
 import type { WorkspaceStorage } from "./runtime";
 
 interface Host {
@@ -126,6 +135,47 @@ export function createWorkspacePersonChats(host: Host) {
 		workspaceId: string,
 	) {
 		forgetWorkspaceInStore(personChatsStore(owner), workspaceId);
+	}
+
+	function personChatGroups(owner: PersonChatsOwner): ChatGroups {
+		return { groups: groupsInStore(personChatsStore(owner)) };
+	}
+
+	/** The person's other open screens read their list again. */
+	function changePersonChatGroups(
+		owner: PersonChatsOwner,
+		change: ChatGroupsChange,
+	): ChatGroups {
+		const result = changeGroupsInStore(personChatsStore(owner), change);
+		if (!result.refused)
+			announceUnreadChange(owner.organizationId, { userId: owner.userId });
+		return result;
+	}
+
+	function renameGroupedChat(
+		owner: PersonChatsOwner,
+		from: string,
+		to: string,
+	) {
+		renameGroupedInStore(personChatsStore(owner), from, to);
+	}
+
+	/** Before a moved chat leaves this workspace: its people keep it grouped. */
+	async function keepMovedChatGrouped(
+		scope: WorkspaceScope,
+		conversationId: string,
+		destination: { workspaceId: string; conversationId: string },
+	): Promise<void> {
+		await Promise.all(
+			conversationParticipants(host.store, conversationId).map((userId) => {
+				const owner = { organizationId: scope.organizationId, userId };
+				return personChatsStub(host.env, owner).renameGroupedChat(
+					owner,
+					`ws:${scope.workspaceId}:${conversationId}`,
+					`ws:${destination.workspaceId}:${destination.conversationId}`,
+				);
+			}),
+		);
 	}
 
 	function personChatSequence(
@@ -247,6 +297,10 @@ export function createWorkspacePersonChats(host: Host) {
 		hasPersonChat,
 		listPersonChatsBefore,
 		forgetPersonChatWorkspace,
+		personChatGroups,
+		changePersonChatGroups,
+		renameGroupedChat,
+		keepMovedChatGrouped,
 		personChatSequence,
 		rebuildPersonChats,
 		markPersonChats,

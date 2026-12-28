@@ -1,3 +1,4 @@
+import type { ChatGroupsChange } from "@tedix/api-contract/schemas/chat-groups";
 import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ConversationAddress,
@@ -84,6 +85,18 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 
 	forgetPersonChatWorkspace(owner: PersonChatsOwner, workspaceId: string) {
 		return this.svc.personChats.forgetPersonChatWorkspace(owner, workspaceId);
+	}
+
+	personChatGroups(owner: PersonChatsOwner) {
+		return this.svc.personChats.personChatGroups(owner);
+	}
+
+	changePersonChatGroups(owner: PersonChatsOwner, change: ChatGroupsChange) {
+		return this.svc.personChats.changePersonChatGroups(owner, change);
+	}
+
+	renameGroupedChat(owner: PersonChatsOwner, from: string, to: string) {
+		return this.svc.personChats.renameGroupedChat(owner, from, to);
 	}
 
 	personChatSequence(owner: PersonChatsOwner, workspaceId: string): number {

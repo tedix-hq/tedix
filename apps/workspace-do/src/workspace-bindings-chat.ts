@@ -11,6 +11,10 @@ import {
 	WorkspaceChatAttentionActionSchema,
 	type WorkspaceChatAttentionInput,
 } from "@tedix/api-contract/schemas/workspace-chat-attention";
+import {
+	ChatGroupsChangeSchema,
+	type ChatGroup,
+} from "@tedix/api-contract/schemas/chat-groups";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { OTHER_MOVE_UNAVAILABLE, workspaceChat, type OtherChat } from "./chat";
 import { readReferencedChat } from "./workspace-chat-reference";
@@ -22,6 +26,7 @@ import { workspaceTeam } from "./team";
 import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
+import { personChatsStub } from "./workspace-service-stubs";
 import { ChatTitleError } from "./workspace-conversation-title";
 import type {
 	WorkspaceBindingContext,
@@ -92,6 +97,30 @@ export function workspaceChatBindingDeps(
 		!startEvent.commandReport &&
 		!startEvent.checkoutContinuation &&
 		!startEvent.backgroundTask;
+	const groupedId = (id: string) => `ws:${scope.workspaceId}:${id}`;
+	const chatTitle = (id: string) =>
+		host.store.exec<{ title: string | null }>(
+			"SELECT title FROM conversations WHERE id = ?",
+			id,
+		)[0];
+	/** The model names chats of this workspace; the others are only counted. */
+	const shownGroups = (groups: ChatGroup[]) =>
+		groups.map(({ id, name, chatIds }) => {
+			const chats = chatIds.flatMap((fullId) => {
+				if (!fullId.startsWith(groupedId(""))) return [];
+				const chatId = fullId.slice(groupedId("").length);
+				const row = chatTitle(chatId);
+				return row ? [{ id: chatId, title: row.title }] : [];
+			});
+			return {
+				id,
+				name,
+				chats,
+				chatsElsewhere: chatIds.filter(
+					(fullId) => !fullId.startsWith(groupedId("")),
+				).length,
+			};
+		});
 	return {
 		linkWork:
 			accountActor && policy.personSent
@@ -529,6 +558,51 @@ export function workspaceChatBindingDeps(
 								senderSubject: accountActor.id,
 								action,
 							});
+						},
+						async groups() {
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Chat groups require a private workspace.",
+								);
+							const owner = {
+								organizationId: scope.organizationId,
+								userId: accountActor.id,
+							};
+							return shownGroups(
+								(await personChatsStub(host.env, owner).personChatGroups(owner))
+									.groups,
+							);
+						},
+						async changeGroups(input) {
+							const change = parseInput(ChatGroupsChangeSchema, input);
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Chat groups require a private workspace.",
+								);
+							const owner = {
+								organizationId: scope.organizationId,
+								userId: accountActor.id,
+							};
+							const result = await personChatsStub(
+								host.env,
+								owner,
+							).changePersonChatGroups(
+								owner,
+								"chatIds" in change && change.chatIds
+									? {
+											...change,
+											chatIds: change.chatIds.map((id) => {
+												if (!chatTitle(id))
+													throw new CallNotApplied(
+														"Choose a chat from env.chat.listChats in this workspace.",
+													);
+												return groupedId(id);
+											}),
+										}
+									: change,
+							);
+							if (result.refused) throw new CallNotApplied(result.refused);
+							return shownGroups(result.groups);
 						},
 						async list() {
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))

@@ -633,6 +633,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	organize(...args: unknown[]) {
 		return this.#call("organize", args);
 	}
+	listGroups(...args: unknown[]) {
+		return this.#call("listGroups", args);
+	}
+	changeGroups(...args: unknown[]) {
+		return this.#call("changeGroups", args);
+	}
 	listPins(...args: unknown[]) {
 		return this.#call("listPins", args);
 	}

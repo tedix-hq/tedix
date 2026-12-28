@@ -8,7 +8,7 @@ import { useConversationActions } from "./chat-sidebar-actions";
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		kernelRuntime: { listConversations: vi.fn() },
-		workspaceUnread: { recentChats: vi.fn() },
+		workspaceUnread: { recentChats: vi.fn(), chatGroups: vi.fn() },
 		osWorkspaces: { workspaces: { personal: vi.fn() } },
 	},
 }));

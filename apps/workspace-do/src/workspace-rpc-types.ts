@@ -1,3 +1,7 @@
+import type {
+	ChatGroups,
+	ChatGroupsChange,
+} from "@tedix/api-contract/schemas/chat-groups";
 import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 import type {
 	GuestChatRefusal,
@@ -267,6 +271,16 @@ export interface WorkspaceRpc
 		owner: PersonChatsOwner,
 		snapshot: PersonChatsSnapshot,
 	): Promise<boolean>;
+	personChatGroups(owner: PersonChatsOwner): Promise<ChatGroups>;
+	changePersonChatGroups(
+		owner: PersonChatsOwner,
+		change: ChatGroupsChange,
+	): Promise<ChatGroups>;
+	renameGroupedChat(
+		owner: PersonChatsOwner,
+		from: string,
+		to: string,
+	): Promise<void>;
 	personChatSequence(
 		owner: PersonChatsOwner,
 		workspaceId: string,

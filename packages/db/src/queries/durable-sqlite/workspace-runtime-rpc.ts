@@ -41,6 +41,10 @@ import type {
 	BillingReadPage,
 	BillingReadPosition,
 } from "@tedix/api-contract/utils/billing-read-counts";
+import type {
+	ChatGroups,
+	ChatGroupsChange,
+} from "@tedix/api-contract/schemas/chat-groups";
 import type { MemoryOwnerAccess } from "../../tenant-store/memory-owner";
 import type { WorkspaceSkillCollaborationRuntime } from "../os-workspaces/skill-collaboration-rpc";
 import type {
@@ -101,6 +105,12 @@ export interface PersonChatsRuntime {
 		owner: PersonChatsOwner,
 		workspaceId: string,
 	): Promise<void>;
+	/** The person's own groups in their chat list, across workspaces. */
+	personChatGroups(owner: PersonChatsOwner): Promise<ChatGroups>;
+	changePersonChatGroups(
+		owner: PersonChatsOwner,
+		change: ChatGroupsChange,
+	): Promise<ChatGroups>;
 }
 
 /** The tedi memory port; the caller authorizes the tedi first. */

@@ -3,6 +3,11 @@
  * unread procedures.
  */
 
+import {
+	applyChatGroupsChange,
+	type ChatGroup,
+	type ChatGroupsChange,
+} from "@tedix/api-contract/schemas/chat-groups";
 import type {
 	OsGadget,
 	OsGadgetExecution,
@@ -57,6 +62,7 @@ const FIXTURE_LAPSED_GRANT = fid("36", 1);
 const FIXTURE_RENEWED_GRANT = fid("36", 2);
 let revenueGmailRenewed = false;
 
+let chatGroups: ChatGroup[] = [];
 const chatSchedules: OsChatSchedule[] = [
 	{
 		id: fid("37", 1),
@@ -83,6 +89,12 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"workspaceUnread/summary": () => ({ total: 0, workspaces: [] }),
 	"workspaceUnread/list": () => ({ total: 0, groups: [] }),
 	"workspaceUnread/recentChats": () => ({ chats: [] }),
+	"workspaceUnread/chatGroups": () => ({ groups: chatGroups }),
+	"workspaceUnread/changeChatGroups": (input: ChatGroupsChange) => {
+		const result = applyChatGroupsChange(chatGroups, input);
+		chatGroups = result.groups;
+		return result;
+	},
 	"workspaceUnread/hasChats": () => ({ hasChats: false }),
 	"workspaceUnread/chatApprovals": () => ({ chats: [], partial: false }),
 	"workspaceUnread/workspace": (input: { workspaceId: string }) =>

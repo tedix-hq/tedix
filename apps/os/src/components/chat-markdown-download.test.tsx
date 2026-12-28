@@ -15,6 +15,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		kernelRuntime,
 		osWorkspaces: { workspaces: { personal: vi.fn() } },
+		workspaceUnread: { chatGroups: vi.fn() },
 	},
 }));
 

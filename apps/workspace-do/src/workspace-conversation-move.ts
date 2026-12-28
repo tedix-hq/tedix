@@ -37,7 +37,7 @@ interface Host {
 	diagnostics(): Partial<WorkspaceLogFields>;
 	readonly personChats: Pick<
 		ReturnType<typeof createWorkspacePersonChats>,
-		"markPersonChats" | "flushPersonChatsSoon"
+		"markPersonChats" | "flushPersonChatsSoon" | "keepMovedChatGrouped"
 	>;
 	readonly events: SqlEventLedger;
 	transferOutput: WorkspaceRpc["transferOutput"];
@@ -216,6 +216,11 @@ export function createWorkspaceConversationMove(host: Host) {
 			transfer,
 			metadata,
 			host.store.get<string>(`compaction:${id}`),
+		);
+		await host.personChats.keepMovedChatGrouped(
+			scope,
+			id,
+			transfer.destination,
 		);
 		host.removeConversation(id, { redirect: transfer.destination });
 		return { ok: true, destination: transfer.destination };

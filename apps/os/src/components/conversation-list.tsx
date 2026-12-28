@@ -2,10 +2,16 @@ import { DotsThree, X } from "@phosphor-icons/react";
 import {
 	type ReactNode,
 	useDeferredValue,
+	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
+import {
+	ChatDropSection,
+	ChatGroupHeading,
+	dragChats,
+} from "@/components/chat-group-section";
 import {
 	ChatActionItems,
 	type ConversationAction,
@@ -30,7 +36,9 @@ import {
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import { useChatNavigationShortcuts } from "@/components/use-chat-navigation-shortcuts";
+import type { ChatGroupsControl } from "@/lib/chat-groups";
 import { cn } from "@/lib/utils";
+import type { ChatGroup } from "@tedix/api-contract/schemas/chat-groups";
 
 type ConversationGroupLabel =
 	| "Pinned"
@@ -113,6 +121,7 @@ export function ConversationListView({
 	menusDisabled = false,
 	selectionActions,
 	onDropFiles,
+	chatGroups,
 	chatShortcuts = false,
 	className,
 }: {
@@ -146,6 +155,14 @@ export function ConversationListView({
 	) => ConversationAction[];
 	/** Files dropped on a row that takes them. */
 	onDropFiles?: (conversationId: string, files: File[]) => void;
+	/** The person's own groups, listed above the other sections. */
+	chatGroups?: {
+		control: ChatGroupsControl;
+		/** Groups name chats by full id. */
+		fullId: (conversationId: string) => string;
+		/** A list of only some chats leaves out groups that have none here. */
+		showEmpty: boolean;
+	};
 	/** The Chat directory owns the window-level chat navigation keys. */
 	chatShortcuts?: boolean;
 	className?: string;
@@ -205,24 +222,60 @@ export function ConversationListView({
 	].filter((shelf) => shelf.rows.length > 0);
 	const folded = (row: ConversationListRow) =>
 		!searched && !!row.importedSideChat && !row.pinned && row.id !== activeId;
-	const groups = suppliedGroups
-		?.map((group) =>
-			searched
-				? group
-				: { ...group, rows: group.rows.filter((row) => !row.shelf) },
-		)
-		.filter((group) => group.rows.length > 0) ?? [
-		...groupConversationRows(
-			listed.filter((row) => !folded(row)),
-			now,
-		).map((group) => ({ ...group, key: group.label })),
-		...(listed.some(folded)
-			? [{ key: "imported-side-chats", label: "", rows: listed.filter(folded) }]
-			: []),
+	// A search lists every match together, so it has no groups of one's own.
+	const own = searched ? undefined : chatGroups;
+	const groupOf = new Map(
+		own?.control.groups.flatMap((group) =>
+			group.chatIds.map((id) => [id, group.id] as const),
+		),
+	);
+	const ownRows = new Map<string, ConversationListRow[]>();
+	const ungrouped = listed.filter((row) => {
+		const groupId = own && groupOf.get(own.fullId(row.id));
+		if (!groupId) return true;
+		ownRows.set(groupId, [...(ownRows.get(groupId) ?? []), row]);
+		return false;
+	});
+	const remaining = new Set(ungrouped);
+	const groups: RowGroup[] = [
+		...(own?.control.groups ?? [])
+			.map((group) => ({
+				key: `group:${group.id}`,
+				label: group.name,
+				group,
+				rows: (ownRows.get(group.id) ?? []).toSorted(
+					(a, b) =>
+						Number(!!b.pinned) - Number(!!a.pinned) ||
+						Date.parse(b.at) - Date.parse(a.at),
+				),
+			}))
+			.filter((group) => own!.showEmpty || group.rows.length > 0),
+		...(suppliedGroups
+			?.map((group) => ({
+				...group,
+				rows: group.rows.filter((row) => remaining.has(row)),
+			}))
+			.filter((group) => group.rows.length > 0) ?? [
+			...groupConversationRows(
+				ungrouped.filter((row) => !folded(row)),
+				now,
+			).map((group) => ({ ...group, key: group.label })),
+			...(ungrouped.some(folded)
+				? [
+						{
+							key: "imported-side-chats",
+							label: "",
+							rows: ungrouped.filter(folded),
+						},
+					]
+				: []),
+		]),
 	];
 	const shortcutIds = chatShortcuts
-		? groups.flatMap((group) =>
-				group.rows.filter((row) => !folded(row)).map(({ id }) => id),
+		? groups.flatMap(({ group, rows: items }) =>
+				group?.folded
+					? []
+					: items.filter((row) => group || !folded(row)).map(({ id }) => id),
 			)
 		: [];
 	const showNumbers = useChatNavigationShortcuts({
@@ -237,6 +290,27 @@ export function ConversationListView({
 		: undefined;
 	const canRename = (row: ConversationListRow) =>
 		!!onRename && row.renamable !== false;
+	/** Puts a focus the page lost back on the chat. */
+	const refocus = (id: string) => {
+		if (document.activeElement !== document.body) return;
+		[
+			...(list.current?.querySelectorAll<HTMLElement>(
+				"[data-conversation-id]",
+			) ?? []),
+		]
+			.find((row) => row.dataset.conversationId === id)
+			?.querySelector("button")
+			?.focus();
+	};
+	const doneRenaming = (id: string) => {
+		setRenaming(null);
+		requestAnimationFrame(() => refocus(id));
+	};
+	/** The chat the keyboard is on: joining a group moves it in the page. */
+	const focused = useRef<string | null>(null);
+	useEffect(() => {
+		if (focused.current) refocus(focused.current);
+	}, [chatGroups?.control.groups]);
 	const latest: ConversationRowCommands = {
 		select: openChat,
 		selectMany,
@@ -244,9 +318,16 @@ export function ConversationListView({
 		startRename: setRenaming,
 		rename: (id, title) => {
 			onRename?.(id, title);
-			setRenaming(null);
+			doneRenaming(id);
 		},
-		cancelRename: () => setRenaming(null),
+		cancelRename: () => {
+			if (renaming) doneRenaming(renaming);
+		},
+		startDrag: (id, transfer) => {
+			if (!chatGroups) return;
+			const ids = picked.has(id) ? selected.map((row) => row.id) : [id];
+			dragChats(transfer, ids.map(chatGroups.fullId));
+		},
 		dropFiles: (id, files) => onDropFiles?.(id, files),
 		menuActions: (id) => {
 			if (picked.has(id) && bulkActions) return bulkActions;
@@ -265,6 +346,7 @@ export function ConversationListView({
 		startRename: (id) => current.current.startRename(id),
 		rename: (id, title) => current.current.rename(id, title),
 		cancelRename: () => current.current.cancelRename(),
+		startDrag: (id, transfer) => current.current.startDrag(id, transfer),
 		dropFiles: (id, files) => current.current.dropFiles(id, files),
 		menuActions: (id) => current.current.menuActions(id),
 	}));
@@ -280,6 +362,7 @@ export function ConversationListView({
 						active={row.id === activeId}
 						commands={commands}
 						disabled={menusDisabled}
+						draggable={!!chatGroups?.control.groups.length}
 						hasMenu={
 							isPicked && bulkActions
 								? bulkActions.length > 0
@@ -304,6 +387,18 @@ export function ConversationListView({
 			aria-label="Chats"
 			className={cn("flex min-w-0 flex-col gap-4", className)}
 			data-active-conversation={activeId ?? "new"}
+			onBlur={() => {
+				focused.current = null;
+			}}
+			onDragEnd={(event) => {
+				// The selected chats went to a group together.
+				if (event.dataTransfer.dropEffect === "move") clearSelection();
+			}}
+			onFocus={(event) => {
+				focused.current =
+					event.target.closest<HTMLElement>("[data-conversation-id]")?.dataset
+						.conversationId ?? null;
+			}}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape" || selected.length === 0) return;
 				// A menu open on a row closes first.
@@ -384,6 +479,7 @@ export function ConversationListView({
 				)
 			) : (
 				<ConversationSections
+					control={own?.control}
 					folded={folded}
 					groups={groups}
 					renderRows={renderRows}
@@ -399,15 +495,19 @@ type RowGroup = {
 	key: string;
 	label: string;
 	rows: readonly ConversationListRow[];
+	/** One of the person's own groups. */
+	group?: ChatGroup;
 };
 
 /** The rows under their headings, then the closed sections. */
 function ConversationSections({
+	control,
 	groups,
 	shelves,
 	folded,
 	renderRows,
 }: {
+	control?: ChatGroupsControl;
 	groups: readonly RowGroup[];
 	shelves: readonly RowGroup[];
 	/** Kept under "Imported side chats" at the end of its group. */
@@ -420,30 +520,51 @@ function ConversationSections({
 	const headingPrefix = useId();
 	// Many new rows first draw what fits a screen, without holding it back for
 	// the rows below. The closed sections always stay, so an open one stays open.
-	const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+	const total = groups.reduce((sum, { rows }) => sum + rows.length, 0);
 	const drawn = useDeferredValue(total, 0);
 	let room =
 		total - drawn > FIRST_ROWS
 			? Math.max(drawn, FIRST_ROWS)
 			: Number.POSITIVE_INFINITY;
 	const shown = groups
-		.map((group) => {
-			const rows = group.rows.filter((row) => !folded(row)).slice(0, room);
+		.map((section) => {
+			const own = !!section.group;
+			const rows = section.group?.folded
+				? []
+				: section.rows.filter((row) => own || !folded(row)).slice(0, room);
 			room -= rows.length;
-			return { ...group, rows, foldedRows: group.rows.filter(folded) };
+			return {
+				...section,
+				rows,
+				foldedRows: own ? [] : section.rows.filter(folded),
+				count: section.rows.length,
+				unread: section.rows.reduce((sum, row) => sum + (row.unread ?? 0), 0),
+			};
 		})
-		.filter((group) => group.rows.length > 0 || group.foldedRows.length > 0);
+		.filter(
+			({ group, rows, foldedRows }) =>
+				group || rows.length > 0 || foldedRows.length > 0,
+		);
 	return (
 		<div className="grid min-w-0 grid-cols-1 gap-4">
-			{shown.map((group) => {
-				const headingId = `${headingPrefix}-${group.key}`;
+			{shown.map((section) => {
+				const headingId = `${headingPrefix}-${section.key}`;
 				return (
-					<section
-						aria-labelledby={group.label ? headingId : undefined}
-						className="min-w-0"
-						key={group.key}
+					<ChatDropSection
+						aria-labelledby={section.label ? headingId : undefined}
+						control={control}
+						group={section.group}
+						key={section.key}
 					>
-						{group.label && (
+						{section.group && control ? (
+							<ChatGroupHeading
+								control={control}
+								count={section.count}
+								group={section.group}
+								id={headingId}
+								unread={section.unread}
+							/>
+						) : section.label ? (
 							<Text
 								as="h3"
 								className="m-0 mb-1 px-3"
@@ -452,21 +573,21 @@ function ConversationSections({
 								tone="secondary"
 								weight="medium"
 							>
-								{group.label}
+								{section.label}
 							</Text>
-						)}
-						{renderRows(group.rows, true)}
-						{group.foldedRows.length > 0 && (
+						) : null}
+						{section.rows.length > 0 && renderRows(section.rows, true)}
+						{section.foldedRows.length > 0 && (
 							<Collapsible>
 								<CollapsibleDefaultTrigger className="w-full">
 									Imported side chats
 								</CollapsibleDefaultTrigger>
 								<CollapsibleContent>
-									{renderRows(group.foldedRows)}
+									{renderRows(section.foldedRows)}
 								</CollapsibleContent>
 							</Collapsible>
 						)}
-					</section>
+					</ChatDropSection>
 				);
 			})}
 			{shelves.map((shelf) => (

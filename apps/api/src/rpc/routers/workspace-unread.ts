@@ -184,6 +184,27 @@ export const workspaceUnreadRouter = os.router({
 			),
 		};
 	}),
+	chatGroups: os.chatGroups.handler(async ({ context }) => {
+		const { scope } = reader(context);
+		const userId = context.user?.sub;
+		const runtime = workspaceRuntime(env);
+		if (!userId || !runtime) return { groups: [] };
+		return runtime.personChatGroups({
+			organizationId: scope.organizationId,
+			userId,
+		});
+	}),
+	changeChatGroups: os.changeChatGroups.handler(async ({ context, input }) => {
+		const { scope } = reader(context);
+		const userId = context.user?.sub;
+		const runtime = workspaceRuntime(env);
+		if (!userId || !runtime)
+			return { groups: [], refused: "Chat groups are not available here." };
+		return runtime.changePersonChatGroups(
+			{ organizationId: scope.organizationId, userId },
+			input,
+		);
+	}),
 	chatReferenceAudience: os.chatReferenceAudience.handler(
 		async ({ context, input }) => {
 			const { scope } = reader(context);

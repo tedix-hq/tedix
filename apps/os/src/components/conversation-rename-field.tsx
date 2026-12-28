@@ -11,11 +11,13 @@ import {
 
 /** A name field that saves on Enter or when focus leaves, and gives up on Escape. */
 export function RenameField({
+	label = "Chat name",
 	title,
 	maxLength,
 	onSave,
 	onCancel,
 }: {
+	label?: string;
 	title: string | null;
 	maxLength: number;
 	onSave: (title: string) => void;
@@ -36,7 +38,7 @@ export function RenameField({
 			}}
 		>
 			<Input
-				aria-label="Chat name"
+				aria-label={label}
 				autoFocus
 				className="min-w-0 flex-1"
 				maxLength={maxLength}

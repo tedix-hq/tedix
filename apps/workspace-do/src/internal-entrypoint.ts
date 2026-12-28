@@ -1,3 +1,4 @@
+import type { ChatGroupsChange } from "@tedix/api-contract/schemas/chat-groups";
 import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
@@ -326,6 +327,15 @@ export class InternalEntrypoint
 		return personChatsStub(this.env, owner).forgetPersonChatWorkspace(
 			owner,
 			workspaceId,
+		);
+	}
+	personChatGroups(owner: PersonChatsOwner) {
+		return personChatsStub(this.env, owner).personChatGroups(owner);
+	}
+	changePersonChatGroups(owner: PersonChatsOwner, change: ChatGroupsChange) {
+		return personChatsStub(this.env, owner).changePersonChatGroups(
+			owner,
+			change,
 		);
 	}
 	guestChatRefusal(

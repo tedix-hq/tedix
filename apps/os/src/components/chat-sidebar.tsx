@@ -2,8 +2,12 @@ import { useConversationActions } from "@/components/chat-sidebar-actions";
 import { useConversationList } from "@/components/chat-sidebar-list";
 import { EndOfList } from "@/components/end-of-list";
 import type { OlderChats } from "@/components/use-older-chats";
+import { ChatGroupDialog } from "@/components/chat-group-dialog";
 import { ChatTopics, useChatTopics } from "@/components/chat-topics";
-import type { ConversationListRow } from "@/components/conversation-list-row";
+import {
+	afterMenuCloses,
+	type ConversationListRow,
+} from "@/components/conversation-list-row";
 import { ConversationListView } from "@/components/conversation-list";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -17,6 +21,7 @@ import { Text } from "@/components/kumo/text";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
+import { useChatGroups } from "@/lib/chat-groups";
 import { dropFilesOnChat } from "@/lib/chat-dropped-files";
 import {
 	parseTediChatConversationId,
@@ -70,6 +75,8 @@ export function ChatSidebar({
 	// Chats an automation started (checks, lanes, MCP callers) stay out of the
 	// list until asked for; the open one always stays.
 	const [showAutomated, setShowAutomated] = useState(false);
+	const chatGroups = useChatGroups();
+	const [namingGroup, setNamingGroup] = useState(false);
 	const list = useConversationList({
 		activeConversationId,
 		workspaceId,
@@ -158,6 +165,11 @@ export function ChatSidebar({
 
 	return (
 		<ConversationListView
+			chatGroups={{
+				control: chatGroups,
+				fullId: (id) => id,
+				showEmpty: true,
+			}}
 			chatShortcuts={!isPoppedOutWindow()}
 			className="gap-2"
 			activeId={activeConversationId}
@@ -230,6 +242,11 @@ export function ChatSidebar({
 								</WithTooltip>
 								<DropdownMenuContent>
 									<DropdownMenuItem
+										onClick={() => afterMenuCloses(() => setNamingGroup(true))}
+									>
+										New group…
+									</DropdownMenuItem>
+									<DropdownMenuItem
 										onClick={() => {
 											setShowArchived(!showArchived);
 											onShowArchived?.(!showArchived);
@@ -301,6 +318,11 @@ export function ChatSidebar({
 						}
 					/>
 					{actions.footer}
+					<ChatGroupDialog
+						chatIds={namingGroup ? [] : null}
+						control={chatGroups}
+						onClose={() => setNamingGroup(false)}
+					/>
 				</>
 			}
 		/>

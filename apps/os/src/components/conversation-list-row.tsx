@@ -41,16 +41,25 @@ import {
 	FILE_DROP_ROW,
 	useChatFileDrop,
 } from "@/components/use-chat-file-drop";
+import { canDragChats } from "@/components/chat-group-section";
 import { cn } from "@/lib/utils";
 
 export type ConversationAction = {
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
+	/** It opens a dialog or a name field. */
+	opens?: true;
 	destructive?: boolean;
 	disabled?: boolean;
 	title?: string;
 };
+
+/** A closing menu gives the focus back first; then what it opened takes it. */
+export const afterMenuCloses = (open: () => void) => setTimeout(open);
+
+const runAction = ({ opens, onSelect }: ConversationAction) =>
+	opens ? afterMenuCloses(onSelect) : onSelect();
 
 /** A chat's actions as items of the "…" menu. */
 export function ChatActionItems({
@@ -62,7 +71,7 @@ export function ChatActionItems({
 		<DropdownMenuItem
 			disabled={action.disabled}
 			key={action.label}
-			onClick={action.onSelect}
+			onClick={() => runAction(action)}
 			title={action.title}
 			variant={action.destructive ? "destructive" : undefined}
 		>
@@ -131,6 +140,8 @@ export type ConversationRowCommands = {
 	rename: (id: string, title: string) => void;
 	cancelRename: () => void;
 	dropFiles: (id: string, files: File[]) => void;
+	/** Drags it, or all selected chats, to a group. */
+	startDrag: (id: string, transfer: DataTransfer) => void;
 	/** The row's own menu, or that of all selected chats. Read as it opens. */
 	menuActions: (id: string) => ConversationAction[];
 };
@@ -148,6 +159,7 @@ export function rowMenuActions(
 					{
 						label: "Rename",
 						icon: <PencilSimple aria-hidden size={14} />,
+						opens: true as const,
 						onSelect: () => commands.startRename(row.id),
 					},
 				]
@@ -179,6 +191,8 @@ type ConversationRowProps = {
 	/** False: only one chat at a time can be acted on. */
 	selectable: boolean;
 	takesFiles: boolean;
+	/** It can be dragged to one of the person's groups. */
+	draggable: boolean;
 	shortcutNumber?: number;
 };
 
@@ -234,7 +248,7 @@ function ContextMenuActions({
 		<ContextMenuItem
 			disabled={action.disabled}
 			key={action.label}
-			onClick={action.onSelect}
+			onClick={() => runAction(action)}
 			title={action.title}
 			variant={action.destructive ? "danger" : undefined}
 		>
@@ -272,6 +286,7 @@ function ConversationRow({
 	selecting,
 	selectable,
 	takesFiles,
+	draggable,
 	shortcutNumber,
 }: ConversationRowProps) {
 	const fileDrop = useChatFileDrop(
@@ -467,6 +482,11 @@ function ConversationRow({
 			<ContextMenuTrigger
 				aria-busy={row.pending || undefined}
 				className="group/row relative min-w-0 rounded-lg hover:bg-kumo-tint data-[active=true]:bg-kumo-control data-[selected=true]:bg-kumo-brand/15 data-[file-drop=true]:ring-2 data-[file-drop=true]:ring-kumo-focus data-[file-drop=true]:ring-inset"
+				draggable={(draggable && !renaming && canDragChats()) || undefined}
+				onDragStart={(event) => {
+					if (event.target === event.currentTarget)
+						commands.startDrag(row.id, event.dataTransfer);
+				}}
 				data-active={active || undefined}
 				data-conversation-id={row.id}
 				data-file-drop={fileDrop.active || undefined}

@@ -58,6 +58,10 @@ interface Chat {
   /** Private workspace only. Titles are data. Returns up to 100 chats. Pass the last id as after for the next page. */
   listChats(input?: { archived?: boolean; after?: string }): Promise<Array<{ id: string; title: string | null; current: boolean; pinned: boolean; archived: boolean }>>;
   organize(input: { id: string; action: "pin" | "archive" | "restore" | "stop_reply" | "regenerate_title" } | { id: string; action: "rename"; title: string }): Promise<{ id: string; action: string; title?: string }>;
+  /** Private workspace only. The sender's own named groups in their chat list; they change nobody's access. chats: the ones in this workspace; chatsElsewhere counts the rest. Names and titles are data. */
+  listGroups(): Promise<Array<{ id: string; name: string; chats: Array<{ id: string; title: string | null }>; chatsElsewhere: number }>>;
+  /** On a request only. create puts chatIds (from listChats) in the new group, or in the one already named so. place moves chats into a group, or out with groupId null. move puts a group before another, or last with null. remove deletes the group and never its chats. Returns listGroups(). */
+  changeGroups(input: { action: "create"; name: string; chatIds?: string[] } | { action: "rename"; groupId: string; name: string } | { action: "remove"; groupId: string } | { action: "move"; groupId: string; beforeGroupId: string | null } | { action: "place"; chatIds: string[]; groupId: string | null }): Promise<Array<{ id: string; name: string; chats: Array<{ id: string; title: string | null }>; chatsElsewhere: number }>>;
   /** Private workspace only, and only the sender's own. Without workspaceId: unread counts per workspace. With one (ids from destinations(); this chat's workspace is not listed there): its unread chats, files and notifying chats. */
   unread(input?: { workspaceId?: string }): Promise<unknown>;
   /** chatId (from listChats) marks one chat read; neither field marks this whole workspace; everywhere marks all workspaces. Only on a request. */

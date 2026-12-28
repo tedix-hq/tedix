@@ -6,18 +6,22 @@ import {
 	Clock,
 	EnvelopeSimple,
 	EnvelopeSimpleOpen,
+	FolderMinus,
+	FolderPlus,
 	Sparkle,
 	Trash,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { useState } from "react";
+import { ChatGroupDialog } from "@/components/chat-group-dialog";
 import { changeConversation } from "@/components/chat-sidebar-mutations";
 import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
 import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
+import { useChatGroups } from "@/lib/chat-groups";
 import { type ChatStateFields, isSnoozed } from "@/lib/chat-state";
 import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
@@ -73,6 +77,8 @@ export function useChatActions({
 }) {
 	type Selection = { targets: ActionChat[]; clear: () => void };
 	const [snoozing, setSnoozing] = useState<Selection | null>(null);
+	const [grouping, setGrouping] = useState<Selection | null>(null);
+	const groups = useChatGroups();
 	const [deleting, setDeleting] = useState<Selection | null>(null);
 	const removable = deleting?.targets.filter((chat) => !chat.running) ?? [];
 	const kept = (deleting?.targets.length ?? 0) - removable.length;
@@ -204,6 +210,8 @@ export function useChatActions({
 		const unread = stateful.every((chat) => chat.state!.unreadAt);
 		const movable = selected.filter((chat) => !chat.fixed);
 		const listed = movable.filter((chat) => !chat.archived);
+		const grouped = new Set(groups.groups.flatMap((group) => group.chatIds));
+		const inGroup = selected.filter((chat) => grouped.has(chat.fullId));
 		const idle = movable.filter((chat) => !chat.running);
 		return [
 			...(one && parseTediChatConversationId(one.fullId)
@@ -229,6 +237,7 @@ export function useChatActions({
 							: {
 									label: `${label("Snooze", stateful.length)}…`,
 									icon: <Clock aria-hidden size={14} />,
+									opens: true as const,
 									onSelect: () => setSnoozing({ targets: stateful, clear }),
 								},
 						settled
@@ -256,6 +265,32 @@ export function useChatActions({
 					]
 				: []),
 			...extra,
+			...(selected.length
+				? [
+						{
+							label: `${label("Add", selected.length)} to group…`,
+							icon: <FolderPlus aria-hidden size={14} />,
+							opens: true as const,
+							onSelect: () => setGrouping({ targets: selected, clear }),
+						},
+					]
+				: []),
+			...(inGroup.length
+				? [
+						{
+							label: `${label("Remove", inGroup.length)} from group`,
+							icon: <FolderMinus aria-hidden size={14} />,
+							onSelect: () => {
+								clear();
+								groups.change({
+									action: "place",
+									chatIds: inGroup.map((chat) => chat.fullId),
+									groupId: null,
+								});
+							},
+						},
+					]
+				: []),
 			...(movable.length
 				? [
 						listed.length
@@ -278,6 +313,7 @@ export function useChatActions({
 								idle.length === 0
 									? `Stop the ${one ? "reply" : "replies"} first`
 									: undefined,
+							opens: true as const,
 							onSelect: () => {
 								remove.reset();
 								setDeleting({ targets: movable, clear });
@@ -299,6 +335,12 @@ export function useChatActions({
 					void setState(snoozing.targets, { snoozedUntil }, "snoozed");
 				}}
 				open={snoozing !== null}
+			/>
+			<ChatGroupDialog
+				chatIds={grouping?.targets.map((chat) => chat.fullId) ?? null}
+				control={groups}
+				onClose={() => setGrouping(null)}
+				onDone={grouping?.clear}
 			/>
 			<ConfirmDialog
 				confirmDisabled={sideChats.checking || sideChats.error !== null}

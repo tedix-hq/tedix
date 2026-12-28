@@ -101,6 +101,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	tedi: ["list", "describe", "githubCommit"],
 	chat: [
 		"listChats",
+		"listGroups",
 		"listPins",
 		"listSchedules",
 		"destinations",

@@ -8,6 +8,12 @@
  * Chat contents never leave the workspace; an entry is a title and a time.
  * Readers check access again before they show an entry.
  */
+import {
+	applyChatGroupsChange,
+	type ChatGroup,
+	type ChatGroups,
+	type ChatGroupsChange,
+} from "@tedix/api-contract/schemas/chat-groups";
 import { chatStateFields } from "./chat-states";
 import type { WorkspaceStorage } from "./runtime";
 
@@ -203,6 +209,39 @@ export function personChatsIn(
 			...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 			...chatStateFields(row),
 		}));
+}
+
+const GROUPS_KEY = "person-chat-groups";
+
+/** The person's own groups. They span workspaces, so the index keeps them. */
+export function personChatGroups(store: WorkspaceStorage): ChatGroup[] {
+	return store.get<ChatGroup[]>(GROUPS_KEY) ?? [];
+}
+
+export function changePersonChatGroups(
+	store: WorkspaceStorage,
+	change: ChatGroupsChange,
+): ChatGroups {
+	const result = applyChatGroupsChange(personChatGroups(store), change);
+	if (!result.refused) store.put(GROUPS_KEY, result.groups);
+	return result;
+}
+
+/** A chat that moved to another workspace has a new id and keeps its group. */
+export function renameGroupedChat(
+	store: WorkspaceStorage,
+	from: string,
+	to: string,
+): void {
+	const groups = personChatGroups(store);
+	if (!groups.some((group) => group.chatIds.includes(from))) return;
+	store.put(
+		GROUPS_KEY,
+		groups.map((group) => ({
+			...group,
+			chatIds: [...new Set(group.chatIds.map((id) => (id === from ? to : id)))],
+		})),
+	);
 }
 
 /** Whether the person ever posted in a chat kept here, archived or not. */

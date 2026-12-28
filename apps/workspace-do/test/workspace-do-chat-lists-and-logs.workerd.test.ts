@@ -16,6 +16,7 @@ import {
 	sendUserTurn,
 	expectMatch,
 	fixtureSql,
+	runCode,
 	runScriptedTurn,
 	ofType,
 	openWorkspaceSocket,
@@ -23,7 +24,7 @@ import {
 	newWorkspaceScope,
 	seedCore,
 } from "./storage-fence-setup";
-import { newWorkspace, personIndex } from "./workspace-do-suite";
+import { codeReturn, newWorkspace, personIndex } from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -38,6 +39,47 @@ describe("Home lists each person's workspace chats", () => {
 		}
 		return index.listPersonChats(owner);
 	}
+
+	test("an agent files its sender's chats in groups that span workspaces and survive a move", async () => {
+		const { own, ws } = await newWorkspace("private");
+		const other = await newWorkspace("private");
+		const { owner, index } = personIndex("u1");
+		const started = await runCode(
+			ws,
+			own,
+			"Put this chat in a group called Launch.",
+			`export default async (env) => {
+				const [chat] = await env.chat.listChats();
+				await env.chat.changeGroups({ action: "create", name: "Old" });
+				const made = await env.chat.changeGroups({ action: "create", name: "Launch", chatIds: [chat.id] });
+				await env.chat.changeGroups({ action: "remove", groupId: made.find((group) => group.name === "Old").id });
+				return env.chat.listGroups();
+			}`,
+		);
+		expect(
+			await codeReturn(ws, own, started.conversationId, started.turnId),
+		).toMatchObject([
+			{
+				name: "Launch",
+				chats: [{ id: started.conversationId }],
+				chatsElsewhere: 0,
+			},
+		]);
+		const moved = await ws.moveConversation(
+			own,
+			started.conversationId,
+			other.own.workspaceId,
+		);
+		if (!moved.ok) throw new Error(moved.reason);
+		const { groups } = await index.personChatGroups(owner);
+		expect(groups.find((group) => group.name === "Launch")?.chatIds).toEqual([
+			`ws:${other.own.workspaceId}:${moved.destination.conversationId}`,
+		]);
+		const someoneElse = personIndex("u2");
+		expect(await someoneElse.index.personChatGroups(someoneElse.owner)).toEqual(
+			{ groups: [] },
+		);
+	});
 
 	test("rebuilds after a producer restore behind the index, then removes deleted chats", async () => {
 		const ws = workspace();

@@ -57,10 +57,13 @@ function holdFor(
 	const plainRead = !call.riskTier || call.riskTier === "read";
 	if (cls === "read" && plainRead) return "run";
 	// Reminders reply in this chat, and someone can stop their own schedule.
+	// Groups only order the sender's own chat list.
 	if (
 		cls === "change" &&
 		call.resource === "chat" &&
-		["remind", "cancelSchedule", "pauseSchedule"].includes(call.operation)
+		["remind", "cancelSchedule", "pauseSchedule", "changeGroups"].includes(
+			call.operation,
+		)
 	)
 		return holds.mode === "read_only" ? "refuse" : HOLDS.read[holds.mode];
 	if (cls === "computer_read" && !holds.computerReadsHeld) return "run";

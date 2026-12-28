@@ -1,5 +1,5 @@
 import { type ActionChat, useChatActions } from "@/components/chat-actions";
-import { ChatMoveDialog } from "@/components/chat-move-dialog";
+import { useCommonChatActions } from "@/components/chat-common-actions";
 import { pinnedConversationPatch } from "@/components/chat-conversation-optimistic";
 import {
 	conversationTitle,
@@ -12,28 +12,18 @@ import {
 	conversationMutationCallbacks,
 } from "@/components/chat-sidebar-mutations";
 import type { ConversationAction } from "@/components/conversation-list-row";
-import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
-import { copyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import {
 	parseTediChatConversationId,
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
-import { offerUndo } from "@/lib/undo-toast";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { refreshUnread } from "@/lib/workspace-unread";
-import {
-	ArrowsLeftRight,
-	DownloadSimple,
-	Link as LinkIcon,
-	PushPin,
-	PushPinSlash,
-} from "@phosphor-icons/react";
+import { DownloadSimple } from "@phosphor-icons/react";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 export function useConversationActions({
 	activeConversationId,
@@ -57,11 +47,7 @@ export function useConversationActions({
 	extras: ReadonlyMap<string, TediChatListRow>;
 }) {
 	const queryClient = useQueryClient();
-	const [moveTarget, setMoveTarget] = useState<{
-		workspaceId: string;
-		conversationId: string;
-		open: boolean;
-	} | null>(null);
+	const common = useCommonChatActions();
 	const { afterChange, beginOptimistic, rollbackOptimistic } =
 		conversationMutationCallbacks(queryClient, {
 			workspaceId,
@@ -154,49 +140,28 @@ export function useConversationActions({
 	const menuActions = (
 		conversation: HomeConversation,
 	): ConversationAction[] => {
-		const address = parseTediChatConversationId(conversation.id);
-		const pinned = isPinned(conversation);
-		const setPinned = (next: boolean) =>
-			pin.mutate({ conversationId: conversation.id, pinned: next });
 		return chatActions.actions([target(conversation)], {
 			extra: [
-				{
-					label: pinned ? "Unpin" : "Pin",
-					icon: pinned ? <PushPinSlash size={14} /> : <PushPin size={14} />,
-					onSelect: () => {
-						setPinned(!pinned);
-						if (pinned) offerUndo("Chat unpinned", () => setPinned(true));
-					},
-				},
-				{
-					label: "Copy link",
-					icon: <LinkIcon size={14} />,
-					onSelect: () => {
-						const url = new URL("/chat", window.location.origin);
-						url.searchParams.set("conversation", conversation.id);
-						void copyText(url.toString()).then((ok) =>
-							ok
-								? toast.message("Link copied")
-								: toast.error("Could not copy the link"),
-						);
-					},
-				},
-				address
-					? {
-							label: "Move to…",
-							icon: <ArrowsLeftRight size={14} />,
-							disabled: extras.get(conversation.id)?.running,
-							onSelect: () => setMoveTarget({ ...address, open: true }),
-						}
-					: {
-							label: "Download as Markdown",
-							icon: <DownloadSimple size={14} />,
-							onSelect: () =>
-								saveConversationMarkdown(
-									conversation.id,
-									conversationTitle(conversation),
-								),
-						},
+				...common.actions({
+					fullId: conversation.id,
+					pinned: isPinned(conversation),
+					running: extras.get(conversation.id)?.running,
+					setPinned: (pinned) =>
+						pin.mutate({ conversationId: conversation.id, pinned }),
+				}),
+				...(parseTediChatConversationId(conversation.id)
+					? []
+					: [
+							{
+								label: "Download as Markdown",
+								icon: <DownloadSimple size={14} />,
+								onSelect: () =>
+									saveConversationMarkdown(
+										conversation.id,
+										conversationTitle(conversation),
+									),
+							},
+						]),
 			],
 		});
 	};
@@ -221,12 +186,7 @@ export function useConversationActions({
 				</div>
 			)}
 			{chatActions.dialogs}
-			{moveTarget && (
-				<ChatMoveDialog
-					{...moveTarget}
-					onClose={() => setMoveTarget({ ...moveTarget, open: false })}
-				/>
-			)}
+			{common.dialog}
 		</>
 	);
 	return {

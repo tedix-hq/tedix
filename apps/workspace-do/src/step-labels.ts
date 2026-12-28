@@ -383,6 +383,8 @@ export function stepLabel(
 			scheduleTask: "Scheduling a chat task",
 			listChats: "Checking chats",
 			organize: "Organizing a chat",
+			listGroups: "Checking chat groups",
+			changeGroups: "Changing chat groups",
 			unread: "Checking unread",
 			markRead: "Marking as read",
 			setChatNotifications: "Changing chat notifications",

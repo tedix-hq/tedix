@@ -222,6 +222,15 @@ export interface BindingDeps {
 		organize(
 			input: unknown,
 		): Promise<{ id: string; action: string; title?: string }>;
+		groups(): Promise<
+			Array<{
+				id: string;
+				name: string;
+				chats: Array<{ id: string; title: string | null }>;
+				chatsElsewhere: number;
+			}>
+		>;
+		changeGroups(input: unknown): Promise<unknown>;
 		list(): Promise<
 			Array<{ id: string; title: string | null; current: boolean }>
 		>;

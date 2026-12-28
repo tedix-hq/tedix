@@ -860,6 +860,8 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
 		listChats: (input?: unknown) => chatManagement().listChats(input),
 		organize: (input: unknown) => chatManagement().organize(input),
+		listGroups: () => chatManagement().groups(),
+		changeGroups: (input: unknown) => chatManagement().changeGroups(input),
 		unread: (input?: unknown) => chatManagement().attention("unread", input),
 		markRead: (input?: unknown) =>
 			chatManagement().attention("mark_read", input),
@@ -928,6 +930,11 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 			listChats: { riskTier: "read", blastRadius: "none" },
 			organize: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			listGroups: { riskTier: "read", blastRadius: "none" },
+			changeGroups: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
 			unread: { riskTier: "read", blastRadius: "none" },
 			markRead: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			setChatNotifications: {

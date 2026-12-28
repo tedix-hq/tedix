@@ -6,12 +6,15 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { type ReactNode, useState } from "react";
 import { type ActionChat, useChatActions } from "@/components/chat-actions";
+import { useCommonChatActions } from "@/components/chat-common-actions";
+import { changeConversation } from "@/components/chat-sidebar-mutations";
 import { ConversationListView } from "@/components/conversation-list";
 import type { ConversationListRow } from "@/components/conversation-list-row";
 import { ConversationsEmpty } from "@/components/conversations-empty";
 import { EndOfList } from "@/components/end-of-list";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { useOlderConversations } from "@/components/use-older-chats";
@@ -21,7 +24,9 @@ import {
 	olderChatsQueryKey,
 } from "@/lib/recent-workspace-chats-cache";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
+import { useChatGroups } from "@/lib/chat-groups";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
+import { errorMessage } from "@/lib/orpc-error";
 import { shortDeadline } from "@/lib/time";
 import {
 	parseTediChatConversationId,
@@ -146,6 +151,25 @@ export function ConversationList({
 	const isWorking = (conversation: ConversationSummary) =>
 		(conversation.id === activeId && activeRunning) ||
 		conversation.running === true;
+	const chatGroups = useChatGroups();
+	const common = useCommonChatActions();
+	const setPinned = (conversationId: string, pinned: boolean) =>
+		void changeConversation(
+			{
+				type: "pin",
+				conversationId: tediChatConversationId(workspaceId, conversationId),
+				pinned,
+			},
+			async () => {},
+		).then(
+			() => {
+				// The connection reports it only for the chats it named.
+				if (!named.has(conversationId))
+					void queryClient.invalidateQueries({ queryKey: olderChatsKey() });
+			},
+			(error: unknown) =>
+				toast.error(errorMessage(error, "Could not update the pin.")),
+		);
 	const chatActions = useChatActions({
 		shared: true,
 		run: (conversationId, next) => {
@@ -203,24 +227,33 @@ export function ConversationList({
 				chatActions.titling ===
 				tediChatConversationId(workspaceId, conversation.id),
 			actions: chatActions.actions([target(conversation)], {
-				extra: notifications
-					? [
-							{
-								label: notifying
-									? "Turn off notifications"
-									: "Turn on notifications",
-								icon: notifying ? (
-									<BellSlash aria-hidden size={14} />
-								) : (
-									<Bell aria-hidden size={14} />
-								),
-								title: notifying
-									? "Stop notifications for this chat. Approval requests still notify you."
-									: "Get notified about new messages and agent results here.",
-								onSelect: () => notifications.set(conversation.id, !notifying),
-							},
-						]
-					: [],
+				extra: [
+					...common.actions({
+						fullId: tediChatConversationId(workspaceId, conversation.id),
+						pinned: Boolean(conversation.pinnedAt),
+						running: working,
+						setPinned: (pinned) => setPinned(conversation.id, pinned),
+					}),
+					...(notifications
+						? [
+								{
+									label: notifying
+										? "Turn off notifications"
+										: "Turn on notifications",
+									icon: notifying ? (
+										<BellSlash aria-hidden size={14} />
+									) : (
+										<Bell aria-hidden size={14} />
+									),
+									title: notifying
+										? "Stop notifications for this chat. Approval requests still notify you."
+										: "Get notified about new messages and agent results here.",
+									onSelect: () =>
+										notifications.set(conversation.id, !notifying),
+								},
+							]
+						: []),
+				],
 			}),
 		};
 	};
@@ -266,6 +299,11 @@ export function ConversationList({
 	return (
 		<ConversationListView
 			activeId={activeId}
+			chatGroups={{
+				control: chatGroups,
+				fullId: (id) => tediChatConversationId(workspaceId, id),
+				showEmpty: false,
+			}}
 			className="workspace-chat-list"
 			empty={
 				agentRuns.length > 0 ? (
@@ -311,6 +349,7 @@ export function ConversationList({
 						}
 					/>
 					{chatActions.dialogs}
+					{common.dialog}
 				</>
 			}
 			maxTitleLength={TITLE_LIMIT}
