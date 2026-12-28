@@ -1352,7 +1352,11 @@ describe("Work review on hand-in", () => {
 		);
 		const rows = await pendingCheckHelp(db, "org", checkId);
 		expect(rows).toMatchObject([{ targetId: "cto" }]);
-		await recordCheckHelpDelivery(db, rows[0]!, "Agent unavailable");
+		await recordCheckHelpDelivery(db, rows[0]!, "Unavailable", true);
+		expect(await pendingCheckHelp(db, "org", checkId)).toEqual([]);
+		const [retry] = await pendingCheckHelp(db, "org");
+		expect(retry).toMatchObject({ ...rows[0], delivery: "retry" });
+		await recordCheckHelpDelivery(db, retry!, "Agent unavailable", true);
 		await recordCheckHelpDelivery(db, rows[0]!, null);
 		expect(await pendingCheckHelp(db, "org")).toEqual([]);
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(

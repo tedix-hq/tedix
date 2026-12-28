@@ -10,7 +10,7 @@ function pending(orgId: string, workItemId?: string) {
 		eq(items.orgId, orgId),
 		workItemId ? eq(items.id, workItemId) : undefined,
 		eq(items.disposition, "accepted"),
-		sql`${field("helpDelivery")} = 'pending' AND ${field("version")} = ${items.version}::text`,
+		sql`${field("helpDelivery")} IN ('pending', 'retry') AND ${field("version")} = ${items.version}::text`,
 	);
 }
 
@@ -23,6 +23,7 @@ export function pendingCheckHelp(
 	return db
 		.select({
 			id: items.id,
+			delivery: sql<string>`${field("helpDelivery")}`.as("delivery"),
 			orgId: items.orgId,
 			version: items.version,
 			interactionId: sql<string>`${requests.id}`.as("interaction_id"),
@@ -45,7 +46,12 @@ export function pendingCheckHelp(
 				sql`${jsonRead(requests.metadata, ["source"])} = 'work-run-block'`,
 			),
 		)
-		.where(pending(orgId, workItemId))
+		.where(
+			and(
+				pending(orgId, workItemId),
+				workItemId ? sql`${field("helpDelivery")} = 'pending'` : undefined,
+			),
+		)
 		.limit(20);
 }
 
@@ -53,27 +59,31 @@ export async function recordCheckHelpDelivery(
 	db: DbQueryClient,
 	row: Awaited<ReturnType<typeof pendingCheckHelp>>[number],
 	failure: string | null,
+	transient = false,
 ) {
+	const retry = failure && transient && row.delivery === "pending";
 	const metadata = jsonWrite(
 		items.metadata,
 		["runBlock", "helpDelivery"],
-		failure ? "failed" : "sent",
+		retry ? "retry" : failure ? "failed" : "sent",
 	);
 	await db
 		.update(items)
 		.set({
-			metadata: failure
-				? jsonWrite(
-						metadata,
-						["runBlock", "detail"],
-						`Unanswered — ${failure}. See request ${row.interactionId}.`,
-					)
-				: metadata,
+			metadata:
+				failure && !retry
+					? jsonWrite(
+							metadata,
+							["runBlock", "detail"],
+							`Unanswered — ${failure}. See request ${row.interactionId}.`,
+						)
+					: metadata,
 		})
 		.where(
 			and(
 				pending(row.orgId, row.id),
 				eq(items.version, row.version),
+				sql`${field("helpDelivery")} = ${row.delivery}`,
 				sql`${field("interactionId")} = ${row.interactionId}`,
 			),
 		);

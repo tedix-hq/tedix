@@ -22,7 +22,10 @@ export async function notifyCheckHelpers(
 			targetId && (await getTediByIdForOrganization(db, targetId, orgId));
 		const service = env.TEDI_SERVICE;
 		let failure: string | null = null;
-		if (!tedi || tedi.status !== "active" || tedi.retiredAt)
+		const available = Boolean(
+			tedi && tedi.status === "active" && !tedi.retiredAt,
+		);
+		if (!tedi || !available)
 			failure = "The assigned agent is no longer available";
 		else if (!service) failure = "Agent notifications are unavailable";
 		else {
@@ -42,6 +45,6 @@ export async function notifyCheckHelpers(
 				failure = "Tedix could not confirm delivery to the assigned agent";
 			}
 		}
-		await recordCheckHelpDelivery(db, row, failure);
+		await recordCheckHelpDelivery(db, row, failure, available);
 	}
 }
