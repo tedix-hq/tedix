@@ -1,4 +1,4 @@
-// Run with bun run test:browser on a Mac. All pages and approvals are local fixtures.
+// Run with bun run test:browser on a Mac or on Linux. All pages and approvals are local fixtures.
 import {
 	browserPermissions,
 	browserPerson,
@@ -26,6 +26,7 @@ import {
 	desktopBrowserAvailable,
 } from "../../../packages/cli/src/machine-browser";
 import { startDesktopBrowser } from "../src/desktop-browser";
+import { computer } from "../src/platform";
 import { machineGrantCovers } from "@tedix/api-contract/schemas/machine-grants";
 
 async function test() {
@@ -932,7 +933,10 @@ async function test() {
 		await openChat("a");
 		await delay(400);
 		assert.equal(await label("offer"), "", "A local address is not offered");
-		assert.equal((await openMenu())("Pages on this Mac").enabled, false);
+		assert.equal(
+			(await openMenu())(`Pages on this ${computer}`).enabled,
+			false,
+		);
 
 		const before = assets;
 		page.reload();

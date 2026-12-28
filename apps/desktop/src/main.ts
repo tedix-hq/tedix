@@ -27,11 +27,14 @@ import {
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
+import { placesWindows, restartUnderX11 } from "./platform";
 import { onRunnersChange, whileStarting } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";
 import { lastLine, run } from "./shell";
+
+restartUnderX11();
 
 // The copy run from source keeps its own name and data folder and leaves the
 // `tedix://` link type to the installed app, so the two never share a session
@@ -258,7 +261,7 @@ else {
 		});
 	});
 	void app.whenReady().then(async () => {
-		if (process.platform === "darwin")
+		if (placesWindows())
 			startDesktopBrowser(windowState, log, {
 				enableAgentSocket: app.isPackaged && !isolatedDesktop,
 			});

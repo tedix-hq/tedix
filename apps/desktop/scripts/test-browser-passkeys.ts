@@ -1,4 +1,4 @@
-// Run with bun run test:browser on a Mac. Every page is a local fixture, and
+// Run with bun run test:browser on a Mac or on Linux. Every page is a local fixture, and
 // the only keys are Chromium's own virtual ones.
 import assert from "node:assert/strict";
 import { homedir, tmpdir } from "node:os";

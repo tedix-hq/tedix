@@ -34,7 +34,7 @@ export const downloadRow = `<div class="row" id="download" hidden>
 <span class="banner-text" id="download-text" role="status"></span>
 <a class="action primary" id="download-workspace"><span class="long">Save to workspace Files</span><span class="short">Files</span></a>
 <a class="action" id="download-local"><span class="long">Save to Downloads</span><span class="short">Downloads</span></a>
-<a class="action" id="download-show">Show in Finder</a>
+<a class="action" id="download-show">Show in ${process.platform === "darwin" ? "Finder" : "folder"}</a>
 <a class="icon" id="download-cancel">${icons.close}</a>
 </div>`;
 
@@ -93,6 +93,7 @@ const size = (bytes: number) =>
 
 /** macOS asks before it opens a file that carries this mark. */
 async function quarantine(path: string) {
+	if (process.platform !== "darwin") return;
 	const time = Math.floor(Date.now() / 1000).toString(16);
 	await run("/usr/bin/xattr", [
 		"-w",

@@ -18,6 +18,7 @@ import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
 import { tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
+import { computer } from "./platform";
 
 type Action<Name extends BrowserAction["action"]> = Extract<
 	BrowserAction,
@@ -30,6 +31,15 @@ const PAUSED = "Paused for human control. Wait for handback.";
 const OFF_SITE = "Outside approved site";
 const PASSKEY =
 	"The page asks for a passkey. Only the person can use one. Request human control.";
+const OFF_SCREEN =
+	"The tab is not on screen, so nothing was done. Ask the person to bring it on screen in Tedix Desktop, then try again. Snapshot, click and type work meanwhile.";
+const NEEDS_SCREEN = new Set<BrowserAction["action"]>([
+	"hover",
+	"press",
+	"drag",
+	"screenshot",
+	"start_recording",
+]);
 /** Shorter than the caller waits for an answer. */
 const PICK_MS = 95_000;
 const WAIT_SECONDS = 10;
@@ -64,6 +74,8 @@ export function controlPage(
 		passkeys: PagePasskeys;
 		/** How wide the page is drawn; the mini player draws it smaller. */
 		drawnWidth: () => number;
+		/** The page can be pictured and gets real input. */
+		drawn: () => boolean;
 	},
 ) {
 	let human = false;
@@ -418,11 +430,12 @@ export function controlPage(
 		if (recording === host.recorder.current) void host.recorder.stop();
 		const video = await saved;
 		return video
-			? `Saved ${video.seconds} seconds of video on this Mac as ${video.path}`
+			? `Saved ${video.seconds} seconds of video on this ${computer} as ${video.path}`
 			: "The recording could not be saved.";
 	}
 
 	async function perform(action: BrowserAction, started: number) {
+		if (NEEDS_SCREEN.has(action.action) && !host.drawn()) return OFF_SCREEN;
 		switch (action.action) {
 			case "console":
 				return diagnostics.console(action.text);

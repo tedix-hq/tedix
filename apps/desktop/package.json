@@ -74,6 +74,11 @@
 			"identity": "-",
 			"hardenedRuntime": false
 		},
+		"linux": {
+			"executableArgs": [
+				"--ozone-platform=x11"
+			]
+		},
 		"dmg": {
 			"title": "${productName} ${version} Installer",
 			"artifactName": "Tedix-${version}-darwin-${arch}.dmg",

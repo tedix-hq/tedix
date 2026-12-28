@@ -224,6 +224,9 @@ export function createBrowserSurface(
 		close,
 		place,
 		pageBounds: () => view.getBounds(),
+		/** Linux does not draw a hidden window, and its page gets no real input. */
+		drawn: () =>
+			process.platform !== "linux" || win.isVisible() || win.isMinimized(),
 		cursor,
 		passkeys,
 		get mini() {
@@ -251,7 +254,7 @@ export function createBrowserSurface(
 }
 
 /**
- * The person picks files for the page in the Mac's own dialog. The tedi learns
+ * The person picks files for the page in the computer's own dialog. The tedi learns
  * neither their names nor where they are. Null when the tab is not on screen.
  */
 export async function pickBrowserFiles(
@@ -267,6 +270,8 @@ export async function pickBrowserFiles(
 	if (win.isDestroyed() || !win.isVisible()) return null;
 	const picked = await dialog.showOpenDialog(win, {
 		message,
+		// Linux shows no message in this dialog.
+		...(process.platform === "linux" ? { title: message } : {}),
 		buttonLabel: "Add to page",
 		properties: [
 			"openFile",

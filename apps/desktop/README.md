@@ -11,8 +11,11 @@ without access to the app or the computer.
 
 Published builds of Tedix and Tedix Nightly are signed with a Developer ID
 and notarized by Apple, so macOS opens them and their updates without a
-warning. Tedix Local Build is signed only for the Mac that built it. The app
-has been run on macOS only.
+warning. Tedix Local Build is signed only for the Mac that built it. Published
+builds are for macOS only. On Linux, the browser tabs have been tested in a
+container under X11; under Wayland the app starts again with
+`--ozone-platform=x11`, because Wayland lets no app place its windows. A tab
+that is not on screen gives no picture there and takes no key presses.
 
 ## Develop on a Mac
 

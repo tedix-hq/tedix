@@ -3,6 +3,7 @@
  * the screens that stand in for a page. Colours, sizes and type are those of
  * the Tedix OS side panel around it, in light and dark.
  */
+import { computer } from "./platform";
 
 /** The height of the OS side panel's header row. */
 export const TOOLBAR_HEIGHT = 44;
@@ -193,7 +194,10 @@ export function loadFailure(description: string) {
 	const reasons: [RegExp, string][] = [
 		[/NAME_NOT_RESOLVED/, "no site was found at this address"],
 		[/CONNECTION_REFUSED/, "the server refused the connection"],
-		[/INTERNET_DISCONNECTED/, "this Mac is not connected to the internet"],
+		[
+			/INTERNET_DISCONNECTED/,
+			`this ${computer} is not connected to the internet`,
+		],
 		[/CERT|SSL/, "the site's certificate could not be trusted"],
 		[/TIMED_OUT/, "the server took too long to answer"],
 		[/CONNECTION|ADDRESS_UNREACHABLE/, "the connection to the server failed"],

@@ -1,10 +1,10 @@
-// Run with bun run test:browser on a Mac. Every page and file is a local fixture.
+// Run with bun run test:browser on a Mac or on Linux. Every page and file is a local fixture.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { app, BrowserWindow, dialog, nativeImage } from "electron";
+import { app, BrowserWindow, clipboard, dialog, nativeImage } from "electron";
 import {
 	desktopBrowser,
 	desktopBrowserAvailable,
@@ -13,6 +13,7 @@ import { machineImageData } from "@tedix/api-contract/schemas/machine-tool-calls
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { startDesktopBrowser } from "../src/desktop-browser";
 
+const linux = process.platform === "linux";
 const fixture = `<!doctype html><title>Fixture</title><style>
 body{margin:0;height:3000px;font:14px system-ui}body>*{position:absolute}
 .box{width:80px;height:40px;background:#cde}#menu{display:none}#shop:hover #menu{display:block}
@@ -135,6 +136,20 @@ async function test() {
 		assert.equal(await act("press", { key: "Shift+x" }), "Pressed Shift+x");
 		assert.equal(await js("document.querySelector('#name').value"), "X");
 		assert.equal(await logged(), "key Backspace|key Meta+a|key X");
+		if (linux) {
+			const field = { target: await target("Name"), text: "one two" };
+			assert.equal(await act("type", field), "Typed");
+			await act("press", { key: "Control+Backspace" });
+			assert.equal(await js("document.querySelector('#name').value"), "one ");
+			await act("press", { key: "Control+z" });
+			await act("press", { key: "Control+a" });
+			// Chromium cuts with this key here; the clipboard is the person's.
+			const copied = await clipboard.readText();
+			await act("press", { key: "Shift+Delete" });
+			assert.equal(await js("document.querySelector('#name').value"), "");
+			assert.equal(await clipboard.readText(), copied);
+			await logged();
+		}
 		for (const key of ["Meta+v", "Control+Shift+C", "Enter Enter", "Meta"])
 			assert.match(await act("press", { key }), /Refused/);
 		// A shortcut of the app itself stays out of a tedi's reach.
@@ -244,7 +259,9 @@ async function test() {
 		}
 		page.setZoomFactor(1);
 		window.hide();
-		assert(machineImageData(await act("screenshot")), "Also while hidden");
+		const hidden = await act("screenshot");
+		if (linux) assert.match(hidden, /not on screen/);
+		else assert(machineImageData(hidden), "Also while hidden");
 		window.showInactive();
 	}
 
@@ -311,6 +328,19 @@ async function test() {
 		for (const hidden of [true, false]) {
 			if (hidden) window.hide();
 			else window.showInactive();
+			if (hidden && linux) {
+				// Its page would get none of these, so the tedi must hear that.
+				for (const [action, input] of [
+					["press", { key: "a" }],
+					["hover", { text: "Products" }],
+					["drag", { target: await target("Card"), toText: "Done" }],
+				] as const)
+					assert.match(await act(action, input), /not on screen/, action);
+				assert.equal(await logged(), "");
+				const typed = { target: await target("Name"), text: "a" };
+				assert.equal(await act("type", typed), "Typed");
+				continue;
+			}
 			for (let load = 0; load < 4; load++) {
 				await page.loadURL(page.getURL());
 				await act("press", { target: await target("Name"), key: "a" });

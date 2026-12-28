@@ -1,4 +1,4 @@
-// Run with bun run test:browser on a Mac. Every page and video is a local fixture.
+// Run with bun run test:browser on a Mac or on Linux. Every page and video is a local fixture.
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -243,7 +243,7 @@ async function test() {
 			(item.click as () => void)();
 		}
 		const marked = async () =>
-			JSON.parse(await tabBar("data-tedix-person-browser")).tabs[0].recording;
+			JSON.parse(await tabBar("data-tedix-person-browser")).tabs[0]?.recording;
 		const added = async (before: string[]) => {
 			await waitFor(() => videos().length > before.length);
 			return join(
@@ -251,8 +251,21 @@ async function test() {
 				videos().find((name) => !before.includes(name))!,
 			);
 		};
+		// Without a place in the OS page the tab is hidden, and Linux draws no
+		// hidden window.
+		const linux = process.platform === "linux";
+		const dock = async (shown: boolean) => {
+			await os.webContents.executeJavaScript(`{
+				document.querySelector("#slot")?.remove();
+				const { selected } = JSON.parse(document.documentElement.getAttribute("data-tedix-person-browser"));
+				if (${shown}) document.body.insertAdjacentHTML("beforeend", '<div id="slot" data-tedix-person-browser-slot="' + selected + '" style="position:absolute;left:200px;top:40px;width:560px;height:480px"></div>');
+			}`);
+			await waitFor(() => window.isVisible() === shown);
+		};
+		// The page hears of a new tab a moment after it opens.
+		await waitFor(async () => (await marked()) === false);
+		if (linux) await dock(true);
 		await go("https://first.fixture.invalid/");
-		assert.equal(await marked(), false);
 		let before = videos();
 		await choose("Record this tab");
 		await waitFor(() => recordingShown(window));
@@ -296,6 +309,12 @@ async function test() {
 		[{ tab }] = await list();
 		before = videos();
 		window.hide();
+		if (linux) {
+			await dock(false);
+			const hidden = await call({ action: "start_recording", tab });
+			assert.match(hidden, /not on screen/);
+			await dock(true);
+		}
 		assert.match(await call({ action: "start_recording", tab }), /^Recording/);
 		await delay(600);
 		await click(window, "#stop");

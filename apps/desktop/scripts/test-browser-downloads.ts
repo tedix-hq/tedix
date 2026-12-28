@@ -1,4 +1,4 @@
-// Run with bun run test:browser on a Mac. Every page, file and Tedix reply is a local fixture.
+// Run with bun run test:browser on a Mac or on Linux. Every page, file and Tedix reply is a local fixture.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -40,7 +40,7 @@ async function test() {
 	app.setPath("downloads", folder);
 	// Chromium starts every download in a hidden file here, for a moment.
 	const saved = () =>
-		readdirSync(folder).filter((name) => !name.startsWith(".com.github."));
+		readdirSync(folder).filter((name) => !name.startsWith("."));
 	const temp = join(homedir(), "temp");
 	mkdirSync(temp);
 	app.setPath("temp", temp);
@@ -225,12 +225,13 @@ async function test() {
 		const path = join(folder, "report.pdf");
 		assert.equal(readFileSync(path, "utf8"), "%PDF-1.7 fixture");
 		assert.equal(statSync(path).mode & 0o111, 0, "It cannot be run");
-		assert.match(
-			execFileSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", path], {
-				encoding: "utf8",
-			}),
-			/;Tedix;/,
-		);
+		if (process.platform === "darwin")
+			assert.match(
+				execFileSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", path], {
+					encoding: "utf8",
+				}),
+				/;Tedix;/,
+			);
 		assert.deepEqual(waiting(), []);
 
 		await openChat("a", WORKSPACE);

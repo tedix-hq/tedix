@@ -104,6 +104,7 @@ export async function openBrowserWindow(
 		cursor: surface.cursor,
 		passkeys: surface.passkeys,
 		drawnWidth: () => surface.pageBounds().width,
+		drawn: surface.drawn,
 		onTransfer() {
 			render();
 			bringForward();

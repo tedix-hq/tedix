@@ -10,7 +10,8 @@ import type { MachineToolHandler } from "./machine-tool-handlers";
 
 const path = join(homedir(), browserSocketName);
 export function desktopBrowserAvailable() {
-	if (process.platform !== "darwin") return false;
+	if (process.platform !== "darwin" && process.platform !== "linux")
+		return false;
 	const stat = lstatSync(path, { throwIfNoEntry: false });
 	return (
 		stat?.isSocket() && stat.uid === process.getuid?.() && !(stat.mode & 0o077)
@@ -20,7 +21,7 @@ export function desktopBrowser(organization?: string): MachineToolHandler {
 	return async (request, context) => {
 		if (!desktopBrowserAvailable() || !context?.requestedBy)
 			throw Error(
-				"A Tedi and a running Tedix Desktop on this Mac are required",
+				`A Tedi and a running Tedix Desktop on this ${process.platform === "darwin" ? "Mac" : "computer"} are required`,
 			);
 		const call = BrowserCallSchema.parse({
 			organization,
