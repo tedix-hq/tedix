@@ -1,10 +1,8 @@
 /**
- * Build the production Worker as separate modules instead of one script.
- *
- * A new isolate parses every module it loads. As one 19 MB script, that took
- * most of a cold start, so the gateway's grant checks ran past their four
- * seconds after an API deploy. With `new_module_registry` the runtime parses a
- * module only when something imports it, so these groups keep the cold path small:
+ * Build the production Worker as separate modules; `split-worker-build.ts`
+ * says why. As one 19 MB script, parsing took most of a cold start, so the
+ * gateway's grant checks ran past their four seconds after an API deploy.
+ * These groups keep the cold path small:
  *
  * - `start`: what the entrypoint evaluates when an isolate starts.
  * - `grant`: what the gateway's grant check loads, and nothing else.
@@ -13,25 +11,18 @@
  * - `app`: everything else, split by exactly which entry points need it, so a
  *   request loads its own router's code and no other's.
  *
- * Each group is closed over its static imports, so none can pull in a later
- * one. Only `deploy:production` uses this build; local development, tests
- * and generated types keep `src/index.ts`.
- *
- * It deploys with the config written here, a copy of `wrangler.jsonc` that
- * uploads the built files. `wrangler deploy --no-bundle` alone uploads only the
- * entry file and still succeeds as a dry run.
+ * Each group is closed over its static imports, so none can pull in a later one.
  */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { builtinModules } from "node:module";
-import { join, relative } from "node:path";
-import { type ParseError, parse } from "jsonc-parser";
-import { type Plugin, rolldown } from "rolldown";
+import { join } from "node:path";
+import type { Plugin } from "rolldown";
+import {
+	buildSplitWorker,
+	writeSplitDeployConfig,
+} from "../../../scripts/split-worker-build";
 
 const appRoot = join(import.meta.dirname, "..");
 const repoRoot = join(appRoot, "../..");
 export const WORKER_BUILD_DIR = join(appRoot, "dist/worker");
-
-const DEPLOY_CONFIG = join(appRoot, "dist/wrangler.json");
 
 /**
  * Dynamic imports a cold request makes before its own router. The build fails
@@ -78,30 +69,6 @@ const COLD_CHUNKS = new Set([
  * no limit.
  */
 const SHARED_BY_ENTRIES = 60;
-
-const builtins = new Set(builtinModules);
-const REQUIRED_BUILTIN = "\0required-builtin:";
-
-/** Node built-ins come from the runtime; a CommonJS `require` gets the default export. */
-const runtimeModules: Plugin = {
-	name: "runtime-modules",
-	resolveId(id, _importer, { kind }) {
-		if (id.startsWith("cloudflare:")) return { id, external: true };
-		const name = id.replace(/^node:/, "");
-		if (!builtins.has(name)) return;
-		return kind === "require-call"
-			? `${REQUIRED_BUILTIN}${name}`
-			: { id: `node:${name}`, external: true };
-	},
-	load(id) {
-		if (!id.startsWith(REQUIRED_BUILTIN)) return;
-		const name = JSON.stringify(`node:${id.slice(REQUIRED_BUILTIN.length)}`);
-		return {
-			code: `import value from ${name}; export { value as default, value as "module.exports" };`,
-			moduleType: "js",
-		};
-	},
-};
 
 /**
  * A deferred object class must load inside a constructor, so its source uses a
@@ -161,26 +128,11 @@ export async function buildWorker(
 		return null;
 	};
 
-	const bundle = await rolldown({
-		cwd: appRoot,
-		input: { index: entry },
-		platform: "neutral",
-		// Many modules are imported both ways; that is not a fault here.
-		checks: { ineffectiveDynamicImport: false },
-		resolve: {
-			// `import` or `require` is added per call; listing one breaks the other.
-			conditionNames: ["workerd", "worker", "browser"],
-			mainFields: ["browser", "module", "main"],
-		},
-		transform: {
-			target: "es2024",
-			define: {
-				"process.env.NODE_ENV": '"production"',
-				"navigator.userAgent": '"Cloudflare-Workers"',
-			},
-		},
+	return buildSplitWorker({
+		appRoot,
+		entry,
+		outdir,
 		plugins: [
-			runtimeModules,
 			deferredObjectModules,
 			{
 				name: "cold-entries",
@@ -209,62 +161,21 @@ export async function buildWorker(
 				},
 			},
 		],
+		groups: [
+			{ name: "start", tags: ["$initial"], priority: 3 },
+			{
+				debugName: "cold",
+				name: (id, context) =>
+					coldGroup(
+						id,
+						(module) => context.getModuleInfo(module)?.importedIds ?? [],
+					),
+				priority: 2,
+			},
+			{ name: "shared", minShareCount: SHARED_BY_ENTRIES, priority: 1 },
+			{ name: "app", minShareCount: 2, entriesAware: true, priority: 0 },
+		],
 	});
-	rmSync(outdir, { recursive: true, force: true });
-	const { output } = await bundle.write({
-		dir: outdir,
-		format: "esm",
-		minify: true,
-		keepNames: true,
-		entryFileNames: "index.mjs",
-		chunkFileNames: "modules/[name]-[hash].mjs",
-		// Merged modules still run in import order, and only when imported.
-		strictExecutionOrder: true,
-		codeSplitting: {
-			groups: [
-				{ name: "start", tags: ["$initial"], priority: 3 },
-				{
-					debugName: "cold",
-					name: (id, context) =>
-						coldGroup(
-							id,
-							(module) => context.getModuleInfo(module)?.importedIds ?? [],
-						),
-					priority: 2,
-				},
-				{ name: "shared", minShareCount: SHARED_BY_ENTRIES, priority: 1 },
-				{ name: "app", minShareCount: 2, entriesAware: true, priority: 0 },
-			],
-		},
-	});
-	await bundle.close();
-	return output.filter((file) => file.type === "chunk");
 }
 
-/** `wrangler.jsonc` with its production environment pointed at the build. */
-function writeDeployConfig() {
-	const errors: ParseError[] = [];
-	const config = parse(
-		readFileSync(join(appRoot, "wrangler.jsonc"), "utf8"),
-		errors,
-		{ allowTrailingComma: true },
-	);
-	if (errors.length > 0 || !config?.env?.production)
-		throw new Error("wrangler.jsonc has no readable production environment");
-	Object.assign(config.env.production, {
-		main: "worker/index.mjs",
-		no_bundle: true,
-		minify: false,
-		rules: [{ type: "ESModule", globs: ["**/*.mjs"] }],
-	});
-	writeFileSync(DEPLOY_CONFIG, `${JSON.stringify(config, null, "\t")}\n`);
-}
-
-if (import.meta.main) {
-	const chunks = await buildWorker();
-	writeDeployConfig();
-	const bytes = chunks.reduce((sum, { code }) => sum + code.length, 0);
-	console.log(
-		`Built ${chunks.length} modules, ${(bytes / 1e6).toFixed(1)} MB, in ${relative(appRoot, WORKER_BUILD_DIR)}`,
-	);
-}
+if (import.meta.main) writeSplitDeployConfig(appRoot, await buildWorker());

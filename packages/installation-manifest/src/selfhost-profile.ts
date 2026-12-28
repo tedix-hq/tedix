@@ -544,12 +544,23 @@ export function buildSelfhostProfile(
 				`${id}: config keys ${unknown.join(", ")} have no rule in the self-host profile`,
 			);
 
+		// This flag refuses a `cloudflare:` module inside a bundle, and
+		// `cloudflare:email` is one here. It only speeds up starts, by loading a
+		// split build in parts; a self-host bundle is a single file.
+		const flags = (source.compatibility_flags as string[] | undefined) ?? [];
+		const compatibilityFlags = flags.filter(
+			(flag) => flag !== "new_module_registry",
+		);
+		if (compatibilityFlags.length < flags.length)
+			adjust(
+				"new_module_registry left out; it refuses the supplied cloudflare:email module",
+			);
+
 		return {
 			id,
 			name: self,
 			compatibilityDate: String(source.compatibility_date),
-			compatibilityFlags:
-				(source.compatibility_flags as string[] | undefined) ?? [],
+			compatibilityFlags,
 			bindings,
 			durableObjectClasses,
 			workflows,

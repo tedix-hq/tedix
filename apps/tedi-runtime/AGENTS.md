@@ -119,3 +119,14 @@ cancelling the wrong run. The native Pi fixture uses local storage and
 scripted model responses. `type-check:workers` checks its types.
 
 Never use bare `bun test` here; it ignores the Workers aliases.
+
+## The production build
+
+`deploy:production` builds separate modules (`scripts/build-worker.ts`, over the
+shared `scripts/split-worker-build.ts` that the API also uses). The
+`new_module_registry` flag then lets a new isolate parse only what it imports.
+Local development and tests bundle `src/index.ts` as one script, so they do not
+exercise this output. To check a change to the build, run
+`bun scripts/build-worker.ts`, then `bunx wrangler deploy --config
+dist/wrangler.json --env production --dry-run`, and start `dist/worker` with that
+flag: the flag also changes how imports resolve.

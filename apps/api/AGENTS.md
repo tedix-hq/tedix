@@ -72,7 +72,8 @@ catalog reads in `SCHEMA_UNAVAILABLE_TOLERANT_READ_PATHS` continue on a fresh
 connection.
 
 A new isolate also has to parse the Worker. `deploy:production` therefore builds
-separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
+separate modules (`scripts/build-worker.ts`, over the shared
+`scripts/split-worker-build.ts`), and the `new_module_registry` flag
 lets the runtime parse a module only when something imports it. What a grant
 check loads is its own group, `COLD_ENTRIES.grant`, and what other first requests
 load is `COLD_ENTRIES.request`. A module that either imports dynamically belongs

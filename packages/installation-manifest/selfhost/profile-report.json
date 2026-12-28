@@ -500,6 +500,10 @@
 			"change": "setting dev not carried over"
 		},
 		{
+			"app": "api",
+			"change": "new_module_registry left out; it refuses the supplied cloudflare:email module"
+		},
+		{
 			"app": "os",
 			"change": "var WORKSPACE_JURISDICTION emptied: workerd has no jurisdictions"
 		},
@@ -624,6 +628,10 @@
 			"change": "setting dev not carried over"
 		},
 		{
+			"app": "tedi-runtime",
+			"change": "new_module_registry left out; it refuses the supplied cloudflare:email module"
+		},
+		{
 			"app": "gateway-auth",
 			"change": "Hyperdrive CORE_HYPERDRIVE connects to the Postgres address the operator gives, without pooling or a query cache"
 		},
@@ -646,6 +654,10 @@
 		{
 			"app": "gateway-auth",
 			"change": "setting preview_urls not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "new_module_registry left out; it refuses the supplied cloudflare:email module"
 		},
 		{
 			"app": "mcp",
