@@ -24,6 +24,7 @@ import {
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
 import { runUnapprovedRulesInGraph } from "./production-reports-graph";
+import { runRuleMountPaths } from "./production-reports-rule-paths";
 import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
@@ -102,6 +103,7 @@ const RUNNERS: Record<
 	duplicate_indexes: runDuplicateIndexes,
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
+	rule_mount_paths: runRuleMountPaths,
 };
 
 export async function runProductionReport(

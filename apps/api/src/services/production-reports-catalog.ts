@@ -155,4 +155,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		postgresOnly: true,
 		writes: true,
 	},
+	rule_mount_paths: {
+		title: "Owner rules and identity profiles per mounted app",
+		description:
+			"For Work 1a9dc73c: per app slug, how many owner tool rules and provider identity profiles that are not revoked go through the app, how many of those the API no longer accepts because an app, tool or connection on their path changed since review, and whether the app still stores a connection label. An app that is not listed has none. Also totals, with the rows whose path could not be read (`withoutPath`). Read-only; returns app slugs and counts only.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 10_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });
