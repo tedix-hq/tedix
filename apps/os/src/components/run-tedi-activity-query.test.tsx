@@ -13,12 +13,49 @@ vi.mock("@/lib/os-query-options", () => ({
 		},
 	},
 }));
-import { LinkedTediActivity } from "./run-tedi-activity";
+import {
+	LinkedTediActivity,
+	LinkedTediActivityDetails,
+} from "./run-tedi-activity";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 describe("linked task access", () => {
+	it("reveals a later failure without hiding the server limit", () => {
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		try {
+			act(() =>
+				root.render(
+					<LinkedTediActivityDetails
+						activity={{
+							status: "available",
+							activitySource: "linked_tedi_run",
+							actions: Array.from({ length: 51 }, (_, index) => ({
+								id: String(index),
+								kind:
+									index === 50
+										? ("tool.failed" as const)
+										: ("tool.started" as const),
+								createdAt: "2026-01-01",
+							})),
+							finalResult: { status: "unavailable" },
+							truncated: true,
+						}}
+					/>,
+				),
+			);
+			expect(host.querySelectorAll("li")).toHaveLength(50);
+			act(() => host.querySelector("button")!.click());
+			expect(host.textContent).toContain("Tool · Failed");
+			expect(host.textContent).toContain("Earlier activity");
+			act(() => host.querySelector("button")!.click());
+			expect(host.querySelectorAll("li")).toHaveLength(50);
+		} finally {
+			act(() => root.unmount());
+		}
+	});
 	it("withholds cached activity and result when a refetch is denied", async () => {
 		let deny = false;
 		read.mockImplementation(async () => {

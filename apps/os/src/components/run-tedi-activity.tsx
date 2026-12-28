@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Button } from "@/components/kumo/button";
 import { LoadingArea } from "@/components/loading-area";
 import { useQuery } from "@tanstack/react-query";
 import type { SkillWorkflowStepTediActivitySchema } from "@tedix/api-contract/schemas/skill-move-schemas";
@@ -77,11 +79,14 @@ export function LinkedTediActivity({
 	return <LinkedTediActivityDetails activity={activity.data} />;
 }
 
+const ACTION_PREVIEW = 50;
+
 export function LinkedTediActivityDetails({
 	activity,
 }: {
 	activity: Activity;
 }) {
+	const [expanded, setExpanded] = useState(false);
 	if (activity.status === "redacted")
 		return (
 			<Text as="p" tone="secondary">
@@ -113,7 +118,10 @@ export function LinkedTediActivityDetails({
 			)}
 			{activity.actions.length > 0 ? (
 				<ul className="m-0 grid gap-2 pl-5">
-					{activity.actions.slice(0, 50).map((action) => (
+					{(expanded
+						? activity.actions
+						: activity.actions.slice(0, ACTION_PREVIEW)
+					).map((action) => (
 						<li key={action.id}>
 							{action.kind.startsWith("tool.")
 								? activityToolLabel(action.toolName)
@@ -127,9 +135,23 @@ export function LinkedTediActivityDetails({
 					No tool or delegation events were recorded in the available activity.
 				</Text>
 			)}
-			{(activity.truncated || activity.actions.length > 50) && (
+			{activity.actions.length > ACTION_PREVIEW && (
+				<Button
+					variant="ghost"
+					size="sm"
+					type="button"
+					className="justify-self-start"
+					aria-expanded={expanded}
+					onClick={() => setExpanded(!expanded)}
+				>
+					{expanded
+						? "Show fewer events"
+						: `Show all ${activity.actions.length} available events`}
+				</Button>
+			)}
+			{activity.truncated && (
 				<Text as="p" tone="secondary">
-					Only part of the assistant activity is shown.
+					Earlier activity may be missing from this task.
 				</Text>
 			)}
 			<Text as="h4" role="label" weight="medium">
