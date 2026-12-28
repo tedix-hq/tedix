@@ -405,16 +405,6 @@ export const controlPlaneContract = oc
 			)
 			.output(z.object({ data: z.array(WorkspaceTemplateSetSchema) })),
 
-		getWorkspaceTemplateSet: oc
-			.route({
-				method: "GET",
-				path: "/workspace-templates/{id}",
-				summary: "Get workspace template set",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(z.object({ id: z.string() }))
-			.output(WorkspaceTemplateSetSchema),
-
 		createWorkspaceTemplateSet: oc
 			.route({
 				method: "POST",

@@ -1016,106 +1016,11 @@ describe("turn attention", () => {
 			status: "ineligible",
 			reason: "urgent",
 		});
-		const applied = await f.target.retriageQuestions({ apply: true });
-		expect(applied.items).toContainEqual({
-			requestId,
-			kind: "needs_you",
-			need: null,
-			expired: false,
-		});
 		expect(f.send).not.toHaveBeenCalled();
 		expect(await f.questionState(requestId)).toEqual({
 			status: "open",
 			responses: 0,
 		});
-	});
-
-	it("re-triages open questions: updates expire, asks get a one-line need", async () => {
-		const f = await fixture();
-		// Misfiled as asks when captured; the turn itself says nothing is needed.
-		const update = await f.question(withAsk(0.9), {
-			prompt:
-				"Pushed to main; the deploy is running. Nothing else to do until the check finishes.",
-		});
-		const ask = await f.question(withAsk(0.9));
-		const answered = await f.question();
-		await f.answer(answered, "Done");
-		f.env.AI_GATEWAY_ACCOUNT_ID = "test-account";
-		f.clef.mockImplementation(async (model) =>
-			model.includes("/clef")
-				? clefAnswers({ asks_user: 0.9 })
-				: { response: '"**Decide** whether to ship the migration now."' },
-		);
-		const preview = await f.target.retriageQuestions({});
-		expect(preview).toMatchObject({
-			scanned: 2,
-			updates: 1,
-			needsYou: 1,
-			expired: 0,
-		});
-		expect(
-			await f.row("SELECT count(*)::int AS n FROM work_interaction_attention"),
-		).toEqual({ n: 0 });
-
-		const applied = await f.target.retriageQuestions({ apply: true });
-		expect(applied.items).toContainEqual({
-			requestId: ask,
-			kind: "needs_you",
-			need: "Decide whether to ship the migration now.",
-			expired: false,
-		});
-		expect(
-			await f.rows(
-				"SELECT id, status, version FROM work_interactions ORDER BY id",
-			),
-		).toEqual(
-			[
-				{ id: update, status: "expired", version: 2 },
-				{ id: ask, status: "open", version: 1 },
-				{ id: answered, status: "resolved", version: 2 },
-			].sort((a, b) => a.id.localeCompare(b.id)),
-		);
-	});
-
-	it("counts a failed expiration as unavailable and continues retriage", async () => {
-		const f = await fixture();
-		const prompt =
-			"Pushed to main; the deploy is running. Nothing else to do until the check finishes.";
-		const update = await f.question(withAsk(0.9), { prompt });
-		// Fill the first batch so the older update is processed after the failure.
-		for (let minute = 1; minute <= 4; minute++)
-			await f.question(withAsk(0.9), { prompt, createdAt: at(minute) });
-		const failed = await f.question(withAsk(0.9), {
-			prompt,
-			createdAt: "2026-08-22T00:00:00.000Z",
-		});
-		await f.engine.exec(`
-			CREATE FUNCTION fail_one_expiration() RETURNS trigger LANGUAGE plpgsql AS $$
-			BEGIN
-				RAISE EXCEPTION 'forced expiration failure';
-			END $$;
-			CREATE TRIGGER fail_one_expiration
-			BEFORE UPDATE OF status ON work_interactions
-			FOR EACH ROW
-			WHEN (NEW.status = 'expired' AND OLD.id = '${failed}')
-			EXECUTE FUNCTION fail_one_expiration();
-		`);
-
-		const result = await f.target.retriageQuestions({ apply: true });
-		expect(result).toMatchObject({
-			unavailable: 1,
-			expired: 5,
-		});
-		expect(
-			await f.row("SELECT status FROM work_interactions WHERE id = $1", [
-				failed,
-			]),
-		).toEqual({ status: "open" });
-		expect(
-			await f.row("SELECT status FROM work_interactions WHERE id = $1", [
-				update,
-			]),
-		).toEqual({ status: "expired" });
 	});
 });
 

@@ -11,7 +11,7 @@
  * - Org ID resolution helpers (getOrganizationIdForApp, getOrganizationIdsForApps)
  */
 
-import { and, desc, eq, getColumns, max, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { type NewWidgetEvent } from "../schema/analytics";
 import { chunkForBoundParams } from "../utils/batch";
@@ -107,21 +107,6 @@ export async function trackEmbeddedAttentionOutcome(
 	});
 }
 
-export async function trackEmbeddedAttentionOutcomes(
-	db: DbClient,
-	events: NewWidgetEvent[],
-): Promise<void> {
-	const [first, ...rest] = chunkForBoundParams(
-		events,
-		WIDGET_EVENT_INSERT_CHUNK_SIZE,
-	).map((chunk) =>
-		db.insert(widgetEvents).values(chunk).onConflictDoNothing({
-			target: widgetEvents.id,
-		}),
-	);
-	if (first) await db.batch([first, ...rest]);
-}
-
 export type EmbeddedProviderActivityRow = {
 	id: string;
 	installationId: string;
@@ -194,66 +179,6 @@ export async function listEmbeddedProviderActivity(
 		)
 		.orderBy(desc(widgetEvents.createdAt))
 		.limit(input.limit);
-}
-
-export type EmbeddedAttentionReview = {
-	attentionRef: string;
-	reviewedAt: string;
-};
-
-/**
- * Returns only this signed installation/tenant/actor's latest review for each
- * current opaque attention reference. The current refs come from a freshly
- * validated provider brief; absence is intentionally not interpreted here.
- */
-export async function listEmbeddedAttentionReviews(
-	db: DbClient,
-	input: {
-		organizationId: string;
-		appId: string;
-		installationId: string;
-		tediId: string;
-		hostOrganizationId: string;
-		hostUserId: string;
-		origin: string;
-		attentionRefs: string[];
-	},
-): Promise<EmbeddedAttentionReview[]> {
-	if (input.attentionRefs.length === 0) return [];
-	const attentionRefs = [...new Set(input.attentionRefs)].slice(0, 2);
-	// One row per reference: a global row cap before deduplication let one
-	// often-reviewed reference crowd out the other's latest review.
-	const rows = await db
-		.select({
-			attentionRef: widgetEvents.widgetKey,
-			reviewedAt: max(widgetEvents.createdAt),
-		})
-		.from(widgetEvents)
-		.where(
-			and(
-				eq(widgetEvents.organizationId, input.organizationId),
-				eq(widgetEvents.appId, input.appId),
-				eq(widgetEvents.eventType, "attention_review"),
-				anyIds(widgetEvents.widgetKey, attentionRefs),
-				sql`${jsonRead(widgetEvents.metadata, ["installationId"])} = ${input.installationId}`,
-				sql`${jsonRead(widgetEvents.metadata, ["tediId"])} = ${input.tediId}`,
-				sql`${jsonRead(widgetEvents.metadata, ["hostOrganizationId"])} = ${input.hostOrganizationId}`,
-				sql`${jsonRead(widgetEvents.metadata, ["hostUserId"])} = ${input.hostUserId}`,
-				sql`${jsonRead(widgetEvents.metadata, ["origin"])} = ${input.origin}`,
-			),
-		)
-		.groupBy(widgetEvents.widgetKey);
-
-	return rows
-		.filter(
-			(row): row is EmbeddedAttentionReview =>
-				Boolean(row.attentionRef) && Boolean(row.reviewedAt),
-		)
-		.sort(
-			(left, right) =>
-				right.reviewedAt.localeCompare(left.reviewedAt) ||
-				left.attentionRef.localeCompare(right.attentionRef),
-		);
 }
 
 // =============================================================================

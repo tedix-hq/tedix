@@ -1,9 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import {
-	listEmbeddedAttentionReviews,
-	listEmbeddedProviderActivity,
-} from "./analytics";
+import { listEmbeddedProviderActivity } from "./analytics";
 import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 
@@ -71,72 +68,6 @@ describe("analytics query boundary", () => {
 				limit: 1,
 			}),
 		).resolves.toMatchObject([{ id: "session-current" }]);
-	});
-
-	it("returns the latest review for each reference within the signed tenant and actor scope", async () => {
-		const { db, engine } = await fixture();
-		const busy = "attn_0123456789abcdef0123456789abcdef";
-		const quiet = "attn_fedcba9876543210fedcba9876543210";
-		const actor = {
-			installationId: "installation-1",
-			tediId: "tedi-1",
-			hostOrganizationId: "tenant-1",
-			hostUserId: "person",
-			origin: "https://one.example",
-		};
-		const insert = (...params: string[]) =>
-			engine.query(
-				`
-			INSERT INTO widget_events (
-				id, organization_id, app_id, session_id, event_type, widget_key, metadata, created_at
-			) VALUES ($1, $2, 'app-1', 'session', 'attention_review', $3, $4::jsonb, $5)
-		`,
-				params,
-			);
-		const metadata = JSON.stringify(actor);
-		await insert(
-			"quiet-review",
-			"org-1",
-			quiet,
-			metadata,
-			"2026-08-31T03:00:00.000Z",
-		);
-		// A busy reference used to fill the global row limit before the quiet one was seen.
-		for (let n = 0; n < 21; n++) {
-			await insert(
-				`busy-${n}`,
-				"org-1",
-				busy,
-				metadata,
-				`2026-08-31T04:${String(n).padStart(2, "0")}:00.000Z`,
-			);
-		}
-		await insert(
-			"other-org",
-			"org-2",
-			quiet,
-			metadata,
-			"2026-08-31T05:00:00.000Z",
-		);
-		await insert(
-			"other-actor",
-			"org-1",
-			quiet,
-			JSON.stringify({ ...actor, hostUserId: "someone-else" }),
-			"2026-08-31T06:00:00.000Z",
-		);
-
-		await expect(
-			listEmbeddedAttentionReviews(db, {
-				organizationId: "org-1",
-				appId: "app-1",
-				...actor,
-				attentionRefs: [busy, quiet],
-			}),
-		).resolves.toEqual([
-			{ attentionRef: busy, reviewedAt: "2026-08-31T04:20:00.000Z" },
-			{ attentionRef: quiet, reviewedAt: "2026-08-31T03:00:00.000Z" },
-		]);
 	});
 
 	it("keeps audit counts and recent activity tenant-scoped even with matching app and actor", async () => {

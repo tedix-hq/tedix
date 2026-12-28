@@ -1,8 +1,6 @@
 import {
-	listEmbeddedAttentionReviews,
 	listEmbeddedProviderActivity,
 	trackEmbeddedAttentionOutcome,
-	trackEmbeddedAttentionOutcomes,
 } from "@tedix/db/queries/analytics";
 import { resolveActiveProviderInstallationForOutcome } from "@tedix/db/queries/provider-installations";
 import { requireOrgId } from "../org-scope";
@@ -166,79 +164,3 @@ function normalizeD1Timestamp(value: string): string | null {
 	const parsed = Date.parse(candidate);
 	return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }
-
-export const correlateEmbeddedAttentionFollowUpsProcedure =
-	analyticsOs.correlateEmbeddedAttentionFollowUps
-		.use(withServiceAuth)
-		.handler(async ({ input, context }) => {
-			const organizationId = context.headers.get("X-Tedix-Org-Id");
-			const tediId = context.headers.get("X-Tedix-Tedi-Id");
-			if (!organizationId || !tediId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Embedded Tedi authority headers are required",
-				);
-			}
-			const installation = await resolveActiveProviderInstallationForOutcome(
-				context.db,
-				{
-					installationId: input.installationId,
-					providerAppId: input.providerAppId,
-					customerOrganizationId: organizationId,
-					primaryTediId: tediId,
-					externalTenantId: input.hostOrganizationId,
-					allowedOrigin: input.origin,
-				},
-			);
-			if (!installation) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Embedded attention authority does not match an active installation",
-				);
-			}
-
-			const reviews = await listEmbeddedAttentionReviews(context.db, {
-				organizationId,
-				appId: installation.providerAppId,
-				installationId: installation.id,
-				tediId,
-				hostOrganizationId: input.hostOrganizationId,
-				hostUserId: input.hostUserId,
-				origin: input.origin,
-				attentionRefs: [...new Set(input.attentionRefs)],
-			});
-			const items = reviews.flatMap((review) => {
-				const reviewedAt = normalizeD1Timestamp(review.reviewedAt);
-				return reviewedAt
-					? [
-							{
-								attentionRef: review.attentionRef,
-								state: "still_open" as const,
-								reviewedAt,
-							},
-						]
-					: [];
-			});
-			await trackEmbeddedAttentionOutcomes(
-				context.db,
-				items.map((item) => ({
-					id: crypto.randomUUID(),
-					organizationId,
-					appId: installation.providerAppId,
-					sessionId: input.sessionId,
-					eventType: "attention_still_open",
-					widgetKey: item.attentionRef,
-					displayMode: "inline",
-					metadata: {
-						installationId: installation.id,
-						tediId,
-						hostOrganizationId: input.hostOrganizationId,
-						hostUserId: input.hostUserId,
-						origin: input.origin,
-						reviewedAt: item.reviewedAt,
-						sourceGeneratedAt: input.sourceGeneratedAt,
-					},
-				})),
-			);
-			return { items };
-		});

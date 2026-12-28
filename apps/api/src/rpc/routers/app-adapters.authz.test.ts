@@ -91,14 +91,7 @@ describe("app-adapters authorization-plane composition", () => {
 			const client = createRouterClient(appAdaptersContractRouter, {
 				context: apiKeyContext({ db, scopes: ["apps:read", "apps:write"] }),
 			});
-			const methods = [
-				"get",
-				"update",
-				"delete",
-				"enable",
-				"disable",
-				"setPriority",
-			] as const;
+			const methods = ["get", "update", "delete", "enable", "disable"] as const;
 			for (const method of methods) {
 				for (const adapterId of [adapter.id, "unknown-adapter"]) {
 					await expect(

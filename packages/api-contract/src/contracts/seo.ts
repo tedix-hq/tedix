@@ -425,41 +425,6 @@ export const seoContract = oc
 			),
 
 		/**
-		 * Aggregate read: GSC verification + last sitemap submission +
-		 * indexed page count proxy.
-		 * POST /seo/get-status
-		 */
-		getStatus: oc
-			.route({
-				method: "GET",
-				path: "/get-status",
-				summary: "Get search-discovery status",
-				description:
-					"Aggregate status: GSC verification, last sitemap submission, and an indexed-page-count proxy from a 28-day search analytics query.",
-				mcp: {
-					hidden: true,
-					retired: true,
-					tool: "get_seo_status",
-					scope: "mcp:apps.read",
-				},
-			})
-			.input(AppIdInputSchema)
-			.output(
-				z.object({
-					verified: z.boolean(),
-					propertyUrl: z.string().nullable(),
-					lastSubmittedSitemap: z
-						.object({
-							path: z.string(),
-							lastSubmitted: z.string().nullable(),
-						})
-						.nullable(),
-					indexedPageCount: z.number().nullable(),
-					seoConfig: SeoConfigSchema,
-				}),
-			),
-
-		/**
 		 * Programmatically register the service account as Owner of a Google
 		 * Search Console property. Calls Google's siteVerification/v1/token to
 		 * issue a META or DNS_TXT token, persists it to

@@ -152,25 +152,6 @@ export const BrowserExtractJsonInputSchema =
 			.describe("Optional JSON schema-style response format."),
 	});
 
-export const BrowserCrawlStartInputSchema = z.object({
-	url: BrowserUrlSchema.describe("Absolute http(s) seed URL."),
-	engine: BrowserEngineSchema,
-	limit: z
-		.number()
-		.int()
-		.min(1)
-		.max(1000)
-		.optional()
-		.describe("Maximum pages to crawl."),
-	maxDepth: z.number().int().min(0).max(10).optional(),
-	formats: z
-		.array(z.enum(["markdown", "html", "json"]))
-		.min(1)
-		.max(3)
-		.optional()
-		.describe("Requested output formats for the crawl job."),
-});
-
 export const BrowserTimingSchema = z.object({
 	totalMs: z.number().int().nonnegative(),
 	browserMsUsed: z
@@ -264,17 +245,6 @@ export const BrowserExtractJsonOutputSchema = z.object({
 			"Extracted value, or a text preview when response.truncated is true.",
 		),
 	response: BrowserTextResponseSchema,
-	timing: BrowserTimingSchema,
-	source: z.literal("cloudflare-browser-run-quick-action"),
-});
-
-export const BrowserCrawlStartOutputSchema = z.object({
-	ok: z.literal(true),
-	url: z.string(),
-	...BrowserExecutionOutputShape,
-	crawlJobId: z.string().optional(),
-	result: z.unknown(),
-	note: z.string(),
 	timing: BrowserTimingSchema,
 	source: z.literal("cloudflare-browser-run-quick-action"),
 });

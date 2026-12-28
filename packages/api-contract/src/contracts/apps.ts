@@ -23,8 +23,6 @@ import {
 	AppGatewayMembershipsOutputSchema,
 	AppIntegrationsOutputSchema,
 	AppScopeManifestOutputSchema,
-	RefreshAppBrandingInputSchema,
-	RefreshAppBrandingOutputSchema,
 } from "../schemas/app-operational-metadata";
 import {
 	ProvisionAppInputSchema,
@@ -436,22 +434,6 @@ export const appsContract = oc
 			})
 			.input(AppWithToolsByIdInputSchema)
 			.output(AppWithToolsSchema),
-
-		/**
-		 * Refresh app branding by scraping homepage
-		 * POST /apps/{appId}/refresh-branding
-		 */
-		refreshBranding: oc
-			.route({
-				method: "POST",
-				path: "/{appId}/refresh-branding",
-
-				summary: "Refresh app branding",
-				description: "Scrape homepage branding and update app metadata",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
-			})
-			.input(RefreshAppBrandingInputSchema)
-			.output(RefreshAppBrandingOutputSchema),
 
 		/**
 		 * Generate scope manifest for an app's MCP server

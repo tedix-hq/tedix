@@ -1,7 +1,4 @@
 import * as z from "zod";
-import { AppSchema } from "./app";
-import { AppBrandingSchema } from "./app-content-config";
-import { AppIdParamSchema } from "./common";
 
 const GatewaySummarySchema = z.object({
 	id: z.uuid(),
@@ -25,18 +22,6 @@ export const AppGatewayMembershipsOutputSchema = z.object({
 		"Null until this organization provisions a unified gateway.",
 	),
 	memberships: z.array(z.object({ appId: z.uuid(), enabled: z.boolean() })),
-});
-
-export const RefreshAppBrandingInputSchema = AppIdParamSchema.extend({
-	url: z.url().optional(),
-	proxy: z.enum(["basic", "stealth", "auto"]).optional(),
-});
-
-export const RefreshAppBrandingOutputSchema = z.object({
-	success: z.literal(true),
-	app: AppSchema,
-	branding: AppBrandingSchema.nullable(),
-	brandingExtractedAt: z.string().datetime().nullable(),
 });
 
 export const AppScopeManifestOutputSchema = z.object({

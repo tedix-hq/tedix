@@ -48,7 +48,6 @@ import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
 	policyUserId,
 	readPolicyState,
-	retriageQuestions,
 	triage,
 } from "./agent-turn-attention";
 import {
@@ -365,7 +364,6 @@ export const agentTurnTriageContractRouter = os.router({
 	backfillLessonTriggers,
 	recordLessonIncident,
 	importSessionDecisions: importSessionDecisionsProcedure,
-	retriageQuestions,
 	triage,
 	labelReply,
 	chooseTool,

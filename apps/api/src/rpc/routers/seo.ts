@@ -33,7 +33,7 @@ import {
 	registerGoogleProperty,
 	verifyGoogle,
 } from "./seo-search-console-properties";
-import { configure, getStatus } from "./seo-search-console-settings";
+import { configure } from "./seo-search-console-settings";
 
 export const seoContractRouter = seoOs.router({
 	researchKeywords,
@@ -47,6 +47,5 @@ export const seoContractRouter = seoOs.router({
 	verifyGoogle,
 	registerGoogleProperty,
 	deleteGoogleProperty,
-	getStatus,
 	configure,
 });

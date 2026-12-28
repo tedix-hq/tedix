@@ -36,7 +36,6 @@ import {
 } from "./control-plane-policy-packs";
 import {
 	listWorkspaceTemplateSetsProcedure,
-	getWorkspaceTemplateSetProcedure,
 	createWorkspaceTemplateSetProcedure,
 	listWorkspaceTemplateSetRevisionsProcedure,
 	publishWorkspaceTemplateSetRevisionProcedure,
@@ -238,7 +237,6 @@ export const controlPlaneContractRouter = controlPlaneOs.router({
 	rollbackPolicyPackRevision: rollbackPolicyPackRevisionProcedure,
 	deletePolicyPack: deletePolicyPackProcedure,
 	listWorkspaceTemplateSets: listWorkspaceTemplateSetsProcedure,
-	getWorkspaceTemplateSet: getWorkspaceTemplateSetProcedure,
 	createWorkspaceTemplateSet: createWorkspaceTemplateSetProcedure,
 	listWorkspaceTemplateSetRevisions: listWorkspaceTemplateSetRevisionsProcedure,
 	publishWorkspaceTemplateSetRevision:

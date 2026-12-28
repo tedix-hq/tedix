@@ -11,21 +11,16 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import {
 	type AgentTurnAttention,
-	type AgentTurnAttentionKind,
 	type TriageResult,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
-import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
 import { setWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
-import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { runDistillModel } from "../../services/lesson-distiller";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
-import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
-import { verifiedActiveWorkActor } from "./work-items-principal";
 
 import {
 	cleanNeed,
@@ -118,13 +113,10 @@ export async function decideAgentTurnAttention(
 	env: BaseContext["env"],
 	params: { prompt: string; metadata: unknown },
 	defaults: AgentTurnDefaults,
-	options: { rejudge?: boolean } = {},
 ): Promise<AgentTurnAttention | null> {
 	const asks = saysNothingNeeded(params.prompt, defaults)
 		? 0
-		: ((options.rejudge
-				? null
-				: recordedAskProbability(params.metadata, defaults)) ??
+		: (recordedAskProbability(params.metadata, defaults) ??
 			(await judgeAsk(env, params.prompt, defaults)));
 	if (asks === null) return null;
 	const kind = attentionKindOf(asks, defaults);
@@ -355,111 +347,3 @@ export const triage = readOs.triage.handler(async ({ input, context }) => {
 		latencyMs: result.latencyMs,
 	};
 });
-
-const retriageOs = os.use(withAuth).use(
-	withAuthorization(
-		{
-			handlerOwnedUserAuthorization:
-				"A person re-triages only the open questions addressed to them: the handler requires the verified active user and lists by that target, never from input",
-		},
-		"mcp:messaging.write",
-	),
-);
-
-const RETRIAGE_CONCURRENCY = 5;
-
-/**
- * Re-judge the caller's open captured questions with the attention question.
- * With `apply`, the verdict is stored and updates are expired: the lifecycle's
- * non-destructive close (an answer would speak for the user, and cancel is a
- * destructive action).
- */
-export const retriageQuestions = retriageOs.retriageQuestions.handler(
-	async ({ input, context }) => {
-		const orgId = requireOrgId(context);
-		const actor = await verifiedActiveWorkActor(context, orgId);
-		if (actor.type !== "user")
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Re-triaging questions requires a person's identity",
-			);
-		const defaults = await getAgentTurnDefaults(context.db);
-		const page = await listWorkInteractionInbox(context.db, {
-			orgId,
-			states: ["open"],
-			kinds: ["question"],
-			targetType: "user",
-			targetId: actor.id,
-			limit: input.limit,
-			observedAt: new Date().toISOString(),
-		});
-		const rows = page.data
-			.map((row) => row.request)
-			.filter((request) => isCapturedQuestion(request));
-		const items: Array<{
-			requestId: string;
-			kind: AgentTurnAttentionKind | null;
-			need: string | null;
-			expired: boolean;
-		}> = [];
-		for (let start = 0; start < rows.length; start += RETRIAGE_CONCURRENCY) {
-			const batch = rows.slice(start, start + RETRIAGE_CONCURRENCY);
-			const results = await Promise.allSettled(
-				batch.map(async (request) => {
-					const attention =
-						protectedQuestionAttention(request) ??
-						(await decideAgentTurnAttention(
-							organizationModelEnv(context.env, context.db, orgId, {
-								billWorkersAiSurface: "agent-turn-need",
-							}),
-							request,
-							defaults,
-							{ rejudge: true },
-						));
-					let expired = false;
-					if (attention && input.apply) {
-						await setWorkInteractionAttention(context.db, {
-							orgId,
-							interactionId: request.id,
-							...attention,
-						});
-						if (attention.kind === "fyi")
-							expired =
-								(await expireWorkInteraction(context.db, {
-									orgId,
-									interactionId: request.id,
-									expectedVersion: request.version,
-									now: new Date().toISOString(),
-								})) !== null;
-					}
-					return {
-						requestId: request.id,
-						kind: attention?.kind ?? null,
-						need: attention?.need ?? null,
-						expired,
-					};
-				}),
-			);
-			for (const [index, result] of results.entries()) {
-				items.push(
-					result.status === "fulfilled"
-						? result.value
-						: {
-								requestId: batch[index]!.id,
-								kind: null,
-								need: null,
-								expired: false,
-							},
-				);
-			}
-		}
-		return {
-			scanned: items.length,
-			needsYou: items.filter((item) => item.kind === "needs_you").length,
-			updates: items.filter((item) => item.kind === "fyi").length,
-			unavailable: items.filter((item) => item.kind === null).length,
-			expired: items.filter((item) => item.expired).length,
-			items,
-		};
-	},
-);

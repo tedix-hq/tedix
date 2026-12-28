@@ -296,52 +296,6 @@ describe("embedded attention", () => {
 		).rejects.toThrow(/does not match an active installation/);
 		expect(mocks.trackEmbeddedAttentionOutcome).not.toHaveBeenCalled();
 	});
-
-	it("marks a current ref with this signed actor's prior review as still open", async () => {
-		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue({
-			id: INSTALLATION_ID,
-			providerAppId: APP_ID,
-		});
-		mocks.listEmbeddedAttentionReviews.mockResolvedValue([
-			{
-				attentionRef,
-				reviewedAt: "2026-08-31 03:18:37",
-			},
-		]);
-		await expect(
-			createClient(embeddedContext()).correlateEmbeddedAttentionFollowUps({
-				...actor,
-				sourceGeneratedAt: "2026-08-31T04:00:00.000Z",
-				attentionRefs: [attentionRef],
-			}),
-		).resolves.toEqual({
-			items: [
-				{
-					attentionRef,
-					state: "still_open",
-					reviewedAt: "2026-08-31T03:18:37.000Z",
-				},
-			],
-		});
-		expect(mocks.listEmbeddedAttentionReviews).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				organizationId: ORG_ID,
-				installationId: INSTALLATION_ID,
-				hostOrganizationId: actor.hostOrganizationId,
-				hostUserId: actor.hostUserId,
-			}),
-		);
-		expect(mocks.trackEmbeddedAttentionOutcomes).toHaveBeenCalledWith(
-			expect.anything(),
-			[
-				expect.objectContaining({
-					eventType: "attention_still_open",
-					widgetKey: attentionRef,
-				}),
-			],
-		);
-	});
 });
 
 describe("tedi observability snapshot", () => {

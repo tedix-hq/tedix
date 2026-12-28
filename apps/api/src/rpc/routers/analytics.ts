@@ -33,7 +33,6 @@ import {
 	getTraceActivityProcedure,
 } from "./analytics-activity";
 import {
-	correlateEmbeddedAttentionFollowUpsProcedure,
 	getEmbeddedProviderActivityProcedure,
 	trackEmbeddedAttentionOutcomeProcedure,
 } from "./analytics-embedded";
@@ -385,8 +384,6 @@ export const analyticsContractRouter = analyticsOs.router({
 	trackWidgetLifecycle: trackWidgetLifecycleProcedure,
 	trackWidgetEvents: trackWidgetEventsProcedure,
 	trackEmbeddedAttentionOutcome: trackEmbeddedAttentionOutcomeProcedure,
-	correlateEmbeddedAttentionFollowUps:
-		correlateEmbeddedAttentionFollowUpsProcedure,
 });
 
 /**

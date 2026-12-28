@@ -93,16 +93,6 @@ export const UpdateAppAdapterInputSchema = z.object({
 });
 export type UpdateAppAdapterInput = z.infer<typeof UpdateAppAdapterInputSchema>;
 
-/**
- * Set priority input schema
- */
-export const SetAdapterPriorityInputSchema = z.object({
-	priority: z.number().int().min(0).max(1000),
-});
-export type SetAdapterPriorityInput = z.infer<
-	typeof SetAdapterPriorityInputSchema
->;
-
 export const AppConfigValidationIssueSchema = z.object({
 	path: z.string(),
 	message: z.string(),
@@ -271,28 +261,6 @@ export const appAdaptersContract = oc
 				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
-			.output(AppAdapterSchema),
-
-		/**
-		 * RPC-only convenience action. Public REST callers PATCH `priority` on the
-		 * canonical adapter resource instead of using a verb path.
-		 */
-		setPriority: oc
-			.route({
-				method: "POST",
-				path: "/{adapterId}/priority",
-
-				summary: "Set adapter priority",
-				description:
-					"Update adapter priority for fallback chain ordering (higher = preferred)",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
-			})
-			.input(
-				AppIdParamSchema.extend({
-					...AdapterIdParamSchema.shape,
-					...SetAdapterPriorityInputSchema.shape,
-				}),
-			)
 			.output(AppAdapterSchema),
 
 		/**

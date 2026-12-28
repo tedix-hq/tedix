@@ -89,11 +89,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		audience: "service",
 		hidden: true,
 	},
-	"analytics/correlateEmbeddedAttentionFollowUps": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
 	"appAdapters/list": { scope: "mcp:apps.read" },
 	"appAdapters/get": { hidden: true, retired: true, scope: "mcp:apps.read" },
 	"appAdapters/create": { scope: "mcp:apps.write" },
@@ -116,11 +111,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		hidden: true,
 		retired: true,
 		scope: "mcp:apps.admin",
-	},
-	"appAdapters/setPriority": {
-		hidden: true,
-		retired: true,
-		scope: "mcp:apps.write",
 	},
 	"appAdapters/preflight": {
 		hidden: true,
@@ -182,11 +172,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"apps/getBySlugsWithTools": { scope: "mcp:apps.read" },
 	"apps/getPolicyMountMetadata": { scope: "mcp:apps.read" },
 	"apps/getByIdWithTools": { scope: "mcp:apps.read" },
-	"apps/refreshBranding": {
-		hidden: true,
-		retired: true,
-		scope: "mcp:apps.write",
-	},
 	"apps/getScopeManifest": { scope: "mcp:apps.read" },
 	"apps/getByIdOrSlug": { scope: "mcp:apps.read" },
 	"apps/updateByIdOrSlug": { scope: "mcp:apps.write" },
@@ -340,11 +325,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"browser/extractLinks": { scope: "mcp:content.write" },
 	"browser/scrapeElements": { scope: "mcp:content.write" },
 	"browser/extractJson": { scope: "mcp:content.write" },
-	"browser/startCrawl": {
-		hidden: true,
-		retired: true,
-		scope: "mcp:content.write",
-	},
 	"capabilities/create": { tool: "create_capability", kind: "write" },
 	"capabilities/update": { tool: "update_capability", kind: "write" },
 	"capabilities/archive": { tool: "archive_capability", kind: "destructive" },
@@ -565,11 +545,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"controlPlane/rollbackPolicyPackRevision": { audience: "platform" },
 	"controlPlane/deletePolicyPack": { audience: "platform" },
 	"controlPlane/listWorkspaceTemplateSets": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
-	"controlPlane/getWorkspaceTemplateSet": {
 		hidden: true,
 		retired: true,
 		audience: "platform",
@@ -3407,12 +3382,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"seo/listSitemaps": { hidden: true, retired: true, scope: "mcp:apps.read" },
 	"seo/submitSitemap": { hidden: true, retired: true, scope: "mcp:apps.write" },
 	"seo/verifyGoogle": { scope: "mcp:apps.write" },
-	"seo/getStatus": {
-		hidden: true,
-		retired: true,
-		tool: "get_seo_status",
-		scope: "mcp:apps.read",
-	},
 	"seo/registerGoogleProperty": { scope: "mcp:apps.write" },
 	"seo/deleteGoogleProperty": {
 		hidden: true,
@@ -3455,12 +3424,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "propose_agent_reply_draft",
 		kind: "write",
 		endpointScope: "mcp:messaging.write",
-	},
-	"agentTurnTriage/retriageQuestions": {
-		hidden: true,
-		retired: true,
-		tool: "retriage_agent_turn_questions",
-		kind: "write",
 	},
 	"agentTurnTriage/getReplyDraftAcceptance": {
 		tool: "get_agent_reply_draft_acceptance",

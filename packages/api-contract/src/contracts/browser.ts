@@ -10,8 +10,6 @@ import { baseErrors } from "../errors";
 import {
 	BrowserCapturePageInputSchema,
 	BrowserCapturePageOutputSchema,
-	BrowserCrawlStartInputSchema,
-	BrowserCrawlStartOutputSchema,
 	BrowserExtractContentInputSchema,
 	BrowserExtractContentOutputSchema,
 	BrowserExtractJsonInputSchema,
@@ -99,16 +97,4 @@ export const browserContract = oc
 			})
 			.input(BrowserExtractJsonInputSchema)
 			.output(BrowserExtractJsonOutputSchema),
-
-		startCrawl: oc
-			.route({
-				method: "POST",
-				path: "/start-crawl",
-				summary: "Start a Browser Run crawl job",
-				description:
-					"Start an asynchronous Cloudflare Browser Run crawl job from a public http(s) seed URL.",
-				mcp: { hidden: true, retired: true, scope: "mcp:content.write" },
-			})
-			.input(BrowserCrawlStartInputSchema)
-			.output(BrowserCrawlStartOutputSchema),
 	});

@@ -463,44 +463,6 @@ export const extractJson = authed.extractJson
 		};
 	});
 
-export const startCrawl = authed.startCrawl
-	.use(AUTHZ.toolsRead)
-	.handler(async ({ context, input }) => {
-		assertPublicHttpUrl(input.url);
-		const startedAt = Date.now();
-		const result = await callJsonQuickAction(
-			context,
-			"crawl",
-			{
-				url: input.url,
-				...(input.limit ? { limit: input.limit } : {}),
-				...(input.maxDepth !== undefined ? { maxDepth: input.maxDepth } : {}),
-				...(input.formats ? { formats: input.formats } : {}),
-			},
-			input.engine,
-		);
-		const resultObject =
-			result && typeof result === "object"
-				? (result as Record<string, unknown>)
-				: null;
-		const resultId = resultObject?.id;
-		return {
-			ok: true as const,
-			url: input.url,
-			...browserRunExecution("crawl", input.engine),
-			crawlJobId:
-				typeof result === "string"
-					? result
-					: typeof resultId === "string"
-						? resultId
-						: undefined,
-			result,
-			note: "Browser Run crawl is asynchronous; this tool starts the job. Polling crawl results needs the account REST endpoint and is intentionally not exposed without an account-scoped API token.",
-			timing: { totalMs: Date.now() - startedAt },
-			source: "cloudflare-browser-run-quick-action" as const,
-		};
-	});
-
 export const browserContractRouter = browserOs.router({
 	capturePage,
 	extractMarkdown,
@@ -508,5 +470,4 @@ export const browserContractRouter = browserOs.router({
 	extractLinks: extractLinksProcedure,
 	scrapeElements,
 	extractJson,
-	startCrawl,
 });

@@ -572,42 +572,4 @@ export const analyticsContract = oc
 				}),
 			)
 			.output(z.object({ success: z.literal(true) })),
-
-		/** Correlate a fresh source brief with this actor's prior reviews. */
-		correlateEmbeddedAttentionFollowUps: oc
-			.route({
-				method: "POST",
-				path: "/embedded-attention-follow-ups",
-
-				summary: "Correlate current embedded attention with prior reviews",
-				description:
-					"Internal runtime-only endpoint. Returns only reviewed recommendations that a fresh provider brief proves are still open.",
-				mcp: { retired: true, audience: "service", hidden: true },
-			})
-			.input(
-				z.object({
-					installationId: z.uuid(),
-					providerAppId: z.uuid(),
-					hostOrganizationId: z.string().trim().min(1).max(200),
-					hostUserId: z.string().trim().min(1).max(200),
-					origin: z.url().max(500),
-					sessionId: z.string().min(1).max(256),
-					sourceGeneratedAt: z.string().datetime(),
-					attentionRefs: z
-						.array(z.string().regex(/^attn_[a-f0-9]{32}$/))
-						.min(1)
-						.max(2),
-				}),
-			)
-			.output(
-				z.object({
-					items: z.array(
-						z.object({
-							attentionRef: z.string().regex(/^attn_[a-f0-9]{32}$/),
-							state: z.literal("still_open"),
-							reviewedAt: z.string().datetime(),
-						}),
-					),
-				}),
-			),
 	});

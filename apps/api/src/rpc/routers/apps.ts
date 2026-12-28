@@ -48,7 +48,6 @@ import { getApp, listApps, listComposerCommands } from "./apps-read";
 import {
 	getAppBySlugProcedure,
 	isSlugAvailableProcedure,
-	refreshBrandingProcedure,
 } from "./apps-slug-branding";
 import {
 	deleteAppProcedure,
@@ -175,7 +174,6 @@ export const appsContractRouter = appsOs.router({
 	update: updateAppProcedure,
 	delete: deleteAppProcedure,
 	isSlugAvailable: skipOutputValidation(isSlugAvailableProcedure),
-	refreshBranding: refreshBrandingProcedure,
 	getIntegrations: skipOutputValidation(getIntegrationsProcedure),
 	getScopeManifest: skipOutputValidation(getScopeManifestProcedure),
 	// Config versioning

@@ -36,19 +36,6 @@ export const listWorkspaceTemplateSetsProcedure =
 			return { data: sets };
 		});
 
-export const getWorkspaceTemplateSetProcedure = authedOs.getWorkspaceTemplateSet
-	.use(AUTHZ.settingsRead)
-	.handler(async ({ input, context }) => {
-		requireOrgId(context);
-		const set = await getWorkspaceTemplateSetById(context.db, input.id);
-		assertReadableControlPlaneRecord(
-			context,
-			set,
-			"Workspace template set not found",
-		);
-		return set;
-	});
-
 export const createWorkspaceTemplateSetProcedure =
 	authedOs.createWorkspaceTemplateSet
 		.use(AUTHZ.settingsWrite)

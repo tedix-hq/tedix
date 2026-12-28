@@ -34,10 +34,8 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
 	getOrganizationIdForApp,
 	getOrganizationIdsForApps,
-	listEmbeddedAttentionReviews,
 	listEmbeddedProviderActivity,
 	trackEmbeddedAttentionOutcome,
-	trackEmbeddedAttentionOutcomes,
 	trackWidgetEvent,
 	trackWidgetEvents,
 } from "./analytics";
@@ -413,7 +411,7 @@ describe("analytics core store on Postgres", () => {
 		).toMatchObject([{ id: "tedi", slug: "tedi" }]);
 	});
 
-	it("rolls back bulk writes on a later conflict and accepts replay alongside new events", async () => {
+	it("rolls back bulk writes on a later conflict", async () => {
 		const events: NewWidgetEvent[] = Array.from({ length: 25 }, (_, index) => ({
 			id: `bulk-${index}`,
 			organizationId: "org",
@@ -435,20 +433,14 @@ describe("analytics core store on Postgres", () => {
 				first,
 			]),
 		).rejects.toThrow();
-		const newEvents = events.map((event) => ({
-			...event,
-			id: `new-${event.id}`,
-		}));
-		await trackEmbeddedAttentionOutcomes(db, [first, ...newEvents]);
-
 		const table = widgetEvents;
 		const rows = await db.select({ id: table.id }).from(table);
 		expect(rows.map(({ id }) => id).sort()).toEqual(
-			[...events, ...newEvents].map(({ id }) => id).sort(),
+			events.map(({ id }) => id).sort(),
 		);
 	});
 
-	it("filters embedded activity by provider, host user and normalized time and fences review identities", async () => {
+	it("filters embedded activity by provider, host user and normalized time", async () => {
 		const metadata = {
 			installationId: "installation",
 			tediId: "tedi",
@@ -515,16 +507,5 @@ describe("analytics core store on Postgres", () => {
 				installationId: "other-installation",
 			}),
 		).toEqual([]);
-		expect(
-			await listEmbeddedAttentionReviews(db, {
-				organizationId: "org",
-				appId: "app",
-				...metadata,
-				attentionRefs: ["quiet", "busy"],
-			}),
-		).toEqual([
-			{ attentionRef: "quiet", reviewedAt: "2026-09-01T14:00:00+02:00" },
-			{ attentionRef: "busy", reviewedAt: "2026-09-01T12:02:00.000Z" },
-		]);
 	});
 });

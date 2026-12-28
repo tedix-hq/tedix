@@ -148,27 +148,3 @@ export async function toggleAdapterEnabled(
 		})
 		.where(eq(appAdapters.id, adapterId));
 }
-
-/**
- * Update adapter priority
- * Higher priority adapters are queried first in the fallback chain
- *
- * @param db - Database client
- * @param adapterId - Adapter ID
- * @param priority - New priority value
- */
-export async function updateAdapterPriority(
-	db: DbClient,
-	adapterId: string,
-	priority: number,
-): Promise<void> {
-	const now = new Date().toISOString();
-
-	await db
-		.update(appAdapters)
-		.set({
-			priority,
-			updatedAt: now,
-		})
-		.where(eq(appAdapters.id, adapterId));
-}

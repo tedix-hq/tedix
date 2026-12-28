@@ -3,7 +3,6 @@ import {
 	deleteAdapter,
 	getAdapterByIdForApp,
 	toggleAdapterEnabled,
-	updateAdapterPriority,
 } from "@tedix/db/queries/adapters";
 import { listBindingsForApp } from "@tedix/db/queries/app-adapter-secret-bindings/reads";
 import { requireAppForOrg } from "../app-scope";
@@ -109,35 +108,6 @@ export const disableAppAdapter = manageAppAdaptersOs.disable
 			throw createError(
 				ErrorCodes.INTERNAL_SERVER_ERROR,
 				"Failed to disable adapter",
-			);
-		}
-
-		return toAdapterDetails(updatedAdapter);
-	});
-
-export const setAppAdapterPriority = manageAppAdaptersOs.setPriority
-	.use(withOrg)
-	.handler(async ({ input, context }) => {
-		const { db } = context;
-		const { appId, adapterId, priority } = input;
-
-		const orgId = context.organizationId;
-		await requireAppForOrg(db, orgId, appId);
-
-		const adapter = await requireAdapterForApp(db, appId, adapterId);
-
-		await updateAdapterPriority(db, adapterId, priority);
-
-		console.log(
-			`[Priority] Set adapter priority to ${priority}: ${adapter.name} (${adapterId})`,
-		);
-
-		const updatedAdapter = await getAdapterByIdForApp(db, adapterId, appId);
-
-		if (!updatedAdapter) {
-			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"Failed to update adapter priority",
 			);
 		}
 
