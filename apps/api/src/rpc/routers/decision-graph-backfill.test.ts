@@ -13,7 +13,7 @@ it("restricts preview to admins, enforces page/tenant bounds and never writes", 
 		.insert(organizations)
 		.values({ id: orgId, name: "Harbor", slug: "harbor" });
 	await engine.query(
-		`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('river',$1,'person-river','person-river','river@example.test','member')`,
+		`INSERT INTO organization_members(id,organization_id,user_id,email,role) VALUES ('river',$1,'person-river','river@example.test','member')`,
 		[orgId],
 	);
 	await engine.query(

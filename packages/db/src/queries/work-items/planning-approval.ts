@@ -1,3 +1,4 @@
+import { isMember } from "../member-subject";
 import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import {
 	workApprovalDecisions,
@@ -59,7 +60,7 @@ export function ownerWorkDelegation(
 		WHERE delegation_org.id=${item.orgId}
 		AND COALESCE(${jsonRead(sql`delegation_org.metadata`, ["defaultApprovalMode"])}, ${WORK_DELEGATION_DEFAULTS.approvalMode})='auto'
 		AND COALESCE(${item.accountableOwnerType}, 'user')='user'
-		AND (delegation_owner.user_id=${item.accountableOwnerId} OR delegation_owner.descope_user_id=${item.accountableOwnerId})
+		AND ${isMember(sql`delegation_owner.user_id`, item.accountableOwnerId)}
 		AND delegation_owner.status='active' AND delegation_owner.kind='human'
 	) OR (${item.accountableOwnerType}='user' AND EXISTS (
 		SELECT 1 FROM work_events delegation
@@ -152,11 +153,12 @@ const autoModeApproverId = sql<string>`(
 	SELECT member.user_id FROM organization_members member
 	WHERE member.organization_id=${workItems.orgId} AND member.status='active'
 	AND member.kind='human' AND member.role IN ('owner','admin') AND member.user_id IS NOT NULL
-	ORDER BY CASE WHEN (
-		SELECT pack.published_by FROM policy_packs pack
+	ORDER BY CASE WHEN ${isMember(
+		sql`member.user_id`,
+		sql`(SELECT pack.published_by FROM policy_packs pack
 		WHERE pack.organization_id=${workItems.orgId} AND pack.status='active'
-		ORDER BY pack.version DESC LIMIT 1
-	) IN (member.user_id, member.descope_user_id) THEN 0 WHEN member.role='owner' THEN 1 ELSE 2 END,
+		ORDER BY pack.version DESC LIMIT 1)`,
+	)} THEN 0 WHEN member.role='owner' THEN 1 ELSE 2 END,
 	member.user_id LIMIT 1
 )`;
 

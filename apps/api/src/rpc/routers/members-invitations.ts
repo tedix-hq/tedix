@@ -266,7 +266,7 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 				email: invitation.email,
 				name: name ?? null,
 			});
-			const member = await acceptInvite(db, memberId, descopeUserId, user.id, {
+			const member = await acceptInvite(db, memberId, user.id, {
 				name,
 				avatarUrl,
 			});

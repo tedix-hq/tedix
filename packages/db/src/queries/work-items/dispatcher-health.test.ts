@@ -44,7 +44,7 @@ it("pages active organizations across empty alarm pages, clears old alerts, and 
 		VALUES ('gone','z-old','Gone','completed','${T0}','revision-1');
 	`);
 	await engine.exec(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('old-owner','z-old','owner','owner','owner@example.com','owner','active')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('old-owner','z-old','owner','owner@example.com','owner','active')",
 	);
 	await engine.query(
 		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('old','z-old','gone','coordination','S','P','user','owner','user','owner',$1,$2)",
@@ -131,7 +131,7 @@ const seedBase = `
 		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp-old','busy','P','p','active',1,'{}','2026-01-01T00:00:00.000Z');
 		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp','busy','P','p','active',2,'{"kernelRequestCoordinator":{"enabled":true}}','2026-01-01T00:00:00.000Z');
 		INSERT INTO users(id,email) VALUES('owner','owner@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m1','busy','owner','owner','owner@example.com','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m1','busy','owner','owner@example.com','owner','active');
 	INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision)
 	VALUES
 		('ready','busy','Ready','accepted','external_agent','codex','ready','${T0}','revision-1'),
@@ -402,7 +402,7 @@ describe("dispatcher health queries", () => {
 		const { db, engine } = await fixture();
 		await engine.exec(`
 			INSERT INTO organizations(id,name,slug) VALUES('plain','Plain','plain');
-			INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','plain','owner','owner','owner@example.com','owner','active');
+			INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m2','plain','owner','owner@example.com','owner','active');
 			INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,created_at,admission_spec_revision)
 				VALUES('plain-ready','plain','Ready','accepted','external_agent','codex','${T0}','revision-1');
 		`);

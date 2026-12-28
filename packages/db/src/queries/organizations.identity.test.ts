@@ -191,7 +191,7 @@ describe("retireOrganization", () => {
 			{ ...site, id: "app-bystander", organizationId: "org-bystander" },
 		]);
 		const member = {
-			descopeUserId: "U1",
+			userId: "U1",
 			email: "u1@example.test",
 			status: "active",
 		} as const;
@@ -312,7 +312,7 @@ describe("getPersonalOrganization", () => {
 		const member = (id: string, organizationId: string, user: string) => ({
 			id,
 			organizationId,
-			descopeUserId: user,
+			userId: user,
 			email: `${user}@example.test`,
 			name: "Member display name",
 			createdAt: RETIRED_AT,

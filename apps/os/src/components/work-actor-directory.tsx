@@ -49,7 +49,8 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				name: member.name || member.email,
 				image: member.avatarUrl,
 			};
-			rows.set(`user:${member.descopeUserId}`, memberProfile);
+			if (member.descopeUserId)
+				rows.set(`user:${member.descopeUserId}`, memberProfile);
 			if (member.userId) rows.set(`user:${member.userId}`, memberProfile);
 		}
 		if (profile.data)

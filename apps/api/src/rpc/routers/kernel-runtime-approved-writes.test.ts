@@ -1,4 +1,6 @@
 import * as pgTables from "@tedix/db/schema-pg/core";
+import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { env } from "cloudflare:workers";
 import type { BaseContext } from "../orpc";
@@ -38,6 +40,17 @@ vi.mock("./kernel/llm", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./kernel/llm")>()),
 	configuredKernelPlanningModel: async () => null,
 }));
+
+/** The membership was read for this organization and sign-in subject. */
+function expectMemberLookup(
+	findMember: ReturnType<typeof vi.fn>,
+	subject: string,
+) {
+	const { where } = findMember.mock.lastCall![0];
+	expect(where.organizationId).toBe(ORG_ID);
+	const person = where.RAW({ userId: sql.identifier("user_id") });
+	expect(new PgDialect().sqlToQuery(person).params).toContain(subject);
+}
 
 describe("home approved-write layer (v1)", () => {
 	afterEach(() => {
@@ -289,9 +302,7 @@ describe("home approved-write layer (v1)", () => {
 					}),
 				),
 			).resolves.toBe("succeeded");
-			expect(findMember).toHaveBeenCalledWith({
-				where: { organizationId: ORG_ID, descopeUserId: "initiator-sub" },
-			});
+			expectMemberLookup(findMember, "initiator-sub");
 			expect(executor).toHaveBeenCalledOnce();
 			expect(executor).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -428,9 +439,7 @@ describe("home approved-write layer (v1)", () => {
 			await expect(
 				settleHomeToolWriteApproval(context, await approvedWrite(db)),
 			).resolves.toBe("closed");
-			expect(findMember).toHaveBeenCalledWith({
-				where: { organizationId: ORG_ID, descopeUserId: "owner-sub" },
-			});
+			expectMemberLookup(findMember, "owner-sub");
 			expect(executor).not.toHaveBeenCalled();
 		});
 	});

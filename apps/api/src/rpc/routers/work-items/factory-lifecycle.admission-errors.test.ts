@@ -686,7 +686,7 @@ describe("grantLaneAttempt", () => {
 			[JSON.stringify(metadata)],
 		);
 		await core.engine.exec(
-			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership', 'org-1', 'owner', 'owner-subject', 'owner@example.test', 'owner', 'active')",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('membership', 'org-1', 'owner', 'owner@example.test', 'owner', 'active')",
 		);
 		const db = core.db;
 		mocks.access.mockResolvedValue({

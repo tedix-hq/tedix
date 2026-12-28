@@ -25,8 +25,8 @@ const seededRows = `INSERT INTO organizations(id,name,slug) VALUES ('org-one','O
 	 INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
 	 VALUES ('worker','org-one','Worker','worker','active','organization',null),
 	 ('personal','org-one','Personal','personal','active','personal','human');
-	 INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-	 VALUES ('member','org-one','human','provider-human','human@example.test','active');
+	 INSERT INTO organization_members(id,organization_id,user_id,email,status)
+	 VALUES ('member','org-one','human','human@example.test','active');
 	 INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id)
 	 VALUES ('test-spec','work','org-one','Commitment','${after}','${after}','accepted','tedi','worker');`;
 

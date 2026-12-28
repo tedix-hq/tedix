@@ -17,7 +17,7 @@ import {
 
 const seed = (visibility: "private" | "org") => `
   INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ('workspace', 'org', 'Planning', '${visibility}', 'owner', 'user', 'owner', '2026-01-01', '2026-01-01');
-  INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('member', 'org', 'owner', 'owner@example.test', 'Robin', 'owner', 'active');
+  INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES ('member', 'org', 'owner', 'owner@example.test', 'Robin', 'owner', 'active');
   INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES
    ('team', 'org', 'Research helper', 'research', 'active', 'organization', NULL),
    ('personal', 'org', 'Personal helper', 'personal', 'active', 'personal', 'owner'),
@@ -122,7 +122,7 @@ describe("tedi workspace principals", () => {
 	it("reuses a role only until a workspace, link or member change", async () => {
 		const f = await fixture("org");
 		await f.exec(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('m2', 'org', 'guest', 'guest@example.test', 'Sam', 'member', 'active')",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES ('m2', 'org', 'guest', 'guest@example.test', 'Sam', 'member', 'active')",
 		);
 		const session = () => readWorkspaceSessionRole(f.db, "workspace", "guest");
 		const listedRole = async () =>
@@ -166,7 +166,7 @@ describe("tedi workspace principals", () => {
 		expect(await listedRole()).toBe("use");
 		expect(await session()).toBe("use");
 		await f.exec(
-			"UPDATE organization_members SET status = 'deactivated' WHERE descope_user_id = 'guest'",
+			"UPDATE organization_members SET status = 'deactivated' WHERE user_id = 'guest'",
 		);
 		expect(await listedRole()).toBeNull();
 		expect(await session()).toBeNull();

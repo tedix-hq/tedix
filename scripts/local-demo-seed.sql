@@ -28,13 +28,12 @@ INSERT INTO users (
 ON CONFLICT DO NOTHING;
 
 INSERT INTO organization_members (
-	id, organization_id, user_id, descope_user_id, email, name, role,
+	id, organization_id, user_id, email, name, role,
 	status, invite_accepted_at, created_at, updated_at
 ) VALUES (
 	'00000000-0000-4000-8000-000000000003',
 	'00000000-0000-4000-8000-000000000001',
 	'00000000-0000-4000-8000-000000000002',
-	'local-demo-owner',
 	'owner@localhost.invalid',
 	'Local Owner',
 	'owner',

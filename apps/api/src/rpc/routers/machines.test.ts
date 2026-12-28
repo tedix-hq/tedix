@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { dispatchApprovedHomeMachineWrite } from "../../services/home-machine-write";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
@@ -79,12 +80,13 @@ async function fixture() {
 		(await core.engine.query(sql, params)).rows;
 	await core.engine
 		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m1','${ORG}','owner-subject','owner','owner@example.test','owner','active'),
-			('m2','${ORG}','member-subject','member','member@example.test','member','active'),
-			('m3','${ORG}','second-subject','second','second@example.test','member','active'),
-			('m4','${OTHER_ORG}','outsider-subject','outsider','outsider@example.test','owner','active'),
-			('m5','${ORG}','admin-subject','admin','admin@example.test','admin','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m1','${ORG}','owner','owner@example.test','owner','active'),
+			('m2','${ORG}','member','member@example.test','member','active'),
+			('m3','${ORG}','second','second@example.test','member','active'),
+			('m4','${OTHER_ORG}','outsider','outsider@example.test','owner','active'),
+			('m5','${ORG}','admin','admin@example.test','admin','active');
+		${signInIdentities({ owner: "owner-subject", member: "member-subject", second: "second-subject", outsider: "outsider-subject", admin: "admin-subject" })}
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
 			('tedi-1','${ORG}','Lead','lead','active','standard'),
 			('tedi-2','${ORG}','Other','other','active','standard');

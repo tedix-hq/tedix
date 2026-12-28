@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { anyIds } from "../../core-store/pg-sql";
 import {
@@ -127,7 +128,7 @@ export async function readWorkspaceWorkReach(
 			.where(
 				and(
 					eq(organizationMembers.organizationId, organizationId),
-					eq(organizationMembers.descopeUserId, userId),
+					isMemberSubject(organizationMembers.userId, userId),
 				),
 			)
 			.limit(1),

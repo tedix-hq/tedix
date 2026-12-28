@@ -120,7 +120,7 @@ async function fixture() {
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one'), ('org-two', 'Two', 'two')",
 	);
 	await execute(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
 	);
 	await execute(
 		"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES ('key-one', 'org-one', 'Test key', 'hash-one', 'test')",

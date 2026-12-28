@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	organizationMembers,
 	organizations,
@@ -5,7 +6,7 @@ import {
 } from "@tedix/db/schema-pg/core";
 import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { createRouterClient } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
@@ -45,7 +46,6 @@ async function fixture(role = "owner") {
 		{
 			id: agent,
 			organizationId: org,
-			descopeUserId: "juniper-provider",
 			userId: "juniper",
 			email: "juniper@example.test",
 			role: "member",
@@ -54,7 +54,6 @@ async function fixture(role = "owner") {
 		{
 			id: person,
 			organizationId: org,
-			descopeUserId: "river-provider",
 			userId: "river",
 			email: "river@example.test",
 			name: "River",
@@ -65,13 +64,21 @@ async function fixture(role = "owner") {
 		{
 			id: tediMember,
 			organizationId: org,
-			descopeUserId: "cmo-provider",
+			userId: "cmo-provider",
 			email: "cmo@fictional.example",
 			name: "CMO",
 			role: "member",
 			status: "active",
 		},
 	]);
+	await db.run(
+		sql.raw(
+			signInIdentities({
+				juniper: "juniper-provider",
+				river: "river-provider",
+			}),
+		),
+	);
 	await db.insert(tedis).values({
 		runtimeProfileId: "fixture-runtime",
 		id: tediId,
@@ -408,12 +415,12 @@ describe("browser agent suspension", () => {
 			id: "other-human",
 			organizationId: org,
 			userId: "maple",
-			descopeUserId: "maple-provider",
 			email: "maple@example.test",
 			kind: "human",
 			status: "active",
 			role: "member",
 		});
+		await db.run(sql.raw(signInIdentities({ maple: "maple-provider" })));
 		await client.setMemberIdentity({
 			...browserInput,
 			identity: { ...browserInput.identity, representedUserId: "maple" },
@@ -474,7 +481,7 @@ it("counts all matching members when paginating past the default limit", async (
 	const bulk = Array.from({ length: 147 }, (_, index) => ({
 		id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
 		organizationId: org,
-		descopeUserId: `bulk-provider-${index}`,
+		userId: `bulk-${index}`,
 		email: `bulk-${index}@fictional.example`,
 		role: "member" as const,
 		status: "active" as const,

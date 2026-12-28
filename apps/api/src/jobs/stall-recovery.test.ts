@@ -20,7 +20,7 @@ async function fixture({ configured = true } = {}) {
 	const { db, engine } = await migratedCoreFixture();
 	await seedCoreOrganizations(db, "fictional-orchard", "fictional-forest");
 	await engine.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('river','fictional-orchard','River','river','active'),('moss','fictional-forest','Moss','moss','active');
- INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('ada','fictional-orchard','ada','ada','ada@example.test','member');
+ INSERT INTO organization_members(id,organization_id,user_id,email,role) VALUES ('ada','fictional-orchard','ada','ada@example.test','member');
  INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES ('orchard','fictional-orchard','ORCHARD','Orchard growth','river','${createdAt}'),('forest','fictional-forest','FOREST','Forest growth','moss','${createdAt}');`);
 	if (configured)
 		await engine.exec(

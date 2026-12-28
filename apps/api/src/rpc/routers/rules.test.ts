@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	learningInteractionEvents,
 	memoryDomains,
@@ -30,10 +31,11 @@ async function fixture() {
 	await seedCoreOrganizations(sqlite.db, "org-1", "org-2");
 
 	await sqlite.engine
-		.exec(`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
- ('m1','org-1','owner-sub','owner','owner@example.test','owner','active','human'),
- ('m2','org-1','member-sub','member','member@example.test','member','active','human'),
- ('m3','org-2','foreign-sub','foreign','foreign@example.test','owner','active','human');`);
+		.exec(`INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES
+ ('m1','org-1','owner','owner@example.test','owner','active','human'),
+ ('m2','org-1','member','member@example.test','member','active','human'),
+ ('m3','org-2','foreign','foreign@example.test','owner','active','human');
+		${signInIdentities({ owner: "owner-sub", member: "member-sub", foreign: "foreign-sub" })}`);
 	const db = sqlite.db;
 	const context = (
 		sub = "owner-sub",

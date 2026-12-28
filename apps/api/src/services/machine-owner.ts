@@ -18,6 +18,11 @@ export async function machineOwner(deps: Deps, orgId: string, machine: string) {
 		orgId,
 		owner.slice(5),
 	);
-	if (member?.status === "active" && member.kind === "human" && member.userId)
+	if (
+		member?.status === "active" &&
+		member.kind === "human" &&
+		member.userId &&
+		member.descopeUserId
+	)
 		return { id: member.userId, subject: member.descopeUserId };
 }

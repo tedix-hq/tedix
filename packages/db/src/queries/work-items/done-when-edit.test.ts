@@ -114,8 +114,8 @@ it("an epic keeps its own comments, oldest first", async () => {
 	const { db, engine } = await fixture();
 	await engine.exec(`
 		INSERT INTO users(id,email) VALUES ('u','u@example.test');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ('m','org','u','u-sub','u@example.test','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+		VALUES ('m','org','u','u@example.test','owner','active');
 		INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
 		VALUES ('c','org','Epic','x','investigating','user','u','2026-11-29T00:00:00.000Z','2026-11-29T00:00:00.000Z');
 	`);

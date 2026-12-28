@@ -36,10 +36,10 @@ async function seed() {
 	const { db, engine } = await migratedCoreFixture();
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Willowbrook','willowbrook');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
-			('m1','org','d-owner','u-owner','owner@example.com','owner','active','human'),
-			('m2','org','d-admin','u-admin','admin@example.com','admin','active','human'),
-			('m3','org','d-pat','u-pat','pat@example.com','member','active','human');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES
+			('m1','org','u-owner','owner@example.com','owner','active','human'),
+			('m2','org','u-admin','admin@example.com','admin','active','human'),
+			('m3','org','u-pat','pat@example.com','member','active','human');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('p-old','org','OLD','Oldest','2026-01-01T00:00:00.000Z');
 		INSERT INTO billing_credit_notices(organization_id,period_start,threshold,reached_at)
 			VALUES('org','2026-11-01T00:00:00.000Z',80,'2026-11-19T11:00:00.000Z');

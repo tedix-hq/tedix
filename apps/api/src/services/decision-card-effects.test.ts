@@ -79,7 +79,7 @@ async function fixture(
 		);
 	await insertWork(work, org, "Acme contract");
 	await engine.query(
-		"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('membership',$1,'person','subject','person@acme.test','owner','active')",
+		"INSERT INTO organization_members (id,organization_id,user_id,email,role,status) VALUES ('membership',$1,'person','person@acme.test','owner','active')",
 		[org],
 	);
 	const context = {

@@ -1,4 +1,5 @@
 /** Read Work interaction requests. */
+import { isMemberSubject } from "../member-subject";
 import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
@@ -89,11 +90,11 @@ export async function readWorkChatQuestion(
 					.where(
 						and(
 							eq(member.organizationId, input.orgId),
-							eq(member.descopeUserId, input.privateSubject),
+							isMemberSubject(member.userId, input.privateSubject),
 							eq(member.status, "active"),
 							or(
 								eq(interactions.targetId, member.userId),
-								eq(interactions.targetId, member.descopeUserId),
+								eq(interactions.targetId, input.privateSubject),
 							),
 						),
 					),

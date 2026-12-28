@@ -47,7 +47,7 @@ async function seed(
 	await db.insert(organizationMembers).values({
 		id: `member-${input.id}`,
 		organizationId: input.id,
-		descopeUserId: "U-launcher",
+		userId: "U-launcher",
 		email: "member@example.com",
 		role: "member",
 		status: input.status ?? "active",

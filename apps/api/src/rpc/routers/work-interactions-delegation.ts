@@ -101,7 +101,8 @@ export async function workspaceWorkInbox(
 		}) ||
 		member?.status !== "active" ||
 		member.kind !== "human" ||
-		!member.userId
+		!member.userId ||
+		!member.descopeUserId
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,

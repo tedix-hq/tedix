@@ -1,3 +1,4 @@
+import { signInIdentities } from "../../test/sign-in-identity";
 import { insertFixtureProfile } from "../../test/runtime-profile-fixture";
 import {
 	prepareProviderExecutionAdmission,
@@ -109,11 +110,11 @@ async function setup() {
 		id: "member",
 		organizationId: org,
 		userId: user,
-		descopeUserId: "human",
 		email: "human@example.test",
 		role: "owner",
 		status: "active",
 	});
+	await db.run(sql.raw(signInIdentities({ [user]: "human" })));
 	await db.insert(tedis).values({
 		runtimeProfileId: "fixture-runtime",
 		id: tedi,

@@ -24,11 +24,6 @@ import {
 } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
 
-/** A pending invitation has not yet been bound to a provider subject. */
-function hasResolvedDescopeUserId(value: string): boolean {
-	return value.length > 0 && !value.startsWith("pending:");
-}
-
 export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 	.use(withAuthorization("team:manage", "team:write"))
 	.handler(async ({ input, context }) => {
@@ -62,9 +57,8 @@ export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 		assertCanManageTarget(context, member.role);
 
 		const descopeTenantId = await getDescopeTenantId(db, organizationId);
-		const needsDescopeSync =
-			Boolean(descopeTenantId) &&
-			hasResolvedDescopeUserId(member.descopeUserId);
+		// An invited person who has not signed in has no provider subject yet.
+		const needsDescopeSync = Boolean(descopeTenantId && member.descopeUserId);
 		const mgmt = needsDescopeSync ? getDescopeManagement(context.env) : null;
 		if (needsDescopeSync && !mgmt) {
 			throw createError(
@@ -103,7 +97,7 @@ export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 				},
 			});
 		}
-		if (mgmt && descopeTenantId) {
+		if (mgmt && descopeTenantId && member.descopeUserId) {
 			let synced;
 			try {
 				synced = await mgmt.management.user.setTenantRoles(
@@ -229,7 +223,7 @@ export const removeMemberContract = authedMembersOs.removeMember
 
 		// Retain the local member until provider removal succeeds.
 		const descopeTenantId = await getDescopeTenantId(db, organizationId);
-		if (descopeTenantId && hasResolvedDescopeUserId(member.descopeUserId)) {
+		if (descopeTenantId && member.descopeUserId) {
 			const mgmt = getDescopeManagement(context.env, true);
 			assertDescopeOk(
 				await mgmt.management.user.removeTenant(

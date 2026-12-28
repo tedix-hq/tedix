@@ -118,7 +118,6 @@ describe("organizations.getMyOrganization with a pending invitation", () => {
 				id: invitation.id,
 				status: "active",
 				role: "admin",
-				descopeUserId: "U-invitee",
 				userId: expect.any(String),
 			}),
 		]);
@@ -132,7 +131,7 @@ describe("organizations.getMyOrganization with a pending invitation", () => {
 				id: invitation.id,
 				status: "active",
 				role: "admin",
-				descopeUserId: "U-invitee",
+				userId: expect.any(String),
 			}),
 		]);
 	});

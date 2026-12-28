@@ -89,8 +89,8 @@ describe("commitment wakes", () => {
 		VALUES ('00000000-0000-4000-8000-000000000004','org-one','lead','Lead','owner_user','human','user','human');
 		INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
 		VALUES ('personal','org-one','Personal','personal','active','personal','human');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-		VALUES ('member','org-one','human','provider-user','human@example.test','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status)
+		VALUES ('member','org-one','human','human@example.test','active');
 		INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision)
 		VALUES ('idle','org-one','Repair service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
 		('idle-two','org-one','Check result','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),

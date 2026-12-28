@@ -594,7 +594,6 @@ describe("ported work queries on Postgres", () => {
 				id: `lead-org-${userId}`,
 				organizationId: "lead-org",
 				userId,
-				descopeUserId: userId,
 				email: `${userId}@example.test`,
 				status: "active" as const,
 			})),

@@ -1,3 +1,4 @@
+import { memberSubject } from "../member-subject";
 import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
 	organizationMembers,
@@ -52,7 +53,9 @@ export async function listDeckSweepRecipients(
 	const rows = await db
 		.select({
 			userId: organizationMembers.userId,
-			descopeUserId: organizationMembers.descopeUserId,
+			subject: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 		})
 		.from(organizationMembers)
 		.where(
@@ -60,14 +63,13 @@ export async function listDeckSweepRecipients(
 				eq(organizationMembers.organizationId, orgId),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
+				isNotNull(organizationMembers.userId),
 			),
 		)
 		.orderBy(desc(organizationMembers.lastActiveAt))
 		.limit(limit);
 	return rows.map((row) => ({
-		recipientIds: [
-			...new Set([row.userId ?? row.descopeUserId, row.descopeUserId]),
-		],
+		recipientIds: [...new Set([row.userId ?? row.subject, row.subject])],
 	}));
 }
 

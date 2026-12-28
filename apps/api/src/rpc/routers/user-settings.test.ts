@@ -8,6 +8,7 @@
  * handler actually persisted.
  */
 
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
@@ -122,7 +123,8 @@ describe("preferences", () => {
 		for (const organizationId of [ORG_1, ORG_2]) {
 			for (const userId of ["tedix-user-1", "pine", "birch"]) {
 				await engine.query(
-					"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, kind, status) VALUES ($1, $2, $3, $4, $5, 'human', 'active')",
+					`${withSignIn("$4", "$3")}
+			INSERT INTO organization_members (id, organization_id, user_id, email, kind, status) VALUES ($1, $2, $4, $5, 'human', 'active')`,
 					[
 						crypto.randomUUID(),
 						organizationId,

@@ -20,8 +20,8 @@ async function seed(engine: PostgresTestEngine, highRisk: number) {
 			`${user}@example.com`,
 		]);
 		await engine.query(
-			"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES($1,$2,$3,$4,$5,'active')",
-			[user, ORG, user, user, `${user}@example.com`],
+			"INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES($1,$2,$3,$4,'active')",
+			[user, ORG, user, `${user}@example.com`],
 		);
 	}
 	await engine.query(

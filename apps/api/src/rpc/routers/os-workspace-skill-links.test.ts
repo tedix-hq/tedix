@@ -25,7 +25,7 @@ async function createEnv() {
 	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
 	workspaceOutputFixture(db);
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active');
 		INSERT INTO tedis (id, organization_id, name, slug, display_name, status)
 		VALUES ('${TEDI}', 'org-1', 'research', 'research', 'Research Tedi', 'active');

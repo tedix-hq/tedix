@@ -412,9 +412,9 @@ it("requires the named approver and records all matching votes atomically", asyn
 	const { db, engine } = await setup();
 	await engine.exec(`
 		INSERT INTO users (id,email) VALUES ('reviewer','reviewer@example.test'), ('other','other@example.test');
-		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,status) VALUES
-			('reviewer','org-1','reviewer','reviewer','reviewer@example.test','active'),
-			('other','org-1','other','other','other@example.test','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,status) VALUES
+			('reviewer','org-1','reviewer','reviewer@example.test','active'),
+			('other','org-1','other','other@example.test','active');
 	`);
 	for (const authorityKey of ["review", "release"]) {
 		await createOsApprovalRule(db, {

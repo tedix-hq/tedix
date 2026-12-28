@@ -58,7 +58,6 @@ beforeEach(async () => {
 			status: "active" as const,
 			...person,
 			userId: person.id,
-			descopeUserId: person.id,
 			email: `${person.id}@example.test`,
 		})),
 	);

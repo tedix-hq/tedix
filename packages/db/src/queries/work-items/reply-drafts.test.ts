@@ -32,7 +32,7 @@ async function seed() {
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org','user','user','user@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member','org','user','user@example.com','active');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','${CREATED}');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('drafter','org','Drafter','drafter','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('retired','org','Retired','retired','active');
@@ -665,7 +665,7 @@ describe("auto reply delivery (migrated Postgres guards)", () => {
 		).toEqual([]);
 		// Only the question's own user or asker may record it.
 		await engine.exec(
-			"INSERT INTO users(id,email) VALUES('other','other@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member-2','org','other','other','other@example.com','active')",
+			"INSERT INTO users(id,email) VALUES('other','other@example.com'); INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member-2','org','other','other@example.com','active')",
 		);
 		await expect(
 			recordAutoReplyDelivery(db, {

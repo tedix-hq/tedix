@@ -19,8 +19,8 @@ async function seed(agentAlert = false) {
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO users(id,email) VALUES('busy','busy@example.com');
 		INSERT INTO users(id,email) VALUES('quiet','quiet@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('m1','org','busy','busy','busy@example.com','active');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('m2','org','quiet','quiet','quiet@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('m1','org','busy','busy@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('m2','org','quiet','quiet@example.com','active');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','${OLD}');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('drafter','org','Drafter','drafter','active');
    INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)

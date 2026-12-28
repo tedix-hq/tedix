@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAgentSessionHarness } from "../../schema/work-agent-sessions";
@@ -61,7 +62,7 @@ export async function publishLocalKernelRequestReport(
 				eq(agentSessionRequests.id, p.sourceId),
 				sql`${agentSessionRequests.status} != 'cancelled'`,
 				sql`EXISTS (SELECT 1 FROM kernel_requests r WHERE r.organization_id=${p.organizationId} AND r.owner_user_id=${p.ownerUserId} AND r.id=${p.id} AND r.source_kind='agent_session_request' AND r.source_id=${p.sourceId} AND r.version=${p.expectedVersion} AND ${jsonRead(sql`r.snapshot`, ["acceptanceKey"])}=${p.acceptanceKey} AND ${jsonRead(sql`r.snapshot`, ["delivery", "intentId"])}=${p.intentId} AND ${jsonRead(sql`r.snapshot`, ["delivery", "status"])}='pending')`,
-				sql`EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id=${p.organizationId} AND m.descope_user_id=${p.ownerUserId} AND m.status='active')`,
+				sql`EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id=${p.organizationId} AND ${isMemberSubject(sql`m.user_id`, p.ownerUserId)} AND m.status='active')`,
 				sql`EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${p.organizationId} AND w.id=${p.workItemId} AND w.disposition != 'cancelled')`,
 				sql`EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id=${p.organizationId} AND a.work_item_id=${p.workItemId} AND a.id=${p.attemptId} AND a.outcome='succeeded' AND NOT EXISTS (SELECT 1 FROM work_attempts n WHERE n.org_id=a.org_id AND n.work_item_id=a.work_item_id AND n.attempt_number > a.attempt_number))`,
 			),

@@ -1,4 +1,5 @@
 /** SQL fences that bind historical writes and admission to membership, custody, exposure sets, funding and ledger integrity. */
+import { isMemberSubject } from "../member-subject";
 import { sql, type SQL } from "drizzle-orm";
 import type {
 	FiniteExecutionAuthorization,
@@ -18,7 +19,7 @@ import {
 } from "./historical-sql";
 
 export function memberFence(org: string, subject: string, userId: string) {
-	return sql`EXISTS (SELECT 1 FROM organization_members WHERE organization_id=${org} AND descope_user_id=${subject} AND user_id=${userId} AND status='active' AND role IN ('owner','admin'))`;
+	return sql`EXISTS (SELECT 1 FROM organization_members WHERE organization_id=${org} AND ${isMemberSubject(sql`organization_members.user_id`, subject)} AND user_id=${userId} AND status='active' AND role IN ('owner','admin'))`;
 }
 export function custodyFence(org: string, tediId: string, objectName: string) {
 	return sql`EXISTS (SELECT 1 FROM tedis WHERE id=${tediId} AND organization_id=${org} AND isolate_agent_id=${objectName})`;

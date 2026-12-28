@@ -1,3 +1,4 @@
+import { memberSubject } from "./member-subject";
 import { and, eq, sql } from "drizzle-orm";
 import { jsonParameter, jsonRead, pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
@@ -230,9 +231,10 @@ export async function listPeopleDueForAccountCheck(
 	return db.all<{ userId: string; unchecked: string[] | null }>(sql`
 		SELECT person.user_id AS "userId", problems.value -> 'unchecked' AS "unchecked"
 		FROM (
-			SELECT DISTINCT ${organizationMembers.descopeUserId} AS user_id
+			SELECT DISTINCT ${memberSubject(organizationMembers.userId)} AS user_id
 			FROM ${organizationMembers}
 			WHERE ${organizationMembers.status} = 'active' AND ${organizationMembers.kind} = 'human'
+				AND ${organizationMembers.userId} IS NOT NULL
 		) person
 		LEFT JOIN user_configs problems ON problems.user_id = person.user_id
 			AND problems.namespace = ${problemsKey("").namespace} AND problems.key = ${problemsKey("").key}

@@ -30,7 +30,7 @@ async function fixture() {
 	const { db, engine } = await migratedCoreFixture();
 	await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional');
 INSERT INTO users(id,email) VALUES('person','person@example.test');
-INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner');
+INSERT INTO organization_members(id,organization_id,user_id,email,status,role) VALUES('member','${org}','person','person@example.test','active','owner');
 INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active');
 INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z'),('${task}','${org}','Follow-up','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');
 `);

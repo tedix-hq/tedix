@@ -9,8 +9,8 @@ async function fixture() {
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES ('org','Fictional','fictional'),('foreign','Other','other');
 		INSERT INTO users(id,email) VALUES ('person','person@example.test');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ('member','org','person','person','person@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+		VALUES ('member','org','person','person@example.test','member','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('agent','org','Agent','agent','active');
 		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
 		VALUES ('work','org','Draft','2026-01-01T00:00:00.000Z','test');

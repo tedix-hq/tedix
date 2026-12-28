@@ -11,7 +11,7 @@ import {
 
 const seededRows = [
 	"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one', 'One', 'one', 'tenant-one')",
-	"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
+	"INSERT INTO organization_members (id, organization_id, user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
 	"INSERT INTO projects (id, org_id, name, key, metadata, created_at) VALUES ('review-one', 'org-one', 'Reviews', 'REV', '{}', '2026-11-20T00:00:00Z')",
 ];
 const input = {

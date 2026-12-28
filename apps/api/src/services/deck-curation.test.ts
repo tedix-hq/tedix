@@ -18,9 +18,9 @@ async function fixture(metadata?: Record<string, unknown>) {
 	await engine.exec(
 		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional');
 		 INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test');
-		 INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
-		 VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),
-		       ('other-member','${org}','other-sub','other','other@example.test','active','member');
+		 INSERT INTO organization_members(id,organization_id,user_id,email,status,role)
+		 VALUES('member','${org}','person','person@example.test','active','owner'),
+		       ('other-member','${org}','other','other@example.test','active','member');
 		 INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active');
 		 INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
 		 VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');

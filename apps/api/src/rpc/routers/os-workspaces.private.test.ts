@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { env as workerEnv } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { workspaceDocumentRuntime } from "../../services/workspace-document-owner";
@@ -60,7 +61,7 @@ async function createEnv() {
 		VALUES ('robin-primary','org-1','Robin helper','robin-primary','active','personal','member-robin','tedi-identity-1'),
 		       ('kai-primary','org-1','Kai helper','kai-primary','active','personal','member-kai','tedi-identity-3'),
 		       ('shared-org-tedi','org-1','Team helper','shared-org-tedi','active','organization',NULL,'tedi-identity-2');
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','member','active'),
 		       ('m-ada','org-1','member-ada','ada@example.test','admin','active'),
@@ -134,7 +135,7 @@ const AUTHOR = { permissions: ["os:read", "os:author"] };
 
 async function addViewer(env: TestEnv) {
 	await env.engine.exec(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
 	);
 }
 
@@ -1308,6 +1309,7 @@ describe("a member's personal workspace", () => {
 		await env.engine.exec(
 			"UPDATE organization_members SET user_id = 'canonical-robin' WHERE id = 'm-robin'",
 		);
+		await env.engine.exec(signInIdentities({ "canonical-robin": OWNER }));
 		for (const [id, name, metadata] of [
 			[allowed, "Allowed", grant],
 			[denied, "Denied", null],

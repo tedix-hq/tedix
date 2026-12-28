@@ -143,8 +143,8 @@ describe("Home delegation and the project a request points at", () => {
 
 	it("starts Work rated high risk by its wording with the approval of the person who sent it", async () => {
 		await f.engine.exec(`
-			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
-			VALUES('member','${ORG_ID}','fictional-requester','fictional-sub','requester@example.test','member','active','human');
+			INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind)
+			VALUES('member','${ORG_ID}','fictional-requester','requester@example.test','member','active','human');
 		`);
 		await expect(
 			f.delegate("child-run-unapproved", "Draft the fictional invoice"),
@@ -168,8 +168,8 @@ describe("Home delegation and the project a request points at", () => {
 
 	it("starts high-risk Work without an approval only while the organization's auto mode is on", async () => {
 		await f.engine.exec(`
-			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
-			VALUES('owner','${ORG_ID}','fictional-owner','fictional-sub','owner@example.test','owner','active','human');
+			INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind)
+			VALUES('owner','${ORG_ID}','fictional-owner','owner@example.test','owner','active','human');
 			INSERT INTO policy_packs(id,organization_id,name,slug,status,published_at,published_by,definition)
 			VALUES('pack','${ORG_ID}','Pack','pack','active','${NOW}','fictional-sub','{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"medium"}}}');
 		`);
@@ -214,8 +214,8 @@ describe("Home delegation and the project a request points at", () => {
 				? "2026-11-16T10:00:00.000Z"
 				: "2026-11-16T08:02:00.000Z";
 			await f.engine.exec(`
-			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
-			VALUES('member','${ORG_ID}','fictional-requester','fictional-sub','requester@example.test','member','active','human');
+			INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind)
+			VALUES('member','${ORG_ID}','fictional-requester','requester@example.test','member','active','human');
 		`);
 			const workItemId = await f.delegate(
 				"child-run-1",

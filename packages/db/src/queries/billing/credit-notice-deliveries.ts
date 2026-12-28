@@ -10,6 +10,7 @@
  * ends expire unsent: the month already reset.
  */
 
+import { isAnyMemberSubject, memberSubject } from "../member-subject";
 import {
 	type CreditNoticeThreshold,
 	CREDIT_NOTICE_THRESHOLDS,
@@ -168,7 +169,9 @@ export async function claimCreditNoticeDeliveries(
 		db
 			.select({
 				organizationId: organizationMembers.organizationId,
-				descopeUserId: organizationMembers.descopeUserId,
+				descopeUserId: memberSubject<string>(organizationMembers.userId).as(
+					"member_subject",
+				),
 				userId: organizationMembers.userId,
 				name: organizationMembers.name,
 				email: organizationMembers.email,
@@ -177,7 +180,10 @@ export async function claimCreditNoticeDeliveries(
 			.where(
 				and(
 					sql`${organizationMembers.organizationId} = ANY(${pgTextArray(memberSubjects.map((row) => row.organizationId))}::text[])`,
-					sql`${organizationMembers.descopeUserId} = ANY(${pgTextArray(memberSubjects.map((row) => row.subjectKey))}::text[])`,
+					isAnyMemberSubject(
+						organizationMembers.userId,
+						memberSubjects.map((row) => row.subjectKey),
+					),
 				),
 			),
 	]);

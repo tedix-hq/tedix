@@ -40,7 +40,7 @@ export const authedMembersOs = membersOs.use(withAuth);
 export function formatMemberResponse(m: {
 	id: string;
 	organizationId: string;
-	descopeUserId: string;
+	descopeUserId: string | null;
 	userId?: string | null;
 	kind?: "human" | "external_agent" | "browser_agent";
 	representedUserId?: string | null;

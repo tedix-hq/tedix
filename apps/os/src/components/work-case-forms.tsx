@@ -139,10 +139,11 @@ export function NewWorkStreamForm({
 		validateOn: "submit",
 		onSubmit: ({ value }) => create.mutate(value),
 	});
-	const ownerOptions = (members.data?.data ?? []).map((member) => ({
-		value: member.descopeUserId,
-		label: member.name || member.email,
-	}));
+	const ownerOptions = (members.data?.data ?? []).flatMap((member) =>
+		member.descopeUserId
+			? [{ value: member.descopeUserId, label: member.name || member.email }]
+			: [],
+	);
 	const projectOptions = [...projects]
 		.map(([value, label]) => ({ value, label }))
 		.sort((a, b) => a.label.localeCompare(b.label));

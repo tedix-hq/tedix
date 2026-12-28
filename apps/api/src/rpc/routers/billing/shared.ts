@@ -139,10 +139,11 @@ export async function readBillingCredits(
 	// Members are keyed by their sign-in subject, the identity every caller
 	// carries when it starts a tool run or a service operation.
 	const memberNames = new Map(
-		members.map((member) => [
-			member.descopeUserId,
-			member.name?.trim() || member.email,
-		]),
+		members.flatMap((member) =>
+			member.descopeUserId
+				? [[member.descopeUserId, member.name?.trim() || member.email] as const]
+				: [],
+		),
 	);
 	const memberTopUpRows = new Map<string, typeof memberTopUps>();
 	for (const topUp of memberTopUps) {

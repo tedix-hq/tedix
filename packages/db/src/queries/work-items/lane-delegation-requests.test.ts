@@ -1,3 +1,4 @@
+import { withSignIn } from "../../test/sign-in-identity";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { respondToWorkInteraction } from "./interaction-responses";
@@ -16,7 +17,8 @@ async function fixture() {
 	);
 	const member = (...params: unknown[]) =>
 		engine.query(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) VALUES ($1,'org',$2,$3,$4,'member','active')",
+			`${withSignIn("$2", "$3")}
+			INSERT INTO organization_members (id,organization_id,user_id,email,role,status) VALUES ($1,'org',$2,$4,'member','active')`,
 			params,
 		);
 	for (const user of ["owner", "op-a", "op-b", "op-c"]) {

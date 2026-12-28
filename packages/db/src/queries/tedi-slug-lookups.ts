@@ -1,3 +1,4 @@
+import { isMemberSubject } from "./member-subject";
 import {
 	and,
 	eq,
@@ -126,7 +127,7 @@ export async function listCallableTedisBySlugs(
 					sql`${tedis.ownerUserId} = coalesce((${memberUserId(
 						eq(organizationMembers.userId, input.callerUserId),
 					)}), (${memberUserId(
-						eq(organizationMembers.descopeUserId, input.callerUserId),
+						isMemberSubject(organizationMembers.userId, input.callerUserId),
 					)}))`,
 				),
 			)

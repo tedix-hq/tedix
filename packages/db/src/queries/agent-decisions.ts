@@ -1,3 +1,4 @@
+import { isMember } from "./member-subject";
 import { sql } from "drizzle-orm";
 import {
 	learningInteractionEvents,
@@ -241,10 +242,7 @@ export async function getActiveMemberUserIdForSubject(
 			and(
 				eq(organizationMembers.organizationId, input.organizationId),
 				eq(organizationMembers.status, "active"),
-				or(
-					eq(organizationMembers.descopeUserId, input.subject),
-					eq(organizationMembers.userId, input.subject),
-				),
+				isMember(organizationMembers.userId, input.subject),
 			),
 		)
 		.limit(1);

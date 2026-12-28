@@ -2,19 +2,13 @@
  * Organization Members Schema
  * Team membership with RBAC for multi-tenant architecture
  *
- * Canonical Tedix users join through userId. The Descope subject remains for
- * invitation and provider-administration compatibility during migration.
+ * Canonical Tedix users join through userId. The subject a person signs in
+ * with is kept only in principal_identities.
  */
 
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { sql } from "drizzle-orm";
-import {
-	index,
-	sqliteTable,
-	text,
-	unique,
-	uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
 
 // ============================================================================
@@ -31,13 +25,8 @@ export const organizationMembers = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 
-		// Canonical Tedix user id. Provider subjects remain on the adapter field
-		// below only while invitations and Descope administration still need them.
+		// Canonical Tedix user id; empty until an invited person signs in.
 		userId: text("user_id"),
-
-		// Descope user reference
-		// Users are managed in Descope - this links to their external ID
-		descopeUserId: text("descope_user_id").notNull(),
 
 		// Denormalized user info (for quick access without Descope API calls)
 		// Updated via webhook or on-demand sync
@@ -84,14 +73,11 @@ export const organizationMembers = sqliteTable(
 		updatedAt: text("updated_at").default(sql`(CURRENT_TIMESTAMP)`),
 	},
 	(table) => [
-		// Unique constraint: one membership per user per organization
-		unique("uniq_org_member").on(table.organizationId, table.descopeUserId),
-		// Indexes for common queries
+		// One membership per user per organization
 		uniqueIndex("uniq_org_member_user")
 			.on(table.organizationId, table.userId)
 			.where(sql`${table.userId} IS NOT NULL`),
 		index("idx_org_members_canonical_user").on(table.userId),
-		index("idx_org_members_user").on(table.descopeUserId),
 		index("idx_org_members_email").on(table.email),
 		index("idx_org_members_status").on(table.status),
 		index("idx_org_members_role").on(table.role),
@@ -102,7 +88,10 @@ export const organizationMembers = sqliteTable(
 // Inferred Types
 // ============================================================================
 
-export type OrganizationMember = typeof organizationMembers.$inferSelect;
+/** A membership as queries return it, with the person's sign-in subject. */
+export type OrganizationMember = typeof organizationMembers.$inferSelect & {
+	descopeUserId: string | null;
+};
 export type NewOrganizationMember = typeof organizationMembers.$inferInsert;
 
 // ============================================================================

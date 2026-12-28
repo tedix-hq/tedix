@@ -1,3 +1,5 @@
+import { signInIdentities } from "../test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	auditEvents,
 	auditDeliveryOutbox,
@@ -38,18 +40,24 @@ it("scopes use, account slots, and active account owners to the requested organi
 				id: "member",
 				organizationId: "org-a",
 				userId: "owner",
-				descopeUserId: "descope-owner",
 				email: "owner@example.test",
 			},
 			{
 				id: "deactivated",
 				organizationId: "org-a",
 				userId: "former-member",
-				descopeUserId: "descope-former",
 				email: "former@example.test",
 				status: "deactivated",
 			},
 		]);
+		await db.run(
+			sql.raw(
+				signInIdentities({
+					owner: "descope-owner",
+					"former-member": "descope-former",
+				}),
+			),
+		);
 		await db.insert(connectionInstances).values([
 			{
 				id: "org-account",

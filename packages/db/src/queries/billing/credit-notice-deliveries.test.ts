@@ -1,3 +1,4 @@
+import { signInIdentities } from "../../test/sign-in-identity";
 import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -113,13 +114,13 @@ async function member(db: DbClient, row: string) {
 	await db.insert(organizationMembers).values({
 		id: id!,
 		organizationId: organizationId!,
-		descopeUserId: descopeUserId!,
 		userId,
 		email: email!,
 		role: role as "owner",
 		status: status as "active",
 		kind: kind as "human",
 	});
+	await db.run(sql.raw(signInIdentities({ [userId!]: descopeUserId! })));
 }
 
 function helpers(db: DbClient) {

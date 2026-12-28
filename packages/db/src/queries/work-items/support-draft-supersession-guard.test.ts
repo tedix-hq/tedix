@@ -10,10 +10,10 @@ async function fixture(
 	await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('support','orchard','SUP','Support','2026-10-01T00:00:00Z');
 		INSERT INTO users(id,email) VALUES ('author','author@example.test'), ('river','river@example.test'), ('other-person','other@example.test');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES
-			('m-author','orchard','author','author','author@example.test','member','active'),
-			('m-river','orchard','river','river','river@example.test','member','active'),
-			('m-other','orchard','other-person','other-person','other@example.test','member','active');`);
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m-author','orchard','author','author@example.test','member','active'),
+			('m-river','orchard','river','river@example.test','member','active'),
+			('m-other','orchard','other-person','other@example.test','member','active');`);
 	for (const [id, version, source] of [
 		["older", 2, "support-draft"],
 		["adapter", 2, "night-source-adapter"],

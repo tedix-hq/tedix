@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { runInDurableObject } from "cloudflare:test";
@@ -110,7 +111,7 @@ export async function chatText(
 ) {
 	// A colleague without billing access.
 	await fixtureSql(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-u2', ?, 'u2', 'u2@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('fixture-u2', ?, 'u2', 'u2@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
 		own.organizationId,
 	).run();
 	const socket = await openWorkspaceSocket(ws, own, viewer);
@@ -228,13 +229,16 @@ export async function deliverWorkChanges(
 export function seedQuestionRecipients() {
 	return coreSql.batch([
 		fixtureSql(
-			"UPDATE organization_members SET user_id = 'u1-id' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			"UPDATE organization_members SET user_id = 'u1-id' WHERE organization_id = ? AND user_id = 'u1'",
 			scope.organizationId,
 		),
 		fixtureSql(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, 'colleague', 'colleague-id', 'colleague@example.test', 'member', 'active', 'human')",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES (?, ?, 'colleague-id', 'colleague@example.test', 'member', 'active', 'human')",
 			crypto.randomUUID(),
 			scope.organizationId,
+		),
+		fixtureSql(
+			signInIdentities({ "u1-id": "u1", "colleague-id": "colleague" }),
 		),
 	]);
 }

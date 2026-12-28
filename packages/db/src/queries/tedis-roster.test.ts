@@ -1,3 +1,5 @@
+import { signInIdentities } from "../test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { createTedi, updateTedi } from "./tedis";
@@ -129,31 +131,36 @@ it("stores the member's canonical owner on create and update", async () => {
 				id: "m-one",
 				organizationId: "org-1",
 				userId: "user-one",
-				descopeUserId: "subject-one",
 				email: "one@example.test",
 			},
 			{
 				id: "m-two",
 				organizationId: "org-1",
 				userId: "user-two",
-				descopeUserId: "subject-two",
 				email: "two@example.test",
 			},
 			{
 				id: "m-other",
 				organizationId: "org-2",
 				userId: "other-user",
-				descopeUserId: "subject-one",
 				email: "other@example.test",
 			},
 			{
 				id: "m-collision",
 				organizationId: "org-1",
 				userId: "user-three",
-				descopeUserId: "user-one",
 				email: "three@example.test",
 			},
 		]);
+		await db.run(
+			sql.raw(
+				signInIdentities({
+					"user-one": "subject-one",
+					"user-two": "subject-two",
+					"user-three": "user-one",
+				}),
+			),
+		);
 		const data = {
 			runtimeProfileId: "fixture-runtime",
 			id: "owned",

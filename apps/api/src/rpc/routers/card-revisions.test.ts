@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { CARD_SECRET_MESSAGE } from "@tedix/api-contract/utils/card-secrets";
@@ -43,7 +44,8 @@ async function fixture({
 	const sqlite = await migratedCoreFixture();
 
 	await sqlite.engine.exec(
-		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),('other-member','${org}','other-sub','other','other@example.test','active','member'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');`,
+		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,user_id,email,status,role) VALUES('member','${org}','person','person@example.test','active','owner'),('other-member','${org}','other','other@example.test','active','member');
+		${signInIdentities({ person: "person-sub", other: "other-sub" })} INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');`,
 	);
 	await sqlite.engine.query(
 		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,$2,$3,$4,'Review this draft?',$5,'tedi',$6,'user','person','2026-10-19T00:00:00.000Z',$7)",
@@ -262,8 +264,9 @@ it("isolates revisions from the same recipient in another organization", async (
 	const otherOrg = "55555555-5555-4555-8555-555555555555";
 	await sqlite.engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('${otherOrg}','Elsewhere','elsewhere');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
-		VALUES('elsewhere-member','${otherOrg}','person-sub','person','person@example.test','active','owner');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status,role)
+		VALUES('elsewhere-member','${otherOrg}','person','person@example.test','active','owner');
+		${signInIdentities({ person: "person-sub" })}
 	`);
 	await target.requestCardChanges(changeRequest);
 	await expect(

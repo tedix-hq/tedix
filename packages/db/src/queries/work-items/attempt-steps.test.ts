@@ -368,8 +368,8 @@ describe("run steps and steering messages", () => {
 		);
 		const unseen = await send("Never received", "2026-10-01T00:00:50.000Z");
 		await engine.exec(`
-			INSERT INTO organization_members(id, organization_id, user_id, descope_user_id, email)
-			VALUES ('owner-member', 'org', 'owner', 'owner', 'owner@example.test');
+			INSERT INTO organization_members(id, organization_id, user_id, email)
+			VALUES ('owner-member', 'org', 'owner', 'owner@example.test');
 			INSERT INTO external_agent_principals(id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
 			VALUES ('agent', 'org', 'builder', 'Builder', 'owner_user', 'owner', 'user', 'owner');
 		`);

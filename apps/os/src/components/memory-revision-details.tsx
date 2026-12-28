@@ -29,7 +29,7 @@ export function usePersonNames(enabled: boolean): ReadonlyMap<string, string> {
 		for (const page of members.data?.pages ?? []) {
 			for (const member of page.data) {
 				const name = member.name || member.email;
-				names.set(member.descopeUserId, name);
+				if (member.descopeUserId) names.set(member.descopeUserId, name);
 				if (member.userId) names.set(member.userId, name);
 			}
 		}

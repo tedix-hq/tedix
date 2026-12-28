@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import { createProcedure } from "./work-item-create";
 import { setParentProcedure } from "./coordination-git";
 import {
@@ -614,13 +616,13 @@ it("completes coding Work on a customer's live skill revision only with a comple
 			id: `${organizationId}-owner`,
 			organizationId,
 			userId: "owner",
-			descopeUserId: "owner-subject",
 			email: "owner@example.test",
 			role: "admin" as const,
 			status: "active" as const,
 			kind: "human" as const,
 		})),
 	);
+	await db.run(sql.raw(signInIdentities({ owner: "owner-subject" })));
 	await seedCoreTedi(db, "other-org", "customer-tedi");
 	await db.insert(skillEntries).values({
 		id: skillId,
@@ -972,8 +974,9 @@ describe("owner-granted external-agent Work management", () => {
 					event_type: "work.completed",
 				});
 				await sql.exec(`INSERT INTO organization_members
-					(id,organization_id,descope_user_id,user_id,email,role,status)
-					VALUES('owner-membership','org','owner-subject','owner','owner@example.test','owner','active')`);
+					(id,organization_id,user_id,email,role,status)
+					VALUES('owner-membership','org','owner','owner@example.test','owner','active');
+		${signInIdentities({ owner: "owner-subject" })}`);
 				await expect(
 					complete({
 						db,
@@ -1175,11 +1178,11 @@ describe("creator proposal withdrawal", () => {
 			id: "membership",
 			organizationId: "org",
 			userId: "owner",
-			descopeUserId: "owner-subject",
 			email: "owner@example.test",
 			role: "owner",
 			status: "active",
 		});
+		await f.db.run(sql.raw(signInIdentities({ owner: "owner-subject" })));
 		return {
 			db: f.db,
 			organizationId: "org",
@@ -1726,11 +1729,11 @@ describe("creator proposal withdrawal", () => {
 				id: "membership",
 				organizationId: "org",
 				userId: "owner",
-				descopeUserId: "owner-subject",
 				email: "owner@example.test",
 				role: role as "owner" | "admin",
 				status: "active",
 			});
+			await f.db.run(sql.raw(signInIdentities({ owner: "owner-subject" })));
 			const context = {
 				db: f.db,
 				organizationId: "org",
@@ -1794,11 +1797,11 @@ describe("creator proposal withdrawal", () => {
 			id: "membership",
 			organizationId: "org",
 			userId: "owner",
-			descopeUserId: "owner-subject",
 			email: "owner@example.test",
 			role: "owner",
 			status: "active",
 		});
+		await f.db.run(sql.raw(signInIdentities({ owner: "owner-subject" })));
 		const context = {
 			db: f.db,
 			organizationId: "org",

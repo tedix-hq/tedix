@@ -30,8 +30,8 @@ it("filters snoozed asks before ranking and capping the waiting list", async () 
 		INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example');
 		INSERT INTO users(id,email) VALUES ('person','person@example.test');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project-example','org-example','EX','Example','2026-11-20T00:00:00.000Z');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('member','org-example','person','provider-person','person@example.test','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status)
+			VALUES ('member','org-example','person','person@example.test','active');
 	`);
 	const addWaiting = (id: string, createdAt: string, snoozedUntil?: string) =>
 		db.insert(workInteractions).values({
@@ -533,7 +533,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			access: "owner",
 		});
 		await engine.exec(
-			"INSERT INTO users(id,email) VALUES ('person','person@example.test'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
+			"INSERT INTO users(id,email) VALUES ('person','person@example.test'); INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES ('member','org-example','person','person@example.test','active')",
 		);
 		await db.insert(workInteractions).values({
 			id: "ask",

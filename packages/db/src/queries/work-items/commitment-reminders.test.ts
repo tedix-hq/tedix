@@ -20,9 +20,9 @@ async function fixture(idleMetadata = reminder) {
 		INSERT INTO organizations(id,name,slug) VALUES ('org-one','First','first'), ('other-org','Other','other');
 		INSERT INTO users(id,email) VALUES ('human','human@example.test'), ('someone-else','else@example.test');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('personal','org-one','Personal','personal','active');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m-human','org-one','human','human','human@example.test','member','active'),
-			('m-else','org-one','someone-else','someone-else','else@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m-human','org-one','human','human@example.test','member','active'),
+			('m-else','org-one','someone-else','else@example.test','member','active');
 		INSERT INTO work_items(id,org_id,title,created_at,disposition,admission_spec_revision) VALUES
 			('idle','org-one','Idle','2026-11-01T00:00:00.000Z','accepted','test'),
 			('done','org-one','Done','2026-11-01T00:00:00.000Z','completed','test'),

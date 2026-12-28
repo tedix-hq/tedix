@@ -200,6 +200,7 @@ async function notifyWaitingApprovals(
 			!member ||
 			member.status !== "active" ||
 			!member.userId ||
+			!member.descopeUserId ||
 			seen.has(member.id)
 		)
 			continue;

@@ -26,9 +26,9 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 		INSERT INTO organizations (id, name, slug, metadata) VALUES
 			('org', 'Example', 'example', '{"workProposalTriage":{"digestMinutes":2}}'),
 			('off', 'Disabled', 'disabled', '{"workProposalTriage":{"enabled":false}}');
-		INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
-			VALUES ('member','org','person','person-sub','person@example.test','owner','active'),
-			       ('other-member','org','other','other-sub','other@example.test','member','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+			VALUES ('member','org','person','person@example.test','owner','active'),
+			       ('other-member','org','other','other@example.test','member','active');
 		INSERT INTO projects (id,org_id,key,name,description,created_at,updated_at) VALUES
 			('project','org','OPS','Operations','Make support faster','${at}','${at}'),
 			('project-off','off','OPS','Operations','Make support faster','${at}','${at}');

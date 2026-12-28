@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -33,7 +34,7 @@ import {
 } from "../services/os-share-skill-read-grants";
 import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
@@ -638,7 +639,7 @@ it("runs an organization link's app for a member and stops once they leave", asy
 	await db.insert(organizationMembers).values({
 		id: "member-1",
 		organizationId: "org-1",
-		descopeUserId: "member-user",
+		userId: "member-user",
 		email: "member@example.test",
 		status: "active",
 	});
@@ -676,11 +677,11 @@ describe("owner-approved guest skill reads", () => {
 			id: "owner-member",
 			organizationId: "org-1",
 			userId: "user-1",
-			descopeUserId: "provider-owner",
 			email: "owner@example.test",
 			role: "owner",
 			status: "active",
 		});
+		await f.db.run(sql.raw(signInIdentities({ "user-1": "provider-owner" })));
 		await setGrants(f.db, [researchGrant]);
 		await f.db.insert(osWorkspaceResources).values({
 			id: "research-resource",

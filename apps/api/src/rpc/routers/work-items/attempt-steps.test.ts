@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
@@ -69,10 +70,11 @@ async function fixture() {
 	);
 	const expiresAt = new Date(Date.now() + 300_000).toISOString();
 	await sql.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example'),('${otherOrg}','Other','other');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m1','${org}','owner-subject','owner','owner@example.test','owner','active'),
-			('m2','${org}','member-subject','member','member@example.test','member','active'),
-			('m3','${otherOrg}','outsider-subject','outsider','outsider@example.test','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m1','${org}','owner','owner@example.test','owner','active'),
+			('m2','${org}','member','member@example.test','member','active'),
+			('m3','${otherOrg}','outsider','outsider@example.test','owner','active');
+		${signInIdentities({ owner: "owner-subject", member: "member-subject", outsider: "outsider-subject" })}
 		INSERT INTO tedis(id,organization_id,name,slug) VALUES
 			('runner','${org}','Runner','runner'),
 			('steward','${org}','Steward','steward'),

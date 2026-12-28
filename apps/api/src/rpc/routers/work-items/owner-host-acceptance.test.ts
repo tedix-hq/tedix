@@ -11,8 +11,8 @@ async function fixture(scopes: string[] = ["mcp:work.admin"]) {
 	await seedCoreOrganizations(core.db, "org", "another-org");
 
 	await core.engine.exec(`
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES('member','org','owner','subject','owner@example.test','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+		VALUES('member','org','owner','owner@example.test','owner','active');
 		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at)
 		VALUES('principal','org','owner-host-example','Plugin hosts of owner','owner_user','owner','user','owner','2026-10-29T00:00:00Z','2026-10-29T00:00:00Z');
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)

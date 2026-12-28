@@ -1,3 +1,4 @@
+import { isMember } from "../member-subject";
 import {
 	externalAgentPrincipals,
 	organizationMembers,
@@ -49,7 +50,7 @@ export async function independentApprovalActor(
 				.where(
 					and(
 						eq(organizationMembers.organizationId, orgId),
-						sql`(${organizationMembers.userId}=${actor.id} OR ${organizationMembers.descopeUserId}=${actor.id})`,
+						isMember(organizationMembers.userId, actor.id),
 					),
 				)
 				.limit(1);

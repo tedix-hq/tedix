@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { and, desc, eq, gt, sql, type SQLWrapper } from "drizzle-orm";
 import {
 	mcpConsentGrants,
@@ -255,7 +256,7 @@ export async function listMcpConsentSignInsForTenant(
 			organizationMembers,
 			and(
 				eq(organizationMembers.organizationId, organizations.id),
-				eq(organizationMembers.descopeUserId, grants.descopeUserId),
+				isMemberSubject(organizationMembers.userId, grants.descopeUserId),
 			),
 		)
 		.where(

@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -17,7 +18,8 @@ async function fixture() {
 	await core.engine
 		.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','org','subject','member','member@example.test','member','active');`);
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m','org','member','member@example.test','member','active');
+		${signInIdentities({ member: "subject" })}`);
 	const db = core.db;
 	const item = await createWorkItem(db, {
 		id,

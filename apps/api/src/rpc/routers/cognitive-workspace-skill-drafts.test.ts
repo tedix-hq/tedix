@@ -49,7 +49,7 @@ async function fixture() {
 	);
 	await engine.exec(`
 		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('research-tedi','org-fixture','Research helper','research-helper','active');
-		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,kind,status) VALUES
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,kind,status) VALUES
 		('m-owner','org-fixture','owner','owner@example.test','owner','human','active'),
 		('m-agent','org-fixture','agent','agent@example.test','member','external_agent','active'),
 		('m-other','org-fixture','other','other@example.test','member','human','active'),

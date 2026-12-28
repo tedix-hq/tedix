@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 import { consumeHomeToolApprovalCall } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
@@ -148,7 +149,8 @@ async function fixture(enabled = true) {
 	);
 	const member = (userId: string, role: string, name: string | null = null) =>
 		sql(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,name,role,status) VALUES ($1::text||'-member',$2,$1,$1::text||'-sub',$1::text||'@acme.test',$3,$4,'active')",
+			`${withSignIn("$1", "($1::text||'-sub')")}
+			INSERT INTO organization_members (id,organization_id,user_id,email,name,role,status) VALUES ($1::text||'-member',$2,$1,$1::text||'@acme.test',$3,$4,'active')`,
 			userId,
 			org,
 			name,

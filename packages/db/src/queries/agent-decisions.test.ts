@@ -1,3 +1,5 @@
+import { signInIdentities } from "../test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	afterAll,
 	beforeAll,
@@ -228,7 +230,6 @@ describe("agent decisions", () => {
 				id: "mem-1",
 				organizationId,
 				userId: "canonical-user-1",
-				descopeUserId: "descope-sub-1",
 				email: "one@example.test",
 				status: "active",
 			},
@@ -236,11 +237,18 @@ describe("agent decisions", () => {
 				id: "mem-2",
 				organizationId,
 				userId: "canonical-user-2",
-				descopeUserId: "descope-sub-2",
 				email: "two@example.test",
 				status: "deactivated",
 			},
 		]);
+		await db.run(
+			sql.raw(
+				signInIdentities({
+					"canonical-user-1": "descope-sub-1",
+					"canonical-user-2": "descope-sub-2",
+				}),
+			),
+		);
 		expect(
 			await getActiveMemberUserIdForSubject(db, {
 				organizationId,

@@ -39,7 +39,7 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		"INSERT INTO principal_identities(id,principal_type,principal_id,provider,issuer,subject) VALUES ('reader-identity','user','reader','descope','https://auth.tedix.dev/P2fictional','reader')",
 	);
 	await engine.query(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES ('member',$1,'reader','reader','reader@example.test','owner','active','human')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES ('member',$1,'reader','reader@example.test','owner','active','human')",
 		[orgId],
 	);
 	await engine.query(

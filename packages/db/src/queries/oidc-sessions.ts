@@ -1,3 +1,4 @@
+import { memberSubject } from "./member-subject";
 import {
 	oidcSessions,
 	organizations,
@@ -21,7 +22,9 @@ export async function resolveOidcSessionContext(
 			metadata: organizations.metadata,
 			member: {
 				id: sql<string>`${organizationMembers.id}`.as("oidc_member_id"),
-				descopeUserId: organizationMembers.descopeUserId,
+				descopeUserId: memberSubject(organizationMembers.userId).as(
+					"oidc_member_subject",
+				),
 				kind: organizationMembers.kind,
 				userId: sql<string | null>`${organizationMembers.userId}`.as(
 					"oidc_member_user_id",

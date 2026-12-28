@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -26,9 +27,10 @@ async function fixture() {
 		],
 	);
 	await core.engine.query(
-		`INSERT INTO organization_members
-		 (id,organization_id,user_id,descope_user_id,email,name,avatar_url,role,status)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+		 (id,organization_id,user_id,email,name,avatar_url,role,status)
+		 VALUES ($1,$2,$3,$5,$6,$7,$8,$9)`,
 		[
 			"member-1",
 			"org-1",
@@ -129,10 +131,10 @@ describe("self-service user profile", () => {
 		await seedCoreOrganizations(f.db, "org-2");
 		await f.engine.query(
 			`INSERT INTO organization_members
-			 (id, organization_id, user_id, descope_user_id, email, name)
+			 (id, organization_id, user_id, email, name)
 			 VALUES
-			 ('member-2', 'org-2', $1, 'descope-1', 'owner@example.com', 'Old Name'),
-			 ('unlinked-member', 'org-2', NULL, 'legacy-descope', 'owner@example.com', 'Legacy Name')`,
+			 ('member-2', 'org-2', $1, 'owner@example.com', 'Old Name'),
+			 ('unlinked-member', 'org-2', NULL, 'owner@example.com', 'Legacy Name')`,
 			[USER_ID],
 		);
 		const client = createRouterClient(userProfileContractRouter, {

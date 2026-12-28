@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -327,7 +328,8 @@ describe("workspace agent data storage on Postgres", () => {
 		// Build access to the workspace alone does not let a sender read its Work.
 		await expectRefused(data, codex, /active organization membership/);
 		await engine.query(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES ('run-member', $1, $2, 'run-owner-id', 'owner@example.test', 'member', 'active', 'human')",
+			`${withSignIn("'run-owner-id'", "$2")}
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('run-member', $1, 'run-owner-id', 'owner@example.test', 'member', 'active', 'human')`,
 			[organizationId, userId],
 		);
 		// Nor may a member steer a run in a project they cannot read.

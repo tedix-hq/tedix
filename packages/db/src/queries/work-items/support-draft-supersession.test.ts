@@ -22,8 +22,8 @@ async function seedOrganizations(engine: PostgresTestEngine, orgs: string[]) {
 		);
 		for (const user of ["author", "robin", "sam"])
 			await engine.query(
-				"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ($1,$2,$3,$4,$5,'member','active')",
-				[`${org}:${user}`, org, user, user, `${user}@example.test`],
+				"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ($1,$2,$3,$4,'member','active')",
+				[`${org}:${user}`, org, user, `${user}@example.test`],
 			);
 	}
 }

@@ -629,6 +629,7 @@ async function resolveVaultToken(
 						})
 					: [];
 			for (const member of [...owners, ...admins]) {
+				if (!member.descopeUserId) continue;
 				try {
 					const userResult = await fetchConnectionToken(
 						descopeClient,

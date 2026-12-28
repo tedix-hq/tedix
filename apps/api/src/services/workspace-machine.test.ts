@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { expect, it } from "vite-plus/test";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -39,10 +40,11 @@ async function setup() {
 		withCoreStore(env, () => useWorkspaceMachine(env, input));
 	const now = new Date().toISOString();
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES
-			('m-robin','org-1','member-robin','robin','robin@example.test','member','active'),
-			('m-kai','org-1','member-kai','kai','kai@example.test','owner','active');
+			('m-robin','org-1','robin','robin@example.test','member','active'),
+			('m-kai','org-1','kai','kai@example.test','owner','active');
+		${signInIdentities({ robin: "member-robin", kai: "member-kai" })}
 		INSERT INTO tedis (id, organization_id, name, slug, display_name, status, scope)
 		VALUES ('tedi-research', 'org-1', 'research', 'research', 'Research Tedi', 'active', 'organization');
 		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)

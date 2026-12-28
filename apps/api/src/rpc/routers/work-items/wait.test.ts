@@ -77,7 +77,7 @@ beforeEach(async () => {
 	core = await migratedCoreFixture();
 	await core.engine
 		.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${orgId}','Example','example'),('other-org','Other','other');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member','${orgId}','person-subject','person','person@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('member','${orgId}','person','person@example.test','member','active');
 		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES
 			('${id}','${orgId}','Example','2026-11-20T12:00:00Z','test'),
 			('other','${orgId}','Other Work','2026-11-20T12:00:00Z','test'),

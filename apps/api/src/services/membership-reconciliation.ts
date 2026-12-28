@@ -95,9 +95,11 @@ export async function readMembershipReconciliation(
 		byEmail.set(email, matches);
 	}
 	for (const member of members) {
-		const pending = member.descopeUserId.startsWith("pending:");
-		const subject = bySubject.get(member.descopeUserId);
-		const candidates = pending
+		// Someone who has not signed in yet can only be matched by email.
+		const subject = member.descopeUserId
+			? bySubject.get(member.descopeUserId)
+			: undefined;
+		const candidates = !member.descopeUserId
 			? (byEmail.get(normalizedEmail(member.email)) ?? [])
 			: subject
 				? [subject]
@@ -134,7 +136,7 @@ export async function readMembershipReconciliation(
 						? "role_mismatch"
 						: "missing_descope",
 				memberId: member.id,
-				descopeUserId: user?.userId ?? (pending ? null : member.descopeUserId),
+				descopeUserId: user?.userId ?? member.descopeUserId,
 				email: member.email,
 				role: member.role,
 				descopeRoles: roles,

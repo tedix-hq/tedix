@@ -41,7 +41,6 @@ beforeEach(async () => {
 		id: "member",
 		organizationId: ORG,
 		userId: "owner",
-		descopeUserId: "owner",
 		email: "owner@example.test",
 		role: "owner",
 		status: "active",

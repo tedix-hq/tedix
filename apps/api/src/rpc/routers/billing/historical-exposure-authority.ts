@@ -47,7 +47,6 @@ export async function requireHistoricalHuman(context: BaseContext) {
 	if (
 		!member ||
 		member.organizationId !== organizationId ||
-		member.descopeUserId !== user.sub ||
 		member.status !== "active" ||
 		member.userId !== context.userId ||
 		!["owner", "admin"].includes(member.role) ||

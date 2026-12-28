@@ -19,7 +19,7 @@ async function addMember(
 	await db.insert(organizationMembers).values({
 		id: `member-${descopeUserId}`,
 		organizationId: "org-1",
-		descopeUserId,
+		userId: descopeUserId,
 		email: `${descopeUserId}@example.test`,
 		name,
 	});

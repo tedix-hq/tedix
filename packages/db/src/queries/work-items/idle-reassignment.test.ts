@@ -16,8 +16,8 @@ async function fixture(harness = "codex") {
 		INSERT INTO organizations (id,name,slug) VALUES ('org-acme','Acme','acme'), ('other-org','Other','other');
 		INSERT INTO users (id,email) VALUES ('owner','owner@example.test');
 		INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org-acme','P','Project','${now}');
-		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status)
-		VALUES ('m-owner','org-acme','owner','owner','owner@example.test','owner','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('m-owner','org-acme','owner','owner@example.test','owner','active');
 		INSERT INTO external_agent_principals
 			(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 		VALUES ('t3','org-acme','t3','Lane','active','api_key','key','user','owner'),

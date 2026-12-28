@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import {
@@ -152,9 +153,10 @@ async function humanContext(role: string, status = "active") {
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG_ID);
 	await core.engine.query(
-		"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership-1', $1, 'human-1', 'subject-1', 'person@example.test', $2, $3)",
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('membership-1', $1, 'human-1', 'person@example.test', $2, $3)",
 		[ORG_ID, role, status],
 	);
+	await core.engine.exec(signInIdentities({ "human-1": "subject-1" }));
 	return {
 		core,
 		context: userContext({

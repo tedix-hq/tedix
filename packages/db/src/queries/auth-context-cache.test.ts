@@ -20,7 +20,7 @@ describe("authorization cache version fence", () => {
 		let version = await readAuthContextCacheVersion(db);
 		for (const statement of [
 			"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one')",
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
 			"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
 			"UPDATE organization_members SET custom_permissions = '[]' WHERE id = 'member-one'",
 			"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",

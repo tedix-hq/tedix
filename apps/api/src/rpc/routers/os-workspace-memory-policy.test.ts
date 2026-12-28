@@ -22,7 +22,7 @@ const FOREIGN_TEDI = "10000000-0000-4000-8000-0000000000bb";
 async function setup() {
 	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-ada','org-1','${ADMIN}','ada@example.test','admin','active'),
 		       ('m-robin','org-1','${OWNER}','robin@example.test','member','active'),
 		       ('m-kai','org-1','${OTHER}','kai@example.test','member','active');

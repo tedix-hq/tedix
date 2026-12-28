@@ -36,6 +36,7 @@ import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import * as secrets from "./organization-secrets";
 import { ensureOrgAndMember, ensurePersonalOrg } from "./organization-sync";
 import * as organizationQueries from "./organizations/records";
+import { bindPrincipalIdentity } from "./principal-identities";
 
 const identityIssuer = "https://identity.example.test";
 const externalSettlement = { settlementMode: "external" } as const;
@@ -105,7 +106,15 @@ describe("Organization queries", () => {
 	it("scopes membership, canonical identity and owner changes to the organization", async () => {
 		const first = await inviteMember(db, "org-a", "first@example.test");
 		await inviteMember(db, "org-a", "second@example.test");
-		await acceptInvite(db, first.id, "subject", "person");
+		await bindPrincipalIdentity(db, {
+			organizationId: null,
+			principalType: "user",
+			principalId: "person",
+			provider: "descope",
+			issuer: "https://identity.example.test",
+			subject: "subject",
+		});
+		await acceptInvite(db, first.id, "person");
 		await updateMember(db, first.id, {
 			userId: "person",
 			role: "owner",
@@ -114,7 +123,6 @@ describe("Organization queries", () => {
 			addMember(db, {
 				organizationId: "org-a",
 				userId: "person",
-				descopeUserId: "duplicate-subject",
 				email: "duplicate@example.test",
 			}),
 		);
@@ -124,7 +132,6 @@ describe("Organization queries", () => {
 		const foreignMember = await addMember(db, {
 			organizationId: "org-b",
 			userId: "person",
-			descopeUserId: "subject",
 			email: "first@example.test",
 			status: "deactivated",
 		});
@@ -133,7 +140,7 @@ describe("Organization queries", () => {
 		).toBeUndefined();
 		await addMember(db, {
 			organizationId: "retired",
-			descopeUserId: "subject",
+			userId: "person",
 			email: "first@example.test",
 		});
 		expect(await getMemberAccessByUserId(db, "org-a", "subject")).toMatchObject(

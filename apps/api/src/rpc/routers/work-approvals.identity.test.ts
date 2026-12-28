@@ -36,10 +36,10 @@ async function fixture(userId = "canonical-user-id") {
 	const { engine } = core;
 	await engine.exec(`
 		INSERT INTO organizations (id,name,slug) VALUES ('${ORG_ID}','Approvals','approvals');
-		INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ('membership-1','${ORG_ID}','canonical-user-id','provider-subject-id','owner@tedix.test','owner','active');
-		INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ('membership-2','${ORG_ID}','${REVIEWER_ID}','${REVIEWER_SUBJECT}','approver@tedix.test','admin','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('membership-1','${ORG_ID}','canonical-user-id','owner@tedix.test','owner','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('membership-2','${ORG_ID}','${REVIEWER_ID}','approver@tedix.test','admin','active');
 		INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile)
 		VALUES ('tedi-approver-id','${ORG_ID}','Approver','approver','active','standard');
 	`);
@@ -188,9 +188,9 @@ describe("Work approval canonical principal identity", () => {
 			[otherOrgId],
 		);
 		await engine.query(
-			`INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
-			VALUES ('membership-other',$1,$2,$3,'approver@tedix.test','admin','active')`,
-			[otherOrgId, REVIEWER_ID, REVIEWER_SUBJECT],
+			`INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+			VALUES ('membership-other',$1,$2,'approver@tedix.test','admin','active')`,
+			[otherOrgId, REVIEWER_ID],
 		);
 		const otherOrg = createRouterClient(workApprovalsContractRouter, {
 			context: { ...reviewerContext, organizationId: otherOrgId },

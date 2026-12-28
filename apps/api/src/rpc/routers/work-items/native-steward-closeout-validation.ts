@@ -97,6 +97,9 @@ export async function assertNativeStewardCloseout(
 	);
 	if (owner?.status !== "active" || !["owner", "admin"].includes(owner.role))
 		return forbidden("The original requesting owner is no longer active");
+	const ownerSubject = owner.descopeUserId;
+	if (!ownerSubject)
+		return forbidden("The original requesting owner is no longer active");
 	const coordinatorWork = await assertWorkItemAccess(
 		context,
 		proof.linkedWorkItemId,
@@ -166,7 +169,7 @@ export async function assertNativeStewardCloseout(
 			item,
 			proof,
 			target: target!,
-			owner: owner!,
+			ownerSubject,
 			coordinator,
 			commentId,
 			completed: true as const,
@@ -183,7 +186,7 @@ export async function assertNativeStewardCloseout(
 		item,
 		proof,
 		target: target!,
-		owner: owner!,
+		ownerSubject,
 		coordinator,
 		commentId,
 		completed: false as const,

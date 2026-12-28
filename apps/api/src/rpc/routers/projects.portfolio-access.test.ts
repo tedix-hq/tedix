@@ -16,7 +16,7 @@ async function fixture() {
 		INSERT INTO projects (id,org_id,key,name,created_at) VALUES
 		('${PRIVATE}','${ORG}','A-PRIVATE','Private reviews','2026-01-01'),
 		('${PUBLIC}','${ORG}','ORCHARD','Orchard research','2026-01-01');
-		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,kind,status) VALUES
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,kind,status) VALUES
 		('member','${ORG}','member','member@example.test','member','human','active'),
 		('owner','${ORG}','owner','owner@example.test','owner','human','active');
 		INSERT INTO work_items (id,org_id,title,project_id,created_at,admission_spec_revision) VALUES

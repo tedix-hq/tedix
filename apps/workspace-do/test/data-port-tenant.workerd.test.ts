@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, test, vi } from "vite-plus/test";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
@@ -88,10 +89,10 @@ async function liveRunFixture() {
 			userId,
 		),
 		fixtureSql(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES ('fixture-run-owner', ?, ?, 'run-owner-id', 'run-owner@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('fixture-run-owner', ?, 'run-owner-id', 'run-owner@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
 			organizationId,
-			userId,
 		),
+		fixtureSql(signInIdentities({ "run-owner-id": userId })),
 	]);
 	const data = port(unavailableTenant, true, {
 		workspaceId,

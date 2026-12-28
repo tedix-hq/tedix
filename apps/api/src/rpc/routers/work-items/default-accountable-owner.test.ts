@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
@@ -48,7 +49,8 @@ async function fixture() {
 	const { db, engine } = await migratedCoreFixture();
 	await seedCoreOrganizations(db, org, "other");
 	await engine.exec(`INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-11-17');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m','${org}','person','person@example.test','member','active');
+		${signInIdentities({ person: "subject" })}
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('cto','${org}','CTO','cto','active');`);
 	const person = {
 		db,
@@ -202,7 +204,8 @@ it("refuses half an owner pair", async () => {
 it("refuses a deactivated member as accountable owner", async () => {
 	const { person, engine } = await fixture();
 	await engine.exec(
-		`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','${org}','gone-sub','gone','gone@example.test','member','deactivated');`,
+		`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m2','${org}','gone','gone@example.test','member','deactivated');
+		${signInIdentities({ gone: "gone-sub" })}`,
 	);
 	await expect(
 		create(person, {

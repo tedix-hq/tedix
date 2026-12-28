@@ -1,3 +1,4 @@
+import { isMemberSubject } from "./member-subject";
 import { and, desc, eq, gt, lte, notExists, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -28,7 +29,7 @@ const activeMember = (db: DbQueryClient) =>
 		.where(
 			and(
 				eq(organizationMembers.organizationId, browserSignIns.organizationId),
-				eq(organizationMembers.descopeUserId, browserSignIns.userId),
+				isMemberSubject(organizationMembers.userId, browserSignIns.userId),
 				eq(organizationMembers.status, "active"),
 			),
 		);

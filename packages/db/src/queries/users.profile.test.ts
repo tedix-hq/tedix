@@ -93,7 +93,6 @@ describe("canonical user profiles", () => {
 			id: "member-1",
 			organizationId: "org-1",
 			userId: USER_ID,
-			descopeUserId: "descope-user-1",
 			email,
 			name: "Old Name",
 			updatedAt: "2026-09-25T00:00:00.000Z",

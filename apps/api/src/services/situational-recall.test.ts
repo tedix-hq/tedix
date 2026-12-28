@@ -40,9 +40,9 @@ async function fixture() {
 		],
 	);
 	await engine.query(
-		`INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
-		 ('m1',$1,'example-user','example-user','owner@example.test','owner','active','human'),
-		 ('m2',$1,'member-user','member-user','member@example.test','member','active','human')`,
+		`INSERT INTO organization_members (id,organization_id,user_id,email,role,status,kind) VALUES
+		 ('m1',$1,'example-user','owner@example.test','owner','active','human'),
+		 ('m2',$1,'member-user','member@example.test','member','active','human')`,
 		[org],
 	);
 	const caller = (sub = "example-user", extra: Partial<BaseContext> = {}) =>

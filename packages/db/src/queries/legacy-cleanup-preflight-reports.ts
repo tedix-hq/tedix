@@ -1,6 +1,6 @@
 /**
  * Read-only Postgres counts taken before an owner-approved legacy clean-up:
- * memberships by sign-in identity (6d9a2fac), stored CMS bundles and docs
+ * the stored sign-in subject of memberships (d55e2d5e), stored CMS bundles and docs
  * builds (0c96c33e) and leftover tables (6f22e035). Each check is one aggregate
  * statement. Its plan is read with EXPLAIN first and the statement runs only
  * when the planner's cost stays under a fixed bound. Returns counts only, never

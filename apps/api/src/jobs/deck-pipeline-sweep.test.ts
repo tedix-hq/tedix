@@ -70,7 +70,6 @@ async function fixture(decisionLearning: Record<string, unknown> = {}) {
 		id: "member-1",
 		organizationId: ORG,
 		userId: USER,
-		descopeUserId: USER,
 		email: "reviewer@example.com",
 		status: "active",
 	});

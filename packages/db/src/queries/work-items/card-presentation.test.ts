@@ -25,9 +25,9 @@ async function fixture(expiresAt?: string) {
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'), ('other','Other','other');
 		INSERT INTO users(id,email) VALUES ('author','author@example.test'), ('robin','robin@example.test');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m-author','org','author','author','author@example.test','member','active'),
-			('m-robin','org','robin','robin','robin@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m-author','org','author','author@example.test','member','active'),
+			('m-robin','org','robin','robin@example.test','member','active');
 		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
 		VALUES ('work','org','Work','2026-01-01T00:00:00.000Z','test');
 	`);

@@ -611,7 +611,7 @@ test.each(["shared", "private"])(
 			),
 		]);
 		await fixtureSql(
-			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND user_id = 'u1'",
 			scope.organizationId,
 		).run();
 		const ws = workspace();
@@ -997,7 +997,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	await privateTo(own, "u1");
 	await coreSql.batch([
 		fixtureSql(
-			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND user_id = 'u1'",
 			own.organizationId,
 		),
 		projectRow(own.organizationId, {
@@ -1468,7 +1468,7 @@ test("a builder starts a run in the linked project and its result notice survive
 	]);
 
 	await fixtureSql(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-use-only', ?, 'use-only', 'viewer@example.test', 'viewer', 'active', 'human')",
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('fixture-use-only', ?, 'use-only', 'viewer@example.test', 'viewer', 'active', 'human')",
 		scope.organizationId,
 	).run();
 	for (const [actorKind, actorId] of [
@@ -1506,7 +1506,7 @@ test.each([false, true, "ship"] as const)(
 		await privateTo(own, "u1");
 		await coreSql.batch([
 			fixtureSql(
-				"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
+				"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND user_id = 'u1'",
 				own.organizationId,
 			),
 			projectRow(own.organizationId, {

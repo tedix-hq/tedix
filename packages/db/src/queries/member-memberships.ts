@@ -1,3 +1,8 @@
+import {
+	isMemberSubject,
+	memberSubjectExtra,
+	memberWithSubject,
+} from "./member-subject";
 import { apps, organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
@@ -30,7 +35,7 @@ export async function getMembersByOrganization(
 	},
 ): Promise<OrganizationMember[]> {
 	return db
-		.select()
+		.select(memberWithSubject)
 		.from(organizationMembers)
 		.where(memberFilters(organizationId, opts))
 		.orderBy(desc(organizationMembers.createdAt))
@@ -98,9 +103,11 @@ export async function getUserOrganizationMemberships(
 	}>
 > {
 	const rows = await db.query.organizationMembers.findMany({
-		where: opts?.activeOnly
-			? { descopeUserId, status: "active" }
-			: { descopeUserId },
+		where: {
+			...(opts?.activeOnly ? { status: "active" as const } : {}),
+			RAW: (member) => isMemberSubject(member.userId, descopeUserId),
+		},
+		extras: memberSubjectExtra,
 		with: { organization: true },
 		orderBy: { lastActiveAt: "desc" },
 	});
@@ -174,7 +181,10 @@ export async function getUserOsMemberships(
 	}>
 > {
 	const rows = await db.query.organizationMembers.findMany({
-		where: { descopeUserId, status: "active" },
+		where: {
+			status: "active",
+			RAW: (member) => isMemberSubject(member.userId, descopeUserId),
+		},
 		with: { organization: true },
 		orderBy: { lastActiveAt: "desc" },
 	});

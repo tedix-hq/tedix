@@ -1,3 +1,4 @@
+import { signInIdentities } from "../../test/sign-in-identity";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
@@ -19,8 +20,9 @@ async function fixture() {
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1','One','one'), ('org-2','Two','two');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','One','one'), ('tedi-2','org-2','Two','two');
 		INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.com');
-		INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status)
-		VALUES ('member-1','org-1','user-1','descope-1','owner@example.com','owner','active');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('member-1','org-1','user-1','owner@example.com','owner','active');
+		${signInIdentities({ "user-1": "descope-1" })}
 	`);
 	return fixture;
 }

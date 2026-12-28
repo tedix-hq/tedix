@@ -4,6 +4,7 @@
  * batch. Rows have deterministic ids, so planning again queues nothing new.
  */
 
+import { isAnyMemberSubject, memberSubject } from "../member-subject";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
@@ -134,7 +135,9 @@ export async function planCreditNoticeDeliveries(
 					db
 						.select({
 							organizationId: organizationMembers.organizationId,
-							descopeUserId: organizationMembers.descopeUserId,
+							descopeUserId: memberSubject<string>(
+								organizationMembers.userId,
+							).as("member_subject"),
 							userId: organizationMembers.userId,
 							email: organizationMembers.email,
 						})
@@ -142,7 +145,10 @@ export async function planCreditNoticeDeliveries(
 						.where(
 							and(
 								sql`${organizationMembers.organizationId} = ANY(${pgTextArray(currentMemberNotices.map((notice) => notice.organizationId))}::text[])`,
-								sql`${organizationMembers.descopeUserId} = ANY(${pgTextArray(currentMemberNotices.map((notice) => notice.subjectKey))}::text[])`,
+								isAnyMemberSubject(
+									organizationMembers.userId,
+									currentMemberNotices.map((notice) => notice.subjectKey),
+								),
 								eq(organizationMembers.status, "active"),
 							),
 						)

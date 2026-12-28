@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	auditEvents,
 	learningInteractionEvents,
@@ -371,9 +372,10 @@ describe("decision learning authority and correction", () => {
 it("makes a team lesson active only from a person's own answers in Tedix OS", async () => {
 	const f = await fixture();
 	await f.core.engine.query(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES('m1',$1,'river','river-id','river@example.test','owner','active','human')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES('m1',$1,'river-id','river@example.test','owner','active','human')",
 		[ORG],
 	);
+	await f.core.engine.exec(signInIdentities({ "river-id": "river" }));
 	const decision = (topic: string, n: number) => ({
 		organizationId: ORG,
 		clientEventId: `${topic}-${n}`,
@@ -563,9 +565,10 @@ it("makes a team lesson active only from a person's own answers in Tedix OS", as
 it("keeps a person's approval and answers ahead of the background run", async () => {
 	const f = await fixture();
 	await f.core.engine.query(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES('m1',$1,'river','river-id','river@example.test','owner','active','human')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES('m1',$1,'river-id','river@example.test','owner','active','human')",
 		[ORG],
 	);
+	await f.core.engine.exec(signInIdentities({ "river-id": "river" }));
 	const answer = (
 		id: string,
 		topic: string,
@@ -1128,9 +1131,10 @@ describe("a nightly run that meets another change", () => {
 	async function setup() {
 		const f = await fixture();
 		await f.core.engine.query(
-			"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES('m1',$1,'river','river-id','river@example.test','owner','active','human')",
+			"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES('m1',$1,'river-id','river@example.test','owner','active','human')",
 			[ORG],
 		);
+		await f.core.engine.exec(signInIdentities({ "river-id": "river" }));
 		// A lesson is only routed where a shared tedi could own it.
 		await f.db.insert(tedis).values({
 			runtimeProfileId: "fixture-runtime",

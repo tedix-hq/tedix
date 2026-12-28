@@ -53,20 +53,21 @@ export async function processAgentSessionEventQueue(
 		owner.organizationId,
 		owner.userId,
 	);
-	if (member?.status !== "active") return;
+	const ownerSubject = member?.descopeUserId;
+	if (member?.status !== "active" || !ownerSubject) return;
 	const modelEnv = organizationModelEnv(env, db, owner.organizationId, {
 		billWorkersAiSurface: LEDGER_WORKERS_AI_SURFACES,
 	});
 	const model = workersAiLedgerModel(
 		modelEnv,
 		owner.organizationId,
-		member.descopeUserId,
+		ownerSubject,
 	);
 	model.enqueueFilings = async () => {
 		if (await automaticFilingEnabled(db, owner))
 			await enqueueRequestFiling(env, {
 				...owner,
-				ownerSubject: member.descopeUserId,
+				ownerSubject,
 			});
 	};
 	model.learn = async (lessons, scope) => {
@@ -74,7 +75,7 @@ export async function processAgentSessionEventQueue(
 			await recordLedgerLessonCandidates(
 				db,
 				lessons,
-				{ ...scope, ownerUserId: member.descopeUserId },
+				{ ...scope, ownerUserId: ownerSubject },
 				ledgerLessonNoveltyModel(modelEnv),
 			);
 	};

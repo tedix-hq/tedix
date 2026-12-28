@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { RPCHandler } from "@orpc/server/fetch";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -119,7 +120,10 @@ describe("Home completion feed visibility", () => {
 		const { engine, context, event } = await fixture();
 		await event("event-example", "run-example");
 		await engine.exec(
-			"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','runtime-tedi','user-runtime-tedi','runtime@example.invalid','tedi','active','2026-10-15','2026-10-15')",
+			"INSERT INTO organization_members (id,organization_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','user-runtime-tedi','runtime@example.invalid','tedi','active','2026-10-15','2026-10-15')",
+		);
+		await engine.exec(
+			signInIdentities({ "user-runtime-tedi": "runtime-tedi" }),
 		);
 		await expect(
 			pollHomeRunFinished(
@@ -133,8 +137,9 @@ describe("Home completion feed visibility", () => {
 	it("delivers only runs started by the polling owner-host session", async () => {
 		const { engine, context, event } = await fixture();
 		await engine.exec(
-			"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','owner-example','user-owner','owner@example.invalid','viewer','active','2026-10-15','2026-10-15')",
+			"INSERT INTO organization_members (id,organization_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','user-owner','owner@example.invalid','viewer','active','2026-10-15','2026-10-15')",
 		);
+		await engine.exec(signInIdentities({ "user-owner": "owner-example" }));
 		for (const [runId, sessionId] of [
 			["own-run", "owner-session"],
 			["other-run", "other-session"],

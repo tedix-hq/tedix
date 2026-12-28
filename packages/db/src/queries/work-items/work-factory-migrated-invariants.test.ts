@@ -65,7 +65,7 @@ const LIVE_PURPOSE_EXCEPTION = "2026-09-01T00:00:00.000Z";
 const coreSeed = `
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org','user','user','user@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member','org','user','user@example.com','active');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org','project','Project','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-1','2026-08-20T00:00:00.000Z');
 	`;
@@ -2374,7 +2374,7 @@ INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity
 		await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('foreign-project','foreign','foreign','Foreign','2026-08-20T00:00:00.000Z');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('foreign-member','foreign','user','user','user@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('foreign-member','foreign','user','user@example.com','active');
 	`);
 		await createWorkInteraction(db, projectUpdate);
 		await expect(
@@ -2565,7 +2565,7 @@ INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity
 		it("runtime named votes are independent, conjunctive and invalidated by a new policy revision", async () => {
 			const f = await prepared();
 			await f.engine.exec(
-				"INSERT INTO users(id,email) VALUES('second','second@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('second-member','org','second','second','second@example.com','active')",
+				"INSERT INTO users(id,email) VALUES('second','second@example.com'); INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('second-member','org','second','second@example.com','active')",
 			);
 			for (const approverId of ["user", "second"])
 				await createOsApprovalRule(f.db, {

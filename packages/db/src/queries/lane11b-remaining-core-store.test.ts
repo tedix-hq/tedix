@@ -192,7 +192,6 @@ describe("Postgres core queries", () => {
 			id: "member",
 			organizationId: "org",
 			userId: "user",
-			descopeUserId: "legacy",
 			email: "user@example.test",
 			role: "member",
 			customPermissions: ["apps:read"],

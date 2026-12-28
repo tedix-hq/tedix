@@ -8,7 +8,7 @@ export async function createEnv(options: { uninitialized?: boolean } = {}) {
 		INSERT INTO connection_instances (id,owner_user_id,provider_id,label,token_ids,token_sub,created_at,updated_at) VALUES ('00000000-0000-4000-8000-000000000003','user-1','google-drive','Personal','["grant"]','subject','2026-01-01','2026-01-01'), ('00000000-0000-4000-8000-000000000004','user-1','github','Personal','["grant"]','subject','2026-01-01','2026-01-01');
 		INSERT INTO organizations (id, name, slug)
 			VALUES ('org-1', 'First Org','example'), ('org-2', 'Second Org','second');
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('member-1', 'org-1', 'user-1', 'member@example.test', 'Member', 'member', 'active');
+		INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES ('member-1', 'org-1', 'user-1', 'member@example.test', 'Member', 'member', 'active');
 	`);
 	const outputStore = workspaceOutputFixture(db, options);
 	const workspaceFiles = new Map<string, unknown>();

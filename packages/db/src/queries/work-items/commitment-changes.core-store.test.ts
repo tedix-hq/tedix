@@ -43,8 +43,8 @@ describe("commitment changes on Postgres", () => {
 				INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
 				VALUES ('personal','org','Personal','personal','active','personal','human'),
 					('builder','org','Builder','builder','active','organization',NULL);
-				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-				VALUES ('member','org','human','provider-user','human@example.test','active');
+				INSERT INTO organization_members(id,organization_id,user_id,email,status)
+				VALUES ('member','org','human','human@example.test','active');
 				INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,deadline,admission_spec_revision)
 				VALUES ('idle','org','Send proposal','${old}','${old}','accepted','user','human',NULL,'test'),
 					('owned','org','Ship fix','${after}','${after}','accepted','tedi','builder',NULL,'test'),

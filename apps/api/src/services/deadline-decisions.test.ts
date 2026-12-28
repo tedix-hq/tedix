@@ -19,7 +19,6 @@ describe("deadline decision producer", () => {
 			id: "member",
 			organizationId: orgId,
 			userId: "ada",
-			descopeUserId: "ada-sub",
 			email: "ada@acme.test",
 			role: "owner",
 			status: "active",

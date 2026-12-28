@@ -18,8 +18,8 @@ describe("obsolete interaction expiry on postgres", () => {
 			INSERT INTO organizations(id,name,slug,metadata)
 			VALUES ('org','Org','org','{}');
 			INSERT INTO users (id,email) VALUES ('person','person@example.test');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('membership','org','person','person','person@example.test','active');
+			INSERT INTO organization_members (id,organization_id,user_id,email,status)
+			VALUES ('membership','org','person','person@example.test','active');
 			INSERT INTO tedis (id,organization_id,name,slug,status)
 			VALUES ('delegate','org','Delegate','delegate','active');
 			INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision)
@@ -68,8 +68,8 @@ describe("obsolete interaction expiry on postgres", () => {
 		await engine.exec(`
 			INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org');
 			INSERT INTO users (id,email) VALUES ('person','person@example.test');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('member','org','person','person','person@example.test','active');
+			INSERT INTO organization_members (id,organization_id,user_id,email,status)
+			VALUES ('member','org','person','person@example.test','active');
 			INSERT INTO tedis (id,organization_id,name,slug,status)
 			VALUES ('delegate','org','Delegate','delegate','active');
 			INSERT INTO work_items (id,org_id,title,accountable_owner_type,accountable_owner_id,disposition,version,created_at,admission_spec_revision, metadata)

@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-proposals";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -79,9 +80,10 @@ async function setup() {
 			email,
 		]);
 		await core.engine.query(
-			`INSERT INTO organization_members
-		(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+		(id,organization_id,user_id,email,role,status)
+		VALUES ($1,$2,$3,$5,$6,'active')`,
 			[id, ORG_ID, userId, sub, email, role],
 		);
 	}

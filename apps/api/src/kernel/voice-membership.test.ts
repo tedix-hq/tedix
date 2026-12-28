@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import { organizationMembers, organizations } from "@tedix/db/schema-pg/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
@@ -22,7 +24,6 @@ async function fixture() {
 			id: "seat",
 			organizationId: "org",
 			userId: "juniper",
-			descopeUserId: "juniper-provider",
 			email: "juniper@example.test",
 			kind: "browser_agent",
 			representedUserId: "river",
@@ -33,13 +34,20 @@ async function fixture() {
 			id: "owner",
 			organizationId: "org",
 			userId: "river",
-			descopeUserId: "river-provider",
 			email: "river@example.test",
 			kind: "human",
 			role: "owner",
 			status: "active",
 		},
 	]);
+	await db.run(
+		sql.raw(
+			signInIdentities({
+				juniper: "juniper-provider",
+				river: "river-provider",
+			}),
+		),
+	);
 	const request = new Request("https://api.example.test/kernel/voice/input", {
 		headers: {
 			"X-Kernel-Organization-Id": "org",

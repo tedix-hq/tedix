@@ -21,7 +21,7 @@ async function fixture() {
 		[workId, orgId, createdAt],
 	);
 	await engine.query(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member',$1,'person-subject','person','person@example.test','member','active')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('member',$1,'person','person@example.test','member','active')",
 		[orgId],
 	);
 	const request = {
@@ -226,8 +226,8 @@ it("blocks superseded Work without relying on a version bump", async () => {
 it("blocks a newer card for the same subject, with a tenant fence", async () => {
 	const { engine, check } = await fixture();
 	await engine.exec(`
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status)
-		VALUES ('foreign-member','other-org','person-subject','person','person@example.test','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+		VALUES ('foreign-member','other-org','person','person@example.test','member','active');
 		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
 		VALUES ('foreign-work','other-org','Foreign copy','${createdAt}','test');
 	`);

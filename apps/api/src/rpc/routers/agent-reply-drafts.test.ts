@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import testDefaults from "./agent-turn-triage.test-fixture";
 import { AgentTurnDefaultsSchema } from "@tedix/api-contract/schemas/agent-turn-defaults";
@@ -143,9 +144,10 @@ async function fixture(options: { waitUntil?: boolean } = {}) {
 		["m-other", "other-id", "other-sub", "admin"],
 	])
 		await run(
-			`INSERT INTO organization_members
-			(id,organization_id,user_id,descope_user_id,email,role,status)
-			VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+			(id,organization_id,user_id,email,role,status)
+			VALUES ($1,$2,$3,$5,$6,'active')`,
 			[id, ORG_ID, user, sub, `${user}@x.test`, role],
 		);
 	for (const [id, name, slug] of [
@@ -405,7 +407,7 @@ describe("requestReplyDraft", () => {
 			"foreign-harbor",
 		]);
 		await f.run(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) SELECT 'm-foreign',$1,user_id,descope_user_id,email,role,status FROM organization_members WHERE id='m-target'",
+			"INSERT INTO organization_members (id,organization_id,user_id,email,role,status) SELECT 'm-foreign',$1,user_id,email,role,status FROM organization_members WHERE id='m-target'",
 			[FOREIGN_ORG_ID],
 		);
 		const workItemId = uuid();

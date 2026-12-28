@@ -183,4 +183,11 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 			"Drops the shared machine_tool_calls table; apply after the API that stops reading it is live and the approved backup of its 5016 rows is taken",
 		afterRelease: true,
 	}),
+	"20261228025458_drop-member-sign-in-column": Object.freeze({
+		name: "20261228025458_drop-member-sign-in-column",
+		sha256: "065316dcb50b962e733a67fb9a3d8aea84bb25e263d874ecee8f28fead2a51e4",
+		reason:
+			"Ends the tedi's own membership (its row is kept in audit_events) and drops organization_members.descope_user_id; apply after every Worker that stops reading the column is live",
+		afterRelease: true,
+	}),
 });

@@ -219,7 +219,6 @@ export const organizationMembers = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		userId: text("user_id"),
-		descopeUserId: text("descope_user_id").notNull(),
 		email: text("email").notNull(),
 		name: text("name"),
 		avatarUrl: text("avatar_url"),
@@ -251,12 +250,10 @@ export const organizationMembers = pgTable(
 		),
 	},
 	(t) => [
-		uniqueIndex("uniq_org_member").on(t.organizationId, t.descopeUserId),
 		uniqueIndex("uniq_org_member_user")
 			.on(t.organizationId, t.userId)
 			.where(sql`${t.userId} IS NOT NULL`),
 		index("idx_org_members_canonical_user").on(t.userId),
-		index("idx_org_members_user").on(t.descopeUserId),
 		index("idx_org_members_email").on(t.email),
 		index("idx_org_members_status").on(t.status),
 		index("idx_org_members_role").on(t.role),

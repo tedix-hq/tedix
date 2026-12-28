@@ -1,3 +1,4 @@
+import { isMemberSubject, memberSubjectExtra } from "./member-subject";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
@@ -20,7 +21,10 @@ export async function getMemberById(
 	db: DbClient,
 	id: string,
 ): Promise<OrganizationMember | undefined> {
-	return db.query.organizationMembers.findFirst({ where: { id } });
+	return db.query.organizationMembers.findFirst({
+		where: { id },
+		extras: memberSubjectExtra,
+	});
 }
 
 export async function getMemberByIdForOrganization(
@@ -29,6 +33,7 @@ export async function getMemberByIdForOrganization(
 ): Promise<OrganizationMember | undefined> {
 	return db.query.organizationMembers.findFirst({
 		where: { id: input.memberId, organizationId: input.organizationId },
+		extras: memberSubjectExtra,
 	});
 }
 
@@ -50,7 +55,11 @@ export async function getMemberByUserId(
 		["member-subject", organizationId, descopeUserId],
 		async () => {
 			return db.query.organizationMembers.findFirst({
-				where: { organizationId, descopeUserId },
+				where: {
+					organizationId,
+					RAW: (member) => isMemberSubject(member.userId, descopeUserId),
+				},
+				extras: memberSubjectExtra,
 			});
 		},
 	);
@@ -73,7 +82,7 @@ export async function getMemberAccessByUserId(
 		.where(
 			and(
 				eq(organizationMembers.organizationId, organizationId),
-				eq(organizationMembers.descopeUserId, descopeUserId),
+				isMemberSubject(organizationMembers.userId, descopeUserId),
 			),
 		)
 		.limit(1);
@@ -93,7 +102,7 @@ export async function isActiveHumanMemberAnywhere(
 		.from(organizationMembers)
 		.where(
 			or(
-				eq(organizationMembers.descopeUserId, input.descopeUserId),
+				isMemberSubject(organizationMembers.userId, input.descopeUserId),
 				input.userId ? eq(organizationMembers.userId, input.userId) : undefined,
 			),
 		);
@@ -115,7 +124,7 @@ export async function getMemberNameByUserId(
 		.where(
 			and(
 				eq(organizationMembers.organizationId, organizationId),
-				eq(organizationMembers.descopeUserId, descopeUserId),
+				isMemberSubject(organizationMembers.userId, descopeUserId),
 			),
 		)
 		.limit(1);
@@ -137,6 +146,7 @@ export async function getActiveMemberByEmail(
 			email: email.trim().toLowerCase(),
 			status: "active",
 		},
+		extras: memberSubjectExtra,
 	});
 }
 
@@ -170,6 +180,7 @@ export async function getMemberByCanonicalUserId(
 		async () => {
 			return db.query.organizationMembers.findFirst({
 				where: { organizationId, userId },
+				extras: memberSubjectExtra,
 			});
 		},
 	);

@@ -125,8 +125,8 @@ async function fixture(harness: "codex" | "tedi" = "codex") {
 	await engine.exec(`
 		INSERT INTO organizations (id,slug,name) VALUES ('org','org','Example');
 		INSERT INTO users (id,email) VALUES ('owner','owner@example.test'), ('peer','peer@example.test');
-		INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES ('member','org','owner','owner','owner@example.test','owner','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('member','org','owner','owner@example.test','owner','active');
 		${seedAgents.replaceAll("codex", harness)}
 	`);
 	// The area's owners ask for a check on everything handed in under it.

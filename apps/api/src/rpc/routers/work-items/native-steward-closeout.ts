@@ -201,7 +201,7 @@ export async function prepareNativeStewardCloseout(
 		linkedWorkItemId: scope.proof.linkedWorkItemId,
 		coordinatorAttemptId: fresh.coordinator.id,
 		coordinatorAdmissionId: fresh.coordinator.admissionId!,
-		ownerUserId: scope.owner.descopeUserId,
+		ownerUserId: scope.ownerSubject,
 		tediId: context.tediId!,
 		targetWorkItemVersion: scope.proof.expectedWorkItemVersion,
 		sourceAttemptId: latest!.id,

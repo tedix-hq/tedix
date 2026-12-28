@@ -85,7 +85,7 @@ async function fixture(waitUntil?: (promise: Promise<unknown>) => void) {
 it("returns only current tool status to a member who can open the skill", async () => {
 	const { db, engine } = await fixture();
 	await engine.exec(`
-		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,status)
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
 		VALUES ('member','org-fixture','user-1','reader@example.test','member','active');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
 		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, annotations)
@@ -133,7 +133,7 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 	const { db, engine } = await fixture();
 	await engine.exec(`
 		UPDATE organizations SET descope_tenant_id='tenant-1' WHERE id='org-fixture';
-		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,status)
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
 		VALUES ('owner','org-fixture','user-1','owner@example.test','owner','active');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('source', 'org-fixture', 'Provider', 'file-provider');

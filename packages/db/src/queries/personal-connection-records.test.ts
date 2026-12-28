@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import {
 	connectionInstances,
 	organizationMembers,
+	principalIdentities,
 	userConfigs,
 } from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
@@ -49,7 +50,12 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 		await engine.exec(
 			"CREATE TABLE organizations (id text PRIMARY KEY); INSERT INTO organizations SELECT 'org-' || n FROM generate_series(1, 5) n",
 		);
-		for (const table of [userConfigs, organizationMembers, connectionInstances])
+		for (const table of [
+			userConfigs,
+			organizationMembers,
+			principalIdentities,
+			connectionInstances,
+		])
 			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
 		const problems = async (userId: string) =>
 			Object.fromEntries(
@@ -111,7 +117,7 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 			await db.insert(organizationMembers).values({
 				id,
 				organizationId: `org-${id}`,
-				descopeUserId: userId,
+				userId: userId,
 				email: `${id}@example.com`,
 				status,
 			});

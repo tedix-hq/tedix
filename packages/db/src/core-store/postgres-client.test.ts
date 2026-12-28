@@ -1,3 +1,4 @@
+import { signInIdentities } from "../test/sign-in-identity";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
@@ -220,10 +221,10 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 		await db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: "org",
-			descopeUserId: "subject",
 			userId: "person",
 			email: "person@example.test",
 		});
+		await db.run(sql.raw(signInIdentities({ person: "subject" })));
 		expect(await resolveCardStyleOwner(db, "org", "person")).toBe("subject");
 		expect(
 			await getPersonalCardStyleProposal(db, "org", "owner", "missing"),

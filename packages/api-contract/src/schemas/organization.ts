@@ -78,7 +78,8 @@ export type OrganizationListItem = z.infer<typeof OrganizationListItemSchema>;
 export const MemberSchema = z.object({
 	id: z.uuid(),
 	organizationId: z.uuid(),
-	descopeUserId: z.string(),
+	/** The subject this person signs in with; null until an invited person has. */
+	descopeUserId: z.string().nullable(),
 	userId: z.string().nullable().optional(),
 	email: z.email(),
 	name: z.string().nullable(),

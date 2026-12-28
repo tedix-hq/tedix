@@ -1,3 +1,4 @@
+import { isMemberSubject, memberSubject } from "../member-subject";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { ConnectionAccessRequestSchema } from "@tedix/api-contract/schemas/connection-credentials";
 import {
@@ -38,7 +39,11 @@ export async function buildConnectionAccessGrantStatements(
 			"Only the connection owner can approve access",
 		);
 	const [member] = await db
-		.select({ subject: organizationMembers.descopeUserId })
+		.select({
+			subject: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
+		})
 		.from(organizationMembers)
 		.where(
 			and(
@@ -67,7 +72,7 @@ export async function buildConnectionAccessGrantStatements(
 	const liveSkill = input.skill
 		? sql`EXISTS (SELECT 1 FROM ${skillEntries} WHERE ${skillEntries.id}=${input.skill.id} AND ${skillEntries.organizationId}=${input.organizationId} AND ${skillEntries.revision}=${input.skill.revision})`
 		: sql`1=1`;
-	const liveOwner = sql`EXISTS (SELECT 1 FROM ${organizationMembers} WHERE ${organizationMembers.organizationId}=${input.organizationId} AND ${organizationMembers.userId}=${input.ownerUserId} AND ${organizationMembers.descopeUserId}=${member.subject} AND ${organizationMembers.status}='active' AND ${organizationMembers.kind}='human' ${input.scope === "tenant" && !input.connectionInstanceId ? sql`AND ${organizationMembers.role}='owner'` : sql``})`;
+	const liveOwner = sql`EXISTS (SELECT 1 FROM ${organizationMembers} WHERE ${organizationMembers.organizationId}=${input.organizationId} AND ${organizationMembers.userId}=${input.ownerUserId} AND ${isMemberSubject(organizationMembers.userId, member.subject)} AND ${organizationMembers.status}='active' AND ${organizationMembers.kind}='human' ${input.scope === "tenant" && !input.connectionInstanceId ? sql`AND ${organizationMembers.role}='owner'` : sql``})`;
 	const liveAccount = input.connectionInstanceId
 		? sql`EXISTS (SELECT 1 FROM ${connectionInstances} WHERE ${connectionInstances.id}=${input.connectionInstanceId} AND ${connectionInstances.providerId}=${input.providerId} AND ${connectionInstances.ownerUserId}=${member.subject} AND ${input.scope === "user" ? sql`${connectionInstances.organizationId} IS NULL` : sql`${connectionInstances.organizationId}=${input.organizationId}`})`
 		: sql`1=1`;

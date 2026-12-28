@@ -1,3 +1,4 @@
+import { signInIdentities } from "../test/sign-in-identity";
 import { decisionFeedItems } from "@tedix/api-contract/utils/activity-feed-items";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
@@ -20,8 +21,10 @@ async function seed(options: { tediOwner?: string | null } = {}) {
 		INSERT INTO organizations(id,name,slug) VALUES('other','Other','other');
 		INSERT INTO users(id,email) VALUES('u-owner','owner@example.com');
 		INSERT INTO users(id,email) VALUES('u-pat','pat@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m1','org','d-owner','u-owner','owner@example.com','owner','active');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','org','d-pat','u-pat','pat@example.com','member','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m1','org','u-owner','owner@example.com','owner','active');
+		${signInIdentities({ "u-owner": "d-owner" })}
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m2','org','u-pat','pat@example.com','member','active');
+		${signInIdentities({ "u-pat": "d-pat" })}
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('p-old','org','OLD','Oldest','2026-01-01T00:00:00.000Z');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('p-other','other','OTH','Other','2026-01-01T00:00:00.000Z');
 	`);

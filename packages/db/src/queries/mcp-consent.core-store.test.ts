@@ -44,7 +44,7 @@ async function fixture() {
 	await db.insert(organizationMembers).values({
 		id: "member",
 		organizationId: "org",
-		descopeUserId: "person",
+		userId: "person",
 		email: "person@example.test",
 		status: "active",
 	});
@@ -195,7 +195,7 @@ describe("MCP consent on Postgres", () => {
 		await db.insert(organizationMembers).values({
 			id: "member-b",
 			organizationId: "org-b",
-			descopeUserId: "person",
+			userId: "person",
 			email: "person@example.test",
 			status: "active",
 		});

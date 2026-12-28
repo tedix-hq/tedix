@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -56,7 +57,7 @@ async function createEnv() {
 		"org-2",
 	);
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','Robin','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','Kai','member','active'),
 		       ('m-zoe','org-2','member-zoe','zoe@example.test','Zoe','member','active'),
@@ -416,7 +417,7 @@ describe("workspace collaborators", () => {
 		const { env, workspaceId, engine } = await seed();
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		await engine.query(
-			"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = $1 WHERE descope_user_id = $2",
+			"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = $1 WHERE user_id = $2",
 			[ROBIN, KAI],
 		);
 		const read = () =>
@@ -425,7 +426,7 @@ describe("workspace collaborators", () => {
 			roles: { [ROBIN]: "build", [KAI]: "build" },
 		});
 		await engine.query(
-			"UPDATE organization_members SET status = 'deactivated' WHERE descope_user_id = $1",
+			"UPDATE organization_members SET status = 'deactivated' WHERE user_id = $1",
 			[KAI],
 		);
 		expect(await read()).toEqual({ roles: { [ROBIN]: "build", [KAI]: null } });
@@ -1047,9 +1048,10 @@ describe("telling a person that a workspace was shared with them", () => {
 		] as const) {
 			const userId = `user-${sub}`;
 			await seeded.engine.query(
-				"UPDATE organization_members SET user_id = $1 WHERE descope_user_id = $2",
+				"UPDATE organization_members SET user_id = $1 WHERE user_id = $2",
 				[userId, sub],
 			);
+			await seeded.engine.exec(signInIdentities({ [userId]: sub }));
 			await savePushConfig(
 				db,
 				{ organizationId, userId },
@@ -1207,7 +1209,7 @@ describe("people suggestions for invites", () => {
 	it("finds people by part of a name or email, in the caller's organization only", async () => {
 		const { env, engine } = await createEnv();
 		await engine.exec(`
-			INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status, kind)
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status, kind)
 			VALUES ('m-kira','org-1','member-kira','kira@example.test','Kira Fictional','member','active','human'),
 			       ('m-kit','org-1','member-kit','kit@example.test','Kai Invited','member','invited','human'),
 			       ('m-kbot','org-1','member-kbot','kbot@example.test','Kai Helper','member','active','external_agent'),

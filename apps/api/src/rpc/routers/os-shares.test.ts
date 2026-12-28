@@ -437,7 +437,7 @@ describe("shares.update", () => {
 			await h.db.insert(members).values({
 				id: "viewer",
 				organizationId: "org-1",
-				descopeUserId: "viewer",
+				userId: "viewer",
 				email: "viewer@example.test",
 				role: "viewer",
 				status: "active",
@@ -690,7 +690,7 @@ describe("shares.invitees", () => {
 		await h.db.insert(organizationMembers).values({
 			id: "m-kai",
 			organizationId: "org-2",
-			descopeUserId: "kai-user",
+			userId: "kai-user",
 			email: "kai@example.test",
 			name: "Kai",
 			role: "member",

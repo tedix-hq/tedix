@@ -32,7 +32,7 @@ async function fixture() {
 		organizationId = ORG,
 	) {
 		return engine.query(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $3)",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $3)",
 			[
 				`${organizationId}:${userId}`,
 				organizationId,
@@ -51,7 +51,7 @@ async function fixture() {
 		member,
 		bulkMembers: (count: number) =>
 			engine.query(
-				`INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, created_at)
+				`INSERT INTO organization_members (id, organization_id, user_id, email, role, status, created_at)
 			 SELECT $1 || ':user-' || n, $1, 'user-' || n, 'user-' || n || '@example.com', 'member', 'active', 'user-' || n
 			 FROM generate_series(0, $2::int - 1) AS n`,
 				[ORG, count],

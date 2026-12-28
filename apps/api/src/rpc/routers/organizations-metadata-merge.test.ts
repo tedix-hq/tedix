@@ -392,7 +392,7 @@ describe("provider organization recovery", () => {
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: ORGANIZATION_ID,
-				descopeUserId: "configured-owner",
+				userId: "canonical-owner",
 				role: "owner",
 			}),
 		);
@@ -532,7 +532,6 @@ describe("self-service organization creation", () => {
 			expect.objectContaining({
 				creator: expect.objectContaining({
 					userId: "human-owner",
-					descopeUserId: "creator",
 				}),
 			}),
 		);

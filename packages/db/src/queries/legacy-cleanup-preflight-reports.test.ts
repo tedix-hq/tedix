@@ -24,15 +24,12 @@ async function fixture() {
 	await db.run(
 		sql`INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.test')`,
 	);
-	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, last_active_at)
-		VALUES ('member', 'org-a', 'user-1', 'mapped', 'owner@example.test', NULL),
-			('eligible', 'org-a', NULL, 'subject-1', 'invited@example.test', NULL),
-			('used', 'org-a', NULL, 'subject-2', 'used@example.test', '2026-11-01')`);
-	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, kind, custom_permissions)
-		VALUES ('settings-only', 'org-b', 'user-1', 'subject-3', 'settings@example.test', 'member', 'human', '["settings:manage","os:read"]'),
-			('settings-text', 'org-b', NULL, 'subject-7', 'text@example.test', 'viewer', 'tedi', '"[\\"settings:manage\\"]"'),
-			('no-settings', 'org-b', NULL, 'subject-8', 'plain@example.test', 'member', 'tedi', '["os:run"]'),
-			('settings-admin', 'org-b', NULL, 'subject-4', 'admin@example.test', 'admin', 'tedi', '["settings:manage"]')`);
+	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, email, status)
+		VALUES ('member', 'org-a', 'user-1', 'owner@example.test', 'active'),
+			('seat', 'org-a', NULL, 'tedi@example.test', 'deactivated')`);
+	await db.run(sql`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
+		VALUES ('ended', 'org-a', 'migration', 'system', 'member.seat_ended', 'organization_member', 'seat',
+			'{"membership":{"id":"seat","descope_user_id":"subject-5"}}', now())`);
 	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
 		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
 	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
@@ -130,32 +127,25 @@ describe("legacy clean-up preflight reports", () => {
 		}
 
 		const { identity, cmsDocs } = reports;
-		expect(byCheck(identity.rows, "active human members")).toMatchObject({
-			withoutCanonicalUser: 2,
-			eligible: 1,
+		expect(byCheck(identity.rows, "stored sign-in subject")).toMatchObject({
+			columns: 0,
+			indexes: 0,
+			triggers: 0,
+			functions: 0,
+			views: 0,
 		});
 		expect(
 			identity.rows.filter((row) =>
-				String(row.check).startsWith("active members by kind"),
+				String(row.check).startsWith("memberships by"),
 			),
 		).toMatchObject([
-			{ kind: "human", members: 4, withoutUserId: 2, linkableByIdentity: 0 },
-			{ kind: "tedi", members: 3, userIdWithoutActiveIdentity: 0 },
+			{ status: "active", linked: true, rows: 1, withoutIdentity: 1 },
+			{ status: "deactivated", linked: false, rows: 1, withoutIdentity: 0 },
 		]);
-		expect(
-			identity.rows.filter((row) =>
-				String(row.check).startsWith("memberships without"),
-			),
-		).toMatchObject([
-			{ outcome: "return to invited", role: "member", rows: 1 },
-			{ outcome: "unresolved", kind: "human", role: "member", rows: 1 },
-			{ outcome: "unresolved", kind: "tedi" },
-			{ outcome: "unresolved", kind: "tedi" },
-			{ outcome: "unresolved", kind: "tedi" },
-		]);
-		expect(byCheck(identity.rows, "inviters")).toMatchObject({
-			inviter: "none",
-			rows: 7,
+		expect(byCheck(identity.rows, "ended tedi seats")).toMatchObject({
+			seats: 1,
+			withFullRow: 1,
+			deactivated: 1,
 		});
 		expect(cmsDocs.rows).toMatchObject([
 			{

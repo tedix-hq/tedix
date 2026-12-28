@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	organizationMembers,
 	osGadgetCode,
@@ -12,7 +13,7 @@ import * as namedVault from "./connections/connection-candidates";
  * publish and catalog gates, dependency preflight, export/import, upgrades and
  * saving a workspace as a blueprint.
  */
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	workspaceClient,
@@ -353,6 +354,7 @@ describe("blueprints", () => {
 			.update(organizationMembers)
 			.set({ role: "owner", userId: "human-1", kind: "human" })
 			.where(eq(organizationMembers.id, "member-1"));
+		await c.env.db.run(sql.raw(signInIdentities({ "human-1": "user-1" })));
 		await c.org1.blueprints.archive({ blueprintId: blueprint.id });
 		expect(
 			(await c.org1.blueprints.restore({ blueprintId: blueprint.id }))

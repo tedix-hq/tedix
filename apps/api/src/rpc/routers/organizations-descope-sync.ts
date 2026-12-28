@@ -112,7 +112,6 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 				await acceptPendingInvitations(db, {
 					organizationId: org.id,
 					userId: canonicalUser.id,
-					descopeUserId,
 					email,
 					name,
 				})
@@ -123,7 +122,6 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 			member = await addMember(db, {
 				organizationId: org.id,
 				userId: canonicalUser.id,
-				descopeUserId,
 				email,
 				name: name ?? email.split("@")[0],
 				role: role as "owner" | "admin" | "member" | "viewer",

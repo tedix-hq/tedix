@@ -10,9 +10,9 @@ it("filters a person's Feed before paging, retaining their tasks, requested help
 	onTestFinished(close);
 	// Seed finished Attempts directly rather than through admission.
 	await engine.exec(`SET session_replication_role = replica;
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-		('m-luz','org','luz','luz','luz@example.test','member','active'),
-		('m-river','org','river','river','river@example.test','member','active')`);
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+		('m-luz','org','luz','luz@example.test','member','active'),
+		('m-river','org','river','river@example.test','member','active')`);
 	const now = "2026-10-18T01:00:00Z";
 	for (const [id, owner, org] of [
 		["own", "luz", "org"],

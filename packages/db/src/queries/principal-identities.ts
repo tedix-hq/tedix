@@ -1,3 +1,4 @@
+import { isMemberSubject, memberSubject } from "./member-subject";
 import {
 	organizationMembers,
 	organizations,
@@ -51,9 +52,9 @@ export interface UserTenantIdentityContext {
 
 /**
  * Resolve the canonical organization, user, and tenant membership required by
- * user-JWT authentication in one statement. Canonical identity mappings win;
- * the Descope compatibility columns remain a read-only fallback for rows that
- * have not yet passed through the provider-neutral bootstrap.
+ * user-JWT authentication in one statement. The mapping for the exact issuer
+ * wins; the same Descope subject mapped under another issuer also names the
+ * member, as does the organization's stored Descope tenant.
  */
 export async function resolveUserTenantIdentityContext(
 	db: DbQueryClient,
@@ -129,8 +130,8 @@ async function loadUserTenantIdentityContext(
 			),
 			memberDescopeUserId: sql<
 				string | null
-			>`${organizationMembers.descopeUserId}`.as(
-				"identity_context_member_descope_user_id",
+			>`${memberSubject(organizationMembers.userId)}`.as(
+				"identity_context_member_subject",
 			),
 			memberIsActive: sql<boolean | null>`CASE
 				WHEN ${organizationMembers.id} IS NULL THEN NULL
@@ -181,7 +182,7 @@ async function loadUserTenantIdentityContext(
 						isNotNull(userMapping.principalId),
 						eq(organizationMembers.userId, userMapping.principalId),
 					),
-					eq(organizationMembers.descopeUserId, userIdentity.subject),
+					isMemberSubject(organizationMembers.userId, userIdentity.subject),
 				),
 			),
 		)

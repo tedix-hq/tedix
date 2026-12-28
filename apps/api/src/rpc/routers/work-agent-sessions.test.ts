@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { agentSessionEventBodies } from "../../services/agent-session-event-bodies";
 import {
 	agentSessionEvents,
@@ -165,7 +166,8 @@ async function fixture(
 				),
 			member: (userId: string, role = "member") =>
 				engine.query(
-					"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, status, role) VALUES ($1, $2, $3, $4, $5, 'active', $6)",
+					`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members (id, organization_id, user_id, email, status, role) VALUES ($1, $2, $3, $5, 'active', $6)`,
 					[
 						`member-${userId}`,
 						ORG_ID,

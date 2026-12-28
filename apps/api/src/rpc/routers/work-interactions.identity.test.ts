@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -50,9 +51,10 @@ async function fixture(publish?: (request: Request) => Promise<Response>) {
 		["foreign", OTHER_ORG_ID, "member"],
 	])
 		await core.engine.query(
-			`INSERT INTO organization_members
-				(id,organization_id,user_id,descope_user_id,email,role,status)
-				VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+				(id,organization_id,user_id,email,role,status)
+				VALUES ($1,$2,$3,$5,$6,'active')`,
 			[
 				`membership-${name}`,
 				org,

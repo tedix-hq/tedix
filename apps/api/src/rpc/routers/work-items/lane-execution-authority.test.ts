@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
@@ -35,7 +36,8 @@ async function fixture(role: string, change: Partial<BaseContext> = {}) {
 	await sqlite.engine
 		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-10-19');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','${role}','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m','${org}','person','person@example.test','${role}','active');
+		${signInIdentities({ person: "subject" })}
 		INSERT INTO tedis(id,organization_id,name,slug) VALUES('worker','${org}','Worker','worker');`);
 	const context = {
 		db: sqlite.db,

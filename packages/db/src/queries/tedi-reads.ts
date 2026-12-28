@@ -1,3 +1,4 @@
+import { isMemberSubject } from "./member-subject";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { Tedi } from "../schema/tedis";
@@ -93,7 +94,10 @@ export async function canonicalTediOwner(
 			where: { organizationId, userId: ownerUserId },
 		})) ??
 		(await db.query.organizationMembers.findFirst({
-			where: { organizationId, descopeUserId: ownerUserId },
+			where: {
+				organizationId,
+				RAW: (person) => isMemberSubject(person.userId, ownerUserId),
+			},
 		}));
 	if (!member?.userId)
 		throw new Error(

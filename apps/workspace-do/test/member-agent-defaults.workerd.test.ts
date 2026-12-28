@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { expect, test } from "vite-plus/test";
 import {
@@ -46,13 +47,13 @@ test("only the opted-in member and organization can use personal chat, backgroun
 		const { actorId, scope } = pair;
 		await coreSql.batch([
 			fixtureSql(
-				"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, ?, ?, ?, 'owner', 'active', 'human')",
+				"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES (?, ?, ?, ?, 'owner', 'active', 'human')",
 				crypto.randomUUID(),
 				scope.organizationId,
-				actorId,
 				`canonical-${actorId}`,
 				`${actorId}@example.test`,
 			),
+			fixtureSql(signInIdentities({ [`canonical-${actorId}`]: actorId })),
 			fixtureSql(
 				"UPDATE os_workspaces SET highest_approval_mode='auto', created_by_kind='user', created_by_id=? WHERE id=?",
 				actorId,

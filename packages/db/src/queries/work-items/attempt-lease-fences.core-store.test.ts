@@ -133,7 +133,6 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			id: "owner-member",
 			organizationId: "org",
 			userId: "owner",
-			descopeUserId: "owner",
 			email: "owner@example.test",
 		});
 		await db.insert(externalAgentPrincipals).values({

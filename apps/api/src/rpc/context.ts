@@ -114,8 +114,8 @@ export interface BaseContext {
 		role: string;
 		id?: string;
 		userId?: string | null;
-		/** The persisted provider subject can differ from the authenticated subject. */
-		descopeUserId?: string;
+		/** The person's first sign-in subject; can differ from the authenticated one. */
+		descopeUserId?: string | null;
 		kind?: "human" | "external_agent" | "browser_agent";
 		customPermissions?:
 			| import("@tedix/api-contract/schemas/user-settings").OrganizationPermission[]

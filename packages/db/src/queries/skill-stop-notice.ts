@@ -11,7 +11,8 @@
  * the organization's oldest active project.
  */
 
-import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { isMember } from "./member-subject";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import type { DbQueryClient } from "../query-client";
 import { createWorkInteraction } from "./work-items/interaction-creation";
@@ -104,10 +105,7 @@ async function resolveRecipient(
 			.where(
 				and(
 					activeHuman,
-					or(
-						eq(organizationMembers.descopeUserId, tediOwnerSubject),
-						eq(organizationMembers.userId, tediOwnerSubject),
-					),
+					isMember(organizationMembers.userId, tediOwnerSubject),
 				),
 			)
 			.limit(1);

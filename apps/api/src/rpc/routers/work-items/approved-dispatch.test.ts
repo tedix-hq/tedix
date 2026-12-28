@@ -29,8 +29,8 @@ it.each([
 		await sqlite.engine.exec(`
 				INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Fictional organization','fictional');
 				INSERT INTO users(id,email) VALUES('fictional-owner','owner@example.test');
-				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
-				VALUES('owner-membership','${ORG}','fictional-owner','fictional-owner','owner@example.test','owner','active');
+				INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+				VALUES('owner-membership','${ORG}','fictional-owner','owner@example.test','owner','active');
 				INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area','${ORG}','AREA','Area','2026-10-20T00:00:00.000Z');
 			`);
 		await sqlite.engine.query(
@@ -125,7 +125,7 @@ it("reads executor readiness with resource and budget checks in five Postgres st
 	await engine.exec(`
    INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
    INSERT INTO users(id,email) VALUES('owner','owner@example.test');
-   INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES('owner','orchard','owner','owner','owner@example.test','owner','active');
+   INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('owner','orchard','owner','owner@example.test','owner','active');
    INSERT INTO tedis(id,organization_id,name,slug) VALUES('gardener','orchard','Gardener','gardener');
    INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
    VALUES('${ITEM}','orchard','Harvest','accepted','high','maintenance','2099-01-01T00:00:00.000Z','harvest-v1','2026-01-01T00:00:00.000Z');

@@ -132,7 +132,7 @@ function fakeBrowserRun() {
 		["person", "colleague"].map((id) => ({
 			id: `member-${id}`,
 			organizationId,
-			descopeUserId: id,
+			userId: id,
 			email: `${id}@example.com`,
 			role: "member" as const,
 			status: "active" as const,

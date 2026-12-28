@@ -91,7 +91,6 @@ describe("decision learning on Postgres", () => {
 			id: "mem",
 			organizationId: "org",
 			userId: "river",
-			descopeUserId: "river-descope",
 			email: "river@example.com",
 			status: "active",
 		});

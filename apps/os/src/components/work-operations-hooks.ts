@@ -48,7 +48,11 @@ export function useWorkPrincipalDirectory(
 				(member.userId !== excludedUserId &&
 					member.descopeUserId !== excludedUserId)
 			) {
-				names.set(`user:${member.descopeUserId}`, member.name || member.email);
+				if (member.descopeUserId)
+					names.set(
+						`user:${member.descopeUserId}`,
+						member.name || member.email,
+					);
 				if (member.userId)
 					names.set(`user:${member.userId}`, member.name || member.email);
 			}

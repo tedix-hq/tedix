@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
+import { memberWithSubject } from "./member-subject";
 import type { DbQueryClient } from "../query-client";
 import {
 	organizationMembers,
@@ -52,7 +53,7 @@ export async function getOsShareGrantApprover(
 	userId: string,
 ) {
 	const [row] = await db
-		.select()
+		.select(memberWithSubject)
 		.from(organizationMembers)
 		.where(
 			and(

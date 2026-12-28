@@ -99,7 +99,6 @@ describe("createOrganization", () => {
 		const userId = crypto.randomUUID();
 		const creator = {
 			userId,
-			descopeUserId: "creator",
 			email: "owner@example.com",
 			name: null,
 		};

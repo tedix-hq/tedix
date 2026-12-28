@@ -1,3 +1,4 @@
+import { withSignIn } from "../../test/sign-in-identity";
 import {
 	beforeEach,
 	describe,
@@ -43,9 +44,10 @@ async function member(
 		]);
 	}
 	await engine.query(
-		`INSERT INTO organization_members
-				(id, organization_id, user_id, descope_user_id, email, status, kind, represented_user_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+				(id, organization_id, user_id, email, status, kind, represented_user_id)
+			VALUES ($1, $2, $3, $5, $6, $7, $8)`,
 		[
 			id,
 			fields.org ?? ORG,

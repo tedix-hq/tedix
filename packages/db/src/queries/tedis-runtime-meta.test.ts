@@ -1,3 +1,5 @@
+import { signInIdentities } from "../test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
@@ -46,21 +48,18 @@ describe("listCallableTedisBySlugs", () => {
 				id: "m-owner",
 				organizationId: "org-1",
 				userId: "user-owner",
-				descopeUserId: "subject-owner",
 				email: "owner@example.test",
 			},
 			{
 				id: "m-other",
 				organizationId: "org-1",
 				userId: "user-other",
-				descopeUserId: "subject-other",
 				email: "other@example.test",
 			},
 			{
 				id: "m-left",
 				organizationId: "org-1",
 				userId: "user-left",
-				descopeUserId: "subject-left",
 				email: "left@example.test",
 				status: "deactivated",
 			},
@@ -69,10 +68,19 @@ describe("listCallableTedisBySlugs", () => {
 				id: "m-elsewhere",
 				organizationId: "org-2",
 				userId: "user-elsewhere",
-				descopeUserId: "subject-elsewhere",
 				email: "elsewhere@example.test",
 			},
 		]);
+		await db.run(
+			sql.raw(
+				signInIdentities({
+					"user-owner": "subject-owner",
+					"user-other": "subject-other",
+					"user-left": "subject-left",
+					"user-elsewhere": "subject-elsewhere",
+				}),
+			),
+		);
 		const tedi = (
 			slug: string,
 			values: Partial<typeof tedis.$inferInsert> = {},

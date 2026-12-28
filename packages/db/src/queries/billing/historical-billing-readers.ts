@@ -1,4 +1,5 @@
 /** Active-member and funding readers for historical exposure decisions. */
+import { isMemberSubject, memberWithSubject } from "../member-subject";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -13,12 +14,12 @@ export async function getHistoricalBillingMember(
 	subject: string,
 ) {
 	const [row] = await db
-		.select()
+		.select(memberWithSubject)
 		.from(members)
 		.where(
 			and(
 				eq(members.organizationId, organizationId),
-				eq(members.descopeUserId, subject),
+				isMemberSubject(members.userId, subject),
 				eq(members.status, "active"),
 			),
 		)

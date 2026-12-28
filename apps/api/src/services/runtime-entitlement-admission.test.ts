@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import { organizationMembers } from "@tedix/db/schema-pg/core";
 import { RPCHandler } from "@orpc/server/fetch";
 import * as coreStoreScope from "@tedix/db/core-store/scope";
@@ -1264,11 +1266,11 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 		id: "member",
 		organizationId: org,
 		userId: user,
-		descopeUserId: "human",
 		email: "human@example.test",
 		role: "owner",
 		status: "active",
 	});
+	await f.db.run(sql.raw(signInIdentities({ [user]: "human" })));
 	const observedAt = new Date().toISOString();
 	const inspection = {
 		tediId: tedi,

@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
 import { createRouterClient } from "@orpc/server";
@@ -107,7 +108,7 @@ async function seed(row: {
 beforeEach(async () => {
 	core = await migratedCoreFixture();
 	await exec(`INSERT INTO organizations(id,name,slug) VALUES ('${ORG_ID}','Example','example'), ('${OTHER_ORG_ID}','Other','other');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1','${ORG_ID}','owner-1','owner-1','owner@test','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('m1','${ORG_ID}','owner-1','owner@test','owner','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES ('tedi-nova','${ORG_ID}','Nova','nova','active','standard');
 		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('${OBJECTIVE_ID}','${ORG_ID}','tedi-nova','Objective','${AT}','tedi','tedi-nova')`);
 });
@@ -1133,8 +1134,9 @@ describe("Work Item router collaboration ledgers", () => {
 			projectId: PROJECT_ID,
 			objectiveId: OBJECTIVE_ID,
 		});
-		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
-			VALUES ('m2','${ORG_ID}','member-id','member-sub','member@test','member','active');
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+			VALUES ('m2','${ORG_ID}','member-id','member@test','member','active');
+		${signInIdentities({ "member-id": "member-sub" })}
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 			VALUES ('agent','${ORG_ID}','agent-key','Fixture agent','api_key','fixture','user','owner-1');
 			UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='${ITEM}';
@@ -1225,9 +1227,10 @@ describe("Work Item router collaboration ledgers", () => {
 		await seedProject({ id: REVIEW, key: "REVIEWS" });
 		await seed({ id: ITEM, projectId: PROJECT_ID });
 		await seed({ id: PARENT, projectId: REVIEW });
-		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES
-			('m2','${ORG_ID}','member-id','member-sub','member@test','member','active'),
-			('m3','${ORG_ID}','former-id','former-sub','former@test','member','suspended');
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m2','${ORG_ID}','member-id','member@test','member','active'),
+			('m3','${ORG_ID}','former-id','former@test','member','suspended');
+		${signInIdentities({ "member-id": "member-sub", "former-id": "former-sub" })}
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
 			('open-event','${ORG_ID}','${ITEM}','work.completed','tedi','tedi-nova','{}','${AT}','${PROJECT_ID}'),
 			('review-event','${ORG_ID}','${PARENT}','work.completed','tedi','tedi-nova','{}','${AT}','${REVIEW}'),
@@ -1275,8 +1278,9 @@ describe("Work Item router collaboration ledgers", () => {
 			userRole: "member",
 		};
 		// Sign-in names a person without a name after their address.
-		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,role,status)
-			VALUES ('m4','${ORG_ID}','nova-person','nova-sub','nova@test','nova','admin','active')`);
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,email,name,role,status)
+			VALUES ('m4','${ORG_ID}','nova-person','nova@test','nova','admin','active');
+		${signInIdentities({ "nova-person": "nova-sub" })}`);
 		const reply = await ask(token, {
 			insights: { ...input.insights, actorId: "Nova Lead" },
 		});
@@ -2020,7 +2024,7 @@ describe("bounded CLI projections", () => {
 			"X-Tedix-External-Agent-Client-Record-Id": "client-1",
 		};
 		await exec(
-			`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m2','${ORG_ID}','member-1','member-1','member@test','member','active')`,
+			`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('m2','${ORG_ID}','member-1','member@test','member','active')`,
 		);
 		const member = {
 			...context("owner"),

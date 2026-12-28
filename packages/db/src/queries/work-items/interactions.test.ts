@@ -102,7 +102,7 @@ async function addMembers(engine: Engine, ...userIds: string[]) {
 			`${id}@example.test`,
 		]);
 		await engine.query(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ($1,'org',$2,$2,$3,'active')",
+			"INSERT INTO organization_members (id,organization_id,user_id,email,status) VALUES ($1,'org',$2,$3,'active')",
 			[`member-${id}`, id, `${id}@example.test`],
 		);
 	}
@@ -180,7 +180,7 @@ async function inboxFixture(metadata: Record<string, object> = {}) {
 			`${id}@example.test`,
 		]);
 		await engine.query(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ($1,'org',$2,$2,$3,'active')",
+			"INSERT INTO organization_members (id,organization_id,user_id,email,status) VALUES ($1,'org',$2,$3,'active')",
 			[`member-${id}`, id, `${id}@example.test`],
 		);
 	}
@@ -263,8 +263,8 @@ describe("Work interaction inbox", () => {
 		const { engine, db } = await inboxFixture();
 		await engine.exec(
 			`INSERT INTO organizations (id,name,slug) VALUES ('foreign','Foreign','foreign');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('foreign-reader','foreign','reader','reader','reader@example.test','active');`,
+			INSERT INTO organization_members (id,organization_id,user_id,email,status)
+			VALUES ('foreign-reader','foreign','reader','reader@example.test','active');`,
 		);
 		const project = (...params: unknown[]) =>
 			engine.query(
@@ -411,7 +411,7 @@ describe("question delegation", () => {
 				`${person}@example.test`,
 			]);
 			await engine.query(
-				"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ($1,'org',$2,$2,$3,'active')",
+				"INSERT INTO organization_members (id,organization_id,user_id,email,status) VALUES ($1,'org',$2,$3,'active')",
 				[`member-${person}`, person, `${person}@example.test`],
 			);
 		}

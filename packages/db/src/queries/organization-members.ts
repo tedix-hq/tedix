@@ -2,14 +2,15 @@
  * Organization Member Query Helpers
  * Database queries for team membership and RBAC
  *
- * Members link to canonical users via userId. Descope subjects remain on the
- * adapter edge for invitations and migration fallback.
+ * Members link to canonical users via userId, which stays empty until an
+ * invited person signs in. Sign-in subjects live in principal_identities.
  */
+import { memberWithSubject } from "./member-subject";
 import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
-import { and, eq, isNull, like, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type {
 	MemberRole,
 	NewOrganizationMember,
@@ -78,7 +79,7 @@ export async function inviteMember(
 
 	// Check if already invited/member
 	const existingRows = await db
-		.select()
+		.select(memberWithSubject)
 		.from(organizationMembers)
 		.where(
 			and(
@@ -104,13 +105,6 @@ export async function inviteMember(
 	await db.insert(organizationMembers).values({
 		id,
 		organizationId,
-		// `descope_user_id` is still NOT NULL and unique per organization while
-		// the invitation is pending. An empty string made every pending invite
-		// claim the same identity, so the second invite failed with a D1 unique
-		// constraint before its email could be sent. Keep the pre-acceptance
-		// placeholder unique and replace it with the verified Descope subject in
-		// `acceptInvite`.
-		descopeUserId: `pending:${id}`,
 		email: email.toLowerCase(),
 		role,
 		status: "invited",
@@ -129,18 +123,16 @@ export async function inviteMember(
 
 /**
  * Accept an invitation
- * Links the canonical user and Descope subject, and activates membership
+ * Links the canonical user and activates the membership
  *
  * @param db - Database client
  * @param memberId - Member ID
- * @param descopeUserId - Descope user ID of accepting user
  * @param userId - Canonical user ID of accepting user
  * @param userInfo - Additional user info to denormalize
  */
 export async function acceptInvite(
 	db: DbClient,
 	memberId: string,
-	descopeUserId: string,
 	userId: string,
 	userInfo?: { name?: string; avatarUrl?: string },
 ): Promise<OrganizationMember> {
@@ -150,7 +142,6 @@ export async function acceptInvite(
 		.update(organizationMembers)
 		.set({
 			userId,
-			descopeUserId,
 			status: "active",
 			inviteAcceptedAt: now,
 			lastActiveAt: now,
@@ -170,8 +161,7 @@ export async function acceptInvite(
 /**
  * Accept invitations addressed to a person who signed in without the link.
  *
- * A pending row carries a placeholder subject and no user id, so only its email
- * can match it. Pass an email the identity provider has verified. The invited
+ * A pending row has no user id, so only its email can match it. Pass an email the identity provider has verified. The invited
  * role stays. An organization the person already belongs to keeps that
  * membership, and its leftover invitation is removed.
  *
@@ -183,7 +173,6 @@ export async function acceptPendingInvitations(
 	db: DbClient,
 	input: {
 		userId: string;
-		descopeUserId: string;
 		email: string;
 		name?: string | null;
 		organizationId?: string;
@@ -197,7 +186,7 @@ export async function acceptPendingInvitations(
 			? eq(organizationMembers.organizationId, input.organizationId)
 			: undefined,
 	);
-	const personInSameOrganization = sql`SELECT 1 FROM organization_members AS person WHERE person.organization_id = ${organizationMembers.organizationId} AND person.id <> ${organizationMembers.id} AND (person.user_id = ${input.userId} OR person.descope_user_id = ${input.descopeUserId})`;
+	const personInSameOrganization = sql`SELECT 1 FROM organization_members AS person WHERE person.organization_id = ${organizationMembers.organizationId} AND person.id <> ${organizationMembers.id} AND person.user_id = ${input.userId}`;
 	// Two invitations sent at once can leave two pending rows for one address.
 	const isNewestInvitation = sql`NOT EXISTS (SELECT 1 FROM organization_members AS newer WHERE newer.organization_id = ${organizationMembers.organizationId} AND newer.email = ${organizationMembers.email} AND newer.status = 'invited' AND (COALESCE(newer.invited_at, ''), newer.id) > (COALESCE(${organizationMembers.invitedAt}, ''), ${organizationMembers.id}))`;
 
@@ -206,7 +195,6 @@ export async function acceptPendingInvitations(
 			.update(organizationMembers)
 			.set({
 				userId: input.userId,
-				descopeUserId: input.descopeUserId,
 				status: "active",
 				inviteAcceptedAt: now,
 				lastActiveAt: now,
@@ -220,14 +208,13 @@ export async function acceptPendingInvitations(
 					sql`NOT EXISTS (${personInSameOrganization})`,
 				),
 			)
-			.returning(),
+			.returning(memberWithSubject),
 		db
 			.delete(organizationMembers)
 			.where(
 				and(
 					addressedToPerson,
 					isNull(organizationMembers.userId),
-					like(organizationMembers.descopeUserId, "pending:%"),
 					sql`EXISTS (${personInSameOrganization} AND person.status = 'active')`,
 				),
 			),
@@ -303,7 +290,7 @@ export async function updateMemberRole(
 					: sql`(${organizationMembers.role} <> 'owner' OR (${activeOwners}) > 1)`,
 			),
 		)
-		.returning();
+		.returning(memberWithSubject);
 	return updated;
 }
 

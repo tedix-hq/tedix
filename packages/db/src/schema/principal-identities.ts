@@ -74,6 +74,7 @@ export const principalIdentities = sqliteTable(
 			table.issuer,
 			table.subject,
 		),
+		index("idx_principal_identity_subject").on(table.subject),
 		index("idx_principal_identity_principal").on(
 			table.principalType,
 			table.principalId,

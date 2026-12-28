@@ -21,9 +21,9 @@ async function fixture() {
 		INSERT INTO users (id,email) VALUES ('user-a','a@example.test'), ('user-b','b@example.test');
 		INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision)
 		VALUES ('work','org','Work','2026-10-07T08:00:00.000Z','test');
-		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status)
-		VALUES ('member-a','org','subject-a','user-a','a@example.test','member','active'),
-		       ('member-b','org','subject-b','user-b','b@example.test','member','active');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('member-a','org','user-a','a@example.test','member','active'),
+		       ('member-b','org','user-b','b@example.test','member','active');
 	`);
 	const question = (...params: unknown[]) =>
 		engine.query(

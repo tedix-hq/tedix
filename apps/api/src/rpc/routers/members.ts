@@ -78,7 +78,9 @@ async function resolveMemberIdentities(
 				db,
 				organizationId,
 				members.flatMap((member) =>
-					!isAgentMemberKind(member.kind) ? [member.descopeUserId] : [],
+					!isAgentMemberKind(member.kind) && member.descopeUserId
+						? [member.descopeUserId]
+						: [],
 				),
 			)
 		).flatMap((tedi) =>
@@ -86,9 +88,10 @@ async function resolveMemberIdentities(
 		),
 	);
 	return members.map((member) => {
-		const tedi = !isAgentMemberKind(member.kind)
-			? tedisBySubject.get(member.descopeUserId)
-			: undefined;
+		const tedi =
+			!isAgentMemberKind(member.kind) && member.descopeUserId
+				? tedisBySubject.get(member.descopeUserId)
+				: undefined;
 		return formatMemberResponse({
 			...member,
 			representedUserName: names.get(member.representedUserId) ?? null,

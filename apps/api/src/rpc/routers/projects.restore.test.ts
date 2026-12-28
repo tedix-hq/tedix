@@ -23,7 +23,6 @@ it("restores the saved project status and archive date only for an owner/admin i
 	await db.insert(organizationMembers).values({
 		id: "membership",
 		organizationId: orgId,
-		descopeUserId: "ada",
 		email: "ada@example.test",
 		userId: "ada",
 		kind: "human",

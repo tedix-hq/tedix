@@ -389,7 +389,6 @@ describe("ported access queries", () => {
 			id: "ca-m1",
 			organizationId,
 			userId: ownerUserId,
-			descopeUserId: "descope-owner",
 			email: "owner@example.com",
 			role: "owner",
 			kind: "human",

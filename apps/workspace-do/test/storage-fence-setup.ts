@@ -514,7 +514,7 @@ export async function seedCore() {
 	const now = "2026-11-07T10:00:00.000Z";
 	await coreSql.batch([
 		fixtureSql(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, user_id = excluded.user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 			`fixture-u1-${scope.organizationId}`,
 			scope.organizationId,
 		),
@@ -598,7 +598,7 @@ export async function seedWorkspaceRows(scopes: WorkspaceScope[]) {
 	await coreSql.batch(
 		[...new Set(scopes.map((s) => s.organizationId))].map((organizationId) =>
 			fixtureSql(
-				"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
+				"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, user_id = excluded.user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 				`fixture-u1-${organizationId}`,
 				organizationId,
 			),

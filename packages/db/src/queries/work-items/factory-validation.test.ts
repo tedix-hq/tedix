@@ -75,7 +75,6 @@ describe("factory-validation on Postgres", () => {
 			id: `membership-${userId}`,
 			organizationId,
 			userId,
-			descopeUserId: "provider-subject",
 			email: "member@example.test",
 			status,
 		});

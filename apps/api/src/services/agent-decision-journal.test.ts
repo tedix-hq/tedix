@@ -39,7 +39,6 @@ async function seed(f: Awaited<ReturnType<typeof fixture>>) {
 		id: "member",
 		organizationId: ORG,
 		userId: "river",
-		descopeUserId: "river-sub",
 		email: "river@harbor.test",
 		role: "owner",
 		status: "active",

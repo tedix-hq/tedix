@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
@@ -30,8 +31,9 @@ async function memoryDb(organizationId: string) {
 it("reads a person's own memory only in a workspace nobody else can open", async () => {
 	const { engine, read: readAs } = await memoryDb("org-1");
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
-		VALUES ('m-robin', 'org-1', 'robin', 'canonical-robin', 'robin@example.test', 'member', 'active');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('m-robin', 'org-1', 'canonical-robin', 'robin@example.test', 'member', 'active');
+		${signInIdentities({ "canonical-robin": "robin" })}
 		INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id)
 		VALUES ('tedi-robin', 'org-1', 'robin', 'robin', 'active', 'personal', 'canonical-robin'),
 			('tedi-sam', 'org-1', 'sam', 'sam', 'active', 'personal', 'sam');
@@ -93,9 +95,9 @@ it("recalls identical placement corrections separately for each person", async (
 	const { db, engine, env, read: readAs } = await memoryDb(organizationId);
 	installOrganizationLogFixture();
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
-		VALUES ('m-robin', '${organizationId}', 'robin', 'robin', 'robin@example.test', 'member', 'active'),
-			('m-sam', '${organizationId}', 'sam', 'sam', 'sam@example.test', 'member', 'active');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('m-robin', '${organizationId}', 'robin', 'robin@example.test', 'member', 'active'),
+			('m-sam', '${organizationId}', 'sam', 'sam@example.test', 'member', 'active');
 		INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id)
 		VALUES ('tedi-robin', '${organizationId}', 'Robin', 'robin', 'active', 'personal', 'robin'),
 			('tedi-sam', '${organizationId}', 'Sam', 'sam', 'active', 'personal', 'sam');

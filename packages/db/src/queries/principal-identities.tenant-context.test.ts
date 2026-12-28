@@ -67,7 +67,7 @@ describe("user tenant identity context", () => {
 		db.insert(organizationMembers).values({
 			id: MEMBER,
 			organizationId: ORG,
-			descopeUserId: SUBJECT,
+			userId: SUBJECT,
 			email: "user@example.test",
 			role: "admin",
 			customPermissions: ["apps:read"],
@@ -131,7 +131,7 @@ describe("user tenant identity context", () => {
 		},
 	);
 
-	it("finds membership by canonical user ID when the legacy subject differs", async () => {
+	it("names a member by the subject they sign in with", async () => {
 		await bindPrincipalIdentity(db, {
 			organizationId: null,
 			principalType: "user",
@@ -140,16 +140,13 @@ describe("user tenant identity context", () => {
 			issuer: ISSUER,
 			subject: SUBJECT,
 		});
-		await insertMember({
-			userId: USER,
-			descopeUserId: "previous-user-subject",
-		});
+		await insertMember({ userId: USER });
 
 		await expect(resolve()).resolves.toMatchObject({
 			canonicalUserId: USER,
 			memberId: MEMBER,
 			memberUserId: USER,
-			memberDescopeUserId: "previous-user-subject",
+			memberDescopeUserId: SUBJECT,
 		});
 	});
 

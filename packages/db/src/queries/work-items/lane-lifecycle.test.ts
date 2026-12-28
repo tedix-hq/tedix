@@ -431,7 +431,7 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 			initialAttempt.id,
 		);
 	await engine.exec(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org-example','subject','user-example','user@example.test','active')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member','org-example','user-example','user@example.test','active')",
 	);
 	expect(await stateAt(start, "other-org")).toBeUndefined();
 	expect(await stateAt(stale)).toBe("stale");

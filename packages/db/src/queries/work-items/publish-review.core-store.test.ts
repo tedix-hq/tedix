@@ -53,7 +53,6 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 			id: "owner-member",
 			organizationId: "org",
 			userId: "owner",
-			descopeUserId: "owner",
 			email: "owner@example.test",
 		});
 		await db.insert(externalAgentPrincipals).values({

@@ -65,7 +65,7 @@ async function fixture(
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Orchard','orchard'),('foreign','Harbor','harbor');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role) VALUES('member','org','owner','owner','owner@example.test','Morgan','active','owner');
+		INSERT INTO organization_members(id,organization_id,user_id,email,name,status,role) VALUES('member','org','owner','owner@example.test','Morgan','active','owner');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('worker','org','Worker','worker','active');
 		INSERT INTO work_items(id,org_id,title,description,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Audit Orchard API','Ask Morgan to rotate orchard_token','maintenance','${LATER}','test','${NOW}'),('waiting','org','Release','Wait','maintenance','${LATER}','test','${NOW}'),('foreign-work','foreign','Other','Other','maintenance','${LATER}','test','${NOW}');
 		INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name) VALUES('api','org','service','Orchard API','orchard api'),('foreign-api','foreign','service','Orchard API','orchard api');
@@ -600,8 +600,8 @@ async function bulkCandidates(
 	await engine.exec(`
 		INSERT INTO memory_entities (id, organization_id, entity_type, display_name, normalized_name)
 		SELECT 'bulk-entity-' || i, 'org', 'service', 'bulk-name-' || i, 'bulk-name-' || i ${series};
-		INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, name, status, role)
-		SELECT 'bulk-member-' || i, 'org', 'bulk-user-' || i, 'bulk-user-' || i, 'bulk-' || i || '@example.test', 'bulk-name-' || i, 'active', 'member' ${series};
+		INSERT INTO organization_members (id, organization_id, user_id, email, name, status, role)
+		SELECT 'bulk-member-' || i, 'org', 'bulk-user-' || i, 'bulk-' || i || '@example.test', 'bulk-name-' || i, 'active', 'member' ${series};
 		INSERT INTO organization_secrets (id, organization_id, name, encrypted_value, created_at, updated_at)
 		SELECT 'bulk-secret-' || i, 'org', 'bulk_name_' || i, 'x', '${NOW}', '${NOW}' ${series};
 		${extra}
@@ -660,7 +660,7 @@ it("skips name matching past the candidate bound and keeps only the metadata id 
 		f.engine,
 		CARD_NAME_SCAN_LIMIT + 50,
 		`INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name) VALUES('late-api','org','service','Orchard API','orchard api');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role) VALUES('late-member','org','late-user','late-user','late@example.test','Morgan','active','member');
+		INSERT INTO organization_members(id,organization_id,user_id,email,name,status,role) VALUES('late-member','org','late-user','late@example.test','Morgan','active','member');
 		INSERT INTO organization_secrets(id,organization_id,name,encrypted_value,created_at,updated_at) VALUES('late-secret','org','Audit','x','${NOW}','${NOW}');`,
 	);
 	await f.card("big-card", {

@@ -196,7 +196,6 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		) {
 			await acceptPendingInvitations(db, {
 				userId,
-				descopeUserId: user.sub,
 				email: user.email,
 				name: user.name,
 			});

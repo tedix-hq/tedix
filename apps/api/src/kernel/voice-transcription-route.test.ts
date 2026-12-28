@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
@@ -74,7 +76,6 @@ beforeEach(async () => {
 			id: "seat",
 			organizationId: ORG,
 			userId: "seat-user",
-			descopeUserId: "user",
 			email: "seat@example.test",
 			kind: "browser_agent",
 			representedUserId: "owner-user",
@@ -85,13 +86,17 @@ beforeEach(async () => {
 			id: "owner",
 			organizationId: ORG,
 			userId: "owner-user",
-			descopeUserId: "owner-provider",
 			email: "owner@example.test",
 			kind: "human",
 			role: "owner",
 			status: "active",
 		},
 	]);
+	await db.run(
+		sql.raw(
+			signInIdentities({ "seat-user": "user", "owner-user": "owner-provider" }),
+		),
+	);
 });
 afterEach(() => {
 	vi.restoreAllMocks();

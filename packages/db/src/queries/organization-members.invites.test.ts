@@ -31,7 +31,7 @@ async function seedOrganization(db: Awaited<ReturnType<typeof setup>>["db"]) {
 }
 
 describe("inviteMember", () => {
-	it("creates independent pending identities for different invitees", async () => {
+	it("leaves an invitation without a user until someone accepts it", async () => {
 		const { db } = await setup();
 		await seedOrganization(db);
 
@@ -40,25 +40,18 @@ describe("inviteMember", () => {
 
 		expect(first.status).toBe("invited");
 		expect(second.status).toBe("invited");
-		expect(first.descopeUserId).toBe(`pending:${first.id}`);
-		expect(second.descopeUserId).toBe(`pending:${second.id}`);
-		expect(second.descopeUserId).not.toBe(first.descopeUserId);
+		expect(first).toMatchObject({ userId: null, descopeUserId: null });
+		expect(second).toMatchObject({ userId: null, descopeUserId: null });
 	});
 
-	it("replaces the pending identity with the verified provider subject on acceptance", async () => {
+	it("names the accepting user on the invited membership", async () => {
 		const { db } = await setup();
 		await seedOrganization(db);
 
 		const invitation = await inviteMember(db, ORG, "accept@example.com");
-		const accepted = await acceptInvite(
-			db,
-			invitation.id,
-			"U-verified-subject",
-			"user-accepting",
-		);
+		const accepted = await acceptInvite(db, invitation.id, "user-accepting");
 
 		expect(accepted.status).toBe("active");
-		expect(accepted.descopeUserId).toBe("U-verified-subject");
 		expect(accepted.userId).toBe("user-accepting");
 	});
 });
@@ -100,7 +93,6 @@ describe("signing in without the invitation link", () => {
 			status: "active",
 			role: "admin",
 			userId: first.user.id,
-			descopeUserId: "U-invitee",
 			inviteAcceptedAt: expect.any(String),
 		});
 	});
@@ -117,7 +109,6 @@ describe("signing in without the invitation link", () => {
 		const member = await addMember(db, {
 			organizationId: ORG,
 			userId: "person",
-			descopeUserId: "U-invitee",
 			email: "invitee@example.com",
 			role: "viewer",
 			status: "active",
@@ -126,7 +117,6 @@ describe("signing in without the invitation link", () => {
 			id,
 			organizationId,
 			email,
-			descopeUserId: `pending:${id}`,
 			role: "admin" as const,
 			status: "invited" as const,
 		});
@@ -145,7 +135,6 @@ describe("signing in without the invitation link", () => {
 
 		const accepted = await acceptPendingInvitations(db, {
 			userId: "person",
-			descopeUserId: "U-invitee",
 			email: "invitee@example.com",
 		});
 

@@ -59,7 +59,7 @@ async function seedMember(
 	await db.insert(organizationMembers).values({
 		id: opts.id,
 		organizationId: opts.organizationId ?? ORG,
-		descopeUserId: opts.descopeUserId,
+		userId: opts.descopeUserId,
 		email: opts.email,
 		role: opts.role,
 		status: "active",

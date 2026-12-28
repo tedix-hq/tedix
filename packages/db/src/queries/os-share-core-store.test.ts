@@ -373,7 +373,7 @@ describe("share and approval core store", () => {
 		await db.insert(organizationMembers).values({
 			id: "person-member",
 			organizationId: "org",
-			descopeUserId: "person",
+			userId: "person",
 			email,
 			name: "Person",
 			role: "member",

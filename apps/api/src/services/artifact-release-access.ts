@@ -48,13 +48,17 @@ export async function requireCanonicalHumanOwner(context: BaseContext) {
 		member.status !== "active" ||
 		member.role !== "owner" ||
 		!member.userId ||
+		!member.descopeUserId ||
 		member.userId !== context.userId
 	)
 		throw new ArtifactReleaseReviewError(
 			"forbidden",
 			"Artifact release review requires the current active organization owner",
 		);
-	return { organizationId, member };
+	return {
+		organizationId,
+		member: { ...member, descopeUserId: member.descopeUserId },
+	};
 }
 
 export async function requireArtifactConversationAccess(

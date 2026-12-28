@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -17,8 +18,9 @@ async function fixture() {
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, "org", "other");
 	await core.engine.exec(
-		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('member','org','subject','user','member@example.test','owner','active')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('member','org','user','member@example.test','owner','active')",
 	);
+	await core.engine.exec(signInIdentities({ user: "subject" }));
 	for (const [itemId, orgId] of [
 		[id, "org"],
 		[parent, "org"],

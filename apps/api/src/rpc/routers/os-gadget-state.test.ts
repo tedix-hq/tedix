@@ -36,7 +36,7 @@ async function fixture() {
 		`INSERT INTO os_workspaces(id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at) VALUES('${ws}','org','Operations','active','user','operator','2030-01-01','2030-01-01');
  INSERT INTO os_gadgets(id,organization_id,workspace_id,name,status,current_revision_id,created_by_kind,created_by_id,created_at,updated_at) VALUES('${gadget}','org','${ws}','Coordinator','active','${revision}','user','operator','2030-01-01','2030-01-01');
  INSERT INTO os_gadget_revisions(id,organization_id,gadget_id,revision,manifest,created_by_kind,created_by_id,created_at) VALUES('${revision}','org','${gadget}',1,'{"entry":"coordinator","capabilities":["os.gadget.state.read","os.gadget.state.write"]}','user','operator','2030-01-01');
- INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES('member','org','operator','operator@example.test','owner','active');
+ INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('member','org','operator','operator@example.test','owner','active');
  INSERT INTO tedis(id,organization_id,name,slug,status,scope) VALUES('tedi','org','Coordinator tedi','coordinator','active','organization');
  INSERT INTO os_workspace_access_edges(id,organization_id,workspace_id,target_user_id,kind,edge_key,sharer_user_id,role,created_at) VALUES('edge','org','${ws}','tedi','tedi','user:operator','operator','build','2030-01-01');
  INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES(1, '${run}','org','skill','tedi','workflow','production','running',0);
@@ -253,7 +253,7 @@ describe("Gadget state canonical router", () => {
 			idempotencyKey: "data-view-delete",
 		};
 		await engine.exec(
-			"INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES('viewer','org','reader','reader@example.test','viewer','active')",
+			"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('viewer','org','reader','reader@example.test','viewer','active')",
 		);
 		await expect(asPerson("reader").ownerDelete(removal)).rejects.toMatchObject(
 			{

@@ -47,7 +47,6 @@ async function setup(
 			id: `${userId}-member`,
 			organizationId: "org",
 			userId,
-			descopeUserId: userId,
 			email: `${userId}@example.test`,
 			role: userId === "owner" ? ("owner" as const) : ("member" as const),
 			status: "active" as const,

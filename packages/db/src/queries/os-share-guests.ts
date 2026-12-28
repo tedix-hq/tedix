@@ -1,3 +1,4 @@
+import { isMemberSubject } from "./member-subject";
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
@@ -199,7 +200,7 @@ export async function getOsShareCreatorName(
 			.where(
 				and(
 					eq(organizationMembers.organizationId, scope.organizationId),
-					eq(organizationMembers.descopeUserId, scope.id),
+					isMemberSubject(organizationMembers.userId, scope.id),
 				),
 			)
 			.limit(1);
@@ -300,7 +301,7 @@ export async function getOsShareMemberEmail(
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 				"userId" in member
-					? eq(organizationMembers.descopeUserId, member.userId)
+					? isMemberSubject(organizationMembers.userId, member.userId)
 					: eq(organizationMembers.email, member.email),
 			),
 		)

@@ -1,3 +1,4 @@
+import { isMember } from "../member-subject";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	externalAgentPrincipals,
@@ -280,10 +281,7 @@ export async function getCaptureHealthAgent(
 				eq(m.organizationId, a.organizationId),
 				eq(m.userId, p.userId),
 				eq(m.status, "active"),
-				or(
-					eq(a.credentialBindingId, m.userId),
-					eq(a.credentialBindingId, m.descopeUserId),
-				),
+				isMember(m.userId, a.credentialBindingId),
 			),
 		)
 		.where(

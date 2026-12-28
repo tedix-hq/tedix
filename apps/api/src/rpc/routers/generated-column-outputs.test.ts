@@ -64,7 +64,7 @@ beforeEach(async () => {
 		[ORG],
 	);
 	await sqlite.engine.exec(
-		`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('example-member','${ORG}','example-user','example-user','user@example.test','member','active')`,
+		`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('example-member','${ORG}','example-user','user@example.test','member','active')`,
 	);
 	db = sqlite.db;
 	await db.insert(tediApprovalRequests).values({

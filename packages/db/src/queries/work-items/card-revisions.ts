@@ -1,3 +1,4 @@
+import { memberSubject } from "../member-subject";
 import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
 import {
 	learningInteractionEvents,
@@ -96,7 +97,7 @@ export function buildCardRevisionLearningStatement(
 						"actor_type",
 					),
 					actorId:
-						sql<string>`CASE WHEN ${revisions.actorType}='user' THEN coalesce((SELECT m.descope_user_id FROM organization_members m WHERE m.organization_id=${revisions.orgId} AND m.user_id=${revisions.actorId} AND m.status='active' LIMIT 1),${revisions.actorId}) ELSE ${revisions.actorId} END`.as(
+						sql<string>`CASE WHEN ${revisions.actorType}='user' THEN coalesce((SELECT ${memberSubject(sql`m.user_id`)} FROM organization_members m WHERE m.organization_id=${revisions.orgId} AND m.user_id=${revisions.actorId} AND m.status='active' LIMIT 1),${revisions.actorId}) ELSE ${revisions.actorId} END`.as(
 							"actor_id",
 						),
 					clientEventId: sql<string>`('card-revision:' || ${revisions.id})`.as(
@@ -110,7 +111,7 @@ export function buildCardRevisionLearningStatement(
 					),
 					scopeKind: sql<"personal">`'personal'`.as("scope_kind"),
 					scopeId:
-						sql<string>`coalesce((SELECT m.descope_user_id FROM organization_members m WHERE m.organization_id=${workInteractions.orgId} AND m.user_id=${workInteractions.targetId} AND m.status='active' LIMIT 1),${workInteractions.targetId})`.as(
+						sql<string>`coalesce((SELECT ${memberSubject(sql`m.user_id`)} FROM organization_members m WHERE m.organization_id=${workInteractions.orgId} AND m.user_id=${workInteractions.targetId} AND m.status='active' LIMIT 1),${workInteractions.targetId})`.as(
 							"scope_id",
 						),
 					surface: sql<string>`'decision_capture'`.as("surface"),

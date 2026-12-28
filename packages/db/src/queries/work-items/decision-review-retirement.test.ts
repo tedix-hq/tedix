@@ -57,7 +57,7 @@ async function fixture() {
 		INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('foreign','Foreign','foreign');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','P','Project','${now}'),('foreign-project','foreign','F','Foreign','${now}');
 		INSERT INTO work_items(id,org_id,project_id,title,created_at,disposition,admission_spec_revision) VALUES ('work','org','project','Work','${now}','accepted','revision-1');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org','person','person','person@example.test','active'),('foreign-member','foreign','person','person','person@example.test','active');`);
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES ('member','org','person','person@example.test','active'),('foreign-member','foreign','person','person@example.test','active');`);
 	const insert = (...params: unknown[]) =>
 		engine.query(
 			`INSERT INTO work_interactions(id,org_id,work_item_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)

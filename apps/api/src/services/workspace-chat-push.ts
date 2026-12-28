@@ -161,6 +161,7 @@ export async function notifyWorkspaceChat(
 			!member ||
 			member.status !== "active" ||
 			!member.userId ||
+			!member.descopeUserId ||
 			seen.has(member.id) ||
 			member.userId === caller.userId ||
 			input.callerIds.includes(member.descopeUserId)

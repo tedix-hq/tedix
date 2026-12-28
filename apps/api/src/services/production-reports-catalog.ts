@@ -117,9 +117,9 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 	},
 	legacy_identity_preflight: {
-		title: "Memberships by sign-in identity before their clean-up",
+		title: "Memberships and the stored sign-in subject",
 		description:
-			"For Work ad1b8d1d: active members who sign in only through the stored Descope subject. For Work 6d9a2fac: every organization membership by canonical user, provider subject and backfill outcome, and every inviter by shape. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"For Work d55e2d5e: whether the stored sign-in subject column of organization memberships is gone, which database objects still name it, memberships by kind and status with those that have no sign-in identity, and whether the ended seat's full row is kept. Counts only; each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

@@ -83,7 +83,7 @@ const ACCOUNT = "10000000-0000-4000-8000-0000000000c1";
 async function createEnv() {
 	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','member','active'),
 		       ('m-robin-2','org-2','member-robin','robin@example.test','member','active');

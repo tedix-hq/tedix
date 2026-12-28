@@ -8,6 +8,11 @@
  * of the hour ends the inspection at the next read.
  */
 import {
+	isAnyMemberSubject,
+	isMemberSubject,
+	memberSubject,
+} from "./member-subject";
+import {
 	OS_WORKSPACE_INSPECTION_ACTION,
 	OS_WORKSPACE_INSPECTION_MS,
 } from "@tedix/api-contract/schemas/os-workspace-inspections";
@@ -20,7 +25,6 @@ import { readAuditStores } from "./audit-delivery/read";
 import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 import { organizationMembers, osWorkspaces } from "../schema-pg/core";
-import { anyIds } from "../core-store/pg-sql";
 
 const RESOURCE_TYPE = "os_workspace";
 
@@ -71,7 +75,7 @@ export async function isOrganizationInspector(
 		.where(
 			and(
 				eq(organizationMembers.organizationId, organizationId),
-				eq(organizationMembers.descopeUserId, userId),
+				isMemberSubject(organizationMembers.userId, userId),
 			),
 		)
 		.limit(1);
@@ -137,7 +141,7 @@ export async function listOsWorkspacesForInspection(
 			organizationMembers,
 			and(
 				eq(organizationMembers.organizationId, osWorkspaces.organizationId),
-				eq(organizationMembers.descopeUserId, osWorkspaces.ownerUserId),
+				isMemberSubject(organizationMembers.userId, osWorkspaces.ownerUserId),
 			),
 		)
 		.where(
@@ -160,7 +164,9 @@ export async function listOsWorkspaceInspections(
 	if (!events.length) return [];
 	const members = await db
 		.select({
-			id: organizationMembers.descopeUserId,
+			id: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			name: organizationMembers.name,
 			email: organizationMembers.email,
 		})
@@ -168,8 +174,8 @@ export async function listOsWorkspaceInspections(
 		.where(
 			and(
 				eq(organizationMembers.organizationId, scope.organizationId),
-				anyIds(
-					organizationMembers.descopeUserId,
+				isAnyMemberSubject(
+					organizationMembers.userId,
 					events.map((event) => event.actorId),
 				),
 			),

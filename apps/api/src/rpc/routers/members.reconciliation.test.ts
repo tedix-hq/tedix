@@ -87,7 +87,7 @@ const removal = {
 const invitation = {
 	...member,
 	status: "invited",
-	descopeUserId: "pending:one",
+	descopeUserId: null,
 };
 const otherTenant = { tenantId: "other", roleNames: ["owner"] };
 

@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	organizations,
 	organizationMembers,
@@ -43,11 +45,11 @@ async function setup(status: "active" | "invited" = "active") {
 		id: "00000000-0000-4000-8000-000000000003",
 		organizationId: ORG,
 		userId: USER,
-		descopeUserId: "unused-adapter-subject",
 		email: "alice@example.test",
 		role: "member",
 		status,
 	});
+	await db.run(sql.raw(signInIdentities({ [USER]: "unused-adapter-subject" })));
 	await db.insert(principalIdentities).values({
 		id: "mapping",
 		principalType: "user",

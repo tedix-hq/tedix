@@ -45,7 +45,7 @@ async function fixture({
 		[TEDI, ORG],
 	);
 	await engine.query(
-		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('member',$1,'person','person-sub','person@example.test','owner','active')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('member',$1,'person','person@example.test','owner','active')",
 		[ORG],
 	);
 	await engine.query(

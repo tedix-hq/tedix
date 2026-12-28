@@ -162,7 +162,7 @@ async function fixture(
 	await store.pg.insert(organizationMembers).values({
 		id: "member",
 		organizationId: ORG,
-		descopeUserId: "operator",
+		userId: "operator",
 		email: "operator@example.test",
 		role,
 		status: "active",

@@ -107,7 +107,6 @@ describe("personal-agent intake", () => {
 			id: "member",
 			organizationId: org,
 			userId: user,
-			descopeUserId: `descope-${user}`,
 			email: "luz@example.test",
 			role: "owner",
 			status: "active",

@@ -71,7 +71,7 @@ it("authorizes runner policy from current membership without the KV deletion led
 	try {
 		await pg.engine
 			.exec(`INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one','One','one','org_example');
-				INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one','org-one','caller','caller@example.test','member')`);
+				INSERT INTO organization_members (id, organization_id, user_id, email, role) VALUES ('member-one','org-one','caller','caller@example.test','member')`);
 		expect(await read()).toBe(200);
 		await pg.engine.exec(
 			"DELETE FROM organization_members WHERE id = 'member-one'",

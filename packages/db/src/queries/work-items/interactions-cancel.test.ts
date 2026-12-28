@@ -15,9 +15,9 @@ async function fixture() {
 		INSERT INTO users(id,email) VALUES ('person','person@example.test'),('other','other@example.test');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','P','Project','${now}');
 		INSERT INTO work_items(id,org_id,project_id,title,created_at,disposition,admission_spec_revision) VALUES ('work','org','project','Work','${now}','accepted','revision-1');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES
-			('m-person','org','person','person','person@example.test','active'),
-			('m-other','org','other','other','other@example.test','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES
+			('m-person','org','person','person@example.test','active'),
+			('m-other','org','other','other@example.test','active');
 		INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
 		VALUES ('ask','org','work','question','Sign in','Run the sign-in','system','tedix','user','person','${now}','{}');`);
 	const cancel = (

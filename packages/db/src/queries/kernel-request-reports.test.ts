@@ -43,7 +43,7 @@ async function fixture() {
 	await db.insert(organizationMembers).values({
 		id: "member-one",
 		organizationId: scope.organizationId,
-		descopeUserId: scope.ownerUserId,
+		userId: scope.ownerUserId,
 		email: "ada@example.com",
 		status: "active",
 	});

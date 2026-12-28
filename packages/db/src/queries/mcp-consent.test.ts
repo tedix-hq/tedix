@@ -601,7 +601,7 @@ async function seedGateway(
 	await db.insert(organizationMembers).values({
 		id: `member-${index}`,
 		organizationId,
-		descopeUserId: verificationKey.descopeUserId,
+		userId: verificationKey.descopeUserId,
 		email: "person@example.test",
 		status: "active",
 	});

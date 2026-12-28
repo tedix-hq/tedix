@@ -1,0 +1,79 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "cbb753a0-236e-4871-8764-db22b9978a0c",
+	"prevIds": ["0efac092-8660-42fd-9d34-58abb7596c85"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"organization_members",
+				"descope_user_id"
+			],
+			"writes": [
+				"s|colprop|public.organization_members.descope_user_id.notNull"
+			],
+			"reads": [
+				"n|tbl|public.organization_members",
+				"n|sch|public",
+				"n|col|public.organization_members.descope_user_id"
+			],
+			"sqlHash": "1002decc1010b575"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"principal_identities",
+				"idx_principal_identity_subject"
+			],
+			"writes": [
+				"s|idx|public.idx_principal_identity_subject",
+				"n|idx|public.idx_principal_identity_subject",
+				"e|idx|public.idx_principal_identity_subject",
+				"n|rel|public.idx_principal_identity_subject"
+			],
+			"reads": [
+				"n|tbl|public.principal_identities",
+				"n|sch|public",
+				"n|col|public.principal_identities.subject"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "principal_identities",
+				"name": "idx_principal_identity_subject",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "subject",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"organization_members\",\"descope_user_id\"]",
+			"set": {
+				"notNull": false
+			}
+		}
+	]
+}

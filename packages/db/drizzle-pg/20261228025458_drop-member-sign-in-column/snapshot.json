@@ -1,0 +1,83 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "5e5150e9-a77c-4f54-99cb-8cc10d08182f",
+	"prevIds": ["cbb753a0-236e-4871-8764-db22b9978a0c"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"organization_members",
+				"uniq_org_member"
+			],
+			"writes": [
+				"s|idx|public.uniq_org_member",
+				"n|idx|public.uniq_org_member",
+				"e|idx|public.uniq_org_member",
+				"n|rel|public.uniq_org_member"
+			],
+			"reads": [
+				"n|tbl|public.organization_members",
+				"n|sch|public",
+				"e|col|public.organization_members.organization_id",
+				"e|col|public.organization_members.descope_user_id"
+			],
+			"sharedWrites": [
+				"e|uniqueness|public.organization_members.descope_user_id.organization_id"
+			]
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"organization_members",
+				"idx_org_members_user"
+			],
+			"writes": [
+				"s|idx|public.idx_org_members_user",
+				"n|idx|public.idx_org_members_user",
+				"e|idx|public.idx_org_members_user",
+				"n|rel|public.idx_org_members_user"
+			],
+			"reads": [
+				"e|tbl|public.organization_members",
+				"n|sch|public",
+				"e|col|public.organization_members.descope_user_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"organization_members",
+				"descope_user_id"
+			],
+			"writes": [
+				"s|col|public.organization_members.descope_user_id",
+				"n|col|public.organization_members.descope_user_id",
+				"e|col|public.organization_members.descope_user_id"
+			],
+			"reads": ["n|tbl|public.organization_members", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"organization_members\",\"descope_user_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"uniq_org_member\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_org_members_user\"]"
+		}
+	]
+}

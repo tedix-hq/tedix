@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -42,9 +43,10 @@ async function fixture(scope: "user" | "tenant" = "user") {
 	const { db, engine } = await migratedCoreFixture();
 	await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES('org-1','Example','example'),('org-2','Other','other');
  INSERT INTO users(id,email) VALUES('owner','owner@example.test'),('other','other@example.test');
- INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES
- ('member-1','org-1','owner-sub','owner','owner@example.test','active','owner'),
- ('member-2','org-1','other-sub','other','other@example.test','active','member');`);
+ INSERT INTO organization_members(id,organization_id,user_id,email,status,role) VALUES
+ ('member-1','org-1','owner','owner@example.test','active','owner'),
+ ('member-2','org-1','other','other@example.test','active','member');
+		${signInIdentities({ owner: "owner-sub", other: "other-sub" })}`);
 	await engine.query(
 		"INSERT INTO tedis(id,organization_id,name,slug,owner_user_id) VALUES($1,'org-1','Research','research','owner-sub')",
 		[tediId],

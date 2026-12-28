@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { call } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -27,11 +28,12 @@ it("keeps the figures on the person's own Usage page and tells a chat only wheth
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 	} as CloudflareEnv;
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
-		VALUES ('m-admin', 'org-1', 'admin', 'canonical-admin', 'admin@example.test', 'admin', 'active'),
-			('m-robin', 'org-1', 'robin', 'canonical-robin', 'robin@example.test', 'member', 'active'),
-			('m-gone', 'org-1', 'gone', 'canonical-gone', 'gone@example.test', 'admin', 'suspended'),
-			('m-other', 'org-2', 'other', 'canonical-other', 'other@example.test', 'admin', 'active');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('m-admin', 'org-1', 'canonical-admin', 'admin@example.test', 'admin', 'active'),
+			('m-robin', 'org-1', 'canonical-robin', 'robin@example.test', 'member', 'active'),
+			('m-gone', 'org-1', 'canonical-gone', 'gone@example.test', 'admin', 'suspended'),
+			('m-other', 'org-2', 'canonical-other', 'other@example.test', 'admin', 'active');
+		${signInIdentities({ "canonical-admin": "admin", "canonical-robin": "robin", "canonical-gone": "gone", "canonical-other": "other" })}
 		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
 		VALUES ('ws-private', 'org-1', 'Mine', 'private', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01'),
 			('ws-shared', 'org-1', 'Team', 'org', 'robin', 'user', 'robin', '2026-11-01', '2026-11-01'),

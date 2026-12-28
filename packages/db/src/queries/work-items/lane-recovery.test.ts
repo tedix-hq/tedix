@@ -18,8 +18,8 @@ async function fixture({ risk = "low", hygiene = false } = {}) {
 	await engine.exec(`ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard;
 		INSERT INTO organizations(id,name,slug) VALUES('org-acme','Example','example');
 		INSERT INTO users(id,email) VALUES('owner','owner@example.test');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m-owner','org-acme','owner','owner','owner@example.test','owner','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES
+			('m-owner','org-acme','owner','owner@example.test','owner','active');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org-acme','P','Project','${old}');`);
 	await engine.query(
 		"INSERT INTO work_items(id,org_id,title,created_at,updated_at,disposition,version,project_id,acceptance_contract,metadata,executor_type,executor_id,dispatch_state,admission_spec_revision,risk_level,accountable_owner_type,accountable_owner_id) VALUES('work','org-acme','Fix widget',$1,$1,'accepted',3,'project',$2,'{}','external_agent','codex','ready','test',$3,'user','owner')",

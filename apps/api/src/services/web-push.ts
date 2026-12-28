@@ -111,7 +111,11 @@ export async function deliverWebPush(
 				event.organizationId,
 				subject,
 			);
-			if (member?.status === "active" && member.userId) {
+			if (
+				member?.status === "active" &&
+				member.userId &&
+				member.descopeUserId
+			) {
 				recipientName = member.name?.trim() || null;
 				if (keys) {
 					const accepted = await deliverToMember(
@@ -164,7 +168,8 @@ export async function deliverWebPush(
 				).flat()
 			: [];
 	for (const member of recipients) {
-		if (member.status !== "active" || !member.userId) continue;
+		if (member.status !== "active" || !member.userId || !member.descopeUserId)
+			continue;
 		await deliverToMember(
 			context,
 			event,

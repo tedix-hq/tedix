@@ -71,8 +71,8 @@ describe("outbound and card queries", () => {
 		const seed = `
 				INSERT INTO organizations(id,name,slug) VALUES('org','Harbor','harbor');
 				INSERT INTO users(id,email) VALUES('rosa','rosa@example.test');
-				INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
-				VALUES('membership','org','rosa','rosa','rosa@example.test','active','owner');
+				INSERT INTO organization_members(id,organization_id,user_id,email,status,role)
+				VALUES('membership','org','rosa','rosa@example.test','active','owner');
 				INSERT INTO tedis(id,organization_id,name,slug,status)
 				VALUES('${REVIEWER}','org','Reviewer','reviewer','active'),('drafter','org','Drafter','drafter','active');
 				INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)

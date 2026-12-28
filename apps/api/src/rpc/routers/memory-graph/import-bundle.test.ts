@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { InMemoryMemoryAdapter } from "@tedix/agent-governance/in-memory";
 import { exportMemory } from "@tedix/agent-governance/memory-transfer";
@@ -13,9 +14,10 @@ test("only an owner or admin can import, and invalid or conflicting bundles leav
 	const organizationId = crypto.randomUUID();
 	await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('${organizationId}', 'Test', 'test');
-			INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status)
-				VALUES ('owner-role', '${organizationId}', 'owner-id', 'owner-sub', 'owner@example.test', 'owner', 'active'),
-					('member-role', '${organizationId}', 'member-id', 'member-sub', 'member@example.test', 'member', 'active');
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+				VALUES ('owner-role', '${organizationId}', 'owner-id', 'owner@example.test', 'owner', 'active'),
+					('member-role', '${organizationId}', 'member-id', 'member@example.test', 'member', 'active');
+		${signInIdentities({ "owner-id": "owner-sub", "member-id": "member-sub" })}
 			INSERT INTO tedis (id, organization_id, name, slug, status, scope)
 				VALUES ('tedi-id', '${organizationId}', 'Test Tedi', 'test-tedi', 'active', 'organization');`);
 	const client = (sub: string) =>

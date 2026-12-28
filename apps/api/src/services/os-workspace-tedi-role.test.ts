@@ -16,7 +16,7 @@ async function fixture() {
 	const { db, engine, url } = await migratedCoreFixture();
 	await seedCoreOrganizations(db, "org-1");
 	await engine.exec(`
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kim','org-1','member-kim','kim@example.test','owner','active');
 		INSERT INTO tedis (id, organization_id, name, slug, display_name, status, scope)

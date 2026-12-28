@@ -47,7 +47,7 @@ describe("owner policy against migrated Postgres", () => {
 			await db.insert(organizationMembers).values({
 				id: "member",
 				organizationId: "10000000-0000-4000-8000-000000000001",
-				descopeUserId: "owner",
+				userId: "owner",
 				email: "owner@example.invalid",
 				role: "owner",
 				status: "active",

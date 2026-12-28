@@ -65,7 +65,7 @@ async function membersDb(members: readonly MemberRow[]) {
 		members.map(([organizationId, descopeUserId, role, status]) => ({
 			id: `${organizationId}:${descopeUserId}`,
 			organizationId,
-			descopeUserId,
+			userId: descopeUserId,
 			email: `${descopeUserId}@example.test`,
 			role,
 			status: status ?? "active",

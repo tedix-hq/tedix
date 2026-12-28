@@ -1,3 +1,4 @@
+import { isMemberSubject, memberSubject } from "./member-subject";
 import {
 	CONNECTION_ACCOUNT_RESOURCE,
 	CONNECTION_ACCOUNT_USED,
@@ -54,7 +55,7 @@ export async function listOrganizationAccountAccessFacts(
 		db
 			.select({
 				userId: users.id,
-				subject: members.descopeUserId,
+				subject: memberSubject<string>(members.userId).as("member_subject"),
 				consumerGrants: sql`${users.metadata} -> 'connectionConsumerGrants'`.as(
 					"consumer_grants",
 				),
@@ -104,7 +105,7 @@ export async function listMemberAccountSlots(
 			tokenIds: accounts.tokenIds,
 		})
 		.from(accounts)
-		.innerJoin(members, eq(members.descopeUserId, accounts.ownerUserId))
+		.innerJoin(members, isMemberSubject(members.userId, accounts.ownerUserId))
 		.where(
 			and(
 				eq(members.organizationId, organizationId),

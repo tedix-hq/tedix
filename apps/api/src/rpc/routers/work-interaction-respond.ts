@@ -58,7 +58,7 @@ export async function saveInteractionResponse(
 	let startContext = context;
 	if (approvingUserId) {
 		const member = await getMemberByUserId(context.db, orgId, approvingUserId);
-		if (member?.status !== "active" || !member.userId)
+		if (member?.status !== "active" || !member.userId || !member.descopeUserId)
 			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
 				"approved_responder_inactive",

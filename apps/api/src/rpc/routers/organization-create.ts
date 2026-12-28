@@ -325,7 +325,6 @@ async function createOrganizationResources(
 			await addMember(db, {
 				organizationId: org.id,
 				userId: canonicalUser.id,
-				descopeUserId: userId,
 				email: memberEmail,
 				name: memberName,
 				avatarUrl: null,
@@ -468,7 +467,6 @@ async function createOrganizationForUser(
 					runtimeEntitlementGrants: resolveInstallationEntitlementGrants(env),
 					creator: {
 						userId: canonicalUserId,
-						descopeUserId: userId,
 						email,
 						name,
 					},

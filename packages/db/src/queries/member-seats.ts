@@ -1,3 +1,4 @@
+import { memberWithSubject } from "./member-subject";
 import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
@@ -52,7 +53,7 @@ export async function setMemberIdentity(
 						: undefined,
 				),
 			)
-			.returning()
+			.returning(memberWithSubject)
 	)[0];
 }
 
@@ -73,7 +74,7 @@ export async function suspendBrowserAgentSeat(
 				sql`EXISTS (SELECT 1 FROM organization_members AS actor WHERE actor.organization_id = ${input.organizationId} AND actor.user_id = ${input.actorUserId} AND actor.status = 'active' AND actor.kind = 'human' AND (actor.role IN ('owner', 'admin') OR actor.user_id = ${organizationMembers.representedUserId}))`,
 			),
 		)
-		.returning();
+		.returning(memberWithSubject);
 	return seat;
 }
 

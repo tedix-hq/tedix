@@ -2612,6 +2612,10 @@
 		{
 			"name": "20261226091145_drop-unused-columns/migration.sql",
 			"sha256": "e1ceb1501c4aae9b6858f451f43aaa587d53a3826583c37778a67f381474161f"
+		},
+		{
+			"name": "20261228025451_member-subject-optional/migration.sql",
+			"sha256": "bf049fdd5e91626be3f418a7bcb11b0a74223a015c9cd89e9c21c186724edc6f"
 		}
 	]
 }

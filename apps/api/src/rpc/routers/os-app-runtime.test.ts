@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -51,7 +52,7 @@ import {
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { bindForwardedOwnerHostSession } from "../owner-host-session-binding";
 import { osCollaborationProcedures } from "./os-workspace-collaboration";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
@@ -122,7 +123,7 @@ async function fixture(
 		].map(({ id, role }) => ({
 			id: "member-" + id,
 			organizationId,
-			descopeUserId: "user-" + id,
+			userId: "user-" + id,
 			email: "user" + id + "@example.test",
 			name: "User " + id,
 			role,
@@ -2616,7 +2617,12 @@ describe("workspace app live Work board reads", () => {
 			await f.db
 				.update(organizationMembers)
 				.set({ userId: `account-${suffix}` })
-				.where(eq(organizationMembers.descopeUserId, `user-${suffix}`));
+				.where(eq(organizationMembers.userId, `user-${suffix}`));
+		await f.db.run(
+			sql.raw(
+				signInIdentities({ "account-1": "user-1", "account-2": "user-2" }),
+			),
+		);
 		const now = new Date().toISOString();
 		const future = new Date(Date.now() + 60_000).toISOString();
 		const runningItem = crypto.randomUUID();
@@ -2704,7 +2710,7 @@ describe("workspace app live Work board reads", () => {
 		await f.db
 			.update(organizationMembers)
 			.set({ role: "admin" })
-			.where(eq(organizationMembers.descopeUserId, "user-2"));
+			.where(eq(organizationMembers.userId, "user-2"));
 		const reopened = await f.reader.open(scope);
 		expect(
 			await f.internal.capability(request(reopened.session, args)),

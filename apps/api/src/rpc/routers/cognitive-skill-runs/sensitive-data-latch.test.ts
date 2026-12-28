@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -36,7 +37,8 @@ async function harness() {
 	);
 	const member = (...values: string[]) =>
 		engine.query(
-			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ($1, $2, $3, $4, $5, $6, 'active')",
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ($1, $2, $3, $5, $6, 'active')`,
 			values,
 		);
 	await member(

@@ -207,21 +207,18 @@ describe("private bounded Office history", () => {
 					id: "member-ada",
 					organizationId: "example",
 					userId: "ada",
-					descopeUserId: "descope-ada",
 					email: "ada@example.test",
 				},
 				{
 					id: "member-other",
 					organizationId: "other",
 					userId: "ada",
-					descopeUserId: "descope-ada",
 					email: "ada@example.test",
 				},
 				{
 					id: "member-someone",
 					organizationId: "example",
 					userId: "someone",
-					descopeUserId: "descope-someone",
 					email: "someone@example.test",
 				},
 			]);

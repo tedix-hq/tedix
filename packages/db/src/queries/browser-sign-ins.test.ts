@@ -44,7 +44,7 @@ async function fixture() {
 		(["person", "colleague"] as const).map((id) => ({
 			id: `member-${id}`,
 			organizationId: "org",
-			descopeUserId: id,
+			userId: id,
 			email: `${id}@example.com`,
 			role: "member" as const,
 			status: "active" as const,

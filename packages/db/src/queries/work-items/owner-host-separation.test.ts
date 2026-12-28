@@ -23,8 +23,8 @@ async function fixture() {
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO users(id,email) VALUES('owner','owner@example.test');
 		INSERT INTO users(id,email) VALUES('other','other@example.test');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('m-owner','org','descope-owner','owner','owner@example.test','active');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('m-other','org','descope-other','other','other@example.test','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('m-owner','org','owner','owner@example.test','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('m-other','org','other','other@example.test','active');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area','org','AREA','Area','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,project_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','area','Work','accepted','high','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-1','2026-08-20T00:00:00.000Z');
 		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('owner-host','org','owner-host-0123456789ab','Plugin hosts of owner','owner_user','owner','user','owner');
@@ -139,8 +139,8 @@ describe("canonical party separation of duties", () => {
 			 UPDATE organization_members SET role='owner' WHERE id='m-owner';
 			 UPDATE organization_members SET role='admin' WHERE id='m-other';
 			 INSERT INTO users(id,email) VALUES('absent','absent@example.test');
-			 INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
-			 VALUES('m-absent','org','descope-absent','absent','absent@example.test','active','admin');
+			 INSERT INTO organization_members(id,organization_id,user_id,email,status,role)
+			 VALUES('m-absent','org','absent','absent@example.test','active','admin');
 			 INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('lapsed','org','work',2,'risk:critical','admission','{}','system','tedix','user','absent','Need second approval','2026-08-20T00:29:00.000Z','2026-08-20T00:15:00.000Z');
 			 INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('approval','org','work',2,'risk:critical','admission','{}','system','tedix','user','owner','Need approval','2026-08-21T00:00:00.000Z','2026-08-20T00:00:00.000Z')`,
 		);

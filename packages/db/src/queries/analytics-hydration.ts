@@ -1,3 +1,4 @@
+import { isAnyMemberSubject, memberSubject } from "./member-subject";
 import { and, eq, or } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
@@ -103,7 +104,9 @@ export async function listAnalyticsOrganizationMembers(
 	if (!input.userIds.length) return [];
 	return db
 		.select({
-			descopeUserId: organizationMembers.descopeUserId,
+			descopeUserId: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			email: organizationMembers.email,
 			name: organizationMembers.name,
 			avatarUrl: organizationMembers.avatarUrl,
@@ -112,7 +115,7 @@ export async function listAnalyticsOrganizationMembers(
 		.from(organizationMembers)
 		.where(
 			and(
-				anyIds(organizationMembers.descopeUserId, input.userIds),
+				isAnyMemberSubject(organizationMembers.userId, input.userIds),
 				input.organizationId
 					? eq(organizationMembers.organizationId, input.organizationId)
 					: undefined,

@@ -20,7 +20,7 @@ async function setup() {
 		["first", "second"].map((id) => ({
 			id,
 			organizationId: ORG,
-			descopeUserId: id,
+			userId: id,
 			email: `${id}@example.com`,
 			role: "owner" as const,
 			status: "active" as const,
@@ -44,7 +44,7 @@ it("counts active human builders in the selected organization", async () => {
 		memberships.map((membership) => ({
 			organizationId: ORG,
 			email: `${membership.id}@example.com`,
-			descopeUserId: membership.id,
+			userId: membership.id,
 			...membership,
 		})),
 	);
@@ -75,7 +75,7 @@ describe("updateMemberRole", () => {
 		await db.insert(organizationMembers).values({
 			id: "foreign-owner",
 			organizationId: "other-org",
-			descopeUserId: "foreign-owner",
+			userId: "foreign-owner",
 			email: "foreign@example.com",
 			role: "owner",
 			status: "active",
@@ -93,7 +93,7 @@ describe("updateMemberRole", () => {
 		await db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: ORG,
-			descopeUserId: "member",
+			userId: "member",
 			email: "member@example.com",
 			role: "member",
 		});

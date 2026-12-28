@@ -151,7 +151,6 @@ describe("Work question and deck queries on Postgres", () => {
 				id,
 				organizationId: "orchard",
 				userId: id,
-				descopeUserId: id,
 				email: `${id}@example.test`,
 			})),
 		);

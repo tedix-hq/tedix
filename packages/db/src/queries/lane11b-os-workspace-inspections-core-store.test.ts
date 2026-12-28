@@ -38,7 +38,7 @@ describe("lane 11b os workspace inspections core store", () => {
 			{
 				id: "mem-admin",
 				organizationId: ORG,
-				descopeUserId: ADMIN,
+				userId: ADMIN,
 				email: "admin@example.com",
 				name: "Ada Admin",
 				role: "admin",
@@ -46,14 +46,14 @@ describe("lane 11b os workspace inspections core store", () => {
 			{
 				id: "mem-member",
 				organizationId: ORG,
-				descopeUserId: MEMBER,
+				userId: MEMBER,
 				email: "member@example.com",
 				role: "member",
 			},
 			{
 				id: "mem-agent",
 				organizationId: ORG,
-				descopeUserId: AGENT,
+				userId: AGENT,
 				email: "agent@example.com",
 				kind: "external_agent",
 				role: "admin",

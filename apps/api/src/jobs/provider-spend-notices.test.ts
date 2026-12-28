@@ -26,10 +26,10 @@ async function setupSpendNotices() {
 	};
 	await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
-			INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role)
-				VALUES ('1', 'org', 'u-admin', 'd1', 'admin@example.test', 'admin'),
-				       ('2', 'org', 'u-owner', 'd2', 'owner@example.test', 'owner'),
-				       ('3', 'org', 'u-member', 'd3', 'member@example.test', 'member');
+			INSERT INTO organization_members (id, organization_id, user_id, email, role)
+				VALUES ('1', 'org', 'u-admin', 'admin@example.test', 'admin'),
+				       ('2', 'org', 'u-owner', 'owner@example.test', 'owner'),
+				       ('3', 'org', 'u-member', 'member@example.test', 'member');
 		`);
 	await appendRunnerPolicyRevision(db, {
 		organizationId: "org",

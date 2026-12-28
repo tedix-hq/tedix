@@ -104,13 +104,13 @@ describe("analytics core store on Postgres", () => {
 			{
 				id: "member",
 				organizationId: "org",
-				descopeUserId: "user",
+				userId: "user",
 				email: "org@example.test",
 			},
 			{
 				id: "other-member",
 				organizationId: "other",
-				descopeUserId: "user",
+				userId: "user",
 				email: "other@example.test",
 			},
 		]);

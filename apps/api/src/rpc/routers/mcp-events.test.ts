@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	mcpEventSubscriptions,
 	workInteractions,
@@ -85,12 +87,12 @@ describe("MCP ledger replay", () => {
 		await db.insert(organizationMembers).values({
 			id: "membership",
 			organizationId: orgId,
-			descopeUserId: "member-robin",
 			userId: "user-robin",
 			email: "robin@example.invalid",
 			status: "active",
 			role: "member",
 		});
+		await db.run(sql.raw(signInIdentities({ "user-robin": "member-robin" })));
 		await db.insert(projects).values({
 			id: reviewProjectId,
 			orgId,
@@ -213,7 +215,6 @@ it("delivers lane requests only to a fresh active canonical recipient", async ()
 		{
 			id: "membership",
 			organizationId: "org-maple",
-			descopeUserId: "member-robin",
 			userId: "user-robin",
 			email: "robin@example.invalid",
 			status: "active",
@@ -221,12 +222,19 @@ it("delivers lane requests only to a fresh active canonical recipient", async ()
 		{
 			id: "another-membership",
 			organizationId: "org-maple",
-			descopeUserId: "member-another",
 			userId: "another-user",
 			email: "another@example.invalid",
 			status: "active",
 		},
 	]);
+	await db.run(
+		sql.raw(
+			signInIdentities({
+				"user-robin": "member-robin",
+				"another-user": "member-another",
+			}),
+		),
+	);
 	for (const [id, targetId] of [
 		["own", "user-robin"],
 		["other", "another-user"],
@@ -254,7 +262,6 @@ it("delivers lane requests only to a fresh active canonical recipient", async ()
 	await db.insert(organizationMembers).values({
 		id: "membership",
 		organizationId: "org-maple",
-		descopeUserId: "member-robin",
 		userId: null,
 		email: "robin@example.invalid",
 		status: "active",

@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { expect, it, vi } from "vite-plus/test";
@@ -21,9 +22,10 @@ it("proves only designated owner cards through the active Check and admission fe
 		const credentialExpires = new Date(Date.now() + 600_000).toISOString();
 		await core.engine.exec(`
 			INSERT INTO organizations (id,name,slug) VALUES ('${org}','Test','test');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role)
-				VALUES ('owner','${org}','owner','owner-sub','owner@example.test','owner'),
-					('other','${org}','other','other-sub','other@example.test','admin');
+			INSERT INTO organization_members (id,organization_id,user_id,email,role)
+				VALUES ('owner','${org}','owner','owner@example.test','owner'),
+					('other','${org}','other','other@example.test','admin');
+		${signInIdentities({ owner: "owner-sub", other: "other-sub" })}
 			INSERT INTO external_agent_principals (id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 				VALUES ('checker','${org}','checker','Checker','aih_m2m','fixture','platform','fixture');
 			INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)

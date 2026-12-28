@@ -17,8 +17,8 @@ async function seed() {
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org','user','user','user@example.com','active');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member-foreign','foreign','user','user','user@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member','org','user','user@example.com','active');
+		INSERT INTO organization_members(id,organization_id,user_id,email,status) VALUES('member-foreign','foreign','user','user@example.com','active');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work-foreign','foreign','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','2026-08-20T00:00:00.000Z');
 	`);

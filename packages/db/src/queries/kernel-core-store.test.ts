@@ -345,7 +345,7 @@ describe("remaining kernel queries", () => {
 		await put(organizationMembers, {
 			id: "member",
 			organizationId: "org",
-			descopeUserId: "owner",
+			userId: "owner",
 			email: "owner@example.com",
 			status: "active",
 		});

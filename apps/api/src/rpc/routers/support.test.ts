@@ -57,7 +57,6 @@ async function fixture() {
 		id: "admin-membership",
 		organizationId: platform,
 		userId: "admin",
-		descopeUserId: "admin",
 		email: "admin@acme.test",
 		role: "owner",
 		status: "active",

@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	organizationMembers,
 	osWorkspaces,
@@ -66,12 +68,12 @@ async function setup() {
 			id: `member-${name}`,
 			organizationId: "org-a",
 			userId: name,
-			descopeUserId: `descope-${name}`,
 			email: `${name}@example.test`,
 			name,
 			role: name === "cy" ? "viewer" : "member",
 			status: "active",
 		} as typeof organizationMembers.$inferInsert);
+		await db.run(sql.raw(signInIdentities({ [name]: `descope-${name}` })));
 		await savePushConfig(
 			db,
 			{ organizationId: "org-a", userId: name },
@@ -196,12 +198,12 @@ describe("workspace approval push", () => {
 				id: `member-${name}`,
 				organizationId: "org-a",
 				userId: name,
-				descopeUserId: `descope-${name}`,
 				email: `${name}@example.test`,
 				name,
 				role: "member",
 				status: "deactivated",
 			});
+			await db.run(sql.raw(signInIdentities({ [name]: `descope-${name}` })));
 			await record("turn.started", { by: name, turn: name });
 		}
 		await record("approval.requested");

@@ -73,7 +73,7 @@ export async function guestCapability(
 			headers: new Headers(),
 			externalAgentPrincipalId: undefined,
 			user: {
-				sub: approved.member.descopeUserId,
+				sub: approved.member.descopeUserId ?? approved.grant.approvedByUserId,
 				permissions: [
 					...ROLE_PERMISSION_GRANTS[approved.member.role as "owner" | "admin"],
 				],

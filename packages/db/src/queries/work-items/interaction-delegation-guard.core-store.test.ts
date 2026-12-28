@@ -22,8 +22,8 @@ describe("work_interaction_delegation_guard on postgres", () => {
 		await engine.exec(`
 			INSERT INTO organizations(id,name,slug,metadata)
 			VALUES('org','Org','org','{}'),('foreign','Foreign','foreign','{}');
-			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,kind,role,status)
-			VALUES('m-person','org','person','descope-person','person@example.test','human','member','active');
+			INSERT INTO organization_members(id,organization_id,user_id,email,kind,role,status)
+			VALUES('m-person','org','person','person@example.test','human','member','active');
 			INSERT INTO tedis(id,organization_id,owner_user_id,name,slug,status,retired_at)
 			VALUES
 				('builder','org','person','Builder','builder','active',NULL),

@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { and, eq, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
@@ -271,7 +272,10 @@ export async function appendArtifactReleaseReview(
 							artifactRedactionCandidates.organizationId,
 						),
 						eq(organizationMembers.userId, input.reviewerUserId),
-						eq(organizationMembers.descopeUserId, input.reviewerDescopeUserId),
+						isMemberSubject(
+							organizationMembers.userId,
+							input.reviewerDescopeUserId,
+						),
 						eq(organizationMembers.role, "owner"),
 						eq(organizationMembers.status, "active"),
 					),
@@ -353,7 +357,7 @@ export async function getActiveArtifactReleaseApproval(
 				eq(organizationMembers.id, head.reviewerMemberId),
 				eq(organizationMembers.organizationId, input.organizationId),
 				eq(organizationMembers.userId, head.reviewerUserId),
-				eq(organizationMembers.descopeUserId, head.reviewerDescopeUserId),
+				isMemberSubject(organizationMembers.userId, head.reviewerDescopeUserId),
 				eq(organizationMembers.role, "owner"),
 				eq(organizationMembers.status, "active"),
 			),

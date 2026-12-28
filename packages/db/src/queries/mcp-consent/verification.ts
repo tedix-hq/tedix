@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
@@ -104,7 +105,7 @@ export async function getMcpConsentVerificationState(
 		'gatewaySlug', (CASE WHEN ${isMultiOrg} THEN ${gatewaySlug} END)
 	)), '[]'::json)::text FROM ${organizations} AS "member_org" INNER JOIN ${organizationMembers}
 		ON ${organizationMembers.organizationId} = ${memberOrg.id}
-		AND ${organizationMembers.descopeUserId} = ${input.descopeUserId}
+		AND ${isMemberSubject(organizationMembers.userId, input.descopeUserId)}
 		WHERE ${memberOrg.descopeTenantId} = ANY(${pgTextArray(input.selectedTenantIds)}::text[])
 		AND ${memberOrg.metadata} #>> '{retiredAt}' IS NULL AND ${targetCondition})`.mapWith(
 		(value): Membership[] => JSON.parse(value),

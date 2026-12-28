@@ -1,5 +1,9 @@
-import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
-import { anyIds } from "../../core-store/pg-sql";
+import {
+	isAnyMemberSubject,
+	isMemberSubject,
+	memberSubject,
+} from "../member-subject";
+import { and, asc, eq, isNotNull, ne, not, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers, tedis } from "../../schema-pg/core";
 
@@ -17,7 +21,9 @@ export async function findTedixPersonByEmail(
 ): Promise<TedixPersonResult | undefined> {
 	const [row] = await db
 		.select({
-			userId: organizationMembers.descopeUserId,
+			userId: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			email: organizationMembers.email,
 			name: organizationMembers.name,
 		})
@@ -27,6 +33,7 @@ export async function findTedixPersonByEmail(
 				sql`lower(${organizationMembers.email}) = ${email.trim().toLowerCase()}`,
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
+				isNotNull(organizationMembers.userId),
 			),
 		)
 		.limit(1);
@@ -78,7 +85,7 @@ export async function listTedixPersonMemberships(
 		.from(organizationMembers)
 		.where(
 			and(
-				eq(organizationMembers.descopeUserId, descopeUserId),
+				isMemberSubject(organizationMembers.userId, descopeUserId),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 				isNotNull(organizationMembers.userId),
@@ -101,12 +108,16 @@ export async function listTedixPeople(
 	const rows = await db
 		.select({
 			principalKind: sql<"user">`'user'`.as("principal_kind"),
-			userId: organizationMembers.descopeUserId,
+			userId: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			email: organizationMembers.email,
 			name: organizationMembers.name,
 		})
 		.from(organizationMembers)
-		.where(anyIds(organizationMembers.descopeUserId, [...new Set(userIds)]));
+		.where(
+			isAnyMemberSubject(organizationMembers.userId, [...new Set(userIds)]),
+		);
 	const seen = new Map<string, TedixPersonResult>();
 	for (const row of rows) if (!seen.has(row.userId)) seen.set(row.userId, row);
 	return [...seen.values()];
@@ -132,7 +143,9 @@ export async function searchOrganizationPeople(
 		.replace(/[\\%_]/g, "\\$&")}%`;
 	const humans = await db
 		.select({
-			userId: organizationMembers.descopeUserId,
+			userId: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			email: organizationMembers.email,
 			name: organizationMembers.name,
 		})
@@ -142,8 +155,11 @@ export async function searchOrganizationPeople(
 				eq(organizationMembers.organizationId, params.organizationId),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
+				isNotNull(organizationMembers.userId),
 				params.excludeUserId
-					? ne(organizationMembers.descopeUserId, params.excludeUserId)
+					? not(
+							isMemberSubject(organizationMembers.userId, params.excludeUserId),
+						)
 					: undefined,
 				or(
 					sql`lower(${organizationMembers.name}) like ${pattern} escape '\\'`,
@@ -194,14 +210,18 @@ export async function listOsWorkspaceOrganizationMemberRoles(
 	if (!params.userIds.length) return [];
 	return db
 		.select({
-			userId: organizationMembers.descopeUserId,
+			userId: memberSubject<string>(organizationMembers.userId).as(
+				"member_subject",
+			),
 			role: organizationMembers.role,
 		})
 		.from(organizationMembers)
 		.where(
 			and(
 				eq(organizationMembers.organizationId, params.organizationId),
-				anyIds(organizationMembers.descopeUserId, [...new Set(params.userIds)]),
+				isAnyMemberSubject(organizationMembers.userId, [
+					...new Set(params.userIds),
+				]),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 			),

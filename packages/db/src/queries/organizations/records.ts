@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import type { BillingSettlementMode } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import { and, inArray, count, desc, eq, isNull, sql } from "drizzle-orm";
@@ -341,7 +342,9 @@ export async function getPersonalOrganization(
 	const candidates = await db.query.organizations.findMany({
 		where: {
 			type: "personal",
-			members: { descopeUserId },
+			members: {
+				RAW: (member) => isMemberSubject(member.userId, descopeUserId),
+			},
 		},
 	});
 	return candidates.find(
@@ -377,7 +380,6 @@ export async function createOrganization(
 		runtimeEntitlementGrants?: RuntimeEntitlementGrant[];
 		creator?: {
 			userId: string;
-			descopeUserId: string;
 			email: string;
 			name: string | null;
 		};

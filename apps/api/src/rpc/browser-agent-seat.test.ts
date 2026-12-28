@@ -1,3 +1,5 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { sql } from "drizzle-orm";
 import {
 	organizationMembers,
 	organizations,
@@ -40,7 +42,6 @@ async function fixture(
 			id: "seat",
 			organizationId: "team",
 			userId: "juniper",
-			descopeUserId: "juniper-provider",
 			email: "juniper@example.test",
 			name: "Juniper",
 			kind: "browser_agent",
@@ -54,7 +55,6 @@ async function fixture(
 			id: "owner",
 			organizationId: "team",
 			userId: "river",
-			descopeUserId: "river-provider",
 			email: "river@example.test",
 			name: "River",
 			kind: "human",
@@ -63,6 +63,14 @@ async function fixture(
 			...overrides.owner,
 		},
 	]);
+	await db.run(
+		sql.raw(
+			signInIdentities({
+				juniper: "juniper-provider",
+				river: "river-provider",
+			}),
+		),
+	);
 	const context = {
 		db,
 		authType: "user",
@@ -107,8 +115,6 @@ describe("browser agent seats", () => {
 	);
 
 	it.each([
-		{ seat: { userId: null } },
-		{ seat: { userId: "different-user" } },
 		{ seat: { role: "admin" } },
 		{ seat: { role: "owner" } },
 		{ seat: { representedUserId: "missing" } },

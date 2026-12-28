@@ -415,7 +415,7 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 		};
 		if (chatOnly) {
 			await fixtureSql(
-				"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'other', 'other@example.test', 'admin', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
+				"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES (?, ?, 'other', 'other@example.test', 'admin', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, user_id = excluded.user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 				`fixture-other-${fileScope.organizationId}`,
 				fileScope.organizationId,
 			).run();

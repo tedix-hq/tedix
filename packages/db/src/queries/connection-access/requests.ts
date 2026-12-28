@@ -1,3 +1,4 @@
+import { isMemberSubject } from "../member-subject";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import {
 	ConnectionAccessRequestSchema,
@@ -56,7 +57,7 @@ export async function getConnectionAccessOwner(
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 				subject
-					? eq(organizationMembers.descopeUserId, subject)
+					? isMemberSubject(organizationMembers.userId, subject)
 					: eq(organizationMembers.role, "owner"),
 			),
 		)
@@ -124,7 +125,7 @@ export async function createConnectionAccessRequest(
 						request.scope === "user"
 							? and(
 									isNull(connectionInstances.organizationId),
-									sql`EXISTS (SELECT 1 FROM ${organizationMembers} WHERE ${organizationMembers.userId}=${request.ownerUserId} AND ${organizationMembers.organizationId}=${request.organizationId} AND ${organizationMembers.descopeUserId}=${connectionInstances.ownerUserId})`,
+									sql`EXISTS (SELECT 1 FROM ${organizationMembers} WHERE ${organizationMembers.userId}=${request.ownerUserId} AND ${organizationMembers.organizationId}=${request.organizationId} AND ${isMemberSubject(organizationMembers.userId, connectionInstances.ownerUserId)})`,
 								)
 							: eq(connectionInstances.organizationId, request.organizationId),
 					),

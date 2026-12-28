@@ -213,7 +213,6 @@ export async function ensureOrgAndMember(
 			await acceptPendingInvitations(db, {
 				organizationId: organization.id,
 				userId: user.id,
-				descopeUserId,
 				email,
 				name,
 			})
@@ -226,7 +225,7 @@ export async function ensureOrgAndMember(
 		}
 		// A re-invited member keeps the identity of the earlier membership.
 		else if (member.status === "invited") {
-			member = await acceptInvite(db, member.id, descopeUserId, user.id, {
+			member = await acceptInvite(db, member.id, user.id, {
 				name: name ?? undefined,
 			});
 		}
@@ -243,7 +242,6 @@ export async function ensureOrgAndMember(
 			member = await addMember(db, {
 				organizationId: organization.id,
 				userId: user.id,
-				descopeUserId,
 				email,
 				name: name ?? null,
 				role: memberRole,

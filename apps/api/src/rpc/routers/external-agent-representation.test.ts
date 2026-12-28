@@ -40,7 +40,6 @@ async function seedHuman(
 		id: "human-member",
 		organizationId: ORG,
 		userId: HUMAN,
-		descopeUserId: PROVIDER_SUBJECT,
 		email: "human@example.test",
 		kind: "human",
 		role: "member",

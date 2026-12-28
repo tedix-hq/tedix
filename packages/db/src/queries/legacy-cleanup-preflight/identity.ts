@@ -1,44 +1,53 @@
 import { sql } from "drizzle-orm";
-import { memberIdentityPreflightChecks } from "./member-identity";
 import type { PreflightCheck } from "./types";
 
-/** Report 3 (Work ad1b8d1d, 6d9a2fac): members by the identity they sign in with. */
+const COLUMN = "descope_user_id";
+
+/**
+ * Report 3 (Work d55e2d5e): whether organization_members.descope_user_id is
+ * gone, what still names it, and whether every active member can sign in.
+ * Reads the same before and after the drop.
+ */
 export function identityPreflightChecks(): PreflightCheck[] {
 	return [
 		{
-			check:
-				"active human members without a canonical user and eligible for re-invitation",
-			staleFigure: 9,
-			statement: sql`SELECT count(*)::int AS "withoutCanonicalUser",
-				count(*) FILTER (WHERE m.last_active_at IS NULL AND m.invite_accepted_at IS NULL
-					AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id)
-					AND NOT EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
-						AND i.subject = m.descope_user_id))::int AS eligible
-				FROM organization_members m
-				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL`,
+			check: "stored sign-in subject column and objects that name it",
+			statement: sql`SELECT
+				(SELECT count(*)::int FROM pg_attribute WHERE attrelid = 'organization_members'::regclass
+					AND attname = ${COLUMN} AND NOT attisdropped) AS columns,
+				(SELECT count(*)::int FROM pg_indexes WHERE tablename = 'organization_members'
+					AND indexdef LIKE '%' || ${COLUMN} || '%') AS indexes,
+				(SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'organization_members'::regclass
+					AND pg_get_triggerdef(oid) LIKE '%' || ${COLUMN} || '%') AS triggers,
+				(SELECT count(*)::int FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+					AND prosrc LIKE '%organization_members%' AND prosrc LIKE '%' || ${COLUMN} || '%') AS functions,
+				(SELECT count(*)::int FROM pg_views WHERE schemaname = 'public'
+					AND definition LIKE '%organization_members%' AND definition LIKE '%' || ${COLUMN} || '%') AS views`,
 		},
 		{
-			check:
-				"active members by kind who would lose access without the Descope subject fallback",
-			statement: sql`SELECT m.kind AS kind, count(*)::int AS members,
-				count(*) FILTER (WHERE m.user_id IS NULL)::int AS "withoutUserId",
-				count(*) FILTER (WHERE m.user_id IS NULL AND EXISTS (SELECT 1 FROM principal_identities i
-					JOIN users u ON u.id = i.principal_id
-					WHERE i.principal_type = 'user' AND i.status = 'active' AND i.subject = m.descope_user_id
-						AND NOT EXISTS (SELECT 1 FROM organization_members o
-							WHERE o.organization_id = m.organization_id AND o.user_id = i.principal_id)))::int AS "linkableByIdentity",
-				count(*) FILTER (WHERE m.user_id IS NULL AND m.last_active_at IS NULL AND m.invite_accepted_at IS NULL
-					AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id)
-					AND NOT EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
-						AND i.subject = m.descope_user_id)
-					AND coalesce(m.email, '') = '')::int AS "eligibleWithoutEmail",
-				count(*) FILTER (WHERE m.user_id IS NOT NULL)::int AS "userIdWithoutActiveIdentity"
-				FROM organization_members AS m
-				WHERE m.status = 'active' AND (m.user_id IS NULL OR NOT EXISTS (SELECT 1 FROM principal_identities i
-					WHERE i.principal_type = 'user' AND i.status = 'active'
-						AND i.subject = m.descope_user_id AND i.principal_id = m.user_id))
-				GROUP BY m.kind ORDER BY m.kind`,
+			check: "memberships by kind, status and sign-in",
+			statement: sql`SELECT m.kind, coalesce(m.status, 'none') AS status,
+					m.user_id IS NOT NULL AS linked, count(*)::int AS rows,
+					count(*) FILTER (WHERE m.user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM principal_identities i
+						WHERE i.principal_type = 'user' AND i.principal_id = m.user_id
+							AND i.provider = 'descope' AND i.status = 'active'))::int AS "withoutIdentity"
+				FROM organization_members m GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
 		},
-		...memberIdentityPreflightChecks(),
+		{
+			check: "ended tedi seats whose full row is kept",
+			statement: sql`SELECT count(*)::int AS seats,
+					count(*) FILTER (WHERE jsonb_exists(a.metadata -> 'membership', ${COLUMN})
+						AND a.metadata -> 'membership' ->> 'id' = m.id)::int AS "withFullRow",
+					count(*) FILTER (WHERE m.status = 'deactivated')::int AS deactivated
+				FROM audit_events a LEFT JOIN organization_members m ON m.id = a.resource_id
+				WHERE a.action = 'member.seat_ended'`,
+		},
+		{
+			check: "organizations whose active human owners all lack a user",
+			statement: sql`SELECT count(*)::int AS organizations FROM (
+				SELECT organization_id FROM organization_members
+				WHERE role = 'owner' AND kind = 'human' AND status = 'active'
+				GROUP BY organization_id HAVING count(user_id) = 0) o`,
+		},
 	];
 }

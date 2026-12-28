@@ -166,7 +166,6 @@ it("raises the accepted risk for sensitive Work and leaves routine deployment an
 		id: "owner-membership",
 		organizationId: "org-acme",
 		userId: "fictional-owner",
-		descopeUserId: "fictional-owner",
 		email: "owner@example.test",
 		role: "owner",
 		status: "active",

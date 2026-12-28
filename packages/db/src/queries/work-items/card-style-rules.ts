@@ -1,3 +1,4 @@
+import { isMember, memberSubject } from "../member-subject";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	learningImprovementProposals,
@@ -14,7 +15,7 @@ export async function resolveCardStyleOwner(
 ) {
 	const rows = await db
 		.select({
-			subject: organizationMembers.descopeUserId,
+			subject: memberSubject(organizationMembers.userId).as("member_subject"),
 			userId: organizationMembers.userId,
 		})
 		.from(organizationMembers)
@@ -22,10 +23,7 @@ export async function resolveCardStyleOwner(
 			and(
 				eq(organizationMembers.organizationId, orgId),
 				eq(organizationMembers.status, "active"),
-				or(
-					eq(organizationMembers.userId, personId),
-					eq(organizationMembers.descopeUserId, personId),
-				),
+				isMember(organizationMembers.userId, personId),
 			),
 		)
 		.limit(2);
@@ -45,10 +43,7 @@ export async function resolveCardReaderUserId(
 			and(
 				eq(organizationMembers.organizationId, orgId),
 				eq(organizationMembers.status, "active"),
-				or(
-					eq(organizationMembers.userId, personId),
-					eq(organizationMembers.descopeUserId, personId),
-				),
+				isMember(organizationMembers.userId, personId),
 			),
 		)
 		.limit(2);

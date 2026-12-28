@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import {
 	migratedCoreFixture,
@@ -85,7 +86,8 @@ async function fixture(
 	);
 	for (const user of ["rosa", "lina"])
 		await engine.query(
-			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES($1,$2,$3,$4,$5,'active','owner')",
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members(id,organization_id,user_id,email,status,role) VALUES($1,$2,$3,$5,'active','owner')`,
 			[`member-${user}`, ORG, user, `${user}-sub`, `${user}@example.test`],
 		);
 	const insertTedi =
@@ -1019,7 +1021,7 @@ it("counts all of this owner's approvals while limiting displayed history to ten
 		"INSERT INTO organizations(id,name,slug) VALUES('foreign-org','Foreign','foreign-org')",
 	);
 	await engine.query(
-		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES('member-foreign','foreign-org','rosa','rosa-sub','rosa@example.test','active','owner')",
+		"INSERT INTO organization_members(id,organization_id,user_id,email,status,role) VALUES('member-foreign','foreign-org','rosa','rosa@example.test','active','owner')",
 	);
 	for (let index = 0; index < 14; index++) {
 		const responder = index === 13 ? "lina" : "rosa";

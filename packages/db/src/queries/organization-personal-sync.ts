@@ -55,7 +55,6 @@ export async function syncPersonalOrg(
 			const newMember = await addMember(db, {
 				organizationId: existing.id,
 				userId,
-				descopeUserId,
 				email: userEmail ?? "",
 				name: userName ?? null,
 				role: "owner",
@@ -134,7 +133,6 @@ export async function syncPersonalOrg(
 		member = await addMember(db, {
 			organizationId: organization.id,
 			userId,
-			descopeUserId,
 			email: userEmail ?? "",
 			name: userName ?? null,
 			role: "owner",

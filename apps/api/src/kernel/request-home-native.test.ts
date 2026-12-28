@@ -36,7 +36,7 @@ async function fixture() {
 	await db.insert(organizationMembers).values({
 		id: "member-one",
 		organizationId: "org-example",
-		descopeUserId: "user-ada",
+		userId: "user-ada",
 		email: "ada@example.com",
 		status: "active",
 	});

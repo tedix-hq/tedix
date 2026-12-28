@@ -9463,6 +9463,7 @@ export const principalIdentities = pgTable(
 			t.issuer,
 			t.subject,
 		),
+		index("idx_principal_identity_subject").on(t.subject),
 		index("idx_principal_identity_principal").on(
 			t.principalType,
 			t.principalId,
@@ -18640,7 +18641,7 @@ export const browserSignIns = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		/** The person's sign-in subject, as `organization_members.descope_user_id`. */
+		/** The person's sign-in subject, as `principal_identities.subject`. */
 		userId: text("user_id").notNull(),
 		/** One exact host, without a leading `www.`. */
 		site: text("site").notNull(),

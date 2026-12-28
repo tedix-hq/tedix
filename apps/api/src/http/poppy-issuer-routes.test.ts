@@ -266,9 +266,9 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			INSERT INTO users (id, email) VALUES
 				('fictional-member', 'member@example.test'),
 				('other-member', 'other@example.test');
-			INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email) VALUES
-				('member-1', 'org-company', 'fictional-member', 'subject-1', 'member@example.test'),
-				('member-2', 'org-company', 'other-member', 'subject-2', 'other@example.test');
+			INSERT INTO organization_members (id, organization_id, user_id, email) VALUES
+				('member-1', 'org-company', 'fictional-member', 'member@example.test'),
+				('member-2', 'org-company', 'other-member', 'other@example.test');
 		`);
 		const browser = (
 			userId = "fictional-member",

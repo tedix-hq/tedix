@@ -23,8 +23,8 @@ export function useChatMentionPeople(enabled: boolean) {
 				(!member.kind || member.kind === "human") &&
 				!member.tediId,
 		)
-		.map((member) => ({
-			id: member.userId ?? member.descopeUserId,
-			name: member.name || member.email,
-		}));
+		.flatMap((member) => {
+			const id = member.userId ?? member.descopeUserId;
+			return id ? [{ id, name: member.name || member.email }] : [];
+		});
 }

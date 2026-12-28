@@ -62,7 +62,6 @@ describe("shared Work predicates on Postgres", () => {
 			id: "member",
 			organizationId: "orchard",
 			userId: "owner",
-			descopeUserId: "subject",
 			email: "owner@example.test",
 			role: "owner",
 			status: "active",

@@ -1,3 +1,4 @@
+import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -33,9 +34,10 @@ async function fixture() {
 		const userId = `${name}-id`;
 		const sub = `${name}-sub`;
 		await core.engine.query(
-			`INSERT INTO organization_members
-			(id,organization_id,user_id,descope_user_id,email,role,status)
-			VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			`${withSignIn("$3", "$4")}
+			INSERT INTO organization_members
+			(id,organization_id,user_id,email,role,status)
+			VALUES ($1,$2,$3,$5,$6,'active')`,
 			[`membership-${name}`, ORG_ID, userId, sub, `${name}@tedix.test`, role],
 		);
 		return createRouterClient(
