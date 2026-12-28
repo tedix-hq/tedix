@@ -13,8 +13,6 @@ import { RpcCallError } from "@tedix/api-client/internal";
 import { failureTraceId, safeFailureReason } from "./delegated-work-tools";
 
 const AGENT_RUN_EXECUTORS = ["codex", "claude-code", "any-local"] as const;
-const STEP_PAGE = 500;
-const STEP_PAGES = 4;
 const STEPS_SHOWN = 40;
 const DISPATCH_WAIT_MS = 5_000;
 const OPEN_WORK_ITEM_SOURCE = "tedi.open_work_item";
@@ -440,25 +438,16 @@ export function agentRunTools(input: {
 							],
 						};
 					}
-					let page = await platform.listWorkAttemptSteps({
+					const page = await platform.listWorkAttemptSteps({
 						workItemId,
-						afterSeq,
-						limit: STEP_PAGE,
+						mode: "snapshot",
+						limit: STEPS_SHOWN,
 					});
-					let steps = page.steps;
-					// The API returns the oldest steps first; walk to the newest.
-					for (
-						let pages = 1;
-						page.steps.length === STEP_PAGE && pages < STEP_PAGES;
-						pages++
-					) {
-						page = await platform.listWorkAttemptSteps({
-							workItemId,
-							afterSeq: page.steps.at(-1)!.seq,
-							limit: STEP_PAGE,
-						});
-						steps = [...steps, ...page.steps];
-					}
+					// A cursor past the newest step belongs to an earlier run.
+					const seen =
+						afterSeq !== undefined && afterSeq <= (page.latestSeq ?? -1)
+							? afterSeq
+							: -1;
 					return {
 						kind: "agent_run_steps" as const,
 						workItemId,
@@ -477,19 +466,21 @@ export function agentRunTools(input: {
 									},
 								}
 							: {}),
-						steps: steps.slice(-STEPS_SHOWN).map((step) => ({
-							seq: step.seq,
-							at: step.at,
-							kind: step.kind,
-							text: wrapUntrustedInput(step.text, "agent_run"),
-							...(step.choices?.length
-								? {
-										choices: step.choices.map((choice) =>
-											wrapUntrustedInput(choice, "agent_run"),
-										),
-									}
-								: {}),
-						})),
+						steps: page.steps
+							.filter((step) => step.seq > seen)
+							.map((step) => ({
+								seq: step.seq,
+								at: step.at,
+								kind: step.kind,
+								text: wrapUntrustedInput(step.text, "agent_run"),
+								...(step.choices?.length
+									? {
+											choices: step.choices.map((choice) =>
+												wrapUntrustedInput(choice, "agent_run"),
+											),
+										}
+									: {}),
+							})),
 						messages: page.messages.map((message) => ({
 							...message,
 							body: wrapUntrustedInput(message.body, "agent_run"),

@@ -296,8 +296,8 @@ const dispatchDone = {
 	});
 }
 
-// Reading returns the newest 40 steps, fenced as reported text, and walks
-// past a full page to reach them.
+// Reading asks once for the newest 40 steps, fences them as reported text and
+// leaves out steps the tedi has seen, unless its cursor is from an earlier run.
 {
 	const reads: unknown[] = [];
 	const step = (seq: number, text = `step ${seq}`) => ({
@@ -320,34 +320,37 @@ const dispatchDone = {
 	const { run } = build({
 		listWorkAttemptSteps: async (params) => {
 			reads.push(params);
-			const first = params.afterSeq === 4;
 			return {
 				attemptId: "44444444-4444-4444-8444-444444444444",
 				live: true,
-				steps: first
-					? Array.from({ length: 500 }, (_, index) => step(5 + index))
-					: [step(505), step(506, `${endRunText} step 506`)],
+				latestSeq: 506,
+				steps: [
+					...Array.from({ length: 39 }, (_, index) => step(467 + index)),
+					step(506, `${endRunText} step 506`),
+				],
 				messages: [message],
 			};
 		},
 	});
 	const result = (await run("read_agent_run", {
 		workItemId: item,
-		afterSeq: 4,
+		afterSeq: 480,
 	})) as {
 		kind: string;
 		steps: { seq: number; text: string }[];
 		messages: { body: string }[];
 	};
-	assert.deepEqual(reads, [
-		{ workItemId: item, afterSeq: 4, limit: 500 },
-		{ workItemId: item, afterSeq: 504, limit: 500 },
-	]);
+	assert.deepEqual(reads, [{ workItemId: item, mode: "snapshot", limit: 40 }]);
 	assert.equal(result.kind, "agent_run_steps");
 	assert.deepEqual(
 		result.steps.map(({ seq }) => seq),
-		Array.from({ length: 40 }, (_, index) => 467 + index),
+		Array.from({ length: 26 }, (_, index) => 481 + index),
 	);
+	const restarted = (await run("read_agent_run", {
+		workItemId: item,
+		afterSeq: 900,
+	})) as typeof result;
+	assert.equal(restarted.steps.length, 40);
 	const lastStep = result.steps.at(-1)!.text;
 	assert.match(
 		lastStep,

@@ -94,8 +94,8 @@ export interface PlatformClientWork {
 	/** Steps of the newest run on a Work Item, oldest first, and its messages. */
 	listWorkAttemptSteps(params: {
 		workItemId: string;
-		afterSeq?: number;
-		limit?: number;
+		mode: "snapshot";
+		limit: number;
 	}): Promise<ListWorkAttemptStepsResult>;
 	previewAgentRunScreenshot(params: {
 		workItemId: string;
@@ -294,13 +294,13 @@ export const workMethods = {
 		this: PlatformClientRequest,
 		params: {
 			workItemId: string;
-			afterSeq?: number;
-			limit?: number;
+			mode: "snapshot";
+			limit: number;
 		},
 	): Promise<ListWorkAttemptStepsResult> {
 		return this.rpc("workItems", "listAttemptSteps", {
 			id: params.workItemId,
-			afterSeq: params.afterSeq,
+			mode: params.mode,
 			limit: params.limit,
 		});
 	},
