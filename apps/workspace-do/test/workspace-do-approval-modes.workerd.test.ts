@@ -1971,6 +1971,40 @@ describe("approval modes and computer access", () => {
 		expect(next.held).toHaveLength(1);
 	});
 
+	test("publishing a site from chat waits for the sender in Auto, runs once when approved, and never runs in Read only", async () => {
+		const { own, ws } = await setup("private");
+		const publish = `export default async (env) => env.sites.publishDocs({ siteId: "site-1", buildId: "build-1" }).catch(e => e.message)`;
+		const runs = async () =>
+			(await ws.readChatActions(own)).filter(({ phase }) => phase === "run");
+
+		await seedWorkspaceApprovalPreference(ws, "read_only");
+		expect((await run(ws, own, publish)).held).toHaveLength(0);
+		expect(await runs()).toEqual([]);
+
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const { held } = await run(ws, own, publish);
+		expect(held).toHaveLength(1);
+		expect(held[0]).toMatchObject({
+			title: "Publishing documentation",
+			target: { id: "site-1", title: "Handbook (https://docs.example.com)" },
+		});
+		// One card covers one publish, never "all like this".
+		expect(held[0]).not.toHaveProperty("approveAllInTurn");
+		expect(await runs()).toEqual([]);
+
+		await ws.scriptModel(own, [{ text: "Published." }]);
+		await decideAsSender(ws, own, held[0]!.approvalId);
+		await vi.waitFor(async () => {
+			expect(await runs()).toMatchObject([
+				{
+					userId: "u1",
+					action: "sites.publishDocs",
+					input: { siteId: "site-1", buildId: "build-1" },
+				},
+			]);
+		}, 10_000);
+	});
+
 	test("computer access: off says so plainly; on where others can open, a read waits for the sender", async () => {
 		const off = await setup("org");
 		const refused = await run(

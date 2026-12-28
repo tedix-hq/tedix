@@ -19,6 +19,10 @@ import type {
 	WorkspaceFileRequest,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import type {
+	WorkspaceChatActionRequest,
+	WorkspaceChatActionResult,
+} from "@tedix/api-contract/schemas/workspace-chat-action";
+import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
 	WorkspaceSavedImage,
@@ -162,6 +166,9 @@ export interface WorkspaceDoHost {
 	workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult>;
+	workspaceChatAction(
+		input: WorkspaceChatActionRequest,
+	): Promise<WorkspaceChatActionResult>;
 	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
 	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
 	workspaceWorkAction(

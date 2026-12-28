@@ -3,8 +3,8 @@ import { expect, it } from "vite-plus/test";
 import {
 	freeSlot,
 	remapManifestSlots,
-	suggestedSheets,
-} from "./create-app-slots";
+} from "@tedix/api-contract/utils/os-app-starter-slots";
+import { suggestedSheets } from "./create-app-slots";
 
 it("remaps manifest grants and nested slot settings without renaming columns", () => {
 	const manifest: OsGadgetManifest = {

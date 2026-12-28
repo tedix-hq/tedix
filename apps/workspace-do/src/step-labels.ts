@@ -1,6 +1,7 @@
 import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { isWorkspaceFileAction } from "./file-actions";
 import { isConnectionChange, tediSchedulerAction } from "./approval-modes";
+import { chatActionGate } from "./chat-actions";
 import { fileVerb } from "./step-file";
 import { teamActionLabel } from "./team";
 
@@ -226,6 +227,57 @@ export function stepLabel(
 			restoreVersion: "Staging an earlier app version",
 			operations: "Looking up an app's steps",
 			run: "Running an app step",
+			template: "Reading an app template",
+			addTemplate: "Adding an app from a template",
+			templateUpdate: "Checking an app for a template update",
+			prepareTemplateUpdate: "Preparing an app update for review",
+			runHistory: "Reading app runs",
+			triggers: "Reading automatic runs",
+			setTrigger: "Switching an automatic run",
+			deleteArchived: "Permanently deleting an app",
+		},
+		blueprints: {
+			gallery: "Looking through the template gallery",
+			galleryPage: "Reading a gallery template",
+			list: "Listing the organization's templates",
+			get: "Reading a template",
+			versions: "Listing template versions",
+			check: "Checking what a template needs",
+			install: "Creating a workspace from a template",
+			installFromGallery: "Creating a workspace from a gallery template",
+			saveWorkspace: "Saving this workspace as a template",
+			publish: "Publishing a template",
+			setVisibility: "Changing a template's gallery listing",
+			archive: "Archiving a template",
+			restore: "Restoring a template",
+			deleteArchived: "Permanently deleting a template",
+			exportFile: "Exporting a template",
+			importFile: "Importing a template",
+		},
+		sites: {
+			list: "Listing websites",
+			createWebsite: "Creating a website",
+			domain: "Checking a website domain",
+			connectDomain: "Connecting a website domain",
+			verifyDomain: "Verifying a website domain",
+			removeDomain: "Removing a website domain",
+			docs: "Reading a documentation site",
+			buildDocs: "Building a documentation preview",
+			previewDocs: "Opening a documentation preview",
+			publishDocs: "Publishing documentation",
+			rollbackDocs: "Returning documentation to an earlier build",
+			docsChange: "Reading a documentation change",
+			previewDocsChange: "Building a preview of a documentation change",
+			commitDocsChange: "Committing a documentation change",
+			searchAnalytics: "Reading search results data",
+			indexing: "Checking whether Google lists a page",
+			sitemaps: "Listing sitemaps",
+			submitSitemap: "Submitting a sitemap to Google",
+			readiness: "Checking a site for agents",
+			contentSources: "Listing content sources",
+			addContentSource: "Adding a content source",
+			refreshContentSource: "Refreshing a content source",
+			removeContentSource: "Removing a content source",
 		},
 		resources: {
 			rename: "Renaming a workspace resource",
@@ -395,7 +447,9 @@ export function stepLabel(
 			runSkill: "Running a skill now",
 		},
 	};
+	const chatAction = chatActionGate(binding, method);
 	const write =
+		(chatAction !== undefined && chatAction !== "read") ||
 		(binding === "chat" &&
 			[
 				"remind",

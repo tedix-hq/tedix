@@ -632,4 +632,124 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	runScheduleNow(...args: unknown[]) {
 		return this.#call("runScheduleNow", args);
 	}
+	template(...args: unknown[]) {
+		return this.#call("template", args);
+	}
+	addTemplate(...args: unknown[]) {
+		return this.#call("addTemplate", args);
+	}
+	templateUpdate(...args: unknown[]) {
+		return this.#call("templateUpdate", args);
+	}
+	prepareTemplateUpdate(...args: unknown[]) {
+		return this.#call("prepareTemplateUpdate", args);
+	}
+	runHistory(...args: unknown[]) {
+		return this.#call("runHistory", args);
+	}
+	triggers(...args: unknown[]) {
+		return this.#call("triggers", args);
+	}
+	setTrigger(...args: unknown[]) {
+		return this.#call("setTrigger", args);
+	}
+	deleteArchived(...args: unknown[]) {
+		return this.#call("deleteArchived", args);
+	}
+	gallery(...args: unknown[]) {
+		return this.#call("gallery", args);
+	}
+	galleryPage(...args: unknown[]) {
+		return this.#call("galleryPage", args);
+	}
+	check(...args: unknown[]) {
+		return this.#call("check", args);
+	}
+	install(...args: unknown[]) {
+		return this.#call("install", args);
+	}
+	installFromGallery(...args: unknown[]) {
+		return this.#call("installFromGallery", args);
+	}
+	saveWorkspace(...args: unknown[]) {
+		return this.#call("saveWorkspace", args);
+	}
+	publish(...args: unknown[]) {
+		return this.#call("publish", args);
+	}
+	setVisibility(...args: unknown[]) {
+		return this.#call("setVisibility", args);
+	}
+	exportFile(...args: unknown[]) {
+		return this.#call("exportFile", args);
+	}
+	importFile(...args: unknown[]) {
+		return this.#call("importFile", args);
+	}
+	createWebsite(...args: unknown[]) {
+		return this.#call("createWebsite", args);
+	}
+	domain(...args: unknown[]) {
+		return this.#call("domain", args);
+	}
+	connectDomain(...args: unknown[]) {
+		return this.#call("connectDomain", args);
+	}
+	verifyDomain(...args: unknown[]) {
+		return this.#call("verifyDomain", args);
+	}
+	removeDomain(...args: unknown[]) {
+		return this.#call("removeDomain", args);
+	}
+	docs(...args: unknown[]) {
+		return this.#call("docs", args);
+	}
+	buildDocs(...args: unknown[]) {
+		return this.#call("buildDocs", args);
+	}
+	previewDocs(...args: unknown[]) {
+		return this.#call("previewDocs", args);
+	}
+	publishDocs(...args: unknown[]) {
+		return this.#call("publishDocs", args);
+	}
+	rollbackDocs(...args: unknown[]) {
+		return this.#call("rollbackDocs", args);
+	}
+	docsChange(...args: unknown[]) {
+		return this.#call("docsChange", args);
+	}
+	previewDocsChange(...args: unknown[]) {
+		return this.#call("previewDocsChange", args);
+	}
+	commitDocsChange(...args: unknown[]) {
+		return this.#call("commitDocsChange", args);
+	}
+	searchAnalytics(...args: unknown[]) {
+		return this.#call("searchAnalytics", args);
+	}
+	indexing(...args: unknown[]) {
+		return this.#call("indexing", args);
+	}
+	sitemaps(...args: unknown[]) {
+		return this.#call("sitemaps", args);
+	}
+	submitSitemap(...args: unknown[]) {
+		return this.#call("submitSitemap", args);
+	}
+	readiness(...args: unknown[]) {
+		return this.#call("readiness", args);
+	}
+	contentSources(...args: unknown[]) {
+		return this.#call("contentSources", args);
+	}
+	addContentSource(...args: unknown[]) {
+		return this.#call("addContentSource", args);
+	}
+	refreshContentSource(...args: unknown[]) {
+		return this.#call("refreshContentSource", args);
+	}
+	removeContentSource(...args: unknown[]) {
+		return this.#call("removeContentSource", args);
+	}
 }

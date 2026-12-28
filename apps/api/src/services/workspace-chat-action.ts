@@ -1,0 +1,381 @@
+import { type AnyProcedure, call, ORPCError } from "@orpc/server";
+import {
+	type WorkspaceChatActionName,
+	WorkspaceChatActionRequestSchema,
+	type WorkspaceChatActionResult,
+} from "@tedix/api-contract/schemas/workspace-chat-action";
+import {
+	describeValidationIssues,
+	enrichInputValidationError,
+} from "../rpc/input-validation-error";
+import {
+	type BaseContext,
+	CLIENT_ERROR_CODES,
+	createError,
+	ErrorCodes,
+} from "../rpc/orpc";
+import { ZodError } from "zod";
+import { workspaceSenderContext } from "./workspace-sender";
+
+type Input = Record<string, unknown>;
+
+/** Why the product turned the action down, or null when the outcome is unknown. */
+function refusal(error: unknown): string | null {
+	if (error instanceof ZodError)
+		return `Invalid arguments: ${describeValidationIssues(error.issues)}`;
+	const named = enrichInputValidationError(error);
+	return named instanceof ORPCError && CLIENT_ERROR_CODES.has(named.code)
+		? named.message
+		: null;
+}
+
+interface ActionCall {
+	context: BaseContext;
+	workspaceId: string;
+	input: Input;
+	/** Calls one product procedure as the sender; its contract checks the input. */
+	run(procedure: AnyProcedure, input: Input): Promise<any>;
+}
+
+/** Chat says `appId`; the procedures say `gadgetId`, always in this workspace. */
+function appInput({ input, workspaceId }: ActionCall): Input {
+	const { appId, ...rest } = input;
+	return { ...rest, gadgetId: appId, workspaceId };
+}
+
+const RUN_HISTORY_LIMIT = 20;
+
+async function appAction(name: WorkspaceChatActionName, request: ActionCall) {
+	const { context, workspaceId, input, run } = request;
+	switch (name) {
+		case "apps.template": {
+			const { describeAppTemplate } = await import("./workspace-app-template");
+			return describeAppTemplate(context, input);
+		}
+		case "apps.addTemplate": {
+			const { addAppTemplate } = await import("./workspace-app-template");
+			return addAppTemplate(context, workspaceId, input);
+		}
+		case "apps.templateUpdate":
+		case "apps.prepareTemplateUpdate": {
+			const { osCollaborationProcedures } =
+				await import("../rpc/routers/os-workspace-collaboration");
+			return run(
+				name === "apps.templateUpdate"
+					? osCollaborationProcedures.previewBlueprintAppUpdate
+					: osCollaborationProcedures.createBlueprintAppUpdate,
+				appInput(request),
+			);
+		}
+		case "apps.triggers":
+		case "apps.setTrigger": {
+			const { createOsAppRuntimeRouter } =
+				await import("../rpc/routers/os-app-runtime");
+			const runtime = createOsAppRuntimeRouter();
+			if (name === "apps.setTrigger")
+				return run(runtime.setTriggerEnabled, appInput(request));
+			return (await run(runtime.listTriggers, appInput(request))).items;
+		}
+		case "apps.runHistory":
+		case "apps.deleteArchived": {
+			const { osWorkspacesContractRouter } =
+				await import("../rpc/routers/os-workspaces");
+			return name === "apps.deleteArchived"
+				? run(osWorkspacesContractRouter.gadgets.delete, appInput(request))
+				: run(osWorkspacesContractRouter.executions.list, {
+						limit: RUN_HISTORY_LIMIT,
+						...appInput(request),
+					});
+		}
+	}
+	throw new Error(`Unknown app action ${name}`);
+}
+
+async function blueprintAction(
+	name: WorkspaceChatActionName,
+	{ workspaceId, input, run }: ActionCall,
+) {
+	const { blueprintRouter } =
+		await import("../rpc/routers/os-workspace-blueprint-router");
+	switch (name) {
+		case "blueprints.gallery":
+			return (await run(blueprintRouter.gallery, input)).items;
+		case "blueprints.galleryPage":
+			return (await run(blueprintRouter.galleryPage, input)).blueprint;
+		case "blueprints.list":
+			return run(blueprintRouter.list, input);
+		case "blueprints.get":
+			return run(blueprintRouter.get, input);
+		case "blueprints.versions":
+			return run(blueprintRouter.revisions, input);
+		case "blueprints.check":
+			return (await run(blueprintRouter.preflight, input)).preflight;
+		case "blueprints.install":
+		case "blueprints.installFromGallery": {
+			const made = await run(
+				name === "blueprints.install"
+					? blueprintRouter.instantiate
+					: blueprintRouter.instantiateFromGallery,
+				input,
+			);
+			return {
+				workspace: { id: made.workspace.id, name: made.workspace.name },
+				blueprintId: made.blueprint.id,
+				apps: made.gadgets.map(
+					({ gadget }: { gadget: { id: string; name: string } }) => ({
+						id: gadget.id,
+						name: gadget.name,
+					}),
+				),
+				installed: made.installed,
+				preflight: made.preflight,
+			};
+		}
+		case "blueprints.saveWorkspace": {
+			const saved = await run(blueprintRouter.saveWorkspace, {
+				...input,
+				workspaceId,
+			});
+			return {
+				blueprint: saved.blueprint,
+				revisionId: saved.revision.id,
+				revision: saved.revision.revision,
+			};
+		}
+		case "blueprints.publish": {
+			const published = await run(blueprintRouter.publish, input);
+			return {
+				blueprint: published.blueprint,
+				revisionId: published.revision.id,
+				revision: published.revision.revision,
+			};
+		}
+		case "blueprints.setVisibility":
+			return (await run(blueprintRouter.setVisibility, input)).blueprint;
+		case "blueprints.archive":
+			return (await run(blueprintRouter.archive, input)).blueprint;
+		case "blueprints.restore":
+			return (await run(blueprintRouter.restore, input)).blueprint;
+		case "blueprints.deleteArchived":
+			return run(blueprintRouter.delete, input);
+		case "blueprints.exportFile":
+			return (await run(blueprintRouter.export, input)).export;
+		case "blueprints.importFile": {
+			const imported = await run(blueprintRouter.import, input);
+			return {
+				blueprint: imported.blueprint,
+				revisionId: imported.revision.id,
+				revision: imported.revision.revision,
+			};
+		}
+	}
+	throw new Error(`Unknown template action ${name}`);
+}
+
+async function ownSite(request: ActionCall, siteId: unknown) {
+	const sites = (await websiteAction("sites.list", request)) as Array<{
+		id: string;
+		name: string;
+		url: string;
+	}>;
+	return sites.find((site) => site.id === siteId);
+}
+
+async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
+	const { input, run } = call;
+	switch (name) {
+		case "sites.list":
+		case "sites.createWebsite":
+		case "sites.domain":
+		case "sites.connectDomain":
+		case "sites.verifyDomain":
+		case "sites.removeDomain": {
+			const { sitesContractRouter: sites } =
+				await import("../rpc/routers/sites");
+			switch (name) {
+				case "sites.list":
+					return (await run(sites.list, {})).sites;
+				case "sites.createWebsite":
+					return run(sites.createCms, input);
+				case "sites.domain":
+					return run(sites.getCmsDomain, input);
+				case "sites.connectDomain":
+					return run(sites.beginCmsDomain, input);
+				case "sites.verifyDomain":
+					return run(sites.verifyCmsDomain, input);
+				case "sites.removeDomain":
+					return run(sites.removeCmsDomain, input);
+			}
+			break;
+		}
+		case "sites.docs":
+		case "sites.buildDocs":
+		case "sites.previewDocs":
+		case "sites.publishDocs":
+		case "sites.rollbackDocs":
+		case "sites.docsChange":
+		case "sites.previewDocsChange":
+		case "sites.commitDocsChange": {
+			const { docsContractRouter: docs } = await import("../rpc/routers/docs");
+			switch (name) {
+				case "sites.docs":
+					return run(docs.getWorkspace, input);
+				case "sites.buildDocs":
+					return run(docs.startBuild, input);
+				case "sites.previewDocs":
+					return run(docs.getPreviewLink, input);
+				case "sites.publishDocs":
+					return run(docs.publishBuild, input);
+				case "sites.rollbackDocs":
+					return run(docs.rollbackBuild, input);
+				case "sites.docsChange":
+					return run(docs.getDiff, input);
+				case "sites.previewDocsChange":
+					return run(docs.validateChange, input);
+				case "sites.commitDocsChange":
+					return run(docs.commitChange, input);
+			}
+			break;
+		}
+		case "sites.searchAnalytics":
+		case "sites.indexing":
+		case "sites.sitemaps":
+		case "sites.submitSitemap": {
+			const { seoContractRouter: seo } = await import("../rpc/routers/seo");
+			switch (name) {
+				case "sites.searchAnalytics":
+					return run(seo.querySearchAnalytics, input);
+				case "sites.indexing":
+					return run(seo.getIndexingStatus, input);
+				case "sites.sitemaps":
+					return run(seo.listSitemaps, input);
+				case "sites.submitSitemap":
+					return run(seo.submitSitemap, input);
+			}
+			break;
+		}
+		case "sites.readiness": {
+			// Only the organization's own sites: a free address would let a chat
+			// send a request to any host without the web page approval.
+			const { siteId, ...options } = input;
+			const site = await ownSite(call, siteId);
+			if (!site) throw createError(ErrorCodes.NOT_FOUND, "Site not found");
+			const { aeoContractRouter } = await import("../rpc/routers/aeo");
+			return run(aeoContractRouter.scanHostname, { ...options, url: site.url });
+		}
+		case "sites.contentSources":
+		case "sites.addContentSource":
+		case "sites.refreshContentSource":
+		case "sites.removeContentSource": {
+			const { contentContractRouter: content } =
+				await import("../rpc/routers/content");
+			switch (name) {
+				case "sites.contentSources":
+					return (await run(content.listSources, input)).sources;
+				case "sites.addContentSource":
+					return (await run(content.addSource, input)).source;
+				case "sites.refreshContentSource":
+					return run(content.ingestSource, input);
+				case "sites.removeContentSource":
+					return run(content.removeSource, input);
+			}
+		}
+	}
+	throw new Error(`Unknown website action ${name}`);
+}
+
+function runAction(name: WorkspaceChatActionName, request: ActionCall) {
+	if (name.startsWith("apps.")) return appAction(name, request);
+	if (name.startsWith("blueprints.")) return blueprintAction(name, request);
+	return websiteAction(name, request);
+}
+
+/**
+ * Names what an action would change, read from the product with the sender's
+ * access. The approval card shows this beside the ids the agent sent.
+ */
+async function describeAction(
+	name: WorkspaceChatActionName,
+	request: ActionCall,
+): Promise<string | null> {
+	const { input, workspaceId, run } = request;
+	if (name.startsWith("apps.") && typeof input.appId === "string") {
+		const { osWorkspacesContractRouter } =
+			await import("../rpc/routers/os-workspaces");
+		const { gadget } = await run(osWorkspacesContractRouter.gadgets.get, {
+			workspaceId,
+			gadgetId: input.appId,
+		});
+		if (name !== "apps.setTrigger") return gadget.name;
+		return `${gadget.name}: turn ${input.enabled ? "on" : "off"} "${String(input.triggerId)}"`;
+	}
+	if (typeof input.blueprintId === "string") {
+		const { blueprintRouter } =
+			await import("../rpc/routers/os-workspace-blueprint-router");
+		const { blueprint } = await run(
+			name === "blueprints.installFromGallery" || input.from === "gallery"
+				? blueprintRouter.galleryPage
+				: blueprintRouter.get,
+			{ blueprintId: input.blueprintId },
+		);
+		return name === "blueprints.setVisibility"
+			? `${blueprint.name}: ${input.visibility === "catalog" ? "list for every organization" : "remove from the gallery"}`
+			: blueprint.name;
+	}
+	if (typeof input.changeId === "string") {
+		const { change } = (await websiteAction("sites.docsChange", {
+			...request,
+			input: { changeId: input.changeId },
+		})) as { change: { path: string; message: string } };
+		return `${change.path}: ${change.message}`;
+	}
+	if (typeof input.siteId === "string") {
+		const site = await ownSite(request, input.siteId);
+		return site ? `${site.name} (${site.url})` : null;
+	}
+	if (typeof input.sourceId === "string") {
+		const sources = (await websiteAction("sites.contentSources", {
+			...request,
+			input: { appId: input.appId },
+		})) as Array<{ id: string; sourceUrl: string }>;
+		return sources.find((row) => row.id === input.sourceId)?.sourceUrl ?? null;
+	}
+	return null;
+}
+
+/**
+ * Takes one named action as the person who sent the chat message. The product
+ * procedure still decides whether that person may do it; an API key, a guest
+ * and a removed member never get this far.
+ */
+export async function workspaceChatAction(
+	env: CloudflareEnv,
+	raw: unknown,
+): Promise<WorkspaceChatActionResult> {
+	const { phase, action, input, ...sender } =
+		WorkspaceChatActionRequestSchema.parse(raw);
+	const { context } = await workspaceSenderContext(
+		env,
+		sender,
+		"workspace-chat-action",
+	);
+	const request: ActionCall = {
+		context,
+		workspaceId: sender.workspaceId,
+		input,
+		run: (procedure, args) => call(procedure, args, { context }),
+	};
+	try {
+		return {
+			status: "ok",
+			value:
+				phase === "describe"
+					? await describeAction(action, request)
+					: await runAction(action, request),
+		};
+	} catch (error) {
+		const message = refusal(error);
+		if (message === null) throw error;
+		return { status: "refused", message };
+	}
+}

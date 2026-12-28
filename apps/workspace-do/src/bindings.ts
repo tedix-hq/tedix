@@ -10,6 +10,7 @@ import type {
 	WorkspaceFileActionResult,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { WorkspaceConnectionSetupAction } from "@tedix/api-contract/schemas/workspace-connection-setup";
+import type { WorkspaceChatActionName } from "@tedix/api-contract/schemas/workspace-chat-action";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 /**
  * The objects the sandbox `env` exposes. Each is a plain object over the
@@ -58,6 +59,7 @@ import type { chatSchedules } from "./chat-schedules";
 import type { WorkspaceDataPort, WorkspaceRunPort } from "./data-port";
 import { buildAppsBinding } from "./bindings/apps";
 import { buildConnectionsBinding } from "./bindings/connections";
+import { buildChatActions } from "./bindings/chat-actions";
 import { bindingCommon } from "./bindings/common";
 import { buildOutputsBindings } from "./bindings/outputs";
 import {
@@ -68,6 +70,20 @@ import { buildWorkAndRunsBindings } from "./bindings/work-and-runs";
 
 export interface BindingDeps {
 	data: WorkspaceDataPort;
+	/** Named template, app run and website actions. Absent unless a person sent the turn. */
+	chatAction?: {
+		/** Refuses an action this workspace's chat may not use at all. */
+		check(action: WorkspaceChatActionName): Promise<void>;
+		/** Names what the action would change; refuses one that cannot run. */
+		describe(
+			action: WorkspaceChatActionName,
+			input: Record<string, unknown>,
+		): Promise<string | null>;
+		run(
+			action: WorkspaceChatActionName,
+			input: Record<string, unknown>,
+		): Promise<unknown>;
+	};
 	fileAction?: (
 		action: WorkspaceFileAction,
 	) => Promise<WorkspaceFileActionResult>;
@@ -247,7 +263,12 @@ export function buildWorkspaceBindings(
 		sheets: buildSheetBinding(deps),
 		presentations: buildPresentationBinding(deps),
 		...buildOutputsBindings(deps),
-		apps: buildAppsBinding(deps),
+		apps: {
+			...buildAppsBinding(deps),
+			...buildChatActions(deps, "apps", "app"),
+		},
+		blueprints: buildChatActions(deps, "blueprints", "blueprint"),
+		sites: buildChatActions(deps, "sites", "site"),
 		resources: buildResourcesBinding(deps),
 		accounts: buildAccountsBinding(deps),
 		connections: buildConnectionsBinding(deps),

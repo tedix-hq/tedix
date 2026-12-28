@@ -319,7 +319,7 @@ export const seoContract = oc
 				summary: "Get URL indexing status",
 				description:
 					"Inspect a specific URL via the Google Search Console URL Inspection API. Returns indexing verdict, coverage state, last crawl, etc.",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				AppIdInputSchema.extend({
@@ -352,7 +352,7 @@ export const seoContract = oc
 				summary: "List submitted sitemaps",
 				description:
 					"List sitemaps submitted to Google Search Console for the app's verified property.",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
+				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
 				z.strictObject({
@@ -378,7 +378,7 @@ export const seoContract = oc
 				summary: "Submit sitemap to GSC",
 				description:
 					"Submit (or resubmit) a sitemap to Google Search Console for the app's verified property.",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
+				mcp: { scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdInputSchema.extend({

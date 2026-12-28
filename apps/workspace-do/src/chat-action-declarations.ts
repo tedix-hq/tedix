@@ -1,0 +1,117 @@
+/** Types the model reads for `chat-actions.ts`. Method names must match its table. */
+
+/** Extra methods of the Apps interface. */
+export const APP_ACTION_DECLARATIONS = `
+  /** What a one-app template adds and the slots it needs filled. from defaults to "gallery" (shared templates); "organization" reads one of the organization's own published templates. Read-only. */
+  template(input: { blueprintId: string; from?: "gallery" | "organization" }): Promise<{ name: string; description: string | null; organizationName: string | null; app: { name: string; description: string | null }; slots: Array<{ slot: string; label: string; resourceType: "output" | "project" }> }>;
+  /**
+   * Add that template's app to this workspace. Read template() first and ask which sheet each "output" slot should use when it is not clear.
+   * sheets maps a slot to the outputId of a sheet in this workspace. A "project" slot needs areaResourceId: the id of the linked Work area in resources.list().
+   * A slot left out stays open and comes back in openSlots; say so. Fails when the name is taken in this workspace.
+   */
+  addTemplate(input: { blueprintId: string; from?: "gallery" | "organization"; name?: string; sheets?: Record<string, string>; areaResourceId?: string }): Promise<{ id: string; name: string; revision: number; revisionId: string; openSlots: Array<{ slot: string; label: string }> }>;
+  /** Whether the template an app came from has a newer version. conflicts names files changed on both sides. Read-only. */
+  templateUpdate(input: { appId: string }): Promise<{ status: "no_change" } | { status: "ready" | "base_missing"; releaseId: string; appRevisionId: string; conflicts: string[] }>;
+  /** Prepare that update as a draft with the ids templateUpdate returned. It changes nothing in the app: find it with waitingChanges, then takeOver and publishDraft when the person asks. status "conflicts" returns the files to combine; mode "replace" drops the app's own edits, so use it only when the person says so. */
+  prepareTemplateUpdate(input: { appId: string; releaseId: string; appRevisionId: string; mode: "merge" | "replace" }): Promise<{ status: "created"; proposal: { id: string; sequence: number } } | { status: "conflicts"; conflicts: string[] }>;
+  /** Receipts of an app's runs, newest first: status, who or what started it, error and times. 20 by default. Read-only. */
+  runHistory(input: { appId: string; status?: "denied" | "awaiting_approval" | "queued" | "running" | "completed" | "failed" | "canceled"; limit?: number; offset?: number }): Promise<{ items: Array<{ id: string; revision: number | null; status: string; input: unknown; output: unknown; error: string | null; createdAt: string; completedAt: string | null }>; truncated: boolean; nextOffset: number | null }>;
+  /** An app's automatic runs, whether each is on, and when it last ran. Read-only. */
+  triggers(input: { appId: string }): Promise<Array<{ trigger: { id: string; kind: "schedule" | "webhook" | "interaction" | "skill"; cron?: string }; enabled: boolean; lastRunAt: string | null }>>;
+  /** Switch one automatic run on or off, only when the person asks. The switch is theirs: it always waits for their answer on a card. */
+  setTrigger(input: { appId: string; triggerId: string; enabled: boolean }): Promise<{ enabled: boolean }>;
+  /** Permanently delete an app that is already archived. Always waits for the person. When it is refused because something still uses the app, name those things and pass their keys in acknowledgeDependents only after the person agrees. */
+  deleteArchived(input: { appId: string; acknowledgeDependents?: string[] }): Promise<{ deleted: true }>;`;
+
+export const CHAT_ACTION_DECLARATIONS = {
+	blueprints: `
+/**
+ * Templates, also called blueprints: whole workspaces or single apps to start from. To add one app to this workspace use apps.template and apps.addTemplate.
+ * Calls run as the person who sent this message, with their access. gallery, galleryPage, check, install, installFromGallery and saveWorkspace work in any workspace; the rest needs a workspace only that person can open.
+ * Install, publish, setVisibility, archive, restore and deleteArchived always wait for the person on a card.
+ */
+interface Template { id: string; name: string; description: string | null; status: "draft" | "published" | "archived"; visibility: "org" | "catalog"; currentRevisionId: string | null; updatedAt: string }
+interface ResourceBinding { slot: string; selection: { providerId: string; connectionScope: "tenant" | "personal"; connectionInstanceId?: string; resourceType: string; providerResourceId: string; name: string; requiredScopes: string[]; metadata: Record<string, unknown> } }
+interface InstalledTemplate { workspace: { id: string; name: string }; blueprintId: string; apps: Array<{ id: string; name: string }>; installed: unknown; preflight: { status: string; blockingReasons: string[]; consentReasons: string[] } }
+interface Blueprints {
+  /** Templates every organization can use. */
+  gallery(input?: { limit?: number }): Promise<Array<{ id: string; name: string; description: string | null; gadgetCount: number; organizationName: string; featured: boolean }>>;
+  /** One gallery template: its apps and the accounts, resources and skills it needs. */
+  galleryPage(input: { blueprintId: string }): Promise<{ id: string; name: string; description: string | null; organizationName: string; apps: Array<{ name: string }>; needs: { connections: Array<{ providerId: string }>; resources: Array<{ label: string; providerId: string }>; skills: Array<{ slug: string }>; outputs: Array<{ title: string; kind: string }> } }>;
+  /** The organization's own templates. */
+  list(input?: { status?: "draft" | "published" | "archived"; limit?: number }): Promise<{ items: Template[]; truncated: boolean }>;
+  get(input: { blueprintId: string }): Promise<{ blueprint: Template; currentRevision: { id: string; revision: number; publishedAt: string | null; definition: unknown } | null }>;
+  /** Saved versions, newest first. */
+  versions(input: { blueprintId: string }): Promise<{ currentRevisionId: string | null; revisions: Array<{ id: string; revision: number; createdAt: string; publishedAt: string | null }> }>;
+  /** What one of the organization's templates still needs before install. */
+  check(input: { blueprintId: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<{ status: "not_configured" | "ready" | "needs_consent" | "needs_configuration" | "blocked"; instantiateAllowed: boolean; blockingReasons: string[]; consentReasons: string[] }>;
+  /** Create a new workspace from one of the organization's published templates. Run check first. An account that needs consent is connected by the person afterwards. */
+  install(input: { blueprintId: string; workspaceName: string; description?: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
+  /** Create a new workspace from a gallery template. Say who published it and what it adds. */
+  installFromGallery(input: { blueprintId: string; workspaceName: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
+  /** Save this workspace's apps as a new draft template. Sheet rows stay out unless the person asks to copy them: name those slots in seedSheetSlots. */
+  saveWorkspace(input: { name: string; description?: string; seedSheetSlots?: string[] }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
+  /** Make the current version available in the organization. */
+  publish(input: { blueprintId: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
+  /** "catalog" lists a published template for every organization; "org" takes the listing down. */
+  setVisibility(input: { blueprintId: string; visibility: "org" | "catalog" }): Promise<Template>;
+  /** Take a template out of use and out of the gallery. Restorable. */
+  archive(input: { blueprintId: string }): Promise<Template>;
+  restore(input: { blueprintId: string }): Promise<Template>;
+  /** Permanently delete an archived template and its versions. */
+  deleteArchived(input: { blueprintId: string }): Promise<{ deleted: true }>;
+  /** A portable copy of one version, without accounts, chats or files. Save it to a file only when asked. */
+  exportFile(input: { blueprintId: string; revisionId?: string }): Promise<Record<string, unknown>>;
+  /** Import such a copy as a private draft. */
+  importFile(input: { export: Record<string, unknown>; name?: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
+}`.trim(),
+	sites: `
+/**
+ * The organization's websites and documentation sites. Works only in a workspace nobody but the sender can open; calls run with that person's access.
+ * Creating a site, domains, publishing, going back to an earlier build, committing a documentation change, submitting a sitemap and removing a content source always wait for the person on a card.
+ * Page text on a website ("cms") is not edited here: hand the chat to a tedi with that site's tools (chat.handTo) or link editorUrl. Archiving, deleting, moving or recovering a site is done by the person in Sites.
+ */
+interface Site { id: string; type: "cms" | "docs"; slug: string; name: string; description: string | null; status: "active" | "paused" | "provisioning"; url: string; editorUrl: string | null; accessMode: "public" | "organization" | null; customDomain: string | null; changedAt?: string | null; activeRevisionId: string | null; authoringAppId: string | null }
+interface DocsBuild { id: string; status: "queued" | "running" | "complete" | "failed"; phase: string; sourceBranch: string | null; sourceRevision: string | null; proposalId: string | null; error: string | null; createdAt: string; finishedAt: string | null }
+interface DocsChange { id: string; status: "proposed" | "validating" | "validated" | "committed" | "rejected"; path: string; message: string; previewBuildId: string | null; updatedAt: string }
+interface DomainStatus { claimId: string; hostname: string; status: "pending" | "provisioning" | "active" | "removing"; txtName: string; txtValue: string; cnameTarget: string; sslStatus: string | null }
+interface Sites {
+  list(): Promise<Site[]>;
+  createWebsite(input: { slug: string; name: string }): Promise<{ siteId: string; slug: string; url: string; readyForAuthoring: boolean; published: boolean; nextStep: string | null }>;
+  /** A website's own domain and the DNS records it needs; null when none is set up. */
+  domain(input: { siteId: string }): Promise<DomainStatus | null>;
+  /** Start using a domain the organization owns. Give the person the DNS records to add at their provider. */
+  connectDomain(input: { siteId: string; hostname: string; redirectToApex?: boolean }): Promise<DomainStatus>;
+  verifyDomain(input: { siteId: string; claimId: string }): Promise<DomainStatus>;
+  removeDomain(input: { siteId: string; claimId: string }): Promise<{ removed: boolean }>;
+  /** A documentation site with its builds, proposed changes and releases, newest first. site.activeBuildId is live. */
+  docs(input: { siteId: string }): Promise<{ site: { id: string; title: string; canonicalUrl: string; activeBuildId: string | null; latestBuildId: string | null }; builds: DocsBuild[]; changes: DocsChange[]; releases: Array<{ id: string; buildId: string; previousBuildId: string | null; action: "publish" | "rollback"; createdAt: string }> }>;
+  /** Build a private preview of the current source. Nothing is published. Read docs() later for the result. */
+  buildDocs(input: { siteId: string }): Promise<{ build: DocsBuild; previewPath: string }>;
+  /** A short-lived link to look at one build. */
+  previewDocs(input: { buildId: string }): Promise<{ previewUrl: string; expiresAt: number }>;
+  /** Put one complete build live. */
+  publishDocs(input: { siteId: string; buildId: string }): Promise<{ release: { id: string; buildId: string } }>;
+  /** Put an earlier build back live. */
+  rollbackDocs(input: { siteId: string; buildId: string }): Promise<{ release: { id: string; buildId: string } }>;
+  /** What a proposed documentation change does. */
+  docsChange(input: { changeId: string }): Promise<{ change: DocsChange; diff: string }>;
+  /** Build a private preview of a proposed change; it must finish before the change can be committed. */
+  previewDocsChange(input: { changeId: string }): Promise<{ change: DocsChange; build: DocsBuild | null }>;
+  /** Write a previewed change to the documentation source. */
+  commitDocsChange(input: { changeId: string }): Promise<{ change: DocsChange }>;
+  /** Google Search clicks, impressions and positions. appId is the site's authoringAppId. Dates are YYYY-MM-DD. */
+  searchAnalytics(input: { appId: string; startDate: string; endDate: string; dimensions?: Array<"page" | "query" | "date" | "country" | "device">; rowLimit?: number; siteUrl?: string }): Promise<{ siteUrl: string; rows: unknown[] }>;
+  /** Whether Google lists one page of the site. */
+  indexing(input: { appId: string; urlInspect: string; siteUrl?: string }): Promise<{ indexed: boolean; coverageState: string | null; lastCrawled: string | null }>;
+  sitemaps(input: { appId: string; siteUrl?: string }): Promise<{ siteUrl: string; sitemaps: unknown[] }>;
+  submitSitemap(input: { appId: string; sitemapUrl?: string; siteUrl?: string }): Promise<{ success: true; siteUrl: string; sitemapUrl: string }>;
+  /** Check how well agents can read one of these sites. */
+  readiness(input: { siteId: string; profile?: "all" | "content" }): Promise<{ hostname: string; level: number; summary: { pass: number; fail: number; neutral: number }; checks: unknown[] }>;
+  /** Pages and feeds an app's search content comes from. */
+  contentSources(input: { appId: string }): Promise<Array<{ id: string; sourceType: string; sourceUrl: string; title: string | null; lastIngestStatus: string | null; lastError: string | null }>>;
+  addContentSource(input: { appId: string; sourceType: "webpage" | "website" | "sitemap" | "rss" | "manual" | "pdf"; sourceUrl: string; title?: string; config?: { urlPattern?: string; includePaths?: string[]; excludePaths?: string[]; maxItems?: number } }): Promise<{ id: string; sourceUrl: string }>;
+  refreshContentSource(input: { appId: string; sourceId: string }): Promise<{ success: boolean; message?: string; workflowId?: string }>;
+  removeContentSource(input: { appId: string; sourceId: string }): Promise<{ success: boolean }>;
+}`.trim(),
+};

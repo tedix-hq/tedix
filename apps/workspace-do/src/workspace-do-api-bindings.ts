@@ -13,6 +13,10 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { WorkspaceWorkActionRequest } from "@tedix/api-contract/schemas/workspace-work-action";
 import type {
+	WorkspaceChatActionRequest,
+	WorkspaceChatActionResult,
+} from "@tedix/api-contract/schemas/workspace-chat-action";
+import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
 	WorkspaceSavedImage,
@@ -104,6 +108,17 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 			): Promise<WorkspaceFileActionResult>;
 		};
 		return api.workspaceFileAction(input);
+	}
+
+	protected workspaceChatAction(
+		input: WorkspaceChatActionRequest,
+	): Promise<WorkspaceChatActionResult> {
+		const api = this.env.API_SERVICE as unknown as {
+			workspaceChatAction(
+				input: WorkspaceChatActionRequest,
+			): Promise<WorkspaceChatActionResult>;
+		};
+		return api.workspaceChatAction(input);
 	}
 
 	protected publishAppDraft(

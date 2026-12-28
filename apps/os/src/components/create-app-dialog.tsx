@@ -11,7 +11,13 @@ import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspa
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
-import { asRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	freeSlot,
+	isLinkedArea,
+	isSheetLink,
+	remapManifestSlots,
+	withProjectSlot,
+} from "@tedix/api-contract/utils/os-app-starter-slots";
 import {
 	Alert,
 	AlertDescription,
@@ -54,13 +60,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import {
-	freeSlot,
-	isLinkedArea,
-	isSheetResource,
-	remapManifestSlots,
-	suggestedSheets,
-} from "./create-app-slots";
+import { suggestedSheets } from "./create-app-slots";
 import {
 	appStarterFrom,
 	galleryAppStarter,
@@ -295,12 +295,8 @@ export function CreateAppDialog({
 				sheet: { id: string; title: string },
 				preferred: string,
 			) {
-				const row = existing.items.find(
-					(candidate: OsWorkspaceResource) =>
-						isSheetResource(candidate) &&
-						candidate.connectionScope === "tenant" &&
-						!candidate.connectionInstanceId &&
-						candidate.providerResourceId === sheet.id,
+				const row = existing.items.find((candidate: OsWorkspaceResource) =>
+					isSheetLink(candidate, sheet.id),
 				);
 				if (row?.status === "active") return bindExisting(row, preferred);
 				const slot = freeSlot(preferred, taken);
@@ -334,19 +330,15 @@ export function CreateAppDialog({
 					})
 				).gadget;
 			created.current.set(chosen.id, gadget);
-			const manifest = remapManifestSlots(chosen.app.manifest, slotMap);
-			if (projectSlot && projectId) {
-				manifest.config = {
-					version: 1,
-					...manifest.config,
-					settings: {
-						...asRecord(manifest.config?.settings),
-						slot: slotMap.get(projectSlot)!,
-						projectId,
-						baseUrl: window.location.origin,
-					},
-				};
-			}
+			const remapped = remapManifestSlots(chosen.app.manifest, slotMap);
+			const manifest =
+				projectSlot && projectId
+					? withProjectSlot(remapped, {
+							slot: slotMap.get(projectSlot)!,
+							projectId,
+							baseUrl: window.location.origin,
+						})
+					: remapped;
 			const { gadget: revised } = await osApi.osWorkspaces.gadgets.revise({
 				workspaceId,
 				gadgetId: gadget.id,

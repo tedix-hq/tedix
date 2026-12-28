@@ -1,4 +1,5 @@
 import { PRESENTATION_BINDING_DECLARATION } from "./presentation-declarations";
+import { APP_ACTION_DECLARATIONS } from "./chat-action-declarations";
 import { SHEETS_DECLARATION } from "./sheet-declarations";
 
 export const OUTPUT_AND_APP_DECLARATIONS = {
@@ -162,6 +163,6 @@ interface Apps {
    * Let an existing app read more files of this workspace, read only; same reads and client code as create.
    * Uses the same approval rule as create. It saves a new revision, so call it before editing the app's files or after publishing the draft.
    */
-  allowRead(input: { appId: string; expectedRevisionId: string; reads: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;
+  allowRead(input: { appId: string; expectedRevisionId: string; reads: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;${APP_ACTION_DECLARATIONS}
 }`.trim(),
 };

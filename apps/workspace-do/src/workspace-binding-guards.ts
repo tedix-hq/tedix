@@ -4,6 +4,7 @@ import { BINDING_NAMES, type BindingName } from "./binding-names";
 import { isConnectionChange } from "./approval-modes";
 import { parseConnectionCall } from "./bindings/connections";
 import { callFailureText } from "./call-failure";
+import { chatActionGate } from "./chat-actions";
 import { boundedEventInput } from "./event-ledger";
 import { prioritiesInput } from "./person-priorities";
 import { settingsInput } from "./person-settings";
@@ -106,7 +107,10 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 };
 
 export function isReadCall(binding: BindingName, method: string) {
-	return READ_CALLS[binding]?.includes(method) === true;
+	return (
+		READ_CALLS[binding]?.includes(method) === true ||
+		chatActionGate(binding, method) === "read"
+	);
 }
 
 export function isBackgroundBindingCall(binding: BindingName, method: string) {

@@ -183,6 +183,21 @@ export const APP_AND_SITE_TOOLS = [
 		kind: "read",
 	},
 	{
+		toolId: "list_gsc_sitemaps",
+		endpoint: "seo/listSitemaps",
+		kind: "read",
+	},
+	{
+		toolId: "get_gsc_indexing_status",
+		endpoint: "seo/getIndexingStatus",
+		kind: "read",
+	},
+	{
+		toolId: "submit_google_sitemap",
+		endpoint: "seo/submitSitemap",
+		kind: "write",
+	},
+	{
 		toolId: "register_google_property",
 		endpoint: "seo/registerGoogleProperty",
 		kind: "write",

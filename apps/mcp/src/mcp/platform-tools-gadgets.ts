@@ -70,6 +70,11 @@ export const GADGET_TOOLS = [
 		kind: "write",
 	},
 	{
+		toolId: "restore_os_gadget",
+		endpoint: "osWorkspaces/gadgets/restore",
+		kind: "write",
+	},
+	{
 		toolId: "run_os_gadget",
 		endpoint: "osWorkspaces/gadgets/run",
 		kind: "destructive",

@@ -22,6 +22,10 @@ import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import type {
+	WorkspaceChatActionRequest,
+	WorkspaceChatActionResult,
+} from "@tedix/api-contract/schemas/workspace-chat-action";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { Actor } from "@tedix/agent-governance/types";
 import type { SqlAccountabilityAdapter } from "./accountability-adapter";
@@ -120,6 +124,9 @@ export interface WorkspaceBindingHost {
 	workspaceWorkAction(
 		input: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkActionRequest,
 	): Promise<unknown>;
+	workspaceChatAction(
+		input: WorkspaceChatActionRequest,
+	): Promise<WorkspaceChatActionResult>;
 	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
 	generateWorkspaceImage(
 		input: WorkspaceGenerateImage,

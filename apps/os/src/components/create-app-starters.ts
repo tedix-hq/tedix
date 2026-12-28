@@ -13,6 +13,7 @@ import {
 	type OsAppStarterApp,
 	singleAppStarter,
 } from "@tedix/api-contract/utils/os-app-starter";
+import { appStarterSlots } from "@tedix/api-contract/utils/os-app-starter-slots";
 
 export type AppStarter = {
 	/** The template's blueprint id, in this organization or in the shared gallery. */
@@ -44,24 +45,12 @@ function starterWithSlots(
 	app: OsAppStarterApp,
 	declared: OsAppStarterSlot[],
 ): AppStarter {
-	const slots = declared.map(({ slot, label, resourceType = "output" }) => ({
-		slot,
-		label,
-		resourceType,
-	}));
-	for (const grant of app.manifest.resourceGrants ?? [])
-		if (!slots.some(({ slot }) => slot === grant.slot))
-			slots.push({
-				slot: grant.slot,
-				label: sentence(grant.slot),
-				resourceType: "output",
-			});
 	return {
 		id: template.id,
 		name: template.name,
 		description: template.description,
 		app,
-		slots,
+		slots: appStarterSlots(app, declared),
 	};
 }
 
@@ -94,11 +83,6 @@ export function ownTemplateIds(blueprints: OsBlueprintWithVisibility[]) {
 			ids.add(ancestor.blueprintId);
 	}
 	return ids;
-}
-
-function sentence(slot: string) {
-	const words = slot.replaceAll("_", " ");
-	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Built-in apps open instantly; runtime apps build their code first. */

@@ -347,8 +347,6 @@ export const gadgetsContract = oc.router({
 		})
 		.route({
 			mcp: {
-				hidden: true,
-				retired: true,
 				tool: "restore_os_gadget",
 				kind: "write",
 				scope: "mcp:apps.write",

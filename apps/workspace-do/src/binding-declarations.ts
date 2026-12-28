@@ -1,4 +1,5 @@
 import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { CHAT_ACTION_DECLARATIONS } from "./chat-action-declarations";
 import { CHAT_BINDING_DECLARATIONS } from "./chat-binding-declarations";
 import { OUTPUT_AND_APP_DECLARATIONS } from "./output-and-app-declarations";
 import { WORKSPACE_SERVICE_DECLARATIONS } from "./workspace-service-declarations";
@@ -42,6 +43,7 @@ interface OutputDetail extends OutputSummary { content: OutputContent | null; fi
 
 export const BINDING_DECLARATIONS: Record<BindingName, string> = {
 	...CHAT_BINDING_DECLARATIONS,
+	...CHAT_ACTION_DECLARATIONS,
 	...OUTPUT_AND_APP_DECLARATIONS,
 	...WORKSPACE_SERVICE_DECLARATIONS,
 };

@@ -1,4 +1,8 @@
 import { WorkspaceDO as ShippedWorkspace } from "../src/index";
+import type {
+	WorkspaceChatActionRequest,
+	WorkspaceChatActionResult,
+} from "@tedix/api-contract/schemas/workspace-chat-action";
 import type { WorkspaceGenerateImage } from "@tedix/api-contract/schemas/workspace-image";
 import type {
 	WorkspaceFileActionResult,
@@ -407,6 +411,26 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 				if (!result) throw new Error("Unexpected machine request");
 				return result;
 			},
+		};
+	}
+
+	#chatActions: WorkspaceChatActionRequest[] = [];
+
+	readChatActions(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#chatActions;
+	}
+
+	protected override async workspaceChatAction(
+		input: WorkspaceChatActionRequest,
+	): Promise<WorkspaceChatActionResult> {
+		this.#chatActions.push(input);
+		return {
+			status: "ok",
+			value:
+				input.phase === "describe"
+					? "Handbook (https://docs.example.com)"
+					: { release: { id: "release-1", buildId: "build-1" } },
 		};
 	}
 

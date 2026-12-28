@@ -4,6 +4,8 @@ export const BINDING_NAMES = [
 	"sheets",
 	"presentations",
 	"apps",
+	"blueprints",
+	"sites",
 	"resources",
 	"accounts",
 	"connections",

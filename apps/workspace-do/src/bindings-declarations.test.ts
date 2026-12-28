@@ -3,7 +3,14 @@ import { bindingIndex } from "./env-declarations";
 import { expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
+import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
+import { HOLDS } from "@tedix/api-contract/utils/approval-holds";
+import { actionClass } from "./approval-modes";
+import { BINDING_DECLARATIONS } from "./binding-declarations";
 import { buildWorkspaceBindings, type BindingDeps } from "./bindings";
+import { approvalTargetOf } from "./bindings/chat-actions";
+import { CallNotApplied } from "./call-failure";
+import { CHAT_ACTION_POLICY, chatActionGate } from "./chat-actions";
 import { workspaceTedi, type TediGuestService } from "./tedi";
 import type { buildAppsBinding } from "./bindings/apps";
 import type { buildConnectionsBinding } from "./bindings/connections";
@@ -565,4 +572,91 @@ test("every chat binding method is reachable from the agent's sandbox", async ()
 			.map((method) => `${binding}.${method}`),
 	);
 	expect(missing).toEqual([]);
+});
+
+test("publishing, removing and automatic runs always wait for the person, and organization data stays in private chats", async () => {
+	const calls: string[] = [];
+	const chatAction = (
+		overrides: Partial<NonNullable<BindingDeps["chatAction"]>> = {},
+	): NonNullable<BindingDeps["chatAction"]> => ({
+		check: async () => {},
+		describe: async () => "Handbook (https://docs.example.com)",
+		run: async (action) => {
+			calls.push(action);
+			return { action };
+		},
+		...overrides,
+	});
+	type Actions = Record<string, (input?: unknown) => Promise<unknown>>;
+	const sites = (deps: Partial<BindingDeps>) =>
+		setup(deps).env.sites as unknown as Actions;
+
+	// Every declared method exists, so describe_binding never offers a dead one.
+	const { env } = setup();
+	for (const binding of ["apps", "blueprints", "sites"] as const)
+		expect(
+			[...BINDING_DECLARATIONS[binding].matchAll(/^  (\w+)\(/gm)]
+				.map((match) => match[1]!)
+				.sort(),
+		).toEqual(Object.keys(env[binding]).sort());
+
+	const waits = [
+		["apps", "setTrigger"],
+		["apps", "deleteArchived"],
+		["blueprints", "install"],
+		["blueprints", "installFromGallery"],
+		["blueprints", "publish"],
+		["blueprints", "setVisibility"],
+		["blueprints", "archive"],
+		["blueprints", "deleteArchived"],
+		["sites", "createWebsite"],
+		["sites", "connectDomain"],
+		["sites", "removeDomain"],
+		["sites", "publishDocs"],
+		["sites", "rollbackDocs"],
+		["sites", "commitDocsChange"],
+		["sites", "submitSitemap"],
+		["sites", "removeContentSource"],
+	] as const;
+	for (const [binding, method] of waits) {
+		const live = setup({ chatAction: chatAction() }).env;
+		const held = await (live[binding] as unknown as Actions)[method]!({
+			siteId: "site-1",
+		}).catch((error: unknown) => error);
+		expect(held).toBeInstanceOf(CallRefusedError);
+		expect((held as CallRefusedError).decision.verdict).toBe("needs_approval");
+		expect(approvalTargetOf(held)).toEqual({
+			id: "site-1",
+			title: "Handbook (https://docs.example.com)",
+		});
+		const policy = CHAT_ACTION_POLICY[chatActionGate(binding, method)!];
+		const cls = actionClass({
+			resource: binding,
+			operation: method,
+			riskTier: policy.riskTier,
+			destructive: policy.destructive,
+			args: [{}],
+		});
+		expect(HOLDS[cls]).toMatchObject({ auto: "ask", read_only: "refuse" });
+	}
+	expect(calls).toEqual([]);
+
+	// What the product would refuse never becomes a card.
+	const refused = async () => {
+		throw new CallNotApplied("Site not found");
+	};
+	await expect(
+		sites({ chatAction: chatAction({ describe: refused }) }).publishDocs!({
+			siteId: "site-1",
+			buildId: "build-1",
+		}),
+	).rejects.toThrow("Site not found");
+	await expect(
+		sites({ chatAction: chatAction({ check: refused }) }).list!(),
+	).rejects.toThrow("Site not found");
+	await expect(sites({}).list!()).rejects.toThrow("a person sent");
+	expect(calls).toEqual([]);
+	await expect(sites({ chatAction: chatAction() }).list!()).resolves.toEqual({
+		action: "sites.list",
+	});
 });

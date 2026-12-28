@@ -95,3 +95,20 @@ offer a later version when one becomes available.
 A workspace created from **Explore** uses a copy of the template in your
 organization. Changes made by the original publisher do not automatically
 update that copy.
+
+## Ask the chat to do it
+
+You can ask in a workspace chat instead of using the menus. For example:
+
+- "What gallery apps could track our deliveries?" The agent describes a
+  gallery app and what it needs, then adds it to this workspace.
+- "Start a workspace from our delivery review template."
+- "Is there an update for this app's template?" The agent prepares the
+  update as a draft for you to review.
+- "Turn on the daily run for this app."
+
+The agent acts with your own access. Creating a workspace from a template,
+publishing or sharing a template, archiving or deleting one, and turning
+an app's automatic run on or off always wait for your answer on a card,
+whichever approval mode the chat uses. The agent reads and changes your
+organization's own templates only in a workspace nobody else can open.

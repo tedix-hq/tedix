@@ -23,6 +23,7 @@ import type {
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 import { workspaceOutputBindingDeps } from "./workspace-bindings-outputs";
+import { workspaceChatActionDeps } from "./workspace-bindings-chat-actions";
 import { workspaceAppBindingDeps } from "./workspace-bindings-apps";
 import { workspaceChatBindingDeps } from "./workspace-bindings-chat";
 import {
@@ -118,6 +119,7 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 			runs: data,
 			...workspaceResourceBindingDeps(host, context, machine),
 			...workspaceChatBindingDeps(host, context),
+			...workspaceChatActionDeps(host, context),
 			compliance: staging
 				? stagingCompliance
 				: host.compliance.under({

@@ -13,6 +13,7 @@ import * as namedVault from "./connections/connection-candidates";
  * publish and catalog gates, dependency preflight, export/import, upgrades and
  * saving a workspace as a blueprint.
  */
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -851,6 +852,157 @@ describe("blueprint gallery", () => {
 				c.org1.blueprints.galleryStarter({ blueprintId: blueprint.id }),
 			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		}
+	});
+
+	it("adds a gallery app and switches its automatic run from chat with the sender's own access", async () => {
+		const { workspaceChatAction } =
+			await import("../../services/workspace-chat-action");
+		const { workspace } = await c.org1.workspaces.create({ name: "Sales" });
+		const { workspace: other } = await c.org1.workspaces.create({
+			name: "Elsewhere",
+		});
+		const sheet = async (workspaceId: string, title: string) =>
+			(await c.org1.outputs.create({ workspaceId, kind: "sheet", title }))
+				.output.id;
+		const [orders, foreign] = [
+			await sheet(workspace.id, "Orders"),
+			await sheet(other.id, "Private"),
+		];
+		const chat = (
+			action: string,
+			input: Record<string, unknown>,
+			sender: { phase?: string; userId?: string } = {},
+		) =>
+			withCoreStore(c.env, () =>
+				workspaceChatAction(c.env, {
+					organizationId: "org-1",
+					workspaceId: workspace.id,
+					turnId: crypto.randomUUID(),
+					userId: "user-1",
+					phase: "run",
+					action,
+					input,
+					...sender,
+				}),
+			);
+		const {
+			blueprint: { id: blueprintId },
+		} = await publishBlueprint(c.org2.blueprints, "Order board", {
+			gadgets: [
+				{
+					name: "Order board",
+					manifest: {
+						entry: "tedix:runtime/v1",
+						capabilities: [],
+						resourceGrants: [{ slot: "rows", operations: ["outputs.read"] }],
+						config: {
+							version: 1,
+							settings: { sheetSlot: "rows" },
+							triggers: [
+								{
+									id: "daily",
+									kind: "schedule",
+									cron: "0 7 * * *",
+									method: "refresh",
+								},
+							],
+						},
+					},
+					files: {
+						"client.js": "export {};",
+						"server.js":
+							"export class App { constructor(ctx, env) {} refresh() { return 1; } }",
+					},
+				},
+			],
+			requirements: {
+				...NO_REQUIREMENTS,
+				resources: [
+					{
+						slot: "rows",
+						providerId: "tedix",
+						tokenScope: "tenant",
+						scopes: [],
+						resourceType: "output",
+						label: "Orders sheet",
+					},
+				],
+			},
+		});
+		const add = (sheets: Record<string, string>) =>
+			chat("apps.addTemplate", { blueprintId, sheets });
+		// Another organization's template stays invisible until it is listed.
+		expect(await add({ rows: orders })).toMatchObject({ status: "refused" });
+		await c.org2.blueprints.setVisibility({
+			blueprintId,
+			visibility: "catalog",
+		});
+		// A sheet of another workspace never becomes readable through a template.
+		expect(await add({ rows: foreign })).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("in this workspace"),
+		});
+		expect(
+			(await c.org1.gadgets.list({ workspaceId: workspace.id })).items.map(
+				({ name }) => name,
+			),
+		).not.toContain("Order board");
+
+		const added = await add({ rows: orders });
+		if (added.status !== "ok") throw new Error(added.message);
+		const app = added.value as { id: string; openSlots: unknown[] };
+		expect(app.openSlots).toEqual([]);
+		const { currentRevision } = await c.org1.gadgets.get({
+			workspaceId: workspace.id,
+			gadgetId: app.id,
+		});
+		const [grant] = currentRevision!.manifest.resourceGrants!;
+		expect(currentRevision!.manifest.config?.settings).toEqual({
+			sheetSlot: grant!.slot,
+		});
+		const { items: sources } = await c.org1.resources.list({
+			workspaceId: workspace.id,
+			slots: [grant!.slot],
+		});
+		expect(sources).toMatchObject([{ providerResourceId: orders }]);
+		expect(await add({ rows: orders })).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("already exists"),
+		});
+
+		const trigger = { appId: app.id, triggerId: "daily", enabled: true };
+		expect(
+			await chat("apps.setTrigger", trigger, { phase: "describe" }),
+		).toEqual({ status: "ok", value: 'Order board: turn on "daily"' });
+		const enabled = async () => {
+			const read = await chat("apps.triggers", { appId: app.id });
+			if (read.status !== "ok") throw new Error(read.message);
+			return (read.value as Array<{ enabled: boolean }>).map(
+				(row) => row.enabled,
+			);
+		};
+		expect(await enabled()).toEqual([false]);
+		// Someone who is not a member of the organization is no sender at all.
+		await expect(
+			chat("apps.setTrigger", trigger, { userId: "stranger" }),
+		).rejects.toThrow("active person");
+		await c.env.db
+			.update(organizationMembers)
+			.set({ role: "viewer" })
+			.where(eq(organizationMembers.userId, "user-1"));
+		expect(await chat("apps.setTrigger", trigger)).toMatchObject({
+			status: "refused",
+		});
+		await c.env.db
+			.update(organizationMembers)
+			.set({ role: "member" })
+			.where(eq(organizationMembers.userId, "user-1"));
+		expect(await enabled()).toEqual([false]);
+		expect(await chat("apps.setTrigger", trigger)).toEqual({
+			status: "ok",
+			value: { enabled: true },
+		});
+		expect(await enabled()).toEqual([true]);
 	});
 
 	it("lets only a platform admin curate the Featured set", async () => {

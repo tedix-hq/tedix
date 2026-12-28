@@ -289,6 +289,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Take one named template, app run or website action as the sender. */
+	async workspaceChatAction(
+		input: import("@tedix/api-contract/schemas/workspace-chat-action").WorkspaceChatActionRequest,
+	) {
+		return this.withStore(async () => {
+			const { workspaceChatAction } =
+				await import("./services/workspace-chat-action");
+			return workspaceChatAction(this.env, input);
+		});
+	}
+
 	/** List an app's declared steps as the person who sent the turn. */
 	async listWorkspaceAppOperations(
 		input: import("@tedix/api-contract/schemas/workspace-app-operation").WorkspaceListAppOperations,

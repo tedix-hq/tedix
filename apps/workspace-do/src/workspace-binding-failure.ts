@@ -7,6 +7,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { AccountReadHeld } from "./accounts";
 import { READ_ONLY_REASON } from "./adapters";
+import { approvalTargetOf } from "./bindings/chat-actions";
 import {
 	actionClass,
 	READ_ONLY_REFUSAL,
@@ -17,6 +18,7 @@ import {
 	ownOutputEditAppliesAtOnce,
 } from "./auto-approval";
 import { CallNotApplied, callFailureText } from "./call-failure";
+import { chatActionGate } from "./chat-actions";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
 import { stepFailure } from "./turn-failure";
@@ -205,7 +207,9 @@ export async function handleBindingFailure(
 				error.decision.riskTier === "unclassified"
 					? undefined
 					: error.decision.riskTier,
-			destructive: error.decision.reason === "destructive_unapproved",
+			destructive:
+				error.decision.reason === "destructive_unapproved" ||
+				chatActionGate(binding, method) === "ask",
 			args,
 			organizationId: scope.organizationId,
 		});
@@ -254,12 +258,13 @@ export async function handleBindingFailure(
 				? request.outputId
 				: null;
 		const target =
-			typeof outputId === "string"
+			approvalTargetOf(error) ??
+			(typeof outputId === "string"
 				? await host
 						.dataPort(scope, turn.actor.kind)
 						.getOutput(outputId)
 						.catch(() => null)
-				: null;
+				: null);
 		const mayRead =
 			binding === "apps" &&
 			request &&

@@ -220,7 +220,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources",
 				summary: "Add a content source",
 				description: "Add a new content source to an app",
-				mcp: { hidden: true, retired: true, scope: "mcp:content.write" },
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -265,7 +265,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources/{sourceId}",
 				summary: "Remove a content source",
 				description: "Remove a content source from an app",
-				mcp: { hidden: true, retired: true, scope: "mcp:content.admin" },
+				mcp: { kind: "destructive", scope: "mcp:content.admin" },
 			})
 			.input(
 				z.object({
@@ -285,7 +285,7 @@ export const contentContract = oc
 				method: "POST",
 				path: "/apps/{appId}/sources/{sourceId}/ingest",
 				summary: "Trigger ingestion for a single content source",
-				mcp: { hidden: true, retired: true },
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -307,7 +307,7 @@ export const contentContract = oc
 				method: "POST",
 				path: "/apps/{appId}/ingest-all",
 				summary: "Re-ingest all content sources for an app",
-				mcp: { hidden: true, retired: true },
+				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({

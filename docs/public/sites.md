@@ -130,3 +130,17 @@ questions and checks whether the site's name appears in the answers. Select
 mentioned the name, the model used, and the individual answers. This measures
 brand mentions in those answers, not citations or links to the site's domain;
 the results are not saved as a history.
+
+## Ask the chat to do it
+
+In a workspace only you can open, the workspace agent can list your sites,
+read Search Console data and sitemaps, check a URL, run the agent readiness
+scan, and build and preview documentation. It acts with your own access.
+
+Publishing or rolling back documentation, committing a documentation change,
+adding or removing a domain, creating a website, submitting a sitemap, and
+removing a content source always wait for your answer on a card.
+
+To change the text of a website's pages, ask a tedi that has the site's
+authoring app, or open the site's editor. Connecting GitHub or Google and
+changing DNS records at your provider are steps you do yourself.
