@@ -6,16 +6,19 @@ export async function exportMemoryBundle(
 	memory: MemoryAdapter,
 ): Promise<{ bundle: string; keys: number; revisions: number }> {
 	const lines: string[] = [];
-	let keys = 0;
-	for (const { key } of await memory.list()) {
-		keys += 1;
-		for (const revision of await memory.history(key)) {
-			lines.push(JSON.stringify(revision));
+	const entries = await memory.list();
+	const batchSize = 4;
+	for (let i = 0; i < entries.length; i += batchSize) {
+		const histories = await Promise.all(
+			entries.slice(i, i + batchSize).map(({ key }) => memory.history(key)),
+		);
+		for (const history of histories) {
+			for (const revision of history) lines.push(JSON.stringify(revision));
 		}
 	}
 	return {
 		bundle: lines.length ? `${lines.join("\n")}\n` : "",
-		keys,
+		keys: entries.length,
 		revisions: lines.length,
 	};
 }
