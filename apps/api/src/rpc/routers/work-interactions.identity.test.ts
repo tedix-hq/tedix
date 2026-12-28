@@ -186,7 +186,7 @@ function seedSystemQuestion(
 		id: string;
 		subject?: string;
 		prompt?: string;
-		recipient?: string | null;
+		recipient?: string;
 		metadata?: Record<string, unknown>;
 		second?: number;
 	},
@@ -201,7 +201,7 @@ function seedSystemQuestion(
 			WORK_ITEM_ID,
 			subject,
 			prompt,
-			recipient ? "user" : null,
+			"user",
 			recipient,
 			`2026-12-03T03:27:0${second}.000Z`,
 			JSON.stringify(metadata),
@@ -914,7 +914,7 @@ describe("Work interaction canonical actor projections", () => {
 		expect(warn).toHaveBeenCalledTimes(2);
 	});
 
-	it("keeps oversized legacy history in the audit and quietly skips requests without a recipient", async () => {
+	it("keeps oversized legacy history in the audit without a warning", async () => {
 		const { core, owner } = await fixture();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		onTestFinished(() => {
@@ -929,13 +929,8 @@ describe("Work interaction canonical actor projections", () => {
 			prompt: "p".repeat(20_001),
 			second: 1,
 		});
-		await seedSystemQuestion(core, {
-			id: crypto.randomUUID(),
-			recipient: null,
-			second: 2,
-		});
 
-		const page = await owner.listAudit({ limit: 2 });
+		const page = await owner.listAudit({ limit: 1 });
 		expect(page).toMatchObject({
 			data: [
 				{
@@ -948,7 +943,7 @@ describe("Work interaction canonical actor projections", () => {
 			],
 			hasMore: true,
 		});
-		const next = await owner.listAudit({ limit: 2, cursor: page.nextCursor! });
+		const next = await owner.listAudit({ limit: 1, cursor: page.nextCursor! });
 		expect(next.data.map(({ request }) => request.id)).toEqual([valid]);
 		expect(warn).not.toHaveBeenCalled();
 		expect(await openIds(owner)).toEqual([valid]);

@@ -49,7 +49,7 @@ export type RoutingOutcomeScope = {
 };
 
 // Old snapshots contain tier charges that cannot be checked after aggregation.
-// Request a fresh summary while still letting queued legacy refreshes finish.
+// The version in the key makes a choice ask for a fresh summary.
 const COST_VERSION = 2;
 
 function scopeKeyOf(scope: RoutingOutcomeScope) {
@@ -79,7 +79,7 @@ const ScopeKeySchema = z.tuple([
 			z.enum(TASK_SIZES).nullable(),
 		])
 		.nullable(),
-	z.literal(COST_VERSION).optional(),
+	z.literal(COST_VERSION),
 ]);
 
 function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {

@@ -100,9 +100,9 @@ describe("recurring work", () => {
 		).toEqual([{ project_id: "project-books" }]);
 	});
 
-	it("files templates saved with the old priority scale and skips only a broken one", async () => {
+	it("skips only a broken template", async () => {
 		const { engine, db } = await fixture([
-			{ ...receipts, priority: "medium" },
+			receipts,
 			{ ...receipts, key: "broken", dayOfMonth: 40 },
 		]);
 		const counts = await fileRecurringWork(

@@ -119,7 +119,6 @@ function runEndedSentence(
  * The message for the tedi whose chat started this run, or null when the
  * Work Item did not come from a tedi chat or was not run by an external agent.
  * start_agent_run records the exact runtime session key and any Home origin.
- * Older Work Items without that provenance still use the agent: prefix.
  */
 export function agentRunEndedMessage(
 	work: NoticeWork,
@@ -144,14 +143,13 @@ function launcherTediChat(
 	if (!sessionKey?.trim()) return null;
 	if (work.stewardType !== "tedi" || !work.stewardId) return null;
 	const origin = work.provenance;
-	const fromTediChat =
-		origin?.source === AGENT_RUN_SOURCE &&
-		origin.sessionKey === sessionKey &&
-		!origin.homeConversationId;
-	const conversationId = fromTediChat ? sessionKey : sessionKey.trim();
-	if (!fromTediChat && !conversationId.toLowerCase().startsWith("agent:"))
+	if (
+		origin?.source !== AGENT_RUN_SOURCE ||
+		origin.sessionKey !== sessionKey ||
+		origin.homeConversationId
+	)
 		return null;
-	return { tediId: work.stewardId, conversationId };
+	return { tediId: work.stewardId, conversationId: sessionKey };
 }
 
 /**

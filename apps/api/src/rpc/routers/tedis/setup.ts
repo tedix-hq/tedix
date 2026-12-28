@@ -52,9 +52,7 @@ export const getSetupProcedure = authedTedisOs.getSetup
 					continue;
 				const toolIds = [...(skill.toolIds ?? [])];
 				const requires = [...(skill.preconditions?.requires ?? [])];
-				const capabilities = parseSkillFrontmatterCapabilities(
-					skill.files?.["SKILL.md"] ?? skill.agentSkillsFormat ?? "",
-				);
+				const capabilities = parseSkillFrontmatterCapabilities(skill.content);
 				for (const [namespace, methods] of Object.entries(capabilities.mcp)) {
 					const binding = skill.mcpAppBindings?.[namespace];
 					const app = binding

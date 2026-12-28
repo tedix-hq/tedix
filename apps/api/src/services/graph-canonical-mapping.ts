@@ -155,15 +155,11 @@ export function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
 			});
 		case "entity":
 			return syncEvent(event, "delete_entity");
-		case "entity_resolution": {
-			// The review timestamp is the canonical bitemporal cutoff. Keep the
-			// event timestamp fallback for tombstones emitted before validTo was
-			// added to the payload.
-			const validTo =
-				stringField(event.payload, "validTo", { nullable: true }) ??
-				event.createdAt;
-			return syncEvent(event, "revoke_entity_resolution", { validTo });
-		}
+		case "entity_resolution":
+			// The review timestamp is the canonical bitemporal cutoff.
+			return syncEvent(event, "revoke_entity_resolution", {
+				validTo: stringField(event.payload, "validTo")!,
+			});
 		case "project":
 			return syncEvent(event, "delete_project", undefined);
 		case "work_item":

@@ -147,7 +147,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 					resourceAccessEnvelope: envelope,
 				})
 			: undefined;
-		const skillDoc = files?.["SKILL.md"] ?? skill.content ?? "";
+		const skillDoc = skill.content ?? "";
 		// Without params this is the schedule's run, early: the workflow gets
 		// exactly what its scheduled fire would, so a skill that rejects unknown
 		// inputs still runs. A card action's params get the Workspace and tedi.

@@ -250,10 +250,7 @@ export async function ensureWorkspaceSkillDependencyLinks(
 			if (link.created) tedis += 1;
 		}
 	}
-	const files = params.skill.files as Record<string, string> | null;
-	const manifest = parseCapabilityManifest(
-		files?.["SKILL.md"] ?? params.skill.content ?? "",
-	);
+	const manifest = parseCapabilityManifest(params.skill.content ?? "");
 	const slugs = new Set(
 		Object.keys(manifest.mcp).map((namespace) => namespace.replace(/_/g, "-")),
 	);

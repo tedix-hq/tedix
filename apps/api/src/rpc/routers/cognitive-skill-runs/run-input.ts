@@ -68,9 +68,7 @@ export async function resolveSkillWorkflowInput(
 		);
 	}
 
-	// The manifest is in SKILL.md frontmatter. New revisions store SKILL.md
-	// in skill.content; preserve the fallback order for older records.
-	const skillDoc = files["SKILL.md"] ?? skill.content;
+	const skillDoc = skill.content;
 	const capabilityManifest = parseCapabilityManifest(skillDoc);
 	return { skill, workflowSource, skillDoc, capabilityManifest };
 }

@@ -55,7 +55,7 @@ export async function preparePersonalResourceDelegation(
 		(skill.tediId && skill.tediId !== input.tediId)
 	)
 		deny("Select an active worker and exact skill revision");
-	const declared = declaredToolIds(skill.files?.["SKILL.md"] ?? skill.content);
+	const declared = declaredToolIds(skill.content);
 	if (input.toolIds.some((toolId) => !declared.has(toolId)))
 		deny("Consent cannot grant an undeclared skill tool");
 	if (resource.providerId === SESSION_ACTIVITY_RESOURCE.providerId) {

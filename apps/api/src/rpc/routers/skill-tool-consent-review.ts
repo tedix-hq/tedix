@@ -87,9 +87,7 @@ export async function skillConsentRows(
 	skill: SkillEntry,
 	tediId: string,
 ) {
-	const manifest = parseCapabilityManifest(
-		skill.files?.["SKILL.md"] ?? skill.content ?? "",
-	);
+	const manifest = parseCapabilityManifest(skill.content ?? "");
 	const namespaces = Object.keys(manifest.mcp);
 	const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(context.db, {
 		organizationId,

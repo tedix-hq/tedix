@@ -26,8 +26,6 @@ function ledgerRows(
 ) {
 	const executorId = audit?.executorId;
 	return rows.flatMap((row) => {
-		// Historical requests could omit the recipient. There is no principal to display.
-		if (audit && (!row.request.targetType || !row.request.targetId)) return [];
 		let request: ReturnType<typeof requestOutput>;
 		try {
 			request = requestOutput(

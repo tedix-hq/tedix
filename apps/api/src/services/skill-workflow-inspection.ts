@@ -221,8 +221,8 @@ export function parseSkillWorkflowRecords(
 		if (family === "attempts") {
 			// Current runtime grammar nests call/rollback evidence under the
 			// attempt: attempts/<attempt>/calls/<phase>/<ordinal>.json and
-			// attempts/<attempt>/rollback.json. Older runners emitted the flatter
-			// attempts/<attempt>.json shape, so retain both.
+			// attempts/<attempt>/rollback.json, next to the attempt's own
+			// attempts/<attempt>.json summary.
 			const nestedAttempt = parsePathCounter(segments[stepIndex + 4] ?? "", 1);
 			if (nestedAttempt != null && segments[stepIndex + 5] === "calls") {
 				const ordinal = parsePathCounter(leaf.replace(/\.json$/i, ""), 1);

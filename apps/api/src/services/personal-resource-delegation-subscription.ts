@@ -87,9 +87,7 @@ export async function resolvePersonalSubscriptionCredential(
 		);
 		if (
 			!skill ||
-			!declaredToolIds(skill.files?.["SKILL.md"] ?? skill.content).has(
-				subscription.executionToolId,
-			)
+			!declaredToolIds(skill.content).has(subscription.executionToolId)
 		)
 			deny("Subscription callback tool is not declared on the pinned skill");
 		rows.push(row);

@@ -171,33 +171,6 @@ export async function listRoutingCalibrationAttempts(
 		);
 }
 
-/**
- * Open Work Items the calibration job filed before it corrected estimates
- * itself, with the calibration key each one carries.
- */
-export async function listOpenRoutingCalibrationProposals(
-	db: DbQueryClient,
-	organizationId: string,
-) {
-	const items = workItems;
-	return db
-		.select({
-			id: items.id,
-			version: items.version,
-			key: sql<string | null>`${items.metadata} #>> '{calibrationKey}'`.as(
-				"calibration_key",
-			),
-		})
-		.from(items)
-		.where(
-			and(
-				eq(items.orgId, organizationId),
-				inArray(items.disposition, ["proposed", "accepted"]),
-				eq(sql`${items.metadata} #>> '{source}'`, "routing-calibration"),
-			),
-		);
-}
-
 /** Where no later row for the same organization, route and kind of Work exists. */
 function latestAdjustment(table: typeof routingCalibrationAdjustments) {
 	return sql`not exists (select 1 from ${table} later_adjustment

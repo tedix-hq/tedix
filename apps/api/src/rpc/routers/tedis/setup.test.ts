@@ -140,10 +140,8 @@ describe("tedi setup read", () => {
 					slug: "inbox",
 					lifecycleState: "active",
 					mcpAppBindings: { mail: "app-one" },
-					files: {
-						"SKILL.md":
-							"---\ncapabilities:\n  mcp:\n    mail: [read_mail, unbuilt]\n---\nInbox",
-					},
+					content:
+						"---\ncapabilities:\n  mcp:\n    mail: [read_mail, unbuilt]\n---\nInbox",
 				},
 			];
 			return {

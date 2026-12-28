@@ -73,23 +73,6 @@ function itemDescription(
 		: undefined;
 }
 
-/**
- * Templates saved before Work priorities became low/normal/high/urgent keep
- * the old scale. Map them the way the Work Item migration mapped stored rows.
- */
-const LEGACY_PRIORITIES: Record<string, string> = {
-	medium: "normal",
-	critical: "urgent",
-};
-
-function withCurrentPriority(template: unknown): unknown {
-	if (!template || typeof template !== "object") return template;
-	const { priority } = template as { priority?: unknown };
-	return typeof priority === "string" && priority in LEGACY_PRIORITIES
-		? { ...template, priority: LEGACY_PRIORITIES[priority] }
-		: template;
-}
-
 export async function fileRecurringWork(
 	db: DbClient,
 	now: Date,
@@ -101,9 +84,7 @@ export async function fileRecurringWork(
 		const templates: unknown[] = Array.isArray(stored) ? stored : [];
 		// Each template is read on its own: one bad template skips only itself.
 		for (const [index, raw] of templates.entries()) {
-			const parsed = RecurringWorkTemplateSchema.safeParse(
-				withCurrentPriority(raw),
-			);
+			const parsed = RecurringWorkTemplateSchema.safeParse(raw);
 			if (!parsed.success) {
 				counts.failed += 1;
 				console.warn("[recurring-work] project metadata is invalid", {

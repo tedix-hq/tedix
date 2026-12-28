@@ -61,7 +61,7 @@ export async function resolveGadgetExecutable(
 		skill,
 		slug,
 		workflowSource,
-		skillDoc: files?.["SKILL.md"] ?? (skill.content as string | null) ?? "",
+		skillDoc: (skill.content as string | null) ?? "",
 	};
 }
 

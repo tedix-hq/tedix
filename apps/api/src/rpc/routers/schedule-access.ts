@@ -89,11 +89,7 @@ export async function personalAccessNeed(
 	skill: SkillEntry,
 	requestedProviderId?: string,
 ): Promise<PersonalAccessNeed | null> {
-	const manifest = parseCapabilityManifest(
-		(skill.files as Record<string, string> | null)?.["SKILL.md"] ??
-			skill.content ??
-			"",
-	);
+	const manifest = parseCapabilityManifest(skill.content ?? "");
 	if (
 		(!requestedProviderId ||
 			requestedProviderId === SESSION_ACTIVITY_RESOURCE.providerId) &&
