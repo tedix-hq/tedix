@@ -3,6 +3,11 @@ import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
 import { TOOLBAR_HEIGHT } from "./browser-chrome";
 import { guardDownloads } from "./browser-downloads";
 import { agentCursor } from "./browser-cursor";
+import {
+	answerPasskeyAccounts,
+	pagePasskeys,
+	passkeyPreload,
+} from "./browser-passkeys";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -48,6 +53,7 @@ export function createBrowserSurface(
 			...prefs,
 			devTools,
 			partition,
+			preload: passkeyPreload(),
 		},
 	});
 	const page = view.webContents;
@@ -60,6 +66,7 @@ export function createBrowserSurface(
 			callback(false),
 		);
 		guardDownloads(session);
+		answerPasskeyAccounts(session);
 	}
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -73,6 +80,7 @@ export function createBrowserSurface(
 	win.on("show", () => keepDrawing(true));
 	win.on("hide", () => keepDrawing(false));
 	const cursor = agentCursor(win, view);
+	const passkeys = pagePasskeys(page, win);
 	let toolbarHeight = TOOLBAR_HEIGHT;
 	let docked = false;
 	/** The small player over the chat, not the side panel. */
@@ -217,6 +225,7 @@ export function createBrowserSurface(
 		place,
 		pageBounds: () => view.getBounds(),
 		cursor,
+		passkeys,
 		get mini() {
 			return mini;
 		},

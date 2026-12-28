@@ -13,6 +13,7 @@ import {
 } from "./browser-native";
 import type { TabDownloads } from "./browser-downloads";
 import type { AgentCursor } from "./browser-cursor";
+import type { PagePasskeys } from "./browser-passkeys";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
 import { tabDiagnostics } from "./browser-diagnostics";
@@ -27,6 +28,8 @@ type Action<Name extends BrowserAction["action"]> = Extract<
 let epochs = 0;
 const PAUSED = "Paused for human control. Wait for handback.";
 const OFF_SITE = "Outside approved site";
+const PASSKEY =
+	"The page asks for a passkey. Only the person can use one. Request human control.";
 /** Shorter than the caller waits for an answer. */
 const PICK_MS = 95_000;
 const WAIT_SECONDS = 10;
@@ -57,6 +60,8 @@ export function controlPage(
 		downloads: TabDownloads;
 		/** Shows the person where the tedi acts. */
 		cursor: AgentCursor;
+		/** Refused while the tedi acts, so it can neither ask for nor use one. */
+		passkeys: PagePasskeys;
 		/** How wide the page is drawn; the mini player draws it smaller. */
 		drawnWidth: () => number;
 	},
@@ -70,6 +75,8 @@ export function controlPage(
 	let recording: { saved: Promise<SavedRecording | null> } | null = null;
 	/** The tedi's own mouse step on its way to the page. */
 	let expected: (PagePoint & { type: string }) | null = null;
+	host.passkeys.setRefused(true);
+	let toldPasskey = false;
 	const native = nativeAccess(page);
 	const onSite = () => URL.parse(page.getURL())?.origin === origin;
 	const diagnostics = tabDiagnostics(
@@ -111,6 +118,8 @@ export function controlPage(
 		// Taking control never waits for the tedi's step in progress.
 		if (human && !onSite()) return;
 		human = !human;
+		host.passkeys.setRefused(!human);
+		toldPasskey = false;
 		diagnostics.clear();
 		epoch = ++epochs;
 		host.cursor.hide();
@@ -361,10 +370,14 @@ export function controlPage(
 		return result;
 	}
 
-	/** Adds what the tedi has not heard yet about a download. */
+	/** Adds what the tedi has not heard yet about a download or a passkey. */
 	function withNotice(action: BrowserAction, result: string) {
 		if (action.action === "screenshot") return result;
-		const notice = host.downloads.takeNotice();
+		let notice = host.downloads.takeNotice();
+		if (host.passkeys.waiting && !toldPasskey) {
+			toldPasskey = true;
+			notice = `${notice} ${PASSKEY}`.trim();
+		}
 		if (!notice) return result;
 		return action.action === "snapshot" && result.startsWith("{")
 			? JSON.stringify({ notice, ...JSON.parse(result) })
@@ -456,6 +469,7 @@ export function controlPage(
 				void host.recorder.stop();
 			host.downloads.dropTedi();
 			if (page.isDestroyed()) return;
+			host.passkeys.setRefused(false);
 			host.cursor.end();
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
@@ -472,6 +486,10 @@ export function controlPage(
 			busy = true;
 			const started = epoch;
 			try {
+				if (!(await host.passkeys.ready()))
+					return "Passkeys could not be turned off for this tab, so nothing was done. Request human control.";
+				const stop = interrupted(started);
+				if (stop) return stop;
 				const result = await perform(action, started);
 				if (ended) return "The person ended your access to this tab.";
 				return started === epoch ? withNotice(action, String(result)) : PAUSED;

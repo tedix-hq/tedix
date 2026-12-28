@@ -136,6 +136,23 @@ attaches the screenshot as Work evidence. The tedi uses `read_agent_run` to read
 the answer and then passes the screenshot's evidence ID as `screenshotEvidenceId`
 to the same tool to see the image.
 
+## Sign in to a site in a browser tab
+
+In a tab you opened in the Tedix Desktop app, sign in with your password, a
+code or a link, as in any browser. A tab with saved sign-ins keeps you signed
+in; a **Private** tab forgets everything when you close it.
+
+- **Passkeys.** Passkeys saved on your Mac or phone, such as those in Apple
+  Passwords, do not work in a tab, because Apple allows them only in apps it
+  has approved as web browsers. The tab says so when a site asks for one. Sign
+  in another way, or choose **Open in system browser**. A sign-in there does not
+  carry over to the tab.
+- **Security keys.** If a USB security key holds several accounts for a site,
+  Tedix asks which one to use. A key that needs a PIN does not work.
+
+A tedi can never use a passkey or a security key. While a tedi uses a tab, every
+such request from the page is refused. Take control to sign in yourself.
+
 ## Let a tedi use a browser tab you opened
 
 In the Tedix Desktop app, open a tab from the side panel's plus menu under

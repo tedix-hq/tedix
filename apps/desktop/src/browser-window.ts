@@ -102,6 +102,7 @@ export async function openBrowserWindow(
 		recorder,
 		downloads,
 		cursor: surface.cursor,
+		passkeys: surface.passkeys,
 		drawnWidth: () => surface.pageBounds().width,
 		onTransfer() {
 			render();
@@ -172,6 +173,8 @@ export async function openBrowserWindow(
 		page.on("did-navigate", render);
 		render();
 		win.showInactive();
+		// A page can ask for a passkey as soon as it loads.
+		if (!(await surface.passkeys.ready())) throw Error();
 		await page.loadURL(url).catch((error) => {
 			if (!refusedTedix) throw error;
 		});

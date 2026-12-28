@@ -57,6 +57,8 @@ import type { WorkspaceFiles } from "./workspace-files";
 
 const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
+const PASSKEY =
+	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
 /** The start page shows this many; the address field suggests from all. */
 const START_RECENTS = 6;
 const toolbar = (privateTab: boolean) => `<!doctype html>
@@ -528,6 +530,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			recorder,
 			downloads,
 			cursor: surface.cursor,
+			passkeys: surface.passkeys,
 			drawnWidth: () => surface.pageBounds().width,
 		});
 		share = {
@@ -549,8 +552,13 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		status = message;
 		layoutToolbar();
 		updateChrome(`document.querySelector("#status").hidden = ${!status};
-			document.querySelector("#status").textContent = ${JSON.stringify(status)};`);
+			document.querySelector("#status").textContent = document.querySelector("#status").title = ${JSON.stringify(status)};`);
 	}
+	surface.passkeys.setOnAsk((waiting) => {
+		if (win.isDestroyed()) return;
+		if (waiting && !surface.passkeys.refused) showStatus(PASSKEY);
+		else if (status === PASSKEY) showStatus("");
+	});
 	function setFind(open: boolean) {
 		finding = open;
 		lastQuery = "";
@@ -892,11 +900,14 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			},
 		];
 	}
-	page.on("context-menu", (_event, { selectionText }) => {
-		if (!ask.picking && personBrowserUrl(page.getURL()))
-			Menu.buildFromTemplate(askItems(Boolean(selectionText.trim()))).popup({
-				window: win,
-			});
+	page.on("context-menu", (_event, { selectionText, frame }) => {
+		if (ask.picking || surface.passkeys.refused) return;
+		if (!personBrowserUrl(page.getURL())) return;
+		Menu.buildFromTemplate(askItems(Boolean(selectionText.trim()))).popup({
+			window: win,
+			// macOS then adds its own AutoFill, with the person's saved passwords.
+			frame: frame ?? undefined,
+		});
 	});
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
