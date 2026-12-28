@@ -23,11 +23,6 @@ import {
 	getArtifactRoute,
 	createArtifactShareLinkRoute,
 } from "./cognitive-runtime/artifacts";
-import { emitAutomationEventRoute } from "./cognitive-runtime/automation-events";
-import {
-	writeDispatchIdempotencyRoute,
-	patchDispatchIdempotencyRoute,
-} from "./cognitive-runtime/dispatch-idempotency";
 import { cognitiveRuntimeOs } from "./cognitive-runtime/events-policy";
 import {
 	approveArtifactReleaseRoute,
@@ -62,12 +57,4 @@ export const cognitiveRuntimeContractRouter = cognitiveRuntimeOs.router({
 	getArtifactReleaseReview: getArtifactReleaseReviewRoute,
 	approveArtifactRelease: approveArtifactReleaseRoute,
 	revokeArtifactRelease: revokeArtifactReleaseRoute,
-	emitAutomationEvent: emitAutomationEventRoute,
-	// Internal — service-binding only. Upserts a chat dispatch idempotency
-	// mapping before the runId is known.
-	writeDispatchIdempotency: writeDispatchIdempotencyRoute,
-	// Internal — service-binding only. Fills in the runId for the oldest
-	// queued mapping for (tediId, conversationId) that has no runId yet.
-	// Bounded to a 5-minute lookback to avoid binding stale mappings.
-	patchDispatchIdempotency: patchDispatchIdempotencyRoute,
 });

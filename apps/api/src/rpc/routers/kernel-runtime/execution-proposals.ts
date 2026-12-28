@@ -1,9 +1,7 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { withServiceAuth } from "../../service-auth";
-import { REPO_COMMIT_WRITE_KIND } from "@tedix/api-contract/schemas/repo-commit-write";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
-import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { authed, kernelRuntimeOs } from "./policy-normalization";
 import {
 	proposeCodemodeExecuteImpl,
@@ -48,26 +46,4 @@ export const proposeCodemodeExecuteRoute =
 		.use(withServiceAuth)
 		.handler(async ({ input, context }) => {
 			return proposeCodemodeExecuteImpl(context, input);
-		});
-
-export const getRepoCommitApprovalStatusRoute =
-	kernelRuntimeOs.getRepoCommitApprovalStatus
-		.use(withServiceAuth)
-		.handler(async ({ input, context }) => {
-			const row = await getApprovalRequestById(
-				context.db,
-				input.approvalRequestId,
-			);
-			if (
-				!row ||
-				row.tediId !== input.tediId ||
-				(row.payload as Record<string, unknown> | null)?.kind !==
-					REPO_COMMIT_WRITE_KIND
-			) {
-				throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-			}
-			return {
-				status: row.status,
-				resolution: row.resolution,
-			};
 		});

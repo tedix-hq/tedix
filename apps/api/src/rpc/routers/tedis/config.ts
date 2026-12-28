@@ -15,7 +15,6 @@ import {
 } from "@tedix/db/queries/control-plane/definitions";
 import { getCompiledPatterns } from "@tedix/db/queries/memory-graph/optimization-signals";
 import {
-	cleanupOldSnapshots,
 	createRuntimeSnapshot,
 	createUsageEvents,
 	getLatestRuntimeSnapshot,
@@ -322,13 +321,3 @@ export const listCallableBySlugs = tedisOs.listCallableBySlugs
 // =============================================================================
 // SNAPSHOT CLEANUP
 // =============================================================================
-
-export const cleanupSnapshots = tedisOs.cleanupSnapshots
-	.use(withServiceAuth)
-	.handler(async ({ input, context }) => {
-		const deletedCount = await cleanupOldSnapshots(
-			context.db,
-			input.olderThanDays,
-		);
-		return { ok: true, deletedCount };
-	});

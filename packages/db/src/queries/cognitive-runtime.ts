@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
 	chatDispatchIdempotency,
@@ -236,40 +236,4 @@ export async function getTediArtifactClaim(
 		.where(eq(tediArtifacts.id, artifactId))
 		.limit(1);
 	return row ?? null;
-}
-
-export async function patchOldestQueuedDispatchRunId(
-	db: DbClient,
-	input: {
-		tediId: string;
-		conversationId: string;
-		runId: string;
-		cutoff: string;
-		mappedAt: string;
-	},
-): Promise<number> {
-	const candidate = db
-		.select({ idempotencyKey: chatDispatchIdempotency.idempotencyKey })
-		.from(chatDispatchIdempotency)
-		.where(
-			and(
-				eq(chatDispatchIdempotency.tediId, input.tediId),
-				eq(chatDispatchIdempotency.conversationId, input.conversationId),
-				isNull(chatDispatchIdempotency.runId),
-				sql`floor(extract(epoch FROM ${chatDispatchIdempotency.createdAt}::timestamptz))::bigint > floor(extract(epoch FROM ${input.cutoff}::timestamptz))::bigint`,
-			),
-		)
-		.orderBy(chatDispatchIdempotency.createdAt)
-		.limit(1);
-	const patched = await db
-		.update(chatDispatchIdempotency)
-		.set({ runId: input.runId, mappedAt: input.mappedAt })
-		.where(
-			and(
-				eq(chatDispatchIdempotency.idempotencyKey, candidate),
-				isNull(chatDispatchIdempotency.runId),
-			),
-		)
-		.returning({ idempotencyKey: chatDispatchIdempotency.idempotencyKey });
-	return patched.length;
 }

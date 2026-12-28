@@ -405,25 +405,6 @@ export const tedisContract = oc
 			.input(IngestRuntimeProjectionInputSchema)
 			.output(TediIngestProjectionResponseSchema),
 
-		cleanupSnapshots: oc
-			.route({
-				method: "POST",
-				path: "/cleanup-snapshots",
-				summary: "Clean up old runtime snapshots",
-				mcp: { retired: true, audience: "service", hidden: true },
-			})
-			.input(
-				z.object({
-					olderThanDays: z.number().int().min(1).max(90).default(7),
-				}),
-			)
-			.output(
-				z.object({
-					ok: z.boolean(),
-					deletedCount: z.number(),
-				}),
-			),
-
 		// =====================================================================
 		// SELF-HEALING
 		// =====================================================================

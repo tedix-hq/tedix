@@ -101,26 +101,4 @@ export const kernelRuntimeWriteApprovalsContract = {
 				status: z.enum(["approved", "pending"]),
 			}),
 		),
-
-	getRepoCommitApprovalStatus: oc
-		.route({
-			method: "GET",
-			path: "/repo-commit/approval/{approvalRequestId}",
-			summary: "Poll the status of a repo_commit approval request",
-			description:
-				"Called by the tedi DO drain loop (service binding only) to check whether a parked repo_commit approval has been resolved. Returns the raw status row so the DO can decide to proceed or wait.",
-			mcp: { retired: true, audience: "service", hidden: true },
-		})
-		.input(
-			z.object({
-				approvalRequestId: z.string(),
-				tediId: z.string(),
-			}),
-		)
-		.output(
-			z.object({
-				status: z.string(),
-				resolution: z.string().nullable().optional(),
-			}),
-		),
 };

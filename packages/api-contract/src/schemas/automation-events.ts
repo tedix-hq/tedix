@@ -59,16 +59,3 @@ export const AutomationEventSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type AutomationEvent = z.infer<typeof AutomationEventSchema>;
-
-export const AutomationEmitInputSchema = z.object({
-	event: AutomationEventSchema,
-	/** Optional delivery delay in seconds (Queues native delaySeconds). */
-	delaySeconds: z.number().int().min(0).max(43200).optional(),
-});
-export type AutomationEmitInput = z.infer<typeof AutomationEmitInputSchema>;
-
-export const AutomationEmitOutputSchema = z.object({
-	queued: z.boolean(),
-	idempotencyKey: z.string(),
-});
-export type AutomationEmitOutput = z.infer<typeof AutomationEmitOutputSchema>;

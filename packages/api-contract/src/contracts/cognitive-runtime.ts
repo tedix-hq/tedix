@@ -15,10 +15,6 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
-	AutomationEmitInputSchema,
-	AutomationEmitOutputSchema,
-} from "../schemas/automation-events";
-import {
 	TediApprovalRequestSchema,
 	TediArtifactSchema,
 	TediConversationSchema,
@@ -48,13 +44,11 @@ import {
 	ListArtifactsInputSchema,
 	ListConversationsInputSchema,
 	ListRuntimeEventsInputSchema,
-	PatchDispatchIdempotencyInputSchema,
 	ReadMessagesInputSchema,
 	ReadMessagesOutputSchema,
 	RecordRuntimeEventInputSchema,
 	StopRunInputSchema,
 	TediRuntimeStabilitySchema,
-	WriteDispatchIdempotencyInputSchema,
 } from "../schemas/cognitive-runtime-inputs";
 
 import {
@@ -67,11 +61,8 @@ const cognitiveRuntimeOc = oc
 	.errors(baseErrors);
 
 /**
- * Tedi-scoped routes live under `/tedis/{tediId}/runtime`. `emitAutomationEvent`
- * addresses its tedi inside the event body (the message IS the config), so it
- * gets a non-tedi REST path — a `{tediId}` path param without a matching
- * required input field is unrepresentable in OpenAPI. RPC procedure paths
- * (`cognitiveRuntime/...`) are unchanged.
+ * Tedi-scoped routes live under `/tedis/{tediId}/runtime`. RPC procedure
+ * paths (`cognitiveRuntime/...`) are unchanged.
  */
 export const cognitiveRuntimeContract = {
 	getTurnMemory: cognitiveRuntimeOc
@@ -265,34 +256,6 @@ export const cognitiveRuntimeContract = {
 			.input(RecordRuntimeEventInputSchema)
 			.output(z.object({ event: TediRuntimeEventSchema })),
 
-		writeDispatchIdempotency: oc
-			.route({
-				method: "POST",
-				path: "/dispatch-idempotency",
-				summary: "Write chat dispatch idempotency mapping (internal)",
-				description:
-					"Service-binding-only — upserts a chat_dispatch_idempotency row " +
-					"before the runId is known. Called by the tedi /chat/enqueue " +
-					"bridge.",
-				mcp: { retired: true, audience: "service", hidden: true },
-			})
-			.input(WriteDispatchIdempotencyInputSchema)
-			.output(z.object({ ok: z.literal(true) })),
-
-		patchDispatchIdempotency: oc
-			.route({
-				method: "POST",
-				path: "/dispatch-idempotency/patch",
-				summary: "Patch chat dispatch idempotency with runId (internal)",
-				description:
-					"Service-binding-only — fills in the runId for the most recent " +
-					"queued idempotency mapping in (tediId, conversationId). Called " +
-					"by the cognitive event ingest on first runtime event.",
-				mcp: { retired: true, audience: "service", hidden: true },
-			})
-			.input(PatchDispatchIdempotencyInputSchema)
-			.output(z.object({ ok: z.literal(true), matched: z.number() })),
-
 		listArtifacts: oc
 			.route({
 				method: "GET",
@@ -401,19 +364,5 @@ export const cognitiveRuntimeContract = {
 			})
 			.input(RevokeArtifactReleaseInputSchema)
 			.output(ArtifactReleaseDecisionOutputSchema),
-	}),
-
-	...cognitiveRuntimeOc.router({
-		emitAutomationEvent: oc
-			.route({
-				method: "POST",
-				path: "/automation/emit",
-				summary: "Enqueue an automation event (push-based workflow trigger)",
-				description:
-					"Publishes a message to the tedix-automation-events Cloudflare Queue. The consumer dispatches it as either a pinned skill workflow run or a real delegated tedi turn — the message IS the config; no tenant-specific platform code involved. Producers mint the idempotencyKey; redelivery dedupes downstream.",
-				mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
-			})
-			.input(AutomationEmitInputSchema)
-			.output(AutomationEmitOutputSchema),
 	}),
 };

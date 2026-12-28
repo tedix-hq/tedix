@@ -37,7 +37,6 @@ import {
 	validateChannelTokenProcedure,
 } from "./tedis/channels";
 import {
-	cleanupSnapshots,
 	getModelPolicy,
 	getRuntimeProjection,
 	ingestRuntimeProjection,
@@ -163,7 +162,6 @@ export const tedisContractRouter = tedisOs.router({
 	getModelPolicy,
 	getRuntimeProjection,
 	ingestRuntimeProjection,
-	cleanupSnapshots,
 	testChannelToken: testChannelTokenProcedure,
 	validateChannelToken: validateChannelTokenProcedure,
 	updateChannelConfig: updateChannelConfigProcedure,

@@ -60,21 +60,6 @@ export const EnqueueMessageInputSchema = z.object({
 });
 export type EnqueueMessageInput = z.infer<typeof EnqueueMessageInputSchema>;
 
-export const WriteDispatchIdempotencyInputSchema = z.object({
-	idempotencyKey: z.string().min(1),
-	tediId: z.string().min(1),
-	organizationId: z.string().nullable().optional(),
-	conversationId: z.string().min(1),
-	status: z.enum(["queued", "failed"]).optional(),
-});
-
-export const PatchDispatchIdempotencyInputSchema = z.object({
-	tediId: z.string().min(1),
-	conversationId: z.string().min(1),
-	runId: z.string().min(1),
-	organizationId: z.string().nullable().optional(),
-});
-
 export const EnqueueMessageOutputSchema = z.object({
 	idempotencyKey: z.string(),
 	conversationId: z.string(),

@@ -20,7 +20,6 @@ import { userContext } from "../../test-context";
 import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import { enqueueMessageRoute } from "./message-enqueue";
 import {
-	getRepoCommitApprovalStatusRoute,
 	proposeCodemodeExecuteRoute,
 	proposeRepoCommitRoute,
 } from "./execution-proposals";
@@ -109,7 +108,9 @@ async function fixture(service = true) {
 			if (/^\s*(insert|update|delete)\b/i.test(sql)) writes.push(sql);
 		},
 	});
-	await store.seed(organizations, [{ id: ORG, name: "Example", slug: "example" }]);
+	await store.seed(organizations, [
+		{ id: ORG, name: "Example", slug: "example" },
+	]);
 	await store.seed(tedis, [
 		{
 			id: repoInput.tediId,
@@ -133,7 +134,6 @@ async function fixture(service = true) {
 		{
 			repo: proposeRepoCommitRoute,
 			code: proposeCodemodeExecuteRoute,
-			status: getRepoCommitApprovalStatusRoute,
 			enqueue: enqueueMessageRoute,
 		},
 		{ context },
@@ -169,14 +169,6 @@ describe("proposal service boundary", () => {
 	it.each([
 		["repo", (client: Client) => client.repo(repoInput)],
 		["code", (client: Client) => client.code(codeInput)],
-		[
-			"status",
-			(client: Client) =>
-				client.status({
-					approvalRequestId: "approval",
-					tediId: repoInput.tediId,
-				}),
-		],
 	] as const)(
 		"refuses a direct user calling %s before any write or policy read",
 		async (_route, call) => {
@@ -276,26 +268,6 @@ describe("repo proposal decisions", () => {
 		expect(await f.client.repo(repoInput)).toMatchObject({ status: "pending" });
 		noExecution(f);
 	});
-	it.each(["wrong-tedi", "wrong-kind", "missing"])(
-		"does not disclose a status for %s",
-		async (failure) => {
-			const f = await fixture();
-			const proposed = await f.client.repo(repoInput);
-			if (failure === "wrong-kind")
-				await f.store.engine.exec(
-					"UPDATE tedi_approval_requests SET payload = '{}'::jsonb",
-				);
-			f.writes.length = 0;
-			await expect(
-				f.client.status({
-					approvalRequestId:
-						failure === "missing" ? "absent" : proposed.approvalRequestId,
-					tediId: failure === "wrong-tedi" ? "another-tedi" : repoInput.tediId,
-				}),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			noEffects(f);
-		},
-	);
 });
 
 describe("Code Mode proposal identity and replay", () => {
@@ -358,16 +330,18 @@ describe("durable Code Mode proposal admission", () => {
 	let f: Fixture;
 	beforeEach(async () => {
 		f = await fixture();
-		await f.store.seed(kernelRuntimeRuns, [{
-			id: durableInput.homeRunId,
-			organizationId: ORG,
-			conversationId: durableInput.conversationId,
-			status: "running",
-			delegatedTediId: durableInput.tediId,
-			childRunId: durableInput.childRunId,
-			createdAt: AT,
-			updatedAt: AT,
-		}]);
+		await f.store.seed(kernelRuntimeRuns, [
+			{
+				id: durableInput.homeRunId,
+				organizationId: ORG,
+				conversationId: durableInput.conversationId,
+				status: "running",
+				delegatedTediId: durableInput.tediId,
+				childRunId: durableInput.childRunId,
+				createdAt: AT,
+				updatedAt: AT,
+			},
+		]);
 		f.writes.length = 0;
 	});
 

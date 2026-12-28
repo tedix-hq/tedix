@@ -542,8 +542,6 @@ export const NON_TENANT_BY_CONSTRUCTION: Record<string, string> = {
  * strict mode requires deleting the disposition too.
  */
 export const REVIEWED_NON_TENANT_HANDLERS: Record<string, string> = {
-	"kernel-runtime/execution-proposals.ts::getRepoCommitApprovalStatusRoute":
-		"Service-binding-only runtime callback intentionally resolves the approval named by its trusted tedi caller, then requires the row tediId and repo-commit payload kind to match.",
 	"organizations-descope-sync.ts::syncFromDescopeContract":
 		"Service-binding-only Descope projection sync creates or updates the tenant named by the trusted auth callback.",
 	"tenant-membership.ts::removeTenantMembershipContract":

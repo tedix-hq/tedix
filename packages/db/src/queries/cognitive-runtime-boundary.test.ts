@@ -12,7 +12,6 @@ import {
 	listTediApprovalRequests,
 	listTediArtifacts,
 	markTediArtifactPublished,
-	patchOldestQueuedDispatchRunId,
 } from "./cognitive-runtime";
 import { findOrphanRuns } from "./tedi-orphan-runs";
 import {
@@ -26,7 +25,10 @@ import {
 	type TediRuntimeEventInsert,
 } from "./tedi-runtime-event-writes";
 import { listTediObservabilityRows } from "./tedi-observability";
-import { upsertChatDispatchIdempotency } from "./chat-dispatch";
+import {
+	updateChatDispatchRunId,
+	upsertChatDispatchIdempotency,
+} from "./chat-dispatch";
 
 async function fixture() {
 	const fixture = await createMigratedPostgres();
@@ -145,11 +147,9 @@ describe("cognitive runtime query boundary", () => {
 				conversationId,
 				createdAt: "2026-08-01T00:00:00.000Z",
 			});
-			await patchOldestQueuedDispatchRunId(db, {
-				tediId: "tedi-1",
-				conversationId,
+			await updateChatDispatchRunId(db, {
+				idempotencyKey: "dispatch",
 				runId: "mapped",
-				cutoff: "2026-07-31T23:59:00.000Z",
 				mappedAt: "2026-08-01T00:01:00.000Z",
 			});
 			for (const runId of ["direct", "mapped"]) {
@@ -481,15 +481,11 @@ describe("cognitive runtime query boundary", () => {
 			conversationId: "agent:main:one",
 			createdAt: "2026-08-01T00:00:00.000Z",
 		});
-		await expect(
-			patchOldestQueuedDispatchRunId(db, {
-				tediId: "tedi-1",
-				conversationId: "agent:main:one",
-				runId: "run-1",
-				cutoff: "2026-07-31T23:59:00.000Z",
-				mappedAt: "2026-08-01T00:01:00.000Z",
-			}),
-		).resolves.toBe(1);
+		await updateChatDispatchRunId(db, {
+			idempotencyKey: "dispatch-1",
+			runId: "run-1",
+			mappedAt: "2026-08-01T00:01:00.000Z",
+		});
 		await expect(
 			getMappedDispatchRunId(db, {
 				tediId: "tedi-1",

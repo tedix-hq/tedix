@@ -673,16 +673,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		retired: true,
 		scope: "mcp:memory.write",
 	},
-	"cognitiveRuntime/writeDispatchIdempotency": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
-	"cognitiveRuntime/patchDispatchIdempotency": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
 	"cognitiveRuntime/listArtifacts": { scope: "mcp:memory.read" },
 	"cognitiveRuntime/recordArtifact": { scope: "mcp:memory.write" },
 	"cognitiveRuntime/getArtifact": { scope: "mcp:memory.read" },
@@ -695,11 +685,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"cognitiveRuntime/getArtifactReleaseReview": { hidden: true },
 	"cognitiveRuntime/approveArtifactRelease": { hidden: true },
 	"cognitiveRuntime/revokeArtifactRelease": { hidden: true },
-	"cognitiveRuntime/emitAutomationEvent": {
-		hidden: true,
-		retired: true,
-		scope: "mcp:memory.write",
-	},
 	"descopeAih/listMcpServers": { audience: "platform" },
 	"descopeAih/loadMcpServer": { audience: "platform" },
 	"descopeAih/createMcpServer": { audience: "platform" },
@@ -1187,11 +1172,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		hidden: true,
 	},
 	"kernelRuntime/proposeCodemodeExecute": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
-	"kernelRuntime/getRepoCommitApprovalStatus": {
 		retired: true,
 		audience: "service",
 		hidden: true,
@@ -4142,11 +4122,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:tedis.read",
 	},
 	"tedis/ingestRuntimeProjection": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
-	"tedis/cleanupSnapshots": {
 		retired: true,
 		audience: "service",
 		hidden: true,

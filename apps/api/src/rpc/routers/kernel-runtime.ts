@@ -48,7 +48,6 @@ import {
 } from "./kernel-runtime/retry-routes";
 import { enqueueMessageRoute } from "./kernel-runtime/message-enqueue";
 import {
-	getRepoCommitApprovalStatusRoute,
 	proposeCodemodeExecuteRoute,
 	proposeRepoCommitRoute,
 	startGoalLoopRoute,
@@ -111,5 +110,4 @@ export const kernelRuntimeContractRouter = kernelRuntimeOs.router({
 	startGoalLoop: startGoalLoopRoute,
 	proposeRepoCommit: proposeRepoCommitRoute,
 	proposeCodemodeExecute: proposeCodemodeExecuteRoute,
-	getRepoCommitApprovalStatus: getRepoCommitApprovalStatusRoute,
 });
