@@ -1,5 +1,5 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import {
 	errorMessage,
@@ -7,10 +7,18 @@ import {
 	stringFromPayload,
 } from "./runtime-shared";
 
+/** The Work Item could not be read, which is not the same as having none. */
+export class DelegationWorkItemReadError extends Error {
+	constructor(cause: unknown) {
+		super(errorMessage(cause), { cause });
+	}
+}
+
 /**
- * Resolve the Work Item id tracking a direct-delegation run row: the linkage
- * stamped on the run metadata (fast path), else a fallback lookup by
- * sourceIntentId=childRunId. Fail-soft: any error → null.
+ * Resolve the Work Item tracking a direct-delegation run: the id saved on the
+ * run, else the Work Item created for its child run. A child linked after its
+ * Home turn was canceled has no saved id. Null means there is no Work Item; a
+ * failed read throws DelegationWorkItemReadError, so a completion wake retries it.
  */
 export async function resolveDelegationWorkItemId(
 	context: BaseContext,
@@ -22,19 +30,12 @@ export async function resolveDelegationWorkItemId(
 	if (stamped) return stamped;
 	if (!row.childRunId) return null;
 	try {
-		const match = (
-			await listWorkItems(context.db, {
-				orgId: row.organizationId,
-				limit: 500,
-			})
-		).find((item) => item.sourceIntentId === row.childRunId);
-		return match?.id ?? null;
-	} catch (error) {
-		console.warn("[kernelRuntime] resolveDelegationWorkItemId failed", {
-			runId: row.id,
-			childRunId: row.childRunId,
-			error: errorMessage(error),
+		const item = await getWorkItemBySourceIntentId(context.db, {
+			orgId: row.organizationId,
+			sourceIntentId: row.childRunId,
 		});
-		return null;
+		return item?.id ?? null;
+	} catch (error) {
+		throw new DelegationWorkItemReadError(error);
 	}
 }

@@ -438,18 +438,22 @@ describe("extractDelegationProofRefs", () => {
 });
 
 describe("resolveDelegationWorkItemId", () => {
-	it("resolves via the sourceIntentId=childRunId fallback query", async () => {
+	it("finds Work older than the newest items when the run has no saved id", async () => {
+		const row = (id: string, sourceIntentId: string) => ({
+			id,
+			sourceIntentId,
+			acceptanceContract: null,
+		});
 		const chain = {
 			from: () => chain,
 			where: () => chain,
 			orderBy: () => chain,
-			limit: () =>
+			// Only the direct one-row read reaches the older item.
+			limit: (count: number) =>
 				Promise.resolve([
-					{
-						id: "wi-by-child",
-						sourceIntentId: "child-1",
-						acceptanceContract: null,
-					},
+					count === 1
+						? row("wi-by-child", "child-1")
+						: row("wi-newer", "child-2"),
 				]),
 		};
 		const context = {

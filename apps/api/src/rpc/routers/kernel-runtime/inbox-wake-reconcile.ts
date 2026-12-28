@@ -63,7 +63,8 @@ export type InboxWakeReconcileResult = {
 	/**
 	 * Children whose direct parent row is still open after this reconcile while
 	 * the child read does not prove the child is still running. Their wake rows
-	 * must stay pending so a later wake settles the parent.
+	 * must stay pending so a later wake settles the parent. Also children whose
+	 * run ended while its Work Item could not be read.
 	 */
 	heldChildRunIds: ReadonlySet<string>;
 };
@@ -179,7 +180,9 @@ export async function reconcileInboxWakeRuns(
 			await readChildRunStatusesForRunRows(context, rows, {
 				includeTerminalSteering: true,
 			});
+		const unreadWorkItemChildRunIds = new Set<string>();
 		const reconciledRows = await reconcileHomeRunRowsFromChildStatus(context, {
+			unreadWorkItemChildRunIds,
 			repairTerminal: true,
 			unavailableChildRunKeys,
 			childRunStatuses,
@@ -279,7 +282,9 @@ export async function reconcileInboxWakeRuns(
 		// A completion wake whose direct parent is still open did not deliver.
 		// The reconcile can leave it open silently: the child ledger read was
 		// stale or unavailable, or another writer won the parent's status CAS.
-		const heldChildRunIds = new Set<string>();
+		const heldChildRunIds = new Set<string>(
+			input.wake ? unreadWorkItemChildRunIds : [],
+		);
 		for (const row of input.wake ? reconciledRows : []) {
 			if (
 				!row.delegatedTediId ||

@@ -40,9 +40,10 @@ export async function releaseCanceledDelegationWorkItem(
 	},
 ): Promise<void> {
 	if (!input.row.childRunId || !input.row.delegatedTediId) return;
-	const workItemId = await resolveDelegationWorkItemId(context, input.row);
-	if (!workItemId) return;
+	let workItemId: string | null = null;
 	try {
+		workItemId = await resolveDelegationWorkItemId(context, input.row);
+		if (!workItemId) return;
 		const item = await getWorkItemById(context.db, workItemId);
 		if (!item || item.orgId !== input.row.organizationId) return;
 		const attempt = (

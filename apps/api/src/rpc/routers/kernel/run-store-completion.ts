@@ -122,9 +122,7 @@ export async function recordHomeDelegationCompletionMessage(
 			row,
 			run,
 			tediName: await delegatedTediName(context, row),
-			workItemId: await resolveDelegationWorkItemId(context, row).catch(
-				() => null,
-			),
+			workItemId: await resolveDelegationWorkItemId(context, row),
 		});
 	}
 	if (recovery && recovery.decision.action !== "ask") {

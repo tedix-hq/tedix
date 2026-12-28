@@ -15,6 +15,7 @@ import {
 } from "../../../kernel/runtime-submission-bridge";
 import type { BaseContext } from "../../orpc";
 import { disposeTerminalDirectDelegationWorkItem } from "./delegation-terminal";
+import { DelegationWorkItemReadError } from "./delegation-work-item-link";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 import { recordHomeDelegationCompletionMessage } from "./run-store-completion";
 import { homeDelegationCompletionEventId } from "./run-store-delegation-events";
@@ -26,6 +27,7 @@ export async function repairTerminalHomeRunCompletion(
 	context: BaseContext,
 	row: KernelRuntimeRun,
 	childRunStatuses: Map<string, Record<string, unknown>>,
+	unreadWorkItemChildRunIds?: Set<string>,
 ): Promise<void> {
 	const outputMessageId = asyncCompletionAssistantMessageId(row.id);
 	if (row.outputMessageId !== outputMessageId) {
@@ -116,6 +118,8 @@ export async function repairTerminalHomeRunCompletion(
 		});
 		if (stamped) row.metadata = metadata;
 	} catch (error) {
+		if (error instanceof DelegationWorkItemReadError && row.childRunId)
+			unreadWorkItemChildRunIds?.add(row.childRunId);
 		// A failed historical repair must not erase the rest of the run set.
 		console.warn("[kernelRuntime] terminal completion repair failed", {
 			error: errorMessage(error),

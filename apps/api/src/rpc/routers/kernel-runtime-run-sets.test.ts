@@ -6,6 +6,7 @@ import {
 import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
+import * as workItemReads from "@tedix/db/queries/work-items/work-item-reads";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { receivedKernelRequest } from "../../kernel/request-coordinator";
 import * as homeRequestReconciliation from "../../kernel/request-home-reconcile";
@@ -379,6 +380,35 @@ describe("kernel runtime router: run-sets", () => {
 			(persisted?.metadata as Record<string, unknown> | null)
 				?.delegationDisposedChildRunId,
 		).toBeUndefined();
+	});
+
+	it("retries the end of a canceled run whose Work Item could not be read", async () => {
+		const { db, context, row } = await historicalDelegation({
+			status: "canceled",
+		});
+		const wake = () =>
+			reconcileInboxWakeRuns(context, {
+				organizationId: ORG_ID,
+				childRunIds: ["echo-repair"],
+				wake: { queuedAtByChildRunId: { "echo-repair": completedAt } },
+			});
+		const settledChild = async () => {
+			const [persisted] = await db.read(kernelRuntimeRuns, {
+				where: eq(kernelRuntimeRuns.id, row.id),
+			});
+			return (persisted?.metadata as Record<string, unknown> | null)
+				?.delegationDisposedChildRunId;
+		};
+		vi.spyOn(
+			workItemReads,
+			"getWorkItemBySourceIntentId",
+		).mockRejectedValueOnce(new Error("db unavailable"));
+
+		expect((await wake()).heldChildRunIds).toEqual(new Set(["echo-repair"]));
+		expect(await settledChild()).toBeUndefined();
+
+		expect((await wake()).heldChildRunIds.size).toBe(0);
+		expect(await settledChild()).toBe("echo-repair");
 	});
 
 	it("repairs a missing reply with the persisted preview when the child cannot be read", async () => {

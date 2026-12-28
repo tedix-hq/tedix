@@ -11,7 +11,10 @@ import { type BaseContext } from "../../orpc";
 import { stalledChildRunStatus } from "./child-run-stall";
 import { disposeTerminalDirectDelegationWorkItem } from "./delegation-terminal";
 import { recordDelegationWorkItemHeartbeat } from "./delegation-heartbeat";
-import { resolveDelegationWorkItemId } from "./delegation-work-item-link";
+import {
+	DelegationWorkItemReadError,
+	resolveDelegationWorkItemId,
+} from "./delegation-work-item-link";
 import { readOptionalHomePlanFromRun } from "./home-plan";
 import {
 	childRunStatusKey,
@@ -41,6 +44,8 @@ export async function reconcileHomeRunRowsFromChildStatus(
 		rows: KernelRuntimeRun[];
 		/** Only completion wakes may repair terminal history. */
 		repairTerminal?: boolean;
+		/** Collects children whose run ended while its Work Item was unreadable. */
+		unreadWorkItemChildRunIds?: Set<string>;
 	},
 ): Promise<KernelRuntimeRun[]> {
 	return Promise.all(
@@ -114,6 +119,7 @@ export async function reconcileHomeRunRowsFromChildStatus(
 						context,
 						row,
 						input.childRunStatuses,
+						input.unreadWorkItemChildRunIds,
 					);
 					return canceledStopRow ?? row;
 				}
@@ -255,6 +261,8 @@ export async function reconcileHomeRunRowsFromChildStatus(
 						});
 						if (stamped) nextRow.metadata = metadata;
 					} catch (error) {
+						if (error instanceof DelegationWorkItemReadError)
+							input.unreadWorkItemChildRunIds?.add(row.childRunId);
 						console.warn("[kernelRuntime] terminal completion failed", {
 							error: errorMessage(error),
 							runId: row.id,
@@ -278,10 +286,18 @@ export async function reconcileHomeRunRowsFromChildStatus(
 					// Step 3 — heartbeat: mirror INTERMEDIATE liveness onto the Work Item.
 					// The writer buckets pulses per minute and never copies raw previews;
 					// exact tool/delta events remain in the child trace.
+					// A failed lookup only skips this pulse.
 					const heartbeatWorkItemId = await resolveDelegationWorkItemId(
 						context,
 						row,
-					);
+					).catch((error: unknown) => {
+						console.warn("[kernelRuntime] heartbeat Work Item lookup failed", {
+							runId: row.id,
+							childRunId: row.childRunId,
+							error: errorMessage(error),
+						});
+						return null;
+					});
 					if (heartbeatWorkItemId) {
 						await recordDelegationWorkItemHeartbeat(context, {
 							childRunId: row.childRunId,
