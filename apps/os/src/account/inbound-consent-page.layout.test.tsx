@@ -215,6 +215,7 @@ it("blocks progress when permission choices cannot be loaded without a Descope s
 });
 
 it("authorizes only the chosen scopes and the hinted organization from a later workspace page", async () => {
+	apiMock.supportedScopes.push("platform:admin");
 	apiMock.listMyWorkspaces.mockImplementation(async ({ offset }) =>
 		offset === 0
 			? { data: [workspace("org_other")], pagination: { hasMore: true } }
@@ -226,15 +227,22 @@ it("authorizes only the chosen scopes and the hinted organization from a later w
 	const next = await showConsentScreen({
 		data: {
 			inboundAppApproveScopes: [
+				{ id: "platform:admin", desc: "Platform administration" },
 				{ id: "mcp:apps.admin", desc: "Administer apps" },
 				{ id: "mcp:apps.read", desc: "Read apps" },
 				{ id: "openid", desc: "Identify you", required: true },
 			],
 		},
 		form: {
-			thirdPartyAppApproveScopes: ["mcp:apps.admin", "mcp:apps.read", "openid"],
+			thirdPartyAppApproveScopes: [
+				"platform:admin",
+				"mcp:apps.admin",
+				"mcp:apps.read",
+				"openid",
+			],
 		},
 	});
+	expect(container.textContent).not.toContain("Platform administration");
 	// The SDK can remove the client and resource from the URL before approval.
 	window.history.replaceState({}, "", "/oauth/consent?tenant=org_tedix");
 	await clickButton("Read only");

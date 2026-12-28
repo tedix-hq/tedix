@@ -120,6 +120,7 @@ describe("directory.listMyWorkspaces", () => {
 			);
 			const result = await createClient().listMyWorkspaces({});
 			expect(result.data[0]?.org.canEnableOs).toBe(expected);
+			expect(result.canSelectPlatformAdministration).toBe(false);
 		},
 	);
 	it("lists only the caller's active memberships with the Minimal profile grant", async () => {

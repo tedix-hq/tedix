@@ -3,6 +3,7 @@ import { implement } from "@orpc/server";
 import { directoryContract } from "@tedix/api-contract/contracts/directory";
 import {
 	DESCOPE_MANAGEMENT_BASE_URL,
+	isPlatformAdmin,
 	type JWTPayload,
 } from "@tedix/auth/types";
 import {
@@ -195,6 +196,7 @@ const listMyWorkspaces = authed.listMyWorkspaces
 
 		const data = records.slice(offset, offset + limit);
 		return {
+			canSelectPlatformAdministration: isPlatformAdmin(user),
 			data,
 			pagination: {
 				limit,

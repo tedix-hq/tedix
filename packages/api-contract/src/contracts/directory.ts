@@ -114,7 +114,11 @@ export const directoryContract = oc
 				mcp: { fixedScope: "profile", scope: "profile" },
 			})
 			.input(PaginationSchema)
-			.output(createPaginatedResponseSchema(DirectoryWorkspaceRecordSchema)),
+			.output(
+				createPaginatedResponseSchema(DirectoryWorkspaceRecordSchema).extend({
+					canSelectPlatformAdministration: z.boolean(),
+				}),
+			),
 
 		/**
 		 * Which connected-app permissions a sign-in to each of the caller's

@@ -510,27 +510,20 @@ export function printAuthStatus(options: CliOptions): boolean {
 		);
 	}
 	if (status.direct?.jwt) {
-		console.log(
-			`  platform administration in token: ${status.direct.jwt.platformAdministration ? "present" : "not present"}`,
-		);
-		console.log(`  direct JWT: ${JSON.stringify(status.direct.jwt)}`);
+		const { platformAdministration, ...jwt } = status.direct.jwt;
+		if (platformAdministration)
+			console.log("  platform administration in token: present");
+		console.log(`  direct JWT: ${JSON.stringify(jwt)}`);
 	}
 	if (status.storedLogin?.accessToken) {
 		console.log(`  stored login: ${status.storedLogin.loginId || "(unknown)"}`);
 		console.log(
 			`  granted scopes: ${status.storedLogin.grantedScopes?.join(", ") ?? "(not reported by issuer)"}`,
 		);
-		console.log(
-			`  stored JWT: ${JSON.stringify(status.storedLogin.accessToken)}`,
-		);
-		console.log(
-			`  platform administration in token: ${status.storedLogin.accessToken.platformAdministration ? "present" : "not present"}`,
-		);
-		if (!status.storedLogin.accessToken.platformAdministration) {
-			console.log(
-				"  platform administration requires an eligible account and explicit consent: tedix login --scope-profile platform-admin",
-			);
-		}
+		const { platformAdministration, ...jwt } = status.storedLogin.accessToken;
+		console.log(`  stored JWT: ${JSON.stringify(jwt)}`);
+		if (platformAdministration)
+			console.log("  platform administration in token: present");
 		const selected = status.storedLogin.accessToken.selectedOrganizations;
 		if (Array.isArray(selected)) {
 			console.log(`  selected organizations: ${selected.join(", ")}`);

@@ -42,12 +42,14 @@ export function defaultCliLoginScopes(
 }
 
 export function CliLoginPermissions({
+	canSelectPlatformAdministration,
 	value,
 	onChange,
 	preset,
 	onPresetChange,
 	disabled,
 }: {
+	canSelectPlatformAdministration: boolean;
 	value: readonly string[];
 	onChange: (scopes: string[]) => void;
 	preset: HumanConsentPreset;
@@ -80,19 +82,21 @@ export function CliLoginPermissions({
 				)}
 				total={organizationPermissions.length}
 			/>
-			<PlatformAdministrationWarning
-				checked={platformAdministration}
-				disabled={disabled}
-				onChange={(checked) =>
-					onChange(
-						permissions
-							.filter(({ name }) =>
-								name === "platform:admin" ? checked : value.includes(name),
-							)
-							.map(({ name }) => name),
-					)
-				}
-			/>
+			{canSelectPlatformAdministration ? (
+				<PlatformAdministrationWarning
+					checked={platformAdministration}
+					disabled={disabled}
+					onChange={(checked) =>
+						onChange(
+							permissions
+								.filter(({ name }) =>
+									name === "platform:admin" ? checked : value.includes(name),
+								)
+								.map(({ name }) => name),
+						)
+					}
+				/>
+			) : null}
 			{preset === "custom" ? (
 				<ConsentPermissionGroups
 					permissions={organizationPermissions}

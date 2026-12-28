@@ -92,7 +92,7 @@ export function CliLoginPage() {
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, [step]);
-	const [scopes, setScopes] = useState(() =>
+	const [selectedScopes, setScopes] = useState(() =>
 		defaultCliLoginScopes(request.runTasks ? "tasks" : "read"),
 	);
 	const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
@@ -109,6 +109,15 @@ export function CliLoginPage() {
 		// account first completes the same central OS onboarding as the launcher.
 		enabled: hasCallback && onboarding.isReady,
 	});
+	const canSelectPlatformAdministration =
+		organizations.data?.canSelectPlatformAdministration === true;
+	const scopes = useMemo(
+		() =>
+			canSelectPlatformAdministration
+				? selectedScopes
+				: selectedScopes.filter((scope) => scope !== "platform:admin"),
+		[canSelectPlatformAdministration, selectedScopes],
+	);
 	const items = useMemo(
 		() => organizations.data?.data ?? [],
 		[organizations.data],
@@ -300,6 +309,7 @@ export function CliLoginPage() {
 			{selectingMultiple && step === "permissions" ? (
 				<div className="mt-5 grid gap-4">
 					<CliLoginPermissions
+						canSelectPlatformAdministration={canSelectPlatformAdministration}
 						value={scopes}
 						onChange={setScopes}
 						preset={preset}

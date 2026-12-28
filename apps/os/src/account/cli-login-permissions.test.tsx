@@ -21,11 +21,12 @@ it("keeps platform administration selected when switching to All", async () => {
 	const root = createRoot(container);
 	const onScopesChange = vi.fn<(scopes: string[]) => void>();
 
-	function Permissions() {
+	function Permissions({ eligible = false }: { eligible?: boolean }) {
 		const [scopes, setScopes] = useState(defaultCliLoginScopes);
 		const [preset, setPreset] = useState<HumanConsentPreset>("read");
 		return (
 			<CliLoginPermissions
+				canSelectPlatformAdministration={eligible}
 				value={scopes}
 				onChange={(next) => {
 					onScopesChange(next);
@@ -39,6 +40,8 @@ it("keeps platform administration selected when switching to All", async () => {
 
 	try {
 		await act(async () => root.render(<Permissions />));
+		expect(container.textContent).not.toContain("Platform administration");
+		await act(async () => root.render(<Permissions eligible />));
 		const checkbox = container.querySelector<HTMLElement>('[role="checkbox"]');
 		const input = container.querySelector<HTMLInputElement>(
 			'input[type="checkbox"]',
