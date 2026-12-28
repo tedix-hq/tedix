@@ -1,3 +1,5 @@
+import { readWorkspaceOrganization } from "./workspace-organization";
+import { readWorkspaceDiagnostics } from "./workspace-diagnostics";
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
@@ -210,7 +212,7 @@ function seedSystemQuestion(
 }
 
 describe("Work interaction canonical actor projections", () => {
-	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
+	async function privateDesk() {
 		const { core, owner } = await fixture();
 		const env = {
 			CORE_STORE: "postgres",
@@ -223,10 +225,6 @@ describe("Work interaction canonical actor projections", () => {
 			workspaceId,
 			senderSubject: "target-sub",
 		};
-		const inbox = (input: Record<string, unknown>) =>
-			withCoreStore(env, () =>
-				workspaceWorkInbox(env, { ...sender, ...input }, () => {}),
-			);
 		await createOsWorkspace(core.db, {
 			id: workspaceId,
 			organizationId: ORG_ID,
@@ -236,8 +234,38 @@ describe("Work interaction canonical actor projections", () => {
 			createdById: sender.senderSubject,
 			createdByKind: "user",
 		});
-		const { readWorkspaceOrganization } =
-			await import("./workspace-organization");
+		return { owner, env, sender };
+	}
+	it("scopes diagnostics to the private desk and rejects credentials", async () => {
+		const { env, sender } = await privateDesk();
+		const diagnostic = (action: string, filters: object = {}) =>
+			withCoreStore(env, () =>
+				readWorkspaceDiagnostics(
+					env,
+					{ ...sender, read: { action, filters } },
+					() => {},
+				),
+			);
+		await expect(
+			diagnostic("listEvaluationRuns", { organizationId: OTHER_ORG_ID }),
+		).rejects.toThrow();
+		await expect(
+			diagnostic("checkMcpHealth", {
+				appSlug: "calendar",
+				connectionId: "private",
+			}),
+		).rejects.toThrow();
+		await expect(diagnostic("listEvaluations")).resolves.toEqual([]);
+		await expect(diagnostic("listEvaluationRuns")).resolves.toEqual([]);
+		await expect(
+			diagnostic("getCaptureHealth", { since: "2026-01-01T00:00:00Z" }),
+		).resolves.toMatchObject({ turns: 0 });
+		await expect(
+			diagnostic("getRunnerThroughput", { machineName: "test", hours: 1 }),
+		).resolves.toMatchObject({ machineName: "test" });
+	});
+	it("checks private workspace membership before organization reads", async () => {
+		const { env, sender } = await privateDesk();
 		const orgRead = (read: unknown, senderSubject = sender.senderSubject) =>
 			withCoreStore(env, () =>
 				readWorkspaceOrganization(
@@ -265,6 +293,13 @@ describe("Work interaction canonical actor projections", () => {
 		]) {
 			await expect(orgRead(read)).resolves.toBeDefined();
 		}
+	});
+	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
+		const { owner, env, sender } = await privateDesk();
+		const inbox = (input: Record<string, unknown>) =>
+			withCoreStore(env, () =>
+				workspaceWorkInbox(env, { ...sender, ...input }, () => {}),
+			);
 		const request = await ask(owner);
 		const other = await ask(owner, {
 			requestedFrom: { type: "user", id: "other-id" },

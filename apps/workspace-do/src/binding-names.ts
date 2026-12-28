@@ -12,6 +12,7 @@ export const BINDING_NAMES = [
 	"machine",
 	"memory",
 	"organization",
+	"diagnostics",
 	"usage",
 	"person",
 	"settings",

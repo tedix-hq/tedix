@@ -47,6 +47,7 @@ import { isReadOnlyCommand } from "../read-only-commands";
 import { TEAM_UNAVAILABLE } from "../team";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { OrganizationReadSchema } from "@tedix/api-contract/schemas/workspace-organization";
+import { DiagnosticsReadSchema } from "@tedix/api-contract/schemas/workspace-diagnostics";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
 import { readGithubCommit } from "../github-commit";
 import { approvalDomain, checkWebUrl } from "../web";
@@ -522,6 +523,78 @@ export function buildOrganizationBinding(
 				listApprovalRules: policy,
 				listRules: policy,
 				searchAudit: policy,
+			},
+		},
+	);
+}
+export function buildDiagnosticsBinding(
+	deps: BindingDeps,
+	common: BindingCommon,
+) {
+	const run = (input: unknown) => {
+		if (!deps.diagnosticsRead)
+			throw new CallNotApplied("Ask directly in your own private workspace.");
+		return deps.diagnosticsRead(parseInput(DiagnosticsReadSchema, input));
+	};
+	const policy = { riskTier: "read", blastRadius: "none" } as const;
+	return wrapBinding(
+		{
+			getAppSummary: (filters: unknown = {}) =>
+				run({ action: "getAppSummary", filters }),
+			getAppFreshness: (filters: unknown = {}) =>
+				run({ action: "getAppFreshness", filters }),
+			listToolMetrics: (filters: unknown = {}) =>
+				run({ action: "listToolMetrics", filters }),
+			getAppTimeSeries: (filters: unknown = {}) =>
+				run({ action: "getAppTimeSeries", filters }),
+			getValidationHealth: (filters: unknown = {}) =>
+				run({ action: "getValidationHealth", filters }),
+			getWidgetHealth: (filters: unknown = {}) =>
+				run({ action: "getWidgetHealth", filters }),
+			getCaptureHealth: (filters: unknown = {}) =>
+				run({ action: "getCaptureHealth", filters }),
+			getReplyDraftAcceptance: (filters: unknown = {}) =>
+				run({ action: "getReplyDraftAcceptance", filters }),
+			getLessonEffectiveness: (filters: unknown = {}) =>
+				run({ action: "getLessonEffectiveness", filters }),
+			getRunnerThroughput: (filters: unknown = {}) =>
+				run({ action: "getRunnerThroughput", filters }),
+			getFactLifecycle: (filters: unknown = {}) =>
+				run({ action: "getFactLifecycle", filters }),
+			getProducerQuality: (filters: unknown = {}) =>
+				run({ action: "getProducerQuality", filters }),
+			listGrowthSnapshots: (filters: unknown = {}) =>
+				run({ action: "listGrowthSnapshots", filters }),
+			listEvaluations: (filters: unknown = {}) =>
+				run({ action: "listEvaluations", filters }),
+			listEvaluationRuns: (filters: unknown = {}) =>
+				run({ action: "listEvaluationRuns", filters }),
+			getEvaluationRun: (filters: unknown = {}) =>
+				run({ action: "getEvaluationRun", filters }),
+			checkMcpHealth: (filters: unknown = {}) =>
+				run({ action: "checkMcpHealth", filters }),
+		},
+		{
+			...common,
+			resource: "diagnostics",
+			methods: {
+				getAppSummary: policy,
+				getAppFreshness: policy,
+				listToolMetrics: policy,
+				getAppTimeSeries: policy,
+				getValidationHealth: policy,
+				getWidgetHealth: policy,
+				getCaptureHealth: policy,
+				getReplyDraftAcceptance: policy,
+				getLessonEffectiveness: policy,
+				getRunnerThroughput: policy,
+				getFactLifecycle: policy,
+				getProducerQuality: policy,
+				listGrowthSnapshots: policy,
+				listEvaluations: policy,
+				listEvaluationRuns: policy,
+				getEvaluationRun: policy,
+				checkMcpHealth: policy,
 			},
 		},
 	);

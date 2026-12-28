@@ -382,6 +382,57 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	savePriorities(...args: unknown[]) {
 		return this.#call("savePriorities", args);
 	}
+	getAppSummary(...args: unknown[]) {
+		return this.#call("getAppSummary", args);
+	}
+	getAppFreshness(...args: unknown[]) {
+		return this.#call("getAppFreshness", args);
+	}
+	listToolMetrics(...args: unknown[]) {
+		return this.#call("listToolMetrics", args);
+	}
+	getAppTimeSeries(...args: unknown[]) {
+		return this.#call("getAppTimeSeries", args);
+	}
+	getValidationHealth(...args: unknown[]) {
+		return this.#call("getValidationHealth", args);
+	}
+	getWidgetHealth(...args: unknown[]) {
+		return this.#call("getWidgetHealth", args);
+	}
+	getCaptureHealth(...args: unknown[]) {
+		return this.#call("getCaptureHealth", args);
+	}
+	getReplyDraftAcceptance(...args: unknown[]) {
+		return this.#call("getReplyDraftAcceptance", args);
+	}
+	getLessonEffectiveness(...args: unknown[]) {
+		return this.#call("getLessonEffectiveness", args);
+	}
+	getRunnerThroughput(...args: unknown[]) {
+		return this.#call("getRunnerThroughput", args);
+	}
+	getFactLifecycle(...args: unknown[]) {
+		return this.#call("getFactLifecycle", args);
+	}
+	getProducerQuality(...args: unknown[]) {
+		return this.#call("getProducerQuality", args);
+	}
+	listGrowthSnapshots(...args: unknown[]) {
+		return this.#call("listGrowthSnapshots", args);
+	}
+	listEvaluations(...args: unknown[]) {
+		return this.#call("listEvaluations", args);
+	}
+	listEvaluationRuns(...args: unknown[]) {
+		return this.#call("listEvaluationRuns", args);
+	}
+	getEvaluationRun(...args: unknown[]) {
+		return this.#call("getEvaluationRun", args);
+	}
+	checkMcpHealth(...args: unknown[]) {
+		return this.#call("checkMcpHealth", args);
+	}
 	getPurpose(...args: unknown[]) {
 		return this.#call("getPurpose", args);
 	}

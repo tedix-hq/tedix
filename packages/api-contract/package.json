@@ -56,6 +56,7 @@
 		"./utils/chat-import-file": "./src/utils/chat-import-file.ts",
 		"./utils/chat-import-refresh": "./src/utils/chat-import-refresh.ts",
 		"./utils/local-session-delivery": "./src/utils/local-session-delivery.ts",
+		"./schemas/workspace-diagnostics": "./src/schemas/workspace-diagnostics.ts",
 		"./schemas/workspace-organization": "./src/schemas/workspace-organization.ts",
 		"./schemas/workspace-work-inbox": "./src/schemas/workspace-work-inbox.ts",
 		"./schemas/workspace-chat-attention": "./src/schemas/workspace-chat-attention.ts",

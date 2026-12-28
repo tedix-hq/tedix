@@ -96,6 +96,28 @@ interface Organization {
   searchAudit(filters?:{action?:string;actorId?:string;resourceType?:string;resourceId?:string;startDate?:string;endDate?:string;limit?:number;cursor?:string}): Promise<unknown>;
 }
 `.trim(),
+	diagnostics: `
+/** Private chat only. Use UTC ISO dates and at most 31 days. checkMcpHealth tests public discovery without credentials. For protected checks, ask an operator to use MCP Health. Use env.work.runnerHealth for active lanes. */
+interface Diagnostics {
+  getAppSummary(filters:{appId:string;from:string;to:string}): Promise<unknown>;
+  getAppFreshness(filters:{appId:string}): Promise<unknown>;
+  listToolMetrics(filters:{appId:string;from:string;to:string}): Promise<unknown>;
+  getAppTimeSeries(filters:{appId:string;from:string;to:string}): Promise<unknown>;
+  getValidationHealth(filters:{from:string;to:string}): Promise<unknown>;
+  getWidgetHealth(filters:{from:string;to:string}): Promise<unknown>;
+  getCaptureHealth(filters:{since:string}): Promise<unknown>;
+  getReplyDraftAcceptance(filters:{since:string}): Promise<unknown>;
+  getLessonEffectiveness(filters:{weeks:number}): Promise<unknown>;
+  getRunnerThroughput(filters:{machineName:string;hours:number}): Promise<unknown>;
+  getFactLifecycle(filters:{tediId?:string}): Promise<unknown>;
+  getProducerQuality(filters:{tediId:string;windowDays:number}): Promise<unknown>;
+  listGrowthSnapshots(filters:{tediId:string}): Promise<unknown>;
+  listEvaluations(): Promise<unknown>;
+  listEvaluationRuns(filters:{definitionId?:string}): Promise<unknown>;
+  getEvaluationRun(filters:{runId:string}): Promise<unknown>;
+  checkMcpHealth(filters:{appSlug:string}): Promise<unknown>;
+}
+`.trim(),
 	usage: `
 /**
  * Where the person can see plan and subscription limits. Works in a turn a signed-in person with billing access

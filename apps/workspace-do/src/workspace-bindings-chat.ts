@@ -59,6 +59,7 @@ export function workspaceChatBindingDeps(
 	| "workInboxSender"
 	| "workInbox"
 	| "organizationRead"
+	| "diagnosticsRead"
 	| "usageLimits"
 	| "person"
 	| "savePriorities"
@@ -165,6 +166,22 @@ export function workspaceChatBindingDeps(
 							): Promise<unknown>;
 						};
 						return api.readWorkspaceOrganization({
+							organizationId: scope.organizationId,
+							workspaceId: scope.workspaceId,
+							senderSubject: accountActor.id,
+							read,
+						});
+					}
+				: undefined,
+		diagnosticsRead:
+			directMessage && accountActor && !policy.shared
+				? (read) => {
+						const api = host.env.API_SERVICE as unknown as {
+							readWorkspaceDiagnostics(
+								input: import("@tedix/api-contract/schemas/workspace-diagnostics").DiagnosticsRequest,
+							): Promise<unknown>;
+						};
+						return api.readWorkspaceDiagnostics({
 							organizationId: scope.organizationId,
 							workspaceId: scope.workspaceId,
 							senderSubject: accountActor.id,

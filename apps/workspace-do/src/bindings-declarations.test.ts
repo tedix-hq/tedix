@@ -97,6 +97,35 @@ function privateChat(tediId: string | null, shared: boolean, api: object) {
 }
 
 for (const tediId of [null, "named"]) {
+	test(`diagnostics limit probes and evaluation reads to the sender (${tediId ?? "workspace"})`, async () => {
+		const readWorkspaceDiagnostics = mock(async (request: unknown) => request);
+		const { diagnostics } = privateChat(tediId, false, {
+			readWorkspaceDiagnostics,
+		});
+		expect(bindingIndex).toMatch(/env.diagnostics: .*checkMcpHealth/);
+		expect(await diagnostics.checkMcpHealth({ appSlug: "calendar" })).toEqual({
+			organizationId: "o",
+			workspaceId: "desk",
+			senderSubject: "sender",
+			read: { action: "checkMcpHealth", filters: { appSlug: "calendar" } },
+		});
+		await expect(
+			diagnostics.checkMcpHealth({
+				appSlug: "calendar",
+				authStrategy: "service",
+			}),
+		).rejects.toThrow();
+		await expect(
+			diagnostics.listEvaluationRuns({ organizationId: "elsewhere" }),
+		).rejects.toThrow();
+		await expect(
+			privateChat(tediId, true, {
+				readWorkspaceDiagnostics,
+			}).diagnostics.listEvaluations(),
+		).rejects.toThrow("private workspace");
+		expect(readWorkspaceDiagnostics).toHaveBeenCalledTimes(1);
+	});
+
 	test(`audit searches stay with the direct sender in private chat (${tediId ?? "workspace"})`, async () => {
 		const readWorkspaceOrganization = mock(async (request: unknown) => request);
 		const { organization } = privateChat(tediId, false, {

@@ -156,6 +156,9 @@ export interface BindingDeps {
 	organizationRead?: (
 		read: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest["read"],
 	) => Promise<unknown>;
+	diagnosticsRead?: (
+		read: import("@tedix/api-contract/schemas/workspace-diagnostics").DiagnosticsRequest["read"],
+	) => Promise<unknown>;
 	usageLimits?: () => Promise<UsageLimitsLink>;
 	/** The sender's settings. Absent unless they sent the turn in their private workspace. */
 	settings?: ReturnType<typeof personSettings>;
