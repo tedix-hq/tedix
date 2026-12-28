@@ -134,8 +134,7 @@ export async function testSignIn(
 	 * Runs one page check signed in on `osUrl`. The sign-in starts from `path`
 	 * and the email link finishes it in a tab of its own, so the page handed to
 	 * `useSession` still shows "You're authenticated, you can close this window
-	 * now": open the page you want first. A warmed page would spoil the checks
-	 * that time a first load, so this does not open it for you.
+	 * now". Each check below opens its own page, because some time a first load.
 	 */
 	const check = async <T>(
 		path: string,
@@ -179,11 +178,16 @@ export async function testSignIn(
 	return {
 		account,
 		/**
-		 * For a check of your own; it stays in the test organization. Open your
-		 * page with `page.goto` first: the page starts on the finished sign-in.
+		 * For a check of your own; it stays in the test organization and starts
+		 * with `path` open. To time a first load, open another page of your own.
 		 */
 		check: <T>(path: string, useSession: (page: Page) => Promise<T>) =>
-			check(path, useSession),
+			check(path, async (page) => {
+				await page.goto(new URL(path, testOsUrl).href, {
+					waitUntil: "domcontentloaded",
+				});
+				return useSession(page);
+			}),
 		work: (id: string, screenshotDir: string) =>
 			check(`/work/items/${id}`, (page) =>
 				checkSignedInWork(page, testOsUrl, id, screenshotDir),

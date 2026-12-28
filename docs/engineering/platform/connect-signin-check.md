@@ -42,9 +42,8 @@ the organization Work store check (test).
 
 For steps that no `--sign-in` command covers, write your own check around
 `testSignIn` in `apps/os/scripts/workspace-view/sign-in-fixture.ts`. Its
-`check(path, useSession)` applies the same limits and hands you the signed-in
-page. That page can still be on the sign-in address, so start by opening your
-page in the test organization. Descope refuses
+`check(path, useSession)` applies the same limits and hands you a signed-in
+page with `path` already open in the test organization. Descope refuses
 the link with E062115 ("unverified email or phone") when the browser names
 itself `HeadlessChrome`, even though the account's address is verified; the
 helper opens Chromium under its ordinary Chrome name.
