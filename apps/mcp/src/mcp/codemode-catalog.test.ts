@@ -493,6 +493,51 @@ it("hides retired Attempt names from broad search but resolves exact lookups", a
 	).rejects.toThrow("is not exposed");
 });
 
+it("hides the CLI projection listing rows but keeps their endpoints callable", async () => {
+	const rows = withRetiredToolAliases([
+		tool({
+			toolId: "tedix__list_work_item_attempts",
+			config: {
+				transport: "rpc",
+				endpoint: "workItems/listAttempts",
+				nativeDirect: true,
+				_aggregateNamespace: "tedix",
+			},
+		}),
+		tool({
+			toolId: "tedix__list_work_attempt_cli_rows",
+			config: {
+				transport: "rpc",
+				endpoint: "workItems/listAttemptCliProjection",
+				nativeDirect: true,
+				_aggregateNamespace: "tedix",
+			},
+		}),
+	]);
+	const context = contextFor(rows, {
+		appSlug: "tedix-unified",
+		callerIdentity: { authType: "service", scopes: [] },
+	});
+	const discover = discovery(context, { tedix: "work" });
+	const broad = (await search(discover, "list work item attempts")).results.map(
+		(row) => row.callable,
+	);
+	expect(broad).toContain("work.list_work_item_attempts");
+	expect(broad).not.toContain("work.list_work_attempt_cli_rows");
+	expect(
+		await discover.describe!("work.list_work_attempt_cli_rows"),
+	).toMatchObject({ callable: "work.list_work_attempt_cli_rows" });
+	const exact = await search(discover, {
+		query: "list_work_attempt_cli_rows",
+		namespace: "work",
+		includeMetadata: true,
+	});
+	expect(exact.results[0]).toMatchObject({
+		callable: "work.list_work_attempt_cli_rows",
+		native: { endpoint: "workItems/listAttemptCliProjection" },
+	});
+});
+
 it("keeps the mounted platform tool when a gateway also stores its own copy", () => {
 	const row = (toolId: string, endpoint: string, mounted = false) =>
 		tool({

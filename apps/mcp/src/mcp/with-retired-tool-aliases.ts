@@ -24,7 +24,31 @@ const ALIASES_BY_ENDPOINT = Map.groupBy(
  * Tedi aggregate rows never carried the old names, and a registry that still
  * holds the old row (before the API sync renames it) gets no alias.
  */
-export function withRetiredToolAliases(tools: AppTool[]): AppTool[] {
+/**
+ * The released CLI describes and calls these rows by name and checks their
+ * endpoint, so the rows stay. They leave listings as hidden aliases of the
+ * canonical listing tool.
+ */
+const CLI_PROJECTION_LISTING_TWINS: Record<string, string> = {
+	list_work_attempt_cli_rows: "list_work_item_attempts",
+	list_work_event_cli_rows: "list_work_item_events",
+	list_work_evidence_cli_rows: "list_work_evidence",
+};
+
+function hideCliProjectionRow(tool: AppTool): AppTool {
+	for (const [name, twin] of Object.entries(CLI_PROJECTION_LISTING_TWINS)) {
+		if (tool.toolId !== name && !tool.toolId.endsWith(`__${name}`)) continue;
+		const prefix = tool.toolId.slice(0, -name.length);
+		return {
+			...tool,
+			config: { ...tool.config, [RETIRED_ALIAS_OF]: `${prefix}${twin}` },
+		};
+	}
+	return tool;
+}
+
+export function withRetiredToolAliases(input: AppTool[]): AppTool[] {
+	const tools = input.map(hideCliProjectionRow);
 	const ids = new Set(tools.map((tool) => tool.toolId));
 	const aliases: AppTool[] = [];
 	for (const tool of tools) {
