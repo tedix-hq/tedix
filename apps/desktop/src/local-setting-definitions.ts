@@ -73,6 +73,21 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 		],
 	});
 	const localSettings: Setting[] = [
+		...(computer === "Mac"
+			? [
+					{
+						section: "this-mac" as const,
+						title: "Sign-ins from another browser",
+						note: "Open sites signed in, in Default browser tabs.",
+						searchTerms: "Chrome Safari Firefox cookies import",
+						control: [
+							button("Bring sign-ins…", "plain", () =>
+								tedixShell.openSignInImport(),
+							),
+						],
+					},
+				]
+			: []),
 		{
 			section: "this-mac",
 			title: "Folder",

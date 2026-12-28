@@ -4,6 +4,12 @@ This repository includes the third-party code listed below. Add an entry when
 you copy or patch third-party code; every dependency patch must be named here
 as "a patch to <package> <version>" (`bun run oss:check` enforces it).
 
+## browser-sign-in-import
+
+The Desktop app's code that finds other browsers' profiles and reads their cookie files is adapted from a multi-agent app's browser import, under the MIT License; its copyright line is in the license text.
+
+License: MIT (`LICENSES/third-party/browser-import-MIT.txt`)
+
 ## cloudflare-agents-facet-lifecycle-alarm-transport
 
 Includes a patch to agents 0.38.1 that preserves admission checks and exposes disposal on renewing Workflow stubs, Copyright (c) 2025 Cloudflare, Inc., under the MIT License.

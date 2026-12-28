@@ -33,6 +33,7 @@ const proc = Bun.spawnSync(
 		"src/main.ts",
 		"src/preload.ts",
 		"src/browser-passkeys-preload.ts",
+		"src/sign-in-preload.ts",
 		"--outdir",
 		"out",
 		"--target",

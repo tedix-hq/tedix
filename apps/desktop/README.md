@@ -18,6 +18,14 @@ container under X11; under Wayland the app starts again with
 `--ozone-platform=x11`, because Wayland lets no app place its windows. A tab
 that is not on screen gives no picture there and takes no key presses.
 
+## Sign-ins from another browser
+
+On a Mac, a person can bring the sign-ins of chosen sites from Chrome, Safari,
+Firefox or another browser into Default browser tabs: from Settings → This Mac,
+an empty Default tab, or the tab's menu. Only cookies are copied, never saved
+passwords, and they stay on the Mac. Only the app's own window can start it, so
+tedis and web pages cannot. **Remove imported sign-ins** undoes it.
+
 ## Develop on a Mac
 
 From the repository root, run `bun install --frozen-lockfile` once.

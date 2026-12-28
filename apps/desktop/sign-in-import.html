@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+		/>
+		<title>Bring your sign-ins</title>
+		<link rel="stylesheet" href="out/ui.css" />
+		<style>
+			body {
+				display: flex;
+				flex-direction: column;
+				overflow: hidden;
+			}
+			main {
+				flex: 1;
+				overflow-y: auto;
+				padding: 20px 24px;
+				display: grid;
+				align-content: start;
+				gap: 12px;
+			}
+			h1 {
+				margin: 0;
+				font-size: 17px;
+			}
+			h2 {
+				margin: 8px 0 0;
+				font-size: 12px;
+				font-weight: 550;
+				color: var(--muted-foreground);
+			}
+			p {
+				margin: 0;
+			}
+			.rows {
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				background: var(--card);
+			}
+			.rows > * {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				padding: 9px 14px;
+			}
+			.rows > * + * {
+				border-top: 1px solid var(--border);
+			}
+			.rows span {
+				flex: 1;
+				min-width: 0;
+				overflow-wrap: anywhere;
+			}
+			select,
+			input[type="search"] {
+				font: inherit;
+				font-size: 13px;
+				height: 30px;
+				border-radius: 7px;
+				border: 1px solid var(--border);
+				background: var(--card);
+				color: var(--foreground);
+				padding: 0 8px;
+			}
+			footer {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 8px;
+				padding: 12px 24px 16px;
+				border-top: 1px solid var(--border);
+			}
+			footer p {
+				width: 100%;
+			}
+		</style>
+	</head>
+	<body>
+		<main id="main"></main>
+		<footer id="footer"></footer>
+		<script src="out/sign-in-page.js"></script>
+	</body>
+</html>

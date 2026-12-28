@@ -35,6 +35,13 @@ import { pageIcon } from "./browser-icon";
 import { encodeBrowserPicture } from "./browser-native";
 import { renderBrowserStart } from "./browser-start";
 import { bookmarks, type RecentAddresses } from "./browser-recents";
+import {
+	canImportSignIns,
+	DEFAULT_TAB_PARTITION,
+	openSignInWindow,
+	signInLabel,
+	signIns,
+} from "./sign-in-window";
 import { tabRecorder } from "./browser-recording";
 import { siteAccessOf } from "./browser-site-access";
 import { siteButton, siteRequests, siteRow } from "./browser-site-requests";
@@ -70,7 +77,7 @@ export type BrowserProfile = {
 };
 export const defaultProfile: BrowserProfile = {
 	name: "Default",
-	partition: "persist:tedix-person-browser",
+	partition: DEFAULT_TAB_PARTITION,
 };
 /** How a tab starts that a page opened. */
 export type OpenedTab = {
@@ -151,6 +158,7 @@ ${siteRow}
 <h1>New tab</h1>
 <p>Enter a web address above and press Enter.</p>
 ${name === "Private" ? "<p>This private tab forgets everything when you close it.</p>" : ""}
+${name === "Default" && canImportSignIns ? `<a class="action" href="${controls}/sign-ins">${signInLabel()}</a>` : ""}
 ${name === "Default" ? '<ul class="recents" id="bookmarks" hidden></ul>' : ""}
 <ul class="recents" id="recents" hidden></ul>
 </div>
@@ -987,6 +995,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			if (answer.response !== 1 || surface.closed) return;
 			siteAccessOf(page.session).forgetAll();
 			await page.session.clearStorageData({ storages: ["cookies"] });
+			if (!privateTab) signIns().forget();
 		} else {
 			await page.session.clearCache();
 			emulation.dropMemoryCache();
@@ -1182,6 +1191,25 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 						},
 					]
 				: []),
+			...(privateTab || !canImportSignIns
+				? []
+				: [
+						{
+							label: signInLabel(),
+							click: () => openSignInWindow(parent),
+						},
+						{
+							label: "Remove imported sign-ins",
+							visible: signIns().imported().length > 0,
+							click: () =>
+								void signIns()
+									.remove()
+									.then(() => showStatus("Imported sign-ins removed."))
+									.catch(() =>
+										showStatus("Could not remove the imported sign-ins."),
+									),
+						},
+					]),
 			{ label: "Clear cookies", click: () => clearProfile("cookies") },
 			{ label: "Clear cache", click: () => clearProfile("cache") },
 		]).popup({ window: surface.host() });
@@ -1329,6 +1357,9 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				break;
 			case "/end-pick":
 				ask.stop();
+				break;
+			case "/sign-ins":
+				if (!privateTab) openSignInWindow(parent);
 				break;
 			case "/menu":
 				showMenu();

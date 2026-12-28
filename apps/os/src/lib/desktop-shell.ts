@@ -352,6 +352,11 @@ export interface DesktopShellApi {
 	/** Missing from apps that cannot pause machine tools yet. */
 	pauseMachineTools?(paused: boolean): Promise<void>;
 	browserPermissions?(removeId?: string): Promise<SavedBrowserSite[]>;
+	/**
+	 * Opens the app's own window for bringing sign-ins from another browser.
+	 * The page learns nothing of it. Missing from apps without it.
+	 */
+	openSignInImport?(): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;

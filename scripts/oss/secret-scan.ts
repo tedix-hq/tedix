@@ -193,6 +193,8 @@ function hasProductReference(line: string, path?: string): boolean {
 const PRODUCT_REFERENCE_RULE: ContentRule = {
 	rule: "external-product-reference",
 	pattern: PRODUCT_NAME,
+	// A third-party licence must ship unchanged, with its holder's name.
+	exemptPath: /^LICENSES\//,
 };
 
 const GENERIC_CONTENT_RULES: ReadonlyArray<ContentRule> = [

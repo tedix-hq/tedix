@@ -17,6 +17,7 @@ import type { createDesktopWindows } from "./desktop-windows";
 import { desktopAppPath } from "./harness-target";
 import { openLocalTedix, pickLocalFolder } from "./local-mode";
 import { scanLocalModels } from "./local-model-scan";
+import { openSignInWindow } from "./sign-in-window";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { answerNotifications } from "./mac-notifications";
@@ -283,6 +284,18 @@ export function registerDesktopIpc({
 		fromLocalPage(event);
 		app.setLoginItemSettings({ openAtLogin: on === true });
 		return publish();
+	});
+	// Opens the app's own window and answers nothing: the person picks and
+	// starts there. Only a real click counts, as this also serves Tedix OS.
+	ipcMain.handle("sign-ins-open", async (event) => {
+		const window = fromLocalPage(event);
+		if (
+			event.senderFrame === event.sender.mainFrame &&
+			(await event.sender.executeJavaScriptInIsolatedWorld(102, [
+				{ code: "navigator.userActivation.isActive" },
+			]))
+		)
+			openSignInWindow(window);
 	});
 	ipcMain.handle("browser-permissions", async (event, id: unknown) => {
 		fromLocalPage(event);

@@ -360,6 +360,27 @@ export function ThisMacBody({
 				))}
 			</PanelGroup>
 
+			{computer === "Mac" && api.openSignInImport ? (
+				<PanelGroup title="Browser sign-ins">
+					<SettingsRow
+						description="Open sites you use in Chrome, Safari or another browser signed in, in Default tabs. You choose the sites in the app."
+						title="Sign-ins from another browser"
+					>
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() =>
+								reportSettingFailure(
+									api.openSignInImport?.(),
+									"Could not open the sign-in window",
+								)
+							}
+						>
+							Bring sign-ins…
+						</Button>
+					</SettingsRow>
+				</PanelGroup>
+			) : null}
 			<BrowserPermissions api={api} />
 			<PanelGroup title="Updates and setup">
 				<PanelItem

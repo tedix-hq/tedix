@@ -135,6 +135,8 @@ export interface PanelApi {
 	browserPermissions(
 		removeId?: string,
 	): Promise<{ id: string; name: string; origin: string; covers: "actions" }[]>;
+	/** Opens the app's sign-in window; reports nothing of what happens there. */
+	openSignInImport(): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	/** Restarts one runner; the others and their tasks keep running. */
 	restartRunner(index: number): Promise<void>;
