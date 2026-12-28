@@ -62,7 +62,7 @@ export async function readWorkspaceAppSkill(
 			id: run.id,
 			skillId: run.skillId,
 			status: run.status,
-			executionEpoch: run.executionEpoch ?? 0,
+			executionEpoch: run.executionEpoch,
 			startedAt: run.startedAt,
 			completedAt: run.completedAt,
 			result: run.result ?? null,

@@ -104,7 +104,7 @@ export function publicSkillRun(
 		// reconciler stamp without paging the whole history.
 		runtimeEnvironment: run.runtimeEnvironment,
 		lastReconciledAt: run.lastReconciledAt ?? null,
-		executionEpoch: run.executionEpoch ?? 0,
+		executionEpoch: run.executionEpoch,
 		restartRequestedAt: run.restartRequestedAt ?? null,
 		workflowRetiredAt: run.workflowRetiredAt ?? null,
 		status: run.status,
