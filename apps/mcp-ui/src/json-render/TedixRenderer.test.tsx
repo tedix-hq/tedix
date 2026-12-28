@@ -239,6 +239,40 @@ it.each([
 	expect(host.displayMode).toHaveBeenCalledExactlyOnceWith("fullscreen");
 });
 
+it("shows a failed direct comparison without its raw error and clears it on retry", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	let rejectStale!: (error: Error) => void;
+	host.followUp
+		.mockRejectedValueOnce(new Error("raw host detail"))
+		.mockReturnValueOnce(
+			new Promise((_, fail) => {
+				rejectStale = fail;
+			}),
+		)
+		.mockResolvedValueOnce(undefined);
+	const item = { id: "one", title: "One", url: "https://example.com" };
+	const alert = () => node.querySelector('[role="alert"]');
+	const compare = () =>
+		act(async () => host.comparison.onRequestAIComparison([item]));
+	await render({ type: "ComparisonLayout", props: { results: [item] } });
+	await act(async () =>
+		host.comparison.onWidgetStateChange({ selectedIds: ["one"] }),
+	);
+
+	await compare();
+	expect(alert()?.textContent).toContain("Comparison request failed");
+	expect(node.textContent).not.toContain("raw host detail");
+	expect(host.comparison.widgetState).toEqual({ selectedIds: ["one"] });
+	expect(host.followUp).toHaveBeenCalledTimes(1);
+
+	await compare();
+	await compare();
+	expect(host.followUp).toHaveBeenCalledTimes(3);
+	expect(alert()).toBeNull();
+	await act(async () => rejectStale(new Error("late failure")));
+	expect(alert()).toBeNull();
+});
+
 it("renders complete Code Mode widget data rather than its model envelope", async () => {
 	const draft = "Complete draft that survives model truncation";
 	host.toolInfo = {

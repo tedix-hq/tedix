@@ -1,6 +1,7 @@
 import type { EventHandle } from "@json-render/react";
 import { useBoundProp, useStateValue, useStateStore } from "@json-render/react";
 import type { LayoutItemOfferSchemaType as LayoutItemOffer } from "@tedix/api-contract/schemas/layout";
+import { Alert } from "@tedix/widget-ui/alert";
 import {
 	Dialog,
 	DialogContent,
@@ -104,6 +105,8 @@ export function ComparisonLayoutComponent({
 	const modal = useWidgetModal();
 
 	const [detailItem, setDetailItem] = useState<LayoutItem | null>(null);
+	const [comparisonFailed, setComparisonFailed] = useState(false);
+	const latestComparisonRequest = useRef(0);
 
 	// Check which events are bound in the spec (enables fallback behavior)
 	const externalRedirectEvent = on?.("externalRedirect");
@@ -161,9 +164,15 @@ export function ComparisonLayoutComponent({
 				emit("requestComparison");
 				return;
 			}
-			void sendFollowUp(prompt).catch((error) =>
-				console.error("Widget follow-up failed:", error),
-			);
+			// Only the newest request may report, so a late failure cannot
+			// contradict a retry that already succeeded.
+			const request = ++latestComparisonRequest.current;
+			setComparisonFailed(false);
+			void sendFollowUp(prompt).catch((error) => {
+				console.error("Widget follow-up failed:", error);
+				if (request === latestComparisonRequest.current)
+					setComparisonFailed(true);
+			});
 		},
 		[
 			requestComparisonEvent?.bound,
@@ -262,6 +271,16 @@ export function ComparisonLayoutComponent({
 				onExternalRedirect={handleExternalRedirect}
 				onRequestAIComparison={handleRequestAIComparison}
 			/>
+			{comparisonFailed && (
+				<div className="sticky bottom-0 z-10 bg-background pt-4">
+					<Alert
+						color="danger"
+						title="Comparison request failed"
+						description="Your selections are still here. You can ask again."
+						onDismiss={() => setComparisonFailed(false)}
+					/>
+				</div>
+			)}
 
 			<Dialog
 				open={!!detailItem}
