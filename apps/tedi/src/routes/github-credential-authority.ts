@@ -8,7 +8,6 @@ import { Hono } from "hono";
 import { coreStoreReady } from "../core-store";
 import type { AppEnv } from "../types";
 import { isRunnerOnlyRepository } from "@tedix/api-contract/utils/cloud-push";
-import { organizationAllowsCloudDirectPush } from "../workstation/direct-push";
 
 const LIVE_LEASE_STATUSES = new Set([
 	"requested",
@@ -197,16 +196,15 @@ githubCredentialAuthority.post(
 		if (controls.disabledRepositoryIds?.includes(repositoryId))
 			return c.json({ authorized: false, reason: "repository_disabled" }, 403);
 
-		// A repository only a runner may publish to: the cloud computer's own
-		// refusal is a script inside the container, so the push is decided here.
+		// A repository only a runner may publish to. Everything inside the cloud
+		// computer, its refusal script included, is the tedi's to change or
+		// skip, and nothing here can see which commits a push carries. So write
+		// access is never issued for it: the saved commit goes to a runner,
+		// which checks the exact commits on a machine the tedi cannot reach.
 		if (
 			input.intent !== "fetch" &&
 			input.intent !== "probe" &&
-			isRunnerOnlyRepository(repository) &&
-			!(await organizationAllowsCloudDirectPush(db, organization, {
-				name: repository,
-				id: repositoryId,
-			}))
+			isRunnerOnlyRepository(repository)
 		)
 			return c.json({ authorized: false, reason: "runner_required" }, 403);
 

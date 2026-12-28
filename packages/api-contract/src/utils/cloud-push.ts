@@ -11,40 +11,14 @@ export const RUNNER_ONLY_REPOSITORY = "tedix-hq/tedix";
 /** Extended regular expression over a Git remote URL, for Bash and JavaScript. */
 export const RUNNER_ONLY_REMOTE_PATTERN = `(^|[/:])${RUNNER_ONLY_REPOSITORY}(\\.git)?/?$`;
 
-export const CLOUD_PUSH_REASON = `The cloud computer cannot push to ${RUNNER_ONLY_REPOSITORY} because publishing requires a verified runner with an active Work Attempt.`;
-
-export function runnerHandoffStep(workItemId = "<work-item-id>"): string {
-	return `Hand the coding Work Item to a Mac runner using \`tedix -w connect work handoff ${workItemId} --host codex --launch\`.`;
-}
-
-/** Asking for a person before this class keeps publishing with a runner. */
-export const CLOUD_DIRECT_PUSH_CLASS = "delegation:cloud-direct-push";
-
 export function isRunnerOnlyRepository(repository: string): boolean {
 	return new RegExp(RUNNER_ONLY_REMOTE_PATTERN, "i").test(repository.trim());
 }
 
-/**
- * Whether a tedi's cloud computer may push to a runner-only repository itself.
- * Both records are the organization's own: the operator lists the repository,
- * and the active policy pack lets tedis work without a person's decision.
- */
-export function cloudDirectPushAllowed(input: {
-	directPushRepositoryIds: readonly number[] | undefined;
-	repositoryId: number | null | undefined;
-	autonomy:
-		| { maxRisk: "medium" | "high"; askForClasses?: readonly string[] }
-		| null
-		| undefined;
-}): boolean {
-	return (
-		typeof input.repositoryId === "number" &&
-		input.directPushRepositoryIds?.includes(input.repositoryId) === true &&
-		input.autonomy?.maxRisk === "high" &&
-		!input.autonomy.askForClasses?.some(
-			(name) => name === "*" || name === CLOUD_DIRECT_PUSH_CLASS,
-		)
-	);
+export const CLOUD_PUSH_REASON = `The cloud computer cannot push to ${RUNNER_ONLY_REPOSITORY} because publishing requires a verified runner with an active Work Attempt.`;
+
+export function runnerHandoffStep(workItemId = "<work-item-id>"): string {
+	return `Hand the coding Work Item to a Mac runner using \`tedix -w connect work handoff ${workItemId} --host codex --launch\`.`;
 }
 
 export const CLOUD_PUSH_REFUSAL = `${CLOUD_PUSH_REASON} ${runnerHandoffStep()}`;

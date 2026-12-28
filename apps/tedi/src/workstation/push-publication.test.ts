@@ -484,58 +484,6 @@ describe("a repository only a runner may publish to", () => {
 		expect(pushed.proof.status, pushed.stdout + pushed.stderr).toBe("pushed");
 		expect(refusedPushCommits(pushed.stdout)).toEqual([]);
 	});
-	describe("when the organization lets this computer push", () => {
-		function directFixture() {
-			const f = runnerOnlyFixture();
-			mkdirSync(join(f.repo, "scripts/ci"), { recursive: true });
-			// Untracked stand-in for the repository's gates.
-			writeFileSync(
-				join(f.repo, "scripts/ci/preflight-gates.mjs"),
-				'import { existsSync } from "node:fs";\nprocess.exit(existsSync("gate-fails") ? 1 : 0);\n',
-			);
-			const commit = (file: string, workItem = "work-1") => {
-				writeFileSync(join(f.repo, file), "changed\n");
-				f.git("add", file);
-				f.git("commit", "-m", `${file}\n\nWork-Item: ${workItem}`);
-				return f.git("rev-parse", "HEAD");
-			};
-			const push = () =>
-				f.run("git push origin HEAD:main", {
-					workItemId: "work-1",
-					directPush: true,
-				});
-			return { ...f, commit, push };
-		}
-
-		it("pushes commits of its own Work Item once the gates pass", async () => {
-			const f = directFixture();
-			const sha = f.commit("docs.md");
-			const result = await f.push();
-			expect(result.status, result.stderr).toBe(0);
-			expect(f.git("ls-remote", "origin", "refs/heads/main")).toContain(sha);
-			expect(result.proof.status).toBe("pushed");
-			expect(refusedPushCommits(result.stdout)).toEqual([]);
-		});
-
-		it.each([
-			["a failing gate", "gate-fails", "work-1"],
-			["another Work Item's commit", "docs.md", "work-2"],
-			["a protected path", "package.json", "work-1"],
-			["a changed gate script", "scripts/dev/tool.ts", "work-1"],
-		])("hands %s to a runner instead", async (_label, file, workItem) => {
-			const f = directFixture();
-			const before = f.git("ls-remote", "origin");
-			if (file.includes("/"))
-				mkdirSync(join(f.repo, "scripts/dev"), { recursive: true });
-			const sha = f.commit(file, workItem);
-			const result = await f.push();
-			// Git reports a pre-push refusal as its own failure.
-			expect(result.status).not.toBe(0);
-			expect(result.stdout).toContain("TEDIX_PUSH_GUARD=runner_required");
-			expect(f.git("ls-remote", "origin")).toBe(before);
-			expect(refusedPushCommits(result.stdout)).toMatchObject([{ sha }]);
-		});
-	});
 });
 describe("receipt parsing", () => {
 	it("rejects retired or incomplete markers", () => {

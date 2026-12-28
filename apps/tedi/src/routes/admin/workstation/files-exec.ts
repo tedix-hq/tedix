@@ -6,10 +6,6 @@ import {
 	workstationCommandWithPushPublication,
 } from "../../../workstation/push-publication";
 import type { Context } from "hono";
-import { coreDb } from "@tedix/db/core-store/scope";
-import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { coreStoreReady } from "../../../core-store";
-import { organizationAllowsCloudDirectPush } from "../../../workstation/direct-push";
 import type { AppEnv, TediConfig } from "../../../types";
 import {
 	WorkstationDispatchUnknownError,
@@ -105,49 +101,6 @@ async function withWorkstationSessionQueue<T>(
 }
 
 const WORKSTATION_BRANCH_PUSH_TIMEOUT_MS = 90_000;
-/** A push this computer makes itself runs the repository's gates first. */
-const WORKSTATION_CHECKED_PUSH_TIMEOUT_MS = 600_000;
-
-/**
- * Whether the lease's organization lets this computer push to the tedi's
- * runner-only repository itself. Read from stored records for each push
- * command; anything missing answers no, and a runner publishes.
- */
-async function cloudDirectPushForLease(
-	c: Context<AppEnv>,
-	bundle:
-		| {
-				workstationLease: {
-					organizationId: string | null;
-					workItemId: string | null;
-				};
-		  }
-		| null
-		| undefined,
-): Promise<boolean> {
-	const repoConfig = c.get("tediConfig").repoConfig;
-	const lease = bundle?.workstationLease;
-	if (
-		!lease?.workItemId ||
-		!lease.organizationId ||
-		!repoConfig?.repoUrl ||
-		!coreStoreReady(c.env)
-	)
-		return false;
-	try {
-		const db = coreDb(c.env);
-		const organization = await getOrganizationById(db, lease.organizationId);
-		return (
-			!!organization &&
-			(await organizationAllowsCloudDirectPush(db, organization, {
-				name: repoConfig.repoUrl.replace(/\.git$/, ""),
-				id: repoConfig.githubRepositoryId,
-			}))
-		);
-	} catch {
-		return false;
-	}
-}
 
 /** Parse an execution-boundary policy refusal from retained output. */
 export function pushGuardViolation(stdout: string | undefined): string | null {
@@ -313,13 +266,12 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 	}
 	await applyRequestScopedWorkstationEgressContext(c, body, session);
 	let cwd = parseCwd(body.cwd, state.repoSync);
-	const directPush =
-		hasGitPush && (await cloudDirectPushForLease(c, session.leaseBundle));
-	const pushTimeoutMs = directPush
-		? WORKSTATION_CHECKED_PUSH_TIMEOUT_MS
-		: WORKSTATION_BRANCH_PUSH_TIMEOUT_MS;
 	const timeout = hasGitPush
-		? clampTimeout(body.timeoutMs, pushTimeoutMs, pushTimeoutMs)
+		? clampTimeout(
+				body.timeoutMs,
+				WORKSTATION_BRANCH_PUSH_TIMEOUT_MS,
+				WORKSTATION_BRANCH_PUSH_TIMEOUT_MS,
+			)
 		: clampTimeout(body.timeoutMs, 120_000, 600_000);
 	const pushSafetyBypassReason =
 		typeof body.pushSafetyBypassReason === "string" &&
@@ -337,7 +289,6 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 		bypassReason: pushSafetyBypassReason,
 		protectedPathExemptRemote,
 		workItemId: session.leaseBundle?.workstationLease.workItemId,
-		directPush,
 	});
 	const executionCommand = operationLock
 		? workstationOperationLockedInvocation(

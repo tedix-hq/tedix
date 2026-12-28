@@ -61,57 +61,6 @@ export interface PushPublicationProof {
 	error?: string;
 }
 
-/**
- * The repository's own pre-push gates, run here for a push the organization
- * lets this computer make itself. Any miss returns non-zero and the caller
- * falls back to the runner hand-off: a ref other than main, a history that
- * does not extend the remote, a protected or gate-script path, a commit not
- * tied to this lease's Work Item, uncommitted changes, or a failing gate. The
- * Work Attempt itself is checked where the credential is issued, outside the
- * container.
- */
-function directPushChecks(workItemId: string): string {
-	return `direct_push_reason=unknown
-direct_push_checks() {
-  local git="$TEDIX_REAL_GIT" root ranges=() profile gate_args=()
-  root="$("$git" rev-parse --show-toplevel)" || { direct_push_reason=no_checkout; return 1; }
-  [ -z "$("$git" status --porcelain --untracked-files=no)" ] || { direct_push_reason=uncommitted_changes; return 1; }
-  while read -r local_ref local_sha remote_ref remote_sha; do
-    [ "$remote_ref" = refs/heads/main ] || { direct_push_reason=not_main; return 1; }
-    case "$local_sha" in ''|0000000000000000000000000000000000000000) direct_push_reason=deletion; return 1 ;; esac
-    case "$remote_sha" in ''|0000000000000000000000000000000000000000) direct_push_reason=unknown_base; return 1 ;; esac
-    [ "$("$git" rev-parse --verify HEAD)" = "$local_sha" ] || { direct_push_reason=not_checked_out; return 1; }
-    "$git" merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null || { direct_push_reason=main_moved; return 1; }
-    "$git" diff --name-only -z --no-renames "$remote_sha" "$local_sha" > "$input.direct" || { direct_push_reason=unreadable_diff; return 1; }
-    protected_pattern=${quote(`${protectedPattern}|^scripts/`)}
-    while IFS= read -r -d '' changed_path; do
-      if [[ "$changed_path" =~ $protected_pattern ]]; then direct_push_reason=protected_path; return 1; fi
-    done < "$input.direct"
-    commits="$("$git" rev-list "$remote_sha..$local_sha")" || { direct_push_reason=unreadable_history; return 1; }
-    [ -n "$commits" ] || { direct_push_reason=nothing_to_push; return 1; }
-    for sha in $commits; do
-      trailers="$("$git" show -s --format=%B "$sha" | "$git" interpret-trailers --parse)" || { direct_push_reason=unreadable_commit; return 1; }
-      [ "$(printf '%s\\n' "$trailers" | grep -ci '^Work-Item:')" = 1 ] || { direct_push_reason=work_item_trailer; return 1; }
-      [ "$(printf '%s\\n' "$trailers" | grep -i '^Work-Item:' | sed 's/^[^:]*:[[:space:]]*//;s/[[:space:]]*$//')" = ${quote(workItemId)} ] || { direct_push_reason=other_work_item; return 1; }
-    done
-    ranges+=(--base "$remote_sha" --head "$local_sha")
-  done < "$input"
-  [ "\${#ranges[@]}" -gt 0 ] || { direct_push_reason=nothing_to_push; return 1; }
-  command -v bun >/dev/null 2>&1 && [ -f "$root/scripts/ci/preflight-gates.mjs" ] || { direct_push_reason=checks_unavailable; return 1; }
-  profile="$("$git" config --get tedix.pushGateProfile || true)"
-  if [ -z "$profile" ] || [ "$profile" = fast ]; then gate_args+=(--local-fast); fi
-  # The gates start Git themselves: drop this hook's Git location and its
-  # temporary hook directory, as the repository's own pre-push hook does.
-  (
-    cd "$root" || exit 1
-    unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES GIT_COMMON_DIR GIT_DIR GIT_INDEX_FILE GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_WORK_TREE
-    unset "GIT_CONFIG_KEY_$TEDIX_PUSH_CONFIG_INDEX" "GIT_CONFIG_VALUE_$TEDIX_PUSH_CONFIG_INDEX"
-    if [ "$TEDIX_PUSH_CONFIG_WAS_SET" = true ]; then export GIT_CONFIG_COUNT="$TEDIX_PUSH_CONFIG_INDEX"; else unset GIT_CONFIG_COUNT; fi
-    bun "$root/scripts/ci/preflight-gates.mjs" \${gate_args[@]+"\${gate_args[@]}"} --remote-url "$1" "\${ranges[@]}" >&2
-  ) || { direct_push_reason=checks_failed; return 1; }
-}`;
-}
-
 /** Git owns the exact source/destination tuples. This hook observes those tuples
  * and chains the repository hook with byte-identical stdin. It is installed for
  * one process through Git environment configuration, never repository config. */
@@ -119,7 +68,6 @@ function observerHook(
 	directory: string,
 	bypass: boolean,
 	protectedPathExemptRemote: string | null,
-	directPushWorkItemId: string | null,
 ): string {
 	return `#!/usr/bin/env bash
 set -u
@@ -127,20 +75,12 @@ records="$TEDIX_PUSH_RECORDS"
 input="$(mktemp "$records/input.XXXXXX")" || exit 76
 cat > "$input" || exit 76
 printf '%s\\n' "$2" > "$input.remote"
-${directPushWorkItemId ? directPushChecks(directPushWorkItemId) : ""}
 if [ "\${TEDIX_PUSH_DRY_RUN:-false}" = false ]; then
   pushed=()
   while read -r local_ref local_sha remote_ref remote_sha; do
     case "$local_sha" in ''|0000000000000000000000000000000000000000) continue ;; esac
     pushed+=("$local_sha")
   done < "$input"
-  if [ "${directPushWorkItemId ? "true" : "false"}" = true ] && ${quote(`${directory}/runner-only`)} match "$TEDIX_REAL_GIT" "$2"; then
-    if direct_push_checks "$2"; then
-      printf 'The checks passed. Pushing from this computer.\\n' >&2
-      exit 0
-    fi
-    printf 'This computer cannot push these commits itself (%s). A runner publishes them instead.\\n' "$direct_push_reason" >&2
-  fi
   ${quote(`${directory}/runner-only`)} hook "$TEDIX_REAL_GIT" "$2" \${pushed[@]+"\${pushed[@]}"} || exit 64
 fi
 if [ "${bypass ? "true" : "false"}" != true ] && [ "$2" != ${quote(protectedPathExemptRemote ?? "")} ]; then
@@ -185,7 +125,6 @@ fi
 function runnerOnlyScript(
 	directory: string,
 	workItemId: string | null | undefined,
-	directPush: boolean,
 ): string {
 	return `#!/usr/bin/env bash
 pattern=${quote(RUNNER_ONLY_REMOTE_PATTERN)}
@@ -219,9 +158,6 @@ refuse() {
 globals=()
 run_git() { "$git_bin" "\${globals[@]}" "$@"; }
 mode="$1"; git_bin="$2"; shift 2
-if [ "$mode" = match ]; then runner_only "$1"; exit $?; fi
-# The pre-push hook decides a push this computer may make itself.
-if [ "$mode" = check ] && [ "${directPush ? "true" : "false"}" = true ]; then exit 0; fi
 if [ "$mode" = hook ]; then
   runner_only "$1" || exit 0
   refuse "$@"
@@ -437,12 +373,6 @@ export async function workstationCommandWithPushPublication(
 		protectedPathExemptRemote?: string | null;
 		/** Named in the runner handoff a refused push prints. */
 		workItemId?: string | null;
-		/**
-		 * The organization lets this computer push checked commits to a
-		 * runner-only repository. Decided by the caller from stored records,
-		 * never by the command. Needs `workItemId`.
-		 */
-		directPush?: boolean;
 	} = {},
 ): Promise<string> {
 	const directory = `/tmp/tedix-publication-${crypto.randomUUID()}`;
@@ -450,8 +380,6 @@ export async function workstationCommandWithPushPublication(
 	const gitWrapper = `${directory}/git`;
 	const allowPush = options.allowPush ?? commandMayPush(command);
 	const bypass = options.bypassReason?.trim();
-	const directPushWorkItemId =
-		options.directPush && options.workItemId ? options.workItemId : null;
 	return [
 		"export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=Never GIT_ASKPASS=/bin/false GH_PROMPT_DISABLED=1 GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30",
 		`mkdir -m 700 ${quote(directory)} || exit 76`,
@@ -459,8 +387,8 @@ export async function workstationCommandWithPushPublication(
 		// Encoding prevents quoting growth through the existing nested job/session shells.
 		`printf %s ${quote(btoa(observerScript(directory)))} | base64 -d > ${quote(observer)} || exit 76`,
 		`printf %s ${quote(btoa(gitWrapperScript(directory, allowPush)))} | base64 -d > ${quote(gitWrapper)} || exit 76`,
-		`printf %s ${quote(btoa(observerHook(directory, Boolean(bypass), options.protectedPathExemptRemote ?? null, directPushWorkItemId)))} | base64 -d > ${quote(`${directory}/pre-push`)} || exit 76`,
-		`printf %s ${quote(btoa(runnerOnlyScript(directory, options.workItemId, directPushWorkItemId !== null)))} | base64 -d > ${quote(`${directory}/runner-only`)} || exit 76`,
+		`printf %s ${quote(btoa(observerHook(directory, Boolean(bypass), options.protectedPathExemptRemote ?? null)))} | base64 -d > ${quote(`${directory}/pre-push`)} || exit 76`,
+		`printf %s ${quote(btoa(runnerOnlyScript(directory, options.workItemId)))} | base64 -d > ${quote(`${directory}/runner-only`)} || exit 76`,
 		`chmod 700 ${quote(`${directory}/runner-only`)} ${quote(observer)} ${quote(gitWrapper)} ${quote(`${directory}/pre-push`)} || exit 76`,
 		`touch ${quote(`${directory}/observations`)}`,
 		`export TEDIX_REAL_GIT="$(command -v git)" PATH=${quote(directory)}:"$PATH"`,
