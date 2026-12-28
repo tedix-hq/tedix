@@ -318,6 +318,31 @@ describe("Docs native build outcomes", () => {
 		expect(cleanup).toBeGreaterThan(clone);
 		expect(render?.[0]).toEqual(["bun", "run", "build"]);
 	});
+	it("compares an internal site's own folder and skips the public content check", async () => {
+		const f = setup({ timedOut: true });
+		const site: DocsSite = {
+			...f.site,
+			contentRoot: "docs",
+			accessMode: "organization",
+		};
+		const release = {
+			operation: "release" as const,
+			siteId: site.id,
+			sourceRevision: "b".repeat(40),
+			previousRevision: "a".repeat(40),
+			previousBuildId: "build-previous",
+			previousReleaseId: "release-previous",
+		};
+		await expect(
+			checkoutAndBuild(f.env, site, "build", release),
+		).rejects.toThrow("Documentation build failed");
+		const script = (f.exec.mock.calls[0]?.[0] as string[])[2] ?? "";
+		expect(script).toContain(
+			`git rev-parse '${release.previousRevision}:docs'`,
+		);
+		expect(script).toContain(`git rev-parse '${release.sourceRevision}:docs'`);
+		expect(script).not.toContain("docs:public:check");
+	});
 	it("rejects truncated revision output instead of parsing a partial result", async () => {
 		const f = setup({}, true);
 		await expect(checkoutAndBuild(f.env, f.site, "build")).rejects.toThrow(

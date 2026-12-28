@@ -34,6 +34,8 @@ export interface DocsReleaseGuard {
 	previousReleaseId: string;
 	canonicalUrl: string;
 	repositoryUrl: string;
+	contentRoot: string;
+	accessMode: DocsSite["accessMode"];
 }
 
 export interface ActivateDocsBuildParams {
@@ -120,12 +122,12 @@ export async function activateDocsBuild(
 				eq(docsSites.activeReleaseId, guard.previousReleaseId),
 				eq(docsSites.canonicalUrl, guard.canonicalUrl),
 				eq(docsSites.status, "active"),
-				eq(docsSites.accessMode, "public"),
+				eq(docsSites.accessMode, guard.accessMode),
 				eq(docsSites.sourceProvider, "github"),
 				eq(docsSites.sourceAuthMode, "public"),
 				eq(docsSites.repositoryUrl, guard.repositoryUrl),
 				eq(docsSites.branch, "main"),
-				eq(docsSites.contentRoot, "docs/public"),
+				eq(docsSites.contentRoot, guard.contentRoot),
 				sql`(${db
 					.select({
 						id: sql`case when ${docsReleases.action} = 'publish' then ${docsReleases.id} end`,

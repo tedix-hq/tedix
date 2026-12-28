@@ -229,10 +229,10 @@ export GIT_CONFIG_VALUE_0="Authorization: $(cat ${shellQuote(tokenFile)})"`
 		? `cd ${shellQuote(sourceDir)}
 git merge-base --is-ancestor ${shellQuote(release.sourceRevision)} refs/remotes/origin/main
 git merge-base --is-ancestor ${shellQuote(release.previousRevision)} ${shellQuote(release.sourceRevision)}
-previous_tree="$(git rev-parse ${shellQuote(release.previousRevision + ":docs/public")})"
-candidate_tree="$(git rev-parse ${shellQuote(release.sourceRevision + ":docs/public")})"
+previous_tree="$(git rev-parse ${shellQuote(`${release.previousRevision}:${site.contentRoot}`)})"
+candidate_tree="$(git rev-parse ${shellQuote(`${release.sourceRevision}:${site.contentRoot}`)})"
 if [ "$previous_tree" = "$candidate_tree" ]; then
-	printf '%s\n' no-public-docs-change
+	printf '%s\n' no-docs-change
 	exit 0
 fi
 git checkout --detach ${shellQuote(release.sourceRevision)}`
@@ -265,7 +265,9 @@ unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0`
 		: clone
 }
 ${
-	release
+	// This check guards what the public may read. It must not hold up a site
+	// that only the organization can open.
+	release && site.accessMode === "public"
 		? `cd ${shellQuote(sourceDir)}
 bun run docs:public:check >&2`
 		: ""
@@ -282,7 +284,7 @@ git -C ${shellQuote(sourceDir)} rev-parse HEAD`;
 	) {
 		throw new Error(`Git checkout failed: ${cloned.stderr.slice(-1200)}`);
 	}
-	if (release && cloned.stdout.trim() === "no-public-docs-change") return null;
+	if (release && cloned.stdout.trim() === "no-docs-change") return null;
 	const revision = cloned.stdout
 		.split("\n")
 		.find((line) => /^[a-f0-9]{40,64}$/i.test(line.trim()))
@@ -410,7 +412,7 @@ fi`;
 cd ${shellQuote(sourceDir)}
 git fetch --filter=blob:none --no-tags origin main
 git merge-base --is-ancestor ${shellQuote(release.sourceRevision)} FETCH_HEAD
-git diff --exit-code --quiet ${shellQuote(release.sourceRevision)} FETCH_HEAD -- docs/public`,
+git diff --exit-code --quiet ${shellQuote(release.sourceRevision)} FETCH_HEAD -- ${shellQuote(site.contentRoot)}`,
 			])
 		).output({ encoding: "utf8", maxBytes: 4096 });
 		if (

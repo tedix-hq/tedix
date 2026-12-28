@@ -272,6 +272,8 @@ describe("docs registry core store", () => {
 					previousReleaseId: baseline.release.id,
 					canonicalUrl: source.canonicalUrl,
 					repositoryUrl: source.repositoryUrl,
+					contentRoot: source.contentRoot,
+					accessMode: source.accessMode,
 				},
 			}),
 		).rejects.toThrow("concurrent activation race");
@@ -302,6 +304,8 @@ describe("docs registry core store", () => {
 				previousReleaseId: baseline.release.id,
 				canonicalUrl: source.canonicalUrl,
 				repositoryUrl: source.repositoryUrl,
+				contentRoot: source.contentRoot,
+				accessMode: source.accessMode,
 			},
 		};
 		// Model the post-lock source tuple alongside a stale latest-receipt

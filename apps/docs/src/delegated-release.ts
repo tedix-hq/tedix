@@ -9,6 +9,8 @@ const policySchema = z.strictObject({
 	orgSlug: z.string().min(1),
 	canonicalUrl: z.url({ protocol: /^https$/ }),
 	repository: z.string().regex(/^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+$/),
+	contentRoot: z.string().regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/),
+	accessMode: z.enum(["public", "organization"]),
 });
 type Policy = z.infer<typeof policySchema>;
 
@@ -27,10 +29,10 @@ export interface DelegatedDocsRelease {
 	previousReleaseId: string;
 }
 
-function readPolicy(env: AppBindings): Policy | null {
+function readPolicies(env: AppBindings): Policy[] {
 	if (env.ENVIRONMENT !== "production" || !env.DOCS_DELEGATED_RELEASE)
-		return null;
-	return policySchema.parse(JSON.parse(env.DOCS_DELEGATED_RELEASE));
+		return [];
+	return z.array(policySchema).parse(JSON.parse(env.DOCS_DELEGATED_RELEASE));
 }
 
 export function matchesReleaseSource(site: DocsSite, policy: Policy): boolean {
@@ -39,12 +41,12 @@ export function matchesReleaseSource(site: DocsSite, policy: Policy): boolean {
 		site.orgSlug === policy.orgSlug &&
 		site.canonicalUrl === policy.canonicalUrl &&
 		site.status === "active" &&
-		site.accessMode === "public" &&
+		site.accessMode === policy.accessMode &&
 		site.sourceProvider === "github" &&
 		site.sourceAuthMode === "public" &&
 		site.repositoryUrl === `https://github.com/${policy.repository}.git` &&
 		site.branch === "main" &&
-		site.contentRoot === "docs/public"
+		site.contentRoot === policy.contentRoot
 	);
 }
 
@@ -72,8 +74,25 @@ async function mainRevision(policy: Policy): Promise<string> {
 }
 
 export async function scheduleDocsRelease(env: AppBindings): Promise<void> {
-	const policy = readPolicy(env);
-	if (!policy) return;
+	// Every site gets its turn before a failure is reported.
+	const results = await Promise.allSettled(
+		readPolicies(env).map((policy) => scheduleSiteRelease(env, policy)),
+	);
+	const failures = results.flatMap((result) =>
+		result.status === "rejected" ? [result.reason] : [],
+	);
+	if (failures.length === 1) throw failures[0];
+	if (failures.length > 1)
+		throw new AggregateError(
+			failures,
+			`Docs release check failed for ${failures.length} sites`,
+		);
+}
+
+async function scheduleSiteRelease(
+	env: AppBindings,
+	policy: Policy,
+): Promise<void> {
 	const site = await getSiteById(env, policy.siteId);
 	if (!site || !matchesReleaseSource(site, policy) || !site.activeBuildId)
 		return;
@@ -113,8 +132,10 @@ export async function checkDelegatedRelease(
 	env: AppBindings,
 	release: DelegatedDocsRelease,
 ): Promise<{ site: DocsSite; guard: DocsReleaseGuard } | null> {
-	const policy = readPolicy(env);
-	if (!policy || release.siteId !== policy.siteId) return null;
+	const policy = readPolicies(env).find(
+		(candidate) => candidate.siteId === release.siteId,
+	);
+	if (!policy) return null;
 	const site = await getSiteById(env, release.siteId);
 	if (
 		!site ||
@@ -140,6 +161,8 @@ export async function checkDelegatedRelease(
 			previousReleaseId: release.previousReleaseId,
 			canonicalUrl: policy.canonicalUrl,
 			repositoryUrl: `https://github.com/${policy.repository}.git`,
+			contentRoot: policy.contentRoot,
+			accessMode: policy.accessMode,
 		},
 	};
 }

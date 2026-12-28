@@ -152,7 +152,8 @@ describe("Docs activation and release receipt atomicity", () => {
 		const source = {
 			sourceProvider: "github" as const,
 			repositoryUrl: "https://github.com/example/project.git",
-			contentRoot: "docs/public",
+			contentRoot: "docs",
+			accessMode: "organization" as const,
 		};
 		await db
 			.update(docsSites)
@@ -177,6 +178,8 @@ describe("Docs activation and release receipt atomicity", () => {
 			previousReleaseId: baseline.release.id,
 			canonicalUrl: baseline.site.canonicalUrl,
 			repositoryUrl: source.repositoryUrl,
+			contentRoot: source.contentRoot,
+			accessMode: source.accessMode,
 		};
 		await expect(
 			activateDocsBuild(db, {
@@ -187,19 +190,25 @@ describe("Docs activation and release receipt atomicity", () => {
 				},
 			}),
 		).rejects.toThrow("does not match its delegated release");
+		for (const change of [
+			{ contentRoot: "docs/public" },
+			{ accessMode: "public" as const },
+		]) {
+			await db
+				.update(docsSites)
+				.set({ ...source, ...change })
+				.where(eq(docsSites.id, params.siteId));
+			await expect(activateDocsBuild(db, { ...params, guard })).rejects.toThrow(
+				"concurrent activation race",
+			);
+		}
 		await db
 			.update(docsSites)
-			.set({ contentRoot: "docs/internal" })
-			.where(eq(docsSites.id, params.siteId));
-		await expect(activateDocsBuild(db, { ...params, guard })).rejects.toThrow(
-			"concurrent activation race",
-		);
-		await db
-			.update(docsSites)
-			.set({ contentRoot: source.contentRoot })
+			.set(source)
 			.where(eq(docsSites.id, params.siteId));
 
 		const guarded = await activateDocsBuild(db, { ...params, guard });
+		expect(guarded.site.accessMode).toBe("organization");
 		const rollback = await activateDocsBuild(db, {
 			...params,
 			action: "rollback",

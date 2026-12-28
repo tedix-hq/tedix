@@ -52,6 +52,32 @@ tokens do not enter MCP arguments, Workflow state, D1, R2, or build logs.
 Direct private-Git builds are read-only; Git proposal and commit operations
 still require an Artifacts-backed source.
 
+## Automatic publishing
+
+In production, `DOCS_DELEGATED_RELEASE` lists the sites that publish by
+themselves. It is a JSON array; every field must match the stored site exactly,
+or that site is skipped:
+
+```json
+[
+	{
+		"siteId": "00000000-0000-4000-8000-000000000000",
+		"orgSlug": "example",
+		"canonicalUrl": "https://docs.example.com",
+		"repository": "example/project",
+		"contentRoot": "docs/public",
+		"accessMode": "public"
+	}
+]
+```
+
+Every ten minutes the Worker compares each site's folder on `main` with its live
+build and publishes a change as `docs-delegated-release`. The source must be a
+public GitHub repository. Each revision is built at most once per release. A
+failed revision waits for the next commit, and a rollback pauses that site until
+a maintainer publishes again. Publishing never changes who can read a site.
+`docs:public:check` runs only for sites with `accessMode` `public`.
+
 ## MCP
 
 The direct Streamable HTTP endpoint is `POST /mcp?org=<slug>`. Each organization
