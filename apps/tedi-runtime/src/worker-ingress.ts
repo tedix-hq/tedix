@@ -206,7 +206,14 @@ const worker = {
 		// DO hydrates its own copy from the headers below, so repeated requests
 		// to the same tedi hit D1 once per Worker cold start at worst (D1 binding
 		// itself caches; this is one indexed select).
-		const tedi = await resolveTedi(env, slug);
+		// A paused tedi keeps its schedules, so the operator calls that list
+		// and stop them must still reach it. The DO checks the admin token.
+		const tedi = await resolveTedi(
+			env,
+			slug,
+			isServiceBinding(request.headers) &&
+				PAUSED_TEDI_SCHEDULE_PATHS.has(url.pathname),
+		);
 		if (!tedi) {
 			return new Response(
 				JSON.stringify({
@@ -751,6 +758,12 @@ const worker = {
 		return fetchIsolateDo(env, tedi, forwardRequest);
 	},
 };
+
+const PAUSED_TEDI_SCHEDULE_PATHS = new Set([
+	"/__admin/schedules",
+	"/__admin/schedules/cancel",
+	"/__admin/dequeue",
+]);
 
 export const workerIngress = {
 	async email(

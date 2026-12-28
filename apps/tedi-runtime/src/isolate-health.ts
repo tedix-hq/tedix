@@ -121,12 +121,14 @@ export async function markIsolateGenerationReady(
 export async function resolveTedi(
 	env: Cloudflare.Env,
 	slug: string,
+	/** An operator's schedule call also reaches a paused tedi. */
+	reachPaused = false,
 ): Promise<ResolvedTedi | null> {
 	const tedi = await readRuntimeReplicaFirst(env, (db) =>
 		getTediRuntimeRouteBySlug(db, slug),
 	);
 	if (!tedi) return null;
-	if (tedi.status === "paused") return null;
+	if (tedi.status === "paused" && !reachPaused) return null;
 	return {
 		id: tedi.id,
 		slug: tedi.slug,
