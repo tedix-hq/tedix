@@ -94,9 +94,9 @@ test("only Wrangler's signed-out answer leads to the Cloudflare sign-in prompt",
 });
 
 test("slow first-start stages say which step they are on and how far along", () => {
-	expect(stageDetail("unpack", true, "40%")).toStartWith("Step 1 of 4 · 40%.");
-	expect(stageDetail("database", true)).toStartWith("Step 2 of 4.");
-	expect(stageDetail("services", true)).toStartWith("Step 4 of 4.");
+	expect(stageDetail("unpack", true, "40%")).toStartWith("Step 1 of 3 · 40%.");
+	expect(stageDetail("database", true)).toStartWith("Step 2 of 3.");
+	expect(stageDetail("services", true)).toStartWith("Step 3 of 3.");
 	// Files already unpacked: no unpacking step to count.
-	expect(stageDetail("database", false)).toStartWith("Step 1 of 3.");
+	expect(stageDetail("database", false)).toStartWith("Step 1 of 2.");
 });

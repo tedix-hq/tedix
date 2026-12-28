@@ -141,21 +141,49 @@ try {
 		"db",
 		"core-copy",
 	];
-	run(
+	const install = (cpu: string) =>
+		run(
+			process.execPath,
+			[
+				"install",
+				"--frozen-lockfile",
+				"--ignore-scripts",
+				"--os=darwin",
+				`--cpu=${cpu}`,
+				...selectedPackages.flatMap((name) => [
+					"--filter",
+					name === "tedix" ? name : `@tedix/${name}`,
+				]),
+			],
+			runtime,
+		);
+	// Build the screens here, once, so a person's Mac does not. The build tools
+	// are native, so another architecture's runtime is built with this Mac's and
+	// then installed again.
+	install(process.arch);
+	execFileSync(
 		process.execPath,
-		[
-			"install",
-			"--frozen-lockfile",
-			"--ignore-scripts",
-			"--os=darwin",
-			`--cpu=${arch}`,
-			...selectedPackages.flatMap((name) => [
-				"--filter",
-				name === "tedix" ? name : `@tedix/${name}`,
-			]),
-		],
-		runtime,
+		["scripts/run-local.ts", "--demo", "--no-install", "--build-screens"],
+		{
+			cwd: runtime,
+			stdio: "inherit",
+			env: {
+				...process.env,
+				TEDIX_BUILD_SHA: readFileSync(
+					join(runtime, "source-sha"),
+					"utf8",
+				).trim(),
+			},
+		},
 	);
+	if (arch !== process.arch) {
+		run(
+			"/usr/bin/find",
+			[".", "-name", "node_modules", "-prune", "-exec", "rm", "-rf", "{}", "+"],
+			runtime,
+		);
+		install(arch);
+	}
 	// Type declarations and source maps are a third of the files, and the first
 	// unpack on a customer's Mac takes about as long as there are files to
 	// create. Astro copies its own declarations when it starts, so those stay.

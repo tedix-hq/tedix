@@ -389,6 +389,10 @@ this Mac** needs no Docker or developer tools. PostgreSQL starts and stops with
 the local workspace, listens on this Mac only, and keeps its data in
 `Local Workspace/workspace/postgres` in the app's data folder.
 `scripts/package-postgres.ts` pins the build it downloads.
+Packaging also builds the screens, so a person's Mac does not. A start with
+other chat settings than the packaged ones builds once and keeps the result.
+Building for the other Mac architecture needs no Rosetta: the screens are built
+with the packaging Mac's own tools.
 
 Packaging writes `dist/nightly/mac-arm64/Tedix Nightly.app` and
 `dist/nightly/mac/Tedix Nightly.app`. Omit `--dir` to also generate DMGs.

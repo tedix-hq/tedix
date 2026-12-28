@@ -16,12 +16,25 @@ import {
 	rename,
 	rm,
 } from "node:fs/promises";
+import { constants as osConstants, setPriority } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
 import { log } from "./log";
 
 const run = promisify(execFile);
+/**
+ * Unpacking and starting Tedix yield to the rest of the Mac. Everything the
+ * launcher starts inherits this.
+ */
+function yieldToTheMac(child: ChildProcess) {
+	if (!child.pid) return;
+	try {
+		setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL);
+	} catch {
+		// It already exited.
+	}
+}
 const payload = () => join(process.resourcesPath, "local-workspace.tar.gz");
 let processOwner: ChildProcess | undefined;
 let ready = false;
@@ -86,6 +99,7 @@ async function unpack(
 				stdio: ["pipe", "ignore", "ignore"],
 				signal: shutdown.signal,
 			});
+			yieldToTheMac(child);
 			const archive = createReadStream(payload());
 			let read = 0;
 			let reported = 0;
@@ -277,12 +291,11 @@ export function startupFailureReason(output: string): string {
 		: "Tedix on this Mac stopped while starting.";
 }
 
-const STAGES = ["database", "screens", "services"] as const;
+const STAGES = ["database", "services"] as const;
 type Stage = (typeof STAGES)[number];
 
 const STAGE_HINTS: Record<Stage, string> = {
 	database: "Setting up the database is the longest part of a first start.",
-	screens: "Building the screens Tedix shows. Almost there.",
 	services: "Starting the parts that run on this Mac.",
 };
 
@@ -370,6 +383,8 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				// Docker, which a Mac without developer tools does not have.
 				TEDIX_LOCAL_POSTGRES_DIR: join(runtime, "postgres"),
 				TEDIX_BUILD_SHA: sourceSha,
+				// The app ships its screens built; see scripts/lib/local-screens.ts.
+				TEDIX_LOCAL_REUSE_SCREENS: "1",
 				...(local
 					? {
 							TEDIX_LOCAL_MODEL_BASE_URL: `http://127.0.0.1:${local.port}/v1`,
@@ -383,6 +398,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		},
 	);
 	processOwner = child;
+	yieldToTheMac(child);
 	child.stdout.pipe(log, { end: false });
 	child.stderr.pipe(log, { end: false });
 	child.once("close", () => {
@@ -417,8 +433,9 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			],
 			[
 				"Building the Tedix OS Worker and assets",
-				"screens",
-				"Getting your workspace ready to open",
+				// Only a start that needs other screens than the app ships.
+				"database",
+				"Building the screens Tedix shows",
 			],
 			[
 				"Starting the API, MCP gateway and Tedix OS",
