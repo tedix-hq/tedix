@@ -8,6 +8,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { alias } from "drizzle-orm/pg-core";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import type { TenantBundle } from "../schema/tenant-bundles";
 import { tenantBundles } from "../schema-pg/tables/mcp";
@@ -39,6 +40,24 @@ export async function listActiveTenantBundles(
 		.select()
 		.from(tenantBundles)
 		.where(eq(tenantBundles.isActive, true));
+}
+
+/** The given slugs that have an active bundle. */
+export async function listSlugsWithActiveTenantBundle(
+	db: DbQueryClient,
+	slugs: string[],
+): Promise<string[]> {
+	if (slugs.length === 0) return [];
+	const rows = await db
+		.select({ slug: tenantBundles.slug })
+		.from(tenantBundles)
+		.where(
+			and(
+				sql`${tenantBundles.slug} = ANY(${pgTextArray(slugs)}::text[])`,
+				eq(tenantBundles.isActive, true),
+			),
+		);
+	return rows.map((row) => row.slug);
 }
 
 export async function getTenantBundleSummary(

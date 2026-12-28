@@ -1,14 +1,14 @@
 import type { DbClient } from "@tedix/db/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites/records";
-import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
+import { listCompleteDocsBuildsByIds } from "@tedix/db/queries/docs-sites/builds";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	recordSiteReconciliation,
 	type SiteFindingInput,
 } from "@tedix/db/queries/site-reconciliation";
-import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
+import { listSlugsWithActiveTenantBundle } from "@tedix/db/queries/tenant-bundles";
 
 export async function reconcileOrganizationSites(input: {
 	db: DbClient;
@@ -28,6 +28,20 @@ export async function reconcileOrganizationSites(input: {
 		listDocsSites(input.db, organization.slug),
 		getAppsByOrganization(input.db, input.organizationId),
 	]);
+	const [activeBundleSlugs, completeBuilds] = await Promise.all([
+		listSlugsWithActiveTenantBundle(
+			input.db,
+			cms.map((site) => site.slug),
+		),
+		listCompleteDocsBuildsByIds(
+			input.db,
+			docs.flatMap((site) => site.activeBuildId ?? []),
+		),
+	]);
+	const slugsWithActiveBundle = new Set(activeBundleSlugs);
+	const completeBuildSites = new Map(
+		completeBuilds.map((build) => [build.id, build.siteId]),
+	);
 	const issues: SiteFindingInput[] = [];
 	const hostOwners = new Map<string, string>();
 	function checkHostname(
@@ -62,8 +76,7 @@ export async function reconcileOrganizationSites(input: {
 				severity: "error",
 				detail: "CMS site has no owned authoring proxy",
 			});
-		const bundle = await getTenantBundleSummary(input.db, site.slug);
-		if (bundle.activeVersion === null)
+		if (!slugsWithActiveBundle.has(site.slug))
 			issues.push({
 				siteId: site.id,
 				slug: site.slug,
@@ -93,7 +106,6 @@ export async function reconcileOrganizationSites(input: {
 		checkHostname(site, "cms");
 	}
 	for (const site of docs) {
-		const builds = await listDocsBuilds(input.db, site.id);
 		if (!site.activeBuildId)
 			issues.push({
 				siteId: site.id,
@@ -103,12 +115,7 @@ export async function reconcileOrganizationSites(input: {
 				severity: "warning",
 				detail: "Docs site has no published build",
 			});
-		else if (
-			!builds.some(
-				(build) =>
-					build.id === site.activeBuildId && build.status === "complete",
-			)
-		)
+		else if (completeBuildSites.get(site.activeBuildId) !== site.id)
 			issues.push({
 				siteId: site.id,
 				slug: site.slug,

@@ -1,6 +1,7 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { DocsBuild } from "../../schema/docs-sites";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { docsNow } from "./clock";
 import { docsBuilds, docsSites } from "../../schema-pg/tables/cms";
 
@@ -55,6 +56,23 @@ export function listDocsBuilds(
 		.where(eq(docsBuilds.siteId, siteId))
 		.orderBy(desc(docsBuilds.createdAt))
 		.limit(50);
+}
+
+/** The complete builds among the given ids, each with the site it belongs to. */
+export async function listCompleteDocsBuildsByIds(
+	db: DbQueryClient,
+	ids: string[],
+): Promise<Pick<DocsBuild, "id" | "siteId">[]> {
+	if (ids.length === 0) return [];
+	return db
+		.select({ id: docsBuilds.id, siteId: docsBuilds.siteId })
+		.from(docsBuilds)
+		.where(
+			and(
+				sql`${docsBuilds.id} = ANY(${pgTextArray(ids)}::text[])`,
+				eq(docsBuilds.status, "complete"),
+			),
+		);
 }
 
 export async function createDocsBuild(

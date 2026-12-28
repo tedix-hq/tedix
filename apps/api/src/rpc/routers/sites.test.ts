@@ -48,6 +48,7 @@ const { mocks, partial } = vi.hoisted(() => {
 		getOrganizationFeatures: vi.fn(),
 		listDocsSites: vi.fn(),
 		getTenantBundleSummary: vi.fn(),
+		listSlugsWithActiveTenantBundle: vi.fn(),
 		getCmsDeprovisionOperationForOrganization: vi.fn(),
 		getLatestSucceededCmsDeprovisionBySlug: vi.fn(),
 		reserveCmsDeprovisionOperation: vi.fn(),
@@ -873,6 +874,10 @@ it("records a duplicate hostname when two CMS sites share a host", async () => {
 		canonicalUrl: `${cmsSite.canonicalUrl}/blog`,
 	};
 	mocks.listCmsSitesByOrganization.mockResolvedValue([cmsSite, second]);
+	mocks.listSlugsWithActiveTenantBundle.mockResolvedValue([
+		cmsSite.slug,
+		second.slug,
+	]);
 	await client().runReconciliation({});
 	expect(mocks.recordSiteReconciliation).toHaveBeenCalledWith(
 		expect.anything(),
