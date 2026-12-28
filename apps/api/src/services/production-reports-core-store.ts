@@ -17,7 +17,10 @@ import {
 	readDuplicateIndexes,
 } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
-import { readProviderExecutionTransportPreflight } from "@tedix/db/queries/provider-execution-transport-preflight";
+import {
+	readProviderExecutionTransportConstraintStatus,
+	readProviderExecutionTransportPreflight,
+} from "@tedix/db/queries/provider-execution-transport-preflight";
 import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
@@ -169,17 +172,45 @@ export const runCmsDocsPreflight = preflightRunner(
 	readCmsDocsPreflight,
 );
 
+function withProviderExecutionTransportReplica<T>(
+	input: ProductionReportRunInput,
+	reportId: string,
+	read: (db: BaseContext["db"]) => Promise<T>,
+): Promise<T> {
+	const { db, env } = input.context;
+	const connectionString = env.CORE_HYPERDRIVE_CACHED?.connectionString;
+	if (!connectionString)
+		throw new Error("Missing the read-only Postgres replica binding");
+	return withCachedCoreRead(
+		{ CORE_HYPERDRIVE_CACHED: { connectionString } },
+		db,
+		`production_report.${reportId}`,
+		read,
+	);
+}
+
+export async function runProviderExecutionTransportConstraintStatus(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const rows = await withProviderExecutionTransportReplica(
+		input,
+		"provider_execution_transport_constraint",
+		readProviderExecutionTransportConstraintStatus,
+	);
+	return {
+		rows,
+		complete: Date.now() < input.deadline,
+		nextCursor: null,
+		store: "postgres",
+	};
+}
+
 export async function runProviderExecutionTransportPreflight(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
-	const { db, env } = input.context;
-	const replica = env.CORE_HYPERDRIVE_CACHED;
-	if (!replica?.connectionString)
-		throw new Error("Missing the read-only Postgres replica binding");
-	const { database, groups } = await withCachedCoreRead(
-		{ CORE_HYPERDRIVE_CACHED: replica },
-		db,
-		"production_report.provider_execution_transport_preflight",
+	const { database, groups } = await withProviderExecutionTransportReplica(
+		input,
+		"provider_execution_transport_preflight",
 		(readDb) =>
 			readProviderExecutionTransportPreflight(
 				readDb,

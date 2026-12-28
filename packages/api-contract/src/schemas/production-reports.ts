@@ -25,6 +25,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"stored_tool_references",
 	"leftover_table_preflight",
 	"duplicate_indexes",
+	"provider_execution_transport_constraint",
 	"provider_execution_transport_preflight",
 	"repair_catalog_links",
 ] as const;

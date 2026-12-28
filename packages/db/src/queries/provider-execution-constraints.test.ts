@@ -4,17 +4,17 @@ import {
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { expect, it } from "vite-plus/test";
-import { createMigratedPostgres } from "../test/test-postgres";
+import { providerExecutionTransportConstraint as constraint } from "../schema-pg/provider-execution-transport-check";
 import {
-	providerExecutionTransportMatches,
+	corePostgresMigrations,
+	createMigratedPostgres,
+} from "../test/test-postgres";
+import {
+	readProviderExecutionTransportConstraintStatus,
 	readProviderExecutionTransportPreflight,
 } from "./provider-execution-transport-preflight";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
-const constraint = "chk_provider_execution_transport";
-const addConstraint = `
-	ALTER TABLE provider_execution_attempts
-	ADD CONSTRAINT ${constraint} CHECK (${providerExecutionTransportMatches}) NOT VALID`;
 const validateConstraint = `
 	ALTER TABLE provider_execution_attempts VALIDATE CONSTRAINT ${constraint}`;
 const violation = { code: "23514", constraint };
@@ -73,9 +73,12 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 	};
 }
 
-it("reports historical transport violations and enforces the candidate CHECK on new writes", async () => {
+it("reports historical violations and enforces the NOT VALID migration on new writes", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
+		await engine.exec(
+			`ALTER TABLE provider_execution_attempts DROP CONSTRAINT ${constraint}`,
+		);
 		const early = receipt("legacy-early", typeSafeDirect);
 		const late = {
 			...receipt("legacy-late", typeSafeDirect),
@@ -111,9 +114,24 @@ it("reports historical transport violations and enforces the candidate CHECK on 
 			},
 		]);
 
-		await engine.exec(addConstraint);
+		const addConstraint = corePostgresMigrations().find((migration) =>
+			migration.sql.some((statement) =>
+				statement.includes(`ADD CONSTRAINT "${constraint}"`),
+			),
+		);
+		if (!addConstraint) throw new Error("Missing provider transport migration");
+		await engine.exec(`BEGIN;\n${addConstraint.sql.join("\n")}\nCOMMIT;`);
+		expect(
+			await readProviderExecutionTransportConstraintStatus(db),
+		).toMatchObject([{ convalidated: false }]);
 		for (const [id, identity] of Object.entries(valid))
 			await buildProviderExecutionInsertStatement(db, receipt(id, identity));
+
+		await expect(
+			engine.query(
+				"UPDATE provider_execution_attempts SET request_model = 'jev-2.0.0' WHERE id = 'typesafe-direct' RETURNING request_model",
+			),
+		).resolves.toMatchObject({ rows: [{ request_model: "jev-2.0.0" }] });
 
 		// Raw writes bypass application validation and must hit the database CHECK.
 		const invalid = [
@@ -128,7 +146,7 @@ it("reports historical transport violations and enforces the candidate CHECK on 
 			["typesafe-direct", "provider_origin", "https://wrong.test"],
 			["typesafe-cloudflare", "provider_origin", "https://api.typesafe.ai"],
 			["typesafe-cloudflare", "gateway_account_id", null],
-			["typesafe-cloudflare", "request_model", "jev-1.13.0"],
+			["typesafe-cloudflare", "request_model", " "],
 		] as const;
 		for (const [id, column, value] of invalid)
 			await expect(
@@ -148,6 +166,9 @@ it("reports historical transport violations and enforces the candidate CHECK on 
 		);
 		expect(await preflight()).toEqual([]);
 		await engine.exec(validateConstraint);
+		expect(
+			await readProviderExecutionTransportConstraintStatus(db),
+		).toMatchObject([{ convalidated: true }]);
 	} finally {
 		await close();
 	}

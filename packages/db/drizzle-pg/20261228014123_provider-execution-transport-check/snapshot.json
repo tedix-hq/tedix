@@ -1,0 +1,44 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "0efac092-8660-42fd-9d34-58abb7596c85",
+	"prevIds": ["bbd7114d-401f-460f-814f-6846cb1ea1a0"],
+	"footprints": [
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "provider_execution_attempts"],
+			"writes": [
+				"s|ck|public.provider_execution_attempts.chk_provider_execution_transport",
+				"n|ck|public.provider_execution_attempts.chk_provider_execution_transport",
+				"e|ck|public.provider_execution_attempts.chk_provider_execution_transport",
+				"n|con|public.provider_execution_attempts.chk_provider_execution_transport"
+			],
+			"reads": [
+				"n|tbl|public.provider_execution_attempts",
+				"n|sch|public",
+				"n|col|public.provider_execution_attempts.provider",
+				"n|col|public.provider_execution_attempts.provider_resource",
+				"n|col|public.provider_execution_attempts.provider_origin",
+				"n|col|public.provider_execution_attempts.request_model",
+				"n|col|public.provider_execution_attempts.deployment",
+				"n|col|public.provider_execution_attempts.api_kind",
+				"n|col|public.provider_execution_attempts.transport_kind",
+				"n|col|public.provider_execution_attempts.gateway_account_id",
+				"n|col|public.provider_execution_attempts.gateway_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_execution_attempts",
+				"name": "chk_provider_execution_transport",
+				"value": "(CASE provider\n\tWHEN 'azure-openai' THEN\n\t\tlength(provider_resource) BETWEEN 1 AND 300\n\t\tAND provider_resource !~ '[^a-zA-Z0-9-]'\n\t\tAND provider_origin = 'https://' ||\n\t\t\ttranslate(provider_resource, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ||\n\t\t\t'.openai.azure.com'\n\t\tAND length(request_model) BETWEEN 1 AND 300\n\t\tAND deployment = request_model\n\t\tAND api_kind IN ('azure-chat', 'azure-responses')\n\t\tAND (\n\t\t\t(transport_kind IN ('gateway-https', 'gateway-binding')\n\t\t\t\tAND length(btrim(gateway_account_id)) > 0\n\t\t\t\tAND length(btrim(gateway_id)) > 0)\n\t\t\tOR (transport_kind = 'direct-https'\n\t\t\t\tAND gateway_account_id IS NULL AND gateway_id IS NULL)\n\t\t)\n\tWHEN 'typesafe' THEN\n\t\tapi_kind = 'typesafe-systemone'\n\t\tAND length(btrim(request_model)) > 0\n\t\tAND provider_resource IS NULL AND deployment IS NULL\n\t\tAND (\n\t\t\t(transport_kind = 'direct-https'\n\t\t\t\tAND provider_origin = 'https://api.typesafe.ai'\n\t\t\t\tAND gateway_account_id IS NULL AND gateway_id IS NULL)\n\t\t\tOR (transport_kind = 'cloudflare-ai-https'\n\t\t\t\tAND provider_origin IS NULL\n\t\t\t\tAND length(btrim(gateway_account_id)) > 0\n\t\t\t\tAND length(btrim(gateway_id)) > 0)\n\t\t)\n\tELSE TRUE\nEND) IS TRUE",
+				"entityType": "checks"
+			}
+		}
+	]
+}

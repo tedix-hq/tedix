@@ -1,40 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { providerExecutionAttempts } from "../schema-pg/core";
-
-// Candidate for the Postgres CHECK. IS TRUE rejects UNKNOWN as well as FALSE.
-export const providerExecutionTransportMatches = `(CASE provider
-	WHEN 'azure-openai' THEN
-		length(provider_resource) BETWEEN 1 AND 300
-		AND provider_resource !~ '[^a-zA-Z0-9-]'
-		AND provider_origin = 'https://' ||
-			translate(provider_resource, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ||
-			'.openai.azure.com'
-		AND length(request_model) BETWEEN 1 AND 300
-		AND deployment = request_model
-		AND api_kind IN ('azure-chat', 'azure-responses')
-		AND (
-			(transport_kind IN ('gateway-https', 'gateway-binding')
-				AND length(btrim(gateway_account_id)) > 0
-				AND length(btrim(gateway_id)) > 0)
-			OR (transport_kind = 'direct-https'
-				AND gateway_account_id IS NULL AND gateway_id IS NULL)
-		)
-	WHEN 'typesafe' THEN
-		api_kind = 'typesafe-systemone'
-		AND provider_resource IS NULL AND deployment IS NULL
-		AND (
-			(transport_kind = 'direct-https'
-				AND request_model = 'jev-1.13.0'
-				AND provider_origin = 'https://api.typesafe.ai'
-				AND gateway_account_id IS NULL AND gateway_id IS NULL)
-			OR (transport_kind = 'cloudflare-ai-https'
-				AND request_model = 'typesafe/jev' AND provider_origin IS NULL
-				AND length(btrim(gateway_account_id)) > 0
-				AND length(btrim(gateway_id)) > 0)
-		)
-	ELSE TRUE
-END) IS TRUE`;
+import {
+	providerExecutionTransportConstraint,
+	providerExecutionTransportMatches,
+} from "../schema-pg/provider-execution-transport-check";
 
 /** Counts and time bounds for violating groups on the read-only replica client. */
 export async function readProviderExecutionTransportPreflight(
@@ -85,4 +55,20 @@ export async function readProviderExecutionTransportPreflight(
 	if (!database?.read_only || database.statement_timeout_ms !== 6_000)
 		throw new Error("Postgres did not apply the preflight transaction limits");
 	return { database, groups };
+}
+
+/** The constraint rollout state from the database catalog, even when absent. */
+export function readProviderExecutionTransportConstraintStatus(
+	db: DbQueryClient,
+) {
+	return db.all<{
+		database_time: string;
+		is_replica: boolean;
+		convalidated: boolean | null;
+	}>(sql`SELECT clock_timestamp()::text AS database_time,
+		pg_is_in_recovery() AS is_replica,
+		(SELECT convalidated FROM pg_catalog.pg_constraint
+			WHERE conrelid = 'public.provider_execution_attempts'::regclass
+				AND conname = ${providerExecutionTransportConstraint}
+				AND contype = 'c') AS convalidated`);
 }

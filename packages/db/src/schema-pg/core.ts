@@ -1,4 +1,8 @@
 import type { KERNEL_HOME_APPROVAL_MIRROR_STATUS_VALUES } from "../schema/kernel-child-run-coordination";
+import {
+	providerExecutionTransportConstraint,
+	providerExecutionTransportMatches,
+} from "./provider-execution-transport-check";
 import type { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
 import type { connectionProviders as d1ConnectionProviders } from "../schema/connection-providers";
 import type { connectionProviderSettings as d1ConnectionProviderSettings } from "../schema/connection-providers";
@@ -9817,6 +9821,10 @@ export const providerExecutionAttempts = pgTable(
 		index("idx_provider_execution_org_external")
 			.on(t.organizationId, t.provider)
 			.where(sql`${t.settlementMode} = 'external'`),
+		check(
+			providerExecutionTransportConstraint,
+			sql.raw(providerExecutionTransportMatches),
+		),
 	],
 );
 export const providerInstallations = pgTable(

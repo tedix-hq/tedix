@@ -198,6 +198,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	provider_execution_transport_constraint: {
+		title: "Provider execution transport constraint status",
+		description:
+			"Reads the Postgres catalog for the provider execution transport constraint. Returns its validation state, database time and replica status. A null validation state means the constraint is absent.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 	provider_execution_transport_preflight: {
 		title: "Provider execution transport preflight",
 		description:

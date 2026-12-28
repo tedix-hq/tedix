@@ -323,12 +323,11 @@ describe("production reports", () => {
 			}).run(input),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 
-		await expect(
-			clientFor({
-				...platformEnv,
-				CORE_HYPERDRIVE_CACHED: { connectionString: url },
-			}).run(input),
-		).resolves.toMatchObject({
+		const replicaClient = clientFor({
+			...platformEnv,
+			CORE_HYPERDRIVE_CACHED: { connectionString: url },
+		});
+		await expect(replicaClient.run(input)).resolves.toMatchObject({
 			rows: [
 				{
 					check: "database",
@@ -340,6 +339,12 @@ describe("production reports", () => {
 			],
 			complete: true,
 			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
+		});
+		await expect(
+			replicaClient.run(reportInput("provider_execution_transport_constraint")),
+		).resolves.toMatchObject({
+			rows: [{ database_time: expect.any(String), convalidated: false }],
+			complete: true,
 		});
 	});
 
