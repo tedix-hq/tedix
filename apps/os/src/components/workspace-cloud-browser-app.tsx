@@ -135,9 +135,17 @@ export function WorkspaceCloudBrowserApp({
 	useEffect(() => {
 		if (pending) return;
 		const abort = new AbortController();
-		let timer: ReturnType<typeof setTimeout>;
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		let revision: string | undefined;
+		let asking = false;
+		// Only a browser that is open can change without this panel: a tedi
+		// asks to hand it over, or it ends. Opening one is this panel's own
+		// command, so a closed browser is not asked about again.
+		let open = false;
 		async function refresh() {
+			timer = undefined;
+			asking = true;
+			open = false;
 			try {
 				const next = await request(
 					{ type: "status", connect: true, viewRevision: revision },
@@ -152,7 +160,10 @@ export function WorkspaceCloudBrowserApp({
 				if (next.state === "closed") {
 					revision = undefined;
 					setStatus(next);
-				} else if (next.state !== "busy") {
+				} else if (next.state === "busy") {
+					open = true;
+				} else {
+					open = true;
 					const view = GuestBrowserViewSchema.safeParse(next.view);
 					const reuse = revision === next.revision;
 					revision = view.success || reuse ? next.revision : undefined;
@@ -170,13 +181,23 @@ export function WorkspaceCloudBrowserApp({
 				setStatus(undefined);
 				revision = undefined;
 				setMessage("The cloud browser connection was interrupted.");
+				open = true;
+			} finally {
+				asking = false;
 			}
-			if (!abort.signal.aborted) timer = setTimeout(refresh, REFRESH_MS);
+			// A page nobody looks at asks again when it is shown.
+			if (!abort.signal.aborted && open && !document.hidden)
+				timer = setTimeout(refresh, REFRESH_MS);
 		}
+		const onShown = () => {
+			if (!document.hidden && !asking && !timer) void refresh();
+		};
+		document.addEventListener("visibilitychange", onShown);
 		void refresh();
 		return () => {
 			abort.abort();
 			clearTimeout(timer);
+			document.removeEventListener("visibilitychange", onShown);
 		};
 	}, [conversationId, pending, reload, workspaceId]);
 
