@@ -153,7 +153,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		]);
 	});
 
-	it("leaves out one project's rows and counts without them", async () => {
+	it("leaves out one project's rows, or lists only the given projects", async () => {
 		const { db, insert } = await fixture();
 		await insert({ id: "private", projectId: "private-project" });
 		await insert({ id: "other", projectId: PROJECT });
@@ -164,6 +164,19 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		});
 		expect(page.total).toBe(2);
 		expect(page.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
+		// A workspace linked to no project must not list the whole organization.
+		for (const [projectIds, ids] of [
+			[[], []],
+			[
+				[PROJECT, "private-project"],
+				["other", "private"],
+			],
+		])
+			expect(
+				(await listWorkItemsPage(db, { orgId: ORG, projectIds })).data
+					.map(({ id }) => id)
+					.sort(),
+			).toEqual(ids);
 	});
 
 	it("backfills long title matches and keeps the D1 search index current through edits and deletion", () => {

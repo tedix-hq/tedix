@@ -110,29 +110,22 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 			`disposition is one of ${WORK_ITEM_DISPOSITION_VALUES.join(", ")}`,
 		);
 	const query = options.query?.trim().toLowerCase() || undefined;
-	const projects = options.projectId
-		? [options.projectId]
-		: (projectIds ?? [undefined]);
 	const limit = Math.min(Math.max(options.limit ?? 100, 1), 100);
-	const pages = await Promise.all(
-		projects.map((projectId) =>
-			listWorkItemsPage(host.deps.core, {
-				orgId: host.deps.organizationId,
-				excludeProjectId,
-				...(projectId ? { projectId } : {}),
-				...(disposition
-					? { disposition: disposition as WorkItemDisposition }
-					: {}),
-				...(query ? { titleContains: query } : {}),
-				limit,
-			}),
-		),
-	);
-	return pages
-		.flatMap((page) => page.data)
+	const page = await listWorkItemsPage(host.deps.core, {
+		orgId: host.deps.organizationId,
+		excludeProjectId,
+		...(options.projectId
+			? { projectId: options.projectId }
+			: projectIds
+				? { projectIds }
+				: {}),
+		...(disposition ? { disposition: disposition as WorkItemDisposition } : {}),
+		...(query ? { titleContains: query } : {}),
+		limit,
+	});
+	return page.data
 		.map(workSummary)
-		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-		.slice(0, limit);
+		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 
 const workspaceInsightsInput = z.strictObject({

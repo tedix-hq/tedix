@@ -23,6 +23,8 @@ export interface ListWorkItemsPageOptions {
 	/** The instant `dispatchReadyOnly` compares start dates with; defaults to now. */
 	now?: string;
 	projectId?: string | null;
+	/** Any of these projects; an empty list matches nothing. */
+	projectIds?: readonly string[];
 	/** Leave out one project's rows before counting and paging. */
 	excludeProjectId?: string;
 	epicId?: string;
@@ -90,6 +92,9 @@ export function buildWorkItemListFilters(
 				: options.workItemIds
 					? sql`${storeWorkItems.projectId} = ${options.projectId}`
 					: eq(storeWorkItems.projectId, options.projectId),
+		options.projectIds
+			? anyIds(storeWorkItems.projectId, options.projectIds)
+			: undefined,
 		options.excludeProjectId
 			? or(
 					isNull(storeWorkItems.projectId),
