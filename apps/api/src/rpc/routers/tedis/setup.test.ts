@@ -121,7 +121,7 @@ describe("tedi setup read", () => {
 			capabilities: [{ setupUrl: "/admin/connections?connect=mail" }],
 		});
 	});
-	it("reads all skill pages and derives MCP tool requirements", async () => {
+	it("reads all skill pages and reports the tools each skill needs", async () => {
 		mocks.fga.mockImplementation(async (tuples) => ({
 			ok: true,
 			data: tuples.map((tuple: object) => ({ tuple, allowed: false })),
@@ -139,9 +139,7 @@ describe("tedi setup read", () => {
 					title: "Inbox",
 					slug: "inbox",
 					lifecycleState: "active",
-					mcpAppBindings: { mail: "app-one" },
-					content:
-						"---\ncapabilities:\n  mcp:\n    mail: [read_mail, unbuilt]\n---\nInbox",
+					toolIds: ["read-mail", "mail.unbuilt"],
 				},
 			];
 			return {

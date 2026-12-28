@@ -40,32 +40,21 @@ const byCheck = (rows: Array<Record<string, unknown>>, prefix: string) =>
 describe("legacy clean-up preflight reports", () => {
 	it("counts stored rows that reach older API branches", async () => {
 		const db = await fixture();
-		await db.run(sql`INSERT INTO projects (id, org_id, key, name, created_at, updated_at, metadata)
-			VALUES ('p1', 'org-a', 'P', 'P', '2026-12-01', '2026-12-01', '{"factory":{"slug":"f"}}')`);
-		await db.run(sql`INSERT INTO skill_entries (id, organization_id, title, slug, content, lifecycle_state)
-			VALUES ('s1', 'org-a', 'S', 's', ${"---\ncapabilities:\n  schedule:\n    cron: 0 3 * * *\n---\nA"}, 'archived'),
-				('s2', 'org-a', 'S', 's2', ${"---\ncapabilities:\n  schedule:\n    cron: 0 3 * * *\n    enabled: false\n---\nA"}, 'archived')`);
-		await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, valid_from, source, metadata)
-			VALUES ('f1', 'org-a', 'F', 'preference', '2026-12-01', 'manual', '{"learningFeed":{"rules":[{"rule":"a","key":"k","sessions":2,"eventIds":[],"createdAt":"2026-12-01"},{"rule":"b"}]}}')`);
+		await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, valid_from, source, topic_key, metadata)
+			VALUES ('f1', 'org-a', 'F', 'preference', '2026-12-01', 'manual', 'learning-feed:decision:a', '{"learningFeed":{"rules":[{"rule":"a","key":"k","sessions":2,"eventIds":[],"createdAt":"2026-12-01"},{"rule":"b"}]}}')`);
 		const { rows, complete } = await readApiBranchPreflight(db, {
 			deadline: Date.now() + 60_000,
 		});
 		expect(rows.filter((row) => row.error)).toEqual([]);
 		expect(complete).toBe(true);
-		expect(byCheck(rows, "rules inside")).toMatchObject({
-			rules: 2,
-			current: 2,
-			currentWithoutKey: 1,
-			currentWithoutEvents: 1,
-			currentWithoutSessions: 1,
-		});
-		expect(byCheck(rows, "archived skills")).toMatchObject({
-			archived: 2,
-			scheduleOn: 1,
-		});
-		expect(byCheck(rows, "factories")).toMatchObject({
-			factories: 1,
-			withoutSlug: 0,
+		expect(byCheck(rows, "current learned")).toMatchObject({
+			lessons: 1,
+			withRules: 1,
+			withoutKey: 1,
+			withoutEvents: 1,
+			withoutSessions: 1,
+			withoutCreatedAt: 1,
+			withoutRevision: 1,
 		});
 	});
 

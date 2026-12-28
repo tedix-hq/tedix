@@ -671,7 +671,7 @@ it.each([
 
 describe("factory archive stops its skill unless something else still uses it", () => {
 	async function archiveFactory(
-		variant: "paused" | "active" | "unslugged" | "shared" | "runner",
+		variant: "paused" | "active" | "shared" | "runner",
 	) {
 		const stored = await useStoredSkill(variant === "active");
 		const db = stored.h.core.pg;
@@ -682,10 +682,7 @@ describe("factory archive stops its skill unless something else still uses it", 
 			name: "Nightly ingest",
 			createdAt: new Date().toISOString(),
 			metadata: {
-				factory:
-					variant === "unslugged"
-						? { skillId: "skill-1" }
-						: { slug: "nightly-ingest", skillId: "skill-1" },
+				factory: { slug: "nightly-ingest", skillId: "skill-1" },
 			},
 		};
 		await db.insert(projects).values(project);
@@ -716,7 +713,7 @@ describe("factory archive stops its skill unless something else still uses it", 
 		return { stored, call };
 	}
 
-	it.each(["paused", "active", "unslugged"] as const)(
+	it.each(["paused", "active"] as const)(
 		"archives a %s factory skill and pauses its schedule",
 		async (variant) => {
 			const { stored, call } = await archiveFactory(variant);

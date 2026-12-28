@@ -3,8 +3,6 @@ import { getManagementClient } from "@tedix/auth/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { listAllSkillsForOrg } from "@tedix/db/queries/cognitive/skill-inventory";
-import { mcpNamespaceSlugCandidates } from "@tedix/db/queries/cognitive/skill-mcp-slugs";
-import { parseSkillFrontmatterCapabilities } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import { listSetupToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connection-inventory";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -50,39 +48,12 @@ export const getSetupProcedure = authedTedisOs.getSetup
 					skill.lifecycleState === "draft"
 				)
 					continue;
-				const toolIds = [...(skill.toolIds ?? [])];
-				const requires = [...(skill.preconditions?.requires ?? [])];
-				const capabilities = parseSkillFrontmatterCapabilities(skill.content);
-				for (const [namespace, methods] of Object.entries(capabilities.mcp)) {
-					const binding = skill.mcpAppBindings?.[namespace];
-					const app = binding
-						? apps.find((a) => a.id === binding)
-						: apps.find((a) =>
-								mcpNamespaceSlugCandidates(namespace).includes(a.slug),
-							);
-					for (const method of methods) {
-						if (method === "*" && app) {
-							toolIds.push(
-								...tools
-									.filter((tool) => tool.appId === app.id && tool.enabled)
-									.map((tool) => tool.id),
-							);
-							continue;
-						}
-						const tool = app
-							? tools.find((t) => t.appId === app.id && t.toolId === method)
-							: undefined;
-						if (tool) toolIds.push(tool.id);
-						else if (app) toolIds.push(`${namespace}.${method}`);
-						else requires.push(`Verify capability ${namespace}.${method}`);
-					}
-				}
 				skills.push({
 					id: skill.id,
 					title: skill.title,
 					slug: skill.slug,
-					toolIds: [...new Set(toolIds)],
-					requires: [...new Set(requires)],
+					toolIds: [...new Set(skill.toolIds ?? [])],
+					requires: [...new Set(skill.preconditions?.requires ?? [])],
 				});
 			}
 			if (offset + page.entries.length >= page.total) break;
