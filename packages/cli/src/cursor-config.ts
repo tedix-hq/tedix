@@ -2,17 +2,15 @@ import { spawnSync } from "node:child_process";
 import {
 	accessSync,
 	constants,
-	copyFileSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
-	renameSync,
-	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { applyEdits, modify } from "jsonc-parser";
+import { parseHostConfig, writeHostConfig } from "./host-config-file";
 import { withFileLockSync } from "./local-file-lock";
 
 /** The Tedix MCP endpoint Cursor connects to, the same one every host uses. */
@@ -33,38 +31,12 @@ export function cursorHooksFile(env = process.env) {
 	return join(cursorConfigDirectory(env), "hooks.json");
 }
 
-function parseJson(text: string, path: string): Record<string, unknown> {
-	if (!text.trim()) return {};
-	const errors: ParseError[] = [];
-	const value = parse(text, errors, { allowTrailingComma: true });
-	if (errors.length || !isRecord(value))
-		throw new Error(`Expected a JSON object in ${path}; file was not changed`);
-	return value;
-}
-
-function writeMerged(
-	path: string,
-	next: string,
-	text: string,
-): { path: string; backup?: string } {
-	if (next === text) return { path };
-	let backup: string | undefined;
-	if (text) {
-		backup = `${path}.bak-tedix-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
-		copyFileSync(path, backup);
-	}
-	const temporary = `${path}.${process.pid}.tmp`;
-	writeFileSync(temporary, next, { mode: 0o600 });
-	renameSync(temporary, path);
-	return { path, ...(backup ? { backup } : {}) };
-}
-
 /**
  * Point `mcpServers.tedix` at the connect endpoint, keeping every other
  * server and comment as written.
  */
 export function mergeCursorMcp(text: string, path = "mcp.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	const servers = config.mcpServers;
 	if (servers !== undefined && !isRecord(servers))
 		throw new Error(
@@ -110,7 +82,7 @@ const CURSOR_HOOKS: Record<string, string> = {
  * this setup wrote before and keeping every other hook as written.
  */
 export function mergeCursorHooks(text: string, path = "hooks.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	const hooks = config.hooks;
 	if (hooks !== undefined && !isRecord(hooks))
 		throw new Error(
@@ -156,7 +128,7 @@ export function mergeCursorHooks(text: string, path = "hooks.json"): string {
 
 /** Remove only the hook commands this setup wrote; other hooks stay. */
 export function pruneCursorHooks(text: string, path = "hooks.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	const hooks = config.hooks;
 	if (!isRecord(hooks)) return text;
 	const next: Record<string, unknown> = {};
@@ -188,7 +160,7 @@ export function cursorHasTedix(env = process.env): boolean {
 	const path = cursorMcpFile(env);
 	if (!existsSync(path)) return false;
 	try {
-		const config = parseJson(readFileSync(path, "utf8"), path);
+		const config = parseHostConfig(readFileSync(path, "utf8"), path);
 		const servers = config.mcpServers;
 		return isRecord(servers) && isRecord(servers.tedix);
 	} catch {
@@ -211,13 +183,17 @@ export function setupCursor(env = process.env): {
 		const backups: string[] = [];
 		const mcpPath = cursorMcpFile(env);
 		const mcpText = existsSync(mcpPath) ? readFileSync(mcpPath, "utf8") : "";
-		const mcp = writeMerged(mcpPath, mergeCursorMcp(mcpText, mcpPath), mcpText);
+		const mcp = writeHostConfig(
+			mcpPath,
+			mergeCursorMcp(mcpText, mcpPath),
+			mcpText,
+		);
 		if (mcp.backup) backups.push(mcp.backup);
 		const hooksPath = cursorHooksFile(env);
 		const hooksText = existsSync(hooksPath)
 			? readFileSync(hooksPath, "utf8")
 			: "";
-		const hooks = writeMerged(
+		const hooks = writeHostConfig(
 			hooksPath,
 			mergeCursorHooks(hooksText, hooksPath),
 			hooksText,
@@ -241,7 +217,7 @@ export function removeCursor(env = process.env): string[] {
 		if (existsSync(mcpPath)) {
 			const text = readFileSync(mcpPath, "utf8");
 			try {
-				const config = parseJson(text, mcpPath);
+				const config = parseHostConfig(text, mcpPath);
 				const servers = config.mcpServers;
 				if (isRecord(servers) && isRecord(servers.tedix)) {
 					const next = { ...servers };
@@ -255,7 +231,7 @@ export function removeCursor(env = process.env): string[] {
 							},
 						}),
 					);
-					writeMerged(mcpPath, merged, text);
+					writeHostConfig(mcpPath, merged, text);
 					removed.push(mcpPath);
 				}
 			} catch {
@@ -268,7 +244,7 @@ export function removeCursor(env = process.env): string[] {
 			try {
 				const next = pruneCursorHooks(text, hooksPath);
 				if (next !== text) {
-					writeMerged(hooksPath, next, text);
+					writeHostConfig(hooksPath, next, text);
 					removed.push(hooksPath);
 				}
 			} catch {

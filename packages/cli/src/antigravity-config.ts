@@ -1,11 +1,4 @@
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -14,10 +7,9 @@ import {
 	createScanner,
 	type Edit,
 	modify,
-	parse,
-	type ParseError,
 	parseTree,
 } from "jsonc-parser";
+import { parseHostConfig, writeHostConfig } from "./host-config-file";
 import { laneCommand } from "./lane-command";
 import { withFileLockSync } from "./local-file-lock";
 
@@ -38,38 +30,12 @@ function antigravityHooksFile(env = process.env) {
 	return join(antigravityConfigDirectory(env), "hooks.json");
 }
 
-function parseJson(text: string, path: string): Record<string, unknown> {
-	if (!text.trim()) return {};
-	const errors: ParseError[] = [];
-	const value = parse(text, errors, { allowTrailingComma: true });
-	if (errors.length || !isRecord(value))
-		throw new Error(`Expected a JSON object in ${path}; file was not changed`);
-	return value;
-}
-
-function writeMerged(
-	path: string,
-	next: string,
-	text: string,
-): { path: string; backup?: string } {
-	if (next === text) return { path };
-	let backup: string | undefined;
-	if (text) {
-		backup = `${path}.bak-tedix-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
-		copyFileSync(path, backup);
-	}
-	const temporary = `${path}.${process.pid}.tmp`;
-	writeFileSync(temporary, next, { mode: 0o600 });
-	renameSync(temporary, path);
-	return { path, ...(backup ? { backup } : {}) };
-}
-
 /**
  * Point `mcpServers.tedix` at the connect endpoint, keeping every other
  * server and comment as written.
  */
 function mergeAntigravityMcp(text: string, path = "mcp_config.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	const servers = config.mcpServers;
 	if (servers !== undefined && !isRecord(servers))
 		throw new Error(
@@ -121,7 +87,7 @@ function hookCommand(hook: string): string {
 	return `command -v tedix >/dev/null 2>&1 || exit 0; tedix hooks ${hook} --host antigravity || true ${ANTIGRAVITY_HOOK_MARKER}`;
 }
 function mergeAntigravityHooks(text: string, path = "hooks.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	if (
 		config.tedix !== undefined &&
 		!(JSON.stringify(config.tedix) ?? "").includes(ANTIGRAVITY_HOOK_MARKER)
@@ -138,7 +104,7 @@ function mergeAntigravityHooks(text: string, path = "hooks.json"): string {
 	);
 }
 function pruneAntigravityHooks(text: string, path = "hooks.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	if (!(JSON.stringify(config.tedix) ?? "").includes(ANTIGRAVITY_HOOK_MARKER))
 		return text;
 	return applyEdits(text, modify(text, ["tedix"], undefined, {}));
@@ -148,7 +114,7 @@ function antigravityHasTedix(env = process.env): boolean {
 	const path = antigravityMcpFile(env);
 	if (!existsSync(path)) return false;
 	try {
-		const config = parseJson(readFileSync(path, "utf8"), path);
+		const config = parseHostConfig(readFileSync(path, "utf8"), path);
 		const servers = config.mcpServers;
 		return isRecord(servers) && isRecord(servers.tedix);
 	} catch {
@@ -171,7 +137,7 @@ export function setupAntigravity(env = process.env): {
 		const backups: string[] = [];
 		const mcpPath = antigravityMcpFile(env);
 		const mcpText = existsSync(mcpPath) ? readFileSync(mcpPath, "utf8") : "";
-		const mcp = writeMerged(
+		const mcp = writeHostConfig(
 			mcpPath,
 			mergeAntigravityMcp(mcpText, mcpPath),
 			mcpText,
@@ -181,7 +147,7 @@ export function setupAntigravity(env = process.env): {
 		const hooksText = existsSync(hooksPath)
 			? readFileSync(hooksPath, "utf8")
 			: "";
-		const hooks = writeMerged(
+		const hooks = writeHostConfig(
 			hooksPath,
 			mergeAntigravityHooks(hooksText, hooksPath),
 			hooksText,
@@ -196,7 +162,7 @@ export function setupAntigravity(env = process.env): {
 }
 
 function pruneAntigravityMcp(text: string, path: string): string {
-	const { mcpServers } = parseJson(text, path);
+	const { mcpServers } = parseHostConfig(text, path);
 	if (!isRecord(mcpServers) || !isRecord(mcpServers.tedix)) return text;
 
 	const properties =
@@ -242,7 +208,7 @@ export function removeAntigravity(env = process.env): string[] {
 			try {
 				const merged = pruneAntigravityMcp(text, mcpPath);
 				if (merged !== text) {
-					writeMerged(mcpPath, merged, text);
+					writeHostConfig(mcpPath, merged, text);
 					removed.push(mcpPath);
 				}
 			} catch {
@@ -255,7 +221,7 @@ export function removeAntigravity(env = process.env): string[] {
 			try {
 				const next = pruneAntigravityHooks(text, hooksPath);
 				if (next !== text) {
-					writeMerged(hooksPath, next, text);
+					writeHostConfig(hooksPath, next, text);
 					removed.push(hooksPath);
 				}
 			} catch {

@@ -1,16 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { applyEdits, modify } from "jsonc-parser";
+import { parseHostConfig, writeHostConfig } from "../../host-config-file";
 import { withFileLockSync } from "../../local-file-lock";
 
 const T3_TEDIX_CONNECT_URL = "https://connect.mcp.tedix.dev/mcp";
@@ -53,34 +47,8 @@ function findT3Command(
 	return undefined;
 }
 
-function parseJson(text: string, path: string): Record<string, unknown> {
-	if (!text.trim()) return {};
-	const errors: ParseError[] = [];
-	const value = parse(text, errors, { allowTrailingComma: true });
-	if (errors.length || !isRecord(value))
-		throw new Error(`Expected a JSON object in ${path}; file was not changed`);
-	return value;
-}
-
-function writeMerged(
-	path: string,
-	next: string,
-	text: string,
-): { path: string; backup?: string } {
-	if (next === text) return { path };
-	let backup: string | undefined;
-	if (text) {
-		backup = `${path}.bak-tedix-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
-		copyFileSync(path, backup);
-	}
-	const temporary = `${path}.${process.pid}.tmp`;
-	writeFileSync(temporary, next, { mode: 0o600 });
-	renameSync(temporary, path);
-	return { path, ...(backup ? { backup } : {}) };
-}
-
 export function mergeT3Settings(text: string, path = "settings.json"): string {
-	const config = parseJson(text, path);
+	const config = parseHostConfig(text, path);
 	const servers = config.mcpServers;
 	if (servers !== undefined && !isRecord(servers))
 		throw new Error(
@@ -110,7 +78,7 @@ export function t3HasTedix(env: NodeJS.ProcessEnv = process.env): {
 	const path = t3SettingsFile(env);
 	if (!existsSync(path)) return { installed: false, enabled: true };
 	try {
-		const config = parseJson(readFileSync(path, "utf8"), path);
+		const config = parseHostConfig(readFileSync(path, "utf8"), path);
 		const servers = config.mcpServers;
 		if (!isRecord(servers) || !isRecord(servers.tedix))
 			return { installed: false, enabled: true };
@@ -135,7 +103,7 @@ export function setupT3(env: NodeJS.ProcessEnv = process.env): {
 		const current = existsSync(settingsPath)
 			? readFileSync(settingsPath, "utf8")
 			: "";
-		const merged = writeMerged(
+		const merged = writeHostConfig(
 			settingsPath,
 			mergeT3Settings(current, settingsPath),
 			current,
@@ -155,7 +123,7 @@ export function removeT3(env: NodeJS.ProcessEnv = process.env): string[] {
 		if (!existsSync(settingsPath)) return [];
 		const current = readFileSync(settingsPath, "utf8");
 		try {
-			const config = parseJson(current, settingsPath);
+			const config = parseHostConfig(current, settingsPath);
 			if (!isRecord(config.mcpServers) || !("tedix" in config.mcpServers))
 				return [];
 			const next = applyEdits(
@@ -167,7 +135,7 @@ export function removeT3(env: NodeJS.ProcessEnv = process.env): string[] {
 					},
 				}),
 			);
-			writeMerged(settingsPath, next, current);
+			writeHostConfig(settingsPath, next, current);
 			return [settingsPath];
 		} catch {
 			return [];
@@ -209,7 +177,7 @@ export function t3Status(env: NodeJS.ProcessEnv = process.env): T3SetupStatus {
 	try {
 		const settingsPath = t3SettingsFile(env);
 		if (existsSync(settingsPath)) {
-			const parsed = parseJson(
+			const parsed = parseHostConfig(
 				readFileSync(settingsPath, "utf8"),
 				settingsPath,
 			);

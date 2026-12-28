@@ -1,19 +1,18 @@
 import { spawnSync } from "node:child_process";
 import {
-	copyFileSync,
 	createWriteStream,
 	existsSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
-	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { applyEdits, modify } from "jsonc-parser";
+import { parseHostConfig, writeHostConfig } from "./host-config-file";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import type { NativeModelCatalog } from "./lane-route-pool";
@@ -91,15 +90,6 @@ export function isTedixPlugin(entry: unknown): boolean {
 	);
 }
 
-function parseConfig(text: string, path: string): Record<string, unknown> {
-	if (!text.trim()) return {};
-	const errors: ParseError[] = [];
-	const value = parse(text, errors, { allowTrailingComma: true });
-	if (errors.length || !isRecord(value))
-		throw new Error(`Expected a JSON object in ${path}; file was not changed`);
-	return value;
-}
-
 /**
  * Point the `plugin` list at `entry`, replacing earlier Tedix adapters and
  * keeping their options. Comments and every other setting stay as written.
@@ -109,7 +99,7 @@ export function mergeOpencodeConfig(
 	entry: string,
 	path = "opencode.json",
 ): string {
-	const config = parseConfig(text, path);
+	const config = parseHostConfig(text, path);
 	const previous = config.plugin ?? [];
 	if (!Array.isArray(previous))
 		throw new Error(
@@ -234,15 +224,7 @@ export async function setupOpencode(
 			opencodePluginEntry(env),
 			configPath,
 		);
-		if (next === text) return { configPath };
-		let backup: string | undefined;
-		if (text) {
-			backup = `${configPath}.bak-tedix-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
-			copyFileSync(configPath, backup);
-		}
-		const temporary = `${configPath}.${process.pid}.tmp`;
-		writeFileSync(temporary, next, { mode: 0o600 });
-		renameSync(temporary, configPath);
+		const { backup } = writeHostConfig(configPath, next, text);
 		return { configPath, ...(backup ? { backup } : {}) };
 	});
 }
@@ -271,7 +253,7 @@ export function opencodeStatus(env = process.env): OpencodeStatus {
 	const configPath = opencodeConfigFile(env);
 	try {
 		const plugins = existsSync(configPath)
-			? parseConfig(readFileSync(configPath, "utf8"), configPath).plugin
+			? parseHostConfig(readFileSync(configPath, "utf8"), configPath).plugin
 			: undefined;
 		const tedix = Array.isArray(plugins)
 			? plugins.find(isTedixPlugin)
