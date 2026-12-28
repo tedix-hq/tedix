@@ -123,6 +123,7 @@ function SidebarNavigationItem({
 	pathname: string;
 	connectionsAttention?: { href: string; count: number };
 }) {
+	const { state } = useSidebar();
 	const active = isOsShellNavigationItemActive(item, pathname);
 	const attention =
 		item.id === "connections" ? connectionsAttention : undefined;
@@ -133,7 +134,7 @@ function SidebarNavigationItem({
 		<SidebarMenuButton
 			active={active}
 			aria-current={active && pathname === item.path ? "page" : undefined}
-			aria-label={label}
+			aria-label={state === "collapsed" || attention ? label : undefined}
 			href={attention?.href ?? item.path}
 			icon={
 				attention ? (

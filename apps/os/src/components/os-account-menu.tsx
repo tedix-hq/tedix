@@ -86,16 +86,24 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 					<DropdownMenuTrigger
 						render={
 							<SidebarMenuButton
-								aria-label="Account menu"
+								aria-label={
+									state === "collapsed"
+										? `${identity.name}, Account menu`
+										: undefined
+								}
 								tooltip="Account"
 								className="pr-14 font-medium! data-[popup-open]:bg-kumo-tint"
 								icon={
-									<span className="flex size-4 shrink-0 items-center justify-center">
+									<span
+										aria-hidden="true"
+										className="flex size-4 shrink-0 items-center justify-center"
+									>
 										{avatar}
 									</span>
 								}
 							>
 								{identity.name}
+								<span className="sr-only">, Account menu</span>
 							</SidebarMenuButton>
 						}
 					/>

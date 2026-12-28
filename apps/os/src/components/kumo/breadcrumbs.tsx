@@ -16,7 +16,7 @@ function BreadcrumbTitle({
 			<TooltipTrigger
 				render={
 					<span
-						className="block max-w-full truncate"
+						className="block max-w-full truncate rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
 						tabIndex={focusable ? 0 : undefined}
 					>
 						{label}

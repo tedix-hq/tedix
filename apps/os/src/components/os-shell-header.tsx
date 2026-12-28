@@ -56,11 +56,9 @@ function TopbarSearch({
 
 	return (
 		<Button
-			aria-label="Search"
 			aria-keyshortcuts="Meta+K Control+K"
 			onClick={onOpenPalette}
 			size="sm"
-			title="Search (⌘/Ctrl+K)"
 			variant="outline"
 		>
 			<MagnifyingGlass size={15} />
@@ -103,7 +101,6 @@ function SettingsBack({ href }: { href: string | undefined }) {
 	};
 	return (
 		<Button
-			aria-label="Leave settings"
 			icon={<ArrowLeft size={16} />}
 			onClick={() => void exit()}
 			size="sm"

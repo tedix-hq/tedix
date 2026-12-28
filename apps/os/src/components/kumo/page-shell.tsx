@@ -1,5 +1,6 @@
 import {
 	useContext,
+	useId,
 	type ComponentProps,
 	type ReactNode,
 	type Ref,
@@ -360,13 +361,18 @@ function DetailFact({
 
 /** An ID: mono and secondary, behind a copy button. Never the primary label. */
 function CopyableId({ value, label }: { value: string; label: string }) {
+	const id = useId();
 	return (
 		<InlineCopyText
 			value={value}
+			id={id}
+			aria-labelledby={`${id} ${id}-value`}
 			labels={{ copyAction: `Copy ${label}`, copied: `${label} copied` }}
 			className="max-w-full min-w-0 justify-start rounded-md font-mono text-kumo-subtle type-tedix-label hover:bg-kumo-tint coarse:-my-3"
 		>
-			<span className="min-w-0 truncate">{value}</span>
+			<span id={`${id}-value`} className="min-w-0 truncate">
+				{value}
+			</span>
 		</InlineCopyText>
 	);
 }

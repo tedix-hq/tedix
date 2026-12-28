@@ -4,5 +4,9 @@ export function SearchShortcut() {
 	const isApple =
 		typeof navigator !== "undefined" &&
 		/Mac|iPhone|iPad/.test(navigator.userAgent);
-	return <Kbd className="ms-auto">{isApple ? "⌘K" : "Ctrl+K"}</Kbd>;
+	return (
+		<Kbd aria-hidden="true" className="ms-auto">
+			{isApple ? "⌘K" : "Ctrl+K"}
+		</Kbd>
+	);
 }

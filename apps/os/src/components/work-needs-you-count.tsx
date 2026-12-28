@@ -22,7 +22,7 @@ export function WorkNeedsYouCount() {
 			<Badge
 				variant="warning"
 				className="tabular-nums"
-				aria-label={`Decisions waiting: ${count}${more ? "+" : ""}`}
+				aria-label={`${needsYouLabel(count, more)} decisions waiting`}
 				title={WORK_COUNT_DEFINITIONS.decisions}
 			>
 				{needsYouLabel(count, more)}
