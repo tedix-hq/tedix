@@ -1,5 +1,8 @@
-import { createDbClient, type DbClient } from "../../client";
+import { drizzle } from "drizzle-orm/d1";
+import type { DbClient } from "../../client";
+import { observeD1 } from "../../slow-query";
 import { tenantEntityTables } from "../../tenant-store/entity-tables";
+import { tenantMemoryRelations } from "../tenant-memory/relations";
 
 type SqlValue = string | number | null | ArrayBuffer;
 
@@ -83,7 +86,11 @@ export function createTenantMemoryClient(
 	};
 	// Drizzle's D1 driver only uses prepare/batch. All execution stays on local
 	// durable SQLite; the unused D1 administration/session methods are absent.
-	return createDbClient(local as unknown as D1Database);
+	// DbClient names every table, but `db.query` holds only the tables listed in
+	// tenant-memory/relations.ts. The full client would load the whole schema.
+	return drizzle(observeD1(local as unknown as D1Database), {
+		relations: tenantMemoryRelations,
+	}) as unknown as DbClient;
 }
 
 export type MemoryStorageConfig =

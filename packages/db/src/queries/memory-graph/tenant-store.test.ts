@@ -14,6 +14,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { auditMemoryGraph } from "../memory-audit";
 import { browseMemory } from "../tenant-memory/browse";
+import { getOrCreateDomain } from "../tenant-memory/domains";
 import { findCitationDependents } from "../tenant-memory/fact-citations";
 import {
 	createFact,
@@ -246,6 +247,8 @@ describe.each(["do-local-sqlite"] as const)(
 			expect(
 				await findFactBySourceHash(db, otherOrg, "hash-cobalt"),
 			).toBeUndefined();
+			const domain = await getOrCreateDomain(db, orgScope, "storage");
+			expect(await getOrCreateDomain(db, orgScope, "storage")).toEqual(domain);
 		});
 
 		it("keeps citations and full-text search in sync through updates and deletion", async () => {
