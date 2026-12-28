@@ -28,7 +28,7 @@ import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-acce
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { workspaceChatName } from "./browser-chat-key";
+import { browserChatKey, workspaceChatName } from "./browser-chat-key";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { commandRecoveryWindow } from "./machine-command-recovery";
 import { terminalOpenGrant } from "./machine-terminals";
@@ -77,7 +77,7 @@ function commandOrigin(request: {
  * the guest tedi are read live here on every call, and the machine and tool
  * rules are the ones every other caller gets.
  *
- * The workspace's computer access setting must be on. Where other people can
+ * Without computer access, only the sender’s explicitly shared browser tabs are reachable. Where other people can
  * open the workspace, only a machine whose runners all sign in as the sender
  * is listed or called; a machine nobody is known to own is refused there.
  *
@@ -101,7 +101,47 @@ export async function useWorkspaceMachine(
 		const workspace = await getOsWorkspace(deps.db, request);
 		if (!workspace || workspace.status !== "active")
 			return refused("This workspace is unavailable.");
-		if (!workspaceMachineAccess(workspace)) return refused(COMPUTER_ACCESS_OFF);
+		const browser = request.browserConversation;
+		if (!browser && !workspaceMachineAccess(workspace))
+			return refused(COMPUTER_ACCESS_OFF);
+		if (browser) {
+			if (request.op === "call") {
+				if (
+					request.call.tool !== "browser_tab" ||
+					request.conversationId !== browser ||
+					request.discovery ||
+					request.retryOnReconnect ||
+					request.privateRead ||
+					request.underGrant
+				)
+					return refused(COMPUTER_ACCESS_OFF);
+				const checked = parseMachineToolInput(
+					"browser_tab",
+					request.call.input,
+				);
+				if (
+					!checked.ok ||
+					![
+						"list",
+						"snapshot",
+						"click",
+						"type",
+						"press",
+						"hover",
+						"scroll",
+						"select",
+						"wait_for",
+						"confirm",
+						"handoff",
+						"close",
+					].includes(String(checked.input.action))
+				)
+					return refused(
+						"Use a tab the person shares in this chat. File access and opening other tabs are unavailable.",
+					);
+			} else if (request.op !== "list" && request.op !== "read")
+				return refused(COMPUTER_ACCESS_OFF);
+		}
 		const member = await getMemberByUserId(deps.db, orgId, request.userId);
 		if (member?.status !== "active" || !member.userId)
 			return refused("An active organization membership is required.");
@@ -119,8 +159,12 @@ export async function useWorkspaceMachine(
 			id: member.userId,
 			admin: member.role === "owner" || member.role === "admin",
 		};
-		if (request.tediId) {
-			const tedi = await getTediById(deps.db, request.tediId);
+		const tediId =
+			request.tediId ?? (browser ? workspace.defaultTediId : undefined);
+		if (browser && !tediId)
+			return refused("Choose a tedi in this chat to share a browser tab.");
+		if (tediId) {
+			const tedi = await getTediById(deps.db, tediId);
 			if (
 				!tedi ||
 				tedi.retiredAt !== null ||
@@ -128,11 +172,11 @@ export async function useWorkspaceMachine(
 					deps.db,
 					orgId,
 					{ actorKind: "user", actorId: request.userId },
-					request.tediId,
+					tediId,
 				))
 			)
 				return refused("This tedi cannot act for you in this workspace.");
-			requester = { type: "tedi", id: request.tediId, admin: false };
+			requester = { type: "tedi", id: tediId, admin: false };
 		}
 		// Where other people can open the chat, only the sender's own computer
 		// is ever used: the one their runner reports from under their sign-in.
@@ -158,7 +202,7 @@ export async function useWorkspaceMachine(
 		// A listing also says which machines are the sender's own, so the
 		// store knows where a read-only command may run without asking.
 		const owners =
-			shared || request.op === "list"
+			browser || shared || request.op === "list"
 				? await listMachineOwners(deps.db, { orgId })
 				: new Map<string, string | null>();
 		const yours = (machineName: string) =>
@@ -173,9 +217,16 @@ export async function useWorkspaceMachine(
 				);
 				return {
 					status: "machines",
-					machines: shared
-						? machines.filter((machine) => machine.ownedBySender)
-						: machines,
+					machines: browser
+						? machines
+								.filter(
+									(m) =>
+										m.ownedBySender && m.machineTools.includes("browser_tab"),
+								)
+								.map((m) => ({ ...m, machineTools: ["browser_tab"] }))
+						: shared
+							? machines.filter((machine) => machine.ownedBySender)
+							: machines,
 				};
 			}
 			case "grantCovers": {
@@ -197,6 +248,8 @@ export async function useWorkspaceMachine(
 			}
 			case "call": {
 				const name = request.call.machine;
+				if (browser && !yours(name))
+					return refused("Share a tab on your own computer.");
 				if (request.retryOnReconnect && shared)
 					return refused(MACHINE_RETRY_PRIVATE_WORKSPACE);
 				if (shared && owners.has(name.toLowerCase()) && !yours(name))
@@ -219,6 +272,7 @@ export async function useWorkspaceMachine(
 						request.conversationId && !request.discovery
 							? workspaceChatName({
 									...request,
+									sharedOnly: Boolean(browser),
 									conversationId: request.conversationId,
 								})
 							: undefined,
@@ -330,6 +384,32 @@ export async function useWorkspaceMachine(
 				};
 			}
 			case "read":
+				if (browser) {
+					const row = await readQueuedMachineCall(deps, {
+						orgId,
+						id: request.callId,
+					});
+					if (
+						row?.tool !== "browser_tab" ||
+						!yours(row.machineName) ||
+						row.requestedByType !== requester.type ||
+						row.requestedById !== requester.id ||
+						readStoredMachineToolInput(row.input).commandSession !==
+							(await browserChatKey(env, {
+								orgId,
+								requester,
+								personId: member.userId,
+								kind: "workspace",
+								chat: workspaceChatName({
+									...request,
+									conversationId: browser,
+									sharedOnly: true,
+								}),
+							}))
+					)
+						return refused("No browser result for this chat.");
+					return { status: "call", call: toMachineToolCall(row) };
+				}
 				return {
 					status: "call",
 					call: await readMachineToolCallFor(deps, {

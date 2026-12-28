@@ -159,15 +159,8 @@ export function startDesktopBrowser(
 	function offerChat(marker: string | null) {
 		const chat = parseChat(marker);
 		for (const tab of personTabs.values()) {
-			if (marker === "none" || marker === "computer-off") tab.leaveChat();
-			tab.setChat(
-				chat,
-				!server?.listening
-					? "unavailable"
-					: marker === "computer-off"
-						? "computer-off"
-						: "ready",
-			);
+			if (marker === "none") tab.leaveChat();
+			tab.setChat(chat, server?.listening ? "ready" : "unavailable");
 		}
 		openChat = chat?.chat ?? null;
 	}
@@ -431,6 +424,18 @@ export function startDesktopBrowser(
 			request,
 		} = call;
 		if (request.action !== "open") {
+			// An empty list in a browser-only chat can ask about the foreground
+			// tab once. No tab details leave Desktop before the person agrees.
+			if (
+				request.action === "list" &&
+				selected !== null &&
+				openChat === chat &&
+				![...personTabs.values()].some((tab) => tab.share?.chat === chat)
+			) {
+				await personTabs
+					.get(selected)
+					?.requestShare(chat, organization, tedi, signal);
+			}
 			const reachable = [
 				...[...tabs].map(([id, { browser, organization, chat, tedi }]) => ({
 					organization,

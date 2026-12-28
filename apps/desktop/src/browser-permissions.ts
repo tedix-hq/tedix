@@ -6,6 +6,8 @@ type Permission = {
 	id: string;
 	person: string;
 	organization: string;
+	workspaceId?: string;
+	sharedOnly?: boolean;
 	tedi: string;
 	name: string;
 	origin: string;
@@ -104,6 +106,8 @@ export class BrowserPermissions {
 		return (
 			row.person === person &&
 			row.organization === chat.organization &&
+			row.workspaceId === chat.workspaceId &&
+			row.sharedOnly === chat.sharedOnly &&
 			row.tedi === chat.tedi.id &&
 			row.origin === origin
 		);
@@ -126,6 +130,8 @@ export class BrowserPermissions {
 				id,
 				person,
 				organization: chat.organization,
+				workspaceId: chat.workspaceId,
+				sharedOnly: chat.sharedOnly,
 				tedi: chat.tedi.id,
 				name: chat.tedi.name,
 				origin,

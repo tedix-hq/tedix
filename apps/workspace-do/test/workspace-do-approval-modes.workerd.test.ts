@@ -2017,6 +2017,30 @@ describe("approval modes and computer access", () => {
 			COMPUTER_ACCESS_OFF,
 		);
 		expect(await off.ws.readMachineCalls(off.own)).toEqual([]);
+		await off.ws.scriptMachine(off.own, [
+			{
+				status: "machines",
+				machines: [
+					{
+						machineName: "Studio",
+						executors: [],
+						lastSeenAt: "2026-11-20T10:00:00.000Z",
+						cliVersion: null,
+						machineTools: ["browser_tab"],
+						online: true,
+					},
+				],
+			},
+		]);
+		const browser = await run(
+			off.ws,
+			off.own,
+			`export default async (env) => env.machine.list({tool:"browser_tab"})`,
+		);
+		expect(browser.text).toContain("browser_tab");
+		expect(await off.ws.readMachineCalls(off.own)).toMatchObject([
+			{ op: "list", browserConversation: expect.any(String) },
+		]);
 
 		const on = await setup("org");
 		await fixtureSql(

@@ -190,26 +190,31 @@ your screen. The tab says so and offers **Open in system browser**.
 
 ## Let a tedi use a browser tab you opened
 
-In the Tedix Desktop app, open a tab from the side panel's plus menu under
-**Browser**, go to the site and sign in if you need to. With the chat open that
-the tedi answers in, choose **Let (tedi) use this tab** above the page. Tedix
-names the tedi and the site, and you choose:
+You can share one tab while **computer access** is off. In Tedix Desktop,
+open a chat with a tedi, then choose **Browser** from the side panel's plus
+menu. Open the site and sign in yourself. Choose **Share tab with (tedi)**
+above the page. When you ask the tedi to use the browser with computer access
+off, you may also see the same question while the tab is in front.
 
-- **Allow once** covers this share.
-- **Always allow** saves the site for this tedi. When you share a tab on exactly
-  that site again, in any chat, Tedix does not ask this question. Remove a saved
-  site under **Settings → This Mac → Browser permissions**.
+Check the tedi and the site in the question, then choose:
 
-There is no **Always allow** for banks, payment, mail and password sites, or in
-a **Private** tab; the question says why. A site you saved in an older version
-of Tedix Desktop allowed reading and scrolling only, so Tedix asks for it again.
+- **Allow once** shares this tab for up to 30 minutes.
+- **Remember for this workspace** also skips the question next time you
+  choose **Share tab** for this tedi on this exact site in this workspace
+  with the same computer access setting. It never shares a tab automatically.
+  Remove saved choices under **Settings → This Mac → Browser permissions**.
+- **Cancel** leaves the tab with you.
 
-The tedi can then use the page on that site and from that chat only. It can
-read the visible text, click, type, scroll, point at things, press keys, choose
-from lists, drag, wait for something to appear, take a picture of the page and
-record a video of it. It cannot read password fields, copy or paste, or run
-scripts in the page. In its pictures and videos, password, code and card fields
-and pages embedded from elsewhere are blacked out.
+Tedix asks each time for banks, payment, mail and password sites and in
+**Private** tabs. Older permissions without a workspace need your approval again.
+
+The tedi can read the page, follow links on the same site, scroll, select
+options and draft replies. Sharing a tab gives it no access to your terminal
+or other tabs. Choose **Stop** or switch chats to end the share.
+
+With computer access on, additional browser tools include dragging, taking
+pictures and recording video. Password, code and card fields and pages
+embedded from elsewhere are blacked out in pictures and videos.
 
 ### What the tedi still asks for
 

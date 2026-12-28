@@ -74,9 +74,10 @@ export const browserChatProcedure = machinesOs.browserChat
 			),
 		]);
 		if (!tedi || tedi.retiredAt || !allowed) return null;
-		if (!workspaceMachineAccess(workspace))
-			return input.includeUnavailableReason ? ("computer-off" as const) : null;
+		const sharedOnly = !workspaceMachineAccess(workspace);
 		return {
+			workspaceId,
+			...(sharedOnly ? { sharedOnly: true as const } : {}),
 			organization: orgId,
 			chat: await browserChatKey(context.env, {
 				orgId,
@@ -84,6 +85,7 @@ export const browserChatProcedure = machinesOs.browserChat
 				personId: person.userId,
 				kind: "workspace",
 				chat: workspaceChatName({
+					sharedOnly,
 					workspaceId,
 					userId: subject,
 					conversationId,

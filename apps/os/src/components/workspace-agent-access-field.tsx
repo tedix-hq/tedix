@@ -64,12 +64,13 @@ export function WorkspaceAgentAccessField({
 		<div className="grid gap-3">
 			<div className="grid gap-1">
 				<Switch
-					label="Let the agent and tedis use your computer here"
+					label="Allow computer tools, including files and commands"
 					checked={workspaceMachineAccess(workspace)}
 					disabled={save.isPending}
 					onCheckedChange={(machineAccess) => save.mutate({ machineAccess })}
 				/>
 				<Text role="caption" tone="secondary">
+					You can share a browser tab in chat even when this is off.{" "}
 					{shared
 						? "Only the sender’s computer is available. The sender approves reads, and writes follow chat and computer settings."
 						: "Your computer is used only for messages you send yourself, never for scheduled or app-started ones."}

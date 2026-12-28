@@ -470,7 +470,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						// Said up front, so the agent does not first claim it has no computer.
 						machineUnavailable:
 							policy.personSent && !policy.machineAccess
-								? COMPUTER_ACCESS_OFF
+								? COMPUTER_ACCESS_OFF +
+									" Browser sharing works separately. For a requested website in Desktop, use env.machine.list({tool: 'browser_tab'}) and env.machine.call with tool browser_tab and input {action: 'list'} on the sender’s computer. Use only a tab explicitly shared in this chat. If none, ask the person to open the site beside this chat and choose Share tab. Never ask for computer access for this. Draft before sending and use confirm for any submission."
 								: null,
 						readOnly: policy.mode === "read_only",
 						priorities,

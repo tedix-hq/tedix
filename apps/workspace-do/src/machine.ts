@@ -130,6 +130,7 @@ export function workspaceMachine(deps: {
 	/** The signed-in person who sent the turn. */
 	userId: string;
 	conversationId?: string;
+	browserOnly?: boolean;
 	sourceTurnId?: string;
 	/** The tedi the person addressed; its calls are queued under the tedi. */
 	tediId?: string | null;
@@ -168,6 +169,7 @@ export function workspaceMachine(deps: {
 	const acting = {
 		...deps.scope,
 		userId: deps.userId,
+		...(deps.browserOnly ? { browserConversation: deps.conversationId } : {}),
 		...(deps.tediId ? { tediId: deps.tediId } : {}),
 	};
 	const { list, listMachines, readCall, queueCall } = machineRpc(deps, acting);

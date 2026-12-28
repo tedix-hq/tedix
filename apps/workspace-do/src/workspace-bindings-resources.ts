@@ -16,10 +16,11 @@ export function workspaceMachineBinding(
 	onCommandPreflight?: (ownedBySender: boolean) => void,
 ): BindingDeps["machine"] {
 	const { scope, turn, policy, started, accountActor, codeRun } = context;
-	return accountActor && policy.personSent && policy.machineAccess
+	return accountActor && policy.personSent
 		? workspaceMachine({
 				scope,
 				userId: accountActor.id,
+				browserOnly: !policy.machineAccess,
 				conversationId: turn.conversationId,
 				sourceTurnId: turn.turnId,
 				tediId: started?.tedi_id,

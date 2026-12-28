@@ -235,7 +235,8 @@ export function openPersonBrowser(
 
 	/** The chat open beside this tab, which it can be shared with. */
 	let chat: BrowserChat | null = null;
-	let sharing: "unavailable" | "computer-off" | "ready" = "unavailable";
+	let promptedChat: string | undefined;
+	let sharing: "unavailable" | "ready" = "unavailable";
 	let share: {
 		id: string;
 		chat: BrowserChat;
@@ -457,7 +458,7 @@ export function openPersonBrowser(
 			const row = document.querySelector("#share").classList;
 			row.toggle("on", ${Boolean(share)});
 			row.toggle("human", ${human});
-			const offer = ${JSON.stringify(chat && !share ? `Let ${chat.tedi.name} use this tab` : "")};
+			const offer = ${JSON.stringify(chat && !share ? `Share tab with ${chat.tedi.name}` : "")};
 			show("#offer", ${!share});
 			document.querySelector("#offer span").textContent = document.querySelector("#offer").title = offer;
 			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
@@ -505,20 +506,24 @@ export function openPersonBrowser(
 		showStatus("That chat is no longer open, so nothing was shared.");
 		return false;
 	}
-	/** Why the question has no Always allow, and what an older one covered. */
+	/** Explain when a share cannot be remembered. */
 	async function mayRemember(offered: BrowserChat, origin: string) {
+		if (!offered.workspaceId)
+			return {
+				why: "Tedix cannot identify this workspace, so this share is for one time only.",
+			};
 		if (privateTab)
 			return {
 				why: "A private tab remembers nothing, so Tedix asks each time.",
 			};
 		if (!rememberable(origin))
 			return {
-				why: "This looks like a bank, payment, mail or password site, so Tedix asks each time you share it and offers no Always allow.",
+				why: "This looks like a bank, payment, mail or password site, so Tedix asks each time you share it and cannot remember it.",
 			};
 		const person = await readPerson();
 		if (!person)
 			return {
-				why: "Tedix cannot tell which account is signed in, so there is no Always allow now.",
+				why: "Tedix cannot tell which account is signed in, so it cannot remember this choice.",
 			};
 		return {
 			person,
@@ -527,20 +532,31 @@ export function openPersonBrowser(
 				: "",
 		};
 	}
-	async function mayShare(offered: BrowserChat, origin: string) {
+	async function mayShare(
+		offered: BrowserChat,
+		origin: string,
+		request?: AbortSignal,
+	) {
 		if (!(await stillOpen(offered))) return false;
 		const { person, why } = await mayRemember(offered, origin);
 		const saved = person && browserPermissions.find(person, offered, origin);
-		if (person && saved) return { id: saved, person };
+		// Remembering skips the question only when the person clicks Share tab.
+		if (person && saved && !request) return { id: saved, person };
+		if (request?.aborted) return false;
 		const { name } = offered.tedi;
 		const answer = await dialog.showMessageBox(surface.host(), {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, for up to 30 minutes. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nAlways allow saves this for ${name} on this exact site: when you share a tab there again, in any chat, Tedix does not ask this question. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			...(request ? { signal: request } : {}),
+			detail: offered.sharedOnly
+				? `${name} can read this tab, navigate this site and draft replies. Tedix asks before sending, buying, deleting or granting access. No access to other tabs, passwords, files or commands.
+
+Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you click Share tab for this agent and site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
+				: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, for up to 30 minutes. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nRemember skips this question when you share this exact site with ${name} again in this workspace. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",
-				...(person ? [`Always allow ${name} on ${origin}`] : []),
+				...(person ? ["Remember for this workspace"] : []),
 			],
 			defaultId: 0,
 			cancelId: 0,
@@ -561,7 +577,7 @@ export function openPersonBrowser(
 			return false;
 		return { id: browserPermissions.save(person, offered, origin), person };
 	}
-	async function offerTab() {
+	async function offerTab(request?: AbortSignal) {
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking || annotation) return;
@@ -570,7 +586,8 @@ export function openPersonBrowser(
 				"Answer the site’s question first, then share the tab.",
 			);
 		asking = true;
-		const allowed = await mayShare(offered, origin)
+		promptedChat = offered.chat;
+		const allowed = await mayShare(offered, origin, request)
 			.catch(() => {
 				showStatus(
 					"Couldn’t read or save browser permissions. Nothing was shared.",
@@ -580,7 +597,7 @@ export function openPersonBrowser(
 			.finally(() => {
 				asking = false;
 			});
-		if (!allowed || surface.closed) return;
+		if (!allowed || surface.closed || request?.aborted) return;
 		if (
 			typeof allowed === "object" &&
 			browserPermissions.find(allowed.person, offered, origin) !== allowed.id
@@ -974,27 +991,13 @@ export function openPersonBrowser(
 	function shareItems(): Electron.MenuItemConstructorOptions[] {
 		const url = personBrowserUrl(page.getURL());
 		if (!url || share) return [];
-		if (siteOrigin() && sharing === "computer-off")
-			return [
-				{ type: "separator" },
-				{
-					label:
-						"Can’t share this tab. Computer access is off for this workspace.",
-					enabled: false,
-				},
-				{ label: "Open Workspace actions → Edit workspace", enabled: false },
-				{
-					label: "Turn on “Let the agent and tedis use your computer here”",
-					enabled: false,
-				},
-			];
 		const label = !siteOrigin()
 			? `${isLocalHost(url.hostname) ? `Pages on this ${computer}` : "Tedix pages"} cannot be shared with a tedi`
 			: sharing === "unavailable"
 				? `This ${computer} is unavailable for tab sharing`
 				: chat
-					? `Let ${chat.tedi.name} use this tab`
-					: `To share this tab, open a chat with a tedi that can use this ${computer}`;
+					? `Share tab with ${chat.tedi.name}`
+					: "To share this tab, choose a tedi in the chat beside it.";
 		return [
 			{ type: "separator" },
 			{
@@ -1396,6 +1399,26 @@ export function openPersonBrowser(
 			chat = next;
 			if (share && next && next.chat !== share.chat.chat) leaveChat();
 			renderShare();
+		},
+		async requestShare(
+			key: string,
+			organization: string,
+			tedi: string,
+			signal: AbortSignal,
+		) {
+			if (
+				!chat?.sharedOnly ||
+				chat.chat !== key ||
+				chat.organization !== organization ||
+				chat.tedi.id !== tedi ||
+				promptedChat === key ||
+				!surface.visible ||
+				surface.mini ||
+				!surface.host().isFocused() ||
+				signal.aborted
+			)
+				return;
+			await offerTab(signal);
 		},
 		/** The tab as its tedi reaches it; null while it is shared with nobody. */
 		get share() {

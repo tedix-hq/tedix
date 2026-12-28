@@ -32,7 +32,11 @@ export function machineRpc(
 	},
 	acting: Pick<
 		WorkspaceMachineInput,
-		"organizationId" | "workspaceId" | "userId" | "tediId"
+		| "organizationId"
+		| "workspaceId"
+		| "userId"
+		| "tediId"
+		| "browserConversation"
 	>,
 ) {
 	const listMachines = () => deps.api.useMachine({ ...acting, op: "list" });

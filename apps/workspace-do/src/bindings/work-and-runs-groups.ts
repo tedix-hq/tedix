@@ -493,9 +493,20 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 		);
 	};
 	const machine = {
-		list: () => machinePort().list(),
+		async list(filter?: { tool?: "browser_tab" }) {
+			if (deps.machineUnavailable && filter?.tool !== "browser_tab")
+				throw new CallNotApplied(deps.machineUnavailable);
+			const machines = await machinePort().list();
+			return filter?.tool === "browser_tab"
+				? machines
+						.filter((m) => m.tools.includes("browser_tab"))
+						.map((m) => ({ ...m, tools: ["browser_tab"] }))
+				: machines;
+		},
 		combineBackgroundResults: commandSummary.combineBackgroundResults,
 		call: async (input: MachineCall) => {
+			if (deps.machineUnavailable && input?.tool !== "browser_tab")
+				throw new CallNotApplied(deps.machineUnavailable);
 			const port = machinePort();
 			const retry = input?.retryOnReconnect === true;
 			if (retry && deps.computerReadsAsk)

@@ -7,7 +7,16 @@ export function workspaceChatName(chat: {
 	/** The person's sign-in id. */
 	userId: string;
 	conversationId: string;
+	sharedOnly?: boolean;
 }) {
+	// Tabs opened with machine access must not be reachable through a tab-only grant.
+	if (chat.sharedOnly)
+		return JSON.stringify([
+			"shared-tab",
+			chat.workspaceId,
+			chat.userId,
+			chat.conversationId,
+		]);
 	return JSON.stringify([chat.workspaceId, chat.userId, chat.conversationId]);
 }
 

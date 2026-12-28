@@ -180,6 +180,5 @@ export function readBrowserChat() {
 	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
 	if (chats.length !== 1) return null;
 	const chat = chats[0]!;
-	if (chat.hasAttribute("data-tedix-computer-off")) return "computer-off";
 	return chat.getAttribute("data-tedix-person-browser-chat")!.slice(0, 2000);
 }

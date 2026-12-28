@@ -28,6 +28,8 @@ export const MACHINE_COMMAND_RECOVERY_INELIGIBLE =
 	"This machine command is no longer eligible for recovery.";
 
 const WorkspaceMachineRequestBase = {
+	/** Set only by the workspace host for person-sent turns without computer access. */
+	browserConversation: z.string().min(1).max(500).optional(),
 	organizationId: z.string().min(1),
 	workspaceId: z.string().min(1),
 	/** The signed-in person who sent the turn. */

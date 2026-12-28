@@ -639,7 +639,6 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		input: {
 			conversationId: string;
 			tediId: string | null;
-			includeUnavailableReason?: boolean;
 		},
 	) =>
 		withCoreStore(env, () =>
@@ -672,6 +671,7 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 
 	const mine = { conversationId: "chat-1", tediId: null };
 	expect(await read({}, mine)).toEqual({
+		workspaceId,
 		organization: "org-1",
 		chat: commandSession,
 		tedi: { id: "tedi-research", name: "Research Tedi" },
@@ -684,20 +684,69 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 	const named = {
 		...mine,
 		tediId: "tedi-research",
-		includeUnavailableReason: true,
 	};
 	await sql("UPDATE os_workspaces SET machine_access = false WHERE id = $1", [
 		workspaceId,
 	]);
-	expect(await read({}, mine)).toBeNull();
-	expect(await read({}, named)).toBe("computer-off");
+	const isolated = await read({}, mine);
+	expect(isolated).toMatchObject({
+		sharedOnly: true,
+		chat: expect.not.stringMatching(commandSession),
+	});
+	expect(await read({}, named)).toEqual(isolated);
+	const scope = {
+		organizationId: "org-1",
+		workspaceId,
+		userId: "member-robin",
+		browserConversation: "chat-1",
+	};
+	const list = {
+		op: "call",
+		conversationId: "chat-1",
+		call: { machine: "Studio", tool: "browser_tab", input: { action: "list" } },
+	};
+	expect(await use({ ...scope, op: "list" })).toMatchObject({
+		status: "machines",
+		machines: [{ machineName: "Studio", machineTools: ["browser_tab"] }],
+	});
+	for (const tediId of [undefined, named.tediId]) {
+		const actor = { ...scope, tediId };
+		const result = await use({ ...actor, ...list });
+		if (result.status !== "queued") throw Error(JSON.stringify(result));
+		const [call] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
+			result.callId,
+		]);
+		expect(isolated).toMatchObject({
+			chat: readStoredMachineToolInput(call?.input as string).commandSession,
+		});
+		expect(
+			await use({ ...actor, op: "read", callId: result.callId }),
+		).toMatchObject({ status: "call" });
+		expect(
+			await use({
+				...actor,
+				browserConversation: "chat-2",
+				op: "read",
+				callId: result.callId,
+			}),
+		).toMatchObject({ status: "refused" });
+	}
+	for (const call of [
+		{ ...list.call, machine: "Desk" },
+		{ ...list.call, input: { action: "open", url: "https://example.org" } },
+		{ ...list.call, tool: "read_file", input: { path: "README.md" } },
+		{ ...list.call, tool: "run_command", input: { command: "pwd" } },
+	])
+		expect(await use({ ...scope, ...list, call })).toMatchObject({
+			status: "refused",
+		});
 	expect(await read({ user: { sub: "member-kai" } }, named)).toBeNull();
 	expect(await read({}, { ...named, tediId: "missing" })).toBeNull();
 	await sql(
 		"UPDATE os_workspaces SET visibility = 'org', machine_access = NULL WHERE id = $1",
 		[workspaceId],
 	);
-	expect(await read({}, named)).toBe("computer-off");
+	expect(await read({}, named)).toEqual(isolated);
 	await sql("UPDATE os_workspaces SET machine_access = true WHERE id = $1", [
 		workspaceId,
 	]);

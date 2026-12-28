@@ -12,10 +12,18 @@ test("saved access survives restart only for the same person, organization, tedi
 		const chat = {
 			chat: "a".repeat(64),
 			organization: "first",
+			workspaceId: "first-workspace",
+			sharedOnly: true as const,
 			tedi: { id: "iris", name: "Iris" },
 		};
 		const id = new BrowserPermissions(file).save("alice", chat, site);
 		const reopened = new BrowserPermissions(file);
+		expect(
+			reopened.find("alice", { ...chat, workspaceId: "other" }, site),
+		).toBeUndefined();
+		expect(
+			reopened.find("alice", { ...chat, sharedOnly: undefined }, site),
+		).toBeUndefined();
 		expect(
 			reopened.find("alice", { ...chat, chat: "b".repeat(64) }, site),
 		).toBe(id);

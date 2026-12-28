@@ -303,6 +303,8 @@ const browserChat = z.string().regex(/^[a-f0-9]{64}$/);
 /** The open chat and its tedi, as the person's own page tells Tedix Desktop. */
 export const BrowserChatSchema = z.strictObject({
 	organization: identity,
+	workspaceId: z.uuid().optional(),
+	sharedOnly: z.literal(true).optional(),
 	chat: browserChat,
 	tedi: z.strictObject({
 		id: identity,
@@ -310,11 +312,8 @@ export const BrowserChatSchema = z.strictObject({
 	}),
 });
 export type BrowserChat = z.infer<typeof BrowserChatSchema>;
-export const ReadBrowserChatResultSchema = BrowserChatSchema.or(
-	z.literal("computer-off"),
-).nullable();
+export const ReadBrowserChatResultSchema = BrowserChatSchema.nullable();
 export const ReadBrowserChatInputSchema = z.strictObject({
-	includeUnavailableReason: z.boolean().optional(),
 	workspaceId: z.uuid(),
 	conversationId: z.string().min(1).max(500),
 	/** Null when the chat names no tedi, so the workspace's default answers. */
