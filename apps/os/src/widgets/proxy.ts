@@ -7,10 +7,10 @@ import {
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
 import {
-	createLogger,
-	serializeException,
-	type SerializedException,
-} from "@tedix/worker-kit/logger";
+	contentFreeException,
+	type ContentFreeException,
+} from "@tedix/worker-kit/content-free-exception";
+import { createLogger } from "@tedix/worker-kit/logger";
 
 /**
  * Governed widget proxy for the MCP Apps host bridge.
@@ -48,44 +48,6 @@ const MAX_MCP_BODY_BYTES = 256 * 1024;
 const MAX_MCP_RESPONSE_BYTES = 1024 * 1024;
 const MCP_REQUEST_DEADLINE_MS = 15_000;
 const WIDGET_RESOURCE_DEADLINE_MS = 6_000;
-
-type ContentFreeException = {
-	name: string;
-	cause?: ContentFreeException;
-	errors?: ContentFreeException[];
-};
-
-const safeExceptionNames = new Set([
-	"Error",
-	"AggregateError",
-	"TypeError",
-	"RangeError",
-	"ReferenceError",
-	"SyntaxError",
-	"URIError",
-	"DOMException",
-	"NullThrown",
-	"ObjectThrown",
-	"CircularCause",
-	"TruncatedCause",
-	"UninspectableThrown",
-	"stringThrown",
-	"numberThrown",
-	"booleanThrown",
-	"undefinedThrown",
-]);
-
-/** Upstream exceptions can contain request URIs, arguments, or bearer values. */
-export function contentFreeProxyException(
-	error: unknown,
-): ContentFreeException {
-	const redact = (exception: SerializedException): ContentFreeException => ({
-		name: safeExceptionNames.has(exception.type) ? exception.type : "Error",
-		...(exception.cause && { cause: redact(exception.cause) }),
-		...(exception.errors && { errors: exception.errors.map(redact) }),
-	});
-	return redact(serializeException(error));
-}
 
 const widgetProxyLogger = createLogger<{ failure: ContentFreeException }>({
 	component: "os.widget.proxy",
@@ -418,7 +380,7 @@ function upstreamFailureResponse(error: unknown): Response {
 	}
 	widgetProxyLogger.error("Widget proxy upstream failed", {
 		event: "widget.proxy.upstream_failed",
-		failure: contentFreeProxyException(error),
+		failure: contentFreeException(error),
 	});
 	return errorResponse(502, "Upstream MCP host is unreachable.");
 }

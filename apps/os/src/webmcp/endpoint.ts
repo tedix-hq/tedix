@@ -1,8 +1,11 @@
 import { MCP_SKILLS_EXTENSION } from "@tedix/mcp-shared/skills";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
+import {
+	contentFreeException,
+	type ContentFreeException,
+} from "@tedix/worker-kit/content-free-exception";
 import { createLogger } from "@tedix/worker-kit/logger";
 import {
-	contentFreeProxyException,
 	credentialHeadersFrom,
 	mcpCall,
 	McpProxyError,
@@ -57,7 +60,7 @@ export const WEBMCP_RELAY_LOG_EVENT = "webmcp.relay";
 const RELAY_LOG_TOOL_NAME_MAX_CHARS = 128;
 
 const relayLogger = createLogger<{
-	failure: ReturnType<typeof contentFreeProxyException>;
+	failure: ContentFreeException;
 }>({ component: "os.webmcp.relay" });
 
 export interface OsPortableAuthorizationRequest {
@@ -112,7 +115,7 @@ export async function handleOsPortableCall(
 			);
 		relayLogger.error("Portable WebMCP relay failed", {
 			event: "webmcp.portable_relay.failed",
-			failure: contentFreeProxyException(error),
+			failure: contentFreeException(error),
 		});
 		return portableFailure(502, "Portable tool unavailable");
 	}
@@ -311,7 +314,7 @@ export async function handleWebMcpEndpoint(
 		}
 		relayLogger.error("WebMCP endpoint upstream failed", {
 			event: "webmcp.endpoint.upstream_failed",
-			failure: contentFreeProxyException(error),
+			failure: contentFreeException(error),
 		});
 		logRelay("upstream_error", 502);
 		return rpcError(id, -32000, "Upstream MCP host is unreachable.", 502);
