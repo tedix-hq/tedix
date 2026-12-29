@@ -275,7 +275,8 @@ export async function finishVoiceUsage(
 		typeof deploymentScope !== "string" ||
 		typeof estimatedQuantity !== "number" ||
 		!(
-			(usageKind === "voice_stt" && unit === "seconds") ||
+			((usageKind === "voice_stt" || usageKind === "voice_live") &&
+				unit === "seconds") ||
 			(usageKind === "voice_tts" && unit === "characters")
 		)
 	)

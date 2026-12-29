@@ -19,7 +19,8 @@
  * provider and payer before and after.
  *
  * Voice is priced by its own unit: audio seconds for transcription, input
- * characters for speech. Its governed rate is a `provider_model_rate_versions`
+ * characters for speech, session seconds for a live session. A live session
+ * holds credits in parts and ends when the next part is refused. Its governed rate is a `provider_model_rate_versions`
  * row whose input price is USD micros per million units and whose output and
  * cache prices are zero, so the shared reserve and settle path prices units
  * exactly as it prices tokens. A Tedix route with no governed rate is not

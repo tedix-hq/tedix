@@ -2,8 +2,9 @@
  * voice-billing — the admission seam for paid voice calls.
  *
  * Speech-to-text and text-to-speech are priced by their own unit, not tokens:
- * audio seconds for transcription, input characters for speech. Before each
- * provider attempt the caller's {@link VoiceBilling} admits one route from the
+ * audio seconds for transcription, input characters for speech, session
+ * seconds for a live session. Before each provider attempt the caller's
+ * {@link VoiceBilling} admits one route from the
  * organization's Providers: the organization's own Azure OpenAI or Workers AI
  * key, or Tedix's own account billed to Tedix credits. Admission checks data
  * residency on that final route, the key's monthly spend limit or the credit
@@ -32,7 +33,8 @@ export const VOICE_GATEWAY_CUSTOM_COST = aiGatewayCustomCost({
 	cacheWriteMicrousdPerMillion: 0,
 });
 
-export type VoiceUsageKind = "voice_stt" | "voice_tts";
+/** `voice_live` is a live voice and screen session, metered in session seconds. */
+export type VoiceUsageKind = "voice_stt" | "voice_tts" | "voice_live";
 export type VoiceUsageUnit = "seconds" | "characters";
 export type VoiceProvider = "azure-openai" | "workers-ai";
 export type VoicePayer = "tedix" | "tenant";

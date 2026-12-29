@@ -14,6 +14,7 @@ import {
 export {
 	lostStreamUsage,
 	normalizeGatewayTokenUsage,
+	opensLiveVoiceSession,
 	pricingUsage,
 	workersAiVoiceUsageKind,
 } from "./gateway-provider-usage";

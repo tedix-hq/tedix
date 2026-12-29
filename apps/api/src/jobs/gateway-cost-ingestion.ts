@@ -76,6 +76,7 @@ import {
 	lostStreamUsage,
 	mapRowToCallCost,
 	normalizeGatewayTokenUsage,
+	opensLiveVoiceSession,
 	pricingUsage,
 	workersAiVoiceUsageKind,
 } from "./gateway-provider-call-cost";
@@ -322,6 +323,7 @@ async function ingestGateway(
 		const costRows = rows.filter(
 			(row) =>
 				row.model !== "typesafe/jev" &&
+				!opensLiveVoiceSession(row) &&
 				!searchIds.has(row.id) &&
 				!(recent && recordedIds.has(row.id)),
 		);

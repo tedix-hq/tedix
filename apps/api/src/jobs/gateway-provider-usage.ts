@@ -16,6 +16,17 @@ export function workersAiVoiceUsageKind(model: string) {
 	return null;
 }
 
+/**
+ * The request that opens a live voice session. Its log carries no usage: the
+ * API watches the session and charges its measured seconds itself.
+ */
+export function opensLiveVoiceSession(row: AiGatewayLogRow): boolean {
+	return (
+		row.provider === "azure-openai" &&
+		/\/live\/sessions(?:[/?#]|$)/i.test(row.path ?? "")
+	);
+}
+
 /** Unknown counters stay unknown for pricing; ledger zero placeholders are held. */
 export function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
 	const count = (value: number | null | undefined): number | null =>

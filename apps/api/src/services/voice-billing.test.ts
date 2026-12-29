@@ -139,7 +139,12 @@ async function setup(policy: Record<string, unknown> = {}) {
 		subject,
 		billing,
 		/** USD 0.27 per audio hour = 75 USD micros per second. */
-		async publishRate(provider: string, model: string, scope: string) {
+		async publishRate(
+			provider: string,
+			model: string,
+			scope: string,
+			inputMicrousdPerMillion = 75_000_000,
+		) {
 			await engine.query(
 				`INSERT INTO provider_model_rate_versions (
 					id, provider, model_id, deployment_scope, effective_from,
@@ -147,10 +152,10 @@ async function setup(policy: Record<string, unknown> = {}) {
 					cache_read_microusd_per_million, cache_write_microusd_per_million,
 					currency, evidence_uri, evidence_digest, verified_at, published_at,
 					published_by, change_reason
-				) VALUES ($1,$2,$3,$4,'2026-01-01T00:00:00.000Z',75000000,0,0,0,'USD',
+				) VALUES ($1,$2,$3,$4,'2026-01-01T00:00:00.000Z',$5,0,0,0,'USD',
 					'https://example.test/voice','digest','2026-01-01T00:00:00.000Z',
 					'2026-01-01T00:00:00.000Z','test','fixture')`,
-				[`rate-${provider}`, provider, model, scope],
+				[`rate-${provider}`, provider, model, scope, inputMicrousdPerMillion],
 			);
 		},
 		async transitions() {
@@ -199,6 +204,53 @@ describe("voice Providers admission", () => {
 				FROM billing_usage_charges`,
 			),
 		).toEqual({ cost: 4_500, credits: 1, quality: "provider_reported" });
+	});
+
+	it("charges each part of a live session once and refuses the next part without credits", async () => {
+		const { env, scoped, subject, first, publishRate } = await setup();
+		const scope =
+			'["azure-openai","acct","gw","https://tedix-voice.openai.azure.com","gpt-live-1.2"]';
+		// USD 3.00 per hour, so 300 s cost USD 0.25: 50 of the 100 credits.
+		await publishRate("azure-openai", "gpt-live-1.2", scope, 833_333_333);
+		const part = () =>
+			scoped(() =>
+				admitVoiceRoute(
+					env,
+					subject,
+					request({
+						callId: "live-1",
+						usageKind: "voice_live",
+						estimatedQuantity: 300,
+						ownKeys: false,
+						candidates: [
+							{
+								provider: "azure-openai",
+								model: "gpt-live-1.2",
+								deploymentScope: scope,
+							},
+						],
+					}),
+					NOW,
+				),
+			);
+		for (let count = 0; count < 2; count++) {
+			const admitted = await part();
+			// The session object can restart, so it finishes from the stored receipt.
+			const completion = {
+				organizationId: ORG,
+				receipt: structuredClone(admitted!.receipt),
+				usage: { quantity: 300, measured: true },
+			};
+			await scoped(() => finishVoiceUsage(env, completion, NOW));
+			await scoped(() => finishVoiceUsage(env, completion, NOW));
+		}
+		expect(
+			await first(
+				`SELECT COUNT(*)::int AS count, SUM(provider_cost_micros)::int AS cost, SUM(credits)::int AS credits
+				FROM billing_usage_charges`,
+			),
+		).toEqual({ count: 2, cost: 500_000, credits: 100 });
+		await expect(part()).rejects.toThrow("credit");
 	});
 
 	it.each([

@@ -468,6 +468,21 @@ describe("ingestGatewayLogCosts", () => {
 		},
 	);
 
+	it("writes no unpriced row for a live session the API charges itself", async () => {
+		const session = validLog({
+			id: "log-live",
+			model: "gpt-live-1.2",
+			path: "tedix-resource/openai/v1/live/sessions",
+			created_at: second.created_at,
+		});
+		stubGatewayLogs([first, session]);
+
+		const [result] = await ingest();
+		expect(result).toMatchObject({ ingested: 1, failure: null });
+		expect(await ledger()).toMatchObject([{ gatewayLogId: first.id }]);
+		expect(await cursor()).toMatchObject({ lastLogId: session.id });
+	});
+
 	it("persists the good row and advances when a different row fails to write", async () => {
 		await engine.exec(`
 			CREATE FUNCTION reject_log() RETURNS trigger LANGUAGE plpgsql
