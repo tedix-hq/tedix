@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
 	canonicalizeOutputContent,
 	type OsOutputContentDraft,
@@ -16,16 +15,9 @@ type Row = Record<string, string | number | null>;
 const ENVELOPE = JSON.stringify({ version: 1, sources: [] });
 const owner = { created_by_kind: "user", created_by_id: "local-demo-owner" };
 
-/** An inline body with its digest, so a sheet read can upgrade it to blocks. */
+/** An inline body; the workspace stores it the way a save does when it seeds. */
 export function inlineRevisionBody(content: OsOutputContentDraft) {
-	const text = JSON.stringify(canonicalizeOutputContent(content));
-	const digest = createHash("sha256").update(text).digest("hex");
-	return {
-		content: text,
-		content_sha256: digest,
-		body_r2_key: `os-output-revisions/v1/${ORG}/${digest}.gz`,
-		content_bytes: Buffer.byteLength(text),
-	};
+	return { content: JSON.stringify(canonicalizeOutputContent(content)) };
 }
 
 /** The sample company's files, written into each workspace's own store. */

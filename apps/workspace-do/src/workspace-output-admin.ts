@@ -12,8 +12,8 @@ import {
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
-	addressInlineOsOutputRevision,
-	listUnaddressedOsOutputRevisions,
+	listInlineOsOutputRevisions,
+	replaceInlineOsOutputRevisionBody,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -25,9 +25,8 @@ import {
 	type TenantStoreImportRow,
 } from "@tedix/db/tenant-store/store";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { withWorkspaceCoreStore } from "./core-store";
-import { outputRevisionBodyKey } from "./data-port-output-body";
+import { storeOutputBody } from "./data-port-output-body";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
@@ -75,8 +74,9 @@ export class WorkspaceOutputAdmin {
 
 	/**
 	 * Local demo only: seed files and fill in missing resource bindings.
-	 * A restart keeps edits made in the demo, and gives files that an older
-	 * version stored inline the digest and key that reads now require.
+	 * A restart keeps edits made in the demo. Bodies that arrived inline, now or
+	 * from an older version, are stored the way a save stores them; a sheet left
+	 * inline opens but cannot be saved.
 	 * A workspace whose documents were purged stays empty and reports it.
 	 */
 	async seedLocalDemo(
@@ -107,19 +107,14 @@ export class WorkspaceOutputAdmin {
 						await projection.markOutputPending(scope, outputId);
 				}
 				const { organizationId } = scope;
-				for (const { id, content } of await listUnaddressedOsOutputRevisions(
-					db,
-					{ organizationId },
-				)) {
-					const contentSha256 = await sha256Hex(content);
-					await addressInlineOsOutputRevision(db, {
+				for (const { id, content } of await listInlineOsOutputRevisions(db, {
+					organizationId,
+				}))
+					await replaceInlineOsOutputRevisionBody(db, {
 						organizationId,
 						revisionId: id,
-						bodyR2Key: outputRevisionBodyKey(organizationId, contentSha256),
-						contentSha256,
-						contentBytes: new TextEncoder().encode(content).byteLength,
+						...(await storeOutputBody(env.R2_BUCKET, organizationId, content)),
 					});
-				}
 
 				const owner = db;
 				const core = coreQueryDb(env);
