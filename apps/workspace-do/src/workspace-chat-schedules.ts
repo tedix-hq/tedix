@@ -3,7 +3,12 @@ import type {
 	OsScheduleRow,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { ownProviderNeedsPerson } from "@tedix/api-contract/schemas/model-fallback";
-import { chatSchedules, type ChatScheduleRow } from "./chat-schedules";
+import { privateMemoryReader } from "./workspace-private-memory";
+import {
+	chatSchedules,
+	PRIVATE_TASK_NOTICE,
+	type ChatScheduleRow,
+} from "./chat-schedules";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -241,6 +246,14 @@ export function createWorkspaceChatSchedules(host: Host) {
 				).length > 0;
 			if (!active()) continue;
 			const turnId = `chat-schedule:${schedule.id}:${schedule.due_at}`;
+			if (
+				access === "allowed" &&
+				schedule.kind === "task" &&
+				privateMemoryReader(host.store, schedule.conversation_id)
+			) {
+				pauseTask(schedule, turnId, "Task paused. " + PRIVATE_TASK_NOTICE);
+				continue;
+			}
 			if (
 				access === "allowed" &&
 				schedule.kind === "task" &&

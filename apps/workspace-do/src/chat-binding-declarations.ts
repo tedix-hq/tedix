@@ -103,7 +103,7 @@ interface Chat {
   pauseSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
   /** Runs missed while paused are skipped. */
   resumeSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
-  /** The run starts after this reply. The interval then counts from that run. */
+  /** Moves the next run to after this reply. Cancelling now cancels the queued run too. A one-time schedule is removed when it fires. */
   runScheduleNow(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
   ask(input: { text: string; choices: string[]; recommended?: string }): Promise<{ asked: true; message: string }>;
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;

@@ -1,3 +1,4 @@
+import { privateMemoryKey } from "../src/workspace-private-memory";
 import { listKvKeys } from "../src/workspace-do-storage";
 import worker, { InternalEntrypoint } from "../src/index";
 import {
@@ -640,6 +641,34 @@ test("a repeating chat task runs as the workspace service and only its owner can
 		removed: true,
 	});
 	expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
+});
+
+test("a task pauses once if the chat became private after scheduling", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Check once.",
+		'export default async ({chat}) => {const task=await chat.scheduleTask({text:"Check once.",delayMinutes:60});return chat.runScheduleNow({id:task.id})}',
+	);
+	await runInDurableObject(ws, (_instance, state) => {
+		state.storage.kv.put(privateMemoryKey(conversationId), "u1");
+	});
+	await runDurableObjectAlarm(ws);
+	const [row] = await ws.listPersonSchedules(scope, "u1");
+	expect(row?.paused).toBe(true);
+	expect(
+		ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted"),
+	).toHaveLength(1);
+	await expectRpcFailure(
+		() => ws.changePersonSchedule(scope, "u1", row!.id, { action: "resume" }),
+		"new chat",
+	);
+	expect(await ws.cancelPersonSchedule(scope, "u1", row!.id)).toEqual({
+		removed: true,
+	});
 });
 
 test("a tedi changes, pauses, resumes and runs its own task, and answers the run", async () => {

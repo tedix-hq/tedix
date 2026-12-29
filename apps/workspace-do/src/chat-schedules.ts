@@ -1,7 +1,10 @@
+import { privateMemoryReader } from "./workspace-private-memory";
 import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
 import type { WorkspaceStorage } from "./runtime";
 
+export const PRIVATE_TASK_NOTICE =
+	"Background tasks cannot read this chat because it contains private organization memory. Schedule the task in a new chat. Reminders still work here.";
 const MINUTE = 60_000;
 const MAX_ACTIVE_SCHEDULES = 50;
 const minutes = z.int().min(1).max(525_600);
@@ -48,7 +51,12 @@ export function chatSchedules(
 	},
 	armAlarm: (dueAt: number) => Promise<void>,
 ) {
+	function checkTask(kind: ChatScheduleRow["kind"]) {
+		if (kind === "task" && privateMemoryReader(storage, turn.conversationId))
+			throw new CallNotApplied(PRIVATE_TASK_NOTICE);
+	}
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
+		checkTask(kind);
 		const { text, delayMinutes, repeatMinutes } = parseInput(
 			scheduleInput,
 			input,
@@ -126,7 +134,10 @@ export function chatSchedules(
 		row: ChatScheduleRow,
 		change: Pick<ChatScheduleRow, "text" | "repeat_ms" | "due_at" | "paused">,
 	) {
-		if (!change.paused) await armAlarm(change.due_at);
+		if (!change.paused) {
+			checkTask(row.kind);
+			await armAlarm(change.due_at);
+		}
 		// The row may have been cancelled while the alarm was being armed.
 		own(row.id);
 		storage.run(
