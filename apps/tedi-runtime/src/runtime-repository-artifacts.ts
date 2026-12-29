@@ -13,6 +13,7 @@ import {
 	normalizePortablePath,
 	normalizePortablePrefix,
 } from "./portable-path";
+import { isEarlierDailyLog } from "./memory-chat-scope";
 import { identityValue } from "./facet-turn-context";
 import type { ActiveTurnBinding } from "./runtime-state";
 import {
@@ -56,6 +57,7 @@ export const runtimeRepositoryArtifacts = {
 			TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			tediId,
 		);
+		const files = result.files.filter((path) => !isEarlierDailyLog(path));
 		return {
 			ok: result.repoFound && result.cloneOk && !result.error,
 			repoFound: result.repoFound,
@@ -64,7 +66,7 @@ export const runtimeRepositoryArtifacts = {
 			namespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			repoName: tediId,
 			prefix,
-			...formatArtifactFileList(result.files, prefix, limit),
+			...formatArtifactFileList(files, prefix, limit),
 		};
 	},
 	async readArtifactFileTool(
@@ -109,6 +111,8 @@ export const runtimeRepositoryArtifacts = {
 					bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
 					ensureIdentity: () => this.ensureIdentity(),
 					getTediId: () => identityValue(this.state.tediId),
+					// This tool cannot tell which of several running turns called it.
+					forConversationId: "",
 					getPlatformClient: async () =>
 						this.activeTurnBinding?.platform ??
 						(await this.getPlatformClient()),
@@ -123,13 +127,15 @@ export const runtimeRepositoryArtifacts = {
 		const path = normalizePortablePath(input.path);
 		if (!path) return { ok: false, error: "path must be a safe repo path" };
 		const { readFileFromExistingRepo } = await import("./artifacts-git-read");
-		const content = await readFileFromExistingRepo(
-			this.env.ARTIFACTS,
-			this.env.CF_ACCOUNT_ID,
-			TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
-			tediId,
-			path,
-		);
+		const content = isEarlierDailyLog(path)
+			? null
+			: await readFileFromExistingRepo(
+					this.env.ARTIFACTS,
+					this.env.CF_ACCOUNT_ID,
+					TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
+					tediId,
+					path,
+				);
 		if (content == null) {
 			return {
 				ok: false,

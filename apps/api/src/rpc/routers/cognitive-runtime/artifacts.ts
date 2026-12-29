@@ -53,6 +53,7 @@ export const listArtifactsRoute = authed.listArtifacts
 			messageId: input.messageId,
 			kind: input.kind,
 			name: input.name,
+			uris: input.uris,
 			before: decodeRuntimeListCursor(input.cursor),
 			limit,
 		});
@@ -60,6 +61,7 @@ export const listArtifactsRoute = authed.listArtifacts
 			context,
 			tedi,
 			rows.map((row) => row.conversationId),
+			input.forConversationId,
 		);
 		const open = rows.filter(
 			(row) => !row.conversationId || !closed.has(row.conversationId),
@@ -503,7 +505,12 @@ export const getArtifactRoute = authed.getArtifact
 			artifactId: input.artifactId,
 		});
 		const closed = artifact
-			? await closedTediChats(context, requester, [artifact.conversationId])
+			? await closedTediChats(
+					context,
+					requester,
+					[artifact.conversationId],
+					input.forConversationId,
+				)
 			: undefined;
 		if (!artifact || closed?.size) {
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi artifact not found");
@@ -525,7 +532,10 @@ export const createArtifactShareLinkRoute = authed.createArtifactShareLink
 			...input,
 			organizationId: tedi.organizationId,
 		});
-		if (!artifact) {
+		const closed = await closedTediChats(context, tedi, [
+			artifact?.conversationId,
+		]);
+		if (!artifact || closed.size) {
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi artifact not found");
 		}
 		// Only reviewed runtime-private releases mint share links; unversioned

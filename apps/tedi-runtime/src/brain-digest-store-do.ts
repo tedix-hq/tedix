@@ -46,12 +46,16 @@ export class DoBrainDigestStore {
 		this.schemaReady = true;
 	}
 
-	/** Load the cached digest, or null if none has been compiled yet. */
-	async load(): Promise<BrainDigest | null> {
+	/**
+	 * Load the cached digest, or null if none has been compiled yet. `earlier`
+	 * also returns one that is no longer used, so that a compile over the same
+	 * facts keeps it without asking a model again.
+	 */
+	async load({ earlier = false } = {}): Promise<BrainDigest | null> {
 		this.ensureSchema();
 		const rows = this.runner.sql<DigestRow>`
 			SELECT digest_json FROM brain_digest
-			WHERE id = ${DIGEST_ROW_ID} AND updated_at >= ${DERIVED_MEMORY_FROM}
+			WHERE id = ${DIGEST_ROW_ID} AND updated_at >= ${earlier ? 0 : DERIVED_MEMORY_FROM}
 		`;
 		const row = rows[0];
 		if (!row) return null;

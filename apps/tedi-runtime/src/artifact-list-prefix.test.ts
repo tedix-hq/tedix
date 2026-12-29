@@ -16,7 +16,12 @@ mock.module("cloudflare:workers", () => ({
 }));
 mock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 let repoReads = 0;
-const files = ["reports/a.md", "reports-old.md", "private.md"];
+const files = [
+	"reports/a.md",
+	"workspace/daily/2026-12-01.md",
+	"reports-old.md",
+	"private.md",
+];
 mock.module("./artifacts-git-read", () => ({
 	listFilesFromExistingRepoWithStatus: async () => {
 		repoReads++;
@@ -39,6 +44,7 @@ const calls: R2ListOptions[] = [];
 const tools = createDeliverableArtifactTools({
 	ensureIdentity: async () => {},
 	getTediId: () => "tedi-example",
+	forConversationId: "",
 	getPlatformClient: async () => null,
 	bucketName: "test-tedi-artifacts",
 	bucket: {

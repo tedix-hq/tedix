@@ -55,6 +55,12 @@ export type RecordArtifactInput = z.infer<typeof RecordArtifactInputSchema>;
 export const GetArtifactInputSchema = z.object({
 	tediId: z.string(),
 	artifactId: z.string(),
+	forConversationId: z
+		.string()
+		.optional()
+		.describe(
+			"Set by a tedi's runtime: the conversation it reads for, empty for none. Leaves out what belongs to another chat only some people can open.",
+		),
 });
 
 export const CreateArtifactShareLinkInputSchema = z.object({

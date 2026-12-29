@@ -1,10 +1,14 @@
+import { TEDI_MEMORY_REFLECTION_SESSION_PREFIX } from "@tedix/api-contract/schemas/tedi-memory";
 import { resolveTurnExecutionRestriction } from "./turn-execution-restriction";
 import { admitEvaluation } from "./evaluation-context";
 import { readWithEvaluationBoundary } from "./evaluation-read-boundary";
 import { runtimeWorkflowDiagnosticRunId } from "./runtime-workflow-diagnostic";
 import { resolveProvider } from "@cloudflare/codemode";
 import { stateTools } from "./workspace-state/workers";
-import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
+import {
+	buildTediConversationId,
+	chatSessionKey,
+} from "@tedix/api-contract/utils/runtime-identity";
 import {
 	boundCodeModeLogs,
 	shapeBoundedCodeModeResult,
@@ -39,6 +43,17 @@ import {
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { buildDirectTediTaskHandlers } from "./mcp-task-handlers";
 import type { RuntimeRequestHost } from "./runtime-request-host";
+
+/**
+ * These tools answer anybody who may use the tedi, so a chat only some people
+ * can open is not read through them. Those people read it in Tedix.
+ */
+const isClosedChatSession = (sessionKey: string) =>
+	Boolean(chatSessionKey(sessionKey)) ||
+	(sessionKey.startsWith(TEDI_MEMORY_REFLECTION_SESSION_PREFIX) &&
+		!sessionKey.endsWith(":run"));
+const CLOSED_CHAT =
+	"Only the people in this chat can read it, in the chat itself.";
 
 export async function serveMcp(
 	host: Pick<
@@ -163,6 +178,7 @@ export async function serveMcp(
 
 			brainAudit: async (input) => host.brainAuditTool(input),
 			conversationGet: async ({ session_key }) => {
+				if (isClosedChatSession(session_key)) throw new Error(CLOSED_CHAT);
 				return host.readConversationForSession(session_key);
 			},
 			conversationsList: async ({ limit }) => {
@@ -174,7 +190,7 @@ export async function serveMcp(
 							.listTurns()
 							.map((turn) => turn.sessionKey || DEFAULT_SESSION_KEY),
 					]),
-				];
+				].filter((sessionKey) => !isClosedChatSession(sessionKey));
 				const conversations = (
 					await Promise.all(
 						sessionKeys.map((sessionKey) =>
@@ -190,8 +206,10 @@ export async function serveMcp(
 					conversations: conversations.slice(0, max),
 				};
 			},
-			messagesRead: async ({ session_key, limit }) =>
-				host.readMessagesForSession(session_key, limit),
+			messagesRead: async ({ session_key, limit }) => {
+				if (isClosedChatSession(session_key)) throw new Error(CLOSED_CHAT);
+				return host.readMessagesForSession(session_key, limit);
+			},
 			messagesSend: async ({
 				session_key,
 				text,

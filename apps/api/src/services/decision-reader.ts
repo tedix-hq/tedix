@@ -58,16 +58,20 @@ export async function getDecisionForWrite(context: BaseContext, id: string) {
 			);
 }
 
-/** The tedi's runtime rebuilds its own chats and sees them whole. */
+/**
+ * The tedi's runtime rebuilds its own chats and sees them whole. A tool the
+ * tedi calls does not: it answers whoever is asking.
+ */
 export function readsAsTediRuntime(
 	context: BaseContext,
 	tediId: string,
 ): boolean {
-	return (
-		(context.authType === "tedi" && context.tediId === tediId) ||
-		isTrustedRuntimeBridgeCaller(context, tediId)
-	);
+	return isTrustedRuntimeBridgeCaller(context, tediId);
 }
+
+/** The chat in a runtime conversation id, whichever way the tedi is named. */
+const chatOf = (conversationId: string) =>
+	/(?:^|:)(workspace:[^:]+|agent:main:chat-.+)/.exec(conversationId)?.[1];
 
 /**
  * Of a tedi's saved conversations, the ones this caller may not open: another
@@ -77,8 +81,24 @@ export async function closedTediChats(
 	context: BaseContext,
 	tedi: Pick<Tedi, "id" | "scope" | "ownerUserId">,
 	conversationIds: readonly (string | null | undefined)[],
+	/** The conversation the tedi's own runtime answers in, when a tool reads. */
+	forConversationId?: string,
 ): Promise<Set<string>> {
-	if (readsAsTediRuntime(context, tedi.id)) return new Set();
+	if (readsAsTediRuntime(context, tedi.id)) {
+		if (
+			forConversationId === undefined ||
+			(tedi.scope === "personal" && tedi.ownerUserId)
+		)
+			return new Set();
+		const closed = await closedChatSessions(
+			context.db,
+			conversationIds,
+			EVERYONE_READER,
+		);
+		const chat = chatOf(forConversationId);
+		for (const id of closed) if (chat && chatOf(id) === chat) closed.delete(id);
+		return closed;
+	}
 	const reader = await resolveDecisionReader(context, tedi.id);
 	if (
 		tedi.scope === "personal" &&

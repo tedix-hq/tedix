@@ -53,6 +53,7 @@ function fixture({
 			identity = resolveIdentity();
 		},
 		getTediId: () => identity,
+		forConversationId: "",
 		getSlug: () => "example",
 		getPlatformClient: async () => null,
 		recordArtifact: async () => assert.fail("unexpected artifact publication"),

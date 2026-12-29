@@ -70,10 +70,37 @@ export interface DeliverableArtifactReaderDependencies {
 	bucketName: string;
 	ensureIdentity(): Promise<void>;
 	getTediId(): string | null | undefined;
+	/** The conversation the tool answers in; other people's chats stay closed. */
+	forConversationId: string;
 	getPlatformClient(): Promise<Pick<
 		PlatformClient,
 		"getArtifact" | "listArtifacts"
 	> | null>;
+}
+
+/** Where the artifact that holds this object is recorded. */
+function recordedUri(bucketName: string, root: string, path: string): string {
+	const bundle = /^deliverable\/bundle\/[^/]+\//.exec(path)?.[0];
+	return `r2://${bucketName}/${root}${bundle ?? path}`;
+}
+
+/** Of these stored files, the ones this conversation may read. */
+async function readablePaths(
+	deps: DeliverableArtifactReaderDependencies,
+	root: string,
+	paths: string[],
+): Promise<Set<string>> {
+	if (!paths.length) return new Set();
+	const platform = await deps.getPlatformClient();
+	if (!platform) return new Set();
+	const uris = paths.map((path) => recordedUri(deps.bucketName, root, path));
+	const { artifacts } = await platform.listArtifacts({
+		uris: [...new Set(uris)],
+		forConversationId: deps.forConversationId,
+		limit: 500,
+	});
+	const open = new Set(artifacts.map((artifact) => artifact.uri));
+	return new Set(paths.filter((_, index) => open.has(uris[index]!)));
 }
 
 function artifactObjectKey(
@@ -130,15 +157,22 @@ async function listDeliverables(
 		limit,
 		...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
 	});
+	const readable = await readablePaths(
+		deps,
+		root,
+		result.objects.map((object) => object.key.slice(root.length)),
+	);
 	return {
 		ok: true,
 		prefix,
 		root,
-		objects: result.objects.map((object) => ({
-			path: object.key.slice(root.length),
-			size: object.size,
-			uploaded: object.uploaded?.toISOString?.() ?? null,
-		})),
+		objects: result.objects
+			.map((object) => ({
+				path: object.key.slice(root.length),
+				size: object.size,
+				uploaded: object.uploaded?.toISOString?.() ?? null,
+			}))
+			.filter((object) => readable.has(object.path)),
 		truncated: result.truncated,
 		cursor: result.truncated ? result.cursor : null,
 	};
@@ -153,7 +187,10 @@ async function readDeliverablePath(
 	if (!tediId) return { ok: false, error: "Tedi identity is not resolved" };
 	const path = normalizePortablePath(input.path);
 	if (!path) return { ok: false, error: "path must be a safe object path" };
-	const key = `${tediId}/${DELIVERABLE_STORE_PREFIX}${path}`;
+	const root = `${tediId}/${DELIVERABLE_STORE_PREFIX}`;
+	const key = `${root}${path}`;
+	if (!(await readablePaths(deps, root, [path])).has(path))
+		return { ok: false, error: "not_found", key };
 	const maxChars = Math.min(
 		MAX_TEXT_CHARS,
 		Math.max(1, Math.floor(input.maxChars ?? MAX_TEXT_CHARS)),
@@ -190,6 +227,7 @@ export async function readDeliverableArtifact(
 	try {
 		({ artifact } = await platform.getArtifact({
 			artifactId: input.artifactId.trim(),
+			forConversationId: deps.forConversationId,
 		}));
 	} catch (error) {
 		return {
@@ -269,6 +307,7 @@ export async function readRecordedArtifact(
 	try {
 		const { artifacts } = await platform.listArtifacts({
 			name: ref,
+			forConversationId: deps.forConversationId,
 			limit: 20,
 		});
 		// Newest first (the route orders by createdAt desc); the exact-name
@@ -283,7 +322,10 @@ export async function readRecordedArtifact(
 	// path is neither, so it skips the id round-trip and falls through.
 	if (!artifact && looksLikeArtifactId(ref)) {
 		try {
-			({ artifact } = await platform.getArtifact({ artifactId: ref }));
+			({ artifact } = await platform.getArtifact({
+				artifactId: ref,
+				forConversationId: deps.forConversationId,
+			}));
 		} catch {
 			artifact = null;
 		}

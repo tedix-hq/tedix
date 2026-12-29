@@ -109,6 +109,7 @@ export abstract class AgentTediDOToolGroups extends AgentTediDOTurns {
 			bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
 			ensureIdentity: () => this.ensureIdentity(),
 			getTediId: () => identityValue(this.state.tediId),
+			forConversationId: binding?.conversationId ?? "",
 			getSlug: () => this.state.slug,
 			getPlatformClient: async () =>
 				binding?.platform ?? (await this.getPlatformClient()),

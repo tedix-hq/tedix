@@ -116,7 +116,8 @@ export async function onCompileBrainDigest(
 		runId: admittedRunId,
 	});
 	const previousDigest =
-		this.brainDigest ?? (await this.getBrainDigestStore().load());
+		this.brainDigest ??
+		(await this.getBrainDigestStore().load({ earlier: true }));
 	const controller = new AbortController();
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	let digest: BrainDigest | null;

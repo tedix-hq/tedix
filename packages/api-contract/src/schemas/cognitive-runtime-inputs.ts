@@ -227,6 +227,17 @@ export const ListArtifactsInputSchema = z.strictObject({
 		.describe(
 			"Optional exact recorded artifact name filter, e.g. workstation_process/<id>/stdout.log; omission lists every artifact in scope.",
 		),
+	uris: z
+		.array(z.string())
+		.max(500)
+		.optional()
+		.describe("Optional filter on where the artifact bodies are stored."),
+	forConversationId: z
+		.string()
+		.optional()
+		.describe(
+			"Set by a tedi's runtime: the conversation it reads for, empty for none. Leaves out what belongs to another chat only some people can open.",
+		),
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: z.string().optional(),
 });

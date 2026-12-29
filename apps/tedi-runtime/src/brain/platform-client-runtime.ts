@@ -20,12 +20,15 @@ export interface PlatformClientRuntime {
 	recordArtifact(input: RecordArtifactInput): Promise<unknown>;
 	getArtifact(params: {
 		artifactId: string;
+		forConversationId?: string;
 	}): Promise<{ artifact: TediArtifact }>;
 	listArtifacts(params: {
 		conversationId?: string;
 		runId?: string;
 		kind?: TediArtifact["kind"];
 		name?: string;
+		uris?: string[];
+		forConversationId?: string;
 		limit?: number;
 	}): Promise<{ artifacts: TediArtifact[]; nextCursor?: string | null }>;
 	listRuntimeEvents(params: {
@@ -117,6 +120,7 @@ export const runtimeMethods = {
 		this: PlatformClientRequest,
 		params: {
 			artifactId: string;
+			forConversationId?: string;
 		},
 	): Promise<{ artifact: TediArtifact }> {
 		return this.rpc("cognitiveRuntime", "getArtifact", {
@@ -132,6 +136,8 @@ export const runtimeMethods = {
 			runId?: string;
 			kind?: TediArtifact["kind"];
 			name?: string;
+			uris?: string[];
+			forConversationId?: string;
 			limit?: number;
 		},
 	): Promise<{ artifacts: TediArtifact[]; nextCursor?: string | null }> {

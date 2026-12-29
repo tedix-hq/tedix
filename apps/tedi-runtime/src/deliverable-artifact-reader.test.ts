@@ -52,6 +52,8 @@ function dependencies(
 		artifact?: TediArtifact;
 		objects?: Record<string, string | Uint8Array>;
 		bucket?: R2Bucket;
+		/** Paths that belong to a chat this conversation may not read. */
+		closed?: string[];
 	} = {},
 ): DeliverableArtifactReaderDependencies {
 	const recorded = options.artifact ?? artifact;
@@ -68,8 +70,13 @@ function dependencies(
 			} as unknown as R2Bucket),
 		ensureIdentity: async () => undefined,
 		getTediId: () => tediId,
+		forConversationId: "",
 		getPlatformClient: async () => ({
-			listArtifacts: async () => ({ artifacts: [] }),
+			listArtifacts: async ({ uris = [] }) => ({
+				artifacts: uris
+					.filter((uri) => !options.closed?.some((path) => uri.endsWith(path)))
+					.map((uri) => ({ ...recorded, uri })),
+			}),
 			getArtifact: async ({ artifactId: requestedId }) => {
 				assert.equal(requestedId, artifactId);
 				return { artifact: recorded };
@@ -321,6 +328,37 @@ function dependencies(
 	assert.deepEqual(paths(second), ["deliverable/c.md"]);
 	assert.equal(second.truncated, false);
 	assert.equal(second.cursor, null);
+}
+
+// A file from a chat this conversation may not read is neither listed nor read.
+{
+	const root = `${tediId}/artifacts/`;
+	const keys = [`${root}a.md`, `${root}b.md`];
+	const tools = createDeliverableArtifactTools(
+		dependencies({
+			closed: ["b.md"],
+			bucket: {
+				list: async () => ({
+					objects: keys.map((key) => ({ key, size: 1 })),
+					truncated: false,
+				}),
+				get: async (key: string) => objectBody(key.slice(-4, -3)),
+			} as unknown as R2Bucket,
+		}),
+	);
+	const list = tools.deliverable_list as unknown as Tool<unknown>;
+	assert.deepEqual(
+		((await list.execute({}, toolOptions)).objects as { path: string }[]).map(
+			(object) => object.path,
+		),
+		["a.md"],
+	);
+	const read = tools.deliverable_read_text as unknown as Tool<unknown>;
+	assert.equal((await read.execute({ path: "a.md" }, toolOptions)).ok, true);
+	assert.equal(
+		(await read.execute({ path: "b.md" }, toolOptions)).error,
+		"not_found",
+	);
 }
 
 // A large object is read only through its first maxChars*4 bytes and is not

@@ -107,6 +107,7 @@ export async function listTediArtifacts(
 		messageId?: string;
 		kind?: TediArtifactRow["kind"];
 		name?: string;
+		uris?: string[];
 		before?: TediRuntimeEventCursor | string;
 		limit: number;
 	} & TenantScope,
@@ -116,6 +117,7 @@ export async function listTediArtifacts(
 		eq(tediArtifacts.organizationId, input.organizationId),
 		eq(tediArtifacts.tediId, input.tediId),
 		...(input.name ? [eq(tediArtifacts.name, input.name)] : []),
+		...(input.uris ? [anyIds(tediArtifacts.uri, input.uris)] : []),
 		...(input.conversationId
 			? [eq(tediArtifacts.conversationId, input.conversationId)]
 			: []),
