@@ -76,7 +76,7 @@ export async function prepareChatAttachment(
 			throw new Error("Attach a PNG, JPEG, WebP, PDF, or UTF-8 text file.");
 		if (file.size > CHAT_ATTACHMENT_MAX_BYTES)
 			throw new Error(
-				`${file.name} exceeds the ${CHAT_ATTACHMENT_LIMIT} chat limit. Choose a smaller file or split it into separate messages.`,
+				`This file exceeds the ${CHAT_ATTACHMENT_LIMIT} chat limit. Choose a smaller file or split it into separate messages.`,
 			);
 		return { blob: file, mimeType };
 	}

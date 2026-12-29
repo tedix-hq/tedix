@@ -82,8 +82,10 @@ export function useChatAttachments(imageRefusal: string | null) {
 		setAttachments([]);
 		setPreparingAttachments(false);
 	};
-	const removeAttachment = (id: string) =>
+	const removeAttachment = (id: string) => {
+		setAttachmentError(null);
 		setAttachments((items) => items.filter((item) => item.id !== id));
+	};
 	return {
 		attachments,
 		setAttachments,
