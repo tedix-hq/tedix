@@ -2,10 +2,14 @@ import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 
 export async function readAppliedPostgresMigrations(db: DbQueryClient) {
-	const rows = await db
-		.select({ name: sql<string>`name`.as("name") })
+	// Decode one Postgres row per cold start. The schema gate still checks
+	// every required name, including gaps before the latest migration.
+	const [row] = await db
+		.select({
+			names: sql<string>`coalesce(json_agg(name), '[]')::text`.as("names"),
+		})
 		.from(sql`core_copy_migrations`);
-	return rows.map(({ name }) => name);
+	return JSON.parse(row!.names) as string[];
 }
 
 /**

@@ -512,13 +512,14 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	);
 	const grantChecks = vi.mocked(resolveHumanMcpSelection).mock.calls.length;
 	const apiFetch = vi.fn();
+	const checkerFetch = vi.fn();
 	const response = await worker.fetch(
 		callTool("https://fixture.mcp.tedix.dev/mcp", "heartbeat_work_attempt", {
 			Authorization: "Bearer fixture",
 		}),
 		productionEnv({
 			API_SERVICE: { fetch: apiFetch },
-			GATEWAY_AUTH: { fetch: apiFetch },
+			GATEWAY_AUTH: { fetch: checkerFetch },
 		}),
 		executionContext().ctx,
 	);
@@ -531,6 +532,9 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 		grantChecks,
 	);
 	expect(apiFetch).not.toHaveBeenCalled();
+	// A cold gateway may wake the checker before machine validation fails.
+	for (const call of checkerFetch.mock.calls)
+		expect(call).toEqual(["https://gateway-auth/wake", { method: "POST" }]);
 });
 
 const grantAudience = "https://connect.mcp.tedix.dev/mcp";

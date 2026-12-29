@@ -13,6 +13,7 @@ it("advances the publication fence from the Postgres migration ledger", async ()
 			applied_at timestamptz NOT NULL DEFAULT now()
 		)`);
 		expect(await readMigrationPublicationRevision(db)).toBeNull();
+		expect(await readAppliedPostgresMigrations(db)).toEqual([]);
 
 		await engine.exec(`
 			INSERT INTO core_copy_migrations(name) VALUES
