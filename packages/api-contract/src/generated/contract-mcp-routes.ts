@@ -4207,6 +4207,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		audience: "platform",
 	},
+	"voice/planMacStep": { hidden: true },
 	"workItems/recordDelegationAutonomyFeedback": { scope: "mcp:work.write" },
 	"workItems/fileAgentReview": { endpointScope: "mcp:work.write" },
 	"workItems/listCliProjection": {

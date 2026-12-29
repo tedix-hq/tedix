@@ -1,3 +1,7 @@
+import {
+	screenRequest,
+	type ScreenContext,
+} from "@tedix/api-contract/utils/mac-control";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
 	azureDirectExecutionIdentity,
@@ -45,14 +49,14 @@ export async function fetchLedgerGatewayCompletion(
 		/** Gateway `source` label for this call. */
 		source: string;
 		billingSource: z.infer<typeof RuntimeEntitlementUsageSourceSchema>;
-		model: string;
-		system: string;
-		prompt: string;
 		/** Member whose own agent session this call reads; billed to them. */
 		userId?: string;
 		/** `<harness>:<session key>` of that session. */
 		sessionKey?: string;
-	},
+	} & (
+		| { screen: ScreenContext }
+		| { model: string; system: string; prompt: string }
+	),
 ): Promise<Response | null> {
 	const gatewayId = env.AI_GATEWAY_LLM_ID ?? "";
 	const transport = resolveAiGatewayTransport(env, gatewayId, "azure-openai");
@@ -61,13 +65,17 @@ export async function fetchLedgerGatewayCompletion(
 		transport && resource && /^[a-z0-9-]+$/.test(resource)
 			? `${transport.providerRoot}/${resource}/openai/v1/responses`
 			: null;
-	const body = JSON.stringify({
-		model: input.model,
-		instructions: input.system,
-		input: input.prompt,
-		max_output_tokens: 6000,
-		reasoning: { effort: "low" },
-	});
+	const request =
+		"screen" in input
+			? screenRequest(input.screen)
+			: {
+					model: input.model,
+					instructions: input.system,
+					input: input.prompt,
+					max_output_tokens: 6000,
+					reasoning: { effort: "low" },
+				};
+	const body = JSON.stringify(request);
 	const admitted = await reserveKernelBilling(env, {
 		context: {
 			organizationId: input.organizationId,
@@ -80,12 +88,12 @@ export async function fetchLedgerGatewayCompletion(
 			transport && url
 				? azureExecutionIdentity({
 						url,
-						model: input.model,
+						model: request.model,
 						accountId: env.AI_GATEWAY_ACCOUNT_ID,
 						gatewayId,
 						transportKind: transport.kind,
 					})
-				: azureDirectExecutionIdentity(input.model, "azure-responses"),
+				: azureDirectExecutionIdentity(request.model, "azure-responses"),
 		body,
 	});
 	const routed = kernelRegionalExecution(admitted);
@@ -108,6 +116,9 @@ export async function fetchLedgerGatewayCompletion(
 		"content-type": "application/json",
 		"cf-aig-authorization": `Bearer ${transport.authorization}`,
 		"cf-aig-no-wholesale": "true",
+		...("screen" in input
+			? { "cf-aig-collect-log-payload": "false", "cf-aig-skip-cache": "true" }
+			: {}),
 		"cf-aig-metadata": JSON.stringify(kernelGatewayMetadata(admitted)),
 		...(rate ? { "cf-aig-custom-cost": aiGatewayCustomCost(rate) } : {}),
 	});

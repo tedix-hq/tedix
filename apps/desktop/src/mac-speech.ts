@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process";
 
-// whisper.cpp server, listening only on the local speech port. No cloud retry.
-export async function recognizeSpeech(wav: unknown, signal: AbortSignal) {
+// A recording goes to one destination only.
+export async function recognizeSpeech(
+	wav: unknown,
+	signal: AbortSignal,
+	transcribe?: (data: FormData, signal: AbortSignal) => Promise<Response>,
+) {
 	if (
 		!(wav instanceof Uint8Array) ||
 		wav.length < 44 ||
@@ -16,12 +20,17 @@ export async function recognizeSpeech(wav: unknown, signal: AbortSignal) {
 		"speech.wav",
 	);
 	data.set("response_format", "json");
-	const response = await fetch("http://127.0.0.1:8081/inference", {
-		method: "POST",
-		body: data,
-		redirect: "error",
-		signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-	});
+	const response = transcribe
+		? await transcribe(
+				data,
+				AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+			)
+		: await fetch("http://127.0.0.1:8081/inference", {
+				method: "POST",
+				body: data,
+				redirect: "error",
+				signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+			});
 	if (!response.ok) throw Error("Speech service unavailable");
 	const result = (await response.json()) as { text?: unknown };
 	return typeof result.text === "string"

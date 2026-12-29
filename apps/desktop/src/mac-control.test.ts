@@ -1,3 +1,7 @@
+import { macCloud, type MacAccount } from "./mac-cloud";
+import { screenPlanner } from "./mac-control";
+import { screenRequest } from "@tedix/api-contract/utils/mac-control";
+import type { Session } from "electron";
 import { expect, test } from "bun:test";
 import { parseAction, repeatsInput, windowAction } from "./mac-control";
 
@@ -61,4 +65,63 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 			display,
 		),
 	).toBeUndefined();
+});
+
+test("Cloud uses the OS session for dictation and screen steps and stops on a workspace switch", async () => {
+	const paths: string[] = [];
+	const session = {
+		fetch: async (url: string, init: RequestInit) => {
+			expect(init.credentials).toBe("include");
+			expect(init.redirect).toBe("error");
+			const path = new URL(url).pathname;
+			paths.push(path);
+			if (path.endsWith("ws-token"))
+				return Response.json({ token: "voice-token" });
+			if (path.endsWith("transcribe")) {
+				expect(new Headers(init.headers).get("authorization")).toBe(
+					"Bearer voice-token",
+				);
+				return Response.json({ text: "point" });
+			}
+			const request = screenRequest(JSON.parse(String(init.body)).json);
+			expect(request.instructions).toContain("Teaching mode");
+			return Response.json({
+				json: {
+					step: JSON.stringify({
+						action: "click",
+						x: 100,
+						y: 50,
+						x2: 0,
+						y2: 0,
+						text: "click",
+					}),
+				},
+			});
+		},
+	} as unknown as Session;
+	let account: MacAccount = {
+		session,
+		page: "https://alpha.os.tedix.dev/chat",
+		email: "member@example.test",
+	};
+	expect(macCloud(() => "local")).toBeUndefined();
+	const cloud = macCloud(() => account)!;
+	const signal = new AbortController().signal;
+	await cloud.transcribe(new FormData(), signal);
+	const plan = screenPlanner({ cloud: cloud.plan }, true);
+	const input = {
+		task: "point",
+		history: [],
+		frame: "data:image/jpeg;base64,/9j/AA==",
+		width: 200,
+		height: 100,
+	};
+	expect((await plan(input, signal)).action).toMatchObject({ x: 500, y: 500 });
+	account = { ...account, page: "https://beta.os.tedix.dev/chat" };
+	await expect(plan(input, signal)).rejects.toThrow("Reopen");
+	expect(paths).toEqual([
+		"/api/kernel/ws-token",
+		"/api/kernel/voice/transcribe",
+		"/api/rpc/voice/planMacStep",
+	]);
 });

@@ -1,3 +1,4 @@
+import { ScreenContextSchema, ScreenReplySchema } from "../schemas/mac-control";
 import "@orpc/openapi/extensions/route";
 /**
  * Voice Contract
@@ -36,6 +37,16 @@ export const voiceContract = oc
 	.route({ tags: ["voice"], prefix: "/voice" })
 	.errors(baseErrors)
 	.router({
+		planMacStep: oc
+			.route({
+				method: "POST",
+				path: "/mac-step",
+				// Only the Desktop session can supply the locally approved screen.
+				mcp: { hidden: true },
+				summary: "Suggest one action for a shared Mac screenshot",
+			})
+			.input(ScreenContextSchema)
+			.output(ScreenReplySchema),
 		synthesizeSpokenReply: oc
 			.route({
 				method: "POST",

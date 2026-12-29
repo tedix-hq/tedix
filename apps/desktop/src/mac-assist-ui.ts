@@ -25,6 +25,8 @@ declare const macVoice: {
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
 	options: () => Promise<{
 		task?: string;
+		cloud: boolean;
+		needsSignIn: boolean;
 		models: string[];
 		resource: string;
 		model: string;
@@ -85,6 +87,7 @@ mute.onclick = () => {
 };
 const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+let cloud = false;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
@@ -121,7 +124,7 @@ function configure() {
 			true;
 	settings.hidden = false;
 	hint.textContent = "";
-	model.focus();
+	(cloud ? capture : model).focus();
 }
 customize.onclick = configure;
 save.onclick = async () => {
@@ -424,7 +427,7 @@ async function execute(task: string, version: number) {
 				lesson.hidden = false;
 				inking = false;
 				draw.textContent = "Draw";
-				if (model.value && !mute.hidden)
+				if ((cloud || model.value) && !mute.hidden)
 					void macVoice.speak(request.guide).catch(() => {});
 				await new Promise<void>((resolve) => {
 					nextStep = () => {
@@ -495,7 +498,7 @@ function waitForIce(peer: RTCPeerConnection) {
 
 async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
-	if (!model.value && !resource.value.trim()) {
+	if (!cloud && !model.value && !resource.value.trim()) {
 		configure();
 		hint.textContent = "Set up Azure once or choose a local model.";
 		return;
@@ -560,20 +563,22 @@ async function share(task?: string) {
 				track.addEventListener("ended", () =>
 					finish("Sharing ended. Reopen Talk to your Mac to start again."),
 				);
-		if (model.value) {
+		if (cloud || model.value) {
 			const result = await macVoice.connect(null, model.value);
 			if (result.error) throw Error(result.error);
 			setup.hidden = true;
 			revise.disabled = revise.hidden = mute.hidden = false;
 			await macVoice.compact();
-			label.textContent = "Listening locally";
+			label.textContent = cloud ? "Listening" : "Listening locally";
 			cleanup = await listenLocally(
 				microphone,
 				() => stopped || muted,
 				async (wav) => {
 					const v = revision;
 					try {
-						label.textContent = "Transcribing locally…";
+						label.textContent = cloud
+							? "Transcribing…"
+							: "Transcribing locally…";
 						const words = await macVoice.listen(wav);
 						if (stopped || muted || revision !== v) return;
 						if (/^(stop|cancel)[.!?]?$/i.test(words)) {
@@ -592,10 +597,14 @@ async function share(task?: string) {
 							await macVoice.speak(response.replace(/^done:/, ""));
 						}
 						if (!stopped && !muted && revision === v)
-							label.textContent = "Listening locally";
+							label.textContent = cloud ? "Listening" : "Listening locally";
 					} catch {
 						if (!stopped && !muted && revision === v)
-							finish("Check local speech on port 8081 and your Mac voice.");
+							finish(
+								cloud
+									? "Voice unavailable. Check your Tedix Cloud connection or type a task."
+									: "Check local speech on port 8081 and your Mac voice.",
+							);
 					}
 				},
 			);
@@ -661,7 +670,7 @@ async function access(request: boolean) {
 	if (stopped || capture.disabled) return;
 	start.disabled = false;
 	start.hidden = allowed && agent;
-	document.getElementById("azure")!.hidden = !!model.value;
+	document.getElementById("azure")!.hidden = cloud || !!model.value;
 	document.getElementById("local")!.hidden = !model.value;
 	const updateRun = () => {
 		run.hidden = !agent && !prompt.value.trim();
@@ -679,14 +688,26 @@ async function access(request: boolean) {
 	const scope = capture.value
 		? capture.selectedOptions[0]?.text
 		: "main display";
-	const destination = model.value ? "your local model" : "Azure";
+	const destination = cloud
+		? "Tedix Cloud"
+		: model.value
+			? "your local model"
+			: "Azure";
 	document.getElementById("info")!.textContent = agent
-		? "Run shares screenshots of " + scope + " with " + destination + "."
-		: "Voice shares your microphone and " +
+		? "Run sends the task and screenshots of " +
 			scope +
-			" with " +
+			" to " +
 			destination +
-			". Text sends screenshots only.";
+			"."
+		: cloud
+			? "Tedix Cloud receives your request and screenshots of " +
+				scope +
+				". Voice also sends audio."
+			: "Voice shares your microphone and " +
+				scope +
+				" with " +
+				destination +
+				". Text sends the task and screenshots.";
 	statusMessage.textContent = !allowed
 		? "Allow Device Control and Data Access in Privacy & Security, or select Teach me in Settings."
 		: agent
@@ -700,6 +721,18 @@ window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	if (options.needsSignIn) {
+		start.hidden = prompt.hidden = customize.hidden = true;
+		document.getElementById("info")!.textContent =
+			"Open Tedix Cloud and sign in, then reopen Control Mac.";
+		return;
+	}
+	cloud = options.cloud;
+	if (cloud) {
+		model.hidden = true;
+		document.getElementById("provider")!.textContent =
+			"Using your Tedix Cloud account.";
+	}
 	resource.value = options.resource;
 	teach.checked = options.teach;
 	customize.disabled = false;

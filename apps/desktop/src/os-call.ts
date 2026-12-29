@@ -17,6 +17,7 @@ export async function osCall<T>(
 	origin: string,
 	path: string,
 	input: object,
+	signal?: AbortSignal,
 ): Promise<T> {
 	const response = await session.fetch(`${origin}/api/rpc/${path}`, {
 		method: "POST",
@@ -25,7 +26,9 @@ export async function osCall<T>(
 		credentials: "include",
 		cache: "no-store",
 		redirect: "error",
-		signal: AbortSignal.timeout(60_000),
+		signal: signal
+			? AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+			: AbortSignal.timeout(60_000),
 	});
 	const body = (await response.json().catch(() => null)) as {
 		json?: unknown;

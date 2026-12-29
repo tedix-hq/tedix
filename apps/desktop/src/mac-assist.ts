@@ -1,3 +1,4 @@
+import { macCloud, type MacAccount } from "./mac-cloud";
 import { recognizeSpeech, speakLocally } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { discoverLocalModels } from "./local-model-scan";
@@ -50,6 +51,7 @@ const finderTool = {
 export function createMacAssist(
 	root: string,
 	draft?: (text: string) => Promise<string>,
+	account: () => MacAccount = () => "local",
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: (() => void) | undefined;
@@ -153,10 +155,11 @@ export function createMacAssist(
 		};
 		const contents = window.webContents;
 		const controller = new AbortController();
+		const cloud = macCloud(account);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
 		let teach = false,
-			localSpeech = false,
+			turnSpeech = false,
 			watching = false,
 			acting = false,
 			selected = 0;
@@ -487,12 +490,12 @@ export function createMacAssist(
 			initial = undefined;
 		});
 		handle("listen", (wav) =>
-			localSpeech && connected && !job
-				? recognizeSpeech(wav, actionController.signal)
+			turnSpeech && connected && !job
+				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)
 				: undefined,
 		);
 		handle("speak", (text) =>
-			localSpeech && connected && !job && typeof text === "string"
+			turnSpeech && connected && !job && typeof text === "string"
 				? speakLocally(text, actionController.signal)
 				: undefined,
 		);
@@ -531,7 +534,9 @@ export function createMacAssist(
 					message:
 						error instanceof Error && error.name === "TimeoutError"
 							? "Screen analysis timed out. Check the screen before retrying."
-							: "The model could not read the screen or returned an invalid action.",
+							: cloud
+								? "Tedix Cloud could not check the screen. Check your sign-in and workspace access."
+								: "The model could not read the screen or returned an invalid action.",
 				}),
 			);
 			if (signal.aborted) return;
@@ -713,7 +718,10 @@ export function createMacAssist(
 			}
 		});
 		const models = new Map<string, { port: number; model: string }>();
-		const preferences = join(app.getPath("userData"), "mac-assist.json");
+		const preferences = join(
+			app.getPath("userData"),
+			cloud ? "mac-assist-cloud.json" : "mac-assist.json",
+		);
 		handle("save", async (value) => {
 			const config = value as {
 				resource: string;
@@ -726,16 +734,16 @@ export function createMacAssist(
 				typeof config.resource !== "string" ||
 				typeof config.model !== "string" ||
 				typeof config.teach !== "boolean" ||
-				(config.model
-					? !models.has(config.model)
-					: !/^[a-z0-9-]{1,64}$/.test(config.resource))
+				(!cloud &&
+					(config.model
+						? !models.has(config.model)
+						: !/^[a-z0-9-]{1,64}$/.test(config.resource)))
 			)
 				return false;
 			await writeFile(
 				preferences,
 				JSON.stringify({
-					resource: config.resource,
-					model: config.model,
+					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
 				}),
 				{ mode: 0o600 },
@@ -748,7 +756,7 @@ export function createMacAssist(
 				.catch(() => null);
 			if (typeof saved?.resource === "string" && saved.resource)
 				resourceName = saved.resource;
-			const servers = await discoverLocalModels().catch(() => []);
+			const servers = cloud ? [] : await discoverLocalModels().catch(() => []);
 			for (const server of servers)
 				for (const model of server.ids)
 					models.set(server.label + " · " + model, {
@@ -759,8 +767,10 @@ export function createMacAssist(
 			return {
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
-				resource: resourceName,
-				model: typeof saved?.model === "string" ? saved.model : "",
+				cloud: !!cloud,
+				needsSignIn: cloud?.ready === false,
+				resource: cloud ? "" : resourceName,
+				model: !cloud && typeof saved?.model === "string" ? saved.model : "",
 				teach: saved?.teach === true,
 				models: [...models.keys()],
 			};
@@ -795,10 +805,21 @@ export function createMacAssist(
 				return { error: "Start sharing the display again." };
 			connecting = true;
 			if (job && automatic === true) initial = targetApp;
+			if (cloud) {
+				try {
+					cloud.current();
+				} catch {
+					return { error: "Sign in to Tedix Cloud and reopen Control Mac." };
+				}
+				turnSpeech = !job;
+				plan = screenPlanner({ cloud: cloud.plan }, teach);
+				connected = true;
+				return { ready: true };
+			}
 			if (text && model) {
 				const local = models.get(model);
 				if (!local) return { error: "Select a running local vision model." };
-				localSpeech = !job;
+				turnSpeech = !job;
 				plan = screenPlanner({ local }, teach);
 				connected = true;
 				return { ready: true };

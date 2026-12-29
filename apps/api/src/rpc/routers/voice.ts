@@ -1,3 +1,5 @@
+import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
+import { fetchLedgerGatewayCompletion } from "../../services/ledger-gateway-completion";
 import { createVoiceBilling } from "../../services/voice-billing";
 import { VoiceCreditRefusal } from "../../services/voice-credit-pricing";
 import { implement } from "@orpc/server";
@@ -10,7 +12,7 @@ import { synthesizeSpeech, type VoiceTtsEnv } from "@tedix/voice/tts";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { requireOrgId } from "../org-scope";
+import { requireOrgId, withOrg } from "../org-scope";
 
 const voiceOs = implement(voiceContract).$context<BaseContext>();
 const authed = voiceOs.use(withAuth);
@@ -53,6 +55,49 @@ async function authorizeSpokenReplySubject(
 }
 
 export const voiceContractRouter = voiceOs.router({
+	planMacStep: authed.planMacStep
+		.use(AUTHZ.homeUse)
+		.use(withOrg)
+		.handler(async ({ context, input }) => {
+			if (context.authType !== "user" || !context.user?.sub)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Sign in to Tedix on this Mac.",
+				);
+			const { organizationId } = context;
+			await requireUnrestrictedModelEgress(
+				context.db,
+				organizationId,
+				"Control Mac",
+				{ admitted: true },
+			);
+			const response = await fetchLedgerGatewayCompletion(context.env, {
+				organizationId,
+				userId: context.user.sub,
+				source: "control-mac",
+				billingSource: "kernel",
+				screen: input,
+			});
+			if (!response?.ok) {
+				await response?.body?.cancel();
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Tedix Cloud could not read the screen.",
+				);
+			}
+			const result = (await response.json()) as {
+				output?: { content?: { type: string; text: string }[] }[];
+			};
+			const step = result.output
+				?.flatMap((o) => o.content ?? [])
+				.find((c) => c.type === "output_text")?.text;
+			if (!step)
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"No screen action returned.",
+				);
+			return { step };
+		}),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {

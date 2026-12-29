@@ -31,7 +31,6 @@ import {
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
 import { createMacAssist } from "./mac-assist";
-import { createMacVoice } from "./mac-voice";
 import { isOsPage } from "./navigation";
 import {
 	placesWindows,
@@ -207,16 +206,23 @@ const getHelp = createGetHelp({
 	closeSettings,
 });
 
-const macAssist = createMacAssist(root, (draft) =>
-	inputBar.newChat(draft, true),
+const macAssist = createMacAssist(
+	root,
+	(draft) => inputBar.newChat(draft, true),
+	() => {
+		if (windowState.localChosen || onThisMacOnly()) return "local";
+		const view = windowState.os?.webContents;
+		const user = desktopSignIn.appSignIn;
+		if (user.state !== "in" || !view || view.isDestroyed()) return "signed-out";
+		return { session: view.session, page: view.getURL(), email: user.email };
+	},
 );
-const macVoice = createMacVoice(root);
 const desktopMenu = createDesktopMenu({
 	root,
 	getStatus: () => panel.status,
 	getAppSignIn: () => desktopSignIn.appSignIn,
 	openInputBar: inputBar.openInputBar,
-	openMacVoice: isolatedDesktop ? macVoice.open : undefined,
+	openMacVoice: isolatedDesktop ? () => macAssist.open() : undefined,
 	openSettings,
 	openSetup,
 	reopenTedix,
@@ -282,7 +288,6 @@ else {
 	void app.whenReady().then(async () => {
 		// Not ready for Stable yet.
 		if (isolatedDesktop) {
-			macVoice.install();
 			macAssist.install();
 		}
 		if (placesWindows())
@@ -337,7 +342,7 @@ else {
 			panel,
 			runners,
 			inputBar,
-			macVoice,
+			macVoice: isolatedDesktop ? macAssist : undefined,
 			windows: {
 				backToSetup,
 				closeSettings,

@@ -58,3 +58,55 @@ describe("voice.synthesizeSpokenReply", () => {
 		});
 	});
 });
+
+const completion = vi.hoisted(() => vi.fn());
+vi.mock("../../services/ledger-gateway-completion", () => ({
+	fetchLedgerGatewayCompletion: completion,
+}));
+it("binds screen planning to the signed-in member and refuses API keys and remote image URLs", async () => {
+	const input = {
+		task: "read",
+		history: [],
+		frame: "data:image/jpeg;base64,/9j/AA==",
+		width: 200,
+		height: 100,
+		teach: true,
+	};
+	const key = makeContext();
+	key.apiKey!.scopes = ["tedis:write"];
+	await expect(
+		createRouterClient(voiceContractRouter, { context: key }).planMacStep(
+			input,
+		),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	const context = {
+		...makeContext(),
+		apiKey: undefined,
+		authType: "user",
+		user: { sub: "member-1" },
+		userRole: "owner",
+	} as BaseContext;
+	const client = createRouterClient(voiceContractRouter, { context });
+	await expect(
+		client.planMacStep({ ...input, frame: "https://example.test/" }),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect(completion).not.toHaveBeenCalled();
+	completion.mockResolvedValue(
+		Response.json({
+			output: [
+				{ content: [{ type: "output_text", text: '{"action":"done"}' }] },
+			],
+		}),
+	);
+	await expect(client.planMacStep(input)).resolves.toEqual({
+		step: '{"action":"done"}',
+	});
+	expect(completion).toHaveBeenCalledWith(
+		context.env,
+		expect.objectContaining({
+			organizationId: "org-1",
+			userId: "member-1",
+			screen: input,
+		}),
+	);
+});
