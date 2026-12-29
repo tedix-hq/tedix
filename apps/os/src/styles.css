@@ -346,7 +346,8 @@ a {
 	}
 
 	& [data-toast-title],
-	& [data-toast-title] + [id] {
+	& [data-toast-title] + [id],
+	& button {
 		font-size: var(--text-tedix-body);
 		line-height: var(--text-tedix-body--line-height);
 	}

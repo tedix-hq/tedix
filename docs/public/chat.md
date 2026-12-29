@@ -439,10 +439,12 @@ of reading.
 
 Each chat's menu also has these actions:
 
-- **Rename** from the pencil icon in the chat header.
+- **Rename**, or **Regenerate title** to have Tedix write a new one for a
+  workspace chat.
 - **Pin** or **Unpin** to keep a chat at the top.
 - **Copy link** to copy a link that opens that chat.
-- **Download as Markdown** to save a copy of the messages.
+- **Download as Markdown** to save a copy of the messages in an older Home
+  chat. Workspace chats do not have this yet.
 - **Move to…** to move a workspace chat to another workspace you can use. In
   a private workspace that only you can open, you can also ask the agent to move
   this chat or another one. It shows a card, and the chat moves when you confirm.
@@ -451,6 +453,9 @@ Each chat's menu also has these actions:
   saved in a workspace stay there.
 
 Home's main conversation cannot be deleted or archived.
+
+To act on several chats at once, choose **Select** in a chat's menu, then select
+the others.
 
 Workspace chats also have actions that change only your own view. They follow
 you to your other devices:
