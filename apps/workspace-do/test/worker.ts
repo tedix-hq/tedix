@@ -113,6 +113,17 @@ export function workSubscriptionKey(
 }
 
 export class WorkspaceDO extends ProductionWorkspaceDO {
+	useManualAlarms(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		this.ctx.storage.kv.put("test:manualAlarms", true);
+	}
+
+	override async alarm(info?: AlarmInvocationInfo) {
+		// workerd supplies invocation info; runDurableObjectAlarm calls without it.
+		if (info && this.ctx.storage.kv.get("test:manualAlarms")) return;
+		await super.alarm(info);
+	}
+
 	protected override async excludedWorkspaceWorkProject(
 		input: Parameters<ProductionWorkspaceDO["excludedWorkspaceWorkProject"]>[0],
 	) {

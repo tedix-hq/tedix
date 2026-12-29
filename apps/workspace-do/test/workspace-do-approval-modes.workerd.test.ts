@@ -1130,6 +1130,7 @@ describe("approval modes and computer access", () => {
 		"investigation chooses scoped reads or stops ($read $second $reference $missing $stop $notice $lostAccess)",
 		async (scenario) => {
 			const { own, ws } = await setup("private");
+			await ws.useManualAlarms(own);
 			await seedWorkspaceApprovalPreference(
 				ws,
 				scenario.decision ? "ask_every_time" : "auto",
@@ -1227,7 +1228,7 @@ describe("approval modes and computer access", () => {
 			const alarm = async (conversationId: string) => {
 				await runInDurableObject(ws, async (_instance, state) => {
 					state.storage.kv.put(key, { ...saved, conversationId, due: 0 });
-					await state.storage.setAlarm(Date.now() + 1_000);
+					await state.storage.setAlarm(Date.now() + 60_000);
 				});
 				expect(await runDurableObjectAlarm(ws)).toBe(true);
 			};
@@ -1756,6 +1757,7 @@ describe("approval modes and computer access", () => {
 		"background jobs get one combined reply in their chat (second job: %s)",
 		async (secondOutcome) => {
 			const { own, ws } = await setup("private");
+			await ws.useManualAlarms(own);
 			const requiresApproval = secondOutcome === "denied";
 			await seedWorkspaceApprovalPreference(
 				ws,
@@ -1828,7 +1830,7 @@ describe("approval modes and computer access", () => {
 					const current =
 						replay ?? state.storage.kv.get<Record<string, unknown>>(key);
 					if (current) state.storage.kv.put(key, { ...current, due: 0 });
-					await state.storage.setAlarm(Date.now() + 1_000);
+					await state.storage.setAlarm(Date.now() + 60_000);
 					return current;
 				});
 				expect(await runDurableObjectAlarm(ws)).toBe(true);
