@@ -25,9 +25,7 @@ import {
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { requireOrgId } from "../../org-scope";
 import { authOs } from "./work-authorization";
-import { readAttemptCliPage } from "./work-item-attempts";
-import { readCallerReadiness } from "./work-item-readiness";
-import { workItemReadOutput } from "./work-item-list";
+import { workItemReadOutput } from "./work-item-read-output";
 
 export function workRelationEdge({
 	id,
@@ -58,17 +56,24 @@ export const getByIdProcedure = authOs.getById.handler(
 		const runState =
 			"includeRunState" in input && input.includeRunState && !input.view
 				? Promise.allSettled([
-						readAttemptCliPage(context.db, {
-							orgId: requireOrgId(context),
-							workItemId: id,
-							limit: 1,
-						}),
+						import("./work-item-attempts").then(({ readAttemptCliPage }) =>
+							readAttemptCliPage(context.db, {
+								orgId: requireOrgId(context),
+								workItemId: id,
+								limit: 1,
+							}),
+						),
 						// This route skips output validation, and the gateway refuses
 						// fields the published schema does not name.
-						readCallerReadiness(context, {
-							orgId: requireOrgId(context),
-							id,
-						}).then((readiness) => WorkItemReadinessSchema.parse(readiness)),
+						import("./work-item-readiness").then(
+							async ({ readCallerReadiness }) =>
+								WorkItemReadinessSchema.parse(
+									await readCallerReadiness(context, {
+										orgId: requireOrgId(context),
+										id,
+									}),
+								),
+						),
 					])
 				: undefined;
 		const workItem = await assertWorkItemAccess(context, id);

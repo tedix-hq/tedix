@@ -1,5 +1,4 @@
 import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
-import { isReadOnlyTediToolId } from "./mcp/aggregate-tedis";
 import {
 	NATIVE_CATALOG_TOOLS,
 	servesNativeCatalog,
@@ -36,5 +35,7 @@ export async function isReadOnlyToolCall(
 		NATIVE_CATALOG_TOOLS.some((tool) => tool.toolId === name)
 	)
 		return true;
+	if (name.indexOf("__") <= 0) return false;
+	const { isReadOnlyTediToolId } = await import("./mcp/aggregate-tedis");
 	return isReadOnlyTediToolId(name);
 }

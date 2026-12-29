@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { workItemReadOutput } from "./work-item-read-output";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
@@ -24,37 +24,6 @@ function groupWorkItemRelationships(
 		grouped.set(workItemId, group);
 	}
 	return grouped;
-}
-
-/**
- * A run blocker can point at a system request addressed to a different
- * principal. Its id is for readiness evaluation. Readers discover actionable
- * request ids through the participant-scoped Work request lists.
- */
-export function workItemReadOutput<T extends { metadata: unknown }>(
-	item: T,
-): T {
-	const metadata = item.metadata;
-	if (!isRecord(metadata) || !isRecord(metadata.runBlock)) return item;
-	const {
-		interactionId: _interactionId,
-		expiryRetryOf,
-		expiryClosedBy,
-		...runBlock
-	} = metadata.runBlock;
-	return {
-		...item,
-		metadata: {
-			...metadata,
-			runBlock: {
-				...runBlock,
-				...(typeof expiryRetryOf === "string" ? { expiryRetried: true } : {}),
-				...(typeof expiryClosedBy === "string"
-					? { closedAfterRequestExpiry: true }
-					: {}),
-			},
-		},
-	};
 }
 
 const workList = authOs.list.use((options, input, done) =>
