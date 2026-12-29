@@ -127,7 +127,7 @@ function AccountOrganizationsRoute() {
 			description={
 				localEvaluation
 					? "Your local OS data stays on this machine."
-					: "Open an organization or use its connected services."
+					: "Choose an organization to open."
 			}
 			actions={
 				localEvaluation ? null : (

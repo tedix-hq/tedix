@@ -1,7 +1,14 @@
+import { DotsThree } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { osApi } from "@/lib/api";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OS_LAUNCHER_ORIGIN } from "./launcher-routing";
@@ -51,18 +58,32 @@ export function LeaveOrganizationAction({
 
 	return (
 		<>
-			<Button
-				size="sm"
-				variant="outline"
-				onClick={() => {
-					preview.reset();
-					leave.reset();
-					preview.mutate();
-					setOpen(true);
-				}}
-			>
-				Leave organization
-			</Button>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							aria-label={`More actions for ${organizationName}`}
+						/>
+					}
+				>
+					<DotsThree size={20} weight="bold" aria-hidden="true" />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem
+						variant="destructive"
+						onClick={() => {
+							preview.reset();
+							leave.reset();
+							preview.mutate();
+							setOpen(true);
+						}}
+					>
+						Leave organization…
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 			<ConfirmDialog
 				open={open}
 				onOpenChange={(next) => {

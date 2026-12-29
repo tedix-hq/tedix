@@ -155,14 +155,14 @@ export function OrganizationLauncherRow({
 				kind="workspace"
 				className="size-8 shrink-0 rounded-md"
 			/>
-			<span className="grid min-w-0 flex-1 gap-0.5 text-left">
-				<Text as="span" role="body" weight="medium" truncate>
-					{workspace.name}
-				</Text>
-				<Text as="span" role="label" tone="secondary" truncate>
-					{workspace.slug}
-				</Text>
-			</span>
+			<Text
+				as="span"
+				role="body"
+				weight="medium"
+				className="min-w-0 flex-1 text-left wrap-anywhere"
+			>
+				{workspace.name}
+			</Text>
 		</>
 	);
 	return (
@@ -175,6 +175,7 @@ export function OrganizationLauncherRow({
 		>
 			{osSurface?.href ? (
 				<Button
+					aria-label={`Open ${workspace.name}`}
 					className="min-w-0 flex-1 justify-start gap-3 self-stretch px-2 font-normal!"
 					multiline
 					render={
@@ -187,7 +188,9 @@ export function OrganizationLauncherRow({
 					variant="ghost"
 				>
 					{identity}
-					<ArrowRight size={16} aria-hidden="true" />
+					<span className="flex shrink-0 items-center gap-1 type-tedix-control font-medium">
+						Open <ArrowRight size={16} aria-hidden="true" />
+					</span>
 				</Button>
 			) : (
 				<div className="flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 max-[460px]:basis-full">

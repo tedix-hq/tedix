@@ -31,7 +31,17 @@ it.each(["ready", "last_owner"] as const)(
 					</QueryClientProvider>,
 				),
 			);
-			await act(async () => container.querySelector("button")?.click());
+			await act(async () =>
+				container
+					.querySelector('button[aria-label="More actions for Acme Studio"]')!
+					.dispatchEvent(
+						new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+					),
+			);
+			expect(leaveMembership).not.toHaveBeenCalled();
+			await act(async () =>
+				document.querySelector<HTMLElement>('[role="menuitem"]')!.click(),
+			);
 			await act(async () => vi.advanceTimersByTimeAsync(0));
 
 			const dialog = document.querySelector('[role="alertdialog"]');

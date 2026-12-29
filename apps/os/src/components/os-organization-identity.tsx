@@ -35,7 +35,7 @@ export function useOsWorkspaceDirectory() {
 
 /**
  * Sidebar header identity: the current organization's logo and display name
- * over the app label. Until the directory answers (or off a tenant host) it
+ * in the switcher. Until the directory answers (or off a tenant host) it
  * shows the letter tile and `fallbackLabel`.
  */
 export function OsOrganizationIdentity({
@@ -55,14 +55,12 @@ export function OsOrganizationIdentity({
 				kind="workspace"
 				className="size-6 rounded-md"
 			/>
-			<div className="flex min-w-0 flex-col text-left group-data-[state=collapsed]/sidebar:hidden">
-				<strong className="max-w-[160px] truncate type-tedix-body font-semibold">
-					{name}
-				</strong>
-				<span className="whitespace-nowrap text-kumo-subtle type-tedix-caption">
-					OS
-				</span>
-			</div>
+			<strong
+				title={name}
+				className="min-w-0 line-clamp-2 whitespace-normal wrap-anywhere text-left type-tedix-body font-semibold group-data-[state=collapsed]/sidebar:hidden"
+			>
+				{name}
+			</strong>
 		</>
 	);
 }
