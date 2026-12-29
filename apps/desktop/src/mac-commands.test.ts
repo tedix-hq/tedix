@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { macCommand, macCommands } from "./mac-commands";
+import { earlyCommands, macCommand, macCommands } from "./mac-commands";
 import { macTurn } from "./mac-turns";
 
 const safari = {
@@ -55,49 +55,42 @@ describe("short spoken Mac commands", () => {
 		).toBeUndefined();
 	});
 
-	test("a command done from partial words does not run again", () => {
-		const talk = macCommands(() => 0);
-		const hear = (id: number, text: string, final = false) => {
-			const heard = talk.hear(id, text, final, safari);
-			return heard.do === "run" && heard.command.type === "action"
-				? heard.command.name
-				: heard;
-		};
-		expect(hear(1, "scroll")).toEqual({ do: "wait" });
-		expect(hear(1, "scroll down")).toBe("scroll down");
-		expect(hear(1, "scroll down")).toEqual({ do: "nothing" });
-		expect(hear(1, "Scroll down.", true)).toEqual({ do: "nothing" });
-		// Saying it again is a new request.
-		expect(hear(2, "Scroll down.", true)).toBe("scroll down");
-		// The final words can correct the first ones.
-		expect(hear(3, "open notes")).toBe("open Notes");
-		expect(hear(3, "Open Calculator.", true)).toBe("open Calculator");
-		// The model hears what was already done.
-		expect(hear(4, "open safari")).toBe("open Safari");
-		expect(hear(4, "Open Safari and search for trains.", true)).toEqual({
-			do: "ask_model",
-			done: "open Safari",
-		});
+	test("a command starts with the first words and not again with the last", () => {
+		const early = earlyCommands(() => safari.apps);
+		expect(early.starts(1, "scroll")).toBe(false);
+		expect(early.starts(1, "scroll down")).toBe(true);
+		expect(early.starts(1, "scroll down")).toBe(false);
+		expect(early.whole(1, "Scroll down.")).toBe("done");
+		// The rest of the sentence goes to the model.
+		expect(early.starts(2, "open safari")).toBe(true);
+		expect(early.whole(2, "Open Safari and search for trains.")).toBe("more");
 		// A longer sentence would change what these do.
-		expect(hear(5, "undo")).toEqual({ do: "wait" });
-		expect(hear(5, "Undo the last two changes.", true)).toEqual({
-			do: "ask_model",
-		});
+		for (const text of ["undo", "stop", "go back"])
+			expect(early.starts(3, text)).toBe(false);
+		expect(early.whole(3, "Stop.")).toBe("nothing_yet");
 	});
 
-	test("what this Mac did is not done again for the live voice session", () => {
+	test("what this Mac or the live session did is not done again by the other", () => {
 		let time = 0;
 		const talk = macCommands(() => time);
-		talk.hear(1, "scroll down", false, safari);
-		expect(talk.alreadyDone("Scroll down.", safari)).toBe(true);
-		expect(talk.alreadyDone("Scroll down.", safari)).toBe(false);
-		talk.hear(2, "scroll down", true, safari);
-		expect(talk.alreadyDone("Scroll down to the end", safari)).toBe(false);
+		const hear = (text: string, by?: "live") => talk.hear(text, safari, by).do;
+		expect(hear("scroll down")).toBe("run");
+		expect(hear("Scroll down.", "live")).toBe("nothing");
+		expect(hear("Scroll down.", "live")).toBe("run");
+		expect(hear("Scroll down.")).toBe("nothing");
+		// Said twice, done twice.
+		expect([hear("scroll down"), hear("scroll down")]).toEqual(["run", "run"]);
+		expect([
+			hear("scroll down", "live"),
+			hear("scroll down", "live"),
+			hear("scroll down", "live"),
+		]).toEqual(["nothing", "nothing", "run"]);
+		expect(hear("Scroll down to the end", "live")).toBe("ask_model");
 		time = 7_000;
-		expect(talk.alreadyDone("Scroll down.", safari)).toBe(false);
-		talk.hear(3, "open notes", true, safari);
+		expect(hear("Scroll down.")).toBe("run");
+		expect(hear("open notes")).toBe("run");
 		talk.failed();
-		expect(talk.alreadyDone("Open Notes", safari)).toBe(false);
+		expect(hear("Open Notes", "live")).toBe("run");
 	});
 
 	test("new words replace the running task unless they come afterwards", () => {
@@ -111,12 +104,11 @@ describe("short spoken Mac commands", () => {
 	test("a little more follows only a recent scroll", () => {
 		let time = 0;
 		const talk = macCommands(() => time);
-		const more = (id: number) =>
-			talk.hear(id, "Noch ein bisschen", true, safari);
-		expect(more(1)).toEqual({ do: "ask_model" });
-		talk.hear(2, "scroll up", true, safari);
-		expect(more(3)).toMatchObject({ command: { action: { y2: -200 } } });
+		const more = () => talk.hear("Noch ein bisschen", safari);
+		expect(more()).toEqual({ do: "ask_model" });
+		talk.hear("scroll up", safari);
+		expect(more()).toMatchObject({ command: { action: { y2: -200 } } });
 		time = 16_000;
-		expect(more(4)).toEqual({ do: "ask_model" });
+		expect(more()).toEqual({ do: "ask_model" });
 	});
 });

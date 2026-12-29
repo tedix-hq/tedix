@@ -169,100 +169,89 @@ export function macCommand(
 	return undefined;
 }
 
-/** What the controller does with the words it just got. */
-export type Heard =
-	| { do: "run"; command: MacCommand }
-	/** Already done from the first words of this sentence. */
-	| { do: "nothing" }
-	/** Not a known command. `done` was already carried out from its start. */
-	| { do: "ask_model"; done?: string }
-	/** Partial words that say nothing yet. */
-	| { do: "wait" };
-
 /**
- * Follows one conversation. Words arrive several times while somebody speaks:
- * partial text first, the final sentence last. Scrolling, opening an app and
- * stopping start with the partial words, since a longer sentence loses nothing
- * by them. Back and undo wait for the whole sentence: "undo the last two".
+ * The command that the first words of a sentence already say. Scrolling and
+ * opening an app start at once, since a longer sentence loses nothing by them.
+ * Back and undo wait for the whole sentence: "undo the last two". So does
+ * stopping: "stop when the page has loaded".
  */
-export function macCommands(now: () => number = () => performance.now()) {
+export function earlyCommands(apps: () => readonly string[]) {
 	let sentence: string | number | undefined;
-	let early: MacCommand | undefined;
-	let scrolled: { at: number; pixels: number } | undefined;
-	let ran: Array<{ at: number; name: string }> = [];
-
-	const label = (command: MacCommand) =>
-		command.type === "stop" ? "stop" : command.name;
-
-	function find(text: string, context: MacCommandContext) {
-		if (
-			scrolled &&
-			now() - scrolled.at < FOLLOW_UP_MS &&
-			MORE.test(spoken(text))
-		)
-			return scrollBy(Math.sign(scrolled.pixels) * LITTLE);
-		return macCommand(text, context);
-	}
-
-	const recent = () =>
-		(ran = ran.filter(({ at }) => now() - at < HEARD_TWICE_MS));
-
-	function run(command: MacCommand): Heard {
-		recent().push({ at: now(), name: label(command) });
-		scrolled =
-			command.type === "action" && command.action.action === "scroll"
-				? { at: now(), pixels: command.action.y2 }
-				: undefined;
-		return { do: "run", command };
-	}
-
+	let early: string | undefined;
+	const known = (text: string) => {
+		const command = macCommand(text, { apps: apps() });
+		return command?.type === "action" && command.action.action !== "press"
+			? command.name
+			: undefined;
+	};
 	return {
-		/** `utterance` is the same for all texts of one spoken sentence. */
-		hear(
-			utterance: string | number,
-			text: string,
-			final: boolean,
-			context: MacCommandContext,
-		): Heard {
+		/** True once for a sentence: carry out these words now. */
+		starts(utterance: string | number, text: string): boolean {
 			if (sentence !== utterance) {
 				sentence = utterance;
 				early = undefined;
 			}
-			const done = early;
-			if (!final) {
-				const command = macCommand(text, context);
-				if (
-					!command ||
-					(command.type === "action" && command.action.action === "press")
-				)
-					return { do: "wait" };
-				if (done && label(done) === label(command)) return { do: "nothing" };
-				early = command;
-				return run(command);
-			}
-			early = undefined;
-			const command = find(text, context);
-			if (command && done && label(done) === label(command))
-				return { do: "nothing" };
-			if (command) return run(command);
-			scrolled = undefined;
-			return done
-				? { do: "ask_model", done: label(done) }
-				: { do: "ask_model" };
+			if (early) return false;
+			early = known(text);
+			return Boolean(early);
 		},
+		/** What the whole sentence adds to the words carried out already. */
+		whole(
+			utterance: string | number,
+			text: string,
+		): "done" | "more" | "nothing_yet" {
+			if (sentence !== utterance || !early) return "nothing_yet";
+			return early === known(text) ? "done" : "more";
+		},
+	};
+}
+
+/** Who heard it: this Mac, or the live voice session. */
+export type HeardBy = "mac" | "live";
+
+/** What the controller does with a sentence. */
+export type Heard =
+	| { do: "run"; command: MacCommand }
+	/** The other side did the same a moment ago. */
+	| { do: "nothing" }
+	/** Not a known command. */
+	| { do: "ask_model" };
+
+/** Follows one conversation. */
+export function macCommands(now: () => number = () => performance.now()) {
+	let scrolled: { at: number; pixels: number } | undefined;
+	let ran: Array<{ at: number; name: string; by: HeardBy }> = [];
+
+	return {
 		/**
-		 * The live voice session hears the same words and may ask for the same
-		 * thing. True when this Mac just did it; each time counts once, so
-		 * saying it twice still does it twice.
+		 * This Mac and the live session hear the same words. What one of them did
+		 * is not done again for the other; saying it twice still does it twice.
 		 */
-		alreadyDone(task: string, context: MacCommandContext): boolean {
-			const command = macCommand(task, context);
-			const at = command
-				? recent().findIndex(({ name }) => name === label(command))
-				: -1;
-			if (at < 0) return false;
-			ran.splice(at, 1);
-			return true;
+		hear(text: string, context: MacCommandContext, by: HeardBy = "mac"): Heard {
+			const at = now();
+			const command =
+				scrolled && at - scrolled.at < FOLLOW_UP_MS && MORE.test(spoken(text))
+					? scrollBy(Math.sign(scrolled.pixels) * LITTLE)
+					: macCommand(text, context);
+			if (!command) {
+				scrolled = undefined;
+				return { do: "ask_model" };
+			}
+			const name = command.type === "stop" ? "stop" : command.name;
+			ran = ran.filter((last) => at - last.at < HEARD_TWICE_MS);
+			const other = ran.findIndex(
+				(last) => last.name === name && last.by !== by,
+			);
+			if (other >= 0) {
+				ran.splice(other, 1);
+				return { do: "nothing" };
+			}
+			ran.push({ at, name, by });
+			scrolled =
+				command.type === "action" && command.action.action === "scroll"
+					? { at, pixels: command.action.y2 }
+					: undefined;
+			return { do: "run", command };
 		},
 		/** A command did not work, so it is not done and nothing follows it. */
 		failed() {

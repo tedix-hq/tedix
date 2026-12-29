@@ -1,6 +1,6 @@
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn } from "./mac-turns";
-import { macCommand } from "./mac-commands";
+import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { glance, macGuard, type Place } from "./mac-picture";
 import {
@@ -44,6 +44,8 @@ declare const macVoice: {
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
 	drop: (ticket: string) => Promise<void>;
+	handoff: (text: string) => Promise<string | undefined>;
+	told: (cb: (text: string) => void) => void;
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		task?: string;
@@ -64,6 +66,7 @@ declare const macVoice: {
 		sdp?: string;
 		error?: string;
 		onDevice?: boolean;
+		apps?: string[];
 		live?: boolean;
 	}>;
 	live: (sdp: string) => Promise<{ sdp?: string; error?: string }>;
@@ -428,6 +431,17 @@ const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
 const conversation: string[] = [];
+/** News that nobody asked for just now. */
+function tell(about: object, news: string) {
+	conversation.push(JSON.stringify({ ...about, whatHappened: news }));
+	if (conversation.length > 4) conversation.shift();
+	// Stays until the next words: the person may be looking elsewhere.
+	delete caption.dataset.finished;
+	caption.textContent = news.replace(/^(done|blocked):\s*/, "");
+}
+macVoice.told((news) => {
+	if (!stopped) tell({ job: "handed over" }, news);
+});
 const watchLine = document.getElementById("watch")!;
 let watching: { stop: () => void } | undefined;
 watchLine.querySelector("button")!.onclick = () => watching?.stop();
@@ -496,13 +510,7 @@ async function watchFor(
 	}
 	void ended.then((result) => {
 		if (stopped) return;
-		conversation.push(
-			JSON.stringify({ watchedFor: until, whatHappened: result }),
-		);
-		if (conversation.length > 4) conversation.shift();
-		// Stays until the next words: the person may be looking elsewhere.
-		delete caption.dataset.finished;
-		caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+		tell({ watchedFor: until }, result);
 	});
 	return "Watching. I'll tell you here.";
 }
@@ -513,6 +521,8 @@ async function drive(task: string, version: number, conversing = false) {
 		if (answer) return answer;
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 	}
+	const handed = await macVoice.handoff(task);
+	if (handed) return handed;
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
@@ -811,6 +821,9 @@ async function share(task?: string) {
 			let transcript = "",
 				reply = "";
 			const seen = new Set<string>();
+			const early = earlyCommands(() => result.apps ?? []);
+			let sentence = 0;
+			let begun: Promise<string | undefined> | undefined;
 			const disconnect = () => {
 				remote = false;
 				connection?.close();
@@ -830,6 +843,7 @@ async function share(task?: string) {
 						if (liveRevision === revision) started();
 						clearCaption();
 						reply = "";
+						sentence++;
 					}
 					if (
 						typeof event.delta !== "string" ||
@@ -838,6 +852,10 @@ async function share(task?: string) {
 						return finish("Please start again with a shorter request.");
 					transcript += event.delta;
 					caption.textContent = transcript;
+					if (!teach.checked && early.starts("live " + sentence, transcript)) {
+						liveRevision = revision;
+						begun = turn(transcript.trim());
+					}
 					return;
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
@@ -853,9 +871,11 @@ async function share(task?: string) {
 				const words = transcript.trim();
 				transcript = "";
 				if (!words) return;
+				const heard = early.whole("live " + sentence, words);
+				if (heard === "more") started();
 				const v = revision;
 				liveRevision = v;
-				const response = await turn(words);
+				const response = await (heard === "done" ? begun : turn(words));
 				if (!stopped && !muted && remote && v === revision)
 					send({
 						type: "session.thinking.append",
@@ -1002,11 +1022,17 @@ async function share(task?: string) {
 								revision === speechRevision
 							) {
 								caption.textContent = event.text;
+								if (!teach.checked && early.starts(event.utterance, event.text))
+									void localTurn(event.text);
 							} else if (
 								event.type === "final" &&
 								event.utterance === utterance
 							) {
 								utterance = undefined;
+								const heard = early.whole(event.utterance, event.text);
+								if (heard === "done") continue;
+								// The sentence went on, so all of it is one new request.
+								if (heard === "more") started();
 								void localTurn(event.text);
 							}
 						}

@@ -5,6 +5,49 @@ import { call } from "./local-rpc";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 
+/** What Control Mac says about a request, or an end, of a job. */
+export async function answerHandoff(
+	handoff: Pick<ReturnType<typeof macHandoff>, "start" | "jobs" | "stop">,
+	request: HandoffRequest,
+): Promise<string> {
+	try {
+		if (request.do === "start") {
+			const started = await handoff.start(request.job, request.who);
+			return "missing" in started
+				? started.missing
+				: `${started.job.who} has the job: ${started.job.title}`;
+		}
+		const asked = request.who.toLowerCase();
+		const mine = handoff
+			.jobs()
+			.filter(({ who }) => `${who.toLowerCase()} `.startsWith(`${asked} `));
+		if (request.do === "status")
+			return mine[0]
+				? handoffNews(mine[0])
+				: `${request.who} has no job from here.`;
+		const open = mine.filter(
+			({ state }) => state === "waiting" || state === "running",
+		);
+		if (!open.length) return `${request.who} has no job to stop.`;
+		await Promise.all(open.map(({ id }) => handoff.stop(id)));
+		return `Stopping ${open[0]!.who}.`;
+	} catch {
+		return "Tedix on this Mac did not answer. Try again.";
+	}
+}
+
+const NEWS: Record<HandedJob["state"], string> = {
+	waiting: "will start soon",
+	running: "is working on it",
+	done: "is done",
+	failed: "could not finish",
+	stopped: "was stopped",
+};
+
+/** "Codex is done: Fix the title. The title is fixed." */
+export const handoffNews = ({ who, title, state, answer }: HandedJob) =>
+	`${who} ${NEWS[state]}: ${title}${answer ? `\n${answer.slice(0, 300)}` : ""}`;
+
 /** The folder whose tasks run on this Mac now, and who can do them. */
 export type OpenFolder = {
 	name: string;
@@ -45,6 +88,60 @@ function findAgent(folder: OpenFolder, who: string) {
 					label.toLowerCase().startsWith(`${asked} `),
 			),
 	};
+}
+
+export type HandoffRequest =
+	| { do: "start"; who: string; job: string }
+	| { do: "status" | "stop"; who: string };
+
+/**
+ * "Ask Codex to fix the title", "What is Codex doing?", "Stop Codex". Only for
+ * agents that are here, so other sentences stay normal tasks.
+ */
+export function handoffRequest(
+	text: string,
+	agents: readonly string[],
+): HandoffRequest | undefined {
+	const said = text
+		.normalize("NFC")
+		.replace(/\s+/g, " ")
+		.trim()
+		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /i, "")
+		.replace(/^(?:please|bitte),? /i, "");
+	// "Claude" is enough for "Claude Code".
+	const names = agents
+		.flatMap((name) => [name, name.split(" ", 1)[0]!])
+		.sort((a, b) => b.length - a.length)
+		.map((name) => name.replace(/[^\p{L}\p{N} ]/gu, "\\$&"));
+	if (!names.length) return undefined;
+	const who = `(?<who>${names.join("|")})`;
+	const find = (...patterns: string[]) => {
+		for (const pattern of patterns) {
+			const found = new RegExp(`^${pattern}$`, "i").exec(said)?.groups;
+			if (found) return found;
+		}
+		return undefined;
+	};
+	const status = find(
+		`(?:what(?:'s| is|’s) ${who} doing|how is ${who} (?:doing|getting on)|is ${who} (?:done|finished|ready)(?: yet)?)[?.!]*`,
+		`(?:was macht ${who}(?: gerade)?|wie weit ist ${who}|ist ${who} (?:schon )?fertig)[?.!]*`,
+	);
+	if (status) return { do: "status", who: status.who! };
+	const stop = find(
+		`(?:stop|cancel) ${who}[.!]*`,
+		`(?:stopp?|stoppe|beende) ${who}[.!]*`,
+	);
+	if (stop) return { do: "stop", who: stop.who! };
+	const start = find(
+		`(?:ask|tell|get) ${who} to (?<job>.+)`,
+		`(?:have|let) ${who} (?<job>.+)`,
+		`(?:hand|give) (?:this|it) to ${who}[:,] (?<job>.+)`,
+		`lass ${who} (?<job>.+)`,
+		`(?:sag|sage|bitte) ${who},? (?:dass (?:er|sie|es) |er soll |sie soll )?(?<job>.+)`,
+		`${who} soll (?<job>.+)`,
+		`${who}[,:] (?<job>.+)`,
+	);
+	return start && { do: "start", who: start.who!, job: start.job! };
 }
 
 async function lastRun(

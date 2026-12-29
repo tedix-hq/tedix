@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { type HandedJob, macHandoff, type OpenFolder } from "./mac-handoff";
+import {
+	type HandedJob,
+	handoffRequest,
+	macHandoff,
+	type OpenFolder,
+} from "./mac-handoff";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -88,4 +93,36 @@ test("stop takes back a job that waits and stops one that runs", async () => {
 	await handoff.stop("job-1");
 	expect(calls.map(({ path }) => path)).toContain("workItems/stopAttempt");
 	handoff.close();
+});
+
+test("a sentence that names an agent of this Mac is a job for it", () => {
+	const agents = ["Tedi", "Claude Code", "Codex"];
+	const said = (text: string) => handoffRequest(text, agents);
+	expect(said("Ask Codex to fix the title.")).toEqual({
+		do: "start",
+		who: "Codex",
+		job: "fix the title.",
+	});
+	expect(said("Claude, add a test for the login")).toMatchObject({
+		who: "Claude",
+		job: "add a test for the login",
+	});
+	expect(said("have claude code update the readme")).toMatchObject({
+		who: "claude code",
+		job: "update the readme",
+	});
+	expect(said("Lass Codex die Tests reparieren")).toMatchObject({
+		who: "Codex",
+		job: "die Tests reparieren",
+	});
+	expect(said("What is Codex doing?")).toEqual({ do: "status", who: "Codex" });
+	expect(said("Stoppe Claude")).toEqual({ do: "stop", who: "Claude" });
+	for (const other of [
+		"Open Codex",
+		"Ask Devin to fix the title",
+		"What is Codex?",
+		"Let me see the title",
+	])
+		expect(said(other)).toBeUndefined();
+	expect(handoffRequest("Ask Codex to fix it", [])).toBeUndefined();
 });

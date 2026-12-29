@@ -2,7 +2,14 @@ import { openMacLive, type MacLive } from "./mac-live";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
-import { macCommands } from "./mac-commands";
+import {
+	answerHandoff,
+	handoffNews,
+	handoffRequest,
+	macHandoff,
+} from "./mac-handoff";
+import { openFolder } from "./local-workspace";
+import { type HeardBy, macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
@@ -570,7 +577,12 @@ export function createMacAssist(
 					controller.signal,
 				));
 			connected = active();
-			return { ready: connected, onDevice, live: turnSpeech && !!cloud };
+			return {
+				ready: connected,
+				onDevice,
+				live: turnSpeech && !!cloud,
+				apps: await apps,
+			};
 		};
 		let live: MacLive | undefined;
 		handle("live", async (sdp) => {
@@ -626,9 +638,20 @@ export function createMacAssist(
 			const next = await plan(input, controller.signal);
 			return next.action ? "" : next.message;
 		});
+		// The jobs go on when Control Mac closes; the Tasks page shows them.
+		const handoff = macHandoff(openFolder, (ended) => {
+			if (active()) contents.send("mac-assist:told", handoffNews(ended));
+		});
+		controller.signal.addEventListener("abort", handoff.close, { once: true });
+		// "Ask Codex to …": the answer, or nothing when it is another request.
+		handle("handoff", (text) => {
+			if (job || typeof text !== "string") return;
+			const request = handoffRequest(text, handoff.agents());
+			return request && answerHandoff(handoff, request);
+		});
 		handle("planStep", async (value) => {
 			const command = value as {
-				input: { taskId: string; task: string };
+				input: { taskId: string; task: string; by?: HeardBy };
 				revision: number;
 			};
 			if (
@@ -663,12 +686,14 @@ export function createMacAssist(
 			}
 			const heard =
 				first && typeof command.input.task === "string"
-					? commands.hear(command.input.taskId, command.input.task, true, {
-							apps: await apps,
-							bundle: before.bundle,
-						})
+					? commands.hear(
+							command.input.task,
+							{ apps: await apps, bundle: before.bundle },
+							command.input.by,
+						)
 					: undefined;
 			if (signal.aborted) return;
+			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
 			const next = local
