@@ -72,7 +72,7 @@ import { Composer, type RestoredMessage } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { useRememberSeenReplies } from "./workspace-chat-return";
-import { WorkspaceModelPicker } from "./workspace-chat-meta";
+import { ReplacedModelNote, WorkspaceModelPicker } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { useWorkspaceConversation } from "./use-workspace-conversation";
@@ -275,6 +275,7 @@ export function WorkspaceChat({
 	const {
 		shownModelId,
 		goneModelId,
+		replacedModelId,
 		sentModelId,
 		efforts,
 		reasoningEffort,
@@ -462,7 +463,12 @@ export function WorkspaceChat({
 		(listOpen || !refusedForCredits(state.turns.at(-1)));
 	/** The same words above the message box, in a chat and beside the list. */
 	const composerNotice = (files: readonly WorkspaceChatComposerFile[]) =>
-		isLocalSession() ? (
+		replacedModelId && shownModel && !modelGone ? (
+			<ReplacedModelNote
+				replacedId={replacedModelId}
+				answersNow={shownModel.label}
+			/>
+		) : isLocalSession() ? (
 			<LocalFolderNote workspaceId={workspaceId} />
 		) : isOwnComputerModelId(chosenPlan) ? (
 			<OwnPlanCheckedFiles

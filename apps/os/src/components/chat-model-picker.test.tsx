@@ -59,7 +59,7 @@ it("rejects an unavailable choice and selects a renamed model by its original re
 	}
 });
 
-it("filters rows by typed text and shows context and price where known", async () => {
+it("filters rows by typed text and shows the price where known", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -126,10 +126,8 @@ it("filters rows by typed text and shows context and price where known", async (
 				(row) => row.textContent,
 			);
 		const direct = rows().find((text) => text?.includes("Claude A"));
-		expect(direct).toContain("200K context");
 		expect(direct).toContain("Provider’s price: $3 in / $15 out");
 		const gateway = rows().find((text) => text?.includes("Team chat"));
-		expect(gateway).toContain("128K context");
 		expect(gateway).toContain("$3 in / $15 out");
 
 		const input = document.querySelector<HTMLInputElement>(
@@ -143,7 +141,7 @@ it("filters rows by typed text and shows context and price where known", async (
 			set.call(input, "gpt openai");
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(rows()).toEqual(["GPT B"]);
+		expect(rows()).toEqual(["GPT BRuns on your own AI"]);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

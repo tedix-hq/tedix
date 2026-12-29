@@ -23,13 +23,17 @@ import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalo
 import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
+	creditCostWord,
+	modelUse,
+} from "@tedix/api-contract/utils/model-guide";
+import {
 	formatContextTokens,
 	formatModelsDevPrice,
 	indexModelsDev,
 } from "@tedix/api-contract/utils/models-dev";
 import { type ReactNode, useMemo, useState } from "react";
 
-type PickerModel = Pick<
+export type PickerModel = Pick<
 	ModelCatalogModel,
 	| "ref"
 	| "label"
@@ -40,37 +44,39 @@ type PickerModel = Pick<
 	| "creditPrice"
 	| "modelsDev"
 > &
-	Partial<Pick<ModelCatalogModel, "provider" | "payer">> & {
+	Partial<
+		Pick<
+			ModelCatalogModel,
+			"provider" | "payer" | "tier" | "governance" | "imageInput"
+		>
+	> & {
 		/** Whether its replies run on the person's own AI or on Tedix credits. */
 		ownAi?: boolean;
 	};
 
-/** Credits for a model paid with credits; the provider's own price otherwise. */
-function modelPrice(
+const paidByOwnAi = (model: PickerModel) =>
+	model.ownAi ?? runsOnOwnAi(model.ref, model);
+
+/** Who pays, and how much: in credits, or the provider's own price. */
+export function modelCost(
 	model: PickerModel,
 	listed: ModelsDevModel | undefined,
 ): string | null {
-	if (!isLocalSession() && !(model.ownAi ?? runsOnOwnAi(model.ref, model)))
+	if (!isLocalSession() && !paidByOwnAi(model))
 		return model.creditPrice
-			? `${formatCount(model.creditPrice.inputPerMillion)} in / ${formatCount(model.creditPrice.outputPerMillion)} out credits per 1M tokens`
-			: null;
+			? `${creditCostWord(model.creditPrice)} · ${formatCount(model.creditPrice.inputPerMillion)} in / ${formatCount(model.creditPrice.outputPerMillion)} out credits per 1M tokens`
+			: "Uses Tedix credits · no price listed";
 	const price =
 		(listed && formatModelsDevPrice(listed)) ??
 		(model.gatewayPrice ? formatModelsDevPrice(model.gatewayPrice) : null);
-	return price && `Provider’s price: ${price}`;
-}
-
-function modelFacts(
-	model: PickerModel,
-	listed: ModelsDevModel | undefined,
-): string | null {
-	const facts = [
-		formatContextTokens(model.contextTokens ?? listed?.contextTokens ?? null),
-		modelPrice(model, listed),
-	]
-		.filter((fact) => fact !== null)
-		.join(" · ");
-	return facts || null;
+	return (
+		[
+			isLocalSession() ? null : "Runs on your own AI",
+			price && `Provider’s price: ${price}`,
+		]
+			.filter(Boolean)
+			.join(" · ") || null
+	);
 }
 
 /**
@@ -84,6 +90,12 @@ export function ChatModelPicker({
 	selectedRef,
 	onSelect,
 	favorites = [],
+	recents = [],
+	defaultRef = null,
+	defaultChoice,
+	fieldId,
+	describedBy,
+	invalid,
 	onToggleFavorite,
 	catalog = [],
 	disabled = false,
@@ -93,6 +105,16 @@ export function ChatModelPicker({
 	emptyLabel = "Auto",
 	footer,
 }: {
+	/** Refs this person picked lately, newest first; listed after the favorites. */
+	recents?: readonly string[];
+	/** What answers when nobody picks; marked, for a person who is not sure. */
+	defaultRef?: string | null;
+	/** A choice of no model of its own; it selects "". */
+	defaultChoice?: { label: string; note: string };
+	/** Shows the button as a form field with this id. */
+	fieldId?: string;
+	describedBy?: string;
+	invalid?: boolean;
 	/** What the button reads while no model is chosen. */
 	emptyLabel?: string;
 	/** Shown after the models. */
@@ -121,17 +143,25 @@ export function ChatModelPicker({
 	const selected = models.find((model) => model.ref === selectedRef);
 	const label = extraRefs.length
 		? `${extraRefs.length + 1} models`
-		: (selected?.presentation?.displayName ?? selected?.label ?? emptyLabel);
+		: (selected?.presentation?.displayName ??
+			selected?.label ??
+			(selectedRef === "" ? defaultChoice?.label : undefined) ??
+			emptyLabel);
 	const [query, setQuery] = useState("");
 	const matches = chatModelFilter(query);
 	const visibleUnavailable = unavailable.filter(matches);
 	const starredRefs = new Set(favorites);
 	const favoriteChoices: PickerModel[] = [];
+	const recentChoices = recents
+		.filter((ref) => !starredRefs.has(ref))
+		.flatMap((ref) => choices.filter((model) => model.ref === ref))
+		.filter(matches)
+		.slice(0, 3);
 	const otherChoices: PickerModel[] = [];
 	for (const model of choices) {
 		if (!matches(model)) continue;
 		if (starredRefs.has(model.ref)) favoriteChoices.push(model);
-		else otherChoices.push(model);
+		else if (!recentChoices.includes(model)) otherChoices.push(model);
 	}
 	// Who pays comes before which model: own AI first, then Tedix credits.
 	const byPayer = (
@@ -148,9 +178,9 @@ export function ChatModelPicker({
 		const starred = starredRefs.has(model.ref);
 		const name = model.presentation?.displayName ?? model.label;
 		const source = model.modelsDev ?? model;
-		const facts = modelFacts(
-			model,
-			details.get(source.provider ?? "", source.modelId),
+		const listed = details.get(source.provider ?? "", source.modelId);
+		const context = formatContextTokens(
+			model.contextTokens ?? listed?.contextTokens ?? null,
 		);
 		return (
 			<div key={model.ref} className="flex min-w-0">
@@ -165,15 +195,22 @@ export function ChatModelPicker({
 					disabled={unavailable}
 					className="min-w-0 flex-1"
 					value={model.ref}
-					title={model.modelId}
+					title={[model.modelId, context].filter(Boolean).join(" · ")}
 				>
 					<span className="grid min-w-0 flex-1">
 						<span className="truncate">
 							{name}
 							{unavailable && " (unavailable)"}
 							{extraRefs.includes(model.ref) && " · also asked"}
+							{model.ref === defaultRef && (
+								<span className="text-kumo-subtle"> · Default</span>
+							)}
 						</span>
-						{[model.presentation?.note, facts, model.reason].map(
+						{[
+							model.reason,
+							model.presentation?.note ?? modelUse(model),
+							modelCost(model, listed),
+						].map(
 							(line, index) =>
 								line && (
 									<span
@@ -227,12 +264,23 @@ export function ChatModelPicker({
 	const trigger = (
 		<Button
 			type="button"
-			size="sm"
-			variant="ghost"
-			className="workspace-chat-meta-button"
+			{...(fieldId
+				? {
+						id: fieldId,
+						variant: "outline" as const,
+						className: "w-full max-w-full justify-between",
+						"aria-labelledby": `${fieldId}-label ${fieldId}`,
+						"aria-describedby": describedBy,
+						"aria-invalid": invalid || undefined,
+					}
+				: {
+						size: "sm" as const,
+						variant: "ghost" as const,
+						className: "workspace-chat-meta-button",
+						"aria-label": `Model: ${label}`,
+					})}
 			data-chat-model-picker=""
 			disabled={inactive}
-			aria-label={`Model: ${label}`}
 			title={selected?.modelId ?? "Your organization picks the model"}
 		>
 			<span className="truncate">
@@ -268,10 +316,27 @@ export function ChatModelPicker({
 								if (typeof next === "string") onSelect(next);
 							}}
 						>
+							{defaultChoice && !query && (
+								<DropdownMenuRadioItem closeOnClick value="">
+									<span className="grid min-w-0 flex-1">
+										<span>{defaultChoice.label}</span>
+										<span className="whitespace-normal type-tedix-caption text-kumo-subtle">
+											{defaultChoice.note}
+										</span>
+									</span>
+									<DropdownMenuRadioItemIndicator />
+								</DropdownMenuRadioItem>
+							)}
 							{favoriteChoices.length > 0 && (
 								<DropdownMenuGroup>
 									<DropdownMenuLabel>Favorites</DropdownMenuLabel>
 									{favoriteChoices.map(renderChoice)}
+								</DropdownMenuGroup>
+							)}
+							{recentChoices.length > 0 && (
+								<DropdownMenuGroup>
+									<DropdownMenuLabel>Recently used</DropdownMenuLabel>
+									{recentChoices.map(renderChoice)}
 								</DropdownMenuGroup>
 							)}
 							{byPayer.length > 1 ? (
@@ -283,7 +348,9 @@ export function ChatModelPicker({
 								))
 							) : (
 								<>
-									{(favoriteChoices.length > 0 || byPayer[0]?.[0]) &&
+									{(favoriteChoices.length > 0 ||
+										recentChoices.length > 0 ||
+										byPayer[0]?.[0]) &&
 										otherChoices.length > 0 && (
 											<DropdownMenuLabel>
 												{byPayer[0]?.[0] ?? "All models"}
@@ -299,6 +366,15 @@ export function ChatModelPicker({
 							{visibleUnavailable.map(renderChoice)}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuList>
+					{!query && (
+						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
+							{choices.some((model) => model.ref === defaultRef) &&
+								"Not sure? Keep the default. "}
+							{choices.some(
+								(model) => model.creditPrice && !paidByOwnAi(model),
+							) && "1M tokens is about 750,000 words read or written."}
+						</span>
+					)}
 					{onToggle && (
 						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
 							<span className="coarse:hidden">Shift-click</span>

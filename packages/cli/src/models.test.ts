@@ -90,6 +90,11 @@ test("chat model rows match the picker: hidden and plainly denied models are lef
 		{
 			models: [
 				model("openai/a"),
+				model("azure-openai/paid", {
+					tier: "frontier",
+					imageInput: "supported",
+					creditPrice: { inputPerMillion: 2000, outputPerMillion: 10000 },
+				}),
 				model("openai/hidden", { selectable: false }),
 				model("openai/denied", {
 					allowed: false,
@@ -107,6 +112,7 @@ test("chat model rows match the picker: hidden and plainly denied models are lef
 	);
 	expect(rows).toMatchObject([
 		{ ref: "openai/a", default: true, available: true },
+		{ paidBy: "tedix_credits", inputCreditsPerMillion: 2000 },
 		{
 			ref: "anthropic/over",
 			default: false,
@@ -114,6 +120,9 @@ test("chat model rows match the picker: hidden and plainly denied models are lef
 			unavailableReason: "Over $5 this month",
 		},
 	]);
+	const paid = renderRows(rows.slice(1, 2));
+	expect(paid).toContain("for hard tasks");
+	expect(paid).toContain("High cost: 2000 in / 10000 out credits");
 });
 
 test("chat model rows show Bedrock inference-profile prices and configured gateway context", () => {
@@ -123,7 +132,7 @@ test("chat model rows show Bedrock inference-profile prices and configured gatew
 	const rows = chatModelRows(
 		{
 			models: [
-				model(bedrockRef),
+				model(bedrockRef, { payer: "tenant" }),
 				model(gatewayRef, {
 					modelId: "team/custom-model",
 					contextTokens: 64000,
@@ -171,6 +180,7 @@ test("chat model rows price gateway routes and Azure deployments from their cata
 					gatewayPrice: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 1.5 },
 				}),
 				model("azure/prod-gpt", {
+					payer: "tenant",
 					modelsDev: { provider: "azure-openai", modelId: "gpt-4o" },
 				}),
 			],
@@ -207,6 +217,10 @@ test("the table prints refs, providers and reasons without terminal control char
 			ref: "gateway/\u001b[2Jevil",
 			label: "evil",
 			provider: "gate\u001b[31mway",
+			goodFor: "every\u001b[31mday",
+			paidBy: "own_ai",
+			inputCreditsPerMillion: null,
+			outputCreditsPerMillion: null,
 			contextTokens: 200000,
 			inputUsdPerMillion: null,
 			outputUsdPerMillion: null,

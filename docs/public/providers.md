@@ -563,8 +563,10 @@ the page:
   not switch the provider on, even when the test passes. Turn it on on the
   page.
 - `tedix models list` lists the models the chat model picker offers, in the
-  picker's order, with provider, context size, price per million tokens,
-  which one is the default and whether each can run now. Add
+  picker's order: what each is good for, its context size, its cost per
+  million tokens, which one is the default and whether each can run now. The
+  cost is in Tedix credits, or your provider's own price for a model on your
+  own AI. Add
   `--provider <vendor>`, for example `--provider anthropic`, to show one
   vendor's models. It takes a vendor name, not an id from
   `tedix providers list`.

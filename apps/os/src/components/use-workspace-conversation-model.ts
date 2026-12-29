@@ -7,6 +7,7 @@ import {
 	refForWorkspaceModelId,
 	useChatEffortPreference,
 	useChatModelPreference,
+	useRecentChatModels,
 	type ChatModelUse,
 	workspaceChatModel,
 	workspaceModelIdForRef,
@@ -38,6 +39,7 @@ export function useWorkspaceConversationModel({
 	const conversationId = paneConversationId ?? assignedId;
 	const modelPreference = useChatModelPreference();
 	const effortPreference = useChatEffortPreference();
+	const { add: addRecentModel } = useRecentChatModels();
 	const modelCatalog = useQuery({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
@@ -92,13 +94,15 @@ export function useWorkspaceConversationModel({
 				},
 			});
 			setExtraModels([]);
+			if (!isOwnPlanModelId(value))
+				addRecentModel(refForWorkspaceModelId(value));
 			// A pick in a person's chat stays in that chat: the remembered
 			// model belongs to the ordinary workspace chats. A person's own plan is
 			// a choice for one chat, so it is never remembered for the next.
 			if (!personChat && !isOwnPlanModelId(value))
 				saveModelPreference(refForWorkspaceModelId(value));
 		},
-		[conversationId, models, personChat, saveModelPreference],
+		[addRecentModel, conversationId, models, personChat, saveModelPreference],
 	);
 	const pickedHere =
 		pickedModel?.conversationId === conversationId ? pickedModel.use : null;
@@ -123,7 +127,11 @@ export function useWorkspaceConversationModel({
 			? (modelCatalog.data?.personChatModelRef ?? null)
 			: modelPreference.modelRef,
 	);
-	const { id: modelId, gone } = workspaceChatModel({
+	const {
+		id: modelId,
+		gone,
+		replaced,
+	} = workspaceChatModel({
 		offered: models,
 		pickedHere,
 		lastUsed,
@@ -181,6 +189,8 @@ export function useWorkspaceConversationModel({
 		shownModelId,
 		/** The person's own AI this chat ran on, now that it can't answer. */
 		goneModelId,
+		/** The model this chat used until now, when it is no longer offered. */
+		replacedModelId: replaced,
 		sentModelId:
 			extraModelIds.length || reasoningEffort ? modelId : sentModelId,
 		efforts,

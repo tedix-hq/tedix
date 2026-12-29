@@ -37,7 +37,8 @@ export type ChatModelUse = { modelId: string; ownModel?: true };
  * The model a workspace chat's picker shows. A choice made in this chat comes
  * first. A chat with messages stays on the model it last used; a new chat
  * starts on the person's remembered model. A Tedix model that is no longer
- * offered is skipped, ending at the first offered one. One on the person's or
+ * offered is skipped, ending at the first offered one, and named as `replaced`
+ * when the chat last used it. One on the person's or
  * organization's own AI is never replaced: it is returned as `gone`, so the
  * person chooses before anything uses Tedix credits.
  */
@@ -46,18 +47,21 @@ export function workspaceChatModel(input: {
 	pickedHere: ChatModelUse | null;
 	lastUsed: ChatModelUse | null;
 	remembered: ChatModelUse | null;
-}): { id?: string; gone?: string } {
+}): { id?: string; gone?: string; replaced?: string } {
 	// Nothing is gone before the workspace has said what it offers.
 	if (!input.offered.length) return {};
+	// The model this chat last used is no longer offered; the person is told.
+	let replaced: { replaced?: string } = {};
 	for (const use of [input.pickedHere, input.lastUsed, input.remembered]) {
 		if (!use) continue;
 		const offer = input.offered.find(({ id }) => id === use.modelId);
 		const own = use.ownModel || runsOnOwnAi(use.modelId);
 		if (offer && (!own || runsOnOwnAi(offer.id, offer)))
-			return { id: offer.id };
+			return { id: offer.id, ...replaced };
 		if (own) return { gone: use.modelId };
+		if (use === input.lastUsed) replaced = { replaced: use.modelId };
 	}
-	return { id: input.offered[0]?.id };
+	return { id: input.offered[0]?.id, ...replaced };
 }
 
 // Saves run one at a time and only the newest pick is written, so two quick
@@ -66,6 +70,7 @@ const CHAT_PREFERENCE_FIELDS = [
 	"conversationModelRef",
 	"conversationTediId",
 	"conversationReasoningEffort",
+	"recentModelRefs",
 ] as const;
 type ChatPreferenceField = (typeof CHAT_PREFERENCE_FIELDS)[number];
 type PendingChatPreferences = Partial<
@@ -157,6 +162,26 @@ export function useChatModelPreference() {
 			[save],
 		),
 	};
+}
+
+/** The chat models a person picked last, newest first, on their preference row. */
+export function useRecentChatModels() {
+	const { value, settled, save } = useChatPreference("recentModelRefs");
+	const add = useCallback(
+		(modelRef: string) => {
+			// Before the list is known, saving would drop what it holds.
+			if (!settled || !parseModelRef(modelRef) || value?.[0] === modelRef)
+				return;
+			save(
+				[modelRef, ...(value ?? []).filter((ref) => ref !== modelRef)].slice(
+					0,
+					5,
+				),
+			);
+		},
+		[save, settled, value],
+	);
+	return { recents: value ?? [], add };
 }
 
 export function useChatTediPreference() {

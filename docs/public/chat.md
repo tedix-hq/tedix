@@ -217,10 +217,15 @@ replies and your pins don't change.
   and choose **Workspace agent** or one of the tedis listed. Choose a tedi when
   you know which one should handle the job.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
-  choose under **Model**. Starred models are your favorites. Models that are
-  unavailable are listed separately. A model paid with Tedix credits shows its
+  choose under **Model**. Each model says what it is good for, for example
+  "For everyday work", whether it reads pictures and what it costs. If you are
+  not sure, keep the one marked **Default**. Starred models come first, then the
+  ones you used last. A model you cannot use now is listed at the end with the
+  reason. A model paid with Tedix credits shows its
   price in credits when one is published; very long messages can cost more. A
-  model on your own AI shows the provider's own price. Hold **Shift** while you select to ask
+  model on your own AI shows the provider's own price. If an older chat used a
+  Tedix model that is no longer offered, the message box says so and names the
+  one that answers next. Hold **Shift** while you select to ask
   several models, each in its own chat; on a phone, tap **+** beside a model
   instead. **Cmd+Shift+M** (**Ctrl+Shift+M**)
   opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)

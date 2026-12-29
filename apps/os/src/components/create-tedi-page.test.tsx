@@ -20,7 +20,10 @@ const { createTedi, listTedis } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		tedis: { create: createTedi, get: vi.fn(), list: listTedis },
-		modelCatalog: { list: async () => ({ models: [] }) },
+		modelCatalog: {
+			list: async () => ({ models: [] }),
+			listProviderModels: async () => ({ models: [] }),
+		},
 		runtimeEntitlements: {
 			get: async () => ({
 				entitlement: { active: true, planName: "Starter", maxTedis: 1 },
@@ -30,6 +33,7 @@ vi.mock("@/lib/api", () => ({
 			getContext: async () => ({
 				authority: { permissions: ["tedis:create"] },
 			}),
+			getPreferences: async () => ({ preferences: {} }),
 		},
 	},
 }));

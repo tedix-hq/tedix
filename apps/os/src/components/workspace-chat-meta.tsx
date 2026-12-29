@@ -2,13 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ChatModelPicker } from "@/components/chat-model-picker";
 import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
 import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
-import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	ownModelName,
+	runsOnOwnAi,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { isLocalSession } from "@/lib/local-inference";
 import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { osQuery } from "@/lib/os-query-options";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
-import { refForWorkspaceModelId } from "@/lib/use-chat-model-preference";
+import {
+	refForWorkspaceModelId,
+	useRecentChatModels,
+	workspaceModelIdForRef,
+} from "@/lib/use-chat-model-preference";
 import type {
 	WorkspaceChatClient,
 	WorkspaceChatConnection,
@@ -44,7 +52,16 @@ export function WorkspaceModelPicker({
 	const byRef = new Map(
 		catalog.data?.models.map((model) => [model.ref, model]),
 	);
+	const { recents } = useRecentChatModels();
 	const local = isLocalSession();
+	const unavailable = (catalog.data?.models ?? []).flatMap((model) =>
+		!model.allowed &&
+		model.selectable &&
+		model.deniedBy?.filter === "provider_spend_limit" &&
+		!offered.some(({ id }) => refForWorkspaceModelId(id) === model.ref)
+			? [{ ...model, reason: model.deniedBy.detail }]
+			: [],
+	);
 	const choices = offered.map(({ id, label, payer }) => {
 		const entry = byRef.get(refForWorkspaceModelId(id));
 		// Workers AI sends the bare @cf/ id. Keep that value even when its catalog ref is namespaced.
@@ -62,6 +79,13 @@ export function WorkspaceModelPicker({
 			models={choices}
 			choices={choices}
 			catalog={details.data?.models}
+			unavailable={unavailable}
+			recents={recents.map((ref) => workspaceModelIdForRef(ref) ?? ref)}
+			defaultRef={workspaceModelIdForRef(
+				catalog.data?.personChatModelRef ??
+					catalog.data?.routing?.modelRef ??
+					null,
+			)}
 			selectedRef={selectedId ?? null}
 			onSelect={onSelect}
 			extraRefs={extraIds}
@@ -79,6 +103,29 @@ export function WorkspaceModelPicker({
 				) : undefined
 			}
 		/>
+	);
+}
+
+/** An old chat whose model is no longer offered says what answers now. */
+export function ReplacedModelNote({
+	replacedId,
+	answersNow,
+}: {
+	replacedId: string;
+	answersNow: string;
+}) {
+	const catalog = useQuery({
+		...modelCatalogQueryOptions(),
+		staleTime: 60_000,
+	});
+	const ref = refForWorkspaceModelId(replacedId);
+	const name =
+		catalog.data?.models.find((model) => model.ref === ref)?.label ??
+		ownModelName(ref);
+	return (
+		<Text role="caption" tone="secondary" data-model-replaced>
+			{`This chat used ${name}, which is no longer offered. ${answersNow} answers your next message. Change this in Chat settings.`}
+		</Text>
 	);
 }
 

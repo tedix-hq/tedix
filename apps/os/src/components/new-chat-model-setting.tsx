@@ -11,22 +11,13 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
 import { SettingsRow } from "@/components/kumo/settings-row";
+import { ModelField } from "@/components/model-field";
 import { osApi } from "@/lib/api";
-import { modelPayerLabel } from "@/lib/model-selection";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { organizationDetailQueryOptions } from "@/lib/query-options/admin";
 import type { CodingModels } from "./use-coding-models";
-
-const TEDIX_DEFAULT = "__tedix_default__";
 
 const nameOf = (model: ModelCatalogModel) =>
 	model.presentation?.displayName ?? model.label;
@@ -87,44 +78,31 @@ export function NewChatModelSetting({ models }: { models: CodingModels }) {
 	const own =
 		ownChoices.find((model) => model.ref.endsWith(`/${testedModel}`)) ??
 		ownChoices[0];
-	const label = (value: unknown) =>
-		value === TEDIX_DEFAULT || typeof value !== "string"
-			? "Tedix’s default"
-			: gone
-				? `${ownModelName(value)} (not available)`
-				: selected
-					? `${nameOf(selected)} (${modelPayerLabel(selected)})`
-					: value;
-
 	return (
 		<div className="grid min-w-0 gap-3">
 			<SettingsRow
 				title="New chats start with"
 				description="Anyone can still pick another model in their chat. Your own AI also runs schedules that have no model of their own."
 			>
-				<Select
-					value={savedRef ?? TEDIX_DEFAULT}
-					disabled={!canImport || save.isPending}
-					onValueChange={(value) => {
-						if (value) save.mutate(value === TEDIX_DEFAULT ? null : value);
-					}}
-				>
-					<SelectTrigger
-						aria-label="New chats start with"
-						size="sm"
-						className="max-w-full"
-					>
-						<SelectValue>{label}</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value={TEDIX_DEFAULT}>Tedix’s default</SelectItem>
-						{choices.map((model) => (
-							<SelectItem key={model.ref} value={model.ref}>
-								{`${nameOf(model)} (${modelPayerLabel(model)})`}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				<div className="w-full min-w-0 sm:w-80">
+					<span id="new-chat-model-label" className="sr-only">
+						New chats start with
+					</span>
+					<ModelField
+						id="new-chat-model"
+						disabled={!canImport || save.isPending}
+						models={choices}
+						defaultChoice={{
+							label: "Tedix’s default",
+							note: "Tedix chooses a model that suits most chats.",
+						}}
+						missingLabel={
+							gone ? `${ownModelName(savedRef)} (not available)` : undefined
+						}
+						value={savedRef ?? ""}
+						onChange={(ref) => save.mutate(ref || null)}
+					/>
+				</div>
 			</SettingsRow>
 			{gone && ownRef && (
 				<Alert variant="warning" role="status">

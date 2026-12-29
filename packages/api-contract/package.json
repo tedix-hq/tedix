@@ -126,6 +126,7 @@
 		"./schemas/runner-routing": "./src/schemas/runner-routing.ts",
 		"./schemas/models-dev": "./src/schemas/models-dev.ts",
 		"./utils/models-dev": "./src/utils/models-dev.ts",
+		"./utils/model-guide": "./src/utils/model-guide.ts",
 		"./schemas/runner-plan-usage": "./src/schemas/runner-plan-usage.ts",
 		"./schemas/allowance-forecast": "./src/schemas/allowance-forecast.ts",
 		"./schemas/routing-mode": "./src/schemas/routing-mode.ts",

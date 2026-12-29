@@ -1702,10 +1702,10 @@ describe("WorkspaceChat", () => {
 		);
 		expect(rows).toHaveLength(2);
 		expect(rows[0]?.textContent).toContain(
-			"128K context · Provider’s price: $0 in / $2 out per 1M tokens",
+			"Runs on your own AI · Provider’s price: $0 in / $2 out per 1M tokens",
 		);
 		expect(rows[1]?.textContent).toContain(
-			"64K context · 172 in / 1,720 out credits per 1M tokens",
+			"Medium cost · 172 in / 1,720 out credits per 1M tokens",
 		);
 		await act(async () => rows[1]!.click());
 		await act(async () =>

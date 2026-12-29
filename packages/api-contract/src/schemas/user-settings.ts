@@ -295,6 +295,13 @@ export const OsUserPreferencesSchema = z.object({
 		.describe(
 			"Whether chat suggests this person's next message after a reply. Unset means on.",
 		),
+	recentModelRefs: z
+		.array(ModelRefSchema)
+		.max(5)
+		.optional()
+		.describe(
+			"Chat models this person picked last, newest first; the picker lists them near the top. Display order only, never a grant.",
+		),
 	favoriteModelRefs: z
 		.array(ModelRefSchema)
 		.max(50)

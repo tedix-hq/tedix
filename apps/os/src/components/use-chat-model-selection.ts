@@ -8,6 +8,7 @@ import { modelsForNewSelection } from "@/lib/model-selection";
 import {
 	useChatModelPreference,
 	useFavoriteChatModels,
+	useRecentChatModels,
 } from "@/lib/use-chat-model-preference";
 import { composerImageRefusal } from "@/components/chat-attachments";
 
@@ -53,6 +54,7 @@ export function useChatModelSelection({
 	);
 	const modelPreference = useChatModelPreference();
 	const favoriteModels = useFavoriteChatModels();
+	const recentModels = useRecentChatModels();
 	const { ref: selectedModelRef, gone: goneModelRef = null } =
 		modelPreference.settled && (conversationId === null || runSet)
 			? homeChatModelRef({
@@ -101,6 +103,7 @@ export function useChatModelSelection({
 	const selectModel = (ref: string) => {
 		setPickedModel({ conversationId, ref });
 		modelPreference.save(ref);
+		recentModels.add(ref);
 	};
 	return {
 		setPickedModel,
@@ -110,6 +113,11 @@ export function useChatModelSelection({
 		selectableModels,
 		unavailableModels,
 		favoriteModels,
+		recentModels: recentModels.recents,
+		defaultModelRef:
+			modelCatalog.data?.personChatModelRef ??
+			modelCatalog.data?.routing.modelRef ??
+			null,
 		selectedModelRef,
 		goneModelRef,
 		imageRefusal,

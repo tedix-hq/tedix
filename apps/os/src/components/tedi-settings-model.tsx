@@ -17,6 +17,10 @@ export function TediModelSettings({
 			value={tedi.primaryModel?.ref ?? ""}
 			currentLabel={tedi.primaryModel?.label}
 			models={models.data?.models ?? []}
+			defaultRef={
+				models.data?.selections.find(({ kind }) => kind === "org_default")
+					?.modelRef
+			}
 			gone={tedi.primaryModel?.gone}
 			loading={!models.isSuccess}
 			disabled={disabled}

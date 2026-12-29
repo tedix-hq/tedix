@@ -167,12 +167,6 @@ export function tediDuplicateDefaults(source: TediType) {
 	};
 }
 
-export function modelDenialText(model: {
-	deniedBy: { detail: string } | null;
-}): string | null {
-	return model.deniedBy?.detail ?? null;
-}
-
 export type CreateTediForm = ReturnType<
 	typeof useZodForm<typeof createTediSchema>
 >;

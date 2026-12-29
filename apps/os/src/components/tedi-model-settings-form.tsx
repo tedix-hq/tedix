@@ -1,20 +1,19 @@
 import { useEffect } from "react";
 import type * as z from "zod";
-import { FormSelect } from "@/components/forms/form-select";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import { SelectItem } from "@/components/kumo/select";
-import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
+import { ModelField, type ModelFieldModel } from "@/components/model-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { modelPayerLabel, modelsForSettings } from "@/lib/model-selection";
+import { modelsForSettings } from "@/lib/model-selection";
 import { modelSettingsSchema } from "./tedi-settings-validation";
 
 export function ModelSettingsForm({
 	value,
 	currentLabel,
 	models,
+	defaultRef,
 	gone = false,
 	loading = false,
 	disabled,
@@ -22,13 +21,9 @@ export function ModelSettingsForm({
 }: {
 	value: string;
 	currentLabel?: string;
-	models: Array<{
-		ref: string;
-		label: string;
-		allowed: boolean;
-		selectable: boolean;
-		payer?: ModelPayer;
-	}>;
+	models: ModelFieldModel[];
+	/** What this tedi would use without a model of its own. */
+	defaultRef?: string | null;
 	/** It ran on the organization's own provider, which can no longer serve it. */
 	gone?: boolean;
 	/** The models are still being read, so nothing is missing yet. */
@@ -36,31 +31,18 @@ export function ModelSettingsForm({
 	disabled: boolean;
 	onSave: (value: z.output<typeof modelSettingsSchema>) => void;
 }) {
-	const options = modelsForSettings(models, value).map((model) => ({
-		...model,
-		value: model.ref,
-		label: `${model.ref === "cloudflare/auto" ? "Auto" : model.label}${!model.selectable ? " — superseded" : model.allowed ? ` — ${modelPayerLabel(model)}` : " — unavailable"}`,
-	}));
+	const options = modelsForSettings(models, value);
 	// This tedi's own model never gives way to one that uses Tedix credits.
 	const missing =
 		gone ||
 		(!loading &&
 			value !== "" &&
-			!options.some((option) => option.value === value));
-	if (value && !options.some((option) => option.value === value)) {
-		options.unshift({
-			ref: value,
-			value,
-			label: `${currentLabel ?? value} — unavailable`,
-			allowed: false,
-			selectable: false,
-		});
-	}
+			!options.some((option) => option.ref === value));
 	const canSave = (ref: string) =>
 		// Tedix may offer the same model with its credits: that is a new choice.
 		(gone || ref !== value) &&
 		options.some(
-			(option) => option.value === ref && option.allowed && option.selectable,
+			(option) => option.ref === ref && option.allowed && option.selectable,
 		);
 	const form = useZodForm({
 		schema: modelSettingsSchema,
@@ -90,26 +72,22 @@ export function ModelSettingsForm({
 				form={form}
 				name="model"
 				label="Primary model"
-				description="You can see models that are not available right now, but you cannot choose them. An older model stays in use until you replace it."
+				description="What this tedi answers with, also in its repeating tasks."
 			>
 				{(field, meta) => (
-					<FormSelect
-						field={field}
-						{...meta}
-						disabled={disabled}
-						placeholder="Choose a model"
-						items={options}
-					>
-						{options.map((model) => (
-							<SelectItem
-								key={model.ref}
-								value={model.ref}
-								disabled={!model.allowed || !model.selectable}
-							>
-								{model.label}
-							</SelectItem>
-						))}
-					</FormSelect>
+					<ModelField
+						id={meta.id}
+						describedBy={meta.descriptionId}
+						invalid={meta.invalid && meta.showErrors}
+						disabled={disabled || loading}
+						models={options}
+						defaultRef={defaultRef}
+						value={field.state.value}
+						missingLabel={
+							value ? `${currentLabel ?? value} (not available)` : undefined
+						}
+						onChange={field.handleChange}
+					/>
 				)}
 			</FormField>
 			<form.Subscribe selector={(state) => state.values.model}>

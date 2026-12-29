@@ -76,7 +76,7 @@ it("waits for confirmation of the named domain and reports removal failure", asy
 	const tediId = "00000000-0000-4000-8000-000000000001";
 	call.mockImplementation(async (path) => {
 		if (path === "tedis.removeCustomDomain") throw new Error("DNS locked");
-		return { data: [] };
+		return { data: [], models: [], selections: [], preferences: {} };
 	});
 	const removeCalls = () =>
 		call.mock.calls.filter(([path]) => path === "tedis.removeCustomDomain");

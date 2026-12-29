@@ -94,6 +94,8 @@ export function HomeMessageBox({
 	const { pendingRun, steer, cancelRun, retryRun, steeringRunId } = runControls;
 	const {
 		selectModel,
+		recentModels,
+		defaultModelRef,
 		modelsDevCatalog,
 		resolvableModels,
 		selectableModels,
@@ -135,6 +137,8 @@ export function HomeMessageBox({
 			unavailable={unavailableModels}
 			selectedRef={selectedModelRef}
 			favorites={favoriteModels.favorites}
+			recents={recentModels}
+			defaultRef={defaultModelRef}
 			onToggleFavorite={favoriteModels.toggle}
 			onSelect={(ref) => {
 				selectModel(ref);

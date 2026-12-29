@@ -2,6 +2,12 @@ import {
 	formatContextTokens,
 	indexModelsDev,
 } from "@tedix/api-contract/utils/models-dev";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	creditCostWord,
+	modelUnavailableReason,
+	modelUse,
+} from "@tedix/api-contract/utils/model-guide";
 import type { ModelCatalogProjection } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { ModelsDevCatalog } from "@tedix/api-contract/schemas/models-dev";
 import { ModelProviderIdSchema } from "@tedix/api-contract/schemas/model-catalog";
@@ -19,10 +25,11 @@ export function modelsHelp(): string {
 		"tedix models — the chat models your organization offers",
 		"",
 		"  tedix models list [--provider <id>] [--json]",
-		"        List the models the chat model picker offers, in the picker's order, with provider,",
-		"        context size, price in US dollars per million tokens, whether the model is the default,",
+		"        List the models the chat model picker offers, in the picker's order: what each is",
+		"        good for, its context size, its cost per million tokens, whether it is the default,",
 		"        and whether it can run now (with the reason when it cannot).",
-		"        Prices come from models.dev, or the organization's gateway price when models.dev has none.",
+		"        The cost is in Tedix credits. For a model on your organization's own AI it is the",
+		"        provider's price in US dollars, from models.dev or the gateway's settings.",
 		"        Context uses the configured size, then models.dev.",
 		"        Missing values show —. If the models.dev snapshot could not be loaded, --json returns",
 		"        { models: [...], pricingUnavailable: true } instead of the usual array.",
@@ -35,7 +42,13 @@ export interface ChatModelRow {
 	ref: string;
 	label: string;
 	provider: string;
+	/** Plain words on its use; null when the catalog does not say. */
+	goodFor: string | null;
+	paidBy: "tedix_credits" | "own_ai";
 	contextTokens: number | null;
+	inputCreditsPerMillion: number | null;
+	outputCreditsPerMillion: number | null;
+	/** The provider's price, only for a model on the organization's own AI. */
 	inputUsdPerMillion: number | null;
 	outputUsdPerMillion: number | null;
 	default: boolean;
@@ -69,28 +82,48 @@ export function chatModelRows(
 		const source = model.modelsDev ?? model;
 		const listed = priced.get(source.provider, source.modelId);
 		// Like the picker, use a listed price only when it has both halves.
-		const price =
-			listed?.inputUsdPerMillion != null && listed.outputUsdPerMillion != null
+		const own = runsOnOwnAi(model.ref, model);
+		const price = !own
+			? null
+			: listed?.inputUsdPerMillion != null && listed.outputUsdPerMillion != null
 				? listed
 				: model.gatewayPrice;
+		const credits = own ? undefined : model.creditPrice;
 		return {
 			ref: model.ref,
 			label: model.label,
 			provider: model.provider,
+			goodFor: model.presentation?.note ?? modelUse(model),
+			paidBy: own ? "own_ai" : "tedix_credits",
 			contextTokens: model.contextTokens ?? listed?.contextTokens ?? null,
+			inputCreditsPerMillion: credits?.inputPerMillion ?? null,
+			outputCreditsPerMillion: credits?.outputPerMillion ?? null,
 			inputUsdPerMillion: price?.inputUsdPerMillion ?? null,
 			outputUsdPerMillion: price?.outputUsdPerMillion ?? null,
 			default: model.ref === defaultRef,
 			available: model.allowed,
 			unavailableReason: model.allowed
 				? null
-				: (model.deniedBy?.detail ?? "Not available"),
+				: (modelUnavailableReason(model) ?? "Not available"),
 		};
 	});
 }
 
-function cell(value: number | null, format: (value: number) => string) {
-	return value === null ? "—" : format(value);
+function cost(row: ChatModelRow): string {
+	if (row.paidBy === "own_ai")
+		return row.inputUsdPerMillion !== null && row.outputUsdPerMillion !== null
+			? `own AI: $${row.inputUsdPerMillion} in / $${row.outputUsdPerMillion} out`
+			: "own AI: —";
+	if (
+		row.inputCreditsPerMillion === null ||
+		row.outputCreditsPerMillion === null
+	)
+		return "credits: —";
+	const price = {
+		inputPerMillion: row.inputCreditsPerMillion,
+		outputPerMillion: row.outputCreditsPerMillion,
+	};
+	return `${creditCostWord(price)}: ${price.inputPerMillion} in / ${price.outputPerMillion} out credits`;
 }
 
 export function renderRows(rows: ChatModelRow[], provider?: string): string {
@@ -102,19 +135,17 @@ export function renderRows(rows: ChatModelRow[], provider?: string): string {
 	return table(
 		[
 			"Model",
-			"Provider",
+			"Good for",
 			"Context",
-			"Input $/M",
-			"Output $/M",
+			"Cost per 1M tokens",
 			"Default",
 			"Available",
 		],
 		rows.map((row) => [
 			stripControlChars(row.ref),
-			stripControlChars(row.provider),
+			stripControlChars(row.goodFor ?? "—"),
 			formatContextTokens(row.contextTokens)?.replace(/ context$/, "") ?? "—",
-			cell(row.inputUsdPerMillion, String),
-			cell(row.outputUsdPerMillion, String),
+			cost(row),
 			row.default ? "yes" : "",
 			row.available
 				? "yes"
