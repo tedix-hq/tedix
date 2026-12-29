@@ -164,7 +164,8 @@ export async function enforceToolRiskRateLimit(
 		policy.riskTier === "bounded_write" &&
 		tool.config?.transport === "rpc" &&
 		(tool.config.endpoint === "workItems/appendAttemptSteps" ||
-			tool.config.endpoint === "machines/claimToolCalls")
+			tool.config.endpoint === "machines/claimToolCalls" ||
+			tool.config.endpoint === "machines/claimSharedBrowserCalls")
 			? bindings.MCP_PRINCIPAL_RATE_LIMITER
 			: undefined;
 	const limiter =

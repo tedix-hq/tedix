@@ -132,6 +132,20 @@ export const ClaimMachineToolCallsInputSchema = z.object({
 	recheck: z.array(MachineToolCallIdSchema).max(10).optional(),
 });
 
+export const ClaimSharedBrowserCallsInputSchema =
+	ClaimMachineToolCallsInputSchema.pick({
+		reporterId: true,
+		machineName: true,
+		limit: true,
+		results: true,
+	}).extend({
+		share: z.strictObject({
+			chat: z.string().regex(/^[a-f0-9]{64}$/),
+			tedi: z.string().min(1),
+			tabs: z.array(z.uuid()).min(1).max(100),
+		}),
+	});
+
 export const ChatFileMimeTypeSchema = z.enum([
 	"image/png",
 	"image/jpeg",

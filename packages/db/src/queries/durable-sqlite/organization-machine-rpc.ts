@@ -42,6 +42,7 @@ export type OrganizationMachineStoredCall = {
 };
 
 export type OrganizationMachineClaimInput = {
+	share?: { chat: string; tedi: string; tabs: string[] };
 	orgId: string;
 	machineName: string;
 	reporterId: string;
@@ -178,6 +179,11 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 	organizationMachineCommandRecover(
 		input: MachineCommandRecovery,
 	): Promise<boolean>;
+	organizationSharedBrowserClaim(
+		input: OrganizationMachineClaimInput & {
+			share: NonNullable<OrganizationMachineClaimInput["share"]>;
+		},
+	): Promise<OrganizationMachineClaimResult>;
 	organizationMachineClaim(
 		input: OrganizationMachineClaimInput,
 	): Promise<OrganizationMachineClaimResult>;

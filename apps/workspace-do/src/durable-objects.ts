@@ -158,6 +158,7 @@ export class OrganizationInteractionStore extends deferredObject<InteractionStor
 		machineCallCreate: true,
 		machineCallRead: true,
 		machineCallsList: true,
+		sharedBrowserClaim: true,
 		machineClaim: true,
 		machineCommandRecover: true,
 		machineCommandStop: true,

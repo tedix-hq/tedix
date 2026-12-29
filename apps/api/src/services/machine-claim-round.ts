@@ -50,9 +50,16 @@ export async function runMachineClaimRoundChecked(
 		stillCurrent?: () => boolean;
 	},
 ): Promise<MachineClaimRoundResult> {
-	const result = await organizationMachineRuntime(
-		options.bindings,
-	).organizationMachineClaim({ ...params, epoch: options.epoch });
+	const runtime = organizationMachineRuntime(options.bindings);
+	const result = params.share
+		? await runtime.organizationSharedBrowserClaim({
+				...params,
+				share: params.share,
+			})
+		: await runtime.organizationMachineClaim({
+				...params,
+				epoch: options.epoch,
+			});
 	if (result.fenced) return { fenced: true, answeredCallIds: [] };
 	const { calls: rows, storedCalls, answeredCallIds } = result;
 	await recordMachineToolPoll(db, params);
@@ -182,6 +189,7 @@ export function readStoredMachineToolInput(stored: string): {
 		workspaceCommandOrigin,
 		workspaceCommandRetryDevice,
 		approvedMachineOwner,
+		sharedBrowserOwner: _sharedBrowserOwner,
 		approvedOnCard,
 		terminalGranted,
 		terminalPerson,

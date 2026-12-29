@@ -76,5 +76,6 @@ export const LIVENESS_REPORT_ENDPOINTS = new Set<string>([
 	"workAgentSessions/report",
 	"dispatcherHealth/report",
 	"dispatcherHealth/reportRunnerThroughput",
+	"machines/claimSharedBrowserCalls",
 	"machines/claimToolCalls",
 ]);

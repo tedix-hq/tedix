@@ -748,6 +748,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"machines/linkDevice": { tool: "link_machine_device", kind: "write" },
 	"machines/revokeDevice": { tool: "revoke_machine_device", kind: "write" },
 	"machines/listToolCalls": { tool: "list_machine_tool_calls", kind: "read" },
+	"machines/claimSharedBrowserCalls": {
+		tool: "claim_shared_browser_calls",
+		kind: "write",
+	},
 	"machines/claimToolCalls": {
 		tool: "claim_machine_tool_calls",
 		kind: "write",

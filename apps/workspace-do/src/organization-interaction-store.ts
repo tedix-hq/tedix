@@ -85,6 +85,10 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 		return machines.machineCommandRecover(this.#host, input);
 	}
 
+	sharedBrowserClaim(input: Parameters<typeof machines.machineClaim>[1]) {
+		if (!input.share) throw new Error("Missing browser share");
+		return machines.machineClaim(this.#host, input);
+	}
 	machineClaim(input: Parameters<typeof machines.machineClaim>[1]) {
 		return machines.machineClaim(this.#host, input);
 	}

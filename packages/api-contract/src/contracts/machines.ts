@@ -3,6 +3,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	ClaimSharedBrowserCallsInputSchema,
 	ClaimMachineToolCallsInputSchema,
 	ClaimMachineToolCallsResultSchema,
 	ListMachineToolCallsInputSchema,
@@ -147,6 +148,17 @@ export const machinesContract = oc
 			})
 			.input(ListMachineToolCallsInputSchema)
 			.output(ListMachineToolCallsResultSchema),
+		claimSharedBrowserCalls: oc
+			.route({
+				mcp: { tool: "claim_shared_browser_calls", kind: "write" },
+				method: "POST",
+				path: "/tool-calls/shared-browser",
+				summary: "Collect requests for a shared browser tab",
+				description:
+					"Tedix Desktop checks for browser requests in the shared chat and returns results for those tabs only.",
+			})
+			.input(ClaimSharedBrowserCallsInputSchema)
+			.output(ClaimMachineToolCallsResultSchema),
 		claimToolCalls: oc
 			.route({
 				mcp: { tool: "claim_machine_tool_calls", kind: "write" },

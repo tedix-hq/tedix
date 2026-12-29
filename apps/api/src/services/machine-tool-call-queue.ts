@@ -89,6 +89,7 @@ export async function queueMachineToolCall(
 		workspaceChat?: boolean;
 		/** The person a tedi acts for in a workspace chat. */
 		workspacePerson?: string;
+		sharedBrowserOnly?: boolean;
 		/** The workspace chat showed no card because a grant covers this call. */
 		underGrant?: boolean;
 		input: MachineCallRequest;
@@ -480,6 +481,9 @@ export async function queueMachineToolCall(
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
 			approvedMachineOwner: approval?.approverId,
+			sharedBrowserOwner: params.sharedBrowserOnly
+				? params.workspacePerson
+				: undefined,
 			approvedOnCard:
 				approval &&
 				!grantApproval &&

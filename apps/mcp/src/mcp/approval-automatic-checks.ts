@@ -85,6 +85,7 @@ export function skipPolicyApprovalQueueRow(
 				"workItems/updateSpecification",
 				"agentTurnTriage/recordSessionFeedback",
 				"workAgentSessions/recordEvents",
+				"machines/claimSharedBrowserCalls",
 				"machines/claimToolCalls",
 			].includes(tool.config.endpoint))
 	);

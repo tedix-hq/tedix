@@ -139,6 +139,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_provider_key_spend: "dispatcherHealth/getProviderKeySpend",
 	test_provider_key: "dispatcherHealth/testProviderKey",
 	test_runner_gateway: "dispatcherHealth/testRunnerGateway",
+	claim_shared_browser_calls: "machines/claimSharedBrowserCalls",
 	claim_machine_tool_calls: "machines/claimToolCalls",
 	list_machines: "machines/list",
 	list_machine_tool_calls: "machines/listToolCalls",

@@ -264,6 +264,7 @@ export async function useWorkspaceMachine(
 					tediMayWrite: true,
 					workspaceChat: true,
 					workspacePerson: member.userId,
+					sharedBrowserOnly: Boolean(browser),
 					underGrant: request.underGrant,
 					workspaceCommandRetryOwner: request.retryOnReconnect
 						? member.userId

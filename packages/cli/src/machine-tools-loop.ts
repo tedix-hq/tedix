@@ -181,6 +181,7 @@ export function machineToolConnection(
 	return async (
 		tool:
 			| typeof MACHINE_TOOL_CLAIM
+			| "tedis.claim_shared_browser_calls"
 			| "tedis.report_dispatcher_health"
 			| "tedis.get_runner_policy",
 		input: Record<string, unknown>,

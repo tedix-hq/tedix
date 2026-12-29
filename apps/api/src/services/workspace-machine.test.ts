@@ -747,6 +747,37 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		expect(isolated).toMatchObject({
 			chat: readStoredMachineToolInput(call?.input as string).commandSession,
 		});
+		if (!isolated) throw Error("Missing browser share");
+		const delivery = await withCoreStore(env, () =>
+			createRouterClient(machinesContractRouter, {
+				context: {
+					db: coreDb(env),
+					env,
+					authType: "user",
+					organizationId: "org-1",
+					user: { sub: "member-robin" },
+					headers: new Headers(),
+				} as unknown as BaseContext,
+			}).claimSharedBrowserCalls({
+				machineName: "Studio",
+				reporterId: "reporter-1",
+				limit: 5,
+				share: {
+					chat: isolated.chat,
+					tedi: named.tediId,
+					tabs: [crypto.randomUUID()],
+				},
+			}),
+		);
+		expect(delivery).toEqual({
+			calls: [
+				expect.objectContaining({
+					callId: result.callId,
+					tool: "browser_tab",
+					input: { action: "list" },
+				}),
+			],
+		});
 		expect(
 			await use({ ...actor, op: "read", callId: result.callId }),
 		).toMatchObject({ status: "call" });

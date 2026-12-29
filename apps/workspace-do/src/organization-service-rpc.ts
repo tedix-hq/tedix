@@ -43,6 +43,7 @@ export abstract class OrganizationServiceRpc
 			machineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
 			machineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
 			machineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
+			sharedBrowserClaim: OrganizationMachineRuntime["organizationSharedBrowserClaim"];
 			machineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
 			machineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
 			saveWorkstationLeaseRefs: OrganizationMachineRuntime["saveWorkstationLeaseRefs"];
@@ -109,6 +110,13 @@ export abstract class OrganizationServiceRpc
 		return this.#interactionStore(input.orgId).machineCommandRecover(input);
 	}
 
+	organizationSharedBrowserClaim(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationSharedBrowserClaim"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).sharedBrowserClaim(input);
+	}
 	organizationMachineClaim(
 		input: Parameters<
 			OrganizationMachineRuntime["organizationMachineClaim"]

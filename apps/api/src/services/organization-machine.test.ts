@@ -49,6 +49,55 @@ async function claimRound(
 }
 
 describe("machine tool calls", () => {
+	it("limits both delivery and answers to the owner's current browser share", async () => {
+		const store = createOrganizationMachineFixture().runtime;
+		const base = {
+			orgId: "org",
+			machineName: "studio",
+			reporterId: "runner",
+			reporterAccount: "user:owner",
+			at: after(1),
+			limit: 10,
+		};
+		const share = { chat: "chat", tedi: "tedi-1", tabs: ["one"] };
+		await queue(store, { id: "other-tool" });
+		for (const [id, chat, tab, owner] of [
+			["different-chat", "other", "one", "owner"],
+			["different-tab", "chat", "two", "owner"],
+			["different-account", "chat", "one", "another"],
+			["match", "chat", "one", "owner"],
+		] as const) {
+			await queue(store, {
+				id,
+				tool: "browser_tab",
+				input: JSON.stringify({
+					action: "snapshot",
+					tab,
+					commandSession: chat,
+					sharedBrowserOwner: owner,
+				}),
+			});
+		}
+		const round = await store.organizationSharedBrowserClaim({
+			...base,
+			share,
+		});
+		if (round.fenced) throw Error("fenced");
+		expect(round.calls.map((row) => row.id)).toEqual(["match"]);
+		const rest = await claimRound(store, base);
+		expect(rest.calls).toHaveLength(4);
+		const reply = await store.organizationSharedBrowserClaim({
+			...base,
+			share,
+			results: [...round.calls, ...rest.calls].map((row) => ({
+				callId: row.id,
+				ok: true,
+				result: "done",
+			})),
+		});
+		if (reply.fenced) throw Error("fenced");
+		expect(reply.answeredCallIds).toEqual(["match"]);
+	});
 	it("keeps large JPEGs intact only for successful browser screenshot calls", async () => {
 		const store = createOrganizationMachineFixture().runtime;
 		const pictureCall = crypto.randomUUID();

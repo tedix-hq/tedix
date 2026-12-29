@@ -15,8 +15,6 @@ import {
 import {
 	createMachineToolsLoop,
 	machineToolConnection,
-	MACHINE_TOOL_CLAIM,
-	openMachineSocket,
 } from "./machine-tools-loop";
 import type { MachineToolHandler } from "./machine-tool-handlers";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
@@ -120,7 +118,14 @@ export async function serveSharedBrowser(scope: string[]) {
 	const loop = createMachineToolsLoop({
 		machineName,
 		reporterId,
-		claim: (input) => call(MACHINE_TOOL_CLAIM, { ...input }),
+		claim: async (input) => {
+			const share = current;
+			if (!share || paused()) return { calls: [] };
+			return call("tedis.claim_shared_browser_calls", {
+				...input,
+				share: { chat: share.chat, tedi: share.tedi, tabs: share.tabs },
+			});
+		},
 		handlers: {
 			browser_tab: sharedBrowserHandler(
 				() => current,
@@ -128,7 +133,7 @@ export async function serveSharedBrowser(scope: string[]) {
 			),
 		},
 		paused,
-		openSocket: openMachineSocket,
+
 		log: () => {},
 		audit: (record) =>
 			appendMachineToolAudit(machineToolAuditPath(configDir), record),

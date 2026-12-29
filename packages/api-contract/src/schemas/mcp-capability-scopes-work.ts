@@ -16,6 +16,7 @@ export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	request_machine_tool: "mcp:work",
 	read_machine_tool_call: "mcp:work",
 	read_machine_call_receipts: "mcp:work",
+	claim_shared_browser_calls: "mcp:work",
 	claim_machine_tool_calls: "mcp:work",
 	restore_machine_state: "mcp:work",
 	list_machine_grants: "mcp:work",
@@ -245,6 +246,7 @@ export const WORK_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	// "request" and "claim" match neither verb regex and would fall to the
 	// admin tier; the API procedure decides who may call.
 	request_machine_tool: "write",
+	claim_shared_browser_calls: "write",
 	claim_machine_tool_calls: "write",
 	restore_machine_state: "write",
 	grant_machine_tool: "write",

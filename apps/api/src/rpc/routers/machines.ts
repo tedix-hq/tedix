@@ -7,7 +7,10 @@
  */
 
 import { browserChatProcedure } from "./machines-browser-chat";
-import { claimToolCallsProcedure } from "./machines-claims";
+import {
+	claimSharedBrowserCallsProcedure,
+	claimToolCallsProcedure,
+} from "./machines-claims";
 import {
 	linkDeviceProcedure,
 	listDevicesProcedure,
@@ -38,6 +41,7 @@ export const machinesContractRouter = machinesOs.router({
 	listDevices: listDevicesProcedure,
 	linkDevice: linkDeviceProcedure,
 	revokeDevice: revokeDeviceProcedure,
+	claimSharedBrowserCalls: claimSharedBrowserCallsProcedure,
 	claimToolCalls: claimToolCallsProcedure,
 	exportState: exportStateProcedure,
 	restoreState: restoreStateProcedure,

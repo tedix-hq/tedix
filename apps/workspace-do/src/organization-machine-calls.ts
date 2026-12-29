@@ -206,7 +206,14 @@ export function recoverCommand(
 
 function storedString(
 	input: string,
-	key: "workspace" | "approvedMachineOwner" | "workspaceCommandRetryDevice",
+	key:
+		| "sharedBrowserOwner"
+		| "commandSession"
+		| "action"
+		| "tab"
+		| "workspace"
+		| "approvedMachineOwner"
+		| "workspaceCommandRetryDevice",
 ): string | null {
 	try {
 		const value = (JSON.parse(input) as Record<string, unknown>)[key];
@@ -240,12 +247,35 @@ export function claimRound(
 		? input.reporterAccount.slice("user:".length)
 		: undefined;
 	const limit = Math.min(Math.max(1, Math.trunc(input.limit)), 10);
+	const share = input.share;
+	function belongs(row: CallRow | undefined) {
+		if (!share) return true;
+		if (
+			!localChatOwner ||
+			!row ||
+			row.tool !== "browser_tab" ||
+			row.requested_by_type !== "tedi" ||
+			row.requested_by_id !== share.tedi ||
+			storedString(row.input, "sharedBrowserOwner") !== localChatOwner ||
+			storedString(row.input, "commandSession") !== share.chat
+		)
+			return false;
+		return (
+			storedString(row.input, "action") === "list" ||
+			share.tabs.includes(storedString(row.input, "tab") ?? "")
+		);
+	}
 	const answered = new Set<string>();
 	const storedCalls: OrganizationMachineStoredCall[] = [];
 	const outcomes = new Map(
 		(input.results ?? []).map((outcome) => [outcome.callId, outcome]),
 	);
 	for (const outcome of outcomes.values()) {
+		if (
+			share &&
+			(outcome.partial || !belongs(readCallRow(sql, outcome.callId)))
+		)
+			continue;
 		if (outcome.partial) {
 			if (!outcome.ok || !outcome.result) continue;
 			// Accept a single recognized session address from the runner holding the
@@ -387,7 +417,7 @@ export function claimRound(
 		}
 	const picked: CallRow[] = [];
 	for (const row of open) {
-		if (row.status !== "pending") continue;
+		if (row.status !== "pending" || !belongs(row)) continue;
 		const retryDevice = storedString(row.input, "workspaceCommandRetryDevice");
 		if (retryDevice && retryDevice !== input.deviceId) continue;
 		const approvedOwner = storedString(row.input, "approvedMachineOwner");

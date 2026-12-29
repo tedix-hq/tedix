@@ -65,6 +65,8 @@ export function createOrganizationMachineFixture() {
 			stopPendingCommand(store(p.orgId), p.id, p.at ?? now(), p.stopExpiredAt),
 		organizationMachineCommandRecover: async (p) =>
 			recoverCommand(store(p.orgId), p),
+		organizationSharedBrowserClaim: async (p) =>
+			claimRound(store(p.orgId), { ...p, at: p.at ?? now() }),
 		organizationMachineClaim: async (p) =>
 			claimRound(store(p.orgId), { ...p, at: p.at ?? now() }),
 		organizationMachineLeaseAcquire: async (p) =>
