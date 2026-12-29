@@ -116,7 +116,9 @@ function Alert({
 					</div>
 				</div>
 				{action && (
-					<div className="flex shrink-0 items-center gap-2">{action}</div>
+					<div className="flex max-w-full shrink-0 items-center gap-2">
+						{action}
+					</div>
 				)}
 			</div>
 		</Banner>
