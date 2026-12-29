@@ -4,11 +4,29 @@ import {
 	OsOutputFolderPathSchema,
 } from "./os-output-content";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
+import { OsOutputIdsSchema, OutputRefusalSchema } from "./os-output-bulk";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
 
 export const WorkspaceFileActionSchema = z.union([
+	z.object({
+		kind: z.literal("outputBatch"),
+		method: z.enum(["archive", "restore"]),
+		outputIds: OsOutputIdsSchema,
+	}),
+	z.object({
+		kind: z.literal("outputBatch"),
+		method: z.literal("move"),
+		outputIds: OsOutputIdsSchema,
+		workspaceId: id,
+	}),
+	z.object({
+		kind: z.literal("outputBatch"),
+		method: z.literal("setFolder"),
+		outputIds: OsOutputIdsSchema,
+		folderPath: OsOutputFolderPathSchema.nullable(),
+	}),
 	z.object({
 		kind: z.literal("output"),
 		method: z.literal("rename"),
@@ -118,6 +136,10 @@ export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
 
 export interface WorkspaceFileActionResult {
 	item: WorkspaceFileState;
+	batch?: {
+		applied: WorkspaceFileState[];
+		refused: z.infer<typeof OutputRefusalSchema>[];
+	};
 	undo?: WorkspaceFileUndo;
 	/** Same-origin link to an exported file. */
 	download?: string;

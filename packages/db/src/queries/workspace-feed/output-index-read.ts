@@ -86,6 +86,33 @@ export async function getWorkspaceOutputLocation(
 	return index;
 }
 
+export async function listWorkspaceOutputLocations(
+	db: DbQueryClient,
+	params: { organizationId: string; outputIds: string[] },
+) {
+	const ranked = db
+		.select({
+			outputId: workspaceOutputIndex.outputId,
+			workspaceId: workspaceOutputIndex.workspaceId,
+			rank: sql<number>`row_number() over (
+				partition by ${workspaceOutputIndex.outputId}
+				order by ${workspaceOutputIndex.isCurrent} desc, ${workspaceOutputIndex.revision} desc
+			)`.as("location_rank"),
+		})
+		.from(workspaceOutputIndex)
+		.where(
+			and(
+				eq(workspaceOutputIndex.organizationId, params.organizationId),
+				sql`${workspaceOutputIndex.outputId} = ANY(${pgTextArray(params.outputIds)}::text[])`,
+			),
+		)
+		.as("ranked_locations");
+	return db
+		.select({ outputId: ranked.outputId, workspaceId: ranked.workspaceId })
+		.from(ranked)
+		.where(eq(ranked.rank, 1));
+}
+
 export async function getWorkspaceOutputIndexCurrent(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },

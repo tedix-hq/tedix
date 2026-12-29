@@ -326,6 +326,27 @@ export async function updateOsOutput(
 	return row;
 }
 
+export function setOsOutputsFolder(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+	outputIds: string[],
+	folderPath: string | null,
+) {
+	return db
+		.update(osOutputs)
+		.set({ folderPath, updatedAt: new Date().toISOString() })
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				inIds(osOutputs.id, outputIds),
+				outputFileNotRemoved(),
+			),
+		)
+		.returning()
+		.all();
+}
+
 /**
  * Delete the output and its revisions in one transaction. Revisions are
  * deleted explicitly: DO SQLite does not enforce foreign keys by default, so

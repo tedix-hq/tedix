@@ -1,0 +1,49 @@
+import * as z from "zod";
+import { OsOutputSchema } from "./os-output-content";
+
+export const OS_OUTPUT_BATCH_LIMIT = 200;
+export const OsOutputIdsSchema = z
+	.array(z.uuid())
+	.min(1)
+	.max(OS_OUTPUT_BATCH_LIMIT);
+
+// Keep an object at the root for MCP tool discovery.
+export const OutputSelectionSchema = z
+	.strictObject({
+		outputId: z
+			.uuid()
+			.optional()
+			.describe("One file; omit when using outputIds"),
+		outputIds: OsOutputIdsSchema.optional().describe(
+			"1–200 files; omit outputId",
+		),
+	})
+	.refine(
+		({ outputId, outputIds }) => Boolean(outputId) !== Boolean(outputIds),
+		"Supply exactly one of outputId or outputIds",
+	);
+
+export const OutputMutationSchema = z.object({ output: OsOutputSchema });
+export const OutputMoveSchema = OutputMutationSchema.extend({
+	previousWorkspaceId: z.string().nullable(),
+});
+
+export const OutputRefusalSchema = z.object({
+	outputId: z.uuid(),
+	code: z.string(),
+	message: z.string(),
+});
+
+export function outputBatchResult<T extends z.ZodType>(change: T) {
+	return z.object({
+		applied: z.array(change),
+		refused: z.array(OutputRefusalSchema),
+	});
+}
+
+export function singleOutputResult(
+	result: z.infer<typeof OutputMutationSchema> | { applied: unknown[] },
+) {
+	if ("output" in result) return result;
+	throw new Error("Expected the result of a single file operation");
+}

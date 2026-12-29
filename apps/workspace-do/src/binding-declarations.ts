@@ -11,9 +11,13 @@ interface OutputSummary {
   revision: number; revisionId: string | null; updatedAt: string;
   folderPath: string | null; pinned: boolean;
 }
+/** Use outputIds for up to 200 files from this workspace in one call. Review batch refusals by ID. */
+type OutputSelection = { outputId: string } | { outputIds: string[] };
 /** In Auto these actions apply at once; the asking modes stage them for review, and Read only refuses. */
 interface WorkspaceFileActionResult {
   item: { id: string; workspaceId: string; name: string; status: "active" | "archived" | "removed"; revisionId?: string | null };
+  /** For outputIds: the files changed and the reasons any others were refused. No single-click undo for a batch. */
+  batch?: { applied: WorkspaceFileActionResult["item"][]; refused: Array<{outputId: string; code: string; message: string}> };
   /** Present while the action is waiting on this chat's review card. */
   staged?: string;
   approvalId?: string;

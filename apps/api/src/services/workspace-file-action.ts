@@ -6,6 +6,7 @@ import {
 	type WorkspaceFileState,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
 import {
 	OS_WORKSPACE_ICON_CONTENT_TYPES,
 	OS_WORKSPACE_ICON_MAX_BYTES,
@@ -115,6 +116,48 @@ export async function workspaceFileAction(
 		await requireBuild(action.workspaceId);
 
 	const rpc = { context };
+	if (action.kind === "outputBatch") {
+		const outputIds = [...new Set(action.outputIds)];
+		const item = namedState({
+			id: sourceId,
+			workspaceId: sourceId,
+			name: `${outputIds.length} selected files`,
+			status: "active",
+		});
+		if (request.phase === "prepare") return { item };
+		if (request.phase === "undo")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Use file actions to reverse individual changes in a batch",
+			);
+		const result =
+			action.method === "move"
+				? await call(
+						outputsMove,
+						{ outputIds, workspaceId: action.workspaceId },
+						rpc,
+					)
+				: action.method === "setFolder"
+					? await call(
+							outputsSetFolder,
+							{ outputIds, folderPath: action.folderPath },
+							rpc,
+						)
+					: await call(
+							action.method === "archive" ? outputsArchive : outputsRestore,
+							{ outputIds },
+							rpc,
+						);
+		if (!("applied" in result))
+			throw new Error("Expected a batch of file results");
+		return {
+			item,
+			batch: {
+				applied: result.applied.map(({ output }) => outputState(output)),
+				refused: result.refused,
+			},
+		};
+	}
 	if (action.kind === "workspace") {
 		const workspace = await requireWorkspace(context, sourceId);
 		const before = namedState({
@@ -260,19 +303,23 @@ export async function workspaceFileAction(
 					);
 					break;
 				case "archive":
-					item = outputState((await call(outputsArchive, args, rpc)).output);
+					item = outputState(
+						singleOutputResult(await call(outputsArchive, args, rpc)).output,
+					);
 					break;
 				case "restore":
-					item = outputState((await call(outputsRestore, args, rpc)).output);
+					item = outputState(
+						singleOutputResult(await call(outputsRestore, args, rpc)).output,
+					);
 					break;
 				case "move":
 					item = outputState(
-						(
+						singleOutputResult(
 							await call(
 								outputsMove,
 								{ ...args, workspaceId: action.workspaceId },
 								rpc,
-							)
+							),
 						).output,
 					);
 					break;
@@ -289,12 +336,12 @@ export async function workspaceFileAction(
 					break;
 				case "setFolder":
 					item = outputState(
-						(
+						singleOutputResult(
 							await call(
 								outputsSetFolder,
 								{ ...args, folderPath: action.folderPath },
 								rpc,
-							)
+							),
 						).output,
 					);
 					break;

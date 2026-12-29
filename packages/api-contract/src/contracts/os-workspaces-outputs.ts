@@ -39,6 +39,12 @@ import {
 	OsOutputMakerSchema,
 } from "../schemas/os-workspaces";
 import {
+	outputBatchResult,
+	OutputMoveSchema,
+	OutputMutationSchema,
+	OutputSelectionSchema,
+} from "../schemas/os-output-bulk";
+import {
 	revisionConflictErrors,
 	listLimitSchema,
 	nameSchema,
@@ -279,28 +285,20 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/move",
 			summary: "Move a Tedix OS output to another workspace",
 			description:
-				"Regroups an existing output under another workspace in the same organization. The output keeps its id, every revision and its creator; only its workspace changes. The caller must be able to see the target workspace (NOT_FOUND otherwise). Moving to the workspace it is already in changes nothing. A refusal names its cause: NOT_FOUND when the target workspace or the file is not there, CONFLICT only when another move of this same file is still in progress, SERVICE_UNAVAILABLE when a workspace's file storage is not ready or the move did not finish.",
+				"Move one file or up to 200 files to another workspace in the same organization. Files keep their IDs, revisions and creators. You must be able to open the source and destination. Files already there do not change. With outputIds, the response lists applied changes and refusals by file ID.",
 		})
 		.route({
 			mcp: { tool: "move_os_output", kind: "write", scope: "mcp:apps.write" },
 		})
 		.input(
-			outputIdInput.extend({
+			OutputSelectionSchema.safeExtend({
 				workspaceId: z
 					.string()
 					.uuid()
 					.describe("Workspace to move the output into"),
 			}),
 		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				previousWorkspaceId: z
-					.string()
-					.nullable()
-					.describe("Workspace the output was grouped under before the move"),
-			}),
-		),
+		.output(z.union([OutputMoveSchema, outputBatchResult(OutputMoveSchema)])),
 	pin: oc
 		.route({
 			mcp: {
@@ -331,14 +329,16 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/folder",
 			summary: "Place a Tedix OS output in a workspace folder",
 			description:
-				"Sets the file's folder path inside its workspace; null returns it to the workspace root. Folders exist only through the files placed in them, so moving the last file out of a folder removes it.",
+				"Set the folder path for one file or up to 200 files within their own workspaces. Null returns files to the workspace root. With outputIds, the response lists applied changes and refusals by file ID.",
 		})
 		.input(
-			outputIdInput.extend({
+			OutputSelectionSchema.safeExtend({
 				folderPath: OsOutputFolderPathSchema.nullable(),
 			}),
 		)
-		.output(z.object({ output: OsOutputSchema })),
+		.output(
+			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),
+		),
 	listFolders: oc
 		.route({
 			mcp: {
@@ -569,7 +569,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/archive",
 			summary: "Archive a Tedix OS output",
 			description:
-				"Archive an Output. Use acknowledgeDependents to confirm reported references.",
+				"Archive one file or up to 200 files. With outputIds, the response lists applied changes and refusals by file ID. Use acknowledgeDependents only for a single file after reviewing its reported references.",
 		})
 		.route({
 			mcp: {
@@ -579,17 +579,23 @@ export const outputsContract = oc.router({
 			},
 		})
 		.input(
-			outputIdInput.extend({
+			OutputSelectionSchema.safeExtend({
 				acknowledgeDependents: AcknowledgeDependentsSchema,
-			}),
+			}).refine(
+				(input) => !input.outputIds || !input.acknowledgeDependents,
+				"Confirm dependent references on one file at a time",
+			),
 		)
-		.output(z.object({ output: OsOutputSchema })),
+		.output(
+			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),
+		),
 	restore: oc
 		.route({
 			method: "POST",
 			path: "/outputs/{outputId}/restore",
 			summary: "Restore an archived Tedix OS output",
-			description: "Reactivate an Output with its revisions and share links.",
+			description:
+				"Restore one file or up to 200 files with their revisions and share links. With outputIds, the response lists applied changes and refusals by file ID.",
 		})
 		.route({
 			mcp: {
@@ -598,8 +604,10 @@ export const outputsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(outputIdInput)
-		.output(z.object({ output: OsOutputSchema })),
+		.input(OutputSelectionSchema)
+		.output(
+			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),
+		),
 	delete: oc
 		.route({
 			method: "DELETE",

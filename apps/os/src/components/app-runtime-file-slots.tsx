@@ -4,6 +4,7 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
+import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
 import { toast } from "@/components/kumo/toast";
 import {
 	Dialog,
@@ -97,7 +98,8 @@ export function EditorFileUnavailable({
 			toast.error("Could not restore file", {
 				description: fileActionRefusal(error, "restore this file"),
 			}),
-		onSuccess: ({ output }) => {
+		onSuccess: (result) => {
+			const { output } = singleOutputResult(result);
 			toast.success(`Restored ${output.title}`);
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });

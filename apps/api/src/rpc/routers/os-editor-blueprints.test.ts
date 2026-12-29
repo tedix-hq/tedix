@@ -415,7 +415,7 @@ describe("editor gadget attach on create", () => {
 			outputId,
 			workspaceId: to.workspace.id,
 		});
-		expect(moved.output.workspaceId).toBe(to.workspace.id);
+		expect(moved).toMatchObject({ output: { workspaceId: to.workspace.id } });
 		expect(
 			(await c.org1.gadgets.list({ workspaceId: to.workspace.id })).items,
 		).toHaveLength(0);

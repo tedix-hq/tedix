@@ -16,6 +16,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
 import { useState } from "react";
 
 type OutputLibraryData = {
@@ -68,7 +69,8 @@ export function useOutputLibraryMutations(
 			toast.error("Could not archive file", {
 				description: fileActionRefusal(error, "archive this file"),
 			}),
-		onSuccess: ({ output }) => {
+		onSuccess: (result) => {
+			const { output } = singleOutputResult(result);
 			reportWorkspaceArchive(queryClient, {
 				outputId: output.id,
 				workspaceId: output.workspaceId,
@@ -101,7 +103,8 @@ export function useOutputLibraryMutations(
 			toast.error("Could not restore file", {
 				description: fileActionRefusal(error, "restore this file"),
 			}),
-		onSuccess: ({ output }) => {
+		onSuccess: (result) => {
+			const { output } = singleOutputResult(result);
 			toast.success(`Restored ${output.title}`);
 			queryClient.setQueryData<OutputLibraryData>(
 				archivedLibraryOptions.queryKey,

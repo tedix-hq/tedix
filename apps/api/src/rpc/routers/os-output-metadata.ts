@@ -25,6 +25,7 @@ import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
+import { applyOutputBatch } from "./os-output-batch";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -94,9 +95,8 @@ function moveRefusal(
 
 export const outputsMove = authorOs.outputs.move.handler(
 	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
-		const target = await requireWorkspace(context, input.workspaceId).catch(
-			(error: unknown) => {
+		const target = () =>
+			requireWorkspace(context, input.workspaceId).catch((error: unknown) => {
 				// A missing workspace and one the caller cannot open answer alike,
 				// so the answer does not reveal which workspaces exist.
 				if (error instanceof ORPCError && error.code === ErrorCodes.NOT_FOUND)
@@ -105,37 +105,88 @@ export const outputsMove = authorOs.outputs.move.handler(
 						"The target workspace was not found, or you cannot open it. The file was not moved.",
 					);
 				throw error;
-			},
-		);
-		if (output.workspaceId === target.id)
-			return { output: mapOsOutputRow(output), previousWorkspaceId: target.id };
-		let moved;
-		try {
-			moved = await moveOsOutput(queryDb(context), output, target.id);
-		} catch (error) {
-			// The store keeps a started move and finishes it on its own or on
-			// the next request, so the file may be in either workspace.
-			console.error("OS output move did not finish", error);
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				"The move did not finish. Read the file to see which workspace it is in, then move it again if needed.",
-			);
+			});
+		if (input.outputIds) {
+			let destination: ReturnType<typeof target> | undefined;
+			return applyOutputBatch(input.outputIds, async (id) => {
+				const output = await requireOutput(context, id);
+				return moveOutput(
+					context,
+					output,
+					(await (destination ??= target())).id,
+				);
+			});
 		}
-		if (!moved.ok) throw moveRefusal(moved.reason);
-		const row = moved.output;
-		await publishOutputMetadataChange(context, row);
-		// Editor bindings are per workspace; the target needs its own.
-		await attachOutputEditor(context, row);
-		return {
-			output: mapOsOutputRow(row),
-			previousWorkspaceId: output.workspaceId,
-		};
+		const output = await requireOutput(context, input.outputId!);
+		return moveOutput(context, output, (await target()).id);
 	},
 );
 
+async function moveOutput(
+	context: BaseContext,
+	output: OsOutputRow,
+	workspaceId: string,
+) {
+	if (output.workspaceId === workspaceId)
+		return { output: mapOsOutputRow(output), previousWorkspaceId: workspaceId };
+	let moved;
+	try {
+		moved = await moveOsOutput(queryDb(context), output, workspaceId);
+	} catch (error) {
+		// The store keeps a started move and finishes it on its own or on
+		// the next request, so the file may be in either workspace.
+		console.error("OS output move did not finish", error);
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"The move did not finish. Read the file to see which workspace it is in, then move it again if needed.",
+		);
+	}
+	if (!moved.ok) throw moveRefusal(moved.reason);
+	const row = moved.output;
+	await publishOutputMetadataChange(context, row);
+	// Editor bindings are per workspace; the target needs its own.
+	await attachOutputEditor(context, row);
+	return {
+		output: mapOsOutputRow(row),
+		previousWorkspaceId: output.workspaceId,
+	};
+}
+
 export const outputsArchive = authorOs.outputs.archive.handler(
 	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
+		if (input.outputIds)
+			return applyOutputBatch(input.outputIds, (id) =>
+				setOutputArchived(context, id, true),
+			);
+		return setOutputArchived(
+			context,
+			input.outputId!,
+			true,
+			input.acknowledgeDependents,
+		);
+	},
+);
+
+export const outputsRestore = authorOs.outputs.restore.handler(
+	async ({ input, context }) => {
+		if (input.outputIds)
+			return applyOutputBatch(input.outputIds, (id) =>
+				setOutputArchived(context, id, false),
+			);
+		return setOutputArchived(context, input.outputId!, false);
+	},
+);
+
+async function setOutputArchived(
+	context: BaseContext,
+	outputId: string,
+	archived: boolean,
+	acknowledgeDependents?: readonly string[],
+) {
+	const output = await requireOutput(context, outputId);
+	if (!archived && output.status === "active")
+		return { output: mapOsOutputRow(output) };
+	if (archived)
 		await assertRowDependentsClear(
 			context,
 			{
@@ -145,45 +196,23 @@ export const outputsArchive = authorOs.outputs.archive.handler(
 				noun: "output",
 				action: "archived",
 			},
-			input.acknowledgeDependents,
+			acknowledgeDependents,
 			queryDb(context),
 		);
-		const row = await updateOsOutput(
-			queryDb(context),
-			{
-				organizationId: output.organizationId,
-				workspaceId: context.workspaceFileSourceId,
-				outputId: output.id,
-			},
-			{ status: "archived" },
-		);
-		if (!row) {
-			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
-		}
-		await setOutputEditorArchived(context, row, true);
-		await publishOutputMetadataChange(context, row);
-		return { output: mapOsOutputRow(row) };
-	},
-);
-
-export const outputsRestore = authorOs.outputs.restore.handler(
-	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
-		if (output.status === "active") return { output: mapOsOutputRow(output) };
-		const row = await updateOsOutput(
-			queryDb(context),
-			{
-				organizationId: output.organizationId,
-				workspaceId: context.workspaceFileSourceId,
-				outputId: output.id,
-			},
-			{ status: "active" },
-		);
-		if (!row) {
-			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
-		}
-		await setOutputEditorArchived(context, row, false);
-		await publishOutputMetadataChange(context, row);
-		return { output: mapOsOutputRow(row) };
-	},
-);
+	const row = await updateOsOutput(
+		queryDb(context),
+		{
+			organizationId: output.organizationId,
+			workspaceId:
+				context.workspaceFileSourceId ?? output.workspaceId ?? undefined,
+			outputId: output.id,
+		},
+		{ status: archived ? "archived" : "active" },
+	);
+	if (!row) {
+		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+	}
+	await setOutputEditorArchived(context, row, archived);
+	await publishOutputMetadataChange(context, row);
+	return { output: mapOsOutputRow(row) };
+}

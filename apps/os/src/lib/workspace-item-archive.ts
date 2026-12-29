@@ -7,6 +7,10 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
+	applyFileSelection,
+	describeFileRefusals,
+} from "@/lib/output-batch-action";
+import {
 	canvasDocKey,
 	canvasDocsFromSearch,
 	canvasDocsSearchValue,
@@ -93,6 +97,34 @@ async function setArchived(
 		});
 }
 
+async function setSelectionArchived(
+	items: readonly WorkspaceArchiveTarget[],
+	action: "archive" | "restore",
+) {
+	const files = items.filter((item) => item.outputId !== undefined);
+	const gadgets = items.filter((item) => item.outputId === undefined);
+	const label = `${action} the selected items`;
+	const [fileResult, gadgetResults] = await Promise.all([
+		applyFileSelection(
+			files,
+			(selection) => osApi.osWorkspaces.outputs[action](selection),
+			label,
+		),
+		Promise.allSettled(gadgets.map((item) => setArchived(item, action))),
+	]);
+	const applied: WorkspaceArchiveTarget[] = [...fileResult.applied];
+	const refusals: { file: WorkspaceArchiveTarget; reason: string }[] = [
+		...fileResult.refusals,
+	];
+	for (const [index, result] of gadgetResults.entries()) {
+		const file = gadgets[index]!;
+		if (result.status === "fulfilled") applied.push(file);
+		else
+			refusals.push({ file, reason: fileActionRefusal(result.reason, label) });
+	}
+	return { applied, refusals };
+}
+
 function showArchiveToast(
 	queryClient: QueryClient,
 	items: readonly WorkspaceArchiveTarget[],
@@ -114,24 +146,16 @@ function showArchiveToast(
 	const undo = async () => {
 		if (restoring || !remaining.length) return;
 		restoring = true;
-		const results = await Promise.allSettled(
-			remaining.map((item) => setArchived(item, "restore")),
-		);
-		remaining = remaining.filter(
-			(_, index) => results[index]?.status === "rejected",
-		);
+		const { refusals } = await setSelectionArchived(remaining, "restore");
+		remaining = refusals.map(({ file }) => file);
 		restoring = false;
-		const refusal = results.find((result) => result.status === "rejected");
-		if (refusal) {
+		if (refusals.length) {
 			toast.error(
 				single
 					? `Could not restore ${single.title}`
 					: `Could not restore ${remaining.length} of ${items.length} items`,
 				{
-					description: fileActionRefusal(
-						refusal.reason,
-						"restore the archived items",
-					),
+					description: describeFileRefusals(refusals),
 				},
 			);
 		} else {
@@ -139,7 +163,7 @@ function showArchiveToast(
 			toast.message(`Restored ${subject}`);
 		}
 		await refreshWorkspaceItems(queryClient);
-		if (single && !refusal)
+		if (single && !refusals.length)
 			await reopenItem(queryClient, single).catch(() =>
 				toast.info(`Open ${single.title} from Files`),
 			);
@@ -218,24 +242,15 @@ export function useArchiveWorkspaceItems(
 ) {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: async (items: WorkspaceArchiveTarget[]) => {
-			const results = await Promise.allSettled(
-				items.map((item) => setArchived(item, "archive")),
-			);
-			return results;
-		},
-		onSuccess: (results, items) => {
-			const archived = items.filter(
-				(_, index) => results[index]?.status === "fulfilled",
-			);
-			const refusal = results.find((result) => result.status === "rejected");
-			const failure = refusal && {
-				count: items.length - archived.length,
-				description: fileActionRefusal(
-					refusal.reason,
-					"archive the selected items",
-				),
-			};
+		mutationFn: (items: WorkspaceArchiveTarget[]) =>
+			setSelectionArchived(items, "archive"),
+		onSuccess: ({ applied: archived, refusals }, items) => {
+			const failure = refusals.length
+				? {
+						count: refusals.length,
+						description: describeFileRefusals(refusals),
+					}
+				: undefined;
 			if (!archived.length) {
 				toast.error(`Could not archive ${items.length} items`, {
 					description: failure?.description,

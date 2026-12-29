@@ -18,6 +18,10 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import {
+	applyFileSelection,
+	describeFileRefusals,
+} from "@/lib/output-batch-action";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { workspaceOutputFoldersQueryOptions } from "@/lib/query-options/workspaces";
 import {
@@ -89,20 +93,18 @@ export function MoveToFolderDialog({
 	const action = single ? "move this file" : "move the selected files";
 	const move = useMutation({
 		mutationFn: async (path: string | null) => {
-			const results = await Promise.allSettled(
-				files.map(({ outputId }) =>
+			const result = await applyFileSelection(
+				files,
+				(selection) =>
 					osApi.osWorkspaces.outputs.setFolder({
-						outputId,
+						...selection,
 						folderPath: path,
 					}),
-				),
+				action,
 			);
-			const moved = files.filter(
-				(_, index) => results[index]?.status === "fulfilled",
-			);
-			const refusal = results.find((result) => result.status === "rejected");
-			if (refusal && !moved.length) throw refusal.reason;
-			return { moved, refusal };
+			if (!result.applied.length)
+				throw new Error(describeFileRefusals(result.refusals));
+			return result;
 		},
 		onMutate: (path) => {
 			const ids = new Set(files.map((file) => file.outputId));
@@ -113,15 +115,15 @@ export function MoveToFolderDialog({
 		onError: (_error, _path, undo) => undo?.(),
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-		onSuccess: ({ moved, refusal }, path, undo) => {
+		onSuccess: ({ applied: moved, refusals }, path, undo) => {
 			const where = path ? `“${path}”` : "the workspace root";
-			if (refusal) {
+			if (refusals.length) {
 				// A partial refusal leaves the list to the refetch rather than
 				// guessing which rows the server kept.
 				undo();
 				toast.error(
 					`Moved ${moved.length} of ${files.length} files to ${where}`,
-					{ description: fileActionRefusal(refusal.reason, action) },
+					{ description: describeFileRefusals(refusals) },
 				);
 			} else {
 				toast.message(`Moved ${subject} to ${where}`);

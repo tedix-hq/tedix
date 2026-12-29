@@ -1,5 +1,6 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
+import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
@@ -192,7 +193,9 @@ describe("outputs", () => {
 				title: folderPath,
 			});
 			before.push(
-				(await outputs.setFolder({ outputId: output.id, folderPath })).output,
+				singleOutputResult(
+					await outputs.setFolder({ outputId: output.id, folderPath }),
+				).output,
 			);
 		}
 
@@ -213,6 +216,81 @@ describe("outputs", () => {
 		expect(await outputs.listFolders({ workspaceId })).toEqual({
 			items: [boundary, `${boundary}${suffix}`],
 		});
+	});
+
+	it("moves 50 of 51 files in one folder request and audits each applied file", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const otherWorkspace = await c.org2.workspaces.create({
+			name: "Other organization",
+		});
+		const otherFile = await c.org2.outputs.create({
+			workspaceId: otherWorkspace.workspace.id,
+			kind: "document",
+			title: "Outside the organization",
+		});
+		const outputIds: string[] = [];
+		for (let index = 0; index < 50; index++) {
+			const { output } = await c.org1.outputs.create({
+				workspaceId,
+				kind: "document",
+				title: `File ${index + 1}`,
+			});
+			outputIds.push(output.id);
+		}
+		const tediId = crypto.randomUUID();
+		await c.env.db.insert(tedis).values({
+			id: tediId,
+			organizationId: "org-1",
+			name: "Filer",
+			slug: "filer",
+			runtimeProfileId: "fixture-runtime",
+			status: "active",
+		});
+		await c.env.db.insert(osWorkspaceAccessEdges).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId,
+			kind: "tedi",
+			targetUserId: tediId,
+			edgeKey: `tedi:${tediId}`,
+			sharerUserId: "user-1",
+			role: "build",
+		});
+		const context = {
+			...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+			authType: "tedi" as const,
+			tediId,
+			tediScopes: ["apps:write"],
+		};
+		const started = performance.now();
+		const result = await workspaceClient({ context }).outputs.setFolder({
+			outputIds: [...outputIds, otherFile.output.id],
+			folderPath: "Reports",
+		});
+		console.info(
+			`50-file folder move: ${Math.round(performance.now() - started)} ms (local API fixture)`,
+		);
+		expect(result).toMatchObject({
+			refused: [{ outputId: otherFile.output.id, code: "NOT_FOUND" }],
+		});
+		if (!("applied" in result)) throw new Error("Expected batch results");
+		expect(new Set(result.applied.map(({ output }) => output.id))).toEqual(
+			new Set(outputIds),
+		);
+		const { items } = await c.org1.outputs.list({ workspaceId });
+		expect(items).toHaveLength(50);
+		expect(items.every((output) => output.folderPath === "Reports")).toBe(true);
+		const audit = await c.env.db
+			.select({
+				id: auditDeliveryOutbox.resourceId,
+				actorId: auditDeliveryOutbox.actorId,
+			})
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.action, "os.output.folder_set"));
+		expect(audit.map(({ id }) => id).sort()).toEqual([...outputIds].sort());
+		expect(new Set(audit.map(({ actorId }) => actorId))).toEqual(
+			new Set([tediId]),
+		);
 	});
 
 	it("reads the current Output directly in its workspace without a location index", async () => {
@@ -821,6 +899,32 @@ describe("outputs", () => {
 				currentRevisionId: output.currentRevisionId,
 			},
 		});
+		const elsewhere = await c.org1.workspaces.create({
+			name: "Another workspace",
+		});
+		const foreign = await c.org1.outputs.create({
+			workspaceId: elsewhere.workspace.id,
+			kind: "document",
+			title: "Outside this chat's workspace",
+		});
+		const outputIds = [output.id, foreign.output.id];
+		for (const [method, status] of [
+			["archive", "archived"],
+			["restore", "active"],
+		] as const) {
+			await expect(
+				fileAction({
+					...apply,
+					action: { kind: "outputBatch", method, outputIds },
+				}),
+			).resolves.toMatchObject({
+				batch: {
+					applied: [{ id: output.id, status }],
+					refused: [{ outputId: foreign.output.id, code: "NOT_FOUND" }],
+				},
+			});
+			expect(await editor()).toMatchObject({ gadget: { status } });
+		}
 	});
 
 	it("revises with CAS, enforces kind stability, and archives in scope", async () => {
@@ -907,9 +1011,13 @@ describe("outputs", () => {
 			await expect(
 				c.org2.outputs[verb]({ outputId: output.id }),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const archived = await c.org1.outputs.archive({ outputId: output.id });
+		const archived = singleOutputResult(
+			await c.org1.outputs.archive({ outputId: output.id }),
+		);
 		expect(archived.output.status).toBe("archived");
-		const restored = await c.org1.outputs.restore({ outputId: output.id });
+		const restored = singleOutputResult(
+			await c.org1.outputs.restore({ outputId: output.id }),
+		);
 		expect(restored.output.status).toBe("active");
 		expect(restored.output.currentRevisionId).toBe(
 			archived.output.currentRevisionId,

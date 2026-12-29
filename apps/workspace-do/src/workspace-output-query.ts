@@ -6,7 +6,9 @@ import {
 	type OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
+import { setOsOutputsFolder } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import type { SqlActivityRecords } from "./activity-records";
 import { withWorkspaceCoreStore } from "./core-store";
@@ -24,7 +26,11 @@ interface Host {
 	readonly activityRecords: SqlActivityRecords;
 	readonly projection: Pick<
 		ReturnType<typeof createWorkspaceOutputProjection>,
-		"serializeOutput" | "writeOutputs" | "commitOutput" | "published"
+		| "serializeOutput"
+		| "writeOutputs"
+		| "commitOutput"
+		| "commitOutputFolders"
+		| "published"
 	>;
 	bindScope(scope: WorkspaceScope): void;
 	initializeOutputs(scope: WorkspaceScope): Promise<void>;
@@ -115,6 +121,23 @@ export function createWorkspaceOutputQuery(host: Host) {
 			}
 			if (operation.op === "snapshot" || operation.op === "import")
 				throw new Error("Use the output transfer RPC");
+			if (operation.op === "setFolders") {
+				return (await host.projection.commitOutputFolders(
+					scope,
+					operation.outputIds,
+					(outputIds) => {
+						const rows = setOsOutputsFolder(
+							host.db,
+							scope,
+							outputIds,
+							operation.folderPath,
+						);
+						for (const row of rows)
+							recordMetadataActivity(scope, row, "update_metadata");
+						return rows;
+					},
+				)) as OutputQueryResult<K>;
+			}
 			let outputId =
 				operation.op === "create"
 					? operation.output.id
@@ -169,32 +192,16 @@ export function createWorkspaceOutputQuery(host: Host) {
 				);
 				if (operation.op === "update" && result) {
 					const row = result as OutputQueryResult<"update">;
-					if (row?.currentRevisionId) {
-						// This RPC carries no requesting actor; attribute execution to the service.
-						host.activityRecords.append({
-							...scope,
-							kind: "run",
-							id: operation.outputId,
-							revision: 1,
-							actor: { kind: "service", id: "workspace_object" },
-							changeRecordId: crypto.randomUUID(),
-							at: row.updatedAt,
-							summary: {
-								action: {
-									resource: "outputs",
-									operation:
-										operation.patch.status === "archived"
-											? "archive"
-											: operation.patch.status === "active"
-												? "restore"
-												: "update_metadata",
-									outcome: "applied",
-									surface: "workspace_object",
-									revisionId: row.currentRevisionId,
-								},
-							},
-						});
-					}
+					if (row)
+						recordMetadataActivity(
+							scope,
+							row,
+							operation.patch.status === "archived"
+								? "archive"
+								: operation.patch.status === "active"
+									? "restore"
+									: "update_metadata",
+						);
 				}
 				return result as OutputQueryResult<K>;
 			};
@@ -225,6 +232,33 @@ export function createWorkspaceOutputQuery(host: Host) {
 				await dropUnsavedExcerpt();
 				throw error;
 			}
+		});
+	}
+
+	function recordMetadataActivity(
+		scope: WorkspaceScope,
+		row: OsOutputRow,
+		operation: "archive" | "restore" | "update_metadata",
+	) {
+		if (!row.currentRevisionId) return;
+		// This RPC carries no requesting actor; attribute execution to the service.
+		host.activityRecords.append({
+			...scope,
+			kind: "run",
+			id: row.id,
+			revision: 1,
+			actor: { kind: "service", id: "workspace_object" },
+			changeRecordId: crypto.randomUUID(),
+			at: row.updatedAt,
+			summary: {
+				action: {
+					resource: "outputs",
+					operation,
+					outcome: "applied",
+					surface: "workspace_object",
+					revisionId: row.currentRevisionId,
+				},
+			},
 		});
 	}
 

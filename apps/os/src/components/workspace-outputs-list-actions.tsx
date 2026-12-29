@@ -8,7 +8,10 @@ import {
 } from "react";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import { fileActionRefusal } from "@/lib/file-action-refusal";
+import {
+	applyFileSelection,
+	describeFileRefusals,
+} from "@/lib/output-batch-action";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	type WorkspaceArchiveTarget,
@@ -116,13 +119,16 @@ export function useWorkspaceOutputsListActions({
 			files: WorkspaceOutputsPanelItem[];
 			path: string | null;
 		}) =>
-			Promise.allSettled(
-				files.map((file) =>
+			applyFileSelection(
+				files.flatMap((file) =>
+					file.outputId ? [{ ...file, outputId: file.outputId }] : [],
+				),
+				(selection) =>
 					osApi.osWorkspaces.outputs.setFolder({
-						outputId: file.outputId!,
+						...selection,
 						folderPath: path,
 					}),
-				),
+				"move files",
 			),
 		onMutate: ({ files, path }) => {
 			const ids = new Set(files.map((file) => file.outputId));
@@ -132,18 +138,14 @@ export function useWorkspaceOutputsListActions({
 		},
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-		onSuccess: (results, { files, path }, undo) => {
-			const refusal = results.find((result) => result.status === "rejected");
-			const moved = files.filter(
-				(_, index) => results[index]?.status === "fulfilled",
-			);
-			if (refusal) {
+		onSuccess: ({ applied: moved, refusals }, { files, path }, undo) => {
+			if (refusals.length) {
 				undo?.();
 				toast.error(
 					moved.length
 						? `Moved ${moved.length} of ${files.length} files`
 						: "Could not move the dragged files",
-					{ description: fileActionRefusal(refusal.reason, "move files") },
+					{ description: describeFileRefusals(refusals) },
 				);
 			} else {
 				toast.message(

@@ -14,7 +14,17 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { queryDb } from "./workspace-request-context";
-import { requireOutput, requireWorkspace } from "./workspace-guards";
+import {
+	OS_OUTPUT_NOT_FOUND_MESSAGE,
+	requireOutput,
+	requireWorkspace,
+} from "./workspace-guards";
+import { listWorkspaceOutputLocations } from "@tedix/db/queries/workspace-feed/read";
+import { markRowsRead } from "@tedix/db/queries/read-marks";
+import { requireOrgId } from "../org-scope";
+import { getWorkspaceOutputRuntime } from "../../services/workspace-output-storage-runtime";
+import { assertOsWorkspaceChildVisible } from "../../services/os-workspace-visibility";
+import { mapOutputBatches, outputRefusal } from "./os-output-batch";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -40,7 +50,9 @@ export const outputsPin = authorOs.outputs.pin.handler(
 
 export const outputsSetFolder = authorOs.outputs.setFolder.handler(
 	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
+		if (input.outputIds)
+			return setOutputFolders(context, input.outputIds, input.folderPath);
+		const output = await requireOutput(context, input.outputId!);
 		const row = await updateOsOutput(
 			queryDb(context),
 			{
@@ -54,6 +66,89 @@ export const outputsSetFolder = authorOs.outputs.setFolder.handler(
 		return { output: mapOsOutputRow(row) };
 	},
 );
+
+async function setOutputFolders(
+	context: BaseContext,
+	outputIds: string[],
+	folderPath: string | null,
+) {
+	const db = queryDb(context);
+	const organizationId = requireOrgId(context);
+	const source = context.workspaceFileSourceId;
+	const ids = [...new Set(outputIds)];
+	const locations = await listWorkspaceOutputLocations(db, {
+		organizationId,
+		outputIds: ids,
+	});
+	const byWorkspace = new Map<string, string[]>();
+	const located = new Set<string>();
+	const missing = () =>
+		createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
+	for (const { outputId, workspaceId } of locations) {
+		if (!workspaceId || (source && workspaceId !== source)) continue;
+		const files = byWorkspace.get(workspaceId) ?? [];
+		files.push(outputId);
+		byWorkspace.set(workspaceId, files);
+		located.add(outputId);
+	}
+	const workspaces = await mapOutputBatches(
+		[...byWorkspace.keys()],
+		async (workspaceId) => {
+			const files = byWorkspace.get(workspaceId)!;
+			try {
+				await assertOsWorkspaceChildVisible(
+					context,
+					organizationId,
+					workspaceId,
+					OS_OUTPUT_NOT_FOUND_MESSAGE,
+				);
+				const { rows, moving } = await getWorkspaceOutputRuntime().outputQuery(
+					{ organizationId, workspaceId },
+					{ op: "setFolders", outputIds: files, folderPath },
+				);
+				const changed = new Set(rows.map((row) => row.id));
+				const inTransfer = new Set(moving);
+				return {
+					applied: rows.map((row) => ({ output: mapOsOutputRow(row) })),
+					refused: files
+						.filter((id) => !changed.has(id))
+						.map((id) =>
+							outputRefusal(
+								id,
+								inTransfer.has(id)
+									? createError(
+											ErrorCodes.CONFLICT,
+											"This file is being moved to another workspace. Read it again before retrying.",
+										)
+									: missing(),
+							),
+						),
+				};
+			} catch (error) {
+				return {
+					applied: [],
+					refused: files.map((id) => outputRefusal(id, error)),
+				};
+			}
+		},
+	);
+	const applied = workspaces.flatMap((result) => result.applied);
+	await markRowsRead(
+		db,
+		organizationId,
+		"output",
+		applied.map(({ output }) => output.id),
+	);
+	return {
+		applied,
+		refused: [
+			...ids
+				.filter((id) => !located.has(id))
+				.map((id) => outputRefusal(id, missing())),
+			...workspaces.flatMap((result) => result.refused),
+		],
+	};
+}
 
 export const outputsListFolders = readOs.outputs.listFolders.handler(
 	async ({ input, context }) => {

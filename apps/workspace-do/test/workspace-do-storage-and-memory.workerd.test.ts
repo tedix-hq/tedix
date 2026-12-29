@@ -64,12 +64,39 @@ import {
 
 beforeEach(seedCore);
 
+test("moves existing files in one workspace storage write and skips missing IDs", async () => {
+	const source = await newWorkspaceScope();
+	const ws = workspace(source);
+	await seedOutputs(ws, source);
+	const result = await ws.outputQuery(source, {
+		op: "setFolders",
+		outputIds: ["out-doc", "missing-file", "out-sheet"],
+		folderPath: "Reports/Weekly",
+	});
+	expect(result.moving).toEqual([]);
+	expect(result.rows.map((row) => row.id).sort()).toEqual([
+		"out-doc",
+		"out-sheet",
+	]);
+	await evictDurableObject(ws);
+	expect(await ws.outputQuery(source, { op: "folders" })).toEqual([
+		"Reports/Weekly",
+	]);
+});
+
 describe("document transfer primitive", () => {
 	test("retries each step across eviction and keeps the destination readable before source removal", async () => {
 		const { source, target, from, to, transfer, body } =
 			await documentTransferFixture();
 		await seedOutputs(to, target);
 		const payload = await from.prepareDocumentTransfer(source, transfer);
+		expect(
+			await from.outputQuery(source, {
+				op: "setFolders",
+				outputIds: [transfer.outputId],
+				folderPath: "Reports",
+			}),
+		).toEqual({ rows: [], moving: [transfer.outputId] });
 		await evictDurableObject(from);
 		expect(await from.prepareDocumentTransfer(source, transfer)).toEqual(
 			payload,

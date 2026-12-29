@@ -170,7 +170,7 @@ async function recordOsAuditRows(
 	try {
 		// Lazy, matching the canonical call site in `organizations.ts`: keeps the
 		// audit/query graph off any path that merely imports this module.
-		const [{ auditActor, emitAuditEvent }, { requireOrgId }] =
+		const [{ auditActor, emitAuditEvent, emitAuditEvents }, { requireOrgId }] =
 			await Promise.all([import("./audit-helpers"), import("./org-scope")]);
 		// Actor attribution always comes from the authenticated context.
 		const actor = auditActor(context);
@@ -197,34 +197,45 @@ async function recordOsAuditRows(
 				typeof resolved === "string" || resolved === undefined
 					? [resolved]
 					: resolved;
-			for (const resourceId of resourceIds) {
-				// Per-ROW, not per-call: `blueprints.instantiate` writes two rows
-				// (the new workspace and the source blueprint) and a single outer
-				// catch would drop the second because the first failed. Each row
-				// is an independent governance fact.
+			const event = async (resourceId: string | undefined) => ({
+				organizationId:
+					(await spec.organizationId?.(frame)) ?? requireOrgId(context),
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: spec.action,
+				resourceType: spec.resourceType,
+				resourceId,
+				metadata: {
+					// Spec metadata FIRST so actor metadata cannot be shadowed
+					// by it. Accountability — who did this — must never be
+					// overwritable by domain data that happens to reuse a key
+					// like `email` or `sessionId`. The WebMCP attribution sits
+					// between the two: it may not be shadowed by domain data
+					// either, but actor identity still outranks everything.
+					...(spec.metadata?.(frame, resourceId) ?? {}),
+					...webmcpAttribution,
+					...actor.actorMetadata,
+				},
+				ipAddress,
+				userAgent,
+			});
+			if (resourceIds.length > 1 && Array.isArray(frame.output.applied)) {
 				try {
-					await emitAuditEvent(context.db, {
-						organizationId:
-							(await spec.organizationId?.(frame)) ?? requireOrgId(context),
-						actorId: actor.actorId,
-						actorType: actor.actorType,
-						action: spec.action,
-						resourceType: spec.resourceType,
-						resourceId,
-						metadata: {
-							// Spec metadata FIRST so actor metadata cannot be shadowed
-							// by it. Accountability — who did this — must never be
-							// overwritable by domain data that happens to reuse a key
-							// like `email` or `sessionId`. The WebMCP attribution sits
-							// between the two: it may not be shadowed by domain data
-							// either, but actor identity still outranks everything.
-							...(spec.metadata?.(frame, resourceId) ?? {}),
-							...webmcpAttribution,
-							...actor.actorMetadata,
-						},
-						ipAddress,
-						userAgent,
-					});
+					await emitAuditEvents(
+						context.db,
+						await Promise.all(resourceIds.map(event)),
+					);
+					continue;
+				} catch (error) {
+					console.error(
+						`[OsAudit] Could not batch ${spec.action}; retrying per resource`,
+						{ exception: safeExceptionTopology(error) },
+					);
+				}
+			}
+			for (const resourceId of resourceIds) {
+				try {
+					await emitAuditEvent(context.db, await event(resourceId));
 				} catch (error) {
 					console.error(
 						`[OsAudit] Lost governance event ${spec.action} for ${spec.resourceType} ${resourceId ?? "(unresolved)"}`,

@@ -42,7 +42,14 @@ it("lists the files of a workspace that has more than one page", async () => {
 it("shows the refusal in the open dialog when every file is refused", async () => {
 	const reason = "These files cannot be moved to this folder.";
 	outputs.listFolders.mockResolvedValue({ items: [] });
-	outputs.setFolder.mockRejectedValue(new Error(reason));
+	outputs.setFolder.mockReset().mockResolvedValue({
+		applied: [],
+		refused: ["first", "second"].map((outputId) => ({
+			outputId,
+			code: "CONFLICT",
+			message: reason,
+		})),
+	});
 	const onClose = vi.fn();
 	const onMoved = vi.fn();
 	const client = new QueryClient();
@@ -75,11 +82,16 @@ it("shows the refusal in the open dialog when every file is refused", async () =
 		await act(async () => {
 			move.click();
 			await vi.waitFor(() =>
-				expect(outputs.setFolder).toHaveBeenCalledTimes(2),
+				expect(outputs.setFolder).toHaveBeenCalledExactlyOnceWith({
+					outputIds: ["first", "second"],
+					folderPath: "Reports",
+				}),
 			);
 		});
 		await vi.waitFor(() =>
-			expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(reason),
+			expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(
+				`“First”: ${reason}\n“Second”: ${reason}`,
+			),
 		);
 		expect(onClose).not.toHaveBeenCalled();
 		expect(onMoved).not.toHaveBeenCalled();

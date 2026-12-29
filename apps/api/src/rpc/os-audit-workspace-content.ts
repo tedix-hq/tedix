@@ -25,7 +25,7 @@ import {
 	proposalId,
 } from "./os-audit-workspace-content-extract";
 import { outputWorkspaceId } from "./os-audit-workspace-extract";
-import type { OsAuditRegistry } from "./os-audit";
+import type { OsAuditRegistry, OsAuditSpec } from "./os-audit";
 import { optionalString } from "@tedix/worker-kit/text";
 
 /**
@@ -36,6 +36,14 @@ import { optionalString } from "@tedix/worker-kit/text";
  * metadata.
  */
 const EXECUTION_RESOURCE = "os_gadget_execution";
+
+const outputMutationIds: OsAuditSpec["resourceId"] = (frame) =>
+	Array.isArray(frame.output.applied)
+		? frame.output.applied.flatMap((entry) => {
+				const id = optionalString(fields(fields(entry).output).id);
+				return id ? [id] : [];
+			})
+		: outputRecordId(frame);
 
 /** Gadget, output, collaboration and blueprint verbs of `OS_WORKSPACES_AUDIT`. */
 export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
@@ -148,11 +156,20 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.move": {
 		action: "os.output.moved",
 		resourceType: "os_output",
-		resourceId: outputRecordId,
-		metadata: ({ output }) => ({
-			workspaceId: fields(output.output).workspaceId,
-			previousWorkspaceId: output.previousWorkspaceId ?? null,
-		}),
+		resourceId: outputMutationIds,
+		metadata: ({ output }, id) => {
+			const move = Array.isArray(output.applied)
+				? fields(
+						output.applied.find(
+							(entry) => fields(fields(entry).output).id === id,
+						),
+					)
+				: output;
+			return {
+				workspaceId: fields(move.output).workspaceId,
+				previousWorkspaceId: move.previousWorkspaceId ?? null,
+			};
+		},
 	},
 	"outputs.duplicate": {
 		action: "os.output.duplicated",
@@ -199,12 +216,12 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.archive": {
 		action: "os.output.archived",
 		resourceType: "os_output",
-		resourceId: outputRecordId,
+		resourceId: outputMutationIds,
 	},
 	"outputs.restore": {
 		action: "os.output.restored",
 		resourceType: "os_output",
-		resourceId: outputRecordId,
+		resourceId: outputMutationIds,
 	},
 	"outputs.delete": {
 		action: "os.output.deleted",
@@ -220,7 +237,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.setFolder": {
 		action: "os.output.folder_set",
 		resourceType: "os_output",
-		resourceId: outputRecordId,
+		resourceId: outputMutationIds,
 		metadata: ({ input }) => ({ folderPath: input.folderPath ?? null }),
 	},
 	"outputs.renameFolder": {

@@ -21,6 +21,10 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import {
+	applyFileSelection,
+	describeFileRefusals,
+} from "@/lib/output-batch-action";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { LoadingArea } from "@/components/loading-area";
@@ -65,27 +69,22 @@ export function MoveOutputDialog({
 	const subject = single ? `“${single.title}”` : `${files.length} files`;
 	const move = useMutation({
 		mutationFn: async (to: { id: string; name: string }) => {
-			const results = await Promise.allSettled(
-				files.map(({ outputId }) =>
-					osApi.osWorkspaces.outputs.move({ outputId, workspaceId: to.id }),
-				),
+			const result = await applyFileSelection(
+				files,
+				(selection) =>
+					osApi.osWorkspaces.outputs.move({ ...selection, workspaceId: to.id }),
+				single ? "move this file" : "move the selected files",
 			);
-			const moved = files.filter(
-				(_, index) => results[index]?.status === "fulfilled",
-			);
-			const refusal = results.find((result) => result.status === "rejected");
-			if (refusal && !moved.length) throw refusal.reason;
-			return { moved, refusal };
+			if (!result.applied.length)
+				throw new Error(describeFileRefusals(result.refusals));
+			return result;
 		},
-		onSuccess: async ({ moved, refusal }, to) => {
-			if (refusal) {
+		onSuccess: async ({ applied: moved, refusals }, to) => {
+			if (refusals.length) {
 				toast.error(
 					`Moved ${moved.length} of ${files.length} files to ${to.name}`,
 					{
-						description: fileActionRefusal(
-							refusal.reason,
-							"move the selected files",
-						),
+						description: describeFileRefusals(refusals),
 					},
 				);
 			} else {

@@ -9,6 +9,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	type AuditActorType,
 	insertAuditEvent,
+	insertAuditEventsBatch,
 } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BrowserAgentSeat } from "@tedix/api-contract/schemas/browser-agent-seat";
@@ -52,6 +53,20 @@ export async function emitAuditEvent(
 		metadata:
 			event.metadata === undefined ? undefined : toJsonRecord(event.metadata),
 	});
+}
+
+export async function emitAuditEvents(
+	db: DbClient,
+	events: Parameters<typeof emitAuditEvent>[1][],
+) {
+	await insertAuditEventsBatch(
+		db,
+		events.map((event) => ({
+			...event,
+			metadata:
+				event.metadata === undefined ? undefined : toJsonRecord(event.metadata),
+		})),
+	);
 }
 
 /**

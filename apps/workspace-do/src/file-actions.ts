@@ -78,6 +78,17 @@ export function parseWorkspaceFileAction(
 			resourceId: fields.resourceId,
 		});
 	const { title, name, workspaceId, folderPath, pinned, format } = fields;
+	if (binding === "outputs" && fields.outputIds !== undefined) {
+		if (fields.outputId !== undefined)
+			throw new CallNotApplied("Supply either outputId or outputIds");
+		return parseInput(WorkspaceFileActionSchema, {
+			kind: "outputBatch",
+			method,
+			outputIds: fields.outputIds,
+			workspaceId,
+			folderPath,
+		});
+	}
 	if (method === "renameFolder" || method === "deleteFolder")
 		return parseInput(WorkspaceFileActionSchema, {
 			kind: "folder",

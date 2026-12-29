@@ -100,6 +100,7 @@ export interface OutputQueryInputs {
 		contentBytes: number;
 	};
 	update: { outputId: string; patch: outputs.UpdateOsOutputPatch };
+	setFolders: { outputIds: string[]; folderPath: string | null };
 	delete: { outputId: string };
 	folders: unknown;
 	renameFolder: { from: string; to: string };
@@ -131,6 +132,7 @@ export interface OutputQueryResults {
 	bodyReferences: string[];
 	rebody: boolean;
 	update: Awaited<ReturnType<typeof outputs.updateOsOutput>>;
+	setFolders: { rows: OsOutputRow[]; moving: string[] };
 	delete: Awaited<ReturnType<typeof outputs.deleteOsOutput>>;
 	folders: string[];
 	renameFolder: ReturnType<typeof folders.renameOsOutputFolder>;
@@ -321,6 +323,16 @@ async function execute(
 					"Moving a workspace output requires an explicit transfer",
 				);
 			return outputs.updateOsOutput(db, params(query.outputId), query.patch);
+		case "setFolders":
+			return {
+				rows: outputs.setOsOutputsFolder(
+					db,
+					scope,
+					query.outputIds,
+					query.folderPath,
+				),
+				moving: [],
+			};
 		case "delete":
 			await owned(query.outputId);
 			return outputs.deleteOsOutput(db, params(query.outputId));

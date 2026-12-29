@@ -20,19 +20,19 @@ interface Documents {
 interface Outputs {
   /** Rename a file. Its contents and revision history stay intact. */
   rename(input: { outputId: string; title: string }): Promise<WorkspaceFileActionResult>;
-  /** Archive a file and its editor app. Restorable. */
-  archive(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
-  /** Restore an archived file and its editor app. List with status "archived" to find it. */
-  restore(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
-  /** Move a file to another workspace where the sender can build. */
-  move(input: { outputId: string; workspaceId: string }): Promise<WorkspaceFileActionResult>;
+  /** Archive files and their editors. Restorable. */
+  archive(input: OutputSelection): Promise<WorkspaceFileActionResult>;
+  /** Restore archived files and their editors. List with status "archived" to find them. */
+  restore(input: OutputSelection): Promise<WorkspaceFileActionResult>;
+  /** Move files to another workspace where the sender can build. */
+  move(input: OutputSelection & { workspaceId: string }): Promise<WorkspaceFileActionResult>;
   /** Copy the current file into this workspace, with its source access requirements. */
   duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /**
    * Put a file in a folder such as "Reports/2026"; null moves it to the top level. A folder exists only while a file is in it,
    * so this is also how to create one. list() shows each file's folderPath and whether it is pinned.
    */
-  setFolder(input: { outputId: string; folderPath: string | null }): Promise<WorkspaceFileActionResult>;
+  setFolder(input: OutputSelection & { folderPath: string | null }): Promise<WorkspaceFileActionResult>;
   /** Rename a folder and its subfolders. Into an existing folder it merges them, so it has no undo. moved counts files. */
   renameFolder(input: { from: string; to: string }): Promise<WorkspaceFileActionResult>;
   /** Remove a folder; its files stay and move to the top level. There is no undo, so it always asks the person. */

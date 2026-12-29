@@ -4,6 +4,7 @@ import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
@@ -122,7 +123,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 		// Publishing waits for this write, whatever its outcome, but no later
 		// write waits for publishing: a slow feed cannot hold the queue.
 		const published = publishOutput(
-			outputId,
+			[outputId],
 			written.then(
 				() => {},
 				() => {},
@@ -131,6 +132,39 @@ export function createWorkspaceOutputProjection(host: Host) {
 		const value = await written;
 		await published;
 		return value;
+	}
+
+	async function commitOutputFolders(
+		scope: WorkspaceScope,
+		outputIds: string[],
+		write: (ids: string[]) => OsOutputRow[],
+	) {
+		const { rows, moving } = await writeOutputs(async () => {
+			const moving = new Set(outputIds.filter(outputMoving));
+			const ids = outputIds.filter((id) => !moving.has(id));
+			if (!ids.length) return { rows: [], moving: [...moving] };
+			// Commit rows and their projection retry markers together. Missing
+			// IDs must not reach the projector, which would retire their index.
+			await host.scheduleAlarm(Date.now() + host.keepaliveMs);
+			const rows = host.ctx.storage.transactionSync(() => {
+				const changed = write(ids);
+				if (changed.length) {
+					host.store.put("activity-scope", scope);
+					markOutputsPending(
+						scope,
+						changed.map((row) => row.id),
+					);
+				}
+				return changed;
+			});
+			return { rows, moving: [...moving] };
+		});
+		if (rows.length)
+			await publishOutput(
+				rows.map((row) => row.id),
+				Promise.resolve(),
+			);
+		return { rows, moving };
 	}
 
 	function outputMoving(outputId: string) {
@@ -143,12 +177,17 @@ export function createWorkspaceOutputProjection(host: Host) {
 	}
 
 	async function markOutputPending(scope: WorkspaceScope, outputId: string) {
-		host.store.delete(`output-history-before:${outputId}`);
-		host.store.put("pending-output-projections", {
-			...pendingOutputProjections(),
-			[outputId]: { scope, generation: crypto.randomUUID() },
-		});
+		markOutputsPending(scope, [outputId]);
 		await host.scheduleAlarm(Date.now() + host.keepaliveMs);
+	}
+
+	function markOutputsPending(scope: WorkspaceScope, outputIds: string[]) {
+		const pending = pendingOutputProjections();
+		for (const id of outputIds) {
+			host.store.delete(`output-history-before:${id}`);
+			pending[id] = { scope, generation: crypto.randomUUID() };
+		}
+		host.store.put("pending-output-projections", pending);
 	}
 
 	/**
@@ -157,7 +196,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 	 * slow file no longer rides along on every save of another.
 	 */
 	function publishOutput(
-		outputId: string,
+		outputIds: string[],
 		after: Promise<void>,
 	): Promise<void> {
 		// The caller's core-store scope closes soon after this returns, while a
@@ -168,7 +207,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 					host.env,
 					host.ctx,
 					async () => {
-						await serializePublish(() => flushOutputProjections([outputId]));
+						await serializePublish(() => flushOutputProjections(outputIds));
 						await host.flushActivity();
 					},
 					true,
@@ -197,7 +236,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 			host.store.delete(`output-history-through:${outputId}`);
 			await markOutputPending(scope, outputId);
 		});
-		await publishOutput(outputId, Promise.resolve());
+		await publishOutput([outputId], Promise.resolve());
 	}
 
 	/** Publish pending files, all of them or only `only`; failures stay pending. */
@@ -383,6 +422,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 		serializeOutput,
 		writeOutputs,
 		commitOutput,
+		commitOutputFolders,
 		markOutputPending,
 		refreshOutputProjection,
 		flushOutputProjections,

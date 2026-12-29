@@ -637,6 +637,7 @@
 		"./schemas/os-workspaces": "./src/schemas/os-workspaces.ts",
 		"./schemas/os-workspace-resources": "./src/schemas/os-workspace-resources.ts",
 		"./schemas/os-gadgets": "./src/schemas/os-gadgets.ts",
+		"./schemas/os-output-bulk": "./src/schemas/os-output-bulk.ts",
 		"./schemas/os-output-content": "./src/schemas/os-output-content.ts",
 		"./schemas/os-output-document": "./src/schemas/os-output-document.ts",
 		"./schemas/os-output-presentation": "./src/schemas/os-output-presentation.ts",
