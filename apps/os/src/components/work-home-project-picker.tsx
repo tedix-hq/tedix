@@ -26,7 +26,7 @@ function ProjectPickerSkeleton() {
 	);
 }
 
-function projectKey(name: string) {
+export function projectKey(name: string) {
 	return (
 		name
 			.trim()

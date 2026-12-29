@@ -113,6 +113,13 @@ export function createCommands(
 			run: () => start("workspace"),
 		},
 		{
+			id: "create-task",
+			title: "New task",
+			description: "Create · a task in Work",
+			icon: Plus,
+			run: () => start("task"),
+		},
+		{
 			id: "create-document",
 			title: "New doc",
 			description: "Create · a document",

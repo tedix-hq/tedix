@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
 import { CommandPalette } from "@/components/kumo/command-palette";
+import { NewTaskDialog } from "@/components/new-task-dialog";
 import { OsCommandPaletteContent } from "@/components/os-command-palette-content";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import {
@@ -187,6 +188,7 @@ export function OsCommandPalette({
 				}
 			/>
 		);
+	if (creating === "task") return <NewTaskDialog onClose={finishCreating} />;
 	if (creating)
 		return (
 			<CreateOutputAppDialog

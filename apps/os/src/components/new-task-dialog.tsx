@@ -1,0 +1,193 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
+import { projectKey } from "@/components/work-home-project-picker";
+import { OperationPicker } from "@/components/work-operations-shared";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+
+/**
+ * A person's own way to add a task. It is proposed like any other, and its
+ * page opens next, where an owner or admin accepts it.
+ */
+export function NewTaskDialog({
+	projectId: initialProjectId,
+	onClose,
+}: {
+	/** The project the Work page is filtered to. */
+	projectId?: string;
+	onClose: () => void;
+}) {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const [title, setTitle] = useState("");
+	const [description, setDescription] = useState("");
+	const [projectName, setProjectName] = useState("");
+	const [picked, setPicked] = useState(initialProjectId);
+	const [search, setSearch] = useState("");
+	const [pickedLabel, setPickedLabel] = useState<string>();
+	const listInput = { limit: 100, status: "active" as const };
+	const projects = useQuery(
+		osQuery.projects.list.queryOptions({ input: listInput }),
+	);
+	const found = useQuery({
+		...osQuery.projects.list.queryOptions({
+			input: { ...listInput, search: search.trim() },
+		}),
+		enabled: search.trim() !== "",
+	});
+	const listed = projects.data?.data ?? [];
+	const shown = search.trim() ? (found.data?.data ?? []) : listed;
+	const first = projects.isSuccess && listed.length === 0;
+	const projectId = picked ?? listed[0]?.id;
+	const ready =
+		title.trim() !== "" && (first ? projectName.trim() !== "" : !!projectId);
+	const create = useMutation({
+		mutationFn: async () => {
+			let target = projectId;
+			if (first) {
+				const name = projectName.trim();
+				target = (await osApi.projects.create({ name, key: projectKey(name) }))
+					.id;
+				// A second try after a failed task files it here.
+				setPicked(target);
+				await queryClient.invalidateQueries({
+					queryKey: osQueryKeys.projects(),
+				});
+			}
+			return osApi.workItems.create({
+				title: title.trim(),
+				...(description.trim() ? { description: description.trim() } : {}),
+				projectId: target,
+			});
+		},
+		onSuccess: (item) => {
+			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
+			onClose();
+			void navigate({ href: `/work/items/${item.id}` });
+		},
+	});
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !create.isPending) onClose();
+			}}
+		>
+			<DialogContent showCloseButton={!create.isPending}>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (ready && !create.isPending) create.mutate();
+					}}
+				>
+					<DialogHeader>
+						<DialogTitle>New task</DialogTitle>
+						<DialogDescription>
+							It starts as proposed. Work on it begins once an owner or admin
+							accepts it.
+						</DialogDescription>
+					</DialogHeader>
+					<Input
+						autoFocus
+						label="What needs doing?"
+						maxLength={500}
+						onChange={(event) => setTitle(event.target.value)}
+						value={title}
+					/>
+					<Textarea
+						label="Details (optional)"
+						maxLength={10_000}
+						onChange={(event) => setDescription(event.target.value)}
+						placeholder="What the result should look like, and anything to know first."
+						value={description}
+					/>
+					{projects.isPending ? (
+						<Skeleton
+							aria-label="Loading projects"
+							className="h-9"
+							role="status"
+						/>
+					) : projects.isError ? (
+						<LoadError
+							error={projects.error}
+							onRetry={() => void projects.refetch()}
+							retrying={projects.isFetching}
+							title="Projects could not be loaded"
+						/>
+					) : first ? (
+						<Input
+							description="A project keeps related tasks together. This is your first one."
+							label="Project name"
+							maxLength={200}
+							onChange={(event) => setProjectName(event.target.value)}
+							value={projectName}
+						/>
+					) : (
+						<div className="grid gap-2">
+							<Text as="span" role="body" weight="medium">
+								Project
+							</Text>
+							<OperationPicker
+								label="Project"
+								onSearch={
+									projects.data?.pagination.hasMore ? setSearch : undefined
+								}
+								onSelect={(id) => {
+									setPicked(id);
+									setPickedLabel(shown.find((row) => row.id === id)?.name);
+								}}
+								options={shown.map(({ id, name }) => ({
+									value: id,
+									label: name,
+								}))}
+								selectedLabel={
+									pickedLabel ??
+									listed.find((project) => project.id === projectId)?.name
+								}
+								value={projectId ?? ""}
+							/>
+						</div>
+					)}
+					{create.isError ? (
+						<Text role="label" tone="error">
+							{errorMessage(
+								create.error,
+								"The task could not be created. Try again.",
+							)}
+						</Text>
+					) : null}
+					<DialogFooter>
+						<Button
+							disabled={create.isPending}
+							onClick={onClose}
+							type="button"
+							variant="outline"
+						>
+							Cancel
+						</Button>
+						<Button disabled={!ready} loading={create.isPending} type="submit">
+							Create task
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}

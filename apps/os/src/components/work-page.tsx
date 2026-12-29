@@ -1,3 +1,4 @@
+import { Plus } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
@@ -62,6 +63,9 @@ const WorkCasesPage = lazy(() =>
 
 const WorkInsights = lazy(() =>
 	import("./work-insights").then((m) => ({ default: m.WorkInsights })),
+);
+const NewTaskDialog = lazy(() =>
+	import("./new-task-dialog").then((m) => ({ default: m.NewTaskDialog })),
 );
 const PHONE = "(max-width: 639px)";
 const TAB_LABELS: Record<WorkTab, string> = {
@@ -156,6 +160,7 @@ function OpenedApproval({ search, navigate }: WorkPageProps) {
 
 function WorkLists({ search, navigate }: WorkPageProps) {
 	useOsLocale();
+	const [newTask, setNewTask] = useState(false);
 	const needsYou = useNeedsYouList(search);
 	const tab = search.tab ?? "overview";
 	const progress = useInProgress({ ...search, tab });
@@ -260,18 +265,38 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 			title="Work"
 			description={
 				showFirstTask
-					? "Ask Tedix to plan a task in chat. Track progress and review requests here."
+					? "Create a task here, or ask Tedix to plan one in chat. Track progress and review requests here."
 					: undefined
 			}
 			actions={
-				showFirstTask ? (
-					<Button render={<OsRouterLink to="/chat" search={{}} />}>
-						Open chat
+				<>
+					{showFirstTask ? (
+						<Button
+							render={<OsRouterLink to="/chat" search={{}} />}
+							variant="outline"
+						>
+							Open chat
+						</Button>
+					) : null}
+					<Button
+						icon={<Plus aria-hidden size={14} />}
+						onClick={() => setNewTask(true)}
+						variant={showFirstTask ? "default" : "outline"}
+					>
+						New task
 					</Button>
-				) : undefined
+				</>
 			}
 			tabs={segments}
 		>
+			{newTask ? (
+				<Suspense fallback={null}>
+					<NewTaskDialog
+						onClose={() => setNewTask(false)}
+						projectId={search.project}
+					/>
+				</Suspense>
+			) : null}
 			{compactInbox ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="peer w-full">

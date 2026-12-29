@@ -11,6 +11,7 @@ export const PALETTE_RECENT_LIMIT = 5;
 
 export type PaletteCreateKind =
 	| "workspace"
+	| "task"
 	| "document"
 	| "sheet"
 	| "presentation";

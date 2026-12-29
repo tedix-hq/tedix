@@ -30,6 +30,12 @@ For example, an agent reviewing your billing emails suggests "Review the
 dunning recovery email copy". It appears in triage, and nobody starts it
 until an owner or admin accepts it.
 
+To add a task yourself, open **Work** and choose **New task**, or search for
+“New task” with **Cmd+K** (**Ctrl+K** on Windows and Linux). Say what needs doing
+and choose its project. If your organization has no project yet, name the first
+one there. The new task opens and is proposed like the others: an owner or
+admin accepts it on its page or in triage. You can also ask for a task in chat.
+
 ## Open the view
 
 1. In Tedix OS, open **Work** and then **Needs you**.
