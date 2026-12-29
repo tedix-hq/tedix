@@ -132,6 +132,28 @@ A tedi can never use a passkey, a security key or a saved password. While a tedi
 uses a tab, every passkey request from the page is refused and AutoFill is off.
 Take control to sign in yourself.
 
+### Bring sign-ins from another browser
+
+To open sites already signed in, bring their sign-ins over from Chrome, Safari,
+Firefox or another browser on your Mac:
+
+1. In the Tedix Desktop app, open **Settings → This Mac** and choose **Bring
+   sign-ins…**.
+2. Choose the browser, then **Show sites**.
+3. Tick the sites you want, then choose **Bring sites**. Banks, mail and password
+   managers are listed separately.
+4. Open a site in a tab that is not **Private**. Reload a tab that is already
+   open.
+
+Tedix copies the sites' cookies, never saved passwords, and they stay on this
+Mac. Signing out of a site in Tedix can sign you out in the other browser too.
+To undo it, open the same window and choose **Remove imported sign-ins**.
+
+- **Chrome and similar browsers:** macOS asks for your login password so Tedix
+  can read that browser's key in your Keychain. Choose **Allow**.
+- **Safari:** macOS asks you to turn on **Full Disk Access** for Tedix. It lets
+  Tedix read your files, so you can turn it off afterwards.
+
 ## Let a site use your camera, microphone, location or clipboard
 
 When a site in a tab of the Tedix Desktop app wants your camera, microphone or

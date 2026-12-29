@@ -222,7 +222,7 @@ provider, Tedix uses the Mac app when its coding tool is ready.
 To stop an agent taking tasks, switch it off in **Settings → Agents**. Which
 agent takes which kind of task, the rules file and the project folder are
 under **Advanced**. Tasks run only while Tedix is open, so turning on an agent
-also turns on **Open at Login** in **Settings → This Mac**. Switching off the last agent turns it off again.
+also turns on **Open at login** in **Settings → General**. Switching off the last agent turns it off again.
 To see this Mac's agents and what they are doing, open
 [Computers and shared limits](./computers.md).
 
