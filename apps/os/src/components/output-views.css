@@ -494,12 +494,52 @@
 	.presentation-print-slide + .presentation-print-slide {
 		break-before: page;
 	}
-	.document-print:not([hidden] *, [inert] *, .hidden *) {
+	:is(.document-print, .sheet-print):not([hidden] *, [inert] *, .hidden *) {
 		display: block;
 		color-scheme: light;
 		color: #171717;
+	}
+	.document-print {
 		--tedix-document-paper: #fff;
 		--tedix-document-ink: #171717;
+	}
+	.sheet-print {
+		--text-tedix-body: 10pt;
+		--text-tedix-body--line-height: normal;
+		font:
+			10pt system-ui,
+			sans-serif;
+	}
+	.sheet-print h1 {
+		margin: 0 0 0.75em;
+		font-size: 14pt;
+		break-after: avoid-page;
+	}
+	.sheet-print table {
+		width: 100%;
+		min-width: 0;
+		table-layout: fixed;
+		border-collapse: collapse;
+	}
+	.sheet-print-table {
+		/* Scroll containers clip the table instead of spanning printed pages. */
+		overflow: visible;
+		mask-image: none;
+	}
+	.sheet-print-table + .sheet-print-table {
+		break-before: page;
+	}
+	.sheet-print :is(th, td) {
+		height: auto;
+		border: 1px solid #bbb;
+		color: inherit;
+		padding: 0.2em 0.35em;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		vertical-align: top;
+	}
+	.sheet-print tr > :first-child {
+		width: 4em;
 	}
 	.document-print[data-typeface="serif"] {
 		font-family: Georgia, serif;

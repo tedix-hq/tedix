@@ -328,6 +328,34 @@ export async function mountSheetClient(
 			return workbook;
 		},
 	});
+	let printQueued = false;
+	function syncPrint() {
+		// Browser print runs in the host document, outside the virtualized grid.
+		// Send one snapshot per edit, never on scroll.
+		if (printQueued) return;
+		printQueued = true;
+		queueMicrotask(() => {
+			printQueued = false;
+			if (state.destroyed) return;
+			const workbook = state.available ? state.draft?.workbook : undefined;
+			const active = workbook ? sheet() : undefined;
+			void bridge
+				.call(
+					"sheet.printContent",
+					active && state.loaded
+						? {
+								outputId: state.loaded.output.id,
+								name: active.name,
+								columns: active.columns,
+								rows: active.rows,
+								locale: workbook?.locale,
+								currency: workbook?.currency,
+							}
+						: null,
+				)
+				.catch(() => undefined);
+		});
+	}
 	/** Redraw after the sheet itself changed. Scroll and selection stay put. */
 	function syncGrid() {
 		if (!state.draft) return;
@@ -346,6 +374,7 @@ export async function mountSheetClient(
 		historyButtons();
 		controls();
 		renderCharts();
+		syncPrint();
 	}
 	// Read callbacks between modules when invoked, after all five are initialized.
 	const context = {
@@ -434,8 +463,14 @@ export async function mountSheetClient(
 		toolControls,
 		pad,
 		touched,
-		resetGrid,
-		paintWindow,
+		resetGrid: () => {
+			resetGrid();
+			syncPrint();
+		},
+		paintWindow: () => {
+			paintWindow();
+			syncPrint();
+		},
 		markTabs,
 		renderCharts,
 		syncGrid,

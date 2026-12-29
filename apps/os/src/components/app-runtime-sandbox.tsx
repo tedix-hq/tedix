@@ -25,6 +25,7 @@ import {
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
 import { PresentationPrint } from "@/components/presentation-print";
+import { SheetPrint, sheetPrintContent } from "@/components/sheet-print";
 import { AppRuntimeExportActions } from "@/components/app-runtime-export-actions";
 import {
 	docFileLayout,
@@ -153,6 +154,8 @@ export function AppRuntimeSandbox({
 		outputId: string;
 		deck: z.infer<typeof OsPresentationDeckSchema>;
 	}>();
+	const [sheetPrint, setSheetPrint] =
+		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
 	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
 	const finishFilePick = (resourceId: string | null) => {
@@ -164,6 +167,7 @@ export function AppRuntimeSandbox({
 		setFileLayout(undefined);
 		setPrintContent(undefined);
 		setPrintDeck(undefined);
+		setSheetPrint(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		return () => {
@@ -398,6 +402,24 @@ export function AppRuntimeSandbox({
 					}
 					return { ok: true, value: null };
 				}
+				if (method === "sheet.printContent") {
+					if (
+						!officeEditor ||
+						boundContent?.kind !== "sheet" ||
+						!legacyResource ||
+						sourceDenied
+					)
+						return { ok: false, error: "not_permitted" };
+					const parsed = sheetPrintContent.nullable().safeParse(args);
+					if (
+						!parsed.success ||
+						(parsed.data &&
+							parsed.data.outputId !== legacyResource.providerResourceId)
+					)
+						return { ok: false, error: "bad_arguments" };
+					setSheetPrint(parsed.data ?? undefined);
+					return { ok: true, value: null };
+				}
 				if (method === "doc.printContent") {
 					if (
 						!portableDoc ||
@@ -510,6 +532,13 @@ export function AppRuntimeSandbox({
 				printDeck &&
 				printDeck.outputId === legacyResource?.providerResourceId && (
 					<PresentationPrint workspaceId={workspaceId} {...printDeck} />
+				)}
+			{!sourceDenied &&
+				officeEditor &&
+				boundContent?.kind === "sheet" &&
+				sheetPrint &&
+				sheetPrint.outputId === legacyResource?.providerResourceId && (
+					<SheetPrint content={sheetPrint} />
 				)}
 			{portableDoc &&
 				printContent &&

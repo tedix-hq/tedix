@@ -191,6 +191,56 @@ it("opens a sheet whose binding is outside the workspace resource list", () => {
 	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
 });
 
+it("prints the active Sheet's full snapshot only for its bound output", async () => {
+	const view = setup("readSheet");
+	await settle(() =>
+		view.client.setQueryData<unknown>(view.outputKey, {
+			...view.detail,
+			currentRevision: {
+				...view.detail.currentRevision,
+				content: canonicalizeOutputContent({
+					kind: "sheet",
+					columns: ["A", "B"],
+					rows: [],
+				}),
+			},
+		}),
+	);
+	const snapshot = {
+		name: "Invoices",
+		columns: [
+			{ id: "column-1", label: "A" },
+			{ id: "column-2", label: "B" },
+		],
+		rows: Array.from({ length: 28 }, (_, index) =>
+			index === 27
+				? [null, { input: "Last invoice", value: "Last invoice" }]
+				: [],
+		),
+	};
+	await act(async () => {
+		expect(
+			await lifecycle.onCall!("sheet.printContent", {
+				...snapshot,
+				outputId: OTHER_WORKSPACE,
+			}),
+		).toEqual({ ok: false, error: "bad_arguments" });
+		expect(
+			await lifecycle.onCall!("sheet.printContent", {
+				...snapshot,
+				outputId: view.detail.output.id,
+			}),
+		).toEqual({ ok: true, value: null });
+	});
+	expect(view.host.querySelector(".sheet-print")).toBeNull();
+	act(() => window.dispatchEvent(new Event("beforeprint")));
+	expect(
+		view.host.querySelector(".sheet-print tbody tr:last-child")?.textContent,
+	).toBe("28Last invoice");
+	act(() => window.dispatchEvent(new Event("afterprint")));
+	expect(view.host.querySelector(".sheet-print")).toBeNull();
+});
+
 it("uses the open Doc's live text for print and removes it when the bound source is denied", async () => {
 	const view = setup("readDocument", false, "document-v3");
 	await act(async () => {
