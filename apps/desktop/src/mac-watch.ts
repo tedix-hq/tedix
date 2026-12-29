@@ -1,0 +1,245 @@
+/**
+ * "Tell me when the export is done." Watches the shared picture until
+ * something is there. The picture is compared on this Mac; the model only gets
+ * it after a real change. That a changed picture starts the next look is the
+ * idea of MiniSkydive's screen watch (Apache-2.0); the code is our own.
+ */
+import { changedPoints, type Glance } from "./mac-picture";
+
+export interface WatchRequest {
+	/** What the person waits for, in their words: "the export is done". */
+	until: string;
+	/** Say it, end Control Mac, or carry out this next task. */
+	then: "tell" | "stop" | { task: string };
+}
+
+const WHEN = "(?:when|once|as soon as)";
+const WENN = "(?:wenn|sobald)";
+const TELL = [
+	`(?:tell me|let me know|notify me|alert me|warn me|give me a shout|say something) ${WHEN} (?<until>.+)`,
+	`(?:sag(?:e)? mir(?: bescheid)?|sag(?:e)? bescheid|gib mir bescheid|gib bescheid|melde dich|informiere mich|warne mich),? ${WENN} (?<until>.+)`,
+];
+const STOP = [
+	`(?:stop|finish|end)(?: (?:sharing|watching|control mac|the session))? ${WHEN} (?<until>.+)`,
+	`(?:stopp?|hör auf|höre auf|beende(?: das)?),? ${WENN} (?<until>.+)`,
+];
+const NEXT = [
+	`wait until (?<until>.+?)(?:, and then|, then| and then|,) (?<task>.+)`,
+	`${WHEN} (?<until>.+?)(?:, then| then|,) (?<task>.+)`,
+	`warte,? bis (?<until>.+?)(?:, und dann|, dann| und dann|,) (?<task>.+)`,
+	`${WENN} (?<until>.+?)(?:, dann| dann|,) (?<task>.+)`,
+];
+/** "Tell me when the meeting is" asks for a time and waits for nothing. */
+const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
+const ONLY_TELL =
+	/^(?:tell me|let me know|notify me|sag(?:e)? (?:mir )?bescheid|sag(?:e)? es mir|gib (?:mir )?bescheid|melde dich)$/i;
+const ONLY_STOP = /^(?:stop|stopp?|hör auf|höre auf)$/i;
+
+const whole = (patterns: string[]) =>
+	patterns.map((pattern) => new RegExp(`^${pattern}$`, "i"));
+const [tells, stops, nexts] = [TELL, STOP, NEXT].map(whole) as RegExp[][];
+
+/** The wait that this whole sentence asks for, or nothing. */
+export function watchRequest(text: string): WatchRequest | undefined {
+	const said = text
+		.normalize("NFC")
+		.replace(/\s+/g, " ")
+		.trim()
+		.replace(/[.!…]+$/u, "")
+		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /i, "")
+		.replace(/^(?:please|bitte),? /i, "")
+		.replace(/,? (?:please|bitte)$/i, "");
+	const find = (patterns: RegExp[]) => {
+		for (const pattern of patterns) {
+			const found = pattern.exec(said)?.groups;
+			if (found?.until && !ASKS_FOR_A_TIME.test(found.until)) return found;
+		}
+		return undefined;
+	};
+	const tell = find(tells!);
+	if (tell) return { until: tell.until!, then: "tell" };
+	const stop = find(stops!);
+	if (stop) return { until: stop.until!, then: "stop" };
+	const next = find(nexts!);
+	if (!next) return undefined;
+	const task = next.task!;
+	return {
+		until: next.until!,
+		then: ONLY_TELL.test(task)
+			? "tell"
+			: ONLY_STOP.test(task)
+				? "stop"
+				: { task },
+	};
+}
+
+/**
+ * The task for the screen planner. It answers "done: …", "wait: …" or
+ * "blocked: …"; an action in its answer is never carried out.
+ */
+export const watchQuestion = (until: string) =>
+	`Only look at this picture. Do not act. The person waits for this: ${JSON.stringify(until)}. ` +
+	"Return done with one short sentence about what you see if the picture clearly shows that it has happened. " +
+	"Return wait if it has not happened yet or you are not sure. " +
+	"Return blocked with the reason only if no picture of this screen could ever show it.";
+
+export type WatchEnd =
+	/** It happened. `text` says what the picture shows. */
+	| { type: "seen"; text: string }
+	/** This cannot be seen on the screen, so nothing is being watched. */
+	| { type: "cannot"; text: string }
+	| { type: "time" }
+	| { type: "failed" }
+	| { type: "stopped" };
+
+/** What to tell the person at the end. */
+export function watchResult(end: WatchEnd, until: string): string {
+	switch (end.type) {
+		case "seen":
+			return end.text || `Done: ${until}.`;
+		case "cannot":
+			return end.text || "I can't see that on the shared screen.";
+		case "time":
+			return `I stopped watching. I did not see this yet: ${until}.`;
+		case "failed":
+			return "I stopped watching because I could not check the screen. Try again.";
+		case "stopped":
+			return "Stopped watching.";
+	}
+}
+
+export interface WatchInput<Picture> {
+	until: string;
+	/** A small copy of the shared picture; nothing while it is not visible. */
+	glance: () => Glance | undefined;
+	/** The picture for the model. Taken together with the small copy. */
+	picture: () => Picture;
+	/** Asks the screen planner `watchQuestion(until)` and gives its message. */
+	look: (
+		question: string,
+		picture: Picture,
+		signal: AbortSignal,
+	) => Promise<string | undefined>;
+	/** The line to show, next to a Stop button, for as long as it watches. */
+	show: (line: string) => void;
+	minutes?: number;
+	signal?: AbortSignal;
+	/** Replaced by tests. */
+	now?: () => number;
+	wait?: (ms: number) => Promise<void>;
+}
+
+const LONGEST_MINUTES = 30;
+const EVERY_MS = 1_000;
+/** A page that keeps moving is looked at anyway after this. */
+const SETTLES_WITHIN_MS = 4_000;
+/** One changed digit of a small number is two points. */
+const NEWS_POINTS = 2;
+/** A dialog or a new page, not only a number that counts up. */
+const LARGE = 0.005;
+/** Questions saved up while nothing changes. */
+const SAVED = 6;
+/** A new one every so often: at most 66 in half an hour. */
+const NEXT_QUESTION_MS = 30_000;
+/** Small changes leave these for a large one. */
+const FOR_LARGE = 3;
+const REMEMBERED = 12;
+
+export function macWatch<Picture>(input: WatchInput<Picture>) {
+	const now = input.now ?? (() => performance.now());
+	const pause =
+		input.wait ?? ((ms: number) => new Promise((go) => setTimeout(go, ms)));
+	const controller = new AbortController();
+	const signal = input.signal
+		? AbortSignal.any([controller.signal, input.signal])
+		: controller.signal;
+	const stopped = new Promise<void>((go) => {
+		if (signal.aborted) go();
+		signal.addEventListener("abort", () => go(), { once: true });
+	});
+	const minutes = Math.min(input.minutes ?? LONGEST_MINUTES, LONGEST_MINUTES);
+
+	async function run(): Promise<WatchEnd> {
+		const started = now();
+		const deadline = started + minutes * 60_000;
+		/** Pictures the model already answered "not yet" to. */
+		const answered: Glance[] = [];
+		let questions = SAVED;
+		let counted = started;
+		let before: Glance | undefined;
+		let changedAt: number | undefined;
+		let failures = 0;
+		let line = "";
+		const show = (visible: boolean) => {
+			const left = Math.max(1, Math.ceil((deadline - now()) / 60_000));
+			const next = visible
+				? `Watching for: ${input.until} · ${left} min left`
+				: "Waiting to see the shared window again";
+			if (next !== line) input.show((line = next));
+		};
+
+		while (!signal.aborted) {
+			const at = now();
+			if (at >= deadline) return { type: "time" };
+			questions = Math.min(
+				SAVED,
+				questions + (at - counted) / NEXT_QUESTION_MS,
+			);
+			counted = at;
+
+			const seen = input.glance();
+			show(Boolean(seen));
+			// Something that only blinks goes back to a picture that is known.
+			const change = seen
+				? Math.min(
+						Infinity,
+						...answered.map((known) => changedPoints(known, seen)),
+					)
+				: 0;
+			if (!seen || change < NEWS_POINTS) changedAt = undefined;
+			else {
+				changedAt ??= at;
+				const calm = before && changedPoints(before, seen) < NEWS_POINTS;
+				const large = change >= seen.light.length * LARGE;
+				if (
+					!answered.length ||
+					((calm || at - changedAt >= SETTLES_WITHIN_MS) &&
+						questions >= (large ? 1 : FOR_LARGE + 1))
+				) {
+					questions--;
+					const said = await Promise.race([
+						input
+							.look(watchQuestion(input.until), input.picture(), signal)
+							.catch(() => undefined),
+						stopped,
+					]);
+					if (signal.aborted) break;
+					if (said === undefined) {
+						if (++failures === 3) return { type: "failed" };
+						await Promise.race([pause(failures * 5_000), stopped]);
+						continue;
+					}
+					failures = 0;
+					const [, answer, text = ""] =
+						/^(done|blocked):\s*(.*)$/s.exec(said) ?? [];
+					if (answer === "done") return { type: "seen", text };
+					// Later pictures can be unclear without ending the wait.
+					if (answer === "blocked" && !answered.length)
+						return { type: "cannot", text };
+					answered.push(seen);
+					if (answered.length > REMEMBERED) answered.shift();
+					changedAt = undefined;
+				}
+			}
+			before = seen;
+			await Promise.race([pause(EVERY_MS), stopped]);
+		}
+		return { type: "stopped" };
+	}
+
+	return {
+		/** Settles once, whatever ended it. */
+		ended: run(),
+		stop: () => controller.abort(),
+	};
+}

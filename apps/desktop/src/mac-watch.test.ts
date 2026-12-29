@@ -1,0 +1,168 @@
+import { expect, test } from "bun:test";
+import { type Glance, macGuard } from "./mac-picture";
+import { macWatch, watchRequest, watchResult } from "./mac-watch";
+
+const size = { width: 100, height: 50 };
+/** A grey picture with a white part. */
+function picture(from = 0, count = 0): Glance {
+	const light = new Uint8Array(size.width * size.height).fill(100);
+	light.fill(255, from, from + count);
+	return { ...size, light };
+}
+const blank = picture();
+const dialog = picture(1000, 600);
+
+/** Runs a watch on a clock that jumps. `at` gives the picture of a second. */
+async function watch(
+	at: (second: number) => Glance | undefined,
+	answer: (second: number) => string | undefined,
+	stopAt = Infinity,
+) {
+	let time = 0;
+	const looks: number[] = [];
+	const lines: string[] = [];
+	const second = () => Math.round(time / 1000);
+	const watching = macWatch({
+		until: "the export is done",
+		glance: () => at(second()),
+		picture: () => "frame",
+		look: async () => {
+			looks.push(second());
+			const said = answer(second());
+			if (said === undefined) throw Error("offline");
+			return said;
+		},
+		show: (line) => lines.push(line),
+		now: () => time,
+		wait: async (ms) => {
+			time += ms;
+			if (second() >= stopAt) watching.stop();
+		},
+	});
+	const end = await watching.ended;
+	return { end, looks, lines, second: second() };
+}
+
+test("asks once, then only after the picture changed", async () => {
+	const { end, looks } = await watch(
+		(second) => (second < 600 ? blank : dialog),
+		(second) => (second < 600 ? "wait: 40 %" : "done: The export is finished."),
+	);
+	expect(end).toEqual({ type: "seen", text: "The export is finished." });
+	expect(looks).toEqual([0, 601]);
+});
+
+test("something that blinks or never rests does not use up questions", async () => {
+	const blinking = await watch(
+		(second) => (second % 2 ? blank : picture(20, 6)),
+		() => "wait: still running",
+	);
+	expect(blinking.end.type).toBe("time");
+	expect(blinking.looks.length).toBe(1);
+	const video = await watch(
+		(second) => picture(second * 2, 900),
+		() => "wait: still running",
+	);
+	expect(video.end.type).toBe("time");
+	expect(video.looks.length).toBeLessThanOrEqual(66);
+	// Small changes all the time still leave a question for the dialog.
+	const counting = await watch(
+		(second) => (second < 300 ? picture(second * 7, 6) : dialog),
+		(second) => (second < 300 ? "wait: counting" : "done: Finished."),
+	);
+	expect(counting.second).toBeLessThanOrEqual(302);
+});
+
+test("waits for a hidden window and can be stopped at any time", async () => {
+	const hidden = await watch(
+		(second) => (second < 100 ? undefined : dialog),
+		() => "wait: no",
+		200,
+	);
+	expect(hidden.looks).toEqual([100]);
+	expect(hidden.lines[0]).toBe("Waiting to see the shared window again");
+	expect(hidden.lines[1]).toStartWith("Watching for: the export is done");
+	expect(hidden.end).toEqual({ type: "stopped" });
+	expect(hidden.second).toBeLessThanOrEqual(201);
+});
+
+test("ends plainly when the screen cannot show it or cannot be checked", async () => {
+	const never = await watch(
+		() => blank,
+		() => "blocked: Nobody can see that here.",
+	);
+	expect(watchResult(never.end, "x")).toBe("Nobody can see that here.");
+	const offline = await watch(
+		() => blank,
+		() => undefined,
+	);
+	expect(offline.end.type).toBe("failed");
+	expect(offline.looks.length).toBe(3);
+	// An action in the answer is not carried out and ends nothing.
+	const action = await watch(
+		() => blank,
+		() => "",
+		10,
+	);
+	expect(action.end.type).toBe("stopped");
+});
+
+test("understands who waits for what", () => {
+	const until = (text: string) => watchRequest(text);
+	expect(until("Tell me when the export is done.")).toEqual({
+		until: "the export is done",
+		then: "tell",
+	});
+	expect(until("Stop when the page has loaded")).toEqual({
+		until: "the page has loaded",
+		then: "stop",
+	});
+	expect(until("When the download has finished, open it")).toEqual({
+		until: "the download has finished",
+		then: { task: "open it" },
+	});
+	expect(until("When the build is green, tell me")?.then).toBe("tell");
+	expect(until("Sag mir Bescheid, wenn der Export fertig ist.")).toEqual({
+		until: "der Export fertig ist",
+		then: "tell",
+	});
+	expect(
+		until("Warte, bis die Seite geladen ist, dann scrolle nach unten"),
+	).toEqual({
+		until: "die Seite geladen ist",
+		then: { task: "scrolle nach unten" },
+	});
+	for (const other of [
+		"Tell me when the meeting is",
+		"Tell me what this says",
+		"Stop",
+		"Open the export folder",
+		"Scroll down",
+	])
+		expect(until(other)).toBeUndefined();
+});
+
+test("drops a click when its place changed, and asks when it keeps changing", () => {
+	/** Upright strokes, like letters. */
+	const strokes = (every: number, bright = 0): Glance => ({
+		...size,
+		light: new Uint8Array(size.width * size.height).map(
+			(_, i) => ((i % size.width) % every === 0 ? 40 : 160) + bright,
+		),
+	});
+	const guard = macGuard(
+		(canvas, { x }) => (canvas as never as Record<string, Glance>)[x]!,
+	);
+	const check = (at500: Glance, at900 = blank, places = [{ x: 500, y: 500 }]) =>
+		guard.check(
+			{ 500: strokes(5), 900: blank } as never,
+			{ 500: at500, 900: at900 } as never,
+			places,
+		);
+	expect(check(strokes(5), dialog)).toBe("same");
+	expect(check(strokes(5, 60))).toBe("same");
+	expect(check(strokes(7))).toBe("changed");
+	expect(check(blank)).toBe("moving");
+	expect(check(blank, blank, [])).toBe("same");
+	expect(check(blank)).toBe("changed");
+});
