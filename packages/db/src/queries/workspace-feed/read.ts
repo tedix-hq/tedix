@@ -248,7 +248,7 @@ function libraryCreatorName(
 						? sql`coalesce(
 							${safeName(organizationMembers.name)},
 							${safeName(users.name)},
-							'Member ' || left(md5(${organizationMembers.id}), 8)
+							'Teammate'
 						)`.as("member_label")
 						: organizationMembers.name,
 			})

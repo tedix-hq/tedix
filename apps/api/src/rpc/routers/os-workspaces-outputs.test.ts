@@ -1323,23 +1323,20 @@ describe("outputs", () => {
 				{
 					kind: "user",
 					id: sheet.createdById,
-					name: expect.stringMatching(/^Member [a-f0-9]{8}$/),
+					name: "Teammate",
 				},
 			]),
 		);
 		await c.env.engine.exec("UPDATE users SET name = NULL WHERE id = 'user-1'");
 		const unnamedLibrary = await c.org1.outputs.library(options);
 		expect(unnamedLibrary.makers).toHaveLength(2);
-		expect(new Set(unnamedLibrary.makers?.map(({ name }) => name)).size).toBe(
-			2,
-		);
 		for (const client of [c.org1, member]) {
 			const library = await client.outputs.library(options);
 			expect(library.makers).toEqual(unnamedLibrary.makers);
 			expect(library.items).toHaveLength(2);
 			expect(JSON.stringify(library)).not.toContain("private@example.test");
 			for (const { kind, id, name } of library.makers ?? []) {
-				expect(name).toMatch(/^Member [a-f0-9]{8}$/);
+				expect(name).toBe("Teammate");
 				const filtered = await client.outputs.library({
 					workspaceId: workspace.id,
 					maker: { kind, id },

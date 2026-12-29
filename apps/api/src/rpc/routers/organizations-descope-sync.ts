@@ -101,7 +101,7 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 				subject: descopeUserId,
 			},
 			email,
-			name: name ?? email.split("@")[0],
+			name,
 		});
 
 		// Find or create member
@@ -113,7 +113,7 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 					organizationId: org.id,
 					userId: canonicalUser.id,
 					email,
-					name,
+					name: canonicalUser.name,
 				})
 			)[0];
 
@@ -123,7 +123,7 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 				organizationId: org.id,
 				userId: canonicalUser.id,
 				email,
-				name: name ?? email.split("@")[0],
+				name: canonicalUser.name,
 				role: role as "owner" | "admin" | "member" | "viewer",
 				status: "active",
 				invitedAt: new Date().toISOString(),
@@ -131,7 +131,7 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 			});
 		} else {
 			// Sync member info: propagate name/email changes and reactivate if needed
-			const memberName = name ?? email.split("@")[0];
+			const memberName = canonicalUser.name;
 			const updates: Record<string, string> = {};
 			if (memberName && memberName !== member.name) updates.name = memberName;
 			if (email && email !== member.email) updates.email = email;

@@ -3,7 +3,8 @@
  * Canonical users plus provider profile-cache updates.
  */
 
-import { and, eq, sql } from "drizzle-orm";
+import { nameFromEmail } from "@tedix/api-contract/utils/person-name";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { users } from "../schema-pg/tables/organizations";
 import type { ExternalIdentity } from "./principal-identities";
@@ -18,6 +19,25 @@ import {
 
 type User = typeof users.$inferSelect;
 type NewUser = typeof users.$inferInsert;
+
+/** A name someone gave, unless it is only their address again. */
+const givenName = (name: string | null | undefined) =>
+	name && !name.includes("@") ? name.trim() || null : null;
+
+/**
+ * The name a membership starts with: the person's own profile, then the one
+ * given, then one made from their address.
+ */
+export function memberName(person: {
+	userId?: string | null;
+	name?: string | null;
+	email: string;
+}): SQL<string | null> {
+	const profile = sql`(SELECT nullif(btrim(${users.name}), '') FROM ${users} WHERE ${users.id} = ${person.userId ?? null})`;
+	return sql<
+		string | null
+	>`coalesce(${profile}, ${givenName(person.name) ?? nameFromEmail(person.email)})`;
+}
 
 export async function getUserById(
 	db: DbClient,
@@ -146,12 +166,19 @@ export async function upsertUserForExternalIdentity(
 	});
 	const userId = mapping?.principalId ?? crypto.randomUUID();
 	const existing = mapping ? await getUserById(db, userId) : undefined;
+	// Everyone has a name from the start, so no screen has to make one up. It gives
+	// way to the provider's name until the person has saved their profile.
+	const standIn = nameFromEmail(input.email);
+	const ownName =
+		existing?.name === standIn && existing?.profileRevision === 1
+			? null
+			: existing?.name;
 	// Provider claims bootstrap missing fields only. Once a user has a display name
 	// or avatar, later JWT/webhook sync must not overwrite that canonical value.
 	const user = await upsertUser(db, {
 		id: userId,
 		email: input.email,
-		name: existing?.name ?? input.name,
+		name: ownName?.trim() || givenName(input.name) || standIn,
 		avatarUrl: existing?.avatarUrl ?? input.avatarUrl,
 		metadata: input.metadata,
 		lastLoginAt: input.lastLoginAt,

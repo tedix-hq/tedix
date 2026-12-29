@@ -3,6 +3,7 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { principalIdentities, users } from "../schema-pg/tables/organizations";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
+import { addMember } from "./organization-members";
 import {
 	getUserById,
 	upsertUser,
@@ -52,6 +53,39 @@ describe("canonical user profiles", () => {
 			name: "Managed Name",
 			avatarUrl: "https://images.example.test/managed",
 		});
+	});
+
+	it("names a person from their address until they or their provider give a name", async () => {
+		const { db } = await fixture();
+		const email = "jane.van-doe+work@example.com";
+		const signIn = (name?: string) =>
+			upsertUserForExternalIdentity(db, { identity, email, name });
+		const { id, name } = await signIn(email);
+		expect(name).toBe("Jane Van Doe");
+
+		await db
+			.insert(organizations)
+			.values({ id: "org-1", name: "Test Org", slug: "test-org" });
+		const member = await addMember(db, {
+			organizationId: "org-1",
+			userId: id,
+			email,
+			name: null,
+			role: "member",
+			status: "active",
+		});
+		expect(member.name).toBe("Jane Van Doe");
+
+		expect((await signIn("Jane Doe")).name).toBe("Jane Doe");
+		await updateUserProfile(db, {
+			userId: id,
+			name: "Jane Van Doe",
+			expectedRevision: 1,
+		});
+		expect((await signIn("Jane Doe")).name).toBe("Jane Van Doe");
+		expect(await db.select().from(organizationMembers)).toMatchObject([
+			{ name: "Jane Van Doe" },
+		]);
 	});
 
 	it("increments a profile revision exactly once and rejects a stale CAS", async () => {

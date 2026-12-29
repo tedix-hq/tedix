@@ -214,7 +214,7 @@ export async function ensureOrgAndMember(
 				organizationId: organization.id,
 				userId: user.id,
 				email,
-				name,
+				name: user.name,
 			})
 		)[0];
 
@@ -227,7 +227,7 @@ export async function ensureOrgAndMember(
 		// A re-invited member keeps the identity of the earlier membership.
 		else if (member.status === "invited") {
 			member = await acceptInvite(db, member.id, user.id, {
-				name: name ?? undefined,
+				name: user.name ?? undefined,
 			});
 		}
 		if (member.userId !== user.id) {
@@ -244,7 +244,7 @@ export async function ensureOrgAndMember(
 				organizationId: organization.id,
 				userId: user.id,
 				email,
-				name: name ?? null,
+				name: user.name,
 				role: memberRole,
 				status: "active",
 			});

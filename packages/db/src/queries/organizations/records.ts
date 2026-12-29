@@ -8,6 +8,7 @@ import {
 	organizationMembers,
 	organizations,
 } from "../../schema-pg/tables/access";
+import { memberName } from "../users";
 import { apiKeys } from "../../schema-pg/tables/connections";
 import { tedis } from "../../schema-pg/tables/tedis";
 import type { DbQueryClient } from "../../query-client";
@@ -432,6 +433,7 @@ export async function createOrganization(
 			? [
 					db.insert(organizationMembers).values({
 						...options.creator,
+						name: memberName(options.creator),
 						id: crypto.randomUUID(),
 						organizationId: id,
 						email: options.creator.email.toLowerCase(),

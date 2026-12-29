@@ -259,7 +259,7 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 				name: name ?? null,
 			});
 			const member = await acceptInvite(db, memberId, user.id, {
-				name,
+				name: user.name ?? undefined,
 				avatarUrl,
 			});
 

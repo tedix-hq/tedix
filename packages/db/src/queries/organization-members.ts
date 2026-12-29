@@ -9,6 +9,7 @@ import { memberWithSubject } from "./member-subject";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
+import { memberName } from "./users";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type {
@@ -38,6 +39,7 @@ export async function addMember(
 	await db.insert(organizationMembers).values({
 		...data,
 		id,
+		name: memberName(data),
 		email: data.email.toLowerCase(),
 		createdAt: now,
 		updatedAt: now,
@@ -223,7 +225,7 @@ export async function acceptPendingInvitations(
 				userId: input.userId,
 				status: "active",
 				inviteAcceptedAt: now,
-				...(input.name && { name: input.name }),
+				name: memberName(input),
 				updatedAt: now,
 			})
 			.where(
