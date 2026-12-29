@@ -1,5 +1,6 @@
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { initialModelRef } from "./model-selection";
 
@@ -9,7 +10,9 @@ import { initialModelRef } from "./model-selection";
  * remembered choice, then the chat default the server uses for a person who
  * picked nothing. Until that default existed every unpicked turn ran on the
  * routed model, so an earlier answer on the routed model is not a choice and
- * does not hold a conversation back from the chat default.
+ * does not hold a conversation back from the chat default. A model on the
+ * person's or organization's own AI is never replaced: it is returned as `gone`,
+ * so the person chooses before anything uses Tedix credits.
  */
 export function homeChatModelRef(input: {
 	models: readonly ModelCatalogModel[];
@@ -19,7 +22,7 @@ export function homeChatModelRef(input: {
 	remembered: string | null;
 	chatDefault?: string | null;
 	routedDefault?: string | null;
-}): string | null {
+}): { ref: string | null; gone?: string } {
 	const latest = [...input.runs]
 		.filter(
 			(run) =>
@@ -33,16 +36,19 @@ export function homeChatModelRef(input: {
 	const lastAnswered =
 		input.chatDefault && answered === input.routedDefault ? null : answered;
 	for (const ref of [input.pickedHere, lastAnswered, input.remembered]) {
-		if (
-			typeof ref === "string" &&
-			input.models.some((model) => model.allowed && model.ref === ref)
-		)
-			return ref;
+		if (typeof ref !== "string") continue;
+		if (input.models.some((model) => model.allowed && model.ref === ref))
+			return { ref };
+		// Nothing is gone before the catalog has loaded.
+		if (input.models.length > 0 && runsOnOwnAi(ref))
+			return { ref: null, gone: ref };
 	}
-	return initialModelRef(
-		input.models,
-		input.chatDefault ?? input.routedDefault,
-	);
+	return {
+		ref: initialModelRef(
+			input.models,
+			input.chatDefault ?? input.routedDefault,
+		),
+	};
 }
 
 /**

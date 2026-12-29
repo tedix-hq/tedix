@@ -1,7 +1,11 @@
 import { useReloadHold } from "@/lib/background-reload";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { CHAT_ATTACHMENT_MAX_COUNT } from "@tedix/api-contract/schemas/chat-attachments";
+import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
+import { Alert } from "@/components/kumo/alert";
+import { Link } from "@/components/kumo/link";
+import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { type RefObject, useRef } from "react";
 import { isStoppableRunStatus } from "@/components/chat-cards";
 import { chatComposerPlaceholder } from "@/components/chat-composer-options";
@@ -95,6 +99,7 @@ export function HomeMessageBox({
 		unavailableModels,
 		favoriteModels,
 		selectedModelRef,
+		goneModelRef,
 	} = modelSelection;
 	const fill = useRef<FillComposer | null>(null);
 	const dictation = useComposerDictation((transcript) => {
@@ -120,132 +125,155 @@ export function HomeMessageBox({
 	const recipientName = tediTargetKnown
 		? (selectedTediName ?? "Home")
 		: "Loading recipient…";
+	const modelGone = localWorkersAi ? null : goneModelRef;
+	const modelPicker = (
+		<ChatModelPicker
+			models={resolvableModels}
+			choices={selectableModels}
+			catalog={modelsDevCatalog.data?.models}
+			unavailable={unavailableModels}
+			selectedRef={selectedModelRef}
+			favorites={favoriteModels.favorites}
+			onToggleFavorite={favoriteModels.toggle}
+			onSelect={(ref) => {
+				selectModel(ref);
+				// The refusal is re-derived from the new selection;
+				// the stale one must not outlive it.
+				attachmentDraft.setAttachmentError(null);
+			}}
+		/>
+	);
 	return (
-		<ChatMessageBox
-			draft={draft}
-			setDraft={updateDraft}
-			promptHistory={() =>
-				messages.flatMap(({ id, role, content }) => {
-					const text = decodeChatContext(content).content.trim();
-					return role === "user" && text ? [{ id, text }] : [];
-				})
-			}
-			textarea={composerRef}
-			fillRef={fill}
-			// Home does not notify a person who is mentioned.
-			mentions={{ tedis: pickableTedis, people: false, onPickTedi: pickTedi }}
-			dictation={dictation}
-			disabledReason={null}
-			readOnly={sending}
-			hasAttachments={attachments.length > 0}
-			uploadsBusy={preparingAttachments || readingDrop}
-			addFiles={addFiles}
-			onSubmit={submit}
-			label="Message Tedix"
-			busy={steeringRunId !== null}
-			placeholder={chatComposerPlaceholder(hasContent)}
-			recipient={
-				activeTedis.length > 0 ? (
-					<ChatRecipientMenu
-						name={recipientName}
-						loading={!tediTargetKnown}
-						defaultLabel="Home (picks for you)"
-						tedis={pickableTedis}
-						onPick={pickTedi}
-					/>
-				) : null
-			}
-			settings={
-				localWorkersAi ? null : (
-					<ChatSettingsPopover>
-						<ChatModelSetting>
-							<ChatModelPicker
-								models={resolvableModels}
-								choices={selectableModels}
-								catalog={modelsDevCatalog.data?.models}
-								unavailable={unavailableModels}
-								selectedRef={selectedModelRef}
-								favorites={favoriteModels.favorites}
-								onToggleFavorite={favoriteModels.toggle}
-								onSelect={(ref) => {
-									selectModel(ref);
-									// The refusal is re-derived from the new selection;
-									// the stale one must not outlive it.
-									attachmentDraft.setAttachmentError(null);
-								}}
-							/>
-						</ChatModelSetting>
-					</ChatSettingsPopover>
-				)
-			}
-			usage={
-				conversationId && !composerOnly ? (
-					<ConversationUsageRing
-						conversationId={conversationId}
-						settledRunCount={
-							(runSet?.runs.length ?? 0) - (runSet?.activeRunIds.length ?? 0)
-						}
-					/>
-				) : null
-			}
-			steering={steeringRunId !== null}
-			stop={
-				pendingRun && isStoppableRunStatus(pendingRun.status)
-					? {
-							runId: pendingRun.id,
-							disabled: retryRun.isPending,
-							onStop: () => cancelRun.mutate({ runId: pendingRun.id }),
-						}
-					: null
-			}
-			sendBlocked={
-				sending ||
-				directRead.isPending ||
-				attachmentDraft.blockedByAttachedImage ||
-				!tediTargetKnown ||
-				(localAiUnavailable && !parseDirectReadCommand(draft))
-			}
-			tools={
-				<>
-					<AttachFilesButton
-						disabled={preparingAttachments}
-						onFiles={addFiles}
-					/>
-					{workspaceId ? (
-						<WorkspaceFileUpload
-							compact
-							label="Upload to this workspace"
-							workspaceId={workspaceId}
-							onUploaded={(file) =>
-								updateDraft(
-									(text) =>
-										`${text}${text ? "\n\n" : ""}Workspace file: ${file.name} (${new URL(file.url, window.location.origin).href})`,
-								)
+		<>
+			{modelGone ? (
+				<Alert
+					variant="warning"
+					role="status"
+					data-own-model-gone
+					title="Choose what answers this chat"
+					description={
+						<>
+							{ownModelGoneText(modelGone)} Tedix did not switch to its own
+							models.{" "}
+							<Link href={OWN_AI_LINK.href} variant="prose">
+								{OWN_AI_LINK.label}
+							</Link>
+						</>
+					}
+					action={modelPicker}
+				/>
+			) : null}
+			<ChatMessageBox
+				draft={draft}
+				setDraft={updateDraft}
+				promptHistory={() =>
+					messages.flatMap(({ id, role, content }) => {
+						const text = decodeChatContext(content).content.trim();
+						return role === "user" && text ? [{ id, text }] : [];
+					})
+				}
+				textarea={composerRef}
+				fillRef={fill}
+				// Home does not notify a person who is mentioned.
+				mentions={{ tedis: pickableTedis, people: false, onPickTedi: pickTedi }}
+				dictation={dictation}
+				disabledReason={null}
+				readOnly={sending}
+				hasAttachments={attachments.length > 0}
+				uploadsBusy={preparingAttachments || readingDrop}
+				addFiles={addFiles}
+				onSubmit={submit}
+				label="Message Tedix"
+				busy={steeringRunId !== null}
+				placeholder={chatComposerPlaceholder(hasContent)}
+				recipient={
+					activeTedis.length > 0 ? (
+						<ChatRecipientMenu
+							name={recipientName}
+							loading={!tediTargetKnown}
+							defaultLabel="Home (picks for you)"
+							tedis={pickableTedis}
+							onPick={pickTedi}
+						/>
+					) : null
+				}
+				settings={
+					localWorkersAi ? null : (
+						<ChatSettingsPopover>
+							<ChatModelSetting>{modelPicker}</ChatModelSetting>
+						</ChatSettingsPopover>
+					)
+				}
+				usage={
+					conversationId && !composerOnly ? (
+						<ConversationUsageRing
+							conversationId={conversationId}
+							settledRunCount={
+								(runSet?.runs.length ?? 0) - (runSet?.activeRunIds.length ?? 0)
 							}
 						/>
-					) : null}
-					<ChatComposerMenu
-						fill={(next) => fill.current?.(next)}
-						onOpenDirectRead={openDirectRead}
-					/>
-				</>
-			}
-		>
-			<WorkspaceChatComposerFiles
-				// Home files travel with the message; only their local copy is read.
-				workspaceId={workspaceId ?? ""}
-				files={attachments.map(({ id, fileName, mimeType, file }) => ({
-					outputId: id,
-					title: fileName ?? file.name,
-					mimeType,
-					chatOnly: true,
-					localFile: file,
-				}))}
-				uploads={[]}
-				notice={attachmentDraft.composerAttachmentError}
-				onRemove={attachmentDraft.removeAttachment}
-				onRemoveUpload={() => undefined}
-			/>
-		</ChatMessageBox>
+					) : null
+				}
+				steering={steeringRunId !== null}
+				stop={
+					pendingRun && isStoppableRunStatus(pendingRun.status)
+						? {
+								runId: pendingRun.id,
+								disabled: retryRun.isPending,
+								onStop: () => cancelRun.mutate({ runId: pendingRun.id }),
+							}
+						: null
+				}
+				sendBlocked={
+					sending ||
+					directRead.isPending ||
+					attachmentDraft.blockedByAttachedImage ||
+					!tediTargetKnown ||
+					((localAiUnavailable || modelGone !== null) &&
+						!parseDirectReadCommand(draft))
+				}
+				tools={
+					<>
+						<AttachFilesButton
+							disabled={preparingAttachments}
+							onFiles={addFiles}
+						/>
+						{workspaceId ? (
+							<WorkspaceFileUpload
+								compact
+								label="Upload to this workspace"
+								workspaceId={workspaceId}
+								onUploaded={(file) =>
+									updateDraft(
+										(text) =>
+											`${text}${text ? "\n\n" : ""}Workspace file: ${file.name} (${new URL(file.url, window.location.origin).href})`,
+									)
+								}
+							/>
+						) : null}
+						<ChatComposerMenu
+							fill={(next) => fill.current?.(next)}
+							onOpenDirectRead={openDirectRead}
+						/>
+					</>
+				}
+			>
+				<WorkspaceChatComposerFiles
+					// Home files travel with the message; only their local copy is read.
+					workspaceId={workspaceId ?? ""}
+					files={attachments.map(({ id, fileName, mimeType, file }) => ({
+						outputId: id,
+						title: fileName ?? file.name,
+						mimeType,
+						chatOnly: true,
+						localFile: file,
+					}))}
+					uploads={[]}
+					notice={attachmentDraft.composerAttachmentError}
+					onRemove={attachmentDraft.removeAttachment}
+					onRemoveUpload={() => undefined}
+				/>
+			</ChatMessageBox>
+		</>
 	);
 }

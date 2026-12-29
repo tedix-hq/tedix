@@ -331,7 +331,7 @@ export function ChatThread({
 		runSet,
 		localWorkersAi,
 	});
-	const { selectedModelRef, imageRefusal } = modelSelection;
+	const { selectedModelRef, goneModelRef, imageRefusal } = modelSelection;
 	const attachmentDraft = useChatAttachments(imageRefusal);
 	const runControls = useChatRunControls({
 		conversationId,
@@ -447,6 +447,7 @@ export function ChatThread({
 		attachmentDraft,
 		runControls,
 		selectedModelRef,
+		modelGone: !localWorkersAi && goneModelRef !== null,
 		selectedTediId,
 		selectedTediName,
 		tediTargetKnown,

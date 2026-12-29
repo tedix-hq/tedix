@@ -44,7 +44,11 @@ export function ProvidersStatusSummary({
 	const first = attention[0]!;
 	const listed = attention
 		.slice(0, 4)
-		.map(({ name, status }) => `${name}: ${status.label}`)
+		.map(({ name, status }) =>
+			status.label === "Error"
+				? `${name}: its last call or check failed`
+				: `${name}: ${status.label}`,
+		)
 		.join(" · ");
 	const more =
 		attention.length > 4 ? ` · and ${attention.length - 4} more` : "";
@@ -67,6 +71,9 @@ export function ProvidersStatusSummary({
 			<AlertDescription>
 				{listed}
 				{more}.
+				{first.status.label === "Error"
+					? " Open it and choose Test connection to see why and what to do."
+					: null}
 			</AlertDescription>
 		</Alert>
 	);

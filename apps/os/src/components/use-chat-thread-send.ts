@@ -57,6 +57,7 @@ export function useChatThreadSend({
 	attachmentDraft,
 	runControls,
 	selectedModelRef,
+	modelGone,
 	selectedTediId,
 	selectedTediName,
 	tediTargetKnown,
@@ -99,6 +100,8 @@ export function useChatThreadSend({
 	selectedModelRef: ReturnType<
 		typeof useChatModelSelection
 	>["selectedModelRef"];
+	/** The chat's own model is gone; the person must choose before a send. */
+	modelGone: boolean;
 	selectedTediId: string | null;
 	selectedTediName: string | null;
 	tediTargetKnown: boolean;
@@ -181,7 +184,7 @@ export function useChatThreadSend({
 				toast.error(directCommand);
 				return;
 			}
-			if (localAiUnavailable && !directCommand) return;
+			if ((localAiUnavailable || modelGone) && !directCommand) return;
 			if (
 				(!content.trim() && attachments.length === 0) ||
 				preparingAttachments ||
@@ -298,6 +301,7 @@ export function useChatThreadSend({
 			conversationId,
 			dispatchProvisional,
 			selectedModelRef,
+			modelGone,
 			selectedTediId,
 			selectedTediName,
 			tediTargetKnown,
@@ -327,7 +331,8 @@ export function useChatThreadSend({
 				steer.isPending ||
 				cancelRun.isPending ||
 				directRead.isPending ||
-				!tediTargetKnown
+				!tediTargetKnown ||
+				modelGone
 			)
 				return;
 			const key = nextIdempotencyKey(null);
@@ -365,6 +370,7 @@ export function useChatThreadSend({
 			localWorkersAi,
 			onSendStarted,
 			selectedModelRef,
+			modelGone,
 			selectedTediId,
 			selectedTediName,
 			send,

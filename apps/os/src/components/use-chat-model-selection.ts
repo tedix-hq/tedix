@@ -53,7 +53,7 @@ export function useChatModelSelection({
 	);
 	const modelPreference = useChatModelPreference();
 	const favoriteModels = useFavoriteChatModels();
-	const selectedModelRef =
+	const { ref: selectedModelRef, gone: goneModelRef = null } =
 		modelPreference.settled && (conversationId === null || runSet)
 			? homeChatModelRef({
 					models: resolvableModels,
@@ -67,7 +67,7 @@ export function useChatModelSelection({
 					chatDefault: modelCatalog.data?.personChatModelRef,
 					routedDefault: modelCatalog.data?.routing.modelRef,
 				})
-			: null;
+			: { ref: null };
 	const selectedModel = resolvableModels.find(
 		(model) => model.ref === selectedModelRef,
 	);
@@ -84,7 +84,9 @@ export function useChatModelSelection({
 	// Everything else with a null ref is a resolved nothing — an empty allow-list or a failed catalog — and says so.
 	const modelSelectionPending =
 		modelCatalog.isPending ||
-		(selectedModelRef === null && resolvableModels.length > 0);
+		(selectedModelRef === null &&
+			goneModelRef === null &&
+			resolvableModels.length > 0);
 	const imageRefusal = localWorkersAi
 		? "The local inference model is configured by the launcher. Its image support is not verified here; send text instead."
 		: composerImageRefusal({
@@ -106,6 +108,7 @@ export function useChatModelSelection({
 		unavailableModels,
 		favoriteModels,
 		selectedModelRef,
+		goneModelRef,
 		imageRefusal,
 	};
 }
