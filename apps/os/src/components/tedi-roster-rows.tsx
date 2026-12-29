@@ -152,6 +152,7 @@ export function TediRowActions({ tedi }: { tedi: TediType }) {
 			);
 			await Promise.all([
 				client.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+				client.invalidateQueries({ queryKey: osQueryKeys.skillSchedules() }),
 				client.invalidateQueries({
 					queryKey: osQuery.osWorkspaces.schedules.listAll.key(),
 				}),

@@ -50,6 +50,7 @@ export function createSkillWorkflowScheduleListProcedures() {
 						SkillScheduleSchema.extend({
 							skillTitle: z.string().nullable(),
 							lifecycleState: SkillLifecycleStateSchema.nullable(),
+							pausedTediName: z.string().nullish(),
 							reportDelivery: SkillReportDeliverySchema.optional(),
 						}),
 					),

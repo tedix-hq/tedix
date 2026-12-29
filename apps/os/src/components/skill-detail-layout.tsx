@@ -67,6 +67,7 @@ export function SkillDetailLayout() {
 					skill={skill}
 					owner={header.owner}
 					nextRun={header.nextRun}
+					pausedTediName={header.pausedTediName}
 				/>
 			}
 		>

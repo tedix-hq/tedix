@@ -25685,6 +25685,9 @@
 									}
 								]
 							},
+							"pausedTediName": {
+								"type": ["string", "null"]
+							},
 							"reportDelivery": {
 								"type": "object",
 								"properties": {

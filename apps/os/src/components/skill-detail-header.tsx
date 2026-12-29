@@ -67,10 +67,15 @@ export function useSkillDetailHeader(
 				})
 			: null;
 	const status = skill ? skillStatus(skill, draft) : null;
+	const enabledSchedules =
+		draftSchedules.data?.schedules.filter((schedule) => schedule.enabled) ?? [];
+	const pausedTediName = enabledSchedules.find(
+		(schedule) => schedule.pausedTediName,
+	)?.pausedTediName;
 	const nextRun = isDraft
 		? null
-		: (draftSchedules.data?.schedules ?? [])
-				.filter((schedule) => schedule.enabled)
+		: enabledSchedules
+				.filter((schedule) => !schedule.pausedTediName)
 				.map((schedule) => schedule.nextFireAt)
 				.sort()[0];
 	const owner = skill?.tediId ? tediNames[skill.tediId] : undefined;
@@ -82,6 +87,7 @@ export function useSkillDetailHeader(
 		draft,
 		status,
 		nextRun,
+		pausedTediName,
 		owner,
 	};
 }
@@ -145,10 +151,12 @@ export function SkillDetailSummary({
 	skill,
 	owner,
 	nextRun,
+	pausedTediName,
 }: {
 	skill: SkillEntry;
 	owner: string | undefined;
 	nextRun: string | null | undefined;
+	pausedTediName: string | null | undefined;
 }) {
 	return (
 		<DetailFacts>
@@ -156,6 +164,9 @@ export function SkillDetailSummary({
 				<DetailFact label="Owner">{owner ?? "A tedi"}</DetailFact>
 			) : null}
 			<DetailFact label="Version">{skill.revision}</DetailFact>
+			{pausedTediName ? (
+				<DetailFact label="Schedule">Paused with {pausedTediName}</DetailFact>
+			) : null}
 			{nextRun ? (
 				<DetailFact label="Next run">
 					<time dateTime={nextRun}>{absoluteTime(nextRun)}</time>

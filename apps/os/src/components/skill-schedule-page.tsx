@@ -29,6 +29,7 @@ import {
 import {
 	SkillScheduleDialog,
 	scheduleUpdateConfirmation,
+	type SkillScheduleUpdateResult,
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
 import { Text } from "@/components/kumo/text";
@@ -74,20 +75,15 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 		skillId: string;
 		name: string;
 	} | null>(null);
-	const [notices, setNotices] = useState<Record<string, string>>({});
+	const [notice, setNotice] = useState<SkillScheduleUpdateResult | null>(null);
 	const now = Date.now();
 	const timezone =
 		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const update = useUpdateSkillSchedule((result) => {
-		setNotices((current) => ({
-			...current,
-			[result.skillId]: scheduleUpdateConfirmation(result, timezone),
-		}));
-	});
+	const update = useUpdateSkillSchedule(setNotice);
 	const remove = useMutation({
 		mutationFn: (skillId: string) =>
 			osApi.skills.removeSchedule({ id: skillId }),
-		onSuccess: async (_, skillId) => {
+		onSuccess: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
 				queryClient.invalidateQueries({
@@ -97,14 +93,14 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 					queryKey: osQuery.tedis.listSchedules.key(),
 				}),
 			]);
-			setNotices((current) => ({ ...current, [skillId]: "" }));
+			setNotice(null);
 			setDeleting(null);
 		},
 	});
 	useEffect(() => {
 		const next = Math.min(
 			...(schedules.data?.schedules ?? [])
-				.filter((schedule) => schedule.enabled)
+				.filter((schedule) => schedule.enabled && !schedule.pausedTediName)
 				.map((schedule) => Date.parse(schedule.nextFireAt))
 				.filter((time) => Number.isFinite(time) && time > now),
 		);
@@ -121,7 +117,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				<SectionHeading>
 					<SectionTitle id="skill-schedules-title">Schedule</SectionTitle>
 					<SectionDescription>
-						Next runs are shown in your time zone ({timezone}).
+						Times are shown in your time zone ({timezone}).
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -151,9 +147,11 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				<Collection>
 					{(schedules.data?.schedules ?? []).map((schedule) => {
 						const starts = startValues(schedule.params);
-						const hasNext =
-							Number.isFinite(Date.parse(schedule.nextFireAt)) &&
-							Date.parse(schedule.nextFireAt) > now;
+						const pausedTediName = schedule.enabled
+							? schedule.pausedTediName
+							: null;
+						const nextFireAt = Date.parse(schedule.nextFireAt);
+						const hasNext = Number.isFinite(nextFireAt) && nextFireAt > now;
 						return (
 							<li
 								key={schedule.id}
@@ -169,22 +167,43 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 											schedule.runsAt,
 										)}
 									</Text>
-									<Badge variant={schedule.enabled ? "success" : "outline"}>
-										{schedule.enabled ? "On" : "Off"}
+									<Badge
+										variant={
+											pausedTediName
+												? "warning"
+												: schedule.enabled
+													? "success"
+													: "outline"
+										}
+									>
+										{pausedTediName
+											? `Paused with ${pausedTediName}`
+											: schedule.enabled
+												? "On"
+												: "Off"}
 									</Badge>
 								</span>
 								<Text as="span" role="label" tone="secondary">
-									{!schedule.enabled
-										? "No runs planned"
-										: hasNext
-											? `Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
-											: "Next run unavailable"}
+									{pausedTediName ? (
+										<Link href="/team" variant="prose">
+											Resume it in Team
+										</Link>
+									) : !schedule.enabled ? (
+										"No runs planned"
+									) : hasNext ? (
+										`Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
+									) : (
+										"Next run unavailable"
+									)}
 									{schedule.lastFireAt
 										? ` · last ran ${relativeTime(schedule.lastFireAt)}`
 										: ""}
 								</Text>
 								<Text as="span" role="label" tone="secondary">
-									Runs as {tediNames[schedule.tediId] ?? "a tedi"}
+									Runs as{" "}
+									{schedule.pausedTediName ??
+										tediNames[schedule.tediId] ??
+										"a tedi"}
 									{starts.length > 0
 										? ` · starts with ${starts.join(", ")}`
 										: ""}
@@ -257,7 +276,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 										</Link>
 									) : null}
 								</span>
-								{notices[schedule.skillId] ? (
+								{notice?.skillId === schedule.skillId ? (
 									<Text
 										as="span"
 										role="label"
@@ -265,7 +284,11 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 										className="m-0"
 										aria-live="polite"
 									>
-										{notices[schedule.skillId]}
+										{scheduleUpdateConfirmation(
+											notice,
+											timezone,
+											schedule.pausedTediName,
+										)}
 									</Text>
 								) : null}
 								<Collapsible>
@@ -336,6 +359,10 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				<SkillScheduleDialog
 					schedule={editing}
 					timeZone={timezone}
+					pausedTediName={
+						schedules.data?.schedules.find((row) => row.id === editing.id)
+							?.pausedTediName
+					}
 					canEditDelivery={canDelete}
 					close={() => setEditing(null)}
 				/>

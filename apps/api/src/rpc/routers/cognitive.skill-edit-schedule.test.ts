@@ -665,6 +665,18 @@ it("converts an existing schedule without changing its UTC cron and reads the sa
 	expect(await schedule()).toMatchObject({ nextFireAt });
 });
 
+it("lists the paused tedi on a skill schedule without turning the schedule off", async () => {
+	const { client, h } = await useStoredSkill();
+	await h.core.engine.exec(`
+		UPDATE tedis SET status = 'paused', display_name = 'My Tedi'
+		WHERE id = 'tedi-owner' AND organization_id = 'org-1';
+	`);
+	const listed = await client.listWorkflowSchedules({ skillId: "skill-1" });
+	expect(listed.schedules).toMatchObject([
+		{ enabled: true, pausedTediName: "My Tedi" },
+	]);
+});
+
 it("stores report delivery as a JSON object and preserves it when pausing", async () => {
 	const { client, schedule, h } = await useStoredSkill();
 	const workspaceId = "00000000-0000-4000-8000-000000000001";

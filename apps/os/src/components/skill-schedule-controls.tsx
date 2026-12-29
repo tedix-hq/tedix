@@ -98,11 +98,15 @@ function retimedCron(cron: string, hour: number, minute: number): string {
 export function scheduleUpdateConfirmation(
 	result: SkillScheduleUpdateResult,
 	timezone: string,
+	pausedTediName: string | null | undefined,
 ): string {
 	if (!result.scheduleEnabled) {
 		return result.changed
 			? "Off — it will not run again until you turn it back on."
 			: "Already off — it was not running.";
+	}
+	if (pausedTediName) {
+		return `${result.changed ? "Schedule saved" : "Already set"}. Paused with ${pausedTediName}.`;
 	}
 	const next = result.nextFireAt
 		? ` Next run ${absoluteTime(result.nextFireAt)}.`
@@ -154,6 +158,7 @@ export function SkillSchedulePreview({
 export function SkillScheduleDialog({
 	schedule,
 	timeZone,
+	pausedTediName,
 	canEditDelivery = false,
 	close,
 }: {
@@ -163,6 +168,7 @@ export function SkillScheduleDialog({
 	 * on named weekdays is read and set as a local time.
 	 */
 	timeZone: string;
+	pausedTediName?: string | null;
 	canEditDelivery?: boolean;
 	close: () => void;
 }) {
@@ -312,10 +318,16 @@ export function SkillScheduleDialog({
 							</Text>
 						</div>
 					)}
-					<SkillSchedulePreview
-						cron={invalidTime ? "" : draft}
-						runsAt={runsAt}
-					/>
+					{pausedTediName ? (
+						<Text role="label" tone="secondary">
+							Paused with {pausedTediName}
+						</Text>
+					) : (
+						<SkillSchedulePreview
+							cron={invalidTime ? "" : draft}
+							runsAt={runsAt}
+						/>
+					)}
 					{canEditDelivery ? (
 						<SkillReportDeliveryFields
 							open
