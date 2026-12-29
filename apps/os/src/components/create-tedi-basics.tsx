@@ -1,4 +1,4 @@
-/** Launch Tedi — name, display name and advanced option fields. */
+/** Launch Tedi — name, instructions and advanced option fields. */
 
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
@@ -35,7 +35,7 @@ const TIMEZONE_OPTIONS = TIMEZONES.map((timezone) => ({
 	label: timezone,
 }));
 
-export function CreateTediNameFields({ form }: { form: CreateTediForm }) {
+export function CreateTediBasics({ form }: { form: CreateTediForm }) {
 	return (
 		<>
 			<FormField
@@ -56,16 +56,18 @@ export function CreateTediNameFields({ form }: { form: CreateTediForm }) {
 
 			<FormField
 				form={form}
-				name="displayName"
-				label="Display name"
+				name="personality"
+				label="Instructions"
 				optional
-				description="Optional friendly name shown throughout Tedix."
+				description="Tell your tedi what it should help with and how it should work."
 			>
 				{(field, meta) => (
-					<FormInput
+					<FormTextarea
 						field={field}
 						{...meta}
-						placeholder="Optional friendly name"
+						placeholder="Draft replies to support questions. Ask for details when a request is unclear."
+						rows={5}
+						maxLength={5000}
 					/>
 				)}
 			</FormField>
@@ -89,17 +91,16 @@ export function CreateTediAdvancedOptions({
 				<div className="space-y-4">
 					<FormField
 						form={form}
-						name="personality"
-						label="Personality"
+						name="displayName"
+						label="Display name"
 						optional
-						description="Optional working style and tone; what it may do is set separately."
+						description="Optional friendly name shown throughout Tedix."
 					>
 						{(field, meta) => (
-							<FormTextarea
+							<FormInput
 								field={field}
 								{...meta}
-								placeholder="Optional SOUL.md-style personality prompt"
-								rows={5}
+								placeholder="Optional friendly name"
 							/>
 						)}
 					</FormField>

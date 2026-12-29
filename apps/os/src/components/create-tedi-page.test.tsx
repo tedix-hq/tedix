@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
-import { tediDuplicateDefaults } from "@/components/create-tedi-form";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import {
+	tediDuplicateDefaults,
+	type CreateTediChannel,
+} from "@/components/create-tedi-form";
 import { CreateTediPage } from "@/components/create-tedi-page";
 import {
 	modelCatalogQueryOptions,
@@ -43,6 +46,10 @@ vi.mock("@tanstack/react-router", () => ({
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+beforeEach(() => {
+	createTedi.mockClear();
+});
+
 async function mountCreatePage(
 	client: QueryClient,
 	check: (container: HTMLElement) => Promise<void>,
@@ -50,17 +57,23 @@ async function mountCreatePage(
 ) {
 	const container = document.body.appendChild(document.createElement("div"));
 	const root = createRoot(container);
+	function Page() {
+		const [channel, setChannel] = useState<CreateTediChannel>();
+		return (
+			<CreateTediPage
+				duplicateFrom={duplicateFrom}
+				channel={channel}
+				advanced={false}
+				onChannelChange={setChannel}
+				onAdvancedChange={() => {}}
+			/>
+		);
+	}
 	try {
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<CreateTediPage
-						duplicateFrom={duplicateFrom}
-						channel="none"
-						advanced={false}
-						onChannelChange={() => {}}
-						onAdvancedChange={() => {}}
-					/>
+					<Page />
 				</QueryClientProvider>,
 			),
 		);
@@ -96,20 +109,12 @@ it("checks the plan before showing fields and guides a creator who cannot change
 	});
 });
 
-it("creates the copy on the source's model when the tedi and catalog are already loaded", async () => {
-	listTedis.mockResolvedValueOnce({ pagination: { total: 1 } });
+function clientWithAllowedModels() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
 	client.setQueryData(runtimeEntitlementsQueryOptions().queryKey, {
 		entitlement: { active: true, planName: "Growth", maxTedis: 5 },
-	} as never);
-	client.setQueryData(tediDetailQueryOptions("t1").queryKey, {
-		id: "t1",
-		name: "Scout",
-		runtimeOverrides: {
-			agents: { defaults: { model: { primary: "m/source" } } },
-		},
 	} as never);
 	client.setQueryData(modelCatalogQueryOptions().queryKey, {
 		models: ["m/default", "m/source"].map((ref) => ({
@@ -120,6 +125,80 @@ it("creates the copy on the source's model when the tedi and catalog are already
 			deniedBy: null,
 		})),
 		routing: { modelRef: "m/default" },
+	} as never);
+	return client;
+}
+
+it("adds a tedi with just a name and instructions, with Telegram opt-in", async () => {
+	listTedis.mockResolvedValueOnce({ pagination: { total: 0 } });
+	await mountCreatePage(clientWithAllowedModels(), async (container) => {
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(container.querySelector("form")).not.toBeNull();
+		});
+		const connection = () =>
+			[...container.querySelectorAll<HTMLElement>('[role="combobox"]')].find(
+				(control) =>
+					["Chat in Tedix only", "Telegram"].includes(
+						control.textContent ?? "",
+					),
+			)!;
+		const telegramToken = () =>
+			container.querySelector('[placeholder="123456:ABC-DEF..."]');
+		expect(connection().textContent).toBe("Chat in Tedix only");
+		expect(telegramToken()).toBeNull();
+
+		const name =
+			container.querySelector<HTMLInputElement>('input[name="name"]')!;
+		const instructions = container.querySelector<HTMLTextAreaElement>(
+			'textarea[name="personality"]',
+		)!;
+		await act(async () => {
+			for (const [field, value] of [
+				[name, "  Support tedi  "],
+				[instructions, "  Draft replies to support questions.  "],
+			] as const) {
+				Object.getOwnPropertyDescriptor(
+					Object.getPrototypeOf(field),
+					"value",
+				)!.set!.call(field, value);
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+		});
+		const submit = container.querySelector<HTMLButtonElement>(
+			'button[form="create-tedi-form"]',
+		)!;
+		expect(submit.disabled).toBe(false);
+
+		for (const label of ["Telegram", "Chat in Tedix only"]) {
+			await act(async () => connection().click());
+			const option = [
+				...document.querySelectorAll<HTMLElement>('[role="option"]'),
+			].find((option) => option.textContent === label)!;
+			await act(async () => option.click());
+			expect(Boolean(telegramToken())).toBe(label === "Telegram");
+			expect(submit.disabled).toBe(label === "Telegram");
+		}
+
+		await act(async () => submit.click());
+		await vi.waitFor(() =>
+			expect(createTedi.mock.calls[0]?.[0]).toMatchObject({
+				name: "Support tedi",
+				personality: "Draft replies to support questions.",
+			}),
+		);
+	});
+});
+
+it("creates the copy on the source's model when the tedi and catalog are already loaded", async () => {
+	listTedis.mockResolvedValueOnce({ pagination: { total: 1 } });
+	const client = clientWithAllowedModels();
+	client.setQueryData(tediDetailQueryOptions("t1").queryKey, {
+		id: "t1",
+		name: "Scout",
+		runtimeOverrides: {
+			agents: { defaults: { model: { primary: "m/source" } } },
+		},
 	} as never);
 	await mountCreatePage(
 		client,

@@ -71,7 +71,7 @@ export const createTediSchema = z.object({
 	telegramGroupPolicy: z.enum(["open", "allowlist", "disabled"]),
 	telegramRequireMention: z.boolean(),
 	telegramGroupAllowFrom: z.string(),
-	personality: z.string(),
+	personality: z.string().trim().max(5000),
 	language: z.string().min(1),
 	timezone: z.string().min(1),
 });
@@ -82,7 +82,7 @@ export const INITIAL_STATE: LaunchState = {
 	// Empty until the contract-backed catalog resolves an allowed default: the
 	// launcher must never pre-select a ref it has not verified is selectable.
 	model: "",
-	channel: "telegram",
+	channel: "webchat",
 	telegramBotToken: "",
 	telegramDmPolicy: "pairing",
 	telegramGroupPolicy: "open",

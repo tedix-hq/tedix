@@ -22,11 +22,9 @@ import {
 	type ValidationResult,
 } from "@/components/create-tedi-form";
 
-export { CreateTediReadiness } from "@/components/create-tedi-readiness";
-
 const CHANNEL_OPTIONS: Array<{ value: CreateTediChannel; label: string }> = [
-	{ value: "telegram", label: "Telegram" },
 	{ value: "webchat", label: "Chat in Tedix only" },
+	{ value: "telegram", label: "Telegram" },
 	{ value: "none", label: "Connect later" },
 ];
 
@@ -43,7 +41,7 @@ export function CreateTediChannelSelect({
 				form={form}
 				name="channel"
 				label="Connection"
-				description="Connect a messaging app now, or do it later."
+				description="Choose where you’ll chat with this tedi."
 			>
 				{(field, meta) => (
 					<FormSelect
@@ -243,7 +241,8 @@ export function CreateTediChannelFields({
 
 			{state.channel === "webchat" ? (
 				<Text role="body" tone="secondary">
-					Nothing else to set up. You chat with the tedi in Tedix.
+					Chat in Tedix right away. You can connect Telegram later in the tedi’s
+					settings.
 				</Text>
 			) : null}
 

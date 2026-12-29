@@ -14,13 +14,13 @@ import { PageBack, PageSection, SectionTitle } from "@/components/kumo/page";
 import { PageShell } from "@/components/kumo/page-shell";
 import {
 	CreateTediAdvancedOptions,
-	CreateTediNameFields,
+	CreateTediBasics,
 } from "@/components/create-tedi-basics";
 import {
 	CreateTediChannelFields,
 	CreateTediChannelSelect,
-	CreateTediReadiness,
 } from "@/components/create-tedi-channels";
+import { CreateTediReadiness } from "@/components/create-tedi-readiness";
 import {
 	buildChannelMetadata,
 	buildRuntimeModelOverrides,
@@ -60,7 +60,7 @@ const DUPLICATED_FIELDS = [
 ] as const;
 
 export function CreateTediPage({
-	channel,
+	channel = INITIAL_STATE.channel,
 	advanced,
 	onChannelChange,
 	onAdvancedChange,
@@ -68,7 +68,7 @@ export function CreateTediPage({
 }: {
 	/** Source tedi id: prefill the form from it (see tediDuplicateDefaults). */
 	duplicateFrom?: string;
-	channel: CreateTediChannel;
+	channel?: CreateTediChannel;
 	advanced: boolean;
 	onChannelChange: (channel: CreateTediChannel) => void;
 	onAdvancedChange: (advanced: boolean) => void;
@@ -120,13 +120,13 @@ export function CreateTediPage({
 	}, [channel]);
 	const models = useCreateTediModels(form, state.model);
 	const { selectedModel } = models;
-	const secretCount = state.telegramBotToken.trim().length > 0 ? 1 : 0;
 
 	const channelPresenceReady =
 		state.channel === "telegram"
 			? state.telegramBotToken.trim().length > 0 &&
 				(state.telegramGroupPolicy !== "allowlist" ||
-					parsedTelegramAllowlist.length > 0)
+					(parsedTelegramAllowlist.length > 0 &&
+						invalidTelegramAllowlist.length === 0))
 			: true;
 
 	const channelValidationReady =
@@ -138,9 +138,9 @@ export function CreateTediPage({
 		canCreateTedis &&
 		showForm &&
 		state.name.trim().length > 0 &&
+		state.model.length > 0 &&
 		channelPresenceReady &&
-		channelValidationReady &&
-		invalidTelegramAllowlist.length === 0;
+		channelValidationReady;
 
 	const validateTokenMutation = useMutation({
 		mutationFn: async (params: { channel: TestableChannel; token: string }) => {
@@ -263,9 +263,6 @@ export function CreateTediPage({
 		validateTokenMutation.mutate({ channel, token: token.trim() });
 	};
 
-	const selectedValidation =
-		state.channel === "telegram" ? validationResults.telegram : undefined;
-
 	const handleLaunch = () => {
 		setError("");
 		createMutation.mutate({
@@ -335,7 +332,7 @@ export function CreateTediPage({
 					) : null}
 					<PageSection aria-labelledby="tedi-settings-title" className="gap-4">
 						<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
-						<CreateTediNameFields form={form} />
+						<CreateTediBasics form={form} />
 
 						<div className="grid items-start gap-4 md:grid-cols-2">
 							<CreateTediModelField form={form} {...models} />
@@ -371,13 +368,14 @@ export function CreateTediPage({
 						/>
 					</PageSection>
 
-					<CreateTediReadiness
-						state={state}
-						selectedModelLabel={selectedModel?.label}
-						channelPresenceReady={channelPresenceReady}
-						validation={selectedValidation}
-						secretCount={secretCount}
-					/>
+					{state.channel === "telegram" && (
+						<CreateTediReadiness
+							state={state}
+							selectedModelLabel={selectedModel?.label}
+							channelPresenceReady={channelPresenceReady}
+							validation={validationResults.telegram}
+						/>
+					)}
 				</form>
 			)}
 		</PageShell>

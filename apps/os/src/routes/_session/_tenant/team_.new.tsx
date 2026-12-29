@@ -6,7 +6,7 @@ import { OsRouteError } from "@/components/os-route-boundaries";
 import { DetailPending } from "@/routes/-pending";
 
 const searchSchema = z.object({
-	channel: z.enum(["none", "telegram", "webchat"]).catch("telegram"),
+	channel: z.enum(["none", "telegram", "webchat"]).optional().catch(undefined),
 	mode: z.enum(["basic", "advanced"]).catch("basic"),
 	from: z.string().optional().catch(undefined),
 });

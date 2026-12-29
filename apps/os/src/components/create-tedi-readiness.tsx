@@ -70,13 +70,11 @@ export function CreateTediReadiness({
 	selectedModelLabel,
 	channelPresenceReady,
 	validation,
-	secretCount,
 }: {
 	state: LaunchState;
 	selectedModelLabel: string | undefined;
 	channelPresenceReady: boolean;
 	validation: ValidationResult | undefined;
-	secretCount: number;
 }) {
 	return (
 		<PageSection
@@ -105,29 +103,27 @@ export function CreateTediReadiness({
 						Connection
 					</Text>
 					<Text weight="medium" className="capitalize">
-						{state.channel === "none" ? "Connect later" : state.channel}
+						Telegram
 					</Text>
-					{state.channel === "telegram" ? (
-						<Text role="label" tone="secondary" className="mt-1">
-							Direct messages:{" "}
-							{
-								TELEGRAM_DM_POLICY_OPTIONS.find(
-									({ value }) => value === state.telegramDmPolicy,
-								)?.label
-							}
-							. Groups:{" "}
-							{
-								TELEGRAM_GROUP_POLICY_OPTIONS.find(
-									({ value }) => value === state.telegramGroupPolicy,
-								)?.label
-							}
-							{state.telegramGroupPolicy === "disabled"
-								? "."
-								: state.telegramRequireMention
-									? ", only when mentioned."
-									: ", every message."}
-						</Text>
-					) : null}
+					<Text role="label" tone="secondary" className="mt-1">
+						Direct messages:{" "}
+						{
+							TELEGRAM_DM_POLICY_OPTIONS.find(
+								({ value }) => value === state.telegramDmPolicy,
+							)?.label
+						}
+						. Groups:{" "}
+						{
+							TELEGRAM_GROUP_POLICY_OPTIONS.find(
+								({ value }) => value === state.telegramGroupPolicy,
+							)?.label
+						}
+						{state.telegramGroupPolicy === "disabled"
+							? "."
+							: state.telegramRequireMention
+								? ", only when mentioned."
+								: ", every message."}
+					</Text>
 				</div>
 			</div>
 			<div className="grid gap-3">
@@ -142,20 +138,9 @@ export function CreateTediReadiness({
 							{channelPresenceReady ? "ready" : "something is missing"}
 						</p>
 						<p>
-							Connection test:{" "}
-							{state.channel === "none" || state.channel === "webchat"
-								? "not needed"
-								: validation?.valid
-									? "passed"
-									: "not done yet"}
+							Connection test: {validation?.valid ? "passed" : "not done yet"}
 						</p>
 					</div>
-				</div>
-				<div>
-					<Text role="label" tone="secondary">
-						Tokens Tedix will store
-					</Text>
-					<Text weight="medium">{secretCount}</Text>
 				</div>
 			</div>
 		</PageSection>

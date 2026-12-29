@@ -29,15 +29,15 @@ You need the **Create tedis** permission. If you don't see **Add a tedi**,
 ask someone with that permission to add one for you.
 
 1. In **Team → Tedis**, choose **Add a tedi**.
-2. Enter a **Tedi name** and select a **Model** from the organization's
-   allowed models. You can also enter a **Display name**.
-3. Choose a **Connection**. Pick **Chat in Tedix only** to chat in Tedix, or
-   **Connect later** to start without a channel. For **Telegram**, enter
-   the bot token, use **Test connection**, and review who can message the
-   bot in direct messages and groups.
-4. To set its working style, open **Advanced options** and fill in
-   **Personality**. You can also choose a language and time zone there.
-5. Review **Ready to add your tedi?** and select **Add a tedi**. Use
+2. Enter a **Tedi name** and write **Instructions** about what it should help
+   with. You can keep the suggested model or choose another allowed model.
+3. Keep **Chat in Tedix only** to get started without a messaging app. You can
+   connect Telegram later in the tedi’s **Settings**. To connect now, choose
+   **Telegram**, enter the bot token, use **Test connection**, and review who can
+   message the bot in direct messages and groups.
+4. If you want a display name, preferred language, or time zone, open
+   **Advanced options**.
+5. Select **Add a tedi**. Use
    **Overview** on the new profile to check setup and health.
 
 ## Read a tedi's profile
