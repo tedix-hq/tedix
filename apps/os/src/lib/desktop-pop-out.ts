@@ -5,6 +5,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { holdReload } from "@/lib/background-reload";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 
 export const DESKTOP_POP_OUT_MARK = "TedixPopOut/1";
@@ -13,6 +14,8 @@ const CLOSED_CHECK_MS = 500;
 
 const windows = new Map<string, Window>();
 const listeners = new Set<() => void>();
+// A reloaded page no longer knows its chat windows, or when they close.
+holdReload(() => windows.size > 0);
 let watching: ReturnType<typeof setInterval> | undefined;
 
 function changed() {

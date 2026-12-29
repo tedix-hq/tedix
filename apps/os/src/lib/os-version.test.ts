@@ -66,6 +66,20 @@ describe("reload input safety", () => {
 		expect(hasUnsavedOsInput(document)).toBe(false);
 	});
 
+	it("counts a dropdown only once its choice was changed", () => {
+		dispose.push(trackOsInput(document));
+		const choice = document.createElement("input");
+		choice.setAttribute("aria-hidden", "true");
+		choice.tabIndex = -1;
+		choice.value = "all";
+		document.body.append(choice);
+		expect(hasUnsavedOsInput(document)).toBe(false);
+		document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		expect(hasUnsavedOsInput(document)).toBe(false);
+		choice.value = "mine";
+		expect(hasUnsavedOsInput(document)).toBe(true);
+	});
+
 	it("protects restored drafts and edits even after their editor unmounts", () => {
 		dispose.push(trackOsInput(document));
 		expect(hasUnsavedOsInput(document)).toBe(false);

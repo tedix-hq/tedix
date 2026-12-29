@@ -45,8 +45,8 @@ export function isTypingEvent(
 const SHORTCUT_OVERLAYS =
 	"[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-modal=true], dialog[open], :popover-open, [data-workspace-chat-command-menu]";
 
-export function hasOpenShortcutOverlay(): boolean {
-	return Array.from(document.querySelectorAll(SHORTCUT_OVERLAYS)).some(
+export function openOverlays(): Element[] {
+	return Array.from(document.querySelectorAll(SHORTCUT_OVERLAYS)).filter(
 		(overlay) =>
 			!overlay.closest(
 				"[data-closed], [hidden], [inert], [aria-hidden=true]",
@@ -54,6 +54,10 @@ export function hasOpenShortcutOverlay(): boolean {
 			overlay.getClientRects().length > 0 &&
 			getComputedStyle(overlay).visibility === "visible",
 	);
+}
+
+export function hasOpenShortcutOverlay(): boolean {
+	return openOverlays().length > 0;
 }
 
 /** Leave page shortcuts inactive while an editable control or overlay owns the keys. */

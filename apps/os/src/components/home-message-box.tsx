@@ -1,3 +1,4 @@
+import { useReloadHold } from "@/lib/background-reload";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { CHAT_ATTACHMENT_MAX_COUNT } from "@tedix/api-contract/schemas/chat-attachments";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
@@ -100,6 +101,7 @@ export function HomeMessageBox({
 		updateDraft((text) => appendVoiceTranscript(text, transcript));
 		composerRef.current?.focus();
 	});
+	useReloadHold(attachments.length > 0 || preparingAttachments);
 	const readingDrop = useWorkspaceChatFileDrop(
 		{
 			onFiles: addFiles,

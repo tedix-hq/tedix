@@ -29,6 +29,8 @@ import {
 } from "./workspace-chat-thread-turns";
 import { Working } from "./workspace-chat-turn-status";
 import { ChatSelectionActions } from "./chat-selection-actions";
+import { useReloadHold } from "@/lib/background-reload";
+import { isWorking } from "@/lib/chat-turn-follow";
 import { canReadAloud } from "@/lib/read-aloud";
 import { readReplyFrom } from "./workspace-chat-read-aloud";
 import { ChatFindBar } from "./chat-find";
@@ -229,6 +231,7 @@ export function Thread({
 		onLoadEarlier,
 		onCaughtUp,
 	});
+	useReloadHold(pendingSend != null || turns.some(isWorking));
 	return (
 		<div className="workspace-chat-thread-frame">
 			{conversationId ? (

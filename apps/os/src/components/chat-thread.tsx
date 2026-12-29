@@ -1,3 +1,4 @@
+import { useReloadHold } from "@/lib/background-reload";
 import "./canvas-page.css";
 import {
 	composerTediTarget,
@@ -301,6 +302,9 @@ export function ChatThread({
 		conversationStreamStatus,
 		transportActions,
 	} = stream;
+	useReloadHold(
+		isActive || pendingRunId !== null || firstSendInFlight !== null,
+	);
 	const tediTarget = composerTediTarget(
 		conversationId,
 		newConversationIdRef.current,

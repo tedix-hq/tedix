@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
 import { useFilesDroppedOnChat } from "@/lib/chat-dropped-files";
+import { holdReload } from "@/lib/background-reload";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import {
@@ -15,6 +16,9 @@ import { attachmentLimitNotice } from "./workspace-chat-upload-hooks";
 // Draft storage holds the attachment references, with local preview files
 // retained in memory for the lifetime of the page.
 const attachmentDrafts = new Map<string, WorkspaceChatComposerFile[]>();
+holdReload(() =>
+	[...attachmentDrafts.values()].flat().some((file) => file.held),
+);
 
 export function readDraftAttachments(key: string): WorkspaceChatComposerFile[] {
 	const cached = attachmentDrafts.get(key) ?? [];

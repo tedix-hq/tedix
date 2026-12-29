@@ -10,6 +10,7 @@ import type {
 } from "@tedix/chat-transport/voice-composer-types";
 import type { VoiceRecording } from "@tedix/chat-transport/voice-recorder";
 import { VOICE_WAVE_BAR_COUNT } from "@tedix/chat-transport/voice-waveform";
+import { useReloadHold } from "@/lib/background-reload";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export { appendVoiceTranscript };
@@ -92,6 +93,7 @@ export function useComposerDictation(
 		typeof createRecordedVoiceComposerController
 	> | null>(null);
 	const [state, setState] = useState<VoiceComposerSnapshot>(INITIAL_STATE);
+	useReloadHold(state.phase !== "idle");
 
 	useEffect(() => {
 		const controller = createRecordedVoiceComposerController({

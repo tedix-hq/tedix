@@ -36,7 +36,7 @@ if (resolveOsTenant(window.location.hostname).kind !== "local") {
 // Installed before the root lookup and the first render so a failure in either
 // is still captured — that is the whole point of a global handler.
 installOsErrorReporting();
-installOsVersionNotice();
+installOsVersionNotice(() => osQueryClient.isMutating() > 0);
 // Android offers its install prompt once, possibly before the first render.
 captureInstallPrompt();
 

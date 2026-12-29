@@ -9,6 +9,14 @@
  */
 const editedControls = new WeakMap<Document, Set<Element>>();
 
+/**
+ * A dropdown keeps its choice in a hidden input that always has a value and
+ * announces no change. Note each value when the person reaches for a control,
+ * so only a choice that differs since then counts.
+ */
+const DROPDOWN_VALUES = 'input[aria-hidden="true"][tabindex="-1"]';
+const untouchedChoices = new WeakMap<Element, string>();
+
 /** Attribute an embedded frame sets to report unsaved state of its own. */
 export const OS_FRAME_DIRTY_ATTRIBUTE = "data-os-dirty";
 /** Marks a frame that holds no person-authored state unless it reports dirty. */
@@ -24,9 +32,18 @@ export function trackOsInput(doc: Document): () => void {
 		const target = event.target;
 		if (target instanceof Element) edited.add(target);
 	};
+	const noteChoices = () => {
+		for (const input of doc.querySelectorAll<HTMLInputElement>(DROPDOWN_VALUES))
+			if (!untouchedChoices.has(input))
+				untouchedChoices.set(input, input.value);
+	};
+	doc.addEventListener("pointerdown", noteChoices, true);
+	doc.addEventListener("focusin", noteChoices, true);
 	doc.addEventListener("input", markEdited, true);
 	doc.addEventListener("change", markEdited, true);
 	return () => {
+		doc.removeEventListener("pointerdown", noteChoices, true);
+		doc.removeEventListener("focusin", noteChoices, true);
 		doc.removeEventListener("input", markEdited, true);
 		doc.removeEventListener("change", markEdited, true);
 		editedControls.delete(doc);
@@ -43,6 +60,11 @@ function holdsInput(element: Element): boolean {
 			return false;
 		if (["checkbox", "radio"].includes(element.type))
 			return element.checked !== element.defaultChecked;
+		if (element.matches(DROPDOWN_VALUES))
+			return (
+				untouchedChoices.has(element) &&
+				untouchedChoices.get(element) !== element.value
+			);
 		return element.value !== "";
 	}
 	if (element instanceof HTMLTextAreaElement)

@@ -14,7 +14,34 @@ type ThreadPosition = {
 };
 
 // Missing entries follow the end, including when a new conversation opens.
-const threadPositions = new Map<string, ThreadPosition>();
+const POSITIONS_KEY = "tedix.workspace-chat.positions";
+const threadPositions = readPositions();
+
+/** A reload returns to the row the person was reading. */
+function readPositions(): Map<string, ThreadPosition> {
+	try {
+		return new Map(
+			JSON.parse(sessionStorage.getItem(POSITIONS_KEY) ?? "[]") as [
+				string,
+				ThreadPosition,
+			][],
+		);
+	} catch {
+		return new Map();
+	}
+}
+
+if (typeof window !== "undefined")
+	window.addEventListener("pagehide", () => {
+		try {
+			sessionStorage.setItem(
+				POSITIONS_KEY,
+				JSON.stringify([...threadPositions]),
+			);
+		} catch {
+			// Without storage the chat opens at its latest message.
+		}
+	});
 
 /** Turns a chat draws first: formatting more delays the first message. */
 const OPENING_TURNS = 2;

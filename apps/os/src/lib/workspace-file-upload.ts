@@ -1,6 +1,7 @@
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { OS_API_URL, osApi } from "./api";
+import { holdReload } from "./background-reload";
 
 /**
  * Part URLs are signed capabilities minted on the API origin, which some
@@ -20,6 +21,21 @@ function partUploadUrl(partUrl: string): string {
 }
 
 async function uploadParts(
+	workspaceId: string,
+	file: File,
+	onProgress?: (percent: number) => void,
+	chatOnly?: true,
+	signal?: AbortSignal,
+) {
+	const release = holdReload();
+	try {
+		return await sendParts(workspaceId, file, onProgress, chatOnly, signal);
+	} finally {
+		release();
+	}
+}
+
+async function sendParts(
 	workspaceId: string,
 	file: File,
 	onProgress?: (percent: number) => void,

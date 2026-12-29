@@ -1,4 +1,8 @@
 import { osToastManager } from "@/components/kumo/toast";
+import {
+	canReloadUnseen,
+	installBackgroundReload,
+} from "@/lib/background-reload";
 import { installOsVersionChecks } from "@/lib/os-version";
 import {
 	hasUnsavedOsInput,
@@ -7,7 +11,9 @@ import {
 	trackOsInput,
 } from "@/lib/reload-safety";
 
-export function installOsVersionNotice(): () => void {
+export function installOsVersionNotice(
+	isSaving: () => boolean = () => false,
+): () => void {
 	const stopTracking = trackOsInput(document);
 	const stopTrackingDeparture = trackOsDeparture(window);
 	// Reload confirmation stays in the toast: a native confirm() blocks the
@@ -32,7 +38,9 @@ export function installOsVersionNotice(): () => void {
 			],
 		});
 	};
+	let ready = false;
 	const notify = () => {
+		ready = true;
 		osToastManager.close(NOTICE_ID);
 		osToastManager.add({
 			id: NOTICE_ID,
@@ -57,6 +65,10 @@ export function installOsVersionNotice(): () => void {
 				?.content ?? "",
 		notify,
 	});
+	const stopBackgroundReload = installBackgroundReload({
+		newerVersion: version.newerVersion,
+		mayReload: () => ready && !isSaving() && canReloadUnseen(),
+	});
 	const onPreloadError = (event: Event & { payload?: unknown }) => {
 		// Cancelling resolves Vite's failed import with undefined, which crashes
 		// lazyRouteComponent when it reads the export. Keep the import rejected.
@@ -76,6 +88,7 @@ export function installOsVersionNotice(): () => void {
 		stopTracking();
 		stopTrackingDeparture();
 		version.stop();
+		stopBackgroundReload();
 		window.removeEventListener("vite:preloadError", onPreloadError);
 		osToastManager.close(NOTICE_ID);
 	};

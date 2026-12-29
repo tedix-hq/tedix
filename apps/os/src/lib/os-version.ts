@@ -9,13 +9,16 @@ export function installOsVersionChecks({
 	buildSha: string;
 	notify: (sha: string) => void;
 	fetchVersion?: typeof fetch;
-}): { check: () => Promise<void>; stop: () => void } {
+}): {
+	check: () => Promise<void>;
+	/** The newer version that is live right now, if the server names one. */
+	newerVersion: () => Promise<string | undefined>;
+	stop: () => void;
+} {
 	let disposed = false;
 	let pending = false;
 	let notifiedSha = "";
-	const check = async () => {
-		if (pending || disposed) return;
-		pending = true;
+	const newerVersion = async () => {
 		try {
 			const response = await fetchVersion("/version.json", {
 				cache: "no-store",
@@ -31,25 +34,29 @@ export function installOsVersionChecks({
 				return;
 			const sha = version.sha;
 			if (
-				!disposed &&
 				typeof sha === "string" &&
 				/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha) &&
-				sha !== buildSha &&
-				sha !== notifiedSha
-			) {
-				notifiedSha = sha;
-				notify(sha);
-			}
+				sha !== buildSha
+			)
+				return sha;
 		} catch {
 			// Offline tabs and old installations may have no version endpoint.
-		} finally {
-			pending = false;
 		}
+	};
+	const check = async () => {
+		if (pending || disposed) return;
+		pending = true;
+		const sha = await newerVersion();
+		pending = false;
+		if (disposed || !sha || sha === notifiedSha) return;
+		notifiedSha = sha;
+		notify(sha);
 	};
 	window.addEventListener("focus", check);
 	const interval = window.setInterval(check, OS_VERSION_POLL_MS);
 	return {
 		check,
+		newerVersion,
 		stop: () => {
 			disposed = true;
 			window.removeEventListener("focus", check);
