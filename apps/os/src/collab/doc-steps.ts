@@ -2,7 +2,7 @@ import { hunks } from "@tedix/api-contract/utils/output-merge-diff";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type Node as DocNode, Slice } from "@tiptap/pm/model";
 import {
-	type EditorState,
+	EditorState,
 	Plugin,
 	PluginKey,
 	TextSelection,
@@ -191,6 +191,20 @@ export function receiveSteps(
 		keys.map((_, index) => (index < ours ? ME : THEM)),
 		{ mapSelectionBackward: true },
 	).setMeta(received, true);
+	const { selection } = state;
+	if (selection instanceof TextSelection && !selection.empty) {
+		// A selection stays on the words selected: what someone else writes at
+		// its edge must not go when this person types over it.
+		const from = tr.mapping.map(selection.from, 1);
+		const to = Math.max(from, tr.mapping.map(selection.to, -1));
+		const back = selection.head < selection.anchor;
+		tr.setSelection(
+			TextSelection.between(
+				tr.doc.resolve(back ? to : from),
+				tr.doc.resolve(back ? from : to),
+			),
+		);
+	}
 	const lost: PutBack[] = [];
 	if (theirs.length > 0 && held > 0) {
 		const { mapping } = tr;
@@ -256,6 +270,29 @@ function putBack(state: EditorState, parts: PutBack[]): Transaction {
 		if (follows) tr.setSelection(TextSelection.create(tr.doc, end));
 	}
 	return tr.setMeta("addToHistory", false);
+}
+
+/**
+ * What two people made of the copy `base`, when they did not share their edits
+ * one by one: the saved copy, with this person's changes behind it.
+ */
+export function mergeDocs(
+	base: DocNode,
+	mine: DocNode,
+	saved: DocNode,
+): DocNode {
+	let state = EditorState.create({ doc: base, plugins: sharedEditing() });
+	const { tr: edits } = state;
+	for (const step of stepsBetween(base, mine)) edits.step(step);
+	state = state.apply(edits);
+	const steps = stepsBetween(base, saved);
+	const { tr, putBack } = receiveSteps(
+		state,
+		steps,
+		steps.map((_, index) => `saved:${index}`),
+	);
+	state = state.apply(tr);
+	return putBack ? state.apply(putBack(state)).doc : state.doc;
 }
 
 /** The steps that turn one copy of a document into another, as small as they come. */

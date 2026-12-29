@@ -314,6 +314,24 @@ describe("two people editing one document live", () => {
 		expect(ada.doc.child(0).type.name).toBe("heading");
 	});
 
+	it("keeps the words someone else writes at the edge of text being typed over", async () => {
+		const { ada, grace } = await openPair();
+		const start = ada.doc.child(0).nodeSize + 1;
+		// "quick" in "The quick brown fox".
+		ada.edit((tr) =>
+			tr.setSelection(TextSelection.create(tr.doc, start + 4, start + 9)),
+		);
+		grace.edit((tr) => tr.insertText("very ", start + 4));
+		grace.edit((tr) => tr.insertText("ish", start + 14));
+		await grace.share();
+		await vi.waitFor(() => expect(ada.text).toEqual(grace.text));
+		ada.edit((tr) => tr.insertText("slow"));
+		await vi.waitFor(() => {
+			expect(ada.sync.settled && grace.sync.settled).toBe(true);
+			expect(grace.text[1]).toBe("The very slowish brown fox");
+		});
+	});
+
 	it("holds other people's text back while an input method is composing", async () => {
 		const { ada, grace } = await openPair();
 		ada.compose(true);

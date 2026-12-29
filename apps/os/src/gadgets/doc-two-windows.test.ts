@@ -133,7 +133,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 	}
 
 	async function open(name: string) {
-		const slot = `${name} ${cleanups.length}`;
+		const slot = `${name} ${crypto.randomUUID()}`;
 		const pending = new Map<number, (frame: CollabServerFrame) => void>();
 		const rejects: (() => void)[] = [];
 		let nextId = 1;
@@ -495,6 +495,31 @@ describe.concurrent("two windows typing in one document", () => {
 		},
 		30_000,
 	);
+
+	it("keeps both sentences when one window could not join the others", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		await wait(60);
+		const b = await file.open("right");
+		b.offline(true);
+		Object.assign(file.lag, { up: 30, down: 40, commit: 80, notice: 20 });
+		for (const tab of [a, b])
+			tab.editor.commands.setTextSelection(
+				tab.editor.state.doc.content.size - 1,
+			);
+		await Promise.all([a.type(sentences[0]!, 10), b.type(sentences[1]!, 11)]);
+		b.offline(false);
+		const copies = () => [a.lines[1], b.lines[1], file.stored()[1]];
+		await until(
+			() =>
+				a.status === "Saved" &&
+				b.status === "Saved" &&
+				copies().every((copy) => copy?.length === both[0]!.length + 5),
+		);
+		const [shown] = copies();
+		expect(both.map((text) => `Intro${text}`)).toContain(shown);
+		expect(copies()).toEqual([shown, shown, shown]);
+	}, 30_000);
 
 	it("says Saved only once the file has the text", async () => {
 		const file = workspace();

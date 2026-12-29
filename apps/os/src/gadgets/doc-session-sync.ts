@@ -1,5 +1,4 @@
 import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
-import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
 import { savedByAgent } from "../lib/landed-changes";
 import { createOutputSync } from "../lib/output-sync";
 import { lastingSaveFailure } from "../lib/save-failure";
@@ -44,7 +43,7 @@ const LIVE_GONE_MS = 10_000;
 
 export function createDocSessionSync({
 	session,
-	content: { snapshot, withText, nodesOf, check, show, normalized },
+	content: { snapshot, withText, nodesOf, check, show },
 	commands,
 	presence,
 	bridge,
@@ -191,7 +190,7 @@ export function createDocSessionSync({
 			beside(session.loaded!.revision.content),
 			session.draft!,
 			beside(latest.revision.content),
-			(content) => content,
+			check,
 		);
 		session.loaded = latest;
 		basis = latest.revision.revision;
@@ -199,18 +198,13 @@ export function createDocSessionSync({
 		if (session.dirty) schedule();
 	}
 	/**
-	 * Bring a newer saved copy into the editor. Changes to different parts
-	 * are both kept, down to different words of one paragraph; a choice is
-	 * asked for only where the same words changed.
+	 * Bring a newer saved copy into the editor while there is no room. What
+	 * both wrote stays, also at the same place, as in live editing.
 	 * A draft restored from an older copy is compared with that copy
 	 * (`older`); only when it is no longer stored is the draft kept or
 	 * replaced as a whole.
 	 */
-	function absorb(
-		latest: Saved,
-		prefer?: OutputMergePreference,
-		older?: DocumentContent,
-	) {
+	function absorb(latest: Saved, older?: DocumentContent) {
 		const saved = latest.revision.content;
 		let content = saved;
 		if (session.dirty) {
@@ -219,7 +213,7 @@ export function createDocSessionSync({
 				basis === session.loaded!.revision.revision
 					? session.loaded!.revision.content
 					: older;
-			content = reconcileDocContent(base, mine, saved, normalized, prefer);
+			content = reconcileDocContent(base, mine, saved, check);
 		}
 		const next = check(content);
 		session.dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
@@ -272,7 +266,7 @@ export function createDocSessionSync({
 		}
 	}
 	/** Fetch the latest saved copy in the background and fold it in. */
-	async function refresh(prefer?: OutputMergePreference): Promise<boolean> {
+	async function refresh(): Promise<boolean> {
 		if (
 			!session.loaded ||
 			!session.editor ||
@@ -319,15 +313,15 @@ export function createDocSessionSync({
 					? await olderCopy(basis)
 					: undefined;
 			if (session.destroyed) return false;
-			absorb(latest, prefer, older);
+			absorb(latest, older);
 		} catch (error) {
 			if (session.dirty) throw error;
 			close(error);
 		}
 		return true;
 	}
-	const sync = (prefer?: OutputMergePreference) =>
-		queue(() => refresh(prefer)).catch((error) =>
+	const sync = () =>
+		queue(refresh).catch((error) =>
 			say(
 				`${reason(error, "The newer version could not be loaded")}. Your changes are kept here.`,
 				true,

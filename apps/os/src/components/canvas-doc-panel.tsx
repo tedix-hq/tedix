@@ -365,7 +365,7 @@ export function CanvasDocPanel({
 						>
 							<GadgetTiming.Provider value={timing}>
 								<AppRuntimePreview
-									key={gadgetDetail.data.currentRevision.id}
+									key={gadgetDetail.data.gadget.id}
 									workspaceId={workspaceId}
 									gadget={gadgetDetail.data.gadget}
 									revision={gadgetDetail.data.currentRevision}

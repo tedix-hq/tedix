@@ -2,6 +2,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import type {
+	OsGadget,
+	OsGadgetRevision,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import { AppRuntimePreview } from "./app-runtime-panel";
 import { AppRuntimeSandbox } from "./app-runtime-sandbox";
 import {
 	AppRuntimeDraftProvider,
@@ -14,7 +19,10 @@ import {
 	workspaceResourcesQueryOptions,
 	outputDetailQueryOptions,
 } from "@/lib/query-options/workspaces";
-import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
+import {
+	appRuntimeCodeQueryOptions,
+	workspaceOpenQueryOptions,
+} from "@/lib/query-options/workspace-apps";
 
 const lifecycle = vi.hoisted(() => ({
 	onCall: null as null | ((method: unknown, args: unknown) => Promise<unknown>),
@@ -142,6 +150,8 @@ function setup(
 	});
 	return {
 		client,
+		workspaceId,
+		gadgetId,
 		host,
 		outputKey,
 		openKey,
@@ -279,3 +289,99 @@ it("replaces the editable client and clears its draft on a read-only downgrade",
 	expect(editable!.isConnected).toBe(false);
 	expect(view.drafts.has(view.draftKey)).toBe(false);
 });
+
+it.each(["readDocument", "readSheet", "readPresentation"])(
+	"%s: an editor in use stays when a release upgrades it, and opens new next time",
+	async (read) => {
+		const view = setup(read);
+		const manifest = {
+			entry: "tedix:runtime/v1",
+			capabilities: [],
+			config: { version: 1, settings: { slot: "file" } },
+			resourceGrants: [
+				{ slot: "file", operations: ["outputs.read", "outputs.write"] },
+			],
+			operations: [
+				{
+					name: read,
+					outputSlot: "file",
+					effect: "read",
+					description: read,
+					input: {
+						type: "object",
+						properties: {},
+						additionalProperties: false,
+					},
+				},
+			],
+		};
+		const version = (revision: number) =>
+			({
+				id: `editor-${revision}`,
+				gadgetId: view.gadgetId,
+				revision,
+				manifest,
+			}) as unknown as OsGadgetRevision;
+		for (const revision of [1, 2, 3])
+			view.client.setQueryData<unknown>(
+				appRuntimeCodeQueryOptions(
+					view.workspaceId,
+					view.gadgetId,
+					`editor-${revision}`,
+				).queryKey,
+				{ code: { files: { "client.js": `/* ${revision} */` } } },
+			);
+		const host = document.createElement("div");
+		const other = document.createElement("iframe");
+		document.body.append(host, other);
+		const root = createRoot(host);
+		cleanups.push(() => act(() => root.unmount()));
+		const show = (revision: number, key = "open") =>
+			settle(() =>
+				root.render(
+					<QueryClientProvider client={view.client}>
+						<AppRuntimeDraftProvider scope="person:workspace">
+							<AppRuntimePreview
+								key={key}
+								workspaceId={view.workspaceId}
+								gadget={
+									{
+										id: view.gadgetId,
+										name: "Office",
+										currentRevisionId: `editor-${revision}`,
+									} as unknown as OsGadget
+								}
+								revision={version(revision)}
+							/>
+						</AppRuntimeDraftProvider>
+					</QueryClientProvider>,
+				),
+			);
+		const frame = () => host.querySelector("[data-office-frame]");
+		await show(1);
+		const first = frame();
+		await show(2);
+		// Nobody has clicked into it yet: the current editor takes its place.
+		expect(frame()).not.toBe(first);
+		const used = frame();
+		other.focus();
+		act(() => void window.dispatchEvent(new Event("blur")));
+		other.blur();
+		const args = { slot: "file", outputId: view.detail.output.id };
+		await show(3);
+		expect(used).not.toBeNull();
+		expect(frame()).toBe(used);
+		await lifecycle.onCall!("app.draft.write", {
+			...args,
+			revision: 7,
+			content: canonicalizeOutputContent({ kind: "document", blocks: [] }),
+		});
+		await show(3, "opened again");
+		expect(frame()).not.toBe(used);
+		vi.spyOn(view.client, "fetchQuery").mockResolvedValue(view.detail);
+		expect(await lifecycle.onCall!("app.draft.read", args)).toMatchObject({
+			ok: true,
+			value: { revision: 7 },
+		});
+	},
+);

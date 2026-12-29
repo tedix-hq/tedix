@@ -10,7 +10,7 @@ import type {
 	OsGadgetRevision,
 } from "@tedix/api-contract/schemas/os-gadgets";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { AppRuntimeSandbox } from "@/components/app-runtime-sandbox";
 import {
@@ -32,6 +32,42 @@ import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import type { OsThemeMode } from "@/lib/theme";
 import { OS_COPY } from "@/shared/os-copy";
 
+/** The built-in Doc, Sheet and Slides editors read their file through the host. */
+const isFileEditor = (revision: OsGadgetRevision) =>
+	revision.manifest.operations?.some((operation) =>
+		["readDocument", "readSheet", "readPresentation"].includes(operation.name),
+	) ?? false;
+
+const inFrame = () => document.activeElement instanceof HTMLIFrameElement;
+
+/**
+ * The version to run. A release upgrades the editor of a file while people
+ * have it open; replacing it then would take the caret away and lose what
+ * they type next. Once someone has clicked into an editor it stays, and the
+ * new one is used when the file is next opened. Other apps show a new version
+ * at once.
+ */
+function useRunningRevision(latest: OsGadgetRevision): OsGadgetRevision {
+	const [running, setRunning] = useState(latest);
+	const [used, setUsed] = useState(inFrame);
+	useEffect(() => {
+		// The page hears nothing from inside a frame, only that focus went there.
+		const onBlur = () => inFrame() && setUsed(true);
+		window.addEventListener("blur", onBlur);
+		return () => window.removeEventListener("blur", onBlur);
+	}, []);
+	const stays =
+		(used || inFrame()) &&
+		running.gadgetId === latest.gadgetId &&
+		isFileEditor(running) &&
+		isFileEditor(latest) &&
+		appRuntimeSettings(running.manifest).slot ===
+			appRuntimeSettings(latest.manifest).slot;
+	if (stays || running.id === latest.id) return running;
+	setRunning(latest);
+	return latest;
+}
+
 /**
  * A runtime app in the workspace panel: loads the current revision's files
  * and the workspace's resource bindings, then runs `client.js` in the sandbox
@@ -41,7 +77,7 @@ import { OS_COPY } from "@/shared/os-copy";
 export function AppRuntimePreview({
 	workspaceId,
 	gadget,
-	revision,
+	revision: latest,
 	layout = "fill",
 	translation,
 	colorMode,
@@ -55,6 +91,7 @@ export function AppRuntimePreview({
 	colorMode?: OsThemeMode;
 	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
 }) {
+	const revision = useRunningRevision(latest);
 	const code = useQuery(
 		appRuntimeCodeQueryOptions(workspaceId, gadget.id, revision.id),
 	);
@@ -74,13 +111,9 @@ export function AppRuntimePreview({
 			),
 		[workspaceId, gadget.id, revision.id],
 	);
-	// The built-in editors read their file through the host, so only apps with
-	// their own server methods gain from an early session.
-	const readsFileThroughHost = revision.manifest.operations?.some((operation) =>
-		["readDocument", "readSheet", "readPresentation"].includes(operation.name),
-	);
+	// Only apps with their own server methods gain from an early session.
 	const callsServer =
-		!readsFileThroughHost && revision.manifest.operations?.length
+		!isFileEditor(revision) && revision.manifest.operations?.length
 			? callServer
 			: null;
 	useEffect(() => callsServer?.prime(), [callsServer]);
@@ -131,7 +164,13 @@ export function AppRuntimePreview({
 			manifest={revision.manifest}
 			revision={revision.revision}
 			revisionId={revision.id}
-			liveRevisionId={gadget.currentRevisionId ?? undefined}
+			// An editor that stayed open keeps the live app's drafts, so the next
+			// one finds them.
+			liveRevisionId={
+				revision === latest
+					? (gadget.currentRevisionId ?? undefined)
+					: revision.id
+			}
 			exportFormats={
 				AppRuntimeConfigSchema.shape.exports.safeParse(
 					revision.manifest.config?.exports,

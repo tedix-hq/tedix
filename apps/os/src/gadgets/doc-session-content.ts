@@ -123,10 +123,5 @@ export function createDocSessionContent(
 		controls();
 	}
 
-	/** A document as this editor writes it, so comparisons see real changes only. */
-	function normalized(value: DocumentContent): DocumentContent {
-		return { ...value, richText: check(value).toJSON() as OsRichTextDocument };
-	}
-
-	return { snapshot, withText, nodesOf, docOf, check, show, normalized };
+	return { snapshot, withText, nodesOf, docOf, check, show };
 }

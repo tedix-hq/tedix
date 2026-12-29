@@ -378,7 +378,7 @@ describe("portable rich Doc client", () => {
 			expect.anything(),
 		);
 	});
-	it("restores a tab draft and saves it over conflicting saved text", async () => {
+	it("restores a tab draft and saves it with what someone else saved meanwhile", async () => {
 		const test = fixture(),
 			first = await test.mount();
 		fakeClock();
@@ -391,7 +391,7 @@ describe("portable rich Doc client", () => {
 		const second = await test.mount();
 		expect(second.editor.getText()).toContain("My draft");
 		await second.mounted.save();
-		expect(test.savedText()[0]).toBe("My draft Original");
+		expect(test.savedText()[0]).toBe("My draft Newer saved version");
 		expect(test.retained()).toBeNull();
 	});
 	it("ignores updates from outside the parent and preserves the caret on refresh", async () => {
@@ -434,7 +434,7 @@ describe("portable rich Doc client", () => {
 		expect(editor.getText()).toContain("Theirs");
 		expect(test.savedText()).toEqual(["Theirs", "Mine: Keep formatting"]);
 	});
-	it("keeps saving through a clash on the same paragraph, with the person's words", async () => {
+	it("keeps both people's words when they changed the same paragraph", async () => {
 		const test = fixture(),
 			{ editor, mounted } = await test.mount();
 		fakeClock();
@@ -443,7 +443,7 @@ describe("portable rich Doc client", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		await mounted.save();
 		expect(saves(test)).toBe(1);
-		expect(test.savedText()[0]).toBe("Mine Original");
+		expect(test.savedText()[0]).toBe("Mine Theirs");
 	});
 	it("keeps original Markdown image links when stored pictures cannot be embedded", async () => {
 		const unavailable = "tedix-asset:missing";

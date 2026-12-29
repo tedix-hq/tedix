@@ -1,10 +1,10 @@
-import {
-	mergeOutputContent,
-	type OutputMergePreference,
-} from "@tedix/api-contract/utils/output-merge";
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
+import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
+import { mergeDocs } from "../collab/doc-steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText } from "./doc-engine";
 import type { Saved } from "./doc-session";
+import type { DocNode } from "./doc-session-content";
 
 export function parseSavedDocument(
 	value: Saved,
@@ -52,18 +52,33 @@ export function hasNewerDocRevision(
 	return false;
 }
 
-/** Keep local edits on overlap or when the base is gone, unless asked to take the saved copy. */
+/**
+ * Both people's changes since `base`: the text by the rules of live editing,
+ * and this person's choice where both changed a setting such as the typeface.
+ * Without `base` this person's copy stays.
+ */
 export function reconcileDocContent(
 	base: DocumentContent | undefined,
 	mine: DocumentContent,
 	saved: DocumentContent,
-	normalized: (content: DocumentContent) => DocumentContent,
-	prefer?: OutputMergePreference,
+	check: (content: DocumentContent) => DocNode,
 ): DocumentContent {
-	if (!base) return prefer === "theirs" ? saved : mine;
-	const merged = mergeOutputContent(normalized(base), mine, normalized(saved), {
-		prefer: prefer ?? "mine",
-		documentBlocks: blocksFromRichText,
+	if (!base) return mine;
+	const text = mergeDocs(check(base), check(mine), check(saved));
+	const richText = text.toJSON() as OsRichTextDocument;
+	const blocks = blocksFromRichText(richText);
+	const settings = (content: DocumentContent) => ({
+		...content,
+		richText,
+		blocks,
 	});
-	return merged.ok ? (merged.content as DocumentContent) : mine;
+	const merged = mergeOutputContent(
+		settings(base),
+		settings(mine),
+		settings(saved),
+		{ prefer: "mine", documentBlocks: blocksFromRichText },
+	);
+	return merged.ok
+		? (merged.content as DocumentContent)
+		: { ...mine, richText, blocks };
 }
