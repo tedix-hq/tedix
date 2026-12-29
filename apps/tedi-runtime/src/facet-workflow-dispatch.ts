@@ -35,6 +35,7 @@ import {
 	withWorkflowTurnLiveness,
 } from "./workflow-run-liveness";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { markTurnStartFailure } from "./turn-start-failure";
 
 /**
  * Log a turn a budget refused. A person's turn always logs
@@ -112,17 +113,21 @@ export const facetWorkflowDispatch = {
 						...originalInput
 					} = input;
 					if (!workflowInstanceId || workflowInstanceId !== dispatched.id)
-						throw new Error(
-							"Native workflow instance changed from admitted dispatch",
+						throw markTurnStartFailure(
+							new Error(
+								"Native workflow instance changed from admitted dispatch",
+							),
 						);
 					if (
 						JSON.stringify(originalInput) !== JSON.stringify(dispatched.params)
 					)
-						throw new Error(
-							"Native workflow input changed from admitted dispatch",
+						throw markTurnStartFailure(
+							new Error("Native workflow input changed from admitted dispatch"),
 						);
 				} else if (input.workflowInstanceId) {
-					throw new Error("Native workflow admitted dispatch is missing");
+					throw markTurnStartFailure(
+						new Error("Native workflow admitted dispatch is missing"),
+					);
 				}
 				const checkLedger =
 					input.workflowInstanceId && !isEphemeralSessionKey(input.sessionKey);

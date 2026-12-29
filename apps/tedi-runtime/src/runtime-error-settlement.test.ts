@@ -200,11 +200,11 @@ for (const { observe, message, terminal } of [
 	const step: ChatTurnStepRunner = {
 		async do(_name, config, callback) {
 			try {
-				return await callback();
+				return await callback({ attempt: 1 });
 			} catch (error) {
 				if (error instanceof HarnessNonRetryableError || !config.retries?.limit)
 					throw error;
-				return callback();
+				return callback({ attempt: 2 });
 			}
 		},
 		async sleep() {

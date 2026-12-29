@@ -334,7 +334,11 @@ const params = {
 			payload: params,
 		} as Parameters<typeof workflow.run>[0],
 		{
-			do: async (_name: string, _config: unknown, run: () => unknown) => run(),
+			do: async (
+				_name: string,
+				_config: unknown,
+				run: (context: unknown) => unknown,
+			) => run({ attempt: 1 }),
 			sleep: async () => {},
 			reportComplete: async () => {},
 		} as unknown as Parameters<typeof workflow.run>[1],

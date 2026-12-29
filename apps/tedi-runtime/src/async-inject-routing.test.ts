@@ -1,6 +1,10 @@
 import "../test/mocked-core-store";
 import assert from "node:assert/strict";
+import { buildWorkMentionRequest } from "../../api/src/jobs/tedi-context-wake";
+import { buildWorkRoutingRequest } from "../../api/src/jobs/work-routing";
 import {
+	facetWorkflowTurnProbe,
+	mcpFacetTurnProbe,
 	memoryStorage,
 	tediDo,
 	workflowImageBucketProbe,
@@ -284,6 +288,56 @@ const IMAGE = {
 		dispatched.map((params) => params.delegationBudget),
 		dispatched.map(() => budget),
 	);
+}
+// A mention and steward work, exactly as the API sends them, reach the model.
+// The start guards are real here: a wrong field once stopped every such turn.
+{
+	const work = { id: "work-1", title: "Weekly notes", description: null };
+	const env = { ENVIRONMENT: "production" };
+	const wakes = {
+		mention: buildWorkMentionRequest(
+			work,
+			{ id: "comment-1", body: "@Acme can you check this?" },
+			{ id: "tedi-1", slug: "acme" },
+			env,
+		),
+		steward: buildWorkRoutingRequest(
+			{
+				...work,
+				workKind: "research",
+				projectId: null,
+				version: 1,
+				doneWhen: "A note",
+				tediId: "tedi-1",
+				tediSlug: "acme",
+				tediName: "Acme",
+			},
+			env,
+		),
+	};
+	for (const [kind, wake] of Object.entries(wakes)) {
+		const dispatched: Array<Record<string, unknown>> = [];
+		const agent = injectAgent({
+			name: "isolate-acme",
+			async runWorkflow(_name: string, params: Record<string, unknown>) {
+				dispatched.push(params);
+			},
+			async getPlatformClient() {
+				return { async recordRuntimeEvent() {} };
+			},
+		});
+		const response = await inject(agent, (await wake.json()) as object);
+		assert.equal(response.status, 202, kind);
+		const setup = mcpFacetTurnProbe();
+		const turn = facetWorkflowTurnProbe({
+			fields: {
+				prepareMcpFacetTurn: (input: Record<string, unknown>) =>
+					setup.prepareMcpFacetTurn(input),
+			},
+		});
+		assert.equal((await turn.run(dispatched[0]!)).text, "done", kind);
+		assert.equal(turn.facetInputs.length, 1, kind);
+	}
 }
 // The Workflow starts while the queued record is being written, but the caller
 // hears "accepted" only once that record is saved, and hears if it was not.

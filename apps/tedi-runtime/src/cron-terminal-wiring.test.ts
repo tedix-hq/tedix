@@ -575,8 +575,12 @@ for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
 	const result = await workflow.run(
 		{ instanceId: fire.workflowId, payload: params } as WorkflowEvent,
 		{
-			async do(_name: string, _config: unknown, callback: () => unknown) {
-				return callback();
+			async do(
+				_name: string,
+				_config: unknown,
+				callback: (context: unknown) => unknown,
+			) {
+				return callback({ attempt: 1 });
 			},
 			async sleep() {},
 			async reportComplete(value: unknown) {

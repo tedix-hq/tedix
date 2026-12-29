@@ -7,6 +7,7 @@ import {
 	recoverDurableObjectTurnReset,
 } from "./durable-object-recovery";
 import { FacetWakeGate } from "./facet-wake-gate";
+import { turnStartFailureWorkflowResult } from "./turn-start-failure";
 
 let recoveryCalls = 0;
 const recovered = await recoverDurableObjectDeploymentReset(async () => {
@@ -158,4 +159,25 @@ for (const message of [
 		false,
 		`a real turn failure does not re-drive: ${message}`,
 	);
+}
+
+// A turn that can never start ends on its second try; an outage keeps retrying.
+for (const [message, ends] of [
+	["Incomplete Home-supervised MCP authority context", true],
+	["Network connection lost.", false],
+	["MCP gateway returned 503", false],
+] as const) {
+	const probe = facetWorkflowTurnProbe({
+		fields: {
+			async prepareMcpFacetTurn() {
+				throw new Error(message);
+			},
+		},
+	});
+	const error = await probe.run({}).then(
+		() => assert.fail("the start must fail"),
+		(thrown: unknown) => thrown,
+	);
+	assert.equal(turnStartFailureWorkflowResult(error, 1), null);
+	assert.equal(Boolean(turnStartFailureWorkflowResult(error, 2)), ends);
 }

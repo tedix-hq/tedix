@@ -69,7 +69,7 @@ export interface ChatTurnStepRunner {
 	do<T>(
 		name: string,
 		config: WorkflowStepConfig,
-		callback: () => Promise<T>,
+		callback: (context: { attempt: number }) => Promise<T>,
 	): Promise<T>;
 	sleep(name: string, duration: `${number} seconds`): Promise<void>;
 	reportComplete(result?: unknown): Promise<void>;
@@ -90,7 +90,11 @@ export interface ChatTurnStepOps {
 	 * JSON string of `{ text, stopReason }` (serialized on the class side so the
 	 * RPC value can be disposed there).
 	 */
-	runFacetTurn(computerContinuation?: number): Promise<string>;
+	runFacetTurn(
+		computerContinuation: number | undefined,
+		/** Which try of this step it is, from 1. */
+		attempt: number,
+	): Promise<string>;
 	/** Observe the exact pending segment without invoking the model or a command. */
 	readComputerExecutions?(
 		computerContinuation: number,
@@ -162,8 +166,8 @@ export async function driveChatTurnSteps(
 					`Turn was not admitted after ${MAX_TURN_ADMISSION_ATTEMPTS} tries`,
 				);
 			const checkpoint = attempt === 0 ? name : `${name}-admission-${attempt}`;
-			const raw = await step.do(checkpoint, retryConfig, () =>
-				ops.runFacetTurn(continuation),
+			const raw = await step.do(checkpoint, retryConfig, ({ attempt }) =>
+				ops.runFacetTurn(continuation, attempt),
 			);
 			const result = JSON.parse(raw);
 			if (result.stopReason !== "turn_deferred") return raw;

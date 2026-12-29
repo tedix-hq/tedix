@@ -76,6 +76,7 @@ import {
 } from "./durable-object-recovery";
 import { providerErrorWorkflowResult } from "./provider-error-settlement";
 import { runtimeErrorWorkflowResult } from "./runtime-error-settlement";
+import { turnStartFailureWorkflowResult } from "./turn-start-failure";
 
 export interface ChatTurnProgress {
 	step?: string;
@@ -178,7 +179,7 @@ export class ChatTurnWorkflow extends AgentWorkflow<
 			// memory effects, final broadcast) — runs as ONE durable step on the DO.
 			// Idempotent per the header contract; the step memoizes the result so a
 			// post-settlement resume never re-runs the model.
-			runFacetTurn: async (computerContinuation) => {
+			runFacetTurn: async (computerContinuation, attempt) => {
 				let raw: unknown;
 				try {
 					raw = await recoverDurableObjectTurnReset(() =>
@@ -200,7 +201,9 @@ export class ChatTurnWorkflow extends AgentWorkflow<
 					// The Agent logs the stop with its trigger before it throws.
 					const billingDenied = billingPolicyDeniedWorkflowResult(error);
 					if (billingDenied) return JSON.stringify(billingDenied);
-					const runtimeTerminal = runtimeErrorWorkflowResult(error);
+					const runtimeTerminal =
+						runtimeErrorWorkflowResult(error) ??
+						turnStartFailureWorkflowResult(error, attempt);
 					if (runtimeTerminal) return JSON.stringify(runtimeTerminal);
 					// Third member of the same family: a DEFINITELY non-retryable
 					// provider fault (rejected key, unknown deployment, context

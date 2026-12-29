@@ -218,7 +218,7 @@ function fixture(now = 1_000) {
 		>[0],
 		{
 			async do(_name: string, ...rest: unknown[]) {
-				return (rest.at(-1) as () => unknown)();
+				return (rest.at(-1) as (context: unknown) => unknown)({ attempt: 1 });
 			},
 			async sleep(_name: string, duration: string) {
 				assert.equal(duration, "30 seconds");

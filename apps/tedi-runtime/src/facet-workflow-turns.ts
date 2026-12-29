@@ -26,6 +26,7 @@ import {
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
 import { facetToolCallOutcomes, type FacetTurnUsage } from "./step-telemetry";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { markTurnStartFailure } from "./turn-start-failure";
 import { trustedTurnMemoryEffects } from "./turn-trust";
 
 /**
@@ -227,6 +228,8 @@ export const facetWorkflowTurns = {
 			capabilityPlan: input.capabilityPlan,
 			authorityMode: input.authorityMode,
 			operatorConsent: input.operatorConsent,
+		}).catch((error: unknown) => {
+			throw markTurnStartFailure(error);
 		});
 		const budgetClass = facetTurnBudgetClass(input);
 		const isWakeTurn = budgetClass === "wake";

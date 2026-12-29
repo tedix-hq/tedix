@@ -19,10 +19,10 @@ function makeHarness(
 		async do<T>(
 			name: string,
 			config: WorkflowStepConfig,
-			run: () => Promise<T>,
+			run: (context: { attempt: number }) => Promise<T>,
 		) {
 			configs.set(name, config);
-			if (!memo.has(name)) memo.set(name, await run());
+			if (!memo.has(name)) memo.set(name, await run({ attempt: 1 }));
 			return memo.get(name) as T;
 		},
 		sleep,

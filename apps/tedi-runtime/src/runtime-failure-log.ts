@@ -32,6 +32,7 @@ type RuntimeFailureEvent =
 	| "tedi.runtime.workflow_learning_failed"
 	| "tedi.runtime.workflow_dispatch_record_failed"
 	| "tedi.runtime.workflow_watchdog_schedule_failed"
+	| "tedi.runtime.turn_start_failed"
 	| "tedi.runtime.compaction_failed"
 	| "tedi.runtime.compaction_reconciliation_required"
 	| "tedi.runtime.compaction_ledger_emit_failed"
