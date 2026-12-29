@@ -276,10 +276,9 @@ export function CanvasStagePane({
 	const panelView = isSidePanelView(canvasView) ? canvasView : null;
 	const personShown =
 		panelView === "person-browser" ? personBrowser.selected : null;
-	const shareItem =
-		selectedWorkspace && (!phone || focusMode)
-			? () => setFocusShareOpen(true)
-			: undefined;
+	const shareItem = selectedWorkspace
+		? () => setFocusShareOpen(true)
+		: undefined;
 	return (
 		<section
 			aria-label="Side panel"
@@ -306,6 +305,7 @@ export function CanvasStagePane({
 						data-wraps={
 							canvasView === "doc" &&
 							(selectedFileEditorKind ||
+								(phone && showSelectedGadget) ||
 								personBrowser.available ||
 								(rail && panel.tabs.length > 0))
 								? ""

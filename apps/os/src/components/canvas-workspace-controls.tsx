@@ -7,9 +7,10 @@ import {
 	DotsThree,
 	PencilSimple,
 	Plus,
+	ShareNetwork,
 } from "@phosphor-icons/react";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { type ReactNode, type Ref, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -51,7 +52,7 @@ export function CanvasWorkspaceControls({
 	showCreate?: boolean;
 	compactActions?: boolean;
 	phone?: boolean;
-	menuTriggerRef?: Ref<HTMLButtonElement>;
+	menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 	/** The open app or file; Share also offers a link to it alone. */
 	openItem?: WorkspaceShareItem;
 	/** The host's own entries, listed first in the workspace menu. */
@@ -64,6 +65,7 @@ export function CanvasWorkspaceControls({
 	const [archiveOpen, setArchiveOpen] = useState(false);
 	const [shareOpen, setShareOpen] = useState(false);
 	const shareTrigger = useRef<HTMLButtonElement>(null);
+	const shareInMenu = phone && Boolean(openItem);
 	const [blueprintOpen, setBlueprintOpen] = useState(false);
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const blueprintUpdate = useBlueprintUpdate(workspace);
@@ -83,16 +85,16 @@ export function CanvasWorkspaceControls({
 					onOpen={() => setUpdateOpen(true)}
 				/>
 			) : null}
-			<ShareButton
-				buttonRef={shareTrigger}
-				compact={compactActions}
-				inToolbar
-				title={openItem ? "Share" : "Share workspace"}
-				expanded={shareOpen}
-				onClick={() => setShareOpen(true)}
-			/>
-			{/* The compact header keeps Share as its one icon; Edit, mute and
-			    Archive live in the menu. */}
+			{!shareInMenu ? (
+				<ShareButton
+					buttonRef={shareTrigger}
+					inToolbar
+					label="Share workspace"
+					expanded={shareOpen}
+					onClick={() => setShareOpen(true)}
+				/>
+			) : null}
+			{/* Edit, mute and Archive live in the menu on compact headers. */}
 			{!compactActions ? (
 				<>
 					<Toolbar.Button
@@ -133,6 +135,11 @@ export function CanvasWorkspaceControls({
 					}
 				/>
 				<DropdownMenuContent align="end">
+					{shareInMenu ? (
+						<DropdownMenuItem onClick={() => setShareOpen(true)}>
+							<ShareNetwork size={14} /> Share workspace
+						</DropdownMenuItem>
+					) : null}
 					{menuItems ? (
 						<>
 							{menuItems}
@@ -236,7 +243,7 @@ export function CanvasWorkspaceControls({
 						visibility={workspace.visibility}
 						item={openItem}
 						open={shareOpen}
-						opener={shareTrigger}
+						opener={shareInMenu ? menuTriggerRef : shareTrigger}
 						onOpenChange={setShareOpen}
 					/>
 					<WorkspaceFormDialog

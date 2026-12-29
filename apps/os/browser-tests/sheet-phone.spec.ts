@@ -51,6 +51,18 @@ try {
 		await assertTarget(target);
 	await assertPageFits();
 
+	const shareFile = page.getByRole("button", {
+		name: "Share this file",
+		exact: true,
+	});
+	await shareFile.waitFor();
+	await assertTarget(shareFile);
+	await shareFile.tap();
+	const shareDialog = page.getByRole("dialog", { name: "Share this file" });
+	await shareDialog.locator("[data-share-open-item]").waitFor();
+	await shareDialog.getByRole("button", { name: "Close", exact: true }).tap();
+	await shareDialog.waitFor({ state: "hidden" });
+
 	assert.equal(
 		await frame.getByRole("button", { name: "Strikethrough" }).count(),
 		0,

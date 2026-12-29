@@ -84,14 +84,7 @@ export function CanvasOutputView({
 				className="mx-auto w-full max-w-5xl p-4"
 			>
 				<div className="mb-3 flex justify-end gap-2">
-					{onShare && (
-						<ShareButton
-							compact
-							label="Share this file"
-							title="Share"
-							onClick={onShare}
-						/>
-					)}
+					{onShare && <ShareButton label="Share this file" onClick={onShare} />}
 					{focusMode && onFocusModeChange && (
 						<Button
 							variant="ghost"
@@ -131,14 +124,7 @@ export function CanvasOutputView({
 						content={currentRevision.content}
 						compact
 					/>
-					{onShare && (
-						<ShareButton
-							compact
-							label="Share this file"
-							title="Share"
-							onClick={onShare}
-						/>
-					)}
+					{onShare && <ShareButton label="Share this file" onClick={onShare} />}
 					{focusMode && onFocusModeChange && (
 						<WithTooltip label="Exit focus">
 							<Button

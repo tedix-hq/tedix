@@ -990,6 +990,10 @@
 		padding: 0;
 	}
 
+	.canvas-stage button[data-share-button] {
+		min-height: 44px;
+	}
+
 	.canvas-workpiece-view-menu {
 		min-width: 0;
 		max-width: 9rem;

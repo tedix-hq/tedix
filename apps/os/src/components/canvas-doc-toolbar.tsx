@@ -166,9 +166,7 @@ export function CanvasDocStatusActions({
 			    to live here, where the top bar is hidden. */}
 				{onShare && (
 					<ShareButton
-						compact
 						label={sharesFile ? "Share this file" : "Share this app"}
-						title="Share"
 						onClick={onShare}
 					/>
 				)}

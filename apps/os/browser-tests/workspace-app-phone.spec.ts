@@ -88,20 +88,35 @@ try {
 		await page
 			.locator(".canvas-workpiece-actions .canvas-document-actions")
 			.waitFor();
-		const share = page.locator("[data-share-button]:visible");
-		assert.equal(await share.count(), 1);
-		await share.tap();
-		const scopes = page.getByRole("group", { name: "What to share" });
-		await scopes
-			.getByRole("button", { name: "Workspace", pressed: true })
-			.waitFor();
-		await scopes.getByRole("button", { name: "This app" }).tap();
-		const dialog = page.getByRole("dialog", { name: "Share this app" });
-		await dialog.waitFor();
-		await page.keyboard.press("Escape");
-		await dialog.waitFor({ state: "hidden" });
-
+		const shareApp = page.getByRole("button", {
+			name: "Share this app",
+			exact: true,
+		});
+		const appDialog = page.getByRole("dialog", { name: "Share this app" });
+		const workspaceDialog = page.getByRole("dialog", {
+			name: "Share workspace",
+		});
 		const actions = header.getByRole("button", { name: "Workspace actions" });
+
+		await shareApp.tap();
+		await appDialog.locator("[data-share-open-item]").waitFor();
+		await appDialog.getByRole("button", { name: "Close", exact: true }).tap();
+		await appDialog.waitFor({ state: "hidden" });
+
+		await actions.tap();
+		await page
+			.getByRole("menuitem", { name: "Share workspace", exact: true })
+			.tap();
+		await workspaceDialog.waitFor();
+		assert.equal(
+			await workspaceDialog.locator("[data-share-open-item]").count(),
+			0,
+		);
+		await workspaceDialog
+			.getByRole("button", { name: "Close", exact: true })
+			.tap();
+		await workspaceDialog.waitFor({ state: "hidden" });
+
 		await actions.tap();
 		const approvals = page.getByRole("menuitem", {
 			name: "Activity and approvals",
@@ -127,6 +142,18 @@ try {
 			`${workspaceUrl}?workpiece=gadget%3A${gadget.id}&pane=workpiece`,
 		);
 		await title.waitFor();
+		await header
+			.getByRole("button", { name: "Share workspace", exact: true })
+			.click();
+		await workspaceDialog.waitFor();
+		await workspaceDialog
+			.getByRole("button", { name: "Close", exact: true })
+			.click();
+		await workspaceDialog.waitFor({ state: "hidden" });
+		await shareApp.click();
+		await appDialog.locator("[data-share-open-item]").waitFor();
+		await appDialog.getByRole("button", { name: "Close", exact: true }).click();
+		await appDialog.waitFor({ state: "hidden" });
 		const parent = header.getByRole("link", {
 			name: workspaceName,
 			exact: true,
@@ -136,7 +163,7 @@ try {
 		await parent.click();
 		await page.waitForURL(workspaceUrl);
 		console.log(
-			"PASS at 1440 px: the workspace breadcrumb returns to the same workspace",
+			"PASS at 1440 px: both sharing scopes and the workspace breadcrumb",
 		);
 	} finally {
 		await browser.close();

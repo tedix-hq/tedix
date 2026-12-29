@@ -193,14 +193,14 @@ export function CanvasPage({
 									{...sideChatSheet}
 								/>
 							) : null}
-							{focusShareOpen && selectedWorkspace ? (
+							{selectedWorkspace ? (
 								<WorkspaceShareDialog
 									workspaceId={selectedWorkspace.id}
 									workspaceName={selectedWorkspace.name}
 									visibility={selectedWorkspace.visibility}
 									item={selectedShareItem}
 									initialScope="item"
-									open
+									open={focusShareOpen}
 									onOpenChange={setFocusShareOpen}
 								/>
 							) : null}

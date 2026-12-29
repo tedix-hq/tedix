@@ -595,6 +595,11 @@ html:has(.canvas-route-shell) {
 		padding: 0;
 	}
 
+	.topbar button[data-share-button] {
+		width: auto;
+		padding-inline: 8px;
+	}
+
 	.topbar-context {
 		flex: 1;
 	}
