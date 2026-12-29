@@ -163,7 +163,11 @@ export function OsShellHeader({
 			) : (
 				<MobileNavigationTrigger />
 			)}
-			<div className="topbar-context" aria-label="Current route">
+			<div
+				// Without the menu button the name needs the chat's own inset.
+				className={`topbar-context ${isPoppedOutWindow() ? "max-md:pl-3" : ""}`}
+				aria-label="Current route"
+			>
 				{workspaceWorkbench || chat ? (
 					<>
 						<div
