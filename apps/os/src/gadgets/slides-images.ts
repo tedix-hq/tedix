@@ -33,7 +33,10 @@ export function createSlidesImages(ctx: SlidesContext) {
 			ctx.message(errorMessage(error), true, 6000),
 		);
 	};
-	async function insertImage(file: File) {
+	async function insertImage(
+		file: File,
+		source: "file" | "clipboard" = "file",
+	) {
 		if (!ctx.canWrite() || !ctx.active()) return;
 		try {
 			const src = await storeImage(await fileToSlideImageSource(file));
@@ -43,6 +46,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 			const element = newSlideElement(type, ctx.sameType(slide, type));
 			element.src = src;
 			element.text = file.name;
+			if (source === "clipboard") element.style.fit = "contain";
 			ctx.addElement(element);
 		} catch (error) {
 			ctx.message(errorMessage(error), true, 6000);
@@ -111,7 +115,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 		const file = slideImageFile(event.clipboardData);
 		if (file) {
 			event.preventDefault();
-			void insertImage(file);
+			void insertImage(file, "clipboard");
 		}
 	};
 	root.addEventListener("paste", onPaste);

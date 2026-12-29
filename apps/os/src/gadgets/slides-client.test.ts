@@ -1,4 +1,5 @@
 import { createNumberFormatters } from "@/lib/format";
+import * as slideImageUpload from "@/lib/slide-image-upload";
 import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
@@ -222,6 +223,43 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("saves a pasted image uncropped until the author chooses Cover", async () => {
+		const api = await edit();
+		button("add-slide").click();
+		vi.spyOn(slideImageUpload, "fileToSlideImageSource").mockResolvedValue(
+			"data:image/png;base64,aW1hZ2U=",
+		);
+		const stage = document.querySelector(".slides-stage")!;
+		const clipboardData = new DataTransfer();
+		clipboardData.items.add(
+			new File(["image"], "chart.png", { type: "image/png" }),
+		);
+		stage.dispatchEvent(
+			new ClipboardEvent("paste", {
+				clipboardData,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		const image = () =>
+			stage.querySelector<HTMLImageElement>('img[alt="chart.png"]');
+		await vi.waitFor(() => expect(image()?.style.objectFit).toBe("contain"));
+		await api.app.save();
+		const savedImage = () =>
+			api
+				.content()
+				.deck?.slides[1]?.elements.find((element) => element.type === "image");
+		expect(savedImage()?.style.fit).toBe("contain");
+
+		button("format").click();
+		const fit = field("Image fit");
+		fit.value = "cover";
+		fit.dispatchEvent(new Event("change"));
+		expect(image()?.style.objectFit).toBe("cover");
+		await api.app.save();
+		expect(savedImage()?.style.fit).toBe("cover");
+	});
+
 	it("saves a proportional corner resize with the opposite corner anchored", async () => {
 		const api = await edit();
 		const stage = document.querySelector<HTMLElement>(".slides-stage")!;
