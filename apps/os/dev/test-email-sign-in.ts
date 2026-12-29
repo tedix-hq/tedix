@@ -6,6 +6,7 @@ import {
 	type Page,
 } from "playwright";
 import { IDENTITY_JOURNEY_COPY } from "../src/shared/identity-journey-copy";
+import { readOneByOne } from "../../../scripts/lib/single-reads";
 
 // Bun's HTML parser does not load remote content. Keep its types local so
 // tooling globals do not change the OS app's DOM types.
@@ -222,7 +223,9 @@ export async function newOrdinaryContext(browser: Browser) {
 		"Chrome/",
 	);
 	await probe.close();
-	return browser.newContext({ serviceWorkers: "block", userAgent });
+	return readOneByOne(
+		await browser.newContext({ serviceWorkers: "block", userAgent }),
+	);
 }
 
 /** The invitation link to `tenantId`, or undefined for any other message. */

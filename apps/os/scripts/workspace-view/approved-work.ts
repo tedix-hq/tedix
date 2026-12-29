@@ -1,6 +1,10 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Page, Response } from "playwright";
+import {
+	isReadBatch,
+	refuseReadBatch,
+} from "../../../../scripts/lib/single-reads";
 import * as z from "zod";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { plainWorkText } from "../../src/lib/work-detail";
@@ -152,10 +156,12 @@ export async function limitToApprovedPages(
 		(url) => url.origin === links[0]!.origin,
 		(route) => {
 			const request = route.request();
+			const url = new URL(request.url());
+			if (isReadBatch(url)) return refuseReadBatch(route);
 			return withinApproval(
 				{
 					method: request.method(),
-					url: new URL(request.url()),
+					url,
 					opensPage: request.isNavigationRequest(),
 				},
 				links,

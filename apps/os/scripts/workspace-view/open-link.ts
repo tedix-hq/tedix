@@ -3,6 +3,10 @@ import { join } from "node:path";
 import type { PerformanceObserverInit } from "node:perf_hooks";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { Page, Response } from "playwright";
+import {
+	isReadBatch,
+	refuseReadBatch,
+} from "../../../../scripts/lib/single-reads";
 import { addressIn } from "../../../../scripts/chat-table-inspection";
 import { readBrowserSession } from "../../dev/test-email-sign-in";
 
@@ -122,6 +126,7 @@ export async function checkSignedInLink(
 	await page.route("**/*", async (route) => {
 		const request = route.request();
 		const url = new URL(request.url());
+		if (isReadBatch(url)) return refuseReadBatch(route);
 		if (onlyReads(request.method(), url, link)) return route.fallback();
 		blocked.add(`${request.method()} ${url.pathname}`);
 		return route.abort();
@@ -134,7 +139,11 @@ export async function checkSignedInLink(
 			return;
 		}
 		const url = new URL(response.url());
-		if (response.status() >= 400 && url.origin === link.origin)
+		if (
+			response.status() >= 400 &&
+			url.origin === link.origin &&
+			!isReadBatch(url)
+		)
 			failedReads.add(`${response.status()} ${url.pathname}`);
 	});
 

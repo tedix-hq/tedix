@@ -29,6 +29,7 @@ import {
 	watchChatSocket,
 	workspaceMessageBox,
 } from "./chat-table-inspection";
+import { readOneByOne } from "./lib/single-reads";
 import {
 	discover,
 	fail,
@@ -95,6 +96,7 @@ async function main() {
 		viewport: { width: 1440, height: 1000 },
 		serviceWorkers: "block",
 	});
+	await readOneByOne(context);
 	const result: Record<string, unknown> = { workspaceId, screenshotDir };
 	let conversationId: string | undefined;
 	let page: Page | undefined;

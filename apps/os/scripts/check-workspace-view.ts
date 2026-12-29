@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
 import type { TestAccount } from "../../../packages/cli/src/lane-test-signin";
+import { readOneByOne } from "../../../scripts/lib/single-reads";
 import { resolveAgentSession } from "./workspace-view/agent-session";
 import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
@@ -166,6 +167,7 @@ async function checkOsView() {
 			serviceWorkers: "block",
 			storageState,
 		});
+		await readOneByOne(context);
 		const page = await context.newPage();
 		if (home) {
 			console.log(
