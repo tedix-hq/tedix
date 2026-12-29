@@ -97,8 +97,9 @@ export function createWorkspaceConversationHelpers(
 				recipient_tedi_id: string | null;
 				side_chat_parent_id: string | null;
 				imported_side_chat: number;
+				without_memory: number | null;
 			}>(
-				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at,
+				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at, c.without_memory,
 				EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running,
 				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
 				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id,
@@ -135,6 +136,7 @@ export function createWorkspaceConversationHelpers(
 					? { sideChatParentId: row.side_chat_parent_id }
 					: {}),
 				...(row.imported_side_chat ? { importedSideChat: true as const } : {}),
+				...(row.without_memory ? { withoutMemory: true as const } : {}),
 				...(usage.has(row.id) ? { usage: usage.get(row.id) } : {}),
 				...(starters.has(row.id) ? { startedBy: starters.get(row.id) } : {}),
 				tediId: row.recipient_tedi_id,

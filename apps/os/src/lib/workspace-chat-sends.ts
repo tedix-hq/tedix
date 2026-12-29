@@ -177,6 +177,9 @@ export function sendTurn(
 		...(!core.conversationId && input.initialApprovalMode
 			? { initialApprovalMode: input.initialApprovalMode }
 			: {}),
+		...(!core.conversationId && input.withoutMemory
+			? { withoutMemory: true as const }
+			: {}),
 		text: input.text,
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),

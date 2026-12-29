@@ -181,6 +181,8 @@ export interface DynamicPromptInput {
 	readOnly?: boolean;
 	/** The sender's own priorities; absent when no person sent the message. */
 	priorities?: TurnPriorities;
+	/** The person started this chat without memory. */
+	withoutMemory?: boolean;
 	/** The chat this side chat belongs to. */
 	parentChat?: ParentChat | null;
 	/** What the one answering may do in this turn; see `capabilitiesBlock`. */
@@ -497,6 +499,10 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 				? // With a folder open, a small model would read its files that way.
 					`${input.capabilities.computer && !input.localFolder ? "env.machine, after describe_binding, reads files and runs commands on the person's connected computer.\n" : ""}${approvalModeLine(input.capabilities.mode)}`
 				: capabilitiesBlock(input.capabilities),
+		);
+	if (input.withoutMemory)
+		parts.push(
+			"## This chat has no memory\nThe person started it without memory. You know nothing saved about them, their priorities, their workspace notes or earlier decisions, and nothing from this chat is remembered. Do not offer to remember or save anything to memory. When asked for it, say so in one sentence and point to another chat.",
 		);
 	if (
 		input.priorities &&

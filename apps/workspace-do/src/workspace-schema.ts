@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS conversations (
 	updated_at TEXT NOT NULL,
 	last_turn_at TEXT,
 	archived_at TEXT,
-	pinned_at TEXT
+	pinned_at TEXT,
+	without_memory INTEGER
 );
 CREATE TABLE IF NOT EXISTS messages (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,6 +166,7 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	// marked version 8 without these columns, so check every one.
 	for (const [table, column, type] of [
 		["conversations", "pinned_at", "TEXT"],
+		["conversations", "without_memory", "INTEGER"],
 		["person_chats", "pinned_at", "TEXT"],
 		["person_chats", "tedi_id", "TEXT"],
 		["person_chats", "settled_at", "TEXT"],

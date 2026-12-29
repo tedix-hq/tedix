@@ -77,7 +77,7 @@ export function createWorkspaceConversationMove(host: Host) {
 					? { ok: true, destination: redirect }
 					: { ok: false, reason: "different_destination" };
 			const [metadata] = host.store.exec<ConversationMetadata>(
-				"SELECT title, created_at, updated_at, last_turn_at, archived_at, pinned_at FROM conversations WHERE id = ?",
+				"SELECT title, created_at, updated_at, last_turn_at, archived_at, pinned_at, without_memory FROM conversations WHERE id = ?",
 				id,
 			);
 			if (!metadata) return { ok: false, reason: "missing" };
@@ -285,7 +285,7 @@ export function createWorkspaceConversationMove(host: Host) {
 		const id = transfer.destination.conversationId;
 		host.ctx.storage.transactionSync(() => {
 			host.store.run(
-				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, archived_at, pinned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, archived_at, pinned_at, without_memory) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 				id,
 				metadata.title,
 				metadata.created_at,
@@ -293,6 +293,7 @@ export function createWorkspaceConversationMove(host: Host) {
 				metadata.last_turn_at,
 				metadata.archived_at,
 				metadata.pinned_at ?? null,
+				metadata.without_memory ?? null,
 			);
 			if (compaction) host.store.put(`compaction:${id}`, compaction);
 			host.store.put(key, true);
@@ -307,6 +308,7 @@ export function createWorkspaceConversationMove(host: Host) {
 				archivedAt: metadata.archived_at,
 				pinnedAt: metadata.pinned_at ?? null,
 				tediId: host.conversationTediId(id),
+				...(metadata.without_memory ? { withoutMemory: true as const } : {}),
 			}),
 		);
 	}

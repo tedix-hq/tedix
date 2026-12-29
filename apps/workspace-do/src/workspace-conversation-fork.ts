@@ -1,3 +1,4 @@
+import { chatWithoutMemory } from "./chat-without-memory";
 import type { SqlEventLedger } from "./event-ledger";
 import { conversationParticipants } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
@@ -66,16 +67,18 @@ export function createWorkspaceConversationFork(host: Host) {
 		);
 		const id = crypto.randomUUID();
 		const now = new Date().toISOString();
+		const withoutMemory = chatWithoutMemory(host.store, conversationId);
 		const memoryReader = privateMemoryReader(host.store, conversationId);
 		host.ctx.storage.transactionSync(() => {
 			if (memoryReader) host.store.put(privateMemoryKey(id), memoryReader);
 			host.store.run(
-				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, without_memory) VALUES (?, ?, ?, ?, ?, ?)",
 				id,
 				source.title,
 				now,
 				now,
 				now,
+				withoutMemory ? 1 : null,
 			);
 			for (const [from, to] of turnIds) {
 				host.store.run(
@@ -97,6 +100,7 @@ export function createWorkspaceConversationFork(host: Host) {
 			conversationId: id,
 			...(source.title ? { title: source.title } : {}),
 			tediId: host.conversations.conversationTediId(id),
+			...(withoutMemory ? { withoutMemory: true as const } : {}),
 		});
 		return id;
 	}

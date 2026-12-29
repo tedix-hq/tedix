@@ -69,6 +69,7 @@ export function createWorkspaceExplicitTask(host: {
 			conversationId: string;
 			newChat: boolean;
 			initialApprovalMode?: ApprovalMode;
+			withoutMemory?: true;
 			actorId: string;
 			title: string;
 			text: string;
@@ -87,6 +88,8 @@ export function createWorkspaceExplicitTask(host: {
 					now,
 					null,
 					conversationId,
+					undefined,
+					input.withoutMemory,
 				);
 			else
 				host.conversations.ensureConversation(conversationId, input.title, now);
@@ -240,6 +243,7 @@ export function createWorkspaceExplicitTask(host: {
 			turnId,
 			conversationId,
 			newChat: !input.conversationId,
+			withoutMemory: input.withoutMemory,
 			initialApprovalMode,
 			actorId: input.actorId,
 			title: draft.title,

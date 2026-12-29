@@ -1,3 +1,4 @@
+import { chatWithoutMemory } from "./chat-without-memory";
 import { nextMessageKey } from "./workspace-next-message";
 import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { listChatStates, setChatState } from "./chat-states";
@@ -106,6 +107,7 @@ export function createWorkspaceConversations(host: Host) {
 		tediId: string | null = null,
 		newId?: string,
 		sideChatParentId?: string,
+		startWithoutMemory = false,
 	): string {
 		if (conversationId) {
 			const [row] = host.store.exec<{ id: string }>(
@@ -123,16 +125,23 @@ export function createWorkspaceConversations(host: Host) {
 		}
 		const id = newId ?? crypto.randomUUID();
 		const title = firstMessageTitle(firstText);
+		// A side chat, and a part another tedi takes, read their parent's text.
+		const parent = /^ws:[^:\s]+:(\S+)$/.exec(sideChatParentId ?? "")?.[1];
+		const withoutMemory =
+			startWithoutMemory ||
+			(parent !== undefined && chatWithoutMemory(host.store, parent));
 		host.store.run(
-			"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+			"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, without_memory) VALUES (?, ?, ?, ?, ?, ?)",
 			id,
 			title,
 			now,
 			now,
 			now,
+			withoutMemory ? 1 : null,
 		);
 		const created = host.events.append(id, {
 			...(sideChatParentId ? { sideChatParentId } : {}),
+			...(withoutMemory ? { withoutMemory: true as const } : {}),
 			type: "conversation.updated",
 			conversationId: id,
 			title,

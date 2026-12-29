@@ -56,6 +56,31 @@ it unless you move it. To start it somewhere else, select **Chats** below the
 text and choose a workspace. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
+## Start a chat without memory
+
+For something Tedix should neither connect to what it knows about you nor keep:
+
+1. Start a new chat.
+2. Select the ghost button, **Chat without memory**, beside the message box. A
+   note above your message confirms it.
+3. Send your message.
+
+In that chat, no agent reads or saves what Tedix remembers: facts, notes,
+decisions or your priorities. Rules kept in Brain are not brought up either. What
+agents may do, and what needs approval, stays the same. The note stays at the
+top, and side chats and forks of the chat work the same way.
+
+You make the choice when the chat starts, and it stays that way. To use memory,
+start another chat.
+
+It is still a normal chat in other ways:
+
+- It stays in your list, and search finds it, until you delete it.
+- Everyone who can open the workspace can read it.
+- A task, file or approval you make from it is saved as usual.
+- If you link it with **@** in another chat, the agent there can read it, and
+  that chat can be remembered.
+
 ## Edit an earlier message
 
 Point at one of your messages and choose **Edit from here**. After you

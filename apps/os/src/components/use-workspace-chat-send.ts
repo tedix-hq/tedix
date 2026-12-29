@@ -137,6 +137,7 @@ export function useWorkspaceChatSend({
 			/** This message only: another model than the one the chat shows. */
 			modelId = sentModelId,
 			initialApprovalMode?: ApprovalMode,
+			withoutMemory?: boolean,
 		) => {
 			const trimmed =
 				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
@@ -150,6 +151,7 @@ export function useWorkspaceChatSend({
 			const message = {
 				text: trimmed,
 				...(newChat && initialApprovalMode ? { initialApprovalMode } : {}),
+				...(newChat && withoutMemory ? { withoutMemory: true as const } : {}),
 				...(sideChatParentId ? { sideChatParentId } : {}),
 				...(backgroundTask
 					? { backgroundTask }
@@ -239,6 +241,7 @@ export function useWorkspaceChatSend({
 		backgroundTask?: StartWorkspaceRun,
 		delivery?: "queue",
 		initialApprovalMode?: ApprovalMode,
+		withoutMemory?: boolean,
 	) => {
 		if (viewOnly || chatOff || !client) return undefined;
 		onSelectConversation(null);
@@ -247,6 +250,7 @@ export function useWorkspaceChatSend({
 			text,
 			newConversation: true,
 			...(initialApprovalMode ? { initialApprovalMode } : {}),
+			...(withoutMemory ? { withoutMemory: true as const } : {}),
 			...(sideChatParentId ? { sideChatParentId } : {}),
 			...(backgroundTask
 				? { backgroundTask }

@@ -128,6 +128,8 @@ export type WorkspaceChatClient = {
 		/** The id a new chat takes, or the chat that already has it. */
 		newConversationId?: string;
 		initialApprovalMode?: ApprovalMode;
+		/** A new chat only: it reads and keeps no memory. */
+		withoutMemory?: true;
 		newConversation?: boolean;
 		tediId?: string;
 		/** The person chose the workspace agent over the default tedi. */

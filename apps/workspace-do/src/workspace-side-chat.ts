@@ -1,3 +1,4 @@
+import { chatWithoutMemory } from "./chat-without-memory";
 import type { Message } from "@earendil-works/pi-ai";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog } from "./log";
@@ -19,6 +20,8 @@ export interface ParentChat {
 	/** The chat read data that can only be used in private chat. */
 	personalRead: boolean;
 	organizationMemory?: true;
+	/** The chat reads and keeps no memory. */
+	withoutMemory?: true;
 }
 
 interface Host {
@@ -93,6 +96,9 @@ export async function readParentChat(
 		messages,
 		personalRead: personalReadIn(host, conversationId),
 		...(memoryReader ? { organizationMemory: true as const } : {}),
+		...(chatWithoutMemory(host.store, conversationId)
+			? { withoutMemory: true as const }
+			: {}),
 	};
 }
 

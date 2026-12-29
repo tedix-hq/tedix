@@ -460,6 +460,7 @@ export type WireEventBody =
 			pinnedAt?: string | null;
 			importedSideChat?: true;
 			sideChatParentId?: string;
+			withoutMemory?: true;
 			/** Set when the change is not activity: where the chat stays in lists. */
 			updatedAt?: string;
 			lastTurnAt?: string | null;

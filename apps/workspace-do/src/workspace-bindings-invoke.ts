@@ -1,3 +1,4 @@
+import { assertChatUsesMemory } from "./chat-without-memory";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { BindingName } from "./binding-names";
 import { CallNotApplied, unsavableTextError } from "./call-failure";
@@ -139,6 +140,13 @@ export function createWorkspaceBindingInvoker(
 			// the text and nothing waits for a decision that could not apply.
 			const unsavable = unsavableTextError(args);
 			if (unsavable) throw new CallNotApplied(unsavable);
+			assertChatUsesMemory(
+				host.store,
+				turn.conversationId,
+				binding,
+				method,
+				args[0],
+			);
 			const value = await (fn as (...a: unknown[]) => Promise<unknown>)(
 				...args,
 			);

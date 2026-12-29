@@ -1,3 +1,4 @@
+import { CHAT_WITHOUT_MEMORY, chatWithoutMemory } from "./chat-without-memory";
 import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { MEMORY_POLICY_DEFAULTS } from "@tedix/api-contract/schemas/memory-policy";
@@ -372,15 +373,17 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							? "workspace-memory"
 							: "workspace-approval";
 						const text = memoryRequest
-							? await host.memoryCuration.respond(
-									scope,
-									input.actorId,
-									turnId,
-									memoryRequest,
-									stillRunning,
-									input.tediId,
-									input.memberChat,
-								)
+							? chatWithoutMemory(host.store, conversationId)
+								? CHAT_WITHOUT_MEMORY
+								: await host.memoryCuration.respond(
+										scope,
+										input.actorId,
+										turnId,
+										memoryRequest,
+										stillRunning,
+										input.tediId,
+										input.memberChat,
+									)
 							: "Denied. Nothing you denied was run.";
 						if (!text || !stillRunning()) return;
 						if (memoryRequest) stage = "save_reply";
@@ -788,7 +791,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						input.runReport?.lessonAttemptId && result.stopReason === "answered"
 							? suggestedRunLesson(result.text)
 							: undefined;
-					if (lesson && input.runReport && !unsavableTextError([lesson])) {
+					if (
+						lesson &&
+						input.runReport &&
+						!unsavableTextError([lesson]) &&
+						!chatWithoutMemory(host.store, conversationId)
+					) {
 						await host.memoryCuration
 							.learnFromReport({
 								scope,

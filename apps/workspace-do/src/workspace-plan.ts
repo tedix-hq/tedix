@@ -1,3 +1,4 @@
+import { chatWithoutMemory } from "./chat-without-memory";
 import {
 	CHAT_LESSON_PREFIX,
 	readWorkspaceMemoryPolicy,
@@ -101,7 +102,7 @@ interface WorkspacePlanHost {
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
-	readonly store: Pick<WorkspaceStorage, "exec" | "get" | "put">;
+	readonly store: Pick<WorkspaceStorage, "exec" | "get" | "put" | "run">;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 	readonly dataPort: (
 		scope: WorkspaceScope,
@@ -117,6 +118,7 @@ interface WorkspacePlanHost {
 		userText: string,
 		actorKind: ActorKind,
 		personaOnly: boolean,
+		withoutMemory: boolean,
 	) => Promise<GuestProfile>;
 	readonly memory: Pick<
 		SqlMemoryAdapter,
@@ -163,6 +165,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				// Later replies can repeat what was read, so one personal read keeps
 				// the whole conversation out of what the tedi learns.
 				const { conversationId, senderUserId } = guest.scope;
+				if (chatWithoutMemory(host.store, conversationId)) return;
 				if (personalReadIn(host, conversationId)) {
 					workspaceLog.info("Skipped learning after a personal account read", {
 						event: "workspace.tedi_learn_skipped_personal_read",
@@ -178,7 +181,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						conversationId,
 						senderUserId,
 					);
-					if (!parent || parent.personalRead) return;
+					if (!parent || parent.personalRead || parent.withoutMemory) return;
 				}
 				// What an organization tedi learns can surface in shared chats, so a
 				// turn that repeats or saves the person's priorities, or opens their
@@ -407,6 +410,24 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		const onlySender = personTurn
 			? host.onlyOpenableBy(scope, input.actorId).catch(() => false)
 			: Promise.resolve(false);
+		const parent = personTurn
+			? onlySender.then((allowed) =>
+					allowed
+						? parentChatOf(host, scope, conversationId, input.actorId)
+						: null,
+				)
+			: null;
+		// A side chat of a chat in another workspace learns this from its parent.
+		if (
+			parentChatAddress(host, conversationId) &&
+			!chatWithoutMemory(host.store, conversationId) &&
+			(await parent)?.withoutMemory
+		)
+			host.store.run(
+				"UPDATE conversations SET without_memory = 1 WHERE id = ?",
+				conversationId,
+			);
+		const withoutMemory = chatWithoutMemory(host.store, conversationId);
 		const [
 			workspace,
 			guest,
@@ -428,6 +449,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						started?.type === "turn.started" ? started.text : input.text,
 						input.actorKind,
 						local,
+						withoutMemory,
 					)
 				: null,
 			!local && input.actorKind === "user"
@@ -439,8 +461,10 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				: input.actorKind === "user"
 					? undefined
 					: null,
-			local ? [] : recallCandidates(host.memory).catch(() => []),
-			personTurn
+			local || withoutMemory
+				? []
+				: recallCandidates(host.memory).catch(() => []),
+			personTurn && !withoutMemory
 				? onlySender
 						.then(async (allowed) =>
 							allowed
@@ -457,7 +481,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						// Without the policy its exclusions are unknown, so recall nothing.
 						.catch(() => [])
 				: [],
-			personTurn
+			personTurn && !withoutMemory
 				? onlySender
 						.then((allowed): TurnPriorities | Promise<TurnPriorities> =>
 							allowed
@@ -473,13 +497,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 							return { status: "unavailable" };
 						})
 				: undefined,
-			personTurn
-				? onlySender.then((allowed) =>
-						allowed
-							? parentChatOf(host, scope, conversationId, input.actorId)
-							: null,
-					)
-				: null,
+			parent,
 			folderConfig
 				? callLocalFolder<string | null>(folderConfig, {
 						op: "info",
@@ -538,6 +556,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						readOnly: policy.mode === "read_only",
 						priorities,
 						parentChat,
+						withoutMemory,
 						capabilities: {
 							mode: policy.mode,
 							organizationWork: !policy.shared,

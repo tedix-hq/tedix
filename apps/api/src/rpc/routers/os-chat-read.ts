@@ -39,6 +39,7 @@ export const startRead = authorOs.conversations.startRead.handler(
 			tool: `${appSlug}.${toolName}`,
 			text: `/read ${appSlug}.${toolName}${args}`,
 			durationMs: Date.now() - startedAt,
+			withoutMemory: input.withoutMemory,
 			...outcome,
 		});
 		if (!saved) throw refused("not_private");

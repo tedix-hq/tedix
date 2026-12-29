@@ -88,6 +88,8 @@ export type WorkspaceChatClientMessage =
 			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 			newConversationId?: string;
 			initialApprovalMode?: ApprovalMode;
+			/** With no `conversationId`: the new chat reads and keeps no memory. */
+			withoutMemory?: true;
 			resumeWorkItemId?: string;
 			resumeReadOfTurnId?: string;
 			conversationId: string | null;
@@ -235,6 +237,8 @@ export type ConversationSummary = {
 	/** An imported side conversation or a continuation of an import. */
 	importedSideChat?: true;
 	sideChatParentId?: string;
+	/** The chat reads and keeps no memory. */
+	withoutMemory?: true;
 	/** Absent until a reply in this conversation reports usage. */
 	usage?: UsageTotals;
 	/**
@@ -698,6 +702,7 @@ export type WorkspaceChatLedgerEvent =
 			pinnedAt?: string | null;
 			importedSideChat?: true;
 			sideChatParentId?: string;
+			withoutMemory?: true;
 			/** Set when the change is not activity: where the chat stays in lists. */
 			updatedAt?: string;
 			lastTurnAt?: string | null;

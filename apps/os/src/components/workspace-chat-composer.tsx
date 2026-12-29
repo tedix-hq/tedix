@@ -1,3 +1,7 @@
+import {
+	ChatWithoutMemoryNote,
+	ChatWithoutMemoryToggle,
+} from "./chat-without-memory";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { ComposerStashMenu, useComposerStash } from "./workspace-chat-stash";
@@ -126,6 +130,7 @@ export function Composer({
 	askOnOpen,
 	onFork,
 	onSideQuestion,
+	offerWithoutMemory = false,
 }: {
 	askOnOpen?: string;
 	/** `/fork`; absent where this chat cannot be forked. */
@@ -165,7 +170,10 @@ export function Composer({
 		backgroundTask?: StartWorkspaceRun,
 		delivery?: "queue",
 		initialApprovalMode?: ApprovalMode,
+		withoutMemory?: boolean,
 	) => string | undefined;
+	/** A new chat here can start without memory. */
+	offerWithoutMemory?: boolean;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
 	draftConversationId: string | null;
@@ -201,8 +209,15 @@ export function Composer({
 		draftConversationId === null && draftApproval?.scope === approvalScope
 			? draftApproval.mode
 			: undefined;
+	const [withoutMemoryIn, setWithoutMemoryIn] = useState<string>();
+	const withoutMemory =
+		offerWithoutMemory &&
+		draftConversationId === null &&
+		withoutMemoryIn === approvalScope;
 	useEffect(() => {
-		if (draftConversationId !== null) setDraftApproval(undefined);
+		if (draftConversationId === null) return;
+		setDraftApproval(undefined);
+		setWithoutMemoryIn(undefined);
 	}, [draftConversationId]);
 	type Submission = {
 		text: string;
@@ -388,6 +403,7 @@ export function Composer({
 			submission.backgroundTask,
 			submission.delivery,
 			draftMode,
+			withoutMemory,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);
@@ -459,8 +475,9 @@ export function Composer({
 			textarea.current?.focus({ preventScroll: true });
 		};
 	const read = useMutation({
-		mutationFn: (input: DirectReadCommand & { requestId: string }) =>
-			osDirectReadApi.osWorkspaces.conversations.startRead(input),
+		mutationFn: (
+			input: DirectReadCommand & { requestId: string; withoutMemory: boolean },
+		) => osDirectReadApi.osWorkspaces.conversations.startRead(input),
 		retry: false,
 	});
 	const command = directReadIntent(
@@ -560,7 +577,7 @@ export function Composer({
 			}
 			if (disabledReason || uploads.busy) return;
 			read.mutate(
-				{ ...command, requestId: crypto.randomUUID() },
+				{ ...command, requestId: crypto.randomUUID(), withoutMemory },
 				{
 					onSuccess: ({ conversationId }) => {
 						setDraft("");
@@ -834,6 +851,16 @@ export function Composer({
 							disabledReason={disabledReason}
 						/>
 						<ComposerStashMenu stash={stash} />
+						{offerWithoutMemory &&
+						draftConversationId === null &&
+						disabledReason === null ? (
+							<ChatWithoutMemoryToggle
+								on={withoutMemory}
+								onChange={(on) =>
+									setWithoutMemoryIn(on ? approvalScope : undefined)
+								}
+							/>
+						) : null}
 						{message.trim() &&
 						!disabledReason &&
 						!recipientLoading &&
@@ -873,6 +900,11 @@ export function Composer({
 				}
 			>
 				{disabledReason === null ? notice?.(selected) : null}
+				{withoutMemory ? (
+					<ChatWithoutMemoryNote
+						onTurnOff={() => setWithoutMemoryIn(undefined)}
+					/>
+				) : null}
 				{waitingFor ? (
 					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
 						{waitingFor === "recipient"

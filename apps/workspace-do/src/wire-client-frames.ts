@@ -21,6 +21,8 @@ export type ClientFrame =
 			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 			newConversationId?: string;
 			initialApprovalMode?: ApprovalMode;
+			/** With no `conversationId`: the new chat reads and keeps no memory. */
+			withoutMemory?: true;
 			resumeWorkItemId?: string;
 			resumeReadOfTurnId?: string;
 			conversationId: string | null;

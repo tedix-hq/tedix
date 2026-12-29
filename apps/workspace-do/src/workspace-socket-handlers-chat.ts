@@ -375,6 +375,9 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				: {}),
 			conversationId: frame.conversationId,
 			...(initialApprovalMode ? { initialApprovalMode } : {}),
+			...(!frame.conversationId && frame.withoutMemory === true
+				? { withoutMemory: true as const }
+				: {}),
 			...(!frame.conversationId &&
 			typeof frame.newConversationId === "string" &&
 			/^[0-9a-f-]{36}$/i.test(frame.newConversationId)

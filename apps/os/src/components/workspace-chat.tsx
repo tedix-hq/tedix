@@ -1,3 +1,4 @@
+import { ChatWithoutMemoryNote } from "./chat-without-memory";
 import { useRefreshChatApprovals } from "@/lib/workspace-unread";
 import { ChatSetting } from "./chat-message-box";
 import { LocalFolderNote } from "@/components/local-folder";
@@ -429,6 +430,8 @@ export function WorkspaceChat({
 				}
 			: undefined,
 		workspaceId,
+		// A side chat follows the chat it belongs to.
+		offerWithoutMemory: !sideChatParentId,
 		onBrowseResources,
 		pinnedTediId: pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null),
 		slot: composerSlot,
@@ -615,6 +618,11 @@ export function WorkspaceChat({
 						turns={catchingUp ? [] : state.turns}
 					/>
 				</ChatDetails>
+			) : null}
+			{currentConversation?.withoutMemory ? (
+				<div className="workspace-chat-notice">
+					<ChatWithoutMemoryNote />
+				</div>
 			) : null}
 			{sharingChat && conversationId ? (
 				<GuestShareDialog
@@ -894,6 +902,7 @@ export function WorkspaceChat({
 					backgroundTask,
 					delivery,
 					initialApprovalMode,
+					withoutMemory,
 				) => {
 					const id = send(
 						text,
@@ -906,6 +915,7 @@ export function WorkspaceChat({
 						delivery,
 						undefined,
 						initialApprovalMode,
+						withoutMemory,
 					);
 					return id;
 				}}

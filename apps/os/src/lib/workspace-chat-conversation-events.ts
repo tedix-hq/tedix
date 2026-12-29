@@ -32,6 +32,9 @@ export function applyConversationUpdate(
 		...(archivedAt ? { archivedAt } : {}),
 		...(pinnedAt ? { pinnedAt } : {}),
 		sideChatParentId: event.sideChatParentId ?? previous?.sideChatParentId,
+		...(event.withoutMemory || previous?.withoutMemory
+			? { withoutMemory: true }
+			: {}),
 		...(event.importedSideChat || previous?.importedSideChat
 			? { importedSideChat: true }
 			: {}),
@@ -88,6 +91,7 @@ export function applyTurnToConversationSummary(
 			...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
 			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
 			sideChatParentId: event.sideChatParentId ?? previous?.sideChatParentId,
+			...(previous?.withoutMemory ? { withoutMemory: true } : {}),
 			...(event.importedSideChat || previous?.importedSideChat
 				? { importedSideChat: true }
 				: {}),

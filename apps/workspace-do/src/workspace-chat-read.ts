@@ -41,18 +41,20 @@ export function createWorkspaceChatRead(host: {
 				const at = new Date(timestamp).toISOString();
 				const title = text.replace(/\s+/g, " ").slice(0, 80);
 				host.store.run(
-					"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, without_memory) VALUES (?, ?, ?, ?, ?, ?)",
 					conversationId,
 					title,
 					at,
 					at,
 					at,
+					read.withoutMemory ? 1 : null,
 				);
 				const updated = host.events.append(conversationId, {
 					type: "conversation.updated",
 					conversationId,
 					title,
 					tediId: null,
+					...(read.withoutMemory ? { withoutMemory: true as const } : {}),
 				});
 				const { seq } = host.events.append(conversationId, {
 					type: "turn.started",

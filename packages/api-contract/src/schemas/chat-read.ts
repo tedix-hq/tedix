@@ -8,6 +8,8 @@ export const ChatReadStartInputSchema = z.strictObject({
 	appSlug: z.string().min(1).max(120),
 	toolName: z.string().min(1).max(200),
 	arguments: z.record(z.string(), JsonValueSchema).default({}),
+	/** The new chat reads and keeps no memory. */
+	withoutMemory: z.boolean().optional(),
 });
 
 /** A finished read, as the chat keeps it. */
@@ -22,4 +24,5 @@ export interface SavedChatRead {
 	durationMs: number;
 	/** The start of the raw result. */
 	result?: string;
+	withoutMemory?: boolean;
 }

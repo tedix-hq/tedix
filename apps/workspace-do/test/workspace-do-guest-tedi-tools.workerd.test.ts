@@ -70,6 +70,7 @@ describe("a guest tedi's own skills and tools", () => {
 		reply: string,
 		text: string,
 		tediId?: string,
+		inConversation?: string,
 	) => {
 		await scriptTool(ws, own, code, reply);
 		const { turnId, conversationId } = await ws.sendTurn(own, {
@@ -77,6 +78,7 @@ describe("a guest tedi's own skills and tools", () => {
 			actorId: "u1",
 			text,
 			...(tediId ? { tediId } : {}),
+			...(inConversation ? { conversationId: inConversation } : {}),
 		});
 		await expectSettled(ws, own, turnId);
 		return {
@@ -125,6 +127,97 @@ describe("a guest tedi's own skills and tools", () => {
 				othersCanOpen: true,
 			}),
 		});
+	});
+
+	test("a chat started without memory reads and keeps nothing, and neither do its side chats and forks", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await ws.setMemoryMode(own, "u1", "automatic");
+		const start = (text: string, input: Record<string, unknown>) =>
+			runSettledTurn(ws, own, text, [{ text: "Noted." }], {
+				tediId: "tedi1",
+				...input,
+			});
+		const prompt = async () => (await ws.readSystemPrompts(own)).at(-1)!;
+		const learned = async (conversationId: string) =>
+			(await guestCalls(conversationId)).filter(
+				(call) => call.method === "guestTurnLearn",
+			).length;
+
+		const plain = await start("Hello", {});
+		expect(await prompt()).toContain("Recall for: Hello");
+		await vi.waitFor(async () =>
+			expect(await learned(plain.conversationId)).toBe(1),
+		);
+
+		const bare = await start("Hello", { withoutMemory: true });
+		const chats = [bare.conversationId];
+		expect(await prompt()).toContain("This chat has no memory");
+		expect(await prompt()).not.toContain("Recall for:");
+		expect(await prompt()).not.toContain("## Current priorities");
+		// Later messages, a side chat and a fork stay without memory too.
+		await start("And now?", { conversationId: bare.conversationId });
+		expect(await prompt()).not.toContain("Recall for:");
+		const side = await start("Side", {
+			sideChatParentId: `ws:${own.workspaceId}:${bare.conversationId}`,
+		});
+		expect(await prompt()).not.toContain("Recall for:");
+		chats.push(side.conversationId);
+		const socket = collectFrames(await openWorkspaceSocket(ws, own));
+		socket.send({
+			type: "subscribe",
+			conversationId: bare.conversationId,
+			cursor: null,
+		});
+		await socket.got({
+			type: "caught_up",
+			conversationId: bare.conversationId,
+		});
+		socket.send({
+			type: "fork_chat",
+			conversationId: bare.conversationId,
+			requestId: "fork",
+		});
+		await socket.got({ type: "history.changed", requestId: "fork" });
+		const fork = String(
+			socket.frames.find((frame) => frame.requestId === "fork")?.conversationId,
+		);
+		await start("Forked", { conversationId: fork });
+		expect(await prompt()).not.toContain("Recall for:");
+		chats.push(fork);
+
+		await start("Remember for this workspace: Desk: Blue", {
+			conversationId: bare.conversationId,
+		});
+		expect(
+			JSON.stringify(
+				await ws.readEvents(own, { conversationId: bare.conversationId }),
+			),
+		).toContain("neither uses nor saves memory");
+		const refused = await ask(
+			ws,
+			own,
+			`export default async ({memory, person, organization, tedi}) => (await Promise.allSettled([
+				memory.list(), memory.write({ key: "a", value: 1 }), person.memory(),
+				organization.searchMemory({ query: "x" }), tedi.call({ tool: "tedix.browse_memory", args: {} }),
+			])).map((r) => r.status === "rejected" ? r.reason.message : "READ")`,
+			"Done.",
+			"Look it up",
+			"tedi1",
+			bare.conversationId,
+		);
+		const steps = ofType(refused.events, "step.finished").map((step) =>
+			JSON.stringify(step),
+		);
+		expect(
+			steps.filter((step) => step.includes("neither uses nor saves memory")),
+		).not.toHaveLength(0);
+		expect(
+			JSON.stringify(
+				refused.events.filter((event) => event.type === "step.finished"),
+			),
+		).not.toContain("READ");
+		for (const id of chats) expect(await learned(id)).toBe(0);
 	});
 
 	test("a personal account read is shown, and the tedi learns nothing from that chat again", async () => {

@@ -105,6 +105,7 @@ export function createWorkspaceGuestProfile(
 		userText: string,
 		actorKind: ActorKind,
 		personaOnly: boolean,
+		withoutMemory: boolean,
 	): Promise<GuestProfile> {
 		const startedAt = Date.now();
 		let stage = "core_reads";
@@ -143,6 +144,7 @@ export function createWorkspaceGuestProfile(
 			const workspace = memoryAccess?.[0];
 			const permissions = memoryAccess?.[1];
 			const withMemory =
+				!withoutMemory &&
 				!!workspace &&
 				!!permissions &&
 				guestMayUseMemory({

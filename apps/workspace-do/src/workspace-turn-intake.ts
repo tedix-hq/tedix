@@ -147,6 +147,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					...input,
 					conversationId: input.newConversationId,
 					initialApprovalMode: undefined,
+					withoutMemory: undefined,
 				};
 			if (
 				!canReadPrivateMemoryChat(
@@ -476,6 +477,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
 				input.newConversationId,
 				input.sideChatParentId,
+				input.withoutMemory,
 			);
 			if (
 				!input.conversationId &&

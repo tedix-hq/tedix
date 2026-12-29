@@ -127,6 +127,10 @@ A tedi keeps facts of its own only from a workspace that nobody but you can
 open. It keeps nothing from a chat in which it read one of your personal
 accounts, such as your mailbox, or your private memory.
 
+To keep a single chat out, [start it without
+memory](./chat.md#start-a-chat-without-memory). It reads nothing Tedix remembers
+either.
+
 ## Rules
 
 Your organization's **Rules** tab holds rules you write in plain words. A rule's

@@ -1,3 +1,4 @@
+import { chatWithoutMemory } from "./chat-without-memory";
 /**
  * Cutting a chat back to an earlier message ("Edit from here") and copying it
  * up to a reply into a new chat ("Fork from here").
@@ -332,6 +333,7 @@ export function createWorkspaceConversationHistory(host: Host) {
 		if (!source) throw new Error("Unknown conversation");
 		const id = crypto.randomUUID();
 		const now = new Date().toISOString();
+		const withoutMemory = chatWithoutMemory(storage, conversationId);
 		const sourceTitle = source.title ?? "Chat";
 		const title = `${sourceTitle.slice(0, 190)} fork`;
 		// Turn ids are unique in the workspace, so the copies get new ones.
@@ -383,12 +385,13 @@ export function createWorkspaceConversationHistory(host: Host) {
 		host.ctx.storage.transactionSync(() => {
 			if (memoryReader) storage.put(privateMemoryKey(id), memoryReader);
 			storage.run(
-				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, without_memory) VALUES (?, ?, ?, ?, ?, ?)",
 				id,
 				title,
 				now,
 				now,
 				now,
+				withoutMemory ? 1 : null,
 			);
 			for (const turn of kept) {
 				storage.run(

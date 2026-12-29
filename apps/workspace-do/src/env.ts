@@ -45,6 +45,8 @@ export interface TurnRequest {
 	newConversationId?: string;
 	/** A signed-in person's pick for the first message on a local installation. */
 	initialApprovalMode?: ApprovalMode;
+	/** The person starts this new chat without memory: nothing is read or kept. */
+	withoutMemory?: true;
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;
