@@ -211,7 +211,7 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 		/>,
 	);
 	await enter("API token", "token-value");
-	await enter("Provider name", "");
+	await enter("Name", "");
 	for (const bad of ["abc", "https://example.com/" + accountId]) {
 		await enter("Account ID", bad);
 		expect(save().disabled).toBe(true);
@@ -689,11 +689,11 @@ it("a failed key setup saves nothing, and correcting it in the same form adds on
 	});
 	await click("button", "Add provider");
 	await click('[role="menuitem"] span', "Your key");
-	await click('button[aria-label="Vendor"]');
+	await click('button[aria-label="Provider"]');
 	await click('[role="option"]', "Amazon Bedrock");
 	await get('input[aria-label="Region"]');
 	for (const [label, value] of [
-		["Provider name", "Bedrock Europe"],
+		["Name", "Bedrock Europe"],
 		["Region", "eu-west-1"],
 		["Access key ID", "TESTACCESSKEYID0001"],
 		["Secret access key", "rejected-secret"],
@@ -702,7 +702,7 @@ it("a failed key setup saves nothing, and correcting it in the same form adds on
 	}
 	await submit();
 	await vi.waitFor(() =>
-		expect(document.body.textContent).toContain("Test call failed"),
+		expect(document.body.textContent).toContain("Key not saved"),
 	);
 	expect(input("Secret access key").value).toBe("");
 	expect(revision).toBe(1);
@@ -886,7 +886,7 @@ async function saveProviderKey(
 	await submit();
 	await vi.waitFor(() =>
 		expect(document.body.textContent).toMatch(
-			/Test call (passed|failed)|Not saved|Revision conflict/,
+			/The key works and is saved|Key not (saved|replaced)|Not saved|Revision conflict/,
 		),
 	);
 	return {

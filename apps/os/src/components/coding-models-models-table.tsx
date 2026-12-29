@@ -67,7 +67,7 @@ export function ModelsTable({
 					)}
 					<TableHead>Model</TableHead>
 					<TableHead className="max-sm:hidden">Context</TableHead>
-					<TableHead>
+					<TableHead className="max-sm:hidden">
 						<span className="inline-flex items-center gap-1">
 							Input / output per 1M
 							<MoreInfo label="Where prices come from">

@@ -8,12 +8,13 @@ import { Text } from "@/components/kumo/text";
 import { absoluteTime } from "@/lib/time";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { ProviderHistory } from "@/components/provider-history";
+import { useState } from "react";
 import { AddProviderMenu } from "./coding-models-setup";
 import {
 	CodingModelAddDialog,
 	useCodingModelAddDialog,
 } from "./coding-model-add-dialog";
-import { CodingModelsList } from "./coding-models-list";
+import { CodingModelsList, linkedProviderDetails } from "./coding-models-list";
 import { useCodingModels } from "./use-coding-models";
 
 /**
@@ -24,6 +25,7 @@ import { useCodingModels } from "./use-coding-models";
  */
 export function CodingModelsApp() {
 	const addDialog = useCodingModelAddDialog();
+	const [details, setDetails] = useState(linkedProviderDetails);
 	const { policyQuery, data } = useCodingModels(addDialog.closeTemplate);
 	if (!data)
 		return (
@@ -51,17 +53,18 @@ export function CodingModelsApp() {
 
 			<CodingModelsList
 				models={data}
+				details={details}
+				setDetails={setDetails}
 				onReplace={addDialog.replace}
 				toolbar={
 					<>
 						<Text tone="secondary">
-							For a model you choose, your own key for its vendor comes first.
-							When Tedix chooses, it tries providers in this order and skips
-							disabled providers and hidden models. New providers are added
-							last.{" "}
+							When you pick a model, your own key for it is used first. When
+							Tedix picks, it goes down this list from the top and skips what is
+							off.{" "}
 							{current
 								? `Last changed ${absoluteTime(current.updatedAt)}.`
-								: "Not customized yet."}
+								: ""}
 						</Text>
 						{canImport && (
 							<AddProviderMenu
@@ -79,7 +82,11 @@ export function CodingModelsApp() {
 			<TabsContent value="history">
 				<ProviderHistory currentRevision={current?.revision ?? 0} />
 			</TabsContent>
-			<CodingModelAddDialog models={data} dialogs={addDialog} />
+			<CodingModelAddDialog
+				models={data}
+				dialogs={addDialog}
+				onShowModels={(id) => setDetails({ id, open: true, tab: "models" })}
+			/>
 		</Tabs>
 	);
 }

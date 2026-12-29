@@ -95,7 +95,7 @@ export function createCodingModelProviderMutations({
 			model?: string;
 		},
 		replacement?: { id: string },
-	): Promise<ProviderKeyTest> => {
+	): Promise<ProviderKeyTest & { id?: string }> => {
 		if (!organizationId) throw new Error("The organization is still loading.");
 		// Each attempt gets its own instance. A new key's id and secret share it,
 		// which is the pairing the server checks for an administrator, and a retry
@@ -159,7 +159,7 @@ export function createCodingModelProviderMutations({
 			throw error;
 		}
 		if (existing) await dropReplacedSecrets([existing.secretRef], next);
-		return result;
+		return { ...result, id };
 	};
 	/**
 	 * List the gateway's models and test one call before saving. When the call

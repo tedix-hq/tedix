@@ -110,9 +110,13 @@ export function ModelRow({
 						</WithTooltip>
 					)}
 					{info && info.reasoningEfforts.length > 0 && (
-						<Badge variant="outline">
-							Effort ({info.reasoningEfforts.join(", ")})
-						</Badge>
+						<WithTooltip
+							label={`Effort levels: ${info.reasoningEfforts.join(", ")}`}
+						>
+							<span className="inline-flex cursor-default">
+								<Badge variant="outline">Effort</Badge>
+							</span>
+						</WithTooltip>
 					)}
 					{retired && (
 						<WithTooltip label="models.dev no longer lists this model, so its vendor may have retired it. Calls to it may fail.">
@@ -162,6 +166,16 @@ export function ModelRow({
 						{slug}
 					</Text>
 				)}
+				{price && (
+					<Text
+						as="span"
+						role="caption"
+						tone="secondary"
+						className="block tabular-nums sm:hidden"
+					>
+						{price} per 1M
+					</Text>
+				)}
 			</TableCell>
 			<TableCell className="max-sm:hidden">
 				<Text as="span" role="caption" tone="secondary">
@@ -170,7 +184,7 @@ export function ModelRow({
 					)?.replace(" context", "") ?? "—"}
 				</Text>
 			</TableCell>
-			<TableCell>
+			<TableCell className="max-sm:hidden">
 				<Text
 					as="span"
 					role="caption"

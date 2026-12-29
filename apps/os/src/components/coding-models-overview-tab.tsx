@@ -76,6 +76,7 @@ export function OverviewTab({
 					canEdit={canEdit}
 					busy={busy}
 					onAddModels={onAddModels}
+					onReplace={onReplace}
 				/>
 			)}
 			<dl className="grid gap-3">

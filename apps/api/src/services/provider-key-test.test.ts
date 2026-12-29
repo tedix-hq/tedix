@@ -126,8 +126,28 @@ describe("failed key tests", () => {
 			),
 		);
 		expect((await run()).error).toMatch(
-			/refused this key: check it is active\. Incorrect API key provided\.$/,
+			/refused this key\..* Its answer: Incorrect API key provided\.$/,
 		);
+	});
+
+	it("reports the 400 Google sends for a wrong key as a refused key", async () => {
+		vi.stubGlobal("fetch", async () =>
+			Response.json(
+				{
+					error: {
+						message: "API key not valid.",
+						details: [{ reason: "API_KEY_INVALID" }],
+					},
+				},
+				{ status: 400 },
+			),
+		);
+		const result = await testProviderKey({
+			apiKey: { vendor: "google", secretRef: "K" },
+			secret: SECRET,
+		});
+		expect(result.status).toBe("auth_failed");
+		expect(result.error).toContain("refused this key");
 	});
 
 	it("names the model a 404 cannot use", async () => {

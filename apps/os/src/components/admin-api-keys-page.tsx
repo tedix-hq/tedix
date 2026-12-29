@@ -17,6 +17,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowsClockwise, Key, Plus } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
 	buildApiKeysWebMcpTools,
@@ -139,7 +140,21 @@ export function AdminApiKeysPage({
 	return (
 		<PageShell
 			title="API keys"
-			description="API keys let scripts and services use Tedix on behalf of this organization. You choose what each key can do."
+			description={
+				<>
+					API keys let scripts and services use Tedix on behalf of this
+					organization. You choose what each key can do. To add a key from
+					OpenAI, Anthropic or another AI provider, open{" "}
+					<Link
+						to="/account/settings/$section"
+						params={{ section: "models" }}
+						className="text-kumo-link underline"
+					>
+						Providers
+					</Link>
+					.
+				</>
+			}
 		>
 			{context.isPending ? (
 				<ApiKeysPanelPending />

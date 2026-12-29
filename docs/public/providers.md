@@ -204,9 +204,10 @@ results and rules, and a drafted reply waits for your review.
 ## Add your own key
 
 1. Open **Settings → Providers** and choose **Add provider → Your key**.
-2. Pick the **Vendor**, for example **Anthropic**.
-3. If you like, enter a **Provider name** your team will recognize, for example
-   `Team Anthropic`. If you leave it empty, Tedix uses the vendor's name, for
+2. Pick the **Provider**, for example **Anthropic**. If you have no key yet,
+   the form links to the page where you create one.
+3. If you like, enter a **Name** your team will recognize, for example
+   `Team Anthropic`. If you leave it empty, Tedix uses the provider's name, for
    example `Anthropic (your key)`.
 4. Fill in what the vendor needs:
    - **Anthropic**, **OpenAI** or **Google Gemini**: the **API key**.
@@ -229,7 +230,8 @@ results and rules, and a drafted reply waits for your review.
    says why.
 
 If the test call passes, the key is saved and on, and the model that answered
-joins your chat model list. If it fails, nothing is saved. Tedix shows the
+joins your chat model list. Choose **See its models** to turn models on or
+off. If it fails, nothing is saved. Tedix shows the
 vendor's reason, and you can correct the key in the same form.
 
 To check a saved key later, choose **Test connection** from its **⋯** menu.

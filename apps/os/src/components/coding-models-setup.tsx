@@ -57,7 +57,7 @@ export function AddProviderMenu({
 					<MenuChoice
 						onClick={onKey}
 						title="Your key"
-						detail="Use a key from your model vendor. The vendor bills you."
+						detail="An API key from OpenAI, Anthropic, Google, Azure, Amazon or Cloudflare. They bill you."
 					/>
 					{canEdit && (
 						<>

@@ -50,11 +50,11 @@ export function RemoveProviderDialog({
 					</AlertDialogTitle>
 					<AlertDialogDescription>
 						{removesKey
-							? "Tedix stops using this provider immediately, and Tedix deletes its stored key. To use it again, add it with a new key."
+							? "Tedix stops using it at once and deletes its stored key. To use it again, add the key again."
 							: "Tedix stops using this provider immediately. You can add it again from Add provider."}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
-				<div className="grid gap-2 px-4 pb-3 sm:px-5">
+				<div className="grid gap-2 pb-3">
 					{failed ? (
 						<>
 							<Text role="body">Couldn’t check what uses this provider.</Text>
@@ -110,7 +110,7 @@ export function RemoveProviderDialog({
 							</fieldset>
 						</>
 					) : (
-						<Text role="body">No current uses found.</Text>
+						<Text role="body">Nothing uses it right now.</Text>
 					)}
 				</div>
 				<AlertDialogFooter>

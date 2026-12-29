@@ -12,12 +12,15 @@ export function TestResult({
 	canEdit,
 	busy,
 	onAddModels,
+	onReplace,
 }: {
 	test: ProviderTestRun;
 	provider: RunnerProvider;
 	canEdit: boolean;
 	busy: boolean;
 	onAddModels: (slugs: string[]) => void;
+	/** Opens the form for a new key; offered when the provider refused this one. */
+	onReplace?: () => void;
 }) {
 	const [picked, setPicked] = useState<Set<string>>(new Set());
 	if (test.running)
@@ -48,7 +51,21 @@ export function TestResult({
 				{(status !== "ok" || !calledModel || models.length > 0) && (
 					<span>{describeProviderTest(status, models.length)}</span>
 				)}
-				{calledModel && <span>Test call used {calledModel}.</span>}
+				{status === "ok" && calledModel && (
+					<span>Test call used {calledModel}.</span>
+				)}
+				{status === "auth_failed" && canEdit && onReplace && (
+					<div>
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={busy}
+							onClick={onReplace}
+						>
+							Replace key
+						</Button>
+					</div>
+				)}
 				{canEdit && newModels.length > 0 && (
 					<>
 						<div className="grid max-h-48 gap-1.5 overflow-y-auto">

@@ -65,7 +65,7 @@ function failureSentence(
 ) {
 	const name = VENDOR_NAMES[vendor];
 	if (http === 401 || http === 403)
-		return `${name} refused this key: check it is active`;
+		return `${name} refused this key. Check that you copied all of it and that it is still active`;
 	if (http === 404)
 		return `The key works but cannot use ${model || "the test model"}`;
 	if (http === 429)
@@ -94,7 +94,12 @@ function describeFailure(
 ): string {
 	const lead = `${sentence}.`;
 	const rest = scrub(detail, secrets);
-	return rest ? `${lead} ${rest}`.slice(0, 300) : lead.slice(0, 300);
+	return rest
+		? `${lead} Its answer: ${/[.!?]$/.test(rest) ? rest : `${rest}.`}`.slice(
+				0,
+				300,
+			)
+		: lead.slice(0, 300);
 }
 
 /** An HTTP answer that is not a success, from a call made before the test call. */
@@ -131,10 +136,17 @@ async function failure(
 	const detail = await readTextPrefix(response, MAX_ERROR_BYTES).catch(
 		() => "",
 	);
+	// Google answers a wrong key with 400, not 401.
+	const http =
+		vendor === "google" &&
+		response.status === 400 &&
+		detail.includes("API_KEY_INVALID")
+			? 401
+			: response.status;
 	return {
-		status: failedStatus(response.status),
+		status: failedStatus(http),
 		error: describeFailure(
-			failureSentence(vendor, response.status, model),
+			failureSentence(vendor, http, model),
 			vendorMessage(detail) ??
 				`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
 			secrets,

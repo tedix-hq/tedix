@@ -76,6 +76,27 @@ export function pageCommands(
 			},
 		];
 	});
+	for (const section of [
+		"notifications",
+		"workspace",
+		"routing",
+		"models",
+		"connected-agents",
+	] as const) {
+		const { label, description } = SETTINGS_PAGES[section];
+		commands.push({
+			id: `page-settings-${section}`,
+			title: `Go to ${label}`,
+			searchName: label,
+			description: `Settings · ${description}`,
+			searchContext:
+				section === "models"
+					? "ai api key keys openai anthropic claude google gemini azure amazon bedrock cloudflare openrouter gateway subscription model"
+					: undefined,
+			icon: GearSix,
+			run: () => open(settingsPagePath(section)),
+		});
+	}
 	if (onMac) {
 		for (const section of ["this-mac", "coding-tools"] as const) {
 			const { label, description } = SETTINGS_PAGES[section];

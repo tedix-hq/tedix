@@ -39,12 +39,12 @@ export function ProviderGatewayTestResult({
 	return (
 		<div className="grid gap-4">
 			<Alert>
-				<AlertTitle>Test call passed</AlertTitle>
+				<AlertTitle>The key works and is saved</AlertTitle>
 				<AlertDescription>
 					{`${call.model ?? "The model"} answered. ${
 						replacing
-							? "The replacement key is saved. The gateway's on/off setting is unchanged."
-							: "The gateway is saved and on."
+							? "The gateway's on/off setting is unchanged."
+							: "The gateway is on."
 					}`}
 				</AlertDescription>
 			</Alert>

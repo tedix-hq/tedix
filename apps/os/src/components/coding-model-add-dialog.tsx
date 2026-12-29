@@ -43,6 +43,8 @@ export type ProviderKeyTest = {
 	ok: boolean;
 	model: string | null;
 	error?: string;
+	/** The saved provider, when the key was saved. */
+	id?: string;
 };
 
 type Field = {
@@ -111,6 +113,14 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 	],
 };
 
+/** Where each provider lets people create a key. */
+const KEY_PAGES: Partial<Record<ApiKeyVendor, string>> = {
+	openai: "https://platform.openai.com/api-keys",
+	anthropic: "https://platform.claude.com/settings/keys",
+	google: "https://aistudio.google.com/apikey",
+	"workers-ai": "https://dash.cloudflare.com/profile/api-tokens",
+};
+
 /** The vendors that need only a key come first. */
 const VENDORS: ApiKeyVendor[] = [
 	"openai",
@@ -136,6 +146,7 @@ export function ProviderKeyDialog({
 	replacing,
 	initialName,
 	onSave,
+	onShowModels,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -148,6 +159,8 @@ export function ProviderKeyDialog({
 		secret: string;
 		model?: string;
 	}) => Promise<ProviderKeyTest>;
+	/** Opens the saved provider's models. */
+	onShowModels?: (id: string) => void;
 }) {
 	const [vendor, setVendor] = useState<ApiKeyVendor>(
 		replacing?.vendor ?? "openai",
@@ -198,9 +211,10 @@ export function ProviderKeyDialog({
 							: "Add your own key"}
 					</DialogTitle>
 					<DialogDescription>
-						Tedix stores the key encrypted and shows only its last four
-						characters. Saving runs one short test call straight to the vendor.
-						The vendor bills these calls to you; Tedix adds no fee.
+						Tedix tries the key with one short call and saves it only if that
+						works. It is stored encrypted; you see only its last four
+						characters. {API_KEY_VENDOR_LABELS[activeVendor]} bills you directly
+						and Tedix adds no fee.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -252,7 +266,7 @@ export function ProviderKeyDialog({
 					{!replacing && (
 						<label className="grid gap-1.5">
 							<Text role="label" weight="medium">
-								Vendor
+								Provider
 							</Text>
 							<Select
 								value={vendor}
@@ -263,7 +277,7 @@ export function ProviderKeyDialog({
 									clearFeedback();
 								}}
 							>
-								<SelectTrigger aria-label="Vendor" size="sm">
+								<SelectTrigger aria-label="Provider" size="sm">
 									<SelectValue>
 										{(next) =>
 											API_KEY_VENDOR_LABELS[next as ApiKeyVendor] ??
@@ -283,11 +297,11 @@ export function ProviderKeyDialog({
 					)}
 					<label className="grid gap-1.5">
 						<Text role="label" weight="medium">
-							Provider name (optional)
+							Name (optional)
 						</Text>
 						<Input
 							size="sm"
-							aria-label="Provider name"
+							aria-label="Name"
 							maxLength={80}
 							placeholder={defaultName}
 							value={name}
@@ -360,6 +374,20 @@ export function ProviderKeyDialog({
 							Chat uses this key for @cf/ models.
 						</Text>
 					)}
+					{KEY_PAGES[activeVendor] && !result?.ok && (
+						<Text role="caption" tone="secondary">
+							No key yet?{" "}
+							<a
+								href={KEY_PAGES[activeVendor]}
+								target="_blank"
+								rel="noreferrer"
+								className="text-kumo-link underline"
+							>
+								Create one at {API_KEY_VENDOR_LABELS[activeVendor]}
+							</a>
+							.
+						</Text>
+					)}
 					{result && (
 						<Alert
 							ref={showOutcome}
@@ -367,21 +395,21 @@ export function ProviderKeyDialog({
 						>
 							<AlertTitle>
 								{result.ok
-									? "Test call passed"
+									? "The key works and is saved"
 									: replacing
-										? "Test call failed; your current key is unchanged"
-										: "Test call failed"}
+										? "Key not replaced"
+										: "Key not saved"}
 							</AlertTitle>
 							<AlertDescription>
 								{result.ok
 									? `${result.model ?? "The model"} answered. ${
 											replacing
-												? "The replacement key is saved. The provider's on/off setting is unchanged."
-												: "The key is saved and on."
+												? "The provider's on/off setting is unchanged."
+												: "The provider is on, so people can pick its models in chat."
 										}`
-									: replacing
-										? (result.error ?? "The vendor refused the call.")
-										: `${result.error ?? "The vendor refused the call."} Nothing was saved. Check the key and try again.`}
+									: `${result.error ?? "The provider refused the call."}${
+											replacing ? " Your current key is unchanged." : ""
+										}`}
 							</AlertDescription>
 						</Alert>
 					)}
@@ -400,14 +428,30 @@ export function ProviderKeyDialog({
 						>
 							{result?.ok ? "Done" : "Cancel"}
 						</Button>
-						<Button
-							type="submit"
-							size="sm"
-							disabled={fieldsDisabled || !complete}
-							loading={busy}
-						>
-							Save and test
-						</Button>
+						{result?.ok ? (
+							result.id &&
+							onShowModels && (
+								<Button
+									type="button"
+									size="sm"
+									onClick={() => {
+										onShowModels(result.id!);
+										close(false);
+									}}
+								>
+									See its models
+								</Button>
+							)
+						) : (
+							<Button
+								type="submit"
+								size="sm"
+								disabled={fieldsDisabled || !complete}
+								loading={busy}
+							>
+								Save and test
+							</Button>
+						)}
 					</DialogFooter>
 				</form>
 			</DialogContent>
@@ -475,8 +519,10 @@ export function useCodingModelAddDialog() {
 export function CodingModelAddDialog({
 	models,
 	dialogs,
+	onShowModels,
 }: {
 	models: CodingModels;
+	onShowModels: (id: string) => void;
 	dialogs: ReturnType<typeof useCodingModelAddDialog>;
 }) {
 	const {
@@ -510,6 +556,7 @@ export function CodingModelAddDialog({
 						if (!open) setKeyDialog(null);
 					}}
 					onSave={(input) => saveKey(input, keyDialog.replacing)}
+					onShowModels={onShowModels}
 				/>
 			)}
 			{gatewayDialog && (

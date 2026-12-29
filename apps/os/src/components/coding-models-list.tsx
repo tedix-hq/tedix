@@ -5,7 +5,12 @@ import {
 	addCustomModel,
 	canListProviderKeyModels,
 } from "@tedix/api-contract/utils/runner-providers";
-import { type ReactNode, useState } from "react";
+import {
+	type Dispatch,
+	type ReactNode,
+	type SetStateAction,
+	useState,
+} from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
@@ -34,12 +39,24 @@ import { CodingModelRouting } from "./coding-model-routing";
 import { ProvidersStatusSummary } from "./coding-models-status-summary";
 import type { CodingModels } from "./use-coding-models";
 
+type DetailsState = { id: string | null; open: boolean; tab: DetailsTab };
+
+/** The provider named in the page address, opened on its usage. */
+export function linkedProviderDetails(): DetailsState {
+	const id = new URLSearchParams(globalThis.location?.search).get("provider");
+	return { id, open: Boolean(id), tab: id ? "usage" : "overview" };
+}
+
 export function CodingModelsList({
 	models,
+	details,
+	setDetails,
 	toolbar,
 	onReplace,
 }: {
 	models: CodingModels;
+	details: DetailsState;
+	setDetails: Dispatch<SetStateAction<DetailsState>>;
 	toolbar: ReactNode;
 	onReplace: (id: string, provider: RunnerProvider) => void;
 }) {
@@ -66,14 +83,6 @@ export function CodingModelsList({
 	} = models;
 	// Each overlay keeps its provider id after closing, so its content stays
 	// in place during the exit animation.
-	const [details, setDetails] = useState<{
-		id: string | null;
-		open: boolean;
-		tab: DetailsTab;
-	}>(() => {
-		const id = new URLSearchParams(globalThis.location?.search).get("provider");
-		return { id, open: Boolean(id), tab: id ? "usage" : "overview" };
-	});
 	const [limitFor, setLimitFor] = useState<{
 		id: string | null;
 		open: boolean;
