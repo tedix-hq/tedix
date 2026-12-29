@@ -166,6 +166,7 @@ async function run(
 					name: app.name,
 					description: app.description,
 					visibility: app.visibility,
+					catalogAppId: app.catalogAppId ?? null,
 					availableToAgents: available.has(app.id),
 				})),
 				total: page.pagination.total,
@@ -233,12 +234,21 @@ async function run(
 		case "catalog": {
 			const page = await call(
 				catalogContractRouter.list,
-				{ search: request.query, limit: PAGE, offset: request.offset },
+				{
+					search: request.query,
+					limit: PAGE,
+					offset: request.offset,
+					...(request.noSignIn ? { noSignIn: true, installable: true } : {}),
+				},
 				rpc,
 			);
 			return {
 				apps: page.apps.map((app) => ({
 					catalogApp: app.slug,
+					url: app.slug ? `/explore/apps/${app.slug}` : null,
+					catalogAppId: app.id,
+					noSignIn: app.noSignIn === true,
+					toolCount: app.mcpToolCount,
 					name: app.name,
 					description: app.description,
 					canInstall: app.slug !== null && app.installability.installable,
@@ -349,7 +359,11 @@ async function run(
 				id: app.id,
 				app: app.slug,
 				name: app.name,
-				next: "Check env.connections.accounts() for an account this app still needs. The person signs in.",
+				next:
+					catalogApp.authTypes?.length === 1 &&
+					catalogApp.authTypes[0] === "NONE"
+						? "No sign-in required. Check tool availability before use."
+						: "Check env.connections.accounts() for an account this app still needs. The person signs in.",
 			};
 		}
 	}

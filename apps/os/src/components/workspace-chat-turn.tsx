@@ -77,6 +77,7 @@ import {
 	TurnReplyTime,
 } from "./workspace-chat-turn-status";
 
+const ChatCatalogApps = lazy(() => import("./chat-catalog-apps"));
 const WorkspaceChatAppDraft = lazy(async () => ({
 	default: (await import("@/components/workspace-chat-app-draft"))
 		.WorkspaceChatAppDraft,
@@ -492,6 +493,15 @@ export function TurnView({
 							</Button>
 						) : null}
 					</div>
+				) : null}
+				{turn.status === "done" &&
+				!foldedReply &&
+				!turn.plainNotice &&
+				(!reviewResult || replyAfterReview) &&
+				turn.reply?.includes("/explore/apps/") ? (
+					<Suspense fallback={null}>
+						<ChatCatalogApps reply={turn.reply} />
+					</Suspense>
 				) : null}
 				{turn.ownKeyFallback && turn.reply ? (
 					<OwnKeyFallbackNotice fallback={turn.ownKeyFallback} />

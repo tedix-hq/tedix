@@ -224,3 +224,12 @@ it("keeps declared account requirements visible before any tools are listed", ()
 	expect(catalogSetupHint(["NONE"])).toContain("without signing in");
 	expect(catalogSetupHint(null)).not.toBe(catalogSetupHint(["NONE"]));
 });
+
+it("offers controls only for distinct local catalog links and limits lookups", async () => {
+	const { catalogSuggestions } = await import("./chat-catalog-apps");
+	expect(
+		catalogSuggestions(
+			"[Docs](https://other.example/explore/apps/fake) [x](/explore/apps/../admin) [A](/explore/apps/docs-a) [again](/explore/apps/docs-a) [B](/explore/apps/b) [C](/explore/apps/c) [D](/explore/apps/d)",
+		),
+	).toEqual(["docs-a", "b", "c"]);
+});

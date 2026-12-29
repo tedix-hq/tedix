@@ -29,7 +29,7 @@ const actions = {
 		args: z.record(z.string(), z.json()).default({}),
 	}),
 	serverStatus: z.strictObject({ app: name }),
-	catalog: z.strictObject(page),
+	catalog: z.strictObject({ ...page, noSignIn: z.boolean().optional() }),
 	secretNames: z.strictObject({ app: name.optional() }),
 	setTool: z.strictObject({ app: name, tool: name, enabled: z.boolean() }),
 	setAppAvailability: z.strictObject({ app: name, enabled: z.boolean() }),
