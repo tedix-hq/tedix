@@ -40,7 +40,15 @@ it.each(["person", "tedi"])("loads and retries the %s picker", async (kind) => {
 		.mockReset()
 		.mockReturnValueOnce(initialRead.promise)
 		.mockResolvedValue({
-			data: [{ id: "recipient", descopeUserId: "recipient", name: "Jordan" }],
+			data: [
+				{
+					id: "recipient",
+					userId: "recipient",
+					descopeUserId: "recipient-login",
+					name: "Jordan",
+					status: "active",
+				},
+			],
 		});
 	const client = new QueryClient();
 	const host = document.body.appendChild(document.createElement("div"));

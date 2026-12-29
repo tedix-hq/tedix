@@ -15,10 +15,7 @@ export function namedWorkPrincipal(
 	return workPrincipalTooltip(type ?? "recipient", id, names);
 }
 
-export function useWorkPrincipalDirectory(
-	organizationId?: string,
-	excludedUserId?: string,
-) {
+export function useWorkPrincipalDirectory(organizationId?: string) {
 	const tedis = useQuery({
 		...tediRosterQueryOptions(100),
 		enabled: Boolean(organizationId),
@@ -43,19 +40,10 @@ export function useWorkPrincipalDirectory(
 		for (const tedi of tedis.data?.data ?? [])
 			names.set(`tedi:${tedi.id}`, tedi.displayName || tedi.name);
 		for (const member of members.data?.data ?? []) {
-			if (
-				!excludedUserId ||
-				(member.userId !== excludedUserId &&
-					member.descopeUserId !== excludedUserId)
-			) {
-				if (member.descopeUserId)
-					names.set(
-						`user:${member.descopeUserId}`,
-						member.name || member.email,
-					);
-				if (member.userId)
-					names.set(`user:${member.userId}`, member.name || member.email);
-			}
+			if (member.descopeUserId)
+				names.set(`user:${member.descopeUserId}`, member.name || member.email);
+			if (member.userId)
+				names.set(`user:${member.userId}`, member.name || member.email);
 			if (member.kind === "browser_agent" && member.userId)
 				names.set(
 					`external_agent:${member.userId}`,
@@ -65,7 +53,7 @@ export function useWorkPrincipalDirectory(
 		for (const principal of external.data ?? [])
 			names.set(`external_agent:${principal.id}`, principal.displayName);
 		return names;
-	}, [tedis.data, members.data, external.data, excludedUserId]);
+	}, [tedis.data, members.data, external.data]);
 	return { names, tedis, members, external };
 }
 

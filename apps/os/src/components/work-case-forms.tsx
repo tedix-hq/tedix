@@ -18,6 +18,7 @@ import { orpcErrorCode } from "@/lib/orpc-error";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { activeMemberOptions } from "./work-form-pickers";
 import { MutationError } from "./work-operations-shared";
 import { OperationPicker } from "./operation-picker";
 
@@ -140,12 +141,8 @@ export function NewWorkStreamForm({
 		validateOn: "submit",
 		onSubmit: ({ value }) => create.mutate(value),
 	});
-	const ownerOptions = (
-		members.data?.pages.flatMap((page) => page.data) ?? []
-	).flatMap((member) =>
-		member.descopeUserId
-			? [{ value: member.descopeUserId, label: member.name || member.email }]
-			: [],
+	const ownerOptions = activeMemberOptions(
+		members.data?.pages.flatMap((page) => page.data) ?? [],
 	);
 	const projectOptions = [...projects]
 		.map(([value, label]) => ({ value, label }))

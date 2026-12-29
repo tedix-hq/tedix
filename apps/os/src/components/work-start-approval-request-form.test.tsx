@@ -88,6 +88,6 @@ it("offers the other person even when they share the requester's name", () => {
 		'[aria-label="Choose a person"]',
 	);
 	expect(Array.from(picker?.options ?? [], (option) => option.value)).toEqual([
-		"peer-login",
+		"peer",
 	]);
 });

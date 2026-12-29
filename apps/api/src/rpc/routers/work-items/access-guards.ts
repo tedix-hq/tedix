@@ -1,6 +1,9 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getWorkItemIdForAttempt } from "@tedix/db/queries/work-items/attempt-reads";
-import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
+import {
+	requireActivePrincipal,
+	WorkControlError,
+} from "@tedix/db/queries/work-items/factory-validation";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -8,7 +11,6 @@ import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
-import { rethrowWorkControlError } from "./work-item-errors";
 
 export async function resolveWorkItemId(context: BaseContext, id: string) {
 	const lowered = id.toLowerCase();
@@ -128,6 +130,13 @@ export async function assertActiveWorkItemOwner(
 	try {
 		await requireActivePrincipal(db, { orgId, type, id });
 	} catch (error) {
-		rethrowWorkControlError(error);
+		if (error instanceof WorkControlError && error.code === "INVALID_PRINCIPAL")
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				type === "user"
+					? "This person is no longer available. Choose an active team member."
+					: "This owner is no longer available. Choose another owner.",
+			);
+		throw error;
 	}
 }

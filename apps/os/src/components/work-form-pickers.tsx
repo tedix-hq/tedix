@@ -1,3 +1,4 @@
+import type { Member } from "@tedix/api-contract/schemas/organization";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -123,6 +124,38 @@ export function useEpicOptions(): PickerSource {
 	};
 }
 
+export function activeMemberOptions(
+	members: readonly Member[],
+	excludedUserId?: string,
+): Option[] {
+	const byId = new Map<string, Member>();
+	for (const member of members) {
+		if (
+			member.status === "active" &&
+			member.userId &&
+			(!excludedUserId ||
+				(member.userId !== excludedUserId &&
+					member.descopeUserId !== excludedUserId))
+		)
+			byId.set(member.userId, member);
+	}
+	const labelCounts = new Map<string, number>();
+	for (const { name, email } of byId.values()) {
+		const label = name || email;
+		labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+	}
+	return Array.from(byId, ([value, { name, email }]) => {
+		const label = name || email;
+		return {
+			value,
+			label:
+				name && (labelCounts.get(label) ?? 0) > 1
+					? `${name} (${email})`
+					: label,
+		};
+	}).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 /** People, tedis or agents by name, for the given principal kind. */
 export function usePrincipalOptions(
 	type: string,
@@ -130,23 +163,18 @@ export function usePrincipalOptions(
 ): PickerSource {
 	const context = useOsOperationalContext();
 	const organizationId = context.data?.organization?.id;
-	const { names, members, tedis, external } = useWorkPrincipalDirectory(
-		organizationId,
-		excludedUserId,
-	);
+	const { names, members, tedis, external } =
+		useWorkPrincipalDirectory(organizationId);
 	const options = useMemo(() => {
-		const seen = new Set<string>();
+		if (type === "user")
+			return activeMemberOptions(members.data?.data ?? [], excludedUserId);
 		const out: Option[] = [];
 		for (const [key, label] of names) {
 			if (!key.startsWith(`${type}:`)) continue;
-			// Members are keyed by two ids with one name; list each person once.
-			const id = key.slice(type.length + 1);
-			if (seen.has(`${label}`) && type === "user") continue;
-			seen.add(label);
-			out.push({ value: id, label });
+			out.push({ value: key.slice(type.length + 1), label });
 		}
 		return out.sort((a, b) => a.label.localeCompare(b.label));
-	}, [names, type]);
+	}, [members.data, names, type, excludedUserId]);
 	const reads: UseQueryResult<unknown>[] = !organizationId
 		? [context]
 		: type === "user"

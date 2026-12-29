@@ -72,6 +72,11 @@ describe("member specification policy", () => {
 			await core.engine.query("UPDATE organization_members SET role=$1", [
 				role,
 			]);
+			await core.engine.exec(
+				`INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+				VALUES('teammate-member','org','teammate','teammate@example.test','member','active');
+				${signInIdentities({ teammate: "teammate-login" })}`,
+			);
 			expect(item.accountableOwnerId).toBeNull();
 			await updateSpecificationProcedure["~orpc"].handler!({
 				context,
@@ -79,7 +84,7 @@ describe("member specification policy", () => {
 					id,
 					expectedWorkItemVersion: item.version,
 					accountableOwnerType: "user",
-					accountableOwnerId: "member",
+					accountableOwnerId: "teammate",
 				},
 				path: [],
 				procedure: updateSpecificationProcedure,
@@ -103,7 +108,7 @@ describe("member specification policy", () => {
 			expect(await getWorkItemById(db, id, "org")).toMatchObject({
 				id,
 				accountableOwnerType: "user",
-				accountableOwnerId: "member",
+				accountableOwnerId: "teammate",
 				disposition: "accepted",
 			});
 			expect(
@@ -114,13 +119,33 @@ describe("member specification policy", () => {
 	);
 
 	it.each([
-		["an unknown user", "user", "missing-user"],
-		["an unknown tedi", "tedi", "missing-tedi"],
-	] as [string, "user" | "tedi", string][])(
+		[
+			"an unknown user",
+			"user",
+			"missing-user",
+			"This person is no longer available. Choose an active team member.",
+		],
+		[
+			"a deactivated user",
+			"user",
+			"former-member",
+			"This person is no longer available. Choose an active team member.",
+		],
+		[
+			"an unknown tedi",
+			"tedi",
+			"missing-tedi",
+			"This owner is no longer available. Choose another owner.",
+		],
+	] as const)(
 		"refuses %s as accountable owner",
-		async (_name, type, ownerId) => {
+		async (_name, type, ownerId, message) => {
 			const { context, core, db, item } = await fixture();
-			await core.engine.query("UPDATE organization_members SET role='owner'");
+			await core.engine.exec(
+				`UPDATE organization_members SET role='owner';
+				INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+				VALUES('former','org','former-member','former@example.test','member','deactivated');`,
+			);
 			await expect(
 				updateSpecificationProcedure["~orpc"].handler!({
 					context,
@@ -135,7 +160,7 @@ describe("member specification policy", () => {
 					signal: undefined,
 					lastEventId: undefined,
 				}),
-			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT", message });
 			expect(await getWorkItemById(db, id, "org")).toMatchObject({
 				accountableOwnerId: null,
 			});

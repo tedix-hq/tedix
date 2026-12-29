@@ -267,6 +267,83 @@ it("groups a nested Work Map epic under its project objective without listing it
 	}
 });
 
+it("saves the selected namesake as owner using their membership user ID", async () => {
+	const itemId = "44444444-4444-4444-8444-444444444444";
+	let item = {
+		id: itemId,
+		orgId: "org",
+		title: "Assign the work",
+		disposition: "accepted",
+		workKind: "coding",
+		priority: "normal",
+		createdAt: "2026-12-01T00:00:00Z",
+		version: 1,
+		accountableOwnerType: "user",
+		accountableOwnerId: "current",
+		requiredCapabilities: [],
+		requiredAuthorities: [],
+	};
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: { role: "owner" },
+	};
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["members.listMembers"] = {
+		data: ["alex", "other-alex", "former-alex"].map((userId) => ({
+			id: `member-${userId}`,
+			userId,
+			descopeUserId: `${userId}-login`,
+			name: "Alex",
+			email: `${userId}@example.test`,
+			status: userId === "former-alex" ? "deactivated" : "active",
+		})),
+	};
+	api.reads["workItems.getById"] = () => ({ workItem: item, comments: [] });
+	api.reads["workItems.getReadiness"] = { reasons: [] };
+	api.reads["workItems.updateSpecification"] = (input: {
+		accountableOwnerId: string;
+	}) => {
+		item = { ...item, ...input, version: 2 };
+		return item;
+	};
+
+	const page = <WorkItemPage itemId={itemId} tab="runs" />;
+	const view = await mount(page);
+	try {
+		await view.submit("Change owner");
+		await act(async () =>
+			view.host
+				.querySelector<HTMLElement>('[aria-label="Accountable owner"]')!
+				.click(),
+		);
+		const options = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		];
+		expect(options.map((option) => option.textContent)).toEqual([
+			"Alex (alex@example.test)",
+			"Alex (other-alex@example.test)",
+		]);
+		await act(async () => options[1]!.click());
+		await view.submit("Save owner");
+		expect(mutations("workItems.updateSpecification")).toEqual([
+			{
+				id: itemId,
+				expectedWorkItemVersion: 1,
+				accountableOwnerType: "user",
+				accountableOwnerId: "other-alex",
+			},
+		]);
+	} finally {
+		await view.unmount();
+	}
+	const refreshed = await mount(page);
+	try {
+		expect(refreshed.host.textContent).toContain("Alex");
+	} finally {
+		await refreshed.unmount();
+	}
+});
+
 it("keeps the latest run and next step when the Runs ledger pages back in time", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
 	const at = "2026-12-01T00:00:00Z";
@@ -804,8 +881,22 @@ it("keeps the default owner through a failed second page and resolves their name
 		return {
 			data:
 				offset === 0
-					? [{ descopeUserId: "first", name: "First member" }]
-					: [{ descopeUserId: "me", name: "Later member" }],
+					? [
+							{
+								userId: "first",
+								descopeUserId: "first-login",
+								name: "First member",
+								status: "active",
+							},
+						]
+					: [
+							{
+								userId: "me",
+								descopeUserId: "me-login",
+								name: "Later member",
+								status: "active",
+							},
+						],
 			pagination: { offset, limit: 100, hasMore: offset === 0 },
 		};
 	};
