@@ -1,5 +1,6 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { OsOutputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
 import { resolveKernelConversationAccess } from "../../kernel/conversation-access";
 import {
@@ -15,7 +16,7 @@ import {
 } from "../../services/os-output-library";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
-import type { BaseContext } from "../orpc";
+import { skipOutputValidation, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
@@ -229,8 +230,10 @@ export const outputsHistory = readOs.outputs.history.handler(
 	},
 );
 
-export const outputsGet = readOs.outputs.get.handler(
-	async ({ input, context }) => {
+// The revision's content is checked when it is read, and a large sheet is slow
+// to check twice. The file's own row is checked here.
+export const outputsGet = skipOutputValidation(
+	readOs.outputs.get.handler(async ({ input, context }) => {
 		let mark = Date.now();
 		const lap = (name: string) => {
 			const now = Date.now();
@@ -264,7 +267,7 @@ export const outputsGet = readOs.outputs.get.handler(
 			: null;
 		lap("output-authoring-run");
 		return {
-			output: mapOsOutputRow(output),
+			output: OsOutputSchema.parse(mapOsOutputRow(output)),
 			currentRevision,
 			...(input.sheetTabId && input.sheetChartId
 				? {
@@ -278,5 +281,5 @@ export const outputsGet = readOs.outputs.get.handler(
 			authoringHomeRun:
 				candidate && access?.allowed ? { runId: candidate.id } : null,
 		};
-	},
+	}),
 );
