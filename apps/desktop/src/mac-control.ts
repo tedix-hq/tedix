@@ -193,9 +193,16 @@ export function macInput(root: string) {
 				JSON.stringify({ ...action, pid, display, window }),
 			);
 		},
-		async front(signal: AbortSignal) {
+		activate(window: number, signal: AbortSignal) {
+			return run(helper, ["activate", String(window)], signal);
+		},
+		async snapshot(signal: AbortSignal, selected = 0) {
 			const [pid, name, window, bundle, bounds] = (
-				await run(helper, ["front"], signal)
+				await run(
+					helper,
+					selected ? ["window", String(selected)] : ["front"],
+					signal,
+				)
 			).split("\n");
 			if (!Number.isInteger(Number(pid)) || !name)
 				throw Error("No active application");

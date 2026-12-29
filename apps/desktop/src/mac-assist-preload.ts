@@ -17,6 +17,9 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask }),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
 		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
+		settings: (visible: boolean) =>
+			ipcRenderer.invoke("mac-assist:settings", visible),
+		save: (config: unknown) => ipcRenderer.invoke("mac-assist:save", config),
 		windows: () => ipcRenderer.invoke("mac-assist:windows"),
 		done: () => ipcRenderer.invoke("mac-assist:done"),
 		listen: (wav: Uint8Array) => ipcRenderer.invoke("mac-assist:listen", wav),

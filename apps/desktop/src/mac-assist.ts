@@ -13,7 +13,7 @@ import {
 } from "./mac-control";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, stat, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -64,7 +64,7 @@ export function createMacAssist(
 			if (panel || powerMonitor.getSystemIdleState(300) === "locked")
 				return job.finish("Mac busy or locked.");
 			// Electron can report idle on a Mac that was already locked at launch.
-			const front = await input.front(job.signal).catch(() => undefined);
+			const front = await input.snapshot(job.signal).catch(() => undefined);
 			if (!front || panel || job.signal.aborted)
 				return job.finish("Mac busy or locked.");
 			open(job, front);
@@ -84,7 +84,7 @@ export function createMacAssist(
 
 	function open(
 		job?: MacJob,
-		targetApp?: Awaited<ReturnType<typeof input.front>>,
+		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
 	) {
 		if (process.platform !== "darwin") return;
 		if (panel) return close();
@@ -103,7 +103,7 @@ export function createMacAssist(
 			x: area.x + Math.round((area.width - 400) / 2),
 			y: area.y + 16,
 			width: 400,
-			height: Math.min(658, area.height - 16),
+			height: Math.min(448, area.height - 16),
 			resizable: false,
 			alwaysOnTop: true,
 			webPreferences: {
@@ -236,9 +236,19 @@ export function createMacAssist(
 		});
 		contents.once("render-process-gone", close);
 
-		handle("access", (request) =>
-			systemPreferences.isTrustedAccessibilityClient(request === true),
-		);
+		handle("settings", (visible) => {
+			if (!source && !connecting)
+				resize(Math.min(visible === true ? 560 : 448, area.height - 16));
+		});
+		handle("access", (request) => {
+			if (request === true) {
+				window.setAlwaysOnTop(false);
+				window.once("focus", () => {
+					if (active()) window.setAlwaysOnTop(true, "floating");
+				});
+			}
+			return systemPreferences.isTrustedAccessibilityClient(request === true);
+		});
 		handle("draft", async (value) => {
 			if (
 				!controller.signal.aborted ||
@@ -265,7 +275,8 @@ export function createMacAssist(
 				if (
 					/^window:[1-9]\d*:/.test(target.id) &&
 					target.name &&
-					target.name !== "Control Mac"
+					target.name !== "Control Mac" &&
+					target.name !== "Talk to your Mac"
 				)
 					availableWindows.set(target.id, target.name);
 			}
@@ -290,10 +301,12 @@ export function createMacAssist(
 			selected = config.windowId ? Number(config.windowId.split(":")[1]) : 0;
 			if (!teach && !systemPreferences.isTrustedAccessibilityClient(false))
 				return false;
-			const sources = await desktopCapturer.getSources({
-				types: selected ? ["window"] : ["screen"],
-				thumbnailSize: { width: 0, height: 0 },
-			});
+			const sources = await desktopCapturer
+				.getSources({
+					types: selected ? ["window"] : ["screen"],
+					thumbnailSize: { width: 0, height: 0 },
+				})
+				.catch(() => []);
 			if (!active()) return false;
 			source = sources.find((s) =>
 				selected
@@ -366,11 +379,19 @@ export function createMacAssist(
 				)
 				.catch(clearInk);
 		});
-		handle("compact", () => {
+		let compacted = false;
+		handle("compact", async () => {
 			clearInk();
 			clearMarkers();
 			window.setFocusable(false);
 			resize(68);
+			// Restore focus only at start. Never reclaim it if the person switches away.
+			const restore = !compacted && selected && !teach;
+			compacted = true;
+			if (restore)
+				await input
+					.activate(selected, controller.signal)
+					.catch(() => undefined);
 		});
 		let initial: typeof targetApp;
 		const eligible = (bundle: string | undefined) =>
@@ -491,15 +512,18 @@ export function createMacAssist(
 			const signal = actionController.signal;
 			acting = !teach;
 			job?.progress("observing");
-			const before = await input.front(signal);
+			const before = await input
+				.snapshot(signal, selected)
+				.catch(() => undefined);
 			if (signal.aborted) return;
 			if (
-				selected &&
-				(before.window !== selected ||
-					!before.rect.width ||
-					!before.rect.height)
+				!before ||
+				(selected &&
+					(before.window !== selected ||
+						!before.rect.width ||
+						!before.rect.height))
 			)
-				return { message: "Focus the shared window and try again." };
+				return { message: "Keep the shared window visible and try again." };
 			const next = await plan(command.input, signal).catch(
 				(error: unknown) => ({
 					action: undefined,
@@ -523,7 +547,11 @@ export function createMacAssist(
 				window: target,
 				bundle,
 				bounds,
-			} = await input.front(signal);
+			} = await input.snapshot(signal);
+			if (selected && target !== selected)
+				return {
+					message: "Bring the shared window to the front before continuing.",
+				};
 			if (!active() || command.revision !== revision || pending) return;
 			if (
 				before.pid !== pid ||
@@ -636,7 +664,7 @@ export function createMacAssist(
 			const a = request.action;
 			acting = true;
 			const operation = actionController.signal;
-			const current = await input.front(operation).catch(() => undefined);
+			const current = await input.snapshot(operation).catch(() => undefined);
 			if (
 				!current ||
 				operation.aborted ||
@@ -685,7 +713,41 @@ export function createMacAssist(
 			}
 		});
 		const models = new Map<string, { port: number; model: string }>();
+		const preferences = join(app.getPath("userData"), "mac-assist.json");
+		handle("save", async (value) => {
+			const config = value as {
+				resource: string;
+				model: string;
+				teach: boolean;
+			};
+			if (
+				source ||
+				connecting ||
+				typeof config.resource !== "string" ||
+				typeof config.model !== "string" ||
+				typeof config.teach !== "boolean" ||
+				(config.model
+					? !models.has(config.model)
+					: !/^[a-z0-9-]{1,64}$/.test(config.resource))
+			)
+				return false;
+			await writeFile(
+				preferences,
+				JSON.stringify({
+					resource: config.resource,
+					model: config.model,
+					teach: config.teach,
+				}),
+				{ mode: 0o600 },
+			);
+			return true;
+		});
 		handle("options", async () => {
+			const saved = await readFile(preferences, "utf8")
+				.then((text) => JSON.parse(text))
+				.catch(() => null);
+			if (typeof saved?.resource === "string" && saved.resource)
+				resourceName = saved.resource;
 			const servers = await discoverLocalModels().catch(() => []);
 			for (const server of servers)
 				for (const model of server.ids)
@@ -698,6 +760,8 @@ export function createMacAssist(
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
 				resource: resourceName,
+				model: typeof saved?.model === "string" ? saved.model : "",
+				teach: saved?.teach === true,
 				models: [...models.keys()],
 			};
 		});

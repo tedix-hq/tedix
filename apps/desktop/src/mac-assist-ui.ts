@@ -2,6 +2,8 @@ import { listenLocally } from "./mac-audio";
 declare const macVoice: {
 	access: (request: boolean) => Promise<boolean>;
 	share: (config: object) => Promise<boolean>;
+	settings: (visible: boolean) => Promise<void>;
+	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string][]>;
 	ink: (enabled: boolean) => Promise<void>;
 	done: () => Promise<void>;
@@ -25,6 +27,8 @@ declare const macVoice: {
 		task?: string;
 		models: string[];
 		resource: string;
+		model: string;
+		teach: boolean;
 		app?: string;
 	}>;
 	connect: (
@@ -104,18 +108,71 @@ document.getElementById("draft")!.onclick = async () => {
 		statusMessage.textContent =
 			"Could not fill chat. Copy this draft into a new conversation.";
 };
+const settings = document.getElementById("settings")!;
+const home = document.getElementById("home")!;
+const hint = document.getElementById("hint")!;
+const customize = document.querySelector<HTMLButtonElement>("#customize")!;
+const save = document.querySelector<HTMLButtonElement>("#save")!;
+function configure() {
+	void macVoice.settings(true);
+	home.hidden =
+		statusMessage.hidden =
+		document.getElementById("scopeChoice")!.hidden =
+			true;
+	settings.hidden = false;
+	hint.textContent = "";
+	model.focus();
+}
+customize.onclick = configure;
+save.onclick = async () => {
+	if (capture.disabled || capture.value === "pick") {
+		hint.textContent = "Select a window or the main display.";
+		return;
+	}
+	save.disabled = true;
+	try {
+		if (
+			!(await macVoice.save({
+				model: model.value,
+				resource: resource.value.trim(),
+				teach: teach.checked,
+			}))
+		) {
+			hint.textContent = model.value
+				? "Start your local model and reopen Control Mac."
+				: "Enter your Azure resource name or select a local model.";
+			return;
+		}
+		settings.hidden = true;
+		await macVoice.settings(false);
+		home.hidden = statusMessage.hidden = false;
+		document.getElementById("scopeChoice")!.hidden =
+			!document.getElementById("scopeName")!.textContent;
+		await access(false);
+	} catch {
+		hint.textContent = "Could not save your settings.";
+	} finally {
+		save.disabled = false;
+	}
+};
 capture.onchange = async () => {
-	if (capture.value !== "pick") return;
+	if (capture.value !== "pick") {
+		hint.textContent = "";
+		return;
+	}
 	capture.disabled = true;
 	try {
 		const options = await macVoice.windows();
 		capture.length = 1;
 		for (const [id, title] of options) capture.add(new Option(title, id));
 		capture.add(new Option("Refresh window list…", "pick"));
-		capture.value = "";
-		statusMessage.textContent = options.length
+		capture.value = "pick";
+		hint.textContent = options.length
 			? "Choose a window from the list. Keep it in front."
 			: "No windows available. Check Screen Recording permission.";
+	} catch {
+		hint.textContent =
+			"Allow Screen & System Audio Recording for Tedix Nightly, then reopen the app.";
 	} finally {
 		capture.disabled = false;
 	}
@@ -156,7 +213,8 @@ function finish(message?: string) {
 	stopped = true;
 	cleanup?.();
 	nextStep?.();
-	document.getElementById("settings")!.hidden = true;
+	settings.hidden = home.hidden = true;
+	statusMessage.hidden = false;
 	if (!agent && goal) {
 		message ??= "Session stopped.";
 		handoff.value = (
@@ -437,6 +495,12 @@ function waitForIce(peer: RTCPeerConnection) {
 
 async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
+	if (!model.value && !resource.value.trim()) {
+		configure();
+		hint.textContent = "Set up Azure once or choose a local model.";
+		return;
+	}
+	customize.disabled = true;
 	capture.disabled =
 		teach.disabled =
 		resource.disabled =
@@ -597,11 +661,14 @@ async function access(request: boolean) {
 	if (stopped || capture.disabled) return;
 	start.disabled = false;
 	start.hidden = allowed && agent;
-	resource.hidden = !!model.value;
-	run.disabled = !allowed || !prompt.value.trim();
-	prompt.oninput = () => {
+	document.getElementById("azure")!.hidden = !!model.value;
+	document.getElementById("local")!.hidden = !model.value;
+	const updateRun = () => {
+		run.hidden = !agent && !prompt.value.trim();
 		run.disabled = !allowed || !prompt.value.trim();
 	};
+	updateRun();
+	prompt.oninput = updateRun;
 	model.onchange = teach.onchange = () => void access(false);
 	run.onclick = () => void share(prompt.value.trim());
 	start.textContent = allowed
@@ -609,17 +676,24 @@ async function access(request: boolean) {
 			? "Local voice"
 			: "Start voice"
 		: "Enable Accessibility";
-	if (!agent)
-		document.getElementById("info")!.textContent = model.value
-			? "Screenshots go to your local model. Local voice uses whisper.cpp on port 8081 and your Mac voice."
-			: "Voice shares your microphone and screen with Azure. Text sends screenshots only.";
+	const scope = capture.value
+		? capture.selectedOptions[0]?.text
+		: "main display";
+	const destination = model.value ? "your local model" : "Azure";
+	document.getElementById("info")!.textContent = agent
+		? "Run shares screenshots of " + scope + " with " + destination + "."
+		: "Voice shares your microphone and " +
+			scope +
+			" with " +
+			destination +
+			". Text sends screenshots only.";
 	statusMessage.textContent = !allowed
-		? "Allow Tedix in System Settings → Privacy & Security → Accessibility."
+		? "Allow Device Control and Data Access in Privacy & Security, or select Teach me in Settings."
 		: agent
 			? "Only run requests you trust. The caller receives the result."
 			: teach.checked
 				? "Follow the highlights, then choose Next step."
-				: "Review actions here. Mute keeps sharing. Stop ends sharing.";
+				: "Mute keeps sharing your screen. Stop ends sharing.";
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {
@@ -627,7 +701,14 @@ window.addEventListener("focus", () => {
 });
 void macVoice.options().then((options) => {
 	resource.value = options.resource;
+	teach.checked = options.teach;
+	customize.disabled = false;
 	for (const id of options.models) model.add(new Option(id, id));
+	if (options.model) {
+		if (!options.models.includes(options.model))
+			model.add(new Option("Offline · " + options.model, options.model));
+		model.value = options.model;
+	}
 	if (options.task) {
 		agent = true;
 		if (options.app) {
@@ -643,6 +724,11 @@ void macVoice.options().then((options) => {
 		document.getElementById("info")!.textContent =
 			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";
 		run.textContent = "Run request";
+	}
+	if (options.model && !options.models.includes(options.model)) {
+		configure();
+		hint.textContent =
+			"Your local model is offline. Restart it and reopen Control Mac, or choose another model.";
 	}
 	return access(false);
 });

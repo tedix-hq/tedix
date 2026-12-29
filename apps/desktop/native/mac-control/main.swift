@@ -213,8 +213,34 @@ func windows() -> [[String:Any]] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
     return list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
 }
+func axFrame(_ window: AXUIElement) -> CGRect? {
+    var position: CFTypeRef?
+    var size: CFTypeRef?
+    var frame = CGRect.zero
+    guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+          AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
+          let pos = position, let dimensions = size,
+          CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+          AXValueGetValue(pos as! AXValue, .cgPoint, &frame.origin),
+          AXValueGetValue(dimensions as! AXValue, .cgSize, &frame.size) else { return nil }
+    return frame
+}
+
 func frontWindow(_ pid: Int32) -> UInt32? {
-    windows().first { $0[kCGWindowOwnerPID as String] as? Int32 == pid }?[kCGWindowNumber as String] as? UInt32
+    let owned = windows().filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }
+    if owned.count <= 1 { return owned.first?[kCGWindowNumber as String] as? UInt32 }
+    // Screen sharing can put a small auxiliary window ahead of the document.
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 0.4)
+    var focused: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+          let window = focused, CFGetTypeID(window) == AXUIElementGetTypeID(),
+          let frame = axFrame(window as! AXUIElement) else { return nil }
+    let matches = owned.filter { entry in
+        guard let box = entry[kCGWindowBounds as String] as? [String:Any] else { return false }
+        return CGRect(dictionaryRepresentation: box as CFDictionary) == frame
+    }
+    return matches.count == 1 ? matches[0][kCGWindowNumber as String] as? UInt32 : nil
 }
 // Listen-only takeover adapted from Freefall. Never transmit key values.
 if CommandLine.arguments.last == "monitor" {
@@ -282,12 +308,33 @@ guard let app = NSWorkspace.shared.frontmostApplication,
       app.bundleIdentifier != "com.apple.loginwindow",
       let session = CGSessionCopyCurrentDictionary() as? [String:Any],
       session["CGSSessionScreenIsLocked"] as? Bool != true else { fail("No unlocked session") }
+// A window capture remains valid when the toolbar is the active app.
+// Never substitute the foreground window for a missing capture target.
+if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLine.arguments[1]) {
+    guard let id = UInt32(CommandLine.arguments[2]),
+          let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == id }),
+          let pid = entry[kCGWindowOwnerPID as String] as? Int32,
+          let owner = NSRunningApplication(processIdentifier: pid),
+          let frame = rect(id) else { fail("Shared window unavailable") }
+    if CommandLine.arguments[1] == "activate" {
+        guard frontWindow(pid) == id else { fail("Select the window in its app") }
+        _ = owner.activate(options: [.activateIgnoringOtherApps])
+        exit(0)
+    }
+    print(pid)
+    print(owner.localizedName ?? "Shared app")
+    print(id)
+    print(owner.bundleIdentifier ?? "-")
+    print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
+    exit(0)
+}
 if CommandLine.arguments.last == "front" {
     print(app.processIdentifier)
     print(app.localizedName ?? "Active app")
-    print(frontWindow(app.processIdentifier) ?? 0)
+    let id = frontWindow(app.processIdentifier) ?? 0
+    print(id)
     print(app.bundleIdentifier ?? "-")
-    if let frame = rect(frontWindow(app.processIdentifier) ?? 0) {
+    if let frame = rect(id) {
         print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
     }
     exit(0)

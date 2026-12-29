@@ -100,8 +100,11 @@ Control Mac is in testing. It is part of Tedix Nightly, not of the regular Tedix
 app.
 
 Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
-Choose your main display or **Choose a window**. Select the window from the
-updated list and keep it in front. Stop ends sharing. Mute leaves video on.
+Choose **Start voice** or type a task. **Settings** saves your model, Azure
+resource and teaching preference on this Mac. Sharing defaults to the main
+display. To limit sharing this session, open **Settings**, choose a window
+from the list and select **Done**. Keep it visible. Stop ends sharing.
+Mute leaves video on.
 Allow Screen Recording, Microphone for voice, and Accessibility for control.
 With Input Monitoring available, moving the mouse or typing during a task
 interrupts it. You can always stop with **Option + Shift + Space**.
