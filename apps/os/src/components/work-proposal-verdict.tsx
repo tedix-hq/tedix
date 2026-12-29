@@ -63,12 +63,6 @@ export function WorkProposalVerdictDetails({
 					? "Tedix verdict reversed"
 					: decisionLabel[decision]}
 			</Text>
-			{status === "superseded" ? (
-				<Text as="p" tone="secondary">
-					A person has since decided this proposal, so this verdict no longer
-					applies.
-				</Text>
-			) : null}
 			<Text as="p">
 				{reason} {recommendation}
 			</Text>

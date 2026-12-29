@@ -184,30 +184,33 @@ export function WorkItemOverview({
 						: "Open Tedi’s chat"}
 				</Link>
 			) : null}
-			{proposalVerdict && item.disposition !== "proposed" && (
-				<PageSection aria-label="Proposal decision">
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>Proposal decision</SectionTitle>
-						</SectionHeading>
-					</SectionHeader>
-					<div className="grid gap-3">
-						<WorkProposalVerdictDetails
-							verdict={proposalVerdict.verdict}
-							status={proposalVerdict.status}
-							ownerReason={proposalVerdict.ownerReason}
-						/>
-						{/* The server applies the same rule the reversal API enforces. */}
-						{proposalVerdict.reversible && (
-							<ReverseWorkProposalVerdict
-								key={proposalVerdict.workItemVersion}
-								id={item.id}
-								version={proposalVerdict.workItemVersion}
+			{/* Once a person has decided, Tedix's earlier verdict stays in the history. */}
+			{proposalVerdict &&
+				proposalVerdict.status !== "superseded" &&
+				item.disposition !== "proposed" && (
+					<PageSection aria-label="Proposal decision">
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Proposal decision</SectionTitle>
+							</SectionHeading>
+						</SectionHeader>
+						<div className="grid gap-3">
+							<WorkProposalVerdictDetails
+								verdict={proposalVerdict.verdict}
+								status={proposalVerdict.status}
+								ownerReason={proposalVerdict.ownerReason}
 							/>
-						)}
-					</div>
-				</PageSection>
-			)}
+							{/* The server applies the same rule the reversal API enforces. */}
+							{proposalVerdict.reversible && (
+								<ReverseWorkProposalVerdict
+									key={proposalVerdict.workItemVersion}
+									id={item.id}
+									version={proposalVerdict.workItemVersion}
+								/>
+							)}
+						</div>
+					</PageSection>
+				)}
 			{failure ? (
 				<PageSection aria-label="Why the skill stopped">
 					<SectionHeader>
