@@ -54,10 +54,24 @@ const previews = [
 			sheets: [
 				{
 					name: "Ledger",
-					rows: [[46024]],
+					rows: [[46024, 0.125]],
 					formulas: [],
 					cellFormats: [
 						{ row: 0, column: 0, format: { numberFormat: "date" } },
+						{
+							row: 0,
+							column: 1,
+							format: {
+								numberFormat: "percent",
+								decimals: 1,
+								bold: true,
+								italic: true,
+								underline: true,
+								strike: true,
+								horizontalAlign: "center",
+								wrap: true,
+							},
+						},
 					],
 				},
 			],
@@ -121,6 +135,10 @@ it.each(previews)(
 			});
 			expect(host.querySelector(selector)?.textContent).toBe(text);
 			if (content.format === "xlsx") {
+				const percent = host.querySelectorAll("td")[1]!;
+				expect(percent.textContent).toBe("12.5%");
+				expect(percent.style.textAlign).toBe("center");
+				expect(percent.style.textDecoration).toBe("underline line-through");
 				const noticeId = host
 					.querySelector("button")
 					?.getAttribute("aria-describedby");

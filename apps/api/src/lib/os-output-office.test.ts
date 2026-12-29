@@ -685,7 +685,23 @@ describe("xlsx export", () => {
 					name: "Inventory",
 					columns,
 					rows: [
-						[{ input: "Count", value: "Count" }],
+						[
+							{ input: "Count", value: "Count" },
+							{
+								input: "0.125",
+								value: 0.125,
+								format: {
+									numberFormat: "percent",
+									decimals: 1,
+									bold: true,
+									italic: true,
+									underline: true,
+									strike: true,
+									horizontalAlign: "center",
+									wrap: true,
+								},
+							},
+						],
 						[
 							{ input: "42", value: 42 },
 							{
@@ -723,11 +739,28 @@ describe("xlsx export", () => {
 			sheets: [
 				{
 					name: "Inventory",
-					rows: [["Count"], [42, null]],
+					rows: [
+						["Count", 0.125],
+						[42, null],
+					],
 					formulas: [{ row: 1, column: 1, formula: "A2*5" }],
 					frozenRows: 1,
 					frozenColumns: 0,
 					cellFormats: [
+						{
+							row: 0,
+							column: 1,
+							format: {
+								numberFormat: "percent",
+								decimals: 1,
+								bold: true,
+								italic: true,
+								underline: true,
+								strike: true,
+								horizontalAlign: "center",
+								wrap: true,
+							},
+						},
 						{
 							row: 1,
 							column: 1,

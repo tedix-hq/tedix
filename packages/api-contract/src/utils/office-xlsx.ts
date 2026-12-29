@@ -89,6 +89,43 @@ function currencyFormat(
 		: undefined;
 }
 
+function percentFormat(
+	id: number,
+	code?: string,
+): OsWorkbookCellFormat | undefined {
+	if (code === undefined) {
+		if (id === 9 || id === 10)
+			return { numberFormat: "percent", decimals: id === 9 ? 0 : 2 };
+		return undefined;
+	}
+	// Only a real percent operator scales the value. Ignore quoted and escaped literals.
+	const positive = code
+		.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "")
+		.split(";", 1)[0]!
+		.trim();
+	const match = /^0(?:\.(0+))?\s*%$/.exec(positive);
+	if (match)
+		return {
+			numberFormat: "percent",
+			decimals: Math.min(15, match[1]?.length ?? 0),
+		};
+}
+
+function fontStyle(font: XmlElement) {
+	const style: OsWorkbookCellFormat = {};
+	for (const [tag, key] of [
+		["b", "bold"],
+		["i", "italic"],
+		["u", "underline"],
+		["strike", "strike"],
+	] as const) {
+		const flag = firstChild(font, tag);
+		if (flag && !/^(?:0|false|off|none)$/i.test(attr(flag, "val") ?? ""))
+			style[key] = true;
+	}
+	return style;
+}
+
 async function workbookStyles(zip: ZipReader) {
 	const xml = await zip.text("xl/styles.xml");
 	const formats = new Map<number, OsWorkbookCellFormat>();
@@ -100,15 +137,35 @@ async function workbookStyles(zip: ZipReader) {
 			Number(attr(format, "numFmtId")),
 			attr(format, "formatCode") ?? "",
 		);
-	const cellXfs = [...descendants(root, "cellXfs")][0];
+	const fonts = firstDescendant(root, "fonts");
+	const styles = fonts ? childElements(fonts, "font").map(fontStyle) : [];
+	const cellXfs = firstDescendant(root, "cellXfs");
 	if (!cellXfs) return formats;
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
 		const numberFormat = dateNumberFormat(id, code);
-		const format =
-			currencyFormat(id, code) ?? (numberFormat ? { numberFormat } : undefined);
-		if (format) formats.set(index, format);
+		const format: OsWorkbookCellFormat = {
+			...(!/^(0|false)$/i.test(attr(xf, "applyFont") ?? "")
+				? styles[Number(attr(xf, "fontId") ?? 0)]
+				: undefined),
+			...(percentFormat(id, code) ??
+				currencyFormat(id, code) ??
+				(numberFormat ? { numberFormat } : undefined)),
+		};
+		const alignment = firstChild(xf, "alignment");
+		if (alignment && !/^(0|false)$/i.test(attr(xf, "applyAlignment") ?? "")) {
+			const horizontal = attr(alignment, "horizontal");
+			if (
+				horizontal === "left" ||
+				horizontal === "right" ||
+				horizontal === "center"
+			)
+				format.horizontalAlign = horizontal;
+			if (/^(1|true)$/i.test(attr(alignment, "wrapText") ?? ""))
+				format.wrap = true;
+		}
+		if (Object.keys(format).length) formats.set(index, format);
 	});
 	return formats;
 }

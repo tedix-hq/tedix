@@ -84,7 +84,7 @@ function workbookCell(
 	return {
 		input: text,
 		value: text,
-		format: readsAsOther ? { numberFormat: "text" } : format,
+		format: readsAsOther ? { ...format, numberFormat: "text" } : format,
 	};
 }
 

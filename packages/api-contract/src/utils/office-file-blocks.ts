@@ -31,18 +31,37 @@ export function officeCellText(cell: OfficeCell): string {
 	return String(cell);
 }
 
-/** Present dates as readable text without changing the underlying cell value. */
+/** Present dates and percentages as readable text without changing the underlying cell value. */
 export function officeSheetCellText(sheet: OfficeSheet) {
 	const dateFormats = new Map<string, "date" | "time" | "datetime">();
+	const percents = new Map<string, Intl.NumberFormat>();
+	const byPrecision = new Map<number, Intl.NumberFormat>();
 	for (const { row, column, format } of sheet.cellFormats ?? []) {
 		const type = format.numberFormat;
+		if (type === "percent") {
+			const decimals = format.decimals ?? 2;
+			let formatter = byPrecision.get(decimals);
+			if (!formatter) {
+				formatter = new Intl.NumberFormat("en-US", {
+					style: "percent",
+					useGrouping: false,
+					minimumFractionDigits: decimals,
+					maximumFractionDigits: decimals,
+				});
+				byPrecision.set(decimals, formatter);
+			}
+			percents.set(`${row}:${column}`, formatter);
+		}
 		if (type === "date" || type === "time" || type === "datetime")
 			dateFormats.set(`${row}:${column}`, type);
 	}
 	return (row: number, column: number): string => {
 		const value = sheet.rows[row]?.[column] ?? null;
 		if (typeof value !== "number") return officeCellText(value);
-		const format = dateFormats.get(`${row}:${column}`);
+		const key = `${row}:${column}`;
+		const percent = percents.get(key);
+		if (percent) return percent.format(value);
+		const format = dateFormats.get(key);
 		if (!format) return officeCellText(value);
 		const date = spreadsheetDate(value);
 		if (!Number.isFinite(date.getTime())) return officeCellText(value);

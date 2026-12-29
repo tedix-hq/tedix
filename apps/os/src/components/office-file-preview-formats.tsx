@@ -35,6 +35,11 @@ export function SheetPreview({
 	const widest = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
 	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest));
 	const cellText = officeSheetCellText(sheet);
+	const formats = new Map(
+		sheet.cellFormats
+			?.filter(({ row, column }) => row < rows.length && column < width)
+			.map(({ row, column, format }) => [`${row}:${column}`, format] as const),
+	);
 	return (
 		<div className="grid min-w-0 gap-2">
 			{content.sheets.length > 1 && (
@@ -81,9 +86,25 @@ export function SheetPreview({
 								</TableHead>
 								{Array.from({ length: width }, (_, column) => {
 									const cell = row[column] ?? null;
+									const format = formats.get(`${rowIndex}:${column}`);
 									return (
 										<TableCell
 											key={column}
+											style={
+												format && {
+													fontWeight: format.bold ? "bold" : undefined,
+													fontStyle: format.italic ? "italic" : undefined,
+													textDecoration:
+														[
+															format.underline && "underline",
+															format.strike && "line-through",
+														]
+															.filter(Boolean)
+															.join(" ") || undefined,
+													textAlign: format.horizontalAlign,
+													whiteSpace: format.wrap ? "pre-wrap" : undefined,
+												}
+											}
 											className={
 												typeof cell === "number"
 													? "text-right tabular-nums whitespace-nowrap"
