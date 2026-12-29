@@ -1,0 +1,116 @@
+import type { Machine } from "@tedix/api-contract/schemas/machines";
+import { useQuery } from "@tanstack/react-query";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+import { sourceTarget, type WorkspaceSource } from "@/lib/workspace-sources";
+
+function githubPath(source: WorkspaceSource) {
+	const target = sourceTarget(source);
+	if (target?.kind !== "link") return null;
+	const url = URL.parse(target.href);
+	return url?.origin === "https://github.com" && !url.username && !url.password
+		? url.pathname
+		: null;
+}
+
+/** Only PRs in repositories explicitly linked to this workspace can open. */
+export function linkedPullRequests(sources: readonly WorkspaceSource[]) {
+	const repositories = new Set(
+		sources.flatMap((source) => {
+			if (
+				source.providerId !== "github" ||
+				source.resourceType !== "repository"
+			)
+				return [];
+			const path = githubPath(source);
+			const name = path && /^\/([a-z\d-]+\/[\w.-]+?)\/?$/i.exec(path)?.[1];
+			return name ? [name.toLowerCase().replace(/\.git$/, "")] : [];
+		}),
+	);
+	const requests = new Map<string, { path: string; title: string }>();
+	for (const source of sources) {
+		const path = githubPath(source);
+		const match =
+			path && /^\/(([a-z\d-]+\/[\w.-]+)\/pull\/([1-9]\d*))\/?$/i.exec(path);
+		if (match && repositories.has(match[2]!.toLowerCase()))
+			requests.set(match[1]!.toLowerCase(), {
+				path: match[1]!,
+				title: `${match[2]} #${match[3]}`,
+			});
+	}
+	return {
+		requests: [...requests.values()],
+		hasRepository: repositories.size > 0,
+	};
+}
+
+export function supportsDevice(machine: Machine) {
+	return Boolean(
+		machine.device &&
+		machine.online &&
+		machine.machineTools.includes("read_health"),
+	);
+}
+
+export function supportsTerminal(machine: Machine, userId: string | undefined) {
+	return Boolean(
+		userId &&
+		machine.device?.linkedBy.userId === userId &&
+		machine.online &&
+		machine.machineTools.includes("terminal_open") &&
+		machine.machineTools.includes("terminal_read") &&
+		machine.machineTools.includes("terminal_write") &&
+		machine.machineTools.includes("terminal_close"),
+	);
+}
+
+export function useChatPanelConnections(
+	workspaceId: string | null,
+	enabled: boolean,
+) {
+	const machines = useQuery({
+		...osQuery.machines.list.queryOptions(),
+		enabled,
+		staleTime: 10_000,
+	});
+	const profile = useQuery({ ...userProfileQueryOptions(), enabled });
+	const links = useQuery({
+		...workspaceResourcesQueryOptions(workspaceId ?? ""),
+		enabled: enabled && !!workspaceId,
+	});
+	const list = machines.isError ? [] : (machines.data?.machines ?? []);
+	const { requests, hasRepository } = linkedPullRequests(
+		workspaceId && !links.isError ? (links.data?.items ?? []) : [],
+	);
+	return {
+		terminals: list.filter(
+			(machine) =>
+				!profile.isError && supportsTerminal(machine, profile.data?.id),
+		),
+		devices: list.filter(supportsDevice),
+		requests,
+		terminalReason:
+			machines.isError || profile.isError
+				? "Couldn't check your terminal connection."
+				: machines.isPending || profile.isPending
+					? "Checking your terminal connection…"
+					: "Connect a Mac you own that supports live terminals.",
+		deviceReason: machines.isError
+			? "Couldn't check connected devices."
+			: machines.isPending
+				? "Checking connected devices…"
+				: "Connect a Mac that supports device inspection.",
+		pullRequestReason: !workspaceId
+			? "Open a workspace chat with a linked repository."
+			: links.isError
+				? "Couldn't check this workspace's linked repositories."
+				: links.isPending
+					? "Checking workspace links…"
+					: hasRepository
+						? "Link a pull request from this workspace's repository."
+						: "Link a GitHub repository to this workspace.",
+	};
+}
+
+export type ChatPanelConnections = ReturnType<typeof useChatPanelConnections>;

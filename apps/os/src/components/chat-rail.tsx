@@ -14,6 +14,7 @@ import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
 import { ChatSurfacePicker } from "./chat-surface-picker";
 import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
+import type { ChatPanelConnections } from "./chat-panel-connections";
 import {
 	ChatPanelMenuItems,
 	ChatPanelTabBody,
@@ -113,9 +114,11 @@ export function useChatRail({
 	onNewSideChat,
 	returnFocus,
 	chatKey = null,
+	panelConnections,
 }: {
 	/** The open chat, whose run, file and changes tabs are kept. */
 	chatKey?: string | null;
+	panelConnections?: ChatPanelConnections;
 	desktop: boolean;
 	/** Width the chat and this panel share; null until it is measured. */
 	room: number | null;
@@ -365,6 +368,8 @@ export function useChatRail({
 		sideChat: onNewSideChat,
 		panel: chatPanel,
 		items: published.chat === chatKey ? published.items : undefined,
+		connections: panelConnections,
+		pullRequests: personBrowser.pullRequests,
 	};
 	const panel = (
 		<aside
@@ -500,9 +505,24 @@ export function useChatRail({
 					cramped={personBrowser.cramped}
 				/>
 			) : null}
-			{tabShown && open ? (
+			{tabShown &&
+			open &&
+			tabShown.kind !== "terminal" &&
+			tabShown.kind !== "device" ? (
 				<ChatPanelTabBody key={chatPanelTabKey(tabShown)} tab={tabShown} />
 			) : null}
+			{desktop &&
+				chatTabs.tabs.map((tab) =>
+					tab.kind === "terminal" || tab.kind === "device" ? (
+						<div
+							key={chatPanelTabKey(tab)}
+							hidden={!open || tab !== tabShown}
+							className="min-h-0 flex-1 overflow-auto"
+						>
+							<ChatPanelTabBody tab={tab} />
+						</div>
+					) : null,
+				)}
 			{sideChat?.active ? (
 				<div
 					role="tabpanel"

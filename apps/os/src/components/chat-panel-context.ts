@@ -1,13 +1,18 @@
 import { createContext, type MouseEvent, useContext } from "react";
 
 /** What a chat can open in a tab beside itself. */
-export type ChatPanelTab =
+export type SavedChatPanelTab =
 	/** An agent run, by its Work Item. */
 	| { kind: "run"; id: string; title: string; executor: string }
 	/** The repository changes of a coding run, by its Work Item. */
 	| { kind: "changes"; id: string; title: string }
 	/** A file the chat made or changed, by its Output. */
 	| { kind: "file"; id: string; title: string };
+
+export type ChatPanelTab =
+	| SavedChatPanelTab
+	| { kind: "terminal"; id: string; title: string }
+	| { kind: "device"; id: string; title: string };
 
 /** The runs and files of the open chat, for the panel's plus menu. */
 export type ChatPanelItems = {
@@ -27,7 +32,7 @@ export function useChatPanel() {
 	return useContext(ChatPanelContext);
 }
 
-export function chatPanelTabHref({ kind, id }: ChatPanelTab): string {
+export function chatPanelTabHref({ kind, id }: SavedChatPanelTab): string {
 	const encoded = encodeURIComponent(id);
 	if (kind === "file") return `/outputs/${encoded}`;
 	return `/work/items/${encoded}${kind === "changes" ? "?tab=runs" : ""}`;

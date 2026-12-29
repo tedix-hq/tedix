@@ -29,6 +29,8 @@ type Snapshot = {
 	cramped?: boolean;
 	/** A tab outside this panel needs the open chat's name. Older desktop apps never say so. */
 	floating?: boolean;
+	/** The desktop browser can open a GitHub pull request directly. */
+	pullRequests?: boolean;
 };
 
 export function usePersonBrowserTabs() {
@@ -50,6 +52,7 @@ export function usePersonBrowserTabs() {
 		selected: snapshot?.selected ?? null,
 		cramped: snapshot?.cramped ?? false,
 		floating: snapshot?.floating ?? false,
+		pullRequests: snapshot?.pullRequests === true,
 	};
 }
 

@@ -16,6 +16,7 @@ import {
 	useChatRail,
 } from "./chat-rail";
 import { type ChatPanel, ChatPanelContext } from "./chat-panel-context";
+import type { ChatPanelConnections } from "./chat-panel-connections";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
 import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import {
@@ -38,9 +39,11 @@ export function ChatReadingLayout({
 	onNewSideChat,
 	sideChats,
 	chatKey,
+	panelConnections,
 }: {
 	/** The open chat, whose tabs beside it are kept across reloads. */
 	chatKey?: string | null;
+	panelConnections?: ChatPanelConnections;
 	children: ReactNode;
 	desktopSidebarOpen: boolean;
 	onResumeSideChat?: () => void;
@@ -101,6 +104,7 @@ export function ChatReadingLayout({
 		onNewSideChat,
 		returnFocus: detailsTrigger,
 		chatKey,
+		panelConnections,
 	});
 	const chatPanel: ChatPanel | null = rail.chatPanel && {
 		...rail.chatPanel,

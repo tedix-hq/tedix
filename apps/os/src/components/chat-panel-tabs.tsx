@@ -1,11 +1,14 @@
 import {
 	ArrowSquareOut,
+	DeviceMobile,
 	FileText,
 	GitDiff,
 	Robot,
+	TerminalWindow,
 	X,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { MACHINE_VIEW_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { lazy, Suspense, useState } from "react";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { FileOutputView } from "@/components/file-output-view";
@@ -25,6 +28,7 @@ import {
 	ChatPanelContext,
 	type ChatPanelItems,
 	type ChatPanelTab,
+	type SavedChatPanelTab,
 	chatPanelTabHref,
 	openInPanel,
 } from "./chat-panel-context";
@@ -39,6 +43,11 @@ const SavedOutputContentView = lazy(() =>
 const WorkRepositoryReview = lazy(() =>
 	import("@/components/work-repository-review").then((module) => ({
 		default: module.WorkRepositoryReview,
+	})),
+);
+const WorkspaceAppRenderer = lazy(() =>
+	import("./workspace-app-renderer").then((module) => ({
+		default: module.WorkspaceAppRenderer,
 	})),
 );
 
@@ -76,8 +85,19 @@ function read(chat: string | null): Saved {
 
 function write(chat: string, saved: Saved) {
 	try {
-		if (saved.tabs.length)
-			localStorage.setItem(KEY + chat, JSON.stringify(saved));
+		const tabs = saved.tabs.filter(
+			(tab) => tab.kind !== "terminal" && tab.kind !== "device",
+		);
+		if (tabs.length)
+			localStorage.setItem(
+				KEY + chat,
+				JSON.stringify({
+					tabs,
+					active: tabs.some((tab) => chatPanelTabKey(tab) === saved.active)
+						? saved.active
+						: null,
+				}),
+			);
 		else localStorage.removeItem(KEY + chat);
 	} catch {
 		// The current page still shows the tabs.
@@ -150,9 +170,17 @@ function useFileTitle(tab: ChatPanelTab) {
 	return (tab.kind === "file" && detail.data?.output.title) || tab.title;
 }
 
-const TAB_ICON = { run: Robot, changes: GitDiff, file: FileText };
+const TAB_ICON = {
+	run: Robot,
+	changes: GitDiff,
+	file: FileText,
+	terminal: TerminalWindow,
+	device: DeviceMobile,
+};
 
 function tabLabel(tab: ChatPanelTab, title: string) {
+	if (tab.kind === "terminal") return `Terminal: ${title}`;
+	if (tab.kind === "device") return `Device: ${title}`;
 	return tab.kind === "changes" ? `Changes: ${title}` : title;
 }
 
@@ -207,7 +235,13 @@ export function ChatPanelMenuItems({
 	);
 }
 
-function MenuLink({ panel, tab }: { panel: ChatPanel; tab: ChatPanelTab }) {
+function MenuLink({
+	panel,
+	tab,
+}: {
+	panel: ChatPanel;
+	tab: SavedChatPanelTab;
+}) {
 	const title = useFileTitle(tab);
 	const Icon = TAB_ICON[tab.kind];
 	return (
@@ -256,6 +290,24 @@ function RunMenuItems({
 
 /** What the shown tab holds: the same views their full pages use. */
 export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
+	if (tab.kind === "terminal" || tab.kind === "device")
+		return (
+			<div
+				role="tabpanel"
+				aria-label={tabLabel(tab, tab.title)}
+				className="p-3"
+			>
+				<Suspense fallback={<LoadingArea className="h-40" />}>
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: MACHINE_VIEW_ENTRY,
+							capabilities: [],
+							config: { view: tab.kind, deviceId: tab.id },
+						}}
+					/>
+				</Suspense>
+			</div>
+		);
 	return (
 		// Links inside a tab open their pages; the tab is already beside the chat.
 		<ChatPanelContext.Provider value={null}>

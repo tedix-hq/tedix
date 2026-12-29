@@ -159,6 +159,17 @@ export function startDesktopBrowser(
 		return tab;
 	}
 	function personAction(parent: BrowserWindow, action: string) {
+		const pullRequest =
+			/^pull-request:([a-z\d-]+\/[\w.-]+\/pull\/[1-9]\d*)$/i.exec(action);
+		if (pullRequest) {
+			preparePersonSession(defaultProfile.partition);
+			openPersonTab(parent, defaultProfile, {
+				from: { url: `https://github.com/${pullRequest[1]}` },
+				background: false,
+				floating: false,
+			});
+			return;
+		}
 		if (action === "default" || action === "private") {
 			const profile: BrowserProfile =
 				action === "default"

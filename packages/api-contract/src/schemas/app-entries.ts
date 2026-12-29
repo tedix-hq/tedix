@@ -6,5 +6,6 @@ export const WORK_DISPATCH_ENTRY = "tedix:app/work";
 export const COMPUTERS_ENTRY = "tedix:app/computers";
 export const AGENT_USAGE_ENTRY = "tedix:app/usage";
 export const BROWSER_VIEW_ENTRY = "tedix:app/browser-view";
+export const MACHINE_VIEW_ENTRY = "tedix:app/machine-view";
 export const WORKSPACE_CLOUD_BROWSER_ENTRY =
 	"tedix:app/workspace-cloud-browser";

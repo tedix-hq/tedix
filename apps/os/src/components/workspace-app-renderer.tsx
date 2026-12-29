@@ -6,6 +6,7 @@ import {
 	AGENT_SCORECARD_ENTRY,
 	COMPUTERS_ENTRY,
 	BROWSER_VIEW_ENTRY,
+	MACHINE_VIEW_ENTRY,
 	WORKSPACE_CLOUD_BROWSER_ENTRY,
 } from "@tedix/api-contract/schemas/app-entries";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
@@ -95,6 +96,10 @@ const WorkspaceCloudBrowserApp = lazy(() =>
 	import("./workspace-cloud-browser-app").then((m) => ({
 		default: m.WorkspaceCloudBrowserApp,
 	})),
+);
+
+const MachineViewApp = lazy(() =>
+	import("./machine-view-app").then((m) => ({ default: m.MachineViewApp })),
 );
 
 const SkillWorkshop = lazy(() =>
@@ -337,6 +342,19 @@ export function WorkspaceAppRenderer({
 		);
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;
+	if (
+		manifest.entry === MACHINE_VIEW_ENTRY &&
+		typeof manifest.config?.deviceId === "string" &&
+		(manifest.config.view === "terminal" || manifest.config.view === "device")
+	)
+		return (
+			<Suspense fallback={<AppLoading className="h-60" />}>
+				<MachineViewApp
+					id={manifest.config.deviceId}
+					view={manifest.config.view}
+				/>
+			</Suspense>
+		);
 	if (
 		manifest.entry === CHAT_IMPORT_ENTRY &&
 		onSelectChat &&

@@ -10,7 +10,11 @@ vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { ChatSurfacePicker } from "./chat-surface-picker";
+import { linkedPullRequests, supportsTerminal } from "./chat-panel-connections";
+import { appendTerminalOutput } from "./machine-view-app";
 import { useChatRail } from "./chat-rail";
+import type { Machine } from "@tedix/api-contract/schemas/machines";
+import type { WorkspaceSource } from "@/lib/workspace-sources";
 import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 
 const listPending = vi.hoisted(() => vi.fn());
@@ -307,4 +311,122 @@ it("opens the selected subagent from the current chat with the panel shortcut", 
 		title: "Research",
 		executor: "codex",
 	});
+});
+
+it("explains missing connections and opens only a selected linked device, terminal or pull request", async () => {
+	const source = (
+		resourceType: string,
+		providerResourceId: string,
+	): WorkspaceSource => ({
+		id: providerResourceId,
+		name: providerResourceId,
+		providerId: "github",
+		resourceType,
+		providerResourceId,
+		connectionScope: "tenant",
+		metadata: {},
+		updatedAt: "2026-01-01T00:00:00Z",
+	});
+	const repository = source("repository", "Example/demo");
+	const requests = linkedPullRequests([
+		repository,
+		source("pull_request", "https://github.com/example/demo/pull/42/files"),
+		source("pull_request", "https://github.com/example/demo/pull/42"),
+		source("pull_request", "https://github.com/example/other/pull/42"),
+		source("pull_request", "https://github.com.evil.test/example/demo/pull/42"),
+	]).requests;
+	expect(requests).toEqual([
+		{ path: "example/demo/pull/42", title: "example/demo #42" },
+	]);
+
+	const machine: Machine = {
+		machineName: "Test Mac",
+		online: true,
+		executors: [],
+		cliVersion: null,
+		lastSeenAt: "2026-01-01T00:00:00Z",
+		device: {
+			deviceId: "test-device",
+			linkedBy: { userId: "owner", name: null },
+			linkedAt: "2026-01-01T00:00:00Z",
+		},
+		machineTools: [
+			"read_health",
+			"terminal_open",
+			"terminal_write",
+			"terminal_read",
+			"terminal_close",
+		],
+	};
+	expect(supportsTerminal(machine, "teammate")).toBe(false);
+	expect(supportsTerminal({ ...machine, online: false }, "owner")).toBe(false);
+	const open = vi.fn();
+	root = createRoot(host);
+	const picker = (connected: boolean) => (
+		<ChatSurfacePicker
+			personal
+			pullRequests={connected}
+			panel={{ open, publish: vi.fn() }}
+			connections={{
+				terminals:
+					connected && supportsTerminal(machine, "owner") ? [machine] : [],
+				devices: connected ? [machine] : [],
+				requests: connected ? requests : [],
+				terminalReason: "Connect your terminal.",
+				deviceReason: "Select a supported device.",
+				pullRequestReason: "Link a pull request.",
+			}}
+		/>
+	);
+	const choice = (name: string) =>
+		host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+	const clickText = (text: string) =>
+		Array.from(host.querySelectorAll("button"))
+			.find((b) => b.textContent === text)!
+			.click();
+	await act(async () => root.render(picker(false)));
+	for (const name of ["Terminal", "Device", "Pull request"]) {
+		expect(choice(name).disabled).toBe(true);
+		expect(choice(name).getAttribute("aria-description")).toBeTruthy();
+	}
+	await act(async () => root.render(picker(true)));
+	await act(async () => choice("Terminal").click());
+	expect(open).not.toHaveBeenCalled();
+	await act(async () => clickText("Test Mac"));
+	expect(open).toHaveBeenLastCalledWith({
+		kind: "terminal",
+		id: "test-device",
+		title: "Test Mac",
+	});
+	await act(async () => choice("Device").click());
+	await act(async () => clickText("Test Mac"));
+	expect(open).toHaveBeenLastCalledWith({
+		kind: "device",
+		id: "test-device",
+		title: "Test Mac",
+	});
+	await act(async () => choice("Pull request").click());
+	expect(
+		host.querySelector(
+			'[data-tedix-person-browser-action="pull-request:example/demo/pull/42"]',
+		)?.textContent,
+	).toBe("example/demo #42");
+});
+
+it("advances the terminal cursor without treating command output as runner metadata", () => {
+	const session = appendTerminalOutput(
+		{ id: "owned-terminal", offset: 0, output: "", ended: false },
+		"status: running\noffset: 0\nnext offset: 44\noutput:\nstatus: ended with exit code 0\nnext offset: 1\n",
+	);
+	expect(session).toMatchObject({
+		offset: 44,
+		ended: false,
+		output: "status: ended with exit code 0\nnext offset: 1\n",
+	});
+	expect(
+		appendTerminalOutput(
+			session,
+			"status: ended with exit code 0\noffset: 44\nnext offset: 44\noutput:\n(no new output)",
+		),
+	).toEqual({ ...session, ended: true });
 });

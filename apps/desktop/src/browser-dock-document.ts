@@ -88,7 +88,13 @@ export function readBrowserDock({
 		if (tabValue === null) root.removeAttribute(tabAttribute);
 		else root.setAttribute(tabAttribute, tabValue);
 	}
-	const snapshot = JSON.stringify({ selected, tabs, cramped, floating });
+	const snapshot = JSON.stringify({
+		selected,
+		tabs,
+		cramped,
+		floating,
+		pullRequests: true,
+	});
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);
 

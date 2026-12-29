@@ -5,6 +5,7 @@ import { ChatActiveHeader } from "@/components/chat-active-header";
 import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ChatReadingLayout } from "@/components/chat-reading-layout";
+import { useChatPanelConnections } from "@/components/chat-panel-connections";
 import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
 import { ChatSideChat, SideChatBody } from "@/components/chat-side-chat";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
@@ -141,6 +142,12 @@ export function ChatConversations() {
 	);
 
 	const topicId = activeConversation?.workspaceId ?? tediWorkspaceId;
+	const panelConnections = useChatPanelConnections(
+		activeConversationId && !tediChat
+			? (activeConversation?.workspaceId ?? null)
+			: topicId,
+		wideChat && activeConversationId !== null && !identity?.agentSession,
+	);
 	const account =
 		identity?.subject || personalWorkspace?.ownerUserId || temporaryAccount;
 	const carriedFrom =
@@ -336,6 +343,7 @@ export function ChatConversations() {
 				>
 					<ChatReadingLayout
 						chatKey={activeConversationId}
+						panelConnections={panelConnections}
 						desktopSidebarOpen={desktopListOpen}
 						cloudBrowser={tediChat}
 						onResumeSideChat={
