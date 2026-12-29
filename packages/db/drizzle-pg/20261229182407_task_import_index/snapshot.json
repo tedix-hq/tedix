@@ -1,0 +1,61 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "55e75c55-7e92-490c-8f02-ee90a685e814",
+	"prevIds": ["6419a279-d60c-4dcb-b1ba-f1d181fe0544"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_items",
+				"idx_work_items_task_import"
+			],
+			"writes": [
+				"s|idx|public.idx_work_items_task_import",
+				"n|idx|public.idx_work_items_task_import",
+				"e|idx|public.idx_work_items_task_import",
+				"n|rel|public.idx_work_items_task_import"
+			],
+			"reads": [
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_items.org_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "idx_work_items_task_import",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(\"provenance\" ->> 'importId')",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "(\"provenance\" ->> 'importId') IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

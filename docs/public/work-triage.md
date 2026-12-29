@@ -38,6 +38,10 @@ and choose its project. If your organization has no project yet, name the first
 one there. The new task opens and is proposed like the others: an owner or
 admin accepts it on its page or in triage. You can also ask for a task in chat.
 
+To add several at once, paste a list into **What needs doing?**. Each line
+becomes a task, and **Make it one task** turns it back. To move over from another
+tool, see [Bring your tasks from another tool](#bring-your-tasks-from-another-tool).
+
 A workspace's **Work** tab offers **New task** too, and the task appears in that
 tab. It goes into the project linked to the workspace; with several, you choose
 one. If none is linked yet, the project you choose or name is linked first,
@@ -45,6 +49,47 @@ which takes an owner or admin.
 
 Changed your mind about a task you proposed? Open it and choose **Withdraw
 proposal** under **⋯**. This works until someone starts to act on it.
+
+## Bring your tasks from another tool
+
+You can move a whole task list to Tedix without connecting the other tool.
+Export the list there, then choose **Work → Import tasks**.
+
+| From          | What to choose                                                       |
+| ------------- | -------------------------------------------------------------------- |
+| Trello        | Export the board as CSV. The free plan offers only JSON, which works |
+| Asana         | Export the project as CSV                                            |
+| Linear        | Export the issues as CSV                                             |
+| Notion        | Export the database as CSV and open the ZIP file you get             |
+| A spreadsheet | An Excel or CSV file, or rows you copy together with their headings  |
+
+Choose the file or paste the rows, then **Continue**. Nothing is added yet. You
+see how many tasks come in and can check:
+
+- **Project:** a new one named after the file, or one you already have.
+- **People:** who each name in the file is. A person who has not joined yet keeps
+  the name in the task's details, and the task comes to you until you hand it over.
+- **Dates:** if a date such as 03/04 can be read both ways, you say which it is.
+- **Columns:** what each column holds. Change any that was read wrongly.
+
+Tasks that are finished or archived in the other tool are left out. Status,
+labels and links are kept in the details. Comments, attachments and subtasks
+stay in the other tool.
+
+When an owner or admin imports, the tasks are accepted right away. Anyone else's
+wait as proposed work. People don't get a message for each task; they find
+theirs under **Work**.
+
+**The same list again:** tasks that are already here are noticed and left alone,
+so you can export once more on the last day and add only what is new. In a
+spreadsheet or Notion file, a task counts as the same when its name is the same.
+
+**Undo:** choose **Undo import** right after, or later under **Earlier imports**
+in the same window, for 30 days. Tasks that somebody has commented on, started or
+finished stay. A project that the import created stays too.
+
+A list can hold up to 1,000 tasks. In chat, you can ask an agent to import a list
+or to undo an import.
 
 ## Open the view
 
@@ -173,7 +218,7 @@ to have the new text done.
 ### Make a task repeat
 
 A task that a person does can come back by itself. Choose **Repeat** when you
-create it, or later under **Edit task details**, which takes an owner or admin.
+create it, or later under **Edit task details**.
 It can repeat every day, on chosen days of the week, once a month, or some days
 after it is done. The due date is the day of the first one.
 
@@ -185,6 +230,8 @@ after it is done. The due date is the day of the first one.
 
 The task's page says how it repeats. **Skip to…** leaves out one and moves the
 task to the next day. **Stop repeating** ends it and keeps the open task.
+You can set and end the repeat of a task you made for yourself; for any other
+task, an owner or admin does.
 Cancelling the open task also stops it. You can ask for all of this in chat.
 Repeating tasks are also listed under **Skills**, **Schedules**.
 

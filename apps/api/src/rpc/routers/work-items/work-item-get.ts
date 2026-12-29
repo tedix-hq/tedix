@@ -27,7 +27,10 @@ import {
 	canShowWorkItemCompletion,
 } from "./operator-policy";
 import { canWithdrawOwnProposal } from "./proposal-withdrawal";
-import { canShowSpecificationEditor } from "./specification-policy";
+import {
+	repeatsOwnTask,
+	canShowSpecificationEditor,
+} from "./specification-policy";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
@@ -189,13 +192,19 @@ export const getByIdProcedure = authOs.getById.handler(
 				: null;
 		const handInMember =
 			assignee || typeof submitter === "string" ? viewer : null;
-		const [canEditDetails, canWithdraw] = await Promise.all([
+		const [canEditDetails, canWithdraw, canSetRepeat] = await Promise.all([
 			open && canShowSpecificationEditor(context, workItem, viewer),
 			viewer &&
 				canWithdrawOwnProposal(context, workItem, {
 					type: "user",
 					id: viewer.userId,
 				}),
+			open &&
+				!!viewer &&
+				(viewer.role === "owner" ||
+					viewer.role === "admin" ||
+					(viewer.role === "member" &&
+						repeatsOwnTask(context, workItem, { id: viewer.userId }))),
 		]);
 		return {
 			workItem: workItemReadOutput(workItem),
@@ -226,6 +235,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				(viewer.role === "owner" ||
 					viewer.role === "admin" ||
 					viewer.userId === assignee),
+			canSetRepeat,
 			canWithdraw: !!canWithdraw,
 			canComplete: await canShowWorkItemCompletion(
 				context,

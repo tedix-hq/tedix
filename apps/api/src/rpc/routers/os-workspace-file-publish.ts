@@ -36,7 +36,8 @@ function fileDocumentRows(
 	workspaceId: string,
 	resourceId: string,
 	title: string,
-	extract: OsDocumentBlock[] = [],
+	extract: OsDocumentBlock[],
+	folderPath?: string,
 ) {
 	return {
 		output: {
@@ -45,6 +46,7 @@ function fileDocumentRows(
 			workspaceId,
 			kind: "document" as const,
 			title,
+			...(folderPath ? { folderPath } : {}),
 			status: "active" as const,
 			currentRevisionId: resourceId,
 			updatedAt: creator.createdAt,
@@ -79,6 +81,7 @@ async function ensureWorkspaceFileDocument(
 	workspaceId: string,
 	manifest: WorkspaceFileManifest,
 	resourceId: string,
+	folderPath?: string,
 ): Promise<string> {
 	const db = queryDb(context);
 	const existing = await getOsOutput(db, {
@@ -109,6 +112,7 @@ async function ensureWorkspaceFileDocument(
 						manifest,
 					)
 				).blocks,
+				folderPath,
 			),
 		);
 	}
@@ -137,6 +141,7 @@ export async function publishWorkspaceFile(
 	manifest: WorkspaceFileManifest,
 	document: boolean,
 	parts?: WorkspaceFilePart[],
+	folderPath?: string,
 ) {
 	const { organizationId, workspaceId, resourceId } = manifest;
 	const db = queryDb(context);
@@ -172,6 +177,7 @@ export async function publishWorkspaceFile(
 					workspaceId,
 					manifest,
 					existing.id,
+					folderPath,
 				)
 			: undefined;
 		return {
@@ -217,6 +223,7 @@ export async function publishWorkspaceFile(
 					resourceId,
 					manifest.filename,
 					extract,
+					folderPath,
 				)
 			: {}),
 	});

@@ -177,6 +177,7 @@ export function CanvasResourceRail({
 								<NewResourceMenu
 									workspaceId={workspaceId}
 									onUpload={upload.pick}
+									onUploadFolder={upload.pickFolder}
 									onCreated={(output) => onSelectOutput(output.id)}
 									onAppCreated={(gadget) => onOfficeEditorCreated(gadget.id)}
 								/>

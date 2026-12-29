@@ -95,6 +95,10 @@ upload a file, open the workspace it belongs to and choose **New → Upload** in
 its **Files** panel. You can choose or drop several files at once. A file that
 could not be uploaded stays listed with the reason, and **Retry** tries it again.
 
+To bring in a folder with everything in it, choose **New → Upload folder** on a
+computer, or drop the folder on the **Files** panel. Each file goes into the same
+folder in Tedix. Empty and hidden folders are left out.
+
 To rename a file, open its **More actions** menu and choose **Rename**.
 Titles can be up to 120 characters. A new title shows to every member who
 can see the file.

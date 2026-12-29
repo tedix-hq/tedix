@@ -98,6 +98,7 @@ export async function uploadWorkspaceFile(
 	onProgress?: (percent: number) => void,
 	options?: {
 		document?: boolean;
+		folderPath?: string;
 		signal?: AbortSignal;
 		onSaving?: () => void;
 	},
@@ -119,6 +120,7 @@ export async function uploadWorkspaceFile(
 			...(options?.document === undefined
 				? {}
 				: { document: options.document }),
+			...(options?.folderPath ? { folderPath: options.folderPath } : {}),
 		}),
 	);
 }

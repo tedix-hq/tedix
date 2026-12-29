@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "idx_work_items_task_import" ON "work_items" ("org_id",("provenance" ->> 'importId')) WHERE ("provenance" ->> 'importId') IS NOT NULL;

@@ -47,6 +47,7 @@ export function WorkspaceOutputsPanel({
 			variant={showEmptyActions ? "default" : "ghost"}
 			workspaceId={workspaceId}
 			onUpload={upload.pick}
+			onUploadFolder={upload.pickFolder}
 			onNewFolder={
 				count ? () => setNewFolderRequest((request) => request + 1) : undefined
 			}

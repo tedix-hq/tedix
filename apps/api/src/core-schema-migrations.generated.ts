@@ -246,4 +246,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229174947_drop-identity-routing-triggers",
 	"20261229175322_memory-learned-in-chats",
 	"20261229180128_model-catalog-names",
+	"20261229182407_task_import_index",
 ];

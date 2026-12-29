@@ -144,7 +144,7 @@ export function WorkItemFacts({
 			<WorkItemRepeat
 				item={item}
 				maySkip={detail.canMoveDates === true}
-				mayEnd={role === "owner" || role === "admin"}
+				mayEnd={detail.canSetRepeat ?? (role === "owner" || role === "admin")}
 			/>
 			{item.startAt ? (
 				<DetailFact label="Starts">

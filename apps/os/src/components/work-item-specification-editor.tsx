@@ -37,12 +37,14 @@ export function WorkItemSpecificationEditor({
 	item,
 	mayChangeDates = true,
 	mayChangeDoneWhen = false,
+	maySetRepeat = mayChangeDoneWhen,
 	tediRunActive = false,
 }: {
 	item: WorkItem;
 	/** Members may change the wording and priority, but not dates. */
 	mayChangeDates?: boolean;
 	mayChangeDoneWhen?: boolean;
+	maySetRepeat?: boolean;
 	tediRunActive?: boolean;
 }) {
 	const [title, setTitle] = useState(item.title);
@@ -63,7 +65,7 @@ export function WorkItemSpecificationEditor({
 	const [repeat, setRepeat] = useState<RepeatChoice>();
 	const [edited, setEdited] = useState(false);
 	const mayRepeat =
-		mayChangeDoneWhen &&
+		maySetRepeat &&
 		(!item.executorType || item.executorType === "human") &&
 		!item.handedInAt;
 	const chosen =

@@ -56,6 +56,7 @@ type Props = {
 	onCreated: (output: OsOutput) => void;
 	onAppCreated?: (gadget: OsGadget) => void;
 	onUpload?: () => void;
+	onUploadFolder?: () => void;
 	/** Workspace Files only: start a folder for the selected files. */
 	onNewFolder?: () => void;
 	/** A side panel uses a quiet button; a page keeps the filled one. */
@@ -109,6 +110,11 @@ export function NewResourceMenu(props: Props) {
 					)}
 					{props.onUpload && (
 						<DropdownMenuItem onClick={props.onUpload}>Upload</DropdownMenuItem>
+					)}
+					{props.onUploadFolder && (
+						<DropdownMenuItem onClick={props.onUploadFolder}>
+							Upload folder
+						</DropdownMenuItem>
 					)}
 					{props.onNewFolder && (
 						<DropdownMenuItem onClick={props.onNewFolder}>

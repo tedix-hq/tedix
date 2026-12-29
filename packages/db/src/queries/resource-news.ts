@@ -357,6 +357,8 @@ export async function listUnreadTaskHandoffs(
 				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
 				// The next copy of a repeating task is told on its due day.
 				sql`${event.actorId} is distinct from ${REPEATING_TASK_ACTOR.id}`,
+				// An import can bring in or take back dozens of tasks at once.
+				sql`${jsonRead(event.payload, ["imported"])} is distinct from 'true'`,
 			),
 		)
 		.orderBy(sql`${event.sequence} desc`)

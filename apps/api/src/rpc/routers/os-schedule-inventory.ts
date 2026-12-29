@@ -27,6 +27,7 @@ import { userHoldsPermission } from "../orpc-authorization";
 import { signedInActor } from "./os-schedule-actor";
 import { readChatSchedules } from "./os-schedule-chat";
 import { readTediSchedules } from "./os-schedule-tedi";
+import { repeatsOwnTask } from "./work-items/specification-policy";
 
 const PAGE_SIZE = 10;
 
@@ -143,7 +144,11 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				? { afterDoneDays: repeat.afterDoneDays }
 				: {}),
 			nextRunAt: task.dueDate,
-			canManage: mayEndTasks,
+			canManage:
+				mayEndTasks ||
+				(!!actor?.memberId &&
+					context.userRole === "member" &&
+					(await repeatsOwnTask(context, task, { id: actor.memberId }))),
 		});
 	}
 	const access = new Map<string, Promise<boolean>>();

@@ -443,6 +443,9 @@ export function WorkItemOverview({
 					item={item}
 					mayChangeDates={detail.canMoveDates ?? role !== "member"}
 					mayChangeDoneWhen={role === "owner" || role === "admin"}
+					maySetRepeat={
+						detail.canSetRepeat ?? (role === "owner" || role === "admin")
+					}
 					tediRunActive={
 						latestAttempt?.executorType === "tedi" &&
 						isLiveAttempt(latestAttempt)

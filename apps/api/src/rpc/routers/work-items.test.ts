@@ -1312,6 +1312,130 @@ describe("Work Item router collaboration ledgers", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
+	it("lets a member repeat only a task they made for themselves", async () => {
+		const file = await fileable();
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active')`);
+		const owner = clientFor(context("owner"));
+		const member = clientFor({
+			...context("owner"),
+			user: { sub: "recipient" },
+			userId: "recipient",
+			userRole: "member",
+		} as BaseContext);
+		const task = {
+			...file,
+			title: "Water the plants",
+			dueDate: dayIn("UTC", new Date()),
+			accountableOwnerId: "recipient",
+			executorReference: { type: "human" as const, id: "human" },
+		};
+		const daily = { repeats: { cron: "0 0 * * *", timeZone: "UTC" } };
+		const [own, given] = [await member.create(task), await owner.create(task)];
+		for (const { id } of [own, given])
+			await owner.accept({ id, acceptanceContract: ACCEPTANCE });
+		await member.updateSpecification({ id: own.id, planning: daily });
+		await owner.complete({ id: own.id });
+		const [copy] = await listRepeatingTasks(context("owner").db, {
+			orgId: ORG_ID,
+			limit: 10,
+			offset: 0,
+		});
+		expect((await member.getById({ id: copy!.id })).canSetRepeat).toBe(true);
+		await member.updateSpecification({
+			id: copy!.id,
+			planning: { repeats: null },
+		});
+		expect((await member.getById({ id: given.id })).canSetRepeat).toBe(false);
+		for (const change of [
+			{ id: given.id, planning: daily },
+			{ id: copy!.id, planning: { ...daily, size: "small" as const } },
+		])
+			await expect(member.updateSpecification(change)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+	});
+
+	it("brings a list in once, and takes back only what nobody touched", async () => {
+		const { projectId } = await fileable();
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active')`);
+		const owner = clientFor(context("owner"));
+		const member = clientFor({
+			...context("owner"),
+			user: { sub: "recipient" },
+			userId: "recipient",
+			userRole: "member",
+		} as BaseContext);
+		const tasks = ["one", "two", "three"].map((title) => ({
+			key: `trello:${title}`,
+			title,
+			dueDate: "2027-01-15",
+			...(title === "one" ? { ownerId: "recipient" } : {}),
+		}));
+		const first = { importId: crypto.randomUUID(), name: "board.csv" };
+		const added = await owner.importTasks({ ...first, projectId, tasks });
+		expect(added).toMatchObject({
+			accepted: true,
+			results: tasks.map(() => ({ status: "added" })),
+		});
+		// Sent again after a cut connection, and the same file another day.
+		expect(await owner.importTasks({ ...first, projectId, tasks })).toEqual(
+			added,
+		);
+		const second = { importId: crypto.randomUUID(), name: "board.csv" };
+		expect(
+			(await member.importTasks({ ...second, projectId, tasks })).results,
+		).toEqual(added.results.map((row) => ({ ...row, status: "already_here" })));
+		expect(
+			await owner.findImportedTasks({ keys: ["trello:two", "trello:new"] }),
+		).toEqual({ known: ["trello:two"] });
+		const rows = await sql(
+			"SELECT title, disposition, executor_type, accountable_owner_id FROM work_items ORDER BY title",
+		);
+		expect(rows).toEqual(
+			[
+				["one", "recipient"],
+				["three", "owner-1"],
+				["two", "owner-1"],
+			].map(([title, accountable_owner_id]) => ({
+				title,
+				disposition: "accepted",
+				executor_type: "human",
+				accountable_owner_id,
+			})),
+		);
+		expect((await inbox("recipient").list({})).taskNews ?? []).toEqual([]);
+
+		await member.addComment({ id: added.results[0]!.workItemId, body: "Mine" });
+		// A member cannot take back tasks an owner brought in.
+		expect(await member.undoTaskImport({ importId: first.importId })).toEqual({
+			undone: 0,
+			remaining: 0,
+			kept: 3,
+		});
+		expect(await owner.listTaskImports()).toMatchObject({
+			imports: [{ importId: first.importId, total: 3, open: 2 }],
+		});
+		expect(await owner.undoTaskImport({ importId: first.importId })).toEqual({
+			undone: 2,
+			remaining: 0,
+			kept: 1,
+		});
+		const again = await member.importTasks({ ...second, projectId, tasks });
+		expect(again.accepted).toBe(false);
+		expect(again.results.map(({ status }) => status)).toEqual([
+			"already_here",
+			"added",
+			"added",
+		]);
+		expect(await member.undoTaskImport({ importId: second.importId })).toEqual({
+			undone: 2,
+			remaining: 0,
+			kept: 0,
+		});
+	});
+
 	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";
 		await seed({ id });

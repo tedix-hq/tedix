@@ -929,6 +929,7 @@
 		"./queries/work-items/activity": "./src/queries/work-items/activity.ts",
 		"./queries/work-items/purpose": "./src/queries/work-items/purpose.ts",
 		"./queries/work-items/relations": "./src/queries/work-items/relations.ts",
+		"./queries/work-items/task-imports": "./src/queries/work-items/task-imports.ts",
 		"./queries/work-items/repeating-tasks": "./src/queries/work-items/repeating-tasks.ts",
 		"./queries/work-items/hand-in": "./src/queries/work-items/hand-in.ts",
 		"./queries/work-items/human-hand-in": "./src/queries/work-items/human-hand-in.ts",

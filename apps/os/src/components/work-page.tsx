@@ -72,6 +72,11 @@ const WorkInsights = lazy(() =>
 const NewTaskDialog = lazy(() =>
 	import("./new-task-dialog").then((m) => ({ default: m.NewTaskDialog })),
 );
+const TaskImportDialog = lazy(() =>
+	import("./task-import-dialog").then((m) => ({
+		default: m.TaskImportDialog,
+	})),
+);
 const PHONE = "(max-width: 639px)";
 const TAB_LABELS: Record<WorkTab, string> = {
 	insights: "Insights",
@@ -166,6 +171,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 	useOsLocale();
 	const queryClient = useQueryClient();
 	const [newTask, setNewTask] = useState(false);
+	const [importing, setImporting] = useState(false);
 	const needsYou = useNeedsYouList(search);
 	const tab = search.tab ?? "overview";
 	const progress = useInProgress({ ...search, tab });
@@ -292,6 +298,9 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 							Open chat
 						</Button>
 					) : null}
+					<Button variant="outline" onClick={() => setImporting(true)}>
+						Import tasks
+					</Button>
 					<Button
 						icon={<Plus aria-hidden size={14} />}
 						onClick={() => setNewTask(true)}
@@ -307,6 +316,14 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 				<Suspense fallback={null}>
 					<NewTaskDialog
 						onClose={() => setNewTask(false)}
+						projectId={search.project}
+					/>
+				</Suspense>
+			) : null}
+			{importing ? (
+				<Suspense fallback={null}>
+					<TaskImportDialog
+						onClose={() => setImporting(false)}
 						projectId={search.project}
 					/>
 				</Suspense>

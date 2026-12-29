@@ -64,6 +64,7 @@ export const confirmFileUpload = author.resources.confirmFileUpload.handler(
 			manifest,
 			input.document === true,
 			input.parts,
+			input.folderPath,
 		);
 	},
 );

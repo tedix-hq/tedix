@@ -9,9 +9,16 @@ import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
 import { errorMessage } from "@/lib/orpc-error";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
+import {
+	canPickFolder,
+	droppedFolderFiles,
+	type FolderFile,
+	pickedFolderFiles,
+} from "@/lib/folder-files";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	canvasOutputsQueryOptions,
+	workspaceOutputFoldersQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 
@@ -31,6 +38,9 @@ export async function refreshWorkspaceFileLists(
 			queryClient.invalidateQueries({
 				queryKey: osQuery.osWorkspaces.outputs.library.key(),
 			}),
+			queryClient.invalidateQueries({
+				queryKey: workspaceOutputFoldersQueryOptions(workspaceId).queryKey,
+			}),
 		]);
 	} finally {
 		await queryClient.invalidateQueries({
@@ -39,15 +49,17 @@ export async function refreshWorkspaceFileLists(
 	}
 }
 
-type FileUpload = {
+type FileUpload = FolderFile & {
 	id: number;
 	workspaceId: string;
-	file: File;
 	status: "Queued" | "Saving…" | `Uploading ${string}`;
 	/** Why it was not uploaded. The row stays until someone retries or removes it. */
 	failure?: string;
 	cancel: () => void;
 };
+
+const uploadPath = ({ file, folderPath }: FolderFile) =>
+	folderPath ? `${folderPath}/${file.name}` : file.name;
 
 /** Each small file takes a few seconds, nearly all of it waiting. */
 const PARALLEL_UPLOADS = 4;
@@ -56,6 +68,7 @@ const PARALLEL_UPLOADS = 4;
 export function useWorkspaceFileUploads(workspaceId: string | null) {
 	const queryClient = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
+	const folderInput = useRef<HTMLInputElement>(null);
 	const nextId = useRef(0);
 	const queue = useRef<(() => Promise<void>)[]>([]);
 	const running = useRef(0);
@@ -107,9 +120,9 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			});
 		}
 	};
-	const addFiles = (files: File[]) => {
+	const addFiles = (files: FolderFile[]) => {
 		if (!workspaceId) return;
-		for (const file of files) {
+		for (const { file, folderPath } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
 			const { signal } = controller;
@@ -121,7 +134,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			};
 			setUploads((items) => [
 				...items,
-				{ id, workspaceId, file, cancel, status: "Queued" },
+				{ id, workspaceId, file, folderPath, cancel, status: "Queued" },
 			]);
 			const update = (change: Partial<FileUpload>) =>
 				setUploads((items) =>
@@ -138,6 +151,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 							update({ status: `Uploading ${formatPercentPoints(percent)}` }),
 						{
 							document: true,
+							folderPath,
 							signal,
 							onSaving: () => {
 								saving = true;
@@ -169,7 +183,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
-		addFiles(items.map((item) => item.file));
+		addFiles(items.map(({ file, folderPath }) => ({ file, folderPath })));
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");
@@ -180,18 +194,36 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	const openUploads = activeUploads.length - failedUploads.length;
 	return {
 		pick: () => input.current?.click(),
+		/** Missing where the browser cannot choose a folder. */
+		pickFolder: canPickFolder()
+			? () => folderInput.current?.click()
+			: undefined,
 		picker: (
-			<input
-				ref={input}
-				type="file"
-				multiple
-				className="hidden"
-				aria-label="Upload workspace files"
-				onChange={(event) => {
-					addFiles(Array.from(event.currentTarget.files ?? []));
-					event.currentTarget.value = "";
-				}}
-			/>
+			<>
+				<input
+					ref={input}
+					type="file"
+					multiple
+					className="hidden"
+					aria-label="Upload workspace files"
+					onChange={(event) => {
+						addFiles(pickedFolderFiles(event.currentTarget.files ?? []));
+						event.currentTarget.value = "";
+					}}
+				/>
+				<input
+					ref={folderInput}
+					type="file"
+					multiple
+					webkitdirectory=""
+					className="hidden"
+					aria-label="Upload a folder of files"
+					onChange={(event) => {
+						addFiles(pickedFolderFiles(event.currentTarget.files ?? []));
+						event.currentTarget.value = "";
+					}}
+				/>
+			</>
 		),
 		/** Files still on their way; a failed one is not. */
 		uploading: openUploads > 0,
@@ -243,9 +275,9 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 										as="p"
 										role="label"
 										className="m-0 truncate"
-										title={item.file.name}
+										title={uploadPath(item)}
 									>
-										{item.file.name}
+										{uploadPath(item)}
 									</Text>
 									<Text
 										as="p"
@@ -315,7 +347,11 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 				event.preventDefault();
 				event.stopPropagation();
 				resetDrag();
-				addFiles(Array.from(event.dataTransfer.files));
+				void droppedFolderFiles(event.dataTransfer).then(addFiles, () =>
+					toast.error("Could not read the dropped folder", {
+						description: "Choose New, then Upload folder.",
+					}),
+				);
 			},
 		},
 		dropOverlay: dragging && workspaceId && (

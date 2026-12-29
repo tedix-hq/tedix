@@ -14,7 +14,6 @@ import {
 	workItemCreationActor,
 } from "./creation-actor";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemBySourceIntentId,
@@ -34,7 +33,7 @@ import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import { requireRepeatableTask } from "./repeating-task";
 import { workspaceTaskIntentPrefix } from "../workspace-guards";
-import { resolveOsWorkspacePrincipal } from "../../../services/os-workspace-visibility";
+import { requireTaskWorkspace } from "./task-workspace";
 import {
 	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
@@ -95,21 +94,7 @@ export const createProcedure = authOs.create.handler(
 					ErrorCodes.BAD_REQUEST,
 					"Workspace tasks must be standalone",
 				);
-			const principal = await resolveOsWorkspacePrincipal(context);
-			const role =
-				principal &&
-				(await readWorkspaceRuntimeRole(
-					context.db,
-					{ organizationId: orgId, workspaceId },
-					principal,
-				));
-			if (!role)
-				throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
-			if (role !== "build")
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Adding tasks requires build access",
-				);
+			await requireTaskWorkspace(context, orgId, workspaceId);
 		}
 		input = await prepareFactoryCycle(context.db, orgId, input);
 		if (input.factoryCard) {

@@ -3,6 +3,7 @@ import {
 	memberEditableWorkFields,
 	WorkSpecificationContributorsSchema,
 } from "@tedix/api-contract/schemas/work-specification-policy";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { isWorkItemCreator } from "@tedix/db/queries/work-items/specification-access";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -42,18 +43,49 @@ export async function workItemSpecificationActor(
 		...(humanHandInAssignee(item) === actor.id ? ["dueDate", "startAt"] : []),
 	]);
 	if (
+		onlyRepeats(input.planning) &&
+		(await repeatsOwnTask(context, item, actor))
+	)
+		allowed.add("planning");
+	if (
 		Object.entries(input).some(
 			([key, value]) => value !== undefined && !allowed.has(key),
 		)
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Members may edit only title, description and priority, and the due and start date of a task they do themselves; an owner or admin can change the rest",
+			"Members may edit only title, description and priority, the due and start date of a task they do themselves, and how a task they made for themselves repeats; an owner or admin can change the rest",
 		);
 	if (await mayEditAsMember(context, item, actor.id)) return actor;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
 		"Only the person who proposed this task, its owner, or an organization owner or admin can edit it.",
+	);
+}
+
+const onlyRepeats = (planning: unknown) =>
+	isRecord(planning) &&
+	Object.entries(planning).every(
+		([key, value]) => key === "repeats" || value === undefined,
+	);
+
+/**
+ * Whether a person made this task for themselves. Later copies are filed by
+ * the system, so those belong to the person who made the task repeat.
+ */
+export async function repeatsOwnTask(
+	context: BaseContext,
+	item: WorkItem,
+	actor: { id: string },
+): Promise<boolean> {
+	return (
+		humanHandInAssignee(item) === actor.id &&
+		(item.metadata?.repeatsSetBy === actor.id ||
+			(await isWorkItemCreator(context.db, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				userId: actor.id,
+			})))
 	);
 }
 

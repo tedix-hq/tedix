@@ -89,6 +89,8 @@ export async function cancelWorkItem(
 		expectedWorkItemVersion?: number;
 		/** Only the verified creators narrow withdrawal path sets this. */
 		creatorWithdrawal?: boolean;
+		/** Undoing an import: the tasks' owners get no message for each. */
+		imported?: boolean;
 		hygiene?: { humanQuietHours: number; noAttempts: boolean };
 		cancelledAt?: string;
 		proposalVerdict?: WorkProposalVerdict;
@@ -203,6 +205,7 @@ export async function cancelWorkItem(
 				projectId: prior.projectId,
 				reviewPolicy: prior.reviewPolicy,
 				...settlementVerification(undefined),
+				...(params.imported ? { imported: true } : {}),
 				...(withdrawnByCreator ? { withdrawnByCreator: true } : {}),
 				reason: withdrawnByCreator
 					? params.reason!.trim()

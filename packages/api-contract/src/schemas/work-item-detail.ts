@@ -220,6 +220,12 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.describe(
 			"Whether the signed-in person may move the due and start date: an owner or admin, or the person who does the task.",
 		),
+	canSetRepeat: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in person may make this task repeat or stop that: an owner or admin, or the person who made it for themselves.",
+		),
 	canWithdraw: z
 		.boolean()
 		.optional()

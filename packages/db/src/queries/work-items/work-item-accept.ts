@@ -87,6 +87,8 @@ export async function acceptWorkItem(
 		 * accepted as research, so it finishes on its posted result.
 		 */
 		noCodeOutcome?: boolean;
+		/** One of many tasks of an import: its owner gets no message for each. */
+		imported?: boolean;
 	},
 ): Promise<WorkItem> {
 	const storeWorkItems = workItems;
@@ -303,6 +305,7 @@ export async function acceptWorkItem(
 		actor: params.actor,
 		occurredAt: acceptedAt,
 		payload: {
+			...(params.imported ? { imported: true } : {}),
 			...websiteReceipt,
 			...(riskChanged
 				? { riskLevel: { from: prior.riskLevel, to: riskLevel } }

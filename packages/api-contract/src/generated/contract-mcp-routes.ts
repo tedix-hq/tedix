@@ -4294,6 +4294,25 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
+	"workItems/importTasks": {
+		tool: "import_tasks",
+		kind: "write",
+		scope: "mcp:work.write",
+	},
+	"workItems/findImportedTasks": {
+		tool: "find_imported_tasks",
+		kind: "read",
+		scope: "mcp:work.read",
+	},
+	"workItems/listTaskImports": {
+		tool: "list_task_imports",
+		scope: "mcp:work.read",
+	},
+	"workItems/undoTaskImport": {
+		tool: "undo_task_import",
+		kind: "destructive",
+		scope: "mcp:work.write",
+	},
 	"workItems/listComments": {
 		tool: "list_work_item_comments",
 		kind: "read",

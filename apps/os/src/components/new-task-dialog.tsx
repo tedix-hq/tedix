@@ -37,6 +37,9 @@ import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
+import { listLines } from "@tedix/api-contract/utils/task-import";
+import { toast } from "@/components/kumo/toast";
+import { importTasks, undoImport, undoneText } from "@/lib/task-import-run";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -45,6 +48,7 @@ import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 
 const lastUsedKey = (workspaceId: string) =>
 	`tedix-workspace-task-project:${workspaceId}`;
+const TASK_LIST_MAX = 100;
 const tediAssignee = "executor:tedi";
 
 /** The linked project this browser last added a task to, while still linked. */
@@ -124,10 +128,15 @@ export function NewTaskDialog({
 		(!canAssign ||
 			(!assignedToTedi && !people.some((person) => person.value === assignee)));
 	const [title, setTitle] = useState(initialTitle);
+	/** A pasted list: every line becomes a task of its own. */
+	const [list, setList] = useState<string>();
+	const [importId] = useState(() => crypto.randomUUID());
+	const lines = list === undefined ? [] : listLines(list);
 	const [description, setDescription] = useState(initialDescription);
 	const [dueDate, setDueDate] = useState("");
 	const [repeat, setRepeat] = useState(NO_REPEAT);
-	const repeats = assignedToTedi ? null : chosenRepeat(repeat, dueDate);
+	const repeats =
+		assignedToTedi || list !== undefined ? null : chosenRepeat(repeat, dueDate);
 	const [projectName, setProjectName] = useState("");
 	// Fixed when the form opens: linking a first project must not change it.
 	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
@@ -153,7 +162,9 @@ export function NewTaskDialog({
 	const first = !workspace && projects.isSuccess && listed.length === 0;
 	const projectId = picked ?? (canFileInWorkspace ? undefined : listed[0]?.id);
 	const ready =
-		title.trim() !== "" &&
+		(list === undefined
+			? title.trim() !== ""
+			: lines.length > 0 && lines.length <= TASK_LIST_MAX && !assignedToTedi) &&
 		!unavailable &&
 		repeats !== undefined &&
 		(first
@@ -182,6 +193,25 @@ export function NewTaskDialog({
 					queryKey: osQuery.osWorkspaces.work.key(),
 				});
 			}
+			if (list !== undefined) {
+				const { accepted } = await importTasks(
+					{
+						importId,
+						name: "Pasted list",
+						target: target
+							? { projectId: target }
+							: { workspaceId: workspace!.id },
+					},
+					lines.map((line, index) => ({
+						key: `list:${importId}:${index}`,
+						title: line.slice(0, 500),
+						...(description.trim() ? { description: description.trim() } : {}),
+						...(dueDate ? { dueDate } : {}),
+						...(assignee ? { ownerId: assignee } : {}),
+					})),
+				);
+				return { accepted };
+			}
 			return osApi.workItems.create({
 				title: title.trim(),
 				...(description.trim() ? { description: description.trim() } : {}),
@@ -202,11 +232,42 @@ export function NewTaskDialog({
 					: { projectId: target }),
 			});
 		},
-		onSuccess: (item) => {
+		onSuccess: (result) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 			onClose();
 			if (workspace && projectId) rememberProject(workspace.id, projectId);
-			if (openTask) void navigate({ href: `/work/items/${item.id}` });
+			if (!("accepted" in result)) {
+				if (openTask) void navigate({ href: `/work/items/${result.id}` });
+				return;
+			}
+			const id = `task-list:${importId}`;
+			toast.success(`${lines.length} tasks added`, {
+				id,
+				description: result.accepted
+					? "They are ready to start."
+					: "An owner or admin decides on them before work begins.",
+				actions: [
+					{
+						children: "Undo",
+						onClick: () => {
+							toast.dismiss(id);
+							void undoImport(importId)
+								.then(
+									(undone) => toast.message(undoneText(undone)),
+									(error) =>
+										toast.error("The tasks could not be taken back", {
+											description: errorMessage(error, "Try again."),
+										}),
+								)
+								.finally(() =>
+									queryClient.invalidateQueries({
+										queryKey: osQuery.workItems.key(),
+									}),
+								);
+						},
+					},
+				],
+			});
 		},
 	});
 	return (
@@ -227,20 +288,66 @@ export function NewTaskDialog({
 					<DialogHeader>
 						<DialogTitle>New task</DialogTitle>
 						<DialogDescription>
-							{canAssign
-								? !openTask
-									? "After creating the task, open it to accept it and start work."
-									: "You can accept this task on the next page so work can begin."
-								: "An owner or admin needs to accept this task before work can begin."}
+							{list !== undefined && canAssign
+								? "The tasks are accepted right away, so work can begin."
+								: canAssign
+									? !openTask
+										? "After creating the task, open it to accept it and start work."
+										: "You can accept this task on the next page so work can begin."
+									: "An owner or admin needs to accept this task before work can begin."}
 						</DialogDescription>
 					</DialogHeader>
-					<Input
-						autoFocus
-						label="What needs doing?"
-						maxLength={500}
-						onChange={(event) => setTitle(event.target.value)}
-						value={title}
-					/>
+					{list === undefined ? (
+						<Input
+							autoFocus
+							label="What needs doing?"
+							maxLength={500}
+							onChange={(event) => setTitle(event.target.value)}
+							onPaste={(event) => {
+								const text = event.clipboardData.getData("text/plain");
+								if (sourceDocumentId || title || listLines(text).length < 2)
+									return;
+								event.preventDefault();
+								setList(text);
+								if (assignedToTedi) setAssignee("");
+							}}
+							value={title}
+						/>
+					) : (
+						<div className="grid gap-1">
+							<Textarea
+								autoFocus
+								label="One task per line"
+								className="max-h-60"
+								onChange={(event) => setList(event.target.value)}
+								value={list}
+							/>
+							<Text role="label" tone="secondary" aria-live="polite">
+								{lines.length > TASK_LIST_MAX
+									? `A list can hold ${TASK_LIST_MAX} tasks. Use Import tasks on the Work page for more.`
+									: `${lines.length === 1 ? "1 task" : `${lines.length} tasks`}. The details, person and date below go on each.`}
+							</Text>
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								className="justify-self-start"
+								onClick={() => {
+									const [first = "", ...rest] = lines;
+									setTitle(first.slice(0, 500));
+									setDescription((text) =>
+										[rest.map((line) => `- ${line}`).join("\n"), text]
+											.filter(Boolean)
+											.join("\n\n")
+											.slice(0, 10_000),
+									);
+									setList(undefined);
+								}}
+							>
+								Make it one task
+							</Button>
+						</div>
+					)}
 					<Textarea
 						label="Details (optional)"
 						maxLength={10_000}
@@ -272,7 +379,7 @@ export function NewTaskDialog({
 									label="Choose a person or agent"
 									options={[
 										{ value: "", label: "Decide later" },
-										...(tediDoesTasks()
+										...(list === undefined && tediDoesTasks()
 											? [{ value: tediAssignee, label: "Tedi" }]
 											: []),
 										...people,
@@ -317,7 +424,7 @@ export function NewTaskDialog({
 							disabled={create.isPending}
 						/>
 					</div>
-					{assignedToTedi ? null : (
+					{assignedToTedi || list !== undefined ? null : (
 						<TaskRepeatField
 							choice={repeat}
 							dueDate={dueDate}
@@ -402,7 +509,9 @@ export function NewTaskDialog({
 							Cancel
 						</Button>
 						<Button disabled={!ready} loading={create.isPending} type="submit">
-							Create task
+							{list === undefined
+								? "Create task"
+								: `Create ${lines.length} ${lines.length === 1 ? "task" : "tasks"}`}
 						</Button>
 					</DialogFooter>
 				</form>

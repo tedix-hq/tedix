@@ -38,6 +38,8 @@ function csvValue(text: string): OfficeCell {
 export function readCsv(
 	bytes: Uint8Array,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	/** Keep every value as written, so a long ID never becomes a number. */
+	asText = false,
 ): OfficeFileContent {
 	const text = decodeText(bytes);
 	const delimiter = csvDelimiter(text);
@@ -49,7 +51,7 @@ export function readCsv(
 	let truncated = false;
 	const endField = () => {
 		if (row.length < limits.columns)
-			row.push(wasQuoted ? field || null : csvValue(field));
+			row.push(wasQuoted || asText ? field || null : csvValue(field));
 		else truncated = true;
 		field = "";
 		wasQuoted = false;

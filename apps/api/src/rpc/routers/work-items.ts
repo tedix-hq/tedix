@@ -20,6 +20,7 @@ const coordination = fromModule(() => import("./work-items/coordination-git"));
 const review = fromModule(() => import("./work-items/work-item-review"));
 const lifecycle = fromModule(() => import("./work-items/factory-lifecycle"));
 const pools = fromModule(() => import("./work-items/work-resource-pools"));
+const imports = fromModule(() => import("./work-items/task-import"));
 const triage = fromModule(() => import("./work-items/triage"));
 const comments = fromModule(() => import("./work-items/lifecycle-marketing"));
 const settlement = fromModule(
@@ -80,6 +81,10 @@ export const workItemsContractRouter = workItemsOs.router({
 	create: deferred(
 		async () => (await import("./work-items/work-item-create")).createProcedure,
 	),
+	importTasks: imports("importTasksProcedure"),
+	findImportedTasks: imports("findImportedTasksProcedure"),
+	listTaskImports: imports("listTaskImportsProcedure"),
+	undoTaskImport: imports("undoTaskImportProcedure"),
 	listReadinessProjection: projections("listReadinessProjectionProcedure"),
 	createCase: cases("createCaseProcedure"),
 	listCases: cases("listCasesProcedure"),

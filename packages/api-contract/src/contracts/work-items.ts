@@ -69,6 +69,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { workItemCliProcedures } from "@tedix/api-contract/contracts/work-items-cli";
 import { workItemCasesProcedures } from "@tedix/api-contract/contracts/work-items-cases";
+import { workItemImportProcedures } from "@tedix/api-contract/contracts/work-items-import";
 import { workItemGraphProcedures } from "@tedix/api-contract/contracts/work-items-graph";
 import { workItemAdmissionProcedures } from "@tedix/api-contract/contracts/work-items-admission";
 import { workItemTriageProcedures } from "@tedix/api-contract/contracts/work-items-triage";
@@ -183,6 +184,8 @@ export const workItemsContract = oc
 			.output(ListWorkReadinessProjectionResultSchema),
 
 		...workItemCasesProcedures,
+
+		...workItemImportProcedures,
 
 		getById: oc
 			.route({

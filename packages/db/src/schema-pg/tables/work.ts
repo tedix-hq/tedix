@@ -1499,6 +1499,9 @@ export const workItems = pgTable(
 			t.orgId,
 			t.sourceIntentId,
 		),
+		index("idx_work_items_task_import")
+			.on(t.orgId, sql`(${t.provenance} ->> 'importId')`)
+			.where(sql`(${t.provenance} ->> 'importId') IS NOT NULL`),
 		index("idx_work_items_org_id_prefix").on(t.orgId, sql`${t.id} COLLATE "C"`),
 		foreignKey({
 			name: "work_items_org_id_organizations_id_fk",

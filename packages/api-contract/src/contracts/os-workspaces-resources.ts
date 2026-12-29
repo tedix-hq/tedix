@@ -5,6 +5,7 @@ import {
 	LinkWorkspaceConnectionsInputSchema,
 	LinkWorkspaceConnectionsResultSchema,
 } from "../schemas/workspace-available-connections";
+import { OsOutputFolderPathSchema } from "../schemas/os-output-content";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
@@ -122,6 +123,9 @@ export const resourcesContract = oc.router({
 					.boolean()
 					.optional()
 					.describe("Also publish a document preview in Files"),
+				folderPath: OsOutputFolderPathSchema.optional().describe(
+					"With document, the folder in Files to put it in, such as Contracts/2027",
+				),
 			}),
 		)
 		.output(

@@ -1,0 +1,785 @@
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { TASK_IMPORT_MAX } from "@tedix/api-contract/schemas/work-item-import";
+import {
+	type DateOrder,
+	dateOrderOf,
+	type ImportColumn,
+	importedTasks,
+	importToolName,
+	type ImportTable,
+	matchMember,
+	readPastedTasks,
+	readTaskFile,
+} from "@tedix/api-contract/utils/task-import";
+import { useMemo, useRef, useState } from "react";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import { Link } from "@/components/kumo/link";
+import { Progress } from "@/components/kumo/progress";
+import { KumoSelect } from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
+import { OperationPicker } from "@/components/operation-picker";
+import { activeMemberOptions } from "@/components/work-form-pickers";
+import { projectKey } from "@/components/work-home-project-picker";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
+import {
+	type ImportCounts,
+	importTasks,
+	undoImport,
+	undoneText,
+} from "@/lib/task-import-run";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
+import { absoluteDate } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { workDate } from "@/lib/work-detail";
+
+const NEW_PROJECT = "new";
+const PASTED = "Pasted tasks";
+const PREVIEW_ROWS = 5;
+const FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+const COLUMN_LABELS: Record<ImportColumn, string> = {
+	title: "Task",
+	description: "Details",
+	due: "Due date",
+	start: "Start date",
+	person: "Person",
+	email: "Person’s email",
+	priority: "Priority",
+	status: "Status",
+	finished: "Finished when filled or “true”",
+	id: "ID in the other tool",
+	note: "Add to the details",
+	skip: "Leave out",
+};
+/** Several columns can go to the details, say "finished" or be left out. */
+const SHARED_COLUMNS: readonly ImportColumn[] = ["note", "skip", "finished"];
+
+const count = (total: number, one: string, many = `${one}s`) =>
+	`${total} ${total === 1 ? one : many}`;
+
+type Source = { name: string; table: ImportTable };
+
+/** Brings tasks in from a file or pasted rows: choose, check, bring in. */
+export function TaskImportDialog({
+	projectId: initialProjectId,
+	onClose,
+}: {
+	projectId?: string;
+	onClose: () => void;
+}) {
+	const [source, setSource] = useState<Source>();
+	const [busy, setBusy] = useState(false);
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !busy) onClose();
+			}}
+		>
+			<DialogContent size="lg" showCloseButton={!busy}>
+				<DialogHeader>
+					<DialogTitle>Import tasks</DialogTitle>
+					<DialogDescription>
+						{source
+							? "Check what comes in. Nothing is added until you say so."
+							: "Bring your tasks from Trello, Asana, Linear, Notion or a spreadsheet. Export them there as a CSV file first."}
+					</DialogDescription>
+				</DialogHeader>
+				{source ? (
+					<CheckStep
+						key={source.name}
+						source={source}
+						initialProjectId={initialProjectId}
+						onBusy={setBusy}
+						onBack={() => setSource(undefined)}
+						onClose={onClose}
+					/>
+				) : (
+					<ChooseStep onChosen={setSource} onBusy={setBusy} onClose={onClose} />
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function ChooseStep({
+	onChosen,
+	onBusy,
+	onClose,
+}: {
+	onChosen: (source: Source) => void;
+	onBusy: (busy: boolean) => void;
+	onClose: () => void;
+}) {
+	const input = useRef<HTMLInputElement>(null);
+	const [text, setText] = useState("");
+	const [failure, setFailure] = useState("");
+	function open(name: string, table: ImportTable) {
+		if (table.rows.length === 0)
+			setFailure("No tasks were found. The first row must name the columns.");
+		else if (table.rows.length > TASK_IMPORT_MAX)
+			setFailure(
+				`This list has more than ${TASK_IMPORT_MAX} rows. Split it into smaller files.`,
+			);
+		else onChosen({ name, table });
+	}
+	async function read(file: File) {
+		setFailure("");
+		try {
+			if (file.size > FILE_MAX_BYTES)
+				throw new Error("Choose a file up to 10 MB.");
+			open(
+				file.name,
+				await readTaskFile(file.name, new Uint8Array(await file.arrayBuffer())),
+			);
+		} catch (error) {
+			setFailure(errorMessage(error, "This file could not be read."));
+		}
+	}
+	return (
+		<>
+			<div className="grid justify-items-start gap-1">
+				<Button variant="outline" onClick={() => input.current?.click()}>
+					Choose a file
+				</Button>
+				<Text role="label" tone="secondary">
+					CSV or Excel. Trello’s free plan exports only JSON, and that works
+					too.
+				</Text>
+				<input
+					ref={input}
+					type="file"
+					accept=".csv,.tsv,.txt,.xlsx,.json,text/csv"
+					className="hidden"
+					aria-label="File with tasks"
+					onChange={(event) => {
+						const file = event.currentTarget.files?.[0];
+						event.currentTarget.value = "";
+						if (file) void read(file);
+					}}
+				/>
+			</div>
+			<Textarea
+				label="Or paste your tasks"
+				description="Rows copied from a spreadsheet with their headings, or one task per line."
+				className="max-h-60"
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+			/>
+			{failure ? (
+				<Alert variant="destructive">
+					<AlertDescription>{failure}</AlertDescription>
+				</Alert>
+			) : null}
+			<RecentImports onBusy={onBusy} />
+			<DialogFooter>
+				<Button variant="outline" onClick={onClose}>
+					Cancel
+				</Button>
+				<Button
+					disabled={!text.trim()}
+					onClick={() => {
+						setFailure("");
+						open(PASTED, readPastedTasks(text));
+					}}
+				>
+					Continue
+				</Button>
+			</DialogFooter>
+		</>
+	);
+}
+
+/** Lists change in several places, so everything about tasks reads again. */
+function useUndoImport(onBusy: (busy: boolean) => void) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: undoImport,
+		onMutate: () => onBusy(true),
+		onSettled: () => {
+			onBusy(false);
+			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+		},
+	});
+}
+
+function RecentImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
+	const recent = useQuery(osQuery.workItems.listTaskImports.queryOptions({}));
+	const undo = useUndoImport(onBusy);
+	const [asked, setAsked] = useState<string>();
+	const imports = recent.data?.imports ?? [];
+	if (!imports.length && !undo.data) return null;
+	return (
+		<section aria-label="Earlier imports" className="grid gap-1">
+			<Text as="h3" role="body" weight="medium" className="m-0">
+				Earlier imports
+			</Text>
+			<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+				{imports.map((entry) => (
+					<li
+						key={entry.importId}
+						className="flex flex-wrap items-center justify-between gap-2 py-2"
+					>
+						<div className="min-w-0">
+							<Text as="p" role="body" className="m-0 wrap-anywhere">
+								{entry.name}
+							</Text>
+							<Text as="p" role="label" tone="secondary" className="m-0">
+								{count(entry.total, "task")} · {absoluteDate(entry.createdAt)}
+							</Text>
+						</div>
+						{entry.open === 0 ? null : asked === entry.importId ? (
+							<Button
+								size="sm"
+								variant="destructive"
+								loading={undo.isPending}
+								onClick={() => undo.mutate(entry.importId)}
+							>
+								Take back {count(entry.open, "task")}
+							</Button>
+						) : (
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={undo.isPending}
+								aria-label={`Undo ${entry.name}`}
+								onClick={() => setAsked(entry.importId)}
+							>
+								Undo
+							</Button>
+						)}
+					</li>
+				))}
+			</ul>
+			<Text role="label" tone="secondary" aria-live="polite">
+				{undo.isError
+					? errorMessage(undo.error, "The import could not be undone.")
+					: undo.data
+						? undoneText(undo.data)
+						: null}
+			</Text>
+		</section>
+	);
+}
+
+function CheckStep({
+	source,
+	initialProjectId,
+	onBusy,
+	onBack,
+	onClose,
+}: {
+	source: Source;
+	initialProjectId?: string;
+	onBusy: (busy: boolean) => void;
+	onBack: () => void;
+	onClose: () => void;
+}) {
+	const client = useQueryClient();
+	const { authority, organization } = useOsOperationalContext().data ?? {};
+	const decides = authority?.role === "owner" || authority?.role === "admin";
+	const canCreateProject = useCanManageTedis();
+	const [importId] = useState(() => crypto.randomUUID());
+	const [columns, setColumns] = useState(source.table.columns);
+	const table = useMemo(
+		() => ({ ...source.table, columns }),
+		[source.table, columns],
+	);
+
+	const dates = useMemo(
+		() =>
+			dateOrderOf(
+				table.rows.flatMap((row) =>
+					columns.flatMap((column, index) =>
+						column === "due" || column === "start" ? [row[index] ?? ""] : [],
+					),
+				),
+			),
+		[table, columns],
+	);
+	const [chosenOrder, setChosenOrder] = useState<DateOrder>();
+	const read = useMemo(
+		() => importedTasks(table, dates ?? chosenOrder ?? "day"),
+		[table, dates, chosenOrder],
+	);
+	const open = useMemo(
+		() => read.tasks.filter((task) => !task.finished),
+		[read],
+	);
+	const finished = read.tasks.length - open.length;
+
+	const memberPages = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organization?.id ?? "", "active"),
+		enabled: decides && !!organization?.id,
+	});
+	useLoadRemainingPages({
+		...memberPages,
+		hasNextPage: decides && memberPages.hasNextPage,
+	});
+	const members = useMemo(
+		() =>
+			(memberPages.data?.pages ?? [])
+				.flatMap((page) => page.data)
+				.filter((member) => !member.kind || member.kind === "human"),
+		[memberPages.data],
+	);
+	const [people, setPeople] = useState<Record<string, string>>({});
+	const names = useMemo(
+		() => [...new Set(open.map((task) => task.person).filter(Boolean))],
+		[open],
+	);
+	const ownerOf = (person: string) =>
+		person && decides
+			? (people[person] ?? matchMember(person, members)?.userId ?? "")
+			: "";
+
+	const known = useQuery({
+		...osQuery.workItems.findImportedTasks.queryOptions({
+			input: { keys: open.map((task) => task.key) },
+		}),
+		enabled: open.length > 0,
+		staleTime: 0,
+	});
+	const knownKeys = useMemo(() => new Set(known.data?.known), [known.data]);
+	const [again, setAgain] = useState(false);
+	const adding = again ? open : open.filter((task) => !knownKeys.has(task.key));
+
+	const projects = useQuery(
+		osQuery.projects.list.queryOptions({
+			input: { limit: 100, status: "active" as const },
+		}),
+	);
+	const [search, setSearch] = useState("");
+	const found = useQuery({
+		...osQuery.projects.list.queryOptions({
+			input: { limit: 100, status: "active" as const, search: search.trim() },
+		}),
+		enabled: search.trim() !== "",
+	});
+	const listed = projects.data?.data ?? [];
+	const shownProjects = search.trim() ? (found.data?.data ?? []) : listed;
+	const [picked, setPicked] = useState(
+		initialProjectId ? { id: initialProjectId, name: "" } : undefined,
+	);
+	const [projectName, setProjectName] = useState(
+		source.name === PASTED
+			? ""
+			: source.name
+					.replace(/\.[a-z0-9]{2,5}$/i, "")
+					.replace(/[ _-][0-9a-f]{32}(_all)?$/i, "")
+					.replace(/[_-]+/g, " ")
+					.trim(),
+	);
+
+	// The same board a second time goes where the first import went.
+	const sameName = listed.find(
+		({ name }) =>
+			name.trim().toLowerCase() === projectName.trim().toLowerCase(),
+	);
+	const wantsNew =
+		projects.isSuccess &&
+		canCreateProject &&
+		(listed.length === 0 || (source.name !== PASTED && !sameName));
+	const project =
+		picked?.id ?? (wantsNew ? NEW_PROJECT : (sameName ?? listed[0])?.id);
+
+	const [done, setDone] = useState(0);
+	const [showAll, setShowAll] = useState(false);
+	const add = useMutation({
+		mutationFn: async (): Promise<ImportCounts & { projectId: string }> => {
+			onBusy(true);
+			let target = project!;
+			if (target === NEW_PROJECT) {
+				const name = projectName.trim();
+				target = (await osApi.projects.create({ name, key: projectKey(name) }))
+					.id;
+				// A second try after a failure uses the project that now exists.
+				setPicked({ id: target, name });
+			}
+			const counts = await importTasks(
+				{ importId, name: source.name, target: { projectId: target } },
+				adding.map((task) => ({
+					key: again ? `${task.key}@${importId}` : task.key,
+					title: task.title,
+					...(task.description ? { description: task.description } : {}),
+					...(task.dueDate ? { dueDate: task.dueDate } : {}),
+					...(task.startDate ? { startDate: task.startDate } : {}),
+					...(task.priority ? { priority: task.priority } : {}),
+					...(ownerOf(task.person) ? { ownerId: ownerOf(task.person) } : {}),
+				})),
+				setDone,
+			);
+			return { ...counts, projectId: target };
+		},
+		onSettled: () => {
+			onBusy(false);
+			void client.invalidateQueries({ queryKey: osQueryKeys.projects() });
+			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+		},
+	});
+	const undo = useUndoImport(onBusy);
+
+	if (add.data)
+		return (
+			<>
+				<div role="status" className="grid gap-2">
+					<Text as="p" role="body" className="m-0">
+						{undo.data
+							? undoneText(undo.data)
+							: `${count(add.data.added, "task")} added${add.data.known ? `, ${add.data.known} already here` : ""}.`}
+					</Text>
+					{undo.data ? null : (
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							{add.data.accepted
+								? "They are ready to start. Everyone finds their own under Work; nobody gets a message for each one."
+								: "An owner or admin decides on them before work begins."}
+						</Text>
+					)}
+					{undo.isError ? (
+						<Text role="label" tone="error">
+							{errorMessage(undo.error, "The import could not be undone.")}
+						</Text>
+					) : null}
+				</div>
+				<DialogFooter>
+					{undo.data || !add.data.added ? null : (
+						<Button
+							variant="outline"
+							loading={undo.isPending}
+							onClick={() => undo.mutate(importId)}
+						>
+							Undo import
+						</Button>
+					)}
+					{undo.data ? null : (
+						<Link
+							href={`/work?tab=${add.data.accepted ? "in-progress" : "planned"}&project=${add.data.projectId}`}
+							onClick={onClose}
+						>
+							Show the tasks
+						</Link>
+					)}
+					<Button disabled={undo.isPending} onClick={onClose}>
+						Done
+					</Button>
+				</DialogFooter>
+			</>
+		);
+
+	const hasTitle = columns.includes("title");
+	const ready =
+		hasTitle &&
+		adding.length > 0 &&
+		(!known.isFetching || again) &&
+		!known.isError &&
+		(dates !== null || chosenOrder !== undefined) &&
+		(!decides ||
+			!names.length ||
+			(memberPages.isSuccess && !memberPages.hasNextPage)) &&
+		!!project &&
+		(project !== NEW_PROJECT || projectName.trim() !== "");
+	const left = [
+		finished > 0 && `${count(finished, "finished task")} left out`,
+		knownKeys.size > 0 && !again && `${knownKeys.size} already here`,
+		read.untitled > 0 && `${count(read.untitled, "row")} without a name`,
+	].filter(Boolean);
+	const example = (index: number) =>
+		table.rows.find((row) => row[index]?.trim())?.[index]?.trim() ?? "";
+	const memberOptions = activeMemberOptions(members);
+	const shown = showAll ? adding : adding.slice(0, PREVIEW_ROWS);
+	return (
+		<>
+			<div aria-live="polite" className="grid gap-1">
+				<Text as="p" role="body" weight="medium" className="m-0">
+					{adding.length > 0
+						? `${count(adding.length, "task")} to add from ${table.tool === "sheet" ? source.name : importToolName(table.tool)}`
+						: known.isFetching
+							? "Looking for tasks that are already here…"
+							: "No new tasks to add"}
+				</Text>
+				{left.length ? (
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						{left.join(" · ")}
+					</Text>
+				) : null}
+			</div>
+			{known.isError ? (
+				<LoadError
+					error={known.error}
+					onRetry={() => void known.refetch()}
+					retrying={known.isFetching}
+					title="Could not check for tasks that are already here"
+				/>
+			) : null}
+			{knownKeys.size > 0 ? (
+				<Checkbox
+					label={`Add the ${knownKeys.size} that are already here a second time`}
+					checked={again}
+					disabled={add.isPending}
+					onCheckedChange={setAgain}
+				/>
+			) : null}
+			<fieldset disabled={add.isPending} className="grid min-w-0 gap-4">
+				<div className="grid gap-2">
+					<Text as="span" role="body" weight="medium">
+						Project
+					</Text>
+					{projects.isError ? (
+						<LoadError
+							error={projects.error}
+							onRetry={() => void projects.refetch()}
+							retrying={projects.isFetching}
+							title="Projects could not be loaded"
+						/>
+					) : (
+						<OperationPicker
+							label="Project"
+							status={projects.isPending ? "loading" : "ready"}
+							onSearch={
+								projects.data?.pagination.hasMore ? setSearch : undefined
+							}
+							options={[
+								...(canCreateProject
+									? [{ value: NEW_PROJECT, label: "New project" }]
+									: []),
+								...shownProjects.map(({ id, name }) => ({
+									value: id,
+									label: name,
+								})),
+							]}
+							value={project ?? ""}
+							selectedLabel={
+								listed.find(({ id }) => id === project)?.name ?? picked?.name
+							}
+							onSelect={(id) =>
+								setPicked({
+									id,
+									name: shownProjects.find((row) => row.id === id)?.name ?? "",
+								})
+							}
+						/>
+					)}
+					{project === NEW_PROJECT ? (
+						<Input
+							label="Project name"
+							maxLength={200}
+							value={projectName}
+							onChange={(event) => setProjectName(event.target.value)}
+						/>
+					) : null}
+					{projects.isSuccess && !listed.length && !canCreateProject ? (
+						<Text role="label" tone="secondary">
+							Your organization has no project yet. Ask an owner or admin to add
+							the first.
+						</Text>
+					) : null}
+				</div>
+				{dates === null ? (
+					<KumoSelect<DateOrder>
+						label="How are the dates written?"
+						description="The file’s dates can be read both ways."
+						value={chosenOrder ?? null}
+						placeholder="Choose one"
+						items={[
+							{ value: "day", label: "Day first: 03/04 is 3 April" },
+							{ value: "month", label: "Month first: 03/04 is 4 March" },
+						]}
+						onValueChange={(order) => order && setChosenOrder(order)}
+					/>
+				) : null}
+				{names.length > 0 ? (
+					decides ? (
+						<section aria-label="People" className="grid gap-2">
+							<Text as="h3" role="body" weight="medium" className="m-0">
+								People
+							</Text>
+							{names.map((name) => (
+								<div
+									key={name}
+									className="flex flex-wrap items-center justify-between gap-2"
+								>
+									<Text as="span" role="body" className="min-w-0 wrap-anywhere">
+										{name}
+									</Text>
+									<OperationPicker
+										label={`Who is ${name}?`}
+										options={[
+											{ value: "", label: "Not here yet: give to me" },
+											...memberOptions,
+										]}
+										status={
+											memberPages.isError
+												? "error"
+												: memberPages.isPending || memberPages.hasNextPage
+													? "loading"
+													: "ready"
+										}
+										onRetry={() => void memberPages.refetch()}
+										value={ownerOf(name)}
+										onSelect={(id) =>
+											setPeople((current) => ({ ...current, [name]: id }))
+										}
+									/>
+								</div>
+							))}
+							<Text role="label" tone="secondary">
+								The name stays in the task’s details, so you can hand it over
+								once that person has joined.
+							</Text>
+						</section>
+					) : (
+						<Text role="label" tone="secondary">
+							The tasks come in under your name. Who had them before stays in
+							the details, and an owner or admin can hand them over.
+						</Text>
+					)
+				) : null}
+				<Collapsible defaultOpen={!hasTitle}>
+					<CollapsibleDefaultTrigger>
+						Columns ({table.headers.length})
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<ul className="m-0 grid list-none gap-3 p-0">
+							{table.headers.map((header, index) => (
+								<li key={`${index}:${header}`} className="min-w-0">
+									<KumoSelect<ImportColumn>
+										label={header}
+										description={example(index).slice(0, 80) || "Empty"}
+										value={columns[index]!}
+										items={COLUMN_LABELS}
+										onValueChange={(column) =>
+											column &&
+											setColumns((current) =>
+												current.map((other, position) =>
+													position === index
+														? column
+														: other === column &&
+															  !SHARED_COLUMNS.includes(column)
+															? "note"
+															: other,
+												),
+											)
+										}
+									/>
+								</li>
+							))}
+						</ul>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			</fieldset>
+			{!hasTitle ? (
+				<Alert variant="destructive">
+					<AlertDescription>
+						Choose the column that holds the task’s name.
+					</AlertDescription>
+				</Alert>
+			) : null}
+			{read.unreadableDates > 0 ? (
+				<Text role="label" tone="warning">
+					{count(read.unreadableDates, "date")} could not be read. The text
+					stays in the task’s details.
+				</Text>
+			) : null}
+			{shown.length ? (
+				<section aria-label="Preview" className="grid gap-1">
+					<Text as="h3" role="body" weight="medium" className="m-0">
+						Preview
+					</Text>
+					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+						{shown.map((task) => {
+							const owner = ownerOf(task.person);
+							return (
+								<li key={task.row} className="min-w-0 py-2">
+									<Text as="p" role="body" className="m-0 wrap-anywhere">
+										{task.title}
+									</Text>
+									<Text as="p" role="label" tone="secondary" className="m-0">
+										{[
+											owner
+												? memberOptions.find(({ value }) => value === owner)
+														?.label
+												: "You",
+											task.dueDate && `Due ${workDate(task.dueDate)}`,
+											task.priority &&
+												task.priority !== "normal" &&
+												`${task.priority[0]!.toUpperCase()}${task.priority.slice(1)} priority`,
+										]
+											.filter(Boolean)
+											.join(" · ")}
+									</Text>
+								</li>
+							);
+						})}
+					</ul>
+					{adding.length > shown.length ? (
+						<Button
+							size="sm"
+							variant="ghost"
+							className="justify-self-start"
+							onClick={() => setShowAll(true)}
+						>
+							Show all {adding.length}
+						</Button>
+					) : null}
+				</section>
+			) : null}
+			{add.isPending ? (
+				<div className="grid gap-1" role="status">
+					<Progress
+						aria-label="Tasks added"
+						value={Math.round((done / Math.max(1, adding.length)) * 100)}
+					/>
+					<Text role="label" tone="secondary">
+						{done} of {adding.length} added
+					</Text>
+				</div>
+			) : null}
+			{add.isError ? (
+				<Alert variant="destructive">
+					<AlertDescription>
+						{errorMessage(add.error, "The tasks could not be added.")} Try
+						again: tasks that are already in are not added twice.
+					</AlertDescription>
+				</Alert>
+			) : null}
+			<DialogFooter>
+				<Button variant="outline" disabled={add.isPending} onClick={onBack}>
+					Back
+				</Button>
+				<Button
+					disabled={!ready}
+					loading={add.isPending}
+					onClick={() => add.mutate()}
+				>
+					{adding.length > 0 ? `Add ${count(adding.length, "task")}` : "Add"}
+				</Button>
+			</DialogFooter>
+		</>
+	);
+}
