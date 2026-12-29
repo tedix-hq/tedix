@@ -49,6 +49,8 @@ AI also runs schedules that have no model of their own.
 
 From the top:
 
+- **New chats start on**: the model for new chats and for schedules without a
+  model of their own. People can still pick another model in a chat.
 - **Yours**: your own keys and gateways, and the plans and model servers that
   one of your computers has reported.
 - **Included with Tedix**: models Tedix runs for you.
