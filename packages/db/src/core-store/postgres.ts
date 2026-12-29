@@ -25,6 +25,12 @@ export interface CoreStoreStats {
 	calls: number;
 	/** Summed time of those round trips; overlapping ones each count in full. */
 	statementMs: number;
+	/** Lookups in the shared identity cache, which is not part of the database. */
+	cacheReads?: number;
+	/** Those that brought no usable answer, so the database was read as well. */
+	cacheMisses?: number;
+	/** Summed time of those lookups. */
+	cacheMs?: number;
 	firstQueryQueuedMs?: number;
 	firstStatementDispatchedMs?: number;
 	firstQuerySettledMs?: number;

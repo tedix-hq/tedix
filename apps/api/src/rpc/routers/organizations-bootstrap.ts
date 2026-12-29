@@ -39,28 +39,50 @@ import {
 	mapOrgToContract,
 } from "./organizations-base";
 
+type StoreStats = Partial<NonNullable<ReturnType<typeof coreStoreStats>>>;
+
+/** Database and identity cache use since `before`. */
+function storeUse(before: StoreStats) {
+	const now: StoreStats = coreStoreStats() ?? {};
+	const since = (
+		key: "statementMs" | "calls" | "cacheMs" | "cacheReads" | "cacheMisses",
+	) => (now[key] ?? 0) - (before[key] ?? 0);
+	return {
+		DbMs: since("statementMs"),
+		DbCalls: since("calls"),
+		CacheMs: since("cacheMs"),
+		CacheReads: since("cacheReads"),
+		CacheMisses: since("cacheMisses"),
+	};
+}
+
 /** Durations of one bootstrap in ms, for its log line; never account data. */
 class BootstrapTimings {
 	private readonly startedAt = Date.now();
-	private readonly database = { ...coreStoreStats() };
+	private readonly before = { ...coreStoreStats() };
 	private readonly steps: Record<string, number> = {};
 
-	async time<T>(step: string, work: Promise<T>): Promise<T> {
+	/** `work` starts here, so its share of the database and cache time is its own. */
+	async time<T>(step: string, work: () => Promise<T>): Promise<T> {
 		const startedAt = Date.now();
+		const before = { ...coreStoreStats() };
 		try {
-			return await work;
+			return await work();
 		} finally {
 			this.steps[`${step}Ms`] = Date.now() - startedAt;
+			const shares = Object.entries(storeUse(before));
+			for (const [name, value] of shares)
+				if (value) this.steps[`${step}${name}`] = value;
 		}
 	}
 
 	log(): void {
-		const now = coreStoreStats();
+		const { DbMs: databaseMs, DbCalls: databaseCalls } = storeUse(this.before);
 		console.info({
 			event: "organization_bootstrap",
 			totalMs: Date.now() - this.startedAt,
-			databaseMs: (now?.statementMs ?? 0) - (this.database.statementMs ?? 0),
-			databaseCalls: (now?.calls ?? 0) - (this.database.calls ?? 0),
+			databaseMs,
+			databaseCalls,
 			...this.steps,
 		});
 	}
@@ -190,6 +212,7 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		}
 
 		const timings = new BootstrapTimings();
+		const { sub: subject, email } = user;
 		const tenantId = getTenantId(user);
 		// A Connect (agentic app) token names the same human by an app issuer;
 		// bind under the project issuer like every other login, or the lookup
@@ -201,13 +224,12 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 
 		// Ensure personal org exists for this user (bootstrap for new users,
 		// idempotent for returning users)
-		const personalResult = await timings.time(
-			"personalOrganization",
+		const personalResult = await timings.time("personalOrganization", () =>
 			ensurePersonalOrg(
 				db,
-				user.sub,
+				subject,
 				user.name ?? undefined,
-				user.email,
+				email,
 				identityIssuer,
 				{
 					settlementMode: resolveBillingSettlementMode(context.env),
@@ -223,15 +245,14 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		const userId = personalResult.member.userId;
 		if (
 			userId &&
-			(await hasPendingInvitation(db, user.email)) &&
-			(await timings.time(
-				"providerEmailCheck",
-				isDescopeEmailVerified(context.env, user.sub, user.email),
+			(await hasPendingInvitation(db, email)) &&
+			(await timings.time("providerEmailCheck", () =>
+				isDescopeEmailVerified(context.env, subject, email),
 			))
 		) {
 			await acceptPendingInvitations(db, {
 				userId,
-				email: user.email,
+				email,
 				name: user.name,
 			});
 		}
@@ -252,8 +273,7 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			const mgmt = getDescopeManagement(context.env);
 			if (mgmt) {
 				try {
-					const loaded = await timings.time(
-						"providerTenantName",
+					const loaded = await timings.time("providerTenantName", () =>
 						mgmt.management.tenant.load(tenantId),
 					);
 					if (loaded.ok && loaded.data?.name) {
@@ -268,8 +288,7 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			}
 
 			// Standard flow: user belongs to a Descope tenant, sync to D1
-			const syncResult = await timings.time(
-				"organization",
+			const syncResult = await timings.time("organization", () =>
 				ensureOrgAndMember(db, {
 					settlementMode: resolveBillingSettlementMode(context.env),
 					runtimeEntitlementGrants: resolveInstallationEntitlementGrants(
@@ -277,8 +296,8 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 					),
 					descopeTenantId: tenantId,
 					identityIssuer,
-					descopeUserId: user.sub,
-					email: user.email,
+					descopeUserId: subject,
+					email,
 					name: user.name ?? undefined,
 					organizationName: tenantName ?? undefined,
 					// First member is owner, others default to member
@@ -305,19 +324,18 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		{
 			const mgmt = getDescopeManagement(context.env);
 			if (mgmt) {
-				const personalTenantId = `personal_${user.sub}`;
+				const personalTenantId = `personal_${subject}`;
 				const personalName = user.name
 					? `${user.name}'s organization`
 					: "Personal organization";
 
 				try {
-					await timings.time(
-						"providerMembership",
+					await timings.time("providerMembership", () =>
 						ensurePersonalDescopeTenantMembership(mgmt, {
-							fallbackLoginId: user.email,
+							fallbackLoginId: email,
 							name: personalName,
 							tenantId: personalTenantId,
-							userId: user.sub,
+							userId: subject,
 						}),
 					);
 				} catch (error) {
@@ -333,14 +351,13 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			}
 		}
 
-		await timings.time(
-			"tediAndGateway",
+		await timings.time("tediAndGateway", () =>
 			ensureBootstrapTediAndGateway(
 				db,
 				context.env,
 				orgResult.organization,
 				user.name,
-				user.sub,
+				subject,
 			),
 		);
 		timings.log();

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { coreStoreStats } from "./core-store/scope";
 import type { DbQueryClient } from "./query-client";
 import { registerIdentityRoutingCacheKeys } from "./queries/deletion-inventory/identity-routing-cache-keys";
 import {
@@ -123,7 +124,13 @@ export async function readIdentityRoutingValue<T>(
 	const key =
 		"identity-routing:v2:" +
 		(await sha256Hex(JSON.stringify([version, scope])));
+	const stats = coreStoreStats();
+	const readAt = Date.now();
 	const stored = await kv.get(key).catch(() => null);
+	if (stats) {
+		stats.cacheReads = (stats.cacheReads ?? 0) + 1;
+		stats.cacheMs = (stats.cacheMs ?? 0) + Date.now() - readAt;
+	}
 	if (stored) {
 		try {
 			const entry = JSON.parse(stored) as {
@@ -163,6 +170,7 @@ export async function readIdentityRoutingValue<T>(
 			/* A malformed cache value is a miss, never authority. */
 		}
 	}
+	if (stats) stats.cacheMisses = (stats.cacheMisses ?? 0) + 1;
 	const value = await load();
 	// KV can still miss after a successful put. Return the fresh source value
 	// without repeating the directory writes for this exact generation.
