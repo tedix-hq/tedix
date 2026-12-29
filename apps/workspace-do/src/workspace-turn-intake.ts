@@ -173,8 +173,14 @@ export function createWorkspaceTurnIntake(host: Host) {
 			// Resolved again when a queued message starts: the setting or the
 			// sender's right to the tedi may have changed meanwhile.
 			let answererNote: string | undefined;
+			// Both read the database and neither needs the other's answer.
+			const [resolved] = await Promise.all([
+				input.defaultTedi ? host.defaultAnswerer(scope, input.actorId) : null,
+				input.denialAcknowledgment
+					? null
+					: host.refreshModelCatalog(scope.organizationId),
+			]);
 			if (input.defaultTedi) {
-				const resolved = await host.defaultAnswerer(scope, input.actorId);
 				if (resolved && "note" in resolved) answererNote = resolved.note;
 				input = {
 					...input,
@@ -184,7 +190,6 @@ export function createWorkspaceTurnIntake(host: Host) {
 			}
 			let modelId: string | undefined;
 			if (!input.denialAcknowledgment) {
-				await host.refreshModelCatalog(scope.organizationId);
 				const models = host.configuredModels();
 				const localModels = async () =>
 					input.actorKind === "user" &&

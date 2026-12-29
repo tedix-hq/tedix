@@ -528,6 +528,14 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							text: `${input.text}\n\nSaved file read:\n${result.text}`,
 						};
 					}
+					const ownComputer = isOwnComputerModelId(
+						recoveredPi?.plan.modelId ?? input.modelId,
+					);
+					// Read while the plan is prepared; a failed read is answered inside.
+					const creditsAreOff =
+						recoveredPi || ownComputer
+							? false
+							: creditsOff(scope.organizationId);
 					let plan =
 						recoveredPi?.plan ??
 						(await host.plan(
@@ -553,12 +561,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								: input,
 						));
 					plannedAt = Date.now();
-					const ownComputer = isOwnComputerModelId(plan.modelId);
 					const onRunner =
 						recoveredPi?.onRunner ??
 						(ownComputer ||
 							usesMemberRunnerForWorkspaceTurn(
-								await creditsOff(scope.organizationId),
+								await creditsAreOff,
 								explicitModelPick,
 							));
 					const modelFor = (current: TurnPlan) =>

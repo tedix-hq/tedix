@@ -439,6 +439,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			priorities,
 			parentChat,
 			localFolder,
+			{ history, otherReplyAuthors, outcomeOffsets },
+			policy,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -504,6 +506,14 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						workspaceId: scope.workspaceId,
 					}).catch(() => null)
 				: null,
+			attributedHistory(
+				scope.organizationId,
+				conversationId,
+				turnId,
+				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
+				host.store.get<string[]>(`create-origins:${turnId}`),
+			),
+			host.turnPolicy(scope, turnId),
 		]);
 		if (
 			!canReadPrivateMemoryChat(
@@ -515,15 +525,6 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			throw new Error(PRIVATE_MEMORY_CHAT);
 		if (parentChat?.organizationMemory)
 			host.store.put(privateMemoryKey(conversationId), input.actorId);
-		const { history, otherReplyAuthors, outcomeOffsets } =
-			await attributedHistory(
-				scope.organizationId,
-				conversationId,
-				turnId,
-				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
-				host.store.get<string[]>(`create-origins:${turnId}`),
-			);
-		const policy = await host.turnPolicy(scope, turnId);
 		const systemPrompt = local
 			? [
 					`You are answering a chat in ${workspace.name}.`,
