@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CopyContent } from "@/lib/reply-clipboard";
 
 /**
  * Copy for content too long or rich for Kumo's ClipboardText or
@@ -7,11 +8,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * URLs) use `@/components/kumo/clipboard-text` or Kumo InlineCopyText.
  */
 
-/** Writes text to the clipboard and says whether the browser allowed it. */
-export async function copyText(text: string): Promise<boolean> {
+/** Writes to the clipboard and says whether the browser allowed it. */
+export async function copyText(
+	content: string | CopyContent,
+): Promise<boolean> {
+	const { text, html }: CopyContent =
+		typeof content === "string" ? { text: content } : content;
 	try {
 		if (!navigator.clipboard) return false;
-		await navigator.clipboard.writeText(text);
+		if (html && typeof ClipboardItem !== "undefined")
+			await navigator.clipboard.write([
+				new ClipboardItem({
+					"text/plain": new Blob([text], { type: "text/plain" }),
+					"text/html": new Blob([html], { type: "text/html" }),
+				}),
+			]);
+		else await navigator.clipboard.writeText(text);
 		return true;
 	} catch {
 		return false;
@@ -29,7 +41,7 @@ const COPIED_RESET_MS = 2000;
 export function useCopyText(): {
 	state: CopyState;
 	copied: boolean;
-	copy: (text: string) => Promise<boolean>;
+	copy: (content: string | CopyContent) => Promise<boolean>;
 } {
 	const [state, setState] = useState<CopyState>("idle");
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -39,8 +51,8 @@ export function useCopyText(): {
 		},
 		[],
 	);
-	const copy = useCallback(async (text: string) => {
-		const ok = await copyText(text);
+	const copy = useCallback(async (content: string | CopyContent) => {
+		const ok = await copyText(content);
 		if (timer.current) clearTimeout(timer.current);
 		timer.current = ok
 			? setTimeout(() => setState("idle"), COPIED_RESET_MS)

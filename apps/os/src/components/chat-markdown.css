@@ -23,7 +23,7 @@
 			blockquote,
 			hr,
 			.chat-markdown-code,
-			.chat-markdown-table
+			.chat-markdown-table-frame
 		) {
 		margin-block: 0.75rem;
 	}
@@ -124,11 +124,44 @@
 		color: var(--text-color-kumo-subtle);
 	}
 
-	/* Break long identifiers before they push other columns off screen. */
+	/*
+	 * Words and numbers stay whole and a wide table scrolls. Only an address or
+	 * another long unbroken text is cut, before it pushes the rest off screen.
+	 */
 	.chat-markdown-table {
 		border: 1px solid var(--color-kumo-hairline);
 		border-radius: 8px;
+		overflow-wrap: break-word;
+	}
+
+	.chat-markdown-table [data-long-text] {
+		min-width: 12rem;
 		overflow-wrap: anywhere;
+	}
+
+	.chat-markdown-table-frame {
+		position: relative;
+	}
+
+	.chat-markdown-table-copy {
+		position: absolute;
+		top: 5px;
+		right: 5px;
+		border-radius: 6px;
+		background: var(--color-kumo-tint);
+		opacity: 0;
+		transition: opacity var(--duration-tedix-fast) var(--ease-tedix-standard);
+	}
+
+	.chat-markdown-table-frame:hover .chat-markdown-table-copy,
+	.chat-markdown-table-copy:focus-within {
+		opacity: 1;
+	}
+
+	@media (pointer: coarse) {
+		.chat-markdown-table-copy {
+			opacity: 1;
+		}
 	}
 
 	.chat-markdown-table td {

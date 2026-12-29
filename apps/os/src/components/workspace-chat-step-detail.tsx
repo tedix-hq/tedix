@@ -16,6 +16,7 @@ import {
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
+import { replyHtml } from "@/lib/reply-clipboard";
 import type { ChatStep } from "@/lib/workspace-chat-state";
 import { ReadAloudButton } from "./workspace-chat-read-aloud";
 
@@ -164,7 +165,7 @@ export function ReplyActions({
 					{time}
 				</Text>
 			) : null}
-			{text ? <MessageCopyButton text={text} /> : null}
+			{text ? <MessageCopyButton formatted text={text} /> : null}
 			{text ? <ReadAloudButton id={replyId} text={text} /> : null}
 			{onRetry ? (
 				<Button
@@ -201,9 +202,12 @@ export function formatDayAwareTimestamp(timestamp: number, now = new Date()) {
 export function MessageCopyButton({
 	text,
 	label = "Copy",
+	formatted = false,
 }: {
 	text: string;
 	label?: string;
+	/** Also copies the Markdown as formatted text, for a mail or a document. */
+	formatted?: boolean;
 }) {
 	const { copied, copy } = useCopyText();
 	return (
@@ -211,8 +215,9 @@ export function MessageCopyButton({
 			aria-label={copied ? "Copied" : label}
 			icon={copied ? <Check size={16} /> : <Copy size={16} />}
 			onClick={async () => {
-				if (await copy(text)) toast.success("Copied");
-				else toast.error("Could not copy message");
+				const content = formatted ? { text, html: replyHtml(text) } : text;
+				// The button itself says "Copied"; a toast would cover the message box.
+				if (!(await copy(content))) toast.error("Could not copy message");
 			}}
 			size="icon-sm"
 			title={copied ? "Copied" : label}

@@ -38,6 +38,7 @@ import { ChatDiagram } from "./chat-diagram";
 import { ChatFormula } from "./chat-formula";
 import { ChatReplyDetails } from "./chat-reply-details";
 import { useCopyText } from "@/hooks/use-copy-text";
+import { type CopyContent, tableContent } from "@/lib/reply-clipboard";
 import { outputIdFromHref } from "@/lib/output-navigation";
 import {
 	rehypeStripDirectionControls,
@@ -77,6 +78,11 @@ function cellText(node: MarkdownNode): string {
 	return node.value ?? node.children?.map(cellText).join("") ?? "";
 }
 
+/** An address or a hash: longer than any word or number a column should fit. */
+function hasLongText(node: unknown): boolean {
+	return /\S{25,}/.test(cellText(node as MarkdownNode));
+}
+
 // Keep short comparisons side by side. Wider tables use Kumo's stacked
 // layout on phones only when every column has a readable label.
 function ReplyTable({ node, children }: ComponentProps<"table"> & ExtraProps) {
@@ -101,13 +107,29 @@ function ReplyTable({ node, children }: ComponentProps<"table"> & ExtraProps) {
 	}
 	return (
 		<ReplyLabels.Provider value={labels}>
-			<Table
-				containerClassName="chat-markdown-table"
-				scrollLabel="Reply table"
-				mobileLayout={labels.size ? "stacked" : "scroll"}
-			>
-				{children}
-			</Table>
+			<div className="chat-markdown-table-frame">
+				<Table
+					containerClassName="chat-markdown-table"
+					scrollLabel="Reply table"
+					mobileLayout={labels.size ? "stacked" : "scroll"}
+				>
+					{children}
+				</Table>
+				<div className="chat-markdown-table-copy">
+					<CopyBlockButton
+						label="Copy table"
+						content={() =>
+							tableContent(
+								rows.map((row) =>
+									(row.children ?? [])
+										.filter((cell) => /^t[hd]$/.test(cell.tagName ?? ""))
+										.map(cellText),
+								),
+							)
+						}
+					/>
+				</div>
+			</div>
 		</ReplyLabels.Provider>
 	);
 }
@@ -121,6 +143,7 @@ function ReplyCell({
 	return (
 		<TableCell
 			label={node && labels?.get(node)}
+			data-long-text={hasLongText(node) || undefined}
 			style={style}
 			className="whitespace-normal py-2 align-top group-data-[mobile-layout=stacked]/table:max-sm:py-1"
 		>
@@ -176,9 +199,15 @@ const FOLD_ABOVE_LINES = 24;
 /** How many lines a folded block shows. */
 const FOLDED_LINES = 20;
 
-function CopyCodeButton({ code }: { code: string }) {
+function CopyBlockButton({
+	label: idleLabel,
+	content,
+}: {
+	label: string;
+	content: () => string | CopyContent;
+}) {
 	const { copied, copy } = useCopyText();
-	const label = copied ? "Copied" : "Copy code";
+	const label = copied ? "Copied" : idleLabel;
 	return (
 		<WithTooltip label={label}>
 			<Button
@@ -188,7 +217,7 @@ function CopyCodeButton({ code }: { code: string }) {
 				aria-label={label}
 				icon={copied ? <Check size={14} /> : <Copy size={14} />}
 				onClick={async () => {
-					if (!(await copy(code))) toast.error("Could not copy");
+					if (!(await copy(content()))) toast.error("Could not copy");
 				}}
 			/>
 		</WithTooltip>
@@ -253,7 +282,7 @@ function ChatCodeBlock({
 							/>
 						</WithTooltip>
 					) : null}
-					<CopyCodeButton code={code} />
+					<CopyBlockButton label="Copy code" content={() => code} />
 				</span>
 			</div>
 			{diagram && drawn !== "failed" ? (

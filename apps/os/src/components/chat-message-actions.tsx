@@ -25,7 +25,7 @@ export function ChatMessageActions({
 				latest ? "opacity-100" : "opacity-0",
 			)}
 		>
-			{content ? <MessageCopyButton text={content} /> : null}
+			{content ? <MessageCopyButton formatted text={content} /> : null}
 			{onRegenerate ? (
 				<Button
 					aria-label="Try again"
