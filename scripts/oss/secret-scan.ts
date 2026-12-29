@@ -524,10 +524,10 @@ export function scanTrackedFiles(
 		if (statSync(resolve(root, path)).isDirectory()) continue;
 		const content = readFileSync(resolve(root, path));
 		const contentSha256 = sha256(content);
-		const isAllowed = (rule: string): boolean => {
+		const isAllowed = (rule: string, fingerprint = contentSha256): boolean => {
 			const key = `${path}\0${rule}`;
 			const allowed = allowedByKey.get(key);
-			if (allowed?.sha256 !== contentSha256) return false;
+			if (allowed?.sha256 !== fingerprint) return false;
 			usedAllowlist.add(key);
 			return true;
 		};
@@ -555,6 +555,10 @@ export function scanTrackedFiles(
 					)
 				: undefined;
 		const scanText = (input: string, payloadLine?: number) => {
+			const decodedMatches = new Map<
+				string,
+				{ text: string; finding: SecretScanFinding }[]
+			>();
 			for (const [index, line] of input.split("\n").entries()) {
 				for (const contentRule of rules) {
 					if (
@@ -567,16 +571,35 @@ export function scanTrackedFiles(
 						payloadLine === undefined && contentRule.rule === "founder-identity"
 							? (founderLines?.[index] ?? line)
 							: line;
-					if (lineHasFinding(scannedLine, contentRule, path)) {
-						if (isAllowed(contentRule.rule)) continue;
-						findings.push({
-							kind: "content",
-							path,
-							rule: contentRule.rule,
-							line: payloadLine ?? index + 1,
-							...(payloadLine === undefined ? {} : { decodedLine: index + 1 }),
-						});
+					if (!lineHasFinding(scannedLine, contentRule, path)) continue;
+					const { rule } = contentRule;
+					const finding: SecretScanFinding = {
+						kind: "content",
+						path,
+						rule,
+						line: payloadLine ?? index + 1,
+						...(payloadLine === undefined ? {} : { decodedLine: index + 1 }),
+					};
+					if (payloadLine === undefined) {
+						if (!isAllowed(rule)) findings.push(finding);
+					} else if (allowedByKey.has(`${path}\0${rule}`)) {
+						const matches = decodedMatches.get(rule) ?? [];
+						matches.push({ text: line, finding });
+						decodedMatches.set(rule, matches);
+					} else {
+						findings.push(finding);
 					}
+				}
+			}
+			for (const [rule, matches] of decodedMatches) {
+				// Hash complete lines in source order, including duplicates, without
+				// line numbers so unrelated edits can move reviewed lines.
+				const decodedLines = matches.map(({ text }) => text);
+				const fingerprint = sha256(
+					Buffer.from(JSON.stringify({ decodedLines })),
+				);
+				if (!isAllowed(rule, fingerprint)) {
+					for (const { finding } of matches) findings.push(finding);
 				}
 			}
 		};

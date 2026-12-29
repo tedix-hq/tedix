@@ -165,6 +165,49 @@ describe("public secret scan", () => {
 		]);
 	});
 
+	test("keeps a decoded notice allowance across rebuilds and flags added or changed email lines", () => {
+		const path = "assets/editor.json";
+		const notice = `// MIT copyright ${["maintainer", "upstream-vendor.dev"].join("@")}`;
+		const bundle = (source: string) =>
+			JSON.stringify({
+				sha256: createHash("sha256").update(source).digest("hex"),
+				sourceBrotliBase64: brotliCompressSync(source).toString("base64"),
+			});
+		const root = fixture({
+			[SECRET_SCAN_ALLOWLIST_PATH]: JSON.stringify({
+				privateKeyHeaders: [],
+				secretScan: [
+					{
+						path,
+						rule: "customer-email",
+						reason: "Reviewed upstream notice",
+						sha256: createHash("sha256")
+							.update(JSON.stringify({ decodedLines: [notice] }))
+							.digest("hex"),
+					},
+				],
+			}),
+			[path]: bundle(`${notice}\nexport {};`),
+		});
+		const rebuilt = `export const version = 2;\n${notice}\n`;
+		writeFileSync(resolve(root, path), bundle(rebuilt));
+		expect(scanTrackedFiles(root)).toEqual([]);
+
+		const extraEmail = ["contact", "unreviewed-vendor.dev"].join("@");
+		writeFileSync(resolve(root, path), bundle(`${rebuilt}// ${extraEmail}\n`));
+		const rendered = renderSecretScan(scanTrackedFiles(root));
+		expect(rendered).toContain(`${path}:1 (decoded source:3) [customer-email]`);
+		expect(rendered).not.toContain(extraEmail);
+
+		writeFileSync(
+			resolve(root, path),
+			bundle(rebuilt.replace(notice, `${notice} changed`)),
+		);
+		expect(renderSecretScan(scanTrackedFiles(root))).toContain(
+			`${path}:1 (decoded source:2) [customer-email]`,
+		);
+	});
+
 	test("rejects an unreadable editor bundle without disclosing its payload", () => {
 		const path = "assets/editor.json";
 		const payload = "not valid base64";
