@@ -39,6 +39,7 @@ export interface SheetState {
 	closeMenu: (() => void) | undefined;
 	findHits: Set<string>;
 	findCurrent: string;
+	commented: (Bounds & { id: string; on: boolean })[];
 }
 
 export function createSheetState(): SheetState {
@@ -72,5 +73,7 @@ export function createSheetState(): SheetState {
 		// Cells on the sheet in view that match, and the current one, for their tint.
 		findHits: new Set(),
 		findCurrent: "",
+		// Cells on the sheet in view with a comment.
+		commented: [],
 	};
 }

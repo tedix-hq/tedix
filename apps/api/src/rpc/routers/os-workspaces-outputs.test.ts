@@ -1423,6 +1423,122 @@ describe("outputs", () => {
 		expect(await list()).toMatchObject([{ resolvedAt: null }]);
 	});
 
+	it("keeps comments on cells through a sort until they are deleted, and on slides", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Costs",
+			content: {
+				kind: "sheet",
+				columns: ["Item", "Cost"],
+				rows: [
+					["Crane", 40000],
+					["Lights", 12000],
+					["Paint", 900],
+				],
+			},
+		});
+		const outputId = output.id;
+		const threads = async (id = outputId) =>
+			(await c.org1.outputs.listComments({ outputId: id })).threads;
+		const book = await current(c.org1, outputId);
+		if (book.content.kind !== "sheet") throw new Error("Expected a sheet");
+		const sheet = book.content.workbook.sheets[0]!;
+		const row = sheet.rows.findIndex((line) => line[0]?.input === "Lights");
+		await c.org1.outputs.addComment({
+			outputId,
+			cells: { sheet: sheet.name, range: `B${row + 1}` },
+			body: "Is this per month?",
+		});
+		await expect(
+			c.org1.outputs.addComment({
+				outputId,
+				cells: { sheet: "Other", range: "B2" },
+				body: "Where?",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+		const last = sheet.rows.length - 1;
+		await c.org1.outputs.patch({
+			outputId,
+			baseRevision: 1,
+			patch: {
+				kind: "sheet",
+				ops: [row, last].map((at) => ({
+					op: "set" as const,
+					path: ["workbook", "sheets", { id: sheet.id }, "rows", at],
+					value: sheet.rows[row + last - at]!,
+				})),
+			},
+		});
+		expect(await threads()).toMatchObject([
+			{
+				present: true,
+				revision: 2,
+				anchor: { cells: { range: `B${last + 1}`, text: "12000" } },
+			},
+		]);
+		await c.org1.outputs.patch({
+			outputId,
+			baseRevision: 2,
+			patch: {
+				kind: "sheet",
+				ops: [
+					{
+						op: "splice",
+						path: ["workbook", "sheets", { id: sheet.id }, "rows"],
+						hunks: [{ at: last, remove: 1, insert: [] }],
+					},
+				],
+			},
+		});
+		// Gone cells keep what they said; nothing else takes their comment.
+		expect(await threads()).toMatchObject([
+			{ present: false, anchor: { cells: { text: "12000" } } },
+		]);
+
+		const deck = await c.org1.outputs.create({
+			workspaceId,
+			kind: "presentation",
+			title: "Plan",
+			content: {
+				kind: "presentation",
+				slides: [
+					{ title: "Start", bullets: ["One"] },
+					{ title: "Budget", bullets: ["Two"] },
+				],
+			},
+		});
+		const { content } = await current(c.org1, deck.output.id);
+		if (content.kind !== "presentation") throw new Error("Expected slides");
+		const slide = content.deck.slides[1]!;
+		await c.org1.outputs.addComment({
+			outputId: deck.output.id,
+			slide: { slideId: slide.id, elementId: slide.elements[0]!.id },
+			body: "Shorter?",
+		});
+		await c.org1.outputs.patch({
+			outputId: deck.output.id,
+			baseRevision: 1,
+			patch: {
+				kind: "presentation",
+				ops: [
+					{
+						op: "arrange",
+						path: ["deck", "slides"],
+						order: [slide.id, content.deck.slides[0]!.id],
+					},
+				],
+			},
+		});
+		await vi.waitFor(async () =>
+			expect(await threads(deck.output.id)).toMatchObject([
+				{ present: true, anchor: { slide: { number: 1, text: "Budget" } } },
+			]),
+		);
+	});
+
 	it("keeps a copy behind the source access of the version it was made from", async () => {
 		const runId = "7c1e2d3c-4b5a-4697-8899-aabbccddeeff";
 		const accessEnvelope = {

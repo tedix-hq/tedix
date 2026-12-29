@@ -728,7 +728,7 @@ describe("portable rich Doc client", () => {
 			to: line + "The budget is forty five thousand euros.".length,
 		});
 		await vi.waitFor(() =>
-			expect(asked.at(-1)).toEqual({ action: "placed", order: [] }),
+			expect(asked.at(-1)).toEqual({ action: "placed", places: [] }),
 		);
 		expect(marked()).toBe("");
 		// Undo takes back the edits as one step, so the first words return.

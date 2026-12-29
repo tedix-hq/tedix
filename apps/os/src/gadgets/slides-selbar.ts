@@ -165,6 +165,8 @@ export function createSlidesSelbar(
 					ctx.chooseImage(one.id),
 				),
 			);
+		if (chosen.length === 1 && ctx.canComment())
+			parts.push(gap(), tool("Comment", editorIcon("comment"), ctx.comment));
 		parts.push(
 			gap(),
 			tool("Duplicate", editorIcon("copy"), () =>

@@ -43,6 +43,7 @@ interface CommandsContext {
 	alignToggles: HTMLButtonElement[];
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	bridge: SheetClientBridge;
+	comments: { start: () => void };
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	dimensions: () => { rows: number; columns: number };
@@ -196,6 +197,11 @@ export function createSheetCommands(ctx: CommandsContext) {
 		if (mod && key === "f") {
 			event.preventDefault();
 			ctx.openFind();
+			return;
+		}
+		if (mod && event.altKey && event.code === "KeyM") {
+			event.preventDefault();
+			ctx.comments.start();
 			return;
 		}
 		if (mod && key === "g" && !ctx.findBar.hidden) {

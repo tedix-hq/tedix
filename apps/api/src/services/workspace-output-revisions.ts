@@ -7,7 +7,7 @@ import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema"
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { env, waitUntil } from "cloudflare:workers";
-import { followCommentedPassages } from "./os-output-comments";
+import { followOutputComments } from "./os-output-comments";
 import {
 	hydrateOutputRevision,
 	readOutputRevisionStorage,
@@ -165,7 +165,7 @@ export async function saveOutputRevision(
 		else await notice;
 		if (parsedContent)
 			waitUntil(
-				followCommentedPassages(
+				followOutputComments(
 					db,
 					{
 						organizationId: params.organizationId,

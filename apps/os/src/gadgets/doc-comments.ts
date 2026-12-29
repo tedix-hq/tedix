@@ -9,24 +9,12 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
+import {
+	createEditorComments,
+	EDITOR_COMMENTS_CSS,
+	type EditorCommentsState,
+} from "./editor-comments";
 import { editorIcon } from "./editor-icons";
-
-/** What Tedix, which holds the comments, tells the editor about them. */
-export interface DocCommentsState {
-	canComment: boolean;
-	threads: {
-		id: string;
-		passage: TextPassage;
-		resolved: boolean;
-	}[];
-	/** The thread the person is looking at. */
-	active: string | null;
-	/** Changes when the editor should bring the active passage into view. */
-	reveal: number;
-	/** The person is writing a first comment on the passage they chose. */
-	writing: boolean;
-	open: boolean;
-}
 
 type Range = { from: number; to: number };
 /** The passage being commented on, before its comment has an id. */
@@ -47,9 +35,8 @@ export const DOC_COMMENTS_CSS = `
 .doc-comment-add{position:fixed;z-index:6;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:var(--card);color:var(--fg);box-shadow:0 6px 18px rgb(0 0 0/.16);font:inherit;font-size:13px;font-weight:550;cursor:pointer}
 .doc-comment-add[hidden]{display:none}.doc-comment-add:hover{background:var(--hov)}
 .doc-toolbar .doc-comments-button{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:auto}
-.doc-comments-count:empty{display:none}.doc-comments-count{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
 @media (pointer:coarse){.doc-comment-add{min-height:44px;padding:0 16px}}
-@media print{.doc-comment{background:none;border:0}.doc-comment-add{display:none}}`;
+@media print{.doc-comment{background:none;border:0}.doc-comment-add{display:none}}${EDITOR_COMMENTS_CSS}`;
 
 /**
  * The document as the lines of text comments are kept against, with the place
@@ -106,30 +93,27 @@ export function mountDocComments({
 	say: (text?: string, error?: boolean, actions?: [], brief?: boolean) => void;
 	reason: (error: unknown, fallback: string) => string;
 }) {
-	let state: DocCommentsState | undefined;
 	// Passages looked for in vain; from then on only the quick search is made.
 	const gone = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let revealed = 0;
-	let reported: string | undefined;
 	let stopped = false;
 	const style = document.createElement("style");
 	style.textContent = DOC_COMMENTS_CSS;
 
-	const call = <T>(action: string, args: Record<string, unknown> = {}) =>
-		bridge.call<T>("doc.comments", { action, ...args });
-	const send = (action: string, args?: Record<string, unknown>) =>
-		void call(action, args).catch((error) =>
-			say(reason(error, "Comments could not be opened."), true),
-		);
+	const comments = createEditorComments({
+		call: (method, args) => bridge.call(method, args),
+		className: "doc-comments-button",
+		say,
+		reason,
+		receive: (next, first) => receive(next, first),
+		start: () => start(),
+	});
 
 	const drawn = (doc: Node, places: Tracked["places"]) => {
+		const { state } = comments;
 		const active = state?.active ?? (state?.writing ? NEW : null);
-		const shown = new Set(
-			state?.threads.flatMap(({ id, resolved }) =>
-				resolved && id !== active ? [] : [id],
-			),
-		);
+		const shown = new Set(comments.shown().map(({ id }) => id));
 		if (state?.writing) shown.add(NEW);
 		return DecorationSet.create(
 			doc,
@@ -155,19 +139,16 @@ export function mountDocComments({
 		);
 	/** Tells Tedix the order of the passages; one left out is gone. */
 	const report = () => {
-		if (!state?.threads.length) return;
 		const { places } = tracked();
-		const order = state.threads
-			.flatMap(({ id }) => {
-				const place = places.get(id);
-				return place ? [{ id, from: place.from }] : [];
-			})
-			.sort((a, b) => a.from - b.from)
-			.map(({ id }) => id);
-		const next = order.join();
-		if (next === reported) return;
-		reported = next;
-		void call("placed", { order }).catch(() => undefined);
+		comments.report(
+			(comments.state?.threads ?? [])
+				.flatMap(({ id }) => {
+					const place = places.get(id);
+					return place ? [{ id, from: place.from }] : [];
+				})
+				.sort((a, b) => a.from - b.from)
+				.map(({ id }) => ({ id })),
+		);
 	};
 	/** Finds passages that are new here, or were deleted or moved. */
 	const find = (keep?: Set<string>) => {
@@ -183,8 +164,9 @@ export function mountDocComments({
 					places.delete(id);
 					missing.delete(id);
 				}
-			for (const { id, passage } of state?.threads ?? [])
-				if (!places.has(id) && !missing.has(id)) missing.set(id, passage);
+			for (const { id, passage } of comments.state?.threads ?? [])
+				if (passage && !places.has(id) && !missing.has(id))
+					missing.set(id, passage);
 		}
 		if (missing.size) {
 			const { text, toPos } = passageLines(editor.state.doc);
@@ -244,7 +226,7 @@ export function mountDocComments({
 					?.closest?.("[data-comment]")
 					?.getAttribute("data-comment");
 				if (id && id !== NEW && editor.state.selection.empty)
-					send("focus", { threadId: id });
+					comments.focus(id);
 				return false;
 			},
 		},
@@ -266,7 +248,7 @@ export function mountDocComments({
 	add.onmousedown = (event) => event.preventDefault();
 	const start = () => {
 		const { from, to, empty } = editor.state.selection;
-		if (!state?.canComment) return;
+		if (!comments.state?.canComment) return;
 		const passage = empty ? null : passageOf(editor.state.doc, { from, to });
 		if (!passage?.text.trim())
 			return say(
@@ -280,7 +262,7 @@ export function mountDocComments({
 		const { places, missing } = tracked();
 		track(new Map(places).set(NEW, { from, to }), missing);
 		add.hidden = true;
-		send("new", { passage });
+		comments.begin({ passage });
 	};
 	add.onclick = start;
 	/** The Comment button sits under the end of the selection. */
@@ -288,7 +270,7 @@ export function mountDocComments({
 		const { selection } = editor.state;
 		if (
 			stopped ||
-			!state?.canComment ||
+			!comments.state?.canComment ||
 			selection.empty ||
 			!editor.view.hasFocus() ||
 			!passageOf(editor.state.doc, selection)?.text.trim()
@@ -327,22 +309,11 @@ export function mountDocComments({
 		if (!selecting) placeSoon();
 	};
 
-	const toggle = document.createElement("button");
-	toggle.type = "button";
-	toggle.className = "doc-comments-button";
-	toggle.title = "Comments";
-	toggle.innerHTML = editorIcon("comment");
-	const count = document.createElement("span");
-	count.className = "doc-comments-count";
-	toggle.append(count);
-	toggle.onmousedown = (event) => event.preventDefault();
-	toggle.onclick = () => send("toggle");
-
 	const reveal = (id: string) => {
 		const place = tracked().places.get(id);
 		if (!place) return;
 		try {
-			// In the upper part, where the comments on a phone leave it in view.
+			// Near the top, which stays in view when the comments open below it.
 			scrollTo({
 				top:
 					editor.view.coordsAtPos(place.from).top + scrollY - innerHeight * 0.2,
@@ -354,65 +325,43 @@ export function mountDocComments({
 			// No layout to measure yet.
 		}
 	};
-	const receive = (next: DocCommentsState) => {
-		const first = !state;
-		state = next;
+	const receive = (next: EditorCommentsState, first: boolean) => {
 		const ids = new Set(next.threads.map(({ id }) => id));
 		if (next.writing) ids.add(NEW);
 		find(ids);
 		if (first) {
 			document.head.append(style);
-			toolbar.querySelector(".doc-pinned")?.prepend(toggle);
+			toolbar.querySelector(".doc-pinned")?.prepend(comments.toggle);
 			page.parentElement!.append(add);
 		}
-		const open = next.threads.filter(({ resolved }) => !resolved).length;
-		count.textContent = open ? String(open) : "";
-		toggle.setAttribute(
-			"aria-label",
-			open ? `Comments, ${open} open` : "Comments",
-		);
-		toggle.setAttribute("aria-pressed", String(next.open));
 		if (next.reveal !== revealed) {
 			revealed = next.reveal;
 			const target = next.active ?? (next.writing ? NEW : null);
 			if (target) reveal(target);
 		}
 	};
-	const message = (event: MessageEvent) => {
-		if (
-			event.source === window.parent &&
-			event.data?.jsonrpc === "2.0" &&
-			event.data.method === "tedix/comments" &&
-			Array.isArray(event.data.params?.threads)
-		)
-			receive(event.data.params as DocCommentsState);
-	};
 	editor.registerPlugin(plugin);
 	editor.on("selectionUpdate", selectionChanged);
 	editor.on("blur", selectionChanged);
-	window.addEventListener("message", message);
 	window.addEventListener("scroll", placeSoon, { passive: true });
 	document.addEventListener("pointerdown", pointerdown, true);
 	document.addEventListener("pointerup", pointerup, true);
-	// A page that shows the document without comments, such as a public link,
-	// does not know this call; the editor then has no comment controls.
-	void call("ready").catch(() => undefined);
+	comments.ready();
 
 	return {
 		start,
 		get available() {
-			return state?.canComment === true;
+			return comments.state?.canComment === true;
 		},
 		stop() {
 			stopped = true;
 			clearTimeout(timer);
 			cancelAnimationFrame(frame);
-			window.removeEventListener("message", message);
+			comments.stop();
 			window.removeEventListener("scroll", placeSoon);
 			document.removeEventListener("pointerdown", pointerdown, true);
 			document.removeEventListener("pointerup", pointerup, true);
 			add.remove();
-			toggle.remove();
 			style.remove();
 		},
 	};

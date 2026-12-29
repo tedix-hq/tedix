@@ -68,6 +68,11 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 			else ctx.stepZoom(event.key === "=" || event.key === "+" ? 1 : -1);
 			return;
 		}
+		if (command && event.altKey && event.code === "KeyM") {
+			event.preventDefault();
+			ctx.comment();
+			return;
+		}
 		if (command && !event.altKey && event.key === "/") {
 			event.preventDefault();
 			ctx.showShortcuts(true);

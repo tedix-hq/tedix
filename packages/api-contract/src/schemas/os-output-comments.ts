@@ -13,12 +13,39 @@ export const TextPassageSchema = z.strictObject({
 });
 export type TextPassage = z.infer<typeof TextPassageSchema>;
 
-/**
- * What in a file a comment is about. Documents use text; a cell of a sheet or
- * an element of a slide can become further kinds without a new store.
- */
+/** What each cell of a row said, by column, to know the row again. */
+const RowSignatureSchema = z.record(z.string(), z.string());
+
+/** Cells a comment is about: where they are, and what they last said. */
+export const CellPlaceSchema = z.strictObject({
+	sheetId: z.string(),
+	sheetName: z.string(),
+	range: z.string().describe("Such as B4 or B4:C6."),
+	text: z.string(),
+	firstRow: z.number().int().nonnegative(),
+	lastRow: z.number().int().nonnegative(),
+	firstColumnId: z.string(),
+	lastColumnId: z.string(),
+	first: RowSignatureSchema,
+	last: RowSignatureSchema,
+});
+export type CellPlace = z.infer<typeof CellPlaceSchema>;
+
+/** A slide a comment is about, or one element on it. */
+export const SlidePlaceSchema = z.strictObject({
+	slideId: z.string(),
+	elementId: z.string().optional(),
+	number: z.number().int().positive(),
+	/** What the slide or the element last said. */
+	text: z.string(),
+});
+export type SlidePlace = z.infer<typeof SlidePlaceSchema>;
+
+/** What in a file a comment is about. */
 export const OsOutputCommentAnchorSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("text"), passage: TextPassageSchema }),
+	z.strictObject({ kind: z.literal("cells"), cells: CellPlaceSchema }),
+	z.strictObject({ kind: z.literal("slide"), slide: SlidePlaceSchema }),
 ]);
 export type OsOutputCommentAnchor = z.infer<typeof OsOutputCommentAnchorSchema>;
 
@@ -38,9 +65,18 @@ export type OsOutputComment = z.infer<typeof OsOutputCommentSchema>;
 
 export const OsOutputCommentThreadSchema = z.object({
 	id: z.string().describe("Pass this to answer, resolve or reopen."),
-	anchor: OsOutputCommentAnchorSchema,
-	/** False once the passage was deleted; the anchor keeps its last text. */
+	anchor: z.discriminatedUnion("kind", [
+		z.object({ kind: z.literal("text"), passage: TextPassageSchema }),
+		z.object({
+			kind: z.literal("cells"),
+			cells: CellPlaceSchema.omit({ first: true, last: true }),
+		}),
+		z.object({ kind: z.literal("slide"), slide: SlidePlaceSchema }),
+	]),
+	/** False once what it is about was deleted; the anchor keeps its last text. */
 	present: z.boolean(),
+	/** The saved revision the anchor was last matched with. */
+	revision: z.number().int().nonnegative(),
 	resolvedAt: z.string().nullable(),
 	resolvedByType: WorkItemCommentAuthorTypeSchema.nullable(),
 	resolvedById: z.string().nullable(),
@@ -80,6 +116,33 @@ export const AddOsOutputCommentInputSchema = z
 			.describe(
 				"Start a new thread on this text. Copy it exactly from the document; use enough words that it occurs once.",
 			),
+		cells: z
+			.strictObject({
+				sheet: z.string().min(1).max(120).describe("The sheet's name or id."),
+				range: z.string().min(2).max(24).describe("Such as B4 or B4:C6."),
+				revision: z
+					.number()
+					.int()
+					.positive()
+					.optional()
+					.describe(
+						"The saved revision the range was read from; the comment follows later changes. Omit for the latest.",
+					),
+			})
+			.optional()
+			.describe("Start a new thread on cells of a spreadsheet."),
+		slide: z
+			.strictObject({
+				slideId: z.string().min(1).max(80),
+				elementId: z
+					.string()
+					.min(1)
+					.max(80)
+					.optional()
+					.describe("One element of the slide; omit for the whole slide."),
+			})
+			.optional()
+			.describe("Start a new thread on a slide of a presentation."),
 		body,
 		pickedMentions: z
 			.array(WorkItemCommentMentionSchema)
@@ -90,8 +153,9 @@ export const AddOsOutputCommentInputSchema = z
 			),
 	})
 	.refine(
-		(input) => (input.threadId === undefined) !== (input.passage === undefined),
-		"Pass threadId to answer, or passage to start a new thread",
+		({ threadId, passage, cells, slide }) =>
+			[threadId, passage, cells, slide].filter(Boolean).length === 1,
+		"Pass threadId to answer, or one of passage, cells and slide to start a new thread",
 	);
 export const ResolveOsOutputCommentInputSchema = z.strictObject({
 	outputId,

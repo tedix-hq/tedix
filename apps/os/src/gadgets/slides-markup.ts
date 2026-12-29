@@ -123,6 +123,10 @@ export function slidesShellHtml(mac: boolean) {
 		],
 		["Delete the selected element", "Delete"],
 		["Undo, redo", `${keys("Z")} ${keys("Z", true)}`],
+		[
+			"Comment on the selected element or the slide",
+			mac ? "⌥⌘M" : "Ctrl+Alt+M",
+		],
 		["Hide or show the slide list", keys("\\")],
 		["Show these shortcuts", keys("/")],
 		["Deselect, close", "Esc"],

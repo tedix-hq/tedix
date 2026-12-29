@@ -75,6 +75,21 @@ function nodeLabel(node: OsRichTextNode): string {
 	return (block && blockLine(block)) || `[${node.type}]`;
 }
 
+/**
+ * The block without what nobody sees: a detail that is not set, which some
+ * versions leave out and others store as null, and the id a copied link gives
+ * a heading.
+ */
+function visibleKey(node: OsRichTextNode): string {
+	return canonicalJsonText(
+		JSON.parse(
+			JSON.stringify(node, (name, value) =>
+				value === null || name === "headingId" ? undefined : value,
+			),
+		),
+	);
+}
+
 /** Split out a clear paragraph edit next to inserted or removed blocks. */
 function paragraphMatch(
 	paragraph: OsRichTextNode,
@@ -107,10 +122,7 @@ function documentChanges(
 ): VersionChanges {
 	const now = current.richText.content;
 	const then = earlier.richText.content;
-	const ranges = diffTokens(
-		now.map(canonicalJsonText),
-		then.map(canonicalJsonText),
-	);
+	const ranges = diffTokens(now.map(visibleKey), then.map(visibleKey));
 	if (!ranges)
 		return {
 			kind: "summary",

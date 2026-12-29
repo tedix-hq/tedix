@@ -605,9 +605,9 @@ export const outputsContract = oc.router({
 			},
 			method: "POST",
 			path: "/outputs/{outputId}/comments",
-			summary: "Comment on a passage of a file, or answer a comment",
+			summary: "Comment on a part of a file, or answer a comment",
 			description:
-				"Start a comment on a passage of a document, or answer one with its threadId. The text of the document does not change, and comments are not part of exports or public links.",
+				"Start a comment on a passage of a document, on cells of a spreadsheet or on a slide, or answer one with its threadId. The file does not change, and comments are not part of exports or public links.",
 		})
 		.input(AddOsOutputCommentInputSchema)
 		.output(

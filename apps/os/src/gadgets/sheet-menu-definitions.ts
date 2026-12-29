@@ -23,6 +23,7 @@ const SHORTCUTS: [string, string][] = [
 	["Ctrl/⌘ Shift L", "Lock a reference: A1 → $A$1 → A$1 → $A1"],
 	["Double-click a column edge", "Fit the column to its contents"],
 	["Delete", "Clear the selected cells"],
+	["Ctrl/⌘ Alt/⌥ M", "Comment on the selected cells"],
 	["Ctrl/⌘ S", "Save now (changes also save on their own)"],
 	["Right-click", "More actions for cells, headings and tabs"],
 ];
@@ -80,6 +81,17 @@ export function createSheetMenuDefinitions(
 		run: clear,
 		disabled: !ctx.editable(),
 	});
+	const commentItems = (): MenuItem[] => {
+		const show = ctx.comments.here();
+		return [
+			...(show
+				? [{ label: "Show comment", action: "show-comment", run: show }]
+				: []),
+			...(ctx.comments.available
+				? [{ label: "Comment", action: "comment", run: ctx.comments.start }]
+				: []),
+		];
+	};
 	const rowItems = (): MenuItem[] => [
 		act("Insert rows above", "insert-row"),
 		act("Delete selected rows", "delete-row", { danger: true }),
@@ -201,6 +213,7 @@ export function createSheetMenuDefinitions(
 	];
 	const cell = (): MenuItem[] => [
 		...clipboardItems(),
+		...commentItems(),
 		"-",
 		...rowItems(),
 		...columnItems(),
@@ -209,6 +222,7 @@ export function createSheetMenuDefinitions(
 	];
 	const row = (): MenuItem[] => [
 		...clipboardItems(),
+		...commentItems(),
 		"-",
 		...rowItems(),
 		act("Row height", "row-height"),
@@ -218,6 +232,7 @@ export function createSheetMenuDefinitions(
 	];
 	const column = (): MenuItem[] => [
 		...clipboardItems(),
+		...commentItems(),
 		"-",
 		...columnItems(),
 		act("Rename column", "rename-column"),

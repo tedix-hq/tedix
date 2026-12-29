@@ -202,6 +202,9 @@ export interface SlidesContext {
 	setZoom(scale: number | undefined, anchor?: { x: number; y: number }): void;
 	stepZoom(by: 1 | -1): void;
 	stepFontSize(by: 1 | -1): void;
+	canComment(): boolean;
+	/** Comment on the selected element, or on the slide. */
+	comment(): void;
 	resetRail(): void;
 	resetInspector(): void;
 }

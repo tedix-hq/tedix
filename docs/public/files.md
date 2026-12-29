@@ -88,29 +88,40 @@ To rename a file, open its **More actions** menu and choose **Rename**.
 Titles can be up to 120 characters. A new title shows to every member who
 can see the file.
 
-## Comment on a document
+## Comment on a file
 
-Select some text in a document, then choose **Comment**. You can also press
-⌘⌥M on a Mac, or Ctrl+Alt+M. Write your comment and type **@** to name a
-teammate or a tedi. A person you name finds the comment in their
-[Inbox](./notifications.md). They must be able to open the workspace; if they
-cannot, Tedix tells you so.
+Choose what the comment is about:
 
-The text you commented on is marked. Select it, or select **Comments** in the
-toolbar, to read the comments beside the document. On a phone they open over
-the lower part of the page. You can answer a comment, and everyone who wrote in
-it hears about your answer. When it is settled, choose **Resolve**. Find it
-again under **Resolved**, where you can **Reopen** it. You can delete your own
-comments, but the first comment only while nobody else has answered it.
+- **Document:** select some text, then choose **Comment**.
+- **Sheet:** select a cell or several cells, right-click and choose
+  **Comment**. On a phone, open **Comments** in the toolbar and choose **+**.
+- **Presentation:** open a slide, or select something on it while you edit.
+  Then open **Comments** in the toolbar and choose **+**.
 
-A comment stays with its text while people type, when you move the section and
-after you restore an earlier version. If the text is deleted, the comment stays
-in the list and shows the text as it was.
+You can also press ⌘⌥M on a Mac, or Ctrl+Alt+M. Write your comment and type
+**@** to name a teammate or a tedi. A person you name finds the comment in
+their [Inbox](./notifications.md). They must be able to open the workspace; if
+they cannot, Tedix tells you so.
 
-Everyone who can open the document in its workspace sees its comments. People
+Commented text is marked, a commented cell has a corner, and a slide has a
+pin. Select **Comments** in the toolbar to read the comments beside the file.
+On a phone they open below it. You can answer a comment, and everyone who
+wrote in it hears about your answer. When it is settled, choose **Resolve**.
+Find it again under **Resolved**, where you can **Reopen** it. You can delete
+your own comments, but the first comment only while nobody else has answered
+it.
+
+A comment stays with what it is about while people type, when you move a
+section or a slide, when you insert, delete or sort rows, and after you
+restore an earlier version. If the text, cells or slide are deleted, the
+comment stays in the list and shows what they last said. It shows the same
+when Tedix cannot tell for certain where the cells went, such as after one of
+several equal rows is deleted.
+
+Everyone who can open the file in its workspace sees its comments. People
 with an organization role that can only read cannot write or resolve them.
-Comments are not part of the document: they never appear in share links,
-exports or print. Sheets and presentations do not have comments yet.
+Comments are not part of the file: they never appear in share links, exports
+or print.
 
 ## Versions
 

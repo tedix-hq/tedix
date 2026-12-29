@@ -12,7 +12,7 @@ import type { SheetState } from "./sheet-state";
 export function createSheetGridCells(
 	state: Pick<
 		SheetState,
-		"draft" | "slots" | "lit" | "findHits" | "findCurrent"
+		"draft" | "slots" | "lit" | "findHits" | "findCurrent" | "commented"
 	>,
 ) {
 	function makeRow(row: number, gaps: readonly number[], rowSlots: number) {
@@ -59,6 +59,9 @@ export function createSheetGridCells(
 			tr.style.setProperty("--h", height - 1 + "px");
 		}
 		const here = state.lit.get(s.id);
+		const comments = state.commented.filter(
+			({ rowStart, rowEnd }) => row >= rowStart && row <= rowEnd,
+		);
 		const index = tr.firstElementChild as HTMLElement;
 		index.style.top = top < 0 ? "" : top + "px";
 		index.style.zIndex = top < 0 ? "" : "5";
@@ -103,6 +106,20 @@ export function createSheetGridCells(
 				"find-current",
 				state.findCurrent === row + ":" + col,
 			);
+			const about = comments.filter(
+				({ columnStart, columnEnd }) => col >= columnStart && col <= columnEnd,
+			);
+			// The corner is on the first row of the cells a comment is about.
+			const corner = about.some(
+				({ rowStart, columnEnd }) => row === rowStart && col === columnEnd,
+			);
+			td.classList.toggle("commented", corner);
+			td.classList.toggle(
+				"comment-on",
+				about.some(({ on }) => on),
+			);
+			if (corner) td.setAttribute("aria-description", "Has a comment");
+			else td.removeAttribute("aria-description");
 			if (here || td.classList.contains("landed"))
 				td.classList.toggle("landed", !!here?.has(row + ":" + col));
 			// The filter header carries a button per column for its filter menu.

@@ -1,5 +1,6 @@
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
-import { REFERENCE, sheetName } from "./workbook-references";
+import { CELL_REFERENCE } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { sheetName } from "./workbook-references";
 
 export function renameSheet(
 	workbook: OsWorkbook,
@@ -30,13 +31,15 @@ export function renameSheet(
 						? {
 								...cell,
 								input: cell.input.startsWith("=")
-									? cell.input.replace(REFERENCE, (whole, literal, qualifier) =>
-											!literal &&
-											qualifier &&
-											sheetName(qualifier).toLowerCase() ===
-												previous.name.toLowerCase()
-												? prefix + whole.slice(qualifier.length)
-												: whole,
+									? cell.input.replace(
+											CELL_REFERENCE,
+											(whole, literal, qualifier) =>
+												!literal &&
+												qualifier &&
+												sheetName(qualifier).toLowerCase() ===
+													previous.name.toLowerCase()
+													? prefix + whole.slice(qualifier.length)
+													: whole,
 										)
 									: cell.input,
 							}
@@ -109,7 +112,7 @@ export function deleteSheet(workbook: OsWorkbook, sheetId: string): OsWorkbook {
 							? {
 									...cell,
 									input: cell.input.replace(
-										REFERENCE,
+										CELL_REFERENCE,
 										(whole, literal, prefix) =>
 											!literal &&
 											prefix &&

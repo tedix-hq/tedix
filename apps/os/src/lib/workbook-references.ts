@@ -7,6 +7,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
+	CELL_REFERENCE,
 	parseWorkbookRange,
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
@@ -45,9 +46,6 @@ export function sheetName(prefix: string): string {
 	return name.startsWith("'") ? name.slice(1, -1).replaceAll("''", "'") : name;
 }
 
-// Match whole references, leaving formula strings and identifiers such as LOG10 alone.
-export const REFERENCE =
-	/("(?:[^"]|"")*")|(?<![\w.])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?[1-9]\d*)(?::(\$?[A-Za-z]{1,3}\$?[1-9]\d*))?(?![\w.(])/g;
 export function rewriteFormula(
 	input: string,
 	owner: OsWorkbookSheet,
@@ -74,7 +72,7 @@ export function rewriteFormula(
 		return `${ref.absoluteColumn}${columnLabel(column)}${ref.absoluteRow}${row + 1}`;
 	};
 	return input.replace(
-		REFERENCE,
+		CELL_REFERENCE,
 		(
 			whole,
 			literal: string | undefined,
@@ -187,7 +185,7 @@ export function offsetFormula(
 		return `${absoluteColumn}${columnLabel(nextColumn)}${absoluteRow}${nextRow + 1}`;
 	};
 	return input.replace(
-		REFERENCE,
+		CELL_REFERENCE,
 		(
 			whole,
 			literal: string | undefined,

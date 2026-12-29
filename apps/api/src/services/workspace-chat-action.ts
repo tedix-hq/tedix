@@ -1,3 +1,7 @@
+import {
+	commentPlaceLabel,
+	commentQuote,
+} from "@tedix/api-contract/utils/comment-place";
 import { type AnyProcedure, call, ORPCError } from "@orpc/server";
 import {
 	type WorkspaceChatActionName,
@@ -325,7 +329,8 @@ async function outputCommentAction(
 		canComment,
 		threads: threads.map((thread) => ({
 			threadId: thread.id,
-			passage: thread.anchor.passage.text,
+			place: commentPlaceLabel(thread.anchor) ?? null,
+			text: commentQuote(thread.anchor),
 			present: thread.present,
 			resolvedAt: thread.resolvedAt,
 			comments: thread.comments.map((row) => ({

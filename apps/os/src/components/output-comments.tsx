@@ -1,11 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "@phosphor-icons/react";
+import { Plus, X } from "@phosphor-icons/react";
 import {
+	AddOsOutputCommentInputSchema,
 	TextPassageSchema,
 	type OsOutputComment,
 	type OsOutputCommentThread,
-	type TextPassage,
 } from "@tedix/api-contract/schemas/os-output-comments";
+import {
+	commentPlaceLabel,
+	commentQuote,
+} from "@tedix/api-contract/utils/comment-place";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import {
@@ -17,7 +21,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { WorkActorAvatar } from "@/components/work-actor-avatar";
-import type { DocCommentsState } from "@/gadgets/doc-comments";
+import type { EditorCommentsState } from "@/gadgets/editor-comments";
 import { osApi } from "@/lib/api";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import { errorMessage } from "@/lib/orpc-error";
@@ -29,18 +33,47 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { workActorReference } from "@/lib/work-actor";
 
+const newCommentAbout = AddOsOutputCommentInputSchema.shape;
 /** What the file's editor may ask for; it never sees or writes a comment. */
 const editorCall = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("ready") }),
 	z.strictObject({ action: z.literal("toggle") }),
 	z.strictObject({ action: z.literal("focus"), threadId: z.uuid() }),
-	z.strictObject({ action: z.literal("new"), passage: TextPassageSchema }),
+	z.strictObject({
+		action: z.literal("new"),
+		passage: TextPassageSchema.optional(),
+		cells: newCommentAbout.cells,
+		slide: newCommentAbout.slide,
+		label: z.string().max(200).optional(),
+		text: z.string().max(500).optional(),
+	}),
+	z.strictObject({ action: z.literal("stale") }),
 	z.strictObject({
 		action: z.literal("placed"),
-		order: z.array(z.uuid()).max(500),
+		places: z
+			.array(
+				z.strictObject({
+					id: z.uuid(),
+					label: z.string().max(200).optional(),
+					text: z.string().max(500).optional(),
+				}),
+			)
+			.max(500),
 	}),
 ]);
 
+/** Where a comment is in the file as the editor has it, and what it says. */
+type CommentPlace = Extract<
+	z.infer<typeof editorCall>,
+	{ action: "placed" }
+>["places"][number];
+/** What the comment being written is about, and how that reads. */
+type Writing = Omit<
+	Extract<z.infer<typeof editorCall>, { action: "new" }>,
+	"action"
+>;
+
+type CommentedKind = "document" | "sheet" | "presentation";
 const NO_THREADS: OsOutputCommentThread[] = [];
 
 /**
@@ -50,11 +83,13 @@ const NO_THREADS: OsOutputCommentThread[] = [];
 export function useOutputComments({
 	workspaceId,
 	outputId,
+	kind,
 	linkedCommentId,
 }: {
 	workspaceId: string;
 	/** Undefined while this view shows no file that can have comments. */
 	outputId: string | undefined;
+	kind: CommentedKind;
 	/** A comment the page was opened for, such as from a notice. */
 	linkedCommentId?: string;
 }) {
@@ -63,8 +98,13 @@ export function useOutputComments({
 	const [ready, setReady] = useState(0);
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState<string | null>(null);
-	const [writing, setWriting] = useState<TextPassage | null>(null);
-	const [order, setOrder] = useState<string[] | null>(null);
+	const [writing, setWriting] = useState<Writing | null>(null);
+	const [places, setPlaces] = useState<{ id: string; label?: string }[] | null>(
+		null,
+	);
+	// What a deleted passage, cell or slide last said, before the file was saved.
+	const [lastPlaces, setLastPlaces] = useState(new Map<string, CommentPlace>());
+	const [start, setStart] = useState(0);
 	const [reveal, setReveal] = useState(0);
 	const [resolved, setResolved] = useState(false);
 	useEffect(() => {
@@ -72,7 +112,8 @@ export function useOutputComments({
 		setOpen(false);
 		setActive(null);
 		setWriting(null);
-		setOrder(null);
+		setPlaces(null);
+		setLastPlaces(new Map());
 	}, [outputId]);
 	const options = osQuery.osWorkspaces.outputs.listComments.queryOptions({
 		input: { outputId: outputId ?? "" },
@@ -133,20 +174,28 @@ export function useOutputComments({
 		if (seen) markRead({ commentId: seen });
 	}, [seen, markRead]);
 
-	const message = useMemo<DocCommentsState | undefined>(
+	const message = useMemo<EditorCommentsState | undefined>(
 		() =>
 			ready && list.data
 				? {
 						canComment,
-						threads: threads.map(({ id, anchor, resolvedAt }) => ({
-							id,
-							passage: anchor.passage,
-							resolved: resolvedAt !== null,
-						})),
+						threads: threads.map(
+							({ id, anchor, present, revision, resolvedAt }) => {
+								const { kind: _kind, ...about } = anchor;
+								return {
+									id,
+									present,
+									revision,
+									resolved: resolvedAt !== null,
+									...about,
+								};
+							},
+						),
 						active: open && listed ? active : null,
 						reveal,
 						writing: open && writing !== null,
 						open,
+						start,
 					}
 				: undefined,
 		[
@@ -159,31 +208,42 @@ export function useOutputComments({
 			reveal,
 			writing,
 			open,
+			start,
 		],
 	);
 
+	const refresh = () => client.invalidateQueries({ queryKey });
 	const onCall = (args: unknown): AppRuntimeHostResult => {
 		const parsed = editorCall.safeParse(args);
 		if (!outputId) return { ok: false, error: "not_permitted" };
 		if (!parsed.success) return { ok: false, error: "bad_arguments" };
 		const call = parsed.data;
 		if (call.action === "ready") setReady((count) => count + 1);
-		else if (call.action === "placed") setOrder(call.order);
+		else if (call.action === "placed") {
+			setPlaces(call.places);
+			setLastPlaces(
+				(last) =>
+					new Map([
+						...last,
+						...call.places.map((place) => [place.id, place] as const),
+					]),
+			);
+		} else if (call.action === "stale") void refresh();
 		else if (call.action === "focus") focus(call.threadId);
 		else if (call.action === "toggle") {
 			setOpen(!open);
 			setWriting(null);
 		} else {
+			const { action: _action, ...about } = call;
 			if (!canComment) return { ok: false, error: "not_permitted" };
 			setActive(null);
-			setWriting(call.passage);
+			setWriting(about);
 			setOpen(true);
 			setReveal((count) => count + 1);
 		}
 		return { ok: true, value: null };
 	};
 
-	const refresh = () => client.invalidateQueries({ queryKey });
 	return {
 		/** Passed to the editor whenever it changes. */
 		message,
@@ -194,7 +254,9 @@ export function useOutputComments({
 						outputId,
 						threads,
 						canComment,
-						order,
+						kind,
+						places,
+						lastPlaces,
 						active,
 						writing,
 						resolved,
@@ -205,6 +267,7 @@ export function useOutputComments({
 							setOpen(false);
 							setWriting(null);
 						},
+						begin: () => setStart((count) => count + 1),
 						cancelWriting: () => setWriting(null),
 						posted: async (threadId: string) => {
 							await refresh();
@@ -219,25 +282,26 @@ export function useOutputComments({
 
 type PanelProps = NonNullable<ReturnType<typeof useOutputComments>["panel"]>;
 
-/** Beside the file on a wide screen; over its lower part on a phone. */
+/** Beside the file on a wide screen, below it on a phone. */
 export function OutputCommentsPanel(props: PanelProps) {
-	const { threads, order, resolved, writing } = props;
+	const { threads, kind, places, resolved, writing } = props;
 	const people = useChatMentionPeople(true);
-	const place = new Map(order?.map((id, index) => [id, index]));
+	const place = new Map(
+		places?.map((row, index) => [row.id, { ...row, index }]),
+	);
 	const present = (thread: OsOutputCommentThread) =>
-		order ? place.has(thread.id) : thread.present;
+		places ? place.has(thread.id) : thread.present;
 	const shown = threads
 		.filter(({ resolvedAt }) => (resolvedAt !== null) === resolved)
 		.sort(
 			(a, b) =>
 				Number(present(b)) - Number(present(a)) ||
-				(place.get(a.id) ?? 0) - (place.get(b.id) ?? 0) ||
-				a.anchor.passage.start - b.anchor.passage.start,
+				(place.get(a.id)?.index ?? 0) - (place.get(b.id)?.index ?? 0),
 		);
 	const resolvedCount = threads.filter((row) => row.resolvedAt).length;
 	const add = async (
 		{ text, pickedMentions }: PostedComment,
-		about: { threadId: string } | { passage: TextPassage },
+		about: { threadId: string } | Pick<Writing, "passage" | "cells" | "slide">,
 	) => {
 		const { threadId, cannotOpen } =
 			await osApi.osWorkspaces.outputs.addComment({
@@ -259,7 +323,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 	return (
 		<aside
 			aria-label="Comments"
-			className="absolute inset-x-0 bottom-0 z-10 flex max-h-[62%] min-h-48 flex-col rounded-t-xl border-kumo-line border-t bg-kumo-base shadow-lg @min-[860px]:static @min-[860px]:max-h-none @min-[860px]:w-80 @min-[860px]:shrink-0 @min-[860px]:rounded-none @min-[860px]:border-t-0 @min-[860px]:border-l @min-[860px]:shadow-none"
+			className="flex max-h-[55%] min-h-48 shrink-0 flex-col border-kumo-line border-t bg-kumo-base @min-[860px]:max-h-none @min-[860px]:w-80 @min-[860px]:border-t-0 @min-[860px]:border-l"
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) props.close();
 			}}
@@ -269,6 +333,17 @@ export function OutputCommentsPanel(props: PanelProps) {
 					Comments
 				</Text>
 				<div className="flex items-center gap-2">
+					{props.canComment && kind !== "document" ? (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={`Comment on the ${COMMENTED[kind].chosen}`}
+							title={`Comment on the ${COMMENTED[kind].chosen}`}
+							onClick={props.begin}
+						>
+							<Plus aria-hidden size={16} />
+						</Button>
+					) : null}
 					{resolvedCount || resolved ? (
 						<SegmentedControl
 							ariaLabel="Which comments"
@@ -294,9 +369,10 @@ export function OutputCommentsPanel(props: PanelProps) {
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
 				{writing ? (
 					<div className="grid gap-2 border-kumo-hairline border-b p-3">
-						<Quote text={writing.text} />
+						<Place label={writing.label} />
+						<Quote text={writing.passage?.text ?? writing.text ?? ""} />
 						<CommentComposer
-							key={`${writing.start}:${writing.text}`}
+							key={JSON.stringify(writing)}
 							draftKey={`tedix.file-comment.draft.${props.outputId}`}
 							label="Your comment"
 							placeholder="Comment, or type @ to name someone"
@@ -304,7 +380,10 @@ export function OutputCommentsPanel(props: PanelProps) {
 							autoFocus
 							refocus={false}
 							onCancel={props.cancelWriting}
-							post={(comment) => add(comment, { passage: writing })}
+							post={(comment) => {
+								const { label: _label, text: _text, ...about } = writing;
+								return add(comment, about);
+							}}
 						/>
 					</div>
 				) : null}
@@ -314,6 +393,14 @@ export function OutputCommentsPanel(props: PanelProps) {
 							<Thread
 								key={thread.id}
 								thread={thread}
+								label={
+									place.get(thread.id)?.label ??
+									commentPlaceLabel(thread.anchor)
+								}
+								text={
+									props.lastPlaces.get(thread.id)?.text ??
+									commentQuote(thread.anchor)
+								}
 								present={present(thread)}
 								active={thread.id === props.active}
 								panel={props}
@@ -326,7 +413,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 						{resolved
 							? "No resolved comments."
 							: props.canComment
-								? "No open comments. Select text in the document, then choose Comment."
+								? `No open comments. ${COMMENTED[kind].how}`
 								: "No open comments."}
 					</Text>
 				)}
@@ -335,7 +422,37 @@ export function OutputCommentsPanel(props: PanelProps) {
 	);
 }
 
+const COMMENTED: Record<
+	CommentedKind,
+	{ chosen: string; how: string; gone: string }
+> = {
+	document: {
+		chosen: "selected text",
+		how: "Select text in the document, then choose Comment.",
+		gone: "This text was deleted from the document",
+	},
+	sheet: {
+		chosen: "selected cells",
+		how: "Select cells, then choose + here or Comment in the right-click menu.",
+		gone: "No longer in the sheet",
+	},
+	presentation: {
+		chosen: "selected element or this slide",
+		how: "Open a slide or select something on it, then choose +.",
+		gone: "No longer in the presentation",
+	},
+};
+
+function Place({ label }: { label: string | undefined }) {
+	return label ? (
+		<Text as="span" role="caption" tone="secondary">
+			{sanitizeUntrustedText(label)}
+		</Text>
+	) : null;
+}
+
 function Quote({ text, all = false }: { text: string; all?: boolean }) {
+	if (!text.trim()) return null;
 	return (
 		<span
 			className={cn(
@@ -350,12 +467,16 @@ function Quote({ text, all = false }: { text: string; all?: boolean }) {
 
 function Thread({
 	thread,
+	label,
+	text,
 	present,
 	active,
 	panel,
 	reply,
 }: {
 	thread: OsOutputCommentThread;
+	label: string | undefined;
+	text: string;
 	present: boolean;
 	active: boolean;
 	panel: PanelProps;
@@ -397,10 +518,11 @@ function Thread({
 			>
 				{present ? null : (
 					<Text as="span" role="caption" tone="secondary">
-						This text was deleted from the document
+						{COMMENTED[panel.kind].gone}
 					</Text>
 				)}
-				<Quote text={thread.anchor.passage.text} all={active && !present} />
+				<Place label={label} />
+				<Quote text={text} all={active && !present} />
 			</Button>
 			{thread.comments.map((comment, index) => (
 				<Comment

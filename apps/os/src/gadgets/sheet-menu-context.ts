@@ -48,6 +48,11 @@ export interface MenusContext {
 	commitCell: () => void;
 	clear: () => void;
 	openReplace: () => void;
+	comments: {
+		readonly available: boolean;
+		start: () => void;
+		here: () => (() => void) | undefined | "";
+	};
 	toggleFilter: () => void;
 	download: (
 		kind: "csv" | "xlsx" | "pdf",

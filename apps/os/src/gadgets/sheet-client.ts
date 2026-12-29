@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { columnLabel, filteredRows } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
 import {
@@ -11,6 +12,7 @@ import { createSheetFilters } from "./sheet-filters";
 import { createSheetMenus } from "./sheet-menus";
 import { createSheetFind } from "./sheet-find";
 import { createSheetCharts } from "./sheet-charts";
+import { createSheetComments, SHEET_COMMENTS_CSS } from "./sheet-comments";
 import { createSheetCommands } from "./sheet-commands";
 import { bindSheetGridEvents } from "./sheet-grid-events";
 import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
@@ -110,11 +112,13 @@ const css = [
 	`.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--hover);outline:none}.menu button:disabled{opacity:.4;cursor:default}.menu button.danger{color:var(--danger)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}`,
 	`.menu.keys{padding:10px 12px;font-size:12px;line-height:1.5}.keys h2{margin:0 0 6px;font-size:12px;font-weight:600}.keys dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}.keys dt{color:var(--muted-fg);white-space:nowrap}.keys dd{margin:0}`,
 	`@media(max-width:600px),(pointer:coarse){
-		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 4px;height:auto;padding-block:2px}
+		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 4px;height:auto;padding-block:2px}
 		.toolbar{flex-wrap:wrap;overflow:visible}
 		.bar-end{display:contents}
-		#download{grid-row:1;grid-column:2}
+		.sheet-comments-button{grid-row:1;grid-column:2}
+		#download{grid-row:1;grid-column:3}
 		.bar-end .status,.bar-end .editor-save-status{grid-column:1/-1;min-width:0;max-width:100%}
+		.group+.group{margin-left:0;padding-left:0}
 		.toolbar .group:not([data-priority="1"]),.bar [data-secondary]{display:none}
 		.bar button.icon,.strip button.icon,#tab-buttons button{min-width:44px;height:44px}
 		.formula,.strip{height:45px}
@@ -132,7 +136,7 @@ export async function mountSheetClient(
 	bridge: SheetClientBridge,
 ) {
 	const style = document.createElement("style");
-	style.textContent = css + EDITOR_SAVE_STATUS_CSS;
+	style.textContent = css + SHEET_COMMENTS_CSS + EDITOR_SAVE_STATUS_CSS;
 	document.head.append(style);
 	root.classList.add("sheet-app");
 	const formatButtons =
@@ -371,6 +375,7 @@ export async function mountSheetClient(
 		queueMicrotask(() => {
 			printQueued = false;
 			if (state.destroyed) return;
+			comments.update();
 			const workbook = state.available ? state.draft?.workbook : undefined;
 			const active = workbook ? sheet() : undefined;
 			void bridge
@@ -411,6 +416,24 @@ export async function mountSheetClient(
 		syncPrint();
 		refreshReplace();
 	}
+	const comments = createSheetComments({
+		state,
+		bridge,
+		table,
+		sheet,
+		bounds,
+		note: (value, error) => note(value, error),
+		choose,
+		reveal,
+		switchTab: (id) => switchTab(id),
+		commit: () => {
+			commitCell();
+			commitFormula();
+		},
+		save: () => save(true),
+		repaint: paintWindow,
+		reason: errorMessage,
+	});
 	// Read callbacks between modules when invoked, after all five are initialized.
 	const context = {
 		state,
@@ -455,6 +478,7 @@ export async function mountSheetClient(
 			return workbook;
 		},
 		bridge,
+		comments,
 		q,
 		table,
 		toolbar,
@@ -550,6 +574,7 @@ export async function mountSheetClient(
 		alignToggles,
 		q,
 		bridge,
+		comments,
 		sheet,
 		bounds,
 		dimensions,
@@ -638,5 +663,13 @@ export async function mountSheetClient(
 	observer?.observe(grid);
 	observer?.observe(toolbar);
 	await connect();
-	return { dispose: () => dispose(observer, mouseup), save: () => save(true) };
+	// Someone invited to edit through a link sees no comments.
+	if (!state.visitor) comments.ready();
+	return {
+		dispose: () => {
+			comments.stop();
+			return dispose(observer, mouseup);
+		},
+		save: () => save(true),
+	};
 }

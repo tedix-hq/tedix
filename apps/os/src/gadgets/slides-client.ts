@@ -11,6 +11,7 @@ import {
 	type SlidesClientBridge,
 	type SlidesContext,
 } from "./slides-context";
+import { createSlidesComments } from "./slides-comments";
 import { createSlidesEdit } from "./slides-edit";
 import { createSlidesImages } from "./slides-images";
 import { createSlidesInspector } from "./slides-inspector";
@@ -239,6 +240,8 @@ export async function mountSlidesClient(
 		setZoom: (scale, anchor) => setZoom(scale, anchor),
 		stepZoom: (by) => stepZoom(by),
 		stepFontSize: (by) => stepFontSize(by),
+		canComment: () => comments.available,
+		comment: () => comments.start(),
 		// Calls between modules are resolved when the editor handles an event.
 		message: (text, error, flash) => message(text, error, flash),
 		changed: (typing) => changed(typing),
@@ -304,6 +307,7 @@ export async function mountSlidesClient(
 		shared,
 		charts.refresh,
 	);
+	const comments = createSlidesComments(shared);
 	const measure = createSlidesMeasure(shared);
 	const present = createSlidesPresent(shared);
 	const { step, wake, renderPresentation } = present;
@@ -446,6 +450,7 @@ export async function mountSlidesClient(
 		if (state.words.size) measure.markWords();
 		renderInspector();
 		renderSelbar();
+		comments.update();
 		if (document.activeElement !== notes) notes.value = active()?.notes ?? "";
 		if (!presenter.hidden) renderPresentation();
 		controls();
@@ -454,6 +459,7 @@ export async function mountSlidesClient(
 	const destroy = () => {
 		state.destroyed = true;
 		cancelAnimationFrame(printFrame);
+		comments.stop();
 		zoom.dispose();
 		disconnectRail();
 		disconnectSync();
@@ -469,6 +475,8 @@ export async function mountSlidesClient(
 	try {
 		await load();
 		await bridge.onNavigate?.(openSearchPassage);
+		// Someone invited to edit through a link sees no comments.
+		if (!visitor) comments.ready();
 	} catch (error) {
 		destroy();
 		throw error;

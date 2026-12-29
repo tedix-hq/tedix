@@ -3,10 +3,17 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	OS_OUTPUT_COMMENT_THREADS_MAX,
 	OS_OUTPUT_COMMENTS_PER_THREAD_MAX,
+	type AddOsOutputCommentInputSchema,
+	type OsOutputCommentAnchor,
 	type OsOutputCommentThread,
-	type TextPassage,
 } from "@tedix/api-contract/schemas/os-output-comments";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { cellPlaceAt } from "@tedix/api-contract/utils/cell-place";
+import {
+	commentPlaceLabel,
+	commentQuote,
+	slidePlaceOf,
+} from "@tedix/api-contract/utils/comment-place";
+import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import {
 	passageAt,
 	passageTextOf,
@@ -32,7 +39,11 @@ import {
 } from "../../jobs/tedi-context-wake";
 import { requireSavableText } from "../../lib/savable-text";
 import { readOutputRevisionRow } from "../../services/workspace-output-storage-reads";
-import { announceOutputComments } from "../../services/os-output-comments";
+import {
+	announceOutputComments,
+	followOutputComments,
+	readOutputContent,
+} from "../../services/os-output-comments";
 import {
 	AUTHZ,
 	hasRequiredScope,
@@ -43,9 +54,9 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { requireDerivedRevisionAccess } from "./os-output-access";
-import { requireCurrentOutputRevision } from "./os-output-edits";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
 import { mentionedTedisIn } from "./work-items/comment-helpers";
+import type { z } from "zod";
 import { requireOutput } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
 
@@ -66,7 +77,7 @@ async function requireReadableOutput(context: BaseContext, outputId: string) {
 				})
 			: undefined;
 	if (revision) await requireDerivedRevisionAccess(context, revision);
-	return output;
+	return { output, revision: revision?.revision ?? 0 };
 }
 
 type Author = Pick<OutputCommentRow, "authorType" | "authorId">;
@@ -150,22 +161,50 @@ async function authorNames(
 	]);
 }
 
+function shownAnchor(
+	anchor: OsOutputCommentAnchor,
+): OsOutputCommentThread["anchor"] {
+	if (anchor.kind !== "cells") return anchor;
+	const { first: _first, last: _last, ...cells } = anchor.cells;
+	return { kind: "cells", cells };
+}
+
 export const outputsListComments = readOs.outputs.listComments.handler(
 	async ({ input, context }) => {
-		const output = await requireReadableOutput(context, input.outputId);
+		const { output, revision } = await requireReadableOutput(
+			context,
+			input.outputId,
+		);
+		const db = queryDb(context);
+		const scope = {
+			organizationId: output.organizationId,
+			outputId: output.id,
+		};
 		const canComment =
 			hasRequiredScope(context, "apps:write") &&
 			(context.authType !== "user" ||
 				userHoldsPermission(context, "os:author"));
-		const [rows, me] = await Promise.all([
-			listOutputComments(queryDb(context), {
-				organizationId: output.organizationId,
-				outputId: output.id,
-			}),
+		const [listed, me] = await Promise.all([
+			listOutputComments(db, scope),
 			canComment
 				? author(context, output.organizationId).catch(() => null)
 				: null,
 		]);
+		let rows = listed;
+		// Cells are told apart by comparing the sheet with the one before, so
+		// their places are only right for the revision they were matched with.
+		if (
+			rows.some(
+				({ anchor, anchorRevision }) =>
+					anchor?.kind === "cells" && anchorRevision < revision,
+			)
+		) {
+			const content = await readOutputContent(db, { ...scope, revision });
+			if (content) {
+				await followOutputComments(db, { ...scope, revision }, content);
+				rows = await listOutputComments(db, scope);
+			}
+		}
 		const names = await authorNames(context, output.organizationId, rows);
 		const threads = new Map<string, OsOutputCommentThread>();
 		for (const row of rows) {
@@ -176,8 +215,9 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			)
 				threads.set(row.id, {
 					id: row.id,
-					anchor: row.anchor,
+					anchor: shownAnchor(row.anchor),
 					present: row.present,
+					revision: row.anchorRevision,
 					resolvedAt: row.resolvedAt,
 					resolvedByType: row.resolvedByType,
 					resolvedById: row.resolvedById,
@@ -198,28 +238,81 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 	},
 );
 
-/** The place an agent means by the words it copied from the document. */
-async function passageInDocument(
+const notFound = (message: string) =>
+	createError(ErrorCodes.BAD_REQUEST, message);
+
+/** What a new comment is about, as the file has it now. */
+async function newAnchor(
 	context: BaseContext,
 	output: OsOutputRow,
-	words: string,
-): Promise<TextPassage> {
-	const revision = await requireCurrentOutputRevision(context, output);
-	const content = OsOutputContentSchema.parse(JSON.parse(revision.content));
-	const text =
-		content.kind === "document" ? passageTextOf(content.richText) : "";
-	const from = text.indexOf(words);
-	if (from < 0)
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"This passage is not in the document. Read the document again and copy the words exactly, without Markdown marks, from one place.",
+	latest: number,
+	input: z.infer<typeof AddOsOutputCommentInputSchema>,
+): Promise<{ anchor: OsOutputCommentAnchor; anchorRevision?: number } | null> {
+	const { passage, cells, slide } = input;
+	if (!passage && !cells && !slide) return null;
+	// The editor sends the words with the text around them.
+	if (passage && typeof passage !== "string") {
+		if (output.kind !== "document")
+			throw notFound("This file is not a document. Name cells or a slide.");
+		return { anchor: { kind: "text", passage } };
+	}
+	const at = (revision: number) =>
+		readOutputContent(queryDb(context), {
+			organizationId: output.organizationId,
+			outputId: output.id,
+			revision,
+		});
+	const revision = Math.min(cells?.revision ?? latest, latest);
+	const content = await at(revision);
+	if (passage && content?.kind === "document") {
+		const text = passageTextOf(content.richText);
+		const from = text.indexOf(passage);
+		if (from < 0)
+			throw notFound(
+				"This passage is not in the document. Read the document again and copy the words exactly, without Markdown marks, from one place.",
+			);
+		if (text.indexOf(passage, from + 1) >= 0)
+			throw notFound(
+				"These words occur more than once in the document. Copy more of the text around them.",
+			);
+		return {
+			anchor: {
+				kind: "text",
+				passage: passageAt(text, from, from + passage.length),
+			},
+		};
+	}
+	if (cells && content?.kind === "sheet") {
+		const { sheets } = content.workbook;
+		const sheet =
+			sheets.find(({ id }) => id === cells.sheet) ??
+			sheets.find(({ name }) => name === cells.sheet);
+		const range = parseWorkbookRange(cells.range);
+		if (!sheet || !range || range.columnEnd >= sheet.columns.length)
+			throw notFound(
+				"These cells are not in the spreadsheet. Pass the sheet's name and a range such as B4 or B4:C6.",
+			);
+		const place = cellPlaceAt(
+			sheet,
+			{ from: range.rowStart, to: range.rowEnd },
+			{ from: range.columnStart, to: range.columnEnd },
 		);
-	if (text.indexOf(words, from + 1) >= 0)
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"These words occur more than once in the document. Copy more of the text around them.",
-		);
-	return passageAt(text, from, from + words.length);
+		return {
+			anchor: { kind: "cells", cells: place },
+			anchorRevision: revision,
+		};
+	}
+	if (slide && content?.kind === "presentation") {
+		const place = slidePlaceOf(content.deck, slide);
+		if (!place)
+			throw notFound(
+				"This slide or element is not in the presentation. Read it again and pass its ids.",
+			);
+		return { anchor: { kind: "slide", slide: place } };
+	}
+	throw notFound(
+		"Name a passage for a document, cells for a spreadsheet, or a slide for a presentation.",
+	);
 }
 
 /** Who hears of a comment: people it names, and those already in its thread. */
@@ -308,10 +401,10 @@ function wakeTedi(
 }
 
 function requireCommentable(output: OsOutputRow) {
-	if (output.kind !== "document")
+	if (!["document", "sheet", "presentation"].includes(output.kind))
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"Comments work on documents. Sheets and presentations do not have them yet.",
+			"Comments work on documents, spreadsheets and presentations.",
 		);
 	if (output.status !== "active")
 		throw createError(
@@ -326,7 +419,10 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
 		const db = queryDb(context);
-		const output = await requireReadableOutput(context, input.outputId);
+		const { output, revision } = await requireReadableOutput(
+			context,
+			input.outputId,
+		);
 		requireCommentable(output);
 		const scope = {
 			organizationId: output.organizationId,
@@ -354,10 +450,7 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 				ErrorCodes.BAD_REQUEST,
 				`A file holds at most ${OS_OUTPUT_COMMENT_THREADS_MAX} comments. Delete some first.`,
 			);
-		const passage =
-			typeof input.passage === "string"
-				? await passageInDocument(context, output, input.passage)
-				: input.passage;
+		const about = await newAnchor(context, output, revision, input);
 		// Only people name a tedi, so two tedis cannot keep answering each other.
 		const byPerson = from.authorType === "user" && !from.throughAgent;
 		const [tedis, { notices, cannotOpen }] = await Promise.all([
@@ -388,19 +481,22 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 				threadId,
 				body: input.body,
 				createdAt: new Date().toISOString(),
-				anchor: passage ? { kind: "text", passage } : null,
+				...(about ?? { anchor: null }),
 			},
 			notices,
 		);
 		announceOutputComments(db, output, context.waitUntil);
-		const about = (
-			passage ? { kind: "text" as const, passage } : thread[0]?.anchor
-		)?.passage.text;
+		const anchor = about?.anchor ?? thread[0]?.anchor;
+		const quoted = anchor
+			? [commentPlaceLabel(anchor), commentQuote(anchor)]
+					.filter(Boolean)
+					.join(": ")
+			: "";
 		for (const tedi of tedis)
 			wakeTedi(
 				context,
 				output,
-				{ id, threadId, body: input.body, about: about ?? "" },
+				{ id, threadId, body: input.body, about: quoted },
 				tedi,
 			);
 		return {
@@ -414,7 +510,7 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 export const outputsResolveComment = authorOs.outputs.resolveComment.handler(
 	async ({ input, context }) => {
 		const db = queryDb(context);
-		const output = await requireReadableOutput(context, input.outputId);
+		const { output } = await requireReadableOutput(context, input.outputId);
 		requireCommentable(output);
 		const scope = {
 			organizationId: output.organizationId,
@@ -437,7 +533,7 @@ export const outputsResolveComment = authorOs.outputs.resolveComment.handler(
 export const outputsDeleteComment = authorOs.outputs.deleteComment.handler(
 	async ({ input, context }) => {
 		const db = queryDb(context);
-		const output = await requireReadableOutput(context, input.outputId);
+		const { output } = await requireReadableOutput(context, input.outputId);
 		const scope = {
 			organizationId: output.organizationId,
 			outputId: output.id,

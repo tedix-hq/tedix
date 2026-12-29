@@ -19,6 +19,10 @@ export interface OsWorkbookCellRange {
 	columnEnd: number;
 }
 
+// Match whole references, leaving formula strings and identifiers such as LOG10 alone.
+export const CELL_REFERENCE =
+	/("(?:[^"]|"")*")|(?<![\w.])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?[1-9]\d*)(?::(\$?[A-Za-z]{1,3}\$?[1-9]\d*))?(?![\w.(])/g;
+
 const columnNumber = (label: string) => {
 	let value = 0;
 	for (const character of label.toUpperCase())

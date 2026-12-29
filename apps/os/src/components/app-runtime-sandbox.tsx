@@ -318,17 +318,23 @@ export function AppRuntimeSandbox({
 		commentedFile &&
 		outputReads[boundOutputs.indexOf(commentedFile)]?.data?.currentRevision
 			.content;
+	const commentedKind =
+		commentedContent && commentedContent.kind !== "video"
+			? commentedContent.kind
+			: undefined;
 	const comments = useOutputComments({
 		workspaceId,
 		outputId:
-			portableDoc &&
+			officeEditor &&
 			!draftScopeId &&
 			!sourceDenied &&
 			role !== "viewer" &&
-			commentedContent?.kind === "document" &&
-			!commentedContent.file
+			commentedKind &&
+			commentedContent &&
+			!("file" in commentedContent && commentedContent.file)
 				? commentedFile?.providerResourceId
 				: undefined,
+		kind: commentedKind ?? "document",
 		linkedCommentId: parseCommentPassage(passage),
 	});
 	const editorOpening =
@@ -694,10 +700,12 @@ export function AppRuntimeSandbox({
 				>
 					{frame}
 				</AppRuntimeExportActions>
-			) : portableDoc ? (
-				<div className="@container relative flex min-h-0 min-w-0 flex-1">
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col">{frame}</div>
-					{comments.panel && <OutputCommentsPanel {...comments.panel} />}
+			) : officeEditor ? (
+				<div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[860px]:flex-row">
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col">{frame}</div>
+						{comments.panel && <OutputCommentsPanel {...comments.panel} />}
+					</div>
 				</div>
 			) : (
 				frame

@@ -149,6 +149,7 @@ export function listOutputCommentAnchors(
 			id: outputComments.id,
 			anchor: outputComments.anchor,
 			present: outputComments.present,
+			anchorRevision: outputComments.anchorRevision,
 		})
 		.from(outputComments)
 		.where(
