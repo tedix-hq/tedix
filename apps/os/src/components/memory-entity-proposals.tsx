@@ -132,34 +132,40 @@ function ProposalCard({
 
 /** Pending entity-resolution proposals, for an owner or admin to accept or reject. */
 export function MemoryEntityProposals() {
-	const names = useWorkPrincipalNames(
-		useOsOperationalContext().data?.organization.id,
-	);
-	const proposals = useQuery(
-		osQuery.memoryEntities.listResolutionProposals.queryOptions({
+	const context = useOsOperationalContext().data;
+	const names = useWorkPrincipalNames(context?.organization.id);
+	// Only the people who decide these proposals may read them.
+	const canReview =
+		context?.authority.role === "owner" ||
+		context?.authority.role === "admin" ||
+		context?.authority.permissions?.includes("platform:admin") === true;
+	const proposals = useQuery({
+		...osQuery.memoryEntities.listResolutionProposals.queryOptions({
 			input: { limit: 25 },
 		}),
-	);
+		enabled: canReview,
+	});
+	if (!canReview) return null;
 	if (proposals.isPending)
 		return (
-			<div role="status" aria-label="Loading resolution proposals">
+			<div role="status" aria-label="Loading suggested changes">
 				<ListSkeleton rows={2} />
 			</div>
 		);
 	if (proposals.isError)
 		return (
 			<LoadError
-				title="Resolution proposals are unavailable"
+				title="Suggested changes are unavailable"
 				error={proposals.error}
 				onRetry={() => void proposals.refetch()}
 				retrying={proposals.isFetching}
 			/>
 		);
 	return (
-		<section aria-label="Entity resolution proposals" className="grid gap-3">
-			<SectionTitle>Entity proposals waiting for review</SectionTitle>
+		<section aria-label="Suggested changes to entities" className="grid gap-3">
+			<SectionTitle>Suggested changes to entities</SectionTitle>
 			{proposals.data.proposals.length === 0 ? (
-				<Text tone="secondary">No proposals are waiting for review.</Text>
+				<Text tone="secondary">Nothing is waiting for review.</Text>
 			) : (
 				<ul className="m-0 grid list-none gap-4 p-0">
 					{proposals.data.proposals.map((proposal) => (

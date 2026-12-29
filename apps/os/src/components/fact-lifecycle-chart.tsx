@@ -25,15 +25,15 @@ export function FactLifecycleChart() {
 	const stages =
 		data && data.totalFacts !== 0
 			? [
-					{ label: "Probation", count: data.probationCount },
+					{ label: "New", count: data.probationCount },
 					{
-						label: "Active",
+						label: "In use",
 						count: Math.max(
 							0,
 							data.totalFacts - data.probationCount - data.goldCount,
 						),
 					},
-					{ label: "Gold", count: data.goldCount },
+					{ label: "Proven", count: data.goldCount },
 				]
 			: [];
 	const maxCount = Math.max(1, ...stages.map(({ count }) => count));
@@ -41,7 +41,7 @@ export function FactLifecycleChart() {
 	return (
 		<PageSection aria-labelledby={headingId}>
 			<SectionHeader>
-				<SectionTitle id={headingId}>Fact lifecycle</SectionTitle>
+				<SectionTitle id={headingId}>How proven the facts are</SectionTitle>
 			</SectionHeader>
 			{lifecycle.isPending && (
 				<div

@@ -91,7 +91,7 @@ it("distinguishes a pending and failed roster, then names the tedi scored after 
 			expect.anything(),
 		);
 		expect(host.querySelector("caption")?.textContent).toBe(
-			"Producer quality for Research tedi",
+			"Where Research tedi learned facts in the last 14 days, and how useful they were",
 		);
 	} finally {
 		act(() => root.unmount());

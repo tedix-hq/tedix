@@ -180,12 +180,12 @@ export async function getBrainProducerQuality(
 					100,
 			) / 100;
 		const gaps = [
-			provenance < 0.9 ? "missing provenance envelope" : null,
-			lifecycle < 0.7 ? "low active-fact retention" : null,
-			retrieval < 0.2 ? "facts rarely retrieved" : null,
-			feedback < 0.2 ? "retrieved facts rarely receive feedback" : null,
-			citation < 0.1 ? "facts rarely cited by decisions" : null,
-			archive > 0.3 ? "high archive/invalidated rate" : null,
+			provenance < 0.9 ? "Many facts do not say where they came from" : null,
+			lifecycle < 0.7 ? "Few facts are still kept" : null,
+			retrieval < 0.2 ? "Facts are rarely looked up" : null,
+			feedback < 0.2 ? "Facts that are looked up rarely get feedback" : null,
+			citation < 0.1 ? "Facts are rarely used in decisions" : null,
+			archive > 0.3 ? "Many facts were removed or replaced" : null,
 		].filter((gap): gap is string => Boolean(gap));
 		return {
 			...row,

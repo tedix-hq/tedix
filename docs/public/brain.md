@@ -37,11 +37,11 @@ The top of the page summarizes the whole organization, as of now:
   facts that have not been used recently, and says **Nothing to review** when
   there are none.
 
-Below the summary, the **Fact lifecycle** chart counts facts in three stages:
-**Probation** (new facts that are still being checked), **Active** (facts in
-use), and **Gold** (facts that have been confirmed as reliable). The producer
-table shows which tedis add facts, how many of their facts are kept, retrieved,
-cited, and how much feedback they receive.
+Below the summary, **How proven the facts are** counts facts in three stages:
+**New** (still being checked), **In use**, and **Proven** (high confidence and
+used often). **Where memory comes from** shows what your tedi learned from,
+such as chats, skill runs or documents, and how many of those facts are still
+kept, looked up and used in decisions.
 
 ## Where the facts come from
 
@@ -155,7 +155,7 @@ fits the problem:
   starts unreviewed, so someone should check it.
 - **A rule that should no longer apply:** Open **Rules** and select **Retire**.
   Select **Restore** to bring a retired rule back.
-- **A duplicate or conflicting entity:** In **Entity proposals**, write a
+- **A duplicate or conflicting entity:** In **Suggested changes to entities**, write a
   note, then select **Accept** or **Reject**. The note is required.
 - **Something you cannot change yourself:** Tell an owner or admin which fact
   and which tab it appears in, and link the Work Item where it came from.

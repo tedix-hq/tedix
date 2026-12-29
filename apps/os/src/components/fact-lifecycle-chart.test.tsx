@@ -23,10 +23,10 @@ function renderChart(counts: {
 	return view;
 }
 
-it("shows zero Active facts and a zero-width fill when stage counts exceed the total", () => {
+it("shows zero facts in use and a zero-width fill when stage counts exceed the total", () => {
 	const view = renderChart({ totalFacts: 3, probationCount: 2, goldCount: 2 });
 	const active = Array.from(view.querySelectorAll("li")).find(
-		(row) => row.firstElementChild?.textContent === "Active",
+		(row) => row.firstElementChild?.textContent === "In use",
 	);
 
 	expect(active?.lastElementChild?.textContent).toBe("0");
