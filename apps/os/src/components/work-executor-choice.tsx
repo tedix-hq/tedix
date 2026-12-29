@@ -1,5 +1,8 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
-import { isWorkCreditStop } from "@tedix/api-contract/utils/work-credit-stop";
+import {
+	isWorkCreditStop,
+	workPlanStop,
+} from "@tedix/api-contract/utils/work-credit-stop";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -454,7 +457,9 @@ export function WorkExecutorChoice({
 									? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
 									: ""}
 							</Text>
-							{latest.summary && !isWorkCreditStop(latest) ? (
+							{latest.summary &&
+							!isWorkCreditStop(latest) &&
+							!workPlanStop(latest) ? (
 								<Text className="whitespace-pre-wrap">{latest.summary}</Text>
 							) : null}
 						</>

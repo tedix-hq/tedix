@@ -1,6 +1,9 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { isWorkCreditStop } from "@tedix/api-contract/utils/work-credit-stop";
-import { WorkCreditStop } from "./work-credit-stop";
+import {
+	isWorkCreditStop,
+	workPlanStop,
+} from "@tedix/api-contract/utils/work-credit-stop";
+import { WorkCreditStop, WorkPlanStop } from "./work-credit-stop";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -108,6 +111,7 @@ export function RunHeader({
 		["Expected cost before the run", telemetry.expectedCostLabel],
 		["Plan allowance", telemetry.planAllowanceLabel],
 	];
+	const planStop = workPlanStop(attempt);
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
@@ -174,6 +178,8 @@ export function RunHeader({
 			</dl>
 			{!run.live && isWorkCreditStop(attempt) ? (
 				<WorkCreditStop />
+			) : !run.live && planStop ? (
+				<WorkPlanStop code={planStop} />
 			) : !run.live && attempt?.summary ? (
 				<WorkRunResult text={attempt.summary} />
 			) : null}

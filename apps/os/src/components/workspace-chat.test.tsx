@@ -2593,6 +2593,60 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
+	it.each([
+		[
+			{ role: "owner", permissions: ["billing:manage"] },
+			"Choose a plan",
+			"/admin/billing?tab=plan",
+		],
+		[
+			{ role: "member", permissions: [] },
+			"Ask an organization owner or admin to choose a plan.",
+			"/team?tab=members&role=owner",
+		],
+	])(
+		"says a trial has ended and gives the way on (%o)",
+		(authority, text, href) => {
+			queryClient.setQueryData<unknown>(
+				operationalContextQueryOptions().queryKey,
+				{
+					authority,
+				},
+			);
+			const fake = fakeClient("c1");
+			mount(fake);
+			act(() =>
+				fake.feed([
+					started,
+					{
+						seq: 2,
+						at,
+						conversationId: "c1",
+						type: "turn.finished",
+						turnId: "t1",
+						status: "error",
+						// Replies refused before the wording changed keep the old text.
+						error:
+							"The runtime entitlement period is inactive. (entitlement_period_inactive)",
+						errorKind: "other",
+						durationMs: 1000,
+					},
+				]),
+			);
+			const stopped = host.querySelector(
+				'[data-testid="workspace-chat-turn-stopped"]',
+			)!;
+			expect(stopped.textContent).toContain(
+				"trial or billing period has ended",
+			);
+			expect(stopped.textContent).toContain(text);
+			expect(stopped.textContent).not.toContain("entitlement");
+			expect(
+				[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+			).toEqual([href]);
+		},
+	);
+
 	it("sends a message refused for lack of credits to the person's own computer, only when they have one", () => {
 		const refusedTurn = [
 			started,

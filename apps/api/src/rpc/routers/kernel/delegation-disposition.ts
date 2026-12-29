@@ -160,6 +160,8 @@ function readFailedChildDisposition(input: {
 					? "never_dispatched"
 					: "failed";
 	const headline = delegationFeedSentence(feedOutcome, tediName, taskTitle);
+	const reason =
+		input.delegationError?.replace(/[.\s]+$/, "") || "unknown error";
 	// The stop reason stays in metadata; the default detail repeats the headline.
 	const detail =
 		stop?.detail && stop.detail !== "The tedi reported a partial result"
@@ -173,8 +175,8 @@ function readFailedChildDisposition(input: {
 				: stop
 					? `${headline}${detail} Nothing was delivered, so it needs to be sent again with a smaller scope or a larger budget.`
 					: failureReason === "dispatch_never_landed"
-						? `${headline} ${tediName} never received it, so this is not their failure. Reason: ${input.delegationError ?? "unknown error"}.`
-						: `${headline} Reason: ${input.delegationError ?? "unknown error"}. Home can send it to another tedi, or ${tediName} can try again another way.`;
+						? `${headline} ${tediName} never received it, so this is not their failure. Reason: ${reason}.`
+						: `${headline} Reason: ${reason}. Home can send it to another tedi, or ${tediName} can try again another way.`;
 	return { releaseReason, failureReason, recoveryHints, feedOutcome, body };
 }
 

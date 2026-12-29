@@ -17,7 +17,7 @@ export function renderKernelBillingBlockedMessage(
 ): string {
 	const cap = monthlyCreditCapPath(code);
 	if (cap) return `${runtimeInferenceDenialMessage(code)} ${cap}`;
-	return `I couldn't run this turn. ${runtimeInferenceDenialMessage(code, detail)} An organization owner can review Billing at /admin/billing. For runtime entitlement settings, review the Team page's Runtime entitlement card.`;
+	return `I couldn't run this turn. ${runtimeInferenceDenialMessage(code, detail)} An organization owner can review Billing at /admin/billing.`;
 }
 
 /**

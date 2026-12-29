@@ -106,12 +106,17 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	eu_provider_credential_required:
 		"A regional provider credential is required.",
 	residency_policy_unavailable: "The data residency policy could not be read.",
-	entitlement_not_configured: "Runtime entitlement is not configured.",
-	entitlement_inactive: "Runtime entitlement is inactive.",
-	entitlement_period_inactive: "The runtime entitlement period is inactive.",
-	billing_not_configured: "Billing is not configured.",
-	subscription_inactive: "Your subscription needs attention.",
-	billing_period_inactive: "Your billing period needs to be renewed.",
+	entitlement_not_configured:
+		"This organization has no plan yet, so AI is paused.",
+	entitlement_inactive:
+		"This organization's plan is not active, so AI is paused.",
+	entitlement_period_inactive:
+		"This organization's trial or billing period has ended, so AI is paused.",
+	billing_not_configured: "This organization has no plan yet, so AI is paused.",
+	subscription_inactive:
+		"This organization's subscription needs attention, so AI is paused.",
+	billing_period_inactive:
+		"This organization's trial or billing period has ended, so AI is paused.",
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. They can also buy a credit pack in Billing.",
 	credits_set_aside:
@@ -133,6 +138,20 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	tedix_credits_off:
 		"Tedix credits are off for this organization, so Tedix runs no AI for it. Chat answers through Claude Code signed in on your own computer; for anything else, an organization owner can add the organization's own API key on Settings > Providers, or switch Tedix credits back on there.",
 };
+
+/** Refusals that end only when the organization has a running plan again. */
+const PLAN_STOP_CODES: ReadonlySet<RuntimeEntitlementDenialCode> = new Set([
+	"entitlement_not_configured",
+	"entitlement_inactive",
+	"entitlement_period_inactive",
+	"billing_not_configured",
+	"subscription_inactive",
+	"billing_period_inactive",
+]);
+
+export function isPlanStop(code: RuntimeEntitlementDenialCode): boolean {
+	return PLAN_STOP_CODES.has(code);
+}
 
 /** Why AI was refused, in words for a person. */
 export function runtimeInferenceDenialReason(

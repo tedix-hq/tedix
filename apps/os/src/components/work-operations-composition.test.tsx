@@ -968,6 +968,27 @@ it.each(["member", "admin"])(
 			],
 			nextCursor: null,
 		};
+		const run = api.reads["workItems.listAttempts"] as { data: object[] };
+		api.reads["workItems.listAttempts"] = {
+			data: [
+				{
+					...run.data[0],
+					summary:
+						"Failed: delegation_failed\n\nReason: Paused. (entitlement_period_inactive) See Billing.",
+				},
+			],
+			nextCursor: null,
+		};
+		const ended = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
+		const plan = ended.host.querySelector('[aria-label="Task status"]')!;
+		expect(plan.textContent).toContain("trial or billing period has ended");
+		expect(
+			[...plan.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+		).toEqual([
+			admin ? "/admin/billing?tab=plan" : "/team?tab=members&role=owner",
+		]);
+		await ended.unmount();
+		api.reads["workItems.listAttempts"] = run;
 		const view = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
 		try {
 			const status = view.host.querySelector('[aria-label="Task status"]')!;

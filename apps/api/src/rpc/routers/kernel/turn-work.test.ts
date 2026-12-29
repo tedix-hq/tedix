@@ -937,7 +937,7 @@ describe("runKernelTurnWork progress seam", () => {
 		{
 			code: "entitlement_inactive",
 			detail: "",
-			content: "Runtime entitlement is inactive. (entitlement_inactive)",
+			content: "plan is not active, so AI is paused. (entitlement_inactive)",
 			error: "Billing policy denied inference (entitlement_inactive)",
 		},
 		// EU residency shows the administrator what to fix.

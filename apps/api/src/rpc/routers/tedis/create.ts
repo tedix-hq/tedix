@@ -254,7 +254,7 @@ async function createTediResources(
 		if (!entitlement || !runtimeEntitlementIsActive(entitlement, Date.now())) {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"An active runtime entitlement is required to create a tedi",
+				"An active plan or trial is needed to create a tedi. An organization owner can choose a plan in Billing.",
 			);
 		}
 		if (existingOrgTedis.length >= entitlement.limits.maxTedis) {

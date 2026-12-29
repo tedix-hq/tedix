@@ -2,9 +2,14 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import {
 	isWorkCreditStop,
+	workPlanStop,
 	isWorkDispatchFailure,
 } from "@tedix/api-contract/utils/work-credit-stop";
-import { WorkCreditStop, WorkDispatchRetry } from "./work-credit-stop";
+import {
+	WorkCreditStop,
+	WorkDispatchRetry,
+	WorkPlanStop,
+} from "./work-credit-stop";
 import { chatTaskResultOutputId } from "@tedix/api-contract/schemas/work-item-detail";
 import type {
 	GetWorkItemResult,
@@ -134,6 +139,7 @@ export function WorkItemOverview({
 	const failure = skillRunFailureAlert(item);
 	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
+	const planStop = workPlanStop(latestAttempt);
 	const canRestart =
 		readiness?.ready &&
 		item.executorType === "tedi" &&
@@ -287,6 +293,12 @@ export function WorkItemOverview({
 					isWorkCreditStop(latestAttempt) ? (
 						<WorkCreditStop
 							key={latestAttempt?.id}
+							retryItemId={readiness?.ready ? item.id : undefined}
+						/>
+					) : planStop ? (
+						<WorkPlanStop
+							key={latestAttempt?.id}
+							code={planStop}
 							retryItemId={readiness?.ready ? item.id : undefined}
 						/>
 					) : isWorkDispatchFailure(latestAttempt) ? (

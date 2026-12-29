@@ -10,6 +10,7 @@ import {
 } from "@/lib/own-computer-chat";
 import {
 	monthlyCreditCapPath,
+	isPlanStop,
 	readRuntimeInferenceDenial,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -31,6 +32,7 @@ import { OWN_AI_LINK, outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import {
 	canManageCredits,
+	planStopGuidance,
 	outOfCreditsText,
 	refusedForCredits,
 } from "@/lib/credit-stop-guidance";
@@ -219,7 +221,7 @@ function refusalLinks(
 		label: "Open Providers",
 		href: settingsPagePath("models"),
 	};
-	const billing = { label: "Open Billing", href: "/admin/billing" };
+	if (isPlanStop(code)) return [planStopGuidance(code, canManage).link];
 	switch (code) {
 		case "monthly_credit_limit_reached":
 			return outOfCreditsLinks({
@@ -231,10 +233,6 @@ function refusalLinks(
 		case "provider_key_unavailable":
 		case "provider_spend_limit_reached":
 			return [providers];
-		case "subscription_inactive":
-		case "billing_period_inactive":
-		case "billing_not_configured":
-			return [billing];
 		default:
 			return [];
 	}
@@ -284,18 +282,20 @@ function TurnStopped({
 				: "Stopped."
 			: denial?.code === "monthly_credit_limit_reached"
 				? outOfCreditsText(denial.detail, canManage === true)
-				: denial
-					? `${denial.reason} ${denial.detail}`.trim()
-					: ownProvider
-						? canManage
-							? ownProvider.replace(
-									/Ask an organization owner to (\w)/,
-									(_, first: string) => first.toUpperCase(),
-								)
-							: ownProvider
-						: reason
-							? reason
-							: "Something went wrong, so this reply stopped. Try again.";
+				: denial && isPlanStop(denial.code)
+					? planStopGuidance(denial.code, canManage === true).text
+					: denial
+						? `${denial.reason} ${denial.detail}`.trim()
+						: ownProvider
+							? canManage
+								? ownProvider.replace(
+										/Ask an organization owner to (\w)/,
+										(_, first: string) => first.toUpperCase(),
+									)
+								: ownProvider
+							: reason
+								? reason
+								: "Something went wrong, so this reply stopped. Try again.";
 	const line = onRetry || onContinue ? said : withoutRetryAdvice(said);
 	const lastStep = turn.steps.at(-1);
 	const failedStep = !cap && lastStep?.status === "error" ? lastStep : null;

@@ -1,10 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	creditRenewalSentence,
+	type RuntimeEntitlementDenialCode,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { outOfCreditsText, canManageCredits } from "@/lib/credit-stop-guidance";
+import {
+	canManageCredits,
+	outOfCreditsText,
+	planStopGuidance,
+} from "@/lib/credit-stop-guidance";
 import { osQuery } from "@/lib/os-query-options";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import {
@@ -47,6 +54,28 @@ export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 					</Link>
 				),
 			)}
+			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
+		</span>
+	);
+}
+
+/** A tedi could not work because the organization has no running plan. */
+export function WorkPlanStop({
+	code,
+	retryItemId,
+}: {
+	code: RuntimeEntitlementDenialCode;
+	retryItemId?: string;
+}) {
+	const { data: context } = useOsOperationalContext();
+	const { text, link } = planStopGuidance(
+		code,
+		canManageCredits(context?.authority),
+	);
+	return (
+		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<Text as="span">{text}</Text>
+			<Link href={link.href}>{link.label}</Link>
 			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
 		</span>
 	);

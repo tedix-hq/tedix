@@ -1,5 +1,9 @@
 import { isLocalSession } from "@/lib/local-inference";
-import { readRuntimeInferenceDenial } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	readRuntimeInferenceDenial,
+	type RuntimeEntitlementDenialCode,
+	runtimeInferenceDenialReason,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import type { OsCallerAuthority } from "@tedix/api-contract/schemas/user-settings";
 
@@ -22,6 +26,28 @@ export function refusedForCredits(turn: ChatTurn | undefined): boolean {
 		readRuntimeInferenceDenial(turn.error)?.code ===
 			"monthly_credit_limit_reached"
 	);
+}
+
+/** Why AI is paused without a running plan, and the one page that helps. */
+export function planStopGuidance(
+	code: RuntimeEntitlementDenialCode,
+	canManage: boolean,
+) {
+	const payment = code === "subscription_inactive";
+	return {
+		text: `${runtimeInferenceDenialReason(code)} ${
+			canManage
+				? payment
+					? "Check it in Billing to continue."
+					: "Choose a plan to continue."
+				: `Ask an organization owner or admin to ${payment ? "check it in Billing" : "choose a plan"}.`
+		} Your files and past chats stay.`,
+		link: canManage
+			? payment
+				? { label: "Open Billing", href: "/admin/billing" }
+				: { label: "Choose a plan", href: "/admin/billing?tab=plan" }
+			: { label: "See who can help", href: "/team?tab=members&role=owner" },
+	};
 }
 
 export function outOfCreditsText(
