@@ -532,8 +532,8 @@ export function createDocSessionSync({
 				since = Date.now();
 				schedule();
 			} else clearDraft();
-			// An offer to undo an agent's change stays up through a quiet save.
-			if (!commands.offering) say();
+			// Saving the room's version does not resolve its recovery choices.
+			if (!commands.offering && !presence.live?.recoveries.length) say();
 			failedWhy = "";
 			tries = 0;
 			// A link typed just now can only be fetched once it is saved.

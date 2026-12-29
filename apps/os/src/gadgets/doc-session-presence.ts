@@ -245,7 +245,9 @@ export function createDocSessionPresence({
 			[
 				[
 					latest.node ? "Use the other version" : "Restore it",
-					() => void live?.restore(latest.id),
+					() => {
+						if (live) void live.restore(latest.id).then(saveRemoteChanges);
+					},
 				],
 				["Dismiss", () => void live?.dismiss(latest.id)],
 			],

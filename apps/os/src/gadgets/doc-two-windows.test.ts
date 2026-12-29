@@ -183,7 +183,6 @@ function workspace() {
 			deserializeAttachment: () => attachment,
 		};
 		sockets.push(socket);
-		cleanups.push(() => socket.close());
 		/** Extra delay on this window alone, as a stalled one has. */
 		const stall = { up: 0, read: 0, stamp: 0 };
 		let sending: Promise<unknown> = Promise.resolve();
@@ -268,15 +267,20 @@ function workspace() {
 		const root = document.createElement("div");
 		document.body.append(root);
 		const mounted = await mountDocClient(root, bridge);
-		cleanups.push(() => {
+		const close = () => {
+			if (closed) return;
 			mounted.destroy();
+			socket.close();
 			root.remove();
-		});
+		};
+		cleanups.push(close);
 		const editor = mounted.editor!;
 		return {
 			mounted,
 			editor,
+			root,
 			stall,
+			close,
 			get lines() {
 				return lines({ richText: editor.getJSON() } as never);
 			},
@@ -372,6 +376,39 @@ async function typeTogether(round: number, agent: boolean) {
 }
 
 describe("two windows typing in one document", () => {
+	it("keeps a same-caret conflict recoverable after autosave and reopening", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		const status = (tab: typeof a) =>
+			tab.root.querySelector(".editor-save-status")?.textContent;
+		const recovery = (tab: typeof a) =>
+			Array.from(
+				tab.root.querySelectorAll<HTMLButtonElement>(".doc-status button"),
+			).find((button) => button.textContent === "Use the other version");
+		await until(() => status(a) === "Saved" && status(b) === "Saved");
+		a.editor.commands.insertContentAt("Heading".length + 1, " alpha");
+		b.editor.commands.insertContentAt("Heading".length + 1, " bravo");
+		expect([status(a), status(b)]).toEqual(["Saving…", "Saving…"]);
+		await until(() => status(a) === "Saved" && status(b) === "Saved");
+		expect(file.stored()).toEqual(["Heading alpha", "Intro"]);
+		expect([a.lines, b.lines]).toEqual([file.stored(), file.stored()]);
+		expect([recovery(a)?.textContent, recovery(b)?.textContent]).toEqual([
+			"Use the other version",
+			"Use the other version",
+		]);
+
+		a.close();
+		b.close();
+		const reopened = await file.open("reopened");
+		await until(() => !!recovery(reopened));
+		expect(reopened.lines).toEqual(["Heading alpha", "Intro"]);
+		expect(recovery(reopened)).toBeDefined();
+		recovery(reopened)!.click();
+		await until(() => file.stored()[0] === "Heading bravo");
+		expect(file.stored()).toEqual(["Heading bravo", "Intro"]);
+	});
+
 	it.each([
 		["", false],
 		[" while an agent saves too", true],
