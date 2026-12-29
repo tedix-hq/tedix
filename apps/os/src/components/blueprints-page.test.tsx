@@ -22,7 +22,15 @@ const getContext = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		osWorkspaces: { blueprints: blueprintsApi },
+		osWorkspaces: {
+			blueprints: blueprintsApi,
+			outputs: {
+				library: vi.fn(async () => ({ items: [], truncated: false })),
+			},
+			workspaces: {
+				list: vi.fn(async () => ({ items: [], truncated: false })),
+			},
+		},
 		userSettings: { getContext },
 	},
 }));
@@ -308,7 +316,8 @@ it("keeps the workspace form available to a user with publish permission", async
 	blueprintsApi.galleryPage.mockResolvedValue({
 		blueprint: {
 			apps: galleryItem.previewApps,
-			needs: { outputs: [], skills: [] },
+			needs: { outputs: [], skills: [], resources: [] },
+			sheetInputs: [],
 		},
 	});
 	blueprintsApi.instantiateFromGallery.mockResolvedValue({
@@ -329,6 +338,7 @@ it("keeps the workspace form available to a user with publish permission", async
 	expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledWith({
 		blueprintId: BLUEPRINT_ID,
 		workspaceName: "Weekly report",
+		sheetInputs: [],
 	});
 	expect(
 		container.querySelector('a[href="/workspace/new-workspace"]')?.textContent,
