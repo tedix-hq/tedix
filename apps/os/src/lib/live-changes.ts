@@ -20,6 +20,7 @@ import {
 } from "@tanstack/react-query";
 import { osSupervisorStream } from "@/lib/api";
 import { readEventStream, waitToReconnect } from "@/lib/event-stream";
+import { POSTED_TASKS } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import { isCoolingDown, rateLimitRetryDelay } from "@/lib/work-refresh";
 
@@ -273,11 +274,13 @@ const independentWorkKeys = () => [
 ];
 
 // The open panel waits for the Inbox link and its first task; an open detail
-// waits for the disposition to change. These reads use the shorter gap.
+// or posted task waits for its state and answer. These use the shorter gap.
 const visibleWorkKeys = () => [
 	osQuery.osWorkspaces.work.listProjects.key(),
 	osQuery.workItems.list.key({ input: { openOnly: true } }),
 	osQuery.workItems.list.key({ input: { awaitingApprovalBy: "me" } }),
+	osQuery.workItems.list.key({ input: POSTED_TASKS }),
+	osQuery.workItems.listAttempts.key({ input: { limit: 1 } }),
 	osQuery.workItems.getById.key(),
 	osQuery.workspaceUnread.summary.key(),
 	osQuery.workspaceUnread.list.key(),

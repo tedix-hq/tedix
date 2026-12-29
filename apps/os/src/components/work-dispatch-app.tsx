@@ -12,6 +12,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { LIVE_QUERY_META, POSTED_TASKS } from "@/lib/live-meta";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
@@ -34,11 +35,12 @@ export function WorkDispatchApp({
 	const [executor, setExecutor] = useState<WorkExecutor>(
 		choices?.[0]?.executor ?? "human",
 	);
-	const items = useQuery(
-		osQuery.workItems.list.queryOptions({
-			input: { projectId, limit: 50, offset: 0 },
+	const items = useQuery({
+		...osQuery.workItems.list.queryOptions({
+			input: { projectId, ...POSTED_TASKS },
 		}),
-	);
+		meta: LIVE_QUERY_META,
+	});
 	const create = useMutation({
 		mutationFn: () => {
 			if (!viewer.data?.id) throw new Error("Your profile is unavailable");

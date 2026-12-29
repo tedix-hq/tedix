@@ -488,7 +488,9 @@ export function WorkExecutorChoice({
 							{latest.summary &&
 							!isWorkCreditStop(latest) &&
 							!workPlanStop(latest) ? (
-								<Text className="whitespace-pre-wrap">{latest.summary}</Text>
+								<Text className="whitespace-pre-wrap wrap-anywhere">
+									{latest.summary}
+								</Text>
 							) : null}
 						</>
 					) : queued && executor ? (
