@@ -6,7 +6,7 @@ import { runnerTurnInput, runnerTurnModel } from "./runner-model";
 import { compactionCut } from "./turn-compaction";
 import { summarizeHistory } from "./turn-summary";
 import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
-import { turnFailureReason } from "./turn-failure";
+import { turnFailure, turnFailureReason } from "./turn-failure";
 
 const context: Context = {
 	systemPrompt: "You are the workspace agent.",
@@ -161,6 +161,16 @@ describe("runner turn model", () => {
 		const polling = scripted([...lost, done]);
 		await polling.model.stream(context).result();
 		expect(polling.states).toEqual(["mac:waiting", "mac:answering"]);
+		// The chat shows the computer's reason, not its general text.
+		const stopped = scripted([
+			{
+				status: "call",
+				callStatus: "failed",
+				error: "this computer lost its connection to Tedix",
+			},
+		]);
+		const said = (await stopped.model.stream(context).result()).errorMessage!;
+		expect(turnFailure(said).error).toBe(said);
 	});
 
 	test("sends the chat's pictures by reference, and a scan only to Claude Code", () => {

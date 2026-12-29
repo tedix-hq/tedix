@@ -269,8 +269,9 @@ export function runnerTurnModel(deps: {
 					`Your computer (${machine}) was not online in time to answer. Open Tedix on it, check that it is online, and send the message again.`,
 				);
 			if (read.callStatus === "failed")
+				// A whole sentence, or the chat shows its general text instead.
 				throw new Error(
-					`${local ? "The local model" : agent} on ${machine} could not answer: ${read.error ?? "no reason was given"}`,
+					`${local ? "The local model" : agent} on ${machine} could not answer: ${(read.error ?? "no reason was given").replace(/([^.!?])$/, "$1.")}`,
 				);
 		}
 	}
