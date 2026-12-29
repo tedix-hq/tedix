@@ -58,7 +58,12 @@ export function useWorkspaceConversationModel({
 	// Shift-click in a new chat picks further models to ask as well.
 	const [extraModels, setExtraModels] = useState<string[]>([]);
 	useEffect(() => {
-		if (paneConversationId !== null) setExtraModels([]);
+		if (paneConversationId === null) return;
+		setExtraModels([]);
+		// Opening a chat instead of starting one drops the pick for a new chat.
+		setPickedModel((picked) =>
+			picked?.conversationId === null ? null : picked,
+		);
 	}, [paneConversationId]);
 	const toggleModel = useCallback(
 		(value: string) =>

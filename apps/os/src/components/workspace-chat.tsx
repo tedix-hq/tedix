@@ -33,7 +33,10 @@ import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { useChatHistoryActions } from "./use-chat-history-actions";
 import { FollowUps } from "./workspace-chat-follow-ups";
 import { ReadAloudBar } from "./workspace-chat-read-aloud";
-import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
+import {
+	WorkspaceChatDropZone,
+	type WorkspaceChatComposerFile,
+} from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
 import { Empty } from "@/components/kumo/empty";
 import { bringChatBack, useChatPoppedOut } from "@/lib/desktop-pop-out";
@@ -270,9 +273,18 @@ export function WorkspaceChat({
 		toggleModel,
 		clearExtraModels,
 	} = useWorkspaceConversationModel({
-		conversationId,
+		// A message from the list starts a new chat, so the open chat's model,
+		// such as a person's own plan, does not carry over.
+		conversationId: listOpen ? null : conversationId,
 		personChat: Boolean(tediId) || modelDefault === "personChat",
-		state,
+		state: listOpen
+			? {
+					conversationId: null,
+					conversationModelId: null,
+					models: state.models,
+					turns: [],
+				}
+			: state,
 	});
 	const { chatOff, composerOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({
@@ -303,7 +315,9 @@ export function WorkspaceChat({
 	const missedFiles = (files: Parameters<typeof ownPlanMissedFiles>[0] = []) =>
 		ownPlanMissedFiles(
 			[
-				...state.turns.flatMap(({ attachments }) => attachments ?? []),
+				...(listOpen
+					? []
+					: state.turns.flatMap(({ attachments }) => attachments ?? [])),
 				...files,
 			],
 			isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
@@ -397,7 +411,35 @@ export function WorkspaceChat({
 		disabledReason === null &&
 		!isOwnComputerModelId(sentModelId ?? shownModelId) &&
 		// A refused reply says it itself.
-		!refusedForCredits(state.turns.at(-1));
+		(listOpen || !refusedForCredits(state.turns.at(-1)));
+	/** The same words above the message box, in a chat and beside the list. */
+	const composerNotice = (files: readonly WorkspaceChatComposerFile[]) =>
+		isOwnComputerModelId(chosenPlan) ? (
+			<OwnPlanCheckedFiles
+				workspaceId={workspaceId}
+				files={isOwnPlanModelId(chosenPlan) ? files : []}
+			>
+				{(checked) => (
+					<Text role="caption" tone="secondary" data-own-computer>
+						{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(checked) ? `${missedFiles(checked)} ` : ""}Change this in Chat settings.`}
+					</Text>
+				)}
+			</OwnPlanCheckedFiles>
+		) : (listOpen || !composerProps.draftConversationId) &&
+		  canWarnAboutCredits ? (
+			<OwnPlanCheckedFiles
+				workspaceId={workspaceId}
+				files={ownPlans.length ? files : []}
+			>
+				{(checked) => (
+					<CreditsLowNotice
+						ownPlans={ownPlans}
+						missedFiles={missedFiles(checked)}
+						onUseOwnPlan={selectModel}
+					/>
+				)}
+			</OwnPlanCheckedFiles>
+		) : undefined;
 	useChatPanelItems(state.turns, !sideChatParentId && !catchingUp);
 	useRememberSeenReplies(
 		workspaceId,
@@ -466,6 +508,7 @@ export function WorkspaceChat({
 					autoFocus={autoFocusComposer}
 					busy={false}
 					onStop={null}
+					notice={composerNotice}
 				/>
 			</WorkspaceChatDropZone>
 		);
@@ -835,33 +878,7 @@ export function WorkspaceChat({
 						? () => client.cancelTurn(running.turnId)
 						: null
 				}
-				notice={(files) =>
-					isOwnComputerModelId(chosenPlan) ? (
-						<OwnPlanCheckedFiles
-							workspaceId={workspaceId}
-							files={isOwnPlanModelId(chosenPlan) ? files : []}
-						>
-							{(checked) => (
-								<Text role="caption" tone="secondary" data-own-computer>
-									{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(checked) ? `${missedFiles(checked)} ` : ""}Change this in Chat settings.`}
-								</Text>
-							)}
-						</OwnPlanCheckedFiles>
-					) : !composerProps.draftConversationId && canWarnAboutCredits ? (
-						<OwnPlanCheckedFiles
-							workspaceId={workspaceId}
-							files={ownPlans.length ? files : []}
-						>
-							{(checked) => (
-								<CreditsLowNotice
-									ownPlans={ownPlans}
-									missedFiles={missedFiles(checked)}
-									onUseOwnPlan={selectModel}
-								/>
-							)}
-						</OwnPlanCheckedFiles>
-					) : undefined
-				}
+				notice={composerNotice}
 				usage={
 					!isLocalSession() &&
 					state.conversationId && (

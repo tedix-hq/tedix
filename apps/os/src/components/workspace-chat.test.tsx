@@ -2557,6 +2557,67 @@ describe("WorkspaceChat", () => {
 		);
 		expect(host.textContent).not.toContain("Answer with Codex");
 	});
+	it("keeps a person's own plan in its own chat when the list starts a new one", async () => {
+		const own = { id: "claude-code", label: "Claude Code on your computer" };
+		const models = [{ id: "m1", label: "Model one" }, own];
+		const fake = fakeClient("c1");
+		fake.set({ state: { ...fake.getSnapshot().state, models } });
+		act(() => fake.feed([{ ...started, requestedModelId: own.id }]));
+		const sendFromList = async (open: string | null, pick: boolean) => {
+			mount(fake, undefined, undefined, { listOpen: true });
+			if (pick) {
+				await act(async () =>
+					host
+						.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+						.click(),
+				);
+				await act(async () =>
+					document
+						.querySelector<HTMLButtonElement>(
+							'[aria-label="Model: Model one"]',
+						)!
+						.click(),
+				);
+				await act(async () =>
+					document
+						.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!
+						.click(),
+				);
+			}
+			if (open) {
+				mount(fake, undefined, undefined, { conversationId: open });
+				mount(fake, undefined, undefined, { listOpen: true });
+			}
+			const input = host.querySelector("textarea")!;
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLTextAreaElement.prototype,
+					"value",
+				)!.set!.call(input, "Hello");
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			await act(async () =>
+				host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+			);
+			act(() => root.render(null));
+			return sendTurns(fake).at(-1);
+		};
+		// The open chat uses the plan; the new chat does not take it over.
+		expect(await sendFromList(null, false)).toMatchObject([
+			"sendTurn",
+			{ newConversation: true, modelId: "m1" },
+		]);
+		// Picked for the new chat, the plan answers it.
+		expect(await sendFromList(null, true)).toMatchObject([
+			"sendTurn",
+			{ newConversation: true, modelId: own.id },
+		]);
+		// Opening another chat instead drops the pick.
+		expect(await sendFromList("c1", true)).toMatchObject([
+			"sendTurn",
+			{ newConversation: true, modelId: "m1" },
+		]);
+	});
 	it("warns a member of low organization credits and keeps the message box open", async () => {
 		queryClient.setQueryData<unknown>(
 			operationalContextQueryOptions().queryKey,
