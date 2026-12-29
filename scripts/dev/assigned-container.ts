@@ -67,7 +67,7 @@ export type Exit = {
 // Built from origin/main's manifests and lockfile alone, with the network on,
 // before any of the candidate's bytes are in reach.
 const dockerfile = (bun: string) => `FROM docker.io/oven/bun:${bun}-slim AS bun
-FROM node:24-trixie-slim@sha256:8ec5d7557396cfe32d21c3f9c13072355ceab22b584578ca4bb28af31120cffe AS checks
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS checks
 RUN printf 'Acquire::Retries "5";\\nAcquire::http::Pipeline-Depth "0";\\n' > /etc/apt/apt.conf.d/90retries && apt-get update && apt-get install -y --no-install-recommends ca-certificates git locales postgresql-17 procps python3 ripgrep unzip zip && rm -rf /var/lib/apt/lists/*
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx && git config --system safe.directory '*' && git config --system init.defaultBranch main

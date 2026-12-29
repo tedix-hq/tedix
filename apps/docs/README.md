@@ -27,7 +27,7 @@ copied templates use Nimbus's built-in icon component. Its shared Markdown
 route does not repair source-relative links, so Tedix retains its custom
 Markdown route until that behavior exists upstream. Tenant workspaces symlink
 the image's pinned dependencies; the template keeps Vite symlink paths intact
-so Astro 7 and Rolldown share compiled-module cache keys. The image uses Node 24
+so Astro 7 and Rolldown share compiled-module cache keys. The image uses Node 26
 and the scaffolder's Astro 7 starter. It enables explicit heading IDs and
 includes image zoom in the custom docs layout. Markdown twins omit the source
 footer when neither source nor Markdown is published.
