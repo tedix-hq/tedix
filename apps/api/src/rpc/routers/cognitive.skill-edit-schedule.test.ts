@@ -533,6 +533,42 @@ async function useStoredSkill(scheduleEnabled = true) {
 	};
 }
 
+it("edits instructions and offers a changed scheduled bundle as another version of the same skill", async () => {
+	const { client, entry, schedule } = await useStoredSkill();
+	const edited = SCHEDULED_DOC.replace("Version 1.", "Edited instructions.");
+	await expect(
+		client.improve({ id: "skill-1", expectedRevision: 7, content: edited }),
+	).resolves.toMatchObject({
+		entry: { id: "skill-1", revision: 8, content: edited, files: RUN_FILES },
+	});
+
+	const bundle = {
+		title: "Nightly ingest",
+		description: "Load data for the next day.",
+		content: edited.replace("Edited instructions.", "Imported instructions."),
+		files: { ...RUN_FILES, "references/notes.md": "New notes" },
+	};
+	await expect(client.record(bundle)).rejects.toMatchObject({
+		code: "CONFLICT",
+		data: {
+			code: "SKILL_ALREADY_EXISTS",
+			id: "skill-1",
+			title: "Nightly ingest",
+			revision: 8,
+		},
+	});
+	expect(await entry()).toMatchObject({ revision: 8, content: edited });
+	await expect(
+		client.improve({ id: "skill-1", expectedRevision: 7, ...bundle }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(
+		client.improve({ id: "skill-1", expectedRevision: 8, ...bundle }),
+	).resolves.toMatchObject({
+		entry: { id: "skill-1", revision: 9, lifecycleState: "active", ...bundle },
+	});
+	expect(await schedule()).toMatchObject({ enabled: true, tediId: OWNER });
+});
+
 it("converts an existing schedule without changing its UTC cron and reads the saved local slots", async () => {
 	const { client, schedule } = await useStoredSkill();
 	vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-24T08:00:00Z"));

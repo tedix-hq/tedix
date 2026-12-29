@@ -4,13 +4,19 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { SkillBundleImportDialog } from "./skill-bundle-import-dialog";
 
-const skills = vi.hoisted(() => ({ validate: vi.fn(), record: vi.fn() }));
+const { skills, navigate } = vi.hoisted(() => ({
+	skills: { validate: vi.fn(), record: vi.fn(), improve: vi.fn() },
+	navigate: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({ osApi: { skills } }));
 vi.mock("@/lib/os-query-options", () => ({
-	osQueryKeys: { skills: () => ["skills"] },
+	osQueryKeys: {
+		skills: () => ["skills"],
+		skillSchedules: () => ["skill-schedules"],
+	},
 }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -37,7 +43,23 @@ it.each([
 		message: "Skill validation failed",
 		issue: "INVALID_NAME: Use a lowercase skill name. (SKILL.md)",
 	},
-])("$label", async ({ rejection, message, issue }) => {
+	{
+		label:
+			"offers a new version of the matched skill without updating it until confirmed",
+		rejection: {
+			code: "CONFLICT",
+			data: {
+				code: "SKILL_ALREADY_EXISTS",
+				id: "existing-skill",
+				title: "Sample notes",
+				revision: 4,
+				requiresPremortem: false,
+			},
+		},
+		message: "Sample notes already exists",
+		update: true,
+	},
+])("$label", async ({ rejection, message, issue, update }) => {
 	skills.validate.mockResolvedValueOnce({ errors: [], warnings: [] });
 	skills.record.mockRejectedValueOnce(rejection);
 	const client = new QueryClient();
@@ -99,13 +121,36 @@ it.each([
 		expect(skills.record).toHaveBeenLastCalledWith(bundle);
 
 		await vi.waitFor(() => {
+			if (update) {
+				expect(document.body.textContent).toContain(message);
+				return;
+			}
 			const alert = document.querySelector('[role="alert"]');
 			expect(alert?.textContent).toContain(message);
 			expect(alert?.textContent).not.toContain("Failed to fetch");
 			if (issue) expect(alert?.querySelector("li")?.textContent).toBe(issue);
 		});
 		expect(onClose).not.toHaveBeenCalled();
-		expect(findButton("Import draft")?.disabled).toBe(false);
+		if (update) {
+			expect(skills.improve).not.toHaveBeenCalled();
+			skills.improve.mockResolvedValueOnce({ entry: { id: "existing-skill" } });
+			await clickButton("Save new version");
+			expect(skills.improve).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: "existing-skill",
+					expectedRevision: 4,
+					files: { "references/notes.md": "Notes for this skill." },
+				}),
+			);
+			await vi.waitFor(() =>
+				expect(navigate).toHaveBeenCalledWith({
+					to: "/skills/$skillId/versions",
+					params: { skillId: "existing-skill" },
+				}),
+			);
+		} else {
+			expect(findButton("Import draft")?.disabled).toBe(false);
+		}
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

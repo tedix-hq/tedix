@@ -121,6 +121,7 @@ export interface UpdateSkillEntryOptions {
 	 * can never mutate a row even if a handler's own scoping regresses.
 	 */
 	organizationId?: string;
+	expectedRevision?: number;
 }
 
 export async function updateSkillEntry(
@@ -337,6 +338,12 @@ export async function updateSkillEntry(
 		fencedFrom ??= current.lifecycleState ?? "draft";
 		fenceWhere = and(fenceWhere, eq(skillEntries.revision, current.revision))!;
 	}
+	if (options?.expectedRevision !== undefined) {
+		fenceWhere = and(
+			fenceWhere,
+			eq(skillEntries.revision, options.expectedRevision),
+		)!;
+	}
 	const write = db
 		.update(skillEntries)
 		.set({ ...patch, updatedAt: now })
@@ -370,7 +377,10 @@ export async function updateSkillEntry(
 	} else {
 		[applied] = await db.batch([write, ...keepAccess]);
 	}
-	if (fencedFrom !== undefined && applied.length === 0) {
+	if (
+		(fencedFrom !== undefined || options?.expectedRevision !== undefined) &&
+		applied.length === 0
+	) {
 		// With an eval gate, a matching snapshot isolates the gate as the blocker.
 		const evalBlocked =
 			evalGate !== undefined &&
@@ -387,8 +397,8 @@ export async function updateSkillEntry(
 				: "A concurrent change prevented the skill update; re-read the skill and retry",
 			{
 				skillId: id,
-				from: fencedFrom,
-				to: updates.lifecycleState ?? fencedFrom,
+				from: fencedFrom ?? "draft",
+				to: updates.lifecycleState ?? fencedFrom ?? "draft",
 				rule: evalBlocked ? "pace_layer_requires_eval" : "concurrent_change",
 			},
 		);

@@ -71,6 +71,19 @@ export const skillsImprove = authedSkills.improve
 		const orgId = context.organizationId;
 		const existing = await getSkillEntry(context.db, input.id, orgId);
 		if (!existing) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+		if (
+			input.expectedRevision !== undefined &&
+			existing.revision !== input.expectedRevision
+		) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The skill has a newer version. Reopen it and review the latest text before saving.",
+			);
+		}
+		const revisionFence =
+			input.expectedRevision === undefined
+				? undefined
+				: { organizationId: orgId, expectedRevision: input.expectedRevision };
 		if (isTitleOnlySkillEdit(input)) {
 			await updateSkillEntryGated(
 				context,
@@ -82,7 +95,7 @@ export const skillsImprove = authedSkills.improve
 						? { revisionReasoning: input.revisionReasoning }
 						: {}),
 				},
-				{ organizationId: orgId },
+				revisionFence ?? { organizationId: orgId },
 			);
 			const updated = await getSkillEntry(context.db, existing.id, orgId);
 			if (!updated) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
@@ -333,8 +346,12 @@ export const skillsImprove = authedSkills.improve
 			},
 			// requireLifecycleOverrideAuthority above proved human/apikey.
 			forceLifecycle
-				? { force: true, forceAuthority: { kind: "operator" } }
-				: undefined,
+				? {
+						...revisionFence,
+						force: true,
+						forceAuthority: { kind: "operator" },
+					}
+				: revisionFence,
 		);
 
 		const updated = await getSkillEntry(context.db, input.id, orgId);

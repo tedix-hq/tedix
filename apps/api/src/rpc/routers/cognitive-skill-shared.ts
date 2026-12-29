@@ -28,7 +28,10 @@ import {
 	skillUsersBlockingArchive,
 } from "@tedix/db/queries/cognitive/skill-users";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
-import { listSkillsForAdjacency } from "@tedix/db/queries/cognitive/skill-search";
+import {
+	listSkillsForAdjacency,
+	type SkillAdjacencyRow,
+} from "@tedix/db/queries/cognitive/skill-search";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import {
 	type SkillValidationIssue,
@@ -45,7 +48,12 @@ import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import type { SkillEntry, SkillSchedule } from "@tedix/db/schema/cognitive";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { episodeTraceId } from "../episode-trace";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createErrorWithData,
+	ErrorCodes,
+} from "../orpc";
 import { insertRuntimeEvent } from "./cognitive-runtime/events-policy";
 import { adviseSkillAdjacency } from "../../services/jev-skill-adjacency";
 import { JevUsagePersistenceError } from "../../services/jev-judgment-errors";
@@ -374,12 +382,6 @@ export async function createSkillFromInput(
 			},
 		);
 	}
-	const schedule = validatedSkillSchedule(input.content, input.tediId);
-	const domain = await getOrCreateDomain(
-		context.db,
-		{ organizationId: orgId },
-		input.domain ?? "general",
-	);
 	const visibility = input.visibility ?? (input.tediId ? "private" : "org");
 
 	const appId = await resolveAppId(context, input);
@@ -442,6 +444,7 @@ export async function createSkillFromInput(
 	let adjacencyWarning: string | null = null;
 	let semanticAdjacencyWarning: string | null = null;
 	let adjacencyRefusal: string | null = null;
+	let existingSkill: SkillAdjacencyRow | undefined;
 	if (!input.force) {
 		// The lookup is the only fallible part; scoring is pure. Keep the throw
 		// OUTSIDE the catch so a refusal can never be mistaken for a lookup error.
@@ -465,6 +468,10 @@ export async function createSkillFromInput(
 			);
 			if (verdict.blocked && verdict.nearest) {
 				adjacencyRefusal = formatAdjacencyRefusal(verdict.nearest);
+				const matchId = verdict.nearest.candidate.id;
+				existingSkill = candidates.find(
+					(candidate) => candidate.id === matchId,
+				);
 			} else if (verdict.adjacent.length > 0) {
 				adjacencyWarning = `Similar existing skill(s): ${verdict.adjacent
 					.slice(0, 3)
@@ -512,9 +519,28 @@ export async function createSkillFromInput(
 		}
 	}
 	if (adjacencyRefusal) {
+		if (existingSkill && existingSkill.lifecycleState !== "archived") {
+			throw createErrorWithData(ErrorCodes.CONFLICT, adjacencyRefusal, {
+				code: "SKILL_ALREADY_EXISTS",
+				id: existingSkill.id,
+				title: existingSkill.title,
+				revision: existingSkill.revision,
+				requiresPremortem:
+					existingSkill.paceLayer === "record" ||
+					existingSkill.lifecycleState === "crystallized",
+			});
+		}
 		throw createError(ErrorCodes.CONFLICT, adjacencyRefusal);
 	}
 
+	// A changed copy of a scheduled skill can use the existing skill's tedi.
+	// Require an explicit owner only after we know this is a new skill.
+	const schedule = validatedSkillSchedule(input.content, input.tediId);
+	const domain = await getOrCreateDomain(
+		context.db,
+		{ organizationId: orgId },
+		input.domain ?? "general",
+	);
 	const entry = await createSkillEntry(context.db, {
 		id: crypto.randomUUID(),
 		organizationId: orgId,

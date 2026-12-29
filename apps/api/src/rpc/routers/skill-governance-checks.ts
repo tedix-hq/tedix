@@ -88,6 +88,13 @@ export async function updateSkillEntryGated(
 			invalidateSkillCaches(context, context.organizationId, "skill.updated");
 	} catch (error) {
 		if (
+			options?.expectedRevision !== undefined &&
+			error instanceof SkillLifecycleTransitionError &&
+			error.details.rule === "concurrent_change"
+		) {
+			throw createError(ErrorCodes.CONFLICT, error.message);
+		}
+		if (
 			error instanceof SkillLifecycleTransitionError ||
 			error instanceof SkillPaceLayerOverrideError
 		) {

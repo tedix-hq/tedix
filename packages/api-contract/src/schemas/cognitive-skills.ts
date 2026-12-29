@@ -185,8 +185,17 @@ export const SkillPremortemGateShape = {
 		),
 } as const;
 
+export const SkillImportConflictSchema = z.object({
+	code: z.literal("SKILL_ALREADY_EXISTS"),
+	id: z.string(),
+	title: z.string(),
+	revision: z.number().int().positive(),
+	requiresPremortem: z.boolean(),
+});
+
 export const SkillImproveInputSchema = z.object({
 	id: z.string(),
+	expectedRevision: z.number().int().positive().optional(),
 	tediId: z
 		.string()
 		.optional()
@@ -432,7 +441,9 @@ export const SkillsMineCandidatesOutputSchema = z.object({
 	),
 });
 
-export const SkillWorkshopReviseInputSchema = SkillImproveInputSchema.extend({
+export const SkillWorkshopReviseInputSchema = SkillImproveInputSchema.omit({
+	expectedRevision: true,
+}).extend({
 	revisionReasoning: z.string().optional().describe("Revision reason"),
 });
 

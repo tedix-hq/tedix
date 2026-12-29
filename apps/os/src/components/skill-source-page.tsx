@@ -4,6 +4,7 @@ import { DetailUnavailable } from "@/components/detail-unavailable";
 import { CodeBlock } from "@/components/kumo/code";
 import {
 	PageSection,
+	SectionActions,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -13,10 +14,12 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillAnatomySection } from "@/components/skill-anatomy-section";
 import { SkillBundleTree } from "@/components/skill-bundle-tree";
+import { SkillInstructionsEditor } from "@/components/skill-instructions-editor";
 import {
 	skillDetailQueryOptions,
 	skillRunsQueryOptions,
 } from "@/lib/query-options/skills";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 /**
  * The saved version as a developer reads it: the files, what a run does step
@@ -26,6 +29,7 @@ export function SkillSourcePage() {
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
 	const detail = useQuery(skillDetailQueryOptions(skillId));
 	const runs = useQuery(skillRunsQueryOptions(skillId));
+	const canEdit = useCanManageTedis();
 	const skill = detail.data?.entry;
 	if (detail.isPending) return <ListSkeleton rows={6} />;
 	if (detail.isError || !skill)
@@ -50,6 +54,11 @@ export function SkillSourcePage() {
 							read it.
 						</SectionDescription>
 					</SectionHeading>
+					{canEdit && skill.lifecycleState !== "archived" ? (
+						<SectionActions>
+							<SkillInstructionsEditor key={skill.id} skill={skill} />
+						</SectionActions>
+					) : null}
 				</SectionHeader>
 				<SkillBundleTree content={skill.content} files={skill.files} />
 			</PageSection>

@@ -55,7 +55,13 @@ export function isTitleOnlySkillEdit(
 		Object.entries(input).every(
 			([key, value]) =>
 				value === undefined ||
-				["id", "title", "revisionReasoning", "validate"].includes(key),
+				[
+					"id",
+					"expectedRevision",
+					"title",
+					"revisionReasoning",
+					"validate",
+				].includes(key),
 		)
 	);
 }
@@ -69,6 +75,7 @@ export function isArchiveOnlySkillEdit(input: SkillImproveInput): boolean {
 				value === undefined ||
 				[
 					"id",
+					"expectedRevision",
 					"lifecycleState",
 					"acknowledgeUsedBy",
 					"revisionReasoning",

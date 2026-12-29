@@ -123,6 +123,9 @@ export interface SkillAdjacencyRow {
 	slug: string | null;
 	title: string;
 	description: string | null;
+	revision: SkillEntry["revision"];
+	paceLayer: SkillEntry["paceLayer"];
+	lifecycleState: SkillEntry["lifecycleState"];
 	/** Lineage parent, when this row is itself a derivative (proposal). */
 	sourceSkillId: string | null;
 }
@@ -141,8 +144,7 @@ const MAX_ADJACENCY_CANDIDATES = 500;
  * whose title exactly matched an existing one returned zero candidates and the
  * duplicate was created.
  *
- * Selects the four columns the scorer needs so a create pays one bounded read
- * rather than hydrating full skill bodies.
+ * Reads only metadata for scoring and offering a revision of an existing skill.
  */
 export async function listSkillsForAdjacency(
 	db: DbClient,
@@ -155,6 +157,9 @@ export async function listSkillsForAdjacency(
 			slug: skillEntries.slug,
 			title: skillEntries.title,
 			description: skillEntries.description,
+			revision: skillEntries.revision,
+			paceLayer: skillEntries.paceLayer,
+			lifecycleState: skillEntries.lifecycleState,
 			sourceSkillId: skillEntries.sourceSkillId,
 		})
 		.from(skillEntries)

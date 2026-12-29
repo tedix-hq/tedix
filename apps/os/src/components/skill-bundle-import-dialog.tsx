@@ -1,4 +1,5 @@
 import { UploadSimple } from "@phosphor-icons/react";
+import { SkillImportConflictSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -14,10 +15,12 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
-import { errorDetails, errorMessage } from "@/lib/orpc-error";
+import { errorDetails, errorMessage, isConflictError } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 export const SKILL_BUNDLE_MAX_FILES = 100;
@@ -146,6 +149,7 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 	const [draft, setDraft] = useState<SkillBundleDraft | null>(null);
 	const [readError, setReadError] = useState<string | null>(null);
 	const [reading, setReading] = useState(false);
+	const [waiver, setWaiver] = useState("");
 	const selectionGeneration = useRef(0);
 	const [validation, setValidation] = useState<{
 		errors: ValidationIssue[];
@@ -182,8 +186,50 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 			});
 		},
 	});
-	const busy = reading || validate.isPending || record.isPending;
-	const mutationError = validate.isError ? validate.error : record.error;
+	const existing = isConflictError(record.error)
+		? SkillImportConflictSchema.safeParse(
+				(record.error as { data?: unknown }).data,
+			).data
+		: undefined;
+	const update = useMutation({
+		mutationFn: ({
+			bundle,
+			target,
+		}: {
+			bundle: SkillBundleDraft;
+			target: NonNullable<typeof existing>;
+		}) =>
+			osApi.skills.improve({
+				id: target.id,
+				expectedRevision: target.revision,
+				title: bundle.title,
+				description: bundle.description,
+				content: bundle.content,
+				files: bundle.files,
+				revisionReasoning: "Imported a changed skill bundle.",
+				...(target.requiresPremortem
+					? { skipPremortemReason: waiver.trim() }
+					: {}),
+			}),
+		onSuccess: async ({ entry }) => {
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.skillSchedules(),
+				}),
+			]);
+			onClose();
+			void navigate({
+				to: "/skills/$skillId/versions",
+				params: { skillId: entry.id },
+			});
+		},
+	});
+	const busy =
+		reading || validate.isPending || record.isPending || update.isPending;
+	const stale = isConflictError(update.error);
+	const mutationError =
+		validate.error ?? update.error ?? (existing ? null : record.error);
 	const issues = errorDetails(mutationError);
 
 	return (
@@ -192,8 +238,9 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 				<DialogHeader>
 					<DialogTitle>Import skill bundle</DialogTitle>
 					<DialogDescription>
-						Choose a folder containing one root SKILL.md. Import creates a
-						draft; it does not activate or run the skill.
+						Choose a folder containing one root SKILL.md. A new skill starts as
+						a draft. If a skill already exists, you can choose to save the
+						bundle as a new version.
 					</DialogDescription>
 				</DialogHeader>
 				<Input
@@ -203,18 +250,20 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 					type="file"
 					{...({ webkitdirectory: "" } as Record<string, string>)}
 					onChange={async (event) => {
+						const files = Array.from(event.currentTarget.files ?? []);
+						event.currentTarget.value = "";
 						setReadError(null);
 						setValidation(null);
 						setDraft(null);
+						setWaiver("");
 						validate.reset();
 						record.reset();
+						update.reset();
 						const generation = selectionGeneration.current + 1;
 						selectionGeneration.current = generation;
 						setReading(true);
 						try {
-							const next = await readSkillBundle(
-								Array.from(event.target.files ?? []),
-							);
+							const next = await readSkillBundle(files);
 							if (selectionGeneration.current === generation) setDraft(next);
 						} catch (error) {
 							if (selectionGeneration.current === generation) {
@@ -246,17 +295,42 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 						</Text>
 					</Surface>
 				) : null}
-				{readError || validate.isError || record.isError ? (
+				{existing ? (
+					<Alert>
+						<AlertTitle>{existing.title} already exists</AlertTitle>
+						<AlertDescription>
+							Save a new version based on version {existing.revision}. This
+							replaces its instructions and supporting files with the selected
+							folder. Files missing from the folder will be removed.
+						</AlertDescription>
+					</Alert>
+				) : null}
+				{existing?.requiresPremortem ? (
+					<div className="grid gap-1.5">
+						<Label htmlFor="skill-import-waiver">
+							Reason for saving without a risk review
+						</Label>
+						<Textarea
+							id="skill-import-waiver"
+							value={waiver}
+							onChange={(event) => setWaiver(event.target.value)}
+							disabled={busy}
+						/>
+					</div>
+				) : null}
+				{readError || mutationError ? (
 					<Alert variant="destructive">
 						<AlertTitle>Bundle could not be imported</AlertTitle>
 						<AlertDescription>
-							{readError ??
-								errorMessage(
-									mutationError,
-									validate.isError
-										? "Could not validate the bundle. Try again."
-										: "Could not import the bundle. Try again.",
-								)}
+							{stale
+								? "The skill changed after this check. Review the latest version and choose the folder again."
+								: (readError ??
+									errorMessage(
+										mutationError,
+										validate.isError
+											? "Could not validate the bundle. Try again."
+											: "Could not import the bundle. Try again.",
+									))}
 							{issues.length > 0 && (
 								<ul className="mt-1 list-disc pl-5">
 									{issues.map((issue, index) => (
@@ -287,7 +361,21 @@ export function SkillBundleImportDialog({ onClose }: { onClose: () => void }) {
 					<Button variant="outline" disabled={busy} onClick={onClose}>
 						Cancel
 					</Button>
-					{validation && validation.errors.length === 0 ? (
+					{existing ? (
+						<Button
+							disabled={
+								!draft ||
+								busy ||
+								stale ||
+								(existing.requiresPremortem && !waiver.trim())
+							}
+							onClick={() =>
+								draft && update.mutate({ bundle: draft, target: existing })
+							}
+						>
+							{update.isPending ? "Saving…" : "Save new version"}
+						</Button>
+					) : validation && validation.errors.length === 0 ? (
 						<Button
 							disabled={!draft || busy}
 							onClick={() => draft && record.mutate(draft)}
