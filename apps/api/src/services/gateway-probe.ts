@@ -290,7 +290,7 @@ export async function probeGateway(input: {
 				latencyMs: 0,
 				error: listedPage
 					? notAGateway(listedPage)
-					: "Name a model to test the gateway with",
+					: `${modelsError ? `${modelsError.replace(/\.$/, "")}. ` : ""}Name a model to test the gateway with.`,
 			},
 		};
 	const started = Date.now();

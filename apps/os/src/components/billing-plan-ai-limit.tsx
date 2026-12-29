@@ -84,6 +84,7 @@ export function PlanAiLimitDialog({
 						<Radio.Item
 							value="none"
 							label="Do not charge AI use to this plan; I will buy credit packs or use my own keys"
+							description="The payment page still lists pay-as-you-go credits. Nothing is charged for them unless you turn pay-as-you-go on later."
 						/>
 					</Radio.Group>
 					{choice === "limit" && (
