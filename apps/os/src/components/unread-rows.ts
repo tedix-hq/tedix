@@ -6,7 +6,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	message: "New chat message",
 	work_mention: "You were mentioned in a task comment",
 	file_mention: "You were mentioned in a comment on a file",
-	file_comment: "New answer to a comment on a file",
+	file_comment: "New comment on a file",
 	task_comment: "New task comment",
 	task_completed: "Task completed",
 	task_cancelled: "Task cancelled",
@@ -87,7 +87,7 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 		case "work_mention":
 			return `${who} mentioned you in a comment`;
 		case "file_comment":
-			return `${who} answered a comment`;
+			return `${who} commented on this file`;
 		case "task_comment":
 			return more("comments") ?? `${who} commented`;
 		case "task_completed":

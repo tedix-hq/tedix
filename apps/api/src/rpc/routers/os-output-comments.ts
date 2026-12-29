@@ -288,7 +288,10 @@ async function newAnchor(
 	);
 }
 
-/** Who hears of a comment: people it names, and those already in its thread. */
+/**
+ * Who hears of a comment: people it names, those already in its thread, and
+ * for a new comment the person who made the file.
+ */
 async function peopleToTell(
 	context: BaseContext,
 	output: OsOutputRow,
@@ -297,8 +300,13 @@ async function peopleToTell(
 	thread: OutputCommentRow[],
 ) {
 	const { organizationId, workspaceId } = output;
-	const [members, workspace] = await Promise.all([
+	const makerId =
+		thread.length === 0 && output.createdByKind === "user"
+			? output.createdById
+			: null;
+	const [members, makers, workspace] = await Promise.all([
 		getMembersByAnyUserId(context.db, organizationId, [...new Set(named)]),
+		getMembersByAnyUserId(context.db, organizationId, makerId ? [makerId] : []),
 		named.length && workspaceId
 			? getOsWorkspace(context.db, { organizationId, workspaceId })
 			: undefined,
@@ -315,6 +323,9 @@ async function peopleToTell(
 	for (const row of thread)
 		if (row.authorType === "user")
 			notices.set(row.authorId, { userId: row.authorId, mentioned: false });
+	for (const { userId, status, kind } of makers.values())
+		if (userId && status === "active" && kind === "human")
+			notices.set(userId, { userId, mentioned: false });
 	for (const [userId, { descopeUserId }] of people) {
 		const mayOpen =
 			!workspace ||

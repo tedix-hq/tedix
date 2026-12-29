@@ -121,10 +121,10 @@ tells you so.
 Commented text is marked, a commented cell has a corner, and a slide has a
 pin. Select **Comments** in the toolbar to read the comments beside the file.
 On a phone they open below it. You can answer a comment, and everyone who
-wrote in it hears about your answer. When it is settled, choose **Resolve**.
-Find it again under **Resolved**, where you can **Reopen** it. You can delete
-your own comments, but the first comment only while nobody else has answered
-it.
+wrote in it hears about your answer. The person who made the file hears about
+every new comment on it. When it is settled, choose **Resolve**. Find it again
+under **Resolved**, where you can **Reopen** it. You can delete your own
+comments, but the first comment only while nobody else has answered it.
 
 A comment stays with what it is about while people type, when you move a
 section or a slide, when you insert, delete or sort rows, and after you

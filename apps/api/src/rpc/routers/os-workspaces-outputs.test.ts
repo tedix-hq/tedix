@@ -1422,6 +1422,18 @@ describe("outputs", () => {
 			resolved: false,
 		});
 		expect(await list()).toMatchObject([{ resolvedAt: null }]);
+
+		// Whoever made a file hears of a new comment by someone else on it.
+		const adaWrites = workspaceClient({ context: reader });
+		const maker = { organizationId: "org-1", userId: "user-1" };
+		const forMaker = () => listUnreadOutputCommentNotices(db, maker, 10);
+		await markOutputCommentNoticesRead(db, maker);
+		await adaWrites.outputs.addComment({
+			outputId,
+			passage: "Berlin",
+			body: "Which hall?",
+		});
+		expect(await forMaker()).toMatchObject([{ mentioned: false, outputId }]);
 	});
 
 	it("reopens an imported Word review on its original occurrence without impersonation or notices", async () => {
