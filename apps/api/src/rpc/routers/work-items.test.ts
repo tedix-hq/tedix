@@ -861,7 +861,7 @@ describe("Work Item router collaboration ledgers", () => {
 		)!;
 	}
 
-	it("delivers a picked Work mention only to its active recipient and opens the exact comment", async () => {
+	it("delivers followed task news and only one notice for a picked mention", async () => {
 		await seed({ id: ITEM, title: "Test task" });
 		await seed({ id: PARENT });
 		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
@@ -880,10 +880,18 @@ describe("Work Item router collaboration ledgers", () => {
 					organizationId,
 					userId,
 					user: { sub: userId },
+					userRole: "member",
 				},
 				interceptors: [workspaceTestRequest],
 			});
 		const author = client("owner");
+		const recipient = inbox("recipient");
+		const target = { type: "task", id: ITEM } as const;
+		await author.addComment({ id: ITEM, body: "Before following" });
+		await expect(
+			recipient.setResourceNews({ target, choice: "follow" }),
+		).resolves.toEqual({ choice: "follow", getsUpdates: true });
+		expect((await recipient.summary({})).total).toBe(0);
 		const post = {
 			id: ITEM,
 			body: "@Member @Again @Inactive @Outside",
@@ -897,7 +905,6 @@ describe("Work Item router collaboration ledgers", () => {
 		};
 		const comment = await author.addComment(post);
 		expect((await author.addComment(post)).id).toBe(comment.id);
-		const recipient = inbox("recipient");
 		expect((await recipient.summary({})).total).toBe(1);
 		expect((await recipient.list({})).workMentions).toEqual([
 			{
@@ -921,7 +928,13 @@ describe("Work Item router collaboration ledgers", () => {
 		expect((await bystander.list({})).workMentions).toBeUndefined();
 		expect((await recipient.summary({})).total).toBe(1);
 
-		await author.addComment({ id: ITEM, body: "A later comment" });
+		const later = await author.addComment({
+			id: ITEM,
+			body: "A later comment",
+		});
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ id: later.id, workItemId: ITEM, kind: "task_comment" },
+		]);
 		const readAsRecipient = clientFor({
 			...context("owner"),
 			user: { sub: "recipient" },
@@ -950,6 +963,46 @@ describe("Work Item router collaboration ledgers", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await recipient.markWorkMentionRead({ commentId: comment.id });
 		expect((await recipient.list({})).workMentions).toBeUndefined();
+		expect((await recipient.summary({})).total).toBe(1);
+		await recipient.markTaskNewsRead({ workItemId: ITEM, eventId: later.id });
+		expect((await recipient.summary({})).total).toBe(0);
+		await recipient.setResourceNews({ target, choice: "mute" });
+		await author.addComment({ id: ITEM, body: "While muted" });
+		await recipient.setResourceNews({ target, choice: "follow" });
+		expect((await recipient.summary({})).total).toBe(0);
+
+		const proposal = await readAsRecipient.create({
+			...(await fileable()),
+			title: "Member's proposal",
+			accountableOwnerId: "recipient",
+		});
+		const proposedTarget = { type: "task", id: proposal.id } as const;
+		await recipient.setResourceNews({
+			target: proposedTarget,
+			choice: "follow",
+		});
+		await author.cancel({ id: proposal.id, reason: "Plans changed" });
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: proposal.id, kind: "task_cancelled" },
+		]);
+		const accepted = await author.create({
+			title: "Task to finish",
+			projectId: PROJECT_ID,
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "tedi-nova",
+		});
+		await author.accept({ id: accepted.id, acceptanceContract: ACCEPTANCE });
+		await recipient.setResourceNews({
+			target: { type: "task", id: accepted.id },
+			choice: "follow",
+		});
+		await client("tedi").complete({ id: accepted.id });
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: accepted.id, kind: "task_completed" },
+			{ workItemId: proposal.id, kind: "task_cancelled" },
+		]);
+		await recipient.markAllRead({});
+		expect((await recipient.summary({})).total).toBe(0);
 	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {

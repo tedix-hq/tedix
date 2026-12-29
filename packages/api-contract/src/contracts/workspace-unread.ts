@@ -8,6 +8,9 @@ import {
 	ChatGroupsSchema,
 } from "../schemas/chat-groups";
 import {
+	ResourceNewsChoiceSchema,
+	ResourceNewsSettingsSchema,
+	ResourceNewsTargetSchema,
 	WorkspaceChatApprovalsSchema,
 	WorkspaceChatNotificationsInputSchema,
 	WorkspaceMarkReadInputSchema,
@@ -166,6 +169,28 @@ export const workspaceUnreadContract = oc
 		markWorkMentionRead: oc
 			.route({ mcp: { hidden: true } })
 			.input(z.strictObject({ commentId: z.string().min(1).max(200) }))
+			.output(z.object({ ok: z.literal(true) })),
+		resourceNews: oc
+			.route({ mcp: { hidden: true } })
+			.input(ResourceNewsTargetSchema)
+			.output(ResourceNewsSettingsSchema),
+		setResourceNews: oc
+			.route({ mcp: { hidden: true } })
+			.input(
+				z.strictObject({
+					target: ResourceNewsTargetSchema,
+					choice: ResourceNewsChoiceSchema,
+				}),
+			)
+			.output(ResourceNewsSettingsSchema),
+		markTaskNewsRead: oc
+			.route({ mcp: { hidden: true } })
+			.input(
+				z.strictObject({
+					workItemId: z.string().uuid(),
+					eventId: z.string().min(1).max(200),
+				}),
+			)
 			.output(z.object({ ok: z.literal(true) })),
 		markAllRead: oc
 			.route({

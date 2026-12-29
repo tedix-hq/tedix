@@ -94,7 +94,12 @@ export function unreadFromFeed(
 			});
 			continue;
 		}
-		if (row.seq <= marker.chat || !row.runSummary) continue;
+		if (
+			marker.defaultsAfter === null ||
+			row.seq <= Math.max(marker.chat, marker.defaultsAfter ?? 0) ||
+			!row.runSummary
+		)
+			continue;
 		let summary;
 		try {
 			summary = WorkspaceChangeSummarySchema.safeParse(
@@ -152,17 +157,6 @@ export function chatsTakenPartIn(
 	return [...chats];
 }
 
-/**
- * What still counts as unread in a workspace the person muted: only requests
- * for a decision. Everything else is counted again once the mute ends.
- */
-export function unreadWhileMuted(unread: WorkspaceUnread): WorkspaceUnread {
-	return {
-		chat: unread.chat.filter((item) => item.kind === "needs_decision"),
-		files: [],
-	};
-}
-
 export type WorkspaceReadTarget =
 	| { type: "chat"; conversationId?: string; position?: number }
 	| { type: "file"; outputId: string }
@@ -183,8 +177,17 @@ export function advanceReadMarker(
 	position: number,
 ): WorkspaceReadMarker {
 	if (!marker || target.type === "all")
-		return { floor: position, chat: position, chats: {}, files: {} };
-	if (target.type === "visit") return marker;
+		return {
+			floor: position,
+			chat: position,
+			chats: {},
+			files: {},
+			...(marker?.defaultsAfter === null && { defaultsAfter: null }),
+		};
+	if (target.type === "visit")
+		return marker.defaultsAfter === null
+			? { ...marker, defaultsAfter: position }
+			: marker;
 	if (target.type === "chat") {
 		const seen = Math.min(target.position ?? position, position);
 		if (!target.conversationId) {

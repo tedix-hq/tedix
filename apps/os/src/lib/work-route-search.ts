@@ -42,6 +42,7 @@ export function workItemSearch(search: Record<string, unknown>): {
 	attempt?: string;
 	comment?: string;
 	file?: string;
+	news?: string;
 	tab?: WorkItemTab;
 } {
 	const file =
@@ -55,6 +56,11 @@ export function workItemSearch(search: Record<string, unknown>): {
 			? { comment: uuidParam(search.comment) }
 			: {}),
 		file,
+		...(typeof search.news === "string" &&
+		search.news.length > 0 &&
+		search.news.length <= 200
+			? { news: search.news }
+			: {}),
 		...(tab && tab !== "overview" ? { tab } : {}),
 	};
 }

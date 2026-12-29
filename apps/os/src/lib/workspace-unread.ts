@@ -56,7 +56,9 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 		const items = group.items.filter((item) => item.kind !== "needs_decision");
 		return items.length ? [{ ...group, items }] : [];
 	});
-	const items = list?.workMentions ?? [];
+	const items = [...(list?.workMentions ?? []), ...(list?.taskNews ?? [])].sort(
+		(a, b) => b.occurredAt.localeCompare(a.occurredAt),
+	);
 	return items.length
 		? [
 				{

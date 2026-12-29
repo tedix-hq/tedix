@@ -29,6 +29,9 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file",
 	/** A person mentioned the reader in a Work Item comment. */
 	"work_mention",
+	"task_comment",
+	"task_completed",
+	"task_cancelled",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -42,7 +45,7 @@ export const WorkspaceUnreadItemSchema = z.object({
 	occurredAt: z.string(),
 	/** Set for a file. */
 	outputId: z.string().optional(),
-	/** Set for a task mention, whose id is the comment id. */
+	/** Set for task news and mentions. */
 	workItemId: z.string().optional(),
 	title: z.string().nullable().optional(),
 	/** Set for chat rows once the workspace records them. */
@@ -114,8 +117,25 @@ export const WorkspaceUnreadListSchema = z.object({
 	/** Includes decision events for chat approval toasts. */
 	groups: z.array(WorkspaceUnreadGroupSchema),
 	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
+	taskNews: z.array(WorkspaceUnreadItemSchema).optional(),
 });
 export type WorkspaceUnreadList = z.infer<typeof WorkspaceUnreadListSchema>;
+
+export const ResourceNewsTargetSchema = z.discriminatedUnion("type", [
+	z.strictObject({ type: z.literal("task"), id: z.string().uuid() }),
+	z.strictObject({
+		type: z.literal("file"),
+		id: z.string().uuid(),
+		workspaceId: z.string().uuid(),
+	}),
+]);
+export type ResourceNewsTarget = z.infer<typeof ResourceNewsTargetSchema>;
+export const ResourceNewsChoiceSchema = z.enum(["default", "follow", "mute"]);
+export type ResourceNewsChoice = z.infer<typeof ResourceNewsChoiceSchema>;
+export const ResourceNewsSettingsSchema = z.object({
+	choice: ResourceNewsChoiceSchema,
+	getsUpdates: z.boolean(),
+});
 
 export const WorkspaceMarkReadInputSchema = z.object({
 	workspaceId: z.string().uuid(),

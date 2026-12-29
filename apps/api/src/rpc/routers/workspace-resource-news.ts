@@ -1,0 +1,127 @@
+import type {
+	ResourceNewsChoice,
+	ResourceNewsTarget,
+	WorkspaceUnreadItem,
+} from "@tedix/api-contract/schemas/workspace-unread";
+import {
+	WebPushPreferencesSchema,
+	workspaceMuteState,
+} from "@tedix/api-contract/schemas/web-push";
+import {
+	getResourceNewsChoice,
+	latestTaskNewsPosition,
+	listUnreadTaskNews,
+	setResourceNewsChoice,
+} from "@tedix/db/queries/resource-news";
+import { listPushConfigs } from "@tedix/db/queries/web-push";
+import {
+	ensureWorkspaceReadMarker,
+	getWorkspaceReadMarker,
+	listWorkspaceFeedPositions,
+} from "@tedix/db/queries/workspace-unread";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
+import { assertWorkItemAccess } from "./work-items/access-guards";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
+import { requireWorkspace } from "./workspace-guards";
+import { queryDb } from "./workspace-request-context";
+import { readableUnreadFiles, reader } from "./workspace-unread-aggregation";
+
+export function canReadTaskNews(context: BaseContext) {
+	return (
+		!context.browserAgentSeat && userHoldsPermission(context, "tedis:read")
+	);
+}
+
+export const TASK_NEWS_LIMIT = 50;
+
+export async function taskNews(
+	context: BaseContext,
+): Promise<WorkspaceUnreadItem[]> {
+	if (!canReadTaskNews(context)) return [];
+	const { scope } = reader(context);
+	const events = await listUnreadTaskNews(
+		queryDb(context),
+		scope,
+		TASK_NEWS_LIMIT + 1,
+	);
+	return events.map(({ actorType, eventType, ...event }) => ({
+		...event,
+		byAgent: actorType !== "user",
+		kind:
+			eventType === "comment"
+				? "task_comment"
+				: eventType === "work.completed"
+					? "task_completed"
+					: "task_cancelled",
+	}));
+}
+
+export async function resourceNewsSettings(
+	context: BaseContext,
+	target: ResourceNewsTarget,
+	change?: ResourceNewsChoice,
+) {
+	const { scope } = reader(context);
+	if (context.browserAgentSeat)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"News settings belong to the signed-in person.",
+		);
+	await verifiedActiveUserMembership(
+		context,
+		scope.organizationId,
+		"active",
+		"News settings",
+	);
+	const db = queryDb(context);
+	let defaultUpdates = false;
+	let position = 0;
+	if (target.type === "task") {
+		if (!canReadTaskNews(context))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"You do not have access to task updates.",
+			);
+		await assertWorkItemAccess(context, target.id);
+		if (change === "follow") position = await latestTaskNewsPosition(db);
+	} else {
+		const workspace = await requireWorkspace(context, target.workspaceId);
+		if (
+			workspace.status !== "active" ||
+			!(await readableUnreadFiles(context, workspace.id, [target.id])).has(
+				target.id,
+			)
+		)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"File not found in this workspace.",
+			);
+		const [[saved], marker] = await Promise.all([
+			listPushConfigs(db, scope, "preferences"),
+			getWorkspaceReadMarker(db, scope, workspace.id),
+		]);
+		const prefs = WebPushPreferencesSchema.safeParse(saved?.value);
+		defaultUpdates =
+			marker !== null &&
+			marker.defaultsAfter !== null &&
+			(!prefs.success ||
+				!workspaceMuteState(prefs.data, workspace.id, Date.now()).muted);
+		if (change === "follow") {
+			const positions = await listWorkspaceFeedPositions(
+				db,
+				scope.organizationId,
+				[workspace.id],
+			);
+			position = positions.get(workspace.id) ?? 0;
+			await ensureWorkspaceReadMarker(db, scope, workspace.id, position);
+		}
+	}
+	if (change) await setResourceNewsChoice(db, scope, target, change, position);
+	const choice = change ?? (await getResourceNewsChoice(db, scope, target));
+	return {
+		choice,
+		getsUpdates:
+			choice === "follow" || (choice === "default" && defaultUpdates),
+	};
+}

@@ -872,6 +872,10 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			chatManagement().attention("mark_read", input),
 		setChatNotifications: (input: unknown) =>
 			chatManagement().attention("chat_notifications", input),
+		resourceNews: (input: unknown) =>
+			chatManagement().attention("resource_news", input),
+		setResourceNews: (input: unknown) =>
+			chatManagement().attention("set_resource_news", input),
 		notificationSettings: () => chatManagement().attention("settings"),
 		mute: (input: unknown) => chatManagement().attention("mute", input),
 		sendTestNotification: () => chatManagement().attention("test_notification"),
@@ -947,6 +951,11 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			unread: { riskTier: "read", blastRadius: "none" },
 			markRead: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			setChatNotifications: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			resourceNews: { riskTier: "read", blastRadius: "none" },
+			setResourceNews: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},

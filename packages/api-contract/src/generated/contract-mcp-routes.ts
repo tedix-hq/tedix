@@ -2930,6 +2930,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"workspaceUnread/hasChats": { hidden: true },
 	"workspaceUnread/chatApprovals": { hidden: true },
 	"workspaceUnread/markWorkMentionRead": { hidden: true },
+	"workspaceUnread/resourceNews": { hidden: true },
+	"workspaceUnread/setResourceNews": { hidden: true },
+	"workspaceUnread/markTaskNewsRead": { hidden: true },
 	"workspaceUnread/markAllRead": {
 		hidden: true,
 		retired: true,

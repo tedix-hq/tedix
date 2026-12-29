@@ -388,6 +388,8 @@ export function stepLabel(
 			unread: "Checking unread",
 			markRead: "Marking as read",
 			setChatNotifications: "Changing chat notifications",
+			resourceNews: "Reading task or file update settings",
+			setResourceNews: "Changing task or file update settings",
 			notificationSettings: "Checking notification settings",
 			mute: "Changing a mute",
 			sendTestNotification: "Sending a test notification",

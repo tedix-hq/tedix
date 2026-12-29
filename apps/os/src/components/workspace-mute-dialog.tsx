@@ -31,8 +31,8 @@ export function WorkspaceMuteDialog({
 				<DialogHeader>
 					<DialogTitle>Mute {workspaceName}</DialogTitle>
 					<DialogDescription>
-						You get no notifications and no unread count from this workspace
-						while it is muted. Approval requests still reach you.
+						Workspace updates are paused while it is muted. Approval requests
+						and changes to files you follow still appear in Inbox.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-1" role="group" aria-label="Mute for">

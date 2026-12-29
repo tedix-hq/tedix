@@ -67,7 +67,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					className="px-4! py-6!"
 					icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
 					title="You're all caught up"
-					description="Task mentions and updates from workspaces you have opened show up here."
+					description="Task mentions, updates you follow, and news from workspaces appear here."
 				/>
 			)
 		);

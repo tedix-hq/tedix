@@ -1,4 +1,5 @@
 import { runInDurableObject } from "cloudflare:test";
+import type { WorkspaceChatAttentionInput } from "@tedix/api-contract/schemas/workspace-chat-attention";
 import {
 	beforeEach,
 	describe,
@@ -41,6 +42,55 @@ describe("Home lists each person's workspace chats", () => {
 		}
 		return index.listPersonChats(owner);
 	}
+
+	test.each([
+		{ agent: "workspace agent", tediId: undefined },
+		{ agent: "named tedi", tediId: "tedi1" },
+	])(
+		"$agent changes task updates for the person who sent the turn",
+		async ({ tediId }) => {
+			const { own, ws } = await newWorkspace("private");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			const target = { type: "task", id: crypto.randomUUID() };
+			await runInDurableObject(ws, (instance: WorkspaceDO) => {
+				const { env } = instance as unknown as { env: Record<string, unknown> };
+				const before = env.API_SERVICE;
+				onTestFinished(() => {
+					env.API_SERVICE = before;
+				});
+				let choice = "default";
+				env.API_SERVICE = {
+					async workspaceChatAttention(input: WorkspaceChatAttentionInput) {
+						const { action } = input;
+						if (
+							input.senderSubject !== "u1" ||
+							input.workspaceId !== own.workspaceId ||
+							input.organizationId !== own.organizationId ||
+							!("target" in action) ||
+							action.target.id !== target.id
+						)
+							throw new Error("Wrong sender or target");
+						if (action.type === "set_resource_news") choice = action.choice;
+						return { choice, getsUpdates: choice === "follow" };
+					},
+				};
+			});
+			const run = await runCode(
+				ws,
+				own,
+				"Follow this task for me.",
+				`export default async (env) => {
+			const target = ${JSON.stringify(target)};
+			await env.chat.setResourceNews({ target, choice: "follow" });
+			return env.chat.resourceNews({ target });
+		}`,
+				{ tediId },
+			);
+			expect(await codeReturn(ws, own, run.conversationId, run.turnId)).toEqual(
+				{ choice: "follow", getsUpdates: true },
+			);
+		},
+	);
 
 	test("an agent files its sender's chats in groups that span workspaces and survive a move", async () => {
 		const { own, ws } = await newWorkspace("private");

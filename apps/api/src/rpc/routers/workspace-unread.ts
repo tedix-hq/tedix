@@ -25,7 +25,8 @@ import {
 	listWorkspaceChatApprovals,
 } from "../../services/workspace-recent-chats";
 import { advanceReadMarker } from "../../services/workspace-unread";
-import { AUTHZ, userHoldsPermission } from "../orpc-authorization";
+import { AUTHZ } from "../orpc-authorization";
+import { markTaskNewsRead } from "@tedix/db/queries/resource-news";
 import {
 	listUnreadWorkMentions,
 	markWorkMentionsRead,
@@ -42,6 +43,12 @@ import {
 } from "./workspace-unread-aggregation";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 import { workspaceRuntime } from "../../services/workspace-runtime";
+import {
+	canReadTaskNews,
+	resourceNewsSettings,
+	taskNews,
+	TASK_NEWS_LIMIT,
+} from "./workspace-resource-news";
 
 const os = implement(workspaceUnreadContract)
 	.$context<BaseContext>()
@@ -50,33 +57,33 @@ const os = implement(workspaceUnreadContract)
 
 const WORK_MENTION_LIMIT = 50;
 
-function canReadWorkMentions(context: BaseContext) {
-	return (
-		!context.browserAgentSeat && userHoldsPermission(context, "tedis:read")
-	);
-}
-
 async function readUnreadNotices(context: BaseContext) {
 	const { scope } = reader(context);
-	const [{ entries, partial }, mentions] = await Promise.all([
+	const [{ entries, partial }, mentions, news] = await Promise.all([
 		unreadByWorkspace(context),
-		canReadWorkMentions(context)
+		canReadTaskNews(context)
 			? listUnreadWorkMentions(queryDb(context), scope, WORK_MENTION_LIMIT + 1)
 			: [],
+		taskNews(context),
 	]);
 	const workMentions = mentions.slice(0, WORK_MENTION_LIMIT);
+	const taskUpdates = news.slice(0, TASK_NEWS_LIMIT);
 	const total = entries.reduce(
 		(sum, { unread }) =>
 			sum +
 			unread.files.length +
 			unread.chat.filter((item) => item.kind !== "needs_decision").length,
-		workMentions.length,
+		workMentions.length + taskUpdates.length,
 	);
 	return {
 		entries,
 		total,
 		workMentions,
-		partial: partial || mentions.length > WORK_MENTION_LIMIT,
+		taskUpdates,
+		partial:
+			partial ||
+			mentions.length > WORK_MENTION_LIMIT ||
+			news.length > TASK_NEWS_LIMIT,
 	};
 }
 
@@ -103,7 +110,7 @@ export const workspaceUnreadRouter = os.router({
 		return workspaceState(context, input.workspaceId, marker);
 	}),
 	list: os.list.handler(async ({ context }) => {
-		const { entries, partial, total, workMentions } =
+		const { entries, partial, total, workMentions, taskUpdates } =
 			await readUnreadNotices(context);
 		const groups = [];
 		for (const entry of entries) {
@@ -131,6 +138,7 @@ export const workspaceUnreadRouter = os.router({
 					byAgent: false,
 				})),
 			}),
+			...(taskUpdates.length && { taskNews: taskUpdates }),
 			...(partial && { partial: true as const }),
 		};
 	}),
@@ -294,11 +302,23 @@ export const workspaceUnreadRouter = os.router({
 	markWorkMentionRead: os.markWorkMentionRead.handler(
 		async ({ context, input }) => {
 			const { scope } = reader(context);
-			if (canReadWorkMentions(context))
+			if (canReadTaskNews(context))
 				await markWorkMentionsRead(queryDb(context), scope, input.commentId);
 			return { ok: true as const };
 		},
 	),
+	resourceNews: os.resourceNews.handler(({ context, input }) =>
+		resourceNewsSettings(context, input),
+	),
+	setResourceNews: os.setResourceNews.handler(({ context, input }) =>
+		resourceNewsSettings(context, input.target, input.choice),
+	),
+	markTaskNewsRead: os.markTaskNewsRead.handler(async ({ context, input }) => {
+		const { scope } = reader(context);
+		if (canReadTaskNews(context))
+			await markTaskNewsRead(queryDb(context), scope, input);
+		return { ok: true as const };
+	}),
 	markAllRead: os.markAllRead.handler(async ({ context }) => {
 		const { scope } = reader(context);
 		const db = queryDb(context);
@@ -319,7 +339,8 @@ export const workspaceUnreadRouter = os.router({
 		}
 		await Promise.all([
 			saveWorkspaceReadMarkers(db, scope, movedMarkers),
-			canReadWorkMentions(context) && markWorkMentionsRead(db, scope),
+			canReadTaskNews(context) && markWorkMentionsRead(db, scope),
+			canReadTaskNews(context) && markTaskNewsRead(db, scope),
 		]);
 		return { ok: true as const };
 	}),

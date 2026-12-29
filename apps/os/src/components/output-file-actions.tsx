@@ -1,6 +1,7 @@
 import {
 	Archive,
 	ArrowsLeftRight,
+	Bell,
 	ClockCounterClockwise,
 	Copy,
 	DotsThree,
@@ -18,6 +19,7 @@ import {
 import { toast } from "@/components/kumo/toast";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { OutputVersionHistoryDialog } from "@/components/output-version-history";
+import { ResourceNewsDialog } from "@/components/resource-news-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -31,7 +33,7 @@ export interface OutputFile {
 }
 
 export interface OutputFileActionEntry {
-	key: "history" | "duplicate" | "move" | "archive";
+	key: "history" | "duplicate" | "move" | "archive" | "news";
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
@@ -51,7 +53,7 @@ export function useOutputFileActions(
 	} = {},
 ): { entries: OutputFileActionEntry[]; dialogs: ReactNode } {
 	const queryClient = useQueryClient();
-	const [open, setOpen] = useState<"history" | "move" | null>(null);
+	const [open, setOpen] = useState<"history" | "move" | "news" | null>(null);
 	const duplicate = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.outputs.duplicate({ outputId: file.outputId }),
@@ -70,6 +72,16 @@ export function useOutputFileActions(
 	});
 	return {
 		entries: [
+			...(file.workspaceId && file.outputId
+				? [
+						{
+							key: "news" as const,
+							label: "File updates…",
+							icon: <Bell size={14} />,
+							onSelect: () => setOpen("news"),
+						},
+					]
+				: []),
 			{
 				key: "history",
 				label: "Version history",
@@ -91,6 +103,17 @@ export function useOutputFileActions(
 		],
 		dialogs: (
 			<>
+				{file.workspaceId && file.outputId ? (
+					<ResourceNewsDialog
+						target={{
+							type: "file",
+							id: file.outputId,
+							workspaceId: file.workspaceId,
+						}}
+						open={open === "news"}
+						onOpenChange={(visible) => setOpen(visible ? "news" : null)}
+					/>
+				) : null}
 				{open === "history" && (
 					<OutputVersionHistoryDialog
 						outputId={file.outputId}

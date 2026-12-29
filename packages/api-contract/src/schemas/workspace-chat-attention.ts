@@ -1,4 +1,8 @@
 import * as z from "zod";
+import {
+	ResourceNewsChoiceSchema,
+	ResourceNewsTargetSchema,
+} from "./workspace-unread";
 
 const workspaceId = z.string().uuid();
 const chatId = z.string().min(1).max(200);
@@ -25,6 +29,15 @@ export const WorkspaceChatAttentionActionSchema = z.discriminatedUnion("type", [
 		type: z.literal("chat_notifications"),
 		chatId,
 		on: z.boolean(),
+	}),
+	z.strictObject({
+		type: z.literal("resource_news"),
+		target: ResourceNewsTargetSchema,
+	}),
+	z.strictObject({
+		type: z.literal("set_resource_news"),
+		target: ResourceNewsTargetSchema,
+		choice: ResourceNewsChoiceSchema,
 	}),
 	z.strictObject({ type: z.literal("settings") }),
 	z.strictObject({

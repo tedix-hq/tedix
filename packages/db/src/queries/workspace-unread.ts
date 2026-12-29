@@ -30,6 +30,8 @@ export interface WorkspaceReadMarker {
 	chat: number;
 	chats: Record<string, number>;
 	files: Record<string, number>;
+	/** Null until a workspace tracked only for a followed file is first visited. */
+	defaultsAfter?: number | null;
 }
 
 export interface WorkspaceUnreadScope {
@@ -90,6 +92,10 @@ export function parseWorkspaceReadMarker(value: unknown): WorkspaceReadMarker {
 		chat,
 		chats: positions(record.chats, chat),
 		files: positions(record.files, floor),
+		...(record.defaultsAfter !== undefined && {
+			defaultsAfter:
+				record.defaultsAfter === null ? null : integer(record.defaultsAfter),
+		}),
 	};
 }
 
@@ -139,19 +145,50 @@ function buildSaveWorkspaceReadMarkerStatement(
 	scope: WorkspaceUnreadScope,
 	workspaceId: string,
 	marker: WorkspaceReadMarker,
+	onlyIfMissing = false,
 ) {
 	const chat = Math.max(marker.chat, marker.floor);
-	return buildUpsertUserConfigStatement(db, {
-		userId: scope.userId,
-		namespace: markerNamespace(scope.organizationId),
-		key: workspaceId,
-		value: {
-			floor: marker.floor,
-			chat,
-			chats: newest(marker.chats, chat),
-			files: newest(marker.files, marker.floor),
+	return buildUpsertUserConfigStatement(
+		db,
+		{
+			userId: scope.userId,
+			namespace: markerNamespace(scope.organizationId),
+			key: workspaceId,
+			value: {
+				floor: marker.floor,
+				chat,
+				chats: newest(marker.chats, chat),
+				files: newest(marker.files, marker.floor),
+				...(marker.defaultsAfter !== undefined && {
+					defaultsAfter: marker.defaultsAfter,
+				}),
+			},
 		},
-	});
+		undefined,
+		onlyIfMissing ? sql`false` : undefined,
+	);
+}
+
+/** Set the first baseline without overwriting a concurrent visit or read. */
+export async function ensureWorkspaceReadMarker(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+	workspaceId: string,
+	position: number,
+) {
+	await buildSaveWorkspaceReadMarkerStatement(
+		db,
+		scope,
+		workspaceId,
+		{
+			floor: position,
+			chat: position,
+			chats: {},
+			files: {},
+			defaultsAfter: null,
+		},
+		true,
+	);
 }
 
 export async function saveWorkspaceReadMarker(

@@ -12,6 +12,7 @@ import {
 import { listPushConfigs } from "@tedix/db/queries/web-push";
 import { createLogger } from "@tedix/worker-kit/logger";
 import { listWorkspaceOutputIndexCurrentAccess } from "@tedix/db/queries/workspace-feed/read";
+import { listFileNewsChoices } from "@tedix/db/queries/resource-news";
 import {
 	listWorkspaceFeedPositions,
 	listWorkspaceReadMarkers,
@@ -30,7 +31,6 @@ import { chatFollowsByWorkspace } from "../../services/workspace-chat-follow";
 import {
 	chatNotificationsOn,
 	unreadFromFeed,
-	unreadWhileMuted,
 	type WorkspaceChatFollows,
 	type WorkspaceUnread,
 } from "../../services/workspace-unread";
@@ -214,17 +214,29 @@ export async function unreadByWorkspace(context: BaseContext) {
 			),
 		]);
 		const unreadInBatch = await Promise.all(
-			batch.map(([workspaceId, marker], index) => {
+			batch.map(async ([workspaceId, marker], index) => {
 				const all = unreadFromFeed(
 					results[index] ?? [],
 					marker,
 					follows.get(workspaceId) ?? new Map(),
 				);
-				return withoutGoneChats(
+				const unread = await withoutGoneChats(
 					scope.organizationId,
 					workspaceId,
-					muted.has(workspaceId) ? unreadWhileMuted(all) : all,
+					all,
 				);
+				return {
+					chat: muted.has(workspaceId)
+						? unread.chat.filter((item) => item.kind === "needs_decision")
+						: unread.chat,
+					files: await filesWithNewsOn(
+						context,
+						workspaceId,
+						unread.files,
+						marker.defaultsAfter,
+						muted.has(workspaceId),
+					),
+				};
 			}),
 		);
 		const reachedRowLimit = batch.map(
@@ -287,11 +299,60 @@ export async function workspaceState(
 		marker,
 		follows,
 	);
+	const visible = await withoutGoneChats(
+		scope.organizationId,
+		workspaceId,
+		unread,
+	);
+	const files = await filesWithNewsOn(
+		context,
+		workspaceId,
+		visible.files,
+		marker.defaultsAfter,
+		false,
+	);
 	return state(
 		workspaceId,
-		await withoutGoneChats(scope.organizationId, workspaceId, unread),
+		{
+			...visible,
+			files: files.length
+				? await readableFiles(context, workspaceId, files)
+				: [],
+		},
 		follows,
 	);
+}
+
+async function filesWithNewsOn(
+	context: BaseContext,
+	workspaceId: string,
+	items: WorkspaceUnreadItem[],
+	defaultsAfter: number | null | undefined,
+	workspaceMuted: boolean,
+) {
+	const choices = await listFileNewsChoices(
+		queryDb(context),
+		reader(context).scope,
+		items.flatMap((item) => item.outputId ?? []),
+	);
+	const visible = [];
+	for (const item of items) {
+		const choice = choices.get(item.outputId ?? "");
+		if (!choice || choice.choice === "default") {
+			if (
+				!workspaceMuted &&
+				defaultsAfter !== null &&
+				Number(item.id) > (defaultsAfter ?? 0)
+			)
+				visible.push(item);
+		} else if (
+			choice.choice === "follow" &&
+			(choice.workspaceId !== workspaceId || Number(item.id) > choice.after)
+		) {
+			visible.push(item);
+		}
+	}
+	return visible;
 }
 
 /** Both the count and the list may only use files the reader can open now. */
@@ -299,17 +360,32 @@ async function readableFiles(
 	context: BaseContext,
 	workspaceId: string,
 	items: WorkspaceUnreadItem[],
-): Promise<WorkspaceUnreadItem[]> {
+) {
+	const outputs = await readableUnreadFiles(
+		context,
+		workspaceId,
+		items.flatMap((item) => item.outputId ?? []),
+	);
+	return items.flatMap((item) => {
+		const output = outputs.get(item.outputId ?? "");
+		return output ? [{ ...item, title: output.title }] : [];
+	});
+}
+
+/** Use the same source access check for unread titles and follow controls. */
+export async function readableUnreadFiles(
+	context: BaseContext,
+	workspaceId: string,
+	outputIds: string[],
+) {
 	const organizationId = requireOrgId(context);
 	const rows = await listWorkspaceOutputIndexCurrentAccess(queryDb(context), {
 		organizationId,
-		outputIds: items.flatMap((item) => item.outputId ?? []),
+		outputIds,
 	});
-	const outputs = new Map(rows.map((row) => [row.outputId, row]));
-	const readable: WorkspaceUnreadItem[] = [];
-	for (const item of items) {
-		const current = outputs.get(item.outputId ?? "");
-		if (current?.workspaceId !== workspaceId || current.status !== "active")
+	const readable = new Map<string, (typeof rows)[number]>();
+	for (const current of rows) {
+		if (current.workspaceId !== workspaceId || current.status !== "active")
 			continue;
 		const accessEnvelope = parseDerivedAccessEnvelope(current.accessEnvelope);
 		if (
@@ -319,7 +395,7 @@ async function readableFiles(
 				accessEnvelope,
 			}))
 		)
-			readable.push({ ...item, title: current.title });
+			readable.set(current.outputId, current);
 	}
 	return readable;
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -41,6 +41,7 @@ import { plainWorkText, workChecklist } from "@/lib/work-detail";
 import { WORK_ITEM_TABS, type WorkItemTab } from "@/lib/work-route-search";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
+import { ResourceNewsDialog } from "./resource-news-dialog";
 import { WorkItemActivity } from "./work-item-activity";
 import { WorkEvidenceLedger } from "./work-item-evidence-ledger";
 import { WorkItemFacts } from "./work-item-facts";
@@ -80,6 +81,7 @@ export function WorkItemPage({
 	focusAttemptId,
 	focusFilePath,
 	focusCommentId,
+	focusNewsId,
 	onClearCommentFocus,
 	tab: requestedTab,
 	onTabChange,
@@ -88,6 +90,7 @@ export function WorkItemPage({
 	focusAttemptId?: string;
 	focusFilePath?: string;
 	focusCommentId?: string;
+	focusNewsId?: string;
 	onClearCommentFocus?: () => void;
 	tab?: WorkItemTab;
 	onTabChange?: (tab: WorkItemTab) => void;
@@ -128,6 +131,17 @@ export function WorkItemPage({
 	useWorkItemWebMcpTools(itemId);
 	const cancelTask = useCancelTask();
 	const client = useQueryClient();
+	const [newsOpen, setNewsOpen] = useState(false);
+	const { mutate: markNewsRead } = useMutation({
+		...osQuery.workspaceUnread.markTaskNewsRead.mutationOptions(),
+		onSuccess: () =>
+			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),
+	});
+	const visibleItemId = item?.id;
+	useEffect(() => {
+		if (visibleItemId && focusNewsId)
+			markNewsRead({ workItemId: visibleItemId, eventId: focusNewsId });
+	}, [visibleItemId, focusNewsId, markNewsRead]);
 	const [reopenVersion, setReopenVersion] = useState<{
 		id: string;
 		version: number;
@@ -314,6 +328,9 @@ export function WorkItemPage({
 					>
 						Copy task ID
 					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => setNewsOpen(true)}>
+						Task updates…
+					</DropdownMenuItem>
 					{mayDecide &&
 						item.disposition === "cancelled" &&
 						item.acceptedAt &&
@@ -419,6 +436,11 @@ export function WorkItemPage({
 				<WorkItemRelations item={item} />
 			)}
 			{cancelTask.dialog}
+			<ResourceNewsDialog
+				target={{ type: "task", id: item.id }}
+				open={newsOpen}
+				onOpenChange={setNewsOpen}
+			/>
 			<ConfirmDialog
 				open={reopenVersion?.id === item.id}
 				onOpenChange={(open) => {

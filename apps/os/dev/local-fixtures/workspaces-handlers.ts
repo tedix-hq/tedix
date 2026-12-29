@@ -20,6 +20,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type {
+	ResourceNewsChoice,
+	ResourceNewsTarget,
+} from "@tedix/api-contract/schemas/workspace-unread";
+import type {
 	OsChatSchedule,
 	OsScheduleRow,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -84,6 +88,18 @@ const chatSchedules: OsChatSchedule[] = [
 	},
 ];
 
+const resourceNewsChoices = new Map<string, ResourceNewsChoice>();
+const resourceNewsKey = (target: ResourceNewsTarget) =>
+	`${target.type}:${target.id}`;
+function resourceNews(target: ResourceNewsTarget) {
+	const choice = resourceNewsChoices.get(resourceNewsKey(target)) ?? "default";
+	return {
+		choice,
+		getsUpdates:
+			choice === "follow" || (choice === "default" && target.type === "file"),
+	};
+}
+
 export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	// Sample data has one signed-in person, so nothing is ever unread.
 	"workspaceUnread/summary": () => ({ total: 0, workspaces: [] }),
@@ -104,6 +120,15 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"workspaceUnread/setChatNotifications": (input: { workspaceId: string }) =>
 		emptyUnreadState(input.workspaceId),
 	"workspaceUnread/markAllRead": () => ({ ok: true }),
+	"workspaceUnread/resourceNews": resourceNews,
+	"workspaceUnread/setResourceNews": (input: {
+		target: ResourceNewsTarget;
+		choice: ResourceNewsChoice;
+	}) => {
+		resourceNewsChoices.set(resourceNewsKey(input.target), input.choice);
+		return resourceNews(input.target);
+	},
+	"workspaceUnread/markTaskNewsRead": () => ({ ok: true }),
 	"workspaceUnread/notifyChat": () => ({ status: "none", notified: 0 }),
 
 	// The static fixtures have no moved-chat links.

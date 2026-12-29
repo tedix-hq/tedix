@@ -210,6 +210,8 @@ const visibleWorkKeys = () => [
 	osQuery.workItems.list.key({ input: { openOnly: true } }),
 	osQuery.workItems.list.key({ input: { awaitingApprovalBy: "me" } }),
 	osQuery.workItems.getById.key(),
+	osQuery.workspaceUnread.summary.key(),
+	osQuery.workspaceUnread.list.key(),
 ];
 
 /**

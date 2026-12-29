@@ -93,6 +93,13 @@ export async function workspaceChatAttention(
 				conversationId: action.chatId,
 				on: action.on,
 			});
+		case "resource_news":
+			return unread.resourceNews(action.target);
+		case "set_resource_news":
+			return unread.setResourceNews({
+				target: action.target,
+				choice: action.choice,
+			});
 		case "settings":
 			return push.getStatus({});
 		case "test_notification":

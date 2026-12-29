@@ -583,6 +583,14 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	setChatNotifications(...args: unknown[]) {
 		return this.#call("setChatNotifications", args);
 	}
+	/** `chat.resourceNews`. */
+	resourceNews(...args: unknown[]) {
+		return this.#call("resourceNews", args);
+	}
+	/** `chat.setResourceNews`. */
+	setResourceNews(...args: unknown[]) {
+		return this.#call("setResourceNews", args);
+	}
 	/** `chat.notificationSettings`. */
 	notificationSettings(...args: unknown[]) {
 		return this.#call("notificationSettings", args);

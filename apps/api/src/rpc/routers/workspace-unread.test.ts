@@ -468,6 +468,10 @@ describe("workspace unread API", () => {
 			.set({ accessEnvelope: null })
 			.where(disposableFile);
 		expect(JSON.stringify(await expectTotals(1))).not.toContain(FILE);
+		expect(await client().workspace({ workspaceId: WS })).toMatchObject({
+			files: 0,
+			fileIds: [],
+		});
 		await db
 			.update(workspaceOutputIndex)
 			.set({
@@ -494,6 +498,85 @@ describe("workspace unread API", () => {
 			total: 0,
 			partial: true,
 			groups: [],
+		});
+	});
+
+	it("follows one accessible file even while its workspace is muted", async () => {
+		const { addFile, addWorkspace, bindings, client, db, event } =
+			await setup();
+		await addFile(WS, FILE);
+		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
+		await db.insert(organizationMembers).values({
+			id: "member-c",
+			organizationId: reader.organizationId,
+			userId: "person-c",
+			email: "person-c@example.test",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const colleague = client("person-c");
+		const target = { type: "file", id: FILE, workspaceId: WS } as const;
+		const choice = (value: "follow" | "mute" | "default") =>
+			colleague.setResourceNews({ target, choice: value });
+		expect(await colleague.resourceNews(target)).toMatchObject({
+			getsUpdates: false,
+		});
+		expect(await choice("follow")).toEqual({
+			choice: "follow",
+			getsUpdates: true,
+		});
+		expect((await colleague.summary({})).total).toBe(0);
+		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
+		const otherFile = "00000000-0000-4000-8000-0000000000f2";
+		await addFile(WS, otherFile);
+		await event(WS, {
+			kind: "output",
+			actorId: "person-b",
+			entityId: otherFile,
+		});
+		expect((await colleague.summary({})).total).toBe(1);
+		await savePushConfig(db, { ...reader, userId: "person-c" }, "preferences", {
+			mutedProjectIds: [],
+			mutedWorkspaceIds: [WS],
+		});
+		expect((await colleague.list({})).groups[0]?.items).toMatchObject([
+			{ outputId: FILE, title: "Launch plan" },
+		]);
+		await choice("mute");
+		expect((await colleague.summary({})).total).toBe(0);
+		expect(await choice("default")).toEqual({
+			choice: "default",
+			getsUpdates: false,
+		});
+		await expect(
+			colleague.setResourceNews({
+				target: { ...target, workspaceId: SECOND },
+				choice: "follow",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await addWorkspace(PRIVATE, "Private chat", "person-c");
+		const chat = (
+			action: Parameters<typeof workspaceChatAttention>[1]["action"],
+		) =>
+			withCoreStore(bindings, () =>
+				workspaceChatAttention(
+					bindings,
+					{
+						organizationId: reader.organizationId,
+						workspaceId: PRIVATE,
+						senderSubject: "person-c",
+						action,
+					},
+					() => {},
+				),
+			);
+		await expect(
+			chat({ type: "set_resource_news", target, choice: "follow" }),
+		).resolves.toEqual({ choice: "follow", getsUpdates: true });
+		expect(await colleague.resourceNews(target)).toEqual({
+			choice: "follow",
+			getsUpdates: true,
 		});
 	});
 

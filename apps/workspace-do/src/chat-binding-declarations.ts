@@ -76,6 +76,10 @@ interface Chat {
   markRead(input?: { workspaceId?: string; chatId?: string; everywhere?: true }): Promise<unknown>;
   /** Notifications for one chat here. Requests for a decision still notify. */
   setChatNotifications(input: { chatId: string; on: boolean }): Promise<unknown>;
+  /** Private workspace only. The sender's own Inbox setting for a task or file they can open. */
+  resourceNews(input: { target: { type: "task"; id: string } | { type: "file"; id: string; workspaceId: string } }): Promise<{ choice: "default" | "follow" | "mute"; getsUpdates: boolean }>;
+  /** On a request only. Changes the sender's Inbox updates for one task or file. Mentions and review requests still arrive. */
+  setResourceNews(input: { target: { type: "task"; id: string } | { type: "file"; id: string; workspaceId: string }; choice: "default" | "follow" | "mute" }): Promise<{ choice: "default" | "follow" | "mute"; getsUpdates: boolean }>;
   /** Whether push is set up, and the muted projects and workspaces. */
   notificationSettings(): Promise<unknown>;
   /** Mute or unmute this workspace, another by workspaceId, or a project by projectId. hours ends a workspace mute by itself. Only on a request. Turning push on or off for a device is a browser permission: send the person to Settings > Notifications. */

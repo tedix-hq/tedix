@@ -55,8 +55,21 @@ catch up, or turn on
 [task notifications in Tedix Desktop](#task-notifications-in-tedix-desktop).
 
 Use **Mute projects** or **Mute workspaces** on the same page to quiet run
-alerts from specific places. A muted workspace also shows no unread count.
-Approval requests can still arrive for muted projects and workspaces.
+alerts from specific places. Approval requests and changes to files you follow
+can still appear in Inbox while a workspace is muted.
+
+## Follow or mute one task or file
+
+Open a task’s **More task actions** menu and choose **Task updates**. Follow the
+task to see new comments, completion and cancellation grouped in Inbox. This
+also works on a task you proposed. A mention is shown once, even if you follow
+the task. Muting the task leaves mentions and review requests on their usual
+paths.
+
+Choose **File updates** in a workspace file’s menu to follow it even when the
+workspace is muted, or to mute that file alone. **Use workspace setting**
+restores the usual workspace behavior. Each menu shows what will appear in
+Inbox while you’re away.
 
 ## Task notifications in Tedix Desktop
 

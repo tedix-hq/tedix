@@ -243,7 +243,7 @@ export function UnreadNotices() {
 							appearance="inline"
 							className="px-4! py-4!"
 							title="No unread notices"
-							description="Open a workspace to catch up on its chats and files."
+							description="Workspace news and updates you follow appear here."
 						/>
 					)
 				) : (
