@@ -216,6 +216,17 @@ export function OutputsPage() {
 						: activeInScope.filter((item) => fileTab(item) === filter).length,
 		]),
 	) as Record<KindFilter, number | undefined>;
+	/** The list holds the newest 200 files, so a count from it can be too low. */
+	const moreThanCounted = (filter: KindFilter) =>
+		filter !== "app" &&
+		Boolean(kindCounts[filter]) &&
+		Boolean(
+			filter === "archived"
+				? archivedOutputs.data?.truncated
+				: serverSearch
+					? kind !== "archived" && remoteResults?.truncated
+					: activeOutputs.data?.truncated,
+		);
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
 	const scopeCounts: Record<ScopeFilter, number> = {
 		all: inKind.length + appsInKind.length,
@@ -357,6 +368,7 @@ export function OutputsPage() {
 												<span>{kindLabel(filter)} </span>
 												<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
 													{kindCounts[filter]}
+													{moreThanCounted(filter) ? "+" : null}
 												</span>
 											</span>
 										</TabsTrigger>
@@ -537,7 +549,7 @@ export function OutputsPage() {
 					<Text role="label" tone="secondary" className="text-center">
 						{serverSearch
 							? "More files match. Refine your search to narrow the results."
-							: "Showing the 200 most recently updated files."}
+							: "Only the 200 most recently updated files are listed. Search finds the others."}
 					</Text>
 				) : null}
 			</ListLayout>
