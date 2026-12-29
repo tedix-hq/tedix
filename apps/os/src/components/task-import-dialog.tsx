@@ -95,6 +95,7 @@ export function TaskImportDialog({
 }) {
 	const [source, setSource] = useState<Source>();
 	const [busy, setBusy] = useState(false);
+	const [added, setAdded] = useState(false);
 	return (
 		<Dialog
 			open
@@ -107,7 +108,9 @@ export function TaskImportDialog({
 					<DialogTitle>Import tasks</DialogTitle>
 					<DialogDescription>
 						{source
-							? "Check what comes in. Nothing is added until you say so."
+							? added
+								? "The import is finished."
+								: "Check what comes in. Nothing is added until you say so."
 							: "Bring your tasks from Trello, Asana, Linear, Notion or a spreadsheet. Export them there as a CSV file first."}
 					</DialogDescription>
 				</DialogHeader>
@@ -117,6 +120,7 @@ export function TaskImportDialog({
 						source={source}
 						initialProjectId={initialProjectId}
 						onBusy={setBusy}
+						onAdded={() => setAdded(true)}
 						onBack={() => setSource(undefined)}
 						onClose={onClose}
 					/>
@@ -248,7 +252,7 @@ function RecentImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
 					>
 						<div className="min-w-0">
 							<Text as="p" role="body" className="m-0 wrap-anywhere">
-								{entry.name}
+								{plainName(entry.name)}
 							</Text>
 							<Text as="p" role="label" tone="secondary" className="m-0">
 								{count(entry.total, "task")} · {absoluteDate(entry.createdAt)}
@@ -268,7 +272,7 @@ function RecentImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
 								size="sm"
 								variant="outline"
 								disabled={undo.isPending}
-								aria-label={`Undo ${entry.name}`}
+								aria-label={`Undo ${plainName(entry.name)}`}
 								onClick={() => setAsked(entry.importId)}
 							>
 								Undo
@@ -288,16 +292,24 @@ function RecentImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
 	);
 }
 
+/** The file's name without its ending and the code Notion puts behind it. */
+const plainName = (file: string) =>
+	file
+		.replace(/\.(csv|tsv|txt|json|xlsx?)$/i, "")
+		.replace(/[ _-][0-9a-f]{32}(_all)?$/i, "");
+
 function CheckStep({
 	source,
 	initialProjectId,
 	onBusy,
+	onAdded,
 	onBack,
 	onClose,
 }: {
 	source: Source;
 	initialProjectId?: string;
 	onBusy: (busy: boolean) => void;
+	onAdded: () => void;
 	onBack: () => void;
 	onClose: () => void;
 }) {
@@ -390,11 +402,7 @@ function CheckStep({
 	const [projectName, setProjectName] = useState(
 		source.name === PASTED
 			? ""
-			: source.name
-					.replace(/\.[a-z0-9]{2,5}$/i, "")
-					.replace(/[ _-][0-9a-f]{32}(_all)?$/i, "")
-					.replace(/[_-]+/g, " ")
-					.trim(),
+			: plainName(source.name).replace(/[_-]+/g, " ").trim(),
 	);
 
 	// The same board a second time goes where the first import went.
@@ -437,6 +445,7 @@ function CheckStep({
 			);
 			return { ...counts, projectId: target };
 		},
+		onSuccess: onAdded,
 		onSettled: () => {
 			onBusy(false);
 			void client.invalidateQueries({ queryKey: osQueryKeys.projects() });
