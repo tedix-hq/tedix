@@ -143,7 +143,12 @@ export async function syncCatalogAppFromStore(
 	// metadata. Inputs with a concrete endpoint never take this path, so
 	// per-store endpoint variants of one vendor stay separate rows.
 	let attachOnly = false;
-	if (!existingApp && !mcpEndpointHash && !options.definitionImport) {
+	if (
+		!existingApp &&
+		!mcpEndpointHash &&
+		!options.definitionImport &&
+		!options.tenantOpenApiCatalogId
+	) {
 		const vendor = { website: input.website, name: input.name };
 		const canonical =
 			(isTemplatedMcpEndpoint(input.baseUrl)
@@ -192,7 +197,7 @@ export async function syncCatalogAppFromStore(
 			input.category ?? (input.categories?.[0] as Category | undefined) ?? null;
 		const id = options.definitionImport
 			? input.sourceAppId
-			: crypto.randomUUID();
+			: (options.tenantOpenApiCatalogId ?? crypto.randomUUID());
 
 		const insert = db.insert(appCatalog).values({
 			id,

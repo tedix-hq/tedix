@@ -103,6 +103,24 @@ describe("OpenAPI sync inventory activation", () => {
 		);
 		expect(mocks.publish).not.toHaveBeenCalled();
 	});
+	it("requests review for tools already written by the create request", async () => {
+		mocks.import.mockResolvedValue({
+			appId: "app",
+			dryRun: false,
+			created: 0,
+			updated: 0,
+			deleted: 0,
+			inSync: 1,
+			failed: 0,
+			items: [],
+		});
+		await run(false, { appId: "app", reviewExistingTools: true });
+		expect(mocks.review).toHaveBeenCalledExactlyOnceWith(
+			{},
+			{ appId: "app", appName: "Graph", organizationId: "org" },
+		);
+		expect(mocks.publish).not.toHaveBeenCalled();
+	});
 	it("does not invalidate inventory for dry runs", async () => {
 		await run(true);
 		expect(mocks.publish).not.toHaveBeenCalled();

@@ -1,7 +1,11 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
-import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
+import {
+	getCatalogAppById,
+	getCatalogAppBySlug,
+} from "@tedix/db/queries/catalog/get-app";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
@@ -22,9 +26,12 @@ import {
 } from "@tedix/db/queries/catalog/create-base-app";
 import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
+import { listAppTools } from "../app-tool-reads";
+import { getBySlugWithToolsProcedure } from "../apps-mcp-discovery";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { listRoute } from "./catalog-browse";
 import { getBySlugRoute } from "./catalog-detail";
+import { createTenantOpenApiMcpAppProcedure } from "./catalog-governance-helpers";
 import {
 	deleteCatalogAppProcedure,
 	mergeCatalogAppsProcedure,
@@ -83,6 +90,96 @@ function serviceHeaders(scope: string) {
 		"X-Tedix-Tedi-Scopes": scope,
 	});
 }
+
+it("creates an OpenAPI app with pending tools and cleans up if creation fails", async () => {
+	const { db, context } = await setup();
+	await db.insert(organizations).values({
+		id: organizationId,
+		name: "Fixture",
+		slug: "fixture",
+	});
+	await db.insert(apps).values({
+		id: crypto.randomUUID(),
+		name: "Fixture gateway",
+		slug: "fixture-unified",
+		organizationId,
+		metadata: { mcpConfig: { toolScopes: { pet_api: ["apps:read"] } } },
+	});
+	const fetchSpec = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+		Response.json({
+			openapi: "3.0.3",
+			info: { title: "Pet API", version: "1.0" },
+			servers: [{ url: "/api/v3" }],
+			paths: {
+				"/pets": {
+					get: {
+						operationId: "listPets",
+						responses: { "200": { description: "Pets" } },
+					},
+				},
+			},
+		}),
+	);
+	onTestFinished(() => fetchSpec.mockRestore());
+	const queue = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("Workflow unavailable"))
+		.mockResolvedValueOnce({ id: "review-workflow" });
+	const create = createRouterClient(createTenantOpenApiMcpAppProcedure, {
+		context: {
+			...context,
+			headers: serviceHeaders("apps:write"),
+			env: { ...context.env, OPENAPI_SYNC_WORKFLOW: { create: queue } },
+		},
+	});
+	const input = {
+		appSlug: "pet-api",
+		name: "Pet API",
+		targetAggregatorSlug: "fixture-unified",
+		specUrl: "https://example.test/api/v3/openapi.json",
+		dryRun: false,
+	};
+
+	await expect(create(input)).rejects.toThrow("Workflow unavailable");
+	for (const slug of ["pet-api", "pet-api-fixture"]) {
+		expect(await getAppBySlugForOrg(db, slug, organizationId)).toBeFalsy();
+	}
+	expect(await getCatalogAppBySlug(db, "pet-api")).toBeNull();
+	expect(
+		(await getAppBySlugForOrg(db, "fixture-unified", organizationId))?.metadata,
+	).toMatchObject({
+		mcpConfig: { aggregateApps: [], toolScopes: { pet_api: ["apps:read"] } },
+	});
+
+	const result = await create(input);
+	const list = createRouterClient(listAppTools, {
+		context: { ...context, headers: serviceHeaders("tools:read") },
+	});
+	const discovery = createRouterClient(getBySlugWithToolsProcedure, {
+		context: { ...context, headers: serviceHeaders("apps:read") },
+	});
+	expect(result.created).toMatchObject({
+		catalogApp: true,
+		baseApp: true,
+		proxyApp: true,
+	});
+	expect((await list({ appId: result.baseApp.id! })).data).toMatchObject([
+		{ toolId: "list_pets", reviewState: "pending", enabled: false },
+	]);
+	expect((await discovery({ slug: "pet-api" })).tools).toEqual([]);
+	expect(await getCatalogMcpTools(db, result.catalogApp.id!)).toEqual([]);
+	expect(
+		(await getAppBySlugForOrg(db, "pet-api", organizationId))?.metadata,
+	).toMatchObject({
+		mcpConfig: { openApiSync: { baseUrl: "https://example.test/api/v3" } },
+	});
+	expect(queue).toHaveBeenLastCalledWith({
+		params: expect.objectContaining({
+			appId: result.baseApp.id,
+			reviewExistingTools: true,
+		}),
+	});
+});
 
 const publicListing = {
 	slug: "example",

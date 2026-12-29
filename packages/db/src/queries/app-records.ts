@@ -348,7 +348,16 @@ export async function updateApp(
  * organization (by id, or by slug for entries written before ids were stored).
  * Links from other organizations are left alone.
  */
-export async function deleteApp(db: DbClient, id: string): Promise<boolean> {
+export async function deleteApp(
+	db: DbClient,
+	id: string,
+	scopeRollback?: {
+		aggregatorId: string;
+		namespace: string;
+		installedScopes: string[];
+		previousScopes: string[] | undefined;
+	},
+): Promise<boolean> {
 	const [target] = await db
 		.select({
 			id: apps.id,
@@ -371,10 +380,23 @@ export async function deleteApp(db: DbClient, id: string): Promise<boolean> {
 	const scrub = (key: "aggregateApps" | "inactiveAggregateApps") => {
 		const array = aggregateArrayRead(key);
 		const filtered = aggregateArrayCollect(array, sql`not ${matches}`);
+		const detached = sql`jsonb_set(${apps.metadata}, ARRAY['mcpConfig', ${key}::text], ${filtered})`;
+		let metadata = detached;
+		if (key === "aggregateApps" && scopeRollback) {
+			const path = sql`ARRAY['mcpConfig', 'toolScopes', ${scopeRollback.namespace}::text]`;
+			const restored = scopeRollback.previousScopes
+				? sql`jsonb_set(${detached}, ${path}, to_jsonb(${pgTextArray(scopeRollback.previousScopes)}::text[]))`
+				: sql`${detached} #- ${path}`;
+			// Restore only the scope value written by this install and only on
+			// the gateway whose link is being removed.
+			metadata = sql`CASE WHEN ${apps.id} = ${scopeRollback.aggregatorId}
+				AND ${apps.metadata} #> ${path} = to_jsonb(${pgTextArray(scopeRollback.installedScopes)}::text[])
+				THEN ${restored} ELSE ${detached} END`;
+		}
 		return db
 			.update(apps)
 			.set({
-				metadata: sql`jsonb_set(${apps.metadata}, ARRAY['mcpConfig', ${key}::text], ${filtered})`,
+				metadata,
 				updatedAt: now,
 			})
 			.where(

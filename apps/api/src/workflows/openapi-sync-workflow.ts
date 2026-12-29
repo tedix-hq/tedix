@@ -38,7 +38,18 @@ export type OpenApiSyncWorkflowInput = Partial<OpenApiImportInput> & {
 	appIds?: string[];
 	limit?: number;
 	source?: "openapi" | "google-discovery";
+	reviewExistingTools?: boolean;
 };
+
+async function requestToolReview(db: DbClient, appId: string) {
+	const app = await getAppById(db, appId);
+	if (!app) throw new Error(`Imported app ${appId} no longer exists`);
+	await ensurePendingToolReviewApprovals(db, {
+		organizationId: app.organizationId,
+		appId,
+		appName: app.name,
+	});
+}
 
 /** Google names an operation by its method id. */
 function googleImportResult(
@@ -99,6 +110,15 @@ export class OpenApiSyncWorkflow extends WorkflowEntrypoint<
 		for (const [index, appId] of appIds.entries()) {
 			let result: OpenApiImportResult | undefined;
 			try {
+				if (
+					payload.reviewExistingTools &&
+					payload.appId === appId &&
+					!payload.dryRun
+				) {
+					await step.do(`review already imported tools ${index}`, () =>
+						requestToolReview(db, appId),
+					);
+				}
 				result = await step.do(`import openapi app ${index}`, async () => {
 					const appMetadata = await getAppMetadataById(db, appId);
 					const mcpConfig = parseMetadata(appMetadata).mcpConfig;
@@ -133,16 +153,9 @@ export class OpenApiSyncWorkflow extends WorkflowEntrypoint<
 				});
 				if (!result.dryRun) {
 					if (result.created + result.updated > 0) {
-						await step.do(`request openapi tool review ${index}`, async () => {
-							const app = await getAppById(db, appId);
-							if (!app)
-								throw new Error(`Imported app ${appId} no longer exists`);
-							await ensurePendingToolReviewApprovals(db, {
-								organizationId: app.organizationId,
-								appId,
-								appName: app.name,
-							});
-						});
+						await step.do(`request openapi tool review ${index}`, () =>
+							requestToolReview(db, appId),
+						);
 					}
 					const projection = await step.do(`project openapi app ${index}`, () =>
 						projectLinkedOpenApiCatalogSnapshot(db, appId),

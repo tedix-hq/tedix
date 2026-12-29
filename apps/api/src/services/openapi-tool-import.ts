@@ -84,13 +84,13 @@ export async function executeOpenApiToolImport(
 	db: DbClient,
 	input: OpenApiImportInput,
 ): Promise<OpenApiImportResult> {
-	const { appMetadata, resolved } = await resolveImportInput(db, input);
+	const { appMetadata, importInput } = await resolveImportInput(db, input);
 
-	let spec: unknown = resolved.spec;
-	if (!spec && resolved.specUrl) {
+	let spec: unknown = importInput.spec;
+	if (!spec && importInput.specUrl) {
 		const specUrls = [
-			resolved.specUrl,
-			...(resolved.supplementalSpecUrls ?? []),
+			importInput.specUrl,
+			...(importInput.supplementalSpecUrls ?? []),
 		];
 		const parsedSpecs: JsonObject[] = [];
 		for (const specUrl of specUrls) {
@@ -103,6 +103,12 @@ export async function executeOpenApiToolImport(
 		spec = mergeOpenApiSpecs(parsedSpecs);
 	}
 	if (!isRecord(spec)) throw new Error("OpenAPI spec must be a JSON object");
+	const baseUrl =
+		importInput.baseUrl ?? openApiServerUrl(spec, importInput.specUrl);
+	if (!baseUrl) {
+		throw new Error("Provide an API base URL or a valid OpenAPI server URL.");
+	}
+	const resolved = { ...importInput, baseUrl };
 
 	const include = resolved.includeOperationIds
 		? new Set(resolved.includeOperationIds)
@@ -546,6 +552,31 @@ export async function executeOpenApiToolImport(
 	return profileReconciliations
 		? { ...result, profileReconciliations }
 		: result;
+}
+
+function openApiServerUrl(spec: JsonObject, specUrl?: string) {
+	const server: unknown = Array.isArray(spec.servers) ? spec.servers[0] : null;
+	if (!isRecord(server) || typeof server.url !== "string" || !server.url.trim())
+		return;
+	const variables = isRecord(server.variables) ? server.variables : {};
+	const serverUrl = server.url.replace(/\{([^{}]+)\}/g, (template, key) => {
+		const variable = variables[key];
+		return isRecord(variable) && typeof variable.default === "string"
+			? variable.default
+			: template;
+	});
+	if (/[{}]/.test(serverUrl)) return;
+	const url = URL.parse(serverUrl, specUrl);
+	if (
+		url &&
+		(url.protocol === "https:" || url.protocol === "http:") &&
+		!url.username &&
+		!url.password &&
+		!url.search &&
+		!url.hash
+	) {
+		return url.href;
+	}
 }
 
 export async function previewOpenApiToolImport(

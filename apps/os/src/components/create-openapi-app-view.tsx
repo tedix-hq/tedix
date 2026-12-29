@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	Alert,
@@ -12,12 +12,13 @@ import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { appListQueryOptions } from "@/lib/query-options/apps";
+import {
+	appListQueryOptions,
+	appToolsListQueryOptions,
+} from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
 
 const GATEWAY_SLUG_SUFFIX = "-unified";
-const TOOL_POLL_MS = 3000;
-const TOOL_POLL_TIMEOUT_MS = 120_000;
 
 function slugFrom(name: string) {
 	return name
@@ -33,7 +34,6 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 	const [name, setName] = useState("");
 	const [specUrl, setSpecUrl] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
-	const [pollingExpired, setPollingExpired] = useState(false);
 	const apps = useQuery(appListQueryOptions(100));
 	const gateway = apps.data?.data.find((app) =>
 		app.slug.endsWith(GATEWAY_SLUG_SUFFIX),
@@ -56,31 +56,13 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 		},
 	});
 	const created = create.data;
-	const createdSlug = created?.baseApp.slug;
-	useEffect(() => {
-		if (!createdSlug) return;
-		const timeout = setTimeout(
-			() => setPollingExpired(true),
-			TOOL_POLL_TIMEOUT_MS,
-		);
-		return () => clearTimeout(timeout);
-	}, [createdSlug]);
-
+	const createdAppId = created?.baseApp.id;
 	const tools = useQuery({
-		...osQuery.apps.getBySlugWithTools.queryOptions({
-			input: { slug: createdSlug ?? "" },
-		}),
-		enabled: Boolean(createdSlug),
-		refetchOnWindowFocus: false,
-		refetchOnReconnect: false,
-		refetchInterval: (query) =>
-			pollingExpired ||
-			query.state.status === "error" ||
-			query.state.data?.tools.length
-				? false
-				: TOOL_POLL_MS,
+		...appToolsListQueryOptions(createdAppId ?? ""),
+		enabled: Boolean(createdAppId),
 	});
-	const toolRows = tools.data?.tools ?? [];
+	const toolRows = tools.data?.data ?? [];
+	const toolCount = tools.data?.pagination.total ?? 0;
 
 	if (created) {
 		return (
@@ -98,11 +80,11 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 					/>
 				) : (
 					<Text as="p" role="label" tone="secondary" className="m-0">
-						{toolRows.length
-							? `${toolRows.length} tools`
-							: pollingExpired
-								? "No tools were found."
-								: "Reading the spec to build tools. They appear here when ready."}
+						{tools.isPending
+							? "Loading imported tools…"
+							: toolCount > toolRows.length
+								? `Showing ${toolRows.length} of ${toolCount} tools. See the app’s Tools tab for the full list.`
+								: `${toolCount} ${toolCount === 1 ? "tool" : "tools"}`}
 					</Text>
 				)}
 				{toolRows.length > 0 && (
@@ -111,6 +93,7 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 							<li key={tool.id}>
 								<Text as="span" role="body">
 									{tool.title || tool.toolId}
+									{tool.reviewState === "pending" && " — Pending review"}
 								</Text>
 							</li>
 						))}

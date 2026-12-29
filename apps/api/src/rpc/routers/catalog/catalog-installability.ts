@@ -16,8 +16,13 @@ export type CatalogInstallabilityApp = {
 export function calculateCatalogInstallability(
 	app: CatalogInstallabilityApp,
 	baseApp?: Pick<BaseAppSummary, "metadata"> | null,
+	options?: { hasPendingOpenApiInventory: boolean },
 ): CatalogInstallability {
-	const result = installabilityState(app, baseApp);
+	const result = installabilityState(
+		app,
+		baseApp,
+		options?.hasPendingOpenApiInventory,
+	);
 	const note = app.richContent?.unavailableReason;
 	return note && !result.installable ? { ...result, note } : result;
 }
@@ -25,6 +30,7 @@ export function calculateCatalogInstallability(
 function installabilityState(
 	app: CatalogInstallabilityApp,
 	baseApp?: Pick<BaseAppSummary, "metadata"> | null,
+	hasPendingOpenApiInventory = false,
 ): CatalogInstallability {
 	const inventoryCount =
 		(app.mcpToolCount ?? 0) +
@@ -73,7 +79,7 @@ function installabilityState(
 				"This store listing has no Tedix MCP tools, resources, or prompts to install.",
 		};
 	}
-	if (!hasEndpoint && inventoryCount === 0) {
+	if (!hasEndpoint && inventoryCount === 0 && !hasPendingOpenApiInventory) {
 		return {
 			installable: false,
 			state: "needs_mcp_endpoint",

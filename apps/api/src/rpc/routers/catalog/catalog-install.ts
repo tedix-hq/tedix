@@ -14,6 +14,7 @@ import { getTrustedMcpHostAppContext } from "../../mcp-host-context";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-cache-invalidation";
 import { updateApp } from "@tedix/db/queries/app-records";
+import { listPendingToolReviewsForApp } from "@tedix/db/queries/tools/app-tools";
 import {
 	mergeNamespaceToolScopes,
 	readAggregateApps,
@@ -36,6 +37,7 @@ import { tenantConnectionHandoffUrl } from "./tenant-install-handoff";
 export async function installTenantMcpAppFromCatalog(
 	context: BaseContext,
 	input: TenantMcpInstallInput,
+	openApiImport?: { baseAppId: string; newProxyAppId: string },
 ): Promise<TenantMcpInstallResult> {
 	const { db } = context;
 	const {
@@ -74,11 +76,16 @@ export async function installTenantMcpAppFromCatalog(
 		throw createError(ErrorCodes.NOT_FOUND, "Catalog app not found");
 	}
 	const preflightInstallability = calculateCatalogInstallability(catalogApp);
+	const checkPendingOpenApiTools =
+		openApiImport &&
+		catalogApp.toolSource === "openapi" &&
+		preflightInstallability.state === "needs_mcp_endpoint";
 	if (
 		preflightInstallability.state === "disabled" ||
 		preflightInstallability.state === "listing_only" ||
 		preflightInstallability.state === "service_connector" ||
-		preflightInstallability.state === "needs_mcp_endpoint"
+		(preflightInstallability.state === "needs_mcp_endpoint" &&
+			!checkPendingOpenApiTools)
 	) {
 		throw createError(
 			ErrorCodes.PRECONDITION_FAILED,
@@ -117,7 +124,24 @@ export async function installTenantMcpAppFromCatalog(
 			`Catalog app "${catalogApp.name}" is not prepared for tenant install. A platform catalog operator must materialize its shared base app first.`,
 		);
 	}
-	const installability = calculateCatalogInstallability(catalogApp, baseApp);
+	if (
+		openApiImport &&
+		(baseApp.id !== openApiImport.baseAppId || baseApp.organizationId !== orgId)
+	) {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The catalog entry does not resolve to the imported OpenAPI app",
+		);
+	}
+	// A pending first import can be wired into the tenant gateway, but it
+	// remains absent from the catalog snapshot and runnable MCP tool lists.
+	const hasPendingOpenApiInventory =
+		Boolean(checkPendingOpenApiTools) &&
+		(await listPendingToolReviewsForApp(db, baseApp.id, { limit: 1 })).length >
+			0;
+	const installability = calculateCatalogInstallability(catalogApp, baseApp, {
+		hasPendingOpenApiInventory,
+	});
 	if (!installability.installable) {
 		throw createError(
 			ErrorCodes.PRECONDITION_FAILED,
@@ -161,6 +185,7 @@ export async function installTenantMcpAppFromCatalog(
 		const result = await installFromCatalog(db, {
 			catalogAppId: catalogApp.id,
 			organizationId: orgId,
+			newAppId: openApiImport?.newProxyAppId,
 			slug: proxySlug,
 			name,
 			description,

@@ -8,7 +8,7 @@ const { getTools, listApps, createOpenApiApp } = vi.hoisted(() => ({
 	getTools: vi.fn(),
 	listApps: vi.fn(),
 	createOpenApiApp: vi.fn(async () => ({
-		baseApp: { name: "Example", slug: "example" },
+		baseApp: { id: "example-app", name: "Example", slug: "example" },
 		summary: "App created.",
 	})),
 }));
@@ -16,8 +16,8 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		apps: {
 			list: listApps,
-			getBySlugWithTools: getTools,
 		},
+		appTools: { list: getTools },
 		catalog: {
 			createTenantOpenApiMcpApp: createOpenApiApp,
 		},
@@ -31,7 +31,9 @@ let client: QueryClient;
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	getTools.mockReset().mockResolvedValue({ tools: [] });
+	getTools
+		.mockReset()
+		.mockResolvedValue({ data: [], pagination: { total: 0 } });
 	listApps.mockReset().mockResolvedValue({ data: [{ slug: "test-unified" }] });
 	createOpenApiApp.mockClear();
 	host = document.body.appendChild(document.createElement("div"));
@@ -106,32 +108,21 @@ it("retries the app list without submitting the form or losing its fields", asyn
 	expect(createButton.disabled).toBe(false);
 });
 
-it("stops checking after two minutes and replaces the waiting message", async () => {
-	await createApp();
-
-	await advance(119_000);
-	expect(host.textContent).toContain("Reading the spec to build tools");
-	expect(getTools.mock.calls.length).toBeGreaterThan(1);
-
-	await advance(1000);
-	expect(host.textContent).toContain("No tools were found.");
-	const reads = getTools.mock.calls.length;
-	await advance(60_000);
-	expect(getTools).toHaveBeenCalledTimes(reads);
-});
-
-it("stops checking on a load error and lets Retry recover the tool list", async () => {
+it("lets Retry load the imported tools and shows which ones are pending review", async () => {
 	getTools.mockRejectedValueOnce(new Error("Read failed"));
 	await createApp();
 
 	await advance(9000);
 	expect(getTools).toHaveBeenCalledTimes(1);
 	getTools.mockResolvedValueOnce({
-		tools: [{ id: "example-tool", title: "Example tool" }],
+		data: [
+			{ id: "example-tool", title: "Example tool", reviewState: "pending" },
+		],
+		pagination: { total: 1 },
 	});
 	await retryLoad();
 	expect(host.querySelector('[aria-label="App tools"]')?.textContent).toBe(
-		"Example tool",
+		"Example tool — Pending review",
 	);
 	await advance(9000);
 	expect(getTools).toHaveBeenCalledTimes(2);

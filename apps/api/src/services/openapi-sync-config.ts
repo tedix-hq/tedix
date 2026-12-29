@@ -110,7 +110,7 @@ export async function resolveImportInput(
 	input: OpenApiImportInput,
 ): Promise<{
 	appMetadata: JsonObject;
-	resolved: ResolvedOpenApiImportInput;
+	importInput: OpenApiImportInput;
 }> {
 	const app = await getAppById(db, input.appId);
 	if (!app) throw new Error(`App not found: ${input.appId}`);
@@ -122,23 +122,14 @@ export async function resolveImportInput(
 
 	const appMetadata = isRecord(app.metadata) ? app.metadata : {};
 	const stored = readStoredSyncConfig(appMetadata);
-	const resolved = mergeStoredOpenApiImportInput(input, stored);
+	const importInput = mergeStoredOpenApiImportInput(input, stored);
 
-	if (!resolved.specUrl && !resolved.spec) {
+	if (!importInput.specUrl && !importInput.spec) {
 		throw new Error(
 			"Either specUrl/spec input or metadata.mcpConfig.openApiSync.specUrl must be provided",
 		);
 	}
-	if (!resolved.baseUrl) {
-		throw new Error(
-			"baseUrl input or metadata.mcpConfig.openApiSync.baseUrl must be provided",
-		);
-	}
-
-	return {
-		appMetadata,
-		resolved: resolved as ResolvedOpenApiImportInput,
-	};
+	return { appMetadata, importInput };
 }
 
 export async function persistOpenApiSyncConfig(

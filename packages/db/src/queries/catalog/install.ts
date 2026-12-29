@@ -24,6 +24,7 @@ import { catalogAppDescription } from "./catalog-content";
 export interface InstallFromCatalogOptions {
 	catalogAppId: string;
 	organizationId: string;
+	newAppId?: string;
 	slug?: string;
 	name?: string;
 	description?: string;
@@ -160,7 +161,7 @@ export async function installFromCatalog(
 		connectionScopes ?? baseMcpConfig.connectionScopes;
 
 	// 3. Create org-owned proxy shell. Tool rows stay on the platform base app.
-	const appId = crypto.randomUUID();
+	const appId = options.newAppId ?? crypto.randomUUID();
 	const now = new Date().toISOString();
 	const appSlug = slug || `${baseApp.slug}-${organizationId.slice(0, 8)}`;
 	const appName = name || catalogApp.name;

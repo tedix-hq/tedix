@@ -139,6 +139,8 @@ export interface SyncCatalogAppOptions {
 	allowCreate?: boolean;
 	/** Use the submitted definition ID as the catalog ID, isolated from vendor matching. */
 	definitionImport?: boolean;
+	/** Allocate this ID for a tenant OpenAPI entry, without matching other vendors' entries. */
+	tenantOpenApiCatalogId?: string;
 	/** The catalog feed's `rawData` key and `snapshotFeed` value
 	 * (`CATALOG_FEED_NAME`); without it, feed-specific merging is skipped. */
 	feedKey?: string;

@@ -1,7 +1,7 @@
 import { and, eq, ne, notExists, sql } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp, NewCatalogApp } from "../../schema/catalog";
-import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
 import { catalogNow } from "./clock";
 import {
@@ -277,4 +277,21 @@ export async function deleteCatalogApp(
 
 	await db.delete(appCatalog).where(eq(appCatalog.id, id));
 	return { deleted: true, name: existing.name };
+}
+
+/** Roll back a new catalog row unless another app already uses it. */
+export async function deleteUnusedCatalogApp(db: Database, id: string) {
+	await db
+		.delete(appCatalog)
+		.where(
+			and(
+				eq(appCatalog.id, id),
+				notExists(
+					db
+						.select({ id: apps.id })
+						.from(apps)
+						.where(eq(apps.catalogAppId, id)),
+				),
+			),
+		);
 }
