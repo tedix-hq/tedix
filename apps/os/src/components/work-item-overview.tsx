@@ -173,6 +173,7 @@ export function WorkItemOverview({
 						/>
 					) : null
 				}
+				runsHref={`/work/items/${item.id}?tab=runs`}
 				latestRunOutcome={latestAttempt?.outcome ?? null}
 				delegationStop={
 					isWorkCreditStop(latestAttempt) ? (

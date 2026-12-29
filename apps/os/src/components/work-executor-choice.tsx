@@ -285,6 +285,12 @@ export function WorkExecutorChoice({
 				configured={choices}
 				localAppsOptional={!choices}
 			/>
+			{open && editable && item.executorId === "human" ? (
+				<Text tone="secondary">
+					The person under Owner does this task. Change the owner to give it to
+					someone else.
+				</Text>
+			) : null}
 			{item.disposition === "proposed" &&
 			item.executorType === "tedi" &&
 			executor === "tedi" ? (

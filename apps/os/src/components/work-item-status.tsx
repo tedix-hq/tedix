@@ -70,6 +70,7 @@ export function WorkItemStatusSummary({
 	checkLine,
 	attemptState,
 	latestRunOutcome,
+	runsHref,
 	delegationStop,
 	showStatus = true,
 }: {
@@ -81,6 +82,8 @@ export function WorkItemStatusSummary({
 	attemptState?: string | null;
 	/** How the newest run ended, when it has. */
 	latestRunOutcome?: string | null;
+	/** Where a person can follow the current run and stop it. */
+	runsHref?: string;
 	delegationStop?: ReactNode;
 	disposition: WorkItem["disposition"];
 	readiness?: QueuedCheck;
@@ -136,9 +139,14 @@ export function WorkItemStatusSummary({
 				</div>
 			) : disposition === "accepted" &&
 			  (attemptState === "running" || attemptState === "retrying") ? (
-				<Text as="p" tone="secondary">
-					{OS_COPY.work.inProgress}
-				</Text>
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<Text as="p" tone="secondary">
+						{OS_COPY.work.inProgress}
+					</Text>
+					{runsHref ? (
+						<Link href={runsHref}>See progress, add a message or stop it</Link>
+					) : null}
+				</div>
 			) : disposition === "accepted" &&
 			  latestRunOutcome === "waiting_on_user" ? (
 				<div className="flex flex-wrap items-center gap-3">

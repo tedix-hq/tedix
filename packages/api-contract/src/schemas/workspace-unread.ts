@@ -37,6 +37,10 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"task_comment",
 	"task_completed",
 	"task_cancelled",
+	/** Someone gave the reader a task to do. */
+	"task_assigned",
+	/** A reviewer sent the reader's result back with a remark. */
+	"task_sent_back",
 	/** Someone shared a file, an app or a workspace with the reader. */
 	"shared",
 	/** The owner answered the reader's request for access. */

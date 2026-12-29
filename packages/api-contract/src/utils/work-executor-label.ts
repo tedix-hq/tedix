@@ -1,7 +1,7 @@
 import type { WorkExecutor } from "../schemas/work-execution";
 
 export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
-	human: "Human",
+	human: "A person",
 	tedi: "Tedi",
 	codex: "Codex",
 	cursor: "Cursor",

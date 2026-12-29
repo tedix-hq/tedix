@@ -1,5 +1,6 @@
-import { LinkSimple } from "@phosphor-icons/react";
+import { LinkSimple, ListPlus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { PROMPT_LINK_MAX } from "@/lib/chat-links";
 import { copyPromptLink } from "./copy-prompt-link";
@@ -11,6 +12,12 @@ import { StartSideChatButton } from "./start-side-chat-button";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { UserBubble } from "./chat-user-message";
+
+const ChatTaskDialog = lazy(() =>
+	import("./new-task-dialog").then((module) => ({
+		default: module.ChatTaskDialog,
+	})),
+);
 
 export function TurnPrompt({
 	turn,
@@ -76,9 +83,15 @@ export function TurnPrompt({
 							own && turn.text ? (
 								<>
 									{onStartSideChat ? (
-										<StartSideChatButton
-											onClick={() => onStartSideChat(turn.text)}
-										/>
+										<>
+											<MakeTaskButton
+												workspaceId={workspaceId}
+												text={turn.text}
+											/>
+											<StartSideChatButton
+												onClick={() => onStartSideChat(turn.text)}
+											/>
+										</>
 									) : null}
 									<CopyPromptLink text={turn.text} />
 								</>
@@ -86,7 +99,8 @@ export function TurnPrompt({
 						}
 					/>
 					{!own && turn.text && onStartSideChat ? (
-						<div className="self-end">
+						<div className="flex self-end">
+							<MakeTaskButton workspaceId={workspaceId} text={turn.text} />
 							<StartSideChatButton onClick={() => onStartSideChat(turn.text)} />
 						</div>
 					) : null}
@@ -95,6 +109,38 @@ export function TurnPrompt({
 					) : null}
 					<WorkspaceChatFocusChip focus={turn.focus} />
 				</>
+			) : null}
+		</>
+	);
+}
+
+/** Opens the new task form with this message filled in; no agent is needed. */
+function MakeTaskButton({
+	workspaceId,
+	text,
+}: {
+	workspaceId: string;
+	text: string;
+}) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<Button
+				aria-label="Make a task"
+				icon={<ListPlus size={16} />}
+				onClick={() => setOpen(true)}
+				size="icon-sm"
+				title="Make a task from this message"
+				variant="ghost"
+			/>
+			{open ? (
+				<Suspense fallback={null}>
+					<ChatTaskDialog
+						workspaceId={workspaceId}
+						text={text}
+						onClose={() => setOpen(false)}
+					/>
+				</Suspense>
 			) : null}
 		</>
 	);

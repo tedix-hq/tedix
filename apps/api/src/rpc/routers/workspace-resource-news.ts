@@ -10,6 +10,7 @@ import {
 import {
 	getResourceNewsChoice,
 	latestTaskNewsPosition,
+	listUnreadTaskHandoffs,
 	listUnreadTaskNews,
 	setResourceNewsChoice,
 } from "@tedix/db/queries/resource-news";
@@ -40,21 +41,31 @@ export async function taskNews(
 ): Promise<WorkspaceUnreadItem[]> {
 	if (!canReadTaskNews(context)) return [];
 	const { scope } = reader(context);
-	const events = await listUnreadTaskNews(
-		queryDb(context),
-		scope,
-		TASK_NEWS_LIMIT + 1,
-	);
-	return events.map(({ actorType, eventType, ...event }) => ({
-		...event,
-		byAgent: actorType !== "user",
-		kind:
-			eventType === "comment"
-				? "task_comment"
-				: eventType === "work.completed"
-					? "task_completed"
-					: "task_cancelled",
-	}));
+	const db = queryDb(context);
+	const [events, handoffs] = await Promise.all([
+		listUnreadTaskNews(db, scope, TASK_NEWS_LIMIT + 1),
+		listUnreadTaskHandoffs(db, scope, TASK_NEWS_LIMIT + 1),
+	]);
+	const items: WorkspaceUnreadItem[] = [
+		...handoffs.map(({ actorType, eventType: _, sentBack, ...event }) => ({
+			...event,
+			byAgent: actorType !== "user",
+			kind: sentBack ? ("task_sent_back" as const) : ("task_assigned" as const),
+		})),
+		...events.map(({ actorType, eventType, ...event }) => ({
+			...event,
+			byAgent: actorType !== "user",
+			kind:
+				eventType === "comment"
+					? ("task_comment" as const)
+					: eventType === "work.completed"
+						? ("task_completed" as const)
+						: ("task_cancelled" as const),
+		})),
+	];
+	return items
+		.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+		.slice(0, TASK_NEWS_LIMIT + 1);
 }
 
 export async function resourceNewsSettings(

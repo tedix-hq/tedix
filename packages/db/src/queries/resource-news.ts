@@ -3,8 +3,11 @@ import {
 	and,
 	eq,
 	exists,
+	gt,
 	inArray,
+	isNull,
 	notExists,
+	or,
 	sql,
 } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -35,6 +38,12 @@ const fileNamespace = (org: string) => `os.file-news:${org}`;
 const taskReadNamespace = (org: string) => `os.task-news-read:${org}`;
 const allTasks = "all";
 const newsTypes = ["comment", "work.completed", "work.cancelled"];
+const assignedType = "work.assigned";
+const sentBackType = "work.hand_in_sent_back";
+const editedType = "work.specification_updated";
+const handoffTypes = [assignedType, sentBackType, editedType];
+/** A task given to someone long ago stays under Your tasks; it is no longer news. */
+const HANDOFF_DAYS = 14;
 
 function preferenceKey(scope: Scope, resource: Resource) {
 	return {
@@ -236,6 +245,113 @@ export async function listUnreadTaskNews(
 		.limit(limit);
 }
 
+/**
+ * Open tasks the reader has to do that someone else gave them or sent back,
+ * newest first: at most one notice for each task, gone once it is handed in.
+ * No follow choice is needed; muting the task still hides it.
+ */
+export async function listUnreadTaskHandoffs(
+	db: DbQueryClient,
+	scope: Scope,
+	limit: number,
+): Promise<(TaskNewsEvent & { sentBack: boolean })[]> {
+	const pg = db as unknown as PostgresJsDatabase;
+	const event = workEvents;
+	const choice = aliasedTable(userConfigs, "task_news_choice");
+	const read = aliasedTable(userConfigs, "task_news_read");
+	const readAll = aliasedTable(userConfigs, "all_task_news_read");
+	const ns = taskReadNamespace(scope.organizationId);
+	const since = new Date(Date.now() - HANDOFF_DAYS * 86_400_000).toISOString();
+	const latest = pg
+		.select({
+			id: event.id,
+			workItemId: event.workItemId,
+			actorId: event.actorId,
+			actorType: event.actorType,
+			eventType: event.eventType,
+			occurredAt: event.occurredAt,
+			sequence: event.sequence,
+		})
+		.from(event)
+		.where(
+			and(
+				eq(event.orgId, scope.organizationId),
+				eq(event.workItemId, workItems.id),
+				gt(event.occurredAt, since),
+				// Changing the owner of a person's task gives it to someone else.
+				sql`(${event.eventType} in (${assignedType}, ${sentBackType}) or
+					(${event.eventType} = ${editedType} and
+					${event.payload}->'changedFields' @> '["accountableOwnerId"]'::jsonb))`,
+				sql`${event.sequence} > greatest(
+					(${jsonRead(read.value, ["after"])})::bigint,
+					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
+				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
+			),
+		)
+		.orderBy(sql`${event.sequence} desc`)
+		.limit(1)
+		.as("latest_handoff");
+	const mine = (table: typeof read, namespace: string) =>
+		and(eq(table.userId, scope.userId), eq(table.namespace, namespace));
+	const rows = await pg
+		.select({
+			id: latest.id,
+			workItemId: latest.workItemId,
+			actorId: latest.actorId,
+			actorType: latest.actorType,
+			eventType: latest.eventType,
+			occurredAt: latest.occurredAt,
+			title: workItems.title,
+		})
+		.from(workItems)
+		.leftJoin(
+			choice,
+			and(
+				mine(choice, taskNamespace(scope.organizationId)),
+				eq(choice.key, workItems.id),
+			),
+		)
+		.leftJoin(read, and(mine(read, ns), eq(read.key, workItems.id)))
+		.leftJoin(readAll, and(mine(readAll, ns), eq(readAll.key, allTasks)))
+		.crossJoinLateral(latest)
+		.where(
+			and(
+				eq(workItems.orgId, scope.organizationId),
+				eq(workItems.disposition, "accepted"),
+				eq(workItems.executorType, "human"),
+				isNull(workItems.handedInAt),
+				or(
+					eq(workItems.executorId, scope.userId),
+					and(
+						eq(workItems.executorId, "human"),
+						eq(workItems.accountableOwnerType, "user"),
+						eq(workItems.accountableOwnerId, scope.userId),
+					),
+				),
+				sql`${jsonRead(choice.value, ["choice"])} is distinct from 'mute'`,
+				exists(
+					pg
+						.select({ id: organizationMembers.id })
+						.from(organizationMembers)
+						.where(
+							and(
+								eq(organizationMembers.organizationId, scope.organizationId),
+								eq(organizationMembers.userId, scope.userId),
+								eq(organizationMembers.kind, "human"),
+								eq(organizationMembers.status, "active"),
+							),
+						),
+				),
+			),
+		)
+		.orderBy(sql`${latest.sequence} desc`)
+		.limit(limit);
+	return rows.map((row) => ({
+		...row,
+		sentBack: row.eventType === sentBackType,
+	}));
+}
+
 export async function markTaskNewsRead(
 	db: DbQueryClient,
 	scope: Scope,
@@ -250,7 +366,7 @@ export async function markTaskNewsRead(
 						eq(workEvents.orgId, scope.organizationId),
 						eq(workEvents.workItemId, target.workItemId),
 						eq(workEvents.id, target.eventId),
-						inArray(workEvents.eventType, newsTypes),
+						inArray(workEvents.eventType, [...newsTypes, ...handoffTypes]),
 					),
 				)
 		: [{ sequence: await latestTaskNewsPosition(db) }];

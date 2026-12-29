@@ -44,7 +44,7 @@ export function executorLabel(item: WorkItemRow): string {
 		item.executorId === null
 	)
 		return "No one assigned";
-	if (item.executorType === "human") return "Human";
+	if (item.executorType === "human") return "A person";
 	if (item.executorType === "tedi") return "Tedi";
 	if (item.executorType === "team") return "Team";
 	if (item.executorType === "organization") return "Organization";

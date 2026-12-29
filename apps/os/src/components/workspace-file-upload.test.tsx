@@ -26,6 +26,7 @@ vi.mock("@/lib/api", () => ({
 	OS_API_URL: `${window.location.origin}/api`,
 	osApi: {
 		osWorkspaces: { resources, outputs: { list: vi.fn(), library: vi.fn() } },
+		osShares: { shares: { list: vi.fn() } },
 	},
 }));
 import { useWorkspaceFileUploads } from "./workspace-file-upload";

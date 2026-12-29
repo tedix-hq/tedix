@@ -11,8 +11,12 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { workItemListQueryOptions } from "@/lib/query-options/work";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-/** Accepted tasks a person has to do themselves. Absent when there are none. */
+/**
+ * Accepted tasks a person has to do themselves, and the ones they suggested
+ * that still wait for a decision. Absent when there are none.
+ */
 export function YourTasksCard() {
 	const viewerId = useContext(WorkActorOwnerContext);
 	const tasks = useQuery({
@@ -24,7 +28,20 @@ export function YourTasksCard() {
 		}),
 		enabled: Boolean(viewerId),
 	});
-	const open = tasks.data?.data.filter((item) => !item.handedInAt) ?? [];
+	// Owners and admins decide on suggestions themselves, under Needs you.
+	const isMember = useOsOperationalContext().data?.authority?.role === "member";
+	const suggested = useQuery({
+		...workItemListQueryOptions({
+			accountableOwnerId: viewerId,
+			disposition: "proposed",
+			limit: 5,
+		}),
+		enabled: Boolean(viewerId) && isMember,
+	});
+	const open = [
+		...(tasks.data?.data.filter((item) => !item.handedInAt) ?? []),
+		...((isMember && suggested.data?.data) || []),
+	];
 	if (!tasks.isError && open.length === 0) return null;
 	return (
 		<LayerCard>
@@ -57,9 +74,12 @@ export function YourTasksCard() {
 									>
 										{item.title}
 									</Text>
-									{humanHandInStep(item)?.changes ? (
+									{item.disposition === "proposed" ||
+									humanHandInStep(item)?.changes ? (
 										<Text as="span" role="label" tone="secondary">
-											Sent back for changes
+											{item.disposition === "proposed"
+												? "Waiting to be accepted"
+												: "Sent back for changes"}
 										</Text>
 									) : null}
 								</Link>

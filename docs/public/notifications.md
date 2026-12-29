@@ -58,6 +58,12 @@ Use **Mute projects** or **Mute workspaces** on the same page to quiet run
 alerts from specific places. Approval requests and changes to files you follow
 can still appear in Inbox while a workspace is muted.
 
+## Tasks given to you
+
+When someone gives you a task to do, or sends back a result you handed in, your
+Inbox shows it without any setup. The notice goes away when you open it or hand
+in the task. Open tasks stay on Home under **Your tasks**.
+
 ## Follow or mute one task or file
 
 Open a task’s **More task actions** menu and choose **Task updates**. Follow the

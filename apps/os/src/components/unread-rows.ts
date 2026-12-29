@@ -10,6 +10,8 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	task_comment: "New task comment",
 	task_completed: "Task completed",
 	task_cancelled: "Task cancelled",
+	task_assigned: "You have a new task",
+	task_sent_back: "Your result was sent back",
 	agent_reply: "An agent replied in chat",
 	agent_stopped: "An agent run stopped before it finished",
 	needs_decision: "An agent is waiting for your decision",
@@ -91,6 +93,10 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return `${who} completed this task`;
 		case "task_cancelled":
 			return `${who} cancelled this task`;
+		case "task_assigned":
+			return `${who} gave you this task`;
+		case "task_sent_back":
+			return `${who} sent your result back with a remark`;
 	}
 }
 

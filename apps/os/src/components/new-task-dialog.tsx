@@ -70,8 +70,11 @@ export function NewTaskDialog({
 	initialTitle = "",
 	initialDescription = "",
 	sourceDocumentId,
+	openTask = !workspace,
 	onClose,
 }: {
+	/** Open the new task's page; a workspace shows it in its Work tab instead. */
+	openTask?: boolean;
 	/** The project the Work page is filtered to. */
 	projectId?: string;
 	/** The workspace whose Work tab the task should appear in, and its projects. */
@@ -190,11 +193,8 @@ export function NewTaskDialog({
 		onSuccess: (item) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 			onClose();
-			if (workspace) {
-				if (projectId) rememberProject(workspace.id, projectId);
-				return;
-			}
-			void navigate({ href: `/work/items/${item.id}` });
+			if (workspace && projectId) rememberProject(workspace.id, projectId);
+			if (openTask) void navigate({ href: `/work/items/${item.id}` });
 		},
 	});
 	return (
@@ -216,7 +216,7 @@ export function NewTaskDialog({
 						<DialogTitle>New task</DialogTitle>
 						<DialogDescription>
 							{canAssign
-								? workspace
+								? !openTask
 									? "After creating the task, open it to accept it and start work."
 									: "You can accept this task on the next page so work can begin."
 								: "An owner or admin needs to accept this task before work can begin."}
@@ -395,6 +395,59 @@ export function DocTaskDialog({
 	title: string;
 	onClose: () => void;
 }) {
+	return (
+		<WorkspaceTaskDialog
+			workspaceId={workspaceId}
+			initialTitle={title}
+			initialDescription={`Source: [Open the document](/outputs/${encodeURIComponent(outputId)})`}
+			sourceDocumentId={outputId}
+			onClose={onClose}
+		/>
+	);
+}
+
+const TASK_TITLE_MAX = 120;
+
+/** A chat message as a task: its first line names it, the whole text explains it. */
+export function ChatTaskDialog({
+	workspaceId,
+	text,
+	onClose,
+}: {
+	workspaceId: string;
+	text: string;
+	onClose: () => void;
+}) {
+	const full = text.trim();
+	const line = full.split("\n", 1)[0]!.trim();
+	const title =
+		line.length > TASK_TITLE_MAX
+			? `${line.slice(0, TASK_TITLE_MAX).replace(/\s+\S*$/, "")}…`
+			: line;
+	return (
+		<WorkspaceTaskDialog
+			workspaceId={workspaceId}
+			initialTitle={title}
+			initialDescription={title === full ? "" : full}
+			openTask
+			onClose={onClose}
+		/>
+	);
+}
+
+/** The new task form for one workspace, once its projects are known. */
+function WorkspaceTaskDialog({
+	workspaceId,
+	onClose,
+	...form
+}: {
+	workspaceId: string;
+	initialTitle: string;
+	initialDescription: string;
+	sourceDocumentId?: string;
+	openTask?: boolean;
+	onClose: () => void;
+}) {
 	const { links, linked, projectName } = useWorkspaceWorkProjects(workspaceId);
 	if (!links.data)
 		return (
@@ -429,9 +482,7 @@ export function DocTaskDialog({
 					name: projectName(projectId),
 				})),
 			}}
-			initialTitle={title}
-			initialDescription={`Source: [Open the document](/outputs/${encodeURIComponent(outputId)})`}
-			sourceDocumentId={outputId}
+			{...form}
 			onClose={onClose}
 		/>
 	);

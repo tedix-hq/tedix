@@ -1004,6 +1004,55 @@ describe("Work Item router collaboration ledgers", () => {
 		]);
 		await recipient.markAllRead({});
 		expect((await recipient.summary({})).total).toBe(0);
+
+		// A task someone gives the reader shows up without following it.
+		const given = await author.create({
+			title: "Hang the signs",
+			projectId: PROJECT_ID,
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner-1",
+			executorReference: { type: "human", id: "human" },
+		});
+		const open = await author.accept({
+			id: given.id,
+			acceptanceContract: ACCEPTANCE,
+		});
+		expect((await recipient.list({})).taskNews).toBeUndefined();
+		const mine = await author.updateSpecification({
+			id: given.id,
+			expectedWorkItemVersion: open.version,
+			accountableOwnerType: "user",
+			accountableOwnerId: "recipient",
+		});
+		const news = (await recipient.list({})).taskNews;
+		expect(news).toMatchObject([
+			{ workItemId: given.id, kind: "task_assigned", title: "Hang the signs" },
+		]);
+		expect((await recipient.summary({})).total).toBe(1);
+		expect((await bystander.list({})).taskNews).toBeUndefined();
+		await recipient.markTaskNewsRead({
+			workItemId: given.id,
+			eventId: news![0]!.id,
+		});
+		expect((await recipient.summary({})).total).toBe(0);
+		const handedIn = await readAsRecipient.handInHumanTask({
+			id: given.id,
+			expectedVersion: mine.version,
+			note: "Three doors done",
+		});
+		await author.sendBackHandIn({
+			id: given.id,
+			expectedHandInVersion: handedIn.version,
+			reason: "Add the kitchen",
+		});
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: given.id, kind: "task_sent_back" },
+		]);
+		await recipient.setResourceNews({
+			target: { type: "task", id: given.id },
+			choice: "mute",
+		});
+		expect((await recipient.summary({})).total).toBe(0);
 	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {

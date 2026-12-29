@@ -164,7 +164,7 @@ it("explains why a member cannot save Human on a posted task with automatic rout
 	expect(container.textContent).toContain(
 		"an agent on a connected computer may take this task",
 	);
-	expect(picker.textContent).not.toContain("Human");
+	expect(picker.textContent).not.toContain("A person");
 	expect(mocks.updateSpecification).not.toHaveBeenCalled();
 });
 
@@ -179,7 +179,7 @@ it("shows an admin why Human could not be saved and keeps showing the saved assi
 	await act(async () => assignment(container).click());
 	const human = [
 		...document.querySelectorAll<HTMLElement>('[role="option"]'),
-	].find((option) => option.textContent === "Human");
+	].find((option) => option.textContent === "A person");
 	expect(human).toBeDefined();
 	await act(async () => human!.click());
 	await vi.waitFor(() =>
@@ -207,7 +207,7 @@ describe("Set up task", () => {
 			[...document.querySelectorAll('[role="option"]')].map(
 				(row) => row.textContent,
 			),
-		).toEqual(["Human", "Tedi"]);
+		).toEqual(["A person", "Tedi"]);
 	});
 	it("shows the current hold without carrying over the previous assignment’s limit", async () => {
 		const container = await render({ locked: true, noComputers: true });

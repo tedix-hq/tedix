@@ -324,6 +324,14 @@ message box, or paste a link you copied with **Copy link**. The agent reads that
 chat when it needs it. If only you can open it and others can open this one,
 Tedix asks before it sends.
 
+## Make a task from a message
+
+Point at a message and choose **Make a task**. The new task form opens with the
+message filled in. Check the name, choose who should do it if you can, and
+choose **Create task**. This works without an agent, so you can use it when
+your credits are used up. An organization owner or admin accepts the task
+before work begins.
+
 ## Share a message as a link
 
 Point at a message you sent and choose **Copy prompt link**. The link opens a
