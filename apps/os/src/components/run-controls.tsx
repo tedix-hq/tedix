@@ -56,8 +56,9 @@ export function useRunFollowUp({
 	const canInterrupt =
 		!followUpOnly && canSendFollowUp && (run.capabilities?.interrupt ?? true);
 	const canStop = !followUpOnly && (run.capabilities?.stop ?? true);
-	const showComposer =
-		canSendFollowUp || Boolean(reviewDraft) || Boolean(savedDraft?.reference);
+	const showComposer = Boolean(
+		onSend && (canSendFollowUp || (reviewReference && canSendReview)),
+	);
 	const followUpLimit = Math.max(
 		0,
 		FOLLOW_UP_MAX_LENGTH - (reviewReference ? reviewReference.length + 2 : 0),
@@ -284,7 +285,7 @@ export function RunControls({
 					/>
 				</>
 			) : null}
-			{reviewReference ? (
+			{showComposer && reviewReference ? (
 				<div className="grid min-w-0 gap-2 rounded-md border border-kumo-hairline p-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span className="font-medium">Change reference</span>

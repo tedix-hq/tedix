@@ -101,7 +101,12 @@ export function WorkItemStatusSummary({
 	checkLine?: ReactNode;
 }) {
 	const wait =
-		readiness && !readiness.ready && readiness.reasons[0] ? readiness : null;
+		readiness &&
+		readiness.state !== "not_accepted" &&
+		!readiness.ready &&
+		readiness.reasons[0]
+			? readiness
+			: null;
 	return (
 		<Surface
 			render={<section />}
@@ -143,9 +148,7 @@ export function WorkItemStatusSummary({
 					<Text as="p" tone="secondary">
 						{OS_COPY.work.inProgress}
 					</Text>
-					{runsHref ? (
-						<Link href={runsHref}>See progress, add a message or stop it</Link>
-					) : null}
+					{runsHref ? <Link href={runsHref}>See run progress</Link> : null}
 				</div>
 			) : disposition === "accepted" &&
 			  latestRunOutcome === "waiting_on_user" ? (
@@ -162,6 +165,13 @@ export function WorkItemStatusSummary({
 				</div>
 			) : disposition === "accepted" && delegationStop ? (
 				delegationStop
+			) : disposition === "accepted" && latestRunOutcome === "cancelled" ? (
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<Text as="p" tone="secondary" aria-live="polite">
+						The latest run stopped.
+					</Text>
+					{runsHref ? <Link href={runsHref}>See run history</Link> : null}
+				</div>
 			) : disposition === "accepted" && wait ? (
 				<WorkWaitReason check={wait} />
 			) : disposition === "accepted" ? (
@@ -353,10 +363,18 @@ export function WorkItemAcceptance({
 					doneLooksLike: item.title,
 				},
 			}),
-		onSuccess: () =>
-			client.invalidateQueries({
+		onSuccess: (workItem) => {
+			client.setQueryData<GetWorkItemResult>(
+				workItemDetailQueryOptions(item.id).queryKey,
+				(current) =>
+					current && current.workItem.version <= workItem.version
+						? { ...current, workItem, canWithdraw: false }
+						: current,
+			);
+			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
-			}),
+			});
+		},
 	});
 	const mayDecide = role === "owner" || role === "admin";
 	const presentation = workProposalPresentation(item, mayDecide);

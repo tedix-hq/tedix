@@ -470,7 +470,7 @@ export function useWorkItemRun(itemId: string, attemptId?: string) {
 			osApi.workItems.stopAttempt({ id: itemId, attemptId: target }),
 		onSuccess: (message) => {
 			setOwnMessageIds((ids) => new Set(ids).add(message.id));
-			void refreshRun();
+			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 		onError: refreshRun,
 	});

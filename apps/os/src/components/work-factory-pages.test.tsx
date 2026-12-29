@@ -67,6 +67,23 @@ it("uses the returned task revision while readiness still describes its hand-in"
 	expect(status).not.toContain("Waiting for review");
 });
 
+it("does not show stale pre-acceptance readiness on an accepted task", () => {
+	const html = renderToStaticMarkup(
+		<WorkItemStatusSummary
+			disposition="accepted"
+			readiness={{
+				state: "not_accepted",
+				ready: false,
+				reasons: [
+					{ code: "not_accepted", detail: "Work Item is not accepted" },
+				],
+			}}
+			requirements={{ requiredCapabilities: [], requiredAuthorities: [] }}
+		/>,
+	);
+	expect(html).not.toContain("Nobody has accepted it yet");
+});
+
 it.each([
 	"javascript:alert(1)",
 	"data:text/html,unsafe",

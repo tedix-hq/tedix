@@ -33,6 +33,7 @@ const native = vi.hoisted(() => ({
 	lease: vi.fn(),
 	findRun: vi.fn(),
 	steer: vi.fn(),
+	stop: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/workstation-lease-bundle", async (original) => ({
@@ -46,6 +47,10 @@ vi.mock("@tedix/db/queries/kernel-run-reads", async (original) => ({
 vi.mock("../kernel-runtime/run-steering", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	controlHomeRunSteering: native.steer,
+}));
+vi.mock("../kernel-runtime/delegation-runners", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	kernelChildStopper: native.stop,
 }));
 vi.mock("../../../services/work-coding-push", () => ({
 	deliverWorkAttemptStepPush: vi.fn(),
@@ -472,6 +477,82 @@ describe("run log and steering", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		const run = await call(listAttemptStepsProcedure, caller, { id: work });
 		expect(run.messages.map((message) => message.kind)).toEqual(["stop"]);
+	});
+
+	it("stops the linked native tedi run, without exposing follow-ups or claiming an unconfirmed stop", async () => {
+		const { sql, person } = await fixture();
+		const caller = person("owner-subject");
+		const target = { id: work, attemptId: attempt };
+		const childRunId = "runner:mcp:task-turn";
+		await sql.query(
+			"UPDATE work_attempts SET run_id = $1, metadata = '{}', version = version + 1 WHERE id = $2",
+			[childRunId, attempt],
+		);
+		const delegatedRun = {
+			id: "home-run",
+			organizationId: org,
+			delegatedTediId: "runner",
+			childRunId,
+			childConversationId: "tedi-conversation",
+		};
+		expect(await call(listAttemptStepsProcedure, caller, target)).toMatchObject(
+			{
+				live: true,
+				capabilities: { stop: true, followUp: false, interrupt: false },
+			},
+		);
+		await expect(
+			call(sendAttemptMessageProcedure, caller, { ...target, body: "Hi" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		native.findRun.mockResolvedValueOnce({
+			...delegatedRun,
+			metadata: { workItemId: otherOrg },
+		});
+		await expect(
+			call(stopAttemptProcedure, caller, target),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(native.stop).not.toHaveBeenCalled();
+
+		native.findRun.mockResolvedValue({
+			...delegatedRun,
+			metadata: { workItemId: work },
+		});
+		native.stop.mockResolvedValueOnce({ outcome: "failed" });
+		await expect(
+			call(stopAttemptProcedure, caller, target),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		expect(await call(listAttemptStepsProcedure, caller, target)).toMatchObject(
+			{
+				live: true,
+				messages: [],
+			},
+		);
+
+		native.stop.mockResolvedValueOnce({ outcome: "succeeded" });
+		await expect(
+			call(stopAttemptProcedure, caller, target),
+		).resolves.toMatchObject({ kind: "stop" });
+		expect(native.stop).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				organizationId: org,
+				delegatedTediId: "runner",
+				childRunId,
+				childConversationId: "tedi-conversation",
+			}),
+		);
+		expect(await call(listAttemptStepsProcedure, caller, target)).toMatchObject(
+			{
+				live: false,
+				messages: [expect.objectContaining({ kind: "stop" })],
+			},
+		);
+		expect(
+			(
+				await sql.query("SELECT outcome FROM work_attempts WHERE id = $1", [
+					attempt,
+				])
+			).rows,
+		).toEqual([{ outcome: "cancelled" }]);
 	});
 
 	it("records a tedi's steering in the change ledger, without the message", async () => {

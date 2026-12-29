@@ -89,7 +89,18 @@ function AccountWorkItemRunSection({
 		if (clearedRequestIds.length > 0) setSavedDrafts(drafts);
 	}, [account, itemId, run]);
 
-	const activeAttemptId = run?.live && !selected ? run.attemptId : null;
+	const liveDraft = run?.attemptId ? savedDrafts[run.attemptId] : undefined;
+	const canSendDraft =
+		exactAttempt?.delivery === "workstation" || liveDraft?.reference
+			? run?.capabilities?.repositoryFeedback === true
+			: (run?.capabilities?.followUp ?? !exactAttempt);
+	const activeAttemptId =
+		run?.live &&
+		!selected &&
+		canSendDraft &&
+		(exactAttempt?.canFollowUp ?? true)
+			? run.attemptId
+			: null;
 	const recovery = Object.entries(savedDrafts)
 		.filter(
 			([draftAttemptId]) =>
@@ -197,7 +208,7 @@ function AccountWorkItemRunSection({
 				sessionDelivery={exactAttempt?.delivery}
 				focusAttemptId={focusAttemptId}
 				focusFilePath={focusFilePath}
-				savedDraft={savedDrafts[attemptId]}
+				savedDraft={activeAttemptId === attemptId ? liveDraft : undefined}
 				onSavedDraftChange={(draft) => {
 					setSavedDrafts(
 						draft
@@ -258,7 +269,7 @@ function AccountWorkItemRunSection({
 				}
 				sending={send.isPending}
 				sendError={send.error}
-				onStop={() => stop.mutateAsync()}
+				onStop={() => stop.mutateAsync(attemptId)}
 				stopping={stop.isPending}
 				stopError={stop.error}
 			/>

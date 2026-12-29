@@ -7,12 +7,18 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { getLogStores } from "@tedix/db/log-stores";
+import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-run-reads";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { appendWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-writes";
 import { getWorkUsageHold } from "@tedix/db/queries/work-items/comments";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
+import {
+	findWorkAttemptForSteps,
+	isWorkAttemptLive,
+} from "@tedix/db/queries/work-items/attempt-liveness";
 import { sendWorkAttemptMessage } from "@tedix/db/queries/work-items/attempt-messages";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
 import { findWorkToolApprovalWait } from "@tedix/db/queries/work-items/tool-approval-wait";
@@ -29,6 +35,8 @@ import { requireOrgId } from "../../org-scope";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { resolveAttemptIdentity } from "./attempt-start";
+import { kernelChildStopper } from "../kernel-runtime/delegation-runners";
+import { resolveDelegationWorkItemId } from "../kernel/delegation-work-item-link";
 import { desktopRunTarget, isDesktopRunScreenshot } from "./work-item-evidence";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { authOs } from "./work-authorization";
@@ -70,6 +78,18 @@ const steeringOs = authOs.use(
 		WORK_RUN_STEER_SCOPE,
 	),
 );
+
+function nativeTediRunId(attempt: {
+	executorType: string;
+	executorId: string;
+	runId: string | null;
+}): string | undefined {
+	if (
+		attempt.executorType === "tedi" &&
+		attempt.runId?.startsWith(`${attempt.executorId}:mcp:`)
+	)
+		return attempt.runId;
+}
 
 function feedbackFailure<T = null>(
 	event: string,
@@ -356,6 +376,9 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 							runner: described.runner,
 							capabilities: {
 								...described.capabilities,
+								...(result.attempt && nativeTediRunId(result.attempt)
+									? { stop: true, stopNote: null }
+									: {}),
 								...(repositoryFeedback ? { repositoryFeedback: true } : {}),
 							},
 						}
@@ -502,10 +525,51 @@ async function steerRun(
 				capabilities.followUpNote ?? "This run does not accept follow-ups",
 			);
 	}
+	const target = { orgId: workItem.orgId, workItemId: workItem.id };
+	const stopping =
+		params.kind === "stop"
+			? await findWorkAttemptForSteps(context.db, target)
+			: null;
+	if (
+		params.kind === "stop" &&
+		(!stopping ||
+			(params.attemptId && params.attemptId !== stopping.id) ||
+			!isWorkAttemptLive(stopping, new Date().toISOString()))
+	)
+		throw createError(ErrorCodes.CONFLICT, "No run is in progress");
+
+	const nativeRunId = stopping && nativeTediRunId(stopping);
+	if (stopping && nativeRunId) {
+		const delegatedRun = await findKernelRuntimeRunByChild(context.db, {
+			organizationId: workItem.orgId,
+			delegatedTediId: stopping.executorId,
+			childRunId: nativeRunId,
+		});
+		if (
+			!delegatedRun ||
+			(await resolveDelegationWorkItemId(context, delegatedRun)) !== workItem.id
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This run is no longer linked to the task.",
+			);
+		const result = await kernelChildStopper({
+			context,
+			organizationId: workItem.orgId,
+			delegatedTediId: stopping.executorId,
+			childRunId: nativeRunId,
+			childConversationId: delegatedRun.childConversationId,
+			reason: "Stopped from the task",
+		});
+		if (result.outcome !== "succeeded")
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"The tedi runtime did not confirm the stop. Try again.",
+			);
+	}
 	const message = await sendWorkAttemptMessage(context.db, {
-		orgId: workItem.orgId,
-		workItemId: workItem.id,
-		attemptId: params.attemptId,
+		...target,
+		attemptId: stopping?.id ?? params.attemptId,
 		messageId: params.clientRequestId,
 		kind: params.kind,
 		body: params.body,
@@ -533,6 +597,15 @@ async function steerRun(
 			interrupt: message.interrupt,
 			body: params.body,
 		});
+	if (stopping && nativeRunId) {
+		await settleWorkItemAttempt(context.db, {
+			...target,
+			attemptId: stopping.id,
+			executor: { type: "tedi", id: stopping.executorId },
+			outcome: "cancelled",
+			summary: "The tedi run was stopped from the task.",
+		}).catch(rethrowWorkItemWriteError);
+	}
 	return storedMessage(message);
 }
 

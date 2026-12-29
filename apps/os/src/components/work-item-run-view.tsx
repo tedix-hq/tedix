@@ -113,6 +113,17 @@ export function WorkItemRunView({
 				</p>
 			) : null}
 			<RunHeader run={run} attempt={attempt} names={names} />
+			{run.live && !readOnly && (followUp.showComposer || followUp.canStop) ? (
+				<RunControls
+					followUp={followUp}
+					savedDraft={savedDraft}
+					sending={sending}
+					sendError={sendError}
+					onStop={onStop}
+					stopping={stopping}
+					stopError={stopError}
+				/>
+			) : null}
 			<RunEvidence
 				workItemId={workItemId}
 				run={run}
@@ -136,17 +147,6 @@ export function WorkItemRunView({
 				viewerId={viewerId}
 				ownMessageIds={ownMessageIds}
 			/>
-			{run.live && !readOnly && (followUp.showComposer || followUp.canStop) ? (
-				<RunControls
-					followUp={followUp}
-					savedDraft={savedDraft}
-					sending={sending}
-					sendError={sendError}
-					onStop={onStop}
-					stopping={stopping}
-					stopError={stopError}
-				/>
-			) : null}
 		</PageSection>
 	);
 }

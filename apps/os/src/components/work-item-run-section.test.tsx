@@ -323,6 +323,46 @@ it.each([true, false])(
 	},
 );
 
+it("offers Stop for the displayed tedi run without a composer and shows the confirmed end", async () => {
+	const attempt = {
+		...baseAttempt,
+		executorType: "tedi",
+		executorId: "tedi-1",
+	};
+	const stop = vi.fn().mockResolvedValue({});
+	const activity = run({
+		steps: [],
+		messages: [],
+		capabilities: {
+			steps: "none",
+			followUp: false,
+			interrupt: false,
+			stop: true,
+		},
+	});
+	useRunState({ run: activity, attempt, stop: { mutateAsync: stop } });
+	const { host, rerender } = await mount();
+	const stopButton = (root: ParentNode) =>
+		[...root.querySelectorAll("button")].find(
+			(button) => button.textContent === "Stop run",
+		);
+	expect(host.querySelector("textarea")).toBeNull();
+	await act(async () => stopButton(host)!.click());
+	expect(stop).not.toHaveBeenCalled();
+	await act(async () =>
+		stopButton(document.querySelector('[role="alertdialog"]')!)!.click(),
+	);
+	expect(stop).toHaveBeenCalledExactlyOnceWith(ATTEMPT_ID);
+
+	useRunState({
+		run: { ...activity, live: false },
+		attempt: { ...attempt, outcome: "cancelled" },
+	});
+	await rerender();
+	expect(host.querySelector('[role="status"]')?.textContent).toBe("Stopped");
+	expect(stopButton(host)).toBeUndefined();
+});
+
 describe("WorkItemRunSection change feedback", () => {
 	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {
 		const attempt = {
