@@ -22,12 +22,12 @@ import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-
 
 export const gadgetsSearch = readOs.gadgets.search.handler(
 	async ({ input, context }) => {
-		const { resolveOsWorkspaceViewer } =
+		const { resolveOsWorkspaceContentViewer } =
 			await import("../../services/os-workspace-visibility");
 		const items = await searchOsWorkspaceApps(
 			queryDb(context),
 			requireOrgId(context),
-			await resolveOsWorkspaceViewer(context),
+			await resolveOsWorkspaceContentViewer(context),
 			input,
 		);
 		return {

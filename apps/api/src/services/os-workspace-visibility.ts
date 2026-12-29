@@ -1,4 +1,5 @@
 import {
+	listPrivateWorkspaceIdsSharedWith,
 	listSharedPrivateWorkspaceIds,
 	listWorkspaceTediBuildIds,
 } from "@tedix/db/queries/os-workspace-access/batch-reads";
@@ -79,6 +80,45 @@ async function computeViewer(context: BaseContext): Promise<OsWorkspaceViewer> {
 	const viewer = { userIds: principal ? [principal.actorId] : [] };
 	const inspected = await inspectedWorkspaceId(context);
 	return inspected ? { ...viewer, workspaceIds: [inspected] } : viewer;
+}
+
+const listViewers = new WeakMap<BaseContext, Promise<OsWorkspaceViewer>>();
+
+/**
+ * The viewer for lists of what is inside workspaces: files, apps, activity.
+ * It adds the private workspaces a signed-in person was given to build in, so
+ * a list shows what `assertOsWorkspaceVisible` lets them open. Lists of the
+ * workspaces themselves keep shared ones apart and use
+ * `resolveOsWorkspaceViewer`.
+ */
+export function resolveOsWorkspaceContentViewer(
+	context: BaseContext,
+): Promise<OsWorkspaceViewer> {
+	let viewer = listViewers.get(context);
+	if (!viewer) {
+		viewer = computeContentViewer(context);
+		listViewers.set(context, viewer);
+	}
+	return viewer;
+}
+
+async function computeContentViewer(
+	context: BaseContext,
+): Promise<OsWorkspaceViewer> {
+	const userId = context.authType === "user" ? context.user?.sub : undefined;
+	if (!userId || !context.organizationId)
+		return resolveOsWorkspaceViewer(context);
+	const [viewer, shared] = await Promise.all([
+		resolveOsWorkspaceViewer(context),
+		listPrivateWorkspaceIdsSharedWith(
+			context.db,
+			context.organizationId,
+			userId,
+		),
+	]);
+	return shared.length
+		? { ...viewer, workspaceIds: [...(viewer.workspaceIds ?? []), ...shared] }
+		: viewer;
 }
 
 /** The member the caller acts for, when it is exactly one human. */

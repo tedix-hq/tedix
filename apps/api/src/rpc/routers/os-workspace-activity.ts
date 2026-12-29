@@ -24,7 +24,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
+import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
@@ -223,7 +223,7 @@ const activity = readOs.workspaces.activity
 			throw createError(ErrorCodes.BAD_REQUEST, "Invalid activity cursor");
 		}
 		const organizationId = context.organizationId;
-		const viewer = await resolveOsWorkspaceViewer(context);
+		const viewer = await resolveOsWorkspaceContentViewer(context);
 		// Bound database scans and downstream source authorization independently.
 		// Records the viewer may not see are skipped, so keep reading until the
 		// page has something to show or the scan bound is reached.

@@ -5,6 +5,7 @@ import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
 	osWorkspaceShareLinks,
 	osWorkspaces,
 } from "../../schema-pg/tables/workspaces";
@@ -123,6 +124,42 @@ export async function listSharedPrivateWorkspaceIds(
 			return roles.get(userId) === "build" ? [id] : [];
 		}),
 	);
+}
+
+/** Private workspaces other people own and shared with the person to build in. */
+export async function listPrivateWorkspaceIdsSharedWith(
+	database: DbQueryClient,
+	organizationId: string,
+	userId: string,
+): Promise<string[]> {
+	const candidates = await database
+		.select({
+			id: osWorkspaces.id,
+			ownerUserId: osWorkspaces.ownerUserId,
+		})
+		.from(osWorkspaceCollaborators)
+		.innerJoin(
+			osWorkspaces,
+			and(
+				eq(osWorkspaces.organizationId, organizationId),
+				eq(osWorkspaces.id, osWorkspaceCollaborators.workspaceId),
+				eq(osWorkspaces.visibility, "private"),
+			),
+		)
+		.where(
+			and(
+				eq(osWorkspaceCollaborators.organizationId, organizationId),
+				eq(osWorkspaceCollaborators.userId, userId),
+			),
+		);
+	return [
+		...(await listSharedPrivateWorkspaceIds(
+			database,
+			organizationId,
+			userId,
+			candidates,
+		)),
+	];
 }
 
 async function readWorkspaceAccessMany(

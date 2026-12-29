@@ -8,7 +8,7 @@ import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspac
 import { listWorkspaceOutputIndexSheets } from "@tedix/db/queries/workspace-feed/read";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
+import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import { queryDb } from "./workspace-request-context";
 
 /**
@@ -27,7 +27,7 @@ export async function listVisibleWorkspaceSheets(
 	limit = 200,
 ) {
 	const organizationId = requireOrgId(context);
-	const viewer = await resolveOsWorkspaceViewer(context);
+	const viewer = await resolveOsWorkspaceContentViewer(context);
 	const visibleIds: string[] = [];
 	for (const workspace of workspaces) {
 		if (workspace.organizationId !== organizationId)

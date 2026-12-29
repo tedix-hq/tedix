@@ -520,9 +520,16 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 					retrying={access.isFetching}
 				/>
 			) : null}
+			{opened.role === "use" ? (
+				<Text role="label" tone="secondary" className="m-0">
+					You can use the apps and read the files here. To edit, comment or
+					chat, ask {opened.workspace.ownerName ?? "the person who shared it"}{" "}
+					for “Can build”.
+				</Text>
+			) : null}
 			{opened.apps.length === 0 ? (
 				<Text role="body" tone="secondary" className="m-0">
-					No apps in this workspace yet.
+					Nothing to show here yet.
 				</Text>
 			) : (
 				opened.apps.map((app) => (

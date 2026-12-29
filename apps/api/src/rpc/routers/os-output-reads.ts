@@ -22,7 +22,7 @@ import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { listOsShareSessionPeople } from "@tedix/db/queries/os-share-guests";
 import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
 import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
-import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
+import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
@@ -50,7 +50,7 @@ export const outputsList = readOs.outputs.list.handler(
 			? await requireWorkspace(context, input.workspaceId)
 			: undefined;
 		lap("workspace");
-		const viewer = await resolveOsWorkspaceViewer(context);
+		const viewer = await resolveOsWorkspaceContentViewer(context);
 		lap("viewer");
 		const rows = await listOsOutputs(
 			queryDb(context),
@@ -85,7 +85,7 @@ export const outputsLibrary = readOs.outputs.library.handler(
 		const organizationId = requireOrgId(context);
 		return buildOsOutputLibrary(queryDb(context), {
 			organizationId,
-			viewer: await resolveOsWorkspaceViewer(context),
+			viewer: await resolveOsWorkspaceContentViewer(context),
 			creator: resolveCreator(context),
 			workspaceId: input.workspaceId,
 			kind: input.kind,

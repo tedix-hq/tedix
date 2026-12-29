@@ -1,5 +1,6 @@
 import { guestCopy } from "@/components/guest-app-copy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 
 export function SharePreviewUnavailable({
@@ -41,7 +42,14 @@ export function ShareOpeningScreen() {
 	);
 }
 
-export function ShareUnavailableScreen({ signedIn }: { signedIn: boolean }) {
+export function ShareUnavailableScreen({
+	signedIn,
+	onRetry,
+}: {
+	signedIn: boolean;
+	/** Opens the link again, for a person who was just given access. */
+	onRetry?: () => void;
+}) {
 	const { t } = guestCopy();
 	return (
 		<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
@@ -52,6 +60,16 @@ export function ShareUnavailableScreen({ signedIn }: { signedIn: boolean }) {
 						? t("share_no_access_hint")
 						: t("share_link_unavailable_hint")}
 				</AlertDescription>
+				{onRetry ? (
+					<Button
+						size="sm"
+						variant="outline"
+						className="mt-2 justify-self-start"
+						onClick={onRetry}
+					>
+						{t("share_check_again")}
+					</Button>
+				) : null}
 			</Alert>
 		</main>
 	);

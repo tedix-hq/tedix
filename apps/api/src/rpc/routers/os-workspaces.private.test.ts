@@ -23,7 +23,8 @@ import { publishWorkspaceAction } from "@tedix/db/queries/workspace-feed/action-
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 /**
  * Private workspaces: one member owns one; nobody else in the organization can
- * list, read, search, export or share it or its outputs. An admin's role is
+ * list, read, search, export or share it or its outputs, unless the owner
+ * shared the workspace with them to build in. An admin's role is
  * no override (the same owner-only rule as personal resource delegations);
  * only their recorded, read-only inspection is.
  */
@@ -270,6 +271,49 @@ describe("private OS workspaces", () => {
 			]);
 		},
 	);
+
+	it("lists its files for a person it was shared with to build in, and for nobody else", async () => {
+		const env = await createEnv();
+		const { workspace, output } = await privateNotes(env);
+		const share = (role: "build" | "use") =>
+			grantOsWorkspaceAccess(env.testDb, {
+				organizationId: "org-1",
+				workspaceId: workspace.id,
+				now: "2026-11-01",
+				edges: [
+					{
+						kind: "user",
+						targetUserId: OTHER,
+						targetEmail: null,
+						targetName: null,
+						sharerUserId: OWNER,
+						role,
+					},
+				],
+			});
+		const listed = async (sub: string) => {
+			const { outputs } = member(env, sub);
+			const [everywhere, here] = await Promise.all([
+				outputs.library({ status: "active", limit: 50 }),
+				outputs.library({ workspaceId: workspace.id, limit: 50 }),
+			]);
+			return [everywhere, here].map(({ items }) =>
+				items.map((item) => item.output.id),
+			);
+		};
+		await share("use");
+		expect(await listed(OTHER)).toEqual([[], []]);
+		await env.testDb.delete(osWorkspaceAccessEdges);
+		await share("build");
+		expect(await listed(OTHER)).toEqual([[output.id], [output.id]]);
+		expect(
+			(await member(env, OTHER).outputs.list({ workspaceId: workspace.id }))
+				.items,
+		).toMatchObject([{ id: output.id }]);
+		expect(await listed(ADMIN)).toEqual([[], []]);
+		await env.testDb.delete(osWorkspaceAccessEdges);
+		expect(await listed(OTHER)).toEqual([[], []]);
+	});
 
 	it("open to an admin's recorded inspection for reads only", async () => {
 		const env = await createEnv();

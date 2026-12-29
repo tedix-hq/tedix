@@ -201,9 +201,10 @@ export function SharedResourcePage() {
 		return (
 			<main className="mx-auto grid min-h-screen w-full max-w-xl place-items-center p-6">
 				<Alert variant="destructive">
-					<AlertTitle>This share is no longer available</AlertTitle>
+					<AlertTitle>This link doesn't open for you</AlertTitle>
 					<AlertDescription>
-						It may have expired, been revoked, or been narrowed by policy.
+						It may have been turned off or have expired, or your access ended.
+						Ask the person who shared it with you.
 					</AlertDescription>
 				</Alert>
 			</main>
@@ -354,7 +355,7 @@ export function SharedResourceView({
 			)}
 			{payload.share.policyReason && (
 				<Alert variant="warning" className="shrink-0">
-					<AlertTitle>Access narrowed by policy</AlertTitle>
+					<AlertTitle>Your organization's rules limit this link</AlertTitle>
 					<AlertDescription>{payload.share.policyReason}</AlertDescription>
 				</Alert>
 			)}

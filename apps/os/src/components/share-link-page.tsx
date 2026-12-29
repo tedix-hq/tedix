@@ -204,17 +204,14 @@ export function ShareLinkPage({
 		};
 	}, [id, verification, preview]);
 
+	const openAgain = () => {
+		opening.current = null;
+		setState({ status: "loading" });
+		setVerification((value) => value + 1);
+	};
+
 	if (state.status === "email")
-		return (
-			<ShareEmailForm
-				id={id}
-				onVerified={() => {
-					opening.current = null;
-					setState({ status: "loading" });
-					setVerification((value) => value + 1);
-				}}
-			/>
-		);
+		return <ShareEmailForm id={id} onVerified={openAgain} />;
 
 	if (preview && state.status === "loading")
 		return <LoadingArea label="Loading preview" />;
@@ -227,7 +224,12 @@ export function ShareLinkPage({
 		);
 	if (state.status === "loading") return <ShareOpeningScreen />;
 	if (state.status === "unavailable")
-		return <ShareUnavailableScreen signedIn={state.signedIn} />;
+		return (
+			<ShareUnavailableScreen
+				signedIn={state.signedIn}
+				onRetry={isShareLinkId(id) ? openAgain : undefined}
+			/>
+		);
 	if (state.status === "guest") {
 		const appView = (
 			<GuestAppScreen

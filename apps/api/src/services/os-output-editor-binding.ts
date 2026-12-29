@@ -54,9 +54,23 @@ export async function listBoundOutputEditorIds(
 	db: ReturnType<typeof queryDb>,
 	scope: { organizationId: string; workspaceId: string },
 ): Promise<string[]> {
+	return [...(await listBoundOutputEditorFiles(db, scope)).keys()];
+}
+
+/** The file each per-file editor opens, by the editor's gadget id. */
+export async function listBoundOutputEditorFiles(
+	db: ReturnType<typeof queryDb>,
+	scope: { organizationId: string; workspaceId: string },
+): Promise<Map<string, string>> {
 	const resources = await listOsWorkspaceOutputBindings(db, scope);
 	const bindings = await Promise.all(resources.map(boundOutputEditor));
-	return bindings.flatMap((binding) => (binding ? [binding.gadgetId] : []));
+	return new Map(
+		bindings.flatMap((binding, index) =>
+			binding
+				? [[binding.gadgetId, resources[index]!.providerResourceId] as const]
+				: [],
+		),
+	);
 }
 
 export async function bindInstalledOutputEditor(

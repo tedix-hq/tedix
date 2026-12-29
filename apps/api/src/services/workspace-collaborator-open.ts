@@ -5,6 +5,7 @@ import {
 import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { getActiveOsWorkspaceShareLinkByKeyHash } from "@tedix/db/queries/os-collaborators/share-links";
+import { listWorkspaceOutputIndexCurrentAccess } from "@tedix/db/queries/workspace-feed/read";
 import { recordOsWorkspaceCollaboratorOpen } from "@tedix/db/queries/os-collaborators/shared-workspaces";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
@@ -16,6 +17,7 @@ import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadg
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { listBoundOutputEditorFiles } from "./os-output-editor-binding";
 import { inspectedWorkspaceId } from "./os-workspace-inspection";
 import {
 	ACCESS_DENIED,
@@ -47,13 +49,39 @@ async function openedApps(database: DbQueryClient, workspace: OsWorkspaceRow) {
 		status: "active",
 		limit: 50,
 	});
-	const revisions = await listOsGadgetRevisionsByIds(database, {
+	const scope = {
 		organizationId: workspace.organizationId,
-		revisionIds: gadgets.flatMap((gadget) =>
-			gadget.currentRevisionId ? [gadget.currentRevisionId] : [],
-		),
-	});
-	return gadgets.map((gadget) => {
+		workspaceId: workspace.id,
+	};
+	const [revisions, files] = await Promise.all([
+		listOsGadgetRevisionsByIds(database, {
+			organizationId: workspace.organizationId,
+			revisionIds: gadgets.flatMap((gadget) =>
+				gadget.currentRevisionId ? [gadget.currentRevisionId] : [],
+			),
+		}),
+		listBoundOutputEditorFiles(database, scope).then(async (editors) => {
+			const current = new Map(
+				(
+					await listWorkspaceOutputIndexCurrentAccess(database, {
+						organizationId: workspace.organizationId,
+						outputIds: [...editors.values()],
+					})
+				).map((output) => [output.outputId, output]),
+			);
+			return new Map(
+				[...editors].map(([gadgetId, outputId]) => [
+					gadgetId,
+					current.get(outputId),
+				]),
+			);
+		}),
+	]);
+	return gadgets.flatMap((gadget) => {
+		// A file's editor is shown as the file: by its current title, and only
+		// while the file is not archived.
+		const file = files.get(gadget.id);
+		if (files.has(gadget.id) && file?.status !== "active") return [];
 		const revision = gadget.currentRevisionId
 			? revisions.get(gadget.currentRevisionId)
 			: undefined;
@@ -66,12 +94,14 @@ async function openedApps(database: DbQueryClient, workspace: OsWorkspaceRow) {
 		} catch {
 			entry = null;
 		}
-		return {
-			id: gadget.id,
-			name: gadget.name,
-			description: gadget.description,
-			entry,
-		};
+		return [
+			{
+				id: gadget.id,
+				name: file ? file.title : gadget.name,
+				description: file ? null : gadget.description,
+				entry,
+			},
+		];
 	});
 }
 
