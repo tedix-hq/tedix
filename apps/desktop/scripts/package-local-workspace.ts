@@ -167,7 +167,7 @@ const install = (cpu: string, runtime: string) =>
 		runtime,
 	);
 
-/** The source with its screens built, so a person's Mac does not build them. */
+/** The source with everything built, so a person's Mac does not build it. */
 async function buildSource(runtime: string) {
 	mkdirSync(runtime, { recursive: true });
 	const sources = join(work, "sources.tar");
@@ -194,10 +194,10 @@ async function buildSource(runtime: string) {
 	writeFileSync(join(runtime, "source-sha"), sha);
 	// The build tools are native, so this Mac's are installed first.
 	await timed("install", () => install(process.arch, runtime));
-	await timed("screens", () =>
+	await timed("builds", () =>
 		run(
 			process.execPath,
-			["scripts/run-local.ts", "--demo", "--no-install", "--build-screens"],
+			["scripts/run-local.ts", "--demo", "--no-install", "--build-only"],
 			runtime,
 			{ ...process.env, TEDIX_BUILD_SHA: sha.trim() },
 		),
@@ -254,7 +254,7 @@ async function pack(arch: Arch, runtime: string) {
 try {
 	const native = join(work, "runtime");
 	await buildSource(native);
-	// The screens are the same for both processor types; only the installed
+	// The builds are the same for both processor types; only the installed
 	// packages and the programs differ.
 	const others = archs.filter((arch) => arch !== process.arch);
 	for (const arch of others) {

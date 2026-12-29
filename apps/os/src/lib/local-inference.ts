@@ -1,6 +1,5 @@
 import { computer, thisComputer } from "@/lib/this-computer";
 declare const __LOCAL_DEMO_ENABLED__: boolean;
-declare const __LOCAL_INFERENCE_ENABLED__: boolean;
 
 export function isLocalSession(): boolean {
 	return (
@@ -24,33 +23,28 @@ export function desktopDemoChatOff(): string | undefined {
 		return `AI replies are off on this ${computer}. Choose Options above to set up chat.`;
 }
 
-/** Build mode only: enabling inference does not prove provider connectivity. */
-export function isLocalAiUnavailable(): boolean {
-	return (
-		typeof __LOCAL_DEMO_ENABLED__ !== "undefined" &&
-		__LOCAL_DEMO_ENABLED__ &&
-		(typeof __LOCAL_INFERENCE_ENABLED__ === "undefined" ||
-			!__LOCAL_INFERENCE_ENABLED__)
-	);
+/**
+ * How local Tedix answers with AI: "" (off), "local", "direct" or "gateway".
+ * `scripts/local-stack.ts` writes it into the built page at every start, so one
+ * build serves every choice. It does not prove provider connectivity.
+ */
+export function localAiMode(): string {
+	return typeof document === "undefined"
+		? ""
+		: (document.documentElement.dataset.localAi ?? "");
 }
 
-declare const __LOCAL_INFERENCE_BACKEND__: string;
-declare const __LOCAL_WORKERS_AI_ROUTE__: string;
+export function isLocalAiUnavailable(): boolean {
+	return isLocalSession() && !localAiMode();
+}
 
 export function isLocalWorkersAi(): boolean {
-	return (
-		typeof __LOCAL_DEMO_ENABLED__ !== "undefined" &&
-		__LOCAL_DEMO_ENABLED__ &&
-		typeof __LOCAL_INFERENCE_BACKEND__ !== "undefined" &&
-		__LOCAL_INFERENCE_BACKEND__ === "workers-ai"
-	);
+	return isLocalSession() && localWorkersAiRouteLabel() !== null;
 }
 
 export function localWorkersAiRouteLabel(): string | null {
-	if (!isLocalWorkersAi() || typeof __LOCAL_WORKERS_AI_ROUTE__ === "undefined")
-		return null;
-	if (__LOCAL_WORKERS_AI_ROUTE__ === "gateway")
-		return "Workers AI via AI Gateway";
-	if (__LOCAL_WORKERS_AI_ROUTE__ === "direct") return "Direct Workers AI";
+	const mode = localAiMode();
+	if (mode === "gateway") return "Workers AI via AI Gateway";
+	if (mode === "direct") return "Direct Workers AI";
 	return null;
 }

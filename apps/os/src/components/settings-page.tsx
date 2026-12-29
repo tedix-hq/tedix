@@ -30,13 +30,13 @@ import { PersonalPreferences } from "@/components/personal-preferences";
 import { SavedSignInsSection } from "@/components/saved-sign-ins-section";
 import { desktopShell } from "@/lib/desktop-shell";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { localAiMode } from "@/lib/local-inference";
 import {
 	useOsOperationalContext,
 	useOsPreferences,
 } from "@/lib/use-os-preferences";
 
 declare const __LOCAL_DEMO_ENABLED__: boolean;
-declare const __LOCAL_INFERENCE_ENABLED__: boolean;
 
 export function SettingsPage({
 	section = "preferences",
@@ -117,7 +117,7 @@ export function SettingsPage({
 					{!localEvaluation && organization && <OrganizationStatusSummary />}
 					<OperationalContextSection
 						localEvaluation={localEvaluation}
-						localInferenceEnabled={__LOCAL_INFERENCE_ENABLED__}
+						localInferenceEnabled={localAiMode() !== ""}
 						MembersLinkComponent={MembersLinkComponent}
 					/>
 					{organization && (

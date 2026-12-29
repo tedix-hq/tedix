@@ -574,14 +574,13 @@ export function resolveLocalPersistPath(
 		: resolve(cwd, "../../.wrangler/state");
 }
 
-/**
- * Builds a Worker now and points its generated config at the finished file.
- * `wrangler dev` otherwise keeps esbuild running to rebuild on every edit, and
- * that holds about 1.5 GB for the API and as much for the tedi runtime.
- */
-function buildWorkerOnce(configPath: string): void {
+const workerBuild = (directory: string) =>
+	join(directory, ".wrangler/local-build");
+
+/** Builds a Worker for `useWorkerBuild`. It holds no value of this computer. */
+function buildWorker(configPath: string): void {
 	const directory = dirname(configPath);
-	const output = join(directory, ".wrangler/local-build");
+	const output = workerBuild(directory);
 	rmSync(output, { recursive: true, force: true });
 	const built = spawnSync(
 		"bunx",
@@ -608,8 +607,17 @@ function buildWorkerOnce(configPath: string): void {
 	);
 	if (built.status !== 0)
 		throw new Error(`Building ${basename(directory)} failed`);
+}
+
+/**
+ * Points a Worker's generated config at the build `scripts/local-stack.ts`
+ * made. `wrangler dev` otherwise keeps esbuild running to rebuild on every
+ * edit, and that holds about 1.5 GB for the API and as much for the tedi
+ * runtime.
+ */
+function useWorkerBuild(configPath: string): void {
 	const config = JSON.parse(readFileSync(configPath, "utf8")) as JsonObject;
-	config.main = join(output, "index.js");
+	config.main = join(workerBuild(dirname(configPath)), "index.js");
 	config.no_bundle = true;
 	config.find_additional_modules = false;
 	delete config.minify;
@@ -623,6 +631,20 @@ async function run(): Promise<void> {
 		rawArguments[0] === "--" ? rawArguments.slice(1) : rawArguments;
 	if (requested.length === 0) {
 		throw new Error("usage: bun scripts/dev-local.ts -- <command> [args...]");
+	}
+	if (requested[0] === "build-worker") {
+		// The build ships in the Mac app. A key left in this directory would
+		// ship with it and become every Mac's key.
+		if (!explicitLocalPersistTo)
+			throw new Error("build-worker needs TEDIX_LOCAL_PERSIST_TO");
+		const config = writeLocalWranglerConfig();
+		try {
+			buildWorker(config);
+		} finally {
+			rmSync(config, { force: true });
+		}
+		rmSync(join(workerBuild(process.cwd()), "index.js.map"), { force: true });
+		return;
 	}
 
 	const wranglerConfigPath = join(process.cwd(), "wrangler.jsonc");
@@ -679,9 +701,9 @@ async function run(): Promise<void> {
 			args.splice(index, 2);
 			index = args.indexOf("--config");
 		}
-		if (args[1] === "dev" && process.env.TEDIX_LOCAL_BUILD_ONCE === "1")
+		if (args[1] === "dev" && process.env.TEDIX_LOCAL_BUILT_WORKERS === "1")
 			for (const path of [configPath, ...coHosted])
-				if (path !== "--config") buildWorkerOnce(path);
+				if (path !== "--config") useWorkerBuild(path);
 		args.push("--config", configPath, ...coHosted);
 		if (args[1] === "dev" || args[1] === "d1") {
 			// `--local` disables Wrangler's remote-binding proxy wholesale. Omit it
@@ -748,7 +770,7 @@ async function run(): Promise<void> {
 			CLOUDFLARE_ENV: "",
 			// Wrangler still reads a finished Worker with esbuild once, and esbuild
 			// then keeps what it no longer needs unless it is told to be frugal.
-			...(process.env.TEDIX_LOCAL_BUILD_ONCE === "1"
+			...(process.env.TEDIX_LOCAL_BUILT_WORKERS === "1"
 				? { GOMEMLIMIT: "400MiB" }
 				: {}),
 			WRANGLER_REGISTRY_PATH: resolveLocalRegistryPath(),

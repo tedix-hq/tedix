@@ -35,7 +35,7 @@ import {
 	LOCAL_OS_URL,
 } from "./lib/local-ports";
 import { orExit, run, step } from "./lib/local-progress";
-import { buildLocalScreens } from "./lib/local-screens";
+import { buildLocalApps, configureLocalApps } from "./lib/local-apps";
 
 const LOCAL_LOOPBACK_MESSAGE =
 	"✓ Every server answers on this machine only (loopback).";
@@ -86,7 +86,7 @@ export function parseRunLocalOptions(
 		"--restart-smoke",
 		"--demo",
 		"--verbose",
-		"--build-screens",
+		"--build-only",
 	]);
 	const unknown = arguments_.filter(
 		(argument) =>
@@ -451,54 +451,56 @@ function stopProcessGroup(child: ChildProcess): void {
 	setTimeout(() => signalGroup("SIGKILL"), 2_000);
 }
 
-function buildScreens(
-	options: RunLocalOptions,
-	inferenceEnvironment: Record<string, string>,
+async function buildApps(
+	demo: boolean,
 	localEnvironment: Record<string, string>,
-): Promise<"built" | "reused"> {
+): Promise<void> {
 	const osEnvironment = {
-		...inferenceEnvironment,
 		CI: "1",
 		TEDIX_BUILD_API_URL: `${LOCAL_OS_URL}/api`,
 		TEDIX_BUILD_DESCOPE_PROJECT_ID: LOCAL_OS_BUILD_SENTINELS.DESCOPE_PROJECT_ID,
 		TEDIX_BUILD_DESCOPE_BASE_URL: LOCAL_OS_BUILD_SENTINELS.DESCOPE_BASE_URL,
 		TEDIX_BUILD_LOCAL_DEMO_ENABLED: "true",
-		TEDIX_BUILD_SAMPLE_DATA: options.demo ? "true" : "false",
-		TEDIX_BUILD_LOCAL_FIRST_RUN_ENABLED: options.demo ? "false" : "true",
-		TEDIX_BUILD_LOCAL_INFERENCE_ENABLED: options.inference ? "true" : "false",
+		TEDIX_BUILD_SAMPLE_DATA: demo ? "true" : "false",
+		TEDIX_BUILD_LOCAL_FIRST_RUN_ENABLED: demo ? "false" : "true",
 	};
-	return buildLocalScreens({
-		// Account, gateway and model names stay out of both builds.
-		inputs: Object.fromEntries(
-			Object.entries({
-				...osEnvironment,
-				LOCAL_MCP_URL,
-				TEDIX_BUILD_SHA: process.env.TEDIX_BUILD_SHA ?? "",
-			}).filter(
-				([name]) =>
-					!/(ACCOUNT_ID|GATEWAY_ID|MODEL_BASE_URL|MODEL_IDS)$/.test(name),
-			),
-		),
-		coreDatabaseUrl: localEnvironment[LOCAL_CORE_DATABASE_URL_ENV]!,
-		build: () =>
-			step("Building the screens", async () => {
-				// Build the gateway before starting the services. On a clean Mac,
-				// Vite's dev dependency scan can consume the whole readiness window.
-				// Both builds use isolated development bindings, including the local
-				// core store.
-				await run(
-					"bunx",
-					["vp", "run", "--filter", "@tedix/mcp", "build:local"],
-					false,
-					localEnvironment,
-				);
-				await run(
-					"bunx",
-					["vp", "run", "--filter", "@tedix/os", "build:local"],
-					false,
-					osEnvironment,
-				);
-			}),
+	const buildPackage = (name: string, environment: Record<string, string>) =>
+		run(
+			"bunx",
+			["vp", "run", "--filter", name, "build:local"],
+			false,
+			environment,
+		);
+	await buildLocalApps({
+		inputs: {
+			...osEnvironment,
+			LOCAL_MCP_URL,
+			TEDIX_BUILD_SHA: process.env.TEDIX_BUILD_SHA ?? "",
+		},
+		build: async () => {
+			// Build everything before starting it. On a clean Mac, Vite's dev
+			// dependency scan can consume the whole readiness window. The builds
+			// use isolated development bindings, including the local core store.
+			await step("Building the services", async () => {
+				for (const app of ["api", "workspace-do", "tedi-runtime"])
+					await run(
+						"bun",
+						[
+							"--cwd",
+							`apps/${app}`,
+							"../../scripts/dev-local.ts",
+							"build-worker",
+						],
+						false,
+						localEnvironment,
+					);
+				await buildPackage("@tedix/mcp-ui", localEnvironment);
+				await buildPackage("@tedix/mcp", localEnvironment);
+			});
+			await step("Building the screens", () =>
+				buildPackage("@tedix/os", osEnvironment),
+			);
+		},
 	});
 }
 
@@ -524,11 +526,17 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	const inferenceEnvironment = localInferenceEnvironment(options);
 	// The Mac app's packaging: build what a first start would, and stop. Each
 	// start replaces the database address with its own.
-	if (arguments_.includes("--build-screens")) {
-		await buildScreens(options, inferenceEnvironment, {
-			...inferenceEnvironment,
-			[LOCAL_CORE_DATABASE_URL_ENV]: "postgres://postgres@127.0.0.1:9/tedix",
-		});
+	if (arguments_.includes("--build-only")) {
+		const state = mkdtempSync(join(tmpdir(), "tedix-build-local-"));
+		try {
+			await buildApps(options.demo, {
+				...inferenceEnvironment,
+				TEDIX_LOCAL_PERSIST_TO: state,
+				[LOCAL_CORE_DATABASE_URL_ENV]: "postgres://postgres@127.0.0.1:9/tedix",
+			});
+		} finally {
+			rmSync(state, { recursive: true, force: true });
+		}
 		return;
 	}
 
@@ -590,7 +598,7 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 		TEDIX_LOCAL_RUN_MODE: options.demo ? "demo" : "start",
 		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl,
 		// Nobody edits the source here, so no build tool stays running.
-		TEDIX_LOCAL_BUILD_ONCE: "1",
+		TEDIX_LOCAL_BUILT_WORKERS: "1",
 		// A known port lets the launcher wait for workspace storage, which the
 		// API calls during onboarding.
 		TEDIX_LOCAL_WORKSPACE_PORT: String(
@@ -631,7 +639,16 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 				localEnvironment,
 			);
 		});
-	await buildScreens(options, inferenceEnvironment, localEnvironment);
+	await buildApps(options.demo, localEnvironment);
+	configureLocalApps({
+		coreDatabaseUrl,
+		aiMode:
+			options.inference === "workers-ai"
+				? inferenceEnvironment.TEDIX_LOCAL_AI_GATEWAY_ID
+					? "gateway"
+					: "direct"
+				: (options.inference ?? ""),
+	});
 	await assertLauncherPortsAvailable();
 	// Three servers print hundreds of lines; keep them in a file so the ready
 	// lines stay visible. --verbose streams them here instead.

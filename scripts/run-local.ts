@@ -54,7 +54,7 @@ async function main(arguments_: string[]): Promise<void> {
 		return;
 	}
 	// The Mac app's build step starts no database and no server.
-	const starts = !arguments_.includes("--build-screens");
+	const starts = !arguments_.includes("--build-only");
 	const missing = missingPrerequisites({
 		docker:
 			starts &&

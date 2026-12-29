@@ -486,8 +486,8 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				// Docker, which a Mac without developer tools does not have.
 				TEDIX_LOCAL_POSTGRES_DIR: join(runtime, "postgres"),
 				TEDIX_BUILD_SHA: sourceSha,
-				// The app ships its screens built; see scripts/lib/local-screens.ts.
-				TEDIX_LOCAL_REUSE_SCREENS: "1",
+				// The app ships everything built; see scripts/lib/local-apps.ts.
+				TEDIX_LOCAL_REUSE_BUILDS: "1",
 				...(local
 					? {
 							TEDIX_LOCAL_MODEL_BASE_URL: `http://127.0.0.1:${local.port}/v1`,
