@@ -17,16 +17,22 @@ import {
 	taskSources,
 } from "./local-task-sources";
 import { runFolderTasks } from "./local-tasks";
+import type { OpenFolder } from "./mac-handoff";
 import { canNotify } from "./mac-notifications";
 import { saveSettings, settings } from "./setup-runtime";
 
 let folderTasks: AbortController | undefined;
+let current: OpenFolder | undefined;
 /** Kept so that macOS can still report a click. */
 const notices = new Set<Notification>();
+
+/** The folder whose tasks run now, for jobs handed over from Control Mac. */
+export const openFolder = () => current;
 
 export function stopFolderTasks() {
 	folderTasks?.abort();
 	folderTasks = undefined;
+	current = undefined;
 }
 // Ends the coding apps that work for this one.
 app.on("will-quit", stopFolderTasks);
@@ -57,6 +63,7 @@ export async function startLocalWorkspace(
 	});
 	stopFolderTasks();
 	folderTasks = new AbortController();
+	current = { name: basename(folder) || folder, target, sources };
 	runFolderTasks(
 		folder,
 		target,
@@ -66,6 +73,7 @@ export async function startLocalWorkspace(
 			if (installed.length) {
 				await updateFolderTaskChoices(target, installed);
 				sources = installed;
+				if (current?.target === target) current = { ...current, sources };
 			}
 			return sources;
 		},
