@@ -5,7 +5,10 @@ import {
 	getMembersByAnyUserId,
 	listActiveMemberSubjects,
 } from "@tedix/db/queries/member-reads";
-import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
+import {
+	listTedixPeople,
+	nameForEveryone,
+} from "@tedix/db/queries/os-collaborators/people";
 import { noteOutputSuggestions } from "@tedix/db/queries/output-comments";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import type { BaseContext } from "../rpc/orpc";
@@ -27,7 +30,7 @@ export async function suggesterOf(
 		personKey(tenantId, "human", id),
 		listTedixPeople(context.db, [id]),
 	]);
-	return { by, name: person?.name?.trim() || "Teammate" };
+	return { by, name: nameForEveryone(person) || "Teammate" };
 }
 
 /** Everyone with an open suggestion in a document, and the names they carry. */

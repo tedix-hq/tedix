@@ -60,7 +60,9 @@ export async function updateUserProfile(
 	const [updated] = await db
 		.update(users)
 		.set({
-			...(input.name !== undefined ? { name: input.name } : {}),
+			...(input.name !== undefined
+				? { name: input.name, nameMadeUp: false }
+				: {}),
 			...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
 			profileRevision: sql`${users.profileRevision} + 1`,
 			updatedAt: now,
@@ -94,7 +96,10 @@ export async function upsertUser(
 		updatedAt: now,
 	};
 
-	if (data.name !== undefined && data.name !== null) update.name = data.name;
+	if (data.name !== undefined && data.name !== null) {
+		update.name = data.name;
+		update.nameMadeUp = data.nameMadeUp ?? false;
+	}
 	if (data.avatarUrl !== undefined && data.avatarUrl !== null)
 		update.avatarUrl = data.avatarUrl;
 	if (data.lastLoginAt !== undefined && data.lastLoginAt !== null)
@@ -109,6 +114,7 @@ export async function upsertUser(
 
 	if (data.name !== undefined && data.name !== null) {
 		insertValues.name = data.name;
+		insertValues.nameMadeUp = data.nameMadeUp ?? false;
 	}
 	if (data.avatarUrl !== undefined && data.avatarUrl !== null) {
 		insertValues.avatarUrl = data.avatarUrl;
@@ -166,19 +172,18 @@ export async function upsertUserForExternalIdentity(
 	});
 	const userId = mapping?.principalId ?? crypto.randomUUID();
 	const existing = mapping ? await getUserById(db, userId) : undefined;
-	// Everyone has a name from the start, so no screen has to make one up. It gives
-	// way to the provider's name until the person has saved their profile.
-	const standIn = nameFromEmail(input.email);
-	const ownName =
-		existing?.name === standIn && existing?.profileRevision === 1
-			? null
-			: existing?.name;
+	// Everyone has a name from the start, so no screen has to make one up. A
+	// made-up one gives way to the provider's, or to the one the person saves.
+	const given =
+		(existing?.nameMadeUp ? null : existing?.name?.trim()) ||
+		givenName(input.name);
 	// Provider claims bootstrap missing fields only. Once a user has a display name
 	// or avatar, later JWT/webhook sync must not overwrite that canonical value.
 	const user = await upsertUser(db, {
 		id: userId,
 		email: input.email,
-		name: ownName?.trim() || givenName(input.name) || standIn,
+		name: given || nameFromEmail(input.email),
+		nameMadeUp: !given,
 		avatarUrl: existing?.avatarUrl ?? input.avatarUrl,
 		metadata: input.metadata,
 		lastLoginAt: input.lastLoginAt,

@@ -6,6 +6,7 @@ import {
 import { and, asc, eq, isNotNull, ne, not, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema-pg/tables/access";
+import { users } from "../../schema-pg/tables/organizations";
 import { tedis } from "../../schema-pg/tables/tedis";
 
 export interface TedixPersonResult {
@@ -100,11 +101,20 @@ export async function listTedixPersonMemberships(
 	);
 }
 
+/**
+ * The name for places that people from outside may see. A made-up name is part
+ * of the person's address, so it stays inside.
+ */
+export const nameForEveryone = (
+	person: { name: string | null; nameMadeUp: boolean | null } | undefined,
+): string | undefined =>
+	(!person?.nameMadeUp && person?.name?.trim()) || undefined;
+
 /** Display names for people, read from any membership they hold. */
 export async function listTedixPeople(
 	db: DbQueryClient,
 	userIds: readonly string[],
-): Promise<TedixPersonResult[]> {
+): Promise<(TedixPersonResult & { nameMadeUp: boolean | null })[]> {
 	if (!userIds.length) return [];
 	const rows = await db
 		.select({
@@ -114,12 +124,14 @@ export async function listTedixPeople(
 			),
 			email: organizationMembers.email,
 			name: organizationMembers.name,
+			nameMadeUp: users.nameMadeUp,
 		})
 		.from(organizationMembers)
+		.leftJoin(users, eq(users.id, organizationMembers.userId))
 		.where(
 			isAnyMemberSubject(organizationMembers.userId, [...new Set(userIds)]),
 		);
-	const seen = new Map<string, TedixPersonResult>();
+	const seen = new Map<string, (typeof rows)[number]>();
 	for (const row of rows) if (!seen.has(row.userId)) seen.set(row.userId, row);
 	return [...seen.values()];
 }

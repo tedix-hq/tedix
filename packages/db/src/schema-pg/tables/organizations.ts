@@ -12,6 +12,7 @@ import type { DeletionInventorySourceResult } from "@tedix/api-contract/schemas/
 import { sql } from "drizzle-orm";
 import {
 	bigint,
+	boolean,
 	foreignKey,
 	index,
 	jsonb,
@@ -314,6 +315,8 @@ export const users = pgTable(
 		id: text("id").primaryKey(),
 		email: text("email").notNull(),
 		name: text("name"),
+		/** Tedix made the name from the address; nobody gave it. */
+		nameMadeUp: boolean("name_made_up").notNull().default(false),
 		avatarUrl: text("avatar_url"),
 		profileRevision: bigint("profile_revision", { mode: "number" })
 			.notNull()

@@ -4,6 +4,7 @@ import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { principalIdentities, users } from "../schema-pg/tables/organizations";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import { addMember } from "./organization-members";
+import { listTedixPeople, nameForEveryone } from "./os-collaborators/people";
 import {
 	getUserById,
 	upsertUser,
@@ -76,11 +77,26 @@ describe("canonical user profiles", () => {
 		});
 		expect(member.name).toBe("Jane Van Doe (work)");
 
-		expect((await signIn("Jane Doe")).name).toBe("Jane Doe");
+		// Made from the address: not shown where people from outside may look.
+		const [person] = await listTedixPeople(db, [identity.subject]);
+		expect(person).toMatchObject({ name: member.name, nameMadeUp: true });
+		expect(nameForEveryone(person)).toBeUndefined();
+
+		// Another photo does not make the name theirs.
+		await updateUserProfile(db, {
+			userId: id,
+			avatarUrl: "https://images.example.test/jane",
+			expectedRevision: 1,
+		});
+		expect(await signIn("Jane Doe")).toMatchObject({
+			name: "Jane Doe",
+			nameMadeUp: false,
+		});
+		// One they saved stays, also when it reads like the made-up one.
 		await updateUserProfile(db, {
 			userId: id,
 			name: "Jane Van Doe (work)",
-			expectedRevision: 1,
+			expectedRevision: 2,
 		});
 		expect((await signIn("Jane Doe")).name).toBe("Jane Van Doe (work)");
 		expect(await db.select().from(organizationMembers)).toMatchObject([

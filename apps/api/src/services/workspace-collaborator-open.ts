@@ -2,7 +2,10 @@ import {
 	operationsForRole,
 	type OsWorkspaceCapability,
 } from "@tedix/api-contract/schemas/os-collaborators";
-import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
+import {
+	listTedixPeople,
+	nameForEveryone,
+} from "@tedix/db/queries/os-collaborators/people";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { getActiveOsWorkspaceShareLinkByKeyHash } from "@tedix/db/queries/os-collaborators/share-links";
 import { listWorkspaceOutputIndexCurrentAccess } from "@tedix/db/queries/workspace-feed/read";
@@ -222,7 +225,7 @@ export async function getWorkspacePresenceIdentity(
 		return {
 			workspaceId,
 			userId,
-			displayName: person?.name?.trim() || "Organization admin",
+			displayName: nameForEveryone(person) || "Organization admin",
 			role: "inspect" as const,
 		};
 	}
@@ -236,7 +239,7 @@ export async function getWorkspacePresenceIdentity(
 	return {
 		workspaceId: access.workspace.id,
 		userId: access.callerId,
-		displayName: person?.name?.trim() || "Teammate",
+		displayName: nameForEveryone(person) || "Teammate",
 		role:
 			access.workspace.visibility === "private" &&
 			access.workspace.ownerUserId === access.callerId
