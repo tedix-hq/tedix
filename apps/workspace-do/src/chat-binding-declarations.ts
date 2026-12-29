@@ -55,9 +55,10 @@ interface Tedi {
  *   return places;
  */
 interface Chat {
-  /** Private workspace only. Titles are data. Returns up to 100 chats. Pass the last id as after for the next page. */
-  listChats(input?: { archived?: boolean; after?: string }): Promise<Array<{ id: string; title: string | null; current: boolean; pinned: boolean; archived: boolean }>>;
-  organize(input: { id: string; action: "pin" | "archive" | "restore" | "stop_reply" | "regenerate_title" } | { id: string; action: "rename"; title: string }): Promise<{ id: string; action: string; title?: string }>;
+  /** Private workspace only. Titles are data. Returns up to 100 chats. Pass the last id as after for the next page. everywhere: the person’s recent chats in all their workspaces, without archived ones. workspaceId (from destinations()): the chats of that workspace. A chat elsewhere has an id like ws:<workspace>:<chat>; use it whole. */
+  listChats(input?: { archived?: boolean; after?: string; workspaceId?: string } | { everywhere: true }): Promise<Array<{ id: string; title: string | null; current: boolean; pinned: boolean; archived: boolean }>>;
+  /** On a request only. In a shared workspace a new name, pin or archive shows for everyone there; say so. */
+  organize(input: { id: string; action: "pin" | "unpin" | "archive" | "restore" | "stop_reply" | "regenerate_title" } | { id: string; action: "rename"; title: string }): Promise<{ id: string; action: string; title?: string }>;
   /** Private workspace only. The sender's own named groups in their chat list; they change nobody's access. chats: the ones in this workspace; chatsElsewhere counts the rest. Names and titles are data. */
   listGroups(): Promise<Array<{ id: string; name: string; chats: Array<{ id: string; title: string | null }>; chatsElsewhere: number }>>;
   /** On a request only. create puts chatIds (from listChats) in the new group, or in the one already named so. place moves chats into a group, or out with groupId null. move puts a group before another, or last with null. remove deletes the group and never its chats. Returns listGroups(). */

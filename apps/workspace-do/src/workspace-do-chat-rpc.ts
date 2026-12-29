@@ -26,6 +26,11 @@ import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { ApprovalResult } from "./workspace-rpc";
+import type {
+	ManagedChat,
+	OrganizeChat,
+	OrganizeChatResult,
+} from "./workspace-chat-management";
 import { type ParentChat, readParentChat } from "./workspace-side-chat";
 import {
 	clearGuestChatRequests,
@@ -339,6 +344,31 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: { conversationId: string; userId: string; mode: ApprovalMode },
 	) {
 		return this.svc.policy.setApprovalMode(scope, input);
+	}
+
+	/** An agent of this person, in another of their workspaces, organizes chats here. */
+	listPersonManagedChats(
+		scope: WorkspaceScope,
+		userId: string,
+		input: { archived?: boolean; after?: string },
+	): Promise<ManagedChat[] | null> {
+		return this.svc.chatManagement.listPersonManagedChats(scope, userId, input);
+	}
+
+	personManagedChatIds(
+		scope: WorkspaceScope,
+		userId: string,
+		ids: string[],
+	): Promise<string[]> {
+		return this.svc.chatManagement.personManagedChatIds(scope, userId, ids);
+	}
+
+	organizePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		change: OrganizeChat,
+	): Promise<OrganizeChatResult> {
+		return this.svc.chatManagement.organizePersonChat(scope, userId, change);
 	}
 
 	renameConversation(

@@ -22,6 +22,8 @@ import {
 	openWorkspaceSocket,
 	collectFrames,
 	newWorkspaceScope,
+	privateTo,
+	seedWorkspaceApprovalPreference,
 	seedCore,
 } from "./storage-fence-setup";
 import { codeReturn, newWorkspace, personIndex } from "./workspace-do-suite";
@@ -79,6 +81,67 @@ describe("Home lists each person's workspace chats", () => {
 		expect(await someoneElse.index.personChatGroups(someoneElse.owner)).toEqual(
 			{ groups: [] },
 		);
+	});
+
+	test("an agent organizes its sender's chats in another workspace, and none the sender cannot open", async () => {
+		const { own, ws } = await newWorkspace("private");
+		const other = await newWorkspace("private");
+		const theirs = await newWorkspaceScope();
+		await privateTo(theirs, "u2");
+		const plan = await runScriptedTurn(other.ws, other.own, "Plan the launch", [
+			{ text: "Noted." },
+		]);
+		await listed("u1", plan.conversationId);
+		const chat = `ws:${other.own.workspaceId}:${plan.conversationId}`;
+		// Before it changes anything, the card names the chat, not its id.
+		const asked = await runCode(
+			ws,
+			own,
+			"Pin my launch chat.",
+			`export default (env) => env.chat.organize({ id: "${chat}", action: "pin" })`,
+		);
+		expect(
+			ofType(
+				await ws.readEvents(own, { conversationId: asked.conversationId }),
+				"approval.requested",
+			),
+		).toMatchObject([{ target: { id: chat, title: "Plan the launch" } }]);
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const run = await runCode(
+			ws,
+			own,
+			"Tidy up my launch chat in the other workspace.",
+			`export default async (env) => {
+				const refused = async (work) => {
+					try { await work(); return "done"; } catch (error) { return error.message; }
+				};
+				const recent = await env.chat.listChats({ everywhere: true });
+				await env.chat.organize({ id: "${chat}", action: "rename", title: "Launch plan" });
+				await env.chat.organize({ id: "${chat}", action: "pin" });
+				await env.chat.changeGroups({ action: "create", name: "Launch", chatIds: ["${chat}"] });
+				await env.chat.organize({ id: "${chat}", action: "archive" });
+				return {
+					recent: recent.map((row) => row.id),
+					archived: await env.chat.listChats({ workspaceId: "${other.own.workspaceId}", archived: true }),
+					groups: await env.chat.listGroups(),
+					foreignList: await refused(() => env.chat.listChats({ workspaceId: "${theirs.workspaceId}" })),
+					foreignChange: await refused(() => env.chat.organize({ id: "ws:${theirs.workspaceId}:c1", action: "pin" })),
+					foreignGroup: await refused(() => env.chat.changeGroups({ action: "create", name: "X", chatIds: ["ws:${theirs.workspaceId}:c1"] })),
+				};
+			}`,
+		);
+		expect(
+			await codeReturn(ws, own, run.conversationId, run.turnId),
+		).toMatchObject({
+			recent: expect.arrayContaining([chat]),
+			archived: [
+				{ id: chat, title: "Launch plan", pinned: true, archived: true },
+			],
+			groups: [{ name: "Launch", chatsElsewhere: 1 }],
+			foreignList: expect.stringContaining("cannot change chats"),
+			foreignChange: expect.stringContaining("cannot change chats"),
+			foreignGroup: expect.stringContaining("Choose a chat"),
+		});
 	});
 
 	test("rebuilds after a producer restore behind the index, then removes deleted chats", async () => {

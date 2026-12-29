@@ -73,6 +73,11 @@ import type {
 	PersonChatTurn,
 	PersonChatTurnResult,
 } from "@tedix/api-contract/schemas/person-chat-turns";
+import type {
+	ManagedChat,
+	OrganizeChat,
+	OrganizeChatResult,
+} from "./workspace-chat-management";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { TurnUsage } from "./wire-event-types";
 import type { WireEvent } from "./wire-events";
@@ -260,6 +265,21 @@ export interface WorkspaceRpc
 		userId: string,
 		id: string,
 	): Promise<{ removed: boolean }>;
+	listPersonManagedChats(
+		scope: WorkspaceScope,
+		userId: string,
+		input: { archived?: boolean; after?: string },
+	): Promise<ManagedChat[] | null>;
+	personManagedChatIds(
+		scope: WorkspaceScope,
+		userId: string,
+		ids: string[],
+	): Promise<string[]>;
+	organizePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		change: OrganizeChat,
+	): Promise<OrganizeChatResult>;
 	existingConversations(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],

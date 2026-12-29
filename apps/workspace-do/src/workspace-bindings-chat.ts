@@ -27,32 +27,25 @@ import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
 import { personChatsStub } from "./workspace-service-stubs";
-import { ChatTitleError } from "./workspace-conversation-title";
+import { workspaceSessionAllowed } from "./session-access";
+import {
+	OrganizeChatSchema,
+	chatAddress,
+	chatKey,
+	otherWorkspaceChats,
+} from "./workspace-chat-management";
 import type {
 	WorkspaceBindingContext,
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 
-const listChatsInput = z.strictObject({
-	archived: z.boolean().optional(),
-	after: z.string().optional(),
-});
-const chatTarget = z.string().min(1);
-const organizeInput = z.union([
+const UNKNOWN_CHAT = "Choose a chat from env.chat.listChats.";
+const listChatsInput = z.union([
+	z.strictObject({ everywhere: z.literal(true) }),
 	z.strictObject({
-		id: chatTarget,
-		action: z.literal("rename"),
-		title: z.string().trim().min(1).max(80),
-	}),
-	z.strictObject({
-		id: chatTarget,
-		action: z.enum([
-			"pin",
-			"archive",
-			"restore",
-			"stop_reply",
-			"regenerate_title",
-		]),
+		archived: z.boolean().optional(),
+		after: z.string().optional(),
+		workspaceId: z.string().min(1).optional(),
 	}),
 ]);
 
@@ -97,18 +90,81 @@ export function workspaceChatBindingDeps(
 		!startEvent.commandReport &&
 		!startEvent.checkoutContinuation &&
 		!startEvent.backgroundTask;
-	const groupedId = (id: string) => `ws:${scope.workspaceId}:${id}`;
 	const chatTitle = (id: string) =>
 		host.store.exec<{ title: string | null }>(
 			"SELECT title FROM conversations WHERE id = ?",
 			id,
 		)[0];
+	const otherChats = otherWorkspaceChats(
+		host.env,
+		scope,
+		accountActor?.id ?? "",
+	);
+	/** The person's recent chats in every workspace they can still open. */
+	const recentChats = async () => {
+		const owner = {
+			organizationId: scope.organizationId,
+			userId: accountActor?.id ?? "",
+		};
+		const chats = await personChatsStub(host.env, owner).listPersonChats(owner);
+		const open = new Map(
+			await Promise.all(
+				[...new Set(chats.map((chat) => chat.workspaceId))].map(
+					async (workspaceId) =>
+						[
+							workspaceId,
+							await workspaceSessionAllowed(host.env, {
+								scope: { ...scope, workspaceId },
+								actorId: owner.userId,
+								actorKind: "user",
+								scopes: null,
+							}),
+						] as const,
+				),
+			),
+		);
+		return chats
+			.filter((chat) => open.get(chat.workspaceId))
+			.map((chat) => {
+				const here = chat.workspaceId === scope.workspaceId;
+				return {
+					id: here
+						? chat.conversationId
+						: chatKey(chat.workspaceId, chat.conversationId),
+					title: chat.title,
+					pinned: chat.pinnedAt !== undefined,
+					archived: false,
+					current: here && chat.conversationId === turn.conversationId,
+				};
+			});
+	};
+	/** Full ids for a group, after each named chat proved to be there. */
+	const groupedIds = async (ids: string[]) => {
+		const elsewhere = new Map<string, string[]>();
+		const full = ids.map((id) => {
+			const { workspaceId, chatId, here } = chatAddress(scope, id);
+			if (!here)
+				elsewhere.set(workspaceId, [
+					...(elsewhere.get(workspaceId) ?? []),
+					chatId,
+				]);
+			else if (!chatTitle(chatId)) throw new CallNotApplied(UNKNOWN_CHAT);
+			return chatKey(workspaceId, chatId);
+		});
+		const found = await Promise.all(
+			[...elsewhere].map(([workspaceId, chatIds]) =>
+				otherChats.exists(workspaceId, chatIds),
+			),
+		);
+		if (found.includes(false)) throw new CallNotApplied(UNKNOWN_CHAT);
+		return full;
+	};
 	/** The model names chats of this workspace; the others are only counted. */
 	const shownGroups = (groups: ChatGroup[]) =>
 		groups.map(({ id, name, chatIds }) => {
 			const chats = chatIds.flatMap((fullId) => {
-				if (!fullId.startsWith(groupedId(""))) return [];
-				const chatId = fullId.slice(groupedId("").length);
+				if (!fullId.startsWith(chatKey(scope.workspaceId, ""))) return [];
+				const chatId = fullId.slice(chatKey(scope.workspaceId, "").length);
 				const row = chatTitle(chatId);
 				return row ? [{ id: chatId, title: row.title }] : [];
 			});
@@ -117,7 +173,7 @@ export function workspaceChatBindingDeps(
 				name,
 				chats,
 				chatsElsewhere: chatIds.filter(
-					(fullId) => !fullId.startsWith(groupedId("")),
+					(fullId) => !fullId.startsWith(chatKey(scope.workspaceId, "")),
 				).length,
 			};
 		});
@@ -447,82 +503,45 @@ export function workspaceChatBindingDeps(
 			directMessage && !policy.shared
 				? {
 						async listChats(input = {}) {
-							const { archived = false, after = "" } = parseInput(
-								listChatsInput,
-								input,
-							);
+							const request = parseInput(listChatsInput, input);
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
 								throw new CallNotApplied(
 									"Chat management requires a private workspace.",
 								);
-							return host.store
-								.exec<{
-									id: string;
-									title: string | null;
-									pinned_at: string | null;
-								}>(
-									"SELECT id, title, pinned_at FROM conversations WHERE id > ? AND (archived_at IS NOT NULL) = ? ORDER BY id LIMIT 100",
-									after,
-									Number(archived),
-								)
-								.map(({ id, title, pinned_at }) => ({
-									id,
-									title,
-									pinned: pinned_at !== null,
-									archived,
-									current: id === turn.conversationId,
+							if ("everywhere" in request) return recentChats();
+							const { workspaceId, ...page } = request;
+							if (workspaceId && workspaceId !== scope.workspaceId)
+								return (
+									await otherChats.list(workspaceId, {
+										...page,
+										after: page.after && chatAddress(scope, page.after).chatId,
+									})
+								).map((chat) => ({ ...chat, current: false }));
+							return host.chatManagement
+								.listChats(accountActor.id, page)
+								.map((chat) => ({
+									...chat,
+									current: chat.id === turn.conversationId,
 								}));
 						},
 						async organize(input) {
-							const change = parseInput(organizeInput, input);
+							const change = parseInput(OrganizeChatSchema, input);
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
 								throw new CallNotApplied(
 									"Chat management requires a private workspace.",
 								);
-							const { id: conversationId, action } = change;
-							const [row] = host.store.exec<{ archived_at: string | null }>(
-								"SELECT archived_at FROM conversations WHERE id = ?",
-								conversationId,
+							const { workspaceId, chatId, here } = chatAddress(
+								scope,
+								change.id,
 							);
-							if (!row || (row.archived_at !== null) !== (action === "restore"))
-								throw new CallNotApplied(
-									"Check the chat list and choose a matching chat.",
-								);
-							if (change.action === "stop_reply") {
-								const [running] = host.store.exec<{ turn_id: string }>(
-									"SELECT turn_id FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1",
-									conversationId,
-								);
-								if (conversationId === turn.conversationId || !running)
-									throw new CallNotApplied(
-										"Choose another chat that has a reply running.",
-									);
-								await host.cancelTurn(scope, running.turn_id);
-							} else if (change.action === "rename")
-								host.renameConversation(scope, {
-									conversationId,
-									title: change.title,
-								});
-							else if (action === "regenerate_title") {
-								const title = await host
-									.regenerateTitle(scope, {
-										conversationId,
-										userId: accountActor.id,
-									})
-									.catch((error: unknown) => {
-										throw error instanceof ChatTitleError
-											? new CallNotApplied(error.message)
-											: error;
-									});
-								return { id: conversationId, action, title };
-							} else if (action === "pin")
-								host.pinConversation(scope, { conversationId, pinned: true });
-							else
-								host.archiveConversation(scope, {
-									conversationId,
-									archived: action === "archive",
-								});
-							return { id: conversationId, action };
+							return here
+								? host.chatManagement.organizeChat(
+										scope,
+										accountActor.id,
+										{ ...change, id: chatId },
+										turn.conversationId,
+									)
+								: otherChats.organize(workspaceId, { ...change, id: chatId });
 						},
 						async attention(type, input) {
 							const action = parseInput(WorkspaceChatAttentionActionSchema, {
@@ -591,13 +610,7 @@ export function workspaceChatBindingDeps(
 								"chatIds" in change && change.chatIds
 									? {
 											...change,
-											chatIds: change.chatIds.map((id) => {
-												if (!chatTitle(id))
-													throw new CallNotApplied(
-														"Choose a chat from env.chat.listChats in this workspace.",
-													);
-												return groupedId(id);
-											}),
+											chatIds: await groupedIds(change.chatIds),
 										}
 									: change,
 							);

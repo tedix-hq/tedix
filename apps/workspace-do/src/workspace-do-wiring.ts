@@ -26,6 +26,7 @@ import { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import { createWorkspaceConversationFork } from "./workspace-conversation-fork";
 import { createWorkspaceGoals } from "./workspace-goal";
 import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
+import { createWorkspaceChatManagement } from "./workspace-chat-management";
 import { createWorkspacePersonChatTurns } from "./workspace-person-chat-turns";
 import { createWorkspaceExplicitTask } from "./workspace-explicit-task";
 import { createWorkspaceActivity } from "./workspace-activity";
@@ -415,6 +416,15 @@ export function wireWorkspaceDo(
 		serializeActivity: activity.serializeActivity,
 		conversationTediId: conversations.conversationTediId,
 	});
+	const chatManagement = createWorkspaceChatManagement({
+		env,
+		bindScope: host.bindScope.bind(host),
+		store,
+		conversations,
+		cancelTurn: (...args) => host.cancelTurn(...args),
+		activity,
+		personChats,
+	});
 	const goals = createWorkspaceGoals({
 		env,
 		store,
@@ -502,11 +512,8 @@ export function wireWorkspaceDo(
 			chatDestinationService: () => host.chatDestinationService(),
 			workspaceManagementService: () => host.workspaceManagementService(),
 			scheduleAlarm,
-			regenerateTitle: conversations.regenerateTitle,
-			renameConversation: conversations.renameConversation,
-			archiveConversation: conversations.archiveConversation,
+			chatManagement,
 			pinConversation: conversations.pinConversation,
-			cancelTurn: (...args) => host.cancelTurn(...args),
 			conversationRow: conversations.conversationRow,
 			compliance,
 			ledger,
@@ -762,6 +769,7 @@ export function wireWorkspaceDo(
 		turnIntake,
 		explicitTask,
 		personChatTurns,
+		chatManagement,
 		alarmDeadlines,
 		alarm,
 		running,

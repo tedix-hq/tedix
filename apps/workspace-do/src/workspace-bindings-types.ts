@@ -1,3 +1,4 @@
+import type { createWorkspaceChatManagement } from "./workspace-chat-management";
 import type {
 	WorkspaceConnectionSetupInput,
 	WorkspaceConnectionSetupResult,
@@ -184,19 +185,10 @@ export interface WorkspaceBindingHost {
 	): Promise<Omit<HandOff, "note">>;
 	chatDestinationService(): ChatDestinationService;
 	workspaceManagementService(): WorkspaceManagementService;
-	regenerateTitle(
-		scope: WorkspaceScope,
-		input: { conversationId: string; userId: string },
-	): Promise<string>;
-	renameConversation(
-		scope: WorkspaceScope,
-		input: { conversationId: string; title: string },
-	): void;
-	archiveConversation(
-		scope: WorkspaceScope,
-		input: { conversationId: string; archived: boolean },
-	): void;
-	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
+	chatManagement: Pick<
+		ReturnType<typeof createWorkspaceChatManagement>,
+		"listChats" | "organizeChat"
+	>;
 	pinConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; pinned: boolean },

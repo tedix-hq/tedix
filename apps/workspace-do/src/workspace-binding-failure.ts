@@ -22,6 +22,7 @@ import { chatActionGate } from "./chat-actions";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
 import { stepFailure } from "./turn-failure";
+import { organizedChatTarget } from "./workspace-chat-management";
 import { workspaceCardTarget } from "./workspace-management";
 import {
 	appCardReadTitles,
@@ -265,7 +266,9 @@ export async function handleBindingFailure(
 						.dataPort(scope, turn.actor.kind)
 						.getOutput(outputId)
 						.catch(() => null)
-				: await workspaceCardTarget(host, scope, turn, binding, args));
+				: binding === "chat" && method === "organize"
+					? await organizedChatTarget(host, scope, turn.turnId, request)
+					: await workspaceCardTarget(host, scope, turn, binding, args));
 		const mayRead =
 			binding === "apps" &&
 			request &&
