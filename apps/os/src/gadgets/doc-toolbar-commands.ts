@@ -31,6 +31,7 @@ export type DocToolbarCommandsContext = {
 	openLink: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
 	docExport: ReturnType<typeof createDocExport>;
+	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
 };
 
@@ -55,6 +56,7 @@ export function buildDocToolbarCommands(
 		openLink,
 		openTablePicker,
 		docExport: { exportAs, exports },
+		toggleHeadings,
 		taskDraft,
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
@@ -313,7 +315,16 @@ export function buildDocToolbarCommands(
 	buttons.splice(-exports.length);
 	for (const node of menu.querySelectorAll("button"))
 		node.setAttribute("role", "menuitem");
-	const more = button(toolbar, "More", "more", () => {
+	// These stay in view however narrow the window is.
+	const pinned = document.createElement("span");
+	pinned.className = "doc-pinned";
+	toolbar.append(pinned);
+	const headings = button(pinned, "Headings", "headings", () =>
+		toggleHeadings(headings),
+	);
+	buttons.pop();
+	headings.setAttribute("aria-haspopup", "true");
+	const more = button(pinned, "More", "more", () => {
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
 		showPop(

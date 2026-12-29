@@ -70,7 +70,10 @@ export function mountDocAppearance(options: {
 			{ left: box.right - 250, top: box.bottom + 4 },
 		);
 	};
-	toolbar.append(appearanceButton);
+	const pinned = toolbar.querySelector(".doc-pinned");
+	// A phone has no room to keep it in view; there it scrolls with the rest.
+	if (pinned && innerWidth >= 480) pinned.lastChild!.before(appearanceButton);
+	else toolbar.insertBefore(appearanceButton, pinned);
 	const appearanceGrid = document.createElement("div");
 	appearanceGrid.className = "doc-appearance-grid";
 	const setAppearance = (

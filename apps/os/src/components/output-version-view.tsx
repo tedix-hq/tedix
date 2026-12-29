@@ -1,5 +1,6 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { Fragment, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -13,12 +14,36 @@ import { LoadingArea } from "@/components/loading-area";
 import { SavedOutputContentView } from "@/components/saved-output-content";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
-import { describeVersionChanges } from "@/lib/version-changes";
+import {
+	describeVersionChanges,
+	type VersionChangeLine,
+} from "@/lib/version-changes";
 
 export type RestoreRequest = {
 	revision: number;
 	base: { id: string; revision: number };
 };
+
+/** Unchanged lines kept beside a change, to show where it is. */
+const NEARBY = 1;
+
+/** A long unchanged stretch folds away, so the changes stand together. */
+function foldUnchanged(lines: readonly VersionChangeLine[]) {
+	const near = lines.map((_, index) =>
+		lines
+			.slice(Math.max(0, index - NEARBY), index + NEARBY + 1)
+			.some(({ kind }) => kind !== "same"),
+	);
+	const groups: { start: number; lines: VersionChangeLine[]; far: boolean }[] =
+		[];
+	lines.forEach((line, index) => {
+		const far = !near[index];
+		if (groups.at(-1)?.far !== far)
+			groups.push({ start: index, lines: [], far });
+		groups.at(-1)!.lines.push(line);
+	});
+	return groups;
+}
 
 /**
  * What restoring would change: the current version against this one. Marked
@@ -32,6 +57,7 @@ function VersionChanges({
 	earlier: Parameters<typeof describeVersionChanges>[1];
 }) {
 	const changes = describeVersionChanges(current, earlier);
+	const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
 			<Text as="h3" role="body" className="font-medium">
@@ -61,28 +87,48 @@ function VersionChanges({
 						compared with today.
 					</Text>
 					<ul className="grid gap-1" aria-label="Changed blocks">
-						{changes.lines.map((line, index) => (
-							<li
-								key={index}
-								data-change={line.kind}
-								className={`whitespace-pre-wrap rounded px-2 py-1 [overflow-wrap:anywhere] ${
-									line.kind === "added"
-										? "bg-kumo-success-tint"
-										: line.kind === "removed"
-											? "bg-kumo-danger-tint line-through"
-											: "text-kumo-subtle"
-								}`}
-							>
-								<span className="font-medium">
-									{line.kind === "added"
-										? "+ Added by restoring: "
-										: line.kind === "removed"
-											? "− Removed by restoring: "
-											: ""}
-								</span>
-								{line.text}
-							</li>
-						))}
+						{foldUnchanged(changes.lines).map((group) =>
+							group.far &&
+							group.lines.length > 1 &&
+							!unfolded.has(group.start) ? (
+								<li key={group.start}>
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() =>
+											setUnfolded((shown) => new Set(shown).add(group.start))
+										}
+									>
+										Show {group.lines.length} unchanged blocks
+									</Button>
+								</li>
+							) : (
+								<Fragment key={group.start}>
+									{group.lines.map((line, index) => (
+										<li
+											key={index}
+											data-change={line.kind}
+											className={`whitespace-pre-wrap rounded px-2 py-1 [overflow-wrap:anywhere] ${
+												line.kind === "added"
+													? "bg-kumo-success-tint"
+													: line.kind === "removed"
+														? "bg-kumo-danger-tint line-through"
+														: "text-kumo-subtle"
+											}`}
+										>
+											<span className="font-medium">
+												{line.kind === "added"
+													? "+ Added by restoring: "
+													: line.kind === "removed"
+														? "− Removed by restoring: "
+														: ""}
+											</span>
+											{line.text}
+										</li>
+									))}
+								</Fragment>
+							),
+						)}
 					</ul>
 				</>
 			)}

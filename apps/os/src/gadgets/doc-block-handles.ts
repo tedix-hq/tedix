@@ -395,6 +395,18 @@ export function mountDocBlockHandles(context: {
 							context.editor!.state.doc.resolve(unit.pos).index() + 2,
 						),
 			),
+			...([-1, 1] as const).flatMap((by) => {
+				if (several || unit.depth !== 1) return [];
+				const { doc } = context.editor!.state;
+				const index = doc.resolve(unit.pos).index(0);
+				return blocks.sectionTarget(doc, index, by) === undefined
+					? []
+					: [
+							action(`Move section ${by < 0 ? "up" : "down"}`, "", () =>
+								blocks.moveSection(context.editor!, index, by),
+							),
+						];
+			}),
 			action("Copy", `${mod}C`, () => {
 				const from = range
 					? blocks.blockStart(context.editor!, range.from)

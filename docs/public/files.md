@@ -68,6 +68,11 @@ Select a file to open it in its workspace, ready to edit. Changes are saved as
 you work, and each save makes a new version. A workspace that is view-only for
 you hides the edit actions.
 
+In a long document, select **Headings** in the toolbar to see its headings and
+jump to one. To move a whole section, point at its heading, select the handle
+beside it and choose **Move section up** or **Move section down**. Everything
+under the heading moves with it.
+
 To only read a file, open its **More actions** menu and choose **View
 read-only**. That page also shows its type, version, when it last changed and
 any note on the version, and it is where you export or present the file. A file
@@ -91,7 +96,8 @@ readable.
 To see them, open the file and choose **Version history** from the file's
 menu. The list shows each version with its time, and marks the current one
 with a **Current** badge. Select a version to see **Changes from the current
-version**, which lists the changed parts.
+version**, which lists the changed parts. In a document, the unchanged text in
+between is folded away; select it to read it.
 
 To go back to an earlier version, choose **Restore this version** and
 confirm. Restoring does not delete anything. The old content is saved as a

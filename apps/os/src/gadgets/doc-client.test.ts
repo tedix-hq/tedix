@@ -1,3 +1,5 @@
+import { blocks } from "./doc-blocks";
+import { wordListsToHtml } from "./doc-paste";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -299,6 +301,49 @@ describe("portable rich Doc client", () => {
 		);
 		doc.navigate(`${outputId}:3:60`);
 		expect(root.querySelector("[data-output-search-match]")).toBeNull();
+	});
+
+	it("moves a heading with everything under it and leaves nothing behind", async () => {
+		const heading = (level: number, text: string) => ({
+			type: "heading",
+			attrs: { level },
+			content: [{ type: "text", text }],
+		});
+		const { editor } = await fixture({
+			nodes: [
+				heading(1, "Plan"),
+				heading(2, "A"),
+				paragraph("a"),
+				heading(3, "A1"),
+				paragraph("a1"),
+				heading(2, "B"),
+				paragraph("b"),
+				heading(1, "End"),
+			],
+		}).mount();
+		const order = () =>
+			editor.state.doc.content.content
+				.map((node) => node.textContent)
+				.join(" ")
+				.trim();
+		expect(blocks.moveSection(editor, 1, 1)).toBe(true);
+		expect(order()).toBe("Plan B b A a A1 a1 End");
+		// The last section of its level stays inside the heading above it.
+		expect(blocks.moveSection(editor, 3, 1)).toBe(false);
+		expect(blocks.moveSection(editor, 3, -1)).toBe(true);
+		expect(order()).toBe("Plan A a A1 a1 B b End");
+	});
+
+	it("turns lists pasted from Word into lists", () => {
+		const line = (level: number, marker: string, text: string) =>
+			`<p style='margin-left:36pt;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='mso-list:Ignore'>${marker}<span>&nbsp; </span></span><![endif]>${text}</p>`;
+		expect(
+			wordListsToHtml(
+				`<p>Before</p>${line(1, "·", "One")}\n${line(2, "o", "Under one")}${line(1, "·", "<b>Two</b>")}${line(1, "1.", "First")}<p>After</p>`,
+			).replace(/<!--.*?-->/g, ""),
+		).toBe(
+			"<p>Before</p><ul><li>One<ul><li>Under one</li></ul></li><li><b>Two</b></li></ul>\n<ol><li>First</li></ol><p>After</p>",
+		);
 	});
 
 	it("shares one popup between the block grip and More, and dismisses it on pointerdown or Escape", async () => {

@@ -79,6 +79,67 @@ export function moveUnit(editor: Editor, unit: Unit, to: number): boolean {
 	return true;
 }
 
+const headingLevel = (node: DocNode) =>
+	node.type.name === "heading" ? Number(node.attrs.level) : undefined;
+
+/** Where the section of the heading at `index` ends: the next heading that is not below it. */
+function sectionEnd(doc: DocNode, index: number) {
+	const level = headingLevel(doc.child(index))!;
+	let end = index + 1;
+	while (
+		end < doc.childCount &&
+		(headingLevel(doc.child(end)) ?? Infinity) > level
+	)
+		end++;
+	return end;
+}
+
+/**
+ * Where the heading at top-level `index` stands once its whole section swaps
+ * with the one before or after it. Undefined at the first or last section of
+ * the same level, or when `index` is not a heading.
+ */
+function sectionTarget(
+	doc: DocNode,
+	index: number,
+	by: -1 | 1,
+): number | undefined {
+	const level = headingLevel(doc.child(index));
+	if (level === undefined) return undefined;
+	if (by > 0) {
+		const next = sectionEnd(doc, index);
+		return next < doc.childCount && headingLevel(doc.child(next)) === level
+			? sectionEnd(doc, next) - (next - index)
+			: undefined;
+	}
+	for (let at = index - 1; at >= 0; at--) {
+		const above = headingLevel(doc.child(at));
+		if (above !== undefined && above <= level)
+			return above === level ? at : undefined;
+	}
+	return undefined;
+}
+
+/** Move a heading with everything under it past the section beside it. */
+function moveSection(editor: Editor, index: number, by: -1 | 1): boolean {
+	const { doc } = editor.state;
+	const target = sectionTarget(doc, index, by);
+	if (target === undefined) return false;
+	const from = blockStart(editor, index),
+		to = blockStart(editor, sectionEnd(doc, index));
+	const at = blockStart(
+		editor,
+		by < 0 ? target : target + sectionEnd(doc, index) - index,
+	);
+	const tr = editor.state.tr.delete(from, to);
+	const start = tr.mapping.map(at);
+	tr.insert(start, doc.slice(from, to).content);
+	tr.setMeta(selectionKey, null);
+	tr.setSelection(TextSelection.near(tr.doc.resolve(start + 1)));
+	editor.view.dispatch(tr.scrollIntoView());
+	return true;
+}
+
 /** Put a copy of `unit` right after it. */
 export function duplicateUnit(editor: Editor, unit: Unit) {
 	const end = unit.pos + unit.node.nodeSize;
@@ -335,4 +396,6 @@ export const blocks = {
 	deleteSelected,
 	duplicateSelected,
 	blockStart,
+	sectionTarget,
+	moveSection,
 };

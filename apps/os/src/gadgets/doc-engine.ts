@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/core";
 import { Landed, Placeholder } from "./doc-engine-extensions";
+import { wordListsToHtml } from "./doc-paste";
 import { documentExtensions } from "./doc-schema";
 
 export {
@@ -27,6 +28,7 @@ export function createDocEngine(options: {
 		content: { type: "doc", content: [{ type: "paragraph" }] },
 		editorProps: {
 			scrollMargin: 64,
+			transformPastedHTML: wordListsToHtml,
 			attributes: {
 				role: "textbox",
 				"aria-label": "Document writing area",

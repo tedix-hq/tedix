@@ -29,8 +29,16 @@ export async function buildDocx(
 	const assets: DocumentAssets = { checkboxCount: 0, links: [], images: [] };
 	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
+	const first = rich[0];
+	// A document that opens with its own title does not get it twice.
+	const opensWithTitle =
+		first?.type === "heading" &&
+		(first.content ?? [])
+			.map((node) => node.text ?? "")
+			.join("")
+			.trim() === title.trim();
 	const heading =
-		content.includeTitleInWordExport === false
+		content.includeTitleInWordExport === false || opensWithTitle
 			? ""
 			: paragraphXml(runXml(title), { style: "Heading1" });
 	const wide = content.appearance?.wide === true;

@@ -38,6 +38,7 @@ export async function mountDocClient(
 		get,
 		appearanceMenu,
 		outline,
+		headingsMenu,
 		agentCaret,
 		saveStatus,
 		status,
@@ -114,11 +115,16 @@ export async function mountDocClient(
 		onMessage,
 		onOnline,
 	} = session;
+	const popovers = createDocPopovers();
 	const {
+		toggleHeadings,
 		updateOutlineCurrent,
 		scheduleOutline,
 		stop: stopOutline,
-	} = createDocOutline({ outline, toolbar, page }, () => session.editor);
+	} = createDocOutline(
+		{ outline, headingsMenu, toolbar, page, popovers },
+		() => session.editor,
+	);
 
 	let printedDoc: Editor["state"]["doc"] | undefined;
 	let printedTypeface: string | undefined;
@@ -180,7 +186,6 @@ export async function mountDocClient(
 	const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 	const run = () => session.editor!.chain().focus();
 
-	const popovers = createDocPopovers();
 	const { showPop, closePop, isPopOpen, pointerdown } = popovers;
 	const focusEditorOnClose = (restoreFocus: boolean) => {
 		if (restoreFocus) session.editor?.commands.focus();
@@ -318,6 +323,7 @@ export async function mountDocClient(
 		openLink,
 		openTablePicker: (anchor) => openTablePicker(anchor),
 		docExport,
+		toggleHeadings,
 		taskDraft: visitor
 			? undefined
 			: {
