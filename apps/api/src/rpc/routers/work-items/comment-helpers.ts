@@ -180,7 +180,7 @@ function mentionFailureExplanation(payload: TediRuntimeEvent["payload"]) {
 	return "its run stopped early. Mention the tedi again to retry.";
 }
 
-/** Post the reply to a mention, or why a mentioned or stewarding tedi has none. */
+/** Post the reply of a mentioned or stewarding tedi, or why there is none. */
 export async function recordWorkMentionOutcome(
 	context: BaseContext,
 	tedi: {
@@ -224,27 +224,30 @@ export async function recordWorkMentionOutcome(
 
 	const routingId = workRoutingCommentId(workItemId);
 	if (isRun(routingId)) {
-		// A steward records its own result; say on the task when it could not.
-		const receipt =
-			!reply &&
-			(await getWorkItemCommentById(context.db, routingId, {
-				orgId: tedi.organizationId,
-				workItemId,
-			}));
+		const receipt = await getWorkItemCommentById(context.db, routingId, {
+			orgId: tedi.organizationId,
+			workItemId,
+		});
 		if (!receipt) return;
 		await addWorkItemCommentIfAbsent(context.db, {
 			id: await keyedCommentId(
 				receipt.orgId,
 				receipt.workItemId,
-				`steward-failure:${routingId}`,
+				`steward-${reply ? "reply" : "failure"}:${runId}`,
 			),
 			orgId: receipt.orgId,
 			workItemId: receipt.workItemId,
-			authorType: "system",
-			authorId: "work-routing",
+			authorType: reply ? "tedi" : "system",
+			authorId: reply ? tedi.id : "work-routing",
 			recordActivity: true,
-			body: `${name} couldn’t finish this because ${mentionFailureExplanation(event.payload)}`,
-			metadata: { source: "work_steward_failure", tediId: tedi.id, runId },
+			body: reply
+				? String(body).slice(0, 10000)
+				: `${name} couldn’t finish this because ${mentionFailureExplanation(event.payload)}`,
+			metadata: {
+				source: reply ? "work_steward_reply" : "work_steward_failure",
+				tediId: tedi.id,
+				runId,
+			},
 			createdAt: event.createdAt,
 		});
 		return;
