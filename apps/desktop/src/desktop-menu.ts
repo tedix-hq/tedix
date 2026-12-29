@@ -67,7 +67,7 @@ export function createDesktopMenu({
 	getStatus: () => Status | undefined;
 	getAppSignIn: () => AppSignIn;
 	openInputBar: (prepare?: boolean) => void;
-	openMacVoice: () => void;
+	openMacVoice: (() => void) | undefined;
 	openSettings: (section?: "this-mac" | "coding-tools") => void;
 	openSetup: () => void;
 	reopenTedix: () => void;
@@ -236,7 +236,7 @@ export function createDesktopMenu({
 				label: "File",
 				submenu: [
 					newChatItem(openInputBar),
-					...(process.platform === "darwin"
+					...(process.platform === "darwin" && openMacVoice
 						? [{ label: "Talk to your Mac…", click: openMacVoice }]
 						: []),
 					// The message box keeps a large paste in the text on this
