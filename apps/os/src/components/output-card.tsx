@@ -225,7 +225,7 @@ export function OutputCard(
 						tone="secondary"
 						className="wrap-anywhere"
 					>
-						{type.label} · {provenance}
+						{type.label} · {provenance} · {creatorLabel(item)}
 						<span className="md:hidden">
 							{" "}
 							· {relativeTime(item.output.updatedAt)}
@@ -280,9 +280,9 @@ export function OutputCard(
 						role="label"
 						className="wrap-anywhere"
 					>
-						{provenance} ·{" "}
+						{provenance} · {creatorLabel(item)} ·{" "}
 						<span className="sr-only">
-							{creatorLabel(item)} · {outputMetric(item.preview)}, updated{" "}
+							{outputMetric(item.preview)}, updated{" "}
 						</span>
 						<time
 							dateTime={item.output.updatedAt}

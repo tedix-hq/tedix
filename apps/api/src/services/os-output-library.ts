@@ -5,7 +5,11 @@ import type {
 	OsOutputRevision,
 	OsOutputStatus,
 } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import type {
+	OsOutputLibraryItem,
+	OsOutputMaker,
+	OsOutputMakerFilter,
+} from "@tedix/api-contract/schemas/os-workspaces";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
@@ -15,6 +19,7 @@ import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	listWorkspaceOutputLibrary,
+	listWorkspaceOutputMakers,
 	indexSheetCells,
 	type WorkspaceOutputLibraryRow,
 } from "@tedix/db/queries/workspace-feed/read";
@@ -168,6 +173,8 @@ export async function buildOsOutputLibrary(
 		kind?: OsOutputKind;
 		status?: OsOutputStatus;
 		search?: string;
+		maker?: OsOutputMakerFilter;
+		includeMakers?: boolean;
 		limit: number;
 		canReadRevision: (
 			revision: OsOutputRevisionMetadataRow,
@@ -177,23 +184,32 @@ export async function buildOsOutputLibrary(
 			revision: OsOutputRevisionMetadataRow,
 		) => Promise<OsOutputRevision>;
 	},
-): Promise<{ items: OsOutputLibraryItem[]; truncated: boolean }> {
+): Promise<{
+	items: OsOutputLibraryItem[];
+	truncated: boolean;
+	makers?: OsOutputMaker[];
+}> {
 	const items: OsOutputLibraryItem[] = [];
+	const access = {
+		organizationId: params.organizationId,
+		viewer: params.viewer,
+	};
+	const makers = params.includeMakers
+		? await listWorkspaceOutputMakers(db, access, params)
+		: undefined;
 	const pageSize = params.limit + 1;
 	let before: { updatedAt: string; outputId: string } | undefined;
 	do {
-		const indexed = await listWorkspaceOutputLibrary(
-			db,
-			{ organizationId: params.organizationId, viewer: params.viewer },
-			{
-				workspaceId: params.workspaceId,
-				kind: params.kind,
-				status: params.status,
-				search: params.search,
-				limit: pageSize,
-				before,
-			},
-		);
+		const indexed = await listWorkspaceOutputLibrary(db, access, {
+			workspaceId: params.workspaceId,
+			kind: params.kind,
+			status: params.status,
+			search: params.search,
+			maker: params.maker,
+			includeCreatorName: true,
+			limit: pageSize,
+			before,
+		});
 		for (const row of indexed) {
 			const { output, revision } = outputLibraryRowsFromIndex(row);
 			const canRead = await params.canReadRevision(revision);
@@ -215,6 +231,7 @@ export async function buildOsOutputLibrary(
 				...(canRead && row.match ? { match: row.match } : {}),
 				...(cellLocation ? { cellLocation } : {}),
 				output: { ...output, currentRevisionId: revision.id },
+				...(row.creatorName ? { creatorName: row.creatorName } : {}),
 				workspace: row.workspace
 					? {
 							id: row.workspace.id,
@@ -244,11 +261,15 @@ export async function buildOsOutputLibrary(
 					: ({ kind: "metadata" } as const),
 			});
 			if (items.length > params.limit)
-				return { items: items.slice(0, params.limit), truncated: true };
+				return {
+					items: items.slice(0, params.limit),
+					truncated: true,
+					...(makers ? { makers } : {}),
+				};
 		}
 		if (indexed.length < pageSize) break;
 		const last = indexed[indexed.length - 1]!.index;
 		before = { updatedAt: last.updatedAt, outputId: last.outputId };
 	} while (true);
-	return { items, truncated: false };
+	return { items, truncated: false, ...(makers ? { makers } : {}) };
 }

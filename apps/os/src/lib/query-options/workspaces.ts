@@ -87,17 +87,22 @@ export const workspacePreferencesQueryOptions = () =>
 export const blueprintListQueryOptions = (limit: number) =>
 	osQuery.osWorkspaces.blueprints.list.queryOptions({ input: { limit } });
 
-export const activeOutputLibraryQueryOptions = (search?: string) =>
+type LibraryFilters = Pick<
+	ClientInput<typeof osApi.osWorkspaces.outputs.library>,
+	"search" | "maker" | "includeMakers"
+>;
+
+export const activeOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
-		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, ...(search ? { search } : {}) },
+		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, ...filters },
 	});
 
-export const archivedOutputLibraryQueryOptions = (search?: string) =>
+export const archivedOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
 		input: {
 			...ACTIVE_OUTPUT_LIBRARY_INPUT,
 			status: "archived",
-			...(search ? { search } : {}),
+			...filters,
 		},
 	});
 

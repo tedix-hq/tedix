@@ -33,7 +33,11 @@ import {
 	reviseOutputInput,
 	reviseOutputResult,
 } from "../schemas/os-output-revision-procedures";
-import { OsOutputLibraryItemSchema } from "../schemas/os-workspaces";
+import {
+	OsOutputLibraryItemSchema,
+	OsOutputMakerFilterSchema,
+	OsOutputMakerSchema,
+} from "../schemas/os-workspaces";
 import {
 	revisionConflictErrors,
 	listLimitSchema,
@@ -112,6 +116,15 @@ export const outputsContract = oc.router({
 				status: OsOutputStatusSchema.optional().describe(
 					"Optional output lifecycle filter; omitted returns active and archived outputs",
 				),
+				maker: OsOutputMakerFilterSchema.optional().describe(
+					"Only files made by this person, tedi, or agent. Use includeMakers to find their kind and id.",
+				),
+				includeMakers: z
+					.boolean()
+					.optional()
+					.describe(
+						"Include named makers of visible files for the workspace, format and status, before search and pagination.",
+					),
 				search: z
 					.string()
 					.trim()
@@ -127,6 +140,7 @@ export const outputsContract = oc.router({
 			z.object({
 				items: z.array(OsOutputLibraryItemSchema),
 				truncated: z.boolean(),
+				makers: z.array(OsOutputMakerSchema).optional(),
 			}),
 		),
 	create: oc

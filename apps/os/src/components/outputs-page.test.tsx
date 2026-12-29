@@ -130,7 +130,7 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 			expect(host.textContent).toContain(olderFile.output.title),
 		);
 		expect(library.mock.calls.map(([input]) => input)).toEqual([
-			{ status: "active", limit: 200 },
+			{ status: "active", limit: 200, includeMakers: true },
 			{ status: "active", limit: 200, search: olderFile.output.title },
 		]);
 
@@ -139,6 +139,71 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 		expect(host.textContent).not.toContain(olderFile.output.title);
 	} finally {
 		act(() => root.unmount());
+		client.clear();
+	}
+});
+
+it("selects a named maker and fetches their files beyond the recent list", async () => {
+	const maker = { kind: "tedi", id: "reporter", name: "Reporter" } as const;
+	const older = {
+		...file("older", "Quarterly report"),
+		creatorName: maker.name,
+		output: {
+			...file("older", "Quarterly report").output,
+			createdByKind: maker.kind,
+			createdById: maker.id,
+		},
+	};
+	library.mockClear().mockImplementation(async (input) =>
+		input.maker
+			? { items: [older], truncated: false }
+			: {
+					items: [file("recent", "Someone else's file")],
+					truncated: true,
+					makers: [maker],
+				},
+	);
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const wait = (assertion: () => void) =>
+		vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			assertion();
+		});
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		await wait(() => expect(host.textContent).toContain("Someone else's file"));
+		const trigger = host.querySelector<HTMLButtonElement>(
+			"[aria-label='Filter files: Yours and shared']",
+		)!;
+		await act(async () => {
+			trigger.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+			);
+		});
+		const option = [
+			...document.querySelectorAll<HTMLElement>("[role='menuitem']"),
+		].find((item) => item.textContent?.includes(maker.name));
+		expect(option).toBeDefined();
+		await act(async () => option?.click());
+		await wait(() => expect(host.textContent).toContain("Quarterly report"));
+		expect(host.textContent).not.toContain("Someone else's file");
+		expect(library).toHaveBeenCalledWith(
+			expect.objectContaining({ maker: { kind: "tedi", id: "reporter" } }),
+			expect.anything(),
+		);
+	} finally {
+		act(() => root.unmount());
+		host.remove();
 		client.clear();
 	}
 });

@@ -3,11 +3,25 @@
  * touches a workspace object or the workspace-scoped source tables.
  */
 
-import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	inArray,
+	lt,
+	or,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
+import type { OsOutputMakerFilter } from "@tedix/api-contract/schemas/os-workspaces";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
-import { containsWords, pgTextArray } from "../../core-store/pg-sql";
+import { anyIds, containsWords, pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
 	osWorkspaces,
 	osWorkspaceResources as uploadedFile,
@@ -18,6 +32,7 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 import { prefixedColumns } from "../../utils/select";
+import { isMember } from "../member-subject";
 import {
 	type OsWorkspaceViewer,
 	osWorkspaceChildVisibleToPredicate,
@@ -137,12 +152,15 @@ export interface WorkspaceOutputLibraryRow {
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
+	creatorName?: string;
 }
 
 export interface ListWorkspaceOutputLibraryOptions {
 	workspaceId?: string;
 	kind?: WorkspaceOutputIndexRow["outputKind"];
 	status?: WorkspaceOutputIndexRow["status"];
+	maker?: OsOutputMakerFilter;
+	includeCreatorName?: boolean;
 	/** Every word occurs in the title or searchable body, in any order. */
 	search?: string;
 	before?: { updatedAt: string; outputId: string };
@@ -159,17 +177,17 @@ const TRIMMED_CHARACTERS =
 // Version 0 stored the saved cell values without evaluating formulas.
 const SHEET_CELL_INDEX_VERSION = 1;
 
-/**
- * Current-revision rows for the output library and search, newest change
- * first. The workspace join only decorates the card; an output whose
- * workspace is archived stays listed.
- */
-export async function listWorkspaceOutputLibrary(
+type LibraryAccess = { organizationId: string; viewer: OsWorkspaceViewer };
+
+function libraryConditions(
 	db: DbQueryClient,
-	params: { organizationId: string; viewer: OsWorkspaceViewer },
-	options: ListWorkspaceOutputLibraryOptions = {},
-): Promise<WorkspaceOutputLibraryRow[]> {
-	const conditions = [
+	params: LibraryAccess,
+	options: Pick<
+		ListWorkspaceOutputLibraryOptions,
+		"workspaceId" | "kind" | "status"
+	>,
+) {
+	return [
 		eq(workspaceOutputIndex.organizationId, params.organizationId),
 		eq(workspaceOutputIndex.isCurrent, 1),
 		// Match the workspace list before search pagination. A null join is a
@@ -181,13 +199,148 @@ export async function listWorkspaceOutputLibrary(
 			workspaceOutputIndex.workspaceId,
 			params.viewer,
 		),
+		options.workspaceId
+			? eq(workspaceOutputIndex.workspaceId, options.workspaceId)
+			: undefined,
+		options.kind
+			? eq(workspaceOutputIndex.outputKind, options.kind)
+			: undefined,
+		options.status
+			? eq(workspaceOutputIndex.status, options.status)
+			: undefined,
 	];
-	if (options.workspaceId)
-		conditions.push(eq(workspaceOutputIndex.workspaceId, options.workspaceId));
-	if (options.kind)
-		conditions.push(eq(workspaceOutputIndex.outputKind, options.kind));
-	if (options.status)
-		conditions.push(eq(workspaceOutputIndex.status, options.status));
+}
+
+const libraryUploadJoin = (organizationId: string) =>
+	and(
+		eq(uploadedFile.id, workspaceOutputIndex.outputId),
+		eq(uploadedFile.organizationId, organizationId),
+		eq(uploadedFile.workspaceId, workspaceOutputIndex.workspaceId),
+		eq(uploadedFile.providerId, "tedix"),
+		eq(uploadedFile.resourceType, "file"),
+	);
+
+function libraryCreatorName(
+	db: DbQueryClient,
+	{ organizationId, viewer }: LibraryAccess,
+	kind: SQLWrapper,
+	id: SQLWrapper,
+) {
+	const memberName = (memberKind: "human" | "browser_agent") =>
+		db
+			.select({ name: organizationMembers.name })
+			.from(organizationMembers)
+			.where(
+				and(
+					eq(organizationMembers.organizationId, organizationId),
+					eq(organizationMembers.status, "active"),
+					eq(organizationMembers.kind, memberKind),
+					memberKind === "human"
+						? isMember(organizationMembers.userId, id)
+						: sql`${organizationMembers.userId} = ${id}`,
+				),
+			)
+			.orderBy(organizationMembers.id)
+			.limit(1);
+	const tediName = db
+		.select({
+			name: sql`coalesce(nullif(btrim(${tedis.displayName}), ''), ${tedis.name})`,
+		})
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, organizationId),
+				sql`${tedis.id} = ${id}`,
+				or(
+					eq(tedis.scope, "organization"),
+					anyIds(tedis.ownerUserId, viewer.userIds),
+				),
+			),
+		);
+	const agentName = db
+		.select({ name: externalAgentPrincipals.displayName })
+		.from(externalAgentPrincipals)
+		.where(
+			and(
+				eq(externalAgentPrincipals.organizationId, organizationId),
+				sql`${externalAgentPrincipals.id} = ${id}`,
+			),
+		);
+	return sql<string | null>`nullif(btrim(case ${kind}
+		when 'user' then (${memberName("human")})
+		when 'tedi' then (${tediName})
+		when 'external_agent' then coalesce((${agentName}), (${memberName("browser_agent")}))
+	end), '')`;
+}
+
+/** Distinct makers of visible files, including those outside the list page. */
+export async function listWorkspaceOutputMakers(
+	db: DbQueryClient,
+	params: LibraryAccess,
+	options: Pick<
+		ListWorkspaceOutputLibraryOptions,
+		"workspaceId" | "kind" | "status"
+	>,
+) {
+	const makers = db
+		.selectDistinct({
+			kind: workspaceOutputIndex.outputCreatedByKind,
+			id: workspaceOutputIndex.outputCreatedById,
+		})
+		.from(workspaceOutputIndex)
+		.leftJoin(uploadedFile, libraryUploadJoin(params.organizationId))
+		.where(
+			and(
+				...libraryConditions(db, params, options),
+				inArray(workspaceOutputIndex.outputCreatedByKind, [
+					"user",
+					"tedi",
+					"external_agent",
+				]),
+			),
+		)
+		.as("output_makers");
+	const rows = await db
+		.select({
+			kind: makers.kind,
+			id: makers.id,
+			name: libraryCreatorName(db, params, makers.kind, makers.id).as(
+				"maker_name",
+			),
+		})
+		.from(makers);
+	return rows.flatMap(({ kind, id, name }) =>
+		kind !== "service" && name ? [{ kind, id, name }] : [],
+	);
+}
+
+/**
+ * Current-revision rows for the output library and search, newest change
+ * first. The workspace join only decorates the card; an output whose
+ * workspace is archived stays listed.
+ */
+export async function listWorkspaceOutputLibrary(
+	db: DbQueryClient,
+	params: LibraryAccess,
+	options: ListWorkspaceOutputLibraryOptions = {},
+): Promise<WorkspaceOutputLibraryRow[]> {
+	const conditions = libraryConditions(db, params, options);
+	const creatorName =
+		options.includeCreatorName || options.maker
+			? libraryCreatorName(
+					db,
+					params,
+					workspaceOutputIndex.outputCreatedByKind,
+					workspaceOutputIndex.outputCreatedById,
+				)
+			: sql<null>`null`;
+	if (options.maker) {
+		conditions.push(
+			eq(workspaceOutputIndex.outputCreatedByKind, options.maker.kind),
+			eq(workspaceOutputIndex.outputCreatedById, options.maker.id),
+			sql`${creatorName} is not null`,
+		);
+	}
 	if (options.title !== undefined)
 		conditions.push(
 			sql`btrim(${workspaceOutputIndex.title}, ${TRIMMED_CHARACTERS}) = ${options.title.trim()}`,
@@ -234,6 +387,7 @@ export async function listWorkspaceOutputLibrary(
 	const rows = await db
 		.select({
 			index: metadata,
+			creatorName: creatorName.as("output_creator_name"),
 			match: (contextWord
 				? sql<WorkspaceOutputLibraryRow["match"] | null>`(
 					select jsonb_build_object(
@@ -270,16 +424,7 @@ export async function listWorkspaceOutputLibrary(
 				eq(osWorkspaces.organizationId, params.organizationId),
 			),
 		)
-		.leftJoin(
-			uploadedFile,
-			and(
-				eq(uploadedFile.id, workspaceOutputIndex.outputId),
-				eq(uploadedFile.organizationId, params.organizationId),
-				eq(uploadedFile.workspaceId, workspaceOutputIndex.workspaceId),
-				eq(uploadedFile.providerId, "tedix"),
-				eq(uploadedFile.resourceType, "file"),
-			),
-		)
+		.leftJoin(uploadedFile, libraryUploadJoin(params.organizationId))
 		.where(and(...conditions))
 		.orderBy(
 			desc(workspaceOutputIndex.updatedAt),
@@ -289,6 +434,7 @@ export async function listWorkspaceOutputLibrary(
 		.offset(options.offset ?? 0);
 	return rows.map((row) => ({
 		index: row.index as WorkspaceOutputLibraryRow["index"],
+		...(row.creatorName ? { creatorName: row.creatorName } : {}),
 		...(row.match ? { match: row.match } : {}),
 		cellLocation: row.location ?? undefined,
 		needsCellIndex: row.needsCellIndex,

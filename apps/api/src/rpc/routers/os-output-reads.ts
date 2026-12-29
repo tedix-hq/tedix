@@ -90,6 +90,8 @@ export const outputsLibrary = readOs.outputs.library.handler(
 			kind: input.kind,
 			status: input.status,
 			search: input.search,
+			maker: input.maker,
+			includeMakers: input.includeMakers,
 			limit: input.limit,
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
 			readRevision: (output, revision) =>

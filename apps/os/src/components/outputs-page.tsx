@@ -96,8 +96,12 @@ export function OutputsPage() {
 	} | null>(null);
 	const [shareOpen, setShareOpen] = useState(false);
 	useEffect(() => persistLayout(layout), [layout]);
-	const outputLibraryOptions = activeOutputLibraryQueryOptions();
-	const archivedLibraryOptions = archivedOutputLibraryQueryOptions();
+	const outputLibraryOptions = activeOutputLibraryQueryOptions({
+		includeMakers: true,
+	});
+	const archivedLibraryOptions = archivedOutputLibraryQueryOptions({
+		includeMakers: true,
+	});
 	const activeOutputs = useQuery({
 		...outputLibraryOptions,
 		retry: false,
@@ -108,7 +112,22 @@ export function OutputsPage() {
 		enabled: kind === "archived",
 		retry: false,
 	});
-	const outputs = kind === "archived" ? archivedOutputs : activeOutputs;
+	const library = kind === "archived" ? archivedOutputs : activeOutputs;
+	const queryOptions =
+		kind === "archived"
+			? archivedOutputLibraryQueryOptions
+			: activeOutputLibraryQueryOptions;
+	const maker =
+		typeof scope === "object" ? { id: scope.id, kind: scope.kind } : undefined;
+	const remoteMaker = Boolean(
+		maker && library.data?.truncated && kind !== "app",
+	);
+	const makerOutputs = useQuery({
+		...queryOptions({ maker }),
+		enabled: remoteMaker,
+		retry: false,
+	});
+	const outputs = remoteMaker ? makerOutputs : library;
 	const trimmedQuery = query.trim();
 	const serverSearch =
 		outputs.data?.truncated && kind !== "app" && trimmedQuery.length <= 200
@@ -123,12 +142,8 @@ export function OutputsPage() {
 		return () => window.clearTimeout(timeout);
 	}, [serverSearch]);
 	const searchReady = serverSearch !== "" && serverSearch === debouncedSearch;
-	const searchOptions =
-		kind === "archived"
-			? archivedOutputLibraryQueryOptions
-			: activeOutputLibraryQueryOptions;
 	const remoteSearch = useQuery({
-		...searchOptions(debouncedSearch),
+		...queryOptions({ search: debouncedSearch, maker }),
 		enabled: searchReady,
 		retry: false,
 	});
@@ -163,7 +178,11 @@ export function OutputsPage() {
 			.toLocaleLowerCase()
 			.includes(normalizedQuery);
 	const matchesScope = (item: OsOutputLibraryItem) =>
-		scope === "all" || item.scope === scope;
+		maker
+			? Boolean(item.creatorName) &&
+				item.output.createdByKind === maker.kind &&
+				item.output.createdById === maker.id
+			: scope === "all" || item.scope === scope;
 	const matchesKind = (item: OsOutputLibraryItem) =>
 		kind === "all" || kind === "archived" || fileTab(item) === kind;
 	const matchingApps = apps.items.filter(({ gadget, workspace }) =>
@@ -174,7 +193,8 @@ export function OutputsPage() {
 	const appsInScope = matchingApps.filter(
 		(item) => scope === "all" || item.scope === scope,
 	);
-	const visibleApps = kind === "all" || kind === "app" ? appsInScope : [];
+	const showApps = !maker && (kind === "all" || kind === "app");
+	const visibleApps = showApps ? appsInScope : [];
 	const allItems = outputs.data?.items ?? [];
 	// Local matches include workspace and creator labels; the server also
 	// matches indexed content and can find files outside the loaded page.
@@ -261,26 +281,37 @@ export function OutputsPage() {
 		]),
 	) as Record<KindFilter, number | undefined>;
 	/** The list holds the newest 200 files, so a count from it can be too low. */
+	const truncated = serverSearch
+		? remoteResults?.truncated
+		: outputs.data?.truncated;
 	const moreThanCounted = (filter: KindFilter) =>
 		filter !== "app" &&
 		Boolean(kindCounts[filter]) &&
 		Boolean(
-			filter === "archived"
-				? archivedOutputs.data?.truncated
-				: serverSearch
-					? kind !== "archived" && remoteResults?.truncated
-					: activeOutputs.data?.truncated,
+			(filter === "archived") === (kind === "archived")
+				? truncated
+				: filter === "archived"
+					? archivedOutputs.data?.truncated
+					: !serverSearch && activeOutputs.data?.truncated,
 		);
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
-	const scopeCounts: Record<ScopeFilter, number> = {
-		all: inKind.length + appsInKind.length,
+	const sharingItems = remoteMaker
+		? (library.data?.items ?? []).filter(
+				(item) => matchesSearch(item) && matchesKind(item),
+			)
+		: inKind;
+	const scopeCounts = {
+		all: sharingItems.length + appsInKind.length,
 		mine:
-			inKind.filter((item) => item.scope === "mine").length +
+			sharingItems.filter((item) => item.scope === "mine").length +
 			appsInKind.filter((item) => item.scope === "mine").length,
 		organization:
-			inKind.filter((item) => item.scope === "organization").length +
+			sharingItems.filter((item) => item.scope === "organization").length +
 			appsInKind.filter((item) => item.scope === "organization").length,
 	};
+	const makers = [...(library.data?.makers ?? [])].sort((a, b) =>
+		a.name.localeCompare(b.name),
+	);
 	// Slides say Edit only where the person builds in the workspace: a
 	// view-only ("use") member is never promised editing.
 	const slideWorkspaceIds = canEdit
@@ -393,6 +424,7 @@ export function OutputsPage() {
 							<ScopeSelect
 								value={scope}
 								counts={scopeCounts}
+								makers={makers}
 								onChange={(value) => {
 									selection.clear();
 									setScope(value);
@@ -502,7 +534,7 @@ export function OutputsPage() {
 						]}
 					/>
 				)}
-				{(kind === "all" || kind === "app") && apps.failed && (
+				{showApps && apps.failed && (
 					<LoadError
 						title={
 							apps.items.length
@@ -512,7 +544,7 @@ export function OutputsPage() {
 						onRetry={apps.retry}
 					/>
 				)}
-				{(kind === "all" || kind === "app") && apps.truncated && (
+				{showApps && apps.truncated && (
 					<Text role="label" tone="secondary">
 						Showing apps from the loaded workspaces. Open a workspace to see its
 						full library.
@@ -536,8 +568,7 @@ export function OutputsPage() {
 						isEmpty={
 							visibleOutputs.length === 0 &&
 							visibleApps.length === 0 &&
-							!apps.pending &&
-							!((kind === "all" || kind === "app") && apps.failed) &&
+							!(showApps && (apps.pending || apps.failed)) &&
 							!searchFailed
 						}
 						empty={
@@ -554,7 +585,7 @@ export function OutputsPage() {
 								}
 								description={
 									hasFilters
-										? "Try a different search or sharing filter."
+										? "Try a different search or file filter."
 										: kind === "archived"
 											? "Files you archive appear here."
 											: "Use New to create a file, or open a workspace to browse what’s there."
@@ -664,7 +695,7 @@ export function OutputsPage() {
 						) : null}
 					</div>
 				) : null}
-				{(serverSearch ? remoteResults?.truncated : outputs.data?.truncated) ? (
+				{truncated ? (
 					<Text role="label" tone="secondary" className="text-center">
 						{serverSearch
 							? "More files match. Refine your search to narrow the results."

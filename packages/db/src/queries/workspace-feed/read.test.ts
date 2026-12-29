@@ -6,6 +6,8 @@ import {
 	onTestFinished,
 } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
 	osWorkspaces,
 	workspaceOutputIndex,
@@ -15,6 +17,7 @@ import {
 	getWorkspaceOutputLocation,
 	indexSheetCells,
 	listWorkspaceOutputLibrary,
+	listWorkspaceOutputMakers,
 } from "./read";
 
 const params = { organizationId: "org-1", outputId: "out-1" };
@@ -111,15 +114,46 @@ it("finds a sheet by its exact title behind 200 newer ones, except in another pe
 		outputKind: "sheet" as const,
 		title,
 	});
-	await db
-		.insert(workspaceOutputIndex)
-		.values([
-			{ ...sheet("old", "\u00a0Budget\n"), updatedAt: "2026-01-01" },
-			sheet("hidden", "Budget", "private-ws"),
-			...Array.from({ length: 200 }, (_, i) =>
-				sheet(`new-${i}`, `Budget ${i}`),
-			),
-		]);
+	await db.insert(tedis).values({
+		id: "reporter",
+		organizationId: "org-1",
+		scope: "organization",
+		name: "Reporting",
+		displayName: "Reporter",
+		slug: "reporter",
+		runtimeProfileId: "fixture-runtime",
+	});
+	await db.insert(externalAgentPrincipals).values(
+		["visible", "private"].map((id) => ({
+			id,
+			organizationId: "org-1",
+			key: id,
+			displayName: `${id} agent`,
+			credentialBindingType: "api_key" as const,
+			credentialBindingId: id,
+			createdByType: "platform" as const,
+			createdById: "test",
+		})),
+	);
+	await db.insert(workspaceOutputIndex).values([
+		{
+			...sheet("old", "\u00a0Budget\n"),
+			updatedAt: "2026-01-01",
+			outputCreatedByKind: "tedi",
+			outputCreatedById: "reporter",
+		},
+		{
+			...sheet("hidden", "Budget", "private-ws"),
+			outputCreatedByKind: "external_agent",
+			outputCreatedById: "private",
+		},
+		{
+			...sheet("visible", "Budget external"),
+			outputCreatedByKind: "external_agent",
+			outputCreatedById: "visible",
+		},
+		...Array.from({ length: 199 }, (_, i) => sheet(`new-${i}`, `Budget ${i}`)),
+	]);
 	const find = async (userId: string) =>
 		(
 			await listWorkspaceOutputLibrary(
@@ -130,6 +164,28 @@ it("finds a sheet by its exact title behind 200 newer ones, except in another pe
 		).map((row) => row.index.outputId);
 	expect(await find("grace")).toEqual(["old"]);
 	expect(await find("ada")).toEqual(["hidden", "old"]);
+	const access = { organizationId: "org-1", viewer: { userIds: ["grace"] } };
+	const makers = await listWorkspaceOutputMakers(db, access, {});
+	expect(makers).toHaveLength(2);
+	expect(makers).toEqual(
+		expect.arrayContaining([
+			{ kind: "tedi", id: "reporter", name: "Reporter" },
+			{ kind: "external_agent", id: "visible", name: "visible agent" },
+		]),
+	);
+	const list = (kind: "tedi" | "external_agent", id: string) =>
+		listWorkspaceOutputLibrary(db, access, {
+			maker: { kind, id },
+			search: "Budget",
+			limit: 1,
+		});
+	expect(await list("tedi", "reporter")).toMatchObject([
+		{ index: { outputId: "old" }, creatorName: "Reporter" },
+	]);
+	expect(await list("external_agent", "visible")).toMatchObject([
+		{ index: { outputId: "visible" }, creatorName: "visible agent" },
+	]);
+	expect(await list("external_agent", "private")).toEqual([]);
 });
 
 it("rebuilds a stored-value cell index and searches only the new values", async () => {

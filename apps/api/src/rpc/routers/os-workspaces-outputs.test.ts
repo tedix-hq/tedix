@@ -951,7 +951,10 @@ describe("outputs", () => {
 		});
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
 
-		const library = await c.org1.outputs.library({ status: "active" });
+		const library = await c.org1.outputs.library({
+			status: "active",
+			includeMakers: true,
+		});
 		expect(
 			library.items.map((item) => [item.output.kind, item.scope]).sort(),
 		).toEqual([
@@ -961,7 +964,25 @@ describe("outputs", () => {
 		expect(
 			library.items.every((item) => item.workspace?.status === "archived"),
 		).toBe(true);
-		expect((await c.org2.outputs.library({})).items).toHaveLength(0);
+		expect(
+			library.items.find((item) => item.scope === "mine")?.creatorName,
+		).toBe("Member");
+		expect(library.makers).toEqual([
+			{ kind: "user", id: "user-1", name: "Member" },
+		]);
+		const maker = { kind: "user", id: "user-1" } as const;
+		const filtered = await c.org1.outputs.library({ maker, limit: 1 });
+		expect(filtered.items.map((item) => item.output.id)).toEqual([
+			document.output.id,
+		]);
+		expect(filtered.truncated).toBe(false);
+		expect(
+			await c.org2.outputs.library({ maker, includeMakers: true }),
+		).toEqual({
+			items: [],
+			makers: [],
+			truncated: false,
+		});
 
 		const renamed = await c.org1.outputs.rename({
 			outputId: document.output.id,

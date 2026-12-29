@@ -112,11 +112,13 @@ export async function prefetchWorkspacesRoute(queryClient: QueryClient) {
 }
 
 export async function prefetchOutputsRoute(queryClient: QueryClient) {
-	await queryClient.ensureQueryData(activeOutputLibraryQueryOptions()).catch(
-		// The library is this route's only read; landing on the page with its own
-		// error state beats blocking the navigation.
-		() => undefined,
-	);
+	await queryClient
+		.ensureQueryData(activeOutputLibraryQueryOptions({ includeMakers: true }))
+		.catch(
+			// The library is this route's only read; landing on the page with its own
+			// error state beats blocking the navigation.
+			() => undefined,
+		);
 }
 
 type OpenedItem = Awaited<
