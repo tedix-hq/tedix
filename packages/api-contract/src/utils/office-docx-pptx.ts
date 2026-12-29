@@ -1,3 +1,8 @@
+import {
+	OS_SLIDE_TABLE_MAX_CELL_CHARS,
+	OS_SLIDE_TABLE_MAX_COLUMNS,
+	OS_SLIDE_TABLE_MAX_ROWS,
+} from "../schemas/os-output-presentation";
 import type {
 	OFFICE_READ_LIMITS,
 	OfficeDocumentBlock,
@@ -8,7 +13,10 @@ import type {
 } from "./office-file-read";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
-import { OS_SLIDE_MAX_ELEMENTS } from "./os-output-limits";
+import {
+	OS_SLIDE_MAX_ELEMENTS,
+	OS_SLIDE_MAX_TEXT_CHARS,
+} from "./os-output-limits";
 import {
 	attr,
 	childElements,
@@ -424,6 +432,76 @@ function slideBackground(tree: XmlElement): string | undefined {
 		: undefined;
 }
 
+function readSlideTables(
+	tree: XmlElement,
+	text: string[],
+	maxTables: number,
+	tableTextRoom: number,
+) {
+	const tables: string[][][] = [];
+	let flattened = 0;
+	let mergedRanges = 0;
+	for (const frame of descendants(tree, "graphicFrame")) {
+		for (const table of descendants(frame, "tbl")) {
+			const cells = childElements(table, "tr").map((row) =>
+				childElements(row, "tc"),
+			);
+			const rows = cells.map((row) =>
+				row.map((cell) => [...descendants(cell, "p")].map(paragraphText)),
+			);
+			if (
+				tables.length < maxTables &&
+				rows.length > 0 &&
+				rows.length <= OS_SLIDE_TABLE_MAX_ROWS
+			) {
+				const grid = rows.map((row) =>
+					row.map((paragraphs) => paragraphs.join("\n")),
+				);
+				const columns = grid[0]!.length;
+				const chars = grid.flat().reduce((sum, cell) => sum + cell.length, 0);
+				if (
+					columns > 0 &&
+					columns <= OS_SLIDE_TABLE_MAX_COLUMNS &&
+					chars <= tableTextRoom &&
+					grid.every(
+						(row) =>
+							row.length === columns &&
+							row.every((cell) => cell.length <= OS_SLIDE_TABLE_MAX_CELL_CHARS),
+					)
+				) {
+					tables.push(grid);
+					tableTextRoom -= chars;
+					for (const cell of cells.flat()) {
+						const continuation = ["hMerge", "vMerge"].some((name) =>
+							/^(1|true)$/.test(attr(cell, name) ?? ""),
+						);
+						if (
+							!continuation &&
+							(Number(attr(cell, "gridSpan")) > 1 ||
+								Number(attr(cell, "rowSpan")) > 1)
+						)
+							mergedRanges++;
+					}
+					continue;
+				}
+			}
+			flattened++;
+			for (const row of rows)
+				text.push(
+					row
+						.map((cell) =>
+							cell
+								.map((line) => line.trim())
+								.filter(Boolean)
+								.join(" "),
+						)
+						.join(" | "),
+				);
+		}
+	}
+	return { tables, flattened, mergedRanges };
+}
+
 export async function readPptx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "slides">,
@@ -437,7 +515,13 @@ export async function readPptx(
 		"ppt/",
 	);
 	const slides: OfficeSlide[] = [];
-	const losses = { charts: 0, tables: 0, backgrounds: 0, animations: 0 };
+	const losses = {
+		charts: 0,
+		tables: 0,
+		mergedRanges: 0,
+		backgrounds: 0,
+		animations: 0,
+	};
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
 	for (const id of descendants(parseXml(presentationXml), "sldId")) {
@@ -454,7 +538,6 @@ export async function readPptx(
 		const background = slideBackground(tree);
 		if (forEditableCopy) {
 			losses.charts += [...descendants(tree, "chart")].length;
-			losses.tables += [...descendants(tree, "tbl")].length;
 			if (!background && firstDescendant(tree, "bg")) losses.backgrounds++;
 			if (firstDescendant(tree, "timing")) losses.animations++;
 		}
@@ -466,13 +549,6 @@ export async function readPptx(
 			else if (type !== "sldNum" && type !== "dt" && type !== "ftr")
 				text.push(...lines);
 		}
-		for (const frame of descendants(tree, "graphicFrame"))
-			for (const row of descendants(frame, "tr"))
-				text.push(
-					childElements(row, "tc")
-						.map((cell) => shapeParagraphs(cell).join(" "))
-						.join(" | "),
-				);
 		const slideRels = relationships(
 			await zip.text(relsPath(part)),
 			folder(part),
@@ -502,10 +578,25 @@ export async function readPptx(
 				if (picture) slidePictures.push(picture);
 			}
 		}
+		const pictureTextLength = slidePictures.reduce(
+			(sum, picture) => sum + (picture.alt?.length ?? 0),
+			0,
+		);
+		const { tables, flattened, mergedRanges } = readSlideTables(
+			tree,
+			text,
+			// Reserve elements for the title and bullets.
+			forEditableCopy ? OS_SLIDE_MAX_ELEMENTS - 2 - slidePictures.length : 0,
+			// Reserve text for the copied title, bullets and notes.
+			OS_SLIDE_MAX_TEXT_CHARS - 65_000 - pictureTextLength,
+		);
+		losses.tables += flattened;
+		losses.mergedRanges += mergedRanges;
 		slides.push({
 			title,
 			text,
 			...(background ? { background } : {}),
+			...(tables.length ? { tables } : {}),
 			...(notes ? { notes } : {}),
 			...(slidePictures.length ? { pictures: slidePictures } : {}),
 		});

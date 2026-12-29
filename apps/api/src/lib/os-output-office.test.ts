@@ -3,6 +3,7 @@ import {
 	OsWorkbookChartSchema,
 	OsWorkbookPivotSchema,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/schemas/os-output-presentation";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
@@ -584,39 +585,89 @@ describe("document rich formatting and images", () => {
 		});
 	});
 
-	it("reads back an editable PowerPoint picture only on its own slide", async () => {
+	it("reads a native PowerPoint table, picture and notes on their own slide", async () => {
 		const presentation = normalizeOsOutputInput({
 			kind: "presentation",
 			slides: [
 				{ title: "First", bullets: [] },
-				{ title: "Second", bullets: [] },
+				{ title: "Second", bullets: [], notes: "Confirm the lead" },
 			],
 		});
 		if (presentation.kind !== "presentation" || !presentation.deck)
 			throw new Error("Expected a slide deck");
-		presentation.deck.slides[1]!.elements.push({
-			id: "picture",
-			type: "image",
-			src: PNG,
-			text: "Example",
-			x: 100,
-			y: 150,
-			width: 120,
-			height: 120,
-			style: {},
-		});
+		const rows = [
+			["Dock", "Lead"],
+			["East\nAnnex", "Mia"],
+			["West", ""],
+		];
+		const wideRow = Array.from(
+			{ length: OS_SLIDE_TABLE_MAX_COLUMNS + 1 },
+			(_, index) => `C${index + 1}`,
+		);
+		presentation.deck.slides[1]!.elements.push(
+			{
+				id: "picture",
+				type: "image",
+				src: PNG,
+				text: "Example",
+				x: 100,
+				y: 150,
+				width: 120,
+				height: 120,
+				style: {},
+			},
+			{
+				id: "table",
+				type: "table",
+				x: 300,
+				y: 150,
+				width: 400,
+				height: 120,
+				props: { rows },
+				style: {},
+			},
+			{
+				id: "wide",
+				type: "table",
+				x: 100,
+				y: 300,
+				width: 1_000,
+				height: 40,
+				props: { rows: [wideRow] },
+				style: {},
+			},
+		);
 		const pptx = await buildOsOutputOfficeExport(
 			"pptx",
 			presentation,
 			"Filename",
 		);
 		const read = await readOfficeFile(pptx, "pptx", { forEditableCopy: true });
-		expect(
-			read.kind === "slides" && read.slides.map((slide) => slide.pictures),
-		).toMatchObject([
-			undefined,
-			[{ src: PNG, alt: "Example", width: 1, height: 1 }],
+		expect(read.copyLosses).toMatchObject({ tables: 1, mergedRanges: 0 });
+		expect(read.kind === "slides" && read.slides).toEqual([
+			{ title: "", text: ["First"], background: "#ffffff" },
+			{
+				title: "",
+				text: ["Second", wideRow.join(" | ")],
+				background: "#ffffff",
+				tables: [rows],
+				notes: "Confirm the lead",
+				pictures: [{ src: PNG, alt: "Example", width: 1, height: 1 }],
+			},
 		]);
+		const extract = await readOfficeFile(pptx, "pptx");
+		expect(extract.kind === "slides" && extract.slides[1]).toEqual({
+			title: "",
+			background: "#ffffff",
+			text: [
+				"Second",
+				"Dock | Lead",
+				"East Annex | Mia",
+				"West | ",
+				wideRow.join(" | "),
+			],
+			notes: "Confirm the lead",
+		});
 	});
 
 	it("writes explicit light and dark PowerPoint backgrounds and readable text on each slide", async () => {
@@ -687,9 +738,13 @@ describe("document rich formatting and images", () => {
 			"Expenses",
 		);
 		const parts = unzipSync(pptx);
-		const table = readPart(parts, "ppt/slides/slide1.xml")["p:sld"]["p:cSld"][
-			"p:spTree"
-		]["p:graphicFrame"]["a:graphic"]["a:graphicData"]["a:tbl"];
+		const graphicData = readPart(parts, "ppt/slides/slide1.xml")["p:sld"][
+			"p:cSld"
+		]["p:spTree"]["p:graphicFrame"]["a:graphic"]["a:graphicData"];
+		expect(graphicData["@uri"]).toBe(
+			"http://schemas.openxmlformats.org/drawingml/2006/table",
+		);
+		const table = graphicData["a:tbl"];
 		expect(table["a:tblGrid"]["a:gridCol"]).toHaveLength(2);
 		expect(
 			table["a:tr"].map((row: XmlNode) =>

@@ -201,6 +201,28 @@ export function SlidesPreview({
 								))}
 							</ul>
 						)}
+						{slide.tables?.map((rows, tableIndex) => (
+							<Table
+								key={tableIndex}
+								aria-label={`Table ${tableIndex + 1}`}
+								className="bg-kumo-base text-kumo-default"
+							>
+								<TableBody>
+									{rows.map((row, rowIndex) => (
+										<TableRow key={rowIndex}>
+											{row.map((cell, columnIndex) => (
+												<TableCell
+													key={columnIndex}
+													className="whitespace-pre-wrap"
+												>
+													{cell}
+												</TableCell>
+											))}
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						))}
 						{slide.notes && (
 							<Text as="p" role="caption" tone="secondary">
 								Speaker notes: {slide.notes}

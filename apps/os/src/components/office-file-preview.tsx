@@ -70,6 +70,11 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		messages.push(
 			`Numbering or bullets may change for ${count(loss.listItems, "list item")}.`,
 		);
+	if (
+		content.kind === "slides" &&
+		content.slides.some((slide) => slide.tables?.length)
+	)
+		messages.push("Tables within Slides’ limits stay editable.");
 	if (loss.tables)
 		messages.push(`The copy turns ${count(loss.tables, "table")} into text.`);
 	if (loss.animations)

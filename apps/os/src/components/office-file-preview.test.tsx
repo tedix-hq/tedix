@@ -215,12 +215,16 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 	}
 });
 
-it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, and warns about layout", async () => {
+it("previews and copies PowerPoint backgrounds, a native table, picture and notes", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
 	createCopy.mockClear();
 	createCopy.mockResolvedValueOnce({ output: { id: "slides-copy" } });
+	const rows = [
+		["Dock", "Lead"],
+		["East", "Mia"],
+	];
 	vi.mocked(readOfficeFile).mockResolvedValueOnce({
 		kind: "slides",
 		format: "pptx",
@@ -231,6 +235,7 @@ it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, 
 				title: "Second",
 				text: ["White text"],
 				background: "#182230",
+				tables: [rows],
 				notes: "Notes",
 				pictures: [picture],
 			},
@@ -257,8 +262,10 @@ it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, 
 		expect(button?.textContent).toBe("Make an editable copy");
 		const warning = button?.previousElementSibling;
 		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
+		expect(warning?.textContent).toContain("stay editable");
 		expect(warning?.textContent).toContain("original slide layout");
 		expect(warning?.textContent).not.toMatch(/pictures/i);
+		expect(warning?.textContent).not.toContain("into text");
 		const previewSlides = host.querySelectorAll<HTMLElement>("ol > li");
 		expect(
 			Array.from(previewSlides, ({ style }) => [
@@ -269,6 +276,9 @@ it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, 
 			["#cdebe4", "#000000"],
 			["#182230", "#FFFFFF"],
 		]);
+		expect(host.querySelector('table[aria-label="Table 1"]')?.textContent).toBe(
+			"DockLeadEastMia",
+		);
 		await act(async () => button?.click());
 		expect(createCopy.mock.calls[0]?.[0]).toMatchObject({
 			kind: "presentation",
@@ -288,6 +298,7 @@ it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, 
 							elements: [
 								{ type: "title", style: { color: "#FFFFFF" } },
 								{ type: "bullet", style: { color: "#FFFFFF" } },
+								{ type: "table", props: { rows } },
 								{ type: "image", src: picture.src, text: picture.alt },
 							],
 						},

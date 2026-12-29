@@ -292,16 +292,36 @@ export function editableCopyContent(
 	};
 	const deck = deckFromProjection(outline);
 	for (const [index, slide] of deck.slides.entries()) {
-		const { background, pictures } = content.slides[index]!;
+		const { background, pictures = [], tables = [] } = content.slides[index]!;
 		if (background) {
 			slide.background = background;
 			const color = getContrastColor(background);
 			for (const element of slide.elements) element.style.color = color;
 		}
-		if (!pictures?.length) continue;
 		const body = slide.elements.find((element) => element.type === "bullet");
-		if (body) body.width = 520;
-		const left = body ? 648 : 72;
+		if (body && pictures.length) body.width = 520;
+		if (tables.length) {
+			if (body) body.height = 180;
+			const top = body ? body.y + body.height + 16 : 180;
+			const columns = Math.ceil(Math.sqrt(tables.length));
+			const rows = Math.ceil(tables.length / columns);
+			const cellWidth = (pictures.length ? 560 : 1056) / columns;
+			const cellHeight = (600 - top) / rows;
+			for (const [tableIndex, rows] of tables.entries()) {
+				slide.elements.push({
+					id: `${slide.id}-table-${tableIndex + 1}`,
+					type: "table",
+					x: 72 + (tableIndex % columns) * cellWidth,
+					y: top + Math.floor(tableIndex / columns) * cellHeight,
+					width: cellWidth - (columns > 1 ? 12 : 0),
+					height: Math.min(rows.length * 36, cellHeight * 0.9),
+					props: { rows },
+					style: {},
+				});
+			}
+		}
+		if (!pictures.length) continue;
+		const left = body || tables.length ? 648 : 72;
 		const areaWidth = 1128 - left;
 		const columns = Math.ceil(Math.sqrt(pictures.length));
 		const rows = Math.ceil(pictures.length / columns);

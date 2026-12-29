@@ -86,6 +86,7 @@ export interface OfficeSlide {
 	title: string;
 	text: string[];
 	background?: string;
+	tables?: string[][][];
 	notes?: string;
 	pictures?: OfficePicture[];
 }
