@@ -661,8 +661,7 @@ export function OutputsPage() {
 											setShareOpen(true);
 										}}
 										onArchive={() => {
-											if (!fileActionsBusy)
-												archive.mutate({ outputId: item.output.id });
+											if (!fileActionsBusy) archive.mutate(item.output);
 										}}
 										onRestore={() => restoreOutput(item.output.id)}
 										restoreDisabled={isRestoring}

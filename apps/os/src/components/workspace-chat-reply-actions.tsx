@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
+import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { refreshWorkspaceItems } from "@/lib/workspace-item-archive";
@@ -43,17 +44,25 @@ type UndoResult = { title: string; undone: boolean; reason?: string };
  */
 async function undoChange(
 	change: ReplyChange,
-	workspaceId?: string,
+	workspaceId: string | undefined,
+	archiveWithConfirmation: ReturnType<typeof useArchiveWithConfirmation>,
 ): Promise<UndoResult> {
 	const { title } = change;
 	try {
 		if ("fileAction" in change) {
 			if (!workspaceId) throw new Error("the workspace is unavailable");
-			await osApi.osWorkspaces.workspaces.undoFileAction({
-				workspaceId,
-				approvalId: change.approvalId,
-			});
-			return { title, undone: true };
+			const undone = await archiveWithConfirmation(
+				title,
+				(acknowledgeDependents) =>
+					osApi.osWorkspaces.workspaces.undoFileAction({
+						workspaceId,
+						approvalId: change.approvalId,
+						acknowledgeDependents,
+					}),
+			);
+			return undone
+				? { title, undone: true }
+				: { title, undone: false, reason: "archiving was canceled" };
 		}
 		const { outputId, revision } = change;
 		const current = await osApi.osWorkspaces.outputs.get({ outputId });
@@ -62,8 +71,25 @@ async function undoChange(
 		if (current.currentRevision.revision !== revision)
 			return { title, undone: false, reason: "it changed again since" };
 		if (revision === 1) {
-			await osApi.osWorkspaces.outputs.archive({ outputId });
-			return { title, undone: true };
+			const archived = await archiveWithConfirmation(
+				current.output.title,
+				async (keys) => {
+					if (keys) {
+						const latest = await osApi.osWorkspaces.outputs.get({ outputId });
+						if (latest.currentRevision.revision !== revision)
+							throw new Error("it changed again since");
+						if (latest.output.status === "archived")
+							throw new Error("it is archived");
+					}
+					return osApi.osWorkspaces.outputs.archive({
+						outputId,
+						...(keys ? { acknowledgeDependents: keys } : {}),
+					});
+				},
+			);
+			return archived
+				? { title, undone: true }
+				: { title, undone: false, reason: "archiving was canceled" };
 		}
 		const history = await osApi.osWorkspaces.outputs.history({
 			outputId,
@@ -127,6 +153,7 @@ export function ReplyApprovalActions({
 	onApproveAll: (approvalIds: string[]) => void;
 }) {
 	const queryClient = useQueryClient();
+	const archiveWithConfirmation = useArchiveWithConfirmation();
 	const waiting = waitingApprovals(approvals);
 	const changes = appliedChanges(approvals);
 	const held = waiting.filter((approval) => !approval.staged);
@@ -140,7 +167,9 @@ export function ReplyApprovalActions({
 		const results: UndoResult[] = [];
 		// Newest first, so a file changed twice by one reply ends where it began.
 		for (const change of [...changes].reverse())
-			results.push(await undoChange(change, workspaceId));
+			results.push(
+				await undoChange(change, workspaceId, archiveWithConfirmation),
+			);
 		await refreshWorkspaceItems(queryClient);
 		setUndoing(false);
 		setSummary(undoSummary(results));

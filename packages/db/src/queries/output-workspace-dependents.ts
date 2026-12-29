@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { organizations } from "../schema-pg/tables/access";
 import { osGadgets } from "../schema-pg/tables/os-apps";
@@ -7,12 +7,12 @@ import { projects } from "../schema-pg/tables/work";
 import {
 	osCollaborationProposals,
 	osReviewBatches,
-	osShareLinks,
 	osWorkspaceProjects,
 	workspaceOutputIndex,
 } from "../schema-pg/tables/workspaces";
 import { countLabel } from "../utils/row-dependent-helpers";
 import { loadGadgetDependentCounts } from "./gadget-dependent-counts";
+import { buildActiveShareCountStatement } from "./os-shares";
 import type { RowDependent } from "./row-dependents";
 
 export async function listOutputDependents(
@@ -22,17 +22,11 @@ export async function listOutputDependents(
 ): Promise<RowDependent[]> {
 	const [shares, openProposals, factoryProjects, reviewBatches] =
 		await db.batch([
-			db
-				.select({ count: sql<number>`count(*)`.mapWith(Number) })
-				.from(osShareLinks)
-				.where(
-					and(
-						eq(osShareLinks.organizationId, orgId),
-						eq(osShareLinks.resourceType, "output"),
-						eq(osShareLinks.resourceId, outputId),
-						isNull(osShareLinks.revokedAt),
-					),
-				),
+			buildActiveShareCountStatement(db, {
+				organizationId: orgId,
+				resourceType: "output",
+				resourceId: outputId,
+			}),
 			db
 				.select({ count: sql<number>`count(*)`.mapWith(Number) })
 				.from(osCollaborationProposals)
@@ -161,17 +155,11 @@ export async function listWorkspaceDependents(
 					eq(osWorkspaceProjects.status, "active"),
 				),
 			),
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osShareLinks)
-			.where(
-				and(
-					eq(osShareLinks.organizationId, orgId),
-					eq(osShareLinks.resourceType, "workspace"),
-					eq(osShareLinks.resourceId, workspaceId),
-					isNull(osShareLinks.revokedAt),
-				),
-			),
+		buildActiveShareCountStatement(db, {
+			organizationId: orgId,
+			resourceType: "workspace",
+			resourceId: workspaceId,
+		}),
 		db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })
 			.from(osCollaborationProposals)

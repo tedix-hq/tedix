@@ -87,9 +87,9 @@ function rejects(call: Promise<unknown>, code: string) {
 	return expect(call).rejects.toMatchObject({ code });
 }
 
-async function seedOutput(h: Harness) {
+async function seedOutput(h: Harness, workspaceName = "Shared documents") {
 	const { workspace } = await h.outputs.workspaces.create({
-		name: "Shared documents",
+		name: workspaceName,
 	});
 	const { output } = await h.outputs.outputs.create({
 		workspaceId: workspace.id,
@@ -675,6 +675,58 @@ it("returns conflicts when editing or adding an invitee to a revoked link", asyn
 		h.org1.shares.invitees.add({ shareId, email: "kai@example.test" }),
 		"CONFLICT",
 	);
+});
+
+describe("shared file archive", () => {
+	it("names active links in batch refusals and accepts confirmation for the refused file", async () => {
+		const h = await harness();
+		const { input, token } = await seedShare(h);
+		const sharedId = input.resourceId;
+		const { resourceId: unsharedId } = await seedOutput(
+			h,
+			"Unshared documents",
+		);
+		expect(await redeemStatus(h, token)).toBe(200);
+
+		await expect(
+			h.outputs.outputs.archive({ outputIds: [sharedId, unsharedId] }),
+		).resolves.toMatchObject({
+			applied: [{ output: { id: unsharedId, status: "archived" } }],
+			refused: [
+				{
+					outputId: sharedId,
+					data: {
+						code: "ROW_IN_USE",
+						dependents: [
+							{ key: "shares:active", label: "Has 1 active share link" },
+						],
+					},
+				},
+			],
+		});
+		await expect(
+			h.outputs.outputs.archive({
+				outputId: sharedId,
+				acknowledgeDependents: ["shares:active"],
+			}),
+		).resolves.toMatchObject({ output: { status: "archived" } });
+		expect(await redeemStatus(h, token)).toBe(404);
+	});
+
+	it("archives without confirmation when the remaining links are off or expired", async () => {
+		const h = await harness();
+		const { share, input } = await seedShare(h);
+		const { share: expired } = await h.org1.shares.create(input);
+		await h.db
+			.update(osShareLinks)
+			.set({ expiresAt: "2000-01-01T00:00:00.000Z" })
+			.where(eq(osShareLinks.id, expired.id));
+		await h.org1.shares.setDisabled({ shareId: share.id, disabled: true });
+
+		await expect(
+			h.outputs.outputs.archive({ outputId: input.resourceId }),
+		).resolves.toMatchObject({ output: { status: "archived" } });
+	});
 });
 
 describe("shares.setDisabled", () => {

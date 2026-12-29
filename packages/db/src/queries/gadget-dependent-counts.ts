@@ -4,9 +4,9 @@ import { LIVE_EXECUTION_STATES } from "../utils/row-dependent-helpers";
 import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
 import {
 	osCollaborationProposals,
-	osShareLinks,
 	osShareSkillReadGrants,
 } from "../schema-pg/tables/workspaces";
+import { buildActiveShareCountStatement } from "./os-shares";
 
 export async function loadGadgetDependentCounts(
 	db: DbQueryClient,
@@ -26,17 +26,11 @@ export async function loadGadgetDependentCounts(
 					eq(osCollaborationProposals.status, "open"),
 				),
 			),
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osShareLinks)
-			.where(
-				and(
-					eq(osShareLinks.organizationId, orgId),
-					eq(osShareLinks.resourceType, "gadget"),
-					eq(osShareLinks.resourceId, gadgetId),
-					isNull(osShareLinks.revokedAt),
-				),
-			),
+		buildActiveShareCountStatement(db, {
+			organizationId: orgId,
+			resourceType: "gadget",
+			resourceId: gadgetId,
+		}),
 		db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })
 			.from(osGadgetExecutions)

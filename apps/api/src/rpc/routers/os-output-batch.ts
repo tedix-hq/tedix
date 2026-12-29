@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { OutputInUseSchema } from "@tedix/api-contract/schemas/os-output-bulk";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { ErrorCodes } from "../orpc";
 
@@ -6,8 +7,15 @@ export function outputRefusal(outputId: string, error: unknown) {
 	if (
 		error instanceof ORPCError &&
 		error.code !== ErrorCodes.INTERNAL_SERVER_ERROR
-	)
-		return { outputId, code: error.code, message: error.message };
+	) {
+		const uses = OutputInUseSchema.safeParse(error.data);
+		return {
+			outputId,
+			code: error.code,
+			message: error.message,
+			...(uses.success ? { data: uses.data } : {}),
+		};
+	}
 	console.error("OS file operation did not finish", {
 		outputId,
 		exception: safeExceptionTopology(error),

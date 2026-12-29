@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
 import { memberWithSubject } from "./member-subject";
@@ -25,6 +25,28 @@ export interface OsShareResourceScopeParams {
 	organizationId: string;
 	resourceType: OsShareLinkRow["resourceType"];
 	resourceId: string;
+}
+
+export function buildActiveShareCountStatement(
+	db: DbQueryClient,
+	params: OsShareResourceScopeParams,
+) {
+	return db
+		.select({ count: sql<number>`count(*)`.mapWith(Number) })
+		.from(osShareLinks)
+		.where(
+			and(
+				eq(osShareLinks.organizationId, params.organizationId),
+				eq(osShareLinks.resourceType, params.resourceType),
+				eq(osShareLinks.resourceId, params.resourceId),
+				isNull(osShareLinks.revokedAt),
+				isNull(osShareLinks.disabledAt),
+				or(
+					isNull(osShareLinks.expiresAt),
+					gt(osShareLinks.expiresAt, new Date().toISOString()),
+				),
+			),
+		);
 }
 
 /** Serialize redemption with policy changes before their statement snapshots. */

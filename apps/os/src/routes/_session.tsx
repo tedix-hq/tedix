@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { STARTED_ELSEWHERE_ERROR } from "@tedix/auth/session-broker";
 import { SessionBoundary } from "@/components/session-boundary";
+import { OutputArchiveConfirmationProvider } from "@/components/output-archive-confirmation";
 
 const BrokerLoginPage = lazy(() =>
 	import("@/account/account-login").then((module) => ({
@@ -45,7 +46,9 @@ function ProductSessionLayout() {
 				</Suspense>
 			)}
 		>
-			<Outlet />
+			<OutputArchiveConfirmationProvider>
+				<Outlet />
+			</OutputArchiveConfirmationProvider>
 			{/* After the page: the install notice and icon badge never hold up
 			    first paint. */}
 			<Suspense fallback={null}>

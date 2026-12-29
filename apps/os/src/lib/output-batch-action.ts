@@ -1,5 +1,6 @@
 import { OS_OUTPUT_BATCH_LIMIT } from "@tedix/api-contract/schemas/os-output-bulk";
 import { fileActionRefusal } from "./file-action-refusal";
+import { rowInUseDependents, type RowInUseDependent } from "./orpc-error";
 
 type FileTarget = { outputId: string; title: string };
 type Selection = { outputId: string } | { outputIds: string[] };
@@ -7,7 +8,12 @@ type Result =
 	| { output: { id: string } }
 	| {
 			applied: { output: { id: string } }[];
-			refused: { outputId: string; code: string; message: string }[];
+			refused: {
+				outputId: string;
+				code: string;
+				message: string;
+				data?: unknown;
+			}[];
 	  };
 
 export async function applyFileSelection<T extends FileTarget>(
@@ -16,7 +22,16 @@ export async function applyFileSelection<T extends FileTarget>(
 	action: string,
 ) {
 	const applied: T[] = [];
-	const refusals: { file: T; reason: string }[] = [];
+	const refusals: { file: T; reason: string; uses?: RowInUseDependent[] }[] =
+		[];
+	const refuse = (file: T, error: unknown) => {
+		const uses = rowInUseDependents(error);
+		refusals.push({
+			file,
+			reason: fileActionRefusal(error, action),
+			...(uses.length ? { uses } : {}),
+		});
+	};
 	for (let offset = 0; offset < files.length; offset += OS_OUTPUT_BATCH_LIMIT) {
 		const batch = files.slice(offset, offset + OS_OUTPUT_BATCH_LIMIT);
 		try {
@@ -35,15 +50,10 @@ export async function applyFileSelection<T extends FileTarget>(
 			const appliedIds = new Set(result.applied.map(({ output }) => output.id));
 			for (const file of batch) {
 				if (appliedIds.has(file.outputId)) applied.push(file);
-				else
-					refusals.push({
-						file,
-						reason: fileActionRefusal(byId.get(file.outputId), action),
-					});
+				else refuse(file, byId.get(file.outputId));
 			}
 		} catch (error) {
-			const reason = fileActionRefusal(error, action);
-			for (const file of batch) refusals.push({ file, reason });
+			for (const file of batch) refuse(file, error);
 		}
 	}
 	return { applied, refusals };

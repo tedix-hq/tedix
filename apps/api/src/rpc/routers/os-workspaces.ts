@@ -158,6 +158,7 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 			userId,
 			phase: "undo",
 			undo,
+			acknowledgeDependents: input.acknowledgeDependents,
 		});
 		return { undone: true as const };
 	},

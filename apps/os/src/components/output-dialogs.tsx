@@ -90,22 +90,48 @@ export function DeleteOutputDialog(props: {
 	onClose: () => void;
 	onConfirm: () => void;
 }) {
-	const title = props.item?.output.title ?? "";
+	const { item, ...dialog } = props;
+	return (
+		<OutputRemovalDialog
+			{...dialog}
+			open={item !== null}
+			title={item?.output.title ?? ""}
+			action="delete"
+		/>
+	);
+}
+
+export function OutputRemovalDialog(props: {
+	open: boolean;
+	title: string;
+	action: "archive" | "delete";
+	dependents: RowInUseDependent[];
+	busy?: boolean;
+	onClose: () => void;
+	onConfirm: () => void;
+}) {
+	const archiving = props.action === "archive";
 	const inUse = props.dependents.length > 0;
 	return (
 		<Dialog
-			open={props.item !== null}
+			open={props.open}
 			onOpenChange={(open) => {
 				if (!open && !props.busy) props.onClose();
 			}}
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Delete “{title}” permanently?</DialogTitle>
+					<DialogTitle>
+						{archiving
+							? `Archive “${props.title}”?`
+							: `Delete “${props.title}” permanently?`}
+					</DialogTitle>
 					<DialogDescription>
-						{inUse
-							? "This file is still in use. Deleting it stops these uses from working:"
-							: "The file and all its versions are removed for everyone in the organization. This cannot be undone."}
+						{archiving
+							? "This file is still in use. Archiving it stops these uses from working:"
+							: inUse
+								? "This file is still in use. Deleting it stops these uses from working:"
+								: "The file and all its versions are removed for everyone in the organization. This cannot be undone."}
 					</DialogDescription>
 				</DialogHeader>
 				{inUse ? (
@@ -135,7 +161,11 @@ export function DeleteOutputDialog(props: {
 						disabled={props.busy}
 						onClick={props.onConfirm}
 					>
-						{inUse ? "Delete anyway" : "Delete permanently"}
+						{archiving
+							? "Archive anyway"
+							: inUse
+								? "Delete anyway"
+								: "Delete permanently"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

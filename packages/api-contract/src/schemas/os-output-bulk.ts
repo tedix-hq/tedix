@@ -28,10 +28,16 @@ export const OutputMoveSchema = OutputMutationSchema.extend({
 	previousWorkspaceId: z.string().nullable(),
 });
 
+export const OutputInUseSchema = z.object({
+	code: z.literal("ROW_IN_USE"),
+	dependents: z.array(z.object({ key: z.string(), label: z.string() })),
+});
+
 export const OutputRefusalSchema = z.object({
 	outputId: z.uuid(),
 	code: z.string(),
 	message: z.string(),
+	data: OutputInUseSchema.optional(),
 });
 
 export function outputBatchResult<T extends z.ZodType>(change: T) {

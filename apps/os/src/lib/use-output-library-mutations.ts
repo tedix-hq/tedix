@@ -1,4 +1,6 @@
 import { toast } from "@/components/kumo/toast";
+import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
+import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { type RowInUseDependent, rowInUseDependents } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -29,6 +31,7 @@ export function useOutputLibraryMutations(
 	archivedLibraryOptions: ReturnType<typeof archivedOutputLibraryQueryOptions>,
 ) {
 	const queryClient = useQueryClient();
+	const archiveWithConfirmation = useArchiveWithConfirmation();
 	const [renameTarget, setRenameTarget] = useState<OsOutputLibraryItem | null>(
 		null,
 	);
@@ -64,12 +67,21 @@ export function useOutputLibraryMutations(
 		},
 	});
 	const archive = useMutation({
-		...osQuery.osWorkspaces.outputs.archive.mutationOptions(),
+		mutationKey:
+			osQuery.osWorkspaces.outputs.archive.mutationOptions().mutationKey,
+		mutationFn: (output: Pick<OsOutputLibraryItem["output"], "id" | "title">) =>
+			archiveWithConfirmation(output.title, (acknowledgeDependents) =>
+				osApi.osWorkspaces.outputs.archive({
+					outputId: output.id,
+					...(acknowledgeDependents ? { acknowledgeDependents } : {}),
+				}),
+			),
 		onError: (error) =>
 			toast.error("Could not archive file", {
 				description: fileActionRefusal(error, "archive this file"),
 			}),
 		onSuccess: (result) => {
+			if (!result) return;
 			const { output } = singleOutputResult(result);
 			reportWorkspaceArchive(queryClient, {
 				outputId: output.id,

@@ -5,6 +5,7 @@ import {
 } from "./os-output-content";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { OsOutputIdsSchema, OutputRefusalSchema } from "./os-output-bulk";
+import { AcknowledgeDependentsSchema } from "./common";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -170,6 +171,7 @@ export const WorkspaceFileRequestSchema = z.discriminatedUnion("phase", [
 		...scope,
 		phase: z.literal("undo"),
 		undo: WorkspaceFileUndoSchema,
+		acknowledgeDependents: AcknowledgeDependentsSchema,
 	}),
 ]);
 
@@ -178,4 +180,5 @@ export type WorkspaceFileRequest = z.infer<typeof WorkspaceFileRequestSchema>;
 export const WorkspaceFileUndoInputSchema = z.object({
 	workspaceId: id,
 	approvalId: id,
+	acknowledgeDependents: AcknowledgeDependentsSchema,
 });

@@ -304,7 +304,19 @@ export async function workspaceFileAction(
 					break;
 				case "archive":
 					item = outputState(
-						singleOutputResult(await call(outputsArchive, args, rpc)).output,
+						singleOutputResult(
+							await call(
+								outputsArchive,
+								{
+									...args,
+									acknowledgeDependents:
+										request.phase === "undo"
+											? request.acknowledgeDependents
+											: undefined,
+								},
+								rpc,
+							),
+						).output,
 					);
 					break;
 				case "restore":

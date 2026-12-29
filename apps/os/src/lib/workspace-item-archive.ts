@@ -3,6 +3,7 @@ import {
 	useQueryClient,
 	type QueryClient,
 } from "@tanstack/react-query";
+import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
@@ -85,9 +86,13 @@ async function reopenItem(
 async function setArchived(
 	item: WorkspaceArchiveTarget,
 	action: "archive" | "restore",
+	acknowledgeDependents?: string[],
 ) {
 	if (item.outputId !== undefined)
-		await osApi.osWorkspaces.outputs[action]({ outputId: item.outputId });
+		await osApi.osWorkspaces.outputs[action]({
+			outputId: item.outputId,
+			...(acknowledgeDependents ? { acknowledgeDependents } : {}),
+		});
 	else
 		await osApi.osWorkspaces.gadgets[action]({
 			workspaceId: item.workspaceId,
@@ -98,6 +103,7 @@ async function setArchived(
 async function setSelectionArchived(
 	items: readonly WorkspaceArchiveTarget[],
 	action: "archive" | "restore",
+	archiveWithConfirmation?: ReturnType<typeof useArchiveWithConfirmation>,
 ) {
 	const files = items.filter((item) => item.outputId !== undefined);
 	const gadgets = items.filter((item) => item.outputId === undefined);
@@ -111,9 +117,23 @@ async function setSelectionArchived(
 		Promise.allSettled(gadgets.map((item) => setArchived(item, action))),
 	]);
 	const applied: WorkspaceArchiveTarget[] = [...fileResult.applied];
-	const refusals: { file: WorkspaceArchiveTarget; reason: string }[] = [
-		...fileResult.refusals,
-	];
+	const refusals: { file: WorkspaceArchiveTarget; reason: string }[] = [];
+	for (const { file, reason, uses } of fileResult.refusals) {
+		if (!uses || !archiveWithConfirmation) {
+			refusals.push({ file, reason });
+			continue;
+		}
+		try {
+			const result = await archiveWithConfirmation(
+				file.title,
+				(keys) => setArchived(file, "archive", keys),
+				uses,
+			);
+			if (result !== null) applied.push(file);
+		} catch (error) {
+			refusals.push({ file, reason: fileActionRefusal(error, label) });
+		}
+	}
 	for (const [index, result] of gadgetResults.entries()) {
 		const file = gadgets[index]!;
 		if (result.status === "fulfilled") applied.push(file);
@@ -250,10 +270,11 @@ export function useArchiveWorkspaceItems(
 	onArchived: (items: WorkspaceArchiveTarget[]) => void,
 ) {
 	const queryClient = useQueryClient();
+	const archiveWithConfirmation = useArchiveWithConfirmation();
 	return useMutation({
 		mutationFn: (items: WorkspaceArchiveTarget[]) =>
-			setSelectionArchived(items, "archive"),
-		onSuccess: ({ applied: archived, refusals }, items) => {
+			setSelectionArchived(items, "archive", archiveWithConfirmation),
+		onSuccess: ({ applied: archived, refusals }) => {
 			const failure = refusals.length
 				? {
 						count: refusals.length,
@@ -261,9 +282,10 @@ export function useArchiveWorkspaceItems(
 					}
 				: undefined;
 			if (!archived.length) {
-				toast.error(`Could not archive ${items.length} items`, {
-					description: failure?.description,
-				});
+				if (failure)
+					toast.error(`Could not archive ${failure.count} items`, {
+						description: failure.description,
+					});
 				return;
 			}
 			reportWorkspaceArchives(queryClient, archived, failure);
@@ -278,14 +300,20 @@ export function useArchiveWorkspaceItem(
 	onArchived?: () => void,
 ) {
 	const queryClient = useQueryClient();
+	const archiveWithConfirmation = useArchiveWithConfirmation();
 	const archive = useMutation({
 		mutationFn: (target: WorkspaceArchiveTarget) =>
-			setArchived(target, "archive"),
+			target.outputId
+				? archiveWithConfirmation(target.title, (keys) =>
+						setArchived(target, "archive", keys),
+					)
+				: setArchived(target, "archive"),
 		onError: (error, target) =>
 			toast.error(`Could not archive ${target.title}`, {
 				description: fileActionRefusal(error, "archive this item"),
 			}),
-		onSuccess: (_, target) => {
+		onSuccess: (result, target) => {
+			if (result === null) return;
 			reportWorkspaceArchive(queryClient, target);
 			onArchived?.();
 			void refreshWorkspaceItems(queryClient);
