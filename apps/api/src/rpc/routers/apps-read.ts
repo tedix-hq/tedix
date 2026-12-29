@@ -58,16 +58,19 @@ export const listApps = authedAppsOs.list
 		return {
 			data: pagedApps.map((app) => {
 				const cfg = app.metadata?.mcpConfig;
-				const link = cfg?.aggregateApps?.[0];
+				const members = Array.isArray(cfg?.aggregateApps)
+					? cfg.aggregateApps
+					: [];
+				const link = members[0];
 				const noSignIn = Boolean(
 					app.sourceAppId &&
 					app.catalogAppId &&
-					cfg?.aggregateApps?.length === 1 &&
+					members.length === 1 &&
 					link?.appId === app.sourceAppId &&
-					!cfg.connectionProviderId &&
-					!cfg.tenantMcpBinding &&
-					!cfg.tenantMcpEndpointRequired &&
-					!cfg.codeMode &&
+					!cfg?.connectionProviderId &&
+					!cfg?.tenantMcpBinding &&
+					!cfg?.tenantMcpEndpointRequired &&
+					!cfg?.codeMode &&
 					!link.connectionProviderId &&
 					catalogMcpIsSignInFree(signIn.get(app.catalogAppId)),
 				);
