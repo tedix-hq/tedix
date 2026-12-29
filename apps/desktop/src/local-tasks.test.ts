@@ -259,7 +259,7 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 					data: [{ outcome: "expired", metadata: { localChat: chat } }],
 				});
 			case "workItems/startAttempt":
-				expect(json.metadata).toEqual({ localChat: chat });
+				expect(json.metadata).toMatchObject({ localChat: chat });
 				return reply({ attempt: { id: "attempt-2" } });
 			case "osWorkspaces/workspaces/localTask":
 				return reply({

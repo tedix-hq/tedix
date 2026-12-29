@@ -509,7 +509,11 @@ export function runFolderTasks(
 				: undefined;
 		const { attempt } = await call<{ attempt: { id: string } }>(
 			"workItems/startAttempt",
-			{ id: item.id, ...(chat ? { metadata: { localChat: chat } } : {}) },
+			{
+				id: item.id,
+				// The answer is for the person: the task page shows all of it.
+				metadata: { showsAnswer: true, ...(chat && { localChat: chat }) },
+			},
 			sessionId,
 		);
 		log(`local tasks: ${source.executor} started task ${item.id}`);
