@@ -16,6 +16,7 @@ import { useOmitRefused } from "@/lib/use-omit-refused";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workHref, type NeedsYouType } from "@/lib/work-home-search";
 import { formatCount } from "@/lib/format";
+import { absoluteTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
 
@@ -50,11 +51,32 @@ export function NeedsYouCard({
 	if (prioritize) ranked.sort((a, b) => a.rank - b.rank);
 	const visible = ranked.slice(0, limit);
 	const shown = visible.map(({ row, reason }) => {
+		const sameTitle = visible.filter(
+			(other) => other.row.key !== row.key && other.row.title === row.title,
+		);
+		const context = [];
+		if (sameTitle.length) {
+			const recordId = row.key.slice(row.key.indexOf(":") + 1);
+			const run = row.skillRunId?.slice(0, 8);
+			const distinctRun =
+				run &&
+				!sameTitle.some((other) => other.row.skillRunId?.startsWith(run));
+			context.push(
+				row.at && absoluteTime(row.at),
+				row.detail,
+				distinctRun
+					? `Run ${run}`
+					: `${row.type === "proposed" ? "Work" : "Request"} ${recordId}`,
+			);
+		}
 		const count = row.blockedWorkItems?.length ?? 0;
 		const blocks = count
 			? `Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`
 			: null;
-		return { ...row, detail: [reason, blocks].filter(Boolean).join(" · ") };
+		return {
+			...row,
+			detail: [reason, blocks, ...context].filter(Boolean).join(" · "),
+		};
 	});
 	const first = prioritize ? visible.filter((item) => item.priority).length : 0;
 	const total = list.total + chats.length;

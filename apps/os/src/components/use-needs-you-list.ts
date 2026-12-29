@@ -66,6 +66,7 @@ type NeedsYouRow = {
 	type: NeedsYouType;
 	title: string;
 	detail: string | null;
+	skillRunId?: string;
 	at: string | null;
 	href: string;
 	urgency?: string | null;
@@ -308,6 +309,10 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 					key: `proposed:${item.id}`,
 					type: "proposed",
 					title: item.title,
+					skillRunId:
+						typeof item.metadata?.skillRunId === "string"
+							? item.metadata.skillRunId
+							: undefined,
 					detail: item.projectId
 						? (projectNames.get(item.projectId) ?? null)
 						: null,

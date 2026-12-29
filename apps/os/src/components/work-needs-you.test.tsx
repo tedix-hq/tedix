@@ -11,11 +11,13 @@ import {
 } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { runningWorkQueryOptions } from "@/lib/running-work";
+import { absoluteTime } from "@/lib/time";
 import { workHomeSearch } from "@/lib/work-home-search";
 import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import {
 	orgGraphHealthFor,
 	WORK_GRAPH_HEALTH,
+	WORK_ITEMS,
 } from "../../dev/local-fixtures/work";
 import { NeedsYouCard } from "./needs-you-card";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
@@ -168,6 +170,41 @@ it("promotes a question blocking work before the Home cutoff and keeps Inbox chr
 	await render(<NeedsYouCard limit={10} />);
 	expect(links()[0]).toBe("/work/interactions/5");
 	expect(host.textContent).toContain("Overdue · Blocks 2 tasks");
+});
+
+it("keeps four same-title Home failures linked to their own time and run", async () => {
+	access.role = "admin";
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const failures = Array.from({ length: 4 }, (_, i) => ({
+		...WORK_ITEMS[0]!,
+		disposition: "proposed" as const,
+		projectId: null,
+		id: `work-${i}`,
+		title: "Skill run failed: Daily report",
+		createdAt: `2026-12-28T12:0${i}:00Z`,
+		metadata: { skillRunId: `run-${i}` },
+	}));
+	client.setQueryData(workTriageQueryOptions().queryKey, {
+		data: failures,
+		queues: [{ projectId: null, count: failures.length }],
+		snoozed: 0,
+		pagination: {
+			total: failures.length,
+			limit: 100,
+			offset: 0,
+			hasMore: false,
+		},
+	});
+	await render(<NeedsYouCard limit={5} prioritize />);
+	const links = Array.from(host.querySelectorAll("li a"));
+	expect(links).toHaveLength(4);
+	for (const [index, failure] of failures.reverse().entries()) {
+		const link = links[index]!;
+		expect(link.getAttribute("href")).toBe(`/work/items/${failure.id}`);
+		expect(link.textContent).toContain(failure.title);
+		expect(link.textContent).toContain(absoluteTime(failure.createdAt));
+		expect(link.textContent).toContain(`Run ${failure.metadata.skillRunId}`);
+	}
 });
 
 function rowTitles() {
