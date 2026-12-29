@@ -26,6 +26,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { KumoTabs } from "@/components/kumo/tabs";
+import { catalogDescription } from "@/lib/catalog-description";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
 import { isLocalSession } from "@/lib/local-inference";
 import { catalogAppDetailQueryOptions } from "@/lib/query-options/apps";
@@ -44,6 +45,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 	const isAdded = added.byCatalogId.has(app.id);
 	const tools = app.tools ?? [];
 	const showTools = tools.length > 0 && tab === "tools";
+	const description = catalogDescription(app.description);
 	return (
 		<CatalogDetailFrame
 			leading={
@@ -57,7 +59,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				/>
 			}
 			title={app.name}
-			description={app.description}
+			description={description}
 			status={
 				isAdded ? (
 					<Badge variant="success">Added</Badge>
@@ -163,7 +165,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 					<CatalogToolList tools={tools} />
 				</PageSection>
 			) : (
-				<CatalogAppOverview app={app} />
+				<CatalogAppOverview app={app} description={description} />
 			)}
 		</CatalogDetailFrame>
 	);

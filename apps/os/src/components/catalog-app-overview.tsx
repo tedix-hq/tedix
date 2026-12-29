@@ -17,6 +17,7 @@ import {
 } from "@/components/kumo/page";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
+import { catalogDescription } from "@/lib/catalog-description";
 import { formatPercentPoints } from "@/lib/format";
 
 /** True when the About text only repeats the description under the title. */
@@ -25,12 +26,18 @@ function repeatsDescription(about: string, description: string | null) {
 	return words(description ?? "").startsWith(words(about));
 }
 
-export function CatalogAppOverview({ app }: { app: CatalogAppDetail }) {
+export function CatalogAppOverview({
+	app,
+	description,
+}: {
+	app: CatalogAppDetail;
+	description: string | null;
+}) {
+	const about = catalogDescription(app.seoDescription);
 	return (
 		<>
-			{app.seoDescription &&
-			!repeatsDescription(app.seoDescription, app.description) ? (
-				<CatalogAboutSection content={app.seoDescription} />
+			{about && !repeatsDescription(about, description) ? (
+				<CatalogAboutSection content={about} />
 			) : null}
 			{app.screenshotUrl ? (
 				<PageSection>

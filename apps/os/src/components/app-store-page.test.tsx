@@ -141,6 +141,83 @@ it("offers a shareable listing until the member has create permission", async ()
 	}
 });
 
+it("shows short, platform-neutral descriptions for ready and listing-only apps", async () => {
+	const longSentence = `Review records ${"across the projects you manage ".repeat(7).trim()}.`;
+	const listings = [
+		{
+			name: "Workspace search",
+			description:
+				"Connects ChatGPT to your workspace. Search issues and pages. Manage your projects.",
+			installable: true,
+		},
+		{
+			name: "Traffic reports",
+			description:
+				"Access traffic reports through ChatGPT. More products are coming soon.",
+			installable: false,
+		},
+		{
+			name: "Sign-in tools",
+			description:
+				"Brings sign-in tools into ChatGPT. Available only in ChatGPT.",
+			installable: true,
+		},
+		{ name: "Records", description: longSentence, installable: false },
+	].map(({ name, description, installable }) => ({
+		id: name,
+		slug: name.toLowerCase().replaceAll(" ", "-"),
+		name,
+		description,
+		installability: { installable },
+	}));
+	catalog.list.mockImplementation(async ({ installable }) => ({
+		apps: installable
+			? listings.filter((app) => app.installability.installable)
+			: listings,
+		total: listings.length,
+		pagination: { hasMore: false },
+	}));
+	catalog.getCategories.mockResolvedValue([]);
+	apps.list.mockResolvedValue({ data: [], pagination: { hasMore: false } });
+
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppStorePage search={{ offset: 0 }} updateSearch={vi.fn()} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => {
+			const descriptions = (slug: string) =>
+				[...host.querySelectorAll(`a[href="/explore/apps/${slug}"] p`)].map(
+					(node) => node.textContent,
+				);
+			expect(descriptions("workspace-search")).toEqual([
+				"Connects to your workspace. Search issues and pages.",
+				"Connects to your workspace. Search issues and pages.",
+			]);
+			expect(descriptions("traffic-reports")).toEqual([
+				"Access traffic reports.",
+			]);
+			expect(descriptions("sign-in-tools")).toEqual([
+				"Provides sign-in tools.",
+				"Provides sign-in tools.",
+			]);
+			expect(descriptions("records")).toEqual([
+				expect.stringMatching(/^Review records .{1,104}…$/),
+			]);
+		});
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
 it("keeps declared account requirements visible before any tools are listed", () => {
 	expect(catalogSetupHint(["OAUTH"])).toContain("sign in");
 	expect(catalogSetupHint(["API_KEY"])).toContain("API key");

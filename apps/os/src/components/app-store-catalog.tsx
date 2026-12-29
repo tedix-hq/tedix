@@ -23,6 +23,7 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { catalogDescription } from "@/lib/catalog-description";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
 import { formatCount } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
@@ -48,6 +49,7 @@ export function AppCard({
 	readyIsGiven?: boolean;
 }) {
 	const { installable } = app.installability;
+	const description = catalogDescription(app.description, { brief: true });
 	return (
 		<Link
 			variant="plain"
@@ -83,15 +85,15 @@ export function AppCard({
 					</div>
 				</CardHeader>
 				<CardContent className="space-y-3">
-					{app.description ? (
+					{description ? (
 						<>
 							<Text
 								as="p"
 								role="body"
 								tone="secondary"
-								className="line-clamp-2 [overflow-wrap:anywhere]"
+								className="[overflow-wrap:anywhere]"
 							>
-								{app.description}
+								{description}
 							</Text>
 							<Text
 								as="span"
