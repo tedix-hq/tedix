@@ -171,7 +171,15 @@ export function RichNode({
 								return (
 									<col
 										key={index}
-										style={width >= 40 && width <= 2000 ? { width } : undefined}
+										style={
+											width >= 40 && width <= 2000
+												? ({
+														width,
+														// Its share of the writing column, for paper.
+														"--print-width": `${Math.min(100, width / 7)}%`,
+													} as React.CSSProperties)
+												: undefined
+										}
 									/>
 								);
 							})}

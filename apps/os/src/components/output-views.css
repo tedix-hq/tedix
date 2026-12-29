@@ -564,7 +564,7 @@
 		min-width: 0;
 	}
 	.document-print col {
-		width: auto !important;
+		width: var(--print-width, auto) !important;
 	}
 	.document-print pre {
 		white-space: pre-wrap;
