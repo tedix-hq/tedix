@@ -404,6 +404,28 @@ describe("two people editing one document live", () => {
 		expect([ada.text, grace.text]).toEqual([expected, expected]);
 	});
 
+	it("keeps the room's words when a file saved outside it only happens to end alike", async () => {
+		const { ada, grace } = await openPair();
+		ada.type(1, " tomorrow");
+		await ada.share();
+		const file = [
+			p("Intro"),
+			p("The quick brown fox sleeps until tomorrow"),
+			p("Closing"),
+		];
+		await grace.sync.takeSaved({
+			revision: 4,
+			revisionId: "rev-4",
+			nodes: file,
+		});
+		const expected = [
+			"Intro",
+			"The quick brown fox tomorrow sleeps until tomorrow",
+			"Closing",
+		];
+		expect([ada.text, grace.text]).toEqual([expected, expected]);
+	});
+
 	it("adds nothing when a tab offers a save of the room's own copy whose report was lost", async () => {
 		const { env, ada } = await openPair();
 		ada.type(1, " one two");

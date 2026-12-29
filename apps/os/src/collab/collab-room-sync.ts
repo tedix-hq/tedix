@@ -251,7 +251,14 @@ export async function liveFrame(
 		return;
 	}
 	if (!following) {
-		liveRevoked(ws, frame, "Open the file again to edit it.");
+		// A tab that is only just back, and has not joined again yet: it does when
+		// told this failed. A save it reports is known here without it.
+		if ("id" in frame)
+			send(ws, {
+				t: "error",
+				id: frame.id,
+				message: "Open the file again to edit it.",
+			});
 		return;
 	}
 	// Every change needs edit access. A permission confirmed moments ago is

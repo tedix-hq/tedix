@@ -214,6 +214,12 @@ export class LiveDocSync {
 		else {
 			const doc = this.#parseDoc(view.nodes as OsRichTextNode[]);
 			const steps = stepsBetween(this.#room.doc, doc);
+			if (view.epoch !== this.#room.epoch) {
+				// Another copy counts its steps from the start: what was saved of the
+				// one before says nothing about it, and would hold every save back.
+				this.#stamps = [];
+				this.savedVersion = this.revision = 0;
+			}
 			this.#room = { epoch: view.epoch, version: view.version, doc };
 			this.#held.push({
 				steps,

@@ -1,4 +1,5 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { added } from "@tedix/document-model/steps";
 import { Step } from "@tiptap/pm/transform";
 import type { LiveSteps } from "../collab/live-document";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
@@ -42,6 +43,7 @@ export function createDocSessionPresence({
 	controls,
 	scheduleOutline,
 	olderCopy,
+	catchUp,
 	mark,
 	saveRemoteChanges,
 	keepDraft,
@@ -56,6 +58,8 @@ export function createDocSessionPresence({
 	controls: () => void;
 	scheduleOutline: () => void;
 	olderCopy: (revision: number) => Promise<DocumentContent | undefined>;
+	/** Read the newest saved file and go on from it; the screen stays. */
+	catchUp: () => Promise<DocumentContent>;
 	/** Show again whether the file is saved. */
 	mark: () => void;
 	saveRemoteChanges: () => void;
@@ -146,9 +150,9 @@ export function createDocSessionPresence({
 			const same = await room.join(offer());
 			if (!room.active) return;
 			if (!same) {
+				const { doc } = room.draft;
 				leave();
-				const { revision } = start;
-				return joinLive(() => fromFile(revision));
+				return joinLive(() => afresh(doc, start!.revision));
 			}
 			joining = kept = undefined;
 			failures = 0;
@@ -172,10 +176,7 @@ export function createDocSessionPresence({
 				kept = { start: left, loaded: session.loaded, since };
 			// The connection may have come up while this try was failing.
 			if (failures++ < LIVE_RETRIES)
-				retryTimer = setTimeout(
-					() => void (!live && startLive(opened(null))),
-					LIVE_RETRY_MS * failures,
-				);
+				retryTimer = setTimeout(startAgain, LIVE_RETRY_MS * failures);
 		}
 	}
 	/**
@@ -189,6 +190,19 @@ export function createDocSessionPresence({
 				? await olderCopy(revision)
 				: undefined;
 		return { doc: check(older ?? saved.content) };
+	};
+	/**
+	 * The room started a new copy, which lacks text this tab got from the one
+	 * before. The others bring theirs too, so only what no saved file has
+	 * counts as this tab's own.
+	 */
+	const afresh = async (
+		before: DocNode,
+		revision?: number,
+	): Promise<LiveStart> => {
+		const saved = check(await catchUp());
+		if (added(before, saved) !== null) return { doc: before };
+		return added(saved, before) !== null ? { doc: saved } : fromFile(revision);
 	};
 	const waiting = () => (kept?.loaded === session.loaded ? kept : undefined);
 	/** Pick up a kept draft, or whatever is on screen, on top of the saved copy. */
@@ -205,6 +219,16 @@ export function createDocSessionPresence({
 			};
 		return fromFile(retained?.revision);
 	};
+
+	/**
+	 * Try the room again. In turn with saving and with taking in a newer file:
+	 * what that puts on screen during a join would count as typed here, and be
+	 * added a second time.
+	 */
+	const startAgain = () =>
+		queueReconnect(async () => {
+			if (!live) await startLive(opened(null));
+		});
 
 	function onShared() {
 		failures = 0;
@@ -245,9 +269,9 @@ export function createDocSessionPresence({
 		}
 		if (live !== room) return;
 		if (!same) {
-			const { revision } = room;
+			const { doc } = room.draft;
 			leave();
-			return startLive(() => fromFile(revision));
+			return startLive(() => afresh(doc, room.revision));
 		}
 		downSince = 0;
 		keepDraft();
@@ -266,8 +290,7 @@ export function createDocSessionPresence({
 				if (live) downSince ||= Date.now();
 			} else if (live) {
 				if (downSince) queueReconnect(reconnect);
-			} else if (session.loaded && session.available)
-				void startLive(opened(null));
+			} else if (session.loaded && session.available) startAgain();
 			return;
 		}
 		const room = live ?? joining;
@@ -335,10 +358,7 @@ export function createDocSessionPresence({
 		/** The file was saved without the room, which takes it in when back. */
 		savedAlone() {
 			leave();
-			retryTimer = setTimeout(
-				() => void (!live && startLive(opened(null))),
-				LIVE_RETRY_MAX_MS,
-			);
+			retryTimer = setTimeout(startAgain, LIVE_RETRY_MAX_MS);
 		},
 		/** Wait for a join in progress to finish. */
 		joined: () => starting ?? Promise.resolve(),

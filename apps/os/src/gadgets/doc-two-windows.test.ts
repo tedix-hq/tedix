@@ -897,6 +897,23 @@ describe("a window without its room", () => {
 		30_000,
 	);
 
+	it("saves a short change made after the room starts a new copy", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		await a.typeLine("a long line, saved in many steps", 20);
+		await until(() => a.status !== "Saving…" && file.stored().length === 3);
+		file.restart();
+		await wait(100);
+		await a.type("!", 5);
+		const typed = ["Heading", "Intro", "a long line, saved in many steps!"];
+		const now = () => [a.lines, b.lines, file.stored(), a.status, b.status];
+		const settled = [typed, typed, typed, "Saved", "Saved"];
+		await until(() => JSON.stringify(now()) === JSON.stringify(settled));
+		await wait(300);
+		expect(now()).toEqual(settled);
+	}, 30_000);
+
 	it.each([1, 2, 3, 4])(
 		"keeps the words of both people when their room starts a new copy (%i)",
 		async (round) => {
@@ -1106,7 +1123,7 @@ describe("suggested changes in two windows", () => {
 		expect(c.editor.isEditable).toBe(true);
 		c.editor.commands.setTextSelection({ from: 14, to: 19 });
 		await c.type("second", 5);
-		await until(() => said(a).length === 1);
+		await until(() => said(a).join() === "cy|second|first");
 		expect(said(a)).toEqual(["cy|second|first"]);
 		expect(file.stored()).toEqual(["Heading", "The first plan"]);
 		// Both write on, also in the same line.

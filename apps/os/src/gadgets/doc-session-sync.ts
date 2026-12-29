@@ -228,6 +228,16 @@ export function createDocSessionSync({
 		showAppearance();
 		if (session.dirty) schedule();
 	}
+	async function catchUp(): Promise<DocumentContent> {
+		const latest = parseSavedDocument(
+			await outputSync.latest(read),
+			workspaceId,
+			session.loaded,
+		);
+		if (latest.revision.revision > session.loaded!.revision.revision)
+			followRoom(latest);
+		return session.loaded!.revision.content;
+	}
 	/**
 	 * Bring a newer saved copy into the editor while there is no room. What
 	 * both wrote stays, also at the same place, as in live editing.
@@ -694,6 +704,7 @@ export function createDocSessionSync({
 		retain,
 		saveRemoteChanges,
 		olderCopy,
+		catchUp,
 		queue,
 		save,
 		beforeUnload,

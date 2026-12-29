@@ -104,6 +104,7 @@ export function createDocSession({
 		controls,
 		scheduleOutline,
 		olderCopy: (revision) => sync.olderCopy(revision),
+		catchUp: () => sync.catchUp(),
 		mark: () => sync.mark(),
 		saveRemoteChanges: () => sync.saveRemoteChanges(),
 		keepDraft: () => sync.retain(),

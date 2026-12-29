@@ -592,10 +592,19 @@ function pairChildren(before: DocNode, after: DocNode): number[] {
  * How much `file` adds to a copy in one place, or null when some of the
  * copy's own text is not in it.
  */
-export function added(copy: DocNode, file: DocNode): number | null {
+export const added = (copy: DocNode, file: DocNode): number | null =>
+	addition(copy, file)?.size ?? null;
+
+/** The same, with where in the copy it is. */
+export function addition(
+	copy: DocNode,
+	file: DocNode,
+): { at: number; size: number } | null {
 	const start = copy.content.findDiffStart(file.content);
 	const end = copy.content.findDiffEnd(file.content);
-	if (start === null || !end) return 0;
+	if (start === null || !end) return { at: 0, size: 0 };
 	const overlap = Math.max(0, start - Math.min(end.a, end.b));
-	return end.a + overlap > start ? null : end.b + overlap - start;
+	return end.a + overlap > start
+		? null
+		: { at: start, size: end.b + overlap - start };
 }

@@ -448,6 +448,10 @@ export class LiveDocuments {
 	 * The copy a file saved outside the room was made from. That is the last
 	 * saved one, unless the file holds all the words the room was given since:
 	 * a tab that lost the room saves on its own, and they must not count twice.
+	 *
+	 * What such a tab adds goes behind the words it was given. A file with more
+	 * in front of some of them, or in between, only happens to end alike: "Sept"
+	 * became "September" here and "Sept or December" there.
 	 */
 	#madeFrom(
 		kit: Tools,
@@ -459,12 +463,29 @@ export class LiveDocuments {
 		let least =
 			(kit.steps.added(node, file) ?? Number.POSITIVE_INFINITY) - SHARED_CHARS;
 		let found = { version, before: doc.file ?? node, exact: node.eq(file) };
+		let words: { from: number; to: number }[] = [];
 		for (const row of doc.rows) {
 			if (row.version < version) continue;
+			for (const { s } of row.steps) {
+				const step = kit.Step.fromJSON(kit.schema, s);
+				const map = step.getMap();
+				words = words.map(({ from, to }) => ({
+					from: map.map(from, 1),
+					to: map.map(to, -1),
+				}));
+				map.forEach((_from, _to, from, to) => void words.push({ from, to }));
+			}
 			node = this.#apply(kit, node, row.steps);
 			version = row.version + row.steps.length;
-			const size = kit.steps.added(node, file);
-			if (size === null || (size > 0 && (found.exact || size > least)))
+			const more = kit.steps.addition(node, file);
+			if (!more) continue;
+			const { at, size } = more;
+			if (size > 0 && (found.exact || size > least)) continue;
+			if (
+				size > 0 &&
+				node.resolve(at).parent.inlineContent &&
+				words.some(({ from, to }) => from <= at && at < to)
+			)
 				continue;
 			found = { version, before: node, exact: size === 0 };
 			least = size;
