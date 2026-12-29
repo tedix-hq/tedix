@@ -73,6 +73,7 @@ interface Host extends WorkspaceSandboxCallHost, WorkspaceStagedReadyHost {
 		scope: WorkspaceScope,
 		actorKind: ActorKind,
 		turn?: { conversationId: string; turnId: string },
+		policy?: Pick<TurnPolicy, "shared">,
 	): TenantDataPort;
 }
 
@@ -104,7 +105,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 		const now = new Date();
 		const expiresAt = new Date(now.getTime() + STAGED_TTL_MS).toISOString();
 		if (call.binding === "work")
-			return stageWork(scope, turn, call, approvalId, now, expiresAt);
+			return stageWork(scope, turn, policy, call, approvalId, now, expiresAt);
 		if (isWorkspaceFileAction(call.binding, call.method)) {
 			// A named tedi executes the call. File access belongs to the sender,
 			// just as it does when the approved action is applied.
@@ -435,6 +436,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 	async function stageWork(
 		scope: WorkspaceScope,
 		turn: BindingTurn,
+		policy: TurnPolicy,
 		call: { method: string; args: unknown[]; stepId: string },
 		approvalId: string,
 		now: Date,
@@ -442,12 +444,14 @@ export function createWorkspaceStagedCalls(host: Host) {
 	): Promise<{ ok: true; value: unknown }> {
 		const method = call.method as StagedWorkState["method"];
 		const input = { ...(call.args[0] as Record<string, unknown>) };
+		// The same access the accepted call runs with.
+		const port = host.tenantDataPort(scope, turn.actor.kind, turn, policy);
 		let targetId: string;
 		let targetTitle: string;
 		let dependsOn: string | null = null;
 		if (method === "create") {
 			const item = input as unknown as CreateWorkInput;
-			await host.tenantDataPort(scope, turn.actor.kind).checkNewWork(item);
+			await port.checkNewWork(item);
 			targetId = `${STAGED_WORK_PREFIX}${crypto.randomUUID()}`;
 			targetTitle = item.title;
 		} else {
@@ -467,12 +471,8 @@ export function createWorkspaceStagedCalls(host: Host) {
 			targetTitle =
 				created && !created.result_id
 					? created.title
-					: ((
-							await host
-								.tenantDataPort(scope, turn.actor.kind)
-								.getWork(targetId)
-								.catch(() => null)
-						)?.title ?? targetId);
+					: ((await port.getWork(targetId).catch(() => null))?.title ??
+						targetId);
 		}
 		const args = [input];
 		const title = stagedTitle({

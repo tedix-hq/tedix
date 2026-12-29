@@ -521,29 +521,39 @@ test("a reminder at a named time runs at that time, and a passed one-time is ref
 	).toContain("That time has passed");
 });
 
-test("a person's own task needs no project in their own chat", async () => {
-	const own = await newWorkspaceScope();
-	await privateTo(own, "u1");
-	const ws = workspace(own);
-	await seedWorkspaceApprovalPreference(ws, "auto");
-	const { conversationId } = await runCode(
-		ws,
-		own,
-		"Add a task for me: oil the hinges.",
-		`export default async env => env.work.create({title:"Oil the hinges",forMe:true,dueDate:"2027-01-05"})`,
-	);
-	expect(
-		JSON.stringify(await ws.readEvents(own, { conversationId })),
-	).not.toContain("not linked to a project");
-	const row = await fixtureSql(
-		"SELECT id, project_id, executor_type FROM work_items WHERE title = 'Oil the hinges'",
-	).first();
-	expect(row).toMatchObject({
-		project_id: expect.any(String),
-		executor_type: "human",
-	});
-	await fixtureSql("DELETE FROM work_items WHERE id = ?", row?.id).run();
-});
+test.each(["auto", "ask_every_time"] as const)(
+	"a person's own task needs no project in their own chat (%s)",
+	async (mode) => {
+		const own = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		const ws = workspace(own);
+		await seedWorkspaceApprovalPreference(ws, mode);
+		const { conversationId } = await runCode(
+			ws,
+			own,
+			"Add a task for me: oil the hinges.",
+			`export default async env => env.work.create({title:"Oil the hinges",forMe:true,dueDate:"2027-01-05"})`,
+		);
+		const events = await ws.readEvents(own, { conversationId });
+		expect(JSON.stringify(events)).not.toContain("not linked to a project");
+		if (mode === "ask_every_time") {
+			const [card] = ofType(events, "approval.requested");
+			await ws.decideApproval(own, {
+				approvalId: card!.approvalId,
+				decision: "approve",
+				by: "u1",
+			});
+		}
+		const row = await fixtureSql(
+			"SELECT id, project_id, executor_type FROM work_items WHERE title = 'Oil the hinges'",
+		).first();
+		expect(row).toMatchObject({
+			project_id: expect.any(String),
+			executor_type: "human",
+		});
+		await fixtureSql("DELETE FROM work_items WHERE id = ?", row?.id).run();
+	},
+);
 
 test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
 	await privateTo(scope, "u1");
