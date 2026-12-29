@@ -2,6 +2,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationLogo,
 } from "@tedix/api-contract/schemas/os-output-presentation";
+import { slideNameFollowsTitle } from "@tedix/api-contract/utils/presentation-label";
 import type { SlidesContext } from "./slides-context";
 import type { InspectorFields } from "./slides-inspector-fields";
 
@@ -35,14 +36,17 @@ export function buildDeckFields(
 	field(
 		basics,
 		"Slide name",
-		() => slide((row) => row.name),
-		(value) =>
+		() => slide((row) => (slideNameFollowsTitle(row) ? "" : row.name)),
+		(value) => {
+			const name = value.trim().slice(0, 200);
 			edit((row) => ({
 				...row,
-				name: value.trim().slice(0, 200) || "Untitled slide",
-			})),
+				name: name || "Untitled slide",
+				nameMode: name ? "custom" : "title",
+			}));
+		},
 		{ wide: true },
-	);
+	).setAttribute("placeholder", "Use slide title");
 	colorField(
 		basics,
 		"Background",

@@ -5,6 +5,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { isTypingEvent } from "@/lib/keyboard";
 import { ReadOnlySlide } from "@/components/output-slide-element";
+import { slideNavigationLabel } from "@tedix/api-contract/utils/presentation-label";
 import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
 import { SLIDE_NAV_ATTRIBUTE, SlideDeckBar } from "@/components/slide-deck-bar";
 import { useSlideEntrance, useSlideSwipe } from "@/components/slide-motion";
@@ -115,35 +116,38 @@ export function DeckReadView({
 	return (
 		<div className="deck-read">
 			<ol className="deck-read-rail m-0 list-none p-0" aria-label="Slides">
-				{deck.slides.map((candidate, candidateIndex) => (
-					<li key={candidate.id}>
-						<Button
-							aria-current={candidate.id === slide.id || undefined}
-							aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
-							className="deck-read-thumb w-full flex-col items-stretch gap-1 p-1 text-left"
-							data-staged-change={
-								changedSlides?.has(candidate.id) ? "" : undefined
-							}
-							multiline
-							onClick={() => setActiveSlideId(candidate.id)}
-							size="sm"
-							variant={candidate.id === slide.id ? "secondary" : "outline"}
-						>
-							<ReadOnlySlide
-								slide={candidate}
-								className="deck-read-thumb-canvas"
-								theme={deck.theme}
-								logo={slideDeckLogo(deck, candidateIndex)}
-							/>
-							<span className="deck-read-thumb-name">
-								<span className="deck-read-thumb-number">
-									{String(candidateIndex + 1).padStart(2, "0")}
+				{deck.slides.map((candidate, candidateIndex) => {
+					const label = slideNavigationLabel(candidate);
+					return (
+						<li key={candidate.id}>
+							<Button
+								aria-current={candidate.id === slide.id || undefined}
+								aria-label={`Slide ${candidateIndex + 1}: ${label}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
+								className="deck-read-thumb w-full flex-col items-stretch gap-1 p-1 text-left"
+								data-staged-change={
+									changedSlides?.has(candidate.id) ? "" : undefined
+								}
+								multiline
+								onClick={() => setActiveSlideId(candidate.id)}
+								size="sm"
+								variant={candidate.id === slide.id ? "secondary" : "outline"}
+							>
+								<ReadOnlySlide
+									slide={candidate}
+									className="deck-read-thumb-canvas"
+									theme={deck.theme}
+									logo={slideDeckLogo(deck, candidateIndex)}
+								/>
+								<span className="deck-read-thumb-name">
+									<span className="deck-read-thumb-number">
+										{String(candidateIndex + 1).padStart(2, "0")}
+									</span>
+									{label}
 								</span>
-								{candidate.name}
-							</span>
-						</Button>
-					</li>
-				))}
+							</Button>
+						</li>
+					);
+				})}
 			</ol>
 			<div className="deck-read-desk">
 				{/* The stage hugs the slide: its width is bounded by the column and

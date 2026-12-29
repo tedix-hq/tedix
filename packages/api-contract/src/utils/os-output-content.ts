@@ -127,6 +127,7 @@ function canvasSlideFromProjection(
 	return {
 		id,
 		name: title || `Slide ${index + 1}`,
+		nameMode: "title",
 		layout: "title-content",
 		background: "#ffffff",
 		elements,

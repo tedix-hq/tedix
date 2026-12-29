@@ -4,6 +4,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationElementType,
 } from "@tedix/api-contract/schemas/os-output-presentation";
+import { slideNameFollowsTitle } from "@tedix/api-contract/utils/presentation-label";
 import { slideElementGeometry } from "@tedix/api-contract/utils/presentation-style";
 import {
 	OS_SLIDE_MAX_X,
@@ -129,6 +130,7 @@ export function newCanvasSlide(
 	return {
 		id: `slide-${crypto.randomUUID()}`,
 		name: layout === "title" ? "Title" : "Untitled slide",
+		nameMode: "title",
 		layout,
 		background: "#ffffff",
 		elements,
@@ -148,6 +150,7 @@ export function duplicateCanvasSlide(
 	const copy = structuredClone(slide);
 	copy.id = `slide-${crypto.randomUUID()}`;
 	copy.name = `${slide.name} copy`.slice(0, 200);
+	copy.nameMode = slideNameFollowsTitle(slide) ? "title" : "custom";
 	copy.elements = copy.elements.map((element) => ({
 		...element,
 		id: `${element.type}-${crypto.randomUUID()}`,

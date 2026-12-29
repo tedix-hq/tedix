@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
 import type { SlidesClientBridge } from "./slides-context";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
-import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	OsOutputContentSchema,
+	type PresentationContent,
+} from "@tedix/api-contract/schemas/os-output-content";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -53,7 +56,7 @@ function editInspectorText(text: string) {
 	input.dispatchEvent(new Event("change"));
 }
 
-function fixture(withLateSlide = false) {
+function fixture(withLateSlide = false, slideName = "One") {
 	let denied = false;
 	let draftGate: Promise<void> | undefined;
 	let revision = 3;
@@ -65,7 +68,7 @@ function fixture(withLateSlide = false) {
 		slides: [
 			{
 				id: "slide-1",
-				name: "One",
+				name: slideName,
 				layout: "title-content",
 				background: "#ffffff",
 				notes: "Preserved notes",
@@ -162,7 +165,9 @@ function fixture(withLateSlide = false) {
 					throw Object.assign(new Error("Revision conflict"), {
 						code: "revision_conflict",
 					});
-				const next = applyOutputPatch(content, input.patch, projections);
+				const next = OsOutputContentSchema.parse(
+					applyOutputPatch(content, input.patch, projections),
+				);
 				if (next.kind !== "presentation") throw new Error("Wrong content kind");
 				save(next);
 				return { output, revision: { revision }, catchUp: null };
@@ -248,6 +253,64 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("labels edited and duplicated slides after saving and preserves a custom name", async () => {
+		const api = await mount(fixture(false, "Untitled slide"));
+		button("mode").click();
+		function editTitle(title: string) {
+			document
+				.querySelector(".slides-stage [data-element-id]")!
+				.dispatchEvent(new Event("dblclick"));
+			const input = field("Edit canvas text");
+			input.value = title;
+			input.dispatchEvent(new Event("input"));
+			input.dispatchEvent(new Event("blur"));
+		}
+		const labels = () =>
+			Array.from(document.querySelectorAll(".slides-thumb button"), (button) =>
+				button.getAttribute("aria-label"),
+			);
+		const slideLabels = (index: number, label: string) =>
+			["Slide", "Duplicate slide", "Delete slide"].map(
+				(action) => `${action} ${index}: ${label}`,
+			);
+
+		editTitle("Winter plan");
+		document
+			.querySelector<HTMLButtonElement>('[data-act="duplicate"]')!
+			.click();
+		editTitle("Spring plan");
+		const expectedLabels = [
+			...slideLabels(1, "Winter plan"),
+			...slideLabels(2, "Spring plan"),
+		];
+		expect(labels()).toEqual(expectedLabels);
+		await api.app.save();
+		api.close();
+
+		const reopened = await mount(api);
+		expect(labels()).toEqual(expectedLabels);
+		expect(
+			Array.from(
+				document.querySelectorAll(".slides-thumb-caption"),
+				(node) => node.textContent,
+			),
+		).toEqual(["Winter plan", "Spring plan"]);
+
+		button("mode").click();
+		button("format").click();
+		const name = field("Slide name");
+		name.value = "Untitled slide";
+		name.dispatchEvent(new Event("change"));
+		editTitle("Revised spring plan");
+		await reopened.app.save();
+		reopened.close();
+		await mount(api);
+		expect(labels()).toEqual([
+			...slideLabels(1, "Winter plan"),
+			...slideLabels(2, "Untitled slide"),
+		]);
+	});
+
 	it("selects a late search result and rejects positions from other revisions", async () => {
 		const api = await mount(fixture(true));
 		api.navigate(`${output.id}:2:30`);

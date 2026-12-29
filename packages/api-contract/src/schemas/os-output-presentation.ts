@@ -216,6 +216,12 @@ export const OsPresentationElementSchema = z.object({
 export const OsPresentationCanvasSlideSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(200),
+	nameMode: z
+		.enum(["title", "custom"])
+		.optional()
+		.describe(
+			"Whether the navigation label follows the title or uses the given name",
+		),
 	layout: z
 		.enum(["blank", "title", "title-content", "two-column", "four-card"])
 		.default("blank"),

@@ -9,6 +9,7 @@ import {
 	type OsPresentationSlide,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
+import { slideNameFollowsTitle } from "./presentation-label";
 
 type Outline = z.infer<typeof OsPresentationSlideOutlineSchema>;
 
@@ -39,6 +40,7 @@ function canvasSlide(outline: Outline): OsPresentationCanvasSlide {
 	return {
 		id: `slide-${crypto.randomUUID()}`,
 		name: outline.title.slice(0, 200),
+		nameMode: "title",
 		layout: outline.bullets.length ? "title-content" : "title",
 		background: "#ffffff",
 		elements,
@@ -68,17 +70,20 @@ function replaceOutline(
 		);
 		offset += Math.max(0, length);
 	}
-	const defaults = canvasSlide(outline).elements;
+	const defaults = canvasSlide(outline);
 	const elements = slide.elements.map((element) =>
 		replacements.has(element.id)
 			? { ...element, text: replacements.get(element.id) }
 			: element,
 	);
-	if (!title) elements.push(defaults[0]!);
-	if (!bullets.length && outline.bullets.length) elements.push(defaults[1]!);
+	if (!title) elements.push(defaults.elements[0]!);
+	if (!bullets.length && outline.bullets.length)
+		elements.push(defaults.elements[1]!);
 	return {
 		...slide,
-		name: outline.title.slice(0, 200),
+		...(slideNameFollowsTitle(slide)
+			? { name: defaults.name, nameMode: "title" }
+			: {}),
 		elements,
 		...outline.canvas,
 		...(outline.notes ? { notes: outline.notes } : { notes: undefined }),

@@ -3,6 +3,7 @@ import type {
 	OsPresentationDeck,
 	OsPresentationLogo,
 } from "@tedix/api-contract/schemas/os-output-presentation";
+import { slideNavigationLabel } from "@tedix/api-contract/utils/presentation-label";
 import { editorIcon } from "./editor-icons";
 import { type SlidesContext } from "./slides-context";
 
@@ -244,26 +245,21 @@ export function createSlidesRail(ctx: SlidesContext) {
 				entry.theme = state.deck?.theme;
 				entry.logo = logoOf(slide);
 			}
-			// Under the thumbnail: the slide's title, or its name without one.
-			const caption =
-				slide.elements
-					.find((element) => element.type === "title" && element.text?.trim())
-					?.text?.trim()
-					.split("\n")[0] ?? slide.name;
+			const caption = slideNavigationLabel(slide);
 			if (entry.caption.textContent !== caption)
 				entry.caption.textContent = caption;
-			const label = `Slide ${index + 1}: ${slide.name}`;
+			const label = `Slide ${index + 1}: ${caption}`;
 			if (entry.label !== label) {
 				entry.label = label;
 				entry.number.textContent = String(index + 1);
 				entry.select.setAttribute("aria-label", label);
-				entry.select.title = slide.name;
+				entry.select.title = caption;
 				for (const action of entry.item.querySelectorAll<HTMLButtonElement>(
 					"[data-act]",
 				))
 					action.setAttribute(
 						"aria-label",
-						`${action.title} ${index + 1}: ${slide.name}`,
+						`${action.title} ${index + 1}: ${caption}`,
 					);
 			}
 			const chosen = current === slide.id;
@@ -308,7 +304,7 @@ export function createSlidesRail(ctx: SlidesContext) {
 	/** All the words a slide shows or holds, for searching the slide list. */
 	function slideWords(slide: OsPresentationCanvasSlide) {
 		return [
-			slide.name,
+			slideNavigationLabel(slide),
 			slide.notes ?? "",
 			...slide.elements.flatMap((element) => [
 				element.text ?? "",
