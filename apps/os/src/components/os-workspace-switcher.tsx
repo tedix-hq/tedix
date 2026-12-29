@@ -6,6 +6,7 @@ import type {
 	DirectoryWorkspaceRecord,
 } from "@tedix/api-contract/contracts/directory";
 import {
+	buildSurfaceSwitchUrl,
 	findWorkspaceSurface,
 	useSurfaceSwitch,
 } from "@/lib/workspace-switcher";
@@ -68,9 +69,8 @@ export function OsWorkspaceSwitcher({ children }: { children?: ReactNode }) {
 
 /**
  * One compact row per organization, the current one first with a check.
- * Choosing a row opens that organization's OS. The footer links to this
- * organization's settings and to creating another organization; each shows
- * only when its link is given.
+ * Rows open the organization's OS or explain why it isn't available. Owners
+ * who can enable OS get a link to the account launcher.
  */
 export function OrganizationSwitcherMenu({
 	children,
@@ -140,7 +140,7 @@ export function OrganizationSwitcherMenu({
 								isSwitching={
 									switchingTo === `${workspace.org.organizationId}:os`
 								}
-								disabled={Boolean(switchingTo)}
+								isSwitchPending={Boolean(switchingTo)}
 								key={workspace.org.organizationId}
 								onSwitch={onSwitch}
 								workspace={workspace}
@@ -210,14 +210,14 @@ function SwitcherTrigger({ children }: { children?: ReactNode }) {
 }
 
 function OrganizationRow({
-	disabled,
 	isCurrent,
+	isSwitchPending,
 	isSwitching,
 	onSwitch,
 	workspace,
 }: {
-	disabled: boolean;
 	isCurrent: boolean;
+	isSwitchPending: boolean;
 	isSwitching: boolean;
 	onSwitch: (
 		workspace: DirectoryWorkspaceRecord,
@@ -226,21 +226,26 @@ function OrganizationRow({
 	workspace: DirectoryWorkspaceRecord;
 }) {
 	const { org } = workspace;
-	const settingUp = !org.provisionComplete;
-	const os = findWorkspaceSurface(workspace, "os");
-	return (
-		<DropdownMenuItem
-			aria-current={isCurrent ? "true" : undefined}
-			data-org-row={org.slug}
-			closeOnClick={false}
-			aria-busy={isSwitching || undefined}
-			disabled={disabled || (!isCurrent && (settingUp || !os?.provisioned))}
-			label={org.name}
-			onClick={() => {
-				if (!isCurrent) onSwitch(workspace, "os");
-			}}
-			selected={isCurrent}
-		>
+	const unavailable =
+		!isCurrent && !buildSurfaceSwitchUrl({ workspace, surface: "os" });
+	const osNotSetUp = !findWorkspaceSurface(workspace, "os")?.provisioned;
+	const canSetUp =
+		unavailable && org.provisionComplete && osNotSetUp && org.canEnableOs;
+	let status: string | undefined;
+	if (unavailable) {
+		if (!org.provisionComplete) {
+			status = "Organization still setting up. Try again later.";
+		} else if (canSetUp) {
+			status = "Tedix OS isn’t set up. Set up in Organizations.";
+		} else if (osNotSetUp) {
+			status = "Tedix OS isn’t set up. Ask an organization owner.";
+		} else {
+			status = "Tedix OS can’t open here. Refresh and try again.";
+		}
+	}
+
+	const content = (
+		<>
 			<EntityAvatar
 				id={org.organizationId}
 				image={org.logoUrl}
@@ -248,17 +253,46 @@ function OrganizationRow({
 				kind="workspace"
 				className="size-5 rounded"
 			/>
-			<span className="min-w-0 flex-1 truncate" title={org.name}>
-				{org.name}
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate" title={org.name}>
+					{org.name}
+				</span>
+				{status ? (
+					<span className="text-kumo-subtle type-tedix-caption">{status}</span>
+				) : null}
 			</span>
 			{isSwitching ? (
 				<Loader size="sm" aria-label="Switching organization" />
 			) : null}
-			{settingUp ? (
-				<span className="shrink-0 text-kumo-subtle type-tedix-caption">
-					Setting up
-				</span>
-			) : null}
+		</>
+	);
+
+	if (canSetUp && !isSwitchPending) {
+		return (
+			<DropdownMenuLinkItem
+				data-org-row={org.slug}
+				label={org.name}
+				render={<a href="/account/organizations" />}
+			>
+				{content}
+			</DropdownMenuLinkItem>
+		);
+	}
+
+	return (
+		<DropdownMenuItem
+			aria-current={isCurrent ? "true" : undefined}
+			data-org-row={org.slug}
+			closeOnClick={false}
+			aria-busy={isSwitching || undefined}
+			disabled={isSwitchPending || unavailable}
+			label={org.name}
+			onClick={() => {
+				if (!isCurrent) onSwitch(workspace, "os");
+			}}
+			selected={isCurrent}
+		>
+			{content}
 		</DropdownMenuItem>
 	);
 }
