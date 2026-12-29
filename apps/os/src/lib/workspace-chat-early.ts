@@ -20,11 +20,24 @@ function closeEarlyChat() {
 	early = null;
 }
 
-/** Connect a workspace's chat at the click, while the page is still loading. */
+/**
+ * Connect a workspace's chat when its link is pointed at, or at the click. The
+ * click keeps the connection that pointing started, unless it is failing.
+ */
 export function openWorkspaceChatEarly(
 	workspaceId: string,
 	conversationId: string | null,
 ): void {
+	const phase = early?.client.getSnapshot().connection.phase;
+	if (
+		early?.options.workspaceId === workspaceId &&
+		early.options.conversationId === conversationId &&
+		(phase === "connecting" || phase === "open")
+	) {
+		clearTimeout(early.timer);
+		early.timer = setTimeout(closeEarlyChat, UNUSED_CHAT_MS);
+		return;
+	}
 	closeEarlyChat();
 	const options: WorkspaceChatClientOptions = { workspaceId, conversationId };
 	early = {

@@ -264,7 +264,11 @@ describe("a chat opened before its page", () => {
 		);
 		vi.stubGlobal("window", { location: { origin: "http://localhost" } });
 		try {
+			// Pointing at the link and then pressing it share one connection.
 			openWorkspaceChatEarly("ws-1", null);
+			vi.advanceTimersByTime(9_000);
+			openWorkspaceChatEarly("ws-1", null);
+			vi.advanceTimersByTime(9_000);
 			const other = takeWorkspaceChatClient({
 				workspaceId: "ws-2",
 				conversationId: null,

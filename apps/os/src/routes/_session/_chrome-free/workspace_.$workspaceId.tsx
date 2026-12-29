@@ -59,13 +59,18 @@ export const Route = createFileRoute(
 		}
 		const { workspaceId } = params;
 		if (!isUuidRouteParam(workspaceId)) return;
-		// Warm only the reader code on link intent. Opening the socket waits for navigation.
-		if (cause === "preload" && search.conversation) {
-			void import("@/lib/workspace-chat-early").catch(() => undefined);
+		// The chat connects when the link is pointed at, or else at the click. The
+		// server checks access before it sends anything, and an unused one closes.
+		if (cause !== "stay") {
+			void import("@/lib/workspace-chat-early")
+				.then((chat) =>
+					chat.openWorkspaceChatEarly(workspaceId, search.conversation ?? null),
+				)
+				.catch(() => undefined);
 		}
 		if (cause !== "enter") return;
-		// The page waits for the access check and the chat. Both start at the
-		// click, not after the page's code has loaded and drawn.
+		// The page also waits for the access check. It starts at the click, not
+		// after the page's code has loaded and drawn.
 		void context.queryClient.prefetchQuery(
 			osQuery.osCollaborators.access.queryOptions({
 				input: { workspaceId },
@@ -73,11 +78,6 @@ export const Route = createFileRoute(
 				retry: false,
 			}),
 		);
-		void import("@/lib/workspace-chat-early")
-			.then((chat) =>
-				chat.openWorkspaceChatEarly(workspaceId, search.conversation ?? null),
-			)
-			.catch(() => undefined);
 	},
 	loader: ({ context, deps, params }) => {
 		const workspaceId = requireUuidRouteParam(params.workspaceId);
