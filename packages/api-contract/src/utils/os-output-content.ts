@@ -8,12 +8,12 @@ import type {
 	OsSheetCell,
 	OsWorkbook,
 	OsWorkbookCell,
-	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	blocksFromRichText,
 	richTextFromBlocks,
 } from "@tedix/api-contract/utils/os-document";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import type {
 	DocumentContent,
 	SheetContent,
@@ -71,25 +71,6 @@ export function workbookFromProjection(
 				frozenColumns: 0,
 			},
 		],
-	};
-}
-
-export function activeWorkbookSheet(workbook: OsWorkbook): OsWorkbookSheet {
-	return (
-		workbook.sheets.find((sheet) => sheet.id === workbook.activeSheetId) ??
-		workbook.sheets[0]!
-	);
-}
-
-export function projectWorkbook(workbook: OsWorkbook): SheetContent {
-	const active = activeWorkbookSheet(workbook);
-	return {
-		kind: "sheet",
-		columns: active.columns.map((column) => column.label),
-		rows: active.rows.map((row) =>
-			active.columns.map((_, index) => row[index]?.value ?? null),
-		),
-		workbook,
 	};
 }
 

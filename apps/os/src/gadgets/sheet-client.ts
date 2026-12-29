@@ -136,6 +136,12 @@ const css = [
 	`@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`,
 ].join("");
 
+/** Safari has no idle callback; there a short pause does. */
+const whenIdle = (run: () => void) =>
+	typeof requestIdleCallback === "function"
+		? requestIdleCallback(run, { timeout: 500 })
+		: setTimeout(run, 100);
+
 export async function mountSheetClient(
 	root: HTMLElement,
 	bridge: SheetClientBridge,
@@ -374,10 +380,11 @@ export async function mountSheetClient(
 	let printQueued = false;
 	function syncPrint() {
 		// Browser print runs in the host document, outside the virtualized grid.
-		// Send one snapshot per edit, never on scroll.
+		// Send one snapshot per edit, never on scroll, and only once the sheet is
+		// on screen: copying a large one across would hold up the first look.
 		if (printQueued) return;
 		printQueued = true;
-		queueMicrotask(() => {
+		whenIdle(() => {
 			printQueued = false;
 			if (state.destroyed) return;
 			comments.update();

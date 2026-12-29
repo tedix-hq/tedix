@@ -1,4 +1,8 @@
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
+import {
+	evaluateLiteralWorkbook,
+	projectWorkbook,
+} from "@tedix/api-contract/utils/workbook-literals";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content, Saved } from "./sheet-state";
@@ -212,8 +216,12 @@ export function createSheetSave(s: SheetSync): SheetSave {
 					retained.revision < 1)
 			)
 				throw new Error("The retained sheet draft is invalid");
+			const { workbook } = result.revision.content;
+			// Without formulas the host has nothing to work out, and the trip there
+			// copies the whole sheet several times before it can show.
+			const plain = workbook && evaluateLiteralWorkbook(workbook);
 			const [saved, kept] = await Promise.all([
-				s.evaluate(result.revision.content),
+				plain ? projectWorkbook(plain) : s.evaluate(result.revision.content),
 				retained ? s.evaluate(retained.content) : undefined,
 			]);
 			if (state.destroyed) return;

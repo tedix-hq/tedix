@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
-import { activeWorkbookSheet } from "@tedix/api-contract/utils/os-output-content";
+import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
 import { frozenCellStyle } from "@/lib/workbook-rows-columns";
 import {

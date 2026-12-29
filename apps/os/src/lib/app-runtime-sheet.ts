@@ -1,9 +1,7 @@
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	canonicalizeOutputContent,
-	projectWorkbook,
-} from "@tedix/api-contract/utils/os-output-content";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { outputPayloadTooLarge } from "./app-runtime-output-size";

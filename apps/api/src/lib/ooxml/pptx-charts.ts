@@ -3,7 +3,7 @@ import type {
 	OsSlideChart,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { chartXml, CHART_NS } from "./xlsx-charts";
-import { projectWorkbook } from "@tedix/api-contract/utils/os-output-content";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { columnName, normalizeSheets } from "./xlsx-sheet-model";
 import { buildXlsx } from "./xlsx";
 import { relationships, xmlPart } from "./zip";

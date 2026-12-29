@@ -9,10 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SHEET_SERVER_SOURCE } from "@tedix/api-contract/assets/sheet-blueprint";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { OsWorkbookChartSchema } from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import {
+	evaluateLiteralWorkbook,
 	projectWorkbook,
-	workbookFromProjection,
-} from "@tedix/api-contract/utils/os-output-content";
+} from "@tedix/api-contract/utils/workbook-literals";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { mountSheetClient } from "../gadgets/sheet-client";
@@ -1094,4 +1095,28 @@ describe("Portable Sheet grid", () => {
 		expect(display("C1")).toBe("9");
 		expect(q(".status").textContent).not.toContain("Restored");
 	});
+});
+
+it("a sheet without formulas gets the formula library's values on its own", () => {
+	const cell = (input: string, numberFormat?: "text" | "date") => ({
+		input,
+		value: null,
+		...(numberFormat ? { format: { numberFormat } } : {}),
+	});
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["A"],
+		rows: [],
+	});
+	const sheet = workbook.sheets[0]!;
+	sheet.rows = [
+		[cell("12.50"), cell(" TRUE "), cell(""), null, cell("1,200")],
+		[cell("=A1", "text"), cell("2026-12-29", "date"), cell("2026-12-29")],
+	];
+	const plain = evaluateLiteralWorkbook(workbook);
+	expect(plain).toEqual(evaluateWorkbook(workbook));
+	expect(plain!.sheets[0]!.rows[0]![0]!.value).toBe(12.5);
+	expect(sheet.rows[0]![0]!.value).toBeNull();
+	sheet.rows[0]![0] = cell("=1+1");
+	expect(evaluateLiteralWorkbook(workbook)).toBeNull();
 });

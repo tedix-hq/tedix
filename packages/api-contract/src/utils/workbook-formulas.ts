@@ -16,17 +16,12 @@ import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
+import {
+	isFormulaCell,
+	literalCellValue,
+} from "@tedix/api-contract/utils/workbook-literals";
 
 type FormulaValue = OsSheetCell | Error;
-
-function literalValue(input: string): OsSheetCell {
-	const trimmed = input.trim();
-	if (!trimmed) return null;
-	if (trimmed.toLowerCase() === "true") return true;
-	if (trimmed.toLowerCase() === "false") return false;
-	const numeric = Number(trimmed);
-	return Number.isFinite(numeric) ? numeric : input;
-}
 
 function formulaLiteralValue(input: string): OsSheetCell {
 	const trimmed = input.trim();
@@ -251,14 +246,9 @@ function evaluateWorkbookPass(
 							? current
 							: { ...current, value: result };
 					}
-					const value =
-						current.input.startsWith("=") &&
-						current.format?.numberFormat !== "text"
-							? evaluateCell(sheet, rowIndex, columnIndex_)
-							: current.format?.numberFormat === "text"
-								? current.input
-								: (workbookDateInputSerial(current.input, current.format) ??
-									literalValue(current.input));
+					const value = isFormulaCell(current)
+						? evaluateCell(sheet, rowIndex, columnIndex_)
+						: literalCellValue(current);
 					return {
 						...current,
 						value: scalarResult(value),

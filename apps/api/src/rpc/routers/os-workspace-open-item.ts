@@ -3,7 +3,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { withSharedReads } from "@tedix/db/core-store/shared-reads";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import type { BaseContext } from "../orpc";
+import { skipOutputValidation, type BaseContext } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { gadgetsGet, gadgetsGetCode, gadgetsList } from "./gadget-reads";
@@ -25,8 +25,10 @@ const readOs = implement(osWorkspacesContract)
  * and share identical database reads. Without access, or without one of the
  * lists, the whole reply fails.
  */
-export const openItem = readOs.workspaces.openItem.handler(
-	({ input, context }) =>
+// Every part is already checked against its own schema by its own read, and a
+// large sheet is slow to check twice.
+export const openItem = skipOutputValidation(
+	readOs.workspaces.openItem.handler(({ input, context }) =>
 		withSharedReads(async () => {
 			const { workspaceId, itemType, itemId, limit } = input;
 			const options = (path: string) => ({ context, path: path.split("/") });
@@ -155,4 +157,5 @@ export const openItem = readOs.workspaces.openItem.handler(
 				code,
 			};
 		}),
+	),
 );

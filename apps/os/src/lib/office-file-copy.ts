@@ -27,10 +27,8 @@ import type {
 	OfficeFileContent,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
-import {
-	deckFromProjection,
-	projectWorkbook,
-} from "@tedix/api-contract/utils/os-output-content";
+import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { columnLabel } from "./workbook-references";
 import {

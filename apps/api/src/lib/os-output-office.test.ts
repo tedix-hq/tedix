@@ -7,10 +7,8 @@ import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/schemas/os-outpu
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
-import {
-	projectWorkbook,
-	workbookFromProjection,
-} from "@tedix/api-contract/utils/os-output-content";
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";

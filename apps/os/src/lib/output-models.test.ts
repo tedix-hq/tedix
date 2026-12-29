@@ -3,10 +3,8 @@ import { MAX_MESSAGE_BYTES } from "@/collab/protocol";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	projectWorkbook,
-	workbookFromProjection,
-} from "@tedix/api-contract/utils/os-output-content";
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import {
 	blocksFromRichText,
 	richTextFromBlocks,
