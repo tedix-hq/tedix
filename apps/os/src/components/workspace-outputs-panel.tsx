@@ -24,7 +24,11 @@ export function WorkspaceOutputsPanel({
 	...list
 }: Omit<
 	WorkspaceOutputsListProps,
-	"canRename" | "railed" | "emptyActions" | "newFolderRequest"
+	| "canRename"
+	| "railed"
+	| "emptyActions"
+	| "uploadInProgress"
+	| "newFolderRequest"
 > & {
 	expanded: boolean;
 	canAuthorWorkspace: boolean;
@@ -34,10 +38,12 @@ export function WorkspaceOutputsPanel({
 	const upload = useWorkspaceFileUploads(
 		canAuthorWorkspace ? (workspaceId ?? null) : null,
 	);
+	const uploadProgress = expanded && upload.progress;
+	const showEmptyActions = count === 0 && !uploadProgress;
 	const [newFolderRequest, setNewFolderRequest] = useState(0);
 	const newMenu = canAuthorWorkspace && workspaceId && (
 		<NewResourceMenu
-			variant={count === 0 ? "default" : "ghost"}
+			variant={showEmptyActions ? "default" : "ghost"}
 			workspaceId={workspaceId}
 			onUpload={upload.pick}
 			onNewFolder={
@@ -63,12 +69,12 @@ export function WorkspaceOutputsPanel({
 					Files
 					{count ? <Badge variant="secondary">{count}</Badge> : null}
 				</h2>
-				{expanded && count !== 0 && newMenu && (
+				{expanded && !showEmptyActions && newMenu && (
 					<div className="ml-auto">{newMenu}</div>
 				)}
 			</header>
 			{canAuthorWorkspace && upload.picker}
-			{expanded && upload.progress}
+			{uploadProgress}
 			<WorkspaceOutputsList
 				key={workspaceId}
 				{...list}
@@ -76,6 +82,7 @@ export function WorkspaceOutputsPanel({
 				railed={!expanded}
 				workspaceId={workspaceId}
 				newFolderRequest={newFolderRequest}
+				uploadInProgress={Boolean(uploadProgress)}
 				emptyActions={
 					expanded && newMenu ? (
 						<div className="flex flex-wrap justify-center gap-2">

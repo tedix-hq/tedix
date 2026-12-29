@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQuery,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -25,6 +29,9 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 import { useWorkspaceFileUploads } from "./workspace-file-upload";
+import { WorkspaceOutputsPanel } from "./workspace-outputs-panel";
+import type { WorkspaceOutputsPanelItem } from "./workspace-outputs-model";
+import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -48,11 +55,7 @@ beforeEach(() => {
 	});
 	vi.stubGlobal(
 		"fetch",
-		vi
-			.fn()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ partNumber: 1, etag: "part-etag" })),
-			),
+		vi.fn(async () => Response.json({ partNumber: 1, etag: "part-etag" })),
 	);
 	container = document.createElement("div");
 	document.body.append(container);
@@ -69,6 +72,100 @@ afterEach(() => {
 });
 
 describe("WorkspaceFileUpload", () => {
+	it("hides the empty prompt while saving and restores Upload after a failure", async () => {
+		const confirmation = Promise.withResolvers<never>();
+		const refreshedFiles = Promise.withResolvers<WorkspaceOutputsPanelItem[]>();
+		resources.requestFileUpload.mockResolvedValue({
+			resourceId: "resource-1",
+			partSize: 4,
+			parts: [{ partNumber: 1, size: 4, url: "/upload" }],
+		});
+		resources.confirmFileUpload.mockReturnValueOnce(confirmation.promise);
+		const queryFn = vi
+			.fn()
+			.mockResolvedValueOnce([])
+			.mockReturnValue(refreshedFiles.promise);
+		function FilesPanel() {
+			const files = useQuery<WorkspaceOutputsPanelItem[]>({
+				queryKey: canvasOutputsQueryOptions(WORKSPACE_ID).queryKey,
+				queryFn,
+			});
+			return (
+				<WorkspaceOutputsPanel
+					expanded
+					canAuthorWorkspace
+					workspaceId={WORKSPACE_ID}
+					items={files.data ?? []}
+					loading={files.isPending}
+					error={files.isError}
+					selectedDoc={null}
+					onSelect={vi.fn()}
+					onBrowseLibrary={vi.fn()}
+					onOpenWork={vi.fn()}
+					onOpenAgents={vi.fn()}
+				/>
+			);
+		}
+		act(() => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<FilesPanel />
+				</QueryClientProvider>,
+			);
+		});
+		await flush();
+		const empty = () =>
+			container.querySelector("[data-workspace-outputs-empty]");
+		const picker = container.querySelector<HTMLInputElement>(
+			'input[aria-label="Upload workspace files"]',
+		)!;
+		const chooseFile = () => {
+			Object.defineProperty(picker, "files", {
+				configurable: true,
+				value: [new File(["demo"], "sample.txt", { type: "text/plain" })],
+			});
+			act(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
+		};
+		expect(empty()).not.toBeNull();
+		chooseFile();
+		await flush();
+		expect(container.textContent).toContain("sample.txtSaving…");
+		expect(empty()).toBeNull();
+
+		confirmation.reject(new Error("The file could not be saved."));
+		await flush();
+		expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
+			description: "The file could not be saved.",
+		});
+		const uploadButton = Array.from(empty()!.querySelectorAll("button")).find(
+			(button) => button.textContent === "Upload",
+		);
+		const openPicker = vi.spyOn(picker, "click");
+		act(() => uploadButton!.click());
+		expect(openPicker).toHaveBeenCalledOnce();
+		chooseFile();
+		await flush();
+		expect(toasts.success).toHaveBeenCalledWith("Uploaded sample.txt");
+		expect(empty()).toBeNull();
+
+		refreshedFiles.resolve([
+			{
+				key: "output:output-1",
+				doc: { type: "output", id: "output-1" },
+				title: "sample.txt",
+				kind: "document",
+				kindLabel: "Document",
+				updatedAt: new Date().toISOString(),
+			},
+		]);
+		await flush();
+		expect(container.querySelector('[aria-label="File uploads"]')).toBeNull();
+		expect(
+			container.querySelector('[aria-label="Files"]')?.textContent,
+		).toContain("sample.txt");
+		expect(empty()).toBeNull();
+	});
+
 	it("keeps the rest of a drop queued when the active file is cancelled", async () => {
 		const part = { partNumber: 1, size: 4, url: "/upload" };
 		resources.requestFileUpload.mockImplementation(async ({ filename }) => ({

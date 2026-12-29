@@ -132,6 +132,7 @@ export type WorkspaceOutputsListProps = {
 	canRename?: boolean;
 	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
 	emptyActions?: ReactElement;
+	uploadInProgress?: boolean;
 	/** Bumped by the header's New > Folder… to start a folder for the selection. */
 	newFolderRequest?: number;
 };
@@ -196,6 +197,7 @@ export function WorkspaceOutputsList({
 	canRename,
 	onMoved,
 	emptyActions,
+	uploadInProgress,
 	newFolderRequest = 0,
 }: WorkspaceOutputsListProps) {
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
@@ -451,15 +453,17 @@ export function WorkspaceOutputsList({
 					retrying={retrying}
 				/>
 			) : items.length === 0 ? (
-				<Empty
-					appearance="quiet"
-					className="workspace-outputs-empty"
-					data-workspace-outputs-empty=""
-					description={WORKSPACE_OUTPUTS_EMPTY_COPY}
-					icon={<Tray aria-hidden size={20} />}
-					title="Nothing here yet"
-					contents={emptyActions}
-				/>
+				!uploadInProgress && (
+					<Empty
+						appearance="quiet"
+						className="workspace-outputs-empty"
+						data-workspace-outputs-empty=""
+						description={WORKSPACE_OUTPUTS_EMPTY_COPY}
+						icon={<Tray aria-hidden size={20} />}
+						title="Nothing here yet"
+						contents={emptyActions}
+					/>
+				)
 			) : (
 				<ul
 					className="workspace-outputs-list"

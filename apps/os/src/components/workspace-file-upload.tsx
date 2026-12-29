@@ -103,19 +103,21 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 					toast.success(`Uploaded ${result.resource.name}`);
 					const refresh = () =>
 						refreshWorkspaceFileLists(queryClient, workspaceId);
-					void refresh().catch(() => {
-						setTimeout(
-							() => void refresh().catch(() => {}),
-							RECONCILIATION_RETRY_MS,
-						);
-					});
+					// Keep the pending row until the file list has caught up.
+					void refresh()
+						.catch(() => {
+							setTimeout(
+								() => void refresh().catch(() => {}),
+								RECONCILIATION_RETRY_MS,
+							);
+						})
+						.finally(remove);
 				} catch (error) {
 					if (!signal.aborted) {
 						toast.error(`Could not upload ${file.name}`, {
 							description: errorMessage(error, "File upload failed."),
 						});
 					}
-				} finally {
 					remove();
 				}
 			});
