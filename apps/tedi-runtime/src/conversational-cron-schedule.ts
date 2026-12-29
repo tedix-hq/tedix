@@ -106,8 +106,8 @@ export async function writeConversationalSchedule(
 	const retirementErrors: string[] = [];
 	for (const id of input.supersededIds) {
 		try {
-			await writer.cancel(id);
-			retiredIds.push(id);
+			if (await writer.cancel(id)) retiredIds.push(id);
+			else retirementErrors.push(`${id}:cancellation was not confirmed`);
 		} catch (error) {
 			retirementErrors.push(
 				`${id}:${error instanceof Error ? error.message : String(error)}`,

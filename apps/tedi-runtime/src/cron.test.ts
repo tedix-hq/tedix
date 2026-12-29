@@ -742,7 +742,7 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 		{
 			spec: { kind: "every", everySeconds: 3600 },
 			payload: { name: "hourly", message: "check", sessionKey: "chat:b" },
-			supersededIds: ["old-a", "old-b"],
+			supersededIds: ["old-a", "old-b", "old-c"],
 		},
 		{
 			create: async () => {
@@ -752,11 +752,17 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 			cancel: async (id) => {
 				calls.push(`cancel:${id}`);
 				if (id === "old-b") throw new Error("alarm recalc failed");
+				if (id === "old-c") return false;
 				return true;
 			},
 		},
 	);
-	assert.deepEqual(calls, ["create", "cancel:old-a", "cancel:old-b"]);
+	assert.deepEqual(calls, [
+		"create",
+		"cancel:old-a",
+		"cancel:old-b",
+		"cancel:old-c",
+	]);
 	assert.deepEqual(
 		conversationalScheduleCreationReceipt(
 			receipt,
@@ -770,7 +776,10 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 			job: { id: "new", name: "hourly" },
 			retiredIds: ["old-a"],
 			degraded: true,
-			retirementErrors: ["old-b:alarm recalc failed"],
+			retirementErrors: [
+				"old-b:alarm recalc failed",
+				"old-c:cancellation was not confirmed",
+			],
 		},
 		"degraded receipt keeps successful creation distinct from retirement cleanup",
 	);
