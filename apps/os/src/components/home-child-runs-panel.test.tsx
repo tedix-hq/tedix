@@ -43,9 +43,9 @@ it("confirms and stops only the selected delegated run", async () => {
 		expect(buttons).toHaveLength(2);
 		await act(async () => buttons[1]!.click());
 		expect(stopRun).not.toHaveBeenCalled();
-		const confirm = Array.from(document.querySelectorAll("button")).find(
-			(b) => b.textContent === "Stop task",
-		);
+		const confirm = Array.from(
+			document.querySelectorAll('[role="alertdialog"] button'),
+		).find((b) => b.textContent === "Stop task");
 		await act(async () => confirm!.click());
 		expect(stopRun).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ tediId: "agent-second", runId: "second" }),

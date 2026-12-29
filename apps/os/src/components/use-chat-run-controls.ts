@@ -203,7 +203,10 @@ export function useChatRunControls({
 		refetchInterval: (query) =>
 			pollingBackoff(
 				query,
-				childRunsActive(query.state.data?.tree) ? 5_000 : false,
+				// A delegation can start after an empty tree was cached.
+				runSet?.activeRunIds.length || childRunsActive(query.state.data?.tree)
+					? 5_000
+					: false,
 				30_000,
 			),
 		refetchIntervalInBackground: false,

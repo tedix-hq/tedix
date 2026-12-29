@@ -62,7 +62,7 @@ function StopDelegation({
 				disabled={stop.isPending || stop.isSuccess}
 				onClick={() => setOpen(true)}
 			>
-				{stop.isSuccess ? "Stop requested" : "Stop"}
+				{stop.isSuccess ? "Stop requested" : "Stop task"}
 			</Button>
 			<ConfirmDialog
 				title={`Stop this task for ${name}?`}
