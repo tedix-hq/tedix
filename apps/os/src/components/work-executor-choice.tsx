@@ -52,6 +52,7 @@ import {
 	workExecutorLabel,
 } from "@tedix/api-contract/utils/work-executor-label";
 import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
+import { ChatMarkdown } from "./chat-markdown";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
@@ -488,9 +489,7 @@ export function WorkExecutorChoice({
 							{latest.summary &&
 							!isWorkCreditStop(latest) &&
 							!workPlanStop(latest) ? (
-								<Text className="whitespace-pre-wrap wrap-anywhere">
-									{latest.summary}
-								</Text>
+								<ChatMarkdown content={latest.summary} preserveLineBreaks />
 							) : null}
 						</>
 					) : queued && executor ? (

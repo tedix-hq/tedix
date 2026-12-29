@@ -1,3 +1,4 @@
+import { ChatMarkdown } from "@/components/chat-markdown";
 import type { ReactNode } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import {
@@ -243,12 +244,10 @@ export function WorkRecordedOutcome({
 									</Text>
 									<WorkAttemptActivity attempt={attempt} />
 									{attempt.summary ? (
-										<Text
-											as="p"
-											className="m-0 whitespace-pre-wrap break-words"
-										>
-											{attempt.summary}
-										</Text>
+										<ChatMarkdown
+											content={attempt.summary}
+											preserveLineBreaks
+										/>
 									) : null}
 									{!attempt.finishedAt || !attempt.outcome ? (
 										<Text as="p" role="label" tone="secondary">
