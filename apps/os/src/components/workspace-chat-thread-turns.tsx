@@ -98,7 +98,6 @@ function stagedReview(turns: readonly ChatTurn[]): StagedReview | null {
 type TurnListProps = Pick<
 	ComponentProps<typeof TurnView>,
 	| "onStartSideChat"
-	| "onUseReply"
 	| "onCarryAnswer"
 	| "onTrackWork"
 	| "onResumeWork"

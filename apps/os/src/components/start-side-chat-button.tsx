@@ -3,7 +3,6 @@ import { Button } from "@/components/kumo/button";
 
 export interface StartSideChat {
 	start(text: string, options?: { ask: true }): void;
-	parentDraft: { current: ((text: string) => boolean) | null };
 }
 
 export function StartSideChatButton({ onClick }: { onClick: () => void }) {

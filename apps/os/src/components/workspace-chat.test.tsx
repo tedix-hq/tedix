@@ -891,38 +891,22 @@ describe("WorkspaceChat", () => {
 		expect(host.textContent).not.toContain("Its reply follows below");
 	});
 
-	it.each([
-		["", ""],
-		[" \n", ""],
-		["Keep this draft", "Keep this draft\n\n"],
-		["Keep this draft\n\n \n", "Keep this draft\n\n"],
-	])(
-		"adds a side-chat conclusion to draft %j without sending",
-		(draft, prefix) => {
-			const fake = fakeClient("c1");
-			fake.feed([started]);
-			writeWorkspaceChatDraft("ws-1", "c1", draft);
-			const onStart: NonNullable<WorkspaceChatProps["onStartSideChat"]> = {
-				start: vi.fn(),
-				parentDraft: { current: null },
-			};
-			mount(fake, undefined, onStart);
-			// A restored side chat can return a draft without another Start click.
-			const appendToParent = onStart.parentDraft.current!;
-			const conclusion = "Side chat conclusion:\nReview the numbers.";
-			act(() => expect(appendToParent(conclusion)).toBe(true));
-
-			expect(host.querySelector("textarea")?.value).toBe(prefix + conclusion);
-			expect(sendTurns(fake)).toEqual([]);
-			const start = host.querySelector<HTMLButtonElement>(
-				'button[aria-label="Start side chat"]',
-			)!;
-			act(() => start.click());
-			expect(onStart.start).toHaveBeenCalledOnce();
-			mount(fake);
-			expect(onStart.parentDraft.current).toBeNull();
-		},
-	);
+	it("keeps the parent draft intact when starting a side chat", () => {
+		const fake = fakeClient("c1");
+		fake.feed([started]);
+		const draft = "Keep this draft";
+		writeWorkspaceChatDraft("ws-1", "c1", draft);
+		const onStart = { start: vi.fn() };
+		mount(fake, undefined, onStart);
+		expect(sendTurns(fake)).toEqual([]);
+		const start = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Start side chat"]',
+		)!;
+		act(() => start.click());
+		expect(onStart.start).toHaveBeenCalledOnce();
+		expect(host.querySelector("textarea")?.value).toBe(draft);
+		expect(sendTurns(fake)).toEqual([]);
+	});
 
 	it("shows stored approved context and unapproved lessons without sending a message", async () => {
 		const fake = fakeClient("c1");

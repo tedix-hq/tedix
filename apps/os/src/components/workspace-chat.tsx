@@ -98,7 +98,6 @@ export type WorkspaceChatProps = {
 	onStartSideChat?: StartSideChat;
 	/** Opens the side chat of the open conversation, or an empty new one. */
 	onOpenSideChat?: () => void;
-	onUseReply?: (text: string) => void;
 	/** Quotes an answer in a new private chat, as an unsent draft. */
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	onSelectConversation: (conversationId: string | null) => void;
@@ -186,7 +185,6 @@ export function WorkspaceChat({
 	hideHeader = false,
 	onStartSideChat,
 	onOpenSideChat,
-	onUseReply,
 	onCarryAnswer,
 	onSelectConversation,
 	onFreshChat,
@@ -387,23 +385,6 @@ export function WorkspaceChat({
 		? tediChatConversationId(workspaceId, conversationId)
 		: null;
 	const poppedOut = useChatPoppedOut(poppedChat);
-	// A side chat hands its conclusion back into this draft.
-	const parentDraft = onStartSideChat?.parentDraft;
-	useEffect(() => {
-		if (!parentDraft || viewOnly || !conversationId) return;
-		parentDraft.current = (conclusion: string) =>
-			fillComposer.current?.((draft) => {
-				if (!draft.trim()) return conclusion;
-				const parent = draft.replace(
-					/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/,
-					"",
-				);
-				return `${parent}\n\n${conclusion}`;
-			}) ?? false;
-		return () => {
-			parentDraft.current = null;
-		};
-	}, [parentDraft, viewOnly, conversationId]);
 	const fork =
 		conversationId && client?.forkConversation && !viewOnly
 			? () =>
@@ -670,7 +651,6 @@ export function WorkspaceChat({
 						? (text) => onStartSideChat.start(text)
 						: undefined
 				}
-				onUseReply={onUseReply}
 				onCarryAnswer={onCarryAnswer}
 				emptyText={emptyText}
 				starters={starters}

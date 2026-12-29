@@ -475,7 +475,6 @@ export function CanvasStagePane({
 								onCreated={side.body.onCreated}
 								onConversations={side.body.onConversations}
 								onOpenChange={side.body.onOpenChange}
-								onReturn={side.body.onReturn}
 							/>
 						</Suspense>
 					</div>

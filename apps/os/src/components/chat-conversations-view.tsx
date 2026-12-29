@@ -134,8 +134,6 @@ export function ChatConversations() {
 		conversations: tediConversations ?? [],
 	});
 	const wideChat = useMediaQuery(DETAILS_DESKTOP);
-	const returnSideChat = (text: string) =>
-		Boolean(sideChat?.appendToParent?.(`Side chat conclusion:\n${text}`));
 	const tediWorkspaceId =
 		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
 	const conversationLookup = useQuery({
@@ -394,7 +392,6 @@ export function ChatConversations() {
 												session={sideChat}
 												onCreated={created}
 												onOpenChange={setSideOpen}
-												onReturn={returnSideChat}
 											/>
 										) : null,
 										request,
@@ -536,7 +533,6 @@ export function ChatConversations() {
 							onCreated={created}
 							open={sideOpen}
 							onOpenChange={setSideOpen}
-							onReturn={returnSideChat}
 						/>
 					) : null}
 				</section>

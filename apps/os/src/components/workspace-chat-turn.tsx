@@ -22,7 +22,6 @@ import {
 } from "@/components/imported-chat-reply";
 import { OwnKeyFallbackNotice } from "@/components/own-key-fallback-notice";
 import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
-import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -125,7 +124,6 @@ export function TurnView({
 	foldedReply = false,
 	onToggleReply,
 	onStartSideChat,
-	onUseReply,
 	onCarryAnswer,
 	showPrompt,
 	onTrackWork,
@@ -164,7 +162,6 @@ export function TurnView({
 	foldedReply?: boolean;
 	onToggleReply?: () => void;
 	onStartSideChat?: (text: string) => void;
-	onUseReply?: (text: string) => void;
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
@@ -486,15 +483,6 @@ export function TurnView({
 						) : (
 							<ChatMarkdown content={turn.reply} preserveLineBreaks />
 						)}
-						{onUseReply && turn.status === "done" ? (
-							<Button
-								onClick={() => onUseReply(turn.reply)}
-								size="xs"
-								variant="ghost"
-							>
-								Use as conclusion
-							</Button>
-						) : null}
 					</div>
 				) : null}
 				{turn.status === "done" &&

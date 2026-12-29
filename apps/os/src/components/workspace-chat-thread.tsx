@@ -103,7 +103,6 @@ export function Thread({
 	onInput,
 	onQuote,
 	onStartSideChat,
-	onUseReply,
 	onCarryAnswer,
 }: {
 	workspaceId: string;
@@ -159,7 +158,6 @@ export function Thread({
 	/** Puts a selected passage in the message box; absent when nobody can type. */
 	onQuote?: (text: string, comment?: string) => void;
 	onStartSideChat?: (text: string) => void;
-	onUseReply?: (text: string) => void;
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
 }) {
 	const tediNames = useTediNames();
@@ -364,7 +362,6 @@ export function Thread({
 								foldReply,
 								readingMode,
 								onStartSideChat,
-								onUseReply,
 								onCarryAnswer,
 								onTrackWork,
 								onResumeWork,

@@ -68,8 +68,6 @@ export function useWorkspaceSideChat({
 			onCreated: created,
 			onConversations: setPrivateChats,
 			onOpenChange: setSideOpen,
-			onReturn: (text: string) =>
-				Boolean(session?.appendToParent?.(`Side chat conclusion:\n${text}`)),
 		},
 	};
 }
