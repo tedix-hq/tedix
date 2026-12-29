@@ -1,6 +1,14 @@
 import { CaretRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { missingPermissions } from "@/components/account-list-model";
+import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
+import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
+import { summarizeAccounts } from "@/components/connections-status-summary";
+import {
+	creditsLeft,
+	creditsPaused,
+	creditsTooLowForReply,
+} from "@/lib/billing-credits";
+import { formatCount, formatCredits } from "@/lib/format";
 import { AdminAutomationInventory } from "@/components/admin-automation-inventory";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { AdminScheduleHealth } from "@/components/admin-schedule-health";
@@ -11,7 +19,10 @@ import { SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
-import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import {
+	connectionsOverviewQueryOptions,
+	connectionsPageInput,
+} from "@/lib/query-options/connections";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type OverviewStatus = {
@@ -19,6 +30,40 @@ type OverviewStatus = {
 	variant: BadgeVariant;
 	detail: string;
 };
+
+function creditStatus({
+	account,
+	plan,
+	credits,
+	admission,
+}: BillingOverview): OverviewStatus {
+	const left = creditsLeft(credits);
+	const allowance = monthlyAllowanceCredits(credits);
+	const detail = [
+		`${plan.name} plan`,
+		allowance
+			? `${formatCount(credits.usedCredits)} of ${formatCredits(allowance)} used`
+			: `${formatCredits(credits.usedCredits)} used`,
+		`${formatCredits(left.plan)} left from ${account.status === "trial" ? "trial" : "plan"}`,
+		left.packs > 0 && `${formatCredits(left.packs)} in packs`,
+		credits.setAsideCredits > 0 &&
+			`${formatCredits(credits.setAsideCredits)} set aside`,
+		credits.payAsYouGo.enabled && "Pay-as-you-go enabled",
+	]
+		.filter(Boolean)
+		.join(" · ");
+	if (admission.blockingReason === "billing_period_inactive")
+		return { label: "Billing period ended", variant: "warning", detail };
+	if (creditsPaused(credits))
+		return { label: "No credits left", variant: "warning", detail };
+	if (creditsTooLowForReply(credits))
+		return {
+			label: "Too few credits to start a reply",
+			variant: "warning",
+			detail,
+		};
+	return { label: "Credit balance", variant: "outline", detail };
+}
 
 function StatusRow({
 	to,
@@ -78,93 +123,38 @@ export function OrganizationStatusSummary() {
 	const canReadConnections = can("apps:read");
 	const canReadBilling = can("billing:read");
 	const connections = useQuery({
-		...connectionsOverviewQueryOptions({
-			scope: "organization",
-			q: "",
-			status: "all",
-			limit: 100,
-			offset: 0,
-		}),
+		...connectionsOverviewQueryOptions(connectionsPageInput("organization")),
 		enabled: canReadConnections,
 	});
 	const billing = useQuery({
 		...billingOverviewQueryOptions(),
 		enabled: canReadBilling,
 	});
-	const missingCredentials =
-		connections.data?.rows.filter(
-			(row) =>
-				row.refusedAt ||
-				row.accountState === "missing" ||
-				row.accountState === "expired",
-		).length ?? 0;
-	const limitedAccounts =
-		connections.data?.rows.filter(
-			(row) =>
-				!row.refusedAt &&
-				row.accountState === "present" &&
-				missingPermissions(row).length > 0,
-		).length ?? 0;
-	const partialConnections =
-		connections.data?.hasMore ||
-		!connections.data?.verificationComplete ||
-		!connections.data?.referencesComplete ||
-		connections.data.rows.some((row) =>
-			["restricted", "unknown"].includes(row.accountState),
+	let connectionsStatus: OverviewStatus | null = null;
+	if (connections.data) {
+		const { total, attention, title, uncheckedNote } = summarizeAccounts(
+			connections.data.rows,
 		);
-	const connectionsStatus: OverviewStatus | null = !connections.data
-		? null
-		: missingCredentials + limitedAccounts > 0
-			? {
-					label: "Needs attention",
-					variant: "warning",
-					detail: [
-						missingCredentials > 0 &&
-							`${missingCredentials} of ${connections.data.rows.length} accounts need to be connected again.`,
-						limitedAccounts > 0 &&
-							`${limitedAccounts} of ${connections.data.rows.length} accounts ${limitedAccounts === 1 ? "is" : "are"} missing permissions.`,
-						partialConnections && "Some accounts were not checked.",
-					]
-						.filter(Boolean)
-						.join(" "),
-				}
-			: partialConnections
-				? {
-						label: "Not fully checked",
-						variant: "secondary",
-						detail: "Some accounts still need to be checked.",
-					}
-				: connections.data.rows.length === 0
-					? {
-							label: "No accounts",
-							variant: "outline",
-							detail: "No accounts are connected to this organization.",
-						}
-					: {
-							label: "All signed in",
-							variant: "outline",
-							detail: "Connected accounts are ready to use.",
-						};
-	const plan = billing.data?.plan.name;
-	const billingStatus: OverviewStatus | null = !billing.data
-		? null
-		: billing.data.admission.available
-			? {
-					label: "Available",
-					variant: "success",
-					detail: `${plan} plan · Tedix credits are available.`,
-				}
-			: {
-					label: "Action needed",
-					variant: "warning",
-					detail:
-						billing.data.admission.blockingReason === "billing_period_inactive"
-							? `${plan} plan · Billing period ended.`
-							: billing.data.admission.blockingReason ===
-								  "monthly_credit_limit_reached"
-								? `${plan} plan · Monthly credit limit reached.`
-								: `${plan} plan · AI is unavailable.`,
-				};
+		const partial =
+			uncheckedNote ||
+			connections.data.hasMore ||
+			!connections.data.verificationComplete ||
+			!connections.data.referencesComplete;
+		connectionsStatus = {
+			label: attention.length
+				? "Needs attention"
+				: partial
+					? "Not fully checked"
+					: total
+						? "All signed in"
+						: "No accounts",
+			variant: attention.length ? "warning" : partial ? "secondary" : "outline",
+			detail: total
+				? `${title}.${uncheckedNote}`
+				: "No accounts are connected to this organization.",
+		};
+	}
+	const billingStatus = billing.data ? creditStatus(billing.data) : null;
 
 	const rows = [
 		...(canReadConnections

@@ -10,6 +10,7 @@ import { OrganizationStatusSummary } from "./organization-status-summary";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+	connections: vi.fn(),
 	inventory: vi.fn(),
 	scheduleHealth: vi.fn(),
 	role: "admin",
@@ -20,19 +21,26 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		billing: {
 			getOverview: async () => ({
-				plan: { name: "Example" },
-				admission: { available: false },
-			}),
-		},
-		connections: {
-			getConnectionsOverview: async () => ({
-				rows: [
-					{ accountState: "expired", hasStoredGrant: false, provider: {} },
-				],
+				account: { status: "trial" },
+				plan: { name: "Starter" },
+				admission: {
+					available: false,
+					blockingReason: "monthly_credit_limit_reached",
+				},
+				credits: {
+					usedCredits: 98,
+					includedCredits: 100,
+					remainingIncludedCredits: 2,
+					setAsideCredits: 0,
+					topUpCredits: 0,
+					replyCredits: 8,
+					payAsYouGo: { enabled: false, spentMicros: 0 },
+				},
 			}),
 		},
 		runtimeEntitlements: { get: async () => ({ entitlement: null }) },
 		members: { listMembers: vi.fn() },
+		connections: { getConnectionsOverview: mocks.connections },
 		controlPlane: {
 			listPlatformCronHealth: mocks.scheduleHealth,
 		},
@@ -72,6 +80,9 @@ beforeEach(() => {
 
 it("shows members status and personal connections but reserves admin links for authorized viewers", async () => {
 	mocks.permissions = ["apps:read", "billing:read"];
+	mocks.connections.mockResolvedValueOnce({
+		rows: [{ accountState: "expired", hasStoredGrant: false, provider: {} }],
+	});
 	const client = new QueryClient();
 	const host = document.createElement("div");
 	const root = createRoot(host);
@@ -109,6 +120,51 @@ it("shows members status and personal connections but reserves admin links for a
 			"/admin/connections",
 			"/admin/organization",
 		]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
+
+it("keeps a small trial balance visible and counts only accounts, including unchecked keys", async () => {
+	mocks.permissions = ["billing:read", "apps:read"];
+	mocks.connections.mockResolvedValueOnce({
+		verificationComplete: true,
+		referencesComplete: true,
+		rows: [
+			{
+				provider: { connectionType: "api_key" },
+				accountState: "present",
+				connection: { status: "active" },
+			},
+			{ provider: { connectionType: "oauth" }, accountState: "missing" },
+		],
+	});
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OrganizationStatusSummary />
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () => {
+			await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(host.textContent).toContain(
+			"0 of 1 accounts are connected. 1 account was not checked.",
+		);
+		expect(host.textContent).toContain(
+			"98 of 100 credits used · 2 credits left from trial",
+		);
+		expect(host.textContent).toContain("Too few credits to start a reply");
+		expect(host.querySelector("ul")?.textContent).not.toMatch(
+			/limit reached|needs attention|connected again/i,
+		);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

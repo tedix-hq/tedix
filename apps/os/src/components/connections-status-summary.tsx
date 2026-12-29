@@ -8,6 +8,32 @@ import {
 	friendlyProviderName,
 } from "@/components/account-list-model";
 
+export function summarizeAccounts(rows: readonly ConnectionInventoryRow[]) {
+	const accounts = rows
+		.map((row) => ({ row, status: accountStatus(row) }))
+		.filter(({ status }) => status.kind !== "available");
+	const total = accounts.length;
+	const attention = accounts.flatMap(({ row, status }) =>
+		status.kind === "attention" ? [{ row, status }] : [],
+	);
+	const unchecked = accounts.filter(
+		({ status }) => status.kind === "unchecked",
+	).length;
+	const uncheckedNote = unchecked
+		? ` ${unchecked} ${unchecked === 1 ? "account was" : "accounts were"} not checked.`
+		: "";
+	const title = attention.length
+		? attention.length === 1
+			? "1 account needs attention"
+			: `${attention.length} accounts need attention`
+		: unchecked
+			? `${total - unchecked} of ${total} accounts are connected`
+			: total === 1
+				? "1 account is connected"
+				: `All ${total} accounts are connected`;
+	return { total, attention, uncheckedNote, title };
+}
+
 /**
  * What needs doing on Connections, before the account list: how many accounts
  * need attention and one action for the first of them. When the person cannot
@@ -25,40 +51,23 @@ export function ConnectionsStatusSummary({
 	canManage: (row: ConnectionInventoryRow) => boolean;
 	onFix: (row: ConnectionInventoryRow, action: "connect" | "reconnect") => void;
 }) {
-	const used = rows.filter((row) => accountStatus(row).kind !== "available");
-	if (used.length === 0) return null;
+	const { total, attention, uncheckedNote, title } = summarizeAccounts(rows);
+	if (total === 0) return null;
 	if (checking)
 		return (
 			<Alert variant="info" aria-label="Account status">
 				<Loader aria-hidden="true" />
 				<AlertTitle>
-					Checking {used.length} {used.length === 1 ? "account" : "accounts"}
+					Checking {total} {total === 1 ? "account" : "accounts"}
 				</AlertTitle>
 			</Alert>
 		);
-	const attention = used.flatMap((row) => {
-		const status = accountStatus(row);
-		return status.kind === "attention" ? [{ row, status }] : [];
-	});
-	const unchecked = used.filter(
-		(row) => accountStatus(row).kind === "unchecked",
-	).length;
-	const uncheckedNote =
-		unchecked > 0
-			? ` ${unchecked} ${unchecked === 1 ? "account was" : "accounts were"} not checked.`
-			: "";
 
 	if (attention.length === 0)
 		return (
 			<Alert variant="info" aria-label="Account status">
 				<CheckCircle aria-hidden />
-				<AlertTitle>
-					{unchecked === 0
-						? used.length === 1
-							? "1 account is connected"
-							: `All ${used.length} accounts are connected`
-						: `${used.length - unchecked} of ${used.length} accounts are connected`}
-				</AlertTitle>
+				<AlertTitle>{title}</AlertTitle>
 				{uncheckedNote && (
 					<AlertDescription>{uncheckedNote.trim()}</AlertDescription>
 				)}
@@ -95,11 +104,7 @@ export function ConnectionsStatusSummary({
 			}
 		>
 			<WarningCircle aria-hidden />
-			<AlertTitle>
-				{attention.length === 1
-					? "1 account needs attention"
-					: `${attention.length} accounts need attention`}
-			</AlertTitle>
+			<AlertTitle>{title}</AlertTitle>
 			<AlertDescription>
 				{listed}
 				{more}.{uncheckedNote}

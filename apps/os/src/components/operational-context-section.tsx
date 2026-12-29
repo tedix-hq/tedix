@@ -33,7 +33,6 @@ import {
 	sentenceCase,
 	useOsFormattingPreferences,
 } from "@/lib/format";
-import { useStoredAccounts } from "@/lib/stored-accounts";
 import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -105,9 +104,6 @@ export function OperationalContextSection({
 		...runtimeEntitlementsQueryOptions(),
 		staleTime: 60_000,
 	});
-	const { personal, shared } = useStoredAccounts();
-	const accountReads = [personal, shared];
-	const failedAccountRead = accountReads.find((read) => read.isError);
 
 	const organizationId = context.data?.organization.id ?? "";
 	const canOpenAdmin =
@@ -135,10 +131,6 @@ export function OperationalContextSection({
 		memberCount === undefined || inviteCount === undefined
 			? "View team members and their roles."
 			: `${formatCount(memberCount)} ${memberCount === 1 ? "member" : "members"} · ${formatCount(inviteCount)} ${inviteCount === 1 ? "invite" : "invites"} pending`;
-
-	const connected = accountReads
-		.flatMap((read) => read.data?.rows ?? [])
-		.filter((row) => row.hasStoredGrant).length;
 
 	return (
 		<SettingsSection>
@@ -261,24 +253,11 @@ export function OperationalContextSection({
 					<SettingsRow
 						title="Connections"
 						description={
-							failedAccountRead
-								? localEvaluation
-									? "Real connections are not copied into this sample organization."
-									: `Connections could not be loaded. ${errorMessage(failedAccountRead.error, "Try again.")}`
-								: accountReads.some((read) => read.isPending)
-									? "Reading your connections…"
-									: `${formatCount(connected)} connected ${connected === 1 ? "account" : "accounts"}, yours and shared.`
+							localEvaluation
+								? "Real connections are not copied into this sample organization."
+								: "Check and manage your personal accounts."
 						}
 					>
-						{failedAccountRead && !localEvaluation && (
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => void failedAccountRead.refetch()}
-							>
-								Try again
-							</Button>
-						)}
 						<Button
 							render={<MembersLinkComponent to="/account/connections" />}
 							size="sm"

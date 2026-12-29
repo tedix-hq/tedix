@@ -82,7 +82,7 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 					</SectionTitle>
 					<SectionDescription>
 						{tediId === undefined
-							? "Credits you can use this month in this organization."
+							? "Your personal monthly limit. The organization’s credit balance still applies."
 							: "Credits this tedi can use this month."}
 					</SectionDescription>
 				</SectionHeading>
