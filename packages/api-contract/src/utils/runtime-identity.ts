@@ -1,6 +1,9 @@
 export const DEFAULT_TEDI_SESSION_KEY = "agent:main:main";
 export const RUNTIME_CONTROL_ID_RE = /^[a-zA-Z0-9:._-]+$/;
 
+/** Client request id of the turn a person starts by mentioning a tedi on Work. */
+export const WORK_MENTION_REQUEST_PREFIX = "work-comment-mention:";
+
 /** Starts the error of a run that ended before its model was called. */
 export const TURN_START_FAILED_PREFIX = "The run could not start: ";
 

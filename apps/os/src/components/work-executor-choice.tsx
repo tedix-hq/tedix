@@ -311,8 +311,9 @@ export function WorkExecutorChoice({
 			) : null}
 			{open && unassigned && item.dispatchState !== "held" ? (
 				<Text tone="secondary">
-					Nobody is chosen yet. If it stays like this, an agent on a connected
-					computer may take this task.
+					{item.metadata?.stewardStarts === true
+						? "The tedi that looks after these tasks starts this one within about 10 minutes. To give it to someone else, choose them here."
+						: "Nobody is chosen yet. If it stays like this, an agent on a connected computer may take this task."}
 				</Text>
 			) : null}
 			{localExecutor || canStart ? (
