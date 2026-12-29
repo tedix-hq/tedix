@@ -47,18 +47,9 @@ import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-workflow-source";
 import {
 	cronForLocalDays,
 	localScheduleText,
+	SCHEDULE_DAYS,
 } from "@/lib/skill-schedule-words";
 import { OS_COPY } from "@/shared/os-copy";
-
-const DAYS: { value: string; label: string; days: number[] | null }[] = [
-	{ value: "every", label: "Every day", days: null },
-	{ value: "weekdays", label: "Every weekday", days: [1, 2, 3, 4, 5] },
-	...[1, 2, 3, 4, 5, 6, 0].map((day) => ({
-		value: String(day),
-		label: `Every ${OS_COPY.weekdays[day]}`,
-		days: [day],
-	})),
-];
 
 export function skillScheduleBlocker(skill: SkillEntry) {
 	if (
@@ -150,7 +141,8 @@ export function AddSkillScheduleDialog({
 	const ready = !!selected && !!(skill || schedules.isSuccess) && !existing;
 	const blocker = selected ? skillScheduleBlocker(selected) : null;
 	const add = useUpdateSkillSchedule(close);
-	const days = DAYS.find((option) => option.value === choice)?.days ?? null;
+	const days =
+		SCHEDULE_DAYS.find((option) => option.value === choice)?.days ?? null;
 	const slots = WorkspaceSkillRunsAtSchema.safeParse({
 		timeZone,
 		times: [time],
@@ -350,7 +342,7 @@ export function AddSkillScheduleDialog({
 					<KumoSelect<string>
 						label="Days"
 						value={choice}
-						items={DAYS}
+						items={SCHEDULE_DAYS}
 						disabled={saving}
 						onValueChange={(value) => {
 							if (value) setChoice(value);

@@ -42,7 +42,7 @@ export function ApprovalNotifications({
 	const { count } = needsYou;
 	const [tab, setTab] = useState<ActivityTab>();
 	const { count: unread, partial } = useUnreadNoticeCount();
-	const hasUnread = unread > 0 || partial;
+	const hasUnread = unread > 0;
 	// Nothing to decide but something new: open on what is new.
 	const openPanel = (next: boolean) => {
 		if (next) setTab(count === 0 && hasUnread ? "unread" : "review");
@@ -59,7 +59,7 @@ export function ApprovalNotifications({
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${hasUnread ? `, ${unread} unread ${unread === 1 ? "notice" : "notices"}${partial ? " (partial count)" : ""}` : ""}`}
+								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}

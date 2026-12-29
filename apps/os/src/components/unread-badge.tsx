@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { cn } from "@/lib/utils";
 
-/** A count of new items; hides a complete zero. */
+/** A count of new items; hides a zero. */
 export function UnreadBadge({
 	count,
 	label,
@@ -15,8 +15,8 @@ export function UnreadBadge({
 	partial?: boolean;
 	className?: string;
 }) {
-	if (count <= 0 && !partial) return null;
-	const description = `${count} ${label}${partial ? " (partial count)" : ""}`;
+	if (count <= 0) return null;
+	const description = `${count}${partial ? " or more" : ""} ${label}`;
 	return (
 		<Badge
 			aria-label={description}

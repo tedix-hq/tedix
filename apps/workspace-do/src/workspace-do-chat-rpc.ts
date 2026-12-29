@@ -237,11 +237,11 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		return this.svc.conversations.hasConversation(scope, conversationId);
 	}
 
-	existingConversations(
+	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): string[] {
-		return this.svc.conversations.existingConversations(scope, conversationIds);
+	): { id: string; title: string | null }[] {
+		return this.svc.conversations.conversationTitles(scope, conversationIds);
 	}
 
 	findChatImports(scope: WorkspaceScope, userId: string, threadId: string) {

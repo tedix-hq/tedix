@@ -99,7 +99,7 @@ export function useCanvasUnread({
 	chatHidden,
 	conversationListOpen,
 	activeConversationId,
-	selectedOutput,
+	openOutputId,
 	narrow,
 	mobilePane,
 }: {
@@ -110,7 +110,8 @@ export function useCanvasUnread({
 	chatHidden: boolean;
 	conversationListOpen: boolean;
 	activeConversationId: string | null;
-	selectedOutput: ReturnType<typeof useCanvasWorkspaceData>["selectedOutput"];
+	/** The file on screen, read directly or in its editor. */
+	openOutputId: string | null;
 	narrow: boolean;
 	mobilePane: CanvasMobilePane;
 }) {
@@ -132,10 +133,7 @@ export function useCanvasUnread({
 				caughtUpChat !== null &&
 				caughtUpChat.workspaceId === workspaceId &&
 				caughtUpChat.conversationId === activeConversationId,
-			outputId:
-				selectedOutput && (!narrow || mobilePane === "workpiece")
-					? selectedOutput.id
-					: null,
+			outputId: !narrow || mobilePane === "workpiece" ? openOutputId : null,
 		},
 	});
 	const unreadFiles = useMemo(

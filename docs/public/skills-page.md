@@ -71,9 +71,10 @@ Schedules app in a workspace shows the same list.
   the result to open that run.
 - **Next run** says when it runs next, or that it waits for an event.
 
-Use the buttons on a row to change it. Which ones you see depends on what the
-row is and on your role: **Change time** and **Run now** for a skill,
-**Pause** or **Resume**, and **Delete**. To start a tedi when something
+Choose **Run now** to start a scheduled skill at once. The menu at the end of
+a row has the rest. What you see depends on what the row is and on your role:
+**Change days or time** and **See past runs** for a skill, **Pause** or
+**Resume**, and **Delete**. To start a tedi when something
 arrives, choose **Add event trigger**.
 
 ## Read a skill
@@ -153,8 +154,8 @@ skill runs on its own, in your time zone. Each row shows the time in words, an
 **On** or **Off** badge, the next run, the last run and which tedi it runs as.
 
 - **Turn off** or **Turn on** pauses or resumes the schedule.
-- **Change time** opens **Change schedule**. Pick a new **Time** and choose
-  **Save**. A schedule that runs on a more complex pattern shows a field for
+- **Change days or time** opens **Change schedule**. Pick the **Days** and the
+  **Time**, then choose **Save**. A schedule that runs on a more complex pattern shows a field for
   the schedule in UTC instead, with the five fields written out below it.
 - **Open latest run** opens the most recent scheduled run.
 

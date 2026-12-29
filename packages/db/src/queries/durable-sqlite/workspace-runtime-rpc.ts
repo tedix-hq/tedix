@@ -181,10 +181,10 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		conversationId: string,
 	): Promise<boolean>;
-	existingConversations(
+	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): Promise<string[]>;
+	): Promise<{ id: string; title: string | null }[]>;
 	conversationRedirect(
 		scope: WorkspaceScope,
 		conversationId: string,

@@ -97,6 +97,30 @@ export function pageCommands(
 			run: () => open(settingsPagePath(section)),
 		});
 	}
+	for (const page of [
+		{
+			id: "page-schedules",
+			label: "Schedules",
+			description: "Skills · reminders and automatic runs",
+			path: "/skills?section=schedules",
+			icon: SURFACE_ICONS.skills,
+			searchContext: "recurring cron repeat timer",
+		},
+		{
+			id: "page-members",
+			label: "Members",
+			description: "Team · the people in your organization",
+			path: "/team?tab=members",
+			icon: SURFACE_ICONS.team,
+			searchContext: "invite add people colleagues users",
+		},
+	])
+		commands.push({
+			...page,
+			title: `Go to ${page.label}`,
+			searchName: page.label,
+			run: () => open(page.path),
+		});
 	if (onMac) {
 		for (const section of ["this-mac", "coding-tools"] as const) {
 			const { label, description } = SETTINGS_PAGES[section];

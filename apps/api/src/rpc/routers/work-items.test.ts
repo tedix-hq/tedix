@@ -913,6 +913,7 @@ describe("Work Item router collaboration ledgers", () => {
 				kind: "work_mention",
 				title: "Test task",
 				actorId: "owner-1",
+				actorName: "owner@test",
 				byAgent: false,
 				occurredAt: comment.createdAt,
 			},

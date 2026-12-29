@@ -73,7 +73,7 @@ export function createWorkspaceChatManagement(host: {
 		| "renameConversation"
 		| "archiveConversation"
 		| "pinConversation"
-		| "existingConversations"
+		| "conversationTitles"
 	>;
 	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	activity: Pick<
@@ -189,7 +189,8 @@ export function createWorkspaceChatManagement(host: {
 	): Promise<string[]> {
 		return (await mayManage(scope, userId))
 			? host.conversations
-					.existingConversations(scope, ids)
+					.conversationTitles(scope, ids)
+					.map(({ id }) => id)
 					.filter((id) => canReadPrivateMemoryChat(host.store, id, userId))
 			: [];
 	}

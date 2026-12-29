@@ -42,6 +42,8 @@ export type PaletteCommand = {
 	searchName?: string;
 	searchContext?: string;
 	serverMatch?: boolean;
+	/** The title is a passage of text, not a name; it ranks below names. */
+	passage?: boolean;
 	workspace?: {
 		id: string;
 		name: string;
@@ -91,6 +93,7 @@ export function commandScore(command: PaletteCommand, query: string): number {
 	const tokens = searchWords(query);
 	if (tokens.length === 0) return 1;
 	const typed = tokens.join(" ");
+	if (command.passage) return 0.5;
 	const score = Math.max(
 		nameScore(command.title, tokens, typed),
 		command.searchName ? nameScore(command.searchName, tokens, typed) : 0,

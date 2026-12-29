@@ -51,7 +51,10 @@ export const WorkspaceUnreadItemSchema = z.object({
 	outputId: z.string().optional(),
 	/** Set for task news and mentions. */
 	workItemId: z.string().optional(),
+	/** The name of the file, task or chat. */
 	title: z.string().nullable().optional(),
+	/** The person or tedi behind `actorId`, when it can still be named. */
+	actorName: z.string().optional(),
 	/** Set for chat rows once the workspace records them. */
 	conversationId: z.string().optional(),
 	turnId: z.string().optional(),

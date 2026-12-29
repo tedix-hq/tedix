@@ -30,6 +30,7 @@ import {
 	listRecentWorkspaceChats,
 	listWorkspaceChatApprovals,
 } from "../../services/workspace-recent-chats";
+import { authorNames } from "../../services/author-names";
 import { advanceReadMarker } from "../../services/workspace-unread";
 import { AUTHZ } from "../orpc-authorization";
 import { markTaskNewsRead } from "@tedix/db/queries/resource-news";
@@ -194,18 +195,36 @@ export const workspaceUnreadRouter = os.router({
 				});
 		}
 		groups.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+		const mentions = workMentions.map((mention) => ({
+			...mention,
+			actorId: mention.actorId ?? "",
+			kind: "work_mention" as const,
+			byAgent: false,
+		}));
+		const names = await authorNames(
+			context,
+			reader(context).scope.organizationId,
+			[
+				...groups.flatMap((group) => group.items),
+				...mentions,
+				...taskUpdates,
+			].map((item) => ({
+				authorType: item.byAgent ? ("tedi" as const) : ("user" as const),
+				authorId: item.actorId,
+			})),
+		);
+		const named = <T extends { actorId: string }>(item: T) => ({
+			...item,
+			actorName: names.get(item.actorId) ?? undefined,
+		});
 		return {
 			total,
-			groups,
-			...(workMentions.length && {
-				workMentions: workMentions.map((mention) => ({
-					...mention,
-					actorId: mention.actorId ?? "",
-					kind: "work_mention" as const,
-					byAgent: false,
-				})),
-			}),
-			...(taskUpdates.length && { taskNews: taskUpdates }),
+			groups: groups.map((group) => ({
+				...group,
+				items: group.items.map(named),
+			})),
+			...(mentions.length && { workMentions: mentions.map(named) }),
+			...(taskUpdates.length && { taskNews: taskUpdates.map(named) }),
 			...(partial && { partial: true as const }),
 		};
 	}),
@@ -399,9 +418,20 @@ export const workspaceUnreadRouter = os.router({
 			await markTaskNewsRead(queryDb(context), scope, input);
 		return { ok: true as const };
 	}),
-	markAllRead: os.markAllRead.handler(async ({ context }) => {
+	markAllRead: os.markAllRead.handler(async ({ context, input }) => {
 		const { scope } = reader(context);
 		const db = queryDb(context);
+		const tasks = () =>
+			canReadTaskNews(context)
+				? Promise.all([
+						markWorkMentionsRead(db, scope),
+						markTaskNewsRead(db, scope),
+					])
+				: undefined;
+		if (input.only === "tasks") {
+			await tasks();
+			return { ok: true as const };
+		}
 		const markers = await listWorkspaceReadMarkers(db, scope);
 		const positions = await listWorkspaceFeedPositions(
 			db,
@@ -419,8 +449,7 @@ export const workspaceUnreadRouter = os.router({
 		}
 		await Promise.all([
 			saveWorkspaceReadMarkers(db, scope, movedMarkers),
-			canReadTaskNews(context) && markWorkMentionsRead(db, scope),
-			canReadTaskNews(context) && markTaskNewsRead(db, scope),
+			tasks(),
 			markOutputCommentNoticesRead(db, scope),
 		]);
 		return { ok: true as const };

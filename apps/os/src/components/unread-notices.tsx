@@ -4,7 +4,10 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { Empty } from "@/components/kumo/empty";
 import {
@@ -27,9 +30,11 @@ import {
 	unreadRowPreview,
 	unreadRows,
 } from "@/components/unread-rows";
+import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
+	TASK_NEWS_GROUP,
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
 	unreadNoticeGroups,
@@ -37,29 +42,25 @@ import {
 	useMarkWorkspaceRead,
 } from "@/lib/workspace-unread";
 
-function WorkspaceReadMenu({
-	workspaceId,
-	workspaceName,
-}: {
-	workspaceId: string;
-	workspaceName: string;
-}) {
-	const mark = useMarkWorkspaceRead();
+/** Clears one group: a workspace, or the task news under "Work". */
+function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
+	const workspace = useMarkWorkspaceRead();
+	const all = useMarkAllRead();
+	const onError = () => toast.error(`Could not mark ${name} as read.`);
 	return (
-		<RowActionsMenu label={`Actions for ${workspaceName}`}>
+		<RowActionsMenu label={`Actions for ${name}`}>
 			<DropdownMenuItem
-				disabled={mark.isPending}
+				disabled={workspace.isPending || all.isPending}
 				onClick={() =>
-					mark.mutate(
-						{ workspaceId, target: { type: "all" } },
-						{
-							onError: () =>
-								toast.error(`Could not mark ${workspaceName} as read.`),
-						},
-					)
+					groupId === TASK_NEWS_GROUP
+						? all.mutate({ only: "tasks" }, { onError })
+						: workspace.mutate(
+								{ workspaceId: groupId, target: { type: "all" } },
+								{ onError },
+							)
 				}
 			>
-				Mark workspace as read
+				Mark {name} as read
 			</DropdownMenuItem>
 		</RowActionsMenu>
 	);
@@ -70,22 +71,6 @@ function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 		<time dateTime={item.occurredAt} title={absoluteTime(item.occurredAt)}>
 			{relativeTime(item.occurredAt)}
 		</time>
-	);
-}
-
-function StoppedNoticeDetail({ item }: { item: WorkspaceUnreadItem }) {
-	if (item.kind !== "agent_stopped") return null;
-	return (
-		<Text
-			as="span"
-			role="caption"
-			tone="secondary"
-			className="block wrap-anywhere"
-		>
-			<time dateTime={item.occurredAt}>{absoluteTime(item.occurredAt)}</time>
-			{" · Notice #"}
-			{item.id}
-		</Text>
 	);
 }
 
@@ -113,7 +98,6 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 					<span className="line-clamp-2 wrap-anywhere">
 						{unreadItemLabel(item)}
 					</span>
-					<StoppedNoticeDetail item={item} />
 				</Link>
 			),
 		},
@@ -162,7 +146,6 @@ function NoticeTable({
 						>
 							{unreadItemLabel(row.item)}
 						</Text>
-						<StoppedNoticeDetail item={row.item} />
 						<Text
 							as="span"
 							role="caption"
@@ -195,11 +178,13 @@ export function UnreadNotices() {
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					Unread notices
 				</Text>
-				{list.data && (groups.length > 0 || list.data.partial) ? (
+				{list.data ? (
 					<div className="flex shrink-0 items-center gap-2">
-						<Text as="span" role="label" tone="secondary">
-							{unreadNoticeCountLabel(list.data.total, list.data.partial)}
-						</Text>
+						{groups.length > 0 ? (
+							<Text as="span" role="label" tone="secondary">
+								{unreadNoticeCountLabel(list.data.total, list.data.partial)}
+							</Text>
+						) : null}
 						<RowActionsMenu label="Unread notice actions">
 							<DropdownMenuItem
 								disabled={markAll.isPending || groups.length === 0}
@@ -215,6 +200,9 @@ export function UnreadNotices() {
 							>
 								Mark all as read
 							</DropdownMenuItem>
+							<DropdownMenuLinkItem href={settingsPagePath("notifications")}>
+								Choose what you get
+							</DropdownMenuLinkItem>
 						</RowActionsMenu>
 					</div>
 				) : null}
@@ -237,8 +225,7 @@ export function UnreadNotices() {
 						<ListSkeleton rows={2} rowClassName="h-10" />
 					</div>
 				) : groups.length === 0 ? (
-					!refreshWarning &&
-					!list.data.partial && (
+					!refreshWarning && (
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"
@@ -269,12 +256,7 @@ export function UnreadNotices() {
 										<Text as="span" role="label" tone="secondary">
 											{group.items.length} unread
 										</Text>
-										{group.workspaceId !== "work" ? (
-											<WorkspaceReadMenu
-												workspaceId={group.workspaceId}
-												workspaceName={name}
-											/>
-										) : null}
+										<GroupReadMenu groupId={group.workspaceId} name={name} />
 									</div>
 								</div>
 								{rows.length > 0 ? (

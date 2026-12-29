@@ -1,6 +1,10 @@
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import { Button } from "@/components/kumo/button";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	Table,
 	TableBody,
@@ -82,9 +86,7 @@ function LastResult({ row }: { row: OsScheduleRow }) {
 				}
 			: null);
 	if (!result)
-		return row.lastResult === undefined
-			? "No result available"
-			: "No recorded result";
+		return row.lastResult === undefined ? "No result available" : "Not run yet";
 	const label = resultLabels[result.status];
 	return (
 		<>
@@ -134,7 +136,6 @@ export function SchedulesTable({
 			<TableHeader>
 				<TableRow>
 					<TableHead>Schedule</TableHead>
-					<TableHead>Type</TableHead>
 					<TableHead>Runs</TableHead>
 					<TableHead>Last result</TableHead>
 					<TableHead>Next run</TableHead>
@@ -155,16 +156,17 @@ export function SchedulesTable({
 									row.name
 								)}
 							</Text>
-							{row.kind !== "skill" ? (
-								<Text as="p" tone="secondary">
-									{row.kind === "event"
-										? `${row.source} · ${row.filter}`
-										: row.source}
-								</Text>
-							) : null}
+							<Text as="p" tone="secondary">
+								{[
+									scheduleKinds[row.kind],
+									row.kind === "skill" ? null : row.source,
+									row.kind === "event" ? row.filter : null,
+								]
+									.filter(Boolean)
+									.join(" · ")}
+							</Text>
 						</TableCell>
-						<TableCell label="Type">{scheduleKinds[row.kind]}</TableCell>
-						<TableCell label="Runs">
+						<TableCell label="Runs" className="whitespace-normal">
 							{eventDriven(row)
 								? "When an event arrives"
 								: row.cron?.trim()
@@ -197,44 +199,43 @@ export function SchedulesTable({
 						</TableCell>
 						<TableCell>
 							{row.canManage ? (
-								<div className="flex min-w-56 flex-wrap gap-2">
+								<div className="flex items-center gap-2">
 									{row.kind === "skill" ? (
-										<>
-											<Button
-												variant="secondary"
-												render={
-													<Link
-														href={`/skills/${row.id}/settings#skill-schedules-title`}
-														variant="plain"
-													/>
-												}
-											>
-												Change time
-											</Button>
-											<RunScheduledSkillButton
-												skillId={row.id}
-												disabled={changing}
-											/>
-										</>
+										<RunScheduledSkillButton
+											skillId={row.id}
+											disabled={changing}
+										/>
 									) : null}
-									{row.kind === "tedi" || row.kind === "chat" ? null : (
-										<Button
-											variant="secondary"
-											disabled={changing}
-											onClick={() => onToggle(row)}
-										>
-											{row.enabled ? "Pause" : "Resume"}
-										</Button>
-									)}
-									{row.kind === "app" ? null : (
-										<Button
-											variant="secondary"
-											disabled={changing}
-											onClick={() => onRequestDelete(row)}
-										>
-											Delete
-										</Button>
-									)}
+									<RowActionsMenu label={`Actions for ${row.name}`}>
+										{row.kind === "skill" ? (
+											<>
+												<DropdownMenuLinkItem
+													href={`/skills/${row.id}/settings#skill-schedules-title`}
+												>
+													Change days or time
+												</DropdownMenuLinkItem>
+												<DropdownMenuLinkItem href={`/skills/${row.id}/runs`}>
+													See past runs
+												</DropdownMenuLinkItem>
+											</>
+										) : null}
+										{row.kind === "tedi" || row.kind === "chat" ? null : (
+											<DropdownMenuItem
+												disabled={changing}
+												onClick={() => onToggle(row)}
+											>
+												{row.enabled ? "Pause" : "Resume"}
+											</DropdownMenuItem>
+										)}
+										{row.kind === "app" ? null : (
+											<DropdownMenuItem
+												disabled={changing}
+												onClick={() => onRequestDelete(row)}
+											>
+												Delete
+											</DropdownMenuItem>
+										)}
+									</RowActionsMenu>
 								</div>
 							) : (
 								"—"

@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import {
 	CONVERSATION_TITLE_FALLBACK,
@@ -44,6 +45,13 @@ import { useOsLocale } from "@/lib/use-os-locale";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_COPY } from "@/shared/os-copy";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
+
+const FILE_KINDS = {
+	document: "Doc",
+	sheet: "Sheet",
+	presentation: "Slides",
+	video: "Video",
+} satisfies Record<OsOutputKind, string>;
 
 export function useCommandPaletteGroups({
 	sources,
@@ -101,7 +109,7 @@ export function useCommandPaletteGroups({
 	} = sources;
 	return useMemo<PaletteGroup[]>(() => {
 		const pages = pageCommands(
-			(path) => void navigate({ to: path }),
+			(path) => void navigate({ href: path }),
 			pathname,
 			onMac,
 		);
@@ -149,7 +157,7 @@ export function useCommandPaletteGroups({
 					(output) => ({
 						id: `output-${output.id}`,
 						title: output.title,
-						description: output.kind,
+						description: FILE_KINDS[output.kind],
 						target: currentWorkspaceName,
 						icon: Stack,
 						fuzzyTitle: true,
@@ -177,7 +185,7 @@ export function useCommandPaletteGroups({
 				title: output.title,
 				description: match
 					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : "Doc"} · ${match.snippet}`
-					: output.kind,
+					: `${FILE_KINDS[output.kind]}${item.cellLocation ? " · found in a cell" : ""}`,
 				target: target.kind === "workspace" ? item.workspace?.name : undefined,
 				icon: Stack,
 				serverMatch: filesSearched,
@@ -461,7 +469,8 @@ export function useCommandPaletteGroups({
 				title: decision.action,
 				description: `Decision · ${relativeTime(decision.createdAt)}`,
 				icon: SURFACE_ICONS.brain,
-				serverMatch: true, // The reason can match too.
+				serverMatch: true,
+				passage: true, // The reason can match too.
 				run: () => openBrain("decisions", decision.id),
 			})),
 			...factItems.map((fact) => ({
@@ -470,6 +479,7 @@ export function useCommandPaletteGroups({
 				description: "Fact",
 				icon: SURFACE_ICONS.brain,
 				serverMatch: true,
+				passage: true,
 				run: () => openBrain("observations", fact.id),
 			})),
 		];

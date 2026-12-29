@@ -52,7 +52,8 @@ const UNREAD_FILE_LIMIT = 30;
 /**
  * A chat that was deleted, or moved away, leaves its activity in the feed,
  * where nobody can open it to mark it read. Count only the chats the workspace
- * still has. If the workspace cannot say, everything keeps counting.
+ * still has, and name them. If the workspace cannot say, everything keeps
+ * counting.
  */
 async function existingChats(
 	organizationId: string,
@@ -62,11 +63,13 @@ async function existingChats(
 	const ids = [...new Set(chat.flatMap((item) => item.conversationId ?? []))];
 	const runtime = workspaceRuntime(env);
 	if (ids.length === 0 || !runtime) return chat;
-	let existing: Set<string>;
+	let titles: Map<string, string | null>;
 	try {
-		existing = new Set(
-			await runtime.existingConversations({ organizationId, workspaceId }, ids),
+		const chats = await runtime.conversationTitles(
+			{ organizationId, workspaceId },
+			ids,
 		);
+		titles = new Map(chats.map((row) => [row.id, row.title]));
 	} catch (error) {
 		log.warn("Unread chats could not be checked against the workspace", {
 			event: "workspace.unread_chat_check_failed",
@@ -75,9 +78,11 @@ async function existingChats(
 		});
 		return chat;
 	}
-	return chat.filter(
-		(item) => !item.conversationId || existing.has(item.conversationId),
-	);
+	return chat.flatMap((item) => {
+		if (!item.conversationId) return [item];
+		const title = titles.get(item.conversationId);
+		return title === undefined ? [] : [{ ...item, title }];
+	});
 }
 
 /** Unread state belongs to a person signed in to Tedix OS, never to an agent or key. */
@@ -210,9 +215,7 @@ export async function unreadByWorkspace(context: BaseContext) {
 				context,
 				scope.organizationId,
 				feeds.flatMap((feed) =>
-					feed.reachedRowLimit || feed.chat.length + feed.files.length > 0
-						? [feed.workspaceId]
-						: [],
+					feed.chat.length + feed.files.length > 0 ? [feed.workspaceId] : [],
 				),
 			),
 			listFileNewsChoices(
@@ -245,7 +248,12 @@ export async function unreadByWorkspace(context: BaseContext) {
 					workspace,
 					chat: chats[index] ?? [],
 					candidates,
-					partial: feed.reachedRowLimit || candidates.length < files.length,
+					// Hundreds of rows with nothing for this person among them are
+					// no reason to call the count incomplete.
+					partial:
+						(feed.reachedRowLimit &&
+							candidates.length + (chats[index]?.length ?? 0) > 0) ||
+						candidates.length < files.length,
 					scanned: offset + index + 1,
 				},
 			];

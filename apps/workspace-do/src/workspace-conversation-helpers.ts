@@ -155,18 +155,16 @@ export function createWorkspaceConversationHelpers(
 		);
 	}
 
-	/** Which of these conversations the workspace still has. */
-	function existingConversations(
+	/** The conversations of these the workspace still has, with their names. */
+	function conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): string[] {
+	): { id: string; title: string | null }[] {
 		host.bindScope(scope);
-		return host.store
-			.exec<{ id: string }>(
-				"SELECT id FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
-				JSON.stringify(conversationIds),
-			)
-			.map((row) => row.id);
+		return host.store.exec<{ id: string; title: string | null }>(
+			"SELECT id, title FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+			JSON.stringify(conversationIds),
+		);
 	}
 
 	function listConversationTurnIds(
@@ -387,7 +385,7 @@ export function createWorkspaceConversationHelpers(
 		regenerateTitle,
 		listConversations,
 		hasConversation,
-		existingConversations,
+		conversationTitles,
 		listConversationTurnIds,
 		conversationRecipientTurn,
 		conversationTediId,

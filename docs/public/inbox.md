@@ -29,8 +29,9 @@ reviewing one of these requests is separate from marking an unread notice as
 read. See [Answer what needs you](./needs-you.md) for how to respond.
 
 **Unread notices** shows new chat activity and changes to files in your
-workspaces. Notices are grouped by workspace, newest first. A chat row can
-stand for several new items in the same conversation. Agent-made file changes
+workspaces, and news about tasks. Each row names the chat, file or task, then
+says what happened and who did it. Notices are grouped by workspace, newest
+first. A chat row can stand for several new messages. Agent-made file changes
 are grouped under **file changes by agents**; expand that group to see them.
 
 Unread state belongs to you. The total can include notices from several
@@ -52,10 +53,12 @@ organization. For that, see [Catch up on all work](#catch-up-on-all-work).
   activity can remain unread.
 - Select a file notice to open that file in its workspace. Opening the file
   marks its change as read.
-- To clear notices for one workspace, open the actions menu beside that
-  workspace in **Unread notices** and choose **Mark workspace as read**.
+- To clear one group, open the actions menu beside a workspace, or beside
+  **Work** for task news, and choose **Mark … as read**.
 - To clear unread notices across your workspaces, open **Unread notice
   actions** and choose **Mark all as read**.
+- To decide which workspaces can send you notices, choose **Choose what you
+  get** in the same menu.
 
 Marking notices as read only clears the unread notification. It does not answer
 a question, approve an action or finish the related work.

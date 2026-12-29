@@ -24,6 +24,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { KumoSelect } from "@/components/kumo/select";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import {
@@ -36,7 +37,9 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	localScheduleText,
+	daysPhrase,
 	localSlotsFromCron,
+	SCHEDULE_DAYS,
 	scheduleInWords,
 	scheduleText,
 } from "@/lib/skill-schedule-words";
@@ -189,6 +192,22 @@ export function SkillScheduleDialog({
 	);
 	const [cron, setCron] = useState(schedule.cron);
 	const [zone, setZone] = useState(local?.timeZone ?? timeZone);
+	const [days, setDays] = useState(local?.days);
+	const daysKey = (value: readonly number[] | null | undefined) =>
+		value ? [...value].sort().join() : "";
+	// Days set by an agent, such as Monday and Thursday, stay on offer.
+	const dayOptions = SCHEDULE_DAYS.some(
+		(option) => daysKey(option.days) === daysKey(local?.days),
+	)
+		? SCHEDULE_DAYS
+		: [
+				...SCHEDULE_DAYS,
+				{
+					value: "saved",
+					label: daysPhrase(local?.days ?? []),
+					days: local?.days ?? null,
+				},
+			];
 	const [startDate, setStartDate] = useState(local?.startDate ?? "");
 	const [delivery, setDelivery] = useState(schedule.reportDelivery ?? null);
 	const [deliveryChanged, setDeliveryChanged] = useState(false);
@@ -201,6 +220,7 @@ export function SkillScheduleDialog({
 	const runsAt = local
 		? WorkspaceSkillRunsAtSchema.safeParse({
 				...local,
+				days,
 				times,
 				timeZone: zone,
 				startDate: startDate || undefined,
@@ -256,6 +276,24 @@ export function SkillScheduleDialog({
 				>
 					{local || fixed ? (
 						<div className="grid gap-2">
+							{local ? (
+								<KumoSelect<string>
+									label="Days"
+									value={
+										dayOptions.find(
+											(option) => daysKey(option.days) === daysKey(days),
+										)!.value
+									}
+									items={dayOptions}
+									disabled={update.isPending}
+									onValueChange={(value) =>
+										setDays(
+											dayOptions.find((option) => option.value === value)
+												?.days ?? undefined,
+										)
+									}
+								/>
+							) : null}
 							{times.map((time, index) => (
 								<Input
 									key={index}

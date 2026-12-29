@@ -174,7 +174,7 @@ function enabledButton(scope: Element, label: string) {
 	)!;
 }
 
-it("labels a partial unread count in Activity and Inbox without including decisions", async () => {
+it("counts no decision as an unread notice in Activity and Inbox", async () => {
 	const host = await renderApprovalSurface(
 		<>
 			<ApprovalNotifications />
@@ -216,25 +216,10 @@ it("labels a partial unread count in Activity and Inbox without including decisi
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
 	expect(trigger.getAttribute("aria-label")).toContain("2 need you");
-	expect(trigger.getAttribute("aria-label")).toContain(
-		"0 unread notices (partial count)",
-	);
+	expect(trigger.getAttribute("aria-label")).not.toContain("unread");
 	const inbox = host.querySelector('[aria-label="Unread notices"]')!;
-	expect(inbox.textContent).toContain("0 unread (partial count)");
-	expect(inbox.textContent).not.toMatch(/Launch|No unread notices/);
-
-	await act(async () => trigger.click());
-	const panel = document.querySelector("[data-approvals-popover]")!;
-	const unreadTab = await vi.waitFor(() => {
-		const badge = panel.querySelector(
-			'[aria-label="0 unread (partial count)"]',
-		);
-		expect(badge?.textContent).toBe("0+");
-		return badge!.closest<HTMLButtonElement>('button[role="tab"]')!;
-	});
-	await act(async () => unreadTab.click());
-	expect(panel.textContent).toContain("0 unread (partial count)");
-	expect(panel.textContent).not.toMatch(/Launch|all caught up/);
+	expect(inbox.textContent).toContain("No unread notices");
+	expect(inbox.textContent).not.toMatch(/Launch|0 unread/);
 });
 
 it("offers accessible renewal for an expired saved approval in the Auto tab", async () => {

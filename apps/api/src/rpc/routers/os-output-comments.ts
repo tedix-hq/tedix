@@ -1,3 +1,4 @@
+import { authorNames } from "../../services/author-names";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
@@ -28,10 +29,8 @@ import {
 	type OutputCommentRow,
 	resolveOutputComment,
 } from "@tedix/db/queries/output-comments";
-import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
-import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	buildTediContextWakeRequest,
@@ -120,46 +119,6 @@ const UNNAMED: Record<OutputCommentRow["authorType"], string> = {
 	external_agent: "An agent",
 	system: "An API key",
 };
-
-async function authorNames(
-	context: BaseContext,
-	organizationId: string,
-	rows: OutputCommentRow[],
-) {
-	const has = (type: OutputCommentRow["authorType"]) =>
-		rows.some((row) => row.authorType === type);
-	const [members, tedis, agents] = await Promise.all([
-		getMembersByAnyUserId(context.db, organizationId, [
-			...new Set(
-				rows.flatMap(({ authorType, authorId }) =>
-					authorType === "user" || authorType === "external_agent"
-						? [authorId]
-						: [],
-				),
-			),
-		]),
-		has("tedi") ? getTedisByOrganization(context.db, organizationId) : [],
-		has("external_agent")
-			? listExternalAgentPrincipalsByIds(context.db, {
-					organizationId,
-					principalIds: [
-						...new Set(
-							rows.flatMap(({ authorType, authorId }) =>
-								authorType === "external_agent" ? [authorId] : [],
-							),
-						),
-					],
-				})
-			: [],
-	]);
-	return new Map<string, string | null>([
-		...[...members].map(
-			([id, member]) => [id, member.name || member.email] as const,
-		),
-		...tedis.map((tedi) => [tedi.id, tedi.displayName || tedi.name] as const),
-		...agents.map((agent) => [agent.id, agent.displayName] as const),
-	]);
-}
 
 function shownAnchor(
 	anchor: OsOutputCommentAnchor,

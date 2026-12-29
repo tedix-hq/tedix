@@ -281,10 +281,10 @@ export interface WorkspaceRpc
 		userId: string,
 		change: OrganizeChat,
 	): Promise<OrganizeChatResult>;
-	existingConversations(
+	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): Promise<string[]>;
+	): Promise<{ id: string; title: string | null }[]>;
 	ownPlanMisses(
 		scope: WorkspaceScope,
 		outputId: string,

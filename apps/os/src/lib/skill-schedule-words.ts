@@ -1,5 +1,6 @@
 import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale } from "@/lib/format";
+import { OS_COPY } from "@/shared/os-copy";
 import { dateTimeParts, formatDateTime } from "@/lib/time";
 /*
  * Describe local slots in their saved zone. Older UTC schedules can be read
@@ -146,7 +147,7 @@ function ordinal(day: number): string {
 	return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;
 }
 
-function daysPhrase(days: readonly number[]): string {
+export function daysPhrase(days: readonly number[]): string {
 	if (days.length === 7) return "Every day";
 	if (days.join() === "1,2,3,4,5") return "Every weekday";
 	if (days.join() === "0,6") return "Every Saturday and Sunday";
@@ -315,3 +316,18 @@ export function cronForLocalDays(
 	const dayOfWeek = days ? shiftDays(days, utc.dayShift).join(",") : "*";
 	return `${utc.minutes % 60} ${Math.floor(utc.minutes / 60)} * * ${dayOfWeek}`;
 }
+
+/** The day choices offered when a schedule is set up or changed. */
+export const SCHEDULE_DAYS: {
+	value: string;
+	label: string;
+	days: number[] | null;
+}[] = [
+	{ value: "every", label: "Every day", days: null },
+	{ value: "weekdays", label: "Every weekday", days: [1, 2, 3, 4, 5] },
+	...[1, 2, 3, 4, 5, 6, 0].map((day) => ({
+		value: String(day),
+		label: `Every ${OS_COPY.weekdays[day]}`,
+		days: [day],
+	})),
+];

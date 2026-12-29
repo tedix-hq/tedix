@@ -8,9 +8,11 @@ import {
 import { Kbd } from "@/components/kumo/kbd";
 import {
 	highlightParts,
+	PALETTE_LIST_LIMIT,
 	type PaletteCommand,
 	type PaletteGroup,
 } from "@/components/os-command-palette-search";
+import { Text } from "@/components/kumo/text";
 import { EntityAvatar } from "@/shared/entity-avatar";
 
 function Highlighted({
@@ -50,6 +52,7 @@ export function OsCommandPaletteContent({
 	retrying,
 	retryFailedResources,
 	loadingResources,
+	chatsPartlySearched,
 	resultCount,
 	select,
 	onClose,
@@ -63,6 +66,7 @@ export function OsCommandPaletteContent({
 	retrying: boolean;
 	retryFailedResources: () => void;
 	loadingResources: boolean;
+	chatsPartlySearched: boolean;
 	resultCount: number;
 	select: (command: PaletteCommand) => void;
 	onClose: () => void;
@@ -118,6 +122,24 @@ export function OsCommandPaletteContent({
 				{loadingResources ? (
 					<div role="status" aria-label="Loading resources">
 						<CommandPalette.Loading />
+					</div>
+				) : null}
+				{!loadingResources &&
+				!commandsOnly &&
+				resultCount === 0 &&
+				searchQuery.trim() ? (
+					<div role="status" className="grid gap-1 px-2 py-3">
+						<Text as="p" weight="medium">
+							Nothing found for “{searchQuery.trim()}”
+						</Text>
+						<Text as="p" role="label" tone="secondary">
+							Check the spelling, or try one word from the title or the text.
+							{chatsPartlySearched
+								? ` Chats are searched in ${PALETTE_LIST_LIMIT} workspaces at a time; open a workspace to search its chats.`
+								: ""}{" "}
+							Private chats, and files and workspaces you cannot open, are not
+							shown.
+						</Text>
 					</div>
 				) : null}
 				<CommandPalette.Results>

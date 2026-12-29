@@ -421,11 +421,11 @@ export class InternalEntrypoint
 			conversationId,
 		);
 	}
-	existingConversations(
+	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
 	) {
-		return workspaceStub(this.env, scope).existingConversations(
+		return workspaceStub(this.env, scope).conversationTitles(
 			scope,
 			conversationIds,
 		);

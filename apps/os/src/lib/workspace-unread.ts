@@ -51,6 +51,9 @@ export const unreadListQueryOptions = () => ({
 	staleTime: 0,
 });
 
+/** The group id of task news, which belongs to no workspace. */
+export const TASK_NEWS_GROUP = "work";
+
 export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	const groups = (list?.groups ?? []).flatMap((group) => {
 		const items = group.items.filter((item) => item.kind !== "needs_decision");
@@ -62,7 +65,7 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	return items.length
 		? [
 				{
-					workspaceId: "work",
+					workspaceId: TASK_NEWS_GROUP,
 					workspaceName: "Work",
 					latestAt: items[0]!.occurredAt,
 					items,
@@ -102,7 +105,7 @@ export function useUnreadNoticeCount() {
 }
 
 export function unreadNoticeCountLabel(count: number, partial = false) {
-	return `${count} unread${partial ? " (partial count)" : ""}`;
+	return `${count}${partial ? " or more" : ""} unread`;
 }
 
 /** Unread counts for one workspace, from the shared summary. */

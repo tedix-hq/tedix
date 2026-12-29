@@ -154,6 +154,23 @@ export function useCommandPaletteSources({
 		}),
 		enabled: open && !!organizationId,
 	});
+	// Only orders workspaces; when it cannot be read they keep their given order.
+	const preferences = useQuery({
+		...workspacePreferencesQueryOptions(),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	const lastOpenedAt = useMemo(
+		() =>
+			new Map(
+				(preferences.data?.items ?? []).flatMap((preference) =>
+					preference.lastOpenedAt
+						? [[preference.workspaceId, preference.lastOpenedAt] as const]
+						: [],
+				),
+			),
+		[preferences.data],
+	);
 	const personalWorkspace = personal.data?.workspace;
 	const chatWorkspaces = new Map<string, string>();
 	if (currentWorkspaceId) chatWorkspaces.set(currentWorkspaceId, "Workspace");
@@ -161,6 +178,17 @@ export function useCommandPaletteSources({
 		chatWorkspaces.set(personalWorkspace.id, personalWorkspace.name);
 	for (const chat of recentChats.data?.chats ?? [])
 		chatWorkspaces.set(chat.workspaceId, chat.workspaceName);
+	// Then the workspaces where the person has no chat of their own yet, the
+	// ones they opened last first.
+	for (const workspace of [
+		...(workspaces.data?.pages.flatMap((page) => page.items) ?? []),
+	].sort((left, right) =>
+		(lastOpenedAt.get(right.id) ?? "").localeCompare(
+			lastOpenedAt.get(left.id) ?? "",
+		),
+	))
+		if (!chatWorkspaces.has(workspace.id))
+			chatWorkspaces.set(workspace.id, workspace.name);
 	const searchedWorkspaces =
 		lookupReady && canSearchChats
 			? [...chatWorkspaces].slice(0, PALETTE_LIST_LIMIT)
@@ -254,23 +282,6 @@ export function useCommandPaletteSources({
 		enabled: open,
 		staleTime: 30_000,
 	});
-	// Only orders workspaces; when it cannot be read they keep their given order.
-	const preferences = useQuery({
-		...workspacePreferencesQueryOptions(),
-		enabled: open,
-		staleTime: 30_000,
-	});
-	const lastOpenedAt = useMemo(
-		() =>
-			new Map(
-				(preferences.data?.items ?? []).flatMap((preference) =>
-					preference.lastOpenedAt
-						? [[preference.workspaceId, preference.lastOpenedAt] as const]
-						: [],
-				),
-			),
-		[preferences.data],
-	);
 	const searchingNames = lookupReady && canSearchNames;
 	const resources = [
 		{ label: "Workspaces", query: workspaces },
@@ -393,6 +404,11 @@ export function useCommandPaletteSources({
 		runs,
 		lastOpenedAt,
 		resources,
+		/** More workspaces than one search reads the chats of. */
+		chatsPartlySearched:
+			searchedWorkspaces.length > 0 &&
+			(chatWorkspaces.size > searchedWorkspaces.length ||
+				workspaces.hasNextPage),
 		loadingResources,
 		unavailableResources,
 		retrying,

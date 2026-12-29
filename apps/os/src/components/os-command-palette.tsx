@@ -86,6 +86,7 @@ export function OsCommandPalette({
 		lastOpenedAt,
 		resources,
 		loadingResources,
+		chatsPartlySearched,
 		unavailableResources,
 		retrying,
 		retryFailedResources,
@@ -148,10 +149,15 @@ export function OsCommandPalette({
 				.filter((group) => group.id === "brain")
 				.flatMap((group) => group.items),
 		];
-		return items.length ? [{ id: "matches", label: "Results", items }] : [];
+		const nothing = items.every((item) => item.id === "search-brain");
+		return items.length
+			? [{ id: "matches", label: nothing ? "Next step" : "Results", items }]
+			: [];
 	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
+	// The offer to search Brain is a next step, not a result.
 	const resultCount = filteredGroups.reduce(
-		(sum, group) => sum + group.items.length,
+		(sum, group) =>
+			sum + group.items.filter((item) => item.id !== "search-brain").length,
 		0,
 	);
 
@@ -300,6 +306,7 @@ export function OsCommandPalette({
 				retrying={retrying}
 				retryFailedResources={retryFailedResources}
 				loadingResources={loadingResources}
+				chatsPartlySearched={chatsPartlySearched}
 				resultCount={resultCount}
 				select={select}
 				onClose={() => onOpenChange(false)}

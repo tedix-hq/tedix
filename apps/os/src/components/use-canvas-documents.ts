@@ -439,6 +439,7 @@ export function useCanvasDocuments({
 		breadcrumbItem,
 		breadcrumbItemKey,
 		opensInEditor,
+		selectedEditedOutputId,
 		selectedShareItem,
 		selectedFileEditorKind,
 		shownWorkpieceMode,

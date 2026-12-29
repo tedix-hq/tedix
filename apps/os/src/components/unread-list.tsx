@@ -59,7 +59,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		/>
 	) : null;
 	const groups = unreadNoticeGroups(list.data);
-	if (groups.length === 0 && !list.data.partial)
+	if (groups.length === 0)
 		return (
 			refreshWarning ?? (
 				<Empty

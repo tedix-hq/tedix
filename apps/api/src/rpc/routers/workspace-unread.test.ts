@@ -369,10 +369,13 @@ describe("workspace unread API", () => {
 			workerBindings.WORKSPACE_RUNTIME = previous;
 		});
 		workerBindings.WORKSPACE_RUNTIME = {
-			existingConversations: async () => ["chat-1"],
+			conversationTitles: async () => [{ id: "chat-1", title: "Launch day" }],
 		};
 		const caller = client();
 		expect((await caller.summary({})).total).toBe(1);
+		expect((await caller.list({})).groups[0]?.items).toMatchObject([
+			{ kind: "agent_reply", title: "Launch day" },
+		]);
 		const state = await caller.workspace({ workspaceId: WS });
 		expect(state.conversations.map((chat) => chat.conversationId)).toEqual([
 			"chat-1",

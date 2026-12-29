@@ -66,7 +66,7 @@ export function useCanvasPageChat({
 	const { selectedDoc, stagedPreviewTarget, onStagedPreviewChange } = stage;
 	const { workspaceId, chatViewOnly, selectedOutput } = data;
 	const { showCanvasResources, showPane, simpleMode, chatHidden } = stageLayout;
-	const { selectGadget, openChatOutput } = documents;
+	const { selectGadget, openChatOutput, selectedEditedOutputId } = documents;
 
 	// While this workspace is on screen, chat notifications for it are not sent.
 	const pushVisibilityRef = usePushConversation(
@@ -138,7 +138,7 @@ export function useCanvasPageChat({
 		chatHidden,
 		conversationListOpen,
 		activeConversationId,
-		selectedOutput,
+		openOutputId: selectedOutput?.id ?? selectedEditedOutputId,
 		narrow,
 		mobilePane,
 	});

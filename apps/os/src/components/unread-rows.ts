@@ -1,10 +1,8 @@
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
-const CHAT_LABELS: Record<
-	Exclude<WorkspaceUnreadItem["kind"], "file">,
-	string
-> = {
+/** What to call an item whose file, task or chat has no name. */
+const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	message: "New chat message",
 	work_mention: "You were mentioned in a task comment",
 	file_mention: "You were mentioned in a comment on a file",
@@ -15,20 +13,12 @@ const CHAT_LABELS: Record<
 	agent_reply: "An agent replied in chat",
 	agent_stopped: "An agent run stopped before it finished",
 	needs_decision: "An agent is waiting for your decision",
+	file: "A file was changed",
 };
 
+/** The first line of a row: the chat, file or task it is about. */
 export function unreadItemLabel(item: WorkspaceUnreadItem): string {
-	if (item.kind === "work_mention" && item.title)
-		return `Mention in ${sanitizeUntrustedText(item.title)}`;
-	if (item.kind === "file_mention" && item.title)
-		return `Mention in ${sanitizeUntrustedText(item.title)}`;
-	if (item.kind === "file_comment" && item.title)
-		return `New answer in ${sanitizeUntrustedText(item.title)}`;
-	if (item.workItemId && item.title && item.kind !== "file")
-		return `${sanitizeUntrustedText(item.title)} · ${CHAT_LABELS[item.kind]}`;
-	if (item.kind !== "file") return CHAT_LABELS[item.kind];
-	const title = sanitizeUntrustedText(item.title ?? "A file");
-	return `${title} was changed`;
+	return sanitizeUntrustedText(item.title ?? "").trim() || UNNAMED[item.kind];
 }
 
 export type UnreadRow = {
@@ -64,15 +54,35 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 	return rows;
 }
 
-/** The second line of a row: what kind of thing is new. */
+/** The second line of a row: what happened and who did it. */
 export function unreadRowPreview({ item, count }: UnreadRow): string {
-	if (item.kind === "file")
-		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
-	if (item.kind === "work_mention") return "Work · Comment";
-	if (item.kind === "file_mention" || item.kind === "file_comment")
-		return "File · Comment";
-	if (item.workItemId) return `Task · ${count} new`;
-	return `Chat · ${count} new`;
+	const who =
+		sanitizeUntrustedText(item.actorName ?? "").trim() ||
+		(item.byAgent ? "An agent" : "Someone");
+	const more = (what: string) => (count > 1 ? `${count} new ${what}` : null);
+	switch (item.kind) {
+		case "message":
+			return more("messages") ?? `${who} wrote a message`;
+		case "agent_reply":
+			return more("messages") ?? "New answer";
+		case "agent_stopped":
+			return "The agent stopped before it finished";
+		case "needs_decision":
+			return "The agent is waiting for your decision";
+		case "file":
+			return `${who} changed this file`;
+		case "file_mention":
+		case "work_mention":
+			return `${who} mentioned you in a comment`;
+		case "file_comment":
+			return `${who} answered a comment`;
+		case "task_comment":
+			return more("comments") ?? `${who} commented`;
+		case "task_completed":
+			return `${who} completed this task`;
+		case "task_cancelled":
+			return `${who} cancelled this task`;
+	}
 }
 
 /** Rows that ask something of the person, then the rest, then files agents changed. */

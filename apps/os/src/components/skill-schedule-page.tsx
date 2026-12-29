@@ -244,7 +244,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 										disabled={update.isPending}
 										onClick={() => setEditing(schedule)}
 									>
-										Change time
+										Change days or time
 									</Button>
 									{canDelete ? (
 										<Button
