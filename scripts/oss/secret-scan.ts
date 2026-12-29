@@ -4,7 +4,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { findNodeAtLocation, parseTree } from "jsonc-parser";
+import { brotliDecompressSync } from "node:zlib";
+import { findNodeAtLocation, parseTree, type ParseError } from "jsonc-parser";
 import { parsePushRanges } from "../ci/push-range-selection.mjs";
 import { detachedGitEnv } from "./git-env";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -370,6 +371,58 @@ function sha256(content: Buffer): string {
 	return createHash("sha256").update(content).digest("hex");
 }
 
+function editorBundle(path: string, text: string) {
+	const payloadKey = "sourceBrotliBase64";
+	if (
+		!path.endsWith(".json") ||
+		(!text.includes(payloadKey) && !text.includes("\\u"))
+	)
+		return;
+
+	const errors: ParseError[] = [];
+	const tree = parseTree(text, errors, { disallowComments: true });
+	if (!tree) return;
+	const payload = findNodeAtLocation(tree, [payloadKey]);
+	const digest = findNodeAtLocation(tree, ["sha256"]);
+	if (!payload || !digest) return;
+
+	const line = text.slice(0, payload.offset).split("\n").length;
+	try {
+		if (
+			errors.length ||
+			payload.type !== "string" ||
+			digest.type !== "string" ||
+			tree.children?.filter(
+				({ children }) => children?.[0]?.value === payloadKey,
+			).length !== 1
+		)
+			return { line };
+
+		const encoded: string = payload.value;
+		const compressed = Buffer.from(encoded, "base64");
+		if (compressed.toString("base64") !== encoded) return { line };
+		// The zlib types don't model the result shape for info: true.
+		const { buffer, engine } = brotliDecompressSync(compressed, {
+			info: true,
+			maxOutputLength: 16 * 1024 * 1024,
+		}) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+		if (
+			engine.bytesWritten !== compressed.length ||
+			sha256(buffer) !== digest.value
+		)
+			return { line };
+
+		return {
+			line,
+			metadata: `${text.slice(0, payload.offset)}""${text.slice(payload.offset + payload.length)}`,
+			source: buffer.toString("utf8"),
+		};
+	} catch {
+		// Reject unreadable bundles without printing any part of the payload.
+		return { line };
+	}
+}
+
 function trackedFiles(repositoryRoot: string): string[] {
 	const result = spawnSync("git", ["ls-files", "-z"], {
 		cwd: repositoryRoot,
@@ -501,28 +554,51 @@ export function scanTrackedFiles(
 						new Set(tracked),
 					)
 				: undefined;
-		for (const [index, line] of text.split("\n").entries()) {
-			for (const contentRule of rules) {
-				if (
-					contentRule.exemptPath?.test(path) &&
-					(contentRule.exemptPath !== EXPORT_DERIVED_INFRA_IDS ||
-						rewritesDeploymentConfig)
-				)
-					continue;
-				const scannedLine =
-					contentRule.rule === "founder-identity"
-						? (founderLines?.[index] ?? line)
-						: line;
-				if (lineHasFinding(scannedLine, contentRule, path)) {
-					if (isAllowed(contentRule.rule)) continue;
-					findings.push({
-						kind: "content",
-						path,
-						rule: contentRule.rule,
-						line: index + 1,
-					});
+		const scanText = (input: string, payloadLine?: number) => {
+			for (const [index, line] of input.split("\n").entries()) {
+				for (const contentRule of rules) {
+					if (
+						contentRule.exemptPath?.test(path) &&
+						(contentRule.exemptPath !== EXPORT_DERIVED_INFRA_IDS ||
+							rewritesDeploymentConfig)
+					)
+						continue;
+					const scannedLine =
+						payloadLine === undefined && contentRule.rule === "founder-identity"
+							? (founderLines?.[index] ?? line)
+							: line;
+					if (lineHasFinding(scannedLine, contentRule, path)) {
+						if (isAllowed(contentRule.rule)) continue;
+						findings.push({
+							kind: "content",
+							path,
+							rule: contentRule.rule,
+							line: payloadLine ?? index + 1,
+							...(payloadLine === undefined ? {} : { decodedLine: index + 1 }),
+						});
+					}
 				}
 			}
+		};
+		const bundle = editorBundle(path, text);
+		scanText(bundle?.metadata ?? text);
+		if (bundle?.source !== undefined) {
+			if (bundle.source.includes("\0")) {
+				findings.push({
+					kind: "content",
+					path,
+					rule: "nul-in-text-source",
+					line: bundle.line,
+				});
+			}
+			scanText(bundle.source.replaceAll("\0", ""), bundle.line);
+		} else if (bundle) {
+			findings.push({
+				kind: "content",
+				path,
+				rule: "invalid-editor-bundle",
+				line: bundle.line,
+			});
 		}
 	}
 	// A scoped pass reads only some files, so an unused entry proves nothing
@@ -695,7 +771,7 @@ export function renderSecretScan(
 		`Secret scan failed with ${findings.length} finding(s):`,
 		...findings.map(
 			(finding) =>
-				`- ${finding.path}${finding.line ? `:${finding.line}` : ""} [${finding.rule}]`,
+				`- ${finding.path}${finding.line ? `:${finding.line}` : ""}${finding.decodedLine ? ` (decoded source:${finding.decodedLine})` : ""} [${finding.rule}]`,
 		),
 		...(findings.some((finding) => finding.rule === "commit-trailer")
 			? [

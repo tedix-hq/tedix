@@ -25,6 +25,7 @@ export interface SecretScanFinding {
 	path: string;
 	rule: string;
 	line?: number;
+	decodedLine?: number;
 }
 
 /**

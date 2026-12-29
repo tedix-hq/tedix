@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import {
 	renderSecretScan,
 	scanCommits,
@@ -89,7 +90,7 @@ afterEach(() => {
  * this (published) test; these invented values exercise the same mechanics.
  */
 const PLACEHOLDER_ACCOUNT = "0123456789abcdef0123456789abcdef";
-function placeholderRules(): string {
+function placeholderRules(chanceMatch?: string): string {
 	const dir = mkdtempSync(resolve(tmpdir(), "tedix-secret-rules-"));
 	fixtures.push(dir);
 	const path = resolve(dir, "private-scan-rules.json");
@@ -110,6 +111,15 @@ function placeholderRules(): string {
 					exemptExportRewritten: true,
 					examples: [PLACEHOLDER_ACCOUNT],
 				},
+				...(chanceMatch
+					? [
+							{
+								rule: "chance-match",
+								pattern: chanceMatch,
+								examples: [chanceMatch],
+							},
+						]
+					: []),
 			],
 		}),
 	);
@@ -117,6 +127,61 @@ function placeholderRules(): string {
 }
 
 describe("public secret scan", () => {
+	test("scans editor bundle source and metadata, ignoring matches only in compressed text", () => {
+		const source = "export {};\n// globexcorp\n";
+		const sourceBrotliBase64 = brotliCompressSync(source).toString("base64");
+		const chanceMatch = sourceBrotliBase64.match(/[A-Za-z0-9]{8}/)?.[0];
+		if (!chanceMatch) throw new Error("fixture needs an encoded-only match");
+		expect(source).not.toContain(chanceMatch);
+		expect(sourceBrotliBase64).not.toContain("globexcorp");
+		const sha256 = createHash("sha256").update(source).digest("hex");
+		const bundlePath = "assets/editor.json";
+		const findings = scanTrackedFiles(
+			fixture({
+				[bundlePath]: JSON.stringify(
+					{ sha256, sourceBrotliBase64, note: "globexcorp" },
+					null,
+					"\t",
+				),
+				"assets/plain.json": JSON.stringify({ sourceBrotliBase64 }),
+			}),
+			{ privateRulesPath: placeholderRules(chanceMatch) },
+		);
+		expect(findings).toEqual([
+			{ kind: "content", path: bundlePath, rule: "customer-identity", line: 4 },
+			{
+				kind: "content",
+				path: bundlePath,
+				rule: "customer-identity",
+				line: 3,
+				decodedLine: 2,
+			},
+			{
+				kind: "content",
+				path: "assets/plain.json",
+				rule: "chance-match",
+				line: 1,
+			},
+		]);
+	});
+
+	test("rejects an unreadable editor bundle without disclosing its payload", () => {
+		const path = "assets/editor.json";
+		const payload = "not valid base64";
+		const findings = scanTrackedFiles(
+			fixture({
+				[path]: JSON.stringify({
+					sha256: "0".repeat(64),
+					sourceBrotliBase64: payload,
+				}),
+			}),
+		);
+		expect(findings).toEqual([
+			{ kind: "content", path, rule: "invalid-editor-bundle", line: 1 },
+		]);
+		expect(renderSecretScan(findings)).not.toContain(payload);
+	});
+
 	test("NUL-containing source cannot bypass private content rules", () => {
 		const root = fixture({
 			"src/example.ts": "export const tenant = 'globex\0corp';\n",
