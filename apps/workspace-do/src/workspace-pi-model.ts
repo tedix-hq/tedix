@@ -138,14 +138,20 @@ export function workspacePiModels(
 				if ("empty" in first) {
 					message = (await attempt(true)) as AssistantMessage;
 					const { usage } = message;
-					// Both calls were paid for.
+					const { empty } = first;
+					// Both calls were paid for. The total says how full the chat is,
+					// so it is the full prompt and one answer: a sum of both calls
+					// would leave the next reply no room.
 					message.usage = {
 						...usage,
-						input: usage.input + first.empty.input,
-						output: usage.output + first.empty.output,
-						cacheRead: usage.cacheRead + first.empty.cacheRead,
-						cacheWrite: usage.cacheWrite + first.empty.cacheWrite,
-						totalTokens: usage.totalTokens + first.empty.totalTokens,
+						input: usage.input + empty.input,
+						output: usage.output + empty.output,
+						cacheRead: usage.cacheRead + empty.cacheRead,
+						cacheWrite: usage.cacheWrite + empty.cacheWrite,
+						totalTokens: Math.max(
+							usage.totalTokens,
+							empty.totalTokens - empty.output + usage.output,
+						),
 					};
 				} else message = first;
 				if (message.stopReason !== "error" && message.stopReason !== "aborted")

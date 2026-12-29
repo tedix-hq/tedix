@@ -90,7 +90,12 @@ describe("the admitted model as Pi calls it", () => {
 			reply([fauxText("Here it is.")], 5),
 		]);
 		expect(message.content).toEqual([{ type: "text", text: "Here it is." }]);
-		expect(message.usage).toMatchObject({ input: 15, output: 15 });
+		expect(message.usage).toMatchObject({
+			input: 15,
+			output: 15,
+			// How full the chat is: one prompt and one answer, not both calls.
+			totalTokens: 15,
+		});
 		expect(recoveries).toEqual([false, true]);
 		expect(maxTokens).toEqual([4_000, 4_000]);
 		expect(shown).toBe("Here it is.");
