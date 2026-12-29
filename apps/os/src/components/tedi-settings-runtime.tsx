@@ -5,11 +5,12 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, rowInUseDependents } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { tediRuntimeStatusQueryOptions } from "@/lib/query-options/tedis";
 import { useStepUpAuth } from "@/lib/step-up-auth";
@@ -147,7 +148,11 @@ export function TediLifecycleSettings({
 			toast.error(errorMessage(error, "Could not replace the access key")),
 	});
 	const retire = useMutation({
-		mutationFn: () => osApi.tedis.delete({ tediId }),
+		mutationFn: (acknowledgeDependents?: string[]) =>
+			osApi.tedis.delete({
+				tediId,
+				...(acknowledgeDependents ? { acknowledgeDependents } : {}),
+			}),
 		onSuccess: async () => {
 			await invalidateTedi();
 			setRetireOpen(false);
@@ -156,9 +161,9 @@ export function TediLifecycleSettings({
 			);
 			navigate({ to: "/team", search: { tab: "tedis", page: 1 } });
 		},
-		onError: (error) =>
-			toast.error(errorMessage(error, "Could not retire the tedi")),
 	});
+	const dependents = rowInUseDependents(retire.error);
+	const inUse = dependents.length > 0;
 
 	return (
 		<SettingsSection heading="Replace key, duplicate or retire">
@@ -200,14 +205,46 @@ export function TediLifecycleSettings({
 				open={retireOpen}
 				onOpenChange={setRetireOpen}
 				title="Retire this tedi?"
-				description="The tedi stops working right away. Its memory, skills, files and history are kept."
-				confirmLabel="Retire tedi"
+				description={
+					inUse
+						? "This tedi is still in use. Retiring it will end the uses listed below. Its memory, skills, files and history are kept."
+						: "The tedi stops working right away. Its memory, skills, files and history are kept."
+				}
+				confirmLabel={inUse ? "Retire anyway" : "Retire tedi"}
 				pendingLabel="Retiring…"
+				retryLabel="Try again"
 				destructive
 				isPending={retire.isPending}
-				error={retire.error}
-				onConfirm={() => retire.mutate()}
-			/>
+				error={inUse ? undefined : retire.error}
+				onConfirm={() =>
+					retire.mutate(
+						inUse
+							? [...(retire.variables ?? []), ...dependents.map((d) => d.key)]
+							: retire.variables,
+					)
+				}
+			>
+				{inUse && (
+					<ul className="list-disc space-y-1 pl-5 text-kumo-subtle type-tedix-body">
+						{dependents.map(({ key, label }) => (
+							<li key={key}>
+								{key.startsWith("project:") ? (
+									<Link
+										href={`/work/projects/${encodeURIComponent(key.slice("project:".length))}`}
+										variant="prose"
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										{label}
+									</Link>
+								) : (
+									label
+								)}
+							</li>
+						))}
+					</ul>
+				)}
+			</ConfirmDialog>
 			<RotateStepUpDialog />
 		</SettingsSection>
 	);

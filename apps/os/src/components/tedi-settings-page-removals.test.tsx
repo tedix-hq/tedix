@@ -61,6 +61,7 @@ vi.mock("@/components/tedi-tool-policy-form", () => ({
 }));
 
 const { TediSettingsPage } = await import("./tedi-settings-page");
+const { TediLifecycleSettings } = await import("./tedi-settings-runtime");
 const { installedAppsQueryOptions } = await import("@/lib/query-options/apps");
 const { tediDetailQueryOptions, tediDomainsQueryOptions } =
 	await import("@/lib/query-options/tedis");
@@ -133,4 +134,88 @@ it("waits for confirmation of the named domain and reports removal failure", asy
 		["tedis.removeCustomDomain", { tediId, domainId: "domain-1" }],
 	]);
 	expect(toastError).toHaveBeenCalledWith("DNS locked");
+});
+
+it("offers cancellation and confirms both the original and newly reported retirement dependencies", async ({
+	onTestFinished,
+}) => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const projectId = "00000000-0000-4000-8000-000000000002";
+	const projectKey = `project:${projectId}`;
+	const projectLabel = 'Leads the project "Reddit opportunities"';
+	const scheduleKey = "schedule:demo";
+	const scheduleLabel = 'Runs the schedule "Reddit demo poll"';
+	const refusal = (key: string, label: string) =>
+		Object.assign(new Error(`Acknowledge ${key} to continue`), {
+			data: { code: "ROW_IN_USE", dependents: [{ key, label }] },
+		});
+	toastError.mockClear();
+	call
+		.mockReset()
+		.mockRejectedValueOnce(refusal(projectKey, projectLabel))
+		.mockRejectedValueOnce(refusal(projectKey, projectLabel))
+		.mockRejectedValueOnce(refusal(scheduleKey, scheduleLabel))
+		.mockResolvedValueOnce({ success: true });
+
+	const client = new QueryClient();
+	const invalidateTedi = vi.fn(async () => {});
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	onTestFinished(async () => {
+		await act(async () => root.unmount());
+		container.remove();
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<TediLifecycleSettings
+					tediId={tediId}
+					canManage
+					invalidateTedi={invalidateTedi}
+				/>
+			</QueryClientProvider>,
+		),
+	);
+
+	const dialog = () => document.querySelector('[role="alertdialog"]')!;
+	const click = async (parent: Element, label: string) =>
+		act(async () => {
+			Array.from(parent.querySelectorAll("button"))
+				.find((button) => button.textContent === label)!
+				.click();
+		});
+	const openAndRequestRetirement = async () => {
+		await click(container, "Retire tedi");
+		await click(dialog(), "Retire tedi");
+		await vi.waitFor(() => {
+			const links = dialog().querySelectorAll(
+				`a[href="/work/projects/${projectId}"]`,
+			);
+			expect(links).toHaveLength(1);
+			expect(links[0]?.textContent).toBe(projectLabel);
+		});
+	};
+
+	await openAndRequestRetirement();
+	expect(dialog().textContent).not.toContain(projectKey);
+	expect(toastError).not.toHaveBeenCalled();
+	await click(dialog(), "Cancel");
+	expect(call.mock.calls).toEqual([["tedis.delete", { tediId }]]);
+	expect(invalidateTedi).not.toHaveBeenCalled();
+
+	await openAndRequestRetirement();
+	await click(dialog(), "Retire anyway");
+	await vi.waitFor(() => expect(dialog().textContent).toContain(scheduleLabel));
+	await click(dialog(), "Retire anyway");
+	await vi.waitFor(() => expect(invalidateTedi).toHaveBeenCalledOnce());
+	expect(call.mock.calls).toEqual([
+		["tedis.delete", { tediId }],
+		["tedis.delete", { tediId }],
+		["tedis.delete", { tediId, acknowledgeDependents: [projectKey] }],
+		[
+			"tedis.delete",
+			{ tediId, acknowledgeDependents: [projectKey, scheduleKey] },
+		],
+	]);
 });
