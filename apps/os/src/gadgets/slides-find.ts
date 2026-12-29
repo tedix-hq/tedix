@@ -82,6 +82,7 @@ export function createSlidesFind(ctx: SlidesContext) {
 	let matches: number[] = [];
 	let current = 0;
 	let replaced = "";
+	let remaining = 0;
 
 	const pattern = () =>
 		new RegExp(search.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
@@ -102,6 +103,8 @@ export function createSlidesFind(ctx: SlidesContext) {
 				});
 			}
 			if (current >= matches.length) current = 0;
+			// Undo brought them back, so nothing is replaced any more.
+			if (matches.length > remaining) replaced = "";
 		}
 		count.textContent = [
 			search.value
@@ -182,11 +185,13 @@ export function createSlidesFind(ctx: SlidesContext) {
 			return;
 		}
 		replaced = `${total} ${total === 1 ? "match" : "matches"} replaced`;
+		remaining = Infinity;
 		if (slides.some((slide, at) => slide !== deck.slides[at]))
 			ctx.mutate(() => {
 				state.deck = { ...deck, slides };
 			});
 		refresh();
+		remaining = matches.length;
 		if (!every) go(resume);
 	}
 

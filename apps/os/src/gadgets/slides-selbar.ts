@@ -235,11 +235,13 @@ export function createSlidesSelbar(
 			}
 		} else selbar.replaceChildren(...parts);
 		// Above the selection, or below it when it touches the top of the slide.
+		// One that fills the height has no room below either: it goes inside.
 		const box = groupBox(chosen);
 		const below = box.y < 70;
+		const inside = below && box.y + box.height > 605;
 		selbar.dataset.side = below ? "below" : "above";
 		selbar.style.left = `${((box.x + box.width / 2) / 1200) * 100}%`;
-		selbar.style.top = `${((below ? box.y + box.height : box.y) / 675) * 100}%`;
+		selbar.style.top = `${((below && !inside ? box.y + box.height : Math.max(0, box.y)) / 675) * 100}%`;
 		selbar.hidden = false;
 	}
 	/** Step the selected text's font size along the type scale, as one undo step. */
