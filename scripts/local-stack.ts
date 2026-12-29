@@ -35,11 +35,15 @@ import {
 	LOCAL_OS_URL,
 } from "./lib/local-ports";
 import { orExit, run, step } from "./lib/local-progress";
+import {
+	processorTime,
+	type StartWatch,
+	waitUntilReady,
+} from "./lib/local-wait";
 import { buildLocalApps, configureLocalApps } from "./lib/local-apps";
 
 const LOCAL_LOOPBACK_MESSAGE =
 	"✓ Every server answers on this machine only (loopback).";
-const READY_TIMEOUT_MS = 120_000;
 
 export type LocalInferenceBackend = "workers-ai" | "local";
 
@@ -319,34 +323,8 @@ export function removeDemoState(statePath: string): void {
 	renameSync(kept, d1);
 }
 
-async function waitUntilReady(
-	isReady: (signal: AbortSignal) => Promise<boolean>,
-	timeoutMs: number,
-	label: string | (() => string),
-): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		const signal = AbortSignal.timeout(
-			Math.max(1, Math.min(5000, deadline - Date.now())),
-		);
-		if (await isReady(signal)) return;
-		await Bun.sleep(Math.max(0, Math.min(500, deadline - Date.now())));
-	}
-	throw new Error(
-		`${typeof label === "string" ? label : label()} did not start in time`,
-	);
-}
-
-export function waitForLocalApi(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
-	return waitUntilReady(isApiReady, timeoutMs, "The local API");
-}
-
-export function waitForLocalMcp(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
-	return waitUntilReady(isMcpReady, timeoutMs, "The local MCP gateway");
-}
-
-export function waitForLocalWorkspaceStorage(
-	timeoutMs = READY_TIMEOUT_MS,
+function waitForLocalWorkspaceStorage(
+	watch: StartWatch,
 	client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`),
 ): Promise<void> {
 	return waitUntilReady(
@@ -372,17 +350,17 @@ export function waitForLocalWorkspaceStorage(
 				return false;
 			}
 		},
-		timeoutMs,
-		"The API connection to local workspace storage",
+		"the connection to workspace storage",
+		watch,
 	);
 }
 
-export function waitForLocalDemo(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
+export function waitForLocalDemo(watch: StartWatch): Promise<void> {
 	// The API has already booted alone. Probe the running services together
 	// so a slow gateway cannot consume the OS check's entire five seconds.
 	const checks = {
-		API: isApiReady,
-		"MCP gateway": isMcpReady,
+		"the API": isApiReady,
+		"the MCP gateway": isMcpReady,
 		"Tedix OS": isOsReady,
 	};
 	let pending: string[] = [];
@@ -401,9 +379,8 @@ export function waitForLocalDemo(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
 			if (!signal.aborted || !pending.length) pending = missing;
 			return missing.length === 0;
 		},
-		timeoutMs,
-		() =>
-			pending.length ? `Local Tedix (${pending.join(", ")})` : "Local Tedix",
+		() => pending.join(" and ") || "Tedix",
+		watch,
 	);
 }
 
@@ -694,18 +671,21 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 		stage.once("exit", (code, signal) => settleExit({ code, signal }));
 		stages.push(stage);
 	};
-	const readyBeforeExit = async (ready: Promise<void>) => {
-		const exit = await Promise.race([ready.then(() => null), stackExit]);
-		if (exit)
-			throw new Error(
-				exit.error?.message ??
-					`stack exited with ${exit.code ?? exit.signal ?? "unknown"}`,
-			);
+	const ended = new AbortController();
+	const watch: StartWatch = {
+		used: processorTime(() => stages.flatMap((stage) => stage.pid ?? [])),
+		signal: ended.signal,
 	};
+	void stackExit.then(({ error, code, signal }) =>
+		ended.abort(
+			error ?? new Error(`stack exited with ${code ?? signal ?? "unknown"}`),
+		),
+	);
 	let stopping = false;
 	const stop = () => {
 		if (stopping) return;
 		stopping = true;
+		ended.abort(new Error("Stopped before Local Tedix was ready"));
 		for (const stage of stages) stopProcessGroup(stage);
 	};
 	process.off("SIGINT", quit);
@@ -715,68 +695,71 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	process.on("SIGTERM", stop);
 
 	try {
-		const readyDeadline = Date.now() + READY_TIMEOUT_MS;
 		const [apiStage, gatewayAndOsStage] = LOCAL_STACK_STAGES;
 		await step("Starting Tedix", async () => {
 			startStage(apiStage);
-			await readyBeforeExit(waitForLocalApi(readyDeadline - Date.now()));
+			await waitUntilReady(isApiReady, "the API", watch);
 			startStage(gatewayAndOsStage);
-			await readyBeforeExit(waitForLocalDemo(readyDeadline - Date.now()));
-			await readyBeforeExit(
-				waitUntilReady(
-					async (signal) => {
-						try {
-							const response = await fetch(
-								`http://localhost:${localEnvironment.TEDIX_LOCAL_WORKSPACE_PORT}/health`,
-								{ signal },
-							);
-							return (
-								response.ok &&
-								((await response.json()) as { service?: string }).service ===
-									"workspace-do"
-							);
-						} catch {
-							return false;
-						}
-					},
-					readyDeadline - Date.now(),
-					"Local workspace storage",
-				),
+			await waitForLocalDemo(watch);
+			await waitUntilReady(
+				async (signal) => {
+					try {
+						const response = await fetch(
+							`http://localhost:${localEnvironment.TEDIX_LOCAL_WORKSPACE_PORT}/health`,
+							{ signal },
+						);
+						return (
+							response.ok &&
+							((await response.json()) as { service?: string }).service ===
+								"workspace-do"
+						);
+					} catch {
+						return false;
+					}
+				},
+				"workspace storage",
+				watch,
 			);
 		});
 		if (options.demo) {
 			console.log("→ Adding the sample files");
-			await run(
-				"bun",
-				["scripts/local-workspace-seed.ts"],
-				true,
-				localEnvironment,
+			// On a busy computer the database can answer too late for one try.
+			// A workspace that has its files keeps them, so trying again is safe.
+			await waitUntilReady(
+				() =>
+					run(
+						"bun",
+						["scripts/local-workspace-seed.ts"],
+						true,
+						localEnvironment,
+					).then(
+						() => true,
+						() => false,
+					),
+				"the sample files",
+				watch,
 			);
-			await readyBeforeExit(
-				waitForLocalWorkspaceStorage(readyDeadline - Date.now()),
-			);
+			await waitForLocalWorkspaceStorage(watch);
 			if (options.inference === "local") {
 				const client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`);
 				// Direct health and seeding can succeed before the API's workspace
 				// binding connects. Check it through the same proxy Chat uses.
-				await readyBeforeExit(
-					waitUntilReady(
-						async (signal) => {
-							try {
-								await client.workspaceUnread.recentChats({}, { signal });
-								const { workspace } =
-									await client.osWorkspaces.workspaces.personal(
-										{ create: true, defaultChats: true },
-										{ signal },
-									);
-								return workspace !== null;
-							} catch {
-								return false;
-							}
-						},
-						readyDeadline - Date.now(),
-						"The private workspace for local Chat",
-					),
+				await waitUntilReady(
+					async (signal) => {
+						try {
+							await client.workspaceUnread.recentChats({}, { signal });
+							const { workspace } =
+								await client.osWorkspaces.workspaces.personal(
+									{ create: true, defaultChats: true },
+									{ signal },
+								);
+							return workspace !== null;
+						} catch {
+							return false;
+						}
+					},
+					"the private workspace for chat",
+					watch,
 				);
 			}
 		}

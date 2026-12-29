@@ -129,7 +129,8 @@ export function stopNativePostgres(options: Server): void {
 			"stop",
 			`--pgdata=${options.data}`,
 			"--mode=fast",
-			"--timeout=20",
+			// A busy Mac can need a minute to write everything down.
+			"--timeout=100",
 		]);
 }
 
@@ -162,7 +163,11 @@ export async function startNativePostgres(
 			() => true,
 			() => false,
 		);
-		if (!reachable) port = null;
+		if (!reachable) {
+			// A new server cannot start on this data before the old one has ended.
+			stop();
+			port = null;
+		}
 	}
 	if (port === null) {
 		port = await freeLoopbackPort();
@@ -170,7 +175,7 @@ export async function startNativePostgres(
 		const result = command(options, "pg_ctl", [
 			"start",
 			"--wait",
-			"--timeout=60",
+			"--timeout=100",
 			`--pgdata=${options.data}`,
 			`--log=${logFile(options)}`,
 			"--options",

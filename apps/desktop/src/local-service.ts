@@ -26,8 +26,8 @@ import { log } from "./log";
 
 const run = promisify(execFile);
 /**
- * Unpacking and starting Tedix yield to the rest of the Mac. Everything the
- * launcher starts inherits this.
+ * Only for work nobody waits for. When other programs keep the Mac busy, macOS
+ * can leave a low-priority child of the app without a processor for minutes.
  */
 function yieldToTheMac(child: ChildProcess) {
 	if (!child.pid) return;
@@ -112,7 +112,7 @@ async function unpack(
 				stdio: ["pipe", "ignore", "ignore"],
 				signal,
 			});
-			yieldToTheMac(child);
+			if (source !== payload()) yieldToTheMac(child);
 			const archive = createReadStream(source);
 			let read = 0;
 			let reported = 0;
@@ -387,12 +387,20 @@ export function startupFailureReason(output: string): string {
 			.find((text) => /^✘ \[ERROR\]/.test(text))
 			?.replace(/^✘ \[ERROR\]\s*/, "") ??
 		lines.find((text) => /^error:/i.test(text) && !/exited with/.test(text));
+	// The launcher names the step it gave up on; see scripts/lib/local-wait.ts.
+	const step = lines.find((text) => text.startsWith("Could not start "));
 	if (line?.includes("CodeRange"))
 		return "The Workers runtime couldn’t reserve memory for compiled code (V8 CodeRange). macOS may block this in a signed build or in a virtual machine without JIT support.";
-	return line
-		? `Tedix on this Mac stopped while starting: ${line.slice(0, 300)}`
+	const what = step
+		? `${step.slice(0, 300)}.`
 		: "Tedix on this Mac stopped while starting.";
+	return line
+		? `${what} The log says: ${line.slice(0, 300).replace(/\.$/, "")}.`
+		: what;
 }
+
+/** What the launcher prints while slow servers still work on starting. */
+const BUSY = "This computer is busy.";
 
 const STAGES = ["database", "services"] as const;
 type Stage = (typeof STAGES)[number];
@@ -445,7 +453,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	// to verify the bundled binary on first use.
 	try {
 		await run(join(runtime, "bin", "node"), ["--version"], {
-			timeout: 30_000,
+			timeout: 120_000,
 			signal: shutdown.signal,
 		});
 	} catch (error) {
@@ -501,7 +509,6 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		},
 	);
 	processOwner = child;
-	yieldToTheMac(child);
 	child.stdout.pipe(log, { end: false });
 	child.stderr.pipe(log, { end: false });
 	child.once("close", () => {
@@ -511,12 +518,14 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		activeInference = undefined;
 	});
 	await new Promise<void>((resolve, reject) => {
+		// The launcher gives up on servers that hang. This is for a step before
+		// them, so every new step and every sign of work starts it again.
 		const timeout = setTimeout(() => {
 			stop(child);
 			finish(
 				new LocalStartError(
 					"Tedix on this Mac took too long to start. Try again, or restart your Mac first.",
-					`Startup didn’t finish within 10 minutes. The full log is in ${join(state, "startup.log")}.`,
+					`One step didn’t finish within 10 minutes. The full log is in ${join(state, "startup.log")}.`,
 				),
 			);
 		}, 600_000);
@@ -573,8 +582,16 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			for (const [index, [marker, stage, message]] of milestones.entries())
 				if (index > phase && tail.includes(marker)) {
 					phase = index;
+					timeout.refresh();
 					progress(message, stageDetail(stage, unpacking));
 				}
+			if (chunk.includes(BUSY)) {
+				timeout.refresh();
+				progress(
+					"Your Mac is busy. Tedix is still starting",
+					stageDetail("services", unpacking),
+				);
+			}
 			if (!tail.includes("Tedix OS: http://localhost:3030")) return;
 			ready = true;
 			activeInference = inference ?? undefined;

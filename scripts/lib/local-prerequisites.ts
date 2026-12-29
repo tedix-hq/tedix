@@ -29,7 +29,8 @@ function nodeRuntime(): { node: string; bun: string | null } | null {
 			"-p",
 			"JSON.stringify({ node: process.versions.node, bun: process.versions.bun ?? null })",
 		],
-		{ encoding: "utf8", timeout: 5000 },
+		// A busy Mac checks a new program for several seconds first.
+		{ encoding: "utf8", timeout: 60_000 },
 	);
 	try {
 		return result.status === 0 ? JSON.parse(result.stdout) : null;
