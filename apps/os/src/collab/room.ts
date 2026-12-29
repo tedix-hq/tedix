@@ -223,7 +223,8 @@ export class CollabRoom {
 
 		if (
 			frame.t === "live.join" ||
-			frame.t === "live.ops" ||
+			frame.t === "live.steps" ||
+			frame.t === "live.saved" ||
 			frame.t === "live.stamp" ||
 			frame.t === "live.leave"
 		) {

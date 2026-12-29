@@ -2,14 +2,21 @@ import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import { createDocSessionCommands } from "./doc-session-commands";
 import { createDocSessionContent } from "./doc-session-content";
-import { createDocSessionPresence } from "./doc-session-presence";
+import {
+	createDocSessionPresence,
+	type UnsentEdits,
+} from "./doc-session-presence";
 import { createDocSessionSync } from "./doc-session-sync";
 
 export type Saved = {
 	output: { id: string; title: string; workspaceId: string; kind: string };
 	revision: { revision: number; content: DocumentContent; id?: string };
 };
-export type Draft = { revision: number; content: DocumentContent };
+export type Draft = {
+	revision: number;
+	content: DocumentContent;
+	unsent?: UnsentEdits;
+};
 
 export type DocSessionState = {
 	// The saved copy the draft started from.
@@ -86,8 +93,6 @@ export function createDocSession({
 		slot,
 		page,
 		editable,
-		status,
-		say: commands.say,
 		controls,
 		scheduleOutline,
 		olderCopy: (revision) => sync.olderCopy(revision),

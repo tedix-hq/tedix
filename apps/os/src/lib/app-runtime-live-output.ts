@@ -5,7 +5,7 @@ import { outputPayloadTooLarge } from "./app-runtime-output-size";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
 import { boundOutputId } from "./app-runtime-slots";
 
-const LIVE_ACTIONS = ["join", "ops", "stamp", "leave"] as const;
+const LIVE_ACTIONS = ["join", "steps", "saved", "stamp", "leave"] as const;
 
 export async function liveOutput(
 	deps: AppRuntimeHostDeps,

@@ -72,13 +72,14 @@ export async function handleDraftCall(
 	}
 	if (!Number.isInteger(args.revision) || Number(args.revision) < 1)
 		return { ok: false, error: "bad_arguments" };
-	if (outputPayloadTooLarge(args.content))
+	if (outputPayloadTooLarge(args.content) || outputPayloadTooLarge(args.unsent))
 		return { ok: false, error: "too_large" };
 	const content = OsOutputContentInputSchema.safeParse(args.content);
 	if (!content.success) return { ok: false, error: "bad_arguments" };
 	deps.drafts.set(key, {
 		revision: Number(args.revision),
 		content: canonicalizeOutputContent(content.data),
+		...(isRecord(args.unsent) ? { unsent: args.unsent } : {}),
 	});
 	return { ok: true, value: null };
 }

@@ -1,12 +1,8 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
-import type {
-	LiveNode,
-	LiveRecovery,
-} from "@tedix/api-contract/utils/live-document-types";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type { LiveSteps } from "../collab/live-document";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
-import { LiveDocSync } from "./doc-live";
+import { LiveDocSync, type LiveStart } from "./doc-live";
 import { createDocLiveTransport } from "./doc-live-transport";
-import type { createDocSessionCommands } from "./doc-session-commands";
 import type { createDocSessionContent } from "./doc-session-content";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 
@@ -16,19 +12,30 @@ import type { DocSessionState, Draft, Saved } from "./doc-session";
  * live is never left only in the room.
  */
 const LIVE_UNSAVED_MS = 5000;
+/** How soon a lost room is tried again, at first and at most. */
+const LIVE_RETRY_MS = 1000,
+	LIVE_RETRY_MAX_MS = 15_000;
+/** After failing this often in a row, the tab compares copies from scratch. */
+const LIVE_RETRIES = 3;
+
+/** This tab's edits the room had not confirmed, as a kept draft holds them. */
+export interface UnsentEdits {
+	epoch: string;
+	version: number;
+	nodes: OsRichTextNode[];
+	steps: LiveSteps["steps"];
+}
 
 export const revisionId = (value: Saved) =>
 	typeof value.revision.id === "string" ? value.revision.id : null;
 
 export function createDocSessionPresence({
 	session,
-	content: { check, show },
+	content: { check, nodesOf, docOf },
 	bridge,
 	slot,
 	page,
 	editable,
-	status,
-	say,
 	controls,
 	scheduleOutline,
 	olderCopy,
@@ -41,226 +48,163 @@ export function createDocSessionPresence({
 	slot: string;
 	page: HTMLElement;
 	editable: boolean;
-	status: HTMLElement;
-	say: ReturnType<typeof createDocSessionCommands>["say"];
 	controls: () => void;
 	scheduleOutline: () => void;
 	olderCopy: (revision: number) => Promise<DocumentContent | undefined>;
 	saveRemoteChanges: () => void;
 	queueReconnect: (reconnect: () => Promise<void>) => void;
 }) {
-	// Live editing with others through the workspace room, when it is connected.
+	// Live editing with others through the workspace room, when there is one.
 	let live: LiveDocSync | undefined,
-		liveDown = false,
-		liveTimer: ReturnType<typeof setTimeout> | undefined,
 		// The room being joined: it already hears what the others do.
 		joining: LiveDocSync | undefined,
-		// The join in progress, so a connection notice during it starts no second room.
-		starting: Promise<void> | undefined;
+		// Its join, so a connection notice meanwhile starts no second room.
+		starting: Promise<void> | undefined,
+		/** When the room was lost, or 0. */
+		downSince = 0,
+		failures = 0,
+		unsavedTimer: ReturnType<typeof setTimeout> | undefined,
+		retryTimer: typeof unsavedTimer;
 
 	const transport = createDocLiveTransport(bridge, slot);
-	/**
-	 * Put other people's blocks on screen, each changed only where it differs.
-	 * Blocks are added and removed whole: comparing the text across blocks
-	 * could leave the caret in a neighbouring line that starts the same way.
-	 */
-	function showBlocks(nodes: LiveNode[], origins?: number[]) {
-		const next = check({
-			...session.draft!,
-			richText: { type: "doc", content: nodes } as OsRichTextDocument,
-		});
-		const { state, view } = session.editor!;
-		const before = state.doc;
-		const from =
-			origins ??
-			(before.childCount === next.childCount ? nodes.map((_, i) => i) : []);
-		const kept = from.filter((index) => index >= 0);
-		if (
-			next.childCount !== from.length ||
-			kept.length === 0 ||
-			kept.some((index, i) => i > 0 && index <= kept[i - 1]!)
-		)
-			return show(next);
-		const starts: number[] = [];
-		before.forEach((_, offset) => void starts.push(offset));
-		let tr = state.tr;
-		// From the end, so earlier positions stay valid.
-		let end = before.content.size;
-		let old = before.childCount - 1;
-		const removeAfter = (index: number) => {
-			for (; old > index; old--) {
-				end = starts[old]!;
-				tr = tr.delete(end, end + before.child(old).nodeSize);
-			}
+	const offer = () => {
+		const { revision } = session.loaded!;
+		return {
+			revision: revision.revision,
+			revisionId: revisionId(session.loaded!),
+			nodes: nodesOf(check(revision.content)),
 		};
-		for (let index = next.childCount - 1; index >= 0; index--) {
-			const b = next.child(index);
-			const source = from[index]!;
-			if (source < 0) {
-				// Blocks removed at this spot go once their neighbour is reached.
-				tr = tr.insert(end, b);
-				continue;
-			}
-			removeAfter(source);
-			const a = before.child(source);
-			const pos = starts[source]!;
-			end = pos;
-			old = source - 1;
-			if (a.eq(b)) continue;
-			if (a.type !== b.type || !a.sameMarkup(b)) {
-				tr = tr.replaceWith(pos, pos + a.nodeSize, b);
-				continue;
-			}
-			const start = a.content.findDiffStart(b.content);
-			if (start === null) continue;
-			let { a: endA, b: endB } = a.content.findDiffEnd(b.content)!;
-			const overlap = start - Math.min(endA, endB);
-			if (overlap > 0) {
-				endA += overlap;
-				endB += overlap;
-			}
-			tr = tr.replace(pos + 1 + start, pos + 1 + endA, b.slice(start, endB));
-		}
-		removeAfter(-1);
-		if (!tr.docChanged) return;
-		view.dispatch(
-			tr.setMeta("addToHistory", false).setMeta("preventUpdate", true),
-		);
-		session.draft = {
-			...session.draft!,
-			richText: session.editor!.getJSON() as OsRichTextDocument,
-		};
-		controls();
-		scheduleOutline();
+	};
+
+	/** Leave the room; the document stays on screen as it is. */
+	function leave() {
+		const room = live ?? joining;
+		live = joining = undefined;
+		downSince = 0;
+		clearTimeout(unsavedTimer);
+		clearTimeout(retryTimer);
+		if (!room) return;
+		room.stop();
+		if (session.editor && !session.editor.isDestroyed)
+			session.editor.unregisterPlugin(["collab", "own-text"]);
 	}
+
 	/**
 	 * Join the workspace room for this document. Without a connected room,
 	 * or for a document too large to share live, the editor saves as before
 	 * and learns of other people's saves from change notices.
 	 */
-	function startLive(retained: Draft | null): Promise<void> {
-		starting ??= joinLive(retained).finally(() => {
+	function startLive(from: () => Promise<LiveStart>): Promise<void> {
+		starting ??= joinLive(from).finally(() => {
 			starting = undefined;
 		});
 		return starting;
 	}
-	async function joinLive(retained: Draft | null) {
+	async function joinLive(from: () => Promise<LiveStart>) {
 		if (!editable || !session.loaded || !session.editor || session.destroyed)
 			return;
-		const opened = session.loaded;
-		const sync = new LiveDocSync(
-			{
-				read: () =>
-					(session.editor!.getJSON() as OsRichTextDocument)
-						.content as LiveNode[],
-				write: showBlocks,
-				composing: () => !!session.editor?.view.composing,
-			},
-			transport,
-			{
-				readRevision: async (revision) =>
-					(await olderCopy(revision))?.richText?.content as
-						| LiveNode[]
-						| undefined,
-				onJoined: () => {
-					if (session.destroyed) return;
-					live = sync;
-					liveDown = false;
-				},
-				onRecoveries: offerRecovery,
-				onRemote: () => {
-					clearTimeout(liveTimer);
-					liveTimer = setTimeout(() => {
-						if (live && live.savedSeq < live.seq && editable && !session.dirty)
-							saveRemoteChanges();
-					}, LIVE_UNSAVED_MS);
-				},
-				onFailure: () => {
-					liveDown = true;
-				},
-			},
-		);
-		joining = sync;
 		try {
-			const draftNodes = retained
-				? ((retained.content.richText?.content ?? []) as LiveNode[])
-				: undefined;
-			const draftBase =
-				retained && retained.revision !== opened.revision.revision
-					? ((await olderCopy(retained.revision))?.richText?.content as
-							| LiveNode[]
-							| undefined)
-					: opened.revision.content.richText?.content;
-			await sync.start(
+			const start = await from();
+			if (session.destroyed) return;
+			joining = new LiveDocSync(
 				{
-					revision: opened.revision.revision,
-					revisionId: revisionId(opened),
-					nodes: (opened.revision.content.richText?.content ??
-						[]) as LiveNode[],
+					get state() {
+						return session.editor!.state;
+					},
+					dispatch: (tr) => session.editor!.view.dispatch(tr),
+					addPlugins: (plugins) => {
+						for (const plugin of plugins)
+							session.editor!.registerPlugin(plugin, (own, all) => [
+								...all,
+								own,
+							]);
+					},
+					composing: () => !!session.editor?.view.composing,
 				},
-				draftNodes
-					? {
-							base: (draftBase as LiveNode[] | undefined) ?? null,
-							nodes: draftNodes,
-						}
-					: undefined,
+				transport,
+				start,
+				{ onShared, onRemote, onFailure },
 			);
-			if (session.destroyed) sync.stop();
+			const room = joining;
+			await room.join(offer());
+			if (!room.active) return;
+			joining = undefined;
+			live = room;
+			onRemote();
 		} catch {
 			// No room: saving and change notices carry on as before.
-			sync.stop();
-			if (live === sync) live = undefined;
-		} finally {
-			joining = undefined;
+			leave();
 		}
 	}
-	async function reconnectLive() {
-		if (!live || !session.loaded || session.destroyed) return;
-		try {
-			await live.reconnect({
-				revision: session.loaded.revision.revision,
-				revisionId: revisionId(session.loaded),
-				nodes: [],
-			});
-			liveDown = false;
-		} catch {
-			liveDown = true;
-		}
+	/** Pick up a kept draft, or whatever is on screen, on top of the saved copy. */
+	const opened = (retained: Draft | null) => async (): Promise<LiveStart> => {
+		const saved = session.loaded!.revision;
+		const unsent = retained?.unsent;
+		if (unsent)
+			return {
+				doc: docOf(unsent.nodes),
+				at: { epoch: unsent.epoch, version: unsent.version },
+				unsent: unsent.steps,
+			};
+		const older =
+			retained && retained.revision !== saved.revision
+				? await olderCopy(retained.revision)
+				: undefined;
+		return { doc: check(older ?? saved.content) };
+	};
+
+	function onShared() {
+		failures = 0;
+		watchUnsaved();
 	}
-	function offerRecovery(recoveries: LiveRecovery[]) {
-		if (!editable || session.destroyed) return;
-		const latest = recoveries.at(-1);
-		if (!latest) {
-			if (status.dataset.recovery) {
-				delete status.dataset.recovery;
-				say();
-			}
-			return;
-		}
-		say(
-			latest.node
-				? "Someone changed the same words at the same time. Their version is shown."
-				: "A part you edited was deleted by someone else.",
-			false,
-			[
-				[
-					latest.node ? "Use the other version" : "Restore it",
-					() => {
-						if (live) void live.restore(latest.id).then(saveRemoteChanges);
-					},
-				],
-				["Dismiss", () => void live?.dismiss(latest.id)],
-			],
+	function onRemote() {
+		controls();
+		scheduleOutline();
+		watchUnsaved();
+	}
+	function watchUnsaved() {
+		clearTimeout(unsavedTimer);
+		unsavedTimer = setTimeout(() => {
+			if (live && !session.dirty && live.savedVersion < live.confirmed.version)
+				saveRemoteChanges();
+		}, LIVE_UNSAVED_MS);
+	}
+	function onFailure() {
+		if (!live) return;
+		downSince ||= Date.now();
+		clearTimeout(retryTimer);
+		retryTimer = setTimeout(
+			() => queueReconnect(reconnect),
+			Math.min(LIVE_RETRY_MAX_MS, LIVE_RETRY_MS * 2 ** failures++),
 		);
-		status.dataset.recovery = latest.id;
+	}
+	async function reconnect() {
+		clearTimeout(retryTimer);
+		const room = live;
+		if (!room || !downSince || !session.loaded || session.destroyed) return;
+		if (failures > LIVE_RETRIES && !session.editor!.view.composing) {
+			// The room does not take these steps: work out new ones from the
+			// difference between its last copy and the screen.
+			failures = 0;
+			const { doc, at } = room.draft;
+			leave();
+			return startLive(async () => ({ doc, at }));
+		}
+		try {
+			await room.join(offer());
+			if (live === room) downSince = 0;
+		} catch {
+			onFailure();
+		}
 	}
 	const onLive = (params: Record<string, unknown>) => {
 		if (params.t === "live.connection") {
-			if (params.connected === true) {
-				if (live && liveDown) queueReconnect(reconnectLive);
-				else if (!live && session.loaded && session.available)
-					void startLive(null);
-			} else liveDown = true;
+			if (params.connected !== true) {
+				if (live) downSince ||= Date.now();
+			} else if (live) {
+				if (downSince) queueReconnect(reconnect);
+			} else if (session.loaded && session.available)
+				void startLive(opened(null));
 			return;
 		}
 		const room = live ?? joining;
@@ -270,18 +214,14 @@ export function createDocSessionPresence({
 			params.outputId !== session.loaded?.output.id
 		)
 			return;
-		if (params.t === "live.changes")
-			room.receive(params as Parameters<LiveDocSync["receive"]>[0]);
+		if (params.t === "live.steps")
+			room.receive(params as unknown as Parameters<LiveDocSync["receive"]>[0]);
 		else if (params.t === "live.stamp")
 			room.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
 		else if (params.t === "live.outside")
 			room.outside(params as Parameters<LiveDocSync["outside"]>[0]);
-		else if (params.t === "live.closed" && live) {
-			// Access to follow this file changed: stop sharing; saving decides the rest.
-			clearTimeout(liveTimer);
-			live.stop();
-			live = undefined;
-		}
+		// Access to follow this file changed: stop sharing; saving decides the rest.
+		else if (params.t === "live.closed") leave();
 	};
 	const composed = () => live?.resume();
 	page.addEventListener("compositionend", composed);
@@ -291,29 +231,27 @@ export function createDocSessionPresence({
 			return live;
 		},
 		get connected() {
-			return liveDown ? undefined : live;
+			return downSince ? undefined : live;
 		},
-		/** Wait, at most `ms`, for a join in progress to finish. */
-		async joined(ms: number) {
-			if (!starting) return;
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			await Promise.race([
-				starting,
-				new Promise<void>((resolve) => {
-					timer = setTimeout(resolve, ms);
-				}),
-			]);
-			clearTimeout(timer);
+		/** For how long the room has been gone. */
+		get downFor() {
+			return downSince ? Date.now() - downSince : 0;
 		},
-		startLive,
+		/** The room's text with these edits is the screen. */
+		get unsent(): UnsentEdits | undefined {
+			if (!live) return undefined;
+			const { doc, at, unsent } = live.draft;
+			return { ...at!, nodes: nodesOf(doc), steps: unsent! };
+		},
+		/** Wait for a join in progress to finish. */
+		joined: () => starting ?? Promise.resolve(),
+		start: (retained: Draft | null) => startLive(opened(retained)),
 		stamp: transport.stamp,
 		onLive,
+		leave,
 		stop() {
-			if (live) {
-				live.stop();
-				transport.leave();
-			}
-			clearTimeout(liveTimer);
+			if (live) transport.leave();
+			leave();
 			page.removeEventListener("compositionend", composed);
 		},
 	};

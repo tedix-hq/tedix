@@ -1,5 +1,3 @@
-import { liveNodeKey } from "@tedix/api-contract/utils/live-document-blocks";
-import type { LiveNode } from "@tedix/api-contract/utils/live-document-types";
 import {
 	mergeOutputContent,
 	type OutputMergePreference,
@@ -68,52 +66,4 @@ export function reconcileDocContent(
 		documentBlocks: blocksFromRichText,
 	});
 	return merged.ok ? (merged.content as DocumentContent) : mine;
-}
-
-/**
- * A line both the screen and a save added is one line. In a shared document
- * the screen may already hold the save's new lines, brought in by another tab,
- * between other lines the save knows nothing of; merging then adds them again.
- */
-export function withoutDoubledLines(
-	base: DocumentContent | undefined,
-	mine: DocumentContent,
-	saved: DocumentContent,
-	merged: DocumentContent,
-): DocumentContent {
-	const nodes = (content: DocumentContent) =>
-		(content.richText?.content ?? []) as LiveNode[];
-	const count = (content: DocumentContent) => {
-		const counts = new Map<string, number>();
-		for (const node of nodes(content)) {
-			const key = liveNodeKey(node);
-			counts.set(key, (counts.get(key) ?? 0) + 1);
-		}
-		return counts;
-	};
-	if (!base) return merged;
-	const [before, shown, stored, result] = [base, mine, saved, merged].map(
-		count,
-	);
-	// Copies beyond what either side holds, or what both hold once.
-	const extra = new Map<string, number>();
-	for (const [key, copies] of result!) {
-		const had = before!.get(key) ?? 0;
-		const most = Math.max(had, shown!.get(key) ?? 0, stored!.get(key) ?? 0);
-		if (copies > most) extra.set(key, copies - most);
-	}
-	if (extra.size === 0) return merged;
-	const content = [...nodes(merged)];
-	for (let index = content.length - 1; index >= 0; index--) {
-		const key = liveNodeKey(content[index]);
-		const left = extra.get(key);
-		if (!left) continue;
-		content.splice(index, 1);
-		extra.set(key, left - 1);
-	}
-	const richText = {
-		...merged.richText!,
-		content,
-	} as DocumentContent["richText"];
-	return { ...merged, richText, blocks: blocksFromRichText(richText!) };
 }

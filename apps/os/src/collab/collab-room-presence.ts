@@ -6,6 +6,7 @@ import type { FetcherLike } from "@tedix/api-client/internal";
 import type { RepositoryCandidateRoom } from "./repository-candidate-room";
 import type { OtAuthority } from "./ot/authority";
 import type { CodeChangeRow } from "./ot/wire";
+import type { LiveView } from "./live-document";
 import type { LiveDocuments } from "./live-documents";
 import { type CollabServerFrame, encodeFrame } from "./protocol";
 import {
@@ -108,11 +109,9 @@ export function broadcastLive(
 	room: CollabRoomContext,
 	outputId: string,
 	frame: CollabServerFrame,
-	exclude?: CollabSocket,
 ): void {
 	const payload = encodeFrame(frame);
 	for (const ws of followers(room, outputId)) {
-		if (ws === exclude) continue;
 		try {
 			ws.send(payload);
 		} catch {
@@ -145,12 +144,21 @@ export async function stampLive(
 	saved: { revision: number; revisionId: string; seq: number },
 ): Promise<void> {
 	const doc = await room.live.stamp(outputId, saved);
-	if (doc)
-		broadcastLive(room, outputId, {
-			t: "live.stamp",
-			outputId,
-			revision: doc.revision,
-			revisionId: doc.revisionId,
-			savedSeq: doc.savedSeq,
-		});
+	if (doc) broadcastSaved(room, outputId, doc);
+}
+
+/** Tell a file's followers which saved revision the room's copy holds. */
+export function broadcastSaved(
+	room: CollabRoomContext,
+	outputId: string,
+	doc: Pick<LiveView, "revision" | "revisionId" | "savedVersion" | "version">,
+): void {
+	broadcastLive(room, outputId, {
+		t: "live.stamp",
+		outputId,
+		revision: doc.revision,
+		revisionId: doc.revisionId,
+		savedSeq: doc.savedVersion,
+		version: doc.version,
+	});
 }

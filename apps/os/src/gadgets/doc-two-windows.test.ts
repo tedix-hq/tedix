@@ -15,7 +15,7 @@ import {
 	parseServerFrame,
 } from "@/collab/protocol";
 import { CollabRoom } from "@/collab/room";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it } from "vite-plus/test";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";
 
@@ -33,19 +33,19 @@ const lines = (content: DocumentContent) =>
 	);
 
 const cleanups: (() => void)[] = [];
-afterEach(() => {
+afterAll(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
 /** One stored file and its live room, with the delays a network adds. */
-function workspace() {
+function workspace(second = "Intro") {
 	const paragraph = (text: string) => ({
 		type: "paragraph",
-		content: [{ type: "text", text }],
+		...(text ? { content: [{ type: "text", text }] } : {}),
 	});
 	const richText = {
 		type: "doc" as const,
-		content: [paragraph("Heading"), paragraph("Intro")],
+		content: [paragraph("Heading"), paragraph(second)],
 	};
 	const revisions: DocumentContent[] = [
 		{
@@ -131,8 +131,10 @@ function workspace() {
 		};
 	}
 
-	async function open(slot: string) {
+	async function open(name: string) {
+		const slot = `${name} ${cleanups.length}`;
 		const pending = new Map<number, (frame: CollabServerFrame) => void>();
+		const rejects: (() => void)[] = [];
 		let nextId = 1;
 		const post = (method: string, params: unknown) =>
 			window.dispatchEvent(
@@ -154,10 +156,11 @@ function workspace() {
 		};
 		const deliveries = new Set<ReturnType<typeof setTimeout>>();
 		let closed = false;
+		let offline = false;
 		const socket: CollabSocket = {
 			send(data) {
 				const frame = parseServerFrame(data as string);
-				if (closed || !frame) return;
+				if (closed || offline || !frame) return;
 				const timer = setTimeout(() => {
 					deliveries.delete(timer);
 					if ("id" in frame && typeof frame.id === "number")
@@ -194,7 +197,8 @@ function workspace() {
 					),
 				)
 				.then(() => {
-					if (!closed) return room.webSocketMessage(socket, encodeFrame(frame));
+					if (!closed && !offline)
+						return room.webSocketMessage(socket, encodeFrame(frame));
 				}));
 		const bridge = {
 			call: async (method: string, args?: unknown) => {
@@ -213,6 +217,7 @@ function workspace() {
 						],
 					};
 				if (method.startsWith("app.draft.")) return null;
+				if (offline) throw new Error("offline");
 				if (method === "outputs.patch") return patch(input as never);
 				if (method === "outputs.live") {
 					const { action, slot: _slot, ...rest } = input;
@@ -225,17 +230,19 @@ function workspace() {
 					};
 					if (action === "stamp" || action === "leave")
 						return void send(frame as never);
-					const answer = new Promise<CollabServerFrame>((resolve) =>
-						pending.set(id, resolve),
-					);
+					const answer = new Promise<CollabServerFrame>((resolve, reject) => {
+						pending.set(id, resolve);
+						rejects.push(() => reject(new Error("offline")));
+					});
 					void send(frame as never);
 					const reply = await answer;
 					if (reply.t === "live.state") return reply.view;
 					if (reply.t === "live.result")
-						return { seq: reply.seq, results: reply.results };
+						return { ok: reply.ok, version: reply.version };
 					throw new Error("refused");
 				}
 				await wait(lag.commit + stall.read);
+				if (offline) throw new Error("offline");
 				const current = revisions.length;
 				if (method === "outputs.changes")
 					return {
@@ -281,6 +288,21 @@ function workspace() {
 			root,
 			stall,
 			close,
+			/** Cut this window off, and back on. */
+			offline(on: boolean) {
+				offline = on;
+				if (on) for (const reject of rejects.splice(0)) reject();
+			},
+			get status() {
+				return root.querySelector(".editor-save-status")?.textContent;
+			},
+			/** Type at the caret, letter by letter. */
+			async type(text: string, pause: number) {
+				for (const letter of text) {
+					editor.view.dispatch(editor.state.tr.insertText(letter));
+					await wait(pause);
+				}
+			},
 			get lines() {
 				return lines({ richText: editor.getJSON() } as never);
 			},
@@ -375,39 +397,69 @@ async function typeTogether(round: number, agent: boolean) {
 	expect(copies()).toEqual([typed, typed, typed]);
 }
 
-describe("two windows typing in one document", () => {
-	it("keeps a same-caret conflict recoverable after autosave and reopening", async () => {
+describe.concurrent("two windows typing in one document", () => {
+	const sentences = ["Alpha river in September", "Bravo garden in December"];
+	const both = [sentences.join(""), sentences.toReversed().join("")];
+
+	it.each([
+		["at the end of a line", "Intro", false],
+		["in an empty line", "", false],
+		["while one of them is offline", "Intro", true],
+	])(
+		"keeps two sentences whole that are typed at one caret %s",
+		async (_, line, offline) => {
+			const file = workspace(line);
+			const a = await file.open(`left ${line} ${offline}`);
+			const b = await file.open(`right ${line} ${offline}`);
+			await wait(60);
+			Object.assign(file.lag, { up: 30, down: 40, commit: 80, notice: 20 });
+			for (const tab of [a, b])
+				tab.editor.commands.setTextSelection(
+					tab.editor.state.doc.content.size - 1,
+				);
+			b.offline(offline);
+			await Promise.all([
+				a.type(sentences[0]!, 25),
+				wait(10).then(() => b.type(sentences[1]!, 27)),
+			]);
+			if (offline) {
+				await wait(500);
+				expect(b.status).not.toBe("Saved");
+				b.offline(false);
+			}
+			const copies = () => [a.lines[1], b.lines[1], file.stored()[1]];
+			await until(() =>
+				copies().every(
+					(copy) => copy?.length === both[0]!.length + line.length,
+				),
+			);
+			await until(() => a.status === "Saved" && b.status === "Saved");
+			const [shown] = copies();
+			expect(both.map((text) => line + text)).toContain(shown);
+			expect(copies()).toEqual([shown, shown, shown]);
+			a.close();
+			b.close();
+			const reopened = await file.open("reopened");
+			await wait(300);
+			expect(reopened.lines[1]).toBe(shown);
+		},
+		30_000,
+	);
+
+	it("says Saved only once the file has the text", async () => {
 		const file = workspace();
 		const a = await file.open("left");
-		const b = await file.open("right");
-		const status = (tab: typeof a) =>
-			tab.root.querySelector(".editor-save-status")?.textContent;
-		const recovery = (tab: typeof a) =>
-			Array.from(
-				tab.root.querySelectorAll<HTMLButtonElement>(".doc-status button"),
-			).find((button) => button.textContent === "Use the other version");
-		await until(() => status(a) === "Saved" && status(b) === "Saved");
-		a.editor.commands.insertContentAt("Heading".length + 1, " alpha");
-		b.editor.commands.insertContentAt("Heading".length + 1, " bravo");
-		expect([status(a), status(b)]).toEqual(["Saving…", "Saving…"]);
-		await until(() => status(a) === "Saved" && status(b) === "Saved");
-		expect(file.stored()).toEqual(["Heading alpha", "Intro"]);
-		expect([a.lines, b.lines]).toEqual([file.stored(), file.stored()]);
-		expect([recovery(a)?.textContent, recovery(b)?.textContent]).toEqual([
-			"Use the other version",
-			"Use the other version",
-		]);
-
-		a.close();
-		b.close();
-		const reopened = await file.open("reopened");
-		await until(() => !!recovery(reopened));
-		expect(reopened.lines).toEqual(["Heading alpha", "Intro"]);
-		expect(recovery(reopened)).toBeDefined();
-		recovery(reopened)!.click();
-		await until(() => file.stored()[0] === "Heading bravo");
-		expect(file.stored()).toEqual(["Heading bravo", "Intro"]);
-	});
+		await wait(60);
+		file.lag.commit = 400;
+		await a.typeLine("alpha line", 5);
+		let early = false;
+		await until(() => {
+			early ||= a.status === "Saved" && !file.stored().includes("alpha line");
+			return a.status === "Saved";
+		});
+		expect(early).toBe(false);
+		expect(file.stored()).toContain("alpha line");
+	}, 30_000);
 
 	it.each([
 		["", false],

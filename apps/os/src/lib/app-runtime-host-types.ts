@@ -23,7 +23,12 @@ export interface AppRuntimeContext {
 	capabilities?: readonly string[];
 }
 
-export type AppRuntimeDraft = { revision: number; content: OsOutputContent };
+export type AppRuntimeDraft = {
+	revision: number;
+	content: OsOutputContent;
+	/** Edits the workspace's room has not confirmed, as the editor wrote them. */
+	unsent?: Record<string, unknown>;
+};
 
 export interface AppRuntimeHostDeps {
 	context: AppRuntimeContext;
@@ -83,7 +88,7 @@ export interface AppRuntimeHostDeps {
 	 */
 	liveOutput?: (input: {
 		outputId: string;
-		action: "join" | "ops" | "stamp" | "leave";
+		action: "join" | "steps" | "saved" | "stamp" | "leave";
 		args: Record<string, unknown>;
 	}) => Promise<unknown>;
 	/** What changed in the bound Output since a revision the app holds. */

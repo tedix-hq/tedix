@@ -1,0 +1,89 @@
+import {
+	Details,
+	DetailsContent,
+	DetailsSummary,
+} from "@tiptap/extension-details";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { TableKit } from "@tiptap/extension-table";
+import { TextAlign } from "@tiptap/extension-text-align";
+import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
+import { getSchema, mergeAttributes, Node } from "@tiptap/core";
+import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
+import type { Schema } from "@tiptap/pm/model";
+import StarterKit from "@tiptap/starter-kit";
+import { DocumentFormatting } from "../lib/document-formatting";
+import {
+	createLinkedImage,
+	DocumentColor,
+	DocumentHighlight,
+} from "./doc-engine-extensions";
+
+/** Everything a document can hold. The editor and the workspace's room share it. */
+export const documentExtensions = (
+	image: ReturnType<typeof createLinkedImage> = createLinkedImage(),
+) => [
+	StarterKit.configure({
+		link: { openOnClick: false, autolink: true },
+		undoRedo: { depth: OS_EDITOR_UNDO_STEPS },
+	}),
+	TableKit.configure({ table: { resizable: true } }),
+	TaskList,
+	TaskItem.configure({ nested: true }),
+	Details.configure({ persist: true }),
+	DetailsSummary,
+	DetailsContent,
+	DocumentFormatting,
+	TextStyle,
+	FontFamily,
+	FontSize,
+	DocumentColor,
+	DocumentHighlight,
+	image,
+	TextAlign.configure({
+		types: ["heading", "paragraph"],
+		alignments: ["left", "center", "right", "justify"],
+	}),
+	Node.create({
+		name: "workspaceFile",
+		group: "block",
+		atom: true,
+		draggable: true,
+		addAttributes: () => ({
+			workspaceId: {
+				default: null,
+				parseHTML: (element) => element.dataset.workspaceId,
+				renderHTML: (attrs) => ({ "data-workspace-id": attrs.workspaceId }),
+			},
+			resourceId: {
+				default: null,
+				parseHTML: (element) => element.dataset.resourceId,
+				renderHTML: (attrs) => ({ "data-resource-id": attrs.resourceId }),
+			},
+		}),
+		parseHTML: () => [{ tag: "div[data-doc-workspace-file]" }],
+		renderHTML: ({ HTMLAttributes }) => [
+			"div",
+			mergeAttributes(HTMLAttributes, {
+				"data-doc-workspace-file": "",
+				contenteditable: "false",
+			}),
+			"Workspace file",
+		],
+	}),
+	Node.create({
+		name: "callout",
+		group: "block",
+		content: "block+",
+		defining: true,
+		parseHTML: () => [{ tag: 'aside[data-type="callout"]' }],
+		renderHTML: ({ HTMLAttributes }) => [
+			"aside",
+			mergeAttributes(HTMLAttributes, { "data-type": "callout" }),
+			0,
+		],
+	}),
+];
+
+let schema: Schema | undefined;
+export const documentSchema = (): Schema =>
+	(schema ??= getSchema(documentExtensions()));

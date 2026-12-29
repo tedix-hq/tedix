@@ -6,12 +6,13 @@ import type {
 /**
  * Live document editing travels over the workspace room connection every
  * open workspace tab already holds (`useWorkspacePresence`). That connection
- * registers itself here; an open document editor sends its block changes
+ * registers itself here; an open document editor sends its edits
  * through it and hears about other people's.
  */
 export type OutputLiveRequest =
 	| Omit<Extract<CollabLiveClientFrame, { t: "live.join" }>, "id">
-	| Omit<Extract<CollabLiveClientFrame, { t: "live.ops" }>, "id">;
+	| Omit<Extract<CollabLiveClientFrame, { t: "live.steps" }>, "id">
+	| Omit<Extract<CollabLiveClientFrame, { t: "live.saved" }>, "id">;
 export type OutputLiveReply = Extract<
 	CollabLiveServerFrame,
 	{ t: "live.state" } | { t: "live.result" }

@@ -18,6 +18,7 @@ import { outputRole } from "./collab-room-auth";
 import {
 	broadcast,
 	broadcastLive,
+	broadcastSaved,
 	type CollabRoomContext,
 	send,
 	stampLive,
@@ -200,7 +201,20 @@ export async function liveFrame(
 			return;
 		}
 		try {
-			const view = await room.live.join(frame.outputId, frame.offer);
+			const { view, taken, moved } = await room.live.join(
+				frame.outputId,
+				frame.offer,
+				frame.at,
+			);
+			// Those here already hear what the offered file added; the newcomer
+			// has it in its copy.
+			if (taken)
+				broadcastLive(room, frame.outputId, {
+					t: "live.steps",
+					outputId: frame.outputId,
+					...taken,
+				});
+			if (moved) broadcastSaved(room, frame.outputId, view);
 			const current = readAttachment(ws);
 			if (!current.identity) return;
 			if (!current.live?.includes(frame.outputId))
@@ -249,7 +263,7 @@ export async function liveFrame(
 			room.liveEditors.delete(key);
 			// Someone who may still read the file keeps following it.
 			if (!role) liveRevoked(ws, frame.outputId, "You cannot open this file.");
-			if (frame.t === "live.ops")
+			if (frame.t === "live.steps" || frame.t === "live.saved")
 				send(ws, {
 					t: "error",
 					id: frame.id,
@@ -263,34 +277,34 @@ export async function liveFrame(
 		await stampLive(room, frame.outputId, frame);
 		return;
 	}
-	const applied = await room.live.apply(
-		frame.outputId,
-		frame.ops,
-		author,
-		Date.now(),
-	);
-	if (!applied) {
-		liveRevoked(ws, frame.outputId, "Open the file again to edit it.");
+	const { outputId } = frame;
+	const answer = await (frame.t === "live.saved"
+		? room.live.takeSaved(outputId, frame).then(
+				(saved) =>
+					saved && {
+						ok: true,
+						version: saved.doc.version,
+						row: saved.taken,
+						saved: saved.moved ? saved.doc : null,
+					},
+			)
+		: room.live.apply(outputId, frame, attachment.peerId, Date.now()));
+	if (!answer) {
+		// The steps belong to another copy: the tab joins again.
+		send(ws, { t: "error", id: frame.id, message: FILE_OPEN_FAILED });
 		return;
 	}
+	// The sender hears its own steps like everyone else: that is what puts
+	// them in order with the others'.
+	if (answer.row)
+		broadcastLive(room, outputId, { t: "live.steps", outputId, ...answer.row });
+	if ("saved" in answer && answer.saved)
+		broadcastSaved(room, outputId, answer.saved);
 	send(ws, {
 		t: "live.result",
 		id: frame.id,
-		outputId: frame.outputId,
-		seq: applied.seq,
-		results: applied.results,
+		outputId,
+		ok: answer.ok,
+		version: answer.version,
 	});
-	if (applied.changes.length > 0 || applied.recoveries)
-		broadcastLive(
-			room,
-			frame.outputId,
-			{
-				t: "live.changes",
-				outputId: frame.outputId,
-				seq: applied.seq,
-				changes: applied.changes,
-				...(applied.recoveries ? { recoveries: applied.recoveries } : {}),
-			},
-			applied.recoveries ? undefined : ws,
-		);
 }

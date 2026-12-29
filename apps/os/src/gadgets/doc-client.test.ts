@@ -365,7 +365,7 @@ describe("portable rich Doc client", () => {
 			{ root, editor } = await test.mount();
 		fakeClock();
 		editor.commands.insertContentAt(1, "Unsaved ");
-		vi.spyOn(editor, "getJSON").mockImplementation(() => {
+		const read = vi.spyOn(editor.state.doc, "toJSON").mockImplementation(() => {
 			throw new Error("Could not read the editor");
 		});
 
@@ -378,6 +378,7 @@ describe("portable rich Doc client", () => {
 			"app.exportOutput",
 			expect.anything(),
 		);
+		read.mockRestore();
 	});
 	it("restores a tab draft and saves it over conflicting saved text", async () => {
 		const test = fixture(),

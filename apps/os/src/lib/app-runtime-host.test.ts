@@ -126,7 +126,11 @@ describe("app runtime host", () => {
 				),
 				"too_large",
 			],
-			["ops", new Error("You can no longer edit this file."), "not_permitted"],
+			[
+				"steps",
+				new Error("You can no longer edit this file."),
+				"not_permitted",
+			],
 			["join", { message: "Internal room failure" }, "host_unavailable"],
 		] as const) {
 			host.liveOutput.mockRejectedValueOnce(failure);

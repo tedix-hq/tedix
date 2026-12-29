@@ -292,7 +292,7 @@ export function retryLinkedImages() {
 }
 
 export function createLinkedImage(
-	element: HTMLElement,
+	element?: HTMLElement,
 	readImage?: (url: string) => Promise<string>,
 ) {
 	linkedRoot = element;

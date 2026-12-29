@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vite-plus/test";
-import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import { LiveDocuments } from "./live-documents";
 import { CollabRoom } from "./room";
 import { COLLAB_ACCESS_CHECK_MS } from "./collab-room-auth";
@@ -204,32 +203,37 @@ describe("CollabRoom requests", () => {
 	);
 });
 
-it("drops quoted billing figures from the live copy of a file cleaned in place", async () => {
+it("takes over a copy kept as blocks, without quoted billing figures, once", async () => {
 	const stored = new Map<string, unknown>();
 	const storage = {
-		list: async () => stored,
+		list: async ({ prefix }: { prefix: string }) =>
+			new Map([...stored].filter(([key]) => key.startsWith(prefix))),
 		put: async (key: string, value: unknown) => {
 			stored.set(key, structuredClone(value));
 		},
+		delete: async (key: string) => void stored.delete(key),
 	} as unknown as ConstructorParameters<typeof LiveDocuments>[0];
 	const p = (text: string) => ({
 		type: "paragraph",
 		content: [{ type: "text", text }],
 	});
-	const offer = (text: string) => ({
-		revision: 3,
-		revisionId: "00000000-0000-4000-8000-000000000003",
-		nodes: [p("Not saved yet: 12% growth"), p(text)],
-	});
 	const quote = "get_org_usage returned 4177 credits.";
-	await new LiveDocuments(storage).join("doc", offer(quote));
-	const { blocks } = await new LiveDocuments(storage).join(
-		"doc",
-		offer(withoutQuotedReads(quote)),
-	);
+	const saved = { revision: 3, revisionId: "rev-3", nodes: [p("Saved")] };
+	const unsaved = p("Not saved yet: 12% growth");
+	stored.set("live:doc:meta", { ...saved, seq: 8, savedSeq: 5 });
+	stored.set("live:doc:order", ["a", "b"]);
+	stored.set("live:doc:b:a", { id: "a", version: 1, node: unsaved });
+	stored.set("live:doc:b:b", { id: "b", version: 2, node: p(quote) });
+	const { view } = await new LiveDocuments(storage).join("doc", saved);
 	expect(JSON.stringify([...stored])).not.toContain("4177");
-	expect(blocks.map(({ version }) => version)).toEqual([1, 2]);
-	expect(blocks[0]!.node).toEqual(offer("").nodes[0]);
+	expect([...stored.keys()].filter((key) => key.startsWith("live:"))).toEqual(
+		[],
+	);
+	expect(view).toMatchObject({ version: 8, savedVersion: 5, revision: 3 });
+	expect(view.nodes![0]).toMatchObject(unsaved);
+	// Reading it back gives the same copy, not a second conversion.
+	const again = await new LiveDocuments(storage).join("doc", saved);
+	expect(again.view).toEqual(view);
 });
 
 describe("CollabRoom messages", () => {

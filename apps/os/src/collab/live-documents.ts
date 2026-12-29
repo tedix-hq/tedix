@@ -1,46 +1,78 @@
-import {
-	applyLiveOp,
-	seedLiveDocument,
-} from "@tedix/api-contract/utils/live-document";
-import {
-	LIVE_MAX_BLOCK_BYTES,
-	LIVE_MAX_BLOCKS,
-} from "@tedix/api-contract/utils/live-document-blocks";
-import type {
-	LiveBlock,
-	LiveChange,
-	LiveDocumentState,
-	LiveDocumentView,
-	LiveNode,
-	LiveOp,
-	LiveOpResult,
-	LiveRecovery,
-} from "@tedix/api-contract/utils/live-document-types";
-import {
-	WITHHELD_NOTICES,
-	withoutQuotedReads,
-} from "@tedix/api-contract/utils/withheld-billing";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
+import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
+import type { Node as DocNode, Schema } from "@tiptap/pm/model";
+import type { Step as DocStep } from "@tiptap/pm/transform";
+import type { LiveSavedFile, LiveSteps, LiveView } from "./live-document";
 import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 /**
- * The workspace room's copies of the documents its members have open, one
- * per file, each stored as a record per block so a keystroke rewrites one
- * small record rather than the whole document.
+ * The workspace room's copies of the documents its members have open.
  *
- *   live:<outputId>:meta     seq, saved revision, recent op ids
- *   live:<outputId>:order    block ids in document order
- *   live:<outputId>:b:<id>   one block: version and content
- *   live:<outputId>:r:<id>   one kept edit (recovery)
+ * A copy is a document and the steps that lead to it, in one order for
+ * everyone. A tab sends steps made on the newest version it knows; steps made
+ * on an older one are refused, and the tab moves them behind what it missed
+ * and sends them again (`./doc-steps`).
+ *
+ *   doc:<outputId>:meta      newest version, saved revision, base version
+ *   doc:<outputId>:base:<n>  the document at the base version, in parts
+ *   doc:<outputId>:file:<n>  the saved file, while the copy holds more than it
+ *   doc:<outputId>:s:<v>:<n> steps taken in at version <v>, in parts
  *
  * Writes are enqueued and not awaited, like the OT authority's: the Durable
  * Object's output gate holds the replies and broadcasts until they commit.
  */
 
-type Meta = Pick<
-	LiveDocumentState,
-	"seq" | "revision" | "revisionId" | "savedSeq" | "applied"
->;
+interface Meta {
+	epoch: string;
+	version: number;
+	revision: number;
+	revisionId: string | null;
+	savedVersion: number;
+	baseVersion: number;
+	/** How many parts each has in storage. */
+	baseParts: number;
+	fileParts: number;
+}
+interface LiveDocument extends Meta {
+	base: DocNode;
+	node: DocNode;
+	rows: LiveSteps[];
+	keys: Set<string>;
+	/** The saved file, while it is not the copy at `savedVersion`. */
+	file: DocNode | null;
+}
+
+/** Tools for the document's structure, loaded by the first file that needs them. */
+interface Tools {
+	schema: Schema;
+	Step: typeof import("@tiptap/pm/transform").Step;
+	EditorState: typeof import("@tiptap/pm/state").EditorState;
+	steps: typeof import("./doc-steps");
+}
+let tools: Promise<Tools> | undefined;
+const loadTools = () =>
+	(tools ??= Promise.all([
+		import("../gadgets/doc-schema"),
+		import("@tiptap/pm/transform"),
+		import("@tiptap/pm/state"),
+		import("./doc-steps"),
+	]).then(([{ documentSchema }, { Step }, { EditorState }, steps]) => ({
+		schema: documentSchema(),
+		Step,
+		EditorState,
+		steps,
+	})));
+
+/** Below the 2 MiB a stored value may hold, also when every character is wide. */
+const PART_CHARS = 500_000;
+/** Steps kept behind the saved copy, for tabs that were away. */
+const KEPT_STEPS = 5_000;
+/** How far the copy may run ahead of its stored base. */
+const BASE_STEPS = 500;
+/** How long others wait for a tab whose steps arrived too late. */
+const TURN_MS = 1_000;
 
 export class LiveDocumentTooLargeError extends Error {
 	static readonly publicMessage =
@@ -51,208 +83,415 @@ export class LiveDocumentTooLargeError extends Error {
 	}
 }
 
-const withoutReads = (node: LiveNode) =>
-	withoutQuotedReads(node as unknown as JsonValue) as unknown as LiveNode;
-
-const tooLarge = (node: LiveNode) =>
-	JSON.stringify(node).length > LIVE_MAX_BLOCK_BYTES;
+const versionKey = (version: number) => String(version).padStart(12, "0");
+const contentOf = (node: DocNode) =>
+	(node.toJSON() as { content?: OsRichTextNode[] }).content ?? [];
 
 export class LiveDocuments {
-	readonly #docs = new Map<string, LiveDocumentState>();
+	readonly #docs = new Map<string, LiveDocument>();
+	readonly #turns = new Map<string, { peer: number; until: number }>();
 
 	constructor(private readonly storage: OtAuthorityStorage) {}
 
-	async #load(outputId: string): Promise<LiveDocumentState | null> {
-		const cached = this.#docs.get(outputId);
-		if (cached) return cached;
-		const prefix = `live:${outputId}:`;
-		const records = await this.storage.list<unknown>({ prefix });
-		// Another message may have loaded it while this one waited.
-		const raced = this.#docs.get(outputId);
-		if (raced) return raced;
-		const meta = records.get(`${prefix}meta`) as Meta | undefined;
-		const order = records.get(`${prefix}order`) as string[] | undefined;
-		if (!meta || !order) return null;
-		const blocks: LiveBlock[] = [];
-		for (const id of order) {
-			const value = records.get(`${prefix}b:${id}`) as
-				| { version: number; node: LiveNode }
-				| undefined;
-			if (!value) return null;
-			blocks.push({ id, version: value.version, node: value.node });
-		}
-		const recoveries = [...records]
-			.filter(([key]) => key.startsWith(`${prefix}r:`))
-			.map(([, value]) => value as LiveRecovery)
-			.sort((a, b) => a.at - b.at);
-		const doc: LiveDocumentState = { ...meta, blocks, recoveries };
-		this.#docs.set(outputId, doc);
-		return doc;
-	}
-
-	#writeMeta(outputId: string, doc: LiveDocumentState): void {
-		const { seq, revision, revisionId, savedSeq, applied } = doc;
-		void this.storage.put(`live:${outputId}:meta`, {
-			seq,
-			revision,
-			revisionId,
-			savedSeq,
-			applied,
-		} satisfies Meta);
-	}
-
-	#writeOrder(outputId: string, doc: LiveDocumentState): void {
-		void this.storage.put(
-			`live:${outputId}:order`,
-			doc.blocks.map((block) => block.id),
-		);
-	}
-
-	#writeBlock(outputId: string, block: LiveBlock): void {
-		void this.storage.put(`live:${outputId}:b:${block.id}`, {
-			version: block.version,
-			node: block.node,
+	#parse({ schema }: Tools, nodes: OsRichTextNode[]): DocNode {
+		return schema.nodeFromJSON({
+			type: "doc",
+			content: nodes.length ? nodes : [{ type: "paragraph" }],
 		});
 	}
 
-	static view(doc: LiveDocumentState): LiveDocumentView {
-		return {
-			seq: doc.seq,
-			revision: doc.revision,
-			revisionId: doc.revisionId,
-			savedSeq: doc.savedSeq,
-			blocks: doc.blocks,
-			recoveries: doc.recoveries,
+	/** Store a value in parts, in place of one that had `old` parts. */
+	#put(key: string, value: unknown, old = 0): number {
+		const text = value === null ? "" : JSON.stringify(value);
+		const parts = Math.ceil(text.length / PART_CHARS);
+		for (let part = 0; part < parts; part++)
+			void this.storage.put(
+				`${key}:${part}`,
+				text.slice(part * PART_CHARS, (part + 1) * PART_CHARS),
+			);
+		for (let part = parts; part < old; part++)
+			void this.storage.delete(`${key}:${part}`);
+		return parts;
+	}
+
+	#writeMeta(outputId: string, doc: LiveDocument): void {
+		const { base: _base, node: _node, rows: _rows, keys: _keys, ...rest } = doc;
+		const { file: _file, ...meta } = rest;
+		void this.storage.put(`doc:${outputId}:meta`, meta satisfies Meta);
+	}
+
+	async #load(outputId: string): Promise<LiveDocument | null> {
+		const cached = this.#docs.get(outputId);
+		if (cached) return cached;
+		const kit = await loadTools();
+		const prefix = `doc:${outputId}:`;
+		const records = await this.storage.list<unknown>({ prefix });
+		const meta = records.get(`${prefix}meta`) as Meta | undefined;
+		const doc = meta
+			? this.#restore(kit, meta, records, prefix)
+			: await this.#convert(kit, outputId);
+		// Another message may have loaded it while this one waited.
+		const raced = this.#docs.get(outputId);
+		if (raced) return raced;
+		if (!doc) return null;
+		this.#docs.set(outputId, doc);
+		if (!meta) this.#writeNew(outputId, doc);
+		return doc;
+	}
+
+	#restore(
+		kit: Tools,
+		meta: Meta,
+		records: Map<string, unknown>,
+		prefix: string,
+	): LiveDocument {
+		const read = <T>(key: string, parts = Number.POSITIVE_INFINITY) => {
+			let text = "";
+			for (let part = 0; part < parts; part++) {
+				const value = records.get(`${prefix}${key}:${part}`);
+				if (typeof value !== "string") break;
+				text += value;
+			}
+			return text ? (JSON.parse(text) as T) : null;
 		};
+		const base = this.#parse(
+			kit,
+			read<OsRichTextNode[]>("base", meta.baseParts) ?? [],
+		);
+		const rows = [...records.keys()]
+			.filter((key) => key.startsWith(`${prefix}s:`) && key.endsWith(":0"))
+			.sort()
+			.map((key) => read<LiveSteps>(key.slice(prefix.length, -2))!);
+		const file = read<OsRichTextNode[]>("file", meta.fileParts);
+		const doc: LiveDocument = {
+			...meta,
+			base,
+			node: base,
+			rows,
+			keys: new Set(rows.flatMap((row) => row.steps.map((step) => step.k))),
+			file: file && this.#parse(kit, file),
+		};
+		doc.node = this.#at(kit, doc, meta.version);
+		return doc;
+	}
+
+	/** The document as it was at `version`, which is not before its base. */
+	#at(kit: Tools, doc: LiveDocument, version: number): DocNode {
+		let node = doc.base;
+		for (const row of doc.rows) {
+			if (row.version < doc.baseVersion || row.version >= version) continue;
+			node = this.#apply(kit, node, row.steps);
+		}
+		return node;
+	}
+
+	/** The document after these steps; throws when one does not fit. */
+	#apply(
+		{ schema, Step }: Tools,
+		node: DocNode,
+		steps: LiveSteps["steps"],
+	): DocNode {
+		for (const { s } of steps) {
+			const { doc, failed } = Step.fromJSON(schema, s).apply(node);
+			if (!doc) throw new Error(failed ?? "Invalid step");
+			node = doc;
+		}
+		return node;
 	}
 
 	/**
-	 * The room's copy of a file, started from the tab's saved revision when
-	 * the room has none. An existing copy is never replaced here: the tab
-	 * reconciles a newer saved revision through ordinary ops.
+	 * Copies kept as separate blocks, before the room ordered steps. The text
+	 * moves over as it stands, without billing figures that were taken out of
+	 * the saved file.
+	 */
+	async #convert(kit: Tools, outputId: string): Promise<LiveDocument | null> {
+		const prefix = `live:${outputId}:`;
+		const records = await this.storage.list<unknown>({ prefix });
+		const meta = records.get(`${prefix}meta`) as
+			| {
+					seq: number;
+					revision: number;
+					revisionId: string | null;
+					savedSeq: number;
+			  }
+			| undefined;
+		const order = records.get(`${prefix}order`) as string[] | undefined;
+		if (!meta || !order) return null;
+		const nodes = order.map(
+			(id) =>
+				(records.get(`${prefix}b:${id}`) as { node: OsRichTextNode }).node,
+		);
+		const doc = this.#seed(
+			kit,
+			withoutQuotedReads(
+				nodes as unknown as JsonValue,
+			) as unknown as OsRichTextNode[],
+			meta,
+			meta.seq,
+		);
+		doc.savedVersion = Math.min(meta.savedSeq, meta.seq);
+		for (const key of records.keys())
+			if (!key.startsWith(`${prefix}r:`)) void this.storage.delete(key);
+		return doc;
+	}
+
+	#seed(
+		kit: Tools,
+		nodes: OsRichTextNode[],
+		{ revision, revisionId }: { revision: number; revisionId: string | null },
+		version: number,
+	): LiveDocument {
+		const node = this.#parse(kit, nodes);
+		return {
+			epoch: crypto.randomUUID(),
+			version,
+			revision,
+			revisionId,
+			savedVersion: version,
+			baseVersion: version,
+			baseParts: 0,
+			fileParts: 0,
+			base: node,
+			node,
+			rows: [],
+			keys: new Set(),
+			file: null,
+		};
+	}
+
+	#writeNew(outputId: string, doc: LiveDocument): void {
+		this.#putBase(outputId, doc);
+		this.#writeMeta(outputId, doc);
+	}
+
+	#putBase(outputId: string, doc: LiveDocument): void {
+		doc.baseParts = this.#put(
+			`doc:${outputId}:base`,
+			contentOf(doc.base),
+			doc.baseParts,
+		);
+	}
+
+	/**
+	 * The room's copy of a file, started from the tab's saved revision when the
+	 * room has none. A newer saved revision than the room knows is taken in
+	 * first. A tab that was here before gets the steps it missed.
 	 */
 	async join(
 		outputId: string,
-		offer: { revision: number; revisionId: string | null; nodes: LiveNode[] },
-	): Promise<LiveDocumentView> {
-		const existing = await this.#load(outputId);
-		if (existing) {
-			const saved = JSON.stringify(offer.nodes);
-			if (WITHHELD_NOTICES.some((notice) => saved.includes(notice)))
-				this.#withholdReads(outputId, existing);
-			return LiveDocuments.view(existing);
+		offer: LiveSavedFile,
+		at?: { epoch: string; version: number },
+	): Promise<{ view: LiveView; taken: LiveSteps | null; moved: boolean }> {
+		const kit = await loadTools();
+		let doc = await this.#load(outputId);
+		if (!doc) {
+			if (JSON.stringify(offer.nodes).length > OS_OUTPUT_CONTENT_MAX_BYTES)
+				throw new LiveDocumentTooLargeError();
+			doc = this.#seed(kit, offer.nodes, offer, 1);
+			this.#docs.set(outputId, doc);
+			this.#writeNew(outputId, doc);
 		}
-		if (offer.nodes.length > LIVE_MAX_BLOCKS || offer.nodes.some(tooLarge))
-			throw new LiveDocumentTooLargeError();
-		const doc = seedLiveDocument(offer);
-		this.#docs.set(outputId, doc);
-		for (const block of doc.blocks) this.#writeBlock(outputId, block);
-		this.#writeOrder(outputId, doc);
-		this.#writeMeta(outputId, doc);
-		return LiveDocuments.view(doc);
-	}
-
-	/**
-	 * Billing figures were taken out of the saved file in place, under the same
-	 * revision, so no tab would bring this copy up to date. Other edits stay.
-	 */
-	#withholdReads(outputId: string, doc: LiveDocumentState): void {
-		let changed = false;
-		for (const block of doc.blocks) {
-			const node = withoutReads(block.node);
-			if (node === block.node) continue;
-			block.node = node;
-			block.version++;
-			changed = true;
-			this.#writeBlock(outputId, block);
-		}
-		for (const recovery of doc.recoveries) {
-			const node = recovery.node && withoutReads(recovery.node);
-			if (node === recovery.node) continue;
-			recovery.node = node;
-			void this.storage.put(`live:${outputId}:r:${recovery.id}`, recovery);
-		}
-		if (!changed) return;
-		doc.seq++;
-		this.#writeMeta(outputId, doc);
-	}
-
-	/** Apply a tab's ops in order. `null` when the room has no copy to apply them to. */
-	async apply(
-		outputId: string,
-		ops: LiveOp[],
-		author: string,
-		now: number,
-	): Promise<{
-		seq: number;
-		results: LiveOpResult[];
-		changes: LiveChange[];
-		recoveries?: LiveRecovery[];
-	} | null> {
-		const doc = await this.#load(outputId);
-		if (!doc) return null;
-		const results: LiveOpResult[] = [];
-		const changes: LiveChange[] = [];
-		const recoveriesBefore = new Set(doc.recoveries.map((r) => r.id));
-		let recoveriesChanged = false;
-		const orderBefore = doc.blocks.map((block) => block.id).join("\n");
-		for (const op of ops) {
-			if (
-				(op.kind === "put" || op.kind === "retain") &&
-				op.node &&
-				tooLarge(op.node)
-			) {
-				results.push({
-					opId: op.opId,
-					status: "conflict",
-					blockId: op.blockId,
-					block: doc.blocks.find((b) => b.id === op.blockId) ?? null,
-					after: null,
-				});
-				continue;
-			}
-			const outcome = applyLiveOp(doc, op, author, now);
-			results.push(outcome.result);
-			changes.push(...outcome.changes);
-			recoveriesChanged ||= outcome.recoveriesChanged;
-		}
-		for (const change of changes) {
-			if (change.block) this.#writeBlock(outputId, change.block);
-			else void this.storage.delete(`live:${outputId}:b:${change.blockId}`);
-		}
-		if (doc.blocks.map((block) => block.id).join("\n") !== orderBefore)
-			this.#writeOrder(outputId, doc);
-		if (recoveriesChanged) {
-			const now = new Set(doc.recoveries.map((r) => r.id));
-			for (const recovery of doc.recoveries)
-				if (!recoveriesBefore.has(recovery.id))
-					void this.storage.put(`live:${outputId}:r:${recovery.id}`, recovery);
-			for (const id of recoveriesBefore)
-				if (!now.has(id)) void this.storage.delete(`live:${outputId}:r:${id}`);
-		}
-		this.#writeMeta(outputId, doc);
+		const moved = offer.revision > doc.revision;
+		const taken = this.#take(kit, outputId, doc, offer);
+		const missed =
+			at?.epoch === doc.epoch && at.version <= doc.version
+				? doc.rows.filter(({ version }) => version >= at.version)
+				: null;
+		const { epoch, version, revision, revisionId, savedVersion } = doc;
 		return {
-			seq: doc.seq,
-			results,
-			changes,
-			...(recoveriesChanged ? { recoveries: doc.recoveries } : {}),
+			taken,
+			moved,
+			view: {
+				epoch,
+				version,
+				revision,
+				revisionId,
+				savedVersion,
+				...(missed && (missed[0]?.version ?? version) === at!.version
+					? { rows: missed }
+					: { nodes: contentOf(doc.node) }),
+			},
 		};
 	}
 
+	/** Add a tab's steps. Refused when they were made on an older version. */
+	async apply(
+		outputId: string,
+		sent: LiveSteps & { epoch: string },
+		peer: number,
+		now: number,
+	): Promise<{ ok: boolean; version: number; row?: LiveSteps } | null> {
+		const doc = await this.#load(outputId);
+		if (!doc || sent.epoch !== doc.epoch) return null;
+		const kit = await loadTools();
+		const turn = this.#turns.get(outputId);
+		const waits = turn && turn.peer !== peer && now < turn.until;
+		if (sent.version !== doc.version) {
+			// Someone else was faster. The others now wait until this tab had its
+			// turn, or a person on a slow connection could never add anything.
+			if (!waits) this.#turns.set(outputId, { peer, until: now + TURN_MS });
+			return { ok: false, version: doc.version };
+		}
+		if (waits) return { ok: false, version: doc.version };
+		if (turn?.peer === peer) this.#turns.delete(outputId);
+		if (sent.steps.some(({ k }) => doc.keys.has(k))) return null;
+		let node: DocNode;
+		try {
+			node = this.#apply(kit, doc.node, sent.steps);
+		} catch {
+			return null;
+		}
+		return {
+			ok: true,
+			version: doc.version + sent.steps.length,
+			row: this.#append(outputId, doc, sent.steps, node),
+		};
+	}
+
+	#append(
+		outputId: string,
+		doc: LiveDocument,
+		steps: LiveSteps["steps"],
+		node: DocNode,
+	): LiveSteps {
+		const row: LiveSteps = { version: doc.version, steps };
+		doc.rows.push(row);
+		for (const { k } of steps) doc.keys.add(k);
+		doc.version += steps.length;
+		doc.node = node;
+		this.#put(`doc:${outputId}:s:${versionKey(row.version)}`, row);
+		this.#writeMeta(outputId, doc);
+		return row;
+	}
+
+	/** A tab reports a revision that was saved without the room. */
+	async takeSaved(
+		outputId: string,
+		saved: LiveSavedFile,
+	): Promise<{ doc: Meta; taken: LiveSteps | null; moved: boolean } | null> {
+		const kit = await loadTools();
+		const doc = await this.#load(outputId);
+		if (!doc) return null;
+		const moved = saved.revision > doc.revision;
+		const taken = this.#take(kit, outputId, doc, saved);
+		return { doc, taken, moved };
+	}
+
 	/**
-	 * A tab saved the room's copy as `revision`. Only a newer revision moves
-	 * the room's record, so a late or repeated report cannot move it back.
+	 * Bring a file saved outside the room into its copy: what changed in the
+	 * file since the last saved copy goes behind the steps taken in meanwhile.
+	 * Every tab may report the same revision; only the first counts.
+	 */
+	#take(
+		kit: Tools,
+		outputId: string,
+		doc: LiveDocument,
+		saved: LiveSavedFile,
+	): LiveSteps | null {
+		if (saved.revision <= doc.revision) return null;
+		const { EditorState, Step, schema, steps: tool } = kit;
+		const file = this.#parse(kit, saved.nodes);
+		const from = Math.max(doc.savedVersion, doc.baseVersion);
+		const before = doc.file ?? this.#at(kit, doc, from);
+		let state = EditorState.create({
+			doc: before,
+			plugins: tool.sharedEditing(),
+		});
+		const tr = state.tr;
+		for (const step of tool.stepsBetween(before, file)) tr.step(step);
+		state = state.apply(tr);
+		const newer: { k: string; step: DocStep }[] = doc.file
+			? tool
+					.stepsBetween(before, doc.node)
+					.map((step, index) => ({ k: `file:${index}`, step }))
+			: doc.rows
+					.filter((row) => row.version >= from)
+					.flatMap((row) =>
+						row.steps.map(({ k, s }) => ({
+							k,
+							step: Step.fromJSON(schema, s),
+						})),
+					);
+		if (newer.length) {
+			const { tr: behind, putBack } = tool.receiveSteps(
+				state,
+				newer.map(({ step }) => step),
+				newer.map(({ k }) => k),
+			);
+			state = state.apply(behind);
+			if (putBack) state = state.apply(putBack(state));
+		}
+		const steps = tool.unsentSteps(state).map((step) => ({
+			k: tool.stepKey(step)!,
+			s: step.toJSON() as LiveSteps["steps"][number]["s"],
+		}));
+		const row = steps.length
+			? this.#append(outputId, doc, steps, this.#apply(kit, doc.node, steps))
+			: null;
+		doc.revision = saved.revision;
+		doc.revisionId = saved.revisionId;
+		const same = doc.node.eq(file);
+		if (same) doc.savedVersion = doc.version;
+		this.#setFile(outputId, doc, same ? null : file);
+		this.#writeMeta(outputId, doc);
+		return row;
+	}
+
+	#setFile(outputId: string, doc: LiveDocument, file: DocNode | null): void {
+		doc.file = file;
+		doc.fileParts = this.#put(
+			`doc:${outputId}:file`,
+			file && contentOf(file),
+			doc.fileParts,
+		);
+	}
+
+	/**
+	 * The room's copy at `seq` is in the file as `revision`. A late or repeated
+	 * report cannot move the room's record back.
 	 */
 	async stamp(
 		outputId: string,
-		input: { revision: number; revisionId: string; seq: number },
-	): Promise<LiveDocumentState | null> {
+		input: { revision: number; revisionId: string | null; seq: number },
+	): Promise<Meta | null> {
+		const kit = await loadTools();
 		const doc = await this.#load(outputId);
-		if (!doc || input.revision <= doc.revision) return null;
+		if (
+			!doc ||
+			input.revision < doc.revision ||
+			input.seq > doc.version ||
+			(input.revision === doc.revision && input.seq <= doc.savedVersion)
+		)
+			return null;
 		doc.revision = input.revision;
 		doc.revisionId = input.revisionId;
-		doc.savedSeq = Math.max(doc.savedSeq, Math.min(input.seq, doc.seq));
+		doc.savedVersion = Math.max(doc.savedVersion, input.seq);
+		this.#setFile(outputId, doc, null);
+		if (doc.savedVersion - doc.baseVersion > BASE_STEPS)
+			this.#moveBase(kit, outputId, doc);
 		this.#writeMeta(outputId, doc);
 		return doc;
+	}
+
+	/** Start from the saved copy, and forget steps nobody can still ask for. */
+	#moveBase(kit: Tools, outputId: string, doc: LiveDocument): void {
+		// A row is taken in whole, so the base sits between two rows.
+		const version = doc.rows.findLast(
+			(row) => row.version <= doc.savedVersion,
+		)!.version;
+		doc.base = this.#at(kit, doc, version);
+		doc.baseVersion = version;
+		this.#putBase(outputId, doc);
+		const oldest = Math.min(version, doc.version - KEPT_STEPS);
+		for (const row of doc.rows)
+			if (row.version < oldest) {
+				this.#put(
+					`doc:${outputId}:s:${versionKey(row.version)}`,
+					null,
+					Math.ceil(JSON.stringify(row).length / PART_CHARS),
+				);
+				for (const { k } of row.steps) doc.keys.delete(k);
+			}
+		doc.rows = doc.rows.filter((row) => row.version >= oldest);
 	}
 }

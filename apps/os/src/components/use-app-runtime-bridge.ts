@@ -95,16 +95,20 @@ export function useAppRuntimeBridge({
 						// so a malformed one fails here instead of going unanswered.
 						const frame = parseLiveClientFrame({
 							...args,
-							t: action === "join" ? "live.join" : "live.ops",
+							t: `live.${action}`,
 							id: 0,
 							outputId,
 						});
-						if (frame?.t !== "live.join" && frame?.t !== "live.ops")
+						if (
+							frame?.t !== "live.join" &&
+							frame?.t !== "live.steps" &&
+							frame?.t !== "live.saved"
+						)
 							throw new Error("The live document request is malformed.");
 						const reply = await channel.request(frame);
 						return reply.t === "live.state"
 							? reply.view
-							: { seq: reply.seq, results: reply.results };
+							: { ok: reply.ok, version: reply.version };
 					},
 					readOutputChanges,
 					askAgent: (input) =>
