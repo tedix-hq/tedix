@@ -30,13 +30,16 @@ function askFirst(event: BeforeUnloadEvent) {
 	const unsaved = [...frames].filter((frame) => frame.unsaved);
 	if (!unsaved.length) return;
 	for (const frame of unsaved) frame.handOver();
-	event.preventDefault();
+	// The Mac app saves before it closes a page and never asks: a question
+	// there would hold up a quit or an update.
+	if (!navigator.userAgent.includes("TedixDesktop/")) event.preventDefault();
 }
 
 /** Until it is closed, the page asks before it goes away with unsaved changes. */
 export function openFrame(frame: OpenFrame): () => void {
 	frames.add(frame);
 	window.addEventListener("beforeunload", askFirst);
+	Object.assign(window, { tedixSaveOpenFiles: saveOpenFiles });
 	return () => {
 		frames.delete(frame);
 		if (!frames.size) window.removeEventListener("beforeunload", askFirst);
@@ -100,7 +103,8 @@ export function finishedFiles(
 
 /**
  * Save every open file now; false when one could not be saved in time.
- * Undefined when no file is open, so there is nothing to wait for.
+ * Undefined when no file is open, so there is nothing to wait for. The Mac
+ * app calls it on the page as `tedixSaveOpenFiles`.
  */
 export function saveOpenFiles(): Promise<boolean> | undefined {
 	const open = [...frames].filter((frame) => frame.files.size);

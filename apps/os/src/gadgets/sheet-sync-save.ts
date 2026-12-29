@@ -1,3 +1,4 @@
+import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
@@ -58,6 +59,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 	} = s.ctx;
 	let draftQueue: Promise<unknown> = Promise.resolve(),
 		draftWriteVersion = 0;
+	const pace = draftPace(RETAIN_PAUSE);
 	const pendingDraftWrites = new Set<Promise<unknown>>();
 
 	// ---- Draft kept by the host as a safety net -------------------------------
@@ -126,15 +128,18 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			return;
 		try {
 			const content = snapshotDraft();
-			await draftOperation("app.draft.write", {
-				...draftArgs(),
-				revision: s.basis,
-				content,
-				words: unsavedWords(
-					state.loaded.revision.content.workbook?.sheets,
-					content.workbook?.sheets,
-				),
-			});
+			const { loaded } = state;
+			await pace.time(() =>
+				draftOperation("app.draft.write", {
+					...draftArgs(),
+					revision: s.basis,
+					content,
+					words: unsavedWords(
+						loaded.revision.content.workbook?.sheets,
+						content.workbook?.sheets,
+					),
+				}),
+			);
 		} catch {
 			// Autosave is the main path; a missed safety copy needs no alarm.
 		}
@@ -142,7 +147,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 	function retainSoon() {
 		s.markSave();
 		if (s.retainTimer) return;
-		s.retainTimer = setTimeout(() => void retainDraft(), RETAIN_PAUSE);
+		s.retainTimer = setTimeout(() => void retainDraft(), pace.wait);
 	}
 	function syncRetainedDraft() {
 		s.markSave();

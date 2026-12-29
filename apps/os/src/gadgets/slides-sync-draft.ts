@@ -3,6 +3,7 @@ import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { SlidesContext } from "./slides-context";
 
+import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
 
 type DraftTarget = { slot: string; outputId: string };
@@ -32,6 +33,7 @@ export function createSlidesRecoveryDraft(
 	let writes: Promise<void> = Promise.resolve();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let writtenAt = 0;
+	const pace = draftPace(DRAFT_TYPING_MS);
 
 	function write() {
 		clearTimeout(timer);
@@ -40,13 +42,15 @@ export function createSlidesRecoveryDraft(
 		if (!draft) return Promise.resolve();
 		writtenAt = Date.now();
 		// Post right away: an iframe can disappear before a timer or cleanup runs.
-		const receipt = bridge
-			.call("app.draft.write", {
-				...target(),
-				revision: draft.revision,
-				content: projectDeck(draft.deck),
-				words: unsavedWords(draft.saved.deck, draft.deck),
-			})
+		const receipt = pace
+			.time(() =>
+				bridge.call("app.draft.write", {
+					...target(),
+					revision: draft.revision,
+					content: projectDeck(draft.deck),
+					words: unsavedWords(draft.saved.deck, draft.deck),
+				}),
+			)
 			.then(() => undefined, onWriteFailure);
 		// The host applies messages in order; clearing waits for every receipt.
 		writes = Promise.all([writes, receipt]).then(() => undefined);
@@ -70,11 +74,11 @@ export function createSlidesRecoveryDraft(
 		},
 		write,
 		changed(typing: boolean) {
-			if (!typing || Date.now() - writtenAt >= DRAFT_TYPING_MS) void write();
+			if (!typing || Date.now() - writtenAt >= pace.wait) void write();
 			else
 				timer ??= setTimeout(
 					() => void write(),
-					DRAFT_TYPING_MS - (Date.now() - writtenAt),
+					pace.wait - (Date.now() - writtenAt),
 				);
 		},
 		flush() {

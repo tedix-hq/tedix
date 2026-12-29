@@ -14,6 +14,7 @@ import {
 	isOsPage,
 	mainPageAllowed,
 } from "./navigation";
+import { saveBeforeClose } from "./save-open-files";
 
 /** The address of a Tedix OS page in the organization open now. */
 export function osPageUrl(path: string): string {
@@ -213,6 +214,7 @@ export function createWindowNavigation({
 			window.webContents.setUserAgent(contents.getUserAgent());
 			// While it is open, Tedix stays in the Dock.
 			windowState.chatWindows.add(window);
+			saveBeforeClose(window);
 			window.once("closed", () => {
 				windowState.chatWindows.delete(window);
 				updateDock();

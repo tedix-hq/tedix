@@ -1,4 +1,4 @@
-import { app, globalShortcut, powerMonitor } from "electron";
+import { app, globalShortcut, powerMonitor, WebContentsView } from "electron";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { windowState } from "./desktop-window-state";
 import { log } from "./log";
@@ -6,6 +6,7 @@ import { startExitGuard } from "./quit-guard";
 import { runnersRunning } from "./runner-state";
 import { leaveRunners, stopRunners } from "./runners";
 import { readyVersion, restartToUpdate } from "./update";
+import { saveOpenFiles } from "./save-open-files";
 
 /**
  * Who asked the app to quit, for the log. Without one of the app's own Quit
@@ -110,8 +111,27 @@ export function registerQuitHandlers({
 			event.preventDefault();
 			return void askToQuit();
 		}
-		if (!windowState.quitting) log(`quit: asked by ${quit.source}`);
-		windowState.quitting = true;
+		if (!windowState.quitting) {
+			log(`quit: asked by ${quit.source}`);
+			windowState.quitting = true;
+			// macOS takes a held quit for a refusal to shut down.
+			if (quit.source !== "macOS shutting down") {
+				event.preventDefault();
+				const pages = [
+					windowState.os?.webContents,
+					...(windowState.localWindow?.contentView.children ?? []).map((view) =>
+						view instanceof WebContentsView ? view.webContents : undefined,
+					),
+					...[...windowState.chatWindows].map((chat) =>
+						chat.isDestroyed() ? undefined : chat.webContents,
+					),
+				];
+				return void Promise.all(pages.map(saveOpenFiles)).then(() => {
+					log("quit: open files saved");
+					app.quit();
+				});
+			}
+		}
 		// A downloaded update installs on the way out, like Goose and
 		// Sparkle; the next start is the new version. Not when macOS shuts
 		// down or the app is signalled: the swap could be cut off midway.

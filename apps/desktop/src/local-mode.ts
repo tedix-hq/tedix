@@ -61,6 +61,7 @@ import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
 import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
+import { saveBeforeClose } from "./save-open-files";
 
 const PARTITION = "persist:tedix-local";
 let window: BrowserWindow | undefined;
@@ -546,6 +547,7 @@ function keepInside(
 		chat.webContents.setUserAgent(contents.getUserAgent());
 		chatWindows.add(chat);
 		windowState.chatWindows.add(chat);
+		saveBeforeClose(chat);
 		chat.once("closed", () => {
 			chatWindows.delete(chat);
 			windowState.chatWindows.delete(chat);

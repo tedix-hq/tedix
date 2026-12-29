@@ -20,6 +20,7 @@ import {
 	pageLinkItems,
 	shareablePageUrl,
 } from "./view-menu";
+import { reloadSaved } from "./save-open-files";
 
 export function newChatItem(
 	openInputBar: () => void,
@@ -127,7 +128,8 @@ export function viewMenu(
 				label: "Reload",
 				accelerator: "CmdOrCtrl+R",
 				click: (_item, focused) => {
-					if (!reloadLocalTedix(focused)) pageInFront(focused)?.reload();
+					if (!reloadLocalTedix(focused))
+						void reloadSaved(pageInFront(focused));
 				},
 			},
 			{
@@ -135,7 +137,7 @@ export function viewMenu(
 				accelerator: "CmdOrCtrl+Shift+R",
 				click: (_item, focused) => {
 					if (!reloadLocalTedix(focused))
-						pageInFront(focused)?.reloadIgnoringCache();
+						void reloadSaved(pageInFront(focused), false);
 				},
 			},
 			{ type: "separator" },

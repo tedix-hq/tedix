@@ -23,6 +23,7 @@ import {
 } from "./doc-session-reconcile";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 import { showEditorSaveStatus } from "./editor-save-status";
+import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
 
 /**
@@ -93,6 +94,7 @@ export function createDocSessionSync({
 	removeSkeleton: () => void;
 }) {
 	const { say, changed, land } = commands;
+	const pace = draftPace(DRAFT_MS);
 	let waiting: Promise<void> | undefined,
 		tail: Promise<unknown> = Promise.resolve();
 	/** What was sent without a room, until an answer comes. */
@@ -156,21 +158,19 @@ export function createDocSessionSync({
 		)
 			return;
 		// The plain-block copy is rebuilt on save; a kept draft only needs the text.
-		void bridge
-			.call("app.draft.write", {
-				...draftArgs(),
-				revision: basis,
-				content: {
-					...session.draft!,
-					richText: session.editor.getJSON() as OsRichTextDocument,
-				},
-				unsent: presence.unsent,
-				sent: sentAlone,
-				words: unsavedWords(
-					session.loaded.revision.content.richText,
-					session.editor.getJSON(),
-				),
-			})
+		const { loaded } = session;
+		const richText = session.editor.getJSON() as OsRichTextDocument;
+		void pace
+			.time(() =>
+				bridge.call("app.draft.write", {
+					...draftArgs(),
+					revision: basis,
+					content: { ...session.draft!, richText },
+					unsent: presence.unsent,
+					sent: sentAlone,
+					words: unsavedWords(loaded.revision.content.richText, richText),
+				}),
+			)
 			.catch(() => undefined);
 	}
 	function schedule() {
@@ -187,7 +187,7 @@ export function createDocSessionSync({
 		session.dirty = true;
 		mark();
 		schedule();
-		draftTimer ??= setTimeout(retain, DRAFT_MS);
+		draftTimer ??= setTimeout(retain, pace.wait);
 	}
 
 	function saveRemoteChanges() {
