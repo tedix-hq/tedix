@@ -33,12 +33,16 @@ export async function workspaceCatalogRead(
 	if (
 		!sourceAppId ||
 		!catalogAppId ||
-		!link ||
 		proxy?.connectionProviderId ||
 		proxy?.tenantMcpBinding ||
-		link.connectionProviderId
+		link?.connectionProviderId
 	)
 		return null;
+	if (!link)
+		throw createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			"The installed app has lost its catalog link. Ask an admin to check the app in Apps.",
+		);
 	const membership = await call(
 		appsContractRouter.getGatewayMembership,
 		{ appId: app.id },
@@ -77,14 +81,23 @@ export async function workspaceCatalogRead(
 		!mount ||
 		mount.connectionProviderId ||
 		mount.endpointPrefixes?.length ||
-		host?.app.visibility === "disabled" ||
+		host?.app.visibility === "disabled"
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"The organization gateway does not allow public reads for this app. Ask an admin to check its gateway settings.",
+		);
+	if (
 		!source ||
 		source.app.catalogAppId !== catalogAppId ||
 		source.app.sourceAppId ||
 		source.app.visibility === "disabled" ||
 		source.app.metadata?.mcpConfig?.connectionProviderId
 	)
-		return null;
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"The catalog source is unavailable to this organization. Ask an admin to check the installation.",
+		);
 	const tools = source.tools.filter((tool) => {
 		const config = tool.config;
 		return (
@@ -101,6 +114,11 @@ export async function workspaceCatalogRead(
 			!config.tenantMcpEndpointRequired
 		);
 	});
+	if (!tools.length)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"This app has no enabled public read-only tools for Chat. Check the tools and access settings in Apps.",
+		);
 	if (request.action === "tools") {
 		const query = request.query?.toLowerCase();
 		const matches = tools.filter(
@@ -126,7 +144,13 @@ export async function workspaceCatalogRead(
 			hasMore: matches.length > end,
 		};
 	}
-	const tool = tools.find((row) => row.toolId === request.tool);
+	// App details show the mounted name. Resolve it only against the
+	// same eligible rows, preferring an exact source ID.
+	const tool =
+		tools.find((row) => row.toolId === request.tool) ??
+		tools.find(
+			(row) => `${link.prefix ?? link.slug}__${row.toolId}` === request.tool,
+		);
 	if (!tool || !context.user?.sub) return null;
 	const { MCP_URL, MCP_SERVICE } = context.env;
 	if (!MCP_URL || !MCP_SERVICE)

@@ -161,9 +161,21 @@ it("lets a private chat read and change app tools only as far as its sender may,
 			_meta: { "tedix/publicCatalogRead": { rowId: "read-docs" } },
 		},
 	});
+	expect(
+		await ask("admin", "ws-admin", { ...read, tool: "docs__search" }),
+	).toMatchObject({ status: "ok" });
+	expect(
+		await ask("admin", "ws-admin", { ...read, tool: "other__search" }),
+	).toMatchObject({ status: "refused" });
 	await engine.exec(
 		`UPDATE app_tools SET write_capability = NULL WHERE id = 'read-docs'`,
 	);
+	expect(
+		await ask("admin", "ws-admin", { action: "tools", app: read.app }),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("no enabled public"),
+	});
 	expect(await ask("admin", "ws-admin", read)).toMatchObject({
 		status: "refused",
 	});
@@ -177,5 +189,5 @@ it("lets a private chat read and change app tools only as far as its sender may,
 		status: "refused",
 		message: expect.stringContaining("switched off"),
 	});
-	expect(gateway).toHaveBeenCalledTimes(1);
+	expect(gateway).toHaveBeenCalledTimes(2);
 });
