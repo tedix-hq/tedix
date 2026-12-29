@@ -526,8 +526,47 @@ it.each(["member", "admin"])(
 					: ["/team?tab=members&role=owner"],
 			);
 			if (admin) {
+				api.reads["kernelRuntime.retryDelegation"] = {
+					run: { status: "failed" },
+					childRunId: "retry-1",
+					retryCount: 1,
+				};
 				await view.submit("Try again");
+				expect(status.textContent).toContain("Restart not confirmed");
+				expect(status.textContent).not.toContain("Task restarted");
+
+				// The next refresh replaces the credit stop with a failed recovery attempt.
+				api.reads["workItems.listAttempts"] = {
+					data: [
+						{
+							id: "retry-2",
+							attemptNumber: 3,
+							executorType: "tedi",
+							runtimeState: "failed",
+							outcome: "failed",
+							summary: "Delegation recovery dispatch failed",
+						},
+					],
+					nextCursor: null,
+				};
+				await view.submit("Try again");
+				expect(status.textContent).not.toContain("Trial credits");
+				expect(status.textContent).toContain("Restart not confirmed");
+
+				api.reads["kernelRuntime.retryDelegation"] = {
+					run: {
+						status: "queued",
+						childRunId: "retry-3",
+						metadata: { childRunLatestEventKind: "run.started" },
+					},
+					childRunId: "retry-3",
+					retryCount: 3,
+				};
+				await view.submit("Try again");
+				expect(status.textContent).toContain("Task restarted");
 				expect(mutations("kernelRuntime.retryDelegation")).toEqual([
+					{ workItemId: itemId },
+					{ workItemId: itemId },
 					{ workItemId: itemId },
 				]);
 			} else {

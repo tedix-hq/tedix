@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { isWorkCreditStop } from "@tedix/api-contract/utils/work-credit-stop";
-import { WorkCreditStop } from "./work-credit-stop";
+import { WorkCreditStop, WorkDispatchRetry } from "./work-credit-stop";
 import type {
 	GetWorkItemResult,
 	ListWorkItemAttemptsResult,
@@ -127,10 +127,18 @@ export function WorkItemOverview({
 					) : null
 				}
 				latestRunOutcome={latestAttempt?.outcome ?? null}
-				creditStop={
+				delegationStop={
 					isWorkCreditStop(latestAttempt) ? (
 						<WorkCreditStop
 							key={latestAttempt?.id}
+							retryItemId={readiness?.ready ? item.id : undefined}
+						/>
+					) : latestAttempt?.executorType === "tedi" &&
+					  latestAttempt.runtimeState === "failed" &&
+					  latestAttempt.summary === "Delegation recovery dispatch failed" ? (
+						<WorkDispatchRetry
+							key={latestAttempt.id}
+							dispatchFailed
 							retryItemId={readiness?.ready ? item.id : undefined}
 						/>
 					) : null

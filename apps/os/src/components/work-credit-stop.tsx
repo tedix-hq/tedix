@@ -17,7 +17,6 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 	const { data: context } = useOsOperationalContext();
 	const canManage = canManageCredits(context?.authority);
-	const permissions = context?.authority?.permissions;
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
 		enabled: canManage,
@@ -38,6 +37,27 @@ export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 						: undefined,
 				})
 			: "";
+	return (
+		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<Text as="span">{outOfCreditsText(renewal, canManage, "task")}</Text>
+			{outOfCreditsLinks({ canManage, trial }).map(({ label, href }) => (
+				<Link key={href} href={href}>
+					{label}
+				</Link>
+			))}
+			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
+		</span>
+	);
+}
+
+export function WorkDispatchRetry({
+	retryItemId,
+	dispatchFailed = false,
+}: {
+	retryItemId?: string;
+	dispatchFailed?: boolean;
+}) {
+	const { data: context } = useOsOperationalContext();
 	const client = useQueryClient();
 	const retry = useMutation({
 		mutationFn: (workItemId: string) =>
@@ -48,27 +68,29 @@ export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 				client.invalidateQueries({ queryKey: osQuery.workMap.key() }),
 			]),
 	});
+	const run = retry.data?.run;
+	// Admission also has a queued run and predicted child ID. Only the
+	// dispatch acknowledgement records run.started for the returned child.
+	const restarted =
+		(run?.status === "queued" || run?.status === "running") &&
+		run.metadata?.childRunLatestEventKind === "run.started" &&
+		run.childRunId === retry.data?.childRunId;
 	return (
 		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-			<Text as="span">{outOfCreditsText(renewal, canManage, "task")}</Text>
-			{outOfCreditsLinks({ canManage, trial }).map(({ label, href }) => (
-				<Link key={href} href={href}>
-					{label}
-				</Link>
-			))}
-			{retryItemId && permissions?.includes("tedis:update") ? (
+			{retryItemId &&
+			context?.authority?.permissions?.includes("tedis:update") ? (
 				<Button
 					size="xs"
 					variant="outline"
-					disabled={retry.isPending || retry.isSuccess}
+					disabled={retry.isPending || restarted}
 					onClick={() => retry.mutate(retryItemId)}
 				>
-					{retry.isSuccess ? "Task restarted" : "Try again"}
+					{restarted ? "Task restarted" : "Try again"}
 				</Button>
 			) : null}
-			{retry.isError ? (
+			{!restarted && (retry.isError || retry.isSuccess || dispatchFailed) ? (
 				<Text as="span" tone="error">
-					Couldn’t restart the task. Check your access and the latest run.
+					Restart not confirmed. Check the latest run before trying again.
 				</Text>
 			) : null}
 		</span>

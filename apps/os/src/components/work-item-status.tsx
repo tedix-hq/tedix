@@ -67,7 +67,7 @@ export function WorkItemStatusSummary({
 	checkLine,
 	attemptState,
 	latestRunOutcome,
-	creditStop,
+	delegationStop,
 	showStatus = true,
 }: {
 	/** False where the page header already shows the status badge. */
@@ -78,7 +78,7 @@ export function WorkItemStatusSummary({
 	attemptState?: string | null;
 	/** How the newest run ended, when it has. */
 	latestRunOutcome?: string | null;
-	creditStop?: ReactNode;
+	delegationStop?: ReactNode;
 	disposition: WorkItem["disposition"];
 	accountableOwnerType?: string | null;
 	accountableOwnerId: string | null;
@@ -176,8 +176,8 @@ export function WorkItemStatusSummary({
 						Answer in Decisions
 					</Button>
 				</div>
-			) : disposition === "accepted" && creditStop ? (
-				creditStop
+			) : disposition === "accepted" && delegationStop ? (
+				delegationStop
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
 					{needsExecutor && !readinessDetail
