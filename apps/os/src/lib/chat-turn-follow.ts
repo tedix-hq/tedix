@@ -1,5 +1,6 @@
 /** Waits for one turn of a workspace chat and reads its answer as text. */
 import { tediChatConversationId } from "./chat-tedi-conversations";
+import { refusedForCredits } from "./credit-stop-guidance";
 import type {
 	WorkspaceChatClient,
 	WorkspaceChatSnapshot,
@@ -48,6 +49,9 @@ export function hasCards(turn: ChatTurn): boolean {
 
 /** The reply as the quick chat shows it, or null when there is nothing to show. */
 export function turnAnswer(turn: ChatTurn, chatId: string): string | null {
+	// Chat has the ways on: the person's own plan, and who can add credits.
+	if (refusedForCredits(turn))
+		return `There aren’t enough Tedix credits left for this reply. ${chatLink("Open it in Chat", chatId)} to see what you can do.`;
 	const reply = turn.reply.trim();
 	const link = isWaiting(turn)
 		? `This is waiting for your approval. ${chatLink("Open it in Chat", chatId)} to review it.`

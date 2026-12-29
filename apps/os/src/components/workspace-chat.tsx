@@ -20,7 +20,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
 import { CreditsLowNotice } from "./credits-low-notice";
-import { refusedForCredits } from "./workspace-chat-turn-status";
+import { refusedForCredits } from "@/lib/credit-stop-guidance";
 import { isLocalSession } from "@/lib/local-inference";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";

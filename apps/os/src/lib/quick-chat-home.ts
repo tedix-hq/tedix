@@ -17,6 +17,7 @@ import {
 	turnAnswer,
 	untilChat,
 } from "./chat-turn-follow";
+import { refusedForCredits } from "./credit-stop-guidance";
 import type { createWorkspaceChatClient } from "./workspace-chat-client";
 import type { ChatTurn } from "./workspace-chat-state";
 
@@ -74,6 +75,29 @@ function olderConversationId(widgetConversationId: string): string {
 	return `home:os:${widgetConversationId}`;
 }
 
+/** Follows the reply. One refused for lack of credits is answered with the way on. */
+async function follow(
+	client: ReturnType<typeof createWorkspaceChatClient>,
+	input: Parameters<typeof followChatTurn>[1],
+): Promise<{ text: string }> {
+	try {
+		return await followChatTurn(client, input);
+	} catch (error) {
+		const turn = client
+			.getSnapshot()
+			.state.turns.find(({ turnId }) => turnId === input.turnId);
+		const text =
+			turn && refusedForCredits(turn)
+				? turnAnswer(
+						turn,
+						tediChatConversationId(input.workspaceId, input.conversationId),
+					)
+				: null;
+		if (!text) throw error;
+		return { text };
+	}
+}
+
 export function createQuickChatHome(deps: QuickChatHomeDeps) {
 	/** Threads that only exist as older Home chats, found on restore. */
 	const older = new Set<string>();
@@ -128,7 +152,7 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 				...(modelId ? { modelId } : {}),
 				...(focus ? { focus } : {}),
 			});
-			return await followChatTurn(client, { ...input, workspaceId, turnId });
+			return await follow(client, { ...input, workspaceId, turnId });
 		} finally {
 			client.close();
 		}
@@ -202,7 +226,7 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 		conversationId: string;
 	}): Promise<QuickChatHomeOpenTurn | null> {
 		const last = (await readTurns(conversationId)).at(-1);
-		if (!last || isWaiting(last)) return null;
+		if (!last || isWaiting(last) || refusedForCredits(last)) return null;
 		if (isWorking(last)) return { runId: last.turnId, status: "running" };
 		return last.reply.trim() || hasCards(last)
 			? null
@@ -227,7 +251,7 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 			conversationId: input.conversationId,
 		});
 		try {
-			return await followChatTurn(client, {
+			return await follow(client, {
 				...input,
 				workspaceId,
 				turnId: input.runId,

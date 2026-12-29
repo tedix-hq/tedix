@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { fakeWorkspaceChatClient } from "@/components/workspace-chat-test-client";
 import { createQuickChatHome } from "./quick-chat-home";
 import type { ChatTurn } from "./workspace-chat-state";
@@ -67,6 +68,20 @@ it("sends a new thread to the private workspace with the page, and streams the r
 	await expect(answer).resolves.toEqual({ text: "Vendor B is cheaper." });
 	expect(deltas).toEqual(["Vendor B", " is cheaper."]);
 	expect(fake.calls.at(-1)).toEqual(["close"]);
+});
+
+it("answers a reply refused for lack of credits with a link to Chat", async () => {
+	const { fake, home, turns } = setup();
+	const answer = home.turn({ conversationId: THREAD, text: "Send it" });
+	await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+	turns({
+		status: "error",
+		error: runtimeInferenceDenialMessage("monthly_credit_limit_reached"),
+		errorKind: "other",
+	});
+	const { text } = await answer;
+	expect(text).toContain(encodeURIComponent(`ws:${WORKSPACE}:${THREAD}`));
+	expect(text).not.toContain("monthly_credit_limit_reached");
 });
 
 it("links to Chat when the reply waits for an approval, and stops the reply on Stop", async () => {

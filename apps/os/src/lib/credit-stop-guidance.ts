@@ -1,4 +1,6 @@
 import { isLocalSession } from "@/lib/local-inference";
+import { readRuntimeInferenceDenial } from "@tedix/api-contract/schemas/runtime-entitlements";
+import type { ChatTurn } from "@/lib/workspace-chat-state";
 import type { OsCallerAuthority } from "@tedix/api-contract/schemas/user-settings";
 
 export function canManageCredits(authority: OsCallerAuthority | undefined) {
@@ -8,6 +10,17 @@ export function canManageCredits(authority: OsCallerAuthority | undefined) {
 		(authority.role === "owner" ||
 			authority.role === "admin" ||
 			authority.permissions.includes("platform:admin"))
+	);
+}
+
+/** Whether a reply was refused because the organization has too few credits. */
+export function refusedForCredits(turn: ChatTurn | undefined): boolean {
+	return (
+		turn?.status === "error" &&
+		!!turn.errorKind &&
+		!!turn.error &&
+		readRuntimeInferenceDenial(turn.error)?.code ===
+			"monthly_credit_limit_reached"
 	);
 }
 

@@ -28,7 +28,11 @@ import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { settingsPagePath } from "@/lib/os-settings-pages";
-import { outOfCreditsText, canManageCredits } from "@/lib/credit-stop-guidance";
+import {
+	canManageCredits,
+	outOfCreditsText,
+	refusedForCredits,
+} from "@/lib/credit-stop-guidance";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useNow } from "@/lib/use-now";
 import {
@@ -202,17 +206,6 @@ function withoutRetryAdvice(line: string): string {
 		.map((sentence) => sentence.trim())
 		.filter((sentence) => !/\btry again\b/i.test(sentence));
 	return kept.join(" ") || "This reply stopped.";
-}
-
-/** Whether a reply was refused because the organization has too few credits. */
-export function refusedForCredits(turn: ChatTurn | undefined): boolean {
-	return (
-		turn?.status === "error" &&
-		!!turn.errorKind &&
-		!!turn.error &&
-		readRuntimeInferenceDenial(turn.error)?.code ===
-			"monthly_credit_limit_reached"
-	);
 }
 
 /** The pages where a refused reply can be put right, most direct first. */
