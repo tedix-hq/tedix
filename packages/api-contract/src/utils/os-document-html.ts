@@ -2,6 +2,10 @@ import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-docum
 import { escapeHtml } from "./escape-html";
 import { documentFootnoteLabel } from "./os-document";
 import { documentColorCss } from "./os-document-colors";
+import {
+	documentContents,
+	type DocumentContentsEntry,
+} from "./os-document-contents";
 
 export const OS_EXPORT_IMAGE_PATTERN =
 	"^https://tedix\\.dev/_emdash/api/media/file/[A-Za-z0-9_-]+\\.(?:png|jpe?g|gif|webp)$";
@@ -19,7 +23,16 @@ export function safeCssColor(value: string | undefined): string | undefined {
 		: undefined;
 }
 
-export function renderRichTextNode(node: OsRichTextNode): string {
+/** The body of a document, with its tables of contents filled in. */
+export function renderRichText(nodes: readonly OsRichTextNode[]): string {
+	const contents = documentContents(nodes);
+	return nodes.map((node) => renderRichTextNode(node, contents)).join("");
+}
+
+export function renderRichTextNode(
+	node: OsRichTextNode,
+	contents?: ReadonlyMap<OsRichTextNode, DocumentContentsEntry>,
+): string {
 	if (node.type === "text") {
 		let value = escapeHtml(node.text ?? "");
 		for (const mark of node.marks ?? []) {
@@ -77,7 +90,9 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 		}
 		return value;
 	}
-	const children = (node.content ?? []).map(renderRichTextNode).join("");
+	const children = (node.content ?? [])
+		.map((child) => renderRichTextNode(child, contents))
+		.join("");
 	const indent = Math.min(8, Math.trunc(Number(node.attrs?.indent) || 0));
 	const blockStyles = [
 		["left", "center", "right", "justify"].includes(
@@ -97,7 +112,8 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 				level === 1 && node.attrs?.variant === "title"
 					? ' class="doc-title"'
 					: "";
-			return `<h${level}${title}${alignment}>${children}</h${level}>`;
+			const entry = contents?.get(node);
+			return `<h${level}${entry ? ` id="${entry.id}"` : ""}${title}${alignment}>${children}</h${level}>`;
 		}
 		case "table":
 			return `<table><tbody>${children}</tbody></table>`;
@@ -148,6 +164,15 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 			return `<pre${alignment}><code${typeof node.attrs?.language === "string" && node.attrs.language ? ` data-language="${escapeHtml(node.attrs.language)}"` : ""}>${children}</code></pre>`;
 		case "horizontalRule":
 			return "<hr>";
+		case "tableOfContents":
+			return `<nav class="doc-contents" aria-label="Table of contents">${[
+				...(contents?.values() ?? []),
+			]
+				.map(
+					({ id, level, text }) =>
+						`<a href="#${id}" data-level="${level}"><span>${escapeHtml(text)}</span><i></i><b data-page-of="${id}"></b></a>`,
+				)
+				.join("")}</nav>`;
 		case "hardBreak":
 			return "<br>";
 		case "pageBreak":

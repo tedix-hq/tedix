@@ -1,4 +1,8 @@
 import { OS_EXPORT_IMAGE_PATTERN } from "@tedix/api-contract/utils/os-document-html";
+import {
+	CONTENTS_PAGE,
+	numberContentsPages,
+} from "@tedix/api-contract/utils/os-document-pages";
 
 // Restrict browser requests, including redirects, to export assets and fonts.
 const OS_EXPORT_REQUEST_PATTERNS = [
@@ -29,6 +33,7 @@ export const OS_EXPORT_RESOURCE_WAIT = {
     }),
     ...Array.from(document.images, image => image.decode())
   ]);
+  (${numberContentsPages})([...document.body.querySelectorAll(":scope > :is(header, article)")], "${CONTENTS_PAGE.width}", "${CONTENTS_PAGE.height}");
   document.documentElement.dataset.exportReady = "true";
 })().catch(() => {});`,
 		},

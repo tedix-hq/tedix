@@ -12,7 +12,7 @@ import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
@@ -1660,6 +1660,46 @@ describe("document rich formatting and images", () => {
 				{ type: "paragraph", parts: [{ type: "pageBreak" }] },
 			],
 		});
+	});
+
+	it("writes a table of contents Word can update and reads it back as one", async () => {
+		const heading = (text: string, attrs: object) => ({
+			type: "heading",
+			attrs: { ...attrs },
+			content: [{ type: "text", text }],
+		});
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						heading("Offer", { level: 1, variant: "title" }),
+						{ type: "tableOfContents" },
+						heading("Price", { level: 1 }),
+						heading("Terms", { level: 2 }),
+					],
+				},
+			},
+			"Offer",
+		);
+		const xml = strFromU8(unzipSync(word)["word/document.xml"]!);
+		// Word drops a whole table of contents whose fields do not pair up.
+		expect(xml.match(/fldCharType="begin"/g)).toHaveLength(3);
+		expect(xml.match(/fldCharType="end"/g)).toHaveLength(3);
+		for (const [, anchor] of xml.matchAll(/w:anchor="([^"]+)"/g))
+			expect(xml).toContain(`w:name="${anchor}"`);
+		const { blocks } = (await readOfficeFile(word, "docx", {
+			forEditableCopy: true,
+		})) as { blocks: { type: string; text: string }[] };
+		expect(blocks.map(({ type, text }) => [type, text])).toEqual([
+			["heading", "Offer"],
+			["tableOfContents", ""],
+			["heading", "Price"],
+			["heading", "Terms"],
+		]);
 	});
 
 	it("reads a native PowerPoint table, picture and notes on their own slide", async () => {

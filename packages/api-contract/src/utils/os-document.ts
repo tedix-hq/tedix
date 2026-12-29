@@ -73,6 +73,8 @@ export function richTextFromBlocks(
 					};
 				case "divider":
 					return { type: "horizontalRule" };
+				case "tableOfContents":
+					return { type: "tableOfContents" };
 				case "callout":
 					return {
 						type: "callout",
@@ -288,6 +290,9 @@ export function blocksFromRichText(
 			case "horizontalRule":
 				blocks.push({ type: "divider" });
 				break;
+			case "tableOfContents":
+				blocks.push({ type: "tableOfContents" });
+				break;
 			default: {
 				const text = nodeText(node);
 				if (text || node.type === "paragraph") {
@@ -357,6 +362,9 @@ function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
 				},
 			];
 		case "paragraph": {
+			const [only] = node.children ?? [];
+			if (node.children?.length === 1 && only?.value?.trim() === "[TOC]")
+				return [{ type: "tableOfContents" }];
 			const nodes: OsRichTextNode[] = [];
 			for (const child of children()) {
 				if (child.type === "image") nodes.push(child);
@@ -534,6 +542,8 @@ export function documentBlockText(block: OsDocumentBlock): string[] {
 			return ["[Workspace file]"];
 		case "divider":
 			return ["---"];
+		case "tableOfContents":
+			return ["[TOC]"];
 		case "toggle":
 			return [block.summary, block.text];
 		default:

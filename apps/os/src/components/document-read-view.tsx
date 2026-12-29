@@ -1,5 +1,6 @@
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -8,6 +9,7 @@ import {
 	richTextOutline,
 } from "@/components/document-outline";
 import {
+	DocumentContents,
 	READ_HEADINGS,
 	READ_OUTLINE_MIN_HEADINGS,
 	RichNode,
@@ -41,6 +43,10 @@ export function RichDocumentView({
 	}, [article, passageIndex]);
 	const outline = useMemo(
 		() => richTextOutline(document.content),
+		[document.content],
+	);
+	const contents = useMemo(
+		() => documentContents(document.content),
 		[document.content],
 	);
 	// Every top-level heading renders, empty or not, so the DOM index of a
@@ -114,36 +120,38 @@ export function RichDocumentView({
 					className="document-page document-prose document-read-page mx-auto w-full bg-(--tedix-document-paper) text-(--tedix-document-ink)"
 					data-kumo-part="document-paper"
 				>
-					{document.content.map((node, index) => {
-						const key = `root-${index}`;
-						const block = (
-							<RichNode
-								key={key}
-								node={node}
-								nodeKey={key}
-								allowFileEmbeds={allowFileEmbeds}
-							/>
-						);
-						if (index === passageIndex) {
-							return (
-								<div
+					<DocumentContents.Provider value={contents}>
+						{document.content.map((node, index) => {
+							const key = `root-${index}`;
+							const block = (
+								<RichNode
 									key={key}
-									data-output-search-match=""
-									className="rounded outline-2 outline-kumo-brand"
-								>
+									node={node}
+									nodeKey={key}
+									allowFileEmbeds={allowFileEmbeds}
+								/>
+							);
+							if (index === passageIndex) {
+								return (
+									<div
+										key={key}
+										data-output-search-match=""
+										className="rounded outline-2 outline-kumo-brand"
+									>
+										{block}
+									</div>
+								);
+							}
+							return changedBlocks?.has(index) ? (
+								<div key={key} data-staged-change="">
+									<span className="sr-only">Changed block</span>
 									{block}
 								</div>
+							) : (
+								block
 							);
-						}
-						return changedBlocks?.has(index) ? (
-							<div key={key} data-staged-change="">
-								<span className="sr-only">Changed block</span>
-								{block}
-							</div>
-						) : (
-							block
-						);
-					})}
+						})}
+					</DocumentContents.Provider>
 				</article>
 				{withOutline ? (
 					<aside className="document-read-outline">

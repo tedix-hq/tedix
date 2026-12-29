@@ -513,6 +513,13 @@ export async function readDocx(
 	};
 }
 
+/** The first line of a table of contents; one of figures is ordinary text. */
+function startsContents(paragraph: XmlElement): boolean {
+	let code = "";
+	for (const part of descendants(paragraph, "instrText")) code += xmlText(part);
+	return /^\s*TOC\b/.test(code) && !/\\c\b/.test(code);
+}
+
 async function wordBlocks(
 	body: XmlElement | undefined,
 	headings: ReturnType<typeof headingStyles>,
@@ -531,6 +538,8 @@ async function wordBlocks(
 	let truncated = false;
 	// What the end of one paragraph says about the start of the next.
 	let before: OfficeWordChange = {};
+	// How many fields are open within a table of contents; 0 outside of one.
+	let contents = 0;
 	const walk = async (element: XmlElement) => {
 		for (const child of childElements(element)) {
 			if (blocks.length >= maxBlocks) {
@@ -538,7 +547,15 @@ async function wordBlocks(
 				break;
 			}
 			const local = localName(child.name);
-			if (local === "p") {
+			if (local === "p" && (contents || startsContents(child))) {
+				if (!contents) blocks.push({ type: "tableOfContents", text: "" });
+				for (const mark of descendants(child, "fldChar")) {
+					const type = attr(mark, "fldCharType");
+					if (type === "begin") contents++;
+					else if (type === "end") contents--;
+				}
+				before = {};
+			} else if (local === "p") {
 				const starts = new Map<string, number>();
 				const ranges: { id: string; from: number; to: number }[] = [];
 				const raw = paragraphText(

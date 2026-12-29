@@ -270,6 +270,32 @@
 	text-underline-offset: 3px;
 }
 
+.document-prose .doc-contents a {
+	display: flex;
+	align-items: baseline;
+	gap: 0.4em;
+	padding: 0.15em 0;
+	color: inherit;
+	text-decoration: none;
+}
+
+.document-prose .doc-contents a:hover span {
+	text-decoration: underline;
+}
+
+.document-prose .doc-contents a[data-level="2"] {
+	padding-left: 1.5em;
+}
+
+.document-prose .doc-contents a[data-level="3"] {
+	padding-left: 3em;
+}
+
+/* Dots and page numbers belong to paper. */
+.document-prose .doc-contents :is(i, b) {
+	display: none;
+}
+
 .document-prose :is(ul, ol) {
 	padding-left: 1.6rem;
 }
@@ -522,7 +548,7 @@
 	.sheet-print h1 {
 		margin: 0 0 0.75em;
 		font-size: 14pt;
-		break-after: avoid-page;
+		break-after: avoid;
 	}
 	.sheet-print table {
 		width: 100%;
@@ -569,6 +595,21 @@
 	.document-print pre {
 		white-space: pre-wrap;
 	}
+	.document-print .doc-contents a {
+		break-inside: avoid;
+	}
+	.document-print.document-prose .doc-contents i {
+		display: block;
+		flex: 1;
+		border-bottom: 1px dotted currentColor;
+		opacity: 0.5;
+	}
+	.document-print.document-prose .doc-contents b {
+		display: block;
+		min-width: 1.6em;
+		text-align: right;
+		font-weight: 400;
+	}
 	.document-print .document-page-break {
 		break-after: page;
 		border: 0;
@@ -582,10 +623,10 @@
 		background: #fff !important;
 	}
 	.document-prose :is(h1, h2, h3) {
-		break-after: avoid-page;
+		break-after: avoid;
 	}
 	.document-prose :is(img, pre, blockquote, [data-resize-wrapper]) {
-		break-inside: avoid-page;
+		break-inside: avoid;
 	}
 	.document-prose
 		> p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before,

@@ -1,4 +1,5 @@
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
+import type { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { createContext, useContext, useEffect, useId, useState } from "react";
@@ -11,6 +12,11 @@ export const DocumentReadImages = createContext<ReadonlyMap<
 	string
 > | null>(null);
 
+/** The headings that tables of contents in this document list. */
+export const DocumentContents = createContext<
+	ReturnType<typeof documentContents>
+>(new Map());
+
 export function RichNode({
 	node,
 	nodeKey,
@@ -22,6 +28,7 @@ export function RichNode({
 }) {
 	const taskLabelId = useId();
 	const images = useContext(DocumentReadImages);
+	const contents = useContext(DocumentContents);
 	if (node.type === "text") {
 		let child: React.ReactNode = node.text ?? "";
 		for (const [index, mark] of (node.marks ?? []).entries()) {
@@ -127,6 +134,7 @@ export function RichNode({
 			const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4";
 			return (
 				<Tag
+					id={contents.get(node)?.id}
 					data-heading-id={
 						typeof node.attrs?.headingId === "string"
 							? node.attrs.headingId
@@ -258,6 +266,29 @@ export function RichNode({
 			);
 		case "horizontalRule":
 			return <hr />;
+		case "tableOfContents":
+			return (
+				<nav className="doc-contents" aria-label="Table of contents">
+					{[...contents.values()].map(({ id, level, text }) => (
+						<a
+							key={id}
+							href={`#${id}`}
+							data-level={level}
+							onClick={(event) => {
+								event.preventDefault();
+								event.currentTarget
+									.closest("article")
+									?.querySelector(`[id="${id}"]`)
+									?.scrollIntoView();
+							}}
+						>
+							<span>{text}</span>
+							<i />
+							<b data-page-of={id} />
+						</a>
+					))}
+				</nav>
+			);
 		case "pageBreak":
 			return <hr className="document-page-break" aria-label="Page break" />;
 		case "inlineImage":

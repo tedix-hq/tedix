@@ -3,6 +3,7 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
 import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
+import { contentsMarkdown } from "@tedix/api-contract/utils/os-document-contents";
 
 /**
  * A document as Markdown, written from the rich text the editor shows, so
@@ -128,6 +129,8 @@ export function richTextToMarkdown(
 				return "[Workspace file]";
 			case "horizontalRule":
 				return "---";
+			case "tableOfContents":
+				return contentsMarkdown(doc.content);
 			case "image":
 				return picture(node);
 			case "table":

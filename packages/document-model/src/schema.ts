@@ -69,6 +69,7 @@ const Suggestions = Extension.create({
 				"tableRow",
 				"horizontalRule",
 				"pageBreak",
+				"tableOfContents",
 				"workspaceFile",
 				"image",
 			],
@@ -152,6 +153,21 @@ export const documentExtensions = (
 				role: "separator",
 				"aria-label": "Page break",
 			},
+		],
+	}),
+	Node.create({
+		// It holds nothing: whoever shows it lists the headings as they are.
+		name: "tableOfContents",
+		group: "block",
+		atom: true,
+		draggable: true,
+		parseHTML: () => [{ tag: "nav[data-doc-contents]" }],
+		renderHTML: ({ HTMLAttributes }) => [
+			"nav",
+			mergeAttributes(HTMLAttributes, {
+				"data-doc-contents": "",
+				"aria-label": "Table of contents",
+			}),
 		],
 	}),
 	Node.create({

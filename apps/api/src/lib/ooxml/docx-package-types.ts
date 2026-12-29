@@ -1,5 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import type { WordChanges } from "./docx-changes";
 import type { relationships, ZipEntry } from "./zip";
 
@@ -12,6 +13,10 @@ export interface DocumentAssets {
 	images: ZipEntry[];
 	orderedLists: Array<{ level: number; start: number }>;
 	footnotes: string[];
+	/** The headings a table of contents lists, when there is one. */
+	contents: ReturnType<typeof documentContents>;
+	/** Where the numbers at the right edge of a line end, in twips. */
+	textWidth: number;
 	/** Tracked changes, and how many are written so far: each has an id. */
 	changes: Map<OsRichTextNode, WordChanges>;
 	changeCount: number;

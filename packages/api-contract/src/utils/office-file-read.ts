@@ -88,6 +88,13 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 					ordered?: { id: string; number: number };
 			  }
 	  ))
+	/** Word's table of contents, which lists the headings by itself. */
+	| {
+			type: "tableOfContents";
+			text: string;
+			parts?: undefined;
+			comments?: undefined;
+	  }
 	| {
 			type: "table";
 			rows: string[][];

@@ -79,6 +79,11 @@ const DOCUMENT_CSS = `
 	article :is(aside, details > div) > :last-child { margin-bottom: 0; }
 	article img { border-radius: 6px; }
 	article aside, article details { break-inside: avoid; }
+	.doc-contents { margin: 0 0 1em; }
+	.doc-contents a { display: flex; align-items: baseline; gap: .4em; padding: .15em 0; color: inherit; text-decoration: none; break-inside: avoid; }
+	.doc-contents a[data-level="2"] { padding-left: 1.5em; }
+	.doc-contents a[data-level="3"] { padding-left: 3em; }
+	.doc-contents i, .doc-contents b { display: none; }
 	article tr:first-child { break-after: avoid; }
 	article h1, article h2, article h3, article h4 { break-after: avoid; }
 `;
@@ -111,7 +116,7 @@ function documentAppearanceCss(content: OsOutputContent): string {
 	const printSize = Math.round((Number(size) * 500) / 6) / 100;
 	const printLineHeight = Math.round((Number(lineHeight) - 0.2) * 100) / 100;
 	const footer = documentPageCss(content.appearance, String(family));
-	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
+	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
 	return `${DOCUMENT_CSS}body{font-family:${family};font-size:${size}px;line-height:${lineHeight}}article{line-height:${lineHeight}}article,header.export-header{max-width:${width}px;margin-left:auto;margin-right:auto}${print}`;
 }
 

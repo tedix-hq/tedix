@@ -193,6 +193,10 @@ export function DocumentPreview({
 					>
 						{wordText(block.text, block.parts)}
 					</Text>
+				) : block.type === "tableOfContents" ? (
+					<Text key={index} as="p" role="body" tone="secondary">
+						Table of contents
+					</Text>
 				) : block.type === "paragraph" ? (
 					<Text key={index} as="p" role="body" className="whitespace-pre-wrap">
 						{wordText(block.text, block.parts)}

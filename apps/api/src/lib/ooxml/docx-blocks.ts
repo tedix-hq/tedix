@@ -22,6 +22,8 @@ interface ParagraphOptions {
 	alignment?: string;
 	/** Block indent level outside lists; 40 CSS px (600 twips) per level. */
 	indent?: number;
+	/** Where a page number at the right edge ends, in twips. */
+	numberAt?: number;
 	/** The tracked change of the mark that ends it. */
 	end?: string;
 	/** The tracked change of its own formatting. */
@@ -71,6 +73,9 @@ function paragraphProperties(options: ParagraphOptions): string {
 		options.numId
 			? `<w:numPr><w:ilvl w:val="${options.level ?? 0}"/><w:numId w:val="${options.numId}"/></w:numPr>`
 			: "",
+		options.numberAt
+			? `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${options.numberAt}"/></w:tabs>`
+			: "",
 		options.indent
 			? `<w:ind w:left="${Math.min(8, Math.trunc(options.indent)) * 600}"/>`
 			: "",
@@ -83,6 +88,42 @@ function paragraphProperties(options: ParagraphOptions): string {
 /** The change of the table or other part a line is in, when that is one. */
 const around = (line: OsRichTextNode, assets: DocumentAssets) =>
 	line.attrs?.suggest ? undefined : assets.changes.get(line)?.all;
+
+const field = (type: "begin" | "separate" | "end", more = "") =>
+	`<w:r><w:fldChar w:fldCharType="${type}"${more}/></w:r>`;
+const instruction = (text: string) =>
+	`<w:r><w:instrText xml:space="preserve"> ${text} </w:instrText></w:r>`;
+
+/** The line's words, marked when a table of contents leads to it. */
+function bookmarked(node: OsRichTextNode, assets: DocumentAssets): string {
+	const runs = inlineRuns(node.content, assets, around(node, assets));
+	const entry = assets.contents.get(node);
+	if (!entry) return runs;
+	// Apart from the ids of tracked changes, which count up from 1.
+	const id = 1_000_000 + Number(entry.id.replace(/\D/g, ""));
+	return `<w:bookmarkStart w:id="${id}" w:name="${wordBookmark(entry.id)}"/>${runs}<w:bookmarkEnd w:id="${id}"/>`;
+}
+const wordBookmark = (id: string) => `_Toc${id.replace(/\D/g, "")}`;
+
+/**
+ * Word's own table of contents, so its "Update Table" works. Only Word knows
+ * the page numbers: "dirty" has it fill them in when the file is opened.
+ */
+function contentsXml(assets: DocumentAssets): string[] {
+	const entries = [...assets.contents.values()];
+	const start = `${field("begin", ' w:dirty="true"')}${instruction('TOC \\o "1-3" \\h \\z')}${field("separate")}`;
+	const lines = entries.map(({ id, level, text }, index) =>
+		paragraphXml(
+			`${index ? "" : start}<w:hyperlink w:anchor="${wordBookmark(id)}" w:history="1">${runXml(text)}<w:r><w:tab/></w:r>${field("begin")}${instruction(`PAGEREF ${wordBookmark(id)} \\h`)}${field("separate")}${field("end")}</w:hyperlink>`,
+			{ style: `TOC${level}`, numberAt: assets.textWidth },
+		),
+	);
+	return [
+		'<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>',
+		...(lines.length ? lines : [paragraphXml(start)]),
+		`${paragraphXml(field("end"))}</w:sdtContent></w:sdt>`,
+	];
+}
 
 /** Flatten a Tiptap block node into Word body XML. */
 export function richTextParagraphs(
@@ -183,10 +224,12 @@ export function richTextParagraphs(
 						: richTextParagraphs(child, assets, inherited),
 				),
 			);
+		case "tableOfContents":
+			return contentsXml(assets);
 		case "heading":
 		case "paragraph":
 			return [
-				paragraphXml(inlineRuns(node.content, assets, around(node, assets)), {
+				paragraphXml(bookmarked(node, assets), {
 					...inherited,
 					...end(),
 				}),

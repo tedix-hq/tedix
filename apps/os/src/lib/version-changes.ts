@@ -57,6 +57,8 @@ function blockLine(block: OsDocumentBlock): string {
 				.join("\n");
 		case "divider":
 			return "―――";
+		case "tableOfContents":
+			return "[Table of contents]";
 		default:
 			return `[${block.type}]`;
 	}

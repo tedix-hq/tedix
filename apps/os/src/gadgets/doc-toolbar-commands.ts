@@ -311,6 +311,9 @@ export function buildDocToolbarCommands(
 		button(menu, "Page break" + keys("↵"), undefined, () =>
 			insertPageBreak(context.editor!),
 		);
+		button(menu, "Table of contents", undefined, () =>
+			run().insertContent({ type: "tableOfContents" }).run(),
+		);
 		divider(menu);
 		button(menu, "Find and replace" + keys("H", true), undefined, () =>
 			openFind(true),

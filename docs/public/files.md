@@ -157,6 +157,18 @@ with an organization role that can only read cannot write or resolve them.
 Comments are not part of the file: they never appear in read-only links,
 exports or print.
 
+## Add a table of contents
+
+Type `/table of contents` in a document, or choose **Table of contents** from
+the toolbar's menu. It lists the headings of levels 1 to 3 and follows them
+as they change, so there is nothing to update. Select an entry to go to its
+heading. Agents can add one too.
+
+In a PDF and in print, each entry has its page number; a document with a table
+of contents prints on A4. In a Word export it is Word's own table of contents.
+Word asks to update it when you open the file, and fills in the page numbers.
+A table of contents in a Word file stays one when you make an editable copy.
+
 ## Suggest changes to a document
 
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,

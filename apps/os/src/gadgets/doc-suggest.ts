@@ -202,6 +202,7 @@ const PARTS: Record<string, string> = {
 	image: "a picture",
 	horizontalRule: "a divider",
 	pageBreak: "a page break",
+	tableOfContents: "a table of contents",
 	workspaceFile: "a file",
 	details: "a collapsible section",
 };

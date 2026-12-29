@@ -229,6 +229,7 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 
 function blockNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	if (block.type === "table") return documentTable(block);
+	if (block.type === "tableOfContents") return [{ type: "tableOfContents" }];
 	const max = block.type === "heading" ? 2_000 : 20_000;
 	if (!block.parts) {
 		if (block.type === "paragraph" && block.ordered) {

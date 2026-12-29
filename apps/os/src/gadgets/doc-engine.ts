@@ -1,6 +1,7 @@
 import { Editor } from "@tiptap/core";
 import type { Slice } from "@tiptap/pm/model";
 import { Landed, Placeholder } from "./doc-engine-extensions";
+import { DocContents } from "./doc-contents";
 import { DocCopy } from "./doc-copy";
 import { DocSuggesting } from "./doc-suggest";
 import { DocFind } from "./doc-find";
@@ -44,6 +45,7 @@ export function createDocEngine(options: {
 			Landed,
 			DocFind,
 			DocCopy,
+			DocContents,
 			DocSuggesting,
 		],
 	});

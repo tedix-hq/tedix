@@ -36,6 +36,9 @@ export const OsDocumentBlockSchema = z.discriminatedUnion("type", [
 		widths: z.array(z.number().int().min(40).max(2_000)).max(64).optional(),
 	}),
 	z.object({ type: z.literal("divider") }),
+	z
+		.object({ type: z.literal("tableOfContents") })
+		.describe("Lists the document's headings and updates itself"),
 	WorkspaceFileReferenceSchema.extend({ type: z.literal("workspaceFile") }),
 	z.object({ type: z.literal("callout"), text: z.string().max(20_000) }),
 	z.object({

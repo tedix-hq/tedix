@@ -29,6 +29,8 @@ type DocumentBlock = { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "checklist"; items: Array<{text:string;checked:boolean}> }
   | { type: "toggle"; summary:string; text:string }
   | { type: "divider" }
+  /** Lists the headings by itself; write no list of headings by hand. */
+  | { type: "tableOfContents" }
   | { type: "table"; headers:string[]; rows: string[][]; align?:Array<"left" | "center" | "right" | null>; widths?:number[] }
   | { type: "code"; language?: string; text: string };
 /** Preserve richText/file fields when replacing a body; edit() rebuilds rich text from semantic blocks. */

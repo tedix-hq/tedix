@@ -70,6 +70,8 @@ export function documentBlocksToMarkdown(
 					return "[Workspace file]";
 				case "divider":
 					return "---";
+				case "tableOfContents":
+					return "[TOC]";
 				case "callout":
 					return `> ${block.text}`;
 				case "toggle":

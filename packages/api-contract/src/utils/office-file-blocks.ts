@@ -180,6 +180,8 @@ export function officeExtractBlocks(
 					headers: pad(head),
 					rows: tableRows(rest.slice(0, 1_000).map(pad)),
 				});
+			} else if (block.type === "tableOfContents") {
+				blocks.push({ type: "tableOfContents" });
 			} else {
 				if (!room(block.text)) break;
 				blocks.push(

@@ -1,6 +1,7 @@
 import { documentFootnoteLabel, richTextFromBlocks } from "./os-document";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { contentsMarkdown } from "./os-document-contents";
 import { renderRichTextNode } from "./os-document-html";
 
 function escapeMarkdown(text: string): string {
@@ -61,7 +62,13 @@ function markdownNode(node: OsRichTextNode): string {
 	const children = (node.content ?? []).map(markdownNode).join("");
 	switch (node.type) {
 		case "doc":
-			return children;
+			return (node.content ?? [])
+				.map((child) =>
+					child.type === "tableOfContents"
+						? `${contentsMarkdown(node.content!)}\n\n`
+						: markdownNode(child),
+				)
+				.join("");
 		case "table": {
 			const rows = node.content ?? [];
 			if (!rows.length) return "";

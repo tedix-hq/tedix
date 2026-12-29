@@ -8,7 +8,7 @@ import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import {
 	isExportImage,
-	renderRichTextNode,
+	renderRichText,
 	safeCssColor,
 } from "@tedix/api-contract/utils/os-document-html";
 import {
@@ -148,7 +148,7 @@ export function renderOutputBody(
 ): string {
 	switch (content.kind) {
 		case "document":
-			return `<article>${(content.richText ?? richTextFromBlocks(content.blocks)).content.map(renderRichTextNode).join("")}</article>`;
+			return `<article>${renderRichText((content.richText ?? richTextFromBlocks(content.blocks)).content)}</article>`;
 		case "sheet":
 			return renderWorkbook(content);
 		case "presentation":

@@ -726,6 +726,30 @@ describe("portable rich Doc client", () => {
 		expect(reopened.root.querySelector("strong")?.textContent).toBe("Before");
 		expect(reopened.editor.getText()).toContain("Page two edited");
 	});
+	it("lists the headings in a table of contents and follows them as they change", async () => {
+		const heading = (text: string, attrs: object) => ({
+			type: "heading",
+			attrs: { ...attrs },
+			content: [{ type: "text", text }],
+		});
+		const { editor, root } = await fixture({
+			nodes: [
+				heading("Offer", { level: 1, variant: "title" }),
+				{ type: "tableOfContents" },
+				heading("Price", { level: 1 }),
+			],
+		}).mount();
+		const list = () =>
+			[...root.querySelectorAll(".doc-contents a")].map(
+				(link) => link.textContent,
+			);
+		expect(list()).toEqual(["Price"]);
+		const { doc } = editor.state;
+		const end = doc.child(0).nodeSize + 1 + doc.child(2).nodeSize - 1;
+		editor.commands.insertContentAt(end, " and terms");
+		expect(list()).toEqual(["Price and terms"]);
+		expect(JSON.stringify(editor.getJSON())).not.toContain('"text":"Price"');
+	});
 	it("keeps a commented passage marked while it is typed in, moved and replaced from elsewhere", async () => {
 		const heading = (text: string) => ({
 			type: "heading",

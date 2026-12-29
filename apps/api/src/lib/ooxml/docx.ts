@@ -10,6 +10,7 @@
  */
 
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
+import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { wordChanges } from "./docx-changes";
 import { paragraphXml, richTextParagraphs } from "./docx-blocks";
 import { runXml } from "./docx-inline";
@@ -33,6 +34,8 @@ export async function buildDocx(
 		images: [],
 		orderedLists: [],
 		footnotes: [],
+		contents: new Map(),
+		textWidth: content.appearance?.wide === true ? 14760 : 10620,
 		changes: new Map(),
 		changeCount: 0,
 	};
@@ -44,6 +47,7 @@ export async function buildDocx(
 		rich = withOpenSuggestions(content).content;
 		assets.changes = wordChanges(rich);
 	}
+	assets.contents = documentContents(rich);
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
 	const first = text[0];
 	// A document that opens with its own title does not get it twice.
@@ -56,7 +60,10 @@ export async function buildDocx(
 	const heading =
 		content.includeTitleInWordExport === false || opensWithTitle
 			? ""
-			: paragraphXml(runXml(title), { style: "Heading1" });
+			: paragraphXml(runXml(title), {
+					// The table of contents lists headings, not the title.
+					style: assets.contents.size ? "Title" : "Heading1",
+				});
 	const wide = content.appearance?.wide === true;
 	const { footer, pageNumbers } = content.appearance ?? {};
 	const hasFooter = Boolean(footer || pageNumbers);

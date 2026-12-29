@@ -25,7 +25,9 @@ export interface DocumentHeading {
 }
 
 /** Non-empty H1-H3 entries in document order, for the margin outline. */
-export function documentHeadings(editor: Editor): DocumentHeading[] {
+export function documentHeadings(
+	editor: Pick<Editor, "state">,
+): DocumentHeading[] {
 	const headings: DocumentHeading[] = [];
 	editor.state.doc.descendants((node, pos) => {
 		if (node.type.name !== "heading") return;

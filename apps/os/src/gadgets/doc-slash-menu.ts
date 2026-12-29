@@ -109,6 +109,12 @@ export function createDocSlashMenu(context: {
 			words: "new page print pdf",
 			add: () => insertPageBreak(context.editor!),
 		},
+		{
+			label: "Table of contents",
+			tile: "≡",
+			words: "toc outline headings index overview",
+			add: () => run().insertContent({ type: "tableOfContents" }).run(),
+		},
 		...(visitor
 			? []
 			: [

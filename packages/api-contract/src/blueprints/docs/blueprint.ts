@@ -32,6 +32,7 @@ function supportsBlockEditing(content) {
       case "list": return {type:block.ordered ? "orderedList" : "bulletList",content:block.items.map(item => ({type:"listItem",content:item ? [paragraph(item)] : []}))};
       case "checklist": return {type:"taskList",content:block.items.map(item => ({type:"taskItem",attrs:{checked:item.checked},content:[paragraph(item.text)]}))};
       case "divider": return {type:"horizontalRule"};
+      case "tableOfContents": return {type:"tableOfContents"};
       case "callout": return {type:"callout",content:block.text ? [paragraph(block.text)] : []};
       case "toggle": return {type:"details",content:[{type:"detailsSummary",content:text(block.summary)},{type:"detailsContent",content:block.text ? [paragraph(block.text)] : []}]};
       case "table": return {type:"table",content:[block.headers,...block.rows].map((row,i) => ({type:"tableRow",content:block.headers.map((_,col) => ({type:i === 0 ? "tableHeader" : "tableCell",attrs:{colwidth:block.widths?.[col] ? [block.widths[col]] : null},content:[{type:"paragraph",attrs:{textAlign:block.align?.[col] || "left"},content:text(row[col] || "")}]}))}))};
@@ -82,6 +83,7 @@ export class App {
         case "list": return block.items.map((item, i) => (block.ordered ? (i + 1) + ". " : "- ") + item).join("\n");
         case "checklist": return block.items.map(item => "- [" + (item.checked ? "x" : " ") + "] " + item.text).join("\n");
         case "divider": return "---";
+        case "tableOfContents": return "[TOC]";
         case "code": {
           const runs = block.text.match(/\x60+/g) || [];
           const fence = String.fromCharCode(96).repeat(Math.max(3, ...runs.map(run => run.length + 1)));
