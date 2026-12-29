@@ -1205,6 +1205,85 @@ describe("workspace file readable text", () => {
 	const xlsx =
 		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+	it("leaves no unreadable rows when two confirmations in a batch are interrupted", async () => {
+		const f = await fixture();
+		const bytes = await buildXlsx({
+			kind: "sheet",
+			columns: ["Amount"],
+			rows: [[42]],
+		});
+		const batch = await Promise.all(
+			Array.from({ length: 6 }, async (_, index) => {
+				const filename = `Batch ${index + 1}.xlsx`;
+				const { ticket, receipts } = await f.upload(
+					bytes.length,
+					xlsx,
+					bytes,
+					filename,
+				);
+				return {
+					filename,
+					input: {
+						workspaceId: W,
+						resourceId: ticket.resourceId,
+						parts: receipts,
+						document: true,
+					},
+				};
+			}),
+		);
+		const [beforeFile, beforeDocument, ...uninterrupted] = batch;
+		const query = f.runtime.outputQuery.bind(f.runtime);
+		const interruption = vi
+			.spyOn(f.runtime, "outputQuery")
+			.mockImplementation(async (scope, operation) => {
+				if (
+					(operation.op === "resources" &&
+						operation.query.operation === "ensure" &&
+						operation.query.params.id === beforeFile!.input.resourceId) ||
+					(operation.op === "create" &&
+						operation.output.id === beforeDocument!.input.resourceId)
+				)
+					throw new Error("Confirmation interrupted");
+				return query(scope, operation);
+			});
+		const confirm = ({ input }: (typeof batch)[number]) => f.confirm(input);
+		const reopen = async ({ filename, input }: (typeof batch)[number]) => {
+			expect(await f.get(input)).toMatchObject({ filename, mimeType: xlsx });
+			const response = await f.serve(input.resourceId);
+			expect(response.status).toBe(200);
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+		};
+		const results = await Promise.allSettled(batch.map(confirm));
+		expect(results.map(({ status }) => status)).toEqual([
+			"rejected",
+			"rejected",
+			"fulfilled",
+			"fulfilled",
+			"fulfilled",
+			"fulfilled",
+		]);
+		const listedFiles = async () =>
+			(
+				await f.engine.query(
+					"SELECT id FROM os_workspace_resources WHERE resource_type = 'file'",
+				)
+			).rows;
+		// A new page can see four Documents and five files, all of which open.
+		expect(count(f.objectSql, "os_outputs")).toBe(4);
+		expect(await listedFiles()).toHaveLength(5);
+		await expect(f.get(beforeFile!.input)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await Promise.all([beforeDocument!, ...uninterrupted].map(reopen));
+
+		interruption.mockRestore();
+		await Promise.all([beforeFile!, beforeDocument!].map(confirm));
+		await Promise.all(batch.map(reopen));
+		expect(count(f.objectSql, "os_outputs")).toBe(6);
+		expect(await listedFiles()).toHaveLength(6);
+	});
+
 	it("stores a spreadsheet's cells on its document and validates its type", async () => {
 		const f = await fixture();
 		const bytes = await buildXlsx({

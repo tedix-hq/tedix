@@ -36,6 +36,14 @@ export async function confirmOsWorkspaceFile(
 					resource.workspaceId !== output.workspaceId))
 		)
 			throw new Error("Output revision scope mismatch");
+	}
+	// The file preview reads the shared resource. Publish it before the
+	// document so an interrupted confirmation cannot expose a broken preview.
+	const saved = resource
+		? await confirmWorkspaceFileResource(db, resource)
+		: undefined;
+	if (saved?.pendingProjection) return saved;
+	if (output && revision) {
 		const scope = outputs.requireWorkspaceOutputScope(output);
 		const { body } = await storeRevisionBody(bucket, revision);
 		await outputs.ensureOsOutput(db, scope, output, {
@@ -44,7 +52,7 @@ export async function confirmOsWorkspaceFile(
 			content: INLINE_BODY_OFFLOADED,
 		});
 	}
-	if (resource) return confirmWorkspaceFileResource(db, resource);
+	if (saved) return saved;
 	if (!output) throw new Error("confirmOsWorkspaceFile needs a row to write");
 	return { resource: undefined, pendingProjection: undefined };
 }

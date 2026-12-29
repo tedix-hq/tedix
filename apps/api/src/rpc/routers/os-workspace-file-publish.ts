@@ -164,18 +164,16 @@ export async function publishWorkspaceFile(
 			existing.resourceType !== "file"
 		)
 			missingWorkspaceFile();
-		const [projected, outputId] = await Promise.all([
-			ensureResourceProjection(db, existing),
-			document
-				? ensureWorkspaceFileDocument(
-						context,
-						workspaceId,
-						manifest,
-						existing.id,
-					)
-				: undefined,
-		]);
-		if (!projected) throw projectionUnavailable();
+		if (!(await ensureResourceProjection(db, existing)))
+			throw projectionUnavailable();
+		const outputId = document
+			? await ensureWorkspaceFileDocument(
+					context,
+					workspaceId,
+					manifest,
+					existing.id,
+				)
+			: undefined;
 		return {
 			resource: mapWorkspaceResource(existing),
 			...(outputId ? { outputId } : {}),
