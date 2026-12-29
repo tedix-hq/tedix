@@ -103,7 +103,7 @@ describe("ApprovalTray", () => {
 		expect(rows[2]).toContain("Remove all saved priorities");
 	});
 
-	it("spells out a routing change and the text a support request sends", async () => {
+	it("spells out a routing change, a new rule and the text a support request sends", async () => {
 		const change = (approvalId: string, input: unknown) => ({
 			...proposal(approvalId, "Changing settings", ""),
 			conversationId: "elsewhere",
@@ -117,6 +117,11 @@ describe("ApprovalTray", () => {
 				actual: "It returns",
 				observedAt: "2026-11-01T00:00:00.000Z",
 			}),
+			change("a3", {
+				action: "create",
+				scope: "organization",
+				text: "Show prices with two decimals.",
+			}),
 		]);
 		const rows = Array.from(
 			host.querySelectorAll(".workspace-chat-tray-row"),
@@ -127,6 +132,9 @@ describe("ApprovalTray", () => {
 		);
 		expect(rows[1]).toContain(
 			"Send this to Tedix Support:Title: Sign-in loops\nExpected: It opens\nWhat happened: It returns",
+		);
+		expect(rows[2]).toContain(
+			"Add a team rule for everyone:Show prices with two decimals.",
 		);
 	});
 });

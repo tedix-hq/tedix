@@ -156,8 +156,8 @@ const SUPPORT_LINES = [
 ] as const;
 
 /**
- * What a change through `env.settings` does, for the ones that always ask:
- * routing, promoting an agent version, and a request to Tedix Support, whose
+ * What a change through `env.settings` does, for the ones that always ask: a
+ * rule, whose approval here also makes it active, routing, promoting an agent version, and a request to Tedix Support, whose
  * lines are the whole text that is sent.
  */
 function settingsChange(
@@ -178,6 +178,17 @@ function settingsChange(
 			title: "Promote an agent version",
 			lines: [`Version: ${input.versionId}`],
 		};
+	const rule = text(input.text);
+	if (input.action === "create" && rule)
+		return {
+			title:
+				input.scope === "personal"
+					? "Add a personal rule"
+					: "Add a team rule for everyone",
+			lines: rule.split("\n"),
+		};
+	if (input.action === "update" && text(input.ruleId) && rule)
+		return { title: "Change a rule to", lines: rule.split("\n") };
 	const scope = ROUTING_SCOPES[String(input.scope)];
 	if (!scope || !("mode" in input || "patch" in input)) return null;
 	const target = [scope, text(input.scopeId)].filter(Boolean).join(" ");

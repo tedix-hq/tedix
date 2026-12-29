@@ -92,6 +92,7 @@ export function bindingApprovalCard(
 						!appliesNow &&
 							(binding === "outputs" ||
 								binding === "connections" ||
+								binding === "settings" ||
 								(binding === "tedi" && method === "call"))
 							? REVIEW_INPUT_CHARS
 							: undefined,
