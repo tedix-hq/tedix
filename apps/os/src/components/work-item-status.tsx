@@ -3,7 +3,12 @@ import { Textarea } from "@/components/kumo/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { type GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useIsMutating,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { lazy, type ReactNode, Suspense, useContext, useState } from "react";
 import * as z from "zod";
 import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
@@ -282,10 +287,18 @@ export function WorkItemAcceptance({
 	const [declining, setDeclining] = useState(false);
 	const role = useOsOperationalContext().data?.authority?.role;
 	const client = useQueryClient();
+	const savingAssignment =
+		useIsMutating({
+			mutationKey: [
+				...osQuery.workItems.updateSpecification.mutationKey(),
+				item.id,
+			],
+		}) > 0;
 	const accept = useMutation({
 		mutationFn: () =>
 			osApi.workItems.accept({
 				id: item.id,
+				expectedWorkItemVersion: item.version,
 				acceptanceContract: item.acceptanceContract ?? {
 					version: 1,
 					doneLooksLike: item.title,
@@ -313,7 +326,10 @@ export function WorkItemAcceptance({
 			/>
 			{mayDecide && (
 				<div className="flex flex-wrap gap-2">
-					<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
+					<Button
+						disabled={accept.isPending || savingAssignment}
+						onClick={() => accept.mutate()}
+					>
 						{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
 					</Button>
 					<Button

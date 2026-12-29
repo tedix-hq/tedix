@@ -19,12 +19,15 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 
 	const canQueueAgent =
 		item.executorType !== "human" && item.dispatchState !== "held";
+	const cloudTedi = item.executorType === "tedi" && item.executorId === "tedi";
 	return {
 		question: `${decider} can decide whether to take on this task.`,
 		effects: {
-			accept: canQueueAgent
-				? "Adds it to Accepted work and may send it to an agent."
-				: "Adds it to Accepted work.",
+			accept: !canQueueAgent
+				? "Adds it to Accepted work."
+				: cloudTedi
+					? "Adds it to Accepted work and starts Tedi in the cloud."
+					: "Adds it to Accepted work and may send it to an agent.",
 			decline: "Cancels it and shares any reason you give with the proposer.",
 		},
 	};

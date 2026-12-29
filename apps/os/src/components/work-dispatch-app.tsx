@@ -64,6 +64,7 @@ export function WorkDispatchApp({
 		mutationFn: (item: WorkItem) =>
 			osApi.workItems.accept({
 				id: item.id,
+				expectedWorkItemVersion: item.version,
 				acceptanceContract: {
 					version: 1,
 					doneLooksLike: item.title,
@@ -105,6 +106,7 @@ export function WorkDispatchApp({
 					value={executor}
 					onChange={setExecutor}
 					configured={choices}
+					localAppsOptional={!choices}
 				/>
 				{executor === "tedi" ? <CreditsLowNotice forTask /> : null}
 				<Button
@@ -115,7 +117,8 @@ export function WorkDispatchApp({
 				</Button>
 				<Text tone="secondary">
 					Accept a posted task to make it available to the person or agent you
-					chose. An agent starts when a {computer} is free to run it.
+					chose. Tedi runs in the cloud; a coding app needs a connected{" "}
+					{computer}.
 				</Text>
 				{create.isError ? (
 					<Text tone="error">

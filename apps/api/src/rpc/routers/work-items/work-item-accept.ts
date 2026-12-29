@@ -10,6 +10,10 @@ import { workItemAcceptanceActor } from "./steward-policy";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 import { factoryOs } from "./work-authorization";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
+import {
+	isStartedByPerson,
+	resolveKernelConversationOrigin,
+} from "../kernel/conversation-origin";
 
 export const acceptProcedure = factoryOs.accept.handler(
 	async ({ input, context }) => {
@@ -61,7 +65,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 					workItem,
 					input.acceptanceContract.doneLooksLike,
 				));
-			return await acceptWorkItem(context.db, {
+			const accepted = await acceptWorkItem(context.db, {
 				noCodeOutcome,
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
@@ -76,12 +80,41 @@ export const acceptProcedure = factoryOs.accept.handler(
 				reviewPolicy: input.reviewPolicy,
 				priority: input.priority,
 				actor,
-				expectedWorkItemVersion: workItem.version,
+				expectedWorkItemVersion:
+					input.expectedWorkItemVersion ?? workItem.version,
 				applyHumanAcceptanceDefaults: true,
 				keepUnfiled: input.keepUnfiled,
 				applyProjectDispatchDefault: true,
 				acceptedAt: new Date().toISOString(),
 			});
+			if (
+				accepted.executorType === "tedi" &&
+				accepted.executorId === "tedi" &&
+				accepted.dispatchState !== "held" &&
+				actor.type === "user" &&
+				isStartedByPerson(context) &&
+				!context.ownerHostSessionId &&
+				resolveKernelConversationOrigin(context) === "human"
+			) {
+				const { startAcceptedProposal } = await import("./proposal-start");
+				await startAcceptedProposal(context, {
+					orgId: accepted.orgId,
+					workItemId: accepted.id,
+					responder: actor,
+					acceptedVersion: accepted.version,
+					start: {
+						kind: "delegate",
+						brief: [
+							accepted.title,
+							accepted.description,
+							`Done when: ${input.acceptanceContract.doneLooksLike}`,
+						]
+							.filter(Boolean)
+							.join("\n\n"),
+					},
+				});
+			}
+			return accepted;
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}

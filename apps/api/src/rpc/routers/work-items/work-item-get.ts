@@ -9,6 +9,7 @@ import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-item-graph";
 import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { withAuthorization } from "../../orpc-authorization";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/case-items";
@@ -30,6 +31,7 @@ import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { authOs } from "./work-authorization";
 import { workItemReadOutput } from "./work-item-read-output";
+import { proposalStartReceiptId } from "./proposal-start-helpers";
 
 export function workRelationEdge({
 	id,
@@ -112,6 +114,7 @@ export const getByIdProcedure = authOs.getById.handler(
 			project,
 			epics,
 			relationPage,
+			tediStartComment,
 		] = await Promise.all([
 			listWorkItemCommentPage(context.db, commentPageInput),
 			checklistKeys.length
@@ -141,7 +144,31 @@ export const getByIdProcedure = authOs.getById.handler(
 				workItemId: id,
 				limit: 50,
 			}),
+			workItem.executorType === "tedi" && workItem.executorId === "tedi"
+				? getWorkItemCommentById(
+						context.db,
+						proposalStartReceiptId(id),
+						commentScope,
+					)
+				: undefined,
 		]);
+		const start = tediStartComment?.metadata?.receipt;
+		const tediStart =
+			tediStartComment?.authorType === "system" &&
+			tediStartComment.authorId === "work-proposal" &&
+			isRecord(start) &&
+			start.kind === "delegate"
+				? {
+						conversationId:
+							typeof start.conversationId === "string"
+								? start.conversationId
+								: undefined,
+						failure:
+							start.status === "failed" && typeof start.summary === "string"
+								? start.summary
+								: undefined,
+					}
+				: undefined;
 		const [attempts, readiness] = (await runState) ?? [];
 		const assignee = humanHandInAssignee(workItem);
 		const submitter = workItem.handedInAt && workItem.metadata?.humanHandInBy;
@@ -157,6 +184,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				: null;
 		return {
 			workItem: workItemReadOutput(workItem),
+			...(tediStart ? { tediStart } : {}),
 			...(attempts?.status === "fulfilled"
 				? { latestAttempt: attempts.value.data[0] ?? null }
 				: {}),

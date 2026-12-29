@@ -108,7 +108,7 @@ export function WorkExecutorChoice({
 		item.disposition === "accepted" &&
 		item.accountableOwnerType === "user" &&
 		viewer.data?.id === item.accountableOwnerId &&
-		executor !== "human" &&
+		localExecutor &&
 		hosts.length > 0;
 	const [starting, setStarting] = useState(false);
 	const [host, setHost] = useState<SessionHost>("codex");
@@ -186,6 +186,10 @@ export function WorkExecutorChoice({
 		},
 	});
 	const update = useMutation({
+		mutationKey: [
+			...osQuery.workItems.updateSpecification.mutationKey(),
+			item.id,
+		],
 		mutationFn: (value: WorkExecutor) =>
 			osApi.workItems.updateSpecification({
 				id: item.id,
@@ -275,6 +279,7 @@ export function WorkExecutorChoice({
 				disabled={!editable || update.isPending || start.isPending}
 				describedBy={assignmentHelp ? assignmentHelpId : undefined}
 				configured={choices}
+				localAppsOptional={!choices}
 			/>
 			{item.disposition === "proposed" &&
 			item.executorType === "tedi" &&

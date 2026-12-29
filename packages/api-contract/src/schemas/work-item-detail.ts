@@ -193,6 +193,13 @@ export function humanHandInStep(item: Partial<HumanTask>) {
 
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
+	tediStart: z
+		.object({
+			conversationId: z.string().optional(),
+			failure: z.string().optional(),
+		})
+		.optional()
+		.describe("The chat or start failure for a task accepted with Tedi."),
 	canHandIn: z.boolean().optional(),
 	handedInByMe: z.boolean().optional(),
 	relationPage: ListWorkItemRelationsResultSchema.optional().describe(

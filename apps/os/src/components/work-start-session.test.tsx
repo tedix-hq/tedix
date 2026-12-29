@@ -195,6 +195,20 @@ it("shows an admin why Human could not be saved and keeps showing the saved assi
 });
 
 describe("Set up task", () => {
+	it("never offers local setup for an accepted cloud Tedi task", async () => {
+		const container = await render({
+			noComputers: true,
+			work: { executorType: "tedi", executorId: "tedi", dispatchState: null },
+		});
+		expect(assignment(container).textContent).toBe("Tedi");
+		expect(button(container, "Set up task")).toBeUndefined();
+		await act(async () => assignment(container).click());
+		expect(
+			[...document.querySelectorAll('[role="option"]')].map(
+				(row) => row.textContent,
+			),
+		).toEqual(["Human", "Tedi"]);
+	});
 	it("shows the current hold without carrying over the previous assignment’s limit", async () => {
 		const container = await render({ locked: true, noComputers: true });
 		expect(container.textContent).toContain("Limit 3");

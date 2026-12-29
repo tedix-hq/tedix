@@ -610,7 +610,7 @@ it("shows the owner how to accept a first task and requires its project name", a
 	}
 });
 
-it.each(["admin", "member"])(
+it.each(["admin", "owner", "member"])(
 	"proposes a dated workspace task with the assignment allowed for a %s",
 	async (role) => {
 		api.reads["userSettings.getContext"] = {
@@ -647,18 +647,19 @@ it.each(["admin", "member"])(
 				title.dispatchEvent(new Event("input", { bubbles: true }));
 			});
 			const picker = form.querySelector<HTMLElement>(
-				'[aria-label="Choose a teammate"]',
+				'[aria-label="Choose a person or agent"]',
 			);
-			if (role === "admin") {
+			if (role !== "member") {
 				await act(async () => picker!.click());
 				const options = [
 					...document.querySelectorAll<HTMLElement>('[role="option"]'),
 				];
 				expect(options.map((option) => option.textContent)).toEqual([
 					"Decide later",
+					"Tedi",
 					"Alex",
 				]);
-				await act(async () => options[1]!.click());
+				await act(async () => options[role === "owner" ? 1 : 2]!.click());
 			} else {
 				expect(picker).toBeNull();
 				expect(mutations("members.listMembers")).toEqual([]);
@@ -682,7 +683,9 @@ it.each(["admin", "member"])(
 								accountableOwnerId: "alex",
 								executorReference: { type: "human", id: "human" },
 							}
-						: {}),
+						: role === "owner"
+							? { executorReference: { type: "tedi", id: "tedi" } }
+							: {}),
 				},
 			]);
 		} finally {
@@ -802,6 +805,7 @@ it("shows low-credit task guidance only while the proposal is assigned to a clou
 		expect(notice()?.textContent).not.toContain(
 			"Use Claude Code on your computer",
 		);
+		await view.submit("Show optional coding apps");
 		await choose("Claude Code");
 		expect(notice()).toBeNull();
 		expect(item.executorType).toBe("external_agent");

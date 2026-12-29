@@ -21,11 +21,18 @@ export async function proposalTedi(
 	context: BaseContext,
 	orgId: string,
 	wanted: string | undefined,
+	userId?: string,
 ): Promise<Tedi | null> {
 	const { defaultFactoryOwner } =
 		await import("../../../services/factory-owner");
-	const candidates = (await getTedisByOrganization(context.db, orgId)).map(
-		(tedi) => ({
+	const candidates = (await getTedisByOrganization(context.db, orgId))
+		.filter(
+			(tedi) =>
+				!userId ||
+				(tedi.status === "active" &&
+					(tedi.scope !== "personal" || tedi.ownerUserId === userId)),
+		)
+		.map((tedi) => ({
 			id: tedi.id,
 			slug: tedi.slug,
 			name: tedi.name,
@@ -34,8 +41,7 @@ export async function proposalTedi(
 			operator:
 				tedi.mcpCapabilityProfile === "org_admin" ||
 				tedi.mcpCapabilityProfile === "platform_admin",
-		}),
-	);
+		}));
 	const key = wanted?.trim().toLowerCase();
 	const named = key
 		? candidates.find(
@@ -48,6 +54,10 @@ export async function proposalTedi(
 		: undefined;
 	const pick = named ?? defaultFactoryOwner(candidates);
 	return pick ? { id: pick.id, name: pick.displayName || pick.name } : null;
+}
+
+export function proposalStartReceiptId(workItemId: string): string {
+	return `${workItemId}:proposal-started`;
 }
 
 export function osLink(context: BaseContext, path: string): string {

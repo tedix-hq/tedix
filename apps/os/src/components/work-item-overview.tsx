@@ -148,6 +148,10 @@ export function WorkItemOverview({
 							dispatchFailed
 							retryItemId={readiness?.ready ? item.id : undefined}
 						/>
+					) : detail.tediStart?.failure ? (
+						<Text as="p" tone="error">
+							{detail.tediStart.failure}
+						</Text>
 					) : null
 				}
 				attemptState={
@@ -157,6 +161,15 @@ export function WorkItemOverview({
 					)?.runtimeState
 				}
 			/>
+			{detail.tediStart?.conversationId ? (
+				<Link
+					href={`/chat?conversation=${encodeURIComponent(detail.tediStart.conversationId)}`}
+				>
+					{item.disposition === "completed"
+						? "Open Tedi’s result"
+						: "Open Tedi’s chat"}
+				</Link>
+			) : null}
 			{proposalVerdict && item.disposition !== "proposed" && (
 				<PageSection aria-label="Proposal decision">
 					<SectionHeader>

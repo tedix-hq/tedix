@@ -1,16 +1,25 @@
 import { eq } from "drizzle-orm";
+import { createRouterClient } from "@orpc/server";
 import {
 	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelConversationGrants,
 } from "@tedix/db/schema-pg/tables/kernel";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
-import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
-import { workAttempts, workItems } from "@tedix/db/schema-pg/tables/work";
+import { tediRuntimeEvents, tedis } from "@tedix/db/schema-pg/tables/tedis";
+import {
+	projects,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema-pg/tables/work";
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import "./__tests__/kernel-runtime-work-mocks";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as admissions from "@tedix/db/queries/work-items/admission-record";
+import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import * as attempts from "@tedix/db/queries/work-items/attempt-repository";
 import * as childEvidence from "./kernel/child-run-evidence-rows";
 import {
@@ -29,9 +38,13 @@ import {
 	enqueueHomeMessage,
 } from "../../services/agent-run-ended-notice";
 import { startTediRunInChat } from "../../services/workspace-tedi-run";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
 import { predictAgentRunId } from "./kernel/runtime-shared";
+import { acceptProcedure } from "./work-items/work-item-accept";
+import { createProcedure } from "./work-items/work-item-create";
+import { getByIdProcedure } from "./work-items/work-item-get";
 import {
 	ORG_ID,
 	createKernelRuntimeDb,
@@ -350,6 +363,151 @@ describe("kernel runtime router: delegation", () => {
 		expect((await pending).status).toBe("queued");
 
 		await Promise.all(context.waitUntilPromises);
+	});
+
+	it("starts an accepted Work task on the person's cloud Tedi and links its chat from Work", async () => {
+		const db = await createKernelRuntimeDb();
+		const organizationId = crypto.randomUUID();
+		const projectId = crypto.randomUUID();
+		const context = { ...(await personContext(db)), organizationId };
+		workspaceOutputFixture(db, { uninitialized: true });
+		await db.seed(organizations, [
+			{ id: organizationId, name: "Personal", slug: "personal" },
+		]);
+		await db.seed(projects, [
+			{
+				id: projectId,
+				orgId: organizationId,
+				key: "PERSONAL",
+				name: "Personal",
+				createdAt: new Date().toISOString(),
+			},
+		]);
+		await db.pg.execute(
+			`INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
+			VALUES('work-member','${organizationId}','member-id','member@example.test','owner','active');
+			${signInIdentities({ "member-id": "operator-1" })}`,
+		);
+		await db.seed(tedis, [
+			{
+				organizationId,
+				id: "other-member-tedi",
+				name: "Other tedi",
+				slug: "other",
+				status: "active",
+				scope: "personal",
+				ownerUserId: "another-person",
+				mcpCapabilityProfile: "org_admin",
+				createdAt: "2026-01-01T00:00:00.000Z",
+			},
+			{
+				organizationId,
+				id: "personal-tedi",
+				name: "Personal tedi",
+				slug: "personal",
+				status: "active",
+				scope: "personal",
+				ownerUserId: "operator-1",
+				mcpCapabilityProfile: "org_admin",
+				createdAt: "2026-01-02T00:00:00.000Z",
+			},
+		]);
+
+		const dispatch = vi.fn(async (input: { childRunId: string }) => ({
+			childRunId: input.childRunId,
+			status: "queued" as const,
+		}));
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(dispatch);
+		const openStartedRun = vi.fn(
+			async (_scope: { workspaceId: string }, input: { chatId: string }) => ({
+				conversationId: input.chatId,
+			}),
+		);
+		context.env = {
+			...context.env,
+			WORKSPACE_RUNTIME: { openStartedRun },
+		} as never;
+		const client = createRouterClient(
+			{
+				create: createProcedure,
+				accept: acceptProcedure,
+				get: getByIdProcedure,
+			},
+			{ context },
+		);
+		const { id, version } = await client.create({
+			projectId,
+			title: "Write a launch note",
+			description: "Include the delivery date.",
+			executorReference: { type: "tedi", id: "tedi" },
+		});
+		const input = {
+			id,
+			expectedWorkItemVersion: version,
+			acceptanceContract: { version: 1, doneLooksLike: "The note is saved." },
+		};
+		const admissionQueries = await vi.importActual<typeof admissions>(
+			"@tedix/db/queries/work-items/admission-record",
+		);
+		const attemptQueries = await vi.importActual<{
+			startWorkItemAttempt: typeof startWorkItemAttempt;
+		}>("@tedix/db/queries/work-items/attempts");
+		vi.mocked(admissions.prepareWorkAdmission).mockImplementationOnce(
+			admissionQueries.prepareWorkAdmission,
+		);
+		vi.mocked(startWorkItemAttempt).mockImplementationOnce(
+			attemptQueries.startWorkItemAttempt,
+		);
+		const results = await Promise.allSettled([
+			client.accept(input),
+			client.accept(input),
+		]);
+		expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+			1,
+		);
+		expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				delegateToTediId: "personal-tedi",
+				pickedByPerson: true,
+				content: expect.stringContaining("Include the delivery date."),
+			}),
+		);
+		const [attempt] = await db.select().from(workAttempts);
+		expect(attempt).toMatchObject({
+			workItemId: id,
+			executorType: "tedi",
+			executorId: "personal-tedi",
+			runtimeState: "running",
+		});
+		const [[scope, chat]] = openStartedRun.mock.calls;
+		const conversationId = `ws:${scope.workspaceId}:${chat.chatId}`;
+		const settlement = await vi.importActual<{
+			settleWorkItemAttempt: typeof settleWorkItemAttempt;
+		}>("@tedix/db/queries/work-items/attempt-settlement");
+		vi.mocked(settleWorkItemAttempt).mockImplementationOnce(
+			settlement.settleWorkItemAttempt,
+		);
+		await db.seed(
+			tediRuntimeEvents,
+			childAnswered(attempt!.runId!, "The launch is on Friday.").map(
+				(event, index) => ({
+					...event,
+					organizationId,
+					tediId: "personal-tedi",
+					createdAt: new Date(
+						Date.parse(attempt!.startedAt!) + index + 1,
+					).toISOString(),
+				}),
+			),
+		);
+		const kernel = createKernelRuntimeClient(context);
+		expect((await kernel.readRun({ runId: chat.chatId })).run.status).toBe(
+			"completed",
+		);
+		expect(await client.get({ id })).toMatchObject({
+			workItem: { id, disposition: "completed" },
+			tediStart: { conversationId },
+		});
 	});
 
 	it("keeps a run whose workspace chat did not open, and opens the chat on a repeat without a second run", async () => {

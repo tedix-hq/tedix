@@ -18,7 +18,12 @@ import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { CLIENT_ERROR_CODES, type BaseContext } from "../../orpc";
-import { osLink, proposalTedi, seededUuid } from "./proposal-start-helpers";
+import {
+	osLink,
+	proposalStartReceiptId,
+	proposalTedi,
+	seededUuid,
+} from "./proposal-start-helpers";
 
 export { proposalTedi };
 
@@ -180,19 +185,33 @@ async function run(
 		workItem: { id: string; title: string };
 		start: ProposalStart;
 		responder: WorkActor;
+		acceptedVersion?: number;
 	},
 ): Promise<ProposalStartReceipt> {
 	const { orgId, workItem, start } = input;
 	const itemLink = `/work/items/${workItem.id}`;
 	const base = { kind: start.kind, workItemId: workItem.id };
 	if (start.kind === "delegate") {
-		const tedi = await proposalTedi(context, orgId, start.tedi);
+		const tedi = await proposalTedi(
+			context,
+			orgId,
+			start.tedi,
+			input.acceptedVersion === undefined ? undefined : context.user?.sub,
+		);
 		if (!tedi)
 			throw baseErrorConstructors.CONFLICT({
 				message: "this organization has no tedi to hand the work to",
 			});
 		// A delegated attempt needs accepted Work; the member just accepted it.
 		const current = await getWorkItemById(context.db, workItem.id, orgId);
+		if (
+			input.acceptedVersion !== undefined &&
+			(current?.disposition !== "accepted" ||
+				current.version !== input.acceptedVersion)
+		)
+			throw baseErrorConstructors.CONFLICT({
+				message: "the task changed after acceptance",
+			});
 		// The member who said yes answers for the work when the proposal named
 		// nobody; acceptance refuses work without an accountable owner.
 		if (
@@ -226,7 +245,9 @@ async function run(
 			content: [
 				start.brief,
 				"",
-				`This is Work Item "${workItem.title}" (${workItem.id}); the member accepted it from their Tedix inbox. Do the first step now, then settle the attempt with what you did and the evidence.`,
+				input.acceptedVersion === undefined
+					? `This is Work Item "${workItem.title}" (${workItem.id}); the member accepted it from their Tedix inbox. Do the first step now, then settle the attempt with what you did and the evidence.`
+					: `This is Work Item "${workItem.title}" (${workItem.id}). The member accepted it in Tedix. Carry out the task and report the result, with links to anything you made.`,
 			].join("\n"),
 			tediId: tedi.id,
 			idempotencyKey: await seededUuid(`work-proposal-start:${workItem.id}`),
@@ -304,11 +325,13 @@ export async function startAcceptedProposal(
 		workItemId: string;
 		start: ProposalStart;
 		responder: WorkActor;
+		/** Set when the task page already accepted this exact version. */
+		acceptedVersion?: number;
 	},
 ): Promise<ProposalStartReceipt> {
 	const now = () => new Date().toISOString();
 	const latchId = `${input.workItemId}:proposal-start`;
-	const doneId = `${input.workItemId}:proposal-started`;
+	const doneId = proposalStartReceiptId(input.workItemId);
 	const workItem = await getWorkItemById(
 		context.db,
 		input.workItemId,
@@ -343,10 +366,8 @@ export async function startAcceptedProposal(
 	let receipt: ProposalStartReceipt;
 	try {
 		receipt = await run(context, {
-			orgId: input.orgId,
+			...input,
 			workItem: { id: input.workItemId, title },
-			start: input.start,
-			responder: input.responder,
 		});
 	} catch (error) {
 		console.warn("[work-proposal] start failed", {
@@ -364,7 +385,7 @@ export async function startAcceptedProposal(
 		receipt = {
 			kind: input.start.kind,
 			status: "failed",
-			summary: `Created "${title}", but ${failure}. Ask Tedix in chat to start it.`,
+			summary: `${input.acceptedVersion === undefined ? `Created "${title}"` : "The task is saved"}, but ${failure}. Ask Tedix in chat to start it.`,
 			link: `/work/items/${input.workItemId}`,
 			workItemId: input.workItemId,
 			...(message ? { error: message } : {}),

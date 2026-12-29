@@ -1,11 +1,13 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
 	BuiltInWorkExecutorSchema,
 	WorkExecutorSchema,
+	workExecutorReference,
 	type WorkExecutor,
 } from "@tedix/api-contract/schemas/work-execution";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { Label } from "@/components/kumo/label";
+import { Button } from "@/components/kumo/button";
 import {
 	Select,
 	SelectContent,
@@ -22,6 +24,7 @@ export function WorkExecutorSelect({
 	describedBy,
 	id: providedId,
 	configured,
+	localAppsOptional = false,
 }: {
 	value: WorkExecutor | null;
 	onChange: (value: WorkExecutor) => void;
@@ -29,15 +32,22 @@ export function WorkExecutorSelect({
 	describedBy?: string;
 	id?: string;
 	configured?: WorkDispatchConfig["choices"];
+	localAppsOptional?: boolean;
 }) {
 	const generatedId = useId();
+	const [showLocalApps, setShowLocalApps] = useState(false);
 	const id = providedId ?? generatedId;
 	const labels = new Map<string, string>(
 		configured?.map(({ executor, label }) => [executor, label]),
 	);
 	const choices: WorkExecutor[] = configured
 		? configured.map(({ executor }) => executor)
-		: [...BuiltInWorkExecutorSchema.options];
+		: BuiltInWorkExecutorSchema.options.filter(
+				(executor) =>
+					!localAppsOptional ||
+					showLocalApps ||
+					workExecutorReference(executor).type !== "external_agent",
+			);
 	if (value && !choices.includes(value)) choices.push(value);
 	const items = Object.fromEntries(
 		choices.map((executor) => [
@@ -69,6 +79,18 @@ export function WorkExecutorSelect({
 					))}
 				</SelectContent>
 			</Select>
+			{localAppsOptional && !disabled ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="justify-self-start"
+					aria-expanded={showLocalApps}
+					onClick={() => setShowLocalApps(!showLocalApps)}
+				>
+					{showLocalApps ? "Hide coding apps" : "Show optional coding apps"}
+				</Button>
+			) : null}
 		</>
 	);
 }

@@ -37,6 +37,7 @@ import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 
 const lastUsedKey = (workspaceId: string) =>
 	`tedix-workspace-task-project:${workspaceId}`;
+const tediAssignee = "executor:tedi";
 
 /** The linked project this browser last added a task to, while still linked. */
 function lastUsedProject(workspace?: {
@@ -106,9 +107,11 @@ export function NewTaskDialog({
 		[members.data],
 	);
 	const [assignee, setAssignee] = useState("");
+	const assignedToTedi = assignee === tediAssignee;
 	const unavailable =
 		!!assignee &&
-		(!canAssign || !people.some((person) => person.value === assignee));
+		(!canAssign ||
+			(!assignedToTedi && !people.some((person) => person.value === assignee)));
 	const [title, setTitle] = useState(initialTitle);
 	const [description, setDescription] = useState(initialDescription);
 	const [dueDate, setDueDate] = useState("");
@@ -170,13 +173,15 @@ export function NewTaskDialog({
 				...(description.trim() ? { description: description.trim() } : {}),
 				...(sourceDocumentId ? { sourceDocumentId } : {}),
 				...(dueDate ? { dueDate } : {}),
-				...(assignee
-					? {
-							accountableOwnerType: "user" as const,
-							accountableOwnerId: assignee,
-							executorReference: workExecutorReference("human"),
-						}
-					: {}),
+				...(assignedToTedi
+					? { executorReference: workExecutorReference("tedi") }
+					: assignee
+						? {
+								accountableOwnerType: "user" as const,
+								accountableOwnerId: assignee,
+								executorReference: workExecutorReference("human"),
+							}
+						: {}),
 				...(workspace && !target
 					? { workspaceId: workspace.id }
 					: { projectId: target }),
@@ -252,8 +257,12 @@ export function NewTaskDialog({
 									Assign to (optional)
 								</Text>
 								<OperationPicker
-									label="Choose a teammate"
-									options={[{ value: "", label: "Decide later" }, ...people]}
+									label="Choose a person or agent"
+									options={[
+										{ value: "", label: "Decide later" },
+										{ value: tediAssignee, label: "Tedi" },
+										...people,
+									]}
 									status={
 										members.isError
 											? "error"
@@ -270,9 +279,11 @@ export function NewTaskDialog({
 									onSelect={setAssignee}
 								/>
 								<Text role="label" tone="secondary">
-									{assignee
-										? "This person will own the task and can start once it’s accepted."
-										: "Choose a teammate to own and do the task, or keep ownership for now."}
+									{assignedToTedi
+										? "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
+										: assignee
+											? "This person will own the task and can start once it’s accepted."
+											: "Choose a teammate to own and do the task, or keep ownership for now."}
 								</Text>
 							</fieldset>
 						)

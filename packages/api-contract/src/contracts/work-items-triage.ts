@@ -29,6 +29,7 @@ export const workItemTriageProcedures = {
 		.input(
 			z.object({
 				id: z.uuid(),
+				expectedWorkItemVersion: z.number().int().positive().optional(),
 				keepUnfiled: z
 					.literal(true)
 					.optional()
