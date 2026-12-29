@@ -1,5 +1,5 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { workAttempts } from "../../schema-pg/tables/work";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
 import { organizationMembers } from "../../schema-pg/tables/access";
 import { users } from "../../schema-pg/tables/organizations";
@@ -137,8 +137,8 @@ async function activeExecutor(
 		: null;
 }
 
-/** The tedi whose run delivered the Work: it knows its own turns and receipts. */
-async function deliveringTedi(
+/** The agent whose Attempt handed in the Work knows its turns and receipts. */
+async function deliveringAgent(
 	db: DbQueryClient,
 	work: Pick<WorkItem, "orgId" | "id">,
 ) {
@@ -146,28 +146,28 @@ async function deliveringTedi(
 		.select({ type: workAttempts.executorType, id: workAttempts.executorId })
 		.from(workAttempts)
 		.innerJoin(
-			tedis,
+			workItems,
 			and(
-				eq(tedis.organizationId, workAttempts.orgId),
-				eq(tedis.id, workAttempts.executorId),
-				eq(tedis.status, "active"),
-				isNull(tedis.retiredAt),
+				eq(workItems.orgId, workAttempts.orgId),
+				eq(workItems.id, workAttempts.workItemId),
+				eq(workItems.handedInAttemptId, workAttempts.id),
 			),
 		)
 		.where(
 			and(
 				eq(workAttempts.orgId, work.orgId),
 				eq(workAttempts.workItemId, work.id),
-				eq(workAttempts.executorType, "tedi"),
 			),
 		)
-		.orderBy(desc(workAttempts.attemptNumber))
 		.limit(1);
-	return row ? { type: "tedi" as const, id: row.id } : null;
+	return (row?.type === "tedi" || row?.type === "external_agent") &&
+		(await canBeAsked(db, work.orgId, { type: row.type, id: row.id }))
+		? { type: row.type, id: row.id }
+		: null;
 }
 
 /**
- * The agent asked for what a Check lacks: a run still on the Work, the tedi
+ * The agent asked for what a Check lacks: a run still on the Work, the agent
  * that delivered it, a trusted tedi, then the owner's lead agent, which can
  * hand it to an executor with the ability. Null when there is no such agent;
  * a person is never asked for it.
@@ -191,7 +191,7 @@ export async function checkEvidenceAgent(
 	const running = work ? await activeExecutor(db, work, at) : null;
 	if (running) return { target: running, running: true };
 	const target =
-		(work ? await deliveringTedi(db, work) : null) ??
+		(work ? await deliveringAgent(db, work) : null) ??
 		(await checkHelpTarget(db, check, name));
 	if (target) return { target, running: false };
 	const lead =
@@ -233,6 +233,7 @@ async function canBeAsked(
 							and(
 								eq(tedis.organizationId, orgId),
 								eq(tedis.id, target.id),
+								eq(tedis.status, "active"),
 								isNull(tedis.retiredAt),
 							),
 						)

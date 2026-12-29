@@ -789,6 +789,7 @@ describe("Work review on hand-in", () => {
 			outcome?: "landed_unverified";
 			withDependent?: boolean;
 			shipAndVerify?: boolean;
+			suspendDeliverer?: boolean;
 		} = {},
 	) {
 		const { db, engine } = await fixture();
@@ -811,6 +812,9 @@ describe("Work review on hand-in", () => {
 					metadata: { laneResult: { commitSha: "a".repeat(40) } },
 				})
 			: await handIn(db, options.outcome);
+		if (options.suspendDeliverer)
+			await engine.exec(`UPDATE external_agent_principals SET status = 'suspended'
+				WHERE organization_id = 'org' AND id = 'agent'`);
 		const checkId = workItem.reviewWorkItemId!;
 		const attemptId = (number: number) => `check-attempt-${number}`;
 		const startCheck = (number: number) =>
@@ -1309,9 +1313,11 @@ describe("Work review on hand-in", () => {
 			}),
 			{ number: 2 },
 		);
-		expect(await db.select().from(workInteractions)).toEqual([]);
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{ targetType: "external_agent", targetId: "agent" },
+		]);
 		expect(await getWorkRunBlockWait(db, "org", checkId, until)).toContain(
-			"request not sent",
+			"asked Agent",
 		);
 	});
 
@@ -1362,7 +1368,9 @@ describe("Work review on hand-in", () => {
 	});
 
 	it("asks the lead agent, never the owner, when no tedi can be picked", async () => {
-		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		const { settleCheck, db, engine, checkId } = await handedInCheck({
+			suspendDeliverer: true,
+		});
 		await addTedi(engine, "support");
 		await addTedi(engine, "cto");
 		await settleCheck(
@@ -1373,7 +1381,7 @@ describe("Work review on hand-in", () => {
 				suppliedBy: { kind: "agent", name: "the agent that ran the Work" },
 			}),
 		);
-		// The Attempt is settled and neither tedi is trusted over the other.
+		// The delivering agent is suspended and neither tedi is trusted over the other.
 		const requests = () => db.select().from(workInteractions);
 		expect(await requests()).toEqual([]);
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
@@ -1386,11 +1394,13 @@ describe("Work review on hand-in", () => {
 			targetType: "external_agent",
 			targetId: leadId,
 		});
-		// A card an earlier version sent to the owner moves to the lead agent.
+		// A legacy card that bounced from the lead to the owner moves back.
 		await unguarded(engine, () =>
-			db
-				.update(workInteractions)
-				.set({ targetType: "user", targetId: "owner" }),
+			db.update(workInteractions).set({
+				targetType: "user",
+				targetId: "owner",
+				metadata: { ...first!.metadata, returnedFromLead: leadId },
+			}),
 		);
 		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(1);
 		const rows = await requests();
@@ -1421,30 +1431,80 @@ describe("Work review on hand-in", () => {
 		await post("owner");
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
 	});
-	it("asks the tedi that delivered the Work before the lead agent", async () => {
-		const { settleCheck, db, engine } = await handedInCheck();
-		await addTedi(engine, "support");
-		await addTedi(engine, "cto");
-		await addLead(engine);
-		await unguarded(engine, () =>
-			db
-				.update(workAttempts)
-				.set({
-					executorType: "tedi",
-					executorId: "cto",
-					executorSessionId: null,
-					externalSessionKey: null,
-				})
-				.where(eq(workAttempts.workItemId, "work")),
-		);
+	it("closes a legacy owner card without unblocking the Check when no agent can take it", async () => {
+		const { settleCheck, db, engine, checkId, original } = await handedInCheck({
+			suspendDeliverer: true,
+		});
+		await addTedi(engine, "verifier");
 		await settleCheck(
 			"succeeded",
-			verdictMetadata({ verdict: "cannot_judge", missing: "The turn ids" }),
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "The fixture",
+				suppliedBy: { kind: "agent", name: "an agent with fixture access" },
+			}),
 		);
+		const [card] = await db.select().from(workInteractions);
+		const dueAt = (await original()).reviewDueAt;
+		await unguarded(engine, () =>
+			db.update(workInteractions).set({
+				targetType: "user",
+				targetId: "owner",
+				metadata: { ...card!.metadata, returnedFromLead: leadId },
+			}),
+		);
+		await addTedi(engine, "support");
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(1);
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(0);
 		expect(await db.select().from(workInteractions)).toMatchObject([
-			{ targetType: "tedi", targetId: "cto" },
+			{ id: card!.id, status: "cancelled" },
 		]);
+		expect(await db.select().from(workInteractionResponses)).toEqual([]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"No verification delegate",
+		);
+		expect((await original()).reviewDueAt).toBe(dueAt);
+		await addLead(engine);
+		expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(1);
 	});
+
+	it.each(["tedi", "external_agent"] as const)(
+		"asks the %s whose Attempt handed in the Work before a later settled Attempt or the lead",
+		async (type) => {
+			const { settleCheck, db, engine } = await handedInCheck();
+			await addTedi(engine, "support");
+			await addTedi(engine, "cto");
+			await addLead(engine);
+			await unguarded(engine, async () => {
+				if (type === "tedi")
+					await db
+						.update(workAttempts)
+						.set({
+							executorType: "tedi",
+							executorId: "cto",
+							executorSessionId: null,
+							externalSessionKey: null,
+						})
+						.where(eq(workAttempts.id, caller.attemptId));
+				await db.insert(workAttempts).values(
+					attemptRow("later", "work", {
+						attemptNumber: 2,
+						executorId: "support",
+						runtimeState: "finished",
+						outcome: "failed",
+						finishedAt: at,
+					}),
+				);
+			});
+			await settleCheck(
+				"succeeded",
+				verdictMetadata({ verdict: "cannot_judge", missing: "The turn ids" }),
+			);
+			expect(await db.select().from(workInteractions)).toMatchObject([
+				{ targetType: type, targetId: type === "tedi" ? "cto" : "agent" },
+			]);
+		},
+	);
 	it("asks the agent with an active Attempt before anyone who cannot add evidence", async () => {
 		const { settleCheck, db, engine } = await handedInCheck();
 		await addTedi(engine, "verifier");
@@ -1467,7 +1527,9 @@ describe("Work review on hand-in", () => {
 		expect(asked!.prompt).toContain("tedix work submit-evidence work ");
 	});
 	it("queues the named agent and keeps failed delivery visible", async () => {
-		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		const { settleCheck, db, engine, checkId } = await handedInCheck({
+			suspendDeliverer: true,
+		});
 		await addTedi(engine, "a-support");
 		await addTedi(engine, "cto");
 		await settleCheck(
@@ -1492,7 +1554,9 @@ describe("Work review on hand-in", () => {
 		);
 	});
 	it("asks the delegate, not the owner, for what an agent can supply", async () => {
-		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		const { settleCheck, db, engine, checkId } = await handedInCheck({
+			suspendDeliverer: true,
+		});
 		await addTedi(engine, "verifier");
 		await settleCheck(
 			"succeeded",

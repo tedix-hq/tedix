@@ -1,7 +1,7 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { workItems } from "../../schema-pg/tables/work";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
-import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	ownerOnlyAskClass,
@@ -191,8 +191,8 @@ export async function reconcileUnassignedRunQuestions(
  * Move open run-blocker questions that reached the accountable owner without
  * an owner-only class to the Work's named answerer. A request's recipient is
  * immutable, so the owner's copy is withdrawn and the answerer is asked in
- * the same batch; each step is fenced on the one before, so a concurrent
- * answer or Work edit leaves everything unchanged. Nothing is answered.
+ * the same batch. If a Check has no eligible agent, withdraw the owner's copy
+ * and leave the Check waiting with no request attached.
  */
 export async function rerouteOwnerRunQuestions(
 	db: DbQueryClient,
@@ -256,7 +256,13 @@ export async function rerouteOwnerRunQuestions(
 					eq(interactions.kind, "question"),
 					eq(interactions.creatorType, "system"),
 					eq(interactions.targetType, "user"),
-					isNull(jsonRead(interactions.metadata, ["returnedFromLead"])),
+					or(
+						isNull(jsonRead(interactions.metadata, ["returnedFromLead"])),
+						and(
+							sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
+							sql`${jsonRead(items.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = true`,
+						),
+					),
 					sql`${interactions.targetId} = ${items.accountableOwnerId}`,
 					sql`${jsonRead(interactions.metadata, ["source"])} = 'work-run-block'`,
 					sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${at})`,
@@ -292,14 +298,14 @@ export async function rerouteOwnerRunQuestions(
 			);
 			const target = route.target;
 			if (
-				!target ||
-				(target.type === "user" && target.id === row.accountableOwnerId)
+				(!target && !check) ||
+				(target?.type === "user" && target.id === row.accountableOwnerId)
 			)
 				continue;
-			const notify = check && target.type === "tedi";
+			const notify = check && target?.type === "tedi";
 			const missing =
 				check && typeof block.missing === "string" ? block.missing : null;
-			const id = crypto.randomUUID();
+			const id = target ? crypto.randomUUID() : null;
 			const fence = crypto.randomUUID();
 			const [, updated] = await db.batch([
 				db
@@ -316,6 +322,10 @@ export async function rerouteOwnerRunQuestions(
 							eq(interactions.id, row.requestId),
 							eq(interactions.version, row.requestVersion),
 							eq(interactions.status, "open"),
+							sql`EXISTS (SELECT 1 FROM ${items}
+								WHERE ${items.orgId} = ${orgId} AND ${items.id} = ${row.id}
+								AND ${items.version} = ${row.version} AND ${items.disposition} = 'accepted'
+								AND ${field("interactionId")} = ${row.requestId})`,
 						),
 					),
 				db
@@ -349,31 +359,33 @@ export async function rerouteOwnerRunQuestions(
 						),
 					)
 					.returning({ id: items.id }),
-				...buildBlockInteraction(db, {
-					orgId,
-					id,
-					target,
-					subject: check ? checkPrerequisiteSubject : row.requestSubject,
-					metadata: missing ? { missing: missingKey(missing) } : undefined,
-					prompt:
-						missing && check?.workId
-							? `${route.prompt}\n\n${evidenceRequestNote({ workItemId: check.workId, missing, attaches: false })}`
-							: route.prompt,
-					at,
-					kind: "question",
-					expiresAt: route.expiresAt,
-					route: {
-						judgment: null,
-						ownerClass: null,
-						answererRole: route.answererRole,
-					},
-					reroutedFrom: row.requestId,
-					fence: and(
-						eq(items.orgId, orgId),
-						eq(items.id, row.id),
-						sql`${field("interactionId")} = ${id}`,
-					),
-				}),
+				...(target && id
+					? buildBlockInteraction(db, {
+							orgId,
+							id,
+							target,
+							subject: check ? checkPrerequisiteSubject : row.requestSubject,
+							metadata: missing ? { missing: missingKey(missing) } : undefined,
+							prompt:
+								missing && check?.workId
+									? `${route.prompt}\n\n${evidenceRequestNote({ workItemId: check.workId, missing, attaches: false })}`
+									: route.prompt,
+							at,
+							kind: "question",
+							expiresAt: route.expiresAt,
+							route: {
+								judgment: null,
+								ownerClass: null,
+								answererRole: route.answererRole,
+							},
+							reroutedFrom: row.requestId,
+							fence: and(
+								eq(items.orgId, orgId),
+								eq(items.id, row.id),
+								sql`${field("interactionId")} = ${id}`,
+							),
+						})
+					: []),
 			]);
 			if (updated.length) {
 				moved++;
