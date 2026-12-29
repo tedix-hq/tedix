@@ -7,7 +7,7 @@ import { materializeDeadlineDecisions } from "./deadline-decisions";
 const orgId = "00000000-0000-4000-8000-000000000001";
 const now = new Date("2026-10-19T15:00:00Z");
 describe("deadline decision producer", () => {
-	it("creates one card per owned near deadline and excludes other people, tenants, distant, completed and review work", async () => {
+	it("creates one card per owned near deadline and excludes other people, tenants, distant, completed and review work and tasks the owner does", async () => {
 		const { db, engine } = await migratedCoreFixture();
 		await engine.query(
 			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example'), ('other', 'Other', 'other')",
@@ -37,6 +37,12 @@ describe("deadline decision producer", () => {
 			{ ...base, id: "other-org", orgId: "other" },
 			{ ...base, id: "far", deadline: "2026-11-20" },
 			{ ...base, id: "done", disposition: "completed" },
+			{
+				...base,
+				id: "does-it-herself",
+				executorType: "human",
+				executorId: "human",
+			},
 		]);
 		await db.insert(workItems).values([
 			{ ...base, id: "review", reviewOfWorkItemId: "far" },

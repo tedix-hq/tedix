@@ -95,7 +95,8 @@ export type WorkHomeSearch = {
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
 	waitingFor?: WorkWaitKind;
-	due?: "overdue";
+	/** Open Work that is late, or late or due within seven days. */
+	due?: "overdue" | "week";
 	/** All work and Done: title text (2+ characters filter), one priority, one owner. */
 	q?: string;
 	priority?: WorkItem["priority"];
@@ -165,7 +166,7 @@ export function workHomeSearch(
 			: undefined,
 		readiness: oneOf(["ready", "not_ready"] as const, search.readiness),
 		waitingFor: oneOf(WorkWaitKindSchema.options, search.waitingFor),
-		due: oneOf(["overdue"] as const, search.due),
+		due: oneOf(["overdue", "week"] as const, search.due),
 		q:
 			typeof search.q === "string" && search.q.trim()
 				? search.q.slice(0, 200)
@@ -243,16 +244,18 @@ export function plannedWorkListInput(
 	filters: Omit<WorkHomeSearch, "tab">,
 	now = new Date(),
 ) {
-	const overdue = filters.due === "overdue";
+	// Within seven days includes the seventh, so the limit is the day after it.
+	const until = new Date(now);
+	if (filters.due === "week") until.setDate(until.getDate() + 8);
 	return {
 		...workListFilters(
-			overdue ? { ...filters, status: filters.status ?? "open" } : filters,
+			filters.due ? { ...filters, status: filters.status ?? "open" } : filters,
 		),
-		...(overdue
+		...(filters.due
 			? {
 					overdueBefore: {
-						day: dayKey(now.toISOString()),
-						instant: startOfToday(now),
+						day: dayKey(until.toISOString()),
+						instant: startOfToday(until),
 					},
 				}
 			: {}),

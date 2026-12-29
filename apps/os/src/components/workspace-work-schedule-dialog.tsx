@@ -17,6 +17,7 @@ import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { workStartDay } from "@/lib/work-detail";
 
 export function ScheduleDialog({
 	item,
@@ -26,7 +27,7 @@ export function ScheduleDialog({
 	close: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const [start, setStart] = useState(item.startAt?.slice(0, 10) ?? "");
+	const [start, setStart] = useState(workStartDay(item.startAt));
 	const [duration, setDuration] = useState(
 		item.durationDays?.toString() ?? "1",
 	);

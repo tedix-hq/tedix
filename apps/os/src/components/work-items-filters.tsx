@@ -137,7 +137,10 @@ export function MoreFilters({
 						showLabel
 						label="Due date"
 						value={filters.due}
-						options={{ overdue: "Overdue" }}
+						options={{
+							overdue: "Overdue",
+							week: "Overdue or due in 7 days",
+						}}
 						onChange={(due) =>
 							change({
 								due,

@@ -1,4 +1,5 @@
 import {
+	keepPreviousData,
 	type QueryClient,
 	useMutation,
 	useQuery,
@@ -12,6 +13,8 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-unread";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
+import { dayKey, startOfToday } from "@/lib/time";
+import { useToday } from "@/lib/use-today";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import { showConversationOnScreen } from "@/lib/workspace-toasts";
 
@@ -28,8 +31,17 @@ import { showConversationOnScreen } from "@/lib/workspace-toasts";
 /** The activity feed trails a write by a moment; wait before re-reading. */
 const UNREAD_REFRESH_DELAY_MS = 1_200;
 
+/** The day decides which of the person's tasks are due. */
+function readerToday() {
+	const now = new Date();
+	return { day: dayKey(now.toISOString()), instant: startOfToday(now) };
+}
+
 export const unreadSummaryQueryOptions = () => ({
-	...osQuery.workspaceUnread.summary.queryOptions({ input: {} }),
+	...osQuery.workspaceUnread.summary.queryOptions({
+		input: { today: readerToday() },
+	}),
+	placeholderData: keepPreviousData,
 	meta: LIVE_QUERY_META,
 	staleTime: 15_000,
 	refetchOnWindowFocus: true,
@@ -46,7 +58,10 @@ export const workspaceChatApprovalsQueryOptions = () =>
 	osQuery.workspaceUnread.chatApprovals.queryOptions({ input: {} });
 
 export const unreadListQueryOptions = () => ({
-	...osQuery.workspaceUnread.list.queryOptions({ input: {} }),
+	...osQuery.workspaceUnread.list.queryOptions({
+		input: { today: readerToday() },
+	}),
+	placeholderData: keepPreviousData,
 	meta: LIVE_QUERY_META,
 	staleTime: 0,
 });
@@ -116,6 +131,7 @@ export function refreshUnread(queryClient: QueryClient) {
 
 /** The same bounded notice count used by Inbox and Activity. */
 export function useUnreadNoticeCount() {
+	useToday();
 	const { data } = useQuery(unreadSummaryQueryOptions());
 	return { count: data?.total ?? 0, partial: data?.partial ?? false };
 }

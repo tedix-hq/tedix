@@ -243,23 +243,44 @@ export async function listUnreadTaskNews(
 				eq(userConfigs.userId, scope.userId),
 				eq(userConfigs.namespace, taskNamespace(scope.organizationId)),
 				eq(jsonRead(userConfigs.value, ["choice"]), "follow"),
-				exists(
-					pg
-						.select({ id: organizationMembers.id })
-						.from(organizationMembers)
-						.where(
-							and(
-								eq(organizationMembers.organizationId, scope.organizationId),
-								eq(organizationMembers.userId, scope.userId),
-								eq(organizationMembers.kind, "human"),
-								eq(organizationMembers.status, "active"),
-							),
-						),
-				),
+				activeMember(pg, scope),
 			),
 		)
 		.orderBy(sql`${recent.sequence} desc`)
 		.limit(limit);
+}
+
+/** The reader still belongs to the organization. */
+function activeMember(pg: PostgresJsDatabase, scope: Scope) {
+	return exists(
+		pg
+			.select({ id: organizationMembers.id })
+			.from(organizationMembers)
+			.where(
+				and(
+					eq(organizationMembers.organizationId, scope.organizationId),
+					eq(organizationMembers.userId, scope.userId),
+					eq(organizationMembers.kind, "human"),
+					eq(organizationMembers.status, "active"),
+				),
+			),
+	);
+}
+
+/** Tasks the reader does themselves, not ones a tedi or runner does for them. */
+function doneByReader(scope: Scope) {
+	return and(
+		eq(workItems.executorType, "human"),
+		inArray(workItems.executorId, [scope.userId, "human"]),
+		or(
+			eq(workItems.executorId, scope.userId),
+			and(
+				eq(workItems.executorId, "human"),
+				eq(workItems.accountableOwnerType, "user"),
+				eq(workItems.accountableOwnerId, scope.userId),
+			),
+		),
+	);
 }
 
 /**
@@ -364,8 +385,7 @@ export async function listUnreadTaskHandoffs(
 			and(
 				eq(workItems.orgId, scope.organizationId),
 				inArray(workItems.disposition, ["accepted", "completed", "cancelled"]),
-				eq(workItems.executorType, "human"),
-				inArray(workItems.executorId, [scope.userId, "human"]),
+				doneByReader(scope),
 				or(
 					and(
 						eq(workItems.disposition, "accepted"),
@@ -377,32 +397,126 @@ export async function listUnreadTaskHandoffs(
 						sql`${jsonRead(choice.value, ["choice"])} is distinct from 'follow'`,
 					),
 				),
-				or(
-					eq(workItems.executorId, scope.userId),
-					and(
-						eq(workItems.executorId, "human"),
-						eq(workItems.accountableOwnerType, "user"),
-						eq(workItems.accountableOwnerId, scope.userId),
-					),
-				),
 				sql`${jsonRead(choice.value, ["choice"])} is distinct from 'mute'`,
-				exists(
-					pg
-						.select({ id: organizationMembers.id })
-						.from(organizationMembers)
-						.where(
-							and(
-								eq(organizationMembers.organizationId, scope.organizationId),
-								eq(organizationMembers.userId, scope.userId),
-								eq(organizationMembers.kind, "human"),
-								eq(organizationMembers.status, "active"),
-							),
-						),
-				),
+				activeMember(pg, scope),
 			),
 		)
 		.orderBy(sql`${latest.sequence} desc`)
 		.limit(limit);
+}
+
+/** A task this many days late stays in the lists; it is no longer news. */
+const DUE_DAYS = 7;
+const duePrefix = "due:";
+
+/**
+ * Tasks the reader does whose due day has come, one notice for each due date.
+ * It follows the date: a moved task is news again on its new day. A task that
+ * was given, accepted or dated on its due day or later already told the reader.
+ * Reading any notice about the task on its due day or later clears this one.
+ */
+export async function listDueTasks(
+	db: DbQueryClient,
+	scope: Scope,
+	today: { day: string; instant: string },
+	limit: number,
+) {
+	const pg = db as unknown as PostgresJsDatabase;
+	const event = workEvents;
+	const choice = aliasedTable(userConfigs, "task_news_choice");
+	const read = aliasedTable(userConfigs, "task_news_read");
+	const readAll = aliasedTable(userConfigs, "all_task_news_read");
+	const ns = taskReadNamespace(scope.organizationId);
+	const due = sql<string>`coalesce(${workItems.dueDate}, ${workItems.deadline})`;
+	const daysAgo = sql<number | null>`CASE
+		WHEN ${due} ~ '^\\d{4}-\\d{2}-\\d{2}$' AND pg_input_is_valid(${due}, 'date')
+			THEN ${today.day}::date - ${due}::date
+		WHEN ${due} ~ '^\\d{4}-\\d{2}-\\d{2}T.*(Z|[+-]\\d{2}:\\d{2})$'
+			AND pg_input_is_valid(${due}, 'timestamptz')
+			THEN -floor(extract(epoch from
+				(${due}::timestamptz - ${today.instant}::timestamptz)) / 86400)::int
+	END`;
+	const mine = (table: typeof read, namespace: string) =>
+		and(eq(table.userId, scope.userId), eq(table.namespace, namespace));
+	const tasks = pg
+		.select({
+			workItemId: workItems.id,
+			title: workItems.title,
+			dueDate: due.as("due_on"),
+			dueAt:
+				sql<string>`${today.instant}::timestamptz - (${daysAgo}) * interval '1 day'`.as(
+					"due_at",
+				),
+			daysAgo: daysAgo.as("days_ago"),
+		})
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, scope.organizationId),
+				eq(workItems.disposition, "accepted"),
+				doneByReader(scope),
+				isNull(workItems.handedInAt),
+				sql`${daysAgo} between 0 and ${DUE_DAYS - 1}`,
+			),
+		)
+		.as("due_tasks");
+	const rows = await pg
+		.select({
+			workItemId: tasks.workItemId,
+			title: tasks.title,
+			dueDate: tasks.dueDate,
+			daysAgo: tasks.daysAgo,
+		})
+		.from(tasks)
+		.leftJoin(
+			choice,
+			and(
+				mine(choice, taskNamespace(scope.organizationId)),
+				eq(choice.key, tasks.workItemId),
+			),
+		)
+		.leftJoin(read, and(mine(read, ns), eq(read.key, tasks.workItemId)))
+		.leftJoin(readAll, and(mine(readAll, ns), eq(readAll.key, allTasks)))
+		.where(
+			and(
+				sql`${jsonRead(choice.value, ["choice"])} is distinct from 'mute'`,
+				sql`coalesce(greatest(${read.updatedAt}::timestamptz,
+					${readAll.updatedAt}::timestamptz) < ${tasks.dueAt}, true)`,
+				notExists(
+					pg
+						.select({ id: event.id })
+						.from(event)
+						.where(
+							and(
+								eq(event.orgId, scope.organizationId),
+								eq(event.workItemId, tasks.workItemId),
+								or(
+									inArray(event.eventType, [
+										assignedType,
+										acceptedType,
+										sentBackType,
+									]),
+									and(
+										eq(event.eventType, editedType),
+										sql`${event.payload}->'changedFields' ?| array['dueDate', 'deadline']`,
+									),
+								),
+								sql`${event.occurredAt}::timestamptz >= ${tasks.dueAt}`,
+							),
+						),
+				),
+				activeMember(pg, scope),
+			),
+		)
+		.orderBy(tasks.daysAgo, tasks.workItemId)
+		.limit(limit);
+	return rows.map(({ daysAgo: ago, ...task }) => ({
+		...task,
+		id: `${duePrefix}${task.workItemId}:${task.dueDate}`,
+		occurredAt: new Date(
+			Date.parse(today.instant) - (ago ?? 0) * 86_400_000,
+		).toISOString(),
+	}));
 }
 
 export async function markTaskNewsRead(
@@ -410,7 +524,8 @@ export async function markTaskNewsRead(
 	scope: Scope,
 	target?: { workItemId: string; eventId: string },
 ) {
-	const [latest] = target
+	const isDue = target?.eventId.startsWith(duePrefix);
+	const [latest = isDue ? { sequence: 0 } : undefined] = target
 		? await db
 				.select({ sequence: workEvents.sequence })
 				.from(workEvents)
@@ -418,10 +533,13 @@ export async function markTaskNewsRead(
 					and(
 						eq(workEvents.orgId, scope.organizationId),
 						eq(workEvents.workItemId, target.workItemId),
-						eq(workEvents.id, target.eventId),
+						// A due date has no event: the reader has seen all there is.
+						isDue ? undefined : eq(workEvents.id, target.eventId),
 						inArray(workEvents.eventType, [...newsTypes, ...handoffTypes]),
 					),
 				)
+				.orderBy(sql`${workEvents.sequence} desc`)
+				.limit(1)
 		: [{ sequence: await latestTaskNewsPosition(db) }];
 	if (!latest) return;
 	await buildUpsertUserConfigStatement(
@@ -432,8 +550,9 @@ export async function markTaskNewsRead(
 			key: target?.workItemId ?? allTasks,
 			value: { after: latest.sequence },
 		},
-		sql`excluded.value`,
-		sql`(${jsonRead(userConfigs.value, ["after"])})::bigint < ${latest.sequence}`,
+		// The position never moves back; the time of reading settles a due date.
+		sql`jsonb_build_object('after', greatest(
+			(${jsonRead(userConfigs.value, ["after"])})::bigint, ${latest.sequence}::bigint))`,
 	);
 	announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }

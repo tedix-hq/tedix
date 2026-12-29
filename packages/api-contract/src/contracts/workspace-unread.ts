@@ -8,6 +8,7 @@ import {
 	ChatGroupsSchema,
 } from "../schemas/chat-groups";
 import {
+	ReaderTodaySchema,
 	ResourceNewsChoiceSchema,
 	ResourceNewsSettingsSchema,
 	ResourceNewsTargetSchema,
@@ -37,7 +38,8 @@ export const workspaceUnreadContract = oc
 					scope: "mcp:apps.read",
 				},
 			})
-			.input(z.object({}))
+			/** With `today`, tasks due by the reader's day count too. */
+			.input(z.object({ today: ReaderTodaySchema.optional() }))
 			.output(WorkspaceUnreadSummarySchema),
 		/** One workspace: unread chat count and the files with unread changes. */
 		workspace: oc
@@ -58,7 +60,7 @@ export const workspaceUnreadContract = oc
 				description: "List unread items grouped by workspace, newest first.",
 				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
-			.input(z.strictObject({}))
+			.input(z.strictObject({ today: ReaderTodaySchema.optional() }))
 			.output(WorkspaceUnreadListSchema),
 		markRead: oc
 			.route({

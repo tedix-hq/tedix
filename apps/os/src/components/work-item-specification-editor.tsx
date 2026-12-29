@@ -24,17 +24,17 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
-import { workCalendarDay } from "@/lib/work-detail";
+import { workCalendarDay, workStartDay } from "@/lib/work-detail";
 
 export function WorkItemSpecificationEditor({
 	item,
-	mayChangeDueDate = true,
+	mayChangeDates = true,
 	mayChangeDoneWhen = false,
 	tediRunActive = false,
 }: {
 	item: WorkItem;
 	/** Members may change the wording and priority, but not dates. */
-	mayChangeDueDate?: boolean;
+	mayChangeDates?: boolean;
 	mayChangeDoneWhen?: boolean;
 	tediRunActive?: boolean;
 }) {
@@ -46,6 +46,8 @@ export function WorkItemSpecificationEditor({
 	const [priority, setPriority] = useState(item.priority);
 	const [savedDueDate, setSavedDueDate] = useState(item.dueDate);
 	const [dueDate, setDueDate] = useState<string>();
+	const [savedStart, setSavedStart] = useState(item.startAt);
+	const [start, setStart] = useState<string>();
 	// The version the field values came from. Saves send it, not item.version,
 	// so a refetch after someone else's edit cannot make stale values pass the
 	// server's compare-and-swap.
@@ -69,6 +71,9 @@ export function WorkItemSpecificationEditor({
 					: {}),
 				priority,
 				...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
+				...(start !== undefined
+					? { startAt: start ? `${start}T00:00:00.000Z` : null }
+					: {}),
 				expectedWorkItemVersion: baseVersion,
 			});
 			const agentUsesEarlierText =
@@ -84,6 +89,8 @@ export function WorkItemSpecificationEditor({
 			setDoneWhen(updated.acceptanceContract?.doneLooksLike ?? "");
 			setSavedDueDate(updated.dueDate);
 			setDueDate(undefined);
+			setSavedStart(updated.startAt);
+			setStart(undefined);
 			setEdited(false);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
@@ -98,6 +105,8 @@ export function WorkItemSpecificationEditor({
 		setPriority(item.priority);
 		setSavedDueDate(item.dueDate);
 		setDueDate(undefined);
+		setSavedStart(item.startAt);
+		setStart(undefined);
 		setBaseVersion(item.version);
 		setEdited(false);
 	};
@@ -187,7 +196,7 @@ export function WorkItemSpecificationEditor({
 							))}
 						</SelectContent>
 					</Select>
-					{mayChangeDueDate && (
+					{mayChangeDates && (
 						<>
 							<Label htmlFor={`work-due-date-${item.id}`}>Due date</Label>
 							<DateOnlyPicker
@@ -197,6 +206,18 @@ export function WorkItemSpecificationEditor({
 								value={dueDate ?? workCalendarDay(savedDueDate)}
 								onChange={(value) => {
 									setDueDate(value);
+									setEdited(true);
+								}}
+								disabled={save.isPending}
+							/>
+							<Label htmlFor={`work-start-date-${item.id}`}>Start date</Label>
+							<DateOnlyPicker
+								id={`work-start-date-${item.id}`}
+								aria-label="Start date"
+								placeholder="No start date"
+								value={start ?? workStartDay(savedStart)}
+								onChange={(value) => {
+									setStart(value);
 									setEdited(true);
 								}}
 								disabled={save.isPending}

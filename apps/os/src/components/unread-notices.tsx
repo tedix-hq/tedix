@@ -33,6 +33,7 @@ import {
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { useToday } from "@/lib/use-today";
 import {
 	SHARES_GROUP,
 	TASK_NEWS_GROUP,
@@ -172,6 +173,7 @@ export function InboxAccessRequests() {
 }
 
 export function UnreadNotices() {
+	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
 	const groups = unreadNoticeGroups(list.data);

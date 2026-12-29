@@ -2,7 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { z } from "zod";
-import { plainWorkText, workDate } from "@/lib/work-detail";
+import { plainWorkText, workDate, workStartDay } from "@/lib/work-detail";
 import { workOwnerName } from "@/lib/work-display";
 import { type WorkHomeSearch } from "@/lib/work-home-search";
 import {
@@ -144,7 +144,10 @@ export function waitingForDetails(item: WorkItemRow, context: RowContext) {
 		}
 		case "start_date": {
 			const date = waitDate(detail) ?? item.startAt;
-			if (date) label = workDate(date, true);
+			if (date)
+				label = date.endsWith("T00:00:00.000Z")
+					? workDate(workStartDay(date))
+					: workDate(date, true);
 			break;
 		}
 		case "check":
@@ -154,6 +157,12 @@ export function waitingForDetails(item: WorkItemRow, context: RowContext) {
 		case "failure_limit":
 			label = "Failure limit reached";
 			break;
+	}
+	const blocker = /^Blocked by ([0-9a-f-]{36})$/.exec(detail)?.[1];
+	if (blocker) {
+		const title = context.items.find((row) => row.id === blocker)?.title;
+		label = title ? plainWorkText(title) : "Another task";
+		href = workItemHref(blocker);
 	}
 	const request = context.requests.get(item.id);
 	if (!href && request) href = `/work/interactions/${request}`;

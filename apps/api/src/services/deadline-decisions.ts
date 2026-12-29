@@ -10,7 +10,11 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-rea
 import { getDeadlineDecision } from "@tedix/db/queries/work-items/interaction-reviews";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
-/** One owner-addressed decision per Work deadline, including resolved decisions. */
+/**
+ * One owner-addressed decision per Work deadline, including resolved decisions.
+ * A task the owner does themselves gets a due notice in their Inbox instead: an
+ * open question on it would make it read as stuck.
+ */
 export async function materializeDeadlineDecisions(
 	db: DbQueryClient,
 	owner: { orgId: string; userId: string; projectId?: string },
@@ -38,6 +42,7 @@ export async function materializeDeadlineDecisions(
 				work.metadata?.reviewStep === "check" ||
 				work.metadata?.reviewStep === "fix" ||
 				work.accountableOwnerType !== "user" ||
+				(work.executorType === "human" && !work.metadata?.deadlineDecision) ||
 				!deadline ||
 				!["proposed", "accepted"].includes(work.disposition)
 			)

@@ -38,10 +38,17 @@ import { OS_COPY } from "@/shared/os-copy";
 
 const due = (item: WorkItemRow) => item.dueDate ?? item.deadline;
 
-/** Urgent first; within one priority the nearest due date, undated last. */
-function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
+/**
+ * Urgent first; within one priority the nearest due date, undated last. A list
+ * asked for by due date is in date order.
+ */
+function sortWorkItems<T extends WorkItemRow>(
+	items: readonly T[],
+	byDueDate: boolean,
+): T[] {
 	return [...items].sort(
 		(a, b) =>
+			(byDueDate ? (due(a) ?? "").localeCompare(due(b) ?? "") : 0) ||
 			PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) ||
 			Number(!due(a)) - Number(!due(b)) ||
 			(due(a) ?? "").localeCompare(due(b) ?? "") ||
@@ -105,7 +112,7 @@ export function WorkItemsView({
 	sharedFilters?: boolean;
 }) {
 	useOsFormattingPreferences();
-	const now = useNow(!done && requested.due === "overdue", 60_000);
+	const now = useNow(!done && Boolean(requested.due), 60_000);
 	const filters = done
 		? {
 				...requested,
@@ -156,8 +163,8 @@ export function WorkItemsView({
 		[pages.data],
 	);
 	const items = useMemo(
-		() => (done ? loaded : sortWorkItems(loaded)),
-		[done, loaded],
+		() => (done ? loaded : sortWorkItems(loaded, Boolean(filters.due))),
+		[done, loaded, filters.due],
 	);
 	const context = useOsOperationalContext();
 	const {

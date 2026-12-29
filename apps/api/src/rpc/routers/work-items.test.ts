@@ -863,6 +863,22 @@ describe("Work Item router collaboration ledgers", () => {
 		)!;
 	}
 
+	const inbox = (userId: string, organizationId = ORG_ID) =>
+		createRouterClient(workspaceUnreadRouter, {
+			context: {
+				...context("owner"),
+				env: {
+					CORE_STORE: "postgres",
+					CORE_DATABASE_URL: core.url,
+				} as CloudflareEnv,
+				organizationId,
+				userId,
+				user: { sub: userId },
+				userRole: "member",
+			},
+			interceptors: [workspaceTestRequest],
+		});
+
 	it("delivers followed task news and only one notice for a picked mention", async () => {
 		await seed({ id: ITEM, title: "Test task" });
 		await seed({ id: PARENT });
@@ -871,21 +887,6 @@ describe("Work Item router collaboration ledgers", () => {
 			('bystander','${ORG_ID}','bystander','bystander@test','member','active'),
 			('inactive','${ORG_ID}','inactive','inactive@test','member','deactivated'),
 			('outside','${OTHER_ORG_ID}','outside','outside@test','member','active')`);
-		const inbox = (userId: string, organizationId = ORG_ID) =>
-			createRouterClient(workspaceUnreadRouter, {
-				context: {
-					...context("owner"),
-					env: {
-						CORE_STORE: "postgres",
-						CORE_DATABASE_URL: core.url,
-					} as CloudflareEnv,
-					organizationId,
-					userId,
-					user: { sub: userId },
-					userRole: "member",
-				},
-				interceptors: [workspaceTestRequest],
-			});
 		const author = client("owner");
 		const recipient = inbox("recipient");
 		const target = { type: "task", id: ITEM } as const;
@@ -1088,6 +1089,77 @@ describe("Work Item router collaboration ledgers", () => {
 			{ workItemId: direct.id, kind: "task_cancelled" },
 		]);
 		expect((await bystander.list({})).taskNews).toBeUndefined();
+	});
+
+	it("tells the person who does a task once when its due day comes, and again when it moves", async () => {
+		const author = clientFor(context("owner"));
+		const file = await fileable();
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active'),
+			('bystander','${ORG_ID}','bystander','bystander@test','member','active')`);
+		const recipient = inbox("recipient");
+		const create = async (dueDate: string, tedi = false) => {
+			const { id } = await author.create({
+				...file,
+				title: `Due ${dueDate}`,
+				dueDate,
+				accountableOwnerType: "user",
+				accountableOwnerId: "recipient",
+				executorReference: tedi
+					? { type: "tedi", id: "tedi-nova" }
+					: { type: "human", id: "human" },
+			});
+			return author.accept({ id, acceptanceContract: ACCEPTANCE });
+		};
+		const task = await create("2031-05-10");
+		await create("2031-05-11");
+		await create("2031-05-01");
+		await create("2031-05-10", true);
+		await recipient.markAllRead({});
+		// The day begins for the reader after everything above happened.
+		const on = async (day: string) => {
+			const today = { day, instant: new Date().toISOString() };
+			const { taskNews, total } = await recipient.list({ today });
+			expect((await recipient.summary({ today })).total).toBe(total);
+			return (taskNews ?? []).map(({ id, kind, workItemId, dueDate }) => ({
+				id,
+				kind,
+				workItemId,
+				dueDate,
+			}));
+		};
+		// Eight days late is no longer news; the task stays in the lists.
+		expect(await on("2031-05-09")).toEqual([]);
+		const [due, ...rest] = await on("2031-05-10");
+		expect(rest).toEqual([]);
+		expect(due).toMatchObject({
+			kind: "task_due",
+			workItemId: task.id,
+			dueDate: "2031-05-10",
+		});
+		const today = { day: "2031-05-10", instant: new Date().toISOString() };
+		expect((await inbox("bystander").list({ today })).taskNews).toBeUndefined();
+		expect((await recipient.list({})).taskNews).toBeUndefined();
+		await recipient.markTaskNewsRead({ workItemId: task.id, eventId: due!.id });
+		expect((await recipient.list({ today })).taskNews).toBeUndefined();
+
+		// Moving it is news at once, and again on its new day.
+		await author.updateSpecification({
+			id: task.id,
+			expectedWorkItemVersion: task.version,
+			dueDate: "2031-05-12",
+		});
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: task.id, kind: "task_changed" },
+		]);
+		await recipient.markAllRead({});
+		expect((await on("2031-05-11")).map((row) => row.dueDate)).toEqual([
+			"2031-05-11",
+		]);
+		// The other task was accepted after its due day began: no reminder.
+		expect((await on("2031-05-12")).map((row) => row.dueDate)).toEqual([
+			"2031-05-12",
+		]);
 	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {

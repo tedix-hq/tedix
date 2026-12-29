@@ -43,6 +43,8 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"task_sent_back",
 	/** Someone changed what the reader's open task asks for. */
 	"task_changed",
+	/** The due day of a task the reader does has come. */
+	"task_due",
 	/** Someone shared a file, an app or a workspace with the reader. */
 	"shared",
 	/** The owner answered the reader's request for access. */
@@ -63,6 +65,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	outputId: z.string().optional(),
 	/** Set for task news and mentions. */
 	workItemId: z.string().optional(),
+	/** Set for a due task: the date it is due. */
+	dueDate: z.string().optional(),
 	/** The name of the file, task or chat. */
 	title: z.string().nullable().optional(),
 	/** The person or tedi behind `actorId`, when it can still be named. */
@@ -73,6 +77,13 @@ export const WorkspaceUnreadItemSchema = z.object({
 	/** Set for a share: the address that opens it. */
 	path: z.string().startsWith("/").optional(),
 });
+/** The reader's calendar day and the instant it began for them. */
+export const ReaderTodaySchema = z.strictObject({
+	day: z.iso.date(),
+	instant: z.iso.datetime(),
+});
+export type ReaderToday = z.infer<typeof ReaderTodaySchema>;
+
 export type WorkspaceUnreadItem = z.infer<typeof WorkspaceUnreadItemSchema>;
 
 export const WorkspaceUnreadCountsSchema = z.object({

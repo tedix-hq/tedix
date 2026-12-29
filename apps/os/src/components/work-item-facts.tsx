@@ -10,6 +10,7 @@ import {
 	workDate,
 	workDue,
 	workReminders,
+	workStartDay,
 } from "@/lib/work-detail";
 import { workDoerName } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
@@ -137,6 +138,13 @@ export function WorkItemFacts({
 					</Text>
 				)}
 			</DetailFact>
+			{item.startAt ? (
+				<DetailFact label="Starts">
+					<time dateTime={item.startAt}>
+						{workDate(workStartDay(item.startAt))}
+					</time>
+				</DetailFact>
+			) : null}
 			{item.deadline ? (
 				<DetailFact label="Deadline">
 					<time dateTime={item.deadline}>

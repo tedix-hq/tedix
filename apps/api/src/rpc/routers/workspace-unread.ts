@@ -1,6 +1,7 @@
 import { implement, ORPCError } from "@orpc/server";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
 import type {
+	ReaderToday,
 	WorkspaceUnreadItem,
 	WorkspaceUnreadList,
 } from "@tedix/api-contract/schemas/workspace-unread";
@@ -219,7 +220,7 @@ async function unreadShares(context: BaseContext) {
 	};
 }
 
-async function readUnreadNotices(context: BaseContext) {
+async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 	const { scope, readerIds } = reader(context);
 	const [
 		{ entries, partial },
@@ -233,7 +234,7 @@ async function readUnreadNotices(context: BaseContext) {
 		canReadTaskNews(context)
 			? listUnreadWorkMentions(queryDb(context), scope, WORK_MENTION_LIMIT + 1)
 			: [],
-		taskNews(context),
+		taskNews(context, today),
 		unreadFileComments(context),
 		unreadShares(context),
 		listAccessRequests(context, {
@@ -273,8 +274,11 @@ async function readUnreadNotices(context: BaseContext) {
 }
 
 export const workspaceUnreadRouter = os.router({
-	summary: os.summary.handler(async ({ context }) => {
-		const { entries, partial, total } = await readUnreadNotices(context);
+	summary: os.summary.handler(async ({ context, input }) => {
+		const { entries, partial, total } = await readUnreadNotices(
+			context,
+			input.today,
+		);
 		const workspaces = entries.map((entry) =>
 			counts(entry.workspace.id, entry.unread),
 		);
@@ -294,7 +298,7 @@ export const workspaceUnreadRouter = os.router({
 		);
 		return workspaceState(context, input.workspaceId, marker);
 	}),
-	list: os.list.handler(async ({ context }) => {
+	list: os.list.handler(async ({ context, input }) => {
 		const {
 			entries,
 			partial,
@@ -304,7 +308,7 @@ export const workspaceUnreadRouter = os.router({
 			fileComments,
 			shares,
 			accessRequests,
-		} = await readUnreadNotices(context);
+		} = await readUnreadNotices(context, input.today);
 		const groups: WorkspaceUnreadList["groups"] = [];
 		for (const entry of entries) {
 			const items = [...entry.unread.chat, ...entry.unread.files].sort(

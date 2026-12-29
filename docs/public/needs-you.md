@@ -33,7 +33,10 @@ If you are a member, you see the requests addressed to you. You can also read
 proposed work; an owner or admin decides on it. A request that says **Only they
 can answer it** is meant for the person it names.
 
-Tasks assigned to you are under **Your tasks** on **Home**.
+Tasks assigned to you are under **Your tasks** on **Home**, the next due first.
+Choose **Due in the team** there to see everyone's tasks that are overdue or due
+in the next seven days. You can also set this in **Work → Planned**, under
+**Filters → Due date**, and add an owner to see one person's week.
 
 If you see **Nothing needs you**, open **Accepted** to see work that's
 already moving.

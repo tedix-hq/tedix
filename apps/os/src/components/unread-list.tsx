@@ -22,6 +22,7 @@ import {
 } from "@/components/unread-rows";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { useToday } from "@/lib/use-today";
 import {
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
@@ -31,6 +32,7 @@ import {
 
 /** Compact unread notices for the notification bell. */
 export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
+	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
 	if (list.isPending)

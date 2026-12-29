@@ -54,6 +54,30 @@ export function workDue(value: string, now = new Date()): string {
 		: `${Math.abs(days)} ${days === -1 ? "day" : "days"} overdue`;
 }
 
+/** An open task whose due day is over where the reader is. */
+export function isWorkLate(
+	item: {
+		dueDate: string | null;
+		deadline: string | null;
+		disposition: string;
+	},
+	now = new Date(),
+): boolean {
+	const day = workCalendarDay(item.dueDate ?? item.deadline);
+	return (
+		day !== "" &&
+		day < dayKey(now.toISOString()) &&
+		(item.disposition === "proposed" || item.disposition === "accepted")
+	);
+}
+
+/** A start date is saved as midnight UTC: it names a day, not a time. */
+export function workStartDay(value: string | null): string {
+	return value?.endsWith("T00:00:00.000Z")
+		? value.slice(0, 10)
+		: workCalendarDay(value);
+}
+
 export type WorkChecklistUpdate = {
 	metadata?: Record<string, unknown> | null;
 };

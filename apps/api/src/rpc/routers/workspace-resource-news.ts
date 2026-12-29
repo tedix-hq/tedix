@@ -1,4 +1,5 @@
 import type {
+	ReaderToday,
 	ResourceNewsChoice,
 	ResourceNewsTarget,
 	WorkspaceUnreadItem,
@@ -10,6 +11,7 @@ import {
 import {
 	getResourceNewsChoice,
 	latestTaskNewsPosition,
+	listDueTasks,
 	listUnreadTaskHandoffs,
 	listUnreadTaskNews,
 	setResourceNewsChoice,
@@ -55,15 +57,23 @@ function handoffKind(eventType: string, ownerChanged: boolean) {
 
 export async function taskNews(
 	context: BaseContext,
+	today?: ReaderToday,
 ): Promise<WorkspaceUnreadItem[]> {
 	if (!canReadTaskNews(context)) return [];
 	const { scope } = reader(context);
 	const db = queryDb(context);
-	const [events, handoffs] = await Promise.all([
+	const [events, handoffs, due] = await Promise.all([
 		listUnreadTaskNews(db, scope, TASK_NEWS_LIMIT + 1),
 		listUnreadTaskHandoffs(db, scope, TASK_NEWS_LIMIT + 1),
+		today ? listDueTasks(db, scope, today, TASK_NEWS_LIMIT + 1) : [],
 	]);
 	const items: WorkspaceUnreadItem[] = [
+		...due.map((task) => ({
+			...task,
+			actorId: "",
+			byAgent: false,
+			kind: "task_due" as const,
+		})),
 		...handoffs.map(({ actorType, eventType, ownerChanged, ...event }) => ({
 			...event,
 			byAgent: actorType !== "user",

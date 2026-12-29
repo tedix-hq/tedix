@@ -65,6 +65,12 @@ changes what it asks for, sends back a result you handed in, marks the task
 completed or cancels it. The notice goes away when you open it. Open tasks stay
 on Home under **Your tasks**.
 
+It also reminds you once when a task you do yourself is due, from midnight on
+that day in your time zone. If the date moves, you get the reminder on the new
+day instead. You get no reminder for a date that was set, or a task you were
+given, on the day it is due. Reminders appear only in the Inbox; Tedix sends no
+email or push notification for them.
+
 ## Follow or mute one task or file
 
 Open a task’s **More task actions** menu and choose **Task updates**. Follow the
