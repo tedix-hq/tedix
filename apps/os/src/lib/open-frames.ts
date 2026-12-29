@@ -113,3 +113,10 @@ export function saveOpenFiles(): Promise<boolean> | undefined {
 		(results) => results.every(Boolean),
 	);
 }
+
+/** Go to another page or organization, with open files saved first. */
+export function leaveTo(url: string): void {
+	const saving = saveOpenFiles();
+	if (saving) void saving.then(() => window.location.assign(url));
+	else window.location.assign(url);
+}

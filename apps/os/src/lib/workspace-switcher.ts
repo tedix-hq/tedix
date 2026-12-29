@@ -3,6 +3,7 @@ import type {
 	DirectoryWorkspaceRecord,
 } from "@tedix/api-contract/contracts/directory";
 import { useCallback, useState } from "react";
+import { leaveTo } from "@/lib/open-frames";
 
 export function findWorkspaceSurface(
 	workspace: DirectoryWorkspaceRecord,
@@ -47,7 +48,7 @@ export function useSurfaceSwitch({
 			});
 			if (!url) return false;
 			setSwitchingTo(`${workspace.org.organizationId}:${surface}`);
-			(navigate ?? ((target) => window.location.assign(target)))(url);
+			(navigate ?? leaveTo)(url);
 			return true;
 		},
 		[navigate],
