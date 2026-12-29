@@ -88,7 +88,7 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 							);
 					}
 				: undefined,
-			saved(before, after) {
+			async saved(before, after) {
 				const told = announceSuggestions(context, output, before, after).catch(
 					(error: unknown) =>
 						console.warn("suggested changes notice failed", {
@@ -96,7 +96,8 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 							error: error instanceof Error ? error.name : "unknown",
 						}),
 				);
-				context.waitUntil?.(told);
+				if (context.waitUntil) context.waitUntil(told);
+				else await told;
 			},
 			output,
 			reloadOutput: () => requireSharedOutput(context, input.outputId, need),

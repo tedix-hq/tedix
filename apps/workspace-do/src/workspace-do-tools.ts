@@ -25,6 +25,7 @@ export function createWorkspaceToolServices(deps: ToolDependencies) {
 		journal,
 		expireStaged: (...args) => stagedCalls.expireStaged(...args),
 		stagedReady: (...args) => stagedCalls.stagedReady(...args),
+		withdrawSuggestions: (...args) => stagedCalls.withdrawSuggestions(...args),
 		invokeBinding: (...args) => bindingCalls.invokeBinding(...args),
 	});
 	const stagedCalls = createWorkspaceStagedCalls({

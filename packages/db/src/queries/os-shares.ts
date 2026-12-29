@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
 import { memberWithSubject } from "./member-subject";
@@ -289,6 +289,34 @@ export async function listOsShareResourceIdsWithActiveLinks(
 			),
 		);
 	return new Set(rows.map((row) => row.resourceId));
+}
+
+/** Whether any share link opens a file: its own, its workspace's or a folder's. */
+export async function hasOsShareLinkToOutput(
+	db: DbQueryClient,
+	params: { organizationId: string; workspaceId: string; outputId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: osShareLinks.id })
+		.from(osShareLinks)
+		.where(
+			and(
+				eq(osShareLinks.organizationId, params.organizationId),
+				isNull(osShareLinks.revokedAt),
+				or(
+					and(
+						eq(osShareLinks.resourceType, "output"),
+						eq(osShareLinks.resourceId, params.outputId),
+					),
+					and(
+						inArray(osShareLinks.resourceType, ["workspace", "folder"]),
+						eq(osShareLinks.resourceId, params.workspaceId),
+					),
+				),
+			),
+		)
+		.limit(1);
+	return row !== undefined;
 }
 
 /**

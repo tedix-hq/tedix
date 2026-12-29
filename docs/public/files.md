@@ -365,6 +365,12 @@ skill runs. Its changes show in Files the same way a person's do:
   ask first, an agent's change to a document, sheet or slide waits as a
   review card in the conversation until someone approves it. In Auto, the
   change is saved directly. Either way, you can restore an earlier version.
+- **A change to a document waits in the document too.** You see it there as
+  suggestions under the agent's name, next to the text it would change. Accept
+  or refuse all of it on the card in the chat, or go through it in the document
+  one by one. Other people can keep writing meanwhile. If the document is
+  shared outside its workspace, or suggestions cannot show the change, such as
+  another heading size, only the card in the chat shows it.
 - **The workspace Activity view lists recent file changes.** It is not a full
   log of everything an agent did. Open the conversation to see every step
   and approval.

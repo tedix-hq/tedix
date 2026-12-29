@@ -8,11 +8,8 @@ import { retryLinkedImages } from "@tedix/document-model/images";
 import { onlyTheirs } from "@tedix/document-model/suggestions";
 import { blocksFromRichText, createDocEngine } from "./doc-engine";
 import type { createDocSessionCommands } from "./doc-session-commands";
-import {
-	savedText,
-	type createDocSessionContent,
-	type DocNode,
-} from "./doc-session-content";
+import { savedText } from "@tedix/document-model/saved";
+import type { createDocSessionContent, DocNode } from "./doc-session-content";
 import {
 	revisionId,
 	type createDocSessionPresence,

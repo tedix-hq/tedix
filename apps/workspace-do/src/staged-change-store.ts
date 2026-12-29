@@ -26,6 +26,8 @@ export interface StagedRow {
 export interface StagedOutputState {
 	output: OutputDetail;
 	taskResultVersion?: number;
+	/** The change stands in the document itself, as suggestions by this key. */
+	suggestedBy?: string;
 }
 
 /** A staged Work call: the input as the agent asked. */
@@ -128,13 +130,19 @@ export class StagedChanges {
 	/** One more edit to the same staged file: its state and expiry move on. */
 	fold(
 		approvalId: string,
-		update: { title: string; state: string; expiresAt: string },
+		update: {
+			title: string;
+			state: string;
+			expiresAt: string;
+			baseRevision: number | null;
+		},
 	): void {
 		this.storage.run(
-			"UPDATE staged_changes SET title = ?, state = ?, edits = edits + 1, expires_at = ? WHERE approval_id = ?",
+			"UPDATE staged_changes SET title = ?, state = ?, edits = edits + 1, expires_at = ?, base_revision = ? WHERE approval_id = ?",
 			update.title,
 			update.state,
 			update.expiresAt,
+			update.baseRevision,
 			approvalId,
 		);
 	}

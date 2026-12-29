@@ -27,6 +27,8 @@ import {
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import { createWorkspaceApprovalStore } from "./workspace-approval-store";
+import type { StagedReady } from "./workspace-staged-ready";
+import { workspaceLog } from "./log";
 import { commandFollowupOwnsApproval } from "./workspace-command-summary";
 import { readQueuedRequest } from "./workspace-message-queue-rows";
 import { unknownActionResult as unknownResult } from "./call-failure";
@@ -94,9 +96,13 @@ interface Host {
 		scope: WorkspaceScope,
 		approval: ApprovalRow,
 		staged: StagedRow,
-	): Promise<
-		{ args: unknown[]; argsHash: string } | { error: string } | { wait: string }
-	>;
+	): Promise<StagedReady | { wait: string }>;
+	/** A rejected change leaves the document it stands in as suggestions. */
+	withdrawSuggestions(
+		scope: WorkspaceScope,
+		approval: ApprovalRow,
+		staged: StagedRow,
+	): Promise<void>;
 	machineService(): MachineService;
 	accountService(): AccountService;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
@@ -810,7 +816,7 @@ export function createWorkspaceApprovals(host: Host) {
 		now: string,
 		staged?: StagedRow,
 		/** For a staged change: the call accepting it runs, or why it cannot. */
-		prepared?: { args: unknown[]; argsHash: string } | { error: string },
+		prepared?: StagedReady,
 	): Promise<{
 		continues?: boolean;
 		unknown?: true;
@@ -854,10 +860,14 @@ export function createWorkspaceApprovals(host: Host) {
 			| { ok: false; error: string }
 			| undefined;
 		if (input.decision === "approve") {
+			const settled =
+				prepared && "settled" in prepared ? prepared.settled : undefined;
 			const refused =
 				prepared && "error" in prepared
 					? { ok: false as const, error: prepared.error }
-					: null;
+					: settled
+						? { ok: true as const, value: null }
+						: null;
 			const schedulerChange = isChatSchedulerChange(
 				approval.resource,
 				approval.method,
@@ -911,9 +921,10 @@ export function createWorkspaceApprovals(host: Host) {
 					? (outcome.value as WorkspaceFileActionResult).undo
 					: undefined;
 			const resultWarning =
-				outcome.ok &&
-				(outcome.value as { taskResultWarning?: string } | null)
-					?.taskResultWarning;
+				settled ??
+				(outcome.ok &&
+					(outcome.value as { taskResultWarning?: string } | null)
+						?.taskResultWarning);
 			const folderChange =
 				outcome.ok && approval.binding === "folder"
 					? folderChangeOf(outcome.value)
@@ -942,7 +953,9 @@ export function createWorkspaceApprovals(host: Host) {
 				host.staged.setResult(approvalId, createdId);
 			summary = staged
 				? outcome.ok
-					? `Accepted by ${input.by}; the staged change ${staged.title} is now applied: ${resultText.slice(0, 2_000)}`
+					? settled
+						? `Accepted by ${input.by}, with nothing left to apply for ${staged.title}. ${settled} Read the document to see what was kept.`
+						: `Accepted by ${input.by}; the staged change ${staged.title} is now applied: ${resultText.slice(0, 2_000)}`
 					: `Accepted by ${input.by}, but the staged change ${staged.title} was not applied: ${outcome.error} Nothing was changed. Fix the cause and stage it again if you can; otherwise tell the person in plain words what to do first.`
 				: outcome.ok
 					? accountRead
@@ -951,6 +964,16 @@ export function createWorkspaceApprovals(host: Host) {
 					: `Approved by ${input.by} but ${approval.binding}.${approval.method} failed: ${outcome.error}`;
 		} else if (staged) {
 			summary = `Rejected by ${input.by}${input.note ? ` (${input.note})` : ""}: the staged change ${staged.title} was discarded and nothing was applied. Do not stage it again unless the person asks.`;
+			await host
+				.withdrawSuggestions(scope, approval, staged)
+				.catch((error: unknown) => {
+					workspaceLog.warn("Rejected suggestions stayed in the document", {
+						event: "workspace.suggestions_not_withdrawn",
+						error,
+					});
+					summary +=
+						" Its suggestions could not be taken out of the document; the person can refuse them there.";
+				});
 			// What builds on a rejected change is rejected with it, flagged.
 			const dependents = host.staged.dependents(approvalId);
 			for (const dependent of dependents) {

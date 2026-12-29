@@ -1,6 +1,6 @@
 import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
-import { approvalParties } from "./workspace-chat-rows";
+import { type ApprovalRow, approvalParties } from "./workspace-chat-rows";
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
@@ -22,14 +22,23 @@ import type {
 } from "./staged-change-store";
 import {
 	STAGED_NOTE,
+	SUGGESTED_NOTE,
 	type StagedCapture,
 	stagedWorkSummary,
 } from "./staged-changes";
 import type { CreateWorkInput } from "./data-port";
+import {
+	openedByOthers,
+	suggestedBy,
+	suggesterName,
+	suggestInDocument,
+	suggestionKey,
+	takeBackSuggestions,
+} from "./document-suggestions";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { BindingName } from "./binding-names";
 import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
-import type { ActorKind, WorkspaceScope } from "./env";
+import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import {
 	createWorkspaceSandboxCall,
@@ -59,7 +68,12 @@ interface Host extends WorkspaceSandboxCallHost, WorkspaceStagedReadyHost {
 		approvalRequestId: undefined,
 		staging: StagedCapture,
 	): Record<BindingName, object>;
-	tenantDataPort(scope: WorkspaceScope, actorKind: ActorKind): TenantDataPort;
+	readonly env: WorkspaceEnv;
+	tenantDataPort(
+		scope: WorkspaceScope,
+		actorKind: ActorKind,
+		turn?: { conversationId: string; turnId: string },
+	): TenantDataPort;
 }
 
 export function createWorkspaceStagedCalls(host: Host) {
@@ -233,6 +247,14 @@ export function createWorkspaceStagedCalls(host: Host) {
 		const taskResultVersion = existing
 			? (JSON.parse(existing.state) as StagedOutputState).taskResultVersion
 			: capture.taskResultVersion;
+		const inDocument =
+			write.op === "revise"
+				? await suggest(scope, turn, write, existing, approvalId)
+				: null;
+		const { suggested } = inDocument ?? {};
+		const baseRevision =
+			inDocument?.baseRevision ??
+			(write.op === "revise" ? write.baseRevision : null);
 		const applyArgs = creates
 			? [
 					{
@@ -247,13 +269,14 @@ export function createWorkspaceStagedCalls(host: Host) {
 					{
 						outputId: write.outputId,
 						content: write.output.content,
-						expectedRevision: write.baseRevision,
+						expectedRevision: baseRevision,
 					},
 				];
 		const argsHash = await hashArguments(applyArgs);
 		const state: StagedOutputState = {
 			output: write.output,
 			taskResultVersion,
+			...(suggested ? { suggestedBy: suggested.by } : {}),
 		};
 		const title =
 			stagedTitle({
@@ -271,6 +294,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 		const card = {
 			kind: "output" as const,
 			expiresAt,
+			...(suggested ? { suggested: true as const } : {}),
 			...(creates && write.output.content?.kind === "sheet"
 				? { table: sheetTable(write.output.content) }
 				: { diff: contentDiff(real?.content, write.output.content) }),
@@ -291,6 +315,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 				title,
 				state: JSON.stringify(state),
 				expiresAt,
+				baseRevision,
 			});
 			host.events.append(turn.conversationId, {
 				type: "approval.restaged",
@@ -314,7 +339,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 				target_id: write.outputId,
 				creates: creates ? 1 : 0,
 				title,
-				base_revision: creates ? null : write.baseRevision,
+				base_revision: baseRevision,
 				edits: 1,
 				state: JSON.stringify(state),
 				depends_on: null,
@@ -338,9 +363,63 @@ export function createWorkspaceStagedCalls(host: Host) {
 			ok: true,
 			value: {
 				...(value as StagedOutputState["output"]),
+				...(suggested
+					? { revision: suggested.revision, staged: SUGGESTED_NOTE }
+					: {}),
 				approvalId: existing?.approval_id ?? approvalId,
 			},
 		};
+	}
+
+	/**
+	 * Puts a staged edit into the document itself, as suggestions everyone who
+	 * reads the chat can also see and decide there. Null when it is staged
+	 * outside the document: the file is not a document, suggestions cannot say
+	 * the change, or people who cannot read this chat can open the file.
+	 */
+	async function suggest(
+		scope: WorkspaceScope,
+		turn: BindingTurn,
+		write: Extract<StagedCapture["writes"][number], { op: "revise" }>,
+		existing: StagedRow | undefined,
+		approvalId: string,
+	) {
+		const { outputId, output, readRevision } = write;
+		const before = suggestedBy(existing);
+		if (output.content?.kind !== "document" || (existing && !before))
+			return null;
+		const files = host.tenantDataPort(scope, turn.actor.kind, turn);
+		const by = before ?? (await suggestionKey(approvalId));
+		const actorId = turn.actor.id;
+		const saved = (await openedByOthers(host.env, scope, outputId))
+			? null
+			: await suggestInDocument(files, {
+					outputId,
+					expectedRevision: readRevision,
+					wanted: output.content,
+					by,
+					name: await suggesterName(
+						host.env,
+						scope.organizationId,
+						turn.tediId,
+					),
+					actorId,
+				});
+		if (saved)
+			return {
+				baseRevision: write.baseRevision,
+				suggested: { by, revision: saved.revision },
+			};
+		if (!before) return null;
+		// From here on the whole change waits outside the document.
+		const cleared = await takeBackSuggestions(files, {
+			outputId,
+			by,
+			actorId,
+		});
+		const baseRevision = cleared?.revision ?? readRevision;
+		output.revision = baseRevision + 1;
+		return { baseRevision, suggested: undefined };
 	}
 
 	async function stageWork(
@@ -501,5 +580,28 @@ export function createWorkspaceStagedCalls(host: Host) {
 		};
 		for (const row of host.staged.expired(conversationId, now)) expire(row);
 	}
-	return { callBinding, stageCall, stagedReady, expireStaged };
+
+	/** A rejected change leaves the document it stands in as suggestions. */
+	async function withdrawSuggestions(
+		scope: WorkspaceScope,
+		approval: ApprovalRow,
+		staged: StagedRow,
+	): Promise<void> {
+		const by = suggestedBy(staged);
+		if (by)
+			await takeBackSuggestions(
+				host.tenantDataPort(scope, approval.actor_kind, {
+					conversationId: approval.conversation_id,
+					turnId: approval.turn_id,
+				}),
+				{ outputId: staged.target_id, by, actorId: approval.actor_id },
+			);
+	}
+	return {
+		callBinding,
+		stageCall,
+		stagedReady,
+		expireStaged,
+		withdrawSuggestions,
+	};
 }

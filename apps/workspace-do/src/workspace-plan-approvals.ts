@@ -5,6 +5,7 @@ import type { SqlEventLedger } from "./event-ledger";
 import type { PendingApproval, ReviewedChange } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
 import type { StagedChanges } from "./staged-change-store";
+import { suggestedBy } from "./document-suggestions";
 import { stepLabel } from "./step-labels";
 import type { WaitingApproval } from "./wire-control-frames";
 import {
@@ -89,7 +90,13 @@ export function createWorkspacePlanApprovals(host: ApprovalsHost) {
 		return Promise.all(
 			rows.map(async (row) => {
 				const staged = host.staged.get(row.approval_id);
-				if (staged) return { action: staged.title, staged: true };
+				if (staged)
+					return {
+						action: suggestedBy(staged)
+							? `${staged.title} (as suggestions in the document, for everyone who can open it)`
+							: staged.title,
+						staged: true,
+					};
 				const action = stepLabel(row.binding, row.method).label;
 				if (row.binding === "accounts") return { action };
 				const request = (JSON.parse(row.args) as unknown[])[0] as

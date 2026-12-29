@@ -3,7 +3,8 @@ import { mergeDocs } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText } from "./doc-engine";
 import type { Saved } from "./doc-session";
-import { savedText, type DocNode } from "./doc-session-content";
+import { savedText } from "@tedix/document-model/saved";
+import type { DocNode } from "./doc-session-content";
 
 export function parseSavedDocument(
 	value: Saved,

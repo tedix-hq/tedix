@@ -6,6 +6,7 @@
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"exports": {
+		"./saved": "./src/saved.ts",
 		"./schema": "./src/schema.ts",
 		"./images": "./src/images.ts",
 		"./formatting": "./src/formatting.ts",

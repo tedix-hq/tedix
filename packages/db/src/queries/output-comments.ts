@@ -306,6 +306,30 @@ export function listUnreadOutputCommentNotices(
 		.limit(limit);
 }
 
+/** The notices of suggested changes in one file this person has not looked at. */
+export async function unreadSuggestionNotices(
+	db: DbQueryClient,
+	reader: Reader,
+	outputId: string,
+): Promise<string[]> {
+	const rows = await db
+		.select({ id: outputCommentNotices.commentId })
+		.from(outputCommentNotices)
+		.innerJoin(
+			outputComments,
+			eq(outputComments.id, outputCommentNotices.commentId),
+		)
+		.where(
+			and(
+				unreadNotice(db, reader),
+				eq(outputComments.outputId, outputId),
+				isSuggestionNote,
+			),
+		)
+		.limit(50);
+	return rows.map(({ id }) => id);
+}
+
 export async function markOutputCommentNoticesRead(
 	db: DbQueryClient,
 	reader: Reader,

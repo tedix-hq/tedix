@@ -3,38 +3,13 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
 import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document-colors";
-import {
-	hasSuggestions,
-	withoutSuggestions,
-} from "@tedix/document-model/suggestion-marks";
+import { savedText } from "@tedix/document-model/saved";
 import { carrySuggestions } from "@tedix/document-model/suggestions";
 import { stepsBetween } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";
 
 export type DocNode = Editor["state"]["doc"];
-
-/** A document as it is saved: only lines with suggestions say so. */
-function savedNodes(doc: DocNode): OsRichTextDocument {
-	return JSON.parse(JSON.stringify(doc), (key, value) =>
-		key === "suggest" && value === null ? undefined : value,
-	) as OsRichTextDocument;
-}
-
-/**
- * The text of a document and, beside it, the same with its open suggestions.
- * What reads the text knows nothing of suggestions.
- */
-export function savedText(
-	doc: DocNode,
-	before: Pick<DocumentContent, "suggested">,
-): Pick<DocumentContent, "richText" | "suggested"> {
-	const richText = savedNodes(withoutSuggestions(doc));
-	if (hasSuggestions(doc)) return { richText, suggested: savedNodes(doc) };
-	return before.suggested === undefined
-		? { richText }
-		: { richText, suggested: null };
-}
 
 export function createDocSessionContent(
 	page: HTMLElement,

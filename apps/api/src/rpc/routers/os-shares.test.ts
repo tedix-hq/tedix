@@ -1070,6 +1070,13 @@ describe("shares.invitees", () => {
 				expect(await notices()).toMatchObject([{ suggestion: true, outputId }]),
 			{ timeout: 10_000 },
 		);
+		const mira = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({ ...h, ...maker, sub: "user-1" }),
+		}).outputs;
+		expect(await mira.listComments({ outputId })).toMatchObject({
+			suggestionNotices: [expect.any(String)],
+		});
 
 		await allow("edit");
 		expect((await save()).revision.revision).toBe(5);

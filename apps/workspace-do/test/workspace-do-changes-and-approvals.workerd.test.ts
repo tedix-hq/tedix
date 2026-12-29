@@ -701,7 +701,7 @@ test.each(["auto", "ask_for_changes", "read_only"] as const)(
 	},
 );
 
-test("staged Doc edits stay private and publish together at the pinned base", async () => {
+test("staged Doc edits stand in the Doc as suggestions and apply together", async () => {
 	await fixtureSql(
 		"INSERT INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor') ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug",
 		scope.organizationId,
@@ -775,7 +775,8 @@ test("staged Doc edits stay private and publish together at the pinned base", as
 		type: "approval.restaged",
 		approvalId: card!.approvalId,
 	});
-	expect(await current()).toBe("rev-doc");
+	const suggested = await current();
+	expect(await readAsOther()).not.toContain("Second staged line");
 	expect(await decide(card!.approvalId)).toEqual({ applied: true });
 	const after = await ws.readEvents(scope, {
 		conversationId: id,
@@ -788,17 +789,20 @@ test("staged Doc edits stay private and publish together at the pinned base", as
 	});
 	expect(after.some((event) => event.type === "turn.started")).toBe(false);
 	const saved = await current();
-	expect(saved).not.toBe("rev-doc");
+	expect(saved).not.toBe(suggested);
 	const room = testEnv.COLLAB_ROOM.getByName(
 		workspaceRoomName({
 			tenantSlug: "blueharbor",
 			workspaceId: scope.workspaceId,
 		}),
 	) as unknown as { notices(): Promise<unknown[]> };
-	expect(await room.notices()).toEqual([
+	// An open editor hears of the suggestions, and then of the text.
+	expect(await room.notices()).toMatchObject([
+		{ body: { outputId: "out-doc", revision: 2 } },
+		{ body: { revisionId: suggested, revision: 3 } },
 		{
 			path: WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
-			body: { outputId: "out-doc", revisionId: saved, revision: 2 },
+			body: { outputId: "out-doc", revisionId: saved, revision: 4 },
 		},
 	]);
 	const applied = await readAsOther();

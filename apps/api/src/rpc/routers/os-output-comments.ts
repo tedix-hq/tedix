@@ -28,6 +28,7 @@ import {
 	listOutputCommentThread,
 	type OutputCommentRow,
 	resolveOutputComment,
+	unreadSuggestionNotices,
 } from "@tedix/db/queries/output-comments";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
@@ -148,7 +149,13 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			hasRequiredScope(context, "apps:write") &&
 			(context.authType !== "user" ||
 				userHoldsPermission(context, "os:author"));
-		const [listed, you, me] = await Promise.all([
+		const person =
+			output.kind === "document" &&
+			context.authType === "user" &&
+			!context.externalAgentPrincipalId
+				? context.userId
+				: undefined;
+		const [listed, you, me, suggestionNotices] = await Promise.all([
 			listOutputComments(db, scope),
 			canComment && output.kind === "document"
 				? suggesterOf(context)
@@ -156,6 +163,13 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			canComment
 				? author(context, output.organizationId).catch(() => null)
 				: null,
+			person
+				? unreadSuggestionNotices(
+						db,
+						{ organizationId: output.organizationId, userId: person },
+						output.id,
+					)
+				: [],
 		]);
 		let rows = listed;
 		// Cells are told apart by comparing the sheet with the one before, so
@@ -215,6 +229,7 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			threads: [...threads.values()],
 			canComment,
 			...(you ? { you } : {}),
+			...(suggestionNotices.length ? { suggestionNotices } : {}),
 		};
 	},
 );

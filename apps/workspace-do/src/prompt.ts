@@ -493,7 +493,7 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 	const staged = (input.pendingApprovals ?? []).filter((item) => item.staged);
 	if (staged.length > 0)
 		parts.push(
-			`<staged_changes note="Changes you staged earlier in this conversation. Your reads here show them, nobody else sees them, and none is applied until the person accepts it on the review card. Never say they are done or saved.">\n${staged
+			`<staged_changes note="Changes you staged earlier in this conversation. Your reads here show them, nobody else sees them unless they stand in a document as suggestions, and none is applied until the person accepts it on the review card. Never say they are done or saved.">\n${staged
 				.slice(0, PENDING_APPROVALS_LISTED)
 				.map((item) => `- ${item.action.replace(/[<>\n]/g, " ")}`)
 				.join("\n")}\n</staged_changes>`,

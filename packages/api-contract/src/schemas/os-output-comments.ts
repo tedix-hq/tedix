@@ -112,6 +112,8 @@ export const ListOsOutputCommentsResultSchema = z.object({
 	canComment: z.boolean(),
 	/** Who the caller is on a change they suggest, when they may suggest one. */
 	you: z.object({ by: z.string(), name: z.string() }).optional(),
+	/** The caller's unread notices that someone suggested changes in this file. */
+	suggestionNotices: z.array(z.string()).optional(),
 });
 export type OsOutputCommentList = z.infer<
 	typeof ListOsOutputCommentsResultSchema

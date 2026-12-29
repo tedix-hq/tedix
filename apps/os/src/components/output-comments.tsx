@@ -179,10 +179,10 @@ export function useOutputComments({
 	}, [seen, markRead]);
 
 	// A notice of suggested changes names no comment; the file itself shows them.
-	const suggested =
-		linkedCommentId && list.data && !linked ? linkedCommentId : undefined;
+	const suggested = list.data?.suggestionNotices?.join(" ");
 	useEffect(() => {
-		if (suggested) markRead({ commentId: suggested });
+		for (const commentId of suggested?.split(" ") ?? [])
+			markRead({ commentId });
 	}, [suggested, markRead]);
 
 	const message = useMemo<EditorCommentsState | undefined>(

@@ -29,6 +29,8 @@ export interface WorkspaceChatStagedCard {
 	};
 	/** A new sheet's first rows, in place of `diff`. */
 	table?: { columns: string[]; rows: string[][]; moreRows?: number };
+	/** It stands in the document itself, as suggestions people can decide there. */
+	suggested?: true;
 	/** The staged change this one builds on. */
 	dependsOn?: string;
 }

@@ -30,7 +30,12 @@ function contentLines(content: OsOutputContent | null | undefined) {
 		else if (value && typeof value === "object")
 			for (const [inner, item] of Object.entries(value))
 				// A document's rich text repeats its blocks.
-				if (inner !== "richText" && inner !== "attrs" && inner !== "marks")
+				if (
+					inner !== "richText" &&
+					inner !== "suggested" &&
+					inner !== "attrs" &&
+					inner !== "marks"
+				)
 					visit(item, inner);
 	};
 	visit(content);

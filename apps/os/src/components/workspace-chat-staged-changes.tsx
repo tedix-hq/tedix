@@ -12,6 +12,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { OpenChangedFile } from "@/components/workspace-chat-step-detail";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 
@@ -27,8 +28,16 @@ export function stagedStatus(approval: ChatApproval): {
 		return {
 			label: "Expired",
 			variant: "secondary",
-			note: "Nobody decided it in time. Nothing was applied.",
+			note: approval.staged?.suggested
+				? "Nobody decided it here in time. The suggestions are still in the document."
+				: "Nobody decided it in time. Nothing was applied.",
 		};
+	if (
+		approval.execution?.status === "applied" &&
+		approval.staged?.suggested &&
+		approval.execution.error
+	)
+		return { label: "Decided in the document", variant: "secondary" };
 	if (approval.execution?.status === "applied")
 		return approval.execution.error
 			? {
@@ -225,6 +234,12 @@ export function StagedChangesCard({
 									{baseOpen ? "; accept that one first." : "."}
 								</Text>
 							) : null}
+							{waiting && approval.staged?.suggested ? (
+								<Text role="caption" tone="secondary">
+									Shown in the document as suggestions. You can also accept or
+									refuse them there, one by one.
+								</Text>
+							) : null}
 							{waiting ? <StagedDetail approval={approval} /> : null}
 							{status.note ? (
 								<Text role="caption" tone="secondary">
@@ -233,9 +248,14 @@ export function StagedChangesCard({
 							) : null}
 							{waiting ? (
 								<div className="flex gap-2">
-									{approval.staged?.kind === "output" &&
-									approval.requester?.id === viewerId &&
-									onPreview ? (
+									{approval.staged?.suggested && approval.target ? (
+										<OpenChangedFile
+											outputId={approval.target.id}
+											title={approval.target.title}
+										/>
+									) : approval.staged?.kind === "output" &&
+									  approval.requester?.id === viewerId &&
+									  onPreview ? (
 										<Button
 											size="sm"
 											variant="outline"

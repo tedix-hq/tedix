@@ -20,6 +20,7 @@ import {
 } from "@tedix/agent-governance/types";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { suggestedBy, withOwnSuggestions } from "./document-suggestions";
 import type {
 	OutputDetail,
 	OutputSummary,
@@ -43,6 +44,10 @@ import type {
 export const STAGED_NOTE =
 	"Staged, not applied: the person accepts or rejects this on the review card in this chat. Only this conversation sees it; never say it is done or saved.";
 
+/** The same for a change that stands in the document as suggestions. */
+export const SUGGESTED_NOTE =
+	"Suggested, not applied: the document shows this as suggestions, and its text changes only when the person accepts them, on the review card in this chat or in the document. Your reads in this chat show the text with them. Never say it is done or saved.";
+
 /** A write outside staging to something with a staged change in this chat. */
 const STAGED_CONFLICT =
 	"This has a staged change in this chat that the person has not accepted or rejected yet. Nothing was changed; the change waits until the staged one is accepted or discarded on the review card.";
@@ -54,6 +59,8 @@ type StagedWrite =
 			outputId: string;
 			/** The real revision the first staged edit read. */
 			baseRevision: number;
+			/** The revision this edit read. */
+			readRevision: number;
 			output: OutputDetail;
 	  }
 	| { op: "create"; outputId: string; output: OutputDetail };
@@ -108,6 +115,17 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 	const getOutput = async (outputId: string): Promise<OutputDetail | null> => {
 		const id = realId(outputId);
 		const row = pendingOutput(id);
+		const by = suggestedBy(row);
+		if (by) {
+			const output = await port.getOutput(id);
+			return (
+				output &&
+				({
+					...(await withOwnSuggestions(output, by)),
+					staged: SUGGESTED_NOTE,
+				} as OutputDetail)
+			);
+		}
 		if (row)
 			return { ...stagedOutput(row), staged: STAGED_NOTE } as OutputDetail;
 		if (id.startsWith(STAGED_OUTPUT_PREFIX)) return null;
@@ -133,6 +151,8 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 			};
 			const listed = real.map((item) => {
 				const row = byId.get(item.id);
+				if (suggestedBy(row))
+					return { ...item, staged: SUGGESTED_NOTE } as OutputSummary;
 				return row ? summary(stagedOutput(row)) : item;
 			});
 			const created = rows
@@ -178,6 +198,7 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 							op: "revise",
 							outputId: id,
 							baseRevision: row?.base_revision ?? current.revision,
+							readRevision: current.revision,
 							output,
 						},
 			);

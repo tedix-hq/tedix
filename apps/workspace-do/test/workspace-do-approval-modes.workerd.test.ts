@@ -280,17 +280,78 @@ describe("approval modes and computer access", () => {
 		},
 	);
 
+	test("an edit to a document stands in it as suggestions that one decision settles", async () => {
+		const { own, ws } = await setup("private");
+		await seedOutputs(ws, own);
+		const edit = (text: string) =>
+			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return (await env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:${JSON.stringify(text)}}}]})).revision; }`;
+		const send = (code: string, conversationId?: string) =>
+			runCode(ws, own, "Edit the doc", code, {
+				...(conversationId ? { conversationId } : {}),
+			});
+		/** What a chat with nothing staged reads: the saved file. */
+		const saved = async () => {
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			const { conversationId } = await send(
+				`export default async env => { const { content } = await env.documents.read({outputId:"out-doc"}); return "text:" + JSON.stringify(content.blocks) + " suggested:" + JSON.stringify(content.suggested ?? null) + " end"; }`,
+			);
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+			const shown = await toolResults(ws, own, conversationId);
+			const [, text, suggested] =
+				/text:(.*) suggested:(.*) end/s.exec(shown) ?? [];
+			return { text: text!, suggested: suggested! };
+		};
+		const cardOf = async (conversationId: string) => {
+			const cards = ofType(
+				await conversationEvents(ws, own, conversationId),
+				"approval.requested",
+			);
+			expect(cards).toHaveLength(1);
+			return cards[0]!;
+		};
+
+		const { conversationId } = await send(edit("First line"));
+		await send(edit("Second line"), conversationId);
+		const card = await cardOf(conversationId);
+		expect(card.staged).toMatchObject({ kind: "output", suggested: true });
+		const waiting = await saved();
+		expect(waiting.text).not.toMatch(/First line|Second line/);
+		expect(waiting.suggested).toMatch(/Second line.*First line/s);
+
+		// The document goes on meanwhile; the suggestions go with it.
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		await send(edit("Someone else's line"));
+		await ws.scriptModel(own, [{ text: "Understood." }]);
+		expect(await decideAsSender(ws, own, card.approvalId)).toMatchObject({
+			applied: true,
+		});
+		const accepted = await saved();
+		expect(accepted.text).toMatch(/Second line.*First line/s);
+		expect(accepted.text).toContain("Someone else's line");
+		expect(accepted.suggested).toBe("null");
+
+		const refused = await send(edit("Third line"));
+		expect((await saved()).suggested).toContain("Third line");
+		await decideAsSender(
+			ws,
+			own,
+			(await cardOf(refused.conversationId)).approvalId,
+			"deny",
+		);
+		expect(await saved()).toEqual(accepted);
+	}, 60_000);
+
 	test("a staged edit is not force-applied once its file moved, and a later Auto write cannot overwrite it", async () => {
 		const { own, ws } = await setup("private");
 		await seedOutputs(ws, own);
 		const revision = async () =>
-			(await readOutput(ws, own, "out-doc"))?.currentRevisionId;
+			(await readOutput(ws, own, "out-sheet"))?.currentRevisionId;
 		const before = await revision();
 		const edit = (text: string) =>
-			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:${JSON.stringify(text)}}}]}).catch(e => e.message); }`;
+			`export default async env => { const sheet = await env.sheets.read({outputId:"out-sheet"}); return env.sheets.edit({outputId:sheet.id,expectedRevision:sheet.revision,startRow:0,startColumn:0,cells:[[${JSON.stringify(text)}]]}).catch(e => e.message); }`;
 		const send = async (code: string, conversationId?: string) => {
 			const options = conversationId ? { conversationId } : {};
-			const sent = await runCode(ws, own, "Edit the doc", code, options);
+			const sent = await runCode(ws, own, "Edit the sheet", code, options);
 			return {
 				...sent,
 				results: await toolResults(ws, own, sent.conversationId),
@@ -299,7 +360,7 @@ describe("approval modes and computer access", () => {
 		// Staging checks the revision too: a stale edit fails inside the turn,
 		// the model is told and nothing is left waiting.
 		const stale = await send(
-			`export default async (env) => env.outputs.revise({ outputId: "out-doc", expectedRevision: 0, content: { kind: "document", blocks: [] } })`,
+			`export default async (env) => env.outputs.revise({ outputId: "out-sheet", expectedRevision: 0, content: { kind: "sheet", columns: ["A"], rows: [] } })`,
 		);
 		expect(stale.results).toContain("revision_conflict");
 		const staleEvents = await conversationEvents(ws, own, stale.conversationId);

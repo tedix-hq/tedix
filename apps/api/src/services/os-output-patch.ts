@@ -90,7 +90,7 @@ export interface OsOutputPatchSave {
 	/** Refuses, by throwing, a change this caller may not make. */
 	check?: (before: OsOutputContent, after: OsOutputContent) => Promise<void>;
 	/** Told what the file held before and after it was saved. */
-	saved?: (before: OsOutputContent, after: OsOutputContent) => void;
+	saved?: (before: OsOutputContent, after: OsOutputContent) => Promise<void>;
 }
 
 export async function saveOsOutputPatch(
@@ -203,7 +203,7 @@ export async function saveOsOutputPatch(
 			const stored = OsOutputContentSchema.parse(
 				JSON.parse(result.revision.content),
 			);
-			input.saved?.(theirs, stored);
+			await input.saved?.(theirs, stored);
 			return {
 				output: mapOsOutputRow(advanced ?? output),
 				revision: {

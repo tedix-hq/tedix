@@ -7,11 +7,8 @@ import {
 } from "../lib/landed-changes";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, landedRanges, showLanded } from "./doc-engine";
-import {
-	savedText,
-	type createDocSessionContent,
-	type DocNode,
-} from "./doc-session-content";
+import { savedText } from "@tedix/document-model/saved";
+import type { createDocSessionContent, DocNode } from "./doc-session-content";
 import type { DocSessionState } from "./doc-session";
 
 type Action = [label: string, run: () => void];
