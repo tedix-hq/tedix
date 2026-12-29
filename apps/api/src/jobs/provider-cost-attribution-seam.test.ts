@@ -5,12 +5,16 @@ import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-ex
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import { kernelWorkersAiClient } from "../rpc/routers/kernel/workers-ai-client";
+import { kernelGatewayFetch } from "../rpc/routers/kernel/llm-azure";
 import { matchesGatewayExecution } from "./gateway-execution-match";
 import { mapRowToCallCost } from "./gateway-provider-call-cost";
 import { settleUnbilledGatewayCosts } from "./gateway-cost-settlement";
 
 const mocks = vi.hoisted(() => ({
 	authorize: vi.fn(),
+	executions: vi.fn(),
+	price: vi.fn(),
+	wallet: vi.fn(),
 	pending: vi.fn(),
 	units: vi.fn(),
 	settle: vi.fn(),
@@ -18,6 +22,15 @@ const mocks = vi.hoisted(() => ({
 	providerUsage: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
+vi.mock("@tedix/db/queries/provider-executions", () => ({
+	getProviderExecutionsByIds: mocks.executions,
+}));
+vi.mock("../services/provider-model-pricing", () => ({
+	priceProviderUsage: mocks.price,
+}));
+vi.mock("../lib/wallet-rpc", () => ({
+	walletRpc: () => ({ wallet: mocks.wallet }),
+}));
 vi.mock("../services/runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: mocks.authorize,
 }));
@@ -55,11 +68,9 @@ beforeEach(() => {
 	mocks.quarantine.mockResolvedValue(1);
 });
 
-/** Real transport/encoder/mapper/settlement orchestration; provider and D1 boundaries are scripted. */
-async function observe(cost: number | undefined) {
+function mockAdmission() {
 	const mode = "managed";
 	let receipt!: ProviderExecutionAttemptRow;
-	let captured!: Record<string, string>;
 	mocks.authorize.mockImplementation(async ({ request }) => {
 		const now = new Date().toISOString();
 		receipt = {
@@ -78,6 +89,9 @@ async function observe(cost: number | undefined) {
 			sendBefore: new Date(Date.now() + 600000).toISOString(),
 			deploymentScope: providerDeploymentScope(request.execution),
 		};
+		mocks.executions.mockResolvedValue([receipt]);
+		mocks.price.mockResolvedValue({ costUsd: 0.0002 });
+		mocks.wallet.mockResolvedValue({ reported: true });
 		return {
 			allowed: true,
 			settlementMode: mode,
@@ -89,13 +103,22 @@ async function observe(cost: number | undefined) {
 			estimatedCredits: 1,
 		};
 	});
+	return () => receipt;
+}
+
+async function observe(cost: number | undefined) {
+	const readAdmission = mockAdmission();
+	let captured!: Record<string, string>;
 	const run = vi.fn(async (_model, _body, options) => {
 		captured = options.gateway.metadata;
-		return { response: "offline response" };
+		return {
+			response: "offline response",
+			usage: { prompt_tokens: 10, completion_tokens: 2 },
+		};
 	});
 	const env = {
 		DB: {} as D1Database,
-		TEDIX_BILLING_SETTLEMENT_MODE: mode,
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 		AI_GATEWAY_ACCOUNT_ID: "account",
 		AI_GATEWAY_LLM_ID: "test-llm-gateway",
 		AI: { run } as unknown as Ai,
@@ -112,6 +135,7 @@ async function observe(cost: number | undefined) {
 		{ messages: [{ role: "user", content: "offline fixture" }] },
 	);
 	expect(run).toHaveBeenCalledOnce();
+	const receipt = readAdmission();
 	expect(receipt.transportKind).toBe("workers-ai-binding");
 	const log = {
 		id: crypto.randomUUID(),
@@ -139,6 +163,42 @@ async function settleMapped(mapped: ReturnType<typeof mapRowToCallCost>) {
 	});
 }
 
+it("passes Azure replies through and only reduces the hold with both token counts", async () => {
+	mockAdmission();
+	const env = {
+		AI_GATEWAY_ACCOUNT_ID: "account",
+		AI_GATEWAY_LLM_ID: "test-llm-gateway",
+		CF_AI_GATEWAY_TOKEN: "test-token",
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+	};
+	const send = kernelGatewayFetch(env, {
+		organizationId: "org",
+		source: "decision_card_copy",
+	})!;
+	using provider = vi.spyOn(globalThis, "fetch");
+	for (const usage of [
+		{ input_tokens: 10 },
+		{ input_tokens: 10, output_tokens: 2 },
+	]) {
+		provider.mockResolvedValueOnce(Response.json({ usage }));
+		const response = await send(
+			"https://resource.openai.azure.com/openai/v1/responses",
+			{
+				method: "POST",
+				body: JSON.stringify({ model: "gpt-6-luna", input: "hi" }),
+			},
+		);
+		expect(await response.json()).toEqual({ usage });
+		if (!usage.output_tokens) expect(mocks.executions).not.toHaveBeenCalled();
+	}
+	await vi.waitFor(() =>
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith("org", "report-hold", {
+			holdId: "issued-reservation",
+			providerCostMicros: 200,
+		}),
+	);
+});
+
 describe("issued attribution from forced binding to settlement", () => {
 	it.each([
 		[0, 0],
@@ -147,6 +207,23 @@ describe("issued attribution from forced binding to settlement", () => {
 		"preserves issued identity and provider amount %s",
 		async (cost, providerCostMicros) => {
 			const { receipt, log } = await observe(cost);
+			expect(mocks.executions).toHaveBeenCalledWith(expect.anything(), [
+				receipt.id,
+			]);
+			expect(mocks.price).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ modelId: "@cf/test" }),
+				expect.objectContaining({ inputTokens: 10, outputTokens: 2 }),
+			);
+			expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+				"org",
+				"report-hold",
+				{
+					holdId: "issued-reservation",
+					providerCostMicros: 200,
+				},
+			);
+			expect(mocks.settle).not.toHaveBeenCalled();
 			expect(
 				matchesGatewayExecution(log, "test-llm-gateway", "account", receipt),
 			).toBe(true);
@@ -168,7 +245,7 @@ describe("issued attribution from forced binding to settlement", () => {
 				settled: 1,
 				quarantined: 0,
 			});
-			expect(mocks.settle).toHaveBeenCalledWith(
+			expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(
 				expect.anything(),
 				expect.objectContaining({
 					organizationId: "org",

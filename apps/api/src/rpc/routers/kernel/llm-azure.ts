@@ -18,6 +18,7 @@ import {
 	kernelRegionalExecution,
 } from "./billing-execution";
 import { reserveKernelBilling } from "./billing-reservation";
+import { observeApiResponse } from "../../../services/ended-call-report";
 import {
 	kernelGatewayMetadata,
 	type KernelGatewayContext,
@@ -192,7 +193,7 @@ export function kernelGatewayFetch(
 				message: `Azure OpenAI redirect rejected (HTTP ${response.status})`,
 			});
 		}
-		return response;
+		return observeApiResponse(env, reservedContext, response);
 	};
 }
 

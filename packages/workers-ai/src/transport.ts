@@ -173,6 +173,7 @@ export async function callWorkersAi(
 						: (JSON.parse(sent) as typeof body),
 					dispatch.beforeDispatch,
 				);
+	if (!ownKey) await authorization.reportEndedCall?.(result.usage);
 	if (ownKey && client.recordOwnKeyUsage)
 		await client
 			.recordOwnKeyUsage({

@@ -42,6 +42,9 @@ export interface WorkersAiAuthorization {
 	beforeDispatch?: ProviderBeforeDispatch;
 	signal?: AbortSignal;
 	ownKey?: WorkersAiOwnKey;
+	/** Bound to this admission so concurrent calls report against their own holds. */
+	reportEndedCall?: (usage: WorkersAiTransportResult["usage"]) => Promise<void>;
+	observeRouterResponse?: (response: Response) => Response;
 	/** The credits held pay for no more output than this; lower the limit to it. */
 	maxOutputTokens?: number;
 }

@@ -32,6 +32,10 @@ import {
 } from "./billing-execution";
 import { reserveKernelBilling } from "./billing-reservation";
 import { recordProviderKeyUsage } from "../../../services/provider-key-usage";
+import {
+	observeApiResponse,
+	reportApiCall,
+} from "../../../services/ended-call-report";
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	type KernelGatewayContext,
@@ -95,6 +99,14 @@ export function kernelWorkersAiClient(
 			const own = kernelRegionalExecution(reserved);
 			return {
 				attribution: kernelGatewayMetadata(reserved),
+				observeRouterResponse: (response) =>
+					observeApiResponse(env, reserved, response),
+				reportEndedCall: (usage) =>
+					reportApiCall(env, reserved, {
+						inputTokens: usage.promptTokens,
+						outputTokens: usage.completionTokens,
+						cachedInputTokens: usage.cachedInputTokens,
+					}),
 				...(own?.provider === "workers-ai" &&
 				own.transportKind === "direct-https" &&
 				reserved.executionId &&

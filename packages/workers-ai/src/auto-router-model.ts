@@ -153,7 +153,7 @@ export function cloudflareAutoRouterModel(
 			requestSignal,
 		);
 		dispatch.signal?.throwIfAborted();
-		return openCloudflareAutoRouterResponse(
+		const response = await openCloudflareAutoRouterResponse(
 			client.env,
 			options.gatewayId,
 			{
@@ -170,6 +170,7 @@ export function cloudflareAutoRouterModel(
 			},
 			dispatch.beforeDispatch,
 		);
+		return authorization.observeRouterResponse?.(response) ?? response;
 	};
 	const generate = async (call: CallOptions) => {
 		const response = await dispatch(call);

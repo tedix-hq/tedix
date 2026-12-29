@@ -19,6 +19,7 @@ import {
 	kernelRegionalExecution,
 } from "../rpc/routers/kernel/billing-execution";
 import { reserveKernelBilling } from "../rpc/routers/kernel/billing-reservation";
+import { observeApiResponse } from "./ended-call-report";
 import { kernelGatewayMetadata } from "../rpc/routers/kernel/gateway-attribution";
 
 export type LedgerGatewayEnv = AiGatewayTransportEnv &
@@ -129,5 +130,5 @@ export async function fetchLedgerGatewayCompletion(
 		await response.body?.cancel();
 		throw new Error(`Azure OpenAI redirect rejected (HTTP ${response.status})`);
 	}
-	return response;
+	return observeApiResponse(env, admitted, response);
 }

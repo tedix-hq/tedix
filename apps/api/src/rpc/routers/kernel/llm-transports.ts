@@ -28,6 +28,7 @@ import { usingWorkersAiGateway } from "@tedix/workers-ai/workers-ai-gateway";
 import { vendorKeyModel, vendorKeyRoute } from "@tedix/workers-ai/vendor-key";
 import type { LanguageModel } from "ai";
 import { recordGatewayUsage } from "../../../services/gateway-usage";
+import { reportApiCall } from "../../../services/ended-call-report";
 import {
 	applyKernelGatewayCredential,
 	applyKernelProviderCredential,
@@ -310,6 +311,16 @@ export function kernelBedrockModel(
 			record:
 				executionId && organizationId
 					? async (usage, success, startedAt) => {
+							if (route.transport) {
+								if (success && usage)
+									await reportApiCall(env, admitted, {
+										inputTokens: usage.inputTokens,
+										outputTokens: usage.outputTokens,
+										cachedInputTokens: usage.cacheReadTokens ?? 0,
+										cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+									});
+								return;
+							}
 							const write = recordGatewayUsage(env, {
 								organizationId,
 								executionId,

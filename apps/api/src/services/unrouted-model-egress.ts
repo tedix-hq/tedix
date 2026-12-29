@@ -234,19 +234,32 @@ export function organizationModelEnv<
 						const currentLogId = (target as { aiGatewayLogId?: unknown })
 							.aiGatewayLogId;
 						const gatewayId = request?.gateway?.id?.trim();
-						const usage =
-							gatewayId &&
-							typeof currentLogId === "string" &&
-							currentLogId.trim().length > 0 &&
-							currentLogId !== priorLogId
-								? extractAiBindingTokenUsage(outcome)
-								: null;
+						const usage = extractAiBindingTokenUsage(outcome);
+						if (usage && admittedExecutionId && admittedReservationId) {
+							const { reportApiCall } = await import("./ended-call-report");
+							await reportApiCall(
+								env,
+								{
+									organizationId,
+									executionId: admittedExecutionId,
+									billingReservationId: admittedReservationId,
+								},
+								usage,
+							);
+						}
 						const hasInsertClient =
 							db &&
 							typeof db === "object" &&
 							("prepare" in db ||
 								typeof (db as { insert?: unknown }).insert === "function");
-						if (gatewayId && usage && hasInsertClient) {
+						if (
+							gatewayId &&
+							usage &&
+							hasInsertClient &&
+							typeof currentLogId === "string" &&
+							currentLogId.trim().length > 0 &&
+							currentLogId !== priorLogId
+						) {
 							const surfaceLabel =
 								typeof requested === "string" && requested.trim().length > 0
 									? requested.trim().slice(0, 120)

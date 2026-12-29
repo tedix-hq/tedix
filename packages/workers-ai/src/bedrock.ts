@@ -280,8 +280,7 @@ export function bedrockGatewayModel(
 		assertProviderDispatchReady(admitted.beforeDispatch);
 		const signal = admitted.signal ?? init.signal;
 		signal?.throwIfAborted();
-		if (!transport && admitted.record)
-			onDispatch?.(admitted.record, Date.now());
+		if (admitted.record) onDispatch?.(admitted.record, Date.now());
 		return (transport?.fetch ?? fetch)(target, {
 			...init,
 			body: sent,
@@ -375,6 +374,6 @@ export function bedrockGatewayModel(
 	});
 	return wrapLanguageModel({
 		model: sdkModel(),
-		middleware: transport ? defaults : [defaults, usageMiddleware],
+		middleware: [defaults, usageMiddleware],
 	});
 }

@@ -1,10 +1,88 @@
 import type { WalletReportHoldResult } from "@tedix/api-contract/schemas/billing-wallet";
+import {
+	autoRoutedPricingIdentity,
+	readProviderExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import type { ReportEndedCallInput } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { coreDb, trackCoreStoreWork } from "@tedix/db/core-store/scope";
+import { reportEndedCallUsage } from "@tedix/workers-ai/ended-call-usage";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { walletRpc } from "../lib/wallet-rpc";
 import { priceProviderUsage } from "./provider-model-pricing";
+
+type ReportEnv = FleetAuthorityEnv & Parameters<typeof walletRpc>[0];
+type AdmittedCall = {
+	organizationId?: string;
+	executionId?: string;
+	billingReservationId?: string;
+};
+
+/** Keep the store open through the report, even if the API returns first. */
+export async function reportApiCall(
+	env: ReportEnv,
+	call: AdmittedCall,
+	usage: {
+		inputTokens: number | null;
+		outputTokens: number | null;
+		cachedInputTokens?: number;
+		cacheWriteTokens?: number;
+	},
+	routedModel?: string,
+) {
+	const { organizationId, executionId, billingReservationId } = call;
+	const { inputTokens, outputTokens, cachedInputTokens } = usage;
+	if (
+		!billingReservationId ||
+		!organizationId ||
+		!executionId ||
+		inputTokens == null ||
+		outputTokens == null
+	)
+		return;
+	try {
+		const report = reportEndedCall({
+			db: coreDb(env),
+			env,
+			request: {
+				organizationId,
+				executionId,
+				inputTokens,
+				outputTokens,
+				cachedInputTokens,
+			},
+			routedModel,
+			cacheWriteTokens: usage.cacheWriteTokens,
+		});
+		trackCoreStoreWork(report);
+		await report;
+	} catch (error) {
+		console.warn("Ended API call usage not reported", {
+			executionId,
+			error: error instanceof Error ? error.name : "unknown",
+		});
+	}
+}
+
+export function observeApiResponse(
+	env: ReportEnv,
+	call: AdmittedCall,
+	response: Response,
+) {
+	const { organizationId, executionId } = call;
+	if (!call.billingReservationId || !organizationId || !executionId)
+		return response;
+	const routedModel = response.headers
+		.get("cf-aig-routed-model")
+		?.trim()
+		.replace(/^workers-ai\//, "");
+	return reportEndedCallUsage(
+		response,
+		{ organizationId, executionId },
+		(usage) => reportApiCall(env, call, usage, routedModel),
+	);
+}
 
 /**
  * Shrink an ended call's credit hold to what the call used, so the rest is
@@ -14,8 +92,10 @@ import { priceProviderUsage } from "./provider-model-pricing";
  */
 export async function reportEndedCall(input: {
 	db: DbQueryClient;
-	env: FleetAuthorityEnv & Parameters<typeof walletRpc>[0];
+	env: ReportEnv;
 	request: ReportEndedCallInput;
+	routedModel?: string;
+	cacheWriteTokens?: number;
 }): Promise<{ reported: boolean }> {
 	const { request } = input;
 	const [execution] = await getProviderExecutionsByIds(input.db, [
@@ -27,12 +107,19 @@ export async function reportEndedCall(input: {
 		execution.settlementMode !== "managed"
 	)
 		return { reported: false };
+	const routed =
+		input.routedModel && execution.requestModel === "cloudflare/auto"
+			? autoRoutedPricingIdentity(
+					readProviderExecutionIdentity(execution),
+					input.routedModel,
+				)
+			: null;
 	const price = await priceProviderUsage(
 		input.env,
 		{
 			provider: execution.provider,
-			modelId: execution.requestModel,
-			deploymentScope: execution.deploymentScope,
+			modelId: routed?.modelId ?? execution.requestModel,
+			deploymentScope: routed?.deploymentScope ?? execution.deploymentScope,
 			occurredAt: new Date().toISOString(),
 		},
 		{
@@ -42,7 +129,7 @@ export async function reportEndedCall(input: {
 				request.cachedInputTokens ?? 0,
 				request.inputTokens,
 			),
-			cacheWriteTokens: 0,
+			cacheWriteTokens: input.cacheWriteTokens ?? 0,
 		},
 	);
 	if (price.costUsd === null) return { reported: false };
