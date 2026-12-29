@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { DateOnlyPicker } from "@/components/kumo/date-picker";
@@ -158,7 +157,6 @@ export function NewTaskDialog({
 							accepts it.
 						</DialogDescription>
 					</DialogHeader>
-					<CreditsLowNotice />
 					<Input
 						autoFocus
 						label="What needs doing?"

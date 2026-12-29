@@ -78,6 +78,7 @@ const { OfficeActivityTimeline } = await import("./office-activity-timeline");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
+const { NewTaskDialog } = await import("./new-task-dialog");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -447,6 +448,36 @@ it("saves the selected namesake as owner using their membership user ID", async 
 		await refreshed.unmount();
 	}
 });
+
+it.each(["owner", "member"])(
+	"opens the workspace task form without a chat credit warning for a %s",
+	async (role) => {
+		api.reads["userSettings.getContext"] = {
+			authority: {
+				role,
+				permissions: role === "owner" ? ["billing:manage"] : [],
+			},
+			panelAccess: { myCredits: true },
+		};
+		api.reads["billing.getMyCredits"] = { organizationTooLow: true };
+		const view = await mount(
+			<NewTaskDialog
+				workspace={{
+					id: "workspace",
+					projects: [{ id: "project", name: "Project" }],
+				}}
+				onClose={() => {}}
+			/>,
+		);
+		try {
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog?.textContent).toContain("What needs doing?");
+			expect(dialog?.textContent).not.toContain("A reply may not start.");
+		} finally {
+			await view.unmount();
+		}
+	},
+);
 
 it.each(["member", "admin"])(
 	"shows a legacy credit stop on Overview for a trial %s",
