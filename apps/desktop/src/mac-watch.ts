@@ -159,6 +159,9 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 	});
 	const minutes = Math.min(input.minutes ?? LONGEST_MINUTES, LONGEST_MINUTES);
 
+	let begin: (watching: boolean) => void = () => {};
+	const begun = new Promise<boolean>((resolve) => (begin = resolve));
+
 	async function run(): Promise<WatchEnd> {
 		const started = now();
 		const deadline = started + minutes * 60_000;
@@ -226,6 +229,7 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 					// Later pictures can be unclear without ending the wait.
 					if (answer === "blocked" && !answered.length)
 						return { type: "cannot", text };
+					begin(true);
 					answered.push(seen);
 					if (answered.length > REMEMBERED) answered.shift();
 					changedAt = undefined;
@@ -238,8 +242,12 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 	}
 
 	return {
+		/** True after the first look, if there is something to wait for. */
+		begun,
 		/** Settles once, whatever ended it. */
-		ended: run(),
+		ended: Promise.resolve()
+			.then(run)
+			.finally(() => begin(false)),
 		stop: () => controller.abort(),
 	};
 }

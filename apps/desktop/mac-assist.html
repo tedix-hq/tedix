@@ -306,8 +306,24 @@
 				}
 			}
 			/* Keep review actions reachable in the fixed-height approval window. */
-			body:has(section:not([hidden])) #caption {
+			body:has(section:not([hidden])) :is(#caption, #watch) {
 				display: none;
+			}
+			#watch {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				margin: 8px auto 0;
+				padding: 6px 6px 6px 15px;
+				font-size: 13px;
+				background: var(--surface);
+				border: 1px solid var(--line);
+				border-radius: 16px;
+				box-shadow: 0 3px 8px #0002;
+			}
+			#watch span {
+				flex: 1;
+				overflow-wrap: anywhere;
 			}
 			#caption:not(:empty) {
 				margin: 8px auto 0;
@@ -389,6 +405,10 @@
 				aria-label="Stop sharing"
 			></button>
 		</header>
+		<div id="watch" hidden>
+			<span role="status" dir="auto"></span>
+			<button>Stop watching</button>
+		</div>
 		<div id="caption" role="status" dir="auto"></div>
 		<section id="setup">
 			<div id="home">

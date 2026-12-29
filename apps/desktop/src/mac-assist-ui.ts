@@ -2,7 +2,13 @@ import type { SpeechEvent } from "./mac-listener";
 import { macTurn } from "./mac-turns";
 import { macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
-import { macGuard, type Place } from "./mac-picture";
+import { glance, macGuard, type Place } from "./mac-picture";
+import {
+	macWatch,
+	type WatchRequest,
+	watchRequest,
+	watchResult,
+} from "./mac-watch";
 declare const macVoice: {
 	desktopName: string;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
@@ -38,6 +44,7 @@ declare const macVoice: {
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
 	drop: (ticket: string) => Promise<void>;
+	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		task?: string;
 		cloud: boolean;
@@ -259,6 +266,7 @@ function finish(message?: string) {
 	clearCaption();
 	delete document.body.dataset.state;
 	cleanup?.();
+	watching?.stop();
 	nextStep?.();
 	settings.hidden = home.hidden = true;
 	statusMessage.hidden = false;
@@ -381,7 +389,7 @@ async function receive(event: LiveEvent) {
 			if (item.name === "use_finder") {
 				goal = input.action;
 				answer = result = await macVoice.finder(input.action, task.revision);
-			} else result = await drive(input.task, task.revision);
+			} else result = await drive(input.task, task.revision, true);
 		} catch {
 			result = "Could not perform the Mac action.";
 		}
@@ -410,7 +418,91 @@ const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
 const conversation: string[] = [];
-async function drive(task: string, version: number) {
+const watchLine = document.getElementById("watch")!;
+let watching: { stop: () => void } | undefined;
+watchLine.querySelector("button")!.onclick = () => watching?.stop();
+/**
+ * Waits for something on the shared screen. In a conversation the person can
+ * go on meanwhile, so this returns once it watches and tells the end later.
+ * Nothing when the screen could never show it: then it is a normal task.
+ */
+async function watchFor(
+	{ until, then }: WatchRequest,
+	conversing: boolean,
+): Promise<string | undefined> {
+	watching?.stop();
+	const watch = macWatch({
+		until,
+		// The clock in the menu bar changes without saying anything.
+		glance: () =>
+			stopped || streams[0]?.getVideoTracks()[0]?.muted
+				? undefined
+				: glance(monitor, capture.value ? 0 : 0.035),
+		picture: capturePicture,
+		look: (question, canvas) =>
+			macVoice.look({
+				task: question,
+				history: [],
+				width: canvas.width,
+				height: canvas.height,
+				frame: canvas.toDataURL("image/jpeg", 0.88),
+			}),
+		show: (line) => {
+			if (watching !== watch) return;
+			watchLine.querySelector("span")!.textContent = line;
+			watchLine.hidden = false;
+		},
+	});
+	watching = watch;
+	const ended = watch.ended.then(async (end) => {
+		if (watching === watch) {
+			watching = undefined;
+			watchLine.hidden = true;
+		}
+		const result = watchResult(end, until);
+		if (end.type !== "seen" || stopped) return result;
+		if (then === "stop") {
+			finish(result + " Sharing stopped.");
+			return result;
+		}
+		if (then === "tell" || muted) return result;
+		if (conversing) caption.textContent = result;
+		const version = revision;
+		const outcome = await drive(then.task, version);
+		if (conversing && !stopped && !muted && revision === version) {
+			state("listening");
+			label.textContent = "Listening · Screen shared";
+		}
+		return outcome;
+	});
+	if (!conversing) {
+		label.textContent = "Watching · Screen shared";
+		const end = await watch.ended;
+		return end.type === "cannot" ? undefined : ended;
+	}
+	if (!(await watch.begun)) {
+		const end = await watch.ended;
+		return end.type === "cannot" ? undefined : ended;
+	}
+	void ended.then((result) => {
+		if (stopped) return;
+		conversation.push(
+			JSON.stringify({ watchedFor: until, whatHappened: result }),
+		);
+		if (conversation.length > 4) conversation.shift();
+		// Stays until the next words: the person may be looking elsewhere.
+		delete caption.dataset.finished;
+		caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+	});
+	return "Watching. I'll tell you here.";
+}
+async function drive(task: string, version: number, conversing = false) {
+	const wait = teach.checked ? undefined : watchRequest(task);
+	if (wait) {
+		const answer = await watchFor(wait, conversing);
+		if (answer) return answer;
+		if (version !== revision || stopped || muted) return "Task cancelled.";
+	}
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
@@ -674,6 +766,7 @@ async function share(task?: string) {
 					if (words && macTurn(words) === "stop") {
 						state("listening");
 						label.textContent = "Cancelled · Listening";
+						watching?.stop();
 						return;
 					}
 					if (words && macCommand(words, { apps: [] })?.type === "stop") {
@@ -681,7 +774,7 @@ async function share(task?: string) {
 						return;
 					}
 					if (words) {
-						const response = await drive(words, v);
+						const response = await drive(words, v, true);
 						if (stopped || muted || revision !== v) return;
 						conversation.push(
 							JSON.stringify({ priorQuestion: words, priorAnswer: response }),

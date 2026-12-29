@@ -1,4 +1,5 @@
 import { macSpeechFrames } from "./mac-listener";
+import { watchQuestion, watchRequest } from "./mac-watch";
 import { macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
@@ -542,6 +543,19 @@ export function createMacAssist(
 				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)
 				: undefined,
 		);
+		// Looks for something the person waits for. Its answer is only text.
+		handle("look", async (value) => {
+			const input = value as { task: string };
+			const until = job && watchRequest(job.task)?.until;
+			if (
+				!plan ||
+				!connected ||
+				(job && (!until || input.task !== watchQuestion(until)))
+			)
+				return;
+			const next = await plan(input, controller.signal);
+			return next.action ? "" : next.message;
+		});
 		handle("planStep", async (value) => {
 			const command = value as {
 				input: { taskId: string; task: string };

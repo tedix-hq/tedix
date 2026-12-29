@@ -22,6 +22,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		approve: (ticket: string, allowTask: boolean) =>
 			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask }),
+		look: (input: unknown) => ipcRenderer.invoke("mac-assist:look", input),
 		drop: (ticket: string) => ipcRenderer.invoke("mac-assist:drop", ticket),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
 		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
