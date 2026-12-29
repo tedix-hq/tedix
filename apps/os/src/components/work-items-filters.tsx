@@ -4,7 +4,6 @@ import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { FunnelSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { Link } from "@/components/kumo/link";
 import {
 	Popover,
 	PopoverContent,
@@ -31,38 +30,6 @@ export function readinessSummary(counts: {
 	truncated: boolean;
 }): string {
 	return `${counts.ready} ready to start · ${counts.notReady} cannot start yet${counts.truncated ? " (first 500 checked)" : ""}`;
-}
-
-/** Proposals waiting in triage: in one project's queue, or in every queue. */
-export function triageCount(
-	triage:
-		| { pagination: { total: number }; queues: readonly { count: number }[] }
-		| undefined,
-	project: string | undefined,
-): number {
-	if (!triage) return 0;
-	return project
-		? triage.pagination.total
-		: triage.queues.reduce((sum, queue) => sum + queue.count, 0);
-}
-
-/** How many proposals the default list leaves out, with the way to them. */
-export function TriageLink({
-	count,
-	project,
-}: {
-	count: number;
-	project?: string;
-}) {
-	if (!count) return null;
-	const search = new URLSearchParams({ tab: "needs-you", type: "proposed" });
-	if (project) search.set("project", project);
-	return (
-		<Link href={`/work?${search}`}>
-			{count} proposed {count === 1 ? "task waits" : "tasks wait"} for a
-			decision
-		</Link>
-	);
 }
 
 const KIND_LABELS = Object.fromEntries(
@@ -144,10 +111,17 @@ export function MoreFilters({
 				<FilterSelect
 					showLabel
 					label={OS_COPY.work.status}
+					anyLabel={
+						done
+							? undefined
+							: filters.due
+								? "Any open status"
+								: "Exclude proposed"
+					}
 					value={filters.status}
 					options={
 						{
-							...(done ? {} : { open: "Open" }),
+							...(done ? {} : { open: "Open (includes proposed)" }),
 							...Object.fromEntries(
 								statuses.map((status) => [
 									status,

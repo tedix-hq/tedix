@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium, type Page, type Route } from "playwright";
+import { TEAM_MEMBERS } from "../dev/local-fixtures/apps";
 import { localCases } from "../dev/local-fixtures/policies";
 import { PROJECTS, WORK_ITEMS } from "../dev/local-fixtures/work";
 import { workMapFixture } from "../dev/work-map-fixture";
@@ -37,6 +38,7 @@ const rows = [
 	title: title!,
 	disposition: disposition!,
 	group,
+	dueDate: i === 0 || i === 5 ? "2020-01-01" : null,
 	projectId: PROJECTS[i % 2]!.id,
 	projectName: PROJECTS[i % 2]!.name,
 	private: i === 6 || i === 7,
@@ -59,6 +61,9 @@ type Filters = {
 	titleContains?: string;
 	disposition?: string;
 	excludeDisposition?: string;
+	accountableOwnerId?: string;
+	openOnly?: boolean;
+	overdueBefore?: { day: string };
 	limit?: number;
 	offset?: number;
 };
@@ -70,6 +75,13 @@ function filtered(input: Filters) {
 			(!input.withoutWorkGroup || row.group === null) &&
 			(!input.disposition || row.disposition === input.disposition) &&
 			row.disposition !== input.excludeDisposition &&
+			(!(input.openOnly || input.overdueBefore) ||
+				row.disposition === "proposed" ||
+				row.disposition === "accepted") &&
+			(!input.overdueBefore ||
+				(row.dueDate && row.dueDate < input.overdueBefore.day)) &&
+			(!input.accountableOwnerId ||
+				row.accountableOwnerId === input.accountableOwnerId) &&
 			(!input.titleContains ||
 				row.title.toLowerCase().includes(input.titleContains.toLowerCase())),
 	);
@@ -204,12 +216,12 @@ try {
 		await absent("Private moved work");
 		await absent("Maintenance moved");
 		console.log("Planned group and count verified");
-		await tab(/^In progress 3$/).click();
+		await tab(/^Accepted 3$/).click();
 		await visible("Waiting for inventory access.");
 		await visible("Launch — booking moved");
 		await absent("Launch — checkout moved");
 		await tab(/^Needs you/).click();
-		await visible("Launch — proposed receipt");
+		await rendered("Launch — proposed receipt").first().waitFor();
 		await absent("Maintenance — proposed");
 		console.log("In progress and Needs you verified");
 		await tab(/^Done/).click();
@@ -220,7 +232,7 @@ try {
 		await visible("2 tasks");
 		await absent("Launch — accessibility");
 		await page
-			.getByText(/^Verified /)
+			.getByText(/^Checked /)
 			.filter({ visible: true })
 			.waitFor();
 		const delivered = page
@@ -251,7 +263,7 @@ try {
 		await visible(loadError);
 		assert.ok(await saveView.isDisabled());
 		await page.unroute(readPreferences);
-		await page.getByRole("button", { name: "Retry", exact: true }).click();
+		await page.getByRole("button", { name: "Try again", exact: true }).click();
 		await absent(loadError);
 		assert.ok(await saveView.isEnabled());
 
@@ -280,7 +292,7 @@ try {
 		await page.getByRole("button", { name: "Views", exact: true }).click();
 		await savedView.click();
 		await visible("2 tasks");
-		await tab(/^In progress 1$/).click();
+		await tab(/^Accepted 1$/).click();
 		await visible("Launch — booking moved");
 		await absent("Launch — mobile blocked");
 		await open(sharedUrl);
@@ -298,6 +310,134 @@ try {
 		await savedView.waitFor({ state: "hidden" });
 		console.log(
 			"PASS desktop Chromium: 15 items across two projects, 7 visible grouped items in Planned, 3 in progress, 1 proposal, 3 done reduced to 2 by title, private rows omitted, blocker and evidence shown, saved view restored/removed, copied link reopened",
+		);
+
+		const owner = TEAM_MEMBERS[0]!;
+		const proposalTitle = "Prepare the proposed receipt handover";
+		const titleFilter = "proposed receipt";
+		const proposal = {
+			...rows[5]!,
+			id: id(91),
+			title: proposalTitle,
+			group: null,
+			accountableOwnerType: "user" as const,
+			accountableOwnerId: owner.userId,
+		};
+		await page.route("**/api/rpc/members/listMembers", (route) =>
+			rpc(route, {
+				data: TEAM_MEMBERS,
+				pagination: {
+					total: TEAM_MEMBERS.length,
+					limit: 100,
+					offset: 0,
+					hasMore: false,
+				},
+			}),
+		);
+		await page.route("**/api/rpc/workItems/create", (route) => {
+			assert.equal(route.request().postDataJSON()?.json.title, proposalTitle);
+			rows.push(proposal);
+			return rpc(route, proposal);
+		});
+		await page.route("**/api/rpc/workItems/getById", (route) =>
+			route.request().postDataJSON()?.json.id === proposal.id
+				? rpc(route, {
+						workItem: proposal,
+						project: PROJECTS.find(
+							(project) => project.id === proposal.projectId,
+						),
+						epics: [],
+						comments: [],
+						commentCount: 0,
+						commentsNextCursor: null,
+						evidence: [],
+						evidenceNextCursor: null,
+					})
+				: route.fallback(),
+		);
+		await open(`${server.origin}${startPath}`);
+		await page.getByRole("button", { name: "New task", exact: true }).click();
+		await page.getByLabel("What needs doing?").fill(proposalTitle);
+		await page
+			.getByRole("button", { name: "Create task", exact: true })
+			.click();
+		await page.waitForURL(`**/work/items/${proposal.id}`);
+		await visible(proposalTitle);
+		await open(`${server.origin}${startPath}`);
+		const title = page.getByRole("searchbox", { name: "Title contains" });
+		const setOwner = async () => {
+			await page.getByRole("button", { name: /^Filters/ }).click();
+			await page.getByRole("combobox", { name: "Owner", exact: true }).click();
+			await page
+				.getByRole("option", { name: owner.name!, exact: true })
+				.click();
+			await page.keyboard.press("Escape");
+		};
+		for (const ownerFirst of [false, true]) {
+			if (ownerFirst) await setOwner();
+			await title.fill(titleFilter);
+			await page.waitForURL((url) => url.searchParams.get("q") === titleFilter);
+			await visible("No tasks match");
+			await visible(
+				ownerFirst
+					? "1 matching proposed task is hidden."
+					: "2 matching proposed tasks are hidden.",
+			);
+			await absent(proposalTitle);
+			if (!ownerFirst) await setOwner();
+			await page.getByRole("button", { name: "Show proposed tasks" }).click();
+			await visible(proposalTitle);
+			await absent("Launch — proposed receipt");
+			const filters = new URL(page.url()).searchParams;
+			assert.equal(filters.get("owner"), owner.userId);
+			assert.equal(filters.get("q"), titleFilter);
+			assert.equal(filters.get("status"), "proposed");
+			if (!ownerFirst) await open(`${server.origin}${startPath}`);
+		}
+		const proposalViewName = `Launch proposals ${crypto.randomUUID().slice(-6)}`;
+		const proposalView = page.getByRole("button", {
+			name: proposalViewName,
+			exact: true,
+		});
+		const viewsButton = page.getByRole("button", {
+			name: "Views",
+			exact: true,
+		});
+		await viewsButton.click();
+		await page.getByLabel("View name").fill(proposalViewName);
+		await saveView.click();
+		await proposalView.waitFor();
+		await open(`${server.origin}${startPath}`);
+		await viewsButton.click();
+		await proposalView.click();
+		await visible(proposalTitle);
+		assert.equal(new URL(page.url()).searchParams.get("owner"), owner.userId);
+		assert.equal(await title.inputValue(), titleFilter);
+		await page.getByRole("button", { name: "Hide proposed tasks" }).click();
+		await visible("No tasks match");
+		await absent(proposalTitle);
+		await viewsButton.click();
+		await page
+			.getByRole("button", { name: `Remove saved view ${proposalViewName}` })
+			.click();
+		await proposalView.waitFor({ state: "hidden" });
+		console.log(
+			"PASS desktop Chromium: New task stays separate in Planned, owner and title work in either order, and saved proposal filters restore",
+		);
+
+		const overdue = `${server.origin}${startPath}&due=overdue`;
+		await open(overdue);
+		await visible("Launch — proposed receipt");
+		await visible("Launch — booking moved");
+		await absent("Maintenance — proposed");
+		await open(`${overdue}&status=proposed`);
+		await visible("Launch — proposed receipt");
+		await page.getByRole("button", { name: "Hide proposed tasks" }).click();
+		await visible("Launch — booking moved");
+		await absent("Launch — proposed receipt");
+		assert.equal(new URL(page.url()).searchParams.get("due"), "overdue");
+		console.log(
+			"PASS desktop Chromium: the overdue filter still starts with open tasks and stays active when hiding proposals",
 		);
 
 		const [project, otherProject] = PROJECTS;

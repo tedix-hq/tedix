@@ -13,7 +13,10 @@ vi.mock("@/lib/query-options/work", () => ({
 		initialPageParam: 0,
 		getNextPageParam: (page: { nextPage?: number }) => page.nextPage,
 	}),
-	workTriageQueryOptions: () => ({ queryKey: ["work-triage"] }),
+	workItemListQueryOptions: () => ({
+		queryKey: ["proposed-count"],
+		queryFn: () => ({ pagination: { total: 0 } }),
+	}),
 }));
 vi.mock("./work-items-filters", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./work-items-filters")>()),
@@ -21,8 +24,15 @@ vi.mock("./work-items-filters", async (importOriginal) => ({
 	TitleSearch: () => null,
 	WorkProjectKindFilters: () => null,
 }));
-vi.mock("./work-operations-shared", () => ({
-	useWorkPrincipalNames: () => ({}),
+vi.mock("./work-operations-hooks", () => ({
+	useWorkPrincipalDirectory: () => ({
+		names: new Map(),
+		members: {},
+		tedis: {},
+	}),
+}));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({}),
 }));
 it.each([false, true])(
 	"moves through the list with the keyboard (done: %s), not while typing",

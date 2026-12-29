@@ -12,23 +12,23 @@ import {
 	type WorkItemRow,
 	type WorkItemsFilters,
 } from "@/components/work-items-columns";
+import { activeMemberOptions } from "@/components/work-form-pickers";
 import {
 	MoreFilters,
 	readinessSummary,
-	TriageLink,
-	triageCount,
 	WorkProjectKindFilters,
 } from "@/components/work-items-filters";
 import { TitleSearch } from "@/components/work-item-filter-controls";
 import { WorkTable } from "@/components/work-items-table";
-import { useWorkPrincipalNames } from "@/components/work-operations-shared";
+import { useWorkPrincipalDirectory } from "@/components/work-operations-hooks";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import {
 	workItemPagesQueryOptions,
-	workTriageQueryOptions,
+	workItemListQueryOptions,
 } from "@/lib/query-options/work";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	plannedWorkListInput,
 	workListFilters,
@@ -127,18 +127,30 @@ export function WorkItemsView({
 	const readinessCounts = done
 		? undefined
 		: pages.data?.pages[0]?.readinessCounts;
-	const showTriage =
-		!done &&
-		!filters.due &&
-		!filters.status &&
-		!filters.group &&
-		!filters.goal &&
-		!workTitleFilter(filters.q);
-	const triage = useQuery({
-		...workTriageQueryOptions(filters.project),
-		enabled: showTriage,
+	const status = filters.status ?? (filters.due ? "open" : undefined);
+	const proposalSelection = {
+		status: "proposed" as const,
+		readiness: undefined,
+		waitingFor: undefined,
+	};
+	const showProposalShortcut =
+		!done && status !== "proposed" && status !== "open";
+	const proposals = useQuery({
+		...workItemListQueryOptions({
+			...plannedWorkListInput(
+				{ ...filters, ...proposalSelection },
+				new Date(now),
+			),
+			includeCost: false,
+			includeReadiness: false,
+			includeWaitingFor: false,
+			limit: 1,
+		}),
+		enabled: showProposalShortcut,
 	});
-	const inTriage = showTriage ? triageCount(triage.data, filters.project) : 0;
+	const proposalCount = proposals.isSuccess
+		? proposals.data.pagination.total
+		: 0;
 	const loaded = useMemo(
 		() => (pages.data?.pages ?? []).flatMap((page) => page.data),
 		[pages.data],
@@ -147,7 +159,14 @@ export function WorkItemsView({
 		() => (done ? loaded : sortWorkItems(loaded)),
 		[done, loaded],
 	);
-	const principalNames = useWorkPrincipalNames(loaded[0]?.orgId);
+	const context = useOsOperationalContext();
+	const {
+		names: principalNames,
+		members,
+		tedis,
+	} = useWorkPrincipalDirectory(
+		context.data?.organization.id ?? loaded[0]?.orgId,
+	);
 	const total = pages.data?.pages[0]?.pagination.total ?? 0;
 	const change = (next: Partial<WorkItemsFilters>) =>
 		onFiltersChange({
@@ -166,28 +185,34 @@ export function WorkItemsView({
 			...next,
 		});
 	const owners = useMemo(() => {
-		const ids = new Set(loaded.map((item) => item.accountableOwnerId));
-		if (filters.owner) ids.add(filters.owner);
-		const byId = new Map<string, string>();
-		for (const item of loaded)
-			if (item.accountableOwnerId)
+		const byId = new Map(
+			activeMemberOptions(members.data?.data ?? []).map(({ value, label }) => [
+				value,
+				label,
+			]),
+		);
+		for (const tedi of tedis.data?.data ?? [])
+			byId.set(tedi.id, tedi.displayName || tedi.name);
+		for (const { accountableOwnerId, accountableOwnerType } of loaded) {
+			if (accountableOwnerId && !byId.has(accountableOwnerId))
 				byId.set(
-					item.accountableOwnerId,
+					accountableOwnerId,
 					workOwnerName(
-						item.accountableOwnerType,
-						item.accountableOwnerId,
+						accountableOwnerType,
+						accountableOwnerId,
 						principalNames,
 					),
 				);
+		}
+		if (filters.owner && !byId.has(filters.owner))
+			byId.set(
+				filters.owner,
+				workOwnerName(null, filters.owner, principalNames),
+			);
 		return Object.fromEntries(
-			[...ids]
-				.filter((owner): owner is string => Boolean(owner))
-				.map((owner) => [
-					owner,
-					byId.get(owner) ?? workOwnerName(null, owner, principalNames),
-				]),
+			[...byId].sort((a, b) => a[1].localeCompare(b[1])),
 		);
-	}, [loaded, filters.owner, principalNames]);
+	}, [members.data, tedis.data, loaded, filters.owner, principalNames]);
 	const statuses = done
 		? DONE_STATUSES
 		: filters.due
@@ -245,6 +270,32 @@ export function WorkItemsView({
 				</div>
 			}
 		>
+			{showProposalShortcut || (!done && status === "proposed") ? (
+				<PageToolbar appearance="inline">
+					<Text tone="secondary" aria-live="polite">
+						{status === "proposed"
+							? "Proposed tasks are waiting for acceptance."
+							: proposalCount === 1
+								? "1 matching proposed task is hidden."
+								: proposalCount > 1
+									? `${proposalCount} matching proposed tasks are hidden.`
+									: "This list excludes proposed tasks."}
+					</Text>
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() =>
+							status === "proposed"
+								? change({ status: filters.due ? "accepted" : undefined })
+								: change(proposalSelection)
+						}
+					>
+						{status === "proposed"
+							? "Hide proposed tasks"
+							: "Show proposed tasks"}
+					</Button>
+				</PageToolbar>
+			) : null}
 			<ListState
 				query={{
 					...pages,
@@ -284,10 +335,6 @@ export function WorkItemsView({
 				<PageToolbar appearance="inline">
 					<Text tone="secondary" aria-live="polite">
 						{summary}
-						{inTriage ? " · " : ""}
-						{inTriage ? (
-							<TriageLink count={inTriage} project={filters.project} />
-						) : null}
 					</Text>
 					{filters.goal ? (
 						<Button
