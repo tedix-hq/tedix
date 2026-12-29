@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isLocalSession } from "@/lib/local-inference";
 import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization-features";
 import { lazy, Suspense } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -159,9 +160,10 @@ export function AdminOrganizationBody({
 	return (
 		<SettingsSectionLayout
 			ariaLabel="Organization settings sections"
-			items={
-				isOwner ? ORGANIZATION_OWNER_SECTION_ITEMS : ORGANIZATION_SECTION_ITEMS
-			}
+			items={(isOwner
+				? ORGANIZATION_OWNER_SECTION_ITEMS
+				: ORGANIZATION_SECTION_ITEMS
+			).filter(([, id]) => !isLocalSession() || id !== "organization-billing")}
 		>
 			<div id="organization-profile" className="scroll-mt-24">
 				<Suspense fallback={<LoadingArea className="h-24" />}>
@@ -219,47 +221,51 @@ export function AdminOrganizationBody({
 				</Suspense>
 			</div>
 
-			<div
-				id="organization-billing"
-				className="grid scroll-mt-24 gap-4 [&>a]:justify-self-start"
-			>
-				{featuresQuery.isError ? (
-					<LoadError
-						title="Plan features could not be read"
-						error={featuresQuery.error}
-						onRetry={() => {
-							void featuresQuery.refetch();
-						}}
-						retrying={featuresQuery.isFetching}
-					/>
-				) : featuresQuery.data ? (
-					<Suspense fallback={<LoadingArea className="h-24" />}>
-						<FeaturesSection features={features} />
-					</Suspense>
-				) : (
-					<LoadingArea className="h-24" label="Loading plan features" />
-				)}
-				{canManageBilling && (
-					<Button
-						render={<a href="/admin/billing?tab=plan" />}
-						size="sm"
-						variant="secondary"
-					>
-						Change plan in Billing
-					</Button>
-				)}
-			</div>
+			{!isLocalSession() && (
+				<div
+					id="organization-billing"
+					className="grid scroll-mt-24 gap-4 [&>a]:justify-self-start"
+				>
+					{featuresQuery.isError ? (
+						<LoadError
+							title="Plan features could not be read"
+							error={featuresQuery.error}
+							onRetry={() => {
+								void featuresQuery.refetch();
+							}}
+							retrying={featuresQuery.isFetching}
+						/>
+					) : featuresQuery.data ? (
+						<Suspense fallback={<LoadingArea className="h-24" />}>
+							<FeaturesSection features={features} />
+						</Suspense>
+					) : (
+						<LoadingArea className="h-24" label="Loading plan features" />
+					)}
+					{canManageBilling && (
+						<Button
+							render={<a href="/admin/billing?tab=plan" />}
+							size="sm"
+							variant="secondary"
+						>
+							Change plan in Billing
+						</Button>
+					)}
+				</div>
+			)}
 
 			<div
 				id="organization-authentication"
 				className="grid scroll-mt-24 gap-tedix-section"
 			>
-				<Suspense fallback={<LoadingArea className="h-24" />}>
-					<AdminPortalSection
-						descopeTenantId={organization.descopeTenantId}
-						ssoEnabled={ssoEnabled}
-					/>
-				</Suspense>
+				{!isLocalSession() && (
+					<Suspense fallback={<LoadingArea className="h-24" />}>
+						<AdminPortalSection
+							descopeTenantId={organization.descopeTenantId}
+							ssoEnabled={ssoEnabled}
+						/>
+					</Suspense>
+				)}
 
 				{ssoEnabled && (
 					<Suspense fallback={<LoadingArea className="h-24" />}>

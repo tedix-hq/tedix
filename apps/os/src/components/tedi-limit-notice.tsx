@@ -2,13 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import { formatCount } from "@/lib/format";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	runtimeEntitlementsQueryOptions,
 	tediRosterQueryOptions,
 } from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-export function useTediLimit(enabled: boolean) {
+export function useTediLimit(canCreate: boolean) {
+	const enabled = canCreate && !isLocalSession();
 	const runtime = useQuery({ ...runtimeEntitlementsQueryOptions(), enabled });
 	const plan = runtime.data?.entitlement;
 	const maxTedis = plan?.active ? plan.maxTedis : undefined;

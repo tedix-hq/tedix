@@ -1,4 +1,5 @@
 import { matchOsPage, osPageParents, osPagePath } from "./os-navigation";
+import { isLocalSession } from "./local-inference";
 import type { OsPage } from "./os-pages";
 import { getOsSurface, type OsSurfaceId } from "./os-surfaces";
 import { SETTINGS_PAGES } from "./os-settings-pages";
@@ -95,7 +96,9 @@ export const OS_SHELL_NAVIGATION_SECTIONS = [
 		},
 		items: [
 			surfaceItem("computers"),
-			surfaceItem("compute", () => OS_COPY.navigation.usage),
+			...(isLocalSession()
+				? []
+				: [surfaceItem("compute", () => OS_COPY.navigation.usage)]),
 			{
 				id: "settings",
 				get label() {

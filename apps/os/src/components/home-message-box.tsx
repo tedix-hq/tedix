@@ -1,4 +1,5 @@
 import { useReloadHold } from "@/lib/background-reload";
+import { isLocalSession } from "@/lib/local-inference";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { CHAT_ATTACHMENT_MAX_COUNT } from "@tedix/api-contract/schemas/chat-attachments";
 import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
@@ -205,7 +206,7 @@ export function HomeMessageBox({
 					)
 				}
 				usage={
-					conversationId && !composerOnly ? (
+					conversationId && !composerOnly && !isLocalSession() ? (
 						<ConversationUsageRing
 							conversationId={conversationId}
 							settledRunCount={

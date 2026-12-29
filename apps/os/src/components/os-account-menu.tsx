@@ -155,37 +155,39 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 									</div>
 								</div>
 							</DropdownMenuLabel>
-							<DropdownMenuLinkItem
-								closeOnClick
-								render={
-									<OsRouterLink
-										to="/$page/{-$section}"
-										params={{ page: "usage", section: undefined }}
-									/>
-								}
-								icon={
-									<span className="flex size-4 shrink-0 items-center justify-center">
-										<UsageIcon size={16} />
-									</span>
-								}
-							>
-								{OS_COPY.navigation.usage}
-								{usage ? (
-									<span
-										className="ml-auto w-32 shrink-0"
-										data-credit-percent={usage.percent}
-									>
-										<Meter
-											label={`${usage.label} used ${balance?.account.status === "trial" ? "in trial" : "this period"}`}
-											showValue={false}
-											value={usage.percent}
-											getAriaValueText={() => usage.label}
-											className="gap-1 tabular-nums [&>div:first-child]:justify-end"
-											trackClassName="h-1"
+							{!isLocalSession() && (
+								<DropdownMenuLinkItem
+									closeOnClick
+									render={
+										<OsRouterLink
+											to="/$page/{-$section}"
+											params={{ page: "usage", section: undefined }}
 										/>
-									</span>
-								) : null}
-							</DropdownMenuLinkItem>
+									}
+									icon={
+										<span className="flex size-4 shrink-0 items-center justify-center">
+											<UsageIcon size={16} />
+										</span>
+									}
+								>
+									{OS_COPY.navigation.usage}
+									{usage ? (
+										<span
+											className="ml-auto w-32 shrink-0"
+											data-credit-percent={usage.percent}
+										>
+											<Meter
+												label={`${usage.label} used ${balance?.account.status === "trial" ? "in trial" : "this period"}`}
+												showValue={false}
+												value={usage.percent}
+												getAriaValueText={() => usage.label}
+												className="gap-1 tabular-nums [&>div:first-child]:justify-end"
+												trackClassName="h-1"
+											/>
+										</span>
+									) : null}
+								</DropdownMenuLinkItem>
+							)}
 							{canManageBilling ? (
 								<DropdownMenuLinkItem
 									closeOnClick

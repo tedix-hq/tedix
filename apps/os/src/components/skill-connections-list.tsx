@@ -1,4 +1,5 @@
 import { Link as RouterLink } from "@tanstack/react-router";
+import { isLocalSession } from "@/lib/local-inference";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { useMemo } from "react";
 import { Badge } from "@/components/kumo/badge";
@@ -130,7 +131,14 @@ function ConnectionRow({
 	connection: SkillConnection;
 	checking: boolean;
 }) {
-	const status = STATUS[connection.status];
+	const status =
+		connection.status === "plan_upgrade" && isLocalSession()
+			? {
+					label: "Unavailable",
+					variant: "warning" as const,
+					help: "This app is unavailable in this workspace.",
+				}
+			: STATUS[connection.status];
 	const pending = checking && connection.status === "unknown";
 	return (
 		<li

@@ -128,9 +128,12 @@ export function capabilityPhrases(permissions: readonly string[]): string[] {
  * the known roles, a capability summary for a custom role, and an honest
  * statement for machine or permissionless sign-ins.
  */
-export function authoritySummary(authority: OsCallerAuthority): string {
+export function authoritySummary(
+	authority: OsCallerAuthority,
+	local = false,
+): string {
 	const role = authority.role?.toLowerCase();
-	if (role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
+	if (!local && role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
 	if (authority.permissions.length > 0) {
 		const phrases = capabilityPhrases(authority.permissions);
 		if (phrases.length > 0) return `You can ${joinPhrases(phrases)}.`;

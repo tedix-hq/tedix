@@ -1,5 +1,6 @@
 import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
 import { useCanCreateTedis } from "@/lib/tedi-permissions";
+import { isLocalSession } from "@/lib/local-inference";
 import { Text } from "@/components/kumo/text";
 import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
@@ -120,7 +121,7 @@ export function TediRosterPanel({
 
 	return (
 		<div className="grid min-w-0 gap-8">
-			<RuntimeGateNotice />
+			{!isLocalSession() && <RuntimeGateNotice />}
 			{limit && <TediLimitNotice {...limit} />}
 
 			<ListLayout

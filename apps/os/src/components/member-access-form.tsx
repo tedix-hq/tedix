@@ -20,7 +20,12 @@ import { DialogBody, DialogFooter } from "@/components/kumo/dialog";
 import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { MANAGEABLE_ROLES, roleLabel } from "@/components/team-member-cells";
+import {
+	MANAGEABLE_ROLES,
+	roleDescription,
+	roleLabel,
+} from "@/components/team-member-cells";
+import { isLocalSession } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { MemberCapabilityScopes } from "./member-capability-scopes";
 import { MemberRolePermissions } from "./member-role-permissions";
@@ -54,7 +59,9 @@ export function MemberAccessForm({
 	const role = ROLE_METADATA[member.role];
 	const [nextRole, setNextRole] = useState(member.role);
 	const roleChanged = nextRole !== member.role;
-	const permissions = describeRolePermissions(nextRole);
+	const permissions = describeRolePermissions(nextRole).filter(
+		(entry) => !isLocalSession() || entry.group !== "billing",
+	);
 	const currentRoleGrants = new Set(
 		describeRolePermissions(member.role).map((entry) => entry.permission),
 	);
@@ -66,7 +73,10 @@ export function MemberAccessForm({
 	// Only what the role does NOT already grant is worth offering: an override
 	// is additive, so granting something the role holds changes nothing.
 	const grantable = TENANT_GRANTABLE_PERMISSIONS.filter(
-		(permission) => !currentRoleGrants.has(permission),
+		(permission) =>
+			!currentRoleGrants.has(permission) &&
+			(!isLocalSession() ||
+				PERMISSION_METADATA[permission].group !== "billing"),
 	);
 	const dirty =
 		JSON.stringify([...overrides].sort()) !==
@@ -96,7 +106,7 @@ export function MemberAccessForm({
 				) : (
 					<Badge variant="secondary">{role.label}</Badge>
 				)}
-				<Text role="body">{ROLE_METADATA[nextRole].description}</Text>
+				<Text role="body">{roleDescription(nextRole)}</Text>
 				{roleChanged && (
 					<Text role="label" tone="secondary">
 						Current role: {role.label}. Extra permissions stay in place.

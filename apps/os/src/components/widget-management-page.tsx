@@ -1,4 +1,5 @@
 import { ExperienceEditor } from "@/components/widget-experience-editor";
+import { isLocalSession } from "@/lib/local-inference";
 import { WidgetContacts } from "@/components/widget-contacts";
 import { WidgetAccessSettings } from "@/components/widget-access-settings";
 import { WidgetLoading, WidgetSection } from "./widget-management-layout";
@@ -207,7 +208,10 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 						) : hasProviderInstallations ? (
 							<>
 								<p>
-									{organization.name} is the provider and billing relationship.
+									{organization.name}{" "}
+									{isLocalSession()
+										? "is the provider."
+										: "is the provider and billing relationship."}
 								</p>
 								<div className="flex flex-wrap items-center gap-2">
 									<p>

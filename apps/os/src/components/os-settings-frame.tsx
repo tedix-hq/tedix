@@ -39,6 +39,7 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { desktopShell } from "@/lib/desktop-shell";
+import { isLocalSession } from "@/lib/local-inference";
 import { matchOsPage } from "@/lib/os-navigation";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
@@ -145,16 +146,22 @@ function settingsGroups({
 				settingsItem("connected-agents", PlugsConnected),
 			],
 		},
-		{
-			label: "Billing",
-			items: [
-				pageItem("/usage", SURFACE_ICONS.compute),
-				...(canManageBilling ? [pageItem("/admin/billing", CreditCard)] : []),
-				...(isAdmin && (canReadBilling || canManageBilling)
-					? [pageItem("/admin/payments", CreditCard)]
-					: []),
-			],
-		},
+		...(isLocalSession()
+			? []
+			: [
+					{
+						label: "Billing",
+						items: [
+							pageItem("/usage", SURFACE_ICONS.compute),
+							...(canManageBilling
+								? [pageItem("/admin/billing", CreditCard)]
+								: []),
+							...(isAdmin && (canReadBilling || canManageBilling)
+								? [pageItem("/admin/payments", CreditCard)]
+								: []),
+						],
+					},
+				]),
 		{ label: "History", items: [surfaceItem("audit")] },
 	];
 }

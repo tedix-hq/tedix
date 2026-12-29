@@ -1,4 +1,5 @@
 import { addTediToOrganizationGateway } from "../../../lib/organization-mcp-gateway-tedis";
+import { isCredentialFreeLocalDemo } from "../../../lib/organization-mcp-gateway-local-demo";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { CreateTediInput } from "@tedix/api-contract/schemas/tedi";
 import { getManagementClient } from "@tedix/auth/client";
@@ -247,19 +248,22 @@ async function createTediResources(
 	// standard workers. (getTediBySlug above already confirmed no slug clash,
 	// but we still need the count to decide the profile.)
 	const existingOrgTedis = await getTedisByOrganization(context.db, orgId);
-	const entitlement = await getRuntimeEntitlement(context.db, orgId);
-	const now = Date.now();
-	if (!entitlement || !runtimeEntitlementIsActive(entitlement, now)) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"An active runtime entitlement is required to create a tedi",
-		);
-	}
-	if (existingOrgTedis.length >= entitlement.limits.maxTedis) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			`The ${entitlement.profile.name} profile allows ${entitlement.limits.maxTedis} tedi(s)`,
-		);
+	let budgets = null;
+	if (!isCredentialFreeLocalDemo(context.env)) {
+		const entitlement = await getRuntimeEntitlement(context.db, orgId);
+		if (!entitlement || !runtimeEntitlementIsActive(entitlement, Date.now())) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"An active runtime entitlement is required to create a tedi",
+			);
+		}
+		if (existingOrgTedis.length >= entitlement.limits.maxTedis) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				`The ${entitlement.profile.name} profile allows ${entitlement.limits.maxTedis} tedi(s)`,
+			);
+		}
+		budgets = resolveNewTediBudgets(entitlement.limits);
 	}
 	const mcpCapabilityProfile =
 		portableImport || standardProfile
@@ -346,7 +350,7 @@ async function createTediResources(
 		policyPackId: defaultPolicyPack.id,
 		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
 		runtimeKind: input.runtimeKind ?? "agent",
-		budgets: resolveNewTediBudgets(entitlement.limits),
+		budgets,
 	});
 
 	console.log(

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isLocalSession } from "@/lib/local-inference";
 import { WorkAgentSessionEffectiveStateSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { useMemo, useState } from "react";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
@@ -185,7 +186,7 @@ export function AgentSessionsBoard({
 			data-workspace-app-entry="agents"
 			title="Sessions"
 			description="See which sessions are working, waiting or need your help."
-			actions={<Link href="/usage">View usage</Link>}
+			actions={!isLocalSession() && <Link href="/usage">View usage</Link>}
 		>
 			<RunnersNowBlock />
 			<ListLayout

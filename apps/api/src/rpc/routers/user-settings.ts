@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { isCredentialFreeLocalDemo } from "../../lib/organization-mcp-gateway-local-demo";
 /**
  * Per-user OS settings: the one durable preference write the OS surface owns,
  * plus the read-only operational context it renders around it.
@@ -328,6 +329,12 @@ const getContext = os.getContext
 			);
 		}
 		const parsedAppearance = OrganizationOsThemeSchema.safeParse(appearance);
+		const authority = callerAuthority(context);
+		if (isCredentialFreeLocalDemo(context.env)) {
+			authority.permissions = authority.permissions.filter(
+				(permission) => !permission.startsWith("billing:"),
+			);
+		}
 		return {
 			organization: {
 				id: organization.id,
@@ -338,7 +345,7 @@ const getContext = os.getContext
 				logoUrl: organization.logoUrl,
 				appearance: parsedAppearance.success ? parsedAppearance.data : null,
 			},
-			authority: callerAuthority(context),
+			authority,
 			purpose,
 			panelAccess: humanPanelAccess(context),
 		};

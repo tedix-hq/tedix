@@ -16,6 +16,11 @@ const { listTedis, updateTedi, getEntitlement } = vi.hoisted(() => ({
 }));
 
 const canCreate = vi.hoisted(() => vi.fn(() => true));
+const localSession = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/local-inference", async (original) => ({
+	...(await original<typeof import("@/lib/local-inference")>()),
+	isLocalSession: localSession,
+}));
 vi.mock("@/lib/tedi-permissions", () => ({
 	useCanCreateTedis: canCreate,
 	useCanManageTedis: () => true,
@@ -165,6 +170,27 @@ it("shows owners where to choose a plan when it has ended", async () => {
 			).toBe("Choose a plan in Billing");
 		});
 	});
+});
+
+it("offers a second local tedi without reading a plan", async () => {
+	localSession.mockReturnValue(true);
+	getEntitlement.mockClear();
+	listTedis.mockResolvedValue({
+		data: [{ id: "scout", name: "Scout", status: "active" }],
+		pagination: { total: 1 },
+	});
+	try {
+		await mountRoster(async (host) => {
+			await vi.waitFor(() => expect(host.textContent).toContain("Scout"));
+			expect(host.querySelector('a[href="/team/new"]')?.textContent).toBe(
+				"Add a tedi",
+			);
+			expect(host.textContent).not.toMatch(/plan|credits|billing/i);
+			expect(getEntitlement).not.toHaveBeenCalled();
+		});
+	} finally {
+		localSession.mockReturnValue(false);
+	}
 });
 
 it("keeps the search box when no tedi matches, and hides it when there are none", async () => {

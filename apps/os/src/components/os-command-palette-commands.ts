@@ -22,6 +22,7 @@ import type {
 } from "@/components/os-command-palette-search";
 import { matchOsPage, osPageParents, osPagePath } from "@/lib/os-navigation";
 import { OS_PAGES } from "@/lib/os-pages";
+import { isLocalCloudOnlyPath } from "@/lib/local-inference";
 import { SETTINGS_PAGES, settingsPagePath } from "@/lib/os-settings-pages";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { WORK_VIEWS, type WorkView } from "@/lib/work-views";
@@ -48,7 +49,7 @@ export function pageCommands(
 	const commands = OS_PAGES.flatMap((page): PaletteCommand[] => {
 		if (!page.palette) return [];
 		const path = osPagePath(page, params);
-		if (!path) return [];
+		if (!path || isLocalCloudOnlyPath(path)) return [];
 		const chain = osPageParents(page);
 		const surface = chain.find((parent) => parent.surfaceId)?.surfaceId;
 		return [

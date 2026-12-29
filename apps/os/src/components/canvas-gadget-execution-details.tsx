@@ -1,4 +1,5 @@
 import { DownloadSimple } from "@phosphor-icons/react";
+import { isLocalSession } from "@/lib/local-inference";
 import { useMutation } from "@tanstack/react-query";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
@@ -217,7 +218,7 @@ export function RunDetails({
 			["Task", lineage.workItemId],
 			["Approval", lineage.approvalRequestId],
 			["Trace", lineage.traceBundleId],
-			["Billing", lineage.billingReservationId],
+			["Billing", isLocalSession() ? null : lineage.billingReservationId],
 		] as [string, string | null][]
 	).filter((row): row is [string, string] => typeof row[1] === "string");
 	const evidence = execution.evidenceRefs ?? [];

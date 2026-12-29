@@ -5,6 +5,7 @@ import {
 import { LoadError } from "@/components/kumo/alert";
 import { PageShell } from "@/components/kumo/page-shell";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { isLocalSession } from "@/lib/local-inference";
 
 // The organization and authority come from the current session context.
 // The API checks permissions independently on every read and write.
@@ -15,7 +16,11 @@ export function AdminOrganizationPage() {
 		<PageShell
 			width="md"
 			title="Organization profile"
-			description="Your organization’s name, address, look, plan and how people sign in."
+			description={
+				isLocalSession()
+					? "Your organization’s name, address, look and how people sign in."
+					: "Your organization’s name, address, look, plan and how people sign in."
+			}
 		>
 			{context.isPending ? (
 				<OrganizationPagePending />

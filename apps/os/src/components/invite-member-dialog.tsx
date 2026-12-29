@@ -3,7 +3,6 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import { useMutation } from "@tanstack/react-query";
-import { ROLE_METADATA } from "@tedix/auth/rbac-definitions";
 import {
 	useId,
 	useState,
@@ -13,7 +12,11 @@ import {
 } from "react";
 import * as z from "zod";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { MANAGEABLE_ROLES, roleLabel } from "@/components/team-member-cells";
+import {
+	MANAGEABLE_ROLES,
+	roleDescription,
+	roleLabel,
+} from "@/components/team-member-cells";
 import { Button } from "@/components/kumo/button";
 import { Combobox } from "@/components/kumo/combobox";
 import {
@@ -309,7 +312,7 @@ export function InviteMemberDialog({
 								tone="secondary"
 								className="m-0"
 							>
-								{ROLE_METADATA[role].description}
+								{roleDescription(role)}
 							</Text>
 						</div>
 						{composerError ? (

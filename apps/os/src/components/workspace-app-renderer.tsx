@@ -21,6 +21,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing-credits";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	RUNNER_SUPERVISOR_ENTRY,
 	RunnerSupervisorConfigSchema,
@@ -395,6 +396,7 @@ export function WorkspaceAppRenderer({
 		}
 	}
 	if (manifest.entry.trim() === AGENT_USAGE_ENTRY) {
+		if (isLocalSession()) return null;
 		const loading = <WorkListSkeleton label="Loading usage" />;
 		return (
 			<Suspense
@@ -572,6 +574,7 @@ function InstalledApp({
 	if (entry === "tedix:app/account-organizations")
 		return <AccountOrganizationsApp />;
 	if (entry === CREDIT_ALLOWANCE_ENTRY) {
+		if (isLocalSession()) return null;
 		const tediId = manifest.config?.tediId;
 		return typeof tediId === "string" ? (
 			<CreditAllowanceApp key={tediId} tediId={tediId} />
@@ -586,8 +589,10 @@ function InstalledApp({
 		return (
 			<OrganizationDomainApp organizationId={manifest.config.organizationId} />
 		);
-	if (entry === ROUTING_MODE_ENTRY) return <RoutingModeApp />;
-	if (entry === CODING_MODELS_ENTRY) return <CodingModelsApp />;
+	if (entry === ROUTING_MODE_ENTRY)
+		return isLocalSession() ? null : <RoutingModeApp />;
+	if (entry === CODING_MODELS_ENTRY)
+		return isLocalSession() ? null : <CodingModelsApp />;
 	if (entry === RUNNER_SUPERVISOR_ENTRY) {
 		const config = RunnerSupervisorConfigSchema.safeParse(manifest.config);
 		if (config.success)

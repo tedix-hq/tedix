@@ -7,6 +7,13 @@ export function isLocalSession(): boolean {
 	);
 }
 
+export function isLocalCloudOnlyPath(path: string): boolean {
+	return (
+		isLocalSession() &&
+		/^\/(?:usage|compute|admin\/(?:billing|payments))(?:\/|$)/.test(path)
+	);
+}
+
 /** "Try on this Mac": the local workspace inside the desktop app. */
 export function isDesktopTry(): boolean {
 	return isLocalSession() && thisComputer() === "desktop-app";

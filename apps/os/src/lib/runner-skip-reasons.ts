@@ -1,4 +1,5 @@
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import { isLocalSession } from "./local-inference";
 import {
 	runnerProblemDetail,
 	sharedRunnerProblem,
@@ -505,8 +506,10 @@ export function groupRunnerProblems(
 			variant: "alert",
 			title: `${listNames(quotaRunners)} near usage limit`,
 			description: [...quotaDetails][0],
-			actionLabel: "Check spending limits",
-			actionHref: "/usage",
+			actionLabel: isLocalSession()
+				? "Check computers"
+				: "Check spending limits",
+			actionHref: isLocalSession() ? "/computers/limits" : "/usage",
 			count: quotaRunners.size,
 		});
 	}

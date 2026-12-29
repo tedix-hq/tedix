@@ -1,4 +1,5 @@
 import { joinWithAnd } from "./join-with-and";
+import { isLocalSession } from "./local-inference";
 import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-review";
 import type {
 	OsGadget,
@@ -153,7 +154,9 @@ const BUILTIN_APP_GUIDE: Record<
 	},
 	computers: {
 		shows: [
-			"The computers your agents run on, what each agent is doing, and how much of each plan is left.",
+			isLocalSession()
+				? "See which computers your agents run on and what each agent is doing."
+				: "The computers your agents run on, what each agent is doing, and how much of each plan is left.",
 			"Shared limits only a few tasks can use at once, and which of them are full.",
 		],
 		interactions: [

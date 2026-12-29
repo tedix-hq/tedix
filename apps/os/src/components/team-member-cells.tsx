@@ -3,6 +3,7 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import { ASSIGNABLE_ROLES, ROLE_METADATA } from "@tedix/auth/rbac-definitions";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	DotsThree,
 	PaperPlaneTilt,
@@ -35,6 +36,15 @@ export const MANAGEABLE_ROLES = ASSIGNABLE_ROLES.filter(
 
 export const roleLabel = (role: MemberRole): string =>
 	ROLE_METADATA[role].label;
+
+export function roleDescription(role: MemberRole): string {
+	if (isLocalSession()) {
+		if (role === "owner")
+			return "Full control of the workspace and its members.";
+		if (role === "admin") return "Manages the workspace.";
+	}
+	return ROLE_METADATA[role].description;
+}
 
 /**
  * The same avatar the Tedis tab draws: a tedi-backed member shares its tedi's

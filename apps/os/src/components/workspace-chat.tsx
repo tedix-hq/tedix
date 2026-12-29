@@ -351,7 +351,7 @@ export function WorkspaceChat({
 	const modelControl = state.models.length ? (
 		<>
 			{modelPicker}
-			{shownModel && (
+			{shownModel && !isLocalSession() && (
 				<Text role="caption" tone="secondary" data-model-payer>
 					{usesOwnAi ? "Runs on your own AI" : "Uses Tedix credits"}
 				</Text>

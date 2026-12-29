@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OsShell } from "@/components/os-shell";
+import { isLocalCloudOnlyPath } from "@/lib/local-inference";
 import { OsRouteNotFound } from "@/components/os-route-boundaries";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import { buildLauncherHrefForDeepLink } from "@/account/launcher-routing";
@@ -16,6 +17,9 @@ export const Route = createFileRoute("/_session/_tenant")({
 	// resume/renewal timer and `OsIdentityContext` — the tenant layout no longer
 	// has to know the launcher exists.
 	beforeLoad: ({ location }) => {
+		if (isLocalCloudOnlyPath(location.pathname)) {
+			throw redirect({ to: "/account/settings", replace: true });
+		}
 		const tenant = resolveOsTenant(window.location.hostname);
 		if (shouldRenderOrganizationLauncher(tenant, __LOCAL_FIRST_RUN_ENABLED__)) {
 			// Keep a deep link such as `/outputs/<id>` so the chosen workspace

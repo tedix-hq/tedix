@@ -1,4 +1,5 @@
 import { OS_COPY } from "@/shared/os-copy";
+import { isLocalSession } from "./local-inference";
 import type { OsPage } from "./os-pages";
 import { SETTINGS_PAGES } from "./os-settings-pages";
 
@@ -11,7 +12,11 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 		},
 		palette: true,
 		settings: true,
-		description: "Manage your organization, access and billing.",
+		get description() {
+			return isLocalSession()
+				? "Manage your organization and access."
+				: "Manage your organization, access and billing.";
+		},
 	},
 	{
 		id: "admin-billing",

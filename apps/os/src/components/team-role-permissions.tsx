@@ -43,6 +43,8 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
+import { roleDescription } from "./team-member-cells";
+import { isLocalSession } from "@/lib/local-inference";
 
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",
@@ -83,6 +85,7 @@ function PermissionBadges({
 	return (
 		<div className="space-y-2">
 			{PERMISSION_GROUPS.map((group) => {
+				if (group === "billing" && isLocalSession()) return null;
 				const inGroup = described.filter((entry) => entry.group === group);
 				if (inGroup.length === 0) return null;
 				const badges = (
@@ -168,7 +171,7 @@ export function RolePermissionsMatrix() {
 												role="label"
 												tone="secondary"
 											>
-												{details.description}
+												{roleDescription(role)}
 											</Text>
 										</div>
 									</TableCell>
@@ -202,7 +205,7 @@ export function RolePermissionsMatrix() {
 							>
 								{details.label}
 							</Badge>
-							<Text tone="secondary">{details.description}</Text>
+							<Text tone="secondary">{roleDescription(role)}</Text>
 							<Text weight="medium">{details.responsibility}</Text>
 							<PermissionBadges role={role} expandable />
 						</Surface>
@@ -214,6 +217,9 @@ export function RolePermissionsMatrix() {
 }
 
 export function CapabilityScopeReference() {
+	const scopes = CAPABILITY_SCOPES.filter(
+		(scope) => !isLocalSession() || scope !== "mcp:billing.read",
+	);
 	return (
 		<>
 			<div className="max-lg:hidden">
@@ -231,7 +237,7 @@ export function CapabilityScopeReference() {
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{CAPABILITY_SCOPES.map((scope) => {
+						{scopes.map((scope) => {
 							const meta = CAPABILITY_SCOPE_METADATA[scope];
 							return (
 								<TableRow key={scope}>
@@ -259,7 +265,7 @@ export function CapabilityScopeReference() {
 				className="grid gap-4 lg:hidden"
 				aria-label="Access for connected apps and agents"
 			>
-				{CAPABILITY_SCOPES.map((scope) => {
+				{scopes.map((scope) => {
 					const meta = CAPABILITY_SCOPE_METADATA[scope];
 					return (
 						<Surface
@@ -278,7 +284,7 @@ export function CapabilityScopeReference() {
 				})}
 			</div>
 			<AccessKeyNames
-				entries={CAPABILITY_SCOPES.map((scope) => ({
+				entries={scopes.map((scope) => ({
 					name: scope,
 					label: CAPABILITY_SCOPE_METADATA[scope].label,
 				}))}

@@ -7,6 +7,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { AccessKeyNames } from "@/components/team-role-permissions";
 import { capabilityScopesQueryOptions } from "@/lib/query-options/admin";
+import { isLocalSession } from "@/lib/local-inference";
 
 /** The MCP capability scopes a member's role and selected overrides grant. */
 export function MemberCapabilityScopes({
@@ -21,8 +22,10 @@ export function MemberCapabilityScopes({
 	const granted = new Set<string>(
 		browserMcpScopes((permission) => held.has(permission)),
 	);
-	const scopes = (scopesQuery.data?.data ?? []).filter((entry) =>
-		granted.has(entry.scope),
+	const scopes = (scopesQuery.data?.data ?? []).filter(
+		(entry) =>
+			granted.has(entry.scope) &&
+			(!isLocalSession() || entry.scope !== "mcp:billing.read"),
 	);
 
 	return (

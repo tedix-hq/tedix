@@ -1,4 +1,5 @@
 import { PencilSimple, Play, Trash } from "@phosphor-icons/react";
+import { isLocalSession } from "@/lib/local-inference";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OsChatSchedule,
@@ -119,7 +120,8 @@ export function WorkspaceChatAutomations({
 						<Text role="caption" tone="secondary">
 							An automation answers with this chat’s model if that runs on your
 							organization’s own key or gateway. Otherwise it uses the
-							organization’s default model, which can use Tedix credits.
+							organization’s default model
+							{isLocalSession() ? "." : ", which can use Tedix credits."}
 						</Text>
 					</li>
 				</ul>

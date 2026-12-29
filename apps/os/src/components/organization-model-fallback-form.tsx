@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { isLocalSession } from "@/lib/local-inference";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	ModelFallbackPolicySchema,
@@ -112,10 +113,12 @@ export function OrganizationModelFallbackForm({
 				<SectionHeading>
 					<SectionTitle>Backup models</SectionTitle>
 					<SectionDescription>
-						When a model cannot answer because its provider is out of credits,
-						over its limit or not responding, Tedix tries the backup models
-						below in order. Each switch is shown on the run. A tedi set to one
-						fixed model, or to a region, keeps to that.
+						{isLocalSession()
+							? "When a model cannot answer,"
+							: "When a model cannot answer because its provider is out of credits, over its limit or not responding,"}{" "}
+						Tedix tries the backup models below in order. Each switch is shown
+						on the run. A tedi set to one fixed model, or to a region, keeps to
+						that.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

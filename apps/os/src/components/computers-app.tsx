@@ -8,6 +8,7 @@ import { ComputersPage } from "@/components/computers-page";
 import { PageShell } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { useDocumentTitle } from "@/lib/use-document-title";
+import { isLocalSession } from "@/lib/local-inference";
 
 export type ComputersView = {
 	section: ComputersSection;
@@ -101,7 +102,11 @@ function ComputersPageShell({
 		<PageShell
 			width="full"
 			title="Computers"
-			description="The computers your agents run on, what each agent is doing, and how much of each plan is left."
+			description={
+				isLocalSession()
+					? "See which computers your agents run on and what each agent is doing."
+					: "The computers your agents run on, what each agent is doing, and how much of each plan is left."
+			}
 			tabs={tabs}
 		>
 			{children}

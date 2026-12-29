@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { isLocalSession } from "@/lib/local-inference";
 import { type ReactNode, useId, useState } from "react";
 import { ChatModelSetting, ChatSettingsPopover } from "./chat-message-box";
 import { Button } from "@/components/kumo/button";
@@ -220,9 +221,11 @@ export function WorkspaceChatSettings({
 						</SelectContent>
 					</Select>
 					<Text role="caption" tone="secondary">
-						{effort.usesOwnAi
-							? "Higher effort uses more of your own AI."
-							: "Higher effort uses more credits."}
+						{isLocalSession()
+							? "Higher effort can take longer."
+							: effort.usesOwnAi
+								? "Higher effort uses more of your own AI."
+								: "Higher effort uses more credits."}
 					</Text>
 				</>
 			)}

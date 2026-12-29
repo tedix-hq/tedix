@@ -1,4 +1,5 @@
 import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import { isLocalSession } from "./local-inference";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 
 type PickerModel = Pick<ModelCatalogModel, "allowed" | "ref" | "selectable">;
@@ -56,6 +57,7 @@ export function chatModelFilter(query: string) {
 export function modelPayerLabel(
 	model: Pick<ModelCatalogModel, "ref" | "payer">,
 ): string {
+	if (isLocalSession()) return "workspace model";
 	return runsOnOwnAi(model.ref, model) ? "your own AI" : "uses Tedix credits";
 }
 

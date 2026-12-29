@@ -1,4 +1,5 @@
 import { chatModelFilter } from "@/lib/model-selection";
+import { isLocalSession } from "@/lib/local-inference";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -120,7 +121,7 @@ export function ChatModelPicker({
 		[
 			["Your own AI", otherChoices.filter(({ ownAi }) => ownAi === true)],
 			[
-				"Uses Tedix credits",
+				isLocalSession() ? "Workspace models" : "Uses Tedix credits",
 				otherChoices.filter(({ ownAi }) => ownAi === false),
 			],
 		] as const

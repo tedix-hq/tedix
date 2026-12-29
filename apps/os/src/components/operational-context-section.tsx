@@ -55,7 +55,13 @@ const DefaultTeamMembersLink: ComponentType<TeamMembersLinkProps> =
  * role value, credential type, permission codes, and machine scopes stay
  * reachable under Advanced instead of fronting the row.
  */
-function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
+function AuthorityDescription({
+	authority,
+	local,
+}: {
+	authority: OsCallerAuthority;
+	local: boolean;
+}) {
 	const details: Array<[string, string]> = [];
 	if (authority.role) details.push(["Role", authority.role]);
 	if (authority.authType) details.push(["Sign-in type", authority.authType]);
@@ -65,7 +71,7 @@ function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
 		details.push(["Machine permissions", authority.machineScopes.join(" · ")]);
 	return (
 		<div className="grid gap-1">
-			<span>{authoritySummary(authority)}</span>
+			<span>{authoritySummary(authority, local)}</span>
 			{details.length > 0 && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="group/disclosure w-fit">
@@ -102,6 +108,7 @@ export function OperationalContextSection({
 	const context = useOsOperationalContext();
 	const entitlement = useQuery({
 		...runtimeEntitlementsQueryOptions(),
+		enabled: !localEvaluation,
 		staleTime: 60_000,
 	});
 
@@ -181,7 +188,10 @@ export function OperationalContextSection({
 								: "What you can do"
 						}
 						description={
-							<AuthorityDescription authority={context.data.authority} />
+							<AuthorityDescription
+								authority={context.data.authority}
+								local={localEvaluation}
+							/>
 						}
 					>
 						{context.data.authority.crossTenantOverrideActive && (
@@ -213,24 +223,28 @@ export function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						title="AI usage and limits"
+						title={localEvaluation ? "AI replies" : "AI usage and limits"}
 						description={
-							entitlement.isPending
-								? "Loading AI usage…"
-								: entitlement.isError
-									? `AI usage could not be loaded. ${errorMessage(entitlement.error, "Try again.")}`
-									: entitlement.data?.entitlement
-										? `${entitlement.data.entitlement.planName} · ${inferenceAdmissionLabel(
-												{
-													active: entitlement.data.entitlement.active,
-													localEvaluation,
-													localInferenceEnabled,
-												},
-											)} · ${modelPolicySummary(entitlement.data.modelPolicy)}`
-										: "No AI plan is set up, so AI cannot run in this organization."
+							localEvaluation
+								? localInferenceEnabled
+									? "AI replies are on."
+									: "AI replies are off."
+								: entitlement.isPending
+									? "Loading AI usage…"
+									: entitlement.isError
+										? `AI usage could not be loaded. ${errorMessage(entitlement.error, "Try again.")}`
+										: entitlement.data?.entitlement
+											? `${entitlement.data.entitlement.planName} · ${inferenceAdmissionLabel(
+													{
+														active: entitlement.data.entitlement.active,
+														localEvaluation,
+														localInferenceEnabled,
+													},
+												)} · ${modelPolicySummary(entitlement.data.modelPolicy)}`
+											: "No AI plan is set up, so AI cannot run in this organization."
 						}
 					>
-						{entitlement.isError && (
+						{!localEvaluation && entitlement.isError && (
 							<Button
 								size="sm"
 								variant="outline"
@@ -239,7 +253,7 @@ export function OperationalContextSection({
 								Try again
 							</Button>
 						)}
-						{canOpenAdmin && (
+						{!localEvaluation && canOpenAdmin && (
 							<Button
 								render={<MembersLinkComponent to="/admin/billing" />}
 								size="sm"
