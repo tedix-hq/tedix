@@ -282,13 +282,14 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 				"Tedix credits are off, so only a message a person sends is answered, on their own computer. Switch Tedix credits on under Providers for this to run.",
 		};
 		return {
-			queue: async (turn) =>
+			queue: async ({ files, ...turn }) =>
 				userId && api
 					? api.useRunnerChatTurn({
 							...base,
 							userId,
 							op: "queue",
 							turn,
+							...(files?.length ? { files } : {}),
 							...(isOwnComputerModelId(plan.modelId)
 								? { modelId: plan.modelId }
 								: {}),

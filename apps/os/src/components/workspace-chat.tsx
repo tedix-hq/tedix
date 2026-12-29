@@ -5,13 +5,17 @@ import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import {
+	isLocalChatModelId,
 	isOwnComputerModelId,
 	isOwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import {
-	OWN_COMPUTER_LIMITS,
+	LOCAL_MODEL_LIMITS,
+	OWN_PLAN_LIMITS,
 	ownComputerAnswers,
+	ownComputerLimits,
+	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
 import { Text } from "@/components/kumo/text";
 import { CreditsLowNotice } from "./credits-low-notice";
@@ -293,6 +297,12 @@ export function WorkspaceChat({
 		restoreComposer,
 		onSelectConversation,
 	});
+	const ownPlans = state.models.map(({ id }) => id).filter(isOwnPlanModelId);
+	const chosenPlan = sentModelId ?? shownModelId;
+	const missedFiles = ownPlanMissedFiles(
+		state.turns.flatMap(({ attachments }) => attachments ?? []),
+		isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
+	);
 	const modelControl = state.models.length ? (
 		<>
 			<WorkspaceModelPicker
@@ -305,7 +315,7 @@ export function WorkspaceChat({
 			/>
 			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
 				<Text role="caption" tone="secondary" className="w-0 min-w-full">
-					{`A model on your computer needs Tedix open and online there. ${OWN_COMPUTER_LIMITS}`}
+					{`A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`}
 				</Text>
 			)}
 		</>
@@ -403,7 +413,7 @@ export function WorkspaceChat({
 				!chatOff &&
 				!running &&
 				!state.pendingSend &&
-				!isOwnComputerModelId(sentModelId ?? shownModelId)
+				!isOwnComputerModelId(chosenPlan)
 					? send
 					: undefined
 			}
@@ -569,7 +579,7 @@ export function WorkspaceChat({
 					!catchingUp &&
 					!running &&
 					!state.pendingSend &&
-					!isOwnComputerModelId(sentModelId ?? shownModelId)
+					!isOwnComputerModelId(chosenPlan)
 						? (sourceConversationId, workItemId) => {
 								const current = client.getSnapshot();
 								if (
@@ -800,9 +810,9 @@ export function WorkspaceChat({
 						: null
 				}
 				notice={
-					isOwnComputerModelId(sentModelId ?? shownModelId) ? (
+					isOwnComputerModelId(chosenPlan) ? (
 						<Text role="caption" tone="secondary" data-own-computer>
-							{`${ownComputerAnswers(sentModelId ?? shownModelId)} ${OWN_COMPUTER_LIMITS} Change this in Chat settings.`}
+							{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles ? `${missedFiles} ` : ""}Change this in Chat settings.`}
 						</Text>
 					) : undefined
 				}
@@ -811,9 +821,8 @@ export function WorkspaceChat({
 					isOwnComputerModelId(sentModelId ?? shownModelId) ||
 					refusedForCredits(state.turns.at(-1)) ? null : (
 						<CreditsLowNotice
-							ownPlans={state.models
-								.map(({ id }) => id)
-								.filter(isOwnPlanModelId)}
+							ownPlans={ownPlans}
+							missedFiles={missedFiles}
 							onUseOwnPlan={selectModel}
 						/>
 					)

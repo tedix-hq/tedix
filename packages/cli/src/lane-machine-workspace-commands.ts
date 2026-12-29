@@ -15,6 +15,7 @@ import {
 	t3CommandReceipt,
 	watchThreadLaunch,
 } from "./integrations/t3-code/command-receipt";
+import type { ChatTurnFile } from "./machine-chat-files";
 import { runShellCommand } from "./lane-shell-command";
 
 export type MachineCommandContext = {
@@ -25,6 +26,8 @@ export type MachineCommandContext = {
 	onChatText?: (text: string) => void;
 	commandSession?: string;
 	largePicture?: true;
+	/** The files of a chat reply, read when the reply starts. */
+	chatFiles?: () => Promise<ChatTurnFile[]>;
 	checkoutIsolation?: boolean;
 	/** Only in the sandbox of the Attempt the named workspace belongs to. */
 	attemptIsolation?: boolean;

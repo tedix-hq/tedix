@@ -7,10 +7,7 @@ import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { isLocalSession } from "@/lib/local-inference";
-import {
-	OWN_COMPUTER_LIMITS,
-	OWN_COMPUTER_NEEDS,
-} from "@/lib/own-computer-chat";
+import { OWN_COMPUTER_NEEDS, OWN_PLAN_LIMITS } from "@/lib/own-computer-chat";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -22,10 +19,13 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
  */
 export function CreditsLowNotice({
 	ownPlans = [],
+	missedFiles,
 	onUseOwnPlan,
 }: {
 	/** The person's own plans that can answer this chat on their computer. */
 	ownPlans?: readonly OwnPlanModelId[];
+	/** Names the chat's files those plans can't read. */
+	missedFiles?: string;
 	onUseOwnPlan?: (plan: OwnPlanModelId) => void;
 }) {
 	const context = useOsOperationalContext();
@@ -68,7 +68,7 @@ export function CreditsLowNotice({
 				<>
 					A reply may not start.{" "}
 					{ownPlans.length > 0
-						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS} `
+						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_PLAN_LIMITS} ${missedFiles ? `${missedFiles} ` : ""}`
 						: null}
 					{canManage ? null : "Ask an owner or admin to add credits. "}
 					<span className="inline-flex flex-wrap gap-x-3 gap-y-1">

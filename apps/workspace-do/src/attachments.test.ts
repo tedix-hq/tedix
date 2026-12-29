@@ -316,3 +316,61 @@ test("unreadable files explain what's missing and earlier uploads keep their sto
 		fileTextNote: expect.stringContaining("only the start of the file"),
 	});
 });
+
+test("a reply on the person's own computer gets whole files, and names what it misses", async () => {
+	const long = "A line of text\n".repeat(20_000);
+	const data = {
+		getOutput: async (id: string) =>
+			id === "doc"
+				? document(id, {
+						blocks: [{ type: "paragraph", text: "x".repeat(20_000) }],
+					})
+				: fileOutput(id),
+		readFileText: async ({ resourceId }: { resourceId: string }) =>
+			resourceId === "long"
+				? { status: "text" as const, text: long }
+				: resourceId === "scan"
+					? { status: "no_text" as const, text: "" }
+					: null,
+	} as WorkspaceDataPort;
+	const request = ["photo", "doc", "scan", "clip", "long"].map((outputId) => ({
+		outputId,
+	}));
+	const resolve = (plan?: "claude-code" | "codex") =>
+		resolveAttachments(
+			data,
+			request,
+			async ({ resourceId }) =>
+				resourceId === "photo" || resourceId === "scan"
+					? {
+							resourceId,
+							mimeType: resourceId === "scan" ? "application/pdf" : "image/png",
+							size: 10,
+						}
+					: null,
+			undefined,
+			plan,
+		);
+	const missed = [undefined, undefined, "scan", "all", "rest"];
+	const claude = await resolve("claude-code");
+	expect(claude.attachments.map((file) => file.ownPlanMisses)).toEqual(
+		missed as never,
+	);
+	expect(claude.images.map(({ resourceId }) => resourceId)).toEqual([
+		"photo",
+		"scan",
+	]);
+	const entries = contextEntries(claude.context);
+	expect(entries[1].contentText).toContain("x".repeat(20_000));
+	expect(entries[4].fileText.length).toBeGreaterThan(60_000);
+	expect(entries[4].fileTextNote).toContain("only the start");
+	expect(claude.context).not.toContain("env.outputs");
+	// Codex takes no PDF, and a Tedix model sees the same warnings beforehand.
+	for (const plan of ["codex", undefined] as const) {
+		const other = await resolve(plan);
+		expect(other.images.map(({ resourceId }) => resourceId)).toEqual(["photo"]);
+		expect(other.attachments.map((file) => file.ownPlanMisses)).toEqual(
+			missed as never,
+		);
+	}
+});

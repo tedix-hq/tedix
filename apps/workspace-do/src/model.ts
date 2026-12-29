@@ -23,6 +23,8 @@ import { createWorkersAiModel } from "./model-workers-ai";
 
 export interface ModelPort {
 	supportsImages?: boolean;
+	/** Takes stored files by reference instead of the bytes of pictures. */
+	takesFileReferences?: boolean;
 	/** Model id for the prompt-cache key and telemetry. */
 	id: string;
 	contextWindow: number;

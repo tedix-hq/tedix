@@ -12,6 +12,14 @@ export function registerMachineRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		return handleMachineConnect(c.req.raw, c.env);
 	});
 
+	/** The computer that writes a chat reply reads the chat's pictures here. */
+	// authz: public the handler accepts only a signed, five-minute ticket for one file of a call that is still running
+	app.get("/machines/chat-file", async (c) => {
+		const { handleMachineChatFile } =
+			await import("../services/machine-chat-files");
+		return handleMachineChatFile(c.req.raw, c.env);
+	});
+
 	/**
 	 * An Attempt calls its assigned model through the organization's key or gateway.
 	 */

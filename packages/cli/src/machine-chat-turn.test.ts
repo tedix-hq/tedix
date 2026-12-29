@@ -11,6 +11,12 @@ import {
 import { refusedMachineCommand } from "./lane-machine-refused";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 
+const picture = {
+	name: "cat.png",
+	mimeType: "image/png",
+	data: "iVBORw0KGgo=",
+};
+
 it("refuses to answer when Claude Code would bill an API key", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "tedix-chat-turn-"));
 	onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
@@ -71,7 +77,7 @@ process.stdin.on("end", () => process.exit(0));
 		writeFileSync(setup, JSON.stringify(state));
 		writeFileSync(seen, "");
 		return answerChatTurnWithCodex(
-			{ system: "sys", prompt: "hello" },
+			{ system: "sys", prompt: "hello", files: [picture] },
 			{ command, env: { OPENAI_API_KEY: "fake" } },
 		);
 	};
@@ -88,6 +94,12 @@ process.stdin.on("end", () => process.exit(0));
 
 	expect(await answer({ account: plan })).toBe("From my plan");
 	const sent = requests();
+	expect(
+		sent.find(({ method }) => method === "turn/start")?.params.input,
+	).toMatchObject([
+		{ type: "text", text: "hello" },
+		{ type: "image", url: `data:image/png;base64,${picture.data}` },
+	]);
 	expect(sent.every(({ key }) => key === undefined)).toBe(true);
 	expect(
 		sent.find(({ method }) => method === "thread/start")?.params,
@@ -119,6 +131,44 @@ process.stdin.on("end", () => process.exit(0));
 	await expect(answer({ account: plan, failed: true })).rejects.toThrow(
 		/Usage limit reached/,
 	);
+});
+
+it("gives Claude Code a picture and a scan as they are, without writing them down", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "tedix-files-"));
+	onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+	const command = join(folder, "claude");
+	writeFileSync(
+		command,
+		`#!/bin/sh
+cat > ${folder}/stdin
+echo '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"apiKeySource":"none"}'
+echo '{"type":"result","subtype":"success","result":"A cat."}'
+`,
+		{ mode: 0o755 },
+	);
+	const scan = { ...picture, mimeType: "application/pdf" };
+	expect(
+		await answerChatTurnWithClaude(
+			{ system: "sys", prompt: "What is this?", files: [picture, scan] },
+			{ command, env: {} },
+		),
+	).toBe("A cat.");
+	const { message } = JSON.parse(readFileSync(join(folder, "stdin"), "utf8"));
+	expect(message.content).toEqual([
+		{ type: "text", text: "What is this?" },
+		{
+			type: "image",
+			source: { type: "base64", media_type: "image/png", data: picture.data },
+		},
+		{
+			type: "document",
+			source: {
+				type: "base64",
+				media_type: "application/pdf",
+				data: picture.data,
+			},
+		},
+	]);
 });
 
 it("reviews a plan to delete data without giving anything a way to run it", async () => {

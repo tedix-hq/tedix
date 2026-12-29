@@ -161,6 +161,36 @@ describe("runner turn model", () => {
 		expect(polling.states).toEqual(["mac:waiting", "mac:answering"]);
 	});
 
+	test("sends the chat's pictures by reference, and a scan only to Claude Code", () => {
+		const file = (resourceId: string, mimeType: string, size = 10) => ({
+			resourceId,
+			mimeType,
+			size,
+			title: `${resourceId}.file`,
+		});
+		const ask = {
+			...context.messages[0]!,
+			imageAttachments: [
+				file("photo", "image/png"),
+				file("scan", "application/pdf"),
+				file("huge", "image/png", 9 * 1024 * 1024),
+			],
+		} as Context["messages"][number];
+		// The refused message and its retry name the same files.
+		const chat = { ...context, messages: [ask, ask] };
+		const claude = runnerTurnInput(chat, false, "claude-code");
+		expect(claude.files?.map(({ resourceId }) => resourceId).sort()).toEqual([
+			"photo",
+			"scan",
+		]);
+		expect(claude.prompt).toContain('"photo.file" (file');
+		expect(claude.prompt).toContain("[1 more attached");
+		expect(
+			runnerTurnInput(chat, false, "codex").files?.map(({ name }) => name),
+		).toEqual(["photo.file"]);
+		expect(runnerTurnInput(chat, true).files).toBeUndefined();
+	});
+
 	test("sends a message tried again after a refusal once", () => {
 		const user = context.messages[0]!;
 		expect(

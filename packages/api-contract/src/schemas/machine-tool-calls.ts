@@ -1,6 +1,7 @@
 import * as z from "zod";
 import {
 	MACHINE_BROWSER_PICTURE_MAX_CHARS,
+	MACHINE_CHAT_FILES_MAX_BYTES,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "./machine-constants";
@@ -131,10 +132,35 @@ export const ClaimMachineToolCallsInputSchema = z.object({
 	recheck: z.array(MachineToolCallIdSchema).max(10).optional(),
 });
 
+export const ChatFileMimeTypeSchema = z.enum([
+	"image/png",
+	"image/jpeg",
+	"image/webp",
+	"application/pdf",
+]);
+/** A stored workspace file that goes along with a chat reply. */
+export const RunnerChatFileSchema = z.strictObject({
+	resourceId: z.uuid(),
+	name: z.string().min(1).max(300),
+	mimeType: ChatFileMimeTypeSchema,
+	size: z.number().int().positive().max(MACHINE_CHAT_FILES_MAX_BYTES),
+});
+export type RunnerChatFile = z.infer<typeof RunnerChatFileSchema>;
+
 export const MachineToolRequesterSchema = z.object({
 	type: z.enum(["user", "tedi"]),
 	id: z.string().min(1).max(200),
 });
+
+/** One file a chat reply needs, read once with its ticket and kept in memory. */
+export const MachineChatFileLinkSchema = z.object({
+	name: z.string(),
+	mimeType: ChatFileMimeTypeSchema,
+	size: z.number().int().positive().max(MACHINE_CHAT_FILES_MAX_BYTES),
+	url: z.string().max(500),
+	ticket: z.string().max(2_000),
+});
+export type MachineChatFileLink = z.infer<typeof MachineChatFileLinkSchema>;
 
 export const ClaimMachineToolCallsResultSchema = z.object({
 	calls: z
@@ -154,6 +180,8 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 				requestedBy: MachineToolRequesterSchema.optional(),
 				/** The server accepts a larger picture for this call. */
 				largePicture: z.literal(true).optional(),
+				/** The files of a chat reply: where the machine reads each one. */
+				chatFiles: z.array(MachineChatFileLinkSchema).optional(),
 			}),
 		)
 		.max(10),

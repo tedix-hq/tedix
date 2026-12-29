@@ -158,14 +158,22 @@ export function machineToolHandlers(options: {
 
 		async run_codex_chat_turn(input, context) {
 			return answerChatTurnWithCodex(
-				{ system: String(input.system), prompt: String(input.prompt) },
+				{
+					system: String(input.system),
+					prompt: String(input.prompt),
+					files: await context?.chatFiles?.(),
+				},
 				{ env: options.env ?? process.env, signal: context?.signal },
 			);
 		},
 
 		async run_chat_turn(input, context) {
 			return answerChatTurnWithClaude(
-				{ system: String(input.system), prompt: String(input.prompt) },
+				{
+					system: String(input.system),
+					prompt: String(input.prompt),
+					files: await context?.chatFiles?.(),
+				},
 				{ env: options.env ?? process.env, signal: context?.signal },
 			);
 		},

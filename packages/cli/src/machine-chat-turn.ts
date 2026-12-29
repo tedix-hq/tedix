@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-constants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { computer } from "./computer";
+import type { ChatTurnFile } from "./machine-chat-files";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	configuredLocalServers,
@@ -59,7 +60,7 @@ export function agentInstalled(
  * (`apiKeySource: "none"`), so a turn never spends an API key.
  */
 export function answerChatTurnWithClaude(
-	turn: { system: string; prompt: string },
+	turn: { system: string; prompt: string; files?: ChatTurnFile[] },
 	options: {
 		env?: NodeJS.ProcessEnv;
 		signal?: AbortSignal;
@@ -72,6 +73,8 @@ export function answerChatTurnWithClaude(
 			options.command ?? "claude",
 			[
 				"-p",
+				"--input-format",
+				"stream-json",
 				"--output-format",
 				"stream-json",
 				"--verbose",
@@ -121,7 +124,23 @@ export function answerChatTurnWithClaude(
 			finish(new Error("Claude Code stopped without an answer")),
 		);
 		child.stdin.on("error", () => {});
-		child.stdin.end(turn.prompt);
+		child.stdin.end(
+			`${JSON.stringify({
+				type: "user",
+				message: {
+					role: "user",
+					content: [
+						{ type: "text", text: turn.prompt },
+						...(turn.files ?? []).map(({ mimeType, data }) => ({
+							type: mimeType === "application/pdf" ? "document" : "image",
+							source: { type: "base64", media_type: mimeType, data },
+						})),
+					],
+				},
+				parent_tool_use_id: null,
+				session_id: "",
+			})}\n`,
+		);
 		const lines = createInterface({ input: child.stdout });
 		lines.on("line", (line) => {
 			let event: unknown;

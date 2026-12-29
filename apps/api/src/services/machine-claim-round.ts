@@ -15,6 +15,7 @@ import type { OrganizationMachineClaimInput } from "@tedix/db/queries/durable-sq
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
 import type { BaseContext } from "../rpc/orpc";
 import { recheckAttemptCheckoutCall } from "./machine-attempt-checkout";
+import { chatFileLinks } from "./machine-chat-files";
 import { writeMachineToolResultRecords } from "./machine-change-records";
 import type { PushedMachineToolCall } from "./machine-connection-protocol";
 import {
@@ -82,7 +83,7 @@ export async function runMachineClaimRoundChecked(
 	const calls = await Promise.all(
 		rows.map(async (call) => {
 			const stored = readStoredMachineToolInput(call.input);
-			const { commandSession, approvedOnCard } = stored;
+			const { commandSession, approvedOnCard, chatFiles } = stored;
 			const input = await recheckAttemptCheckoutCall(
 				db,
 				params.orgId,
@@ -96,6 +97,16 @@ export async function runMachineClaimRoundChecked(
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
 				requestedBy: { type: call.requestedByType, id: call.requestedById },
+				...(chatFiles
+					? {
+							chatFiles: await chatFileLinks(options.bindings, {
+								orgId: params.orgId,
+								callId: call.id,
+								machineName: params.machineName,
+								stored: chatFiles,
+							}),
+						}
+					: {}),
 				...(call.tool === "browser_tab" && input.action === "take_picture"
 					? { largePicture: true as const }
 					: {}),
@@ -163,6 +174,7 @@ export function readStoredMachineToolInput(stored: string): {
 	approvedOnCard?: boolean;
 	terminalGranted?: boolean;
 	terminalPerson?: string;
+	chatFiles?: string;
 } {
 	const {
 		commandSession,
@@ -173,6 +185,7 @@ export function readStoredMachineToolInput(stored: string): {
 		approvedOnCard,
 		terminalGranted,
 		terminalPerson,
+		chatFiles,
 		...input
 	} = JSON.parse(stored) as MachineToolInput;
 	return {
@@ -191,5 +204,6 @@ export function readStoredMachineToolInput(stored: string): {
 		...(approvedOnCard === true ? { approvedOnCard } : {}),
 		...(terminalGranted === true ? { terminalGranted } : {}),
 		...(typeof terminalPerson === "string" ? { terminalPerson } : {}),
+		...(typeof chatFiles === "string" ? { chatFiles } : {}),
 	};
 }

@@ -377,12 +377,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			turn: this.#withAdded(this.#withImages(plan, own)),
 			recovering,
 		});
-		const messages = await hydrateWorkspaceImages(
-			context.messages,
-			this.env.SKILL_ARTIFACTS,
-			plan.scope,
-			port.supportsImages === true,
-		);
+		const messages = port.takesFileReferences
+			? context.messages
+			: await hydrateWorkspaceImages(
+					context.messages,
+					this.env.SKILL_ARTIFACTS,
+					plan.scope,
+					port.supportsImages === true,
+				);
 		return port.stream(
 			{
 				messages,

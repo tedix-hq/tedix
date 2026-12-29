@@ -218,8 +218,11 @@ Before you choose it, know what such a reply needs and leaves out:
 - Tedix must be open and online on that computer. If it is offline, the message
   waits up to 30 minutes; press Stop to take it back. If it goes offline while
   it answers, the chat says so; wait for it to come back, or stop and try again.
-- It reads the chat and the text of attached documents, though only the start of
-  a long one. It can't see pictures.
+- It reads the chat, up to five pictures from it (PNG, JPEG or WebP, 8 MB
+  together) and the documents you attached or picked from the workspace. Claude
+  Code also reads scanned PDFs; Codex can't. The chat names any file it can't
+  read, or reads only the start of. Nothing else from the workspace or your
+  computer goes along, and Tedix saves no copy of the files on your computer.
 - It can't use your connected apps or change anything in Tedix.
 
 Codex needs a ChatGPT sign-in; it does not answer a chat when it is set up with

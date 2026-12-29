@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
 	isMachineChatTurn,
+	MACHINE_CHAT_FILES_FEATURE,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
@@ -25,6 +26,7 @@ import {
 	getTedixCreditsOff,
 } from "@tedix/db/queries/runner-policy";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
+import { storeChatFiles } from "./machine-chat-files";
 import { machineConnected, pushMachineToolCalls } from "./machine-connections";
 import {
 	createQueuedMachineCall,
@@ -212,6 +214,18 @@ export async function useRunnerChatTurn(
 							"model_unavailable",
 						)
 					: refused(NO_RUNNER_FOR_CHAT, "tedix_credits_off");
+			const name = selected.machineName;
+			if (
+				request.files?.length &&
+				!reports.some(
+					(report) =>
+						report.machineName?.toLowerCase() === name.toLowerCase() &&
+						report.machineTools?.includes(MACHINE_CHAT_FILES_FEATURE),
+				)
+			)
+				return refused(
+					`${name} cannot receive pictures from a chat yet. Open Tedix there, choose Update ready, and try again.`,
+				);
 			machine = selected;
 			tool = OWN_PLAN_ROUTES[plan].tool;
 			turn = request.turn;
@@ -236,7 +250,12 @@ export async function useRunnerChatTurn(
 			orgId,
 			machineName: machine.machineName,
 			tool,
-			input: JSON.stringify(checked.input),
+			input: JSON.stringify({
+				...checked.input,
+				...(request.files?.length && !local
+					? { chatFiles: storeChatFiles(request.workspaceId, request.files) }
+					: {}),
+			}),
 			requestedBy: { type: "user", id: member.userId },
 		});
 		if (!call)

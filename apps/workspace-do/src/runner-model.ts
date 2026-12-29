@@ -4,6 +4,7 @@ import {
 	isOwnPlanModelId,
 	OWN_CLAUDE_MODEL_ID,
 	OWN_PLAN_MODELS,
+	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
@@ -12,6 +13,16 @@ import {
 	MACHINE_WRITE_INPUT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	ChatFileMimeTypeSchema,
+	type RunnerChatFile,
+} from "@tedix/api-contract/schemas/machine-tool-calls";
+import {
+	IMAGE_BYTES,
+	IMAGE_COUNT,
+	OWN_PLAN_FILE_TYPES,
+	type WorkspaceUserMessage,
+} from "./attachments";
 import type { ModelPort } from "./model";
 
 /** Keeps the stored call within the queue's input bound after JSON escaping. */
@@ -19,7 +30,7 @@ const INPUT_BUDGET_CHARS = MACHINE_WRITE_INPUT_MAX_CHARS - 10_000;
 const SYSTEM_MAX_CHARS = 40_000;
 
 const TEXT_ONLY_NOTE =
-	" You have no tools in this reply: answer in text only, and never say you ran code, read files or took an action.";
+	" You have no tools in this reply: answer in text only from the conversation and what is attached to it, and never say you ran code, searched files or took an action.";
 
 /** Reads in a row without the computer's connection before it counts as gone; a reconnect takes seconds. */
 const MISSED_READS_BEFORE_AWAY = 3;
@@ -30,6 +41,7 @@ export interface RunnerTurnPort {
 	queue(turn: {
 		system: string;
 		prompt: string;
+		files?: RunnerChatFile[];
 	}): Promise<RunnerChatTurnResult>;
 	read(callId: string): Promise<RunnerChatTurnResult>;
 }
@@ -46,15 +58,19 @@ function messageText(message: Message): string {
 /**
  * The conversation as plain text, newest last, cut from the front to fit.
  * Tool calls and their results are left out: the computer has no tools.
+ * Pictures and scans of the person's messages go along, newest first.
  */
 export function runnerTurnInput(
 	context: Context,
 	local = false,
-	agent: string = OWN_PLAN_MODELS[OWN_CLAUDE_MODEL_ID].agent,
+	plan: OwnPlanModelId = OWN_CLAUDE_MODEL_ID,
 ): {
 	system: string;
 	prompt: string;
+	files?: RunnerChatFile[];
 } {
+	const { agent } = OWN_PLAN_MODELS[plan];
+	const files = local ? [] : chatFiles(context.messages, plan);
 	const budget = local ? 16_000 : INPUT_BUDGET_CHARS;
 	const instructions = (context.systemPrompt ?? "").slice(
 		0,
@@ -65,7 +81,28 @@ export function runnerTurnInput(
 		: `This reply is written by ${agent} on the person's own computer, on their own plan.`;
 	const system = `${instructions}\n\n${source}${TEXT_ONLY_NOTE}`;
 	const lines = context.messages.flatMap((message) => {
-		const text = messageText(message).trim();
+		const attached =
+			message.role === "user"
+				? ((message as WorkspaceUserMessage).imageAttachments ?? [])
+				: [];
+		const names = files
+			.filter((file) =>
+				attached.some(({ resourceId }) => resourceId === file.resourceId),
+			)
+			.map(
+				(file) =>
+					`${JSON.stringify(file.name)} (file ${files.indexOf(file) + 1})`,
+			);
+		const missing = local ? 0 : attached.length - names.length;
+		const text = [
+			messageText(message).trim(),
+			names.length ? `[Attached here: ${names.join(", ")}]` : "",
+			missing
+				? `[${missing} more attached, but not readable in this reply]`
+				: "",
+		]
+			.filter(Boolean)
+			.join("\n");
 		if (!text) return [];
 		return [`${message.role === "user" ? "Person" : "You"}: ${text}`];
 	});
@@ -89,7 +126,39 @@ export function runnerTurnInput(
 		const last = said.at(-1) ?? "";
 		prompt = `(The message is cut to its end.)\n\n${last.slice(-(budget / 2 - system.length))}${ask}`;
 	}
-	return { system, prompt };
+	return { system, prompt, ...(files.length ? { files } : {}) };
+}
+
+/** The files of the person's messages this program can look at, oldest first. */
+function chatFiles(
+	messages: Message[],
+	plan: OwnPlanModelId,
+): RunnerChatFile[] {
+	const chosen = new Map<string, RunnerChatFile>();
+	let room = IMAGE_BYTES;
+	for (const message of messages.toReversed()) {
+		if (message.role !== "user") continue;
+		for (const file of (message as WorkspaceUserMessage).imageAttachments ??
+			[]) {
+			const mimeType = ChatFileMimeTypeSchema.safeParse(file.mimeType).data;
+			if (
+				!mimeType ||
+				!OWN_PLAN_FILE_TYPES[plan].has(mimeType) ||
+				chosen.has(file.resourceId) ||
+				chosen.size === IMAGE_COUNT ||
+				file.size > room
+			)
+				continue;
+			room -= file.size;
+			chosen.set(file.resourceId, {
+				resourceId: file.resourceId,
+				name: (file.title ?? "Attached file").slice(0, 300),
+				mimeType,
+				size: file.size,
+			});
+		}
+	}
+	return [...chosen.values()].reverse();
 }
 
 function assistantMessage(
@@ -160,9 +229,7 @@ export function runnerTurnModel(deps: {
 	) {
 		refusalCode = null;
 		signal?.throwIfAborted();
-		const queued = await deps.port.queue(
-			runnerTurnInput(context, local, agent),
-		);
+		const queued = await deps.port.queue(runnerTurnInput(context, local, plan));
 		if (queued.status === "refused") {
 			refusalCode = queued.code ?? null;
 			throw new Error(queued.message);
@@ -214,6 +281,7 @@ export function runnerTurnModel(deps: {
 	return {
 		id,
 		supportsImages: false,
+		takesFileReferences: !local,
 		// The queue bounds the prompt; compaction keeps the transcript within it.
 		contextWindow: 48_000,
 		maxOutputTokens: 8_000,

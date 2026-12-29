@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import {
 	isMachineTerminalTool,
 	isMachineWriteTool,
+	MACHINE_CHAT_FILES_FEATURE,
 	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_CODEX_CHAT_TURN_TOOL,
 	MACHINE_HOME_TOOL_NAMES,
@@ -40,7 +41,7 @@ export function alive(pid: number): boolean {
 export interface MachineToolsIdentity {
 	machineName: string;
 	/** The tools this machine accepts; empty when no saved runner serves them. */
-	machineTools: StoredMachineToolName[];
+	machineTools: (StoredMachineToolName | typeof MACHINE_CHAT_FILES_FEATURE)[];
 	/** True when the owner switched the write tools on for this machine. */
 	write: boolean;
 	approvedFolders?: Readonly<Record<string, string>>;
@@ -89,6 +90,7 @@ export function machineToolsIdentity(
 			? [
 					...MACHINE_READ_TOOL_NAMES,
 					MACHINE_LOCAL_CHAT_TURN_TOOL,
+					MACHINE_CHAT_FILES_FEATURE,
 					// Chat replies on the owner's own plan.
 					...(agentInstalled("claude", env) ? [MACHINE_CHAT_TURN_TOOL] : []),
 					...(agentInstalled("codex", env)

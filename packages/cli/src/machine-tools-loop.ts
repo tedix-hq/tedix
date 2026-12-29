@@ -29,6 +29,7 @@ import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { runStepToolMissing } from "./lane-heartbeat";
 import type { MachineCommandContext } from "./lane-machine-workspace-commands";
+import { readChatFiles } from "./machine-chat-files";
 import type { MachineToolHandler } from "./machine-tool-handlers";
 import { MACHINE_TOOL_CONNECTED_MS } from "./machine-tools-identity";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
@@ -389,6 +390,11 @@ export function createMachineToolsLoop(options: {
 				callId,
 				...requester(call.requestedBy),
 				...(call.largePicture === true ? { largePicture: true as const } : {}),
+				...(Array.isArray(call.chatFiles)
+					? {
+							chatFiles: () => readChatFiles(call.chatFiles, shutdown.signal),
+						}
+					: {}),
 				signal: shutdown.signal,
 				recheck: () => recheck(callId),
 				onChatText:

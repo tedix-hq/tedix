@@ -72,6 +72,10 @@ export const HOME_MACHINE_WRITE_ACTION = "machine.home_write";
 
 export const MACHINE_READ_FILE_MAX_LINES = 400;
 
+/** Files one chat reply may take to the person's own computer, and their size together. */
+export const MACHINE_CHAT_FILES_MAX = 5;
+export const MACHINE_CHAT_FILES_MAX_BYTES = 8 * 1024 * 1024;
+
 /** A list of machine tool calls reaches this far back when no start is given. */
 export const MACHINE_TOOL_CALL_LIST_DEFAULT_RANGE_MS = 24 * 60 * 60_000;
 /** The longest time range one list of machine tool calls may cover. */

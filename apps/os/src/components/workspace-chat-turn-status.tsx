@@ -4,8 +4,9 @@ import {
 	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
-	OWN_COMPUTER_LIMITS,
 	OWN_COMPUTER_NEEDS,
+	OWN_PLAN_LIMITS,
+	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
 import {
 	monthlyCreditCapPath,
@@ -334,7 +335,7 @@ function TurnStopped({
 							</Button>
 						))}
 						<Text as="span" role="caption" tone="secondary">
-							{`Uses your own ${ownPlans.map((plan) => OWN_PLAN_MODELS[plan].plan).join(" or ")} plan, for this chat only. ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS}`}
+							{`Uses your own ${ownPlans.map((plan) => OWN_PLAN_MODELS[plan].plan).join(" or ")} plan, for this chat only. ${OWN_COMPUTER_NEEDS} ${OWN_PLAN_LIMITS} ${ownPlanMissedFiles(turn.attachments ?? [], ownPlans)}`.trim()}
 						</Text>
 					</>
 				) : null}

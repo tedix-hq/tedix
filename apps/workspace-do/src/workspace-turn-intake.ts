@@ -1,4 +1,7 @@
-import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	isOwnComputerModelId,
+	isOwnPlanModelId,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	parseWorkspaceChatCommand,
 	WORKSPACE_GOAL_MAX_CHARS,
@@ -6,6 +9,7 @@ import {
 import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
+	OWN_PLAN_FILE_TYPES,
 	resolveAttachments,
 	workspaceImageAttachment,
 	workspaceChatUpload,
@@ -226,6 +230,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 						scope,
 						file,
 						canReadChatUpload,
+						OWN_PLAN_FILE_TYPES["claude-code"],
 					),
 				async (resourceId) => {
 					const upload = await workspaceChatUpload(
@@ -243,6 +248,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 						return upload;
 					return null;
 				},
+				isOwnPlanModelId(modelId) ? modelId : undefined,
 			);
 			// Resolving file bodies yields; a retried frame may have admitted this id.
 			const admitted = host.turn(turnId);

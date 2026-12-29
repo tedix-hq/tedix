@@ -131,6 +131,11 @@ export interface WorkspaceChatAttachment extends WorkspaceChatAttachmentInput {
 	title: string;
 	revision: number;
 	revisionId: string;
+	/**
+	 * What Claude Code or Codex on the person's own computer misses of this
+	 * file: all of it, all but the start, or, for Codex only, a scanned PDF.
+	 */
+	ownPlanMisses?: "all" | "rest" | "scan";
 }
 
 export const WorkspaceFileMetadataSchema = z.object({

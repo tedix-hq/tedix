@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MACHINE_CHAT_TURN_ANSWER_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { ChatTurnFile } from "./machine-chat-files";
 import { codexAppServer, textInput } from "./codex-lane-thread";
 
 /** Settings that would send the turn through an API key or another server instead of the ChatGPT plan. */
@@ -54,7 +55,7 @@ const TEXT_ITEMS = new Set([
  * provider, so it never spends an API key, and it stops at any tool call.
  */
 export async function answerChatTurnWithCodex(
-	turn: { system: string; prompt: string },
+	turn: { system: string; prompt: string; files?: ChatTurnFile[] },
 	options: {
 		env?: NodeJS.ProcessEnv;
 		signal?: AbortSignal;
@@ -105,7 +106,7 @@ export async function answerChatTurnWithCodex(
 
 async function answer(
 	server: ReturnType<typeof codexAppServer>,
-	turn: { system: string; prompt: string },
+	turn: { system: string; prompt: string; files?: ChatTurnFile[] },
 	cwd: string,
 ): Promise<string> {
 	await server.initialize();
@@ -196,7 +197,16 @@ async function answer(
 			() => reject(new Error("Codex stopped without an answer")),
 		);
 		server
-			.call("turn/start", { threadId, input: textInput(turn.prompt) })
+			.call("turn/start", {
+				threadId,
+				input: [
+					...textInput(turn.prompt),
+					...(turn.files ?? []).map(({ mimeType, data }) => ({
+						type: "image",
+						url: `data:${mimeType};base64,${data}`,
+					})),
+				],
+			})
 			.catch(reject);
 	});
 }

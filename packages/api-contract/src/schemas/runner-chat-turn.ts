@@ -1,6 +1,10 @@
 import * as z from "zod";
 import { MACHINE_TOOL_INPUT_SCHEMAS } from "./machine-tool-inputs";
-import { type MachineToolCallStatus } from "./machine-tool-calls";
+import { MACHINE_CHAT_FILES_MAX } from "./machine-constants";
+import {
+	type MachineToolCallStatus,
+	RunnerChatFileSchema,
+} from "./machine-tool-calls";
 
 const LOCAL_MODEL_PREFIX = "local-machine/";
 export function localChatModelId(
@@ -44,6 +48,8 @@ export const RunnerChatTurnInputSchema = z.discriminatedUnion("op", [
 		op: z.literal("queue"),
 		modelId: z.string().max(1300).optional(),
 		turn: MACHINE_TOOL_INPUT_SCHEMAS.run_chat_turn,
+		/** Pictures and scans of the chat that the sender's plan can look at. */
+		files: z.array(RunnerChatFileSchema).max(MACHINE_CHAT_FILES_MAX).optional(),
 	}),
 	z.strictObject({
 		...RunnerChatTurnBase,

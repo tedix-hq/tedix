@@ -69,6 +69,8 @@ export type MachineToolName = z.infer<typeof MachineToolNameSchema>;
 export const MACHINE_CHAT_TURN_TOOL = "run_chat_turn" as const;
 /** The same, answered by Codex on the sender's ChatGPT plan. */
 export const MACHINE_CODEX_CHAT_TURN_TOOL = "run_codex_chat_turn" as const;
+/** Reported next to the tools by a runner that can fetch a chat reply's files. */
+export const MACHINE_CHAT_FILES_FEATURE = "chat_files" as const;
 export const MACHINE_LOCAL_CHAT_TURN_TOOL = "run_local_chat_turn" as const;
 export function isMachineChatTurn(tool: string): boolean {
 	return (
