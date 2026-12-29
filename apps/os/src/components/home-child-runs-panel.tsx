@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { osApi } from "@/lib/api";
 import type {
 	HomeChildRunTree,
 	HomeChildRunTreeNode,
@@ -30,6 +34,52 @@ const STATUS_VARIANT: Record<HomeChildRunTreeNode["status"], BadgeVariant> = {
 	canceled: "secondary",
 	unknown: "secondary",
 };
+
+function StopDelegation({
+	tediId,
+	runId,
+	name,
+}: {
+	tediId: string;
+	runId: string;
+	name: string;
+}) {
+	const [open, setOpen] = useState(false);
+	const stop = useMutation({
+		mutationFn: () =>
+			osApi.cognitiveRuntime.stopRun({
+				tediId,
+				runId,
+				reason: "Stopped from delegated runs in Home chat",
+			}),
+		onSuccess: () => setOpen(false),
+	});
+	return (
+		<>
+			<Button
+				size="sm"
+				variant="secondary"
+				disabled={stop.isPending || stop.isSuccess}
+				onClick={() => setOpen(true)}
+			>
+				{stop.isSuccess ? "Stop requested" : "Stop"}
+			</Button>
+			<ConfirmDialog
+				title={`Stop this task for ${name}?`}
+				description="The main chat and other delegated tasks will continue. Actions already taken cannot be undone."
+				confirmLabel="Stop task"
+				pendingLabel="Stopping…"
+				open={open}
+				onOpenChange={(next) => {
+					if (!stop.isPending) setOpen(next);
+				}}
+				onConfirm={() => stop.mutate()}
+				isPending={stop.isPending}
+				error={stop.error?.message ?? null}
+			/>
+		</>
+	);
+}
 
 /** The delegated runs to list: every branch handed to a tedi, in tree order. */
 function delegatedChildRuns(
@@ -103,6 +153,17 @@ export function HomeChildRunsPanel({
 								<Text as="span" role="caption" tone="secondary">
 									{objective}
 								</Text>
+							) : null}
+							{node.active &&
+							node.status !== "unknown" &&
+							node.childRunId &&
+							node.delegatedTediId ? (
+								<StopDelegation
+									key={node.childRunId}
+									tediId={node.delegatedTediId}
+									runId={node.childRunId}
+									name={tedi}
+								/>
 							) : null}
 							{recovery?.canRetry ? (
 								<Button

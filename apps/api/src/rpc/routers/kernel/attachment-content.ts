@@ -22,7 +22,7 @@ export async function hydrateHomeHistory(
 	resolve?: HomeAttachmentResolver,
 ): Promise<TediSessionMessage[]> {
 	let remainingFiles = CHAT_ATTACHMENT_MAX_COUNT;
-	let remainingBytes = CHAT_ATTACHMENT_MAX_COUNT * CHAT_ATTACHMENT_MAX_BYTES;
+	let remainingBytes = CHAT_ATTACHMENT_MAX_BYTES;
 	let remainingText = 16_384;
 	const result: TediSessionMessage[] = [];
 	for (const message of [...history].reverse()) {

@@ -46,27 +46,27 @@ export function useChatAttachments(imageRefusal: string | null) {
 			selected.slice(capacity).map((file) => file.name),
 			CHAT_ATTACHMENT_MAX_COUNT,
 		);
-		setAttachmentError(
-			[overflow, files.length !== picked.length ? imageRefusal : null]
-				.filter(Boolean)
-				.join(" ") || null,
-		);
+		const notices = [
+			overflow,
+			files.length !== picked.length ? imageRefusal : null,
+		].filter(Boolean);
+		setAttachmentError(notices.join(" ") || null);
 		if (files.length === 0) return;
 		attachmentPreparationRef.current = true;
 		setPreparingAttachments(true);
 		const generation = ++attachmentPickGeneration.current;
-		void Promise.all(files.map(readComposerAttachment))
-			.then((items) => {
-				if (attachmentPickGeneration.current === generation)
-					setAttachments((current) => [...current, ...items]);
-			})
-			.catch((error: unknown) => {
+		void Promise.allSettled(files.map(readComposerAttachment))
+			.then((results) => {
 				if (attachmentPickGeneration.current !== generation) return;
-				setAttachmentError(
-					error instanceof Error
-						? error.message
-						: "Could not prepare attachment.",
-				);
+				const ready = results.flatMap((result, index) => {
+					if (result.status === "fulfilled") return [result.value];
+					notices.push(
+						`${files[index]!.name}: ${result.reason instanceof Error ? result.reason.message : "Could not prepare attachment."}`,
+					);
+					return [];
+				});
+				setAttachments((current) => [...current, ...ready]);
+				setAttachmentError(notices.join(" ") || null);
 			})
 			.finally(() => {
 				if (attachmentPickGeneration.current === generation) {

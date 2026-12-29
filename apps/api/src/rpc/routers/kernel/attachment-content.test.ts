@@ -1,9 +1,6 @@
 import { Buffer } from "node:buffer";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	CHAT_ATTACHMENT_MAX_BYTES,
-	CHAT_ATTACHMENT_MAX_COUNT,
-} from "@tedix/api-contract/schemas/chat-attachments";
+import { CHAT_ATTACHMENT_MAX_BYTES } from "@tedix/api-contract/schemas/chat-attachments";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { hydrateHomeHistory } from "./attachment-content";
 import { validateHomeAttachment } from "../kernel-runtime/attachment-storage";
@@ -58,7 +55,7 @@ describe("bounded history attachment hydration", () => {
 	});
 
 	it("counts decoded bytes of unsized attachments against the replay budget", async () => {
-		const budget = CHAT_ATTACHMENT_MAX_COUNT * CHAT_ATTACHMENT_MAX_BYTES;
+		const budget = CHAT_ATTACHMENT_MAX_BYTES;
 		const older: TediMessageAttachment = {
 			type: "image",
 			fileName: "older.png",

@@ -2,6 +2,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { WaitingApproval } from "@/lib/workspace-chat-state";
+import { approvalPreview } from "./workspace-chat-approval-preview";
 import { ApprovalTray } from "./workspace-chat-approval-tray";
 
 (
@@ -128,4 +129,29 @@ describe("ApprovalTray", () => {
 			"Send this to Tedix Support:Title: Sign-in loops\nExpected: It opens\nWhat happened: It returns",
 		);
 	});
+});
+
+it("shows recipients and changes beyond the former preview cutoff", () => {
+	const body = "a".repeat(2200) + "final condition";
+	const mail = approvalPreview({
+		tool: "send_email",
+		args: {
+			to: "team@example.org",
+			bcc: ["review@example.org"],
+			subject: "Plan",
+			attachments: [{ fileName: "plan.pdf", content: "raw-bytes" }],
+			body,
+		},
+	});
+	expect(mail).toContain("review@example.org");
+	expect(mail).toContain("final condition");
+	expect(mail).toContain("plan.pdf");
+	expect(mail).not.toContain("raw-bytes");
+	expect(
+		approvalPreview({
+			cells: Array.from({ length: 7 }, (_, i) => [
+				i === 6 ? "last change" : "value",
+			]),
+		}),
+	).toContain("last change");
 });

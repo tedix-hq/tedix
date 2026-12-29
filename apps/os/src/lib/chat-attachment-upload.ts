@@ -7,7 +7,7 @@ import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitiv
 
 const BYTES_PER_MIB = 1024 ** 2;
 const CHAT_ATTACHMENT_LIMIT = `${CHAT_ATTACHMENT_MAX_BYTES / BYTES_PER_MIB} MiB`;
-const IMAGE_MAX_BYTES_BEFORE_RESIZING = 25 * CHAT_ATTACHMENT_MAX_BYTES;
+const IMAGE_MAX_BYTES_BEFORE_RESIZING = 25 * BYTES_PER_MIB;
 
 function attachmentByteLength(attachment: TediMessageAttachment): number {
 	if (attachment.size !== undefined) return attachment.size;

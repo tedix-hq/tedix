@@ -14,7 +14,7 @@ it("rejects unsized text over the UTF-8 byte limit before uploading", async () =
 
 	await expect(
 		uploadChatAttachments([{ ...textFile, content }], upload),
-	).rejects.toThrow("Attachments must total at most 1 MiB per message.");
+	).rejects.toThrow("Attachments must total at most 5 MiB per message.");
 	expect(upload).not.toHaveBeenCalled();
 });
 
@@ -34,6 +34,6 @@ it("counts decoded data URL bytes toward the same total as sized attachments", a
 			[...attachments, { ...textFile, content: "a" }],
 			upload,
 		),
-	).rejects.toThrow("Attachments must total at most 1 MiB per message.");
+	).rejects.toThrow("Attachments must total at most 5 MiB per message.");
 	expect(upload).not.toHaveBeenCalled();
 });

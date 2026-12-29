@@ -40,7 +40,7 @@ export function validateHomeAttachment(
 	if (!bytes.length || bytes.length > CHAT_ATTACHMENT_MAX_BYTES)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"Attachments must be nonempty and at most 1 MiB",
+			"Attachments must be nonempty and at most 5 MiB",
 		);
 	if (attachment.type === "image") {
 		const signature = imageSignatures[mimeType];
@@ -175,7 +175,7 @@ export async function resolveHomeAttachments(
 		if (total > CHAT_ATTACHMENT_MAX_BYTES)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Attachments must total at most 1 MiB per message",
+				"Attachments must total at most 5 MiB per message",
 			);
 		result.push(resolved);
 	}

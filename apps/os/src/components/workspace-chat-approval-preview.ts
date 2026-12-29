@@ -40,6 +40,55 @@ function blockPreview(value: unknown): string {
 
 export function approvalPreview(input: Record<string, unknown> | null): string {
 	if (!input) return "";
+	const args = asRecord(input.args) ?? input;
+	const fields =
+		typeof args.subject === "string" && ("to" in args || "recipients" in args)
+			? [
+					"from",
+					"to",
+					"recipients",
+					"cc",
+					"bcc",
+					"subject",
+					"body",
+					"text",
+					"attachments",
+				]
+			: "start" in args &&
+				  "end" in args &&
+				  ("summary" in args || "title" in args)
+				? [
+						"title",
+						"summary",
+						"start",
+						"end",
+						"timeZone",
+						"location",
+						"attendees",
+						"description",
+						"recurrence",
+					]
+				: [];
+	if (fields.length)
+		return fields
+			.filter((key) => args[key] != null)
+			.map((key) => {
+				const raw = args[key];
+				const value =
+					key === "attachments"
+						? (Array.isArray(raw) ? raw : [raw]).map((item) => {
+								const file = asRecord(item);
+								return (
+									[file?.fileName, file?.filename, file?.name].find(
+										(name) => typeof name === "string",
+									) ?? "Attachment"
+								);
+							})
+						: raw;
+				const label = key.charAt(0).toUpperCase() + key.slice(1);
+				return `${label}: ${typeof value === "string" ? value : JSON.stringify(value, null, 2)}`;
+			})
+			.join("\n");
 	if (
 		typeof input.requestId === "string" &&
 		typeof input.expectedRequestVersion === "number" &&
@@ -53,14 +102,13 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 			: change.title;
 	if (Array.isArray(input.cells))
 		return `Edit cells at row ${Number(input.startRow ?? 0) + 1}, column ${Number(input.startColumn ?? 0) + 1}:\n${input.cells
-			.slice(0, 6)
+
 			.filter(Array.isArray)
 			.map((row) => row.join(" · "))
-			.join("\n")}`.slice(0, 2_000);
+			.join("\n")}`;
 	if (Array.isArray(input.ops)) {
-		const hidden = input.ops.length - 6;
 		const shown = input.ops
-			.slice(0, 6)
+
 			.map((value) => {
 				const operation = asRecord(value);
 				if (!operation) return "";
@@ -90,36 +138,33 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 					: blockPreview(operation.block);
 				return text ? `${action}: ${text}` : action;
 			})
-			.join("\n")
-			.slice(0, 2_000);
-		return hidden > 0
-			? `${shown}\n… and ${hidden} more ${hidden === 1 ? "operation" : "operations"} not shown`
-			: shown;
+			.join("\n");
+		return shown;
 	}
 	const content = asRecord(input.content);
 	if (Array.isArray(content?.blocks))
-		return content.blocks
-			.map(blockPreview)
-			.filter(Boolean)
-			.join("\n\n")
-			.slice(0, 2_000);
+		return content.blocks.map(blockPreview).filter(Boolean).join("\n\n");
 	if (Array.isArray(content?.rows))
 		return content.rows
-			.slice(0, 6)
+
 			.filter(Array.isArray)
 			.map((row) => row.join(" · "))
-			.join("\n")
-			.slice(0, 2_000);
+			.join("\n");
 	if (Array.isArray(content?.slides))
 		return content.slides
-			.slice(0, 6)
+
 			.map((slide) => {
 				const value = asRecord(slide);
-				return typeof value?.title === "string" ? value.title : "";
+				return [
+					value?.title,
+					...(Array.isArray(value?.bullets) ? value.bullets : []),
+					value?.notes,
+				]
+					.filter((item) => typeof item === "string")
+					.join("\n");
 			})
 			.filter(Boolean)
-			.join("\n")
-			.slice(0, 2_000);
+			.join("\n");
 	// A new app: what it is for, the workspace files it may read, then the
 	// files it starts with. An existing app asking to read files names them.
 	const mayRead = Array.isArray(input.mayRead)
@@ -134,10 +179,8 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 			`Files: ${Object.keys(files).join(", ")}`,
 		]
 			.filter(Boolean)
-			.join("\n\n")
-			.slice(0, 2_000);
-	if (reads) return reads.slice(0, 2_000);
-	if (typeof input.description === "string")
-		return input.description.slice(0, 2_000);
+			.join("\n\n");
+	if (reads) return reads;
+	if (typeof input.description === "string") return input.description;
 	return "";
 }
