@@ -116,9 +116,21 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 		return richTextFromBlocks(tables).content;
 	}
 	const max = block.type === "heading" ? 2_000 : 20_000;
-	if (!block.parts)
+	if (!block.parts) {
+		if (block.type === "paragraph" && block.ordered) {
+			// Word text is literal, including any inline Markdown punctuation.
+			const text = block.text.slice(`${block.ordered.number}. `.length);
+			const inline = clip(text, max)
+				.split("\n")
+				.flatMap((line, index) => [
+					...(index > 0 ? [{ type: "hardBreak" }] : []),
+					...(line ? [{ type: "text", text: line }] : []),
+				]);
+			return [{ type: "paragraph", content: inline }];
+		}
 		return richTextFromBlocks([{ ...block, text: clip(block.text, max) }])
 			.content;
+	}
 	const nodes: OsRichTextNode[] = [];
 	let inline: OsRichTextNode[] = [];
 	let remaining = max;
@@ -235,23 +247,50 @@ export function editableCopyContent(
 			type: "doc" as const,
 			content: [] as OsRichTextNode[],
 		};
+		let active:
+			| { id: string; next: number; items: OsRichTextNode[] }
+			| undefined;
 		let offset = 0;
 		let hasLines = false;
 		for (const block of content.blocks) {
 			const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
-			if (remaining <= 0) break;
-			const nodes = documentNodes(block).slice(0, remaining);
-			richText.content.push(...nodes);
+			const ordered = block.type === "paragraph" ? block.ordered : undefined;
+			const nodes = documentNodes(block);
+			if (ordered) {
+				const { id, number } = ordered;
+				if (
+					!active ||
+					active.id !== id ||
+					active.next !== number ||
+					active.items.length >= 200
+				) {
+					if (remaining <= 0) break;
+					active = { id, next: number, items: [] };
+					richText.content.push({
+						type: "orderedList",
+						attrs: { start: number },
+						content: active.items,
+					});
+				}
+				active.items.push({ type: "listItem", content: nodes });
+				active.next++;
+			} else {
+				if (remaining <= 0) break;
+				active = undefined;
+				richText.content.push(...nodes.slice(0, remaining));
+			}
 			if (!collectComments || !importedWordComments) continue;
 			// The create route expands Markdown-like paragraphs. Measure
 			// offsets against that same text, including preceding blocks.
-			const lines = passageLinesOf(
-				normalizeOsDocumentInput({
-					kind: "document",
-					blocks: [],
-					richText: { type: "doc", content: nodes },
-				}).richText,
-			);
+			const lines = ordered
+				? passageLinesOf({ type: "listItem", content: nodes })
+				: passageLinesOf(
+						normalizeOsDocumentInput({
+							kind: "document",
+							blocks: [],
+							richText: { type: "doc", content: nodes.slice(0, remaining) },
+						}).richText,
+					);
 			if (!lines.length) continue;
 			if (hasLines) offset++;
 			const text = lines.join("\n");

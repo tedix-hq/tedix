@@ -2,7 +2,11 @@ import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-docum
 import { imageRunXml } from "./docx-images";
 import { checkboxXml, inlineRuns, runXml } from "./docx-inline";
 import type { DocumentAssets } from "./docx-package-types";
-import { BULLET_NUM_ID, headingStyle, ORDERED_NUM_ID } from "./docx-styles";
+import {
+	BULLET_NUM_ID,
+	FIRST_ORDERED_NUM_ID,
+	headingStyle,
+} from "./docx-styles";
 
 interface ParagraphOptions {
 	style?: string;
@@ -124,15 +128,27 @@ export function richTextParagraphs(
 				);
 		case "bulletList":
 		case "orderedList": {
-			const numId =
-				node.type === "orderedList" ? ORDERED_NUM_ID : BULLET_NUM_ID;
-			const level = (inherited.level ?? -1) + 1;
+			const level = Math.min((inherited.level ?? -1) + 1, 8);
+			let numId = BULLET_NUM_ID;
+			if (node.type === "orderedList") {
+				const start = node.attrs?.start;
+				numId = FIRST_ORDERED_NUM_ID + assets.orderedLists.length;
+				assets.orderedLists.push({
+					level,
+					start:
+						typeof start === "number" &&
+						Number.isInteger(start) &&
+						Math.abs(start) <= 2_147_483_647
+							? start
+							: 1,
+				});
+			}
 			return (node.content ?? []).flatMap((item) =>
 				(item.content ?? []).flatMap((child) =>
 					richTextParagraphs(child, assets, {
 						style: "ListParagraph",
 						numId,
-						level: Math.min(level, 8),
+						level,
 					}),
 				),
 			);

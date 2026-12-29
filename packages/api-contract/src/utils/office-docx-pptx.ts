@@ -14,6 +14,7 @@ import type {
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
+import { wordNumbering } from "./office-word-numbering";
 import {
 	OS_SLIDE_MAX_ELEMENTS,
 	OS_SLIDE_MAX_TEXT_CHARS,
@@ -195,11 +196,9 @@ async function wordParts(
 	return parts;
 }
 
-async function headingStyles(zip: ZipReader) {
+function headingStyles(styles: XmlElement) {
 	const levels = new Map<string, number>();
-	const xml = await zip.text("word/styles.xml");
-	if (!xml) return levels;
-	for (const style of descendants(parseXml(xml), "style")) {
+	for (const style of descendants(styles, "style")) {
 		const id = attr(style, "styleId");
 		if (!id) continue;
 		const name = attr(firstChild(style, "name") ?? style, "val") ?? "";
@@ -242,15 +241,6 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 				.filter(Boolean),
 		).size;
 	const count = (tag: string) => Array.from(descendants(body, tag)).length;
-	let listItems = 0;
-	for (const properties of descendants(body, "pPr")) {
-		const style = firstChild(properties, "pStyle");
-		if (
-			firstChild(properties, "numPr") ||
-			(style && /^List(Number|Bullet)/i.test(attr(style, "val") ?? ""))
-		)
-			listItems++;
-	}
 	let mergedRanges = 0;
 	for (const cell of descendants(body, "tcPr")) {
 		const vertical = firstChild(cell, "vMerge");
@@ -270,7 +260,6 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 		footers: ids("footerReference"),
 		insertions: count("ins"),
 		deletions: count("del"),
-		listItems,
 		mergedRanges,
 	};
 }
@@ -282,15 +271,24 @@ export async function readDocx(
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
-	const styles = await headingStyles(zip);
 	const body = firstDescendant(parseXml(xml), "body");
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	const rels = relationships(
-		pictures ? await zip.text("word/_rels/document.xml.rels") : null,
+		await zip.text("word/_rels/document.xml.rels"),
 		"word/",
 	);
 	const wordComments = pictures ? await readWordComments(zip, rels) : undefined;
 	let commentCount = 0;
+	let listItems = 0;
+	const part = (type: string) =>
+		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target ??
+		`word/${type}.xml`;
+	const styles = parseXml((await zip.text(part("styles"))) ?? "");
+	const headings = headingStyles(styles);
+	const numbering = wordNumbering(
+		styles,
+		parseXml((await zip.text(part("numbering"))) ?? ""),
+	);
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
 	const walk = async (element: XmlElement) => {
@@ -318,31 +316,38 @@ export async function readDocx(
 							}
 						: undefined,
 				);
-				const text = raw.trim();
+				const list = numbering(child);
+				const label = list?.label ? `${list.label} ` : "";
+				const text = (label + raw.trim()).trimEnd();
 				const parts = pictures && (await wordParts(child, pictures, rels));
 				const rich = parts?.some((part) => part.type !== "text" || part.bold);
 				if (!text && !rich) continue;
-				const level = headingLevel(child, styles);
-				const list = child.children.some(
-					(node) =>
-						typeof node !== "string" &&
-						localName(node.name) === "pPr" &&
-						firstChild(node, "numPr"),
-				);
-				if (parts && rich && list && !level) {
-					const firstText = parts.findIndex((part) => part.type === "text");
-					if (firstText >= 0)
-						parts.splice(firstText, 0, { type: "text", text: "• " });
+				const level = headingLevel(child, headings);
+				const ordered =
+					!level && !parts?.some((part) => part.type === "pageBreak")
+						? list?.ordered
+						: undefined;
+				const prefix = ordered ? "" : label;
+				if (prefix) listItems++;
+				if (parts && rich && prefix) {
+					const firstContent = parts.findIndex(
+						(part) => part.type !== "pageBreak",
+					);
+					parts.splice(firstContent < 0 ? parts.length : firstContent, 0, {
+						type: "text",
+						text: prefix,
+					});
 				}
 				const comments: OfficeWordComment[] = [];
-				const prefix = list && !level ? "• " : "";
 				// Unformatted paragraphs are trimmed by the converter. Rich
 				// text keeps its spacing; pictures and page breaks change positions.
 				const sourceText = rich
 					? parts?.every((part) => part.type === "text")
 						? prefix + raw.replaceAll("\n", "\uFFFC")
 						: undefined
-					: prefix + text;
+					: ordered
+						? raw.trim().replaceAll("\n", "\uFFFC")
+						: text;
 				if (sourceText !== undefined) {
 					const trim = rich ? 0 : raw.length - raw.trimStart().length;
 					for (const range of ranges) {
@@ -366,7 +371,11 @@ export async function readDocx(
 								level: Math.min(4, Math.max(1, level)) as 1 | 2 | 3 | 4,
 								text,
 							}
-						: { type: "paragraph" as const, text: list ? `• ${text}` : text }),
+						: {
+								type: "paragraph" as const,
+								text,
+								...(ordered ? { ordered } : {}),
+							}),
 					...(rich ? { parts } : {}),
 					...(comments.length ? { comments } : {}),
 				});
@@ -382,7 +391,12 @@ export async function readDocx(
 				const rows = childElements(child, "tr").map((row) =>
 					childElements(row, "tc").map((cell) =>
 						[...descendants(cell, "p")]
-							.map((paragraph) => paragraphText(paragraph).trim())
+							.map((paragraph) => {
+								const label = numbering(paragraph)?.label;
+								const text = paragraphText(paragraph).trim();
+								if (label) listItems++;
+								return label ? `${label} ${text}`.trimEnd() : text;
+							})
 							.filter(Boolean)
 							.join("\n"),
 					),
@@ -399,7 +413,13 @@ export async function readDocx(
 		truncated,
 		blocks,
 		...(pictures && body
-			? { copyLosses: { ...wordLosses(body), pictures: pictures.omitted } }
+			? {
+					copyLosses: {
+						...wordLosses(body),
+						listItems,
+						pictures: pictures.omitted,
+					},
+				}
 			: {}),
 	};
 }

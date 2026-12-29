@@ -18,7 +18,7 @@ import {
 	REL_NS,
 	WORD_NS,
 } from "./docx-package-types";
-import { NUMBERING_XML, stylesXml } from "./docx-styles";
+import { numberingXml, stylesXml } from "./docx-styles";
 import { createZip, relationships, xmlPart } from "./zip";
 
 /** Build the `.docx` bytes for a document output's current revision. */
@@ -26,7 +26,12 @@ export async function buildDocx(
 	content: DocumentContent,
 	title: string,
 ): Promise<Uint8Array> {
-	const assets: DocumentAssets = { checkboxCount: 0, links: [], images: [] };
+	const assets: DocumentAssets = {
+		checkboxCount: 0,
+		links: [],
+		images: [],
+		orderedLists: [],
+	};
 	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
 	const first = rich[0];
@@ -86,7 +91,7 @@ export async function buildDocx(
 			]),
 		),
 		xmlPart("word/styles.xml", stylesXml(content)),
-		xmlPart("word/numbering.xml", NUMBERING_XML),
+		xmlPart("word/numbering.xml", numberingXml(assets.orderedLists)),
 		...assets.images,
 	]);
 }

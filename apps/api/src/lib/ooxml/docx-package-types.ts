@@ -8,6 +8,7 @@ export interface DocumentAssets {
 	checkboxCount: number;
 	links: Parameters<typeof relationships>[0];
 	images: ZipEntry[];
+	orderedLists: Array<{ level: number; start: number }>;
 }
 
 export const WORD_NS =

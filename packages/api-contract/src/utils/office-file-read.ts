@@ -57,7 +57,12 @@ export type OfficeWordPart =
 export type OfficeDocumentBlock =
 	| ({ parts?: OfficeWordPart[]; comments?: OfficeWordComment[] } & (
 			| { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
-			| { type: "paragraph"; text: string }
+			| {
+					type: "paragraph";
+					text: string;
+					/** Native decimal list item. The label is in text, but not in parts. */
+					ordered?: { id: string; number: number };
+			  }
 	  ))
 	| { type: "table"; rows: string[][] };
 

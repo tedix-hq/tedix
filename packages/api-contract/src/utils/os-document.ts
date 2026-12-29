@@ -229,7 +229,9 @@ export function blocksFromRichText(
 				blocks.push({
 					type: "list",
 					ordered: node.type === "orderedList",
-					items: (node.content ?? []).map(listItemText).slice(0, 200),
+					items: (node.content ?? [])
+						.slice(0, 200)
+						.map((item) => listItemText(item).slice(0, 2_000)),
 				});
 				break;
 			case "codeBlock":

@@ -68,7 +68,7 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		);
 	if (loss.listItems)
 		messages.push(
-			`Numbering or bullets may change for ${count(loss.listItems, "list item")}.`,
+			`Numbering or bullets may change or become text for ${count(loss.listItems, "list item")}.`,
 		);
 	if (
 		content.kind === "slides" &&

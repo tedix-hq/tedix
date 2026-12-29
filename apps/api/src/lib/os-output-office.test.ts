@@ -15,6 +15,9 @@ import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
+import { editableCopyContent } from "../../../os/src/lib/office-file-copy";
+import { WORD_NS } from "./ooxml/docx-package-types";
+import { createZip, xmlPart } from "./ooxml/zip";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildOsOutputOfficeExport } from "./os-output-office";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
@@ -692,6 +695,138 @@ describe("xlsx export", () => {
 });
 
 describe("document rich formatting and images", () => {
+	it("keeps Word List Number styles editable and preserves numbering across Word export", async () => {
+		const paragraph = (text: string, properties = "", bold = false) =>
+			`<w:p><w:pPr>${properties}</w:pPr><w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r></w:p>`;
+		const numId = (id: number) => `<w:numPr><w:numId w:val="${id}"/></w:numPr>`;
+		const style = '<w:pStyle w:val="ListNumber"/>';
+		const word = await createZip([
+			xmlPart(
+				"word/document.xml",
+				`<w:document xmlns:w="${WORD_NS}"><w:body>${
+					paragraph("Checklist", '<w:pStyle w:val="Heading1"/>') +
+					paragraph("Check tide", style, true) +
+					'<w:p><w:pPr><w:pStyle w:val="HarborStep"/></w:pPr><w:commentRangeStart w:id="1"/><w:r><w:t>Call pilot</w:t></w:r><w:commentRangeEnd w:id="1"/></w:p>' +
+					paragraph("Wait for clearance", style + numId(0)) +
+					paragraph("Depart", style) +
+					paragraph("Dock", style + numId(8)) +
+					paragraph("Secure lines", numId(8)) +
+					paragraph("Check knots", '<w:pStyle w:val="HarborDetail"/>')
+				}</w:body></w:document>`,
+			),
+			xmlPart(
+				"word/styles.xml",
+				`<w:styles xmlns:w="${WORD_NS}">
+				<w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:pPr>${numId(7)}</w:pPr></w:style>
+				<w:style w:type="paragraph" w:styleId="HarborStep"><w:basedOn w:val="ListNumber"/></w:style>
+				<w:style w:type="paragraph" w:styleId="ListDetail"><w:pPr>${numId(8)}</w:pPr></w:style>
+				<w:style w:type="paragraph" w:styleId="HarborDetail"><w:basedOn w:val="ListDetail"/></w:style>
+			</w:styles>`,
+			),
+			xmlPart(
+				"word/numbering.xml",
+				`<w:numbering xmlns:w="${WORD_NS}">
+				<w:abstractNum w:abstractNumId="4">
+					<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="ListNumber"/><w:lvlText w:val="%1."/></w:lvl>
+					<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:pStyle w:val="ListDetail"/><w:lvlText w:val="%1.%2)"/></w:lvl>
+				</w:abstractNum>
+				<w:num w:numId="7"><w:abstractNumId w:val="4"/></w:num>
+				<w:num w:numId="8"><w:abstractNumId w:val="4"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num>
+			</w:numbering>`,
+			),
+			xmlPart(
+				"word/_rels/document.xml.rels",
+				'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>',
+			),
+			xmlPart(
+				"word/comments.xml",
+				`<w:comments xmlns:w="${WORD_NS}"><w:comment w:id="1" w:author="Reviewer"><w:p><w:r><w:t>Confirm channel.</w:t></w:r></w:p></w:comment></w:comments>`,
+			),
+		]);
+		const input = await readOfficeFile(word, "docx", { forEditableCopy: true });
+		expect(input.copyLosses).toMatchObject({ listItems: 1, comments: 1 });
+		const comments: NonNullable<Parameters<typeof editableCopyContent>[1]> = [];
+		const copy = normalizeOsOutputInput(editableCopyContent(input, comments));
+		expect(comments).toEqual([
+			{
+				authorName: "Reviewer",
+				body: "Confirm channel.",
+				start: 21,
+				text: "Call pilot",
+			},
+		]);
+		if (copy.kind !== "document") throw new Error("Expected a document copy");
+		expect(copy.richText?.content).toMatchObject([
+			{ type: "heading" },
+			{
+				type: "orderedList",
+				attrs: { start: 1 },
+				content: [
+					{
+						type: "listItem",
+						content: [
+							{ content: [{ text: "Check tide", marks: [{ type: "bold" }] }] },
+						],
+					},
+					{
+						type: "listItem",
+						content: [{ content: [{ text: "Call pilot" }] }],
+					},
+				],
+			},
+			{ type: "paragraph", content: [{ text: "Wait for clearance" }] },
+			{ type: "orderedList", attrs: { start: 3 } },
+			{ type: "orderedList", attrs: { start: 5 } },
+			{ type: "paragraph", content: [{ text: "6.a) Check knots" }] },
+		]);
+
+		const exported = await buildOsOutputOfficeExport("docx", copy, "Harbor");
+		const parts = unzipSync(exported);
+		const paragraphs = readPart(parts, "word/document.xml")["w:document"][
+			"w:body"
+		]["w:p"];
+		const ids = paragraphs.map(
+			(p: XmlNode) => p["w:pPr"]?.["w:numPr"]?.["w:numId"]["@w:val"],
+		);
+		expect(ids).toEqual([
+			undefined,
+			ids[1],
+			ids[1],
+			undefined,
+			ids[4],
+			ids[5],
+			ids[5],
+			undefined,
+		]);
+		const instances = readPart(parts, "word/numbering.xml")["w:numbering"][
+			"w:num"
+		];
+		expect(
+			[ids[1], ids[4], ids[5]].map(
+				(id) =>
+					instances.find((num: XmlNode) => num["@w:numId"] === id)?.[
+						"w:lvlOverride"
+					]["w:startOverride"]["@w:val"],
+			),
+		).toEqual(["1", "3", "5"]);
+		const reopened = await readOfficeFile(exported, "docx");
+		expect(
+			reopened.kind === "document" &&
+				reopened.blocks.map((block) =>
+					block.type === "table" ? block.rows : block.text,
+				),
+		).toEqual([
+			"Checklist",
+			"1. Check tide",
+			"2. Call pilot",
+			"Wait for clearance",
+			"3. Depart",
+			"5. Dock",
+			"6. Secure lines",
+			"6.a) Check knots",
+		]);
+	});
+
 	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {
 		const word = await buildOsOutputOfficeExport(
 			"docx",

@@ -1,9 +1,12 @@
-import { type DocumentContent, WORD_NS } from "./docx-package-types";
+import {
+	type DocumentAssets,
+	type DocumentContent,
+	WORD_NS,
+} from "./docx-package-types";
 import { xmlEscape } from "./zip";
 
-/** Bullet list `numId`, then the ordered one. Both defined in numbering.xml. */
 export const BULLET_NUM_ID = 1;
-export const ORDERED_NUM_ID = 2;
+export const FIRST_ORDERED_NUM_ID = 2;
 
 export function headingStyle(level: number): string {
 	return `Heading${Math.min(Math.max(Math.trunc(level), 1), 4)}`;
@@ -67,10 +70,17 @@ function abstractNum(id: number, ordered: boolean): string {
 	return `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="hybridMultilevel"/>${levels}</w:abstractNum>`;
 }
 
-export const NUMBERING_XML =
-	`<w:numbering xmlns:w="${WORD_NS}">` +
-	abstractNum(0, false) +
-	abstractNum(1, true) +
-	`<w:num w:numId="${BULLET_NUM_ID}"><w:abstractNumId w:val="0"/></w:num>` +
-	`<w:num w:numId="${ORDERED_NUM_ID}"><w:abstractNumId w:val="1"/></w:num>` +
-	"</w:numbering>";
+export function numberingXml(lists: DocumentAssets["orderedLists"]) {
+	const ordered = lists.map(
+		({ level, start }, index) =>
+			`<w:num w:numId="${FIRST_ORDERED_NUM_ID + index}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="${level}"><w:startOverride w:val="${start}"/></w:lvlOverride></w:num>`,
+	);
+	return (
+		`<w:numbering xmlns:w="${WORD_NS}">` +
+		abstractNum(0, false) +
+		abstractNum(1, true) +
+		`<w:num w:numId="${BULLET_NUM_ID}"><w:abstractNumId w:val="0"/></w:num>` +
+		ordered.join("") +
+		"</w:numbering>"
+	);
+}
