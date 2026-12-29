@@ -10,6 +10,7 @@ import { FOLDER_BINDING } from "./binding-names";
 
 /** The parts of env a chat on this computer works with. */
 export const SMALL_MODEL_BINDINGS = [
+	"folder",
 	"outputs",
 	"documents",
 	"sheets",
@@ -26,11 +27,21 @@ export const SMALL_MODEL_BINDINGS = [
 	"machine",
 ] as const;
 
+/** The files of the folder the person chose on this computer. */
+export const FOLDER_CALLS = [
+	"await env.folder.list() → { entries, note }: what is in the folder. list({ path }) looks in a folder inside it.",
+	"await env.folder.read({ path }) → { path, text, note }: one text, PDF or Word file. Return all of it and find the answer in it yourself. startLine continues a long one.",
+	"A photo, picture or scan in the folder: the same env.folder.read({ path }) shows it to you. Look at it, then answer. page: 2 shows the second page of a PDF as a picture.",
+	'await env.folder.search({ text: "invoice" }) → { matches, note }: lines that say this. search({ name: "order" }) finds files by part of their name.',
+	"await env.folder.edit({ path, edits: [{ oldText, newText }] }) → { path, created, changeId }: replaces exact text. Prefer it for changes.",
+	"await env.folder.write({ path, content }) → { path, created, changeId }: a new file, or the whole text of an existing one.",
+].join("\n");
+
 const HOW_TO_ACT = `How to act:
 - Answer in plain, short words, in the person's language. What you know or can work out yourself needs no tool.
 - To read or change something here, call run_code with one script, for example: export default async (env) => { return await env.outputs.list(); }
   You get back what the script returns. Then answer the person with it. Several steps can go in one script.
-- Use the calls below exactly as written. For anything else in env, call describe_binding with its name first, for example "work". Never guess.
+- The calls written below are complete: use them right away, exactly as written. Only when you need another one, call describe_binding with the name of its part of env first. Never guess a call.
 - Do what was asked now, look at the result, then say what changed. If something failed or could not be read, say so and why. Never claim what a result does not show, and never repeat a change whose result is unknown.
 - A change can ask the person first. The script then waits and goes on after their answer. If they say no, do not try again. A result with "staged" waits for their review: say that, not that it is saved.
 - If you need a choice from the person, ask one short question.
@@ -40,10 +51,9 @@ const COMMON_CALLS = `Calls:
 Documents, sheets and presentations made in Tedix:
 await env.outputs.list() → [{ id, kind, title }]
 await env.outputs.get(id) → one with its content
-await env.outputs.create({ title, content }) → { id }. content is one of:
-  { kind: "document", blocks: [{ type: "heading", level: 1, text: "…" }, { type: "paragraph", text: "…" }, { type: "list", items: ["…"] }] }
-  { kind: "sheet", columns: ["Name", "Price"], rows: [["Tea", 3]] }
-  { kind: "presentation", slides: [{ title: "…", bullets: ["…"] }] }
+await env.outputs.create({ title: "Prices", content: { kind: "sheet", columns: ["Name", "Price"], rows: [["Tea", 3]] } }) → { id }
+Other content: { kind: "document", blocks: [{ type: "heading", level: 1, text: "…" }, { type: "paragraph", text: "…" }, { type: "list", items: ["…"] }] }
+or { kind: "presentation", slides: [{ title: "…", bullets: ["…"] }] }
 To change one: env.documents, env.sheets or env.presentations. Link one as [its title](/outputs/its id).
 Tasks:
 await env.work.listOpen() → { items: [{ id, title, disposition }] }
@@ -67,15 +77,25 @@ export function smallModelRules(tedi: boolean): string {
 	return `${tedi ? TEDI : WORKSPACE_AGENT}\n\n${HOW_TO_ACT}\n\n${COMMON_CALLS}`;
 }
 
+/**
+ * Small models often send only the call, without the module around it. One
+ * call is also the script's answer.
+ */
+export function moduleForSmallModel(code: string): string {
+	if (/\bexport\b/.test(code)) return code;
+	const call = /^\s*(?:return\s+)?(await\s+env\.[^;]*?);?\s*$/.exec(code)?.[1];
+	return `export default async (env) => {\n${call ? `return (${call});` : code}\n};`;
+}
+
 /** Their signatures say enough; without the comments they are half as long. */
 const WITHOUT_COMMENTS = ["outputs", "apps", "work", "chat"];
 
 export function describeForSmallModel(name: string): string | null {
 	if (name === FOLDER_BINDING)
-		return "The calls of env.folder are in your instructions.";
+		return `The files in the person's folder. Go on with run_code.\n${FOLDER_CALLS}`;
 	const declaration = describeBinding(name);
 	return declaration && WITHOUT_COMMENTS.includes(name)
-		? declaration.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/^\s*\n/gm, "")
+		? `Your instructions already have the usual calls of env.${name}. This is all of it. Go on with run_code.\n${declaration.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/^\s*\n/gm, "")}`
 		: declaration;
 }
 

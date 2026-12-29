@@ -37,7 +37,11 @@ import type { WorkspaceEnv } from "./env";
 import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { describeBinding } from "./binding-declarations";
-import { describeForSmallModel, withCurrentTime } from "./prompt-small-model";
+import {
+	describeForSmallModel,
+	moduleForSmallModel,
+	withCurrentTime,
+} from "./prompt-small-model";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,
@@ -784,7 +788,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						await this.#project(plan);
 						return this.#script(
 							plan,
-							plan.interruptionCheck ? INTERRUPTION_CHECK_SCRIPT : String(code),
+							plan.interruptionCheck
+								? INTERRUPTION_CHECK_SCRIPT
+								: plan.smallModel
+									? moduleForSmallModel(String(code))
+									: String(code),
 							api.callId,
 							api.taskId,
 						);

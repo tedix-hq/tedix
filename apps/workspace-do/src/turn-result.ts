@@ -100,7 +100,12 @@ export const SMALL_MODEL_TOOLS: Tool[] = TURN_TOOLS.flatMap((tool) => {
 	if (tool.name === RUN_CODE_TOOL) return [tool];
 	if (tool.name !== DESCRIBE_BINDING_TOOL) return [];
 	return [
-		{ ...tool, parameters: obj({ name: oneOf([...SMALL_MODEL_BINDINGS]) }) },
+		{
+			...tool,
+			description:
+				"Shows the calls of one part of env that your instructions do not show. Not for calls they already show.",
+			parameters: obj({ name: oneOf([...SMALL_MODEL_BINDINGS]) }),
+		},
 	];
 });
 

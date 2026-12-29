@@ -1,3 +1,4 @@
+import { moduleForSmallModel } from "./prompt-small-model";
 import { describe, expect, mock, test } from "bun:test";
 import type {
 	MemoryEntry,
@@ -60,6 +61,16 @@ describe("prompt", () => {
 		expect(first).toContain("env.folder.edit");
 		expect(first).toContain("Approval mode");
 		expect(prompt("2026-11-07T17:05:00.000Z")).toBe(first);
+	});
+
+	test("a small model's bare call or statements still run as a script", () => {
+		expect(moduleForSmallModel("await env.work.listOpen();")).toContain(
+			"return (await env.work.listOpen());",
+		);
+		const steps = "const a = await env.outputs.list();\nreturn a.length;";
+		expect(moduleForSmallModel(steps)).toContain(steps);
+		const whole = "export default async (env) => 1;";
+		expect(moduleForSmallModel(whole)).toBe(whole);
 	});
 
 	test("the person's own time is stated, and an unknown zone is never quoted", () => {
