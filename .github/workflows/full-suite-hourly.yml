@@ -92,8 +92,6 @@ jobs:
           started=$SECONDS
           bun install --frozen-lockfile --ignore-scripts
           echo "FROZEN_INSTALL_SECONDS=$((SECONDS - started))" >> "$GITHUB_ENV"
-      - name: Provide the Vite+ package manager
-        uses: ./.github/actions/vite-plus-package-manager
       - name: Install ripgrep
         if: matrix.workspace == 'apps/tedi-runtime'
         uses: ./.github/actions/ripgrep
@@ -164,8 +162,6 @@ jobs:
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Provide the Vite+ package manager
-        uses: ./.github/actions/vite-plus-package-manager
       - name: Local onboarding smoke
         if: matrix.check == 'onboarding'
         run: bun run-local --smoke --no-install
@@ -247,8 +243,6 @@ jobs:
           bun run --cwd apps/os doc:check
           bun run --cwd apps/os sheet:check
           bun run --cwd apps/os slides:check
-      - name: Provide the Vite+ package manager
-        uses: ./.github/actions/vite-plus-package-manager
       # Node loads vite.config.ts and the shared packages it imports. Type-check
       # and tests resolve imports with a bundler, so only a build finds one that
       # Node cannot resolve.

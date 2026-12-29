@@ -97,8 +97,6 @@ jobs:
           started=$SECONDS
           bun install --frozen-lockfile --ignore-scripts
           echo "FROZEN_INSTALL_SECONDS=$((SECONDS - started))" >> "$GITHUB_ENV"
-      - name: Provide the Vite+ package manager
-        uses: ./.github/actions/vite-plus-package-manager
       - name: Install ripgrep
         if: inputs.workspace == 'apps/tedi-runtime'
         uses: ./.github/actions/ripgrep

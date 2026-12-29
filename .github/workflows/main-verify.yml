@@ -77,8 +77,6 @@ jobs:
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Provide the Vite+ package manager
-        uses: ./.github/actions/vite-plus-package-manager
       - name: Type-check
         env:
           WORKSPACE: ${{ matrix.workspace }}
