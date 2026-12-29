@@ -94,10 +94,14 @@ export function WorkspaceFormDialog({
 	const workspaceId = workspace?.id;
 	useEffect(() => {
 		if (!open) return;
-		form.reset({
-			name: latestWorkspace.current?.name ?? "",
-			description: latestWorkspace.current?.description ?? "",
-		});
+		// Kept defaults: replacing them made the next render put the blank ones back.
+		form.reset(
+			{
+				name: latestWorkspace.current?.name ?? "",
+				description: latestWorkspace.current?.description ?? "",
+			},
+			{ keepDefaultValues: true },
+		);
 		resetMutation();
 	}, [form, resetMutation, open, workspaceId]);
 
