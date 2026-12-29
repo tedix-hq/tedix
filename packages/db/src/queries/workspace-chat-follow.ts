@@ -10,7 +10,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { userConfigs } from "../schema-pg/tables/organizations";
-import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
+import { chunkForBoundParams } from "../utils/batch";
 import { upsertUserConfig } from "./user-configs";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
 import { pgTextArray } from "../core-store/pg-sql";
@@ -39,28 +39,35 @@ function followState(value: unknown): WorkspaceChatFollowState | null {
 	return state === "joined" || state === "on" || state === "off" ? state : null;
 }
 
-function buildFollowsStatement(
+/** One statement for the person's chats in several workspaces, each with its own row limit. */
+export function buildWorkspaceChatFollowsStatement(
 	db: DbQueryClient,
 	scope: WorkspaceUnreadScope,
-	workspaceId: string,
+	ids: readonly string[],
 ) {
-	return db
+	const chats = db
 		.select({
-			conversationId: userConfigs.key,
-			followValue: userConfigs.value,
+			conversationId: sql<string>`${userConfigs.key}`.as("conversation_id"),
+			followValue: sql<unknown>`${userConfigs.value}`.as("follow_value"),
+			updatedAt: sql<string>`${userConfigs.updatedAt}`.as("followed_at"),
 		})
 		.from(userConfigs)
 		.where(
 			and(
 				eq(userConfigs.userId, scope.userId),
-				eq(
-					userConfigs.namespace,
-					followNamespace(scope.organizationId, workspaceId),
-				),
+				eq(userConfigs.namespace, sql`asked.namespace`),
 			),
 		)
 		.orderBy(desc(userConfigs.updatedAt), desc(userConfigs.key))
 		.limit(WORKSPACE_CHAT_FOLLOW_LIMIT);
+	return sql`SELECT asked.workspace_id AS "workspaceId",
+			chats.conversation_id AS "conversationId", chats.follow_value AS "followValue"
+		FROM unnest(
+			${pgTextArray(ids)}::text[],
+			${pgTextArray(ids.map((id) => followNamespace(scope.organizationId, id)))}::text[]
+		) AS asked(workspace_id, namespace)
+		CROSS JOIN LATERAL (${chats.getSQL()}) AS chats
+		ORDER BY asked.workspace_id, chats.followed_at DESC, chats.conversation_id DESC`;
 }
 
 /** The person's chats per workspace; a workspace with none maps to an empty map. */
@@ -70,18 +77,18 @@ export async function listWorkspaceChatFollows(
 	workspaceIds: readonly string[],
 ): Promise<Map<string, Map<string, WorkspaceChatFollowState>>> {
 	const ids = [...new Set(workspaceIds)];
-	const follows = new Map<string, Map<string, WorkspaceChatFollowState>>();
+	const follows = new Map(
+		ids.map((id) => [id, new Map<string, WorkspaceChatFollowState>()]),
+	);
 	if (ids.length === 0) return follows;
-	const results = (await db.batch(
-		batchNonEmpty(ids.map((id) => buildFollowsStatement(db, scope, id))),
-	)) as Array<Array<{ conversationId: string; followValue: unknown }>>;
-	for (const [index, id] of ids.entries()) {
-		const chats = new Map<string, WorkspaceChatFollowState>();
-		for (const row of results[index] ?? []) {
-			const state = followState(row.followValue);
-			if (state) chats.set(row.conversationId, state);
-		}
-		follows.set(id, chats);
+	const rows = await db.all<{
+		workspaceId: string;
+		conversationId: string;
+		followValue: unknown;
+	}>(buildWorkspaceChatFollowsStatement(db, scope, ids));
+	for (const row of rows) {
+		const state = followState(row.followValue);
+		if (state) follows.get(row.workspaceId)?.set(row.conversationId, state);
 	}
 	return follows;
 }

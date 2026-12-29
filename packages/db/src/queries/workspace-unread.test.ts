@@ -147,10 +147,14 @@ describe("workspace unread feed", () => {
 			afterSeq: 1,
 			readerIds: ["person-a", "descope-a"],
 		};
-		const feeds = await listWorkspaceUnreadFeeds(db, [
-			params,
-			{ ...params, afterSeq: 4 },
-		]);
+		const feeds = await listWorkspaceUnreadFeeds(db, {
+			...params,
+			workspaces: [
+				params,
+				{ ...params, workspaceId: "ws-empty" },
+				{ ...params, afterSeq: 4 },
+			],
+		});
 		expect(
 			feeds.map((rows) =>
 				rows.map((row) => [row.seq, row.kind, row.runSummary]),
@@ -160,6 +164,7 @@ describe("workspace unread feed", () => {
 				[5, "output", null],
 				[2, "run", JSON.stringify({ marker: 2 })],
 			],
+			[],
 			[[5, "output", null]],
 		]);
 		expect(

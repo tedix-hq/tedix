@@ -672,6 +672,26 @@ describe("workspace unread API", () => {
 		expect((await client().summary({})).workspaces).toMatchObject([
 			{ workspaceId: WS },
 		]);
+		const share = {
+			id: "edge-private",
+			organizationId: reader.organizationId,
+			workspaceId: PRIVATE,
+			targetUserId: reader.userId,
+			edgeKey: "user:person-b",
+			kind: "user" as const,
+			sharerUserId: "person-b",
+		};
+		await db.insert(osWorkspaceAccessEdges).values({ ...share, role: "build" });
+		expect((await client().list({})).groups).toHaveLength(2);
+		await db
+			.update(osWorkspaceAccessEdges)
+			.set({ role: "use" })
+			.where(eq(osWorkspaceAccessEdges.id, share.id));
+		expect((await client().list({})).groups).toHaveLength(1);
+		await db
+			.delete(osWorkspaceAccessEdges)
+			.where(eq(osWorkspaceAccessEdges.id, share.id));
+		expect((await client().list({})).groups).toHaveLength(1);
 		const foreign = client(reader.userId, "org-b");
 		expect((await foreign.summary({})).total).toBe(0);
 		await expect(foreign.workspace({ workspaceId: WS })).rejects.toMatchObject({

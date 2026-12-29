@@ -7,7 +7,17 @@
  * reads here are bounded by an index and a limit.
  */
 
-import { and, asc, desc, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	notInArray,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { userConfigs } from "../schema-pg/tables/organizations";
@@ -281,8 +291,8 @@ function buildWorkspaceUnreadFeedStatement(
 	db: DbQueryClient,
 	params: {
 		organizationId: string;
-		workspaceId: string;
-		afterSeq: number;
+		workspaceId: string | SQL<string>;
+		afterSeq: number | SQL<number>;
 		/** Every id the reader is recorded under; their own rows are never unread. */
 		readerIds: readonly string[];
 		/** Return only the reader's own rows instead of everyone else's. */
@@ -354,26 +364,49 @@ function buildWorkspaceUnreadFeedStatement(
 		);
 }
 
-export type WorkspaceUnreadFeedParams = Parameters<
-	typeof buildWorkspaceUnreadFeedStatement
->[1];
-
 export async function listWorkspaceUnreadFeed(
 	db: DbQueryClient,
-	params: WorkspaceUnreadFeedParams,
+	params: Parameters<typeof buildWorkspaceUnreadFeedStatement>[1],
 ): Promise<WorkspaceUnreadFeedRow[]> {
 	return buildWorkspaceUnreadFeedStatement(db, params);
 }
 
-/** Several workspaces in one round trip; results keep the order of `params`. */
+/** One statement for several workspaces, each with its own start and row limit. */
+export function buildWorkspaceUnreadFeedsStatement(params: {
+	db: DbQueryClient;
+	organizationId: string;
+	readerIds: readonly string[];
+	workspaces: ReadonlyArray<{ workspaceId: string; afterSeq: number }>;
+}) {
+	const feed = buildWorkspaceUnreadFeedStatement(params.db, {
+		organizationId: params.organizationId,
+		readerIds: params.readerIds,
+		workspaceId: sql<string>`asked.workspace_id`,
+		afterSeq: sql<number>`asked.after_seq`,
+	});
+	return sql`SELECT asked.position::int AS "position",
+			feed.unread_seq AS "seq", feed.unread_kind AS "kind",
+			feed.unread_entity_id AS "entityId", feed.unread_actor_kind AS "actorKind",
+			feed.unread_actor_id AS "actorId", feed.unread_title AS "title",
+			feed.unread_occurred_at AS "occurredAt", feed.unread_run_summary AS "runSummary"
+		FROM unnest(
+			${pgTextArray(params.workspaces.map((entry) => entry.workspaceId))}::text[],
+			${pgTextArray(params.workspaces.map((entry) => String(entry.afterSeq)))}::bigint[]
+		) WITH ORDINALITY AS asked(workspace_id, after_seq, position)
+		CROSS JOIN LATERAL (${feed.getSQL()}) AS feed
+		ORDER BY asked.position, feed.unread_seq DESC`;
+}
+
+/** Several workspaces in one read; results keep the order of `workspaces`. */
 export async function listWorkspaceUnreadFeeds(
 	db: DbQueryClient,
-	params: readonly WorkspaceUnreadFeedParams[],
+	params: Omit<Parameters<typeof buildWorkspaceUnreadFeedsStatement>[0], "db">,
 ): Promise<WorkspaceUnreadFeedRow[][]> {
-	if (params.length === 0) return [];
-	return db.batch(
-		batchNonEmpty(
-			params.map((entry) => buildWorkspaceUnreadFeedStatement(db, entry)),
-		),
-	) as Promise<WorkspaceUnreadFeedRow[][]>;
+	const feeds = params.workspaces.map((): WorkspaceUnreadFeedRow[] => []);
+	if (feeds.length === 0) return feeds;
+	const rows = await db.all<WorkspaceUnreadFeedRow & { position: number }>(
+		buildWorkspaceUnreadFeedsStatement({ db, ...params }),
+	);
+	for (const { position, ...row } of rows) feeds[position - 1]?.push(row);
+	return feeds;
 }

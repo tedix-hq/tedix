@@ -25,7 +25,7 @@ import { assertWorkItemAccess } from "./work-items/access-guards";
 import { verifiedActiveUserMembership } from "./work-items-user-membership";
 import { requireWorkspace } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
-import { readableUnreadFiles, reader } from "./workspace-unread-aggregation";
+import { canReadUnreadFile, reader } from "./workspace-unread-aggregation";
 
 export function canReadTaskNews(context: BaseContext) {
 	return (
@@ -89,9 +89,10 @@ export async function resourceNewsSettings(
 		const workspace = await requireWorkspace(context, target.workspaceId);
 		if (
 			workspace.status !== "active" ||
-			!(await readableUnreadFiles(context, workspace.id, [target.id])).has(
-				target.id,
-			)
+			!(await canReadUnreadFile(context, {
+				workspaceId: workspace.id,
+				outputId: target.id,
+			}))
 		)
 			throw createError(
 				ErrorCodes.NOT_FOUND,

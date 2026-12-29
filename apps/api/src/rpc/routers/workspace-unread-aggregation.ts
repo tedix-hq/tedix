@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { env } from "cloudflare:workers";
 import type {
 	WorkspaceUnreadAnchor,
@@ -27,6 +26,7 @@ import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
 } from "../../services/os-derived-resource-access";
+import { listOsWorkspacesVisibleToPerson } from "../../services/os-workspace-visibility";
 import { chatFollowsByWorkspace } from "../../services/workspace-chat-follow";
 import {
 	chatNotificationsOn,
@@ -37,13 +37,13 @@ import {
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { queryDb } from "./workspace-request-context";
-import { requireWorkspace } from "./workspace-guards";
 import { workspaceRuntime } from "../../services/workspace-runtime";
 
 const log = createLogger<{ workspaceId: string }>({
 	component: "workspace-unread",
 });
-const UNREAD_BATCH_SIZE = 10;
+/** Workspaces read together; most people have news in fewer. */
+const UNREAD_BATCH_SIZE = 50;
 /** Most nonempty groups returned by either cross-workspace read. */
 const UNREAD_GROUP_LIMIT = 20;
 /** Most file candidates checked in one cross-workspace read. */
@@ -54,16 +54,14 @@ const UNREAD_FILE_LIMIT = 30;
  * where nobody can open it to mark it read. Count only the chats the workspace
  * still has. If the workspace cannot say, everything keeps counting.
  */
-async function withoutGoneChats(
+async function existingChats(
 	organizationId: string,
 	workspaceId: string,
-	unread: WorkspaceUnread,
-): Promise<WorkspaceUnread> {
-	const ids = [
-		...new Set(unread.chat.flatMap((item) => item.conversationId ?? [])),
-	];
+	chat: WorkspaceUnreadItem[],
+): Promise<WorkspaceUnreadItem[]> {
+	const ids = [...new Set(chat.flatMap((item) => item.conversationId ?? []))];
 	const runtime = workspaceRuntime(env);
-	if (ids.length === 0 || !runtime) return unread;
+	if (ids.length === 0 || !runtime) return chat;
 	let existing: Set<string>;
 	try {
 		existing = new Set(
@@ -75,14 +73,11 @@ async function withoutGoneChats(
 			workspaceId,
 			error,
 		});
-		return unread;
+		return chat;
 	}
-	return {
-		...unread,
-		chat: unread.chat.filter(
-			(item) => !item.conversationId || existing.has(item.conversationId),
-		),
-	};
+	return chat.filter(
+		(item) => !item.conversationId || existing.has(item.conversationId),
+	);
 }
 
 /** Unread state belongs to a person signed in to Tedix OS, never to an agent or key. */
@@ -151,24 +146,6 @@ function state(
 	};
 }
 
-async function visibleWorkspace(
-	context: BaseContext,
-	workspaceId: string,
-): Promise<OsWorkspaceRow | null> {
-	try {
-		return await requireWorkspace(context, workspaceId);
-	} catch (error) {
-		if (
-			error instanceof ORPCError &&
-			(error.code === ErrorCodes.NOT_FOUND ||
-				error.code === ErrorCodes.FORBIDDEN)
-		) {
-			return null;
-		}
-		throw error;
-	}
-}
-
 export async function unreadByWorkspace(context: BaseContext) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
@@ -197,80 +174,96 @@ export async function unreadByWorkspace(context: BaseContext) {
 	let fileBudget = UNREAD_FILE_LIMIT;
 	for (let offset = 0; offset < moved.length; offset += UNREAD_BATCH_SIZE) {
 		const batch = moved.slice(offset, offset + UNREAD_BATCH_SIZE);
+		const ids = batch.map(([id]) => id);
 		const [results, follows] = await Promise.all([
-			listWorkspaceUnreadFeeds(
-				db,
-				batch.map(([workspaceId, marker]) => ({
-					organizationId: scope.organizationId,
+			listWorkspaceUnreadFeeds(db, {
+				organizationId: scope.organizationId,
+				readerIds,
+				workspaces: batch.map(([workspaceId, marker]) => ({
 					workspaceId,
 					afterSeq: marker.floor,
-					readerIds,
 				})),
-			),
-			chatFollowsByWorkspace(
-				db,
-				{ scope, readerIds },
-				batch.map(([id]) => id),
-			),
-		]);
-		const unreadInBatch = await Promise.all(
-			batch.map(async ([workspaceId, marker], index) => {
-				const all = unreadFromFeed(
-					results[index] ?? [],
-					marker,
-					follows.get(workspaceId) ?? new Map(),
-				);
-				const unread = await withoutGoneChats(
-					scope.organizationId,
-					workspaceId,
-					all,
-				);
-				return {
-					chat: muted.has(workspaceId)
-						? unread.chat.filter((item) => item.kind === "needs_decision")
-						: unread.chat,
-					files: await filesWithNewsOn(
-						context,
-						workspaceId,
-						unread.files,
-						marker.defaultsAfter,
-						muted.has(workspaceId),
-					),
-				};
 			}),
-		);
-		const reachedRowLimit = batch.map(
-			(_, index) => results[index]?.length === WORKSPACE_UNREAD_ROW_LIMIT,
-		);
+			chatFollowsByWorkspace(db, { scope, readerIds }, ids),
+		]);
+		const feeds = batch.map(([workspaceId, marker], index) => {
+			const rows = results[index] ?? [];
+			const unread = unreadFromFeed(
+				rows,
+				marker,
+				follows.get(workspaceId) ?? new Map(),
+			);
+			return {
+				workspaceId,
+				marker,
+				reachedRowLimit: rows.length === WORKSPACE_UNREAD_ROW_LIMIT,
+				files: unread.files,
+				chat: muted.has(workspaceId)
+					? unread.chat.filter((item) => item.kind === "needs_decision")
+					: unread.chat,
+			};
+		});
 		// Access is checked now, not when the marker was written: a workspace
 		// made private or archived since then drops out.
-		const workspaces = await Promise.all(
-			batch.map(([workspaceId], index) => {
-				const found = unreadInBatch[index];
-				return reachedRowLimit[index] ||
-					(found && found.chat.length + found.files.length > 0)
-					? visibleWorkspace(context, workspaceId)
-					: null;
-			}),
+		const [workspaces, choices, chats] = await Promise.all([
+			listOsWorkspacesVisibleToPerson(
+				context,
+				scope.organizationId,
+				feeds.flatMap((feed) =>
+					feed.reachedRowLimit || feed.chat.length + feed.files.length > 0
+						? [feed.workspaceId]
+						: [],
+				),
+			),
+			listFileNewsChoices(
+				db,
+				scope,
+				feeds.flatMap((feed) =>
+					feed.files.flatMap((item) => item.outputId ?? []),
+				),
+			),
+			Promise.all(
+				feeds.map((feed) =>
+					existingChats(scope.organizationId, feed.workspaceId, feed.chat),
+				),
+			),
+		]);
+		const found = feeds.flatMap((feed, index) => {
+			const workspace = workspaces.get(feed.workspaceId);
+			if (workspace?.status !== "active") return [];
+			const files = filesWithNewsOn(
+				choices,
+				feed.workspaceId,
+				feed.files,
+				feed.marker.defaultsAfter,
+				muted.has(feed.workspaceId),
+			);
+			const candidates = files.slice(0, fileBudget);
+			fileBudget -= candidates.length;
+			return [
+				{
+					workspace,
+					chat: chats[index] ?? [],
+					candidates,
+					partial: feed.reachedRowLimit || candidates.length < files.length,
+					scanned: offset + index + 1,
+				},
+			];
+		});
+		const outputs = await readableUnreadFiles(
+			context,
+			found.flatMap((entry) => fileRefs(entry.workspace.id, entry.candidates)),
 		);
-		for (const [index, [workspaceId]] of batch.entries()) {
-			const found = unreadInBatch[index] ?? { chat: [], files: [] };
-			const workspace = workspaces[index];
-			if (workspace?.status !== "active") continue;
-			partial ||= reachedRowLimit[index] ?? false;
-			if (found.files.length) {
-				const candidates = found.files.slice(0, fileBudget);
-				partial ||= candidates.length < found.files.length;
-				fileBudget -= candidates.length;
-				found.files = await readableFiles(context, workspaceId, candidates);
-			}
-			if (found.chat.length + found.files.length === 0) continue;
-			entries.push({ workspace, unread: found });
+		for (const entry of found) {
+			partial ||= entry.partial;
+			const unread = {
+				chat: entry.chat,
+				files: withTitles(outputs, entry.workspace.id, entry.candidates),
+			};
+			if (unread.chat.length + unread.files.length === 0) continue;
+			entries.push({ workspace: entry.workspace, unread });
 			if (entries.length === UNREAD_GROUP_LIMIT)
-				return {
-					entries,
-					partial: partial || offset + index + 1 < moved.length,
-				};
+				return { entries, partial: partial || entry.scanned < moved.length };
 		}
 	}
 	return { entries, partial };
@@ -299,103 +292,113 @@ export async function workspaceState(
 		marker,
 		follows,
 	);
-	const visible = await withoutGoneChats(
-		scope.organizationId,
+	const [chat, choices] = await Promise.all([
+		existingChats(scope.organizationId, workspaceId, unread.chat),
+		listFileNewsChoices(
+			db,
+			scope,
+			unread.files.flatMap((item) => item.outputId ?? []),
+		),
+	]);
+	const files = filesWithNewsOn(
+		choices,
 		workspaceId,
-		unread,
-	);
-	const files = await filesWithNewsOn(
-		context,
-		workspaceId,
-		visible.files,
+		unread.files,
 		marker.defaultsAfter,
 		false,
 	);
+	const outputs = await readableUnreadFiles(
+		context,
+		fileRefs(workspaceId, files),
+	);
 	return state(
 		workspaceId,
-		{
-			...visible,
-			files: files.length
-				? await readableFiles(context, workspaceId, files)
-				: [],
-		},
+		{ chat, files: withTitles(outputs, workspaceId, files) },
 		follows,
 	);
 }
 
-async function filesWithNewsOn(
-	context: BaseContext,
+function filesWithNewsOn(
+	choices: Awaited<ReturnType<typeof listFileNewsChoices>>,
 	workspaceId: string,
 	items: WorkspaceUnreadItem[],
 	defaultsAfter: number | null | undefined,
 	workspaceMuted: boolean,
 ) {
-	const choices = await listFileNewsChoices(
-		queryDb(context),
-		reader(context).scope,
-		items.flatMap((item) => item.outputId ?? []),
-	);
-	const visible = [];
-	for (const item of items) {
+	return items.filter((item) => {
 		const choice = choices.get(item.outputId ?? "");
-		if (!choice || choice.choice === "default") {
-			if (
+		if (!choice || choice.choice === "default")
+			return (
 				!workspaceMuted &&
 				defaultsAfter !== null &&
 				Number(item.id) > (defaultsAfter ?? 0)
-			)
-				visible.push(item);
-		} else if (
+			);
+		return (
 			choice.choice === "follow" &&
 			(choice.workspaceId !== workspaceId || Number(item.id) > choice.after)
-		) {
-			visible.push(item);
-		}
-	}
-	return visible;
+		);
+	});
 }
 
-/** Both the count and the list may only use files the reader can open now. */
-async function readableFiles(
-	context: BaseContext,
+type FileRef = { workspaceId: string; outputId: string };
+const fileKey = (file: FileRef) => `${file.workspaceId}:${file.outputId}`;
+
+function fileRefs(workspaceId: string, items: WorkspaceUnreadItem[]) {
+	return items.flatMap(({ outputId }) =>
+		outputId ? [{ workspaceId, outputId }] : [],
+	);
+}
+
+function withTitles(
+	outputs: Awaited<ReturnType<typeof readableUnreadFiles>>,
 	workspaceId: string,
 	items: WorkspaceUnreadItem[],
 ) {
-	const outputs = await readableUnreadFiles(
-		context,
-		workspaceId,
-		items.flatMap((item) => item.outputId ?? []),
-	);
 	return items.flatMap((item) => {
-		const output = outputs.get(item.outputId ?? "");
+		const output = outputs.get(
+			fileKey({ workspaceId, outputId: item.outputId ?? "" }),
+		);
 		return output ? [{ ...item, title: output.title }] : [];
 	});
 }
 
-/** Use the same source access check for unread titles and follow controls. */
-export async function readableUnreadFiles(
+/** Whether the person may open this one file now. */
+export async function canReadUnreadFile(context: BaseContext, file: FileRef) {
+	return (await readableUnreadFiles(context, [file])).size > 0;
+}
+
+/**
+ * The files the reader can open now, by workspace and file. Counts, titles and
+ * follow controls all use this one check.
+ */
+async function readableUnreadFiles(
 	context: BaseContext,
-	workspaceId: string,
-	outputIds: string[],
+	files: readonly FileRef[],
 ) {
 	const organizationId = requireOrgId(context);
+	const asked = new Set(files.map(fileKey));
 	const rows = await listWorkspaceOutputIndexCurrentAccess(queryDb(context), {
 		organizationId,
-		outputIds,
+		outputIds: [...new Set(files.map((file) => file.outputId))],
 	});
-	const readable = new Map<string, (typeof rows)[number]>();
-	for (const current of rows) {
-		if (current.workspaceId !== workspaceId || current.status !== "active")
-			continue;
-		const accessEnvelope = parseDerivedAccessEnvelope(current.accessEnvelope);
-		if (
-			accessEnvelope &&
-			(await authorizeDerivedOutputSources(context, {
-				organizationId,
-				accessEnvelope,
-			}))
-		)
-			readable.set(current.outputId, current);
-	}
-	return readable;
+	// Files made from the same sources share one check.
+	const allowed = new Map<string, Promise<boolean>>();
+	const checked = await Promise.all(
+		rows.map(async (row) => {
+			if (row.status !== "active" || !asked.has(fileKey(row))) return [];
+			const accessEnvelope = parseDerivedAccessEnvelope(row.accessEnvelope);
+			if (!accessEnvelope) return [];
+			const sources = JSON.stringify(accessEnvelope);
+			let access = allowed.get(sources);
+			if (!access) {
+				access = authorizeDerivedOutputSources(context, {
+					organizationId,
+					accessEnvelope,
+				});
+				allowed.set(sources, access);
+			}
+			return (await access) ? [[fileKey(row), row] as const] : [];
+		}),
+	);
+	return new Map(checked.flat());
 }

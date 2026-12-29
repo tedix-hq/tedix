@@ -3,9 +3,10 @@
  * run once, to show its plan and where its time goes.
  */
 
-import { sql, type SQL } from "drizzle-orm";
+import { desc, eq, sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
+import { workspaceFeedCursors } from "../schema-pg/tables/workspaces";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
 import { buildProducerQualityRead } from "./flywheel/producer-quality";
 import { buildMemoryHealthReads } from "./memory-graph/health";
@@ -18,6 +19,8 @@ import {
 } from "./work-items/routing-outcome-summaries";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import { listWorkOverEstimate } from "./work-items/work-cost-variance";
+import { buildWorkspaceChatFollowsStatement } from "./workspace-chat-follow";
+import { buildWorkspaceUnreadFeedsStatement } from "./workspace-unread";
 
 /** Runs a report read the way the page does, without JIT, and returns its plan with row counts, timings and buffers. */
 async function measureReportQuery(
@@ -37,7 +40,8 @@ async function measureReportQuery(
  * Measured plans of the two heaviest page reads for one organization: the
  * 7-day Usage page (Work 9cc6625e, 8435eabf) and the Work page (Work 1b51d956).
  * Also the 30-day routing outcome summary (Work 11d979f0), the Brain figures
- * and charts (Work b9efbb3d) and the Work attention list (Work a973b299).
+ * and charts (Work b9efbb3d), the Work attention list (Work a973b299) and the
+ * unread reads over the 50 workspaces that changed last (Work f8481861).
  */
 export async function explainPageReads(
 	db: DbQueryClient,
@@ -124,6 +128,39 @@ export async function explainPageReads(
 			}),
 		],
 	];
+	const changed = await db
+		.select({
+			workspaceId: workspaceFeedCursors.workspaceId,
+			lastSeq: workspaceFeedCursors.lastSeq,
+		})
+		.from(workspaceFeedCursors)
+		.where(eq(workspaceFeedCursors.organizationId, input.orgId))
+		.orderBy(desc(workspaceFeedCursors.lastEventAt))
+		.limit(50);
+	const unread: Array<{ name: string; plan: string[] }> = [];
+	for (const [name, query] of [
+		[
+			"unread_feeds",
+			buildWorkspaceUnreadFeedsStatement({
+				db,
+				organizationId: input.orgId,
+				readerIds: ["report"],
+				workspaces: changed.map(({ workspaceId, lastSeq }) => ({
+					workspaceId,
+					afterSeq: Math.max(0, lastSeq - 100),
+				})),
+			}),
+		],
+		[
+			"unread_chat_follows",
+			buildWorkspaceChatFollowsStatement(
+				db,
+				{ organizationId: input.orgId, userId: "report" },
+				changed.map(({ workspaceId }) => workspaceId),
+			),
+		],
+	] as const)
+		unread.push({ name, plan: await measureReportQuery(db, query) });
 	const usagePlans: Array<{ name: string; plan: string[] }> = [];
 	for (const [name, query] of usage)
 		if (query)
@@ -143,6 +180,7 @@ export async function explainPageReads(
 		...brain,
 		...attention,
 		...workMap,
+		...unread,
 		...usagePlans,
 		{
 			name: "runner_usage_runs_7d",

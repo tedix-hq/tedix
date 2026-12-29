@@ -1,12 +1,17 @@
-import { listWorkspaceTediBuildIds } from "@tedix/db/queries/os-workspace-access/batch-reads";
+import {
+	listSharedPrivateWorkspaceIds,
+	listWorkspaceTediBuildIds,
+} from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import {
 	getOsWorkspace,
+	getOsWorkspacesByIds,
 	isOsWorkspaceVisibleTo,
 	type OsWorkspaceViewer,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { isOsWorkspaceBuildCollaborator } from "./workspace-collaborator-access";
 import { inspectedWorkspaceId } from "./os-workspace-inspection";
@@ -149,6 +154,42 @@ export async function assertOsWorkspaceVisible(
 	)
 		return;
 	throw createError(ErrorCodes.NOT_FOUND, message);
+}
+
+/**
+ * The workspaces among `workspaceIds` a signed-in person may see now: the rule
+ * of `assertOsWorkspaceVisible` for many workspaces in at most two reads.
+ */
+export async function listOsWorkspacesVisibleToPerson(
+	context: BaseContext,
+	organizationId: string,
+	workspaceIds: readonly string[],
+): Promise<Map<string, OsWorkspaceRow>> {
+	const userId = context.authType === "user" ? context.user?.sub : undefined;
+	if (!userId || workspaceIds.length === 0) return new Map();
+	const [rows, viewer] = await Promise.all([
+		getOsWorkspacesByIds(context.db, { organizationId, workspaceIds }),
+		resolveOsWorkspaceViewer(context),
+	]);
+	const hidden = [...rows.values()].filter(
+		(row) =>
+			row.visibility === "private" && !isOsWorkspaceVisibleTo(row, viewer),
+	);
+	const shared = await listSharedPrivateWorkspaceIds(
+		context.db,
+		organizationId,
+		userId,
+		hidden,
+	).catch((error: unknown) => {
+		// Fail closed: these workspaces are otherwise not visible.
+		console.warn("os_collaborator_access_check_failed", {
+			workspaces: hidden.length,
+			exception: safeExceptionTopology(error),
+		});
+		return new Set<string>();
+	});
+	for (const row of hidden) if (!shared.has(row.id)) rows.delete(row.id);
+	return rows;
 }
 
 /** Visibility of a workspace child (output, gadget) by its workspace id. */

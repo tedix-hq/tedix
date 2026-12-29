@@ -75,19 +75,21 @@ export async function chatFollowsByWorkspace(
 	workspaceIds: readonly string[],
 ): Promise<Map<string, WorkspaceChatFollows>> {
 	const { scope } = reader;
-	const synced = await listWorkspaceChatFollowSyncs(db, scope, workspaceIds);
+	const [synced, follows] = await Promise.all([
+		listWorkspaceChatFollowSyncs(db, scope, workspaceIds),
+		listWorkspaceChatFollows(db, scope, workspaceIds),
+	]);
 	const fresh = workspaceIds.filter((id) => !synced.has(id));
-	if (fresh.length > 0) {
-		const positions = await listWorkspaceFeedPositions(
-			db,
-			scope.organizationId,
-			fresh,
-		);
-		for (const workspaceId of fresh)
-			await recordChatsTakenPartIn(db, reader, workspaceId, {
-				position: positions.get(workspaceId) ?? 0,
-				syncedSeq: null,
-			});
-	}
+	if (fresh.length === 0) return follows;
+	const positions = await listWorkspaceFeedPositions(
+		db,
+		scope.organizationId,
+		fresh,
+	);
+	for (const workspaceId of fresh)
+		await recordChatsTakenPartIn(db, reader, workspaceId, {
+			position: positions.get(workspaceId) ?? 0,
+			syncedSeq: null,
+		});
 	return listWorkspaceChatFollows(db, scope, workspaceIds);
 }

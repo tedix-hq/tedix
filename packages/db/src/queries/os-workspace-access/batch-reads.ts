@@ -79,6 +79,52 @@ export async function listWritableWorkspaceChatDestinations(
 	);
 }
 
+/** Which of these private workspaces someone else owns and shared with the person to build in. */
+export async function listSharedPrivateWorkspaceIds(
+	database: DbQueryClient,
+	organizationId: string,
+	userId: string,
+	workspaces: ReadonlyArray<Pick<OsWorkspaceRow, "id" | "ownerUserId">>,
+): Promise<Set<string>> {
+	if (workspaces.length === 0) return new Set();
+	const ids = workspaces.map((workspace) => workspace.id);
+	const [edges, links] = await database.batch([
+		database
+			.select()
+			.from(osWorkspaceAccessEdges)
+			.where(
+				and(
+					eq(osWorkspaceAccessEdges.organizationId, organizationId),
+					anyIds(osWorkspaceAccessEdges.workspaceId, ids),
+				),
+			),
+		database
+			.select()
+			.from(osWorkspaceShareLinks)
+			.where(
+				and(
+					eq(osWorkspaceShareLinks.organizationId, organizationId),
+					anyIds(osWorkspaceShareLinks.workspaceId, ids),
+				),
+			),
+	]);
+	return new Set(
+		workspaces.flatMap(({ id, ownerUserId }) => {
+			if (!ownerUserId || ownerUserId === userId) return [];
+			const roles = computeEffectiveRoles(
+				toWorkspacePermissionGraph(
+					{
+						edges: edges.filter((row) => row.workspaceId === id),
+						links: links.filter((row) => row.workspaceId === id),
+					},
+					new Map([[ownerUserId, "build"]]),
+				),
+			);
+			return roles.get(userId) === "build" ? [id] : [];
+		}),
+	);
+}
+
 async function readWorkspaceAccessMany(
 	database: DbQueryClient,
 	organizationId: string,
