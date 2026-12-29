@@ -129,6 +129,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"run_machine_command",
 	"stop_machine_command",
 	"use_machine_browser",
+	"use_machine_mac",
 	"write_machine_terminal",
 ]);
 
@@ -236,6 +237,25 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await image.run("read_machine_tool_result", { callId }),
 		read,
 	);
+	const mac = build({
+		write: true,
+		answer: {
+			tool: "control_mac",
+			status: "done",
+			result: "Cancelled at the Mac.",
+		},
+	});
+	await mac.run("use_machine_mac", {
+		machine: "Studio",
+		task: "Open Calculator",
+	});
+	assert.deepEqual(mac.requests, [
+		{
+			machine: "Studio",
+			tool: "control_mac",
+			input: { task: "Open Calculator" },
+		},
+	]);
 	// A browser tab can give the model a picture larger than a text answer.
 	const tab = crypto.randomUUID();
 	const jpeg = `/9j/${"AAAA".repeat(30_000)}`;
