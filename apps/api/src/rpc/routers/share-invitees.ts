@@ -5,6 +5,7 @@ import {
 	listOsShareLinkInvitees,
 	removeOsShareLinkInvitee,
 } from "@tedix/db/queries/os-share-guests";
+import { announceShareRecipient } from "@tedix/db/queries/shares-received";
 import type { OsShareLinkInviteeRow } from "@tedix/db/schema/os-shares";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
@@ -70,6 +71,11 @@ export const inviteesAdd = audienceOs.shares.invitees.add.handler(
 			addedByKind: creator.kind,
 			addedById: creator.id,
 			addedAt: new Date().toISOString(),
+			unread: true,
+		});
+		await announceShareRecipient(db, link.organizationId, {
+			subject: row.userId,
+			email: row.email,
 		});
 		return { invitee: mapInvitee(row) };
 	},

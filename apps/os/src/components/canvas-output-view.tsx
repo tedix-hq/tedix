@@ -9,7 +9,7 @@ import { Text } from "@/components/kumo/text";
 import { CanvasOutputTitle } from "@/components/canvas-output-title";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { OutputExportButtons } from "@/components/output-export-buttons";
-import { ShareButton } from "@/components/share-controls";
+import { ItemShareButton } from "@/components/item-share-button";
 import { FileOutputView } from "@/components/file-output-view";
 import { SavedOutputContentView } from "@/components/saved-output-content";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
@@ -87,7 +87,9 @@ export function CanvasOutputView({
 				className="mx-auto w-full max-w-5xl p-4"
 			>
 				<div className="mb-3 flex justify-end gap-2">
-					{onShare && <ShareButton label="Share this file" onClick={onShare} />}
+					{onShare && (
+						<ItemShareButton type="output" id={output.id} onClick={onShare} />
+					)}
 					{focusMode && onFocusModeChange && (
 						<Button
 							variant="ghost"
@@ -127,7 +129,9 @@ export function CanvasOutputView({
 						content={currentRevision.content}
 						compact
 					/>
-					{onShare && <ShareButton label="Share this file" onClick={onShare} />}
+					{onShare && (
+						<ItemShareButton type="output" id={output.id} onClick={onShare} />
+					)}
 					{focusMode && onFocusModeChange && (
 						<WithTooltip label="Exit focus">
 							<Button

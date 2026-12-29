@@ -36,6 +36,8 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"task_comment",
 	"task_completed",
 	"task_cancelled",
+	/** Someone shared a file, an app or a workspace with the reader. */
+	"shared",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -58,6 +60,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	/** Set for chat rows once the workspace records them. */
 	conversationId: z.string().optional(),
 	turnId: z.string().optional(),
+	/** Set for a share: the address that opens it. */
+	path: z.string().startsWith("/").optional(),
 });
 export type WorkspaceUnreadItem = z.infer<typeof WorkspaceUnreadItemSchema>;
 
@@ -125,6 +129,7 @@ export const WorkspaceUnreadListSchema = z.object({
 	groups: z.array(WorkspaceUnreadGroupSchema),
 	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
 	taskNews: z.array(WorkspaceUnreadItemSchema).optional(),
+	shares: z.array(WorkspaceUnreadItemSchema).optional(),
 });
 export type WorkspaceUnreadList = z.infer<typeof WorkspaceUnreadListSchema>;
 

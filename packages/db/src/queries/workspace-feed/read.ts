@@ -8,7 +8,9 @@ import {
 	desc,
 	eq,
 	exists,
+	gt,
 	inArray,
+	isNull,
 	lt,
 	or,
 	sql,
@@ -24,6 +26,7 @@ import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents"
 import { users } from "../../schema-pg/tables/organizations";
 import { tedis } from "../../schema-pg/tables/tedis";
 import {
+	osShareLinks,
 	osWorkspaces,
 	osWorkspaceResources as uploadedFile,
 	type WorkspaceActivityRow,
@@ -159,6 +162,8 @@ export interface WorkspaceOutputLibraryRow {
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
+	/** Anyone with the file's link can open it right now. */
+	publicLink?: boolean;
 	creatorName?: string;
 }
 
@@ -421,6 +426,26 @@ export async function listWorkspaceOutputLibrary(
 				)`
 				: sql<null>`null`
 			).as("search_passage_match"),
+			publicLink: sql<boolean>`${exists(
+				db
+					.select({ id: osShareLinks.id })
+					.from(osShareLinks)
+					.where(
+						and(
+							eq(osShareLinks.organizationId, params.organizationId),
+							eq(osShareLinks.resourceId, workspaceOutputIndex.outputId),
+							eq(osShareLinks.resourceType, "output"),
+							eq(osShareLinks.access, "anyone_with_link"),
+							isNull(osShareLinks.revokedAt),
+							isNull(osShareLinks.disabledAt),
+							or(
+								isNull(osShareLinks.expiresAt),
+								gt(osShareLinks.expiresAt, new Date().toISOString()),
+							),
+							sql`(${osWorkspaces.visibility} is distinct from 'private' or ${osShareLinks.standalone} is true)`,
+						),
+					),
+			)}`.as("has_public_link"),
 			location: location.as("cell_location"),
 			needsCellIndex: needsCellIndex.as("needs_cell_index"),
 			fileName: sql<string | null>`${uploadedFile.name}`.as(
@@ -455,6 +480,7 @@ export async function listWorkspaceOutputLibrary(
 		index: row.index as WorkspaceOutputLibraryRow["index"],
 		...(row.creatorName ? { creatorName: row.creatorName } : {}),
 		...(row.match ? { match: row.match } : {}),
+		publicLink: row.publicLink,
 		cellLocation: row.location ?? undefined,
 		needsCellIndex: row.needsCellIndex,
 		uploadedFile:

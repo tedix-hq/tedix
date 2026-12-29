@@ -249,6 +249,7 @@ export async function buildOsOutputLibrary(
 					output.createdById === params.creator.id
 						? ("mine" as const)
 						: ("organization" as const),
+				...(row.publicLink ? { publicLink: true as const } : {}),
 				...(fileKind ? { fileKind } : {}),
 				...(isWorkspaceFileMediaKind(fileKind)
 					? { fileMediaKind: fileKind }

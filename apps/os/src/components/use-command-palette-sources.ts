@@ -23,6 +23,7 @@ import {
 	commandPaletteWorkspaceAppsQueryOptions,
 	commandPaletteWorkspaceOutputsQueryOptions,
 	commandPaletteWorkspacesQueryOptions,
+	sharesReceivedQueryOptions,
 	workspaceAppSearchQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
@@ -96,6 +97,10 @@ export function useCommandPaletteSources({
 		),
 		enabled: open && (!currentWorkspaceId || searchingFiles),
 		staleTime: searchingFiles ? 0 : 30_000,
+	});
+	const sharesReceived = useQuery({
+		...sharesReceivedQueryOptions(),
+		enabled: lookupReady && canSearchNames,
 	});
 	const apps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),
@@ -390,6 +395,7 @@ export function useCommandPaletteSources({
 		outputs,
 		apps,
 		foundApps,
+		sharesReceived,
 		workTitles,
 		workContent,
 		workIds,

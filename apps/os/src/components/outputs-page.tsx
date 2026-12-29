@@ -35,6 +35,7 @@ import {
 } from "@/components/outputs-scope-select";
 import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { ShareDialog } from "@/components/share-controls";
+import { SharedWithMe } from "@/components/shared-with-me";
 import { WorkspaceAppCard } from "@/components/workspace-app-cards";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { getOsSurface } from "@/lib/os-surfaces";
@@ -294,6 +295,10 @@ export function OutputsPage() {
 					? archivedOutputs.data?.truncated
 					: !serverSearch && activeOutputs.data?.truncated,
 		);
+	const listedIds = new Set([
+		...(activeOutputs.data?.items ?? []).map(({ output }) => output.id),
+		...apps.items.map(({ gadget }) => gadget.id),
+	]);
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
 	const sharingItems = remoteMaker
 		? (library.data?.items ?? []).filter(
@@ -534,6 +539,13 @@ export function OutputsPage() {
 						]}
 					/>
 				)}
+				{kind !== "archived" && scope !== "mine" && !maker && !selecting ? (
+					<SharedWithMe
+						kind={kind}
+						search={normalizedQuery}
+						listed={listedIds}
+					/>
+				) : null}
 				{showApps && apps.failed && (
 					<LoadError
 						title={

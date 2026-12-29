@@ -119,6 +119,8 @@ export const osShareLinkInvitees = sqliteTable(
 		addedAt: text("added_at")
 			.notNull()
 			.default(sql`(datetime('now'))`),
+		/** Shown in the person's Inbox until they open it or mark it read. */
+		unread: integer("unread", { mode: "boolean" }).notNull().default(false),
 	},
 	(table) => [
 		uniqueIndex("os_share_link_invitees_link_email_unique").on(

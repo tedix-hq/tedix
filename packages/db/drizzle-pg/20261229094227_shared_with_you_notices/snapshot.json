@@ -1,0 +1,124 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "4bc5dc65-16c6-4ec1-a338-a69bfc16a3ba",
+	"prevIds": ["e9cba090-6a8d-4644-bb02-7fc0ac15be2a"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_share_link_invitees",
+				"unread"
+			],
+			"writes": [
+				"s|col|public.os_share_link_invitees.unread",
+				"n|col|public.os_share_link_invitees.unread",
+				"e|col|public.os_share_link_invitees.unread"
+			],
+			"reads": ["n|tbl|public.os_share_link_invitees", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_workspace_collaborators",
+				"unread"
+			],
+			"writes": [
+				"s|col|public.os_workspace_collaborators.unread",
+				"n|col|public.os_workspace_collaborators.unread",
+				"e|col|public.os_workspace_collaborators.unread"
+			],
+			"reads": ["n|tbl|public.os_workspace_collaborators", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_share_link_invitees",
+				"os_share_link_invitees_org_added_idx"
+			],
+			"writes": [
+				"s|idx|public.os_share_link_invitees_org_added_idx",
+				"n|idx|public.os_share_link_invitees_org_added_idx",
+				"e|idx|public.os_share_link_invitees_org_added_idx",
+				"n|rel|public.os_share_link_invitees_org_added_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_share_link_invitees",
+				"n|sch|public",
+				"n|col|public.os_share_link_invitees.organization_id",
+				"n|col|public.os_share_link_invitees.added_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_link_invitees",
+				"name": "unread",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_workspace_collaborators",
+				"name": "unread",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_link_invitees",
+				"name": "os_share_link_invitees_org_added_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "added_at",
+						"isExpression": false,
+						"asc": false,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

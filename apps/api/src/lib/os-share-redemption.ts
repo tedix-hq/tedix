@@ -27,6 +27,7 @@ import {
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
+import { markShareLinkOpened } from "@tedix/db/queries/shares-received";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -301,6 +302,13 @@ export async function openOsShareSession(
 		))
 	)
 		return notFound();
+	if (link.access === "invited") {
+		const identity = await identifyRecipient?.();
+		await markShareLinkOpened(db, link, {
+			userId: identity?.userId ?? null,
+			email: verifiedEmail ?? null,
+		});
+	}
 	return sessionResponse(db, currentLink, sessionToken, mayManage);
 }
 

@@ -44,6 +44,8 @@ export const osWorkspaceCollaborators = sqliteTable(
 		cachedOwnerName: text("cached_owner_name"),
 		/** Hidden from the collaborator's list; access is unchanged. */
 		dismissedAt: text("dismissed_at"),
+		/** Shown in the person's Inbox until they open it or mark it read. */
+		unread: integer("unread", { mode: "boolean" }).notNull().default(false),
 	},
 	(table) => [
 		uniqueIndex("os_workspace_collaborators_workspace_user_unique").on(

@@ -1,4 +1,5 @@
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsOutputKindSchema } from "@tedix/api-contract/schemas/os-output-content";
 import * as z from "zod";
 
 /**
@@ -196,3 +197,20 @@ export const OsShareInviteeSchema = z.object({
 	addedAt: z.string(),
 });
 export type OsShareInvitee = z.infer<typeof OsShareInviteeSchema>;
+
+/** One file or app shared with the reader by name. */
+export const OsShareReceivedSchema = z.object({
+	id: z.string(),
+	resourceType: z.enum(["output", "gadget"]),
+	resourceId: z.string(),
+	title: z.string(),
+	/** Set for a file. */
+	outputKind: OsOutputKindSchema.nullable(),
+	role: OsShareRoleSchema,
+	/** The address on the organization's Tedix OS that opens it. */
+	path: z.string().startsWith("/"),
+	sharedByName: z.string().nullable(),
+	sharedAt: z.string(),
+	unread: z.boolean(),
+});
+export type OsShareReceived = z.infer<typeof OsShareReceivedSchema>;

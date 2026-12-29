@@ -54,6 +54,9 @@ export const unreadListQueryOptions = () => ({
 /** The group id of task news, which belongs to no workspace. */
 export const TASK_NEWS_GROUP = "work";
 
+/** The group id of files, apps and workspaces shared with the person. */
+export const SHARES_GROUP = "shared";
+
 export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	const groups = (list?.groups ?? []).flatMap((group) => {
 		const items = group.items.filter((item) => item.kind !== "needs_decision");
@@ -62,17 +65,30 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	const items = [...(list?.workMentions ?? []), ...(list?.taskNews ?? [])].sort(
 		(a, b) => b.occurredAt.localeCompare(a.occurredAt),
 	);
-	return items.length
-		? [
-				{
-					workspaceId: TASK_NEWS_GROUP,
-					workspaceName: "Work",
-					latestAt: items[0]!.occurredAt,
-					items,
-				},
-				...groups,
-			]
-		: groups;
+	const shares = list?.shares ?? [];
+	return [
+		...(shares.length
+			? [
+					{
+						workspaceId: SHARES_GROUP,
+						workspaceName: "Shared with you",
+						latestAt: shares[0]!.occurredAt,
+						items: shares,
+					},
+				]
+			: []),
+		...(items.length
+			? [
+					{
+						workspaceId: TASK_NEWS_GROUP,
+						workspaceName: "Work",
+						latestAt: items[0]!.occurredAt,
+						items,
+					},
+				]
+			: []),
+		...groups,
+	];
 }
 
 /** A long agent turn takes a few seconds to reach the feed; look once more. */

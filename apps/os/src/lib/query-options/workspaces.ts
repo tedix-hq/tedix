@@ -225,6 +225,13 @@ export const workspacePresenceQueryOptions = (workspaceId: string) =>
 export const sharedWorkspacesQueryOptions = () =>
 	osQuery.osCollaborators.listShared.queryOptions({ input: {} });
 
+/** Files and apps other people shared with this person by name. */
+export const sharesReceivedQueryOptions = () => ({
+	...osQuery.osShares.shares.received.queryOptions({ input: {} }),
+	staleTime: 30_000,
+	retry: false,
+});
+
 export const osSharesQueryOptions = (
 	input: ClientInput<typeof osApi.osShares.shares.list>,
 ) => osQuery.osShares.shares.list.queryOptions({ input });

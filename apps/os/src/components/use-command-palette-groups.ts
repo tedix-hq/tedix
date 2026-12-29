@@ -10,6 +10,7 @@ import {
 	Stack,
 	User,
 } from "@phosphor-icons/react";
+import { sharedItemType } from "@/components/shared-with-me";
 import { useNavigate } from "@tanstack/react-router";
 import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
@@ -86,6 +87,7 @@ export function useCommandPaletteGroups({
 		decisions,
 		facts,
 		foundApps,
+		sharesReceived,
 		foundSkills,
 		installedApps,
 		isWorkId,
@@ -229,6 +231,26 @@ export function useCommandPaletteGroups({
 			}),
 			...matchedFiles.values(),
 		];
+		// Shared by name through a link: not in any workspace this person opens.
+		for (const share of lookupReady && canSearchNames
+			? (sharesReceived.data?.items ?? [])
+			: []) {
+			if (outputCommands.some(({ id }) => id === `output-${share.resourceId}`))
+				continue;
+			const type = sharedItemType(share);
+			outputCommands.push({
+				id: `output-${share.resourceId}`,
+				title: share.title,
+				description: [
+					type.label,
+					share.sharedByName
+						? `shared with you by ${share.sharedByName}`
+						: "shared with you",
+				].join(" · "),
+				icon: type.icon,
+				run: () => void navigate({ href: share.path }),
+			});
+		}
 		const workspaceAppItems =
 			workspaceApps.data?.pages.flatMap((page) => page.items) ?? [];
 		const fileEditorIds = new Set(
@@ -598,6 +620,7 @@ export function useCommandPaletteGroups({
 		decisions.data,
 		facts.data,
 		foundApps.data,
+		sharesReceived.data,
 		foundSkills.data,
 		installedApps.data,
 		isWorkId,

@@ -34,6 +34,10 @@ says what happened and who did it. Notices are grouped by workspace, newest
 first. A chat row can stand for several new messages. Agent-made file changes
 are grouped under **file changes by agents**; expand that group to see them.
 
+**Shared with you** lists files, apps and workspaces that someone shared with
+you by name. A row goes away when you open what was shared, or when you mark
+it as read. You can still find files and apps in **Files → Shared with you**.
+
 Unread state belongs to you. The total can include notices from several
 workspaces, and each workspace's unread count also appears in the workspace
 list. Chat notices are limited to conversations you have taken part in or

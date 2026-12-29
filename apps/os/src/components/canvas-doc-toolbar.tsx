@@ -8,7 +8,7 @@ import {
 import { AppVersionHistoryDialog } from "@/components/app-version-history";
 import type { OutputFile } from "@/components/output-file-actions";
 import { OutputVersionHistoryDialog } from "@/components/output-version-history";
-import { ShareButton } from "@/components/share-controls";
+import { ItemShareButton } from "@/components/item-share-button";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -175,8 +175,9 @@ export function CanvasDocStatusActions({
 				{/* Entering focus is a workspace top-bar control; leaving it has
 			    to live here, where the top bar is hidden. */}
 				{onShare && (
-					<ShareButton
-						label={file ? "Share this file" : "Share this app"}
+					<ItemShareButton
+						type={file ? "output" : "gadget"}
+						id={file?.outputId ?? docId}
 						onClick={onShare}
 					/>
 				)}

@@ -13,7 +13,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { ShareNetwork } from "@phosphor-icons/react";
+import { Globe, ShareNetwork } from "@phosphor-icons/react";
 import { type Ref, useState } from "react";
 
 type ShareControlsProps = ShareLinksPanelProps & {
@@ -37,15 +37,18 @@ export function ShareButton(props: {
 	/** Tooltip for the compact button; "Share" by default. */
 	title?: string;
 	expanded?: boolean;
+	/** Anyone with the link can open it: the button shows a globe. */
+	isPublic?: boolean;
 	onClick: () => void;
 }) {
 	const label = props.label ?? "Share";
+	const Icon = props.isPublic ? Globe : ShareNetwork;
 	if (props.inToolbar) {
 		return props.compact ? (
 			<Toolbar.Button
 				ref={props.buttonRef}
 				type="button"
-				icon={<ShareNetwork size={16} />}
+				icon={<Icon size={16} />}
 				aria-label={label}
 				title={props.title ?? label}
 				aria-haspopup="dialog"
@@ -62,7 +65,7 @@ export function ShareButton(props: {
 				onClick={props.onClick}
 				data-share-button
 			>
-				<ShareNetwork size={14} />
+				<Icon size={14} />
 				{/* A phone has room for the icon only; the name stays readable aloud. */}
 				<span className="max-sm:sr-only">{label}</span>
 			</Toolbar.Button>
@@ -83,7 +86,7 @@ export function ShareButton(props: {
 				onClick={props.onClick}
 				data-share-button
 			>
-				<ShareNetwork size={16} />
+				<Icon size={16} />
 				<span className="sr-only">{label}</span>
 			</Button>
 		</WithTooltip>
@@ -96,10 +99,11 @@ export function ShareButton(props: {
 			size="sm"
 			aria-haspopup="dialog"
 			aria-expanded={props.expanded}
+			title={props.title}
 			onClick={props.onClick}
 			data-share-button
 		>
-			<ShareNetwork size={14} />
+			<Icon size={14} />
 			{/* A phone has room for the icon only; the name stays readable aloud. */}
 			<span className="max-sm:sr-only">{label}</span>
 		</Button>

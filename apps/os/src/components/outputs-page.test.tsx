@@ -14,6 +14,7 @@ const { library, workspaces, apps } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		userProfile: { getMine: async () => ({ id: "me" }) },
+		osShares: { shares: { received: async () => ({ items: [] }) } },
 		osWorkspaces: {
 			outputs: { library, restore: vi.fn() },
 			workspaces: { list: workspaces },

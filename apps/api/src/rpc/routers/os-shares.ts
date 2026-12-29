@@ -5,6 +5,7 @@ import {
 	sharesList,
 	sharesPreviewChange,
 	sharesPreviewRevoke,
+	sharesReceived,
 } from "./share-link-reads";
 import { osSharesOs } from "./share-link-shared";
 import {
@@ -26,6 +27,7 @@ export const osSharesContractRouter = osSharesOs.router({
 			decide: chatsDecide,
 		},
 		create: sharesCreate,
+		received: sharesReceived,
 		list: sharesList,
 		update: sharesUpdate,
 		previewRevoke: sharesPreviewRevoke,

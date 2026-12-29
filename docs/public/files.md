@@ -157,6 +157,14 @@ file but cannot change it. Under **More options** you can also choose:
   **This version**, which stays on the version you have now.
 - A **note** for yourself and an optional **expiry date**.
 
+A file that anyone with the link can open shows a globe and **Public link**
+on its **Share this file** button, and **Public link** on its card in Files.
+
+When someone in your organization shares a file, app or workspace with you by
+name, it appears in your **Inbox** until you open it. Files and apps stay in
+**Shared with you** at the top of **Files**, and in search, for as long as the
+link is on and you are invited. You do not need to keep the link.
+
 Copy the link after you create it. To stop sharing, **turn off** the link.
 Its address is kept, so you can turn it back on. **Delete link** removes it
 for good, and that cannot be undone.

@@ -33,6 +33,7 @@ import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
+	SHARES_GROUP,
 	TASK_NEWS_GROUP,
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
@@ -41,7 +42,7 @@ import {
 	useMarkWorkspaceRead,
 } from "@/lib/workspace-unread";
 
-/** Clears one group: a workspace, or the task news under "Work". */
+/** Clears one group: a workspace, the shares, or the task news under "Work". */
 function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
 	const workspace = useMarkWorkspaceRead();
 	const all = useMarkAllRead();
@@ -51,8 +52,11 @@ function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
 			<DropdownMenuItem
 				disabled={workspace.isPending || all.isPending}
 				onClick={() =>
-					groupId === TASK_NEWS_GROUP
-						? all.mutate({ only: "tasks" }, { onError })
+					groupId === TASK_NEWS_GROUP || groupId === SHARES_GROUP
+						? all.mutate(
+								{ only: groupId === SHARES_GROUP ? "shares" : "tasks" },
+								{ onError },
+							)
 						: workspace.mutate(
 								{ workspaceId: groupId, target: { type: "all" } },
 								{ onError },

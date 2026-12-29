@@ -14,6 +14,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	agent_stopped: "An agent run stopped before it finished",
 	needs_decision: "An agent is waiting for your decision",
 	file: "A file was changed",
+	shared: "Something was shared with you",
 };
 
 /** The first line of a row: the chat, file or task it is about. */
@@ -71,6 +72,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return "The agent is waiting for your decision";
 		case "file":
 			return `${who} changed this file`;
+		case "shared":
+			return item.actorName ? `${who} shared this with you` : "Shared with you";
 		case "file_mention":
 		case "work_mention":
 			return `${who} mentioned you in a comment`;

@@ -22,6 +22,7 @@ export async function recordOsWorkspaceCollaboratorOpen(
 			cachedTitle: params.title,
 			cachedOwnerName: params.ownerName,
 			dismissedAt: null,
+			unread: false,
 		})
 		.where(
 			and(
@@ -51,6 +52,7 @@ export async function recordOsWorkspaceShareNotice(
 			cachedTitle: params.title,
 			cachedOwnerName: params.ownerName,
 			dismissedAt: null,
+			unread: sql`${osWorkspaceCollaborators.firstOpenedAt} is null`,
 		})
 		.where(
 			and(
@@ -100,7 +102,7 @@ export async function dismissOsSharedWorkspace(
 ): Promise<void> {
 	await db
 		.update(osWorkspaceCollaborators)
-		.set({ dismissedAt: params.now })
+		.set({ dismissedAt: params.now, unread: false })
 		.where(
 			and(
 				eq(osWorkspaceCollaborators.workspaceId, params.workspaceId),

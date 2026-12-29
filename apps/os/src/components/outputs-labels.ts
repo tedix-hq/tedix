@@ -1,4 +1,7 @@
-import type { OsOutputLibraryPreview } from "@tedix/api-contract/schemas/os-output-content";
+import type {
+	OsOutputKind,
+	OsOutputLibraryPreview,
+} from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import {
 	FileText,
@@ -74,7 +77,10 @@ export function fileTab(
 /** One file's own type; the tabs use the plural `kindLabel`. */
 export function fileType(item: OsOutputLibraryItem) {
 	if (item.fileKind) return WORKSPACE_UPLOAD_TYPES[item.fileKind];
-	const { kind } = item.output;
+	return fileTypeOfKind(item.output.kind);
+}
+
+export function fileTypeOfKind(kind: OsOutputKind) {
 	if (kind === "document") return { label: "Document", icon: FileText };
 	if (kind === "sheet") return { label: "Sheet", icon: TableIcon };
 	return kind === "video"

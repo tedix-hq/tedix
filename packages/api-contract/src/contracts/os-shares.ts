@@ -14,6 +14,7 @@ import {
 	OsShareChangeSchema,
 	osShareEditRefusal,
 	OsShareInviteeSchema,
+	OsShareReceivedSchema,
 	OsShareLinkSchema,
 	OsShareResourceTypeSchema,
 	OsShareRevisionModeSchema,
@@ -357,6 +358,21 @@ export const osSharesContract = oc
 						token: z.string(),
 					}),
 				),
+			received: oc
+				.route({
+					method: "GET",
+					path: "/received",
+					summary: "List files and apps shared with you by name",
+					description:
+						"What other people shared with the signed-in person through a link that admits only invited people, newest first. Only links that open right now are listed; each path opens the file or app alone, without its workspace.",
+					mcp: {
+						tool: "list_files_shared_with_me",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
+				})
+				.input(z.strictObject({}))
+				.output(z.object({ items: z.array(OsShareReceivedSchema) })),
 			list: oc
 				.route({
 					method: "GET",

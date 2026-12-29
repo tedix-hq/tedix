@@ -198,7 +198,10 @@ export const workspaceUnreadContract = oc
 					"Mark all workspace items as read for the signed-in person.",
 				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
-			/** `tasks` clears only task mentions and task news. */
-			.input(z.object({ only: z.literal("tasks").optional() }))
+			/**
+			 * `tasks` clears only task mentions and task news, `shares` only
+			 * what was shared with the person.
+			 */
+			.input(z.object({ only: z.enum(["tasks", "shares"]).optional() }))
 			.output(z.object({ ok: z.literal(true) })),
 	});

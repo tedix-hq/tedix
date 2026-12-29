@@ -803,4 +803,54 @@ describe("shares.invitees", () => {
 			h.org1.shares.invitees.list({ shareId }),
 		).resolves.toMatchObject({ items: [{ id: outsider.id }] });
 	});
+
+	it("shows a named person what is shared with them only while it opens", async () => {
+		const h = await harness();
+		const input = await seedOutput(h);
+		await h.db.insert(organizationMembers).values({
+			id: "m-kai",
+			organizationId: "org-1",
+			userId: "kai-user",
+			email: "Kai@example.test",
+			name: "Kai",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const { share } = await h.org1.shares.create({
+			...input,
+			access: "invited",
+		});
+		const shareId = share.id;
+		await h.org1.shares.invitees.add({ shareId, email: "kai@example.test" });
+		const as = (userId: string, organizationId = "org-1") =>
+			createRouterClient(osSharesContractRouter, {
+				interceptors: [workspaceTestRequest],
+				context: userContext({
+					env: h.env,
+					db: h.db,
+					organizationId,
+					userId,
+					permissions: ["os:read"],
+				}),
+			}).shares.received({});
+
+		expect((await as("kai-user")).items).toMatchObject([
+			{ title: "Launch brief", unread: true, resourceId: input.resourceId },
+		]);
+		expect((await as("someone-else")).items).toEqual([]);
+		expect((await as("kai-user", "org-2")).items).toEqual([]);
+
+		await handleOsShareOpen(
+			h.db,
+			share.publicId,
+			"tenant-1",
+			undefined,
+			async () => ({ userId: "kai-user", email: null }),
+		);
+		expect((await as("kai-user")).items).toMatchObject([{ unread: false }]);
+
+		await h.org1.shares.setDisabled({ shareId, disabled: true });
+		expect((await as("kai-user")).items).toEqual([]);
+	});
 });

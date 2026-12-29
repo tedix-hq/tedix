@@ -277,6 +277,7 @@ export const osShareLinkInvitees = pgTable(
 					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 				),
 			),
+		unread: boolean("unread").notNull().default(false),
 	},
 	(t) => [
 		uniqueIndex("os_share_link_invitees_link_email_unique").on(
@@ -284,6 +285,10 @@ export const osShareLinkInvitees = pgTable(
 			t.email,
 		),
 		index("os_share_link_invitees_link_user_idx").on(t.shareLinkId, t.userId),
+		index("os_share_link_invitees_org_added_idx").on(
+			t.organizationId,
+			t.addedAt.desc(),
+		),
 		foreignKey({
 			name: "os_share_link_invitees_organization_id_organizations_id_fk",
 			columns: [t.organizationId],
@@ -1122,6 +1127,7 @@ export const osWorkspaceCollaborators = pgTable(
 		cachedTitle: text("cached_title"),
 		cachedOwnerName: text("cached_owner_name"),
 		dismissedAt: text("dismissed_at"),
+		unread: boolean("unread").notNull().default(false),
 	},
 	(t) => [
 		uniqueIndex("os_workspace_collaborators_workspace_user_unique").on(

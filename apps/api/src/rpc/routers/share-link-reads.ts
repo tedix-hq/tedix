@@ -2,6 +2,7 @@ import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
 import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators/people";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
+import { listSharesReceived } from "@tedix/db/queries/shares-received";
 import {
 	countActiveOsShareSessions,
 	listOsShareLinkInvitees,
@@ -21,7 +22,9 @@ import {
 import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
 import { listWorkspaceAccessHolders } from "../../services/workspace-collaborator-access";
 import { requireLink, requireResource } from "./share-link-guards";
+import { shareLinkPath, shareSenderNames } from "../../services/share-senders";
 import { resolveCreator } from "./workspace-request-context";
+import { reader } from "./workspace-unread-aggregation";
 import {
 	authorOs,
 	mapShareLink,
@@ -58,6 +61,30 @@ async function appRecipientAccounts(
 	const names = await listConnectionProviderNames(db, providerIds);
 	return [...new Set(names.values())].sort((a, b) => a.localeCompare(b));
 }
+
+/** Most shares one list names; older ones still open by their address. */
+const RECEIVED_LIMIT = 200;
+
+export const sharesReceived = readOs.shares.received.handler(
+	async ({ context }) => {
+		const { scope, readerIds } = reader(context);
+		const rows = await listSharesReceived(
+			queryDb(context),
+			{ ...scope, readerIds },
+			{ limit: RECEIVED_LIMIT },
+		);
+		const names = await shareSenderNames(context, scope.organizationId, rows);
+		return {
+			items: rows.map(
+				({ publicId, sharedByKind: _kind, sharedById, ...share }) => ({
+					...share,
+					path: shareLinkPath(publicId, share.title),
+					sharedByName: names.get(sharedById) ?? null,
+				}),
+			),
+		};
+	},
+);
 
 export const sharesList = readOs.shares.list.handler(
 	async ({ input, context }) => {

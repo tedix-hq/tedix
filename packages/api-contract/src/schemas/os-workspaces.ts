@@ -356,6 +356,10 @@ export const OsOutputLibraryItemSchema = z.object({
 		.optional(),
 	fileMediaKind: WorkspaceFileMediaKindSchema.optional(),
 	fileKind: WorkspaceUploadKindSchema.optional(),
+	publicLink: z
+		.literal(true)
+		.optional()
+		.describe("Anyone with the file's link can open it right now"),
 });
 
 export type OsOutputLibraryItem = z.infer<typeof OsOutputLibraryItemSchema>;

@@ -1,0 +1,115 @@
+import { AppWindow } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import type { OsShareReceived } from "@tedix/api-contract/schemas/os-share-links";
+import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
+import { Collection } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import { fileTypeOfKind, type KindFilter } from "@/components/outputs-labels";
+import { WorkspaceListRow } from "@/components/workspace-list-row";
+import { sharesReceivedQueryOptions } from "@/lib/query-options/workspaces";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+
+const FIRST_ROWS = 5;
+
+export function sharedItemType(share: OsShareReceived) {
+	return share.outputKind
+		? fileTypeOfKind(share.outputKind)
+		: { label: "App", icon: AppWindow };
+}
+
+/**
+ * Files and apps other people shared with this person by name. The rest of
+ * the page lists what is in their workspaces, so a file that is already there
+ * is not repeated here.
+ */
+export function SharedWithMe(props: {
+	kind: KindFilter;
+	/** Lower-case words typed in the page's search field. */
+	search: string;
+	/** Ids of files and apps the page lists already. */
+	listed: ReadonlySet<string>;
+}) {
+	const received = useQuery(sharesReceivedQueryOptions());
+	const [all, setAll] = useState(false);
+	if (received.isLoadingError)
+		return (
+			<LoadError
+				title="Files shared with you could not be loaded"
+				onRetry={() => void received.refetch()}
+				retrying={received.isFetching}
+			/>
+		);
+	const items = (received.data?.items ?? []).filter(
+		(share) =>
+			!props.listed.has(share.resourceId) &&
+			(props.kind === "all" || props.kind === (share.outputKind ?? "app")) &&
+			`${share.title} ${share.sharedByName ?? ""}`
+				.toLocaleLowerCase()
+				.includes(props.search),
+	);
+	if (items.length === 0) return null;
+	return (
+		<section className="grid gap-2" aria-label="Shared with you">
+			<Text as="h2" role="section" className="m-0">
+				Shared with you
+			</Text>
+			<Collection className="border-kumo-hairline">
+				{items.slice(0, all ? undefined : FIRST_ROWS).map((share) => {
+					const type = sharedItemType(share);
+					return (
+						<WorkspaceListRow key={share.id} className="relative">
+							<IconFrame>
+								<type.icon size={18} aria-hidden />
+							</IconFrame>
+							<span className="grid min-w-0 flex-1 gap-0.5">
+								<span className="flex min-w-0 items-center gap-2">
+									<Link
+										href={share.path}
+										variant="record"
+										className="inline-flex min-w-0 items-center wrap-anywhere type-tedix-body max-sm:min-h-0 coarse:min-h-0 after:absolute after:inset-0 after:content-['']"
+									>
+										{sanitizeUntrustedText(share.title)}
+									</Link>
+									{share.unread ? <Badge variant="info">New</Badge> : null}
+								</span>
+								<Text
+									as="span"
+									role="label"
+									tone="secondary"
+									className="wrap-anywhere"
+								>
+									{type.label} ·{" "}
+									{share.sharedByName
+										? `${sanitizeUntrustedText(share.sharedByName)} shared it`
+										: "Shared"}{" "}
+									<time
+										dateTime={share.sharedAt}
+										title={absoluteTime(share.sharedAt)}
+									>
+										{relativeTime(share.sharedAt)}
+									</time>
+								</Text>
+							</span>
+						</WorkspaceListRow>
+					);
+				})}
+			</Collection>
+			{items.length > FIRST_ROWS && !all ? (
+				<Button
+					className="justify-self-start"
+					size="sm"
+					variant="outline"
+					onClick={() => setAll(true)}
+				>
+					Show all {items.length}
+				</Button>
+			) : null}
+		</section>
+	);
+}

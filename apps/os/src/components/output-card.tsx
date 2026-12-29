@@ -33,6 +33,7 @@ import {
 	DotsThree,
 	Eye,
 	FolderOpen,
+	Globe,
 	LockKey,
 	PencilSimple,
 	ShareNetwork,
@@ -139,6 +140,17 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 	);
 }
 
+/** Says at a glance that people outside the organization can open the file. */
+function PublicLinkNote({ item }: { item: OsOutputLibraryItem }) {
+	return item.publicLink ? (
+		<span title="Anyone with the link can open this file">
+			{" "}
+			· <Globe size={12} aria-hidden className="inline align-[-1px]" /> Public
+			link
+		</span>
+	) : null;
+}
+
 export function OutputCard(
 	props: OutputActions & {
 		item: OsOutputLibraryItem;
@@ -226,6 +238,7 @@ export function OutputCard(
 						className="wrap-anywhere"
 					>
 						{type.label} · {provenance} · {creatorLabel(item)}
+						<PublicLinkNote item={item} />
 						<span className="md:hidden">
 							{" "}
 							· {relativeTime(item.output.updatedAt)}
@@ -280,7 +293,8 @@ export function OutputCard(
 						role="label"
 						className="wrap-anywhere"
 					>
-						{provenance} · {creatorLabel(item)} ·{" "}
+						{provenance} · {creatorLabel(item)}
+						<PublicLinkNote item={item} /> ·{" "}
 						<span className="sr-only">
 							{outputMetric(item.preview)}, updated{" "}
 						</span>
