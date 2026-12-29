@@ -151,6 +151,40 @@ function connectionChange(method: string, input: unknown): string | null {
 		: null;
 }
 
+/** Says which change to a chat or a share a card asks about. */
+function chosenChange(
+	binding: string,
+	method: string,
+	input: unknown,
+): string | undefined {
+	const call = input as Record<string, unknown> | null | undefined;
+	const named = (key: string) => String(call?.[key] ?? "").slice(0, 80);
+	if (binding === "sharing" && named("person")) {
+		if (method === "addPerson") return `Sharing with ${named("person")}`;
+		if (method === "removePerson")
+			return `Removing ${named("person")}'s access`;
+	}
+	if (binding !== "chat" || method !== "organize") return;
+	switch (call?.action) {
+		case "rename":
+			return named("title")
+				? `Renaming a chat to ${named("title")}`
+				: undefined;
+		case "pin":
+			return "Pinning a chat";
+		case "unpin":
+			return "Unpinning a chat";
+		case "archive":
+			return "Archiving a chat";
+		case "restore":
+			return "Restoring a chat";
+		case "stop_reply":
+			return "Stopping the reply in a chat";
+		case "regenerate_title":
+			return "Writing a new title for a chat";
+	}
+}
+
 /**
  * Plain labels for the steps a turn takes, by binding and method. With the
  * call's input, a create step names what it makes.
@@ -583,7 +617,9 @@ export function stepLabel(
 				? `Using ${tediTool}`
 				: verb
 					? `${verb} ${file}`
-					: ((binding === "team" ? teamActionLabel(input) : undefined) ??
+					: ((binding === "team"
+							? teamActionLabel(input)
+							: chosenChange(binding, method, input)) ??
 						table[binding]?.[method] ??
 						"Using a workspace tool"),
 		kind: write ? "write" : "read",

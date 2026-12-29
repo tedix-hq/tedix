@@ -65,7 +65,7 @@ export function bindingApprovalCard(
 					: null) ??
 				(binding === "connections" ||
 				(binding === "tedi" && method === "call") ||
-				binding === "team"
+				["team", "chat", "sharing"].includes(binding)
 					? stepLabel(binding, method, request).label
 					: stepLabel(binding, method, undefined, appStepEffect).label)),
 		reason: error.decision.reason,

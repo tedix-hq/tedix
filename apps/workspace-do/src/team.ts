@@ -86,9 +86,71 @@ const ACTION_LABELS: Record<string, string> = {
 	moveSkillToTedi: "Moving a skill to another tedi",
 };
 
+/** Who and what a change a person decides is about, so the card can be judged by its title. */
+function accessLabel(input: unknown): string | undefined {
+	const call = input as Record<string, unknown>;
+	const named = (key: string) => String(call[key] ?? "").slice(0, 80);
+	const tedi = named("tediName");
+	const app = named("appName");
+	const skill = named("skillTitle");
+	const labels: Record<string, [needs: string[], label: string]> = {
+		inviteMember: [
+			["email", "role"],
+			`Inviting ${named("email")} to the organization as ${named("role")}`,
+		],
+		changeMemberRole: [
+			["memberEmail", "role"],
+			`Changing ${named("memberEmail")}'s role to ${named("role")}`,
+		],
+		removeMember: [
+			["memberEmail"],
+			`Removing ${named("memberEmail")} from the organization`,
+		],
+		createTedi: [["name"], `Creating the tedi ${named("name")}`],
+		assignApp: [
+			["tediName", "appName", "role"],
+			`Giving ${tedi} access to ${app} as ${named("role")}`,
+		],
+		unassignApp: [
+			["tediName", "appName"],
+			`Removing ${tedi}'s access to ${app}`,
+		],
+		changeAppRole: [
+			["tediName", "appName", "role"],
+			`Changing ${tedi}'s role in ${app} to ${named("role")}`,
+		],
+		addTediEmail: [
+			["tediName", "address"],
+			`Giving ${tedi} the email address ${named("address")}`,
+		],
+		setTediEmailStatus: [
+			["tediName", "address", "status"],
+			`${call.status === "paused" ? "Pausing" : "Resuming"} ${tedi}'s email address ${named("address")}`,
+		],
+		removeTediEmail: [
+			["tediName", "address"],
+			`Removing ${tedi}'s email address ${named("address")}`,
+		],
+		setSkillSchedule: [["skillTitle"], `Setting when ${skill} runs`],
+		removeSkillSchedule: [["skillTitle"], `Removing the schedule of ${skill}`],
+		editSkill: [["skillTitle"], `Changing the skill ${skill}`],
+		restoreSkillVersion: [
+			["skillTitle", "revision"],
+			`Restoring version ${named("revision")} of the skill ${skill}`,
+		],
+		moveSkillToTedi: [
+			["skillTitle", "tediName"],
+			`Moving the skill ${skill} to ${tedi}`,
+		],
+	};
+	const action = String(call.action);
+	const entry = Object.hasOwn(labels, action) ? labels[action] : undefined;
+	return entry?.[0].every((key) => named(key)) ? entry[1] : undefined;
+}
+
 export function teamActionLabel(input: unknown): string | undefined {
 	const action = (input as { action?: unknown } | null | undefined)?.action;
 	return typeof action === "string" && Object.hasOwn(ACTION_LABELS, action)
-		? ACTION_LABELS[action]
+		? (accessLabel(input) ?? ACTION_LABELS[action])
 		: undefined;
 }
