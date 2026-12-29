@@ -609,9 +609,14 @@ test("individual file approvals reuse creates in their continuations without dup
 	).toHaveLength(4);
 });
 
-test.each(["auto", "ask_for_changes", "read_only"] as const)(
-	"one workspace turn can rename two files and archive one in %s",
-	async (mode) => {
+test.each([
+	["auto", undefined],
+	["ask_for_changes", undefined],
+	["ask_for_changes", "tedi1"],
+	["read_only", undefined],
+] as const)(
+	"one workspace turn can rename two files and archive one in %s with %s",
+	async (mode, tediId) => {
 		const { own, ws, run } = await newWorkspace("private");
 		for (const suffix of ["A", "B"]) {
 			const body = await storeOutputFixture(own, {
@@ -655,6 +660,7 @@ test.each(["auto", "ask_for_changes", "read_only"] as const)(
 			results.push(await env.outputs.archive({ outputId: files.find(file => file.title.endsWith("A")).id }).catch(error => error.message));
 			return results;
 		}`,
+			{ tediId },
 		);
 		const events = async () => conversationEvents(ws, own, turn.conversationId);
 		const requests = ofType(await events(), "approval.requested");

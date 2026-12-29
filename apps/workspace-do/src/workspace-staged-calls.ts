@@ -100,7 +100,10 @@ export function createWorkspaceStagedCalls(host: Host) {
 		if (call.binding === "work")
 			return stageWork(scope, turn, call, approvalId, now, expiresAt);
 		if (isWorkspaceFileAction(call.binding, call.method)) {
-			if (turn.actor.kind !== "user")
+			// A named tedi executes the call. File access belongs to the sender,
+			// just as it does when the approved action is applied.
+			const sender = host.turn(turn.turnId);
+			if (!policy.personSent || sender?.actor_kind !== "user")
 				throw new Error("A person must send the turn");
 			const action = withChatLocation(
 				parseWorkspaceFileAction(call.binding, call.method, call.args[0]),
@@ -129,7 +132,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 				...scope,
 				phase: "prepare",
 				action,
-				userId: turn.actor.id,
+				userId: sender.actor_id,
 			});
 			const verb =
 				{
