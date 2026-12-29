@@ -80,18 +80,18 @@ export async function identifyOsShareRecipient(
 }
 
 /** Check normal signed-in file access without granting any share permissions. */
-export async function osShareCallerCanReadFile(
+export async function osShareCallerFileAccess(
 	request: Request,
 	env: CloudflareEnv,
 	link: Pick<OsShareLinkRow, "organizationId" | "resourceId">,
-): Promise<boolean> {
+) {
 	const context = createContext(request, env);
 	try {
 		await withIdentityRoutingSnapshot(context.db, () =>
 			authenticateUserJwt(context),
 		);
 	} catch {
-		return false;
+		return null;
 	}
 	if (
 		context.authType !== "user" ||
@@ -100,7 +100,7 @@ export async function osShareCallerCanReadFile(
 		!userHoldsPermission(context, "os:read") ||
 		!hasRequiredScope(context, "apps:read")
 	)
-		return false;
+		return null;
 	const { requireSharedOutput } = await import("./routers/workspace-guards");
 	try {
 		const output = await requireSharedOutput(
@@ -109,9 +109,14 @@ export async function osShareCallerCanReadFile(
 			"comment",
 			"outputs.read",
 		);
-		return output.status === "active";
+		return {
+			status: output.status,
+			isCreator:
+				output.createdByKind === "user" &&
+				output.createdById === context.user.sub,
+		};
 	} catch (error) {
-		if (error instanceof ORPCError) return false;
+		if (error instanceof ORPCError) return null;
 		throw error;
 	}
 }

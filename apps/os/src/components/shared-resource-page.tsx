@@ -58,6 +58,7 @@ const AskForAccess = lazy(() =>
 );
 
 export type SharePayload = {
+	ownFile?: "active";
 	/** What a signed-in colleague may do with the one file they were given. */
 	fileRole?: OsShareFileRole;
 	mayAskForMore?: boolean;
@@ -380,7 +381,11 @@ export function SharedResourceView({
 					</Text>
 					<Text as="p" role="label" tone="secondary" className="m-0">
 						{/* A phone has room for what you can do here, not how you got in. */}
-						<span className="max-sm:hidden">{subtitle} · </span>
+						{payload.ownFile === "active" ? (
+							<span>Your file · </span>
+						) : (
+							<span className="max-sm:hidden">{subtitle} · </span>
+						)}
 						{role === "build" || payload.fileRole === "edit"
 							? "You can edit"
 							: payload.fileRole === "comment"

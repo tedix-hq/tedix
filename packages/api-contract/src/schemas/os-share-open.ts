@@ -1,4 +1,5 @@
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { OsOutputStatusSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	OsShareAccessSchema,
 	OsShareFileRoleSchema,
@@ -24,6 +25,8 @@ export type OsShareGuestRefusal = z.infer<typeof OsShareGuestRefusalSchema>;
 
 export const OsShareOpenResultSchema = z.object({
 	needsEmailCode: z.boolean().optional(),
+	/** Only returned to the signed-in file creator with ordinary file access. */
+	ownFile: OsOutputStatusSchema.optional(),
 	/** The signed-in person is not invited, and someone can invite them. */
 	mayAskForAccess: z.boolean().optional(),
 	/** What a signed-in colleague may do with this one file besides reading. */

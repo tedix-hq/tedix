@@ -38,6 +38,7 @@ import {
 	saveOutputRevision,
 } from "../services/workspace-output-revisions";
 import { getWorkspaceOutputRuntime } from "../services/workspace-output-storage-runtime";
+import { updateOsOutput } from "../services/workspace-output-storage-writes";
 import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { Hono } from "hono";
@@ -120,12 +121,14 @@ const protectedEnvelope = {
 async function seedOutput(
 	db: DbQueryClient,
 	accessEnvelope: string | null = JSON.stringify({ version: 1, sources: [] }),
+	createdById = accountability.createdById,
 ) {
 	await saveNewOutput(
 		db,
 		{
 			...accountability,
 			id: "out-1",
+			createdById,
 			workspaceId: "output-workspace",
 			kind: "document",
 			title: "Launch brief",
@@ -447,7 +450,7 @@ describe("handleOsShareOpen", () => {
 });
 
 describe("signed-in access to an invited file link", () => {
-	it("opens with existing file access and rechecks it on every session read", async () => {
+	it("recognizes the file creator and keeps archive status private", async () => {
 		const { db, engine, url } = await createWorkspaceTestCore("org-1");
 		await engine.exec(
 			`UPDATE organizations SET descope_tenant_id = '${LOCAL_DEMO_TENANT_ID}' WHERE id = 'org-1'`,
@@ -470,11 +473,10 @@ describe("signed-in access to an invited file link", () => {
 			status: "active",
 			updatedAt: accountability.createdAt,
 		});
-		await seedOutput(db);
+		await seedOutput(db, undefined, LOCAL_DEMO_USER_ID);
 		await seedShare(db, {
 			access: "invited",
 			standalone: true,
-			createdById: LOCAL_DEMO_USER_ID,
 		});
 		const env = {
 			CORE_STORE: "postgres",
@@ -508,6 +510,7 @@ describe("signed-in access to an invited file link", () => {
 
 		const opened = await (await post("open", { id: PUBLIC_ID })).json();
 		expect(opened).toMatchObject({
+			ownFile: "active",
 			resource: { type: "output", output: { title: "Launch brief" } },
 			sessionToken: expect.any(String),
 		});
@@ -516,11 +519,45 @@ describe("signed-in access to an invited file link", () => {
 			{ verifiedEmail: null },
 		]);
 		const { sessionToken } = opened as { sessionToken: string };
-		expect((await post("session", { sessionToken })).status).toBe(200);
+		expect(
+			await (await post("session", { sessionToken })).json(),
+		).toMatchObject({
+			ownFile: "active",
+		});
 		expect(
 			(await post("session", { sessionToken, preview: true })).status,
 		).toBe(404);
 		expect((await post("session", { sessionToken }, false)).status).toBe(404);
+		const guest = await (await post("open", { id: PUBLIC_ID }, false)).json();
+		expect(guest).toMatchObject({ needsEmailCode: true });
+		await updateOsOutput(
+			db,
+			{
+				organizationId: "org-1",
+				workspaceId: "output-workspace",
+				outputId: "out-1",
+			},
+			{ status: "archived" },
+		);
+		const archived = {
+			needsSignIn: false,
+			ownFile: "archived",
+			access: "invited",
+			organization: null,
+		};
+		expect(await (await post("open", { id: PUBLIC_ID })).json()).toEqual(
+			archived,
+		);
+		expect(await (await post("session", { sessionToken })).json()).toEqual(
+			archived,
+		);
+		expect(await (await post("open", { id: PUBLIC_ID }, false)).json()).toEqual(
+			guest,
+		);
+		expect((await post("session", { sessionToken }, false)).status).toBe(404);
+		expect(
+			await (await post("open", { id: PUBLIC_ID, preview: true })).json(),
+		).toEqual(preview);
 		await db
 			.update(osWorkspaces)
 			.set({ ownerUserId: "another-owner" })

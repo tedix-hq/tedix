@@ -1,7 +1,4 @@
-import {
-	isSharePayload,
-	sharePayloadRequest,
-} from "@/components/share-payload-checks";
+import { isSharePayload } from "@/components/share-payload-checks";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
@@ -24,6 +21,16 @@ export type OpenedShare = SharePayload &
 
 export type Opened = { payload: OpenedShare; sessionToken: string };
 export type OpenedPage = Opened & { guest?: GuestPageState; from?: string };
+export type ShareGate = "sign-in" | "email" | "ask" | "archived";
+
+export async function readOpenedShare(
+	body: Record<string, unknown>,
+): Promise<OpenedShare | "archived"> {
+	const payload = await shareRequest("/api/os-shared/session", body);
+	if (asRecord(payload)?.ownFile === "archived") return "archived";
+	if (!isSharePayload(payload)) throw new Error("Share unavailable");
+	return payload;
+}
 
 /**
  * A refresh that says the file is `unchanged` carries no body: the page keeps
@@ -87,15 +94,16 @@ export function subtitle(access: OsShareAccess | undefined): string {
 async function openShareLink(
 	id: string,
 	preview: boolean,
-): Promise<Opened | "sign-in" | "email" | "ask"> {
+): Promise<Opened | ShareGate> {
 	const previewOptions = preview ? { preview: true } : {};
 	const stored = readShareLinkSession(id);
 	if (stored) {
 		try {
-			const payload = await sharePayloadRequest("/api/os-shared/session", {
+			const payload = await readOpenedShare({
 				sessionToken: stored,
 				...previewOptions,
 			});
+			if (payload === "archived") return payload;
 			return { payload, sessionToken: stored };
 		} catch {
 			// Preview can refuse a session that still works for this person.
@@ -108,6 +116,7 @@ async function openShareLink(
 	});
 	// A link that needs a person first answers without its content.
 	const gate = asRecord(payload);
+	if (gate?.ownFile === "archived") return "archived";
 	if (gate?.needsEmailCode) return gate.mayAskForAccess ? "ask" : "email";
 	if (gate?.needsSignIn) return "sign-in";
 	if (!isSharePayload(payload) || !payload.sessionToken)
@@ -119,7 +128,7 @@ async function openShareLink(
 export async function openSharePage(
 	id: string,
 	preview: boolean,
-): Promise<OpenedPage | "sign-in" | "email" | "ask"> {
+): Promise<OpenedPage | ShareGate> {
 	const opened = await openShareLink(id, preview);
 	if (typeof opened === "string") return opened;
 	if (preview) opened.payload.canManage = false;

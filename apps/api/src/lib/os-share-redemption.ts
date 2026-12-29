@@ -133,6 +133,23 @@ function noStoreJson(body: unknown): Response {
  */
 export type ManageOsShareCheck = (link: OsShareLinkRow) => Promise<boolean>;
 
+type ReadOsShareFileAccess = (
+	link: OsShareLinkRow,
+) => Promise<{
+	status: NonNullable<OsShareOpenResult["ownFile"]>;
+	isCreator: boolean;
+} | null>;
+
+function archivedOwnFile(link: OsShareLinkRow): Response {
+	const body: OsShareOpenResult = {
+		needsSignIn: false,
+		ownFile: "archived",
+		access: link.access,
+		organization: null,
+	};
+	return noStoreJson(body);
+}
+
 /**
  * One document, sheet or slide deck from a living workspace or folder link, by id:
  * only one the workspace listing shows, i.e. active and holding no data from
@@ -266,6 +283,7 @@ async function sessionResponse(
 	mayManage?: ManageOsShareCheck,
 	knownRevisionId?: string,
 	identifyRecipient?: IdentifyOsShareRecipient,
+	isOwnFile?: boolean,
 ): Promise<Response> {
 	const [resource, fileAccess] = await Promise.all([
 		readOsSharedResource(db, link, knownRevisionId),
@@ -285,6 +303,7 @@ async function sessionResponse(
 			slug: osShareTitleSlug(resourceTitle(resource)),
 		},
 		canManage: mayManage ? await mayManage(link) : false,
+		...(isOwnFile ? { ownFile: "active" } : {}),
 		...fileAccess,
 		...(sessionToken ? { sessionToken } : {}),
 	};
@@ -306,6 +325,7 @@ export async function openOsShareSession(
 	mayManage?: ManageOsShareCheck,
 	verifiedEmail?: string | null,
 	canReadFile?: CanReadOsShareFile,
+	isOwnFile?: boolean,
 ): Promise<Response> {
 	if (link.access === "invited" && !verifiedEmail) {
 		const email = (await identifyRecipient?.())?.email?.trim().toLowerCase();
@@ -370,6 +390,7 @@ export async function openOsShareSession(
 		mayManage,
 		undefined,
 		identifyRecipient,
+		isOwnFile,
 	);
 }
 
@@ -420,7 +441,7 @@ export async function handleOsShareOpen(
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
-	canReadFile?: CanReadOsShareFile,
+	readFileAccess?: ReadOsShareFileAccess,
 ): Promise<Response> {
 	if (!hostTenantId || !OS_SHARE_PUBLIC_ID_PATTERN.test(publicId))
 		return notFound();
@@ -434,8 +455,13 @@ export async function handleOsShareOpen(
 			hostTenantId !== organization.id)
 	)
 		return notFound();
+	const file =
+		link.resourceType === "output" ? await readFileAccess?.(link) : null;
+	if (file?.isCreator && file.status === "archived")
+		return archivedOwnFile(link);
 	const identity =
 		link.access !== "anyone_with_link" ? await identifyRecipient?.() : null;
+	const canReadFile = async () => file?.status === "active";
 	const needsEmailCode =
 		link.access === "invited" &&
 		!(await hasInvitedShareAccess(db, link, identity ?? null, canReadFile));
@@ -472,7 +498,9 @@ export async function handleOsShareOpen(
 		identifyRecipient,
 		mayManage,
 		undefined,
-		canReadFile,
+		async (currentLink) =>
+			(await readFileAccess?.(currentLink))?.status === "active",
+		file?.isCreator,
 	);
 }
 
@@ -550,7 +578,7 @@ export async function handleOsShareSessionRead(
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
 	knownRevisionId?: string,
-	canReadFile?: CanReadOsShareFile,
+	readFileAccess?: ReadOsShareFileAccess,
 ): Promise<Response> {
 	if (!TOKEN_SHAPE.test(sessionToken)) return notFound();
 	const now = new Date().toISOString();
@@ -562,6 +590,10 @@ export async function handleOsShareSessionRead(
 	if (!session) return notFound();
 	const link = await getOsShareLinkById(db, session.shareLinkId);
 	if (!link || !isActive(link, now)) return notFound();
+	const file =
+		link.resourceType === "output" ? await readFileAccess?.(link) : null;
+	if (file?.isCreator && file.status === "archived")
+		return archivedOwnFile(link);
 	if (
 		!(await recipientMayOpen(
 			db,
@@ -569,7 +601,7 @@ export async function handleOsShareSessionRead(
 			authorizeRecipient,
 			identifyRecipient,
 			session.verifiedEmail,
-			canReadFile,
+			async () => file?.status === "active",
 		))
 	)
 		return notFound();
@@ -582,5 +614,6 @@ export async function handleOsShareSessionRead(
 			? knownRevisionId
 			: undefined,
 		identifyRecipient,
+		file?.isCreator,
 	);
 }

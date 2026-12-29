@@ -42,6 +42,20 @@ export function ShareOpeningScreen() {
 	);
 }
 
+export function ShareArchivedFileScreen() {
+	return (
+		<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
+			<Alert variant="warning">
+				<AlertTitle>Your file is archived</AlertTitle>
+				<AlertDescription>
+					In Tedix, open Files → Archived and choose Restore from the file’s
+					menu.
+				</AlertDescription>
+			</Alert>
+		</main>
+	);
+}
+
 export function ShareUnavailableScreen({
 	signedIn,
 	onRetry,

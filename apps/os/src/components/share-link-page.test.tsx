@@ -112,6 +112,52 @@ it("resumes this tab's session instead of opening the link again", async () => {
 	);
 });
 
+it("identifies your file and replaces its contents with restore instructions when archived", async () => {
+	await import("./shared-resource-page");
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	const base = opened();
+	const archived = { ownFile: "archived" };
+	vi.mocked(fetch)
+		.mockResolvedValueOnce(
+			json(
+				opened({
+					access: "invited",
+					ownFile: "active",
+					share: { ...base.share, resourceType: "output", access: "invited" },
+					resource: {
+						type: "output",
+						output: { id: "doc", title: "Synthetic document" },
+						revision: {
+							id: "revision",
+							revision: 1,
+							content: canonicalizeOutputContent({
+								kind: "document",
+								blocks: [],
+							}),
+						},
+					},
+				}),
+			),
+		)
+		.mockResolvedValueOnce(json(archived))
+		.mockResolvedValueOnce(json(archived));
+	const container = await renderPage();
+	expect(container.textContent).toContain("Your file ·");
+	expect(container.textContent).not.toContain("invited by email");
+
+	await act(async () => vi.advanceTimersByTimeAsync(3000));
+	expect(container.textContent).toContain("Your file is archived");
+	expect(container.textContent).toContain(
+		"Files → Archived and choose Restore",
+	);
+	expect(container.textContent).not.toContain("Synthetic document");
+	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBeNull();
+
+	const reopened = await renderPage();
+	expect(reopened.textContent).toContain("Your file is archived");
+	expect(reopened.textContent).not.toContain("You are not invited yet");
+});
+
 it("keeps speaker notes out of a public deck reader and presenter after updates and reload", async () => {
 	await import("./shared-resource-page");
 	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });

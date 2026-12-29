@@ -99,7 +99,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				recipient.authorize,
 				recipient.identify,
 				recipient.mayManage,
-				asRecord(body)?.preview === true ? undefined : recipient.canReadFile,
+				asRecord(body)?.preview === true ? undefined : recipient.fileAccess,
 			),
 		);
 	});
@@ -171,7 +171,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			recipient.mayManage,
 			// The file version the page already shows: unchanged, it is not resent.
 			bodyString(body, "knownRevisionId") || undefined,
-			asRecord(body)?.preview === true ? undefined : recipient.canReadFile,
+			asRecord(body)?.preview === true ? undefined : recipient.fileAccess,
 		);
 	});
 

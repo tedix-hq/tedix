@@ -1,4 +1,3 @@
-import { sharePayloadRequest } from "@/components/share-payload-checks";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { GuestAppScreen } from "@/components/guest-app-screen";
 import {
@@ -11,11 +10,13 @@ import {
 	keepShownContent,
 	type Opened,
 	type OpenedPage,
-	type OpenedShare,
 	openSharePage,
+	readOpenedShare,
+	type ShareGate,
 	subtitle,
 } from "@/components/share-link-open";
 import {
+	ShareArchivedFileScreen,
 	ShareOpeningScreen,
 	SharePreviewUnavailable,
 	ShareUnavailableScreen,
@@ -39,6 +40,7 @@ type PageState =
 	| { status: "loading" }
 	| { status: "email"; mayAsk: boolean }
 	| { status: "not-invited" }
+	| { status: "archived" }
 	| { status: "unavailable"; signedIn: boolean }
 	| {
 			status: "guest";
@@ -76,7 +78,7 @@ export function ShareLinkPage({
 	// Share redemption and app opening must run together through effect replay.
 	const opening = useRef<{
 		id: string;
-		promise: Promise<OpenedPage | "sign-in" | "email" | "ask">;
+		promise: Promise<OpenedPage | ShareGate>;
 	} | null>(null);
 	// The latest opened share, so an app opened from a workspace can go back.
 	const lastReady = useRef<Opened | null>(null);
@@ -132,6 +134,13 @@ export function ShareLinkPage({
 			window.history.replaceState(window.history.state, "", url.pathname);
 		let alive = true;
 		let stopRefreshing: (() => void) | undefined;
+		const showArchived = () => {
+			stopRefreshing?.();
+			opening.current = null;
+			lastReady.current = null;
+			storeShareLinkSession(id, null);
+			setState({ status: "archived" });
+		};
 		const fail = () => {
 			if (!alive) return;
 			if (!preview) storeShareLinkSession(id, null);
@@ -143,6 +152,10 @@ export function ShareLinkPage({
 		opening.current.promise
 			.then((result) => {
 				if (!alive) return;
+				if (result === "archived") {
+					showArchived();
+					return;
+				}
 				if (result === "email" || result === "ask") {
 					opening.current = null;
 					setState(
@@ -177,23 +190,25 @@ export function ShareLinkPage({
 				stopRefreshing = pollShareSession(
 					async () => {
 						const shown = lastReady.current?.payload.resource;
-						const payload = await sharePayloadRequest(
-							"/api/os-shared/session",
-							{
-								sessionToken: opened.sessionToken,
-								...(preview ? { preview: true } : {}),
-								// A file whose version has not changed is not sent again.
-								...(shown?.type === "output"
-									? {
-											knownRevisionId:
-												shown.revision.contentKey ?? shown.revision.id,
-										}
-									: {}),
-							},
-						);
+						const payload = await readOpenedShare({
+							sessionToken: opened.sessionToken,
+							...(preview ? { preview: true } : {}),
+							// A file whose version has not changed is not sent again.
+							...(shown?.type === "output"
+								? {
+										knownRevisionId:
+											shown.revision.contentKey ?? shown.revision.id,
+									}
+								: {}),
+						});
+						if (payload === "archived") return payload;
 						return keepShownContent(payload, shown);
 					},
-					(payload) =>
+					(payload) => {
+						if (payload === "archived") {
+							showArchived();
+							return;
+						}
 						showReady({
 							payload: {
 								...payload,
@@ -201,7 +216,8 @@ export function ShareLinkPage({
 								...(preview ? { canManage: false } : {}),
 							},
 							sessionToken: opened.sessionToken,
-						}),
+						});
+					},
 					fail,
 				);
 			})
@@ -233,6 +249,7 @@ export function ShareLinkPage({
 			<SharePreviewUnavailable notInvited={state.status === "not-invited"} />
 		);
 	if (state.status === "loading") return <ShareOpeningScreen />;
+	if (state.status === "archived") return <ShareArchivedFileScreen />;
 	if (state.status === "unavailable")
 		return (
 			<ShareUnavailableScreen

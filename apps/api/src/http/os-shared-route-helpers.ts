@@ -16,9 +16,11 @@ export async function shareRecipient(request: Request, env: CloudflareEnv) {
 	const {
 		authorizeOsShareRecipient,
 		identifyOsShareRecipient,
-		osShareCallerCanReadFile,
+		osShareCallerFileAccess,
 		osShareCallerMayManage,
 	} = await import("../rpc/os-share-authorization");
+	const fileAccess = (link: Parameters<typeof osShareCallerFileAccess>[2]) =>
+		osShareCallerFileAccess(request, env, link);
 	return {
 		authorize: (
 			link: { organizationId: string },
@@ -31,8 +33,9 @@ export async function shareRecipient(request: Request, env: CloudflareEnv) {
 				accessEnvelope,
 			}),
 		identify: () => identifyOsShareRecipient(request, env),
-		canReadFile: (link: Parameters<typeof osShareCallerCanReadFile>[2]) =>
-			osShareCallerCanReadFile(request, env, link),
+		fileAccess,
+		canReadFile: async (link: Parameters<typeof fileAccess>[0]) =>
+			(await fileAccess(link))?.status === "active",
 		mayManage: (link: Parameters<typeof osShareCallerMayManage>[2]) =>
 			osShareCallerMayManage(request, env, link),
 	};
