@@ -17,7 +17,7 @@ const list = (value: unknown): Json[] =>
 
 const SMALL_CONTEXT = 16_384;
 export const OLLAMA_CONTEXT = 32_768;
-/** Room for an answer before the larger, heavier context is used. */
+/** Room for an answer when the request names none. */
 const ANSWER_TOKENS = 3_000;
 /** The chat's own instructions measure 4.6. */
 const CHARS_PER_TOKEN = 4.5;
@@ -74,7 +74,9 @@ export function ollamaChatRequest(body: unknown): Json {
 				: {}),
 		options: {
 			num_ctx:
-				chars / CHARS_PER_TOKEN + ANSWER_TOKENS < SMALL_CONTEXT
+				chars / CHARS_PER_TOKEN +
+					(typeof maxTokens === "number" ? maxTokens : ANSWER_TOKENS) <
+				SMALL_CONTEXT
 					? SMALL_CONTEXT
 					: OLLAMA_CONTEXT,
 			...(typeof maxTokens === "number" ? { num_predict: maxTokens } : {}),

@@ -37,6 +37,7 @@ import type { WorkspaceEnv } from "./env";
 import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { describeBinding } from "./binding-declarations";
+import { describeForSmallModel, withCurrentTime } from "./prompt-small-model";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,
@@ -51,6 +52,7 @@ import { INTERRUPTION_CHECK_SCRIPT } from "./test-chat-interruption";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
 import {
 	type AddedMessage,
+	SMALL_MODEL_TOOLS,
 	STEP_LIMIT_NOTICE,
 	toTurnUsage,
 	TURN_TOOLS,
@@ -388,12 +390,15 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		const own = request.messages.filter((message) => message.role !== "system");
 		await this.#openModelCall(plan, port.id, own);
 		if (this.#steps) this.#steps.checkedAt ??= Date.now();
+		const turn = this.#withAdded(this.#withImages(plan, own));
 		const context = turnContext({
 			model: port,
 			systemPrompt: plan.systemPrompt,
 			priorSummary: plan.priorSummary,
 			history: closeOpenToolCalls(plan.history),
-			turn: this.#withAdded(this.#withImages(plan, own)),
+			turn: plan.smallModel
+				? withCurrentTime(turn, plan.smallModel.currentTime)
+				: turn,
 			recovering,
 		});
 		const messages = port.takesFileReferences
@@ -408,7 +413,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			{
 				messages,
 				systemPrompt: context.systemPrompt,
-				...(context.tools ? { tools: TURN_TOOLS } : {}),
+				...(context.tools
+					? {
+							tools: plan.smallModel ? SMALL_MODEL_TOOLS : TURN_TOOLS,
+						}
+					: {}),
 			},
 			options,
 		);
@@ -806,8 +815,12 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					...describe!,
 					replay: "safe",
 					execute: async ({ name }) => {
-						const declaration = describeBinding(String(name));
-						const guidance = this.#turn().plan.tediId
+						const { plan } = this.#turn();
+						const declaration = plan.smallModel
+							? describeForSmallModel(String(name))
+							: describeBinding(String(name));
+						// The short instructions leave the way to build an app to this.
+						const guidance = (plan.smallModel ? name === "apps" : plan.tediId)
 							? workspaceBindingGuidance(String(name))
 							: "";
 						return {

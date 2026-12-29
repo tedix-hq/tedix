@@ -52,6 +52,17 @@ export interface ModelPort {
 	): AssistantMessageEventStream;
 }
 
+/** The model on the person's own computer that answers, if one does. */
+export function localWorkspaceModel(
+	env: WorkspaceModelEnv,
+	requestedId: string | undefined,
+) {
+	const config = localModelConfig(env);
+	const modelId = requestedId ?? configuredWorkspaceModels(env)[0]?.id;
+	const id = config?.ids.find((id) => localModelRef(id) === modelId);
+	return config && id ? { config, id } : null;
+}
+
 export function createWorkspaceModel(
 	env: WorkspaceModelEnv,
 	call: WorkspaceModelCall,
@@ -73,10 +84,8 @@ export function createWorkspaceModel(
 	}
 	const choices = configuredWorkspaceModels(env);
 	const modelId = requestedId ?? choices[0]?.id;
-	const local = localModelConfig(env);
-	const localId = local?.ids.find((id) => localModelRef(id) === modelId);
-	if (local && localId)
-		return createLocalModel(call, admission, local, localId);
+	const local = localWorkspaceModel(env, modelId);
+	if (local) return createLocalModel(call, admission, local.config, local.id);
 	// Anthropic, OpenAI and Google (the Gemini API) run only on the
 	// organization's own key.
 	const vendor = /^(anthropic|openai|google)\/(.+)$/.exec(modelId ?? "");

@@ -27,6 +27,7 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { bindingIndex } from "./env-declarations";
 import { BINDING_NAMES } from "./binding-names";
+import { smallModelRules } from "./prompt-small-model";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
 
 export const TRACK_OUTCOMES_TOOL = "track_outcomes";
@@ -168,6 +169,8 @@ export interface DynamicPromptInput {
 	machineUnavailable?: string | null;
 	/** The folder on this Mac the person chose for this workspace. */
 	localFolder?: string | null;
+	/** A model on the person's own computer answers: say only what it needs. */
+	smallModel?: boolean;
 	/** The person picked Read only for this chat. */
 	readOnly?: boolean;
 	/** The sender's own priorities; absent when no person sent the message. */
@@ -232,8 +235,12 @@ export function capabilitiesBlock(input: AnswererCapabilities): string {
 					'- Discover your tedi skills and connected tools with env.tedi.list({ query }) or env.tedi.list() for groups, then describe({ tool }) for arguments and call({ tool, args }) to run. Use call({ tool: "read_skill", args: { slug } }) for the full skill. Connected tools require a private chat and their own access and approval checks. For signed-out browser reads, use browser_scrape. For interactive browsing, use browser_open or browser_execute. For a human handoff, open the page and call request_browser_takeover with reason operator_takeover. Direct the person to the handoff panel. When their request needs a site they are signed in to, call use_signed_in_site with args { action: "list" } to see the sites they saved for you, then { action: "open", url }; it works while their computer is off. If the site is not listed, ask them to open it in the Browser tab, sign in and choose Keep me signed in. Keep Live View URLs and their tokens out of chat.',
 				]
 			: []),
-		`- Approval mode ${APPROVAL_MODE_TEXT[input.mode].label}. ${APPROVAL_MODE_TEXT[input.mode].description} A call that needs approval pauses your script until the person decides.`,
+		`- ${approvalModeLine(input.mode)}`,
 	].join("\n");
+}
+
+function approvalModeLine(mode: ApprovalMode): string {
+	return `Approval mode ${APPROVAL_MODE_TEXT[mode].label}. ${APPROVAL_MODE_TEXT[mode].description} A call that needs approval pauses your script until the person decides.`;
 }
 
 function localFolderBlock(name: string): string {
@@ -396,7 +403,10 @@ function workspaceMemoryBlock(
 }
 
 /** The zone comes from a browser frame: only one the runtime knows is quoted. */
-function currentTime(nowIso: string, timeZone: string | undefined): string {
+export function currentTime(
+	nowIso: string,
+	timeZone: string | undefined,
+): string {
 	const line = `Current time: ${nowIso}`;
 	if (!timeZone) return line;
 	try {
@@ -451,13 +461,16 @@ export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 function dynamicPromptParts(input: DynamicPromptInput) {
 	const parts = [
 		`Workspace: ${input.workspaceName}${input.workspaceDescription ? ` — ${input.workspaceDescription}` : ""}`,
-		currentTime(input.nowIso, input.timeZone),
+		// See withCurrentTime: before the history it would make a model on this
+		// computer read the whole chat again for every message.
+		...(input.smallModel ? [] : [currentTime(input.nowIso, input.timeZone)]),
 	];
 	if (input.otherReplyAuthors?.length)
 		parts.push(
 			`Earlier replies in this conversation that start with a "[Reply from ...]" line were written by ${input.otherReplyAuthors.join(", ")}, not by you. Never start a reply of your own with such a line.`,
 		);
-	if (input.machineUnavailable) parts.push(input.machineUnavailable);
+	if (input.machineUnavailable && !input.smallModel)
+		parts.push(input.machineUnavailable);
 	if (input.localFolder) parts.push(localFolderBlock(input.localFolder));
 	if (input.readOnly) parts.push(READ_ONLY_CONTEXT);
 	if (input.linkedAccounts === null) parts.push(ACCOUNTS_UNAVAILABLE);
@@ -474,8 +487,16 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 					"linked_accounts",
 				),
 		);
-	if (input.capabilities) parts.push(capabilitiesBlock(input.capabilities));
-	if (input.priorities)
+	if (input.capabilities)
+		parts.push(
+			input.smallModel
+				? `${input.capabilities.computer ? "env.machine, after describe_binding, reads files and runs commands on the person's connected computer.\n" : ""}${approvalModeLine(input.capabilities.mode)}`
+				: capabilitiesBlock(input.capabilities),
+		);
+	if (
+		input.priorities &&
+		(!input.smallModel || input.priorities.status === "saved")
+	)
 		parts.push(prioritiesBlock(input.priorities, input.timeZone));
 	if (input.parentChat) parts.push(parentChatBlock(input.parentChat));
 	const accessAndWorkspace = parts.splice(0).join("\n\n");
@@ -562,7 +583,9 @@ export function buildSystemPrompt(
 		{ name: "tedi_identity_and_rules", text: input.tediPrompt ?? "" },
 		{
 			name: "workspace_rules",
-			text: staticPromptPrefix(Boolean(input.tediPrompt)),
+			text: input.smallModel
+				? smallModelRules(Boolean(input.tediPrompt))
+				: staticPromptPrefix(Boolean(input.tediPrompt)),
 		},
 		...dynamicPromptParts(input),
 	];

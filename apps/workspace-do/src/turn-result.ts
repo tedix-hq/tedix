@@ -9,6 +9,7 @@ import {
 	RUN_CODE_TOOL,
 	TRACK_OUTCOMES_TOOL,
 } from "./prompt";
+import { SMALL_MODEL_BINDINGS } from "./prompt-small-model";
 import type { TurnUsage } from "./wire-events";
 
 export const STEP_LIMIT_NOTICE =
@@ -93,6 +94,15 @@ export const TURN_TOOLS: Tool[] = [
 		}),
 	},
 ];
+
+/** What a model on the person's own computer is offered; see prompt-small-model. */
+export const SMALL_MODEL_TOOLS: Tool[] = TURN_TOOLS.flatMap((tool) => {
+	if (tool.name === RUN_CODE_TOOL) return [tool];
+	if (tool.name !== DESCRIBE_BINDING_TOOL) return [];
+	return [
+		{ ...tool, parameters: obj({ name: oneOf([...SMALL_MODEL_BINDINGS]) }) },
+	];
+});
 
 export function toTurnUsage(
 	usage: NonNullable<TurnResult["usage"]>,

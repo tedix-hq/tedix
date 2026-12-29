@@ -35,8 +35,10 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
+import { localWorkspaceModel } from "./model";
 import {
 	buildSystemPrompt,
+	currentTime,
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
@@ -380,6 +382,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			},
 		);
 		const local = isLocalChatModelId(input.modelId);
+		const nowIso = new Date().toISOString();
+		const smallModel = localWorkspaceModel(host.env, input.modelId) !== null;
 		const folderConfig = localFolderConfig(host.env);
 		const started = input.defaultTedi
 			? host.events.ofTurn(turnId, "turn.started")[0]
@@ -507,7 +511,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						workspaceDescription: workspace.description,
 						tediPrompt: guest?.systemPrompt,
 						tediAddenda: guest?.addenda,
-						nowIso: new Date().toISOString(),
+						nowIso,
 						timeZone: input.timeZone,
 						referencedSkills,
 						pendingApprovals,
@@ -521,6 +525,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 									" Browser sharing works separately. For a requested website in Desktop, use env.machine.list({tool: 'browser_tab'}) and env.machine.call with tool browser_tab and input {action: 'list'} on the sender’s computer. Use only a tab explicitly shared in this chat. If none, ask the person to open the site beside this chat and choose Share tab. Never ask for computer access for this. Draft before sending and use confirm for any submission."
 								: null,
 						localFolder,
+						smallModel,
 						readOnly: policy.mode === "read_only",
 						priorities,
 						parentChat,
@@ -572,6 +577,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			...(input.actorKind === "user" ? { memberId: input.actorId } : {}),
 			modelId: input.modelId,
 			...route,
+			...(smallModel
+				? { smallModel: { currentTime: currentTime(nowIso, input.timeZone) } }
+				: {}),
 			supportsImages:
 				!!input.modelId &&
 				resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===

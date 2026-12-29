@@ -21,6 +21,11 @@ export interface TurnPlan {
 	/** An agent test chat's restart check: its fixed script replaces the model's code. */
 	interruptionCheck?: true;
 	systemPrompt: string;
+	/**
+	 * A model on the person's own computer answers, with short instructions and
+	 * few tools. It reads the current time with the person's message.
+	 */
+	smallModel?: { currentTime: string };
 	priorSummary?: string | null;
 	history: Message[];
 	/** Negative history offsets of tool results from this request's linked turns. */

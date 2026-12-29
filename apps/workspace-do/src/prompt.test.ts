@@ -40,6 +40,28 @@ describe("prompt", () => {
 		expect(staticPromptPrefix()).not.toContain(gmailSearch);
 	});
 
+	test("a model on the person's computer reads short instructions that stay the same between messages", () => {
+		const prompt = (nowIso: string) =>
+			buildSystemPrompt({
+				workspaceName: "Delivery",
+				nowIso,
+				localFolder: "Delivery",
+				smallModel: true,
+				capabilities: {
+					mode: "ask_every_time",
+					organizationWork: false,
+					computer: false,
+					tedi: false,
+				},
+			});
+		const first = prompt("2026-11-07T17:00:00.000Z");
+		// About 1,500 tokens. Each 1,000 more cost a small Mac several seconds.
+		expect(first.length).toBeLessThan(6_000);
+		expect(first).toContain("env.folder.edit");
+		expect(first).toContain("Approval mode");
+		expect(prompt("2026-11-07T17:05:00.000Z")).toBe(first);
+	});
+
 	test("the person's own time is stated, and an unknown zone is never quoted", () => {
 		const at = (timeZone: string) =>
 			dynamicPromptSuffix({
