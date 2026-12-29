@@ -1,5 +1,6 @@
 import { DownloadSimple, Trash } from "@phosphor-icons/react";
 import type { OsBlueprintVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
+import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -38,6 +39,8 @@ import {
 import {
 	blueprintAdditionsFromDefinition,
 	InstantiateForm,
+	TemplateAppAlternative,
+	TemplateWorkspaceCreation,
 } from "./blueprint-instantiate-form";
 import { downloadBlueprintPackage } from "./blueprint-package";
 
@@ -374,25 +377,38 @@ export function BlueprintDetail({
 					</div>
 					<div className="grid gap-2">
 						<EditorLabel>Create workspace</EditorLabel>
-						<InstantiateForm
-							blueprintId={blueprintId}
-							revisionId={currentRevision?.id}
-							resourceRequirements={
-								currentRevision?.definition.requirements?.resources
+						<TemplateWorkspaceCreation
+							appAlternative={
+								currentRevision &&
+								singleAppStarter(currentRevision.definition) && (
+									<TemplateAppAlternative name={blueprint.name} />
+								)
 							}
-							additions={
-								currentRevision
-									? blueprintAdditionsFromDefinition(currentRevision.definition)
-									: undefined
-							}
-							request={(workspaceName, resourceBindings) =>
-								osApi.osWorkspaces.blueprints.instantiate({
-									blueprintId,
-									workspaceName,
-									...(resourceBindings.length > 0 ? { resourceBindings } : {}),
-								})
-							}
-						/>
+						>
+							<InstantiateForm
+								blueprintId={blueprintId}
+								revisionId={currentRevision?.id}
+								resourceRequirements={
+									currentRevision?.definition.requirements?.resources
+								}
+								additions={
+									currentRevision
+										? blueprintAdditionsFromDefinition(
+												currentRevision.definition,
+											)
+										: undefined
+								}
+								request={(workspaceName, resourceBindings) =>
+									osApi.osWorkspaces.blueprints.instantiate({
+										blueprintId,
+										workspaceName,
+										...(resourceBindings.length > 0
+											? { resourceBindings }
+											: {}),
+									})
+								}
+							/>
+						</TemplateWorkspaceCreation>
 					</div>
 					{currentRevision?.definition.provisioning && (
 						<div className="grid gap-2">

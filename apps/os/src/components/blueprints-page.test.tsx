@@ -9,18 +9,21 @@ import { BlueprintsPage } from "./blueprints-page";
 
 const blueprintsApi = vi.hoisted(() => ({
 	list: vi.fn(),
+	gallery: vi.fn(),
+	galleryPage: vi.fn(),
+	galleryStarter: vi.fn(),
+	instantiateFromGallery: vi.fn(),
 	get: vi.fn(),
 	preflight: vi.fn(),
 	revisions: vi.fn(),
 	revise: vi.fn(),
 }));
+const getContext = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: { blueprints: blueprintsApi },
-		userSettings: {
-			getContext: async () => ({ authority: { permissions: ["os:admin"] } }),
-		},
+		userSettings: { getContext },
 	},
 }));
 
@@ -44,6 +47,17 @@ const blueprint: OsBlueprintWithVisibility = {
 	createdById: "user-1",
 	createdAt: "2026-08-01T10:00:00.000Z",
 	updatedAt: "2026-08-12T10:00:00.000Z",
+};
+
+const galleryItem = {
+	id: BLUEPRINT_ID,
+	name: "Sheet Analytics Dashboard",
+	description: null,
+	organizationName: "Starter publisher",
+	gadgetCount: 1,
+	previewApps: [{ name: "Sheet Analytics" }],
+	featured: false,
+	publishedAt: blueprint.updatedAt,
 };
 
 const reportApp = {
@@ -86,7 +100,9 @@ const currentRevision: OsBlueprintRevision = {
 
 const cleanups: Array<() => void> = [];
 
-function renderPage(): HTMLElement {
+function renderPage(
+	props: Parameters<typeof BlueprintsPage>[0] = {},
+): HTMLElement {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
@@ -99,7 +115,7 @@ function renderPage(): HTMLElement {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<BlueprintsPage />
+				<BlueprintsPage {...props} />
 			</QueryClientProvider>,
 		);
 	});
@@ -159,6 +175,12 @@ function setFieldValue(container: Element, label: string, value: string) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	getContext.mockResolvedValue({
+		authority: {
+			permissions: ["os:read", "os:author", "os:publish", "os:admin"],
+		},
+	});
+	blueprintsApi.gallery.mockResolvedValue({ items: [galleryItem] });
 	blueprintsApi.list.mockResolvedValue({
 		items: [blueprint],
 		truncated: false,
@@ -246,4 +268,69 @@ it("previews template additions and prevents creation when setup is blocked", as
 	).toContain("Apps: Report");
 	expect(container.textContent).toContain("Pinned requirements need attention");
 	expect(findButton(container, "Create workspace").disabled).toBe(true);
+});
+
+it("offers a member the existing workspace path without asking for a name", async () => {
+	getContext.mockResolvedValue({
+		authority: { permissions: ["os:read", "os:author"] },
+	});
+	blueprintsApi.galleryStarter.mockResolvedValue({ starter: galleryItem });
+	const container = renderPage({ install: BLUEPRINT_ID });
+	await flush();
+
+	expect(container.textContent).toContain("Ask an organization admin");
+	expect(container.textContent).toContain("+ New → App");
+	expect(container.querySelector('a[href="/workspaces"]')?.textContent).toBe(
+		"Browse workspaces",
+	);
+	expect(
+		container.querySelector('input[aria-label^="Workspace name"]'),
+	).toBeNull();
+	expect(container.querySelector('button[type="submit"]')).toBeNull();
+	expect(blueprintsApi.instantiateFromGallery).not.toHaveBeenCalled();
+});
+
+it("does not offer the app path for a one-app template that requires a whole workspace", async () => {
+	getContext.mockResolvedValue({
+		authority: { permissions: ["os:read", "os:author"] },
+	});
+	blueprintsApi.galleryStarter.mockRejectedValue({
+		code: "UNPROCESSABLE_CONTENT",
+	});
+	const container = renderPage({ initialView: "explore" });
+	await flush();
+
+	expect(container.textContent).toContain("Ask an organization admin");
+	expect(container.querySelector('a[href="/workspaces"]')).toBeNull();
+});
+
+it("keeps the workspace form available to a user with publish permission", async () => {
+	blueprintsApi.galleryPage.mockResolvedValue({
+		blueprint: {
+			apps: galleryItem.previewApps,
+			needs: { outputs: [], skills: [] },
+		},
+	});
+	blueprintsApi.instantiateFromGallery.mockResolvedValue({
+		workspace: { id: "new-workspace", name: "Weekly report" },
+		gadgets: [{}],
+	});
+	const container = renderPage({ initialView: "explore" });
+	await flush();
+
+	setFieldValue(
+		container,
+		`Workspace name for ${galleryItem.name}`,
+		"Weekly report",
+	);
+	act(() => findButton(container, "Create workspace").click());
+	await flush();
+
+	expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledWith({
+		blueprintId: BLUEPRINT_ID,
+		workspaceName: "Weekly report",
+	});
+	expect(
+		container.querySelector('a[href="/workspace/new-workspace"]')?.textContent,
+	).toBe("Open workspace");
 });

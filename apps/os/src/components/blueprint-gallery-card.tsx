@@ -20,7 +20,11 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { absoluteTime, relativeTime } from "@/lib/time";
-import { InstantiateForm } from "./blueprint-instantiate-form";
+import {
+	InstantiateForm,
+	TemplateAppAlternative,
+	TemplateWorkspaceCreation,
+} from "./blueprint-instantiate-form";
 
 const BlueprintIcon = SURFACE_ICONS.blueprints;
 
@@ -98,6 +102,28 @@ export function GalleryCard({
 }
 
 export function GalleryInstallForm({ item }: { item: OsBlueprintGalleryItem }) {
+	return (
+		<TemplateWorkspaceCreation
+			appAlternative={
+				item.gadgetCount === 1 && <GalleryStarterAlternative item={item} />
+			}
+		>
+			<GalleryWorkspaceForm item={item} />
+		</TemplateWorkspaceCreation>
+	);
+}
+
+function GalleryStarterAlternative({ item }: { item: OsBlueprintGalleryItem }) {
+	const { data } = useQuery({
+		...osQuery.osWorkspaces.blueprints.galleryStarter.queryOptions({
+			input: { blueprintId: item.id },
+		}),
+		retry: false,
+	});
+	return data ? <TemplateAppAlternative name={data.starter.name} /> : null;
+}
+
+function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 	const queryClient = useQueryClient();
 	const page = useQuery({
 		...osQuery.osWorkspaces.blueprints.galleryPage.queryOptions({

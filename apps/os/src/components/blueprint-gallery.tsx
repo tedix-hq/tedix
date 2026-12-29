@@ -166,7 +166,7 @@ export function GalleryExplore({
 				<Alert>
 					<AlertTitle>
 						{visibleItems.length > 0
-							? "Pick a name to install this template"
+							? "Use this template"
 							: "This template is no longer in the gallery"}
 					</AlertTitle>
 					<AlertDescription>

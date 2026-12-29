@@ -7,7 +7,7 @@ import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-bluep
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { FormInput } from "@/components/forms/form-input";
 import {
 	LoadError,
@@ -24,6 +24,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { EditorLabel } from "./blueprint-definition-editor";
 import {
 	type BlueprintAdditions,
@@ -46,6 +47,59 @@ interface InstantiateSuccess {
 interface InstantiateResult {
 	workspace: { id: string; name: string };
 	gadgets: unknown[];
+}
+
+export function TemplateWorkspaceCreation({
+	children,
+	appAlternative,
+}: {
+	children: ReactNode;
+	appAlternative?: ReactNode;
+}) {
+	const context = useOsOperationalContext();
+	if (context.isPending) {
+		return (
+			<Text role="body" tone="secondary" aria-live="polite">
+				Checking who can create a workspace…
+			</Text>
+		);
+	}
+	if (context.isError) {
+		return (
+			<LoadError
+				title="Workspace creation permissions could not be checked."
+				error={context.error}
+				onRetry={context.refetch}
+				retrying={context.isFetching}
+			/>
+		);
+	}
+	const { permissions } = context.data.authority;
+	if (permissions.includes("os:publish")) return children;
+
+	return (
+		<div className="grid gap-2">
+			<Text role="body">
+				Your role can’t create a workspace from this template. Ask an
+				organization admin to create it for you.
+			</Text>
+			{permissions.includes("os:author") && appAlternative}
+		</div>
+	);
+}
+
+export function TemplateAppAlternative({ name }: { name: string }) {
+	return (
+		<div className="grid gap-1">
+			<Text role="body">
+				In a workspace where you can add apps, open Files, choose{" "}
+				<strong>+ New → App</strong> and select {name}.
+			</Text>
+			<Link href="/workspaces" className="w-fit">
+				Browse workspaces
+			</Link>
+		</div>
+	);
 }
 
 /**
