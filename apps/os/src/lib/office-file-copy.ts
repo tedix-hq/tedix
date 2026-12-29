@@ -25,6 +25,7 @@ import type {
 	OfficeCell,
 	OfficeDocumentBlock,
 	OfficeFileContent,
+	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
 import {
 	deckFromProjection,
@@ -95,27 +96,37 @@ function uniqueSheetName(name: string, used: Set<string>, index: number) {
 	return candidate;
 }
 
-function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
-	if (block.type === "table") {
-		const width = Math.min(
-			64,
-			block.rows.reduce((max, row) => Math.max(max, row.length), 1),
-		);
-		const pad = (row: string[]) =>
-			Array.from({ length: width }, (_, index) =>
-				clip(row[index] ?? "", 4_000),
-			);
-		const [head = [], ...rest] = block.rows;
-		const tables: OsDocumentBlock[] = [];
-		// A long table continues under the same header row.
-		for (let start = 0; start === 0 || start < rest.length; start += 1_000)
-			tables.push({
-				type: "table",
-				headers: pad(head),
-				rows: rest.slice(start, start + 1_000).map(pad),
-			});
-		return richTextFromBlocks(tables).content;
+function documentTable(
+	block: Extract<OfficeDocumentBlock, { type: "table" }>,
+): OsRichTextNode[] {
+	const width = Math.min(
+		64,
+		block.rows.reduce((max, row) => Math.max(max, row.length), 1),
+	);
+	const pad = (row: string[]) =>
+		Array.from({ length: width }, (_, index) => clip(row[index] ?? "", 4_000));
+	const [head = [], ...rest] = block.rows;
+	const tables: OsDocumentBlock[] = [];
+	// A long table continues under the same header row.
+	for (let start = 0; start === 0 || start < rest.length; start += 1_000)
+		tables.push({
+			type: "table",
+			headers: pad(head),
+			rows: rest.slice(start, start + 1_000).map(pad),
+		});
+	const nodes = richTextFromBlocks(tables).content;
+	for (const { row, column, parts } of block.footnoteCells ?? []) {
+		const table = nodes[row === 0 ? 0 : Math.floor((row - 1) / 1_000)];
+		const rowIndex = row === 0 ? 0 : ((row - 1) % 1_000) + 1;
+		const cell = table?.content?.[rowIndex]?.content?.[column];
+		if (cell)
+			cell.content = wordParagraphNodes(parts, 4_000, { type: "paragraph" });
 	}
+	return nodes;
+}
+
+function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
+	if (block.type === "table") return documentTable(block);
 	const max = block.type === "heading" ? 2_000 : 20_000;
 	if (!block.parts) {
 		if (block.type === "paragraph" && block.ordered) {
@@ -132,20 +143,30 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 		return richTextFromBlocks([{ ...block, text: clip(block.text, max) }])
 			.content;
 	}
+	return wordParagraphNodes(
+		block.parts,
+		max,
+		block.type === "heading"
+			? { type: "heading", attrs: { level: block.level } }
+			: { type: "paragraph" },
+	);
+}
+
+function wordParagraphNodes(
+	parts: OfficeWordPart[],
+	max: number,
+	paragraph: OsRichTextNode,
+): OsRichTextNode[] {
 	const nodes: OsRichTextNode[] = [];
 	let inline: OsRichTextNode[] = [];
 	let remaining = max;
 	const flush = () => {
 		if (inline.length) {
-			nodes.push(
-				block.type === "heading"
-					? { type: "heading", attrs: { level: block.level }, content: inline }
-					: { type: "paragraph", content: inline },
-			);
+			nodes.push({ ...paragraph, content: inline });
 			inline = [];
 		}
 	};
-	for (const part of block.parts) {
+	for (const part of parts) {
 		if (part.type === "text") {
 			const text = clip(part.text, remaining);
 			remaining -= text.length;
@@ -161,6 +182,8 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 		} else if (part.type === "pageBreak") {
 			flush();
 			nodes.push({ type: "pageBreak" });
+		} else if (part.type === "footnote") {
+			inline.push({ type: "footnoteReference", attrs: { text: part.text } });
 		} else {
 			const { width, height } = part.picture;
 			const scale = Math.min(1, 624 / width, 864 / height);

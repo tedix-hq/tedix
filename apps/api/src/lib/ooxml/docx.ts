@@ -31,6 +31,7 @@ export async function buildDocx(
 		links: [],
 		images: [],
 		orderedLists: [],
+		footnotes: [],
 	};
 	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
@@ -55,6 +56,21 @@ export async function buildDocx(
 		`<w:pgMar w:top="810" w:right="${wide ? 540 : 810}" w:bottom="810" w:left="${wide ? 540 : 810}" w:header="720" w:footer="720" w:gutter="0"/>` +
 		"</w:sectPr></w:body></w:document>";
 
+	const footnotes = assets.footnotes.length
+		? xmlPart(
+				"word/footnotes.xml",
+				`<w:footnotes xmlns:w="${WORD_NS}">` +
+					assets.footnotes
+						.map((text, index) => {
+							const marker =
+								'<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>';
+							return `<w:footnote w:id="${index + 1}">${paragraphXml(marker + runXml(text))}</w:footnote>`;
+						})
+						.join("") +
+					"</w:footnotes>",
+			)
+		: undefined;
+
 	return createZip([
 		xmlPart(
 			"[Content_Types].xml",
@@ -69,6 +85,9 @@ export async function buildDocx(
 				'<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
 				'<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
 				'<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
+				(footnotes
+					? '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>'
+					: "") +
 				"</Types>",
 		),
 		xmlPart(
@@ -87,11 +106,21 @@ export async function buildDocx(
 			relationships([
 				{ id: "rId1", type: `${REL_NS}/styles`, target: "styles.xml" },
 				{ id: "rId2", type: `${REL_NS}/numbering`, target: "numbering.xml" },
+				...(footnotes
+					? [
+							{
+								id: "rId3",
+								type: `${REL_NS}/footnotes`,
+								target: "footnotes.xml",
+							},
+						]
+					: []),
 				...assets.links,
 			]),
 		),
 		xmlPart("word/styles.xml", stylesXml(content)),
 		xmlPart("word/numbering.xml", numberingXml(assets.orderedLists)),
+		...(footnotes ? [footnotes] : []),
 		...assets.images,
 	]);
 }

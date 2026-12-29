@@ -373,7 +373,14 @@ it("accepts live edits in two windows on an imported Word document", async () =>
 						{ type: "pageBreak" },
 					],
 				},
-				{ type: "paragraph", text: "Page two" },
+				{
+					type: "paragraph",
+					text: "Pilot window",
+					parts: [
+						{ type: "text", text: "Pilot window" },
+						{ type: "footnote", text: "Only at high water." },
+					],
+				},
 			],
 		}),
 	);
@@ -389,10 +396,17 @@ it("accepts live edits in two windows on an imported Word document", async () =>
 			).toBe(picture.src);
 			expect(tab.root.querySelector("[data-doc-page-break]")).not.toBeNull();
 		}
-		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 2);
 		await a.type(" edited", 5);
-		await until(() => b.lines.at(-1) === "Page two edited");
-		expect(b.lines.at(-1)).toBe("Page two edited");
+		await until(
+			() =>
+				file.stored().at(-1) === "Pilot window edited" &&
+				b.lines.at(-1) === "Pilot window edited",
+		);
+		expect(file.stored().at(-1)).toBe("Pilot window edited");
+		expect(b.root.querySelector("p:last-child")?.textContent).toBe(
+			"Pilot window edited [Footnote: Only at high water.]",
+		);
 		expect(b.editor.getJSON()).toEqual(a.editor.getJSON());
 	} finally {
 		a.close();

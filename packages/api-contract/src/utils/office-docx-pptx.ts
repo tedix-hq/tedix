@@ -114,8 +114,9 @@ function enabled(element: XmlElement | undefined) {
 
 async function wordParts(
 	paragraph: XmlElement,
-	pictures: ReturnType<typeof officePictureReader>,
+	pictures: ReturnType<typeof officePictureReader> | undefined,
 	rels: ReturnType<typeof relationships>,
+	footnotes: ReadonlyMap<string, string>,
 ) {
 	const parts: OfficeWordPart[] = [];
 	const properties = firstChild(paragraph, "pPr");
@@ -153,6 +154,7 @@ async function wordParts(
 					break;
 				}
 				case "drawing": {
+					if (!pictures) break;
 					const inline = firstChild(child, "inline");
 					if (!inline) {
 						pictures.skip();
@@ -180,8 +182,13 @@ async function wordParts(
 					break;
 				}
 				case "pict":
-					pictures.skip();
+					pictures?.skip();
 					break;
+				case "footnoteReference": {
+					const text = footnotes.get(attr(child, "id") ?? "");
+					if (text !== undefined) parts.push({ type: "footnote", text });
+					break;
+				}
 				case "del":
 				case "instrText":
 				case "pPr":
@@ -194,6 +201,25 @@ async function wordParts(
 	};
 	await walk(paragraph);
 	return parts;
+}
+
+function wordFootnotes(xml: string | null) {
+	const notes = new Map<string, string>();
+	if (!xml) return notes;
+	const root = firstChild(parseXml(xml), "footnotes");
+	if (!root) return notes;
+	for (const note of childElements(root, "footnote")) {
+		const id = attr(note, "id");
+		const type = attr(note, "type");
+		if (!id || (type && type !== "normal")) continue;
+		notes.set(
+			id,
+			[...descendants(note, "p")]
+				.map((paragraph) => paragraphText(paragraph))
+				.join("\n"),
+		);
+	}
+	return notes;
 }
 
 function headingStyles(styles: XmlElement) {
@@ -254,7 +280,6 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 	}
 	return {
 		comments: ids("commentReference", "commentRangeStart"),
-		footnotes: ids("footnoteReference"),
 		endnotes: ids("endnoteReference"),
 		headers: ids("headerReference"),
 		footers: ids("footerReference"),
@@ -289,6 +314,9 @@ export async function readDocx(
 		styles,
 		parseXml((await zip.text(part("numbering"))) ?? ""),
 	);
+	const footnotes = wordFootnotes(
+		pictures ? await zip.text(part("footnotes")) : null,
+	);
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
 	const walk = async (element: XmlElement) => {
@@ -319,7 +347,8 @@ export async function readDocx(
 				const list = numbering(child);
 				const label = list?.label ? `${list.label} ` : "";
 				const text = (label + raw.trim()).trimEnd();
-				const parts = pictures && (await wordParts(child, pictures, rels));
+				const parts =
+					pictures && (await wordParts(child, pictures, rels, footnotes));
 				const rich = parts?.some((part) => part.type !== "text" || part.bold);
 				if (!text && !rich) continue;
 				const level = headingLevel(child, headings);
@@ -339,11 +368,24 @@ export async function readDocx(
 					});
 				}
 				const comments: OfficeWordComment[] = [];
+				const noteOffsets: number[] = [];
+				let textOffset = 0;
 				// Unformatted paragraphs are trimmed by the converter. Rich
-				// text keeps its spacing; pictures and page breaks change positions.
+				// text keeps its spacing; a footnote occupies one inline position.
 				const sourceText = rich
-					? parts?.every((part) => part.type === "text")
-						? prefix + raw.replaceAll("\n", "\uFFFC")
+					? parts?.every(
+							(part) => part.type === "text" || part.type === "footnote",
+						)
+						? parts
+								.map((part) => {
+									if (part.type === "text") {
+										textOffset += part.text.length;
+										return part.text.replaceAll("\n", "\uFFFC");
+									}
+									noteOffsets.push(textOffset);
+									return "\uFFFC";
+								})
+								.join("")
 						: undefined
 					: ordered
 						? raw.trim().replaceAll("\n", "\uFFFC")
@@ -353,10 +395,12 @@ export async function readDocx(
 					for (const range of ranges) {
 						if (commentCount >= OS_OUTPUT_COMMENT_THREADS_MAX) break;
 						const review = wordComments?.get(range.id);
-						const from = Math.max(0, range.from - trim) + prefix.length;
+						const start = Math.max(0, range.from - trim) + prefix.length;
+						const end = range.to - trim + prefix.length;
+						const from = start + noteOffsets.filter((at) => at <= start).length;
 						const to = Math.min(
 							sourceText.length,
-							range.to - trim + prefix.length,
+							end + noteOffsets.filter((at) => at < end).length,
 						);
 						if (!review || from >= to) continue;
 						comments.push({ ...review, from, to, sourceText });
@@ -388,21 +432,61 @@ export async function readDocx(
 						[...descendants(child, "drawing"), ...descendants(child, "pict")]
 							.length,
 					);
-				const rows = childElements(child, "tr").map((row) =>
-					childElements(row, "tc").map((cell) =>
-						[...descendants(cell, "p")]
-							.map((paragraph) => {
-								const label = numbering(paragraph)?.label;
-								const text = paragraphText(paragraph).trim();
-								if (label) listItems++;
-								return label ? `${label} ${text}`.trimEnd() : text;
-							})
-							.filter(Boolean)
-							.join("\n"),
-					),
-				);
-				if (rows.some((row) => row.some(Boolean)))
-					blocks.push({ type: "table", rows });
+				const rows: string[][] = [];
+				const footnoteCells: NonNullable<
+					Extract<OfficeDocumentBlock, { type: "table" }>["footnoteCells"]
+				> = [];
+				for (const row of childElements(child, "tr")) {
+					const cells: string[] = [];
+					for (const cell of childElements(row, "tc")) {
+						const paragraphs = [...descendants(cell, "p")];
+						const labels = paragraphs.map((paragraph) => {
+							const label = numbering(paragraph)?.label;
+							if (label) listItems++;
+							return label;
+						});
+						if (footnotes.size && firstDescendant(cell, "footnoteReference")) {
+							const parts: OfficeWordPart[] = [];
+							for (const [index, paragraph] of paragraphs.entries()) {
+								const inline = (
+									await wordParts(paragraph, undefined, rels, footnotes)
+								).filter((part) => part.type !== "pageBreak");
+								const label = labels[index];
+								if (!inline.length && !label) continue;
+								if (parts.length) parts.push({ type: "text", text: "\n" });
+								if (label)
+									parts.push({
+										type: "text",
+										text: inline.length ? `${label} ` : label,
+									});
+								for (const part of inline) parts.push(part);
+							}
+							if (parts.some((part) => part.type === "footnote"))
+								footnoteCells.push({
+									row: rows.length,
+									column: cells.length,
+									parts,
+								});
+						}
+						cells.push(
+							paragraphs
+								.map((paragraph, index) => {
+									const label = labels[index];
+									const text = paragraphText(paragraph).trim();
+									return label ? `${label} ${text}`.trimEnd() : text;
+								})
+								.filter(Boolean)
+								.join("\n"),
+						);
+					}
+					rows.push(cells);
+				}
+				if (footnoteCells.length || rows.some((row) => row.some(Boolean)))
+					blocks.push({
+						type: "table",
+						rows,
+						...(footnoteCells.length ? { footnoteCells } : {}),
+					});
 			} else if (local !== "sectPr") await walk(child);
 		}
 	};

@@ -51,6 +51,7 @@ export interface OfficePicture {
 
 export type OfficeWordPart =
 	| { type: "text"; text: string; bold?: true }
+	| { type: "footnote"; text: string }
 	| { type: "pageBreak" }
 	| { type: "picture"; picture: OfficePicture };
 
@@ -64,7 +65,15 @@ export type OfficeDocumentBlock =
 					ordered?: { id: string; number: number };
 			  }
 	  ))
-	| { type: "table"; rows: string[][] };
+	| {
+			type: "table";
+			rows: string[][];
+			footnoteCells?: Array<{
+				row: number;
+				column: number;
+				parts: OfficeWordPart[];
+			}>;
+	  };
 
 export interface OfficeWordComment {
 	authorName: string;
@@ -92,7 +101,6 @@ export type OfficeFileContent = {
 	copyLosses?: Partial<
 		Record<
 			| "comments"
-			| "footnotes"
 			| "endnotes"
 			| "insertions"
 			| "deletions"

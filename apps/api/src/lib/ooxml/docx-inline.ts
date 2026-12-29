@@ -84,6 +84,12 @@ export function inlineRuns(
 		.map((node) => {
 			if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
 			if (node.type === "inlineImage") return imageRunXml(node, assets);
+			if (node.type === "footnoteReference") {
+				const text = node.attrs?.text;
+				if (typeof text !== "string") return "";
+				const id = assets.footnotes.push(text);
+				return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`;
+			}
 			if (typeof node.text === "string") {
 				const marks = new Set((node.marks ?? []).map((mark) => mark.type));
 				const style = node.marks?.find(

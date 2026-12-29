@@ -1,5 +1,6 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { escapeHtml } from "./escape-html";
+import { documentFootnoteLabel } from "./os-document";
 import { documentColorCss } from "./os-document-colors";
 
 export const OS_EXPORT_IMAGE_PATTERN =
@@ -151,6 +152,8 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 			return "<br>";
 		case "pageBreak":
 			return '<div style="break-after:page" role="separator" aria-label="Page break"></div>';
+		case "footnoteReference":
+			return escapeHtml(documentFootnoteLabel(node.attrs?.text));
 		case "inlineImage":
 		case "image": {
 			const source = typeof node.attrs?.src === "string" ? node.attrs.src : "";

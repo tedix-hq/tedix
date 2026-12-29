@@ -51,7 +51,6 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		);
 	const omitted = list(
 		count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment"),
-		count(loss.footnotes, "footnote"),
 		count(loss.endnotes, "endnote"),
 		count(loss.headers, "header"),
 		count(loss.footers, "footer"),
@@ -71,6 +70,17 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 	)
 		messages.push(
 			"Dates stay usable in formulas, but their display format may change.",
+		);
+	if (
+		content.kind === "document" &&
+		content.blocks.some((block) =>
+			block.type === "table"
+				? !!block.footnoteCells?.length
+				: block.parts?.some((part) => part.type === "footnote"),
+		)
+	)
+		messages.push(
+			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
 	if (loss.mergedRanges)
 		messages.push(

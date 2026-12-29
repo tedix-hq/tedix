@@ -110,7 +110,17 @@ export function richTextFromBlocks(
 	};
 }
 
+export function documentFootnoteLabel(text: unknown): string {
+	const words =
+		typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+	return words ? ` [Footnote: ${words}]` : " [Footnote]";
+}
+
 function markedText(node: OsRichTextNode): string {
+	if (node.type === "footnoteReference") {
+		const label = documentFootnoteLabel(node.attrs?.text);
+		return label.replace(/[\\`*_[\]<>]/g, "\\$&");
+	}
 	let value = node.text ?? (node.content ?? []).map(markedText).join("");
 	for (const mark of node.marks ?? []) {
 		switch (mark.type) {
@@ -174,7 +184,7 @@ export function blocksFromRichText(
 			case "table": {
 				const rows = node.content ?? [];
 				const cells = (row: OsRichTextNode) =>
-					(row.content ?? []).map(nodeText);
+					(row.content ?? []).map((cell) => nodeText(cell).slice(0, 4_000));
 				const first = rows[0];
 				blocks.push({
 					type: "table",

@@ -1,4 +1,4 @@
-import { richTextFromBlocks } from "./os-document";
+import { documentFootnoteLabel, richTextFromBlocks } from "./os-document";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { renderRichTextNode } from "./os-document-html";
@@ -119,6 +119,8 @@ function markdownNode(node: OsRichTextNode): string {
 			return `${children}\n\n`;
 		case "hardBreak":
 			return "  \n";
+		case "footnoteReference":
+			return escapeMarkdown(documentFootnoteLabel(node.attrs?.text));
 		case "horizontalRule":
 			return "---\n\n";
 		case "blockquote":

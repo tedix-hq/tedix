@@ -8,6 +8,7 @@ import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import { getSchema, mergeAttributes, Node } from "@tiptap/core";
+import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
 import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
 import type { Schema } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
@@ -41,6 +42,26 @@ export const documentExtensions = (
 	DocumentHighlight,
 	createLinkedImage(element, readImage),
 	createLinkedImage(element, readImage, true),
+	Node.create({
+		name: "footnoteReference",
+		group: "inline",
+		inline: true,
+		atom: true,
+		addAttributes: () => ({
+			text: {
+				default: "",
+				parseHTML: (element) => element.getAttribute("data-doc-footnote"),
+				renderHTML: ({ text }) => ({ "data-doc-footnote": text }),
+			},
+		}),
+		parseHTML: () => [{ tag: "span[data-doc-footnote]" }],
+		renderHTML: ({ node, HTMLAttributes }) => [
+			"span",
+			{ ...HTMLAttributes, contenteditable: "false" },
+			documentFootnoteLabel(node.attrs.text),
+		],
+		renderText: ({ node }) => documentFootnoteLabel(node.attrs.text),
+	}),
 	TextAlign.configure({
 		types: ["heading", "paragraph"],
 		alignments: ["left", "center", "right", "justify"],

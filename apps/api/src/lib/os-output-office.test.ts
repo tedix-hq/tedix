@@ -13,7 +13,7 @@ import {
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
-import { unzipSync, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 import { editableCopyContent } from "../../../os/src/lib/office-file-copy";
 import { WORD_NS } from "./ooxml/docx-package-types";
@@ -919,6 +919,117 @@ describe("document rich formatting and images", () => {
 			"6. Secure lines",
 			"6.a) Check knots",
 		]);
+	});
+
+	it("imports real Word footnotes at their references and ignores separator notes", async () => {
+		const reference = (id: number) =>
+			`<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+		const word = zipSync({
+			"word/document.xml": strToU8(
+				`<w:document><w:body><w:p><w:r><w:t>Pilot window</w:t></w:r>${reference(1)}${reference(-1)}${reference(0)}${reference(2)}${reference(99)}<w:r><w:t> confirmed</w:t></w:r></w:p>` +
+					`<w:tbl><w:tr><w:tc><w:p>${reference(3)}</w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
+			),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships><Relationship Id="note" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="notes.xml"/></Relationships>`,
+			),
+			"word/notes.xml": strToU8(
+				`<w:footnotes>` +
+					`<w:footnote w:id="3" w:type="normal"><w:p><w:r><w:footnoteRef/><w:t>Use channel 2.</w:t></w:r></w:p></w:footnote>` +
+					`<w:footnote w:id="-1" w:type="separator"><w:p><w:r><w:separator/><w:t>Separator</w:t></w:r></w:p></w:footnote>` +
+					`<w:footnote w:id="0" w:type="continuationSeparator"><w:p><w:r><w:continuationSeparator/><w:t>Continuation separator</w:t></w:r></w:p></w:footnote>` +
+					`<w:footnote w:id="2" w:type="continuationNotice"><w:p><w:r><w:t>Continuation notice</w:t></w:r></w:p></w:footnote>` +
+					`<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/><w:t>Only at high water.</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+			),
+		});
+		expect(
+			await readOfficeFile(word, "docx", { forEditableCopy: true }),
+		).toMatchObject({
+			blocks: [
+				{
+					type: "paragraph",
+					parts: [
+						{ type: "text", text: "Pilot window" },
+						{ type: "footnote", text: "Only at high water." },
+						{ type: "text", text: " confirmed" },
+					],
+				},
+				{
+					type: "table",
+					footnoteCells: [
+						{
+							row: 0,
+							column: 0,
+							parts: [{ type: "footnote", text: "Use channel 2." }],
+						},
+					],
+				},
+			],
+		});
+	});
+
+	it("exports an edited paragraph with its native Word footnote", async () => {
+		const text = "Only at high water.\nCheck tide & wind.";
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				includeTitleInWordExport: false,
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "paragraph",
+							content: [
+								{ type: "text", text: "Pilot window edited" },
+								{ type: "footnoteReference", attrs: { text } },
+							],
+						},
+					],
+				},
+			},
+			"Harbor",
+		);
+		const parts = unzipSync(word);
+		const { "w:document": document } = readPart(parts, "word/document.xml");
+		const runs = document["w:body"]["w:p"]["w:r"];
+		expect(runs[0]["w:t"]["#text"]).toBe("Pilot window edited");
+		expect(runs[1]["w:footnoteReference"]["@w:id"]).toBe("1");
+		expect(
+			readPart(parts, "word/footnotes.xml")["w:footnotes"]["w:footnote"],
+		).toMatchObject({ "@w:id": "1" });
+		expect(
+			readPart(parts, "word/_rels/document.xml.rels").Relationships
+				.Relationship,
+		).toContainEqual(
+			expect.objectContaining({
+				"@Target": "footnotes.xml",
+				"@Type":
+					"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes",
+			}),
+		);
+		expect(
+			readPart(parts, "[Content_Types].xml").Types.Override,
+		).toContainEqual(
+			expect.objectContaining({
+				"@PartName": "/word/footnotes.xml",
+				"@ContentType":
+					"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+			}),
+		);
+		expect(
+			await readOfficeFile(word, "docx", { forEditableCopy: true }),
+		).toMatchObject({
+			blocks: [
+				{
+					type: "paragraph",
+					parts: [
+						{ type: "text", text: "Pilot window edited" },
+						{ type: "footnote", text },
+					],
+				},
+			],
+		});
 	});
 
 	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {

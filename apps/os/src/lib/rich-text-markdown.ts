@@ -2,6 +2,7 @@ import type {
 	OsRichTextDocument,
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
+import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
 
 /**
  * A document as Markdown, written from the rich text the editor shows, so
@@ -30,6 +31,8 @@ export function richTextToMarkdown(
 		nodes
 			.map((node) => {
 				if (node.type === "hardBreak") return "\\\n";
+				if (node.type === "footnoteReference")
+					return escape(documentFootnoteLabel(node.attrs?.text));
 				if (node.type === "image" || node.type === "inlineImage")
 					return picture(node);
 				if (node.type !== "text") return inline(node.content);

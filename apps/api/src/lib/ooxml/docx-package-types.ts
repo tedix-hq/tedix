@@ -9,6 +9,7 @@ export interface DocumentAssets {
 	links: Parameters<typeof relationships>[0];
 	images: ZipEntry[];
 	orderedLists: Array<{ level: number; start: number }>;
+	footnotes: string[];
 }
 
 export const WORD_NS =
