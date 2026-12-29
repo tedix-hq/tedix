@@ -467,7 +467,8 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 				reconcileAt: Date.now() - 1,
 				follow: { ...link.follow, expiresAt: now },
 			});
-			return storage.setAlarm(Date.now());
+			// A due alarm would also fire by itself and race the run below.
+			return storage.setAlarm(Date.now() + 60_000);
 		});
 	await lapse(ids.expires, expires.conversationId);
 	await runDurableObjectAlarm(ws);
