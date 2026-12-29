@@ -326,7 +326,8 @@ export const appCatalogStoreListings = catalogSchema.table(
 	},
 	(t) => [
 		uniqueIndex("store_listings_source_id_unique").on(t.source, t.sourceAppId),
-		index("store_listings_catalog_app_idx").on(t.catalogAppId),
+		// With the source, the catalog numbers never read the wide listing rows.
+		index("store_listings_app_source_idx").on(t.catalogAppId, t.source),
 		foreignKey({
 			name: "app_catalog_store_listings_catalog_app_id_app_catalog_id_fk",
 			columns: [t.catalogAppId],

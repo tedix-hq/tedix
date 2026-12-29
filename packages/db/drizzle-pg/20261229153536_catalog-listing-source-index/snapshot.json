@@ -1,0 +1,87 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "edf80e37-0049-4c0f-9e68-79ad39570091",
+	"prevIds": ["a7434573-a26a-4f36-bd48-0bf912792b0b"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"catalog",
+				"app_catalog_store_listings",
+				"store_listings_catalog_app_idx"
+			],
+			"writes": [
+				"s|idx|catalog.store_listings_catalog_app_idx",
+				"n|idx|catalog.store_listings_catalog_app_idx",
+				"e|idx|catalog.store_listings_catalog_app_idx",
+				"n|rel|catalog.store_listings_catalog_app_idx"
+			],
+			"reads": [
+				"e|tbl|catalog.app_catalog_store_listings",
+				"n|sch|catalog",
+				"e|col|catalog.app_catalog_store_listings.catalog_app_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"catalog",
+				"app_catalog_store_listings",
+				"store_listings_app_source_idx"
+			],
+			"writes": [
+				"s|idx|catalog.store_listings_app_source_idx",
+				"n|idx|catalog.store_listings_app_source_idx",
+				"e|idx|catalog.store_listings_app_source_idx",
+				"n|rel|catalog.store_listings_app_source_idx"
+			],
+			"reads": [
+				"n|tbl|catalog.app_catalog_store_listings",
+				"n|sch|catalog",
+				"n|col|catalog.app_catalog_store_listings.catalog_app_id",
+				"n|col|catalog.app_catalog_store_listings.source"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "catalog",
+				"table": "app_catalog_store_listings",
+				"name": "store_listings_app_source_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "catalog_app_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "source",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"catalog\",\"store_listings_catalog_app_idx\"]"
+		}
+	]
+}
