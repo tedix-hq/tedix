@@ -651,7 +651,9 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 			}),
 		).toMatchObject({
 			ok: false,
-			error: expect.stringMatching(/^Invalid arguments: delayMinutes/),
+			error: expect.stringMatching(
+				/^Invalid arguments: Give either delayMinutes or at/,
+			),
 		});
 	});
 });

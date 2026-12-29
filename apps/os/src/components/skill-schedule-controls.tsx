@@ -1,3 +1,4 @@
+import { daysPhrase } from "@tedix/api-contract/utils/task-repeat";
 import {
 	type SkillReportDelivery,
 	WorkspaceSkillRunsAtSchema,
@@ -37,7 +38,6 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	localScheduleText,
-	daysPhrase,
 	localSlotsFromCron,
 	SCHEDULE_DAYS,
 	scheduleInWords,

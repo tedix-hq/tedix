@@ -12,7 +12,7 @@ import {
 } from "./withheld-billing";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 22;
+export const WORKSPACE_SCHEMA_VERSION = 23;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS chat_schedules (
 	due_at INTEGER NOT NULL,
 	tedi_id TEXT,
 	paused INTEGER NOT NULL DEFAULT 0,
+	time_zone TEXT,
 	UNIQUE (source_turn_id, kind, text, delay_ms, repeat_ms)
 );
 CREATE INDEX IF NOT EXISTS chat_schedules_due ON chat_schedules(due_at);
@@ -179,6 +180,7 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		["chat_schedules", "last_fired_at", "TEXT"],
 		["chat_schedules", "tedi_id", "TEXT"],
 		["chat_schedules", "paused", "INTEGER NOT NULL DEFAULT 0"],
+		["chat_schedules", "time_zone", "TEXT"],
 	] as const) {
 		if (
 			!storage

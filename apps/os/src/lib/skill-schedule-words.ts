@@ -1,3 +1,4 @@
+import { daysPhrase, ordinal } from "@tedix/api-contract/utils/task-repeat";
 import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
@@ -8,16 +9,6 @@ import { dateTimeParts, formatDateTime } from "@/lib/time";
  */
 
 const DAY_MINUTES = 1440;
-
-const DAY_NAMES = [
-	"Sunday",
-	"Monday",
-	"Tuesday",
-	"Wednesday",
-	"Thursday",
-	"Friday",
-	"Saturday",
-];
 
 const DAY_ALIASES: Record<string, number> = {
 	sun: 0,
@@ -139,24 +130,6 @@ function clockLabel(minutes: number, locale: string): string {
 		},
 		locale,
 	);
-}
-
-export function ordinal(day: number): string {
-	const tail = day % 100;
-	if (tail >= 11 && tail <= 13) return `${day}th`;
-	return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;
-}
-
-export function daysPhrase(days: readonly number[]): string {
-	if (days.length === 7) return "Every day";
-	if (days.join() === "1,2,3,4,5") return "Every weekday";
-	if (days.join() === "0,6") return "Every Saturday and Sunday";
-	// Read Monday first; Sunday closes the week.
-	const names = [...days]
-		.sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
-		.map((day) => DAY_NAMES[day]!);
-	if (names.length === 1) return `Every ${names[0]}`;
-	return `Every ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 export type ScheduleWords = {

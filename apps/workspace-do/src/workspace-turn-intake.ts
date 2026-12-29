@@ -1,3 +1,5 @@
+import { OsTimeZoneSchema } from "@tedix/api-contract/schemas/user-settings";
+import { personTimeZoneKey } from "./chat-schedules";
 import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	ownModelGoneText,
@@ -486,6 +488,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 					input.actorId,
 					input.initialApprovalMode,
 				);
+			const zone = OsTimeZoneSchema.safeParse(input.timeZone).data;
+			if (zone && input.actorKind === "user")
+				host.store.put(personTimeZoneKey(input.actorId), zone);
 			host.store.run(
 				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind, tedi_id) VALUES (?, ?, ?, 'running', ?, ?, ?)",
 				turnId,

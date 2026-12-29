@@ -1,3 +1,5 @@
+import { chatScheduleWords } from "@tedix/api-contract/utils/chat-schedule-time";
+import { firstRun } from "./chat-schedules";
 import {
 	APPROVAL_MODE_TEXT,
 	type ActionClass,
@@ -30,17 +32,35 @@ export interface BindingApprovalCardContext {
 const REVIEW_INPUT_CHARS = 32_000;
 
 /** What a reminder or repeating task will do, for the person who approves it. */
-function scheduleSentence(method: string, request: unknown): string {
+function scheduleSentence(
+	method: string,
+	request: unknown,
+	timeZone: string | null,
+): string {
 	if (method !== "scheduleTask" && method !== "remind") return "";
-	const { text, delayMinutes, repeatMinutes } = (request ?? {}) as Record<
-		string,
-		unknown
-	>;
-	const minutes = (value: unknown) =>
-		value === 1 ? "minute" : `${String(value)} minutes`;
-	const first = delayMinutes === 1 ? "1 minute" : minutes(delayMinutes);
+	const { text, delayMinutes, at, repeatMinutes } = (request ?? {}) as {
+		text?: unknown;
+		delayMinutes?: number;
+		at?: string;
+		repeatMinutes?: number;
+	};
 	const task = String(text).trim();
-	return `In ${first}${repeatMinutes ? `, and then every ${minutes(repeatMinutes)}` : ""}: “${task}”${/[.!?]$/.test(task) ? "" : "."} `;
+	const now = Date.now();
+	let when: string;
+	try {
+		when = chatScheduleWords(
+			{
+				at: firstRun({ delayMinutes, at, repeatMinutes }, timeZone, now),
+				repeatMinutes,
+				timeZone: timeZone ?? undefined,
+			},
+			now,
+		);
+	} catch {
+		// The call itself says what is wrong with its time.
+		return "";
+	}
+	return `${when}: “${task}”${/[.!?]$/.test(task) ? "" : "."} `;
 }
 
 export function bindingApprovalCard(
@@ -54,6 +74,8 @@ export function bindingApprovalCard(
 		target: { id: string; title: string } | null;
 		mayRead: string[];
 		change?: FolderChangePreview;
+		/** The person's, for the day and time of a schedule. */
+		timeZone: string | null;
 	},
 ) {
 	const {
@@ -99,7 +121,7 @@ export function bindingApprovalCard(
 				? "Files like this can hold passwords and keys, so Tedix asks each time before a chat reads one."
 				: cls === "always"
 					? "This action needs a person's decision in every approval mode."
-					: `${binding === "chat" ? scheduleSentence(method, request) : ""}${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
+					: `${binding === "chat" ? scheduleSentence(method, request, card.timeZone) : ""}${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 		policy: error.decision.gate,
 		input: change
 			? { folderChange: change }

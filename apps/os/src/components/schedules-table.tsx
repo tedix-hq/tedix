@@ -16,7 +16,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { scheduleText } from "@/lib/skill-schedule-words";
-import { repeatText } from "@/lib/task-repeat-words";
+import { repeatText } from "@tedix/api-contract/utils/task-repeat";
 import { formatDateTime } from "@/lib/time";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";

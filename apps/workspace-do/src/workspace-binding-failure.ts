@@ -1,3 +1,4 @@
+import { personTimeZoneKey } from "./chat-schedules";
 import { APP_DRAFT_WAITS_FOR_CARD } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
@@ -300,7 +301,15 @@ export async function handleBindingFailure(
 			host.turn(turn.turnId),
 			error,
 			call,
-			{ cls, appliesNow, target, mayRead, change },
+			{
+				cls,
+				appliesNow,
+				target,
+				mayRead,
+				change,
+				timeZone:
+					host.store.get<string>(personTimeZoneKey(turn.actor.id)) ?? null,
+			},
 		);
 		host.events.append(turn.conversationId, approvalEvent);
 		const [held] = appliesNow

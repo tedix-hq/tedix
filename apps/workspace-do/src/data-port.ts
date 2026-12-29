@@ -1,3 +1,4 @@
+import type { TaskRepeat } from "@tedix/api-contract/utils/task-repeat";
 /**
  * What the bindings read and write. The agent loop never sees a database;
  * it sees this port. Outputs use the activated workspace object; core
@@ -342,6 +343,12 @@ export interface CreateWorkInput {
 	workKind?: string;
 	/** One of WORK_ITEM_PRIORITY_VALUES; default "normal". */
 	priority?: string;
+	/** The person who asked does it. */
+	forMe?: boolean;
+	/** YYYY-MM-DD. */
+	dueDate?: string;
+	/** Only for a task a person does; dueDate is its first day. */
+	repeats?: TaskRepeat;
 }
 
 export type StartRunInput = StartWorkspaceRun;

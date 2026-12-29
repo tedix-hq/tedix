@@ -1,3 +1,7 @@
+import {
+	repeatText,
+	TaskRepeatSchema,
+} from "@tedix/api-contract/utils/task-repeat";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OutputDetail } from "./data-port";
 import type { StagedWorkState } from "./staged-change-store";
@@ -111,6 +115,14 @@ export function sheetTable(
 	};
 }
 
+const dayWords = (day: string) =>
+	Number.isNaN(Date.parse(day))
+		? day
+		: new Intl.DateTimeFormat("en-GB", {
+				timeZone: "UTC",
+				dateStyle: "long",
+			}).format(Date.parse(day));
+
 /** One line for the card and the agent: what the staged change does. */
 export function stagedTitle(
 	change:
@@ -128,7 +140,17 @@ export function stagedTitle(
 			? `New ${label} “${change.output.title}”`
 			: `Edit ${label} “${change.output.title}”${change.edits > 1 ? ` (${change.edits} edits)` : ""}`;
 	}
-	if (change.method === "create") return `New Work Item “${change.title}”`;
+	if (change.method === "create") {
+		const { dueDate } = change.input;
+		const repeats = TaskRepeatSchema.safeParse(change.input.repeats).data;
+		return [
+			`New ${change.input.forMe ? "task for you" : "Work Item"} “${change.title}”`,
+			typeof dueDate === "string" && `due ${dayWords(dueDate)}`,
+			repeats && repeatText(repeats).replace(/^E/, "e"),
+		]
+			.filter(Boolean)
+			.join(", ");
+	}
 	if (change.method === "comment")
 		return `Comment on “${change.title}”: ${String(change.input.body ?? "").slice(0, 120)}`;
 	return `Accept “${change.title}”: done when ${String(change.input.doneWhen ?? "").slice(0, 120)}`;

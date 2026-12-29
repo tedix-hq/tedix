@@ -1014,6 +1014,42 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	await fixtureSql("DELETE FROM work_items WHERE id = ?", rows[0]?.id).run();
 });
 
+test("a repeating task the person does is filed as their own Work, not as a schedule", async () => {
+	const { ws, run, chatEvents, decide } = workspaceChat(scope);
+	const file = (input: string) =>
+		`export default async (env) => env.work.create(${input}).catch((e) => e.message)`;
+	const unowned = await run(
+		"Repeat it for an agent",
+		file(
+			`{ title: "Water the plants", repeats: { cron: "0 0 * * 2", timeZone: "Europe/Berlin" }, dueDate: "2027-01-05" }`,
+		),
+	);
+	expect(await toolResults(ws, scope, unowned.conversationId)).toContain(
+		"Only a task a person does can repeat",
+	);
+	const { conversationId } = await run(
+		"Remind me to water the plants every Tuesday",
+		file(
+			`{ title: "Water the plants", forMe: true, repeats: { cron: "0 0 * * 2", timeZone: "Europe/Berlin" }, dueDate: "2027-01-05" }`,
+		),
+	);
+	const [card] = ofType(await chatEvents(conversationId), "approval.requested");
+	expect(card?.title).toBe(
+		"New task for you “Water the plants”, due 5 January 2027, every Tuesday",
+	);
+	expect(await decide(card!.approvalId)).toMatchObject({ applied: true });
+	const row = await fixtureSql(
+		"SELECT id, executor_type, accountable_owner_id, metadata FROM work_items WHERE title = ?",
+		"Water the plants",
+	).first();
+	expect(row).toMatchObject({
+		executor_type: "human",
+		accountable_owner_id: "u1",
+	});
+	expect(JSON.stringify(row?.metadata)).toContain("repeatsSetBy");
+	await fixtureSql("DELETE FROM work_items WHERE id = ?", row?.id).run();
+});
+
 test("desktop runs identify the lease holder and limit only visible projects", async () => {
 	const prefix = "live-run-" + crypto.randomUUID();
 	const now = new Date().toISOString();

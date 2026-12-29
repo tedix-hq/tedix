@@ -1,9 +1,11 @@
 import {
+	daysPhrase,
 	nextRepeatDay,
+	ordinal,
+	repeatText,
 	type TaskRepeat,
 } from "@tedix/api-contract/utils/task-repeat";
 import { osTimeZone } from "@/lib/format";
-import { daysPhrase, ordinal } from "@/lib/skill-schedule-words";
 import { workDate } from "@/lib/work-detail";
 
 export type RepeatMode =
@@ -32,22 +34,6 @@ export const NO_REPEAT: RepeatChoice = {
 
 const weekday = (day: string) => new Date(Date.parse(day)).getUTCDay();
 const monthDay = (day: string) => Number(day.slice(8, 10));
-
-/** "Every Monday", "Every month on the 31st", "3 days after it is done". */
-export function repeatText(repeat: TaskRepeat): string {
-	if ("afterDoneDays" in repeat)
-		return `${repeat.afterDoneDays} ${repeat.afterDoneDays === 1 ? "day" : "days"} after it is done`;
-	const [, , dayOfMonth, , dayOfWeek] = repeat.cron.split(" ") as string[];
-	if (dayOfMonth !== "*")
-		return `Every month on the ${ordinal(Number(dayOfMonth))}${
-			Number(dayOfMonth) > 28 ? ", or the last day" : ""
-		}`;
-	return daysPhrase(
-		dayOfWeek === "*"
-			? [0, 1, 2, 3, 4, 5, 6]
-			: [...new Set(dayOfWeek!.split(",").map(Number))].sort((a, b) => a - b),
-	);
-}
 
 export function repeatChoice(repeat: TaskRepeat | null): RepeatChoice {
 	if (!repeat) return NO_REPEAT;

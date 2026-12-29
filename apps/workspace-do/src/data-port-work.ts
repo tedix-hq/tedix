@@ -1,3 +1,4 @@
+import { TaskRepeatSchema } from "@tedix/api-contract/utils/task-repeat";
 import { CallNotApplied, parseInput, WHICH_PROJECT } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -615,8 +616,24 @@ export async function newWork(host: WorkHost, input: CreateWorkInput) {
 		throw new CallNotApplied(
 			`Unknown Work priority ${priority}. Use one of: ${WORK_ITEM_PRIORITY_VALUES.join(", ")}`,
 		);
+	const dueDate = input.dueDate
+		? parseInput(z.iso.date(), input.dueDate)
+		: undefined;
+	const repeats = input.repeats
+		? parseInput(TaskRepeatSchema, input.repeats)
+		: undefined;
+	if (repeats && !input.forMe)
+		throw new CallNotApplied(
+			"Only a task a person does can repeat: add forMe if the sender does it. For an agent, use env.chat.scheduleTask.",
+		);
+	if (repeats && "cron" in repeats && !dueDate)
+		throw new CallNotApplied(
+			"A repeating task needs dueDate, the first day it is due",
+		);
 	return {
 		title,
+		dueDate,
+		repeats,
 		workKind: workKind as WorkItemKind,
 		priority: priority as WorkItemPriority,
 		project: await workProject(host, input.projectId),
@@ -628,10 +645,12 @@ export async function createWork(
 	input: CreateWorkInput & { actorId: string },
 	tracking?: { id: string; doneWhen: string },
 ): Promise<WorkItemSummary> {
-	const actor = tracking ? (await runActor(host)).actor : null;
-	const { title, workKind, priority, project } = await newWork(host, input);
-	if (actor && !(await operatesIn(host, actor.id, "acceptance"))(project))
-		throw new CallNotApplied(OPERATOR_REFUSAL);
+	const actor = tracking || input.forMe ? (await runActor(host)).actor : null;
+	const { title, workKind, priority, project, dueDate, repeats } =
+		await newWork(host, input);
+	const operates =
+		actor && (await operatesIn(host, actor.id, "acceptance"))(project);
+	if (tracking && !operates) throw new CallNotApplied(OPERATOR_REFUSAL);
 	const now = new Date();
 	const actorType =
 		host.deps.actorKind === "service" ? "system" : host.deps.actorKind;
@@ -648,6 +667,13 @@ export async function createWork(
 		projectId: project.id,
 		...(actor
 			? { accountableOwnerType: actor.type, accountableOwnerId: actor.id }
+			: {}),
+		...(input.forMe
+			? { executorType: "human" as const, executorId: "human" }
+			: {}),
+		dueDate,
+		...(repeats && actor
+			? { metadata: { repeats, repeatsSetBy: actor.id } }
 			: {}),
 		...(host.deps.actorKind === "user"
 			? { stewardType: "user" as const, stewardId: input.actorId }
@@ -681,11 +707,13 @@ export async function createWork(
 			throw error;
 		return existing;
 	});
-	if (tracking && actor && item.disposition === "proposed")
+	// The person's own task is theirs to start; a member's waits for a decision.
+	const doneWhen = tracking?.doneWhen ?? (operates ? title : undefined);
+	if (doneWhen && actor && item.disposition === "proposed")
 		item = await acceptWorkItem(host.deps.core, {
 			orgId: item.orgId,
 			workItemId: item.id,
-			acceptanceContract: { version: 1, doneLooksLike: tracking.doneWhen },
+			acceptanceContract: { version: 1, doneLooksLike: doneWhen },
 			actor,
 		});
 	return workSummary(item);

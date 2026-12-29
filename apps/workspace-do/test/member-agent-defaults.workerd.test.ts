@@ -113,8 +113,10 @@ test("only the opted-in member and organization can use personal chat, backgroun
 					ofType(events, "approval.requested").map(
 						(event) => event.reviewExplanation,
 					),
-				).toContain(
-					"In 60 minutes, and then every 60 minutes: “Summarize changes.” Ask every time: this background task requires review.",
+				).toContainEqual(
+					expect.stringMatching(
+						/^Every hour, first time on .+: “Summarize changes\.” Ask every time: this background task requires review\.$/,
+					),
 				);
 			}
 			client.send({ type: "subscribe", conversationId, cursor: 0 });
@@ -191,8 +193,12 @@ test("only the opted-in member and organization can use personal chat, backgroun
 					mode: "ask_every_time",
 				});
 				const picked = await action(`export default env => ${schedule}`);
-				expect(ofType(picked, "approval.requested")[0]?.reviewExplanation).toBe(
-					"In 60 minutes, and then every 60 minutes: “Summarize changes.” Ask every time: this background task requires review.",
+				expect(
+					ofType(picked, "approval.requested")[0]?.reviewExplanation,
+				).toEqual(
+					expect.stringMatching(
+						/^Every hour, first time on .+: “Summarize changes\.” Ask every time: this background task requires review\.$/,
+					),
 				);
 				await fixtureSql(
 					"UPDATE organizations SET metadata=? WHERE id=?",

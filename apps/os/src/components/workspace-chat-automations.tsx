@@ -5,6 +5,7 @@ import type {
 	OsChatSchedule,
 	OsChatScheduleChange,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { repeatPhrase } from "@tedix/api-contract/utils/chat-schedule-time";
 import { useEffect, useState } from "react";
 import { ChatDetailsSection } from "@/components/chat-details";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -32,13 +33,6 @@ function interval(minutes: number): { every: number; unit: Unit } {
 				? "hour"
 				: "minute";
 	return { every: minutes / UNITS[unit], unit };
-}
-
-/** "Every 30 minutes", "Every hour" or "Once". */
-export function repeatLine(minutes: number | null) {
-	if (minutes === null) return "Once";
-	const { every, unit } = interval(minutes);
-	return every === 1 ? `Every ${unit}` : `Every ${every} ${unit}s`;
 }
 
 type Change = OsChatScheduleChange | { action: "remove" };
@@ -178,7 +172,11 @@ function Automation({
 					className="min-w-0 flex-1"
 				>
 					{[
-						repeatLine(item.repeatMinutes),
+						repeatPhrase(
+							item.repeatMinutes,
+							item.nextRunAt === null ? null : Date.parse(item.nextRunAt),
+							Intl.DateTimeFormat().resolvedOptions().timeZone,
+						) ?? "Once",
 						item.paused ? "Paused" : nextRunLine(item.nextRunAt),
 						failed ? "Last run failed" : null,
 					]

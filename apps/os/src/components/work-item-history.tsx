@@ -1,5 +1,5 @@
 import { TaskDatesMovedSchema } from "@tedix/api-contract/schemas/workspace-unread";
-import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { repeatText, taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ComponentProps } from "react";
 import { SectionCollection } from "@/components/kumo/page";
@@ -10,7 +10,6 @@ import { WorkProposalVerdictEventDetails } from "@/components/work-proposal-verd
 import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
-import { repeatText } from "@/lib/task-repeat-words";
 import { workDatesMoved } from "@/lib/work-detail";
 import { workPrincipalTooltip } from "@/lib/work-display";
 import type { PrincipalNames } from "./work-item-status";

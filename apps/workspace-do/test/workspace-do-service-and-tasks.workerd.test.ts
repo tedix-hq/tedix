@@ -466,6 +466,31 @@ test("a repeating task pauses once when the chat's own model is gone", async () 
 	expect(ofType(events, "turn.started")).toHaveLength(1);
 });
 
+test("a reminder at a named time runs at that time, and a passed one-time is refused", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Remind me every Monday at 9:00.",
+		`export default async env => {
+			await env.chat.remind({text:"Plan the week.",at:"2020-01-06T09:00",repeatMinutes:10080});
+			return env.chat.remind({text:"Too late.",at:"2020-01-06T09:00"}).catch(e => e.message);
+		}`,
+	);
+	const schedules = await ws.listPersonSchedules(scope, "u1");
+	expect(schedules).toHaveLength(1);
+	const next = new Date(schedules[0]!.nextRunAt);
+	expect(next.getTime()).toBeGreaterThan(Date.now());
+	expect([next.getUTCDay(), next.getUTCHours(), next.getUTCMinutes()]).toEqual([
+		1, 9, 0,
+	]);
+	expect(
+		JSON.stringify(await ws.readEvents(scope, { conversationId })),
+	).toContain("That time has passed");
+});
+
 test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

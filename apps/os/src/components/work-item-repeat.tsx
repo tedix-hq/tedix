@@ -5,6 +5,7 @@ import {
 	moveDay,
 	nextRepeatDay,
 	taskRepeat,
+	repeatText,
 } from "@tedix/api-contract/utils/task-repeat";
 import { Button } from "@/components/kumo/button";
 import { DetailFact } from "@/components/kumo/page-shell";
@@ -12,7 +13,6 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
-import { repeatText } from "@/lib/task-repeat-words";
 import { workDate, workStartDay } from "@/lib/work-detail";
 
 /** How this task repeats, with one click each to skip a day or to end it. */

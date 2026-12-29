@@ -59,8 +59,9 @@ Tasks:
 await env.work.listOpen() → { items: [{ id, title, disposition }] }
 await env.work.get(id) → one task with its comments
 await env.work.create({ title, description }) → a new task
+A task the person does, once or repeating: await env.work.create({ title, forMe: true, dueDate: "2027-01-04", repeats: { cron: "0 0 * * 1", timeZone: "Europe/Berlin" } })
 Later, in this chat:
-await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder
+await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes
 await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets you do a task later
 Both take repeatMinutes only when the person wants it repeated. listSchedules() and cancelSchedule({ id }) are there too.
 Web:

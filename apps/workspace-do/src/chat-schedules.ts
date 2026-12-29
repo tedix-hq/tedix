@@ -1,3 +1,7 @@
+import {
+	atLocalClock,
+	nextRunAfter,
+} from "@tedix/api-contract/utils/chat-schedule-time";
 import { privateMemoryReader } from "./workspace-private-memory";
 import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
@@ -8,24 +12,37 @@ export const PRIVATE_TASK_NOTICE =
 const MINUTE = 60_000;
 const MAX_ACTIVE_SCHEDULES = 50;
 const minutes = z.int().min(1).max(525_600);
-const scheduleInput = z.strictObject({
-	text: z.string().trim().min(1).max(2_000),
-	delayMinutes: minutes,
-	repeatMinutes: minutes.optional(),
-});
+const clock = z.iso.datetime({ local: true, precision: -1 });
+const scheduleInput = z
+	.strictObject({
+		text: z.string().trim().min(1).max(2_000),
+		delayMinutes: minutes.optional(),
+		at: clock.optional(),
+		repeatMinutes: minutes.optional(),
+	})
+	.refine(
+		(input) => (input.delayMinutes === undefined) !== (input.at === undefined),
+		"Give either delayMinutes or at, such as 2027-01-04T09:00.",
+	);
 const idInput = z.strictObject({ id: z.uuid() });
 const updateInput = idInput
 	.extend({
 		text: scheduleInput.shape.text.optional(),
 		delayMinutes: minutes.optional(),
+		at: clock.optional(),
 		repeatMinutes: minutes.optional(),
 	})
+	.refine(
+		(input) => input.delayMinutes === undefined || input.at === undefined,
+		"Give either delayMinutes or at, not both.",
+	)
 	.refine(
 		(input) =>
 			input.text !== undefined ||
 			input.delayMinutes !== undefined ||
+			input.at !== undefined ||
 			input.repeatMinutes !== undefined,
-		"Give the text, delayMinutes or repeatMinutes to change.",
+		"Give the text, delayMinutes, at or repeatMinutes to change.",
 	);
 
 export interface ChatScheduleRow {
@@ -39,6 +56,29 @@ export interface ChatScheduleRow {
 	/** The tedi that set it and answers its task; null is the workspace agent. */
 	tedi_id: string | null;
 	paused: number;
+	/** Where its time of day was named; a repeat in whole days keeps it there. */
+	time_zone: string | null;
+}
+
+/** The time zone of the person's browser when they last wrote here. */
+export const personTimeZoneKey = (actorId: string) =>
+	`person-time-zone:${actorId}`;
+
+/** When a request asks to run first. One-time runs in the past are refused. */
+export function firstRun(
+	input: { delayMinutes?: number; at?: string; repeatMinutes?: number },
+	timeZone: string | null,
+	now: number,
+): number {
+	if (input.at === undefined) return now + (input.delayMinutes ?? 0) * MINUTE;
+	const at = atLocalClock(input.at, timeZone ?? "UTC");
+	if (at > now) return at;
+	if (!input.repeatMinutes)
+		throw new CallNotApplied("That time has passed. Ask for a later one.");
+	return nextRunAfter(
+		{ dueAt: at, repeatMs: input.repeatMinutes * MINUTE, timeZone },
+		now,
+	);
 }
 
 export function chatSchedules(
@@ -51,18 +91,24 @@ export function chatSchedules(
 	},
 	armAlarm: (dueAt: number) => Promise<void>,
 ) {
+	const timeZone = () =>
+		storage.get<string>(personTimeZoneKey(turn.actorId)) ?? null;
 	function checkTask(kind: ChatScheduleRow["kind"]) {
 		if (kind === "task" && privateMemoryReader(storage, turn.conversationId))
 			throw new CallNotApplied(PRIVATE_TASK_NOTICE);
 	}
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
 		checkTask(kind);
-		const { text, delayMinutes, repeatMinutes } = parseInput(
-			scheduleInput,
-			input,
-		);
-		const delay = delayMinutes * MINUTE;
-		const repeat = (repeatMinutes ?? 0) * MINUTE;
+		const request = parseInput(scheduleInput, input);
+		const { text } = request;
+		const zone = timeZone();
+		const dueAt = firstRun(request, zone, Date.now());
+		// A retry of the same request must find its row: a named time is the same.
+		const delay =
+			request.delayMinutes === undefined
+				? dueAt
+				: request.delayMinutes * MINUTE;
+		const repeat = (request.repeatMinutes ?? 0) * MINUTE;
 		function checkCapacity() {
 			const [count] = storage.exec<{ total: number }>(
 				"SELECT COUNT(*) AS total FROM chat_schedules WHERE conversation_id = ? AND actor_id = ?",
@@ -87,15 +133,14 @@ export function chatSchedules(
 				);
 		}
 
-		const dueAt = Date.now() + delay;
 		checkCapacity();
 		await armAlarm(dueAt);
 		// Another call can insert while the alarm is being armed.
 		checkCapacity();
 		const [row] = storage.exec<{ id: string; due_at: number }>(
 			`INSERT INTO chat_schedules
-			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (source_turn_id, kind, text, delay_ms, repeat_ms)
 			 DO UPDATE SET id = id RETURNING id, due_at`,
 			crypto.randomUUID(),
@@ -108,6 +153,7 @@ export function chatSchedules(
 			repeat,
 			dueAt,
 			turn.tediId,
+			zone,
 		);
 		return { id: row!.id, nextAt: new Date(row!.due_at).toISOString() };
 	}
@@ -132,7 +178,10 @@ export function chatSchedules(
 
 	async function save(
 		row: ChatScheduleRow,
-		change: Pick<ChatScheduleRow, "text" | "repeat_ms" | "due_at" | "paused">,
+		change: Pick<
+			ChatScheduleRow,
+			"text" | "repeat_ms" | "due_at" | "paused" | "time_zone"
+		>,
 	) {
 		if (!change.paused) {
 			checkTask(row.kind);
@@ -141,11 +190,12 @@ export function chatSchedules(
 		// The row may have been cancelled while the alarm was being armed.
 		own(row.id);
 		storage.run(
-			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, due_at = ?, paused = ? WHERE id = ?",
+			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, due_at = ?, paused = ?, time_zone = ? WHERE id = ?",
 			change.text,
 			change.repeat_ms,
 			change.due_at,
 			change.paused,
+			change.time_zone,
 			row.id,
 		);
 		return {
@@ -156,23 +206,28 @@ export function chatSchedules(
 
 	return {
 		updateSchedule: async (input: unknown) => {
-			const { id, text, delayMinutes, repeatMinutes } = parseInput(
-				updateInput,
-				input,
-			);
+			const { id, text, ...time } = parseInput(updateInput, input);
 			const row = own(id);
-			const repeat_ms = repeatMinutes ? repeatMinutes * MINUTE : row.repeat_ms;
-			// A new interval counts from now unless the next run was named.
-			const wait = delayMinutes
-				? delayMinutes * MINUTE
-				: repeatMinutes
-					? repeat_ms
-					: null;
+			const repeat_ms = time.repeatMinutes
+				? time.repeatMinutes * MINUTE
+				: row.repeat_ms;
+			const named = time.delayMinutes !== undefined || time.at !== undefined;
+			const zone = named ? timeZone() : row.time_zone;
 			return save(row, {
 				text: text ?? row.text,
 				repeat_ms,
-				due_at: wait === null ? row.due_at : Date.now() + wait,
+				// A new interval counts from now unless the next run was named.
+				due_at: named
+					? firstRun(
+							{ ...time, repeatMinutes: repeat_ms / MINUTE },
+							zone,
+							Date.now(),
+						)
+					: time.repeatMinutes
+						? Date.now() + repeat_ms
+						: row.due_at,
 				paused: row.paused,
+				time_zone: zone,
 			});
 		},
 		pauseSchedule: (input: unknown) => {
@@ -187,9 +242,14 @@ export function chatSchedules(
 				!row.paused || row.due_at > now
 					? row.due_at
 					: row.repeat_ms
-						? row.due_at +
-							(Math.floor((now - row.due_at) / row.repeat_ms) + 1) *
-								row.repeat_ms
+						? nextRunAfter(
+								{
+									dueAt: row.due_at,
+									repeatMs: row.repeat_ms,
+									timeZone: row.time_zone,
+								},
+								now,
+							)
 						: now;
 			return save(row, { ...row, due_at, paused: 0 });
 		},

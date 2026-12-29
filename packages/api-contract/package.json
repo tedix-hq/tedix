@@ -829,6 +829,7 @@
 		"./utils/cron-schedule": "./src/utils/cron-schedule.ts",
 		"./utils/task-import": "./src/utils/task-import.ts",
 		"./utils/task-repeat": "./src/utils/task-repeat.ts",
+		"./utils/chat-schedule-time": "./src/utils/chat-schedule-time.ts",
 		"./utils/normalize-tool-schema": "./src/utils/normalize-tool-schema.ts",
 		"./utils/tool-json-schema": "./src/utils/tool-json-schema.ts",
 		"./utils/tool-field-selection-schema": "./src/utils/tool-field-selection-schema.ts",

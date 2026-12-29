@@ -272,8 +272,11 @@ interface Work {
    * projectId is required only when the workspace links more than one project.
    * workKind: ${oneOf(WORK_ITEM_KIND_VALUES)}; default "other".
    * priority: ${oneOf(WORK_ITEM_PRIORITY_VALUES)}; default "normal".
+   * forMe: true when the sender does it themselves ("add a task for me", "remind me to pay rent every month" as a task).
+   * dueDate: "2027-01-04". repeats, only with forMe: cron "0 0 * * *" every day, "0 0 * * 1,3" chosen weekdays (Sunday is 0),
+   * "0 0 15 * *" a day of the month, with dueDate as its first day; or afterDoneDays. Always with the sender's timeZone.
    */
-  create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; workKind?: string; priority?: string }): Promise<{
+  create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; workKind?: string; priority?: string; forMe?: true; dueDate?: string; repeats?: { cron: string; timeZone: string } | { afterDoneDays: number; timeZone: string } }): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
   }>;
   /** The projects a run can be started in for the person who sent this message: the ones linked to this workspace and, in a workspace only they can open, every project of the organization where that person may accept work. */

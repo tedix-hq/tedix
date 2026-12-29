@@ -1,3 +1,4 @@
+import { nextRunAfter } from "@tedix/api-contract/utils/chat-schedule-time";
 import type {
 	OsChatScheduleChange,
 	OsScheduleRow,
@@ -331,11 +332,16 @@ export function createWorkspaceChatSchedules(host: Host) {
 						text: schedule.text,
 					});
 				if (access === "allowed" && schedule.repeat_ms > 0) {
-					const periods =
-						Math.floor((Date.now() - schedule.due_at) / schedule.repeat_ms) + 1;
 					host.store.run(
 						"UPDATE chat_schedules SET due_at = ?, last_turn_id = ?, last_fired_at = ? WHERE id = ?",
-						schedule.due_at + periods * schedule.repeat_ms,
+						nextRunAfter(
+							{
+								dueAt: schedule.due_at,
+								repeatMs: schedule.repeat_ms,
+								timeZone: schedule.time_zone,
+							},
+							Date.now(),
+						),
 						schedule.kind === "task" ? turnId : null,
 						new Date().toISOString(),
 						schedule.id,
