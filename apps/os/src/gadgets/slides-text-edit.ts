@@ -1,8 +1,37 @@
+import { slideBulletLine } from "@tedix/api-contract/utils/presentation-style";
 import type { CardPart, SlidesContext } from "./slides-context";
 import { NO_TEXT } from "./slides-context";
 
 /** Points one bullet list holds, as the editor adds them. */
 const MAX_BULLETS = 6;
+
+function changeBulletIndent(input: HTMLTextAreaElement, outdent: boolean) {
+	const { value, selectionStart, selectionEnd } = input;
+	const from = value.slice(0, selectionStart).lastIndexOf("\n") + 1;
+	const newline = value.indexOf(
+		"\n",
+		Math.max(selectionStart, selectionEnd - 1),
+	);
+	const to = newline < 0 ? value.length : newline;
+	const previous = value.slice(from, to);
+	const next = previous
+		.split("\n")
+		.map((line) => {
+			if (outdent) return line.replace(/^\t/, "");
+			return slideBulletLine(line).level < 8 ? `\t${line}` : line;
+		})
+		.join("\n");
+	if (next === previous) return;
+	input.setRangeText(next, from, to, "select");
+	if (selectionStart === selectionEnd) {
+		const caret = Math.max(
+			from,
+			selectionStart + next.length - previous.length,
+		);
+		input.setSelectionRange(caret, caret);
+	}
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+}
 
 /** Writing directly on the slide: double-click or F2 opens a text editor on the element. */
 export function createSlidesTextEdit(ctx: SlidesContext) {
@@ -106,6 +135,15 @@ export function createSlidesTextEdit(ctx: SlidesContext) {
 			if (command && event.key.toLowerCase() === "s") {
 				event.preventDefault();
 				void ctx.flush(true);
+			} else if (
+				element.type === "bullet" &&
+				event.key === "Tab" &&
+				!command &&
+				!event.altKey &&
+				!event.isComposing
+			) {
+				event.preventDefault();
+				changeBulletIndent(input, event.shiftKey);
 			} else if (
 				element.type === "bullet" &&
 				event.key === "Enter" &&

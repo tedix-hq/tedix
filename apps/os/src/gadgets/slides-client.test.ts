@@ -445,6 +445,14 @@ describe("portable Slides canvas", () => {
 			"data:image/png;base64,aW1hZ2U=",
 		);
 		const stage = document.querySelector(".slides-stage")!;
+		const pasteKey = new KeyboardEvent("keydown", {
+			key: "v",
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		stage.dispatchEvent(pasteKey);
+		expect(pasteKey.defaultPrevented).toBe(false);
 		const clipboardData = new DataTransfer();
 		clipboardData.items.add(
 			new File(["image"], "chart.png", { type: "image/png" }),
@@ -473,6 +481,30 @@ describe("portable Slides canvas", () => {
 		expect(image()?.style.objectFit).toBe("cover");
 		await api.app.save();
 		expect(savedImage()?.style.fit).toBe("cover");
+	});
+
+	it("pastes spreadsheet cells onto the canvas as an editable table", async () => {
+		const api = await edit();
+		const stage = document.querySelector(".slides-stage")!;
+		const clipboardData = new DataTransfer();
+		clipboardData.setData("text/plain", "Week\tCount\n1\t24");
+		stage.dispatchEvent(
+			new ClipboardEvent("paste", {
+				clipboardData,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		await api.app.save();
+		expect(
+			api
+				.content()
+				.deck.slides[0]?.elements.find(({ type }) => type === "table")?.props
+				?.rows,
+		).toEqual([
+			["Week", "Count"],
+			["1", "24"],
+		]);
 	});
 
 	it("inserts a pasted range, edits a cell, and presents the saved grid", async () => {

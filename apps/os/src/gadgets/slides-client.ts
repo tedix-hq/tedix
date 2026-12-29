@@ -296,7 +296,7 @@ export async function mountSlidesClient(
 		commitNotes,
 		sameType,
 	} = createSlidesEdit(shared);
-	const { editTable } = createSlidesTables(shared);
+	const { editTable, dispose: disposeTables } = createSlidesTables(shared);
 	const {
 		stored,
 		storeImage,
@@ -471,6 +471,7 @@ export async function mountSlidesClient(
 		disposeMenus();
 		disposeKeyboard();
 		disposeImages();
+		disposeTables();
 		charts.dispose();
 		measure.dispose();
 		present.dispose();

@@ -142,7 +142,10 @@ export function createSlidesRail(ctx: SlidesContext) {
 			state.deck?.slides.findIndex((slide) => slide.id === id) ?? 0;
 		select.onclick = () => selectSlide(index());
 		select.onkeydown = (event) => {
-			const last = (state.deck?.slides.length ?? 1) - 1;
+			const visible = (state.deck?.slides ?? []).flatMap((slide, at) =>
+				thumbs.get(slide.id)?.item.hidden ? [] : [at],
+			);
+			const at = index();
 			const by =
 				event.key === "ArrowDown" || event.key === "ArrowRight"
 					? 1
@@ -150,11 +153,12 @@ export function createSlidesRail(ctx: SlidesContext) {
 						? -1
 						: 0;
 			if (by && event.altKey) {
-				moveSlide(id, index() + by);
+				if (!item.draggable) return;
+				moveSlide(id, at + by);
 				thumbs.get(id)?.select.focus();
-			} else if (by) selectSlide(index() + by, true);
-			else if (event.key === "Home") selectSlide(0, true);
-			else if (event.key === "End") selectSlide(last, true);
+			} else if (by) selectSlide(visible[visible.indexOf(at) + by] ?? at, true);
+			else if (event.key === "Home") selectSlide(visible[0] ?? at, true);
+			else if (event.key === "End") selectSlide(visible.at(-1) ?? at, true);
 			else if (
 				(event.metaKey || event.ctrlKey) &&
 				event.key.toLowerCase() === "d"
@@ -173,6 +177,10 @@ export function createSlidesRail(ctx: SlidesContext) {
 			event.stopPropagation();
 		};
 		item.ondragstart = (event) => {
+			if (!item.draggable) {
+				event.preventDefault();
+				return;
+			}
 			event.dataTransfer?.setData("application/x-tedix-slide", id);
 			if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 		};
@@ -181,13 +189,20 @@ export function createSlidesRail(ctx: SlidesContext) {
 			return event.clientY > box.top + box.height / 2;
 		};
 		item.ondragover = (event) => {
-			if (!event.dataTransfer?.types.includes("application/x-tedix-slide"))
+			if (
+				!item.draggable ||
+				!event.dataTransfer?.types.includes("application/x-tedix-slide")
+			)
 				return;
 			event.preventDefault();
 			item.dataset.drop = after(event) ? "after" : "before";
 		};
-		item.ondragleave = () => {
-			delete item.dataset.drop;
+		item.ondragleave = (event) => {
+			if (
+				!(event.relatedTarget instanceof Node) ||
+				!item.contains(event.relatedTarget)
+			)
+				delete item.dataset.drop;
 		};
 		item.ondragend = () => {
 			for (const row of nav.querySelectorAll<HTMLElement>("[data-drop]"))
@@ -196,10 +211,11 @@ export function createSlidesRail(ctx: SlidesContext) {
 		item.ondrop = (event) => {
 			delete item.dataset.drop;
 			const moved = event.dataTransfer?.getData("application/x-tedix-slide");
-			if (!moved) return;
+			if (!moved || !item.draggable) return;
 			event.preventDefault();
 			const from =
 				state.deck?.slides.findIndex((slide) => slide.id === moved) ?? -1;
+			if (from < 0) return;
 			let to = index() + (after(event) ? 1 : 0);
 			if (from < to) to--;
 			moveSlide(moved, to);

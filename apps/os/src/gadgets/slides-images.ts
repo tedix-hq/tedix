@@ -1,11 +1,12 @@
 import { isLargeEmbeddedImage } from "@tedix/api-contract/utils/os-output-assets";
+import { OS_SLIDE_MAX_ELEMENTS } from "@tedix/api-contract/utils/os-output-limits";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	fileToSlideImageSource,
 	slideImageFile,
 } from "../lib/slide-image-upload";
 import type { SlidesContext } from "./slides-context";
-import { newSlideElement } from "./slides-engine";
+import { newSlideElement, updateElementGeometry } from "./slides-engine";
 import { DECK_LOGO } from "./slides-inspector-deck";
 
 /**
@@ -33,21 +34,48 @@ export function createSlidesImages(ctx: SlidesContext) {
 			ctx.message(errorMessage(error), true, 6000),
 		);
 	};
-	async function insertImage(
-		file: File,
-		source: "file" | "clipboard" = "file",
-	) {
-		if (!ctx.canWrite() || !ctx.active()) return;
+	async function insertImage(file: File, at?: { x: number; y: number }) {
+		const target = ctx.active()?.id;
+		if (!ctx.canWrite() || !target) return;
 		try {
 			const src = await storeImage(await fileToSlideImageSource(file));
 			const slide = ctx.active();
-			if (!slide || !ctx.canWrite()) return;
+			if (!ctx.canWrite() || state.destroyed) return;
+			if (slide?.id !== target) {
+				ctx.message(
+					"The image was not inserted because you switched slides.",
+					false,
+					4000,
+				);
+				return;
+			}
+			if (slide.elements.length >= OS_SLIDE_MAX_ELEMENTS) {
+				ctx.message("This slide has no room for another element.", true, 4000);
+				return;
+			}
 			const type = file.type === "image/svg+xml" ? "svg" : "image";
 			const element = newSlideElement(type, ctx.sameType(slide, type));
 			element.src = src;
 			element.text = file.name;
-			if (source === "clipboard") element.style.fit = "contain";
-			ctx.addElement(element);
+			element.style.fit = "contain";
+			const deck = state.deck!;
+			ctx.addElement(
+				at
+					? updateElementGeometry(element, {
+							x: Math.max(
+								0,
+								Math.min(deck.width - element.width, at.x - element.width / 2),
+							),
+							y: Math.max(
+								0,
+								Math.min(
+									deck.height - element.height,
+									at.y - element.height / 2,
+								),
+							),
+						})
+					: element,
+			);
 		} catch (error) {
 			ctx.message(errorMessage(error), true, 6000);
 		}
@@ -100,22 +128,33 @@ export function createSlidesImages(ctx: SlidesContext) {
 		imageInput.value = "";
 	};
 	stage.ondragover = (event) => {
-		event.preventDefault();
+		if (ctx.canWrite() && event.dataTransfer?.types.includes("Files"))
+			event.preventDefault();
 	};
 	stage.ondrop = (event) => {
 		const file = slideImageFile(event.dataTransfer);
-		if (file) {
+		if (file && ctx.canWrite()) {
 			event.preventDefault();
-			void insertImage(file);
+			const box = stage.getBoundingClientRect();
+			const deck = state.deck;
+			void insertImage(
+				file,
+				deck && box.width && box.height
+					? {
+							x: ((event.clientX - box.left) / box.width) * deck.width,
+							y: ((event.clientY - box.top) / box.height) * deck.height,
+						}
+					: undefined,
+			);
 		}
 	};
 	const onPaste = (event: ClipboardEvent) => {
 		const target = event.target as HTMLElement;
 		if (target.closest("input,textarea,[contenteditable=true]")) return;
 		const file = slideImageFile(event.clipboardData);
-		if (file) {
+		if (file && ctx.canWrite()) {
 			event.preventDefault();
-			void insertImage(file, "clipboard");
+			void insertImage(file);
 		}
 	};
 	root.addEventListener("paste", onPaste);

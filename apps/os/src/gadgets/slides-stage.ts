@@ -96,6 +96,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 			if (event.target !== node) return;
 			if (event.key === "F2") {
 				event.preventDefault();
+				event.stopPropagation();
 				if (node.querySelector("[data-table-cell]")) ctx.editTable(id);
 				else ctx.beginText(id);
 			} else if (

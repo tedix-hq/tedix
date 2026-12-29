@@ -65,6 +65,9 @@ export function pptxSlideParts(
 		const resolved: OsPresentationElement = {
 			...element,
 			style: {
+				...(element.type === "shape"
+					? { textAlign: "center", verticalAlign: "middle" }
+					: {}),
 				...element.style,
 				fontFamily: slideThemeFontFamily(element, theme),
 				background:

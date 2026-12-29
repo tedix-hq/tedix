@@ -1,4 +1,7 @@
-import { slideElementShortcut } from "../lib/slide-element-actions";
+import {
+	hasSlideElementClipboard,
+	slideElementShortcut,
+} from "../lib/slide-element-actions";
 import type { SlidesContext } from "./slides-context";
 import { updateElementGeometry } from "./slides-engine";
 import { groupShift } from "./slides-pointer";
@@ -23,6 +26,7 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 			return;
 		}
 		const target = event.target as HTMLElement;
+		if (event.isComposing || event.getModifierState("AltGraph")) return;
 		if (
 			target.closest(
 				"input,textarea,select,summary,dialog,[contenteditable=true],[role=menu]",
@@ -57,6 +61,21 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 			event.preventDefault();
 			button("redo").click();
 			return;
+		}
+		if (command && !event.altKey && !event.shiftKey && ctx.canWrite()) {
+			const key = event.key.toLowerCase();
+			if (key === "m") {
+				event.preventDefault();
+				ctx.addSlide();
+				ctx.stage.focus({ preventScroll: true });
+				return;
+			}
+			if (key === "a" && ctx.stage.contains(target)) {
+				event.preventDefault();
+				state.selection = new Set(ctx.active()?.elements.map(({ id }) => id));
+				ctx.render();
+				return;
+			}
 		}
 		if (
 			command &&
@@ -117,6 +136,9 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 		}
 		const action = slideElementShortcut(event);
 		if (action) {
+			// Leave native paste available for pictures and spreadsheet cells.
+			if (!ctx.canWrite() || action === "paste") return;
+			if (!state.selection.size) return;
 			event.preventDefault();
 			ctx.elementAction(action);
 			return;
@@ -129,6 +151,17 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 			return;
 		}
 		const chosen = ctx.selectedElements();
+		if (
+			event.key === "F2" &&
+			chosen.length === 1 &&
+			ctx.stage.contains(target)
+		) {
+			event.preventDefault();
+			const [element] = chosen;
+			if (element!.type === "table") ctx.editTable(element!.id);
+			else ctx.beginText(element!.id);
+			return;
+		}
 		if (!chosen.length) {
 			// The slide list handles its own arrow keys.
 			if (target.closest(".slides-rail") || command || event.altKey) return;
@@ -180,10 +213,25 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 		);
 	};
 	root.addEventListener("keydown", onKeyDown);
+	const onPaste = (event: ClipboardEvent) => {
+		if (
+			event.defaultPrevented ||
+			!ctx.canWrite() ||
+			!hasSlideElementClipboard() ||
+			(event.target as HTMLElement).closest(
+				"input,textarea,[contenteditable=true]",
+			)
+		)
+			return;
+		event.preventDefault();
+		ctx.elementAction("paste");
+	};
+	root.addEventListener("paste", onPaste);
 
 	return {
 		dispose() {
 			root.removeEventListener("keydown", onKeyDown);
+			root.removeEventListener("paste", onPaste);
 		},
 	};
 }

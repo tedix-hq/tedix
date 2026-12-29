@@ -53,12 +53,12 @@ export function createSlidesTables(ctx: SlidesContext) {
 		return false;
 	}
 
-	ctx.button("insert-table").onclick = () => {
+	function insertTable(value = "") {
 		const slide = ctx.active();
 		if (!ctx.canWrite() || !slide || dialog.open) return;
 		sourceLabel.hidden = false;
 		grid.hidden = true;
-		source.value = "";
+		source.value = value;
 		open("Insert table", source, () => {
 			const current = ctx.active();
 			if (!ctx.canWrite() || current?.id !== slide.id)
@@ -127,7 +127,26 @@ export function createSlidesTables(ctx: SlidesContext) {
 			ctx.addElement(element);
 			return true;
 		});
+		if (value) dialog.querySelector("form")!.requestSubmit();
+	}
+	ctx.button("insert-table").onclick = () => insertTable();
+
+	const onPaste = (event: ClipboardEvent) => {
+		if (
+			!ctx.canWrite() ||
+			!ctx.stage.contains(event.target as Node) ||
+			(event.target as HTMLElement).closest(
+				"input,textarea,[contenteditable=true]",
+			) ||
+			event.clipboardData?.files.length
+		)
+			return;
+		const value = event.clipboardData?.getData("text/plain");
+		if (!value?.includes("\t")) return;
+		event.preventDefault();
+		insertTable(value);
 	};
+	ctx.root.addEventListener("paste", onPaste);
 
 	function editTable(id: string, focusCell = "0,0") {
 		const slide = ctx.active();
@@ -195,5 +214,8 @@ export function createSlidesTables(ctx: SlidesContext) {
 		});
 	}
 
-	return { editTable };
+	return {
+		editTable,
+		dispose: () => ctx.root.removeEventListener("paste", onPaste),
+	};
 }

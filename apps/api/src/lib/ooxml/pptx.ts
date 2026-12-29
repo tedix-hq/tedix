@@ -26,6 +26,7 @@ import {
 import {
 	parseSlideText,
 	slideArrowEndpoints,
+	slideBulletLine,
 	slideDeckLogo,
 	SLIDE_TABLE_STYLE,
 	slideTone,
@@ -157,12 +158,14 @@ function paragraphs(
 		: "<a:buNone/>";
 	const lines = (element.text ?? "")
 		.split("\n")
-		.map((line) => (isBullet ? line.trim() : line));
+		.map((line) =>
+			isBullet ? slideBulletLine(line) : { level: 0, text: line },
+		);
 	const size =
 		style.fontSize ?? (isBullet ? (element.props?.compact ? 17 : 19) : 24);
 	return lines
-		.filter((line) => !isBullet || line.trim())
-		.map((line) => {
+		.filter(({ text }) => !isBullet || text)
+		.map(({ level, text: line }) => {
 			const runs = parseSlideText(line, element.props?.highlight)
 				.map(
 					(part) =>
@@ -170,7 +173,7 @@ function paragraphs(
 				)
 				.join("");
 			const indent = isBullet
-				? ` marL="${18 * EMU_PER_PX}" indent="${-18 * EMU_PER_PX}"`
+				? ` marL="${(18 + level * 24) * EMU_PER_PX}" indent="${-18 * EMU_PER_PX}"${level ? ` lvl="${level}"` : ""}`
 				: "";
 			const lineHeight =
 				style.lineHeight ??

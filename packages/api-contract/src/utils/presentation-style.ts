@@ -109,6 +109,8 @@ export function slideElementStyle(
 ) {
 	const { style } = element;
 	const box = slideElementBox(element);
+	const shape = element.type === "shape";
+	const verticalAlign = style.verticalAlign ?? (shape ? "middle" : undefined);
 	const container = element.type === "card" || element.type === "box";
 	const pill =
 		element.type === "tonePill" ||
@@ -155,14 +157,14 @@ export function slideElementStyle(
 					: "normal"
 				: length(style.letterSpacing),
 		textTransform: section ? ("uppercase" as const) : undefined,
-		display: style.verticalAlign ? "flex" : undefined,
-		flexDirection: style.verticalAlign ? ("column" as const) : undefined,
+		display: verticalAlign ? "flex" : undefined,
+		flexDirection: verticalAlign ? ("column" as const) : undefined,
 		justifyContent:
-			style.verticalAlign === "middle"
+			verticalAlign === "middle"
 				? "center"
-				: style.verticalAlign === "bottom"
+				: verticalAlign === "bottom"
 					? "flex-end"
-					: style.verticalAlign
+					: verticalAlign
 						? "flex-start"
 						: undefined,
 		color:
@@ -192,7 +194,7 @@ export function slideElementStyle(
 							style.borderRadius ??
 							(pill ? 600 : container ? 2 : 0),
 					),
-		textAlign: style.textAlign,
+		textAlign: style.textAlign ?? (shape ? "center" : undefined),
 		opacity: style.opacity,
 		boxShadow:
 			element.type === "card" && element.props?.topStripe
@@ -323,6 +325,14 @@ export function slideTextMarkup(
 		.join("");
 }
 
+/** Leading tabs are list levels; spaces and empty lines keep their old meaning. */
+export function slideBulletLine(line: string) {
+	return {
+		level: Math.min(8, line.match(/^\t*/)?.[0].length ?? 0),
+		text: line.trim(),
+	};
+}
+
 /** Escaped content markup is shared verbatim by OS and PDF/PNG exports. */
 export function slideElementMarkup(
 	element: OsPresentationElement,
@@ -357,7 +367,11 @@ export function slideElementMarkup(
 		const source = slideImageSource(element.src);
 		return source ? image(source, element.text ?? "Slide visual") : "";
 	}
-	if (element.type === "shape" || element.type === "divider") return "";
+	if (element.type === "divider") return "";
+	if (element.type === "shape")
+		return element.text
+			? `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${text(element.text)}</div>`
+			: "";
 	if (element.type === "arrow") {
 		const box = slideElementBox(element);
 		const color =
@@ -387,11 +401,11 @@ export function slideElementMarkup(
 			element.text ?? ""
 		)
 			.split("\n")
-			.map((item) => item.trim())
-			.filter(Boolean)
+			.map(slideBulletLine)
+			.filter((item) => item.text)
 			.map(
-				(item) =>
-					`<div role="listitem" style="display:flex;align-items:flex-start;gap:${length(12)}"><span aria-hidden="true" style="${slideCss({ width: length(6), height: length(6), flex: `0 0 ${length(6)}`, marginTop: length((element.style.fontSize ?? (compact ? 17 : 19)) * 0.4), borderRadius: "50%", background: color })}"></span><div style="${slideCss({ flex: "1", minWidth: "0", fontSize: length(element.style.fontSize ?? (compact ? 17 : 19)), lineHeight: element.style.lineHeight ?? (compact ? 1.45 : 1.5) })}">${text(item)}</div></div>`,
+				({ level, text: item }) =>
+					`<div role="listitem" style="display:flex;align-items:flex-start;gap:${length(12)};margin-left:${length(level * 24)}"><span aria-hidden="true" style="${slideCss({ width: length(6), height: length(6), flex: `0 0 ${length(6)}`, marginTop: length((element.style.fontSize ?? (compact ? 17 : 19)) * 0.4), borderRadius: "50%", background: color })}"></span><div style="${slideCss({ flex: "1", minWidth: "0", fontSize: length(element.style.fontSize ?? (compact ? 17 : 19)), lineHeight: element.style.lineHeight ?? (compact ? 1.45 : 1.5) })}">${text(item)}</div></div>`,
 			)
 			.join("")}</div>`;
 	}

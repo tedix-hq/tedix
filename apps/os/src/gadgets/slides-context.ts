@@ -50,7 +50,6 @@ type PointerGesture = {
 export const NO_TEXT: OsPresentationElementType[] = [
 	"image",
 	"svg",
-	"shape",
 	"divider",
 	"arrow",
 	"logo",

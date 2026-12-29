@@ -23,6 +23,7 @@ export type SlideElementAction =
 
 // In-memory and per tab: no cross-tab paste, nothing on the system clipboard.
 let clipboard: OsPresentationElement[] = [];
+export const hasSlideElementClipboard = () => clipboard.length > 0;
 
 function offsetCopy(element: OsPresentationElement): OsPresentationElement {
 	const copy = structuredClone(element);
