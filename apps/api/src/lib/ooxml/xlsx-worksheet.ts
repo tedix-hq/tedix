@@ -2,6 +2,7 @@ import type {
 	OsSheetCell,
 	OsWorkbookCell,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
 	columnName,
@@ -77,7 +78,9 @@ function cellXml(
 	return literalCellXml(
 		reference,
 		style,
-		cell.format?.numberFormat === "text" ? cell.input : cell.value,
+		cell.format?.numberFormat === "text"
+			? cell.input
+			: (workbookDateInputSerial(input, cell.format) ?? cell.value),
 	);
 }
 

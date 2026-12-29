@@ -412,6 +412,38 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("converts pasted ISO dates in the selected range when choosing Date", async () => {
+		const app = await editor({ blank: true });
+		select("A1");
+		clipboard(
+			"paste",
+			"2026-12-02\t2026-12-02\t2026-12-02\n2026-12-04\n2026-02-30",
+		);
+		edit("D1", "=A2-A1");
+		const format = q<HTMLSelectElement>("#number-format");
+		select("B1");
+		format.value = "text";
+		format.dispatchEvent(new Event("change", { bubbles: true }));
+		range("A1:A3");
+		format.value = "date";
+		format.dispatchEvent(new Event("change", { bubbles: true }));
+		await saved();
+
+		const rows = app.saved().workbook.sheets[0]!.rows;
+		expect(rows[0]?.map((cell) => cell?.value)).toEqual([
+			46358,
+			"2026-12-02",
+			"2026-12-02",
+			2,
+		]);
+		expect(rows[0]?.[0]).toMatchObject({
+			input: "2026-12-02",
+			format: { numberFormat: "date" },
+		});
+		expect(rows[1]?.[0]?.value).toBe(46360);
+		expect(rows[2]?.[0]?.value).toBe("2026-02-30");
+	});
+
 	it("saves and reloads a blank Sheet's cells without turning grid letters into export headers", async () => {
 		const app = await editor({ blank: true });
 		edit("A1", "Lanterns");

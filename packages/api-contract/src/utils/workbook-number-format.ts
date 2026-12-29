@@ -20,6 +20,23 @@ export function spreadsheetSerial(date: Date): number {
 	return days + (days >= 60 ? 1 : 0);
 }
 
+/** Date formatting opts an ISO date literal into the Excel 1900 date system. */
+export function workbookDateInputSerial(
+	input: string,
+	format?: OsWorkbookCellFormat,
+): number | undefined {
+	if (format?.numberFormat !== "date") return undefined;
+	const iso = input.trim();
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < "1900-01-01") return undefined;
+	const date = new Date(`${iso}T00:00:00Z`);
+	if (
+		!Number.isFinite(date.getTime()) ||
+		date.toISOString().slice(0, 10) !== iso
+	)
+		return undefined;
+	return spreadsheetSerial(date);
+}
+
 export function workbookCurrency(context: WorkbookNumberContext): string {
 	if (context.currency) return context.currency;
 	const locale = new Intl.Locale(

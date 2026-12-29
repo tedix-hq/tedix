@@ -8,7 +8,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
-import { spreadsheetSerial } from "./workbook-number-format";
+import {
+	spreadsheetSerial,
+	workbookDateInputSerial,
+} from "./workbook-number-format";
 import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
@@ -141,7 +144,8 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 			const value =
 				cell?.format?.numberFormat === "text"
 					? input
-					: formulaLiteralValue(input);
+					: (workbookDateInputSerial(input, cell?.format) ??
+						formulaLiteralValue(input));
 			memo.set(key, value);
 			evaluating.delete(key);
 			return value;
@@ -237,7 +241,8 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 							? evaluateCell(sheet, rowIndex, columnIndex_)
 							: current.format?.numberFormat === "text"
 								? current.input
-								: literalValue(current.input);
+								: (workbookDateInputSerial(current.input, current.format) ??
+									literalValue(current.input));
 					return {
 						...current,
 						value: scalarResult(value),
