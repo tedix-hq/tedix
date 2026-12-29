@@ -8,6 +8,7 @@ import * as organizations from "@tedix/db/queries/organizations/records";
 import * as refusedAccounts from "@tedix/db/queries/refused-accounts";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
+import * as visibility from "@tedix/db/queries/visible-connection-providers";
 import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
@@ -535,6 +536,10 @@ describe("connections authorization-plane composition", () => {
 				connectionProviders,
 				"listConnectionProviders",
 			).mockResolvedValue([]);
+			vi.spyOn(
+				visibility,
+				"readConnectionProviderVisibility",
+			).mockResolvedValue(() => true);
 			vi.spyOn(descopeManagement, "getDescopeManagement").mockReturnValue({
 				management: { outboundApplication: { loadAllApplications } },
 			} as never);

@@ -86,6 +86,7 @@
 		"./queries/control-plane/capability": "./src/queries/control-plane/capability.ts",
 		"./queries/site-routing": "./src/queries/site-routing.ts",
 		"./queries/organization-domains": "./src/queries/organization-domains.ts",
+		"./queries/visible-connection-providers": "./src/queries/visible-connection-providers.ts",
 		"./queries/web-push": "./src/queries/web-push.ts",
 		"./queries/workspace-unread": "./src/queries/workspace-unread.ts",
 		"./queries/workspace-chat-follow": "./src/queries/workspace-chat-follow.ts",

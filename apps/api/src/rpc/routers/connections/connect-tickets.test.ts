@@ -36,6 +36,9 @@ vi.mock("@tedix/db/queries/shared-connection-records", () => ({
 vi.mock("@tedix/db/queries/personal-connection-records", () => ({
 	updatePersonalConnections: mocks.updatePersonal,
 }));
+vi.mock("@tedix/db/queries/visible-connection-providers", () => ({
+	readConnectionProviderVisibility: async () => () => true,
+}));
 vi.mock("@tedix/auth/named-connection-tokens", async (load) => ({
 	...(await load<object>()),
 	fetchNamedTenantConnectionToken: mocks.tenant,

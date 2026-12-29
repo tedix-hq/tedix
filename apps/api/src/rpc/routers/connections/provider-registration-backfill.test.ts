@@ -3,6 +3,7 @@ import type { ConnectionProviderTemplate } from "@tedix/api-contract/schemas/con
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import * as audit from "@tedix/db/queries/audit/write";
 import * as providers from "@tedix/db/queries/connection-providers";
+import * as visibility from "@tedix/db/queries/visible-connection-providers";
 import {
 	afterEach,
 	beforeEach,
@@ -185,6 +186,9 @@ describe("provider registration and account mode", () => {
 			providers,
 			"listConnectionProviderOwnershipAppIds",
 		).mockResolvedValue([]);
+		vi.spyOn(visibility, "readConnectionProviderVisibility").mockResolvedValue(
+			(id) => id === staticApp.id,
+		);
 		const write = vi
 			.spyOn(providers, "setConnectionProviderAccountMode")
 			.mockResolvedValue();
@@ -198,6 +202,9 @@ describe("provider registration and account mode", () => {
 			{ context },
 		);
 
+		await expect(
+			client.set({ appId: cimdApp.id, accountMode: "multiple" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await client.set({ appId: staticApp.id, accountMode: "multiple" });
 		expect(audit.insertAuditEvent).not.toHaveBeenCalled();
 

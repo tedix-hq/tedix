@@ -5,6 +5,7 @@ import {
 	listConnectionProviderOwnershipAppIds,
 	listConnectionProviderSettings,
 } from "@tedix/db/queries/connection-providers";
+import { readConnectionProviderVisibility } from "@tedix/db/queries/visible-connection-providers";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
@@ -24,17 +25,20 @@ import {
 } from "./url-and-scopes";
 
 /**
- * List available connection providers for the organization.
+ * List the connection providers this organization can see: those of the app
+ * gallery, its own, and those it already uses.
  *
  * Calls the Descope Management SDK loadAllApplications() to list
  * outbound apps configured for the project. Providers are configured
  * in the Descope console. `forDisplay` may answer from a list saved within
- * the last minutes; leave it out before acting on a provider.
+ * the last minutes; leave it out before acting on a provider. `everyProvider`
+ * is for finding stored accounts: never return its list to a caller.
  */
 export async function readConnectionProviders(
 	context: BaseContext,
 	options?: {
 		forDisplay?: boolean;
+		everyProvider?: boolean;
 		references?: ReturnType<typeof collectReferencedProviders>;
 		templates?: ReturnType<typeof listConnectionProviders>;
 	},
@@ -50,16 +54,28 @@ export async function readConnectionProviders(
 	// and fetch every known provider template — both cheap to do in
 	// parallel with the Descope outbound apps fetch below.
 	try {
-		const [response, referencedProviders, providers, settings, ownedAppIds] =
-			await Promise.all([
-				options?.forDisplay
-					? loadShownProviderApps(context, ownedAppsRead)
-					: client.management.outboundApplication.loadAllApplications(),
-				options?.references ?? collectReferencedProviders(context.db, orgId),
-				options?.templates ?? listConnectionProviders(context.db),
-				listConnectionProviderSettings(context.db, orgId),
-				ownedAppsRead,
-			]);
+		const [
+			response,
+			referencedProviders,
+			providers,
+			settings,
+			ownedAppIds,
+			isVisible,
+		] = await Promise.all([
+			options?.forDisplay
+				? loadShownProviderApps(context, ownedAppsRead)
+				: client.management.outboundApplication.loadAllApplications(),
+			options?.references ?? collectReferencedProviders(context.db, orgId),
+			options?.templates ?? listConnectionProviders(context.db),
+			listConnectionProviderSettings(context.db, orgId),
+			ownedAppsRead,
+			options?.everyProvider
+				? () => true
+				: readConnectionProviderVisibility(context.db, {
+						organizationId: orgId,
+						userId: context.user?.sub,
+					}),
+		]);
 		const ownedApps = new Set(ownedAppIds);
 		const managesProviders =
 			context.authType === "user" &&
@@ -75,7 +91,16 @@ export async function readConnectionProviders(
 				"Connection providers could not be verified",
 			);
 		}
-		const apps = response.data;
+		// An unread reference would drop a provider that is in use.
+		if (!options?.everyProvider && !referencedProviders.complete)
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Connection providers could not be verified",
+			);
+		const apps = response.data.filter(
+			({ id }) =>
+				ownedApps.has(id) || referencedProviders.ids.has(id) || isVisible(id),
+		);
 		return {
 			data: apps.map((app) => {
 				// Don't trust Descope's `appType` field — every outbound app in the

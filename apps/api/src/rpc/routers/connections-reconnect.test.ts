@@ -5,6 +5,7 @@ import * as providers from "@tedix/db/queries/connection-providers";
 import * as personalConnections from "@tedix/db/queries/personal-connection-records";
 import * as organizations from "@tedix/db/queries/organizations/records";
 import * as toolQueries from "@tedix/db/queries/tools/discovery";
+import * as visibility from "@tedix/db/queries/visible-connection-providers";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { userContext } from "../test-context";
@@ -18,6 +19,9 @@ beforeEach(() => {
 		"listAppReferenceMetadataByOrganization",
 	).mockResolvedValue([]);
 	vi.spyOn(providers, "listConnectionProviderSettings").mockResolvedValue([]);
+	vi.spyOn(visibility, "readConnectionProviderVisibility").mockResolvedValue(
+		() => true,
+	);
 	vi.spyOn(
 		providers,
 		"listConnectionProviderOwnershipAppIds",

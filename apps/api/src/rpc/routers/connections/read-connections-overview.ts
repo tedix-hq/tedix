@@ -56,6 +56,8 @@ export async function readConnectionsOverview(
 	const referencesRead = collectReferencedProviders(context.db, organizationId);
 	const templatesRead = listConnectionProviders(context.db);
 	const { appId } = input;
+	const everyProvider =
+		!input.providerId && !input.providerTemplateId && !providerIds && !appId;
 	const [
 		app,
 		catalog,
@@ -74,6 +76,8 @@ export async function readConnectionsOverview(
 			? readConnectionProviders(context, {
 					// One app's page only shows its accounts.
 					forDisplay: !check || Boolean(appId),
+					// Only providers with an account or a reference are listed below.
+					everyProvider,
 					references: referencesRead,
 					templates: templatesRead,
 				})
@@ -157,11 +161,7 @@ export async function readConnectionsOverview(
 					problems,
 					limited,
 					refused,
-					everyProvider:
-						!input.providerId &&
-						!input.providerTemplateId &&
-						!providerIds &&
-						!appId,
+					everyProvider,
 				});
 
 	const namedRows = await readNamedInventoryAccounts(context, {
