@@ -147,6 +147,7 @@ async function showHome(advanced = false) {
 		message: string,
 		open: boolean,
 		servers?: Parameters<typeof folderOptionsPage>[3],
+		selected?: string | null,
 	) =>
 		showPage(
 			folderOptionsPage(
@@ -154,7 +155,7 @@ async function showHome(advanced = false) {
 				message,
 				keychainAvailable,
 				servers,
-				settings().localModels?.modelKey,
+				selected ?? undefined,
 				open,
 				Boolean(demoInference()),
 			),
@@ -186,6 +187,8 @@ async function showHome(advanced = false) {
 				: `No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models. In Ollama, ${SUGGESTED_LOCAL_MODEL} is a good first model: it can chat and do tasks, and needs about 7 GB of memory.`),
 		open,
 		servers,
+		// The one chats use, also when nobody has chosen.
+		server && `${server.provider}:${server.port}:${server.ids[0]}`,
 	);
 }
 
