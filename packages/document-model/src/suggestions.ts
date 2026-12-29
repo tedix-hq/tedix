@@ -51,6 +51,8 @@ export interface Suggestion extends Suggester {
 	/** The words or line it formats, and how, such as "bold". */
 	formatted: string;
 	styles: string[];
+	/** Where the words it adds were before, when it only moves them. */
+	moved?: { from: number; to: number };
 }
 
 const LABELS: Record<string, string> = {
@@ -202,21 +204,45 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 		end = pos + 1 + node.content.size;
 		return false;
 	});
-	return list;
+	// The same words gone in one place and new in another, in one go.
+	return list.filter((gone) => {
+		const words = gone.removed.trim();
+		// Two pictures or tables may differ and still read alike here.
+		if (
+			words.length < 2 ||
+			/\uFFFC|\[\w+\]/.test(words) ||
+			gone.added ||
+			gone.formatted
+		)
+			return true;
+		const here = list.find(
+			(item) =>
+				item.by === gone.by &&
+				item.at === gone.at &&
+				item.added.trim() === words &&
+				!item.removed.trim() &&
+				!item.moved,
+		);
+		if (here) here.moved = { from: gone.from, to: gone.to };
+		return !here;
+	});
 }
 
-type Place = Pick<Suggestion, "by" | "from" | "to">;
-const chosen =
-	(accept: boolean, list?: readonly Place[]): Decide =>
-	(kind, who, from, to) =>
-		!list ||
-		list.some(
+type Place = Pick<Suggestion, "by" | "from" | "to" | "moved">;
+const chosen = (accept: boolean, list?: readonly Place[]): Decide => {
+	const places = list?.flatMap((item) =>
+		item.moved ? [item, { by: item.by, ...item.moved }] : [item],
+	);
+	return (kind, who, from, to) =>
+		!places ||
+		places.some(
 			(item) => item.by === who.by && item.from <= from && item.to >= to,
 		)
 			? (kind !== "delete") === accept
 				? "keep"
 				: "drop"
 			: "leave";
+};
 
 /** Accept or refuse these suggestions, or all of them. */
 export function decideSuggestions(

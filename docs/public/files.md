@@ -162,7 +162,8 @@ exports or print.
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,
 what you type is underlined and what you delete is crossed out, in your color
 and with your name. Words you format, such as in bold, get a dotted line, and a
-line you turn into a heading gets one beside it. The text itself stays as it was until someone accepts the
+line you turn into a heading gets one beside it. A paragraph you move is one
+suggestion. The text itself stays as it was until someone accepts the
 change. Choose **Suggesting** to edit directly again.
 
 Select a suggestion to see who made it, then choose **Accept** or **Refuse**.

@@ -211,7 +211,8 @@ export function describeSuggestion({
 	removed,
 	formatted,
 	styles,
-}: Pick<Suggestion, "added" | "removed" | "formatted" | "styles">): [
+	moved,
+}: Pick<Suggestion, "added" | "removed" | "formatted" | "styles" | "moved">): [
 	string,
 	string,
 ][] {
@@ -228,6 +229,7 @@ export function describeSuggestion({
 				[`as ${new Intl.ListFormat("en").format(styles)}`, ""],
 			]
 		: [];
+	if (moved) return [["Move", quote(added)], ["here", ""], ...format];
 	if (added && removed && quote(added) && quote(removed))
 		return [say("Replace", removed), ["with", quote(added)], ...format];
 	return [
@@ -466,6 +468,9 @@ export function mountDocSuggestions({
 		draw();
 		const item =
 			list.find(({ from, to }) => from <= at.pos && at.pos <= to) ??
+			list.find(
+				({ moved }) => moved && moved.from <= at.pos && at.pos <= moved.to,
+			) ??
 			(at.inside >= 0
 				? list.find(({ from, to }) => from <= at.inside && at.inside < to)
 				: undefined);

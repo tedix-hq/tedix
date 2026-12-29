@@ -201,4 +201,19 @@ describe("suggested changes", () => {
 			"\n",
 		]);
 	});
+
+	it("of a moved paragraph is one, also when it is accepted or refused", () => {
+		const start = make(p("One"), p("Two"), p("Three"));
+		const state = EditorState.create({ doc: start });
+		const line = start.child(0);
+		const moved = state.tr.delete(0, line.nodeSize);
+		moved.insert(moved.doc.content.size, line);
+		const { doc, tr } = state.apply(suggestEdit(state, moved, ANA)!);
+		const list = suggestionsIn(doc);
+		expect(list).toHaveLength(1);
+		expect(list[0]!.moved).toBeDefined();
+		expect(decideSuggestions(tr, true, list).doc.eq(moved.doc)).toBe(true);
+		const { tr: again } = EditorState.create({ doc });
+		expect(decideSuggestions(again, false, list).doc.eq(start)).toBe(true);
+	});
 });
