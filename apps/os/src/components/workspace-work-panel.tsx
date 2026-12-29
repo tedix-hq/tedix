@@ -1,7 +1,7 @@
-import { LinkSimple } from "@phosphor-icons/react";
+import { LinkSimple, Plus } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useQueries } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Empty } from "@/components/kumo/empty";
 import { Button } from "@/components/kumo/button";
@@ -11,6 +11,7 @@ import {
 	projectActiveAttemptsQueryOptions,
 	workCaseListQueryOptions,
 } from "@/lib/query-options/work";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useWorkspaceWorkItems } from "./use-workspace-work-items";
 import {
 	filterWorkspaceWork,
@@ -25,6 +26,12 @@ import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 import { WorkspaceWorkTimeline } from "./workspace-work-timeline-view";
 import { DAY, TIMELINE_HISTORY_DAYS, utcDay } from "./workspace-work-timeline";
 import { WorkspaceWorkToolbar, type WorkView } from "./workspace-work-toolbar";
+
+const NewTaskDialog = lazy(() =>
+	import("./new-task-dialog").then((module) => ({
+		default: module.NewTaskDialog,
+	})),
+);
 
 /**
  * Work for the projects linked to a Workspace. When the Workspace address
@@ -47,6 +54,9 @@ export function WorkspaceWorkPanel({
 }) {
 	const projects = useWorkspaceWorkProjects(workspaceId);
 	const { links, linked, projectName, setManage } = projects;
+	// Linking a project to a workspace takes the same permission.
+	const canLinkProjects = useCanManageTedis();
+	const [creatingTask, setCreatingTask] = useState(false);
 	const openProjectManager = () => setManage(true);
 	const [localProjectId, setLocalProjectId] = useState("all");
 	const [epicId, setEpicId] = useState("all");
@@ -203,13 +213,29 @@ export function WorkspaceWorkPanel({
 				) : !linked.length ? (
 					<Empty
 						appearance="quiet"
-						title="No linked projects"
-						description="Bring your project work into this workspace."
+						title="No tasks here yet"
+						description={
+							canLinkProjects
+								? "Add a task, or link a project to see its tasks here."
+								: "Tasks appear here once an owner or admin links a project to this workspace."
+						}
 					>
-						<Button size="sm" onClick={openProjectManager}>
-							<LinkSimple size={16} aria-hidden />
-							Link a project
-						</Button>
+						{canLinkProjects ? (
+							<div className="flex flex-wrap justify-center gap-2">
+								<Button size="sm" onClick={() => setCreatingTask(true)}>
+									<Plus size={16} aria-hidden />
+									New task
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={openProjectManager}
+								>
+									<LinkSimple size={16} aria-hidden />
+									Link a project
+								</Button>
+							</div>
+						) : null}
 					</Empty>
 				) : !work.length && (view !== "timeline" || !datedEpics.length) ? (
 					<WorkspaceWorkEmpty
@@ -267,6 +293,14 @@ export function WorkspaceWorkPanel({
 				projects={projects}
 				projectWorkTotal={reads.projectTotal}
 			/>
+			{creatingTask ? (
+				<Suspense fallback={null}>
+					<NewTaskDialog
+						workspaceId={workspaceId}
+						onClose={() => setCreatingTask(false)}
+					/>
+				</Suspense>
+			) : null}
 			{scheduledItem ? (
 				<ScheduleDialog
 					key={scheduledItem.id}

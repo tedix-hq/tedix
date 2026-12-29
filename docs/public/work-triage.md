@@ -36,6 +36,10 @@ and choose its project. If your organization has no project yet, name the first
 one there. The new task opens and is proposed like the others: an owner or
 admin accepts it on its page or in triage. You can also ask for a task in chat.
 
+In a workspace that has no tasks yet, its **Work** tab offers **New task** too.
+The project you choose or name there is linked to the workspace, so the task
+appears in the tab. Linking a project takes an owner or admin.
+
 ## Open the view
 
 1. In Tedix OS, open **Work** and then **Needs you**.

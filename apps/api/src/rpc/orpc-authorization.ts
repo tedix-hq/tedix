@@ -760,6 +760,11 @@ export function isProductSessionWithConnectionAccess(
 	);
 }
 
+/** What a person reads when their role is not enough. The slug is for whoever fixes it. */
+function roleRefusal(permission: string): string {
+	return `Your role in this organization does not allow this. Ask an owner or admin to do it, or to change your role. (Permission: ${permission})`;
+}
+
 function assertUserPermissions(
 	context: BaseContext,
 	permissions: readonly Permission[],
@@ -775,7 +780,7 @@ function assertUserPermissions(
 		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
 			"permission_missing",
-			`Insufficient permissions. Required: ${missing.join(", ")}`,
+			roleRefusal(missing.join(", ")),
 		);
 	}
 }
@@ -801,7 +806,7 @@ function assertUserAnyPermission(
 		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
 			"permission_missing",
-			`Insufficient permissions. Required one of: ${permissions.join(", ")}`,
+			roleRefusal(permissions.join(" or ")),
 		);
 	}
 }

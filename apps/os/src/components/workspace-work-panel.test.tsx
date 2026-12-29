@@ -47,6 +47,11 @@ vi.mock("@/lib/api", () => ({
 				listProjects: listLinks,
 			},
 		},
+		userSettings: {
+			getContext: async () => ({
+				authority: { permissions: ["tedis:update"] },
+			}),
+		},
 		projects: {
 			list: listProjects,
 			get: getProject,

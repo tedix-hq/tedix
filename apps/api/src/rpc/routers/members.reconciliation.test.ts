@@ -306,7 +306,7 @@ describe("membership reconciliation", () => {
 		).rejects.toThrow(/access denied/);
 		await expect(
 			client({ userRole: "member" }).getMembershipReconciliation(organization),
-		).rejects.toThrow(/Insufficient permissions|Only admins/);
+		).rejects.toThrow(/Your role in this organization|Only admins/);
 		await expect(
 			client({
 				authType: "apikey",

@@ -20,21 +20,27 @@ import { OperationPicker } from "@/components/work-operations-shared";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 /**
  * A person's own way to add a task. It is proposed like any other, and its
- * page opens next, where an owner or admin accepts it.
+ * page opens next, where an owner or admin accepts it. From a workspace, its
+ * project is linked there and the task appears in the Work tab instead.
  */
 export function NewTaskDialog({
 	projectId: initialProjectId,
+	workspaceId,
 	onClose,
 }: {
 	/** The project the Work page is filtered to. */
 	projectId?: string;
+	/** The workspace whose Work tab the task should appear in. */
+	workspaceId?: string;
 	onClose: () => void;
 }) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const canCreateProject = useCanManageTedis();
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
 	const [projectName, setProjectName] = useState("");
@@ -56,7 +62,8 @@ export function NewTaskDialog({
 	const first = projects.isSuccess && listed.length === 0;
 	const projectId = picked ?? listed[0]?.id;
 	const ready =
-		title.trim() !== "" && (first ? projectName.trim() !== "" : !!projectId);
+		title.trim() !== "" &&
+		(first ? canCreateProject && projectName.trim() !== "" : !!projectId);
 	const create = useMutation({
 		mutationFn: async () => {
 			let target = projectId;
@@ -70,6 +77,16 @@ export function NewTaskDialog({
 					queryKey: osQueryKeys.projects(),
 				});
 			}
+			// Linked first, so a refused link leaves no task behind.
+			if (workspaceId && target) {
+				await osApi.osWorkspaces.work.attachProject({
+					workspaceId,
+					projectId: target,
+				});
+				void queryClient.invalidateQueries({
+					queryKey: osQuery.osWorkspaces.work.key(),
+				});
+			}
 			return osApi.workItems.create({
 				title: title.trim(),
 				...(description.trim() ? { description: description.trim() } : {}),
@@ -79,6 +96,7 @@ export function NewTaskDialog({
 		onSuccess: (item) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 			onClose();
+			if (workspaceId) return;
 			void navigate({ href: `/work/items/${item.id}` });
 		},
 	});
@@ -131,6 +149,11 @@ export function NewTaskDialog({
 							retrying={projects.isFetching}
 							title="Projects could not be loaded"
 						/>
+					) : first && !canCreateProject ? (
+						<Text role="label" tone="secondary">
+							Your organization has no project yet, and a task needs one. Ask an
+							owner or admin to add the first.
+						</Text>
 					) : first ? (
 						<Input
 							description="A project keeps related tasks together. This is your first one."
