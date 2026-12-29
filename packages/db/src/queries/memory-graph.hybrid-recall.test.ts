@@ -328,7 +328,7 @@ describe("canonical hybrid recall queries", () => {
 		expect(today).toContain("idx_memory_facts_org_audience_until");
 		expect(today).not.toContain("idx_memory_facts_archived");
 	});
-	it("seeks incident edges and replacement facts for lexical eligibility", async () => {
+	it("seeks incident edges without scanning all contradictions in memory search", async () => {
 		const { db, add, engine, explain } = await fixture();
 		await add("usable", "cobalt");
 		await add("unrelated", "amber");
@@ -340,13 +340,25 @@ describe("canonical hybrid recall queries", () => {
 				SELECT 'edge-' || i, 'unrelated', 'absent-' || i,
 					CASE WHEN i % 2 = 0 THEN 'supersedes' ELSE 'contradicts' END
 				FROM generate_series(1, 3000) i;
+			ANALYZE memory_facts;
+			ANALYZE memory_edges;
 		`);
-		await lexicalRecall(db, liveScope, "cobalt");
+		expect(recallIds(await lexicalRecall(db, liveScope, "cobalt"))).toEqual([
+			"usable",
+		]);
 		const plan = await explain("lexical_score");
 		expect(plan).toMatch(/Index Cond:.*source_fact_id/);
 		expect(plan).toMatch(/Index Cond:.*target_fact_id/);
 		expect(plan).toMatch(/memory_facts_pkey/);
 		expect(plan).not.toMatch(/Seq Scan on (?:newer|memory_edges)\b/);
+		expect(plan).not.toContain("idx_memory_edges_type");
+
+		await hydrateRecall(db, scope, ["usable"]);
+		const hydration = await explain("replaces_fact_ids");
+		expect(hydration).toMatch(/Index Cond:.*source_fact_id.*memory_facts.id/);
+		expect(hydration).toMatch(/Index Cond:.*target_fact_id.*memory_facts.id/);
+		expect(hydration).not.toMatch(/Seq Scan on memory_edges\b/);
+		expect(hydration).not.toContain("idx_memory_edges_type");
 	});
 
 	it("uses the evidence lane's validator for lessons recalled through the shared fact path", async () => {

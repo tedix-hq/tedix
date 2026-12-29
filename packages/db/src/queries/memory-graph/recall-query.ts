@@ -151,6 +151,34 @@ export function inUseFact(db: DbQueryClient, scope: RecallScope): SQL {
 	)!;
 }
 
+/**
+ * Seek each endpoint before checking relation types. A single OR let Postgres
+ * read all contradictions through idx_memory_edges_type for every recalled fact.
+ * Supersedes points from newer to older; contradictions can point either way.
+ */
+export function recallReplacementEdges(direction: "older" | "newer"): SQL {
+	const factId = memoryFacts.id;
+	const outgoingTypes =
+		direction === "older"
+			? sql`('supersedes', 'contradicts')`
+			: sql`('contradicts')`;
+	const incomingTypes =
+		direction === "newer"
+			? sql`('supersedes', 'contradicts')`
+			: sql`('contradicts')`;
+	return sql`(
+		SELECT other_id, relation_type FROM (
+			SELECT target_fact_id AS other_id, relation_type
+			FROM memory_edges WHERE source_fact_id = ${factId} OFFSET 0
+		) AS outgoing WHERE relation_type IN ${outgoingTypes}
+		UNION ALL
+		SELECT other_id, relation_type FROM (
+			SELECT source_fact_id AS other_id, relation_type
+			FROM memory_edges WHERE target_fact_id = ${factId} OFFSET 0
+		) AS incoming WHERE relation_type IN ${incomingTypes}
+	) AS edge`;
+}
+
 function inUseLifecycle(db: DbQueryClient, scope: RecallScope): SQL {
 	const now = scope.now ?? new Date().toISOString();
 	const f = memoryFacts;
@@ -159,21 +187,20 @@ function inUseLifecycle(db: DbQueryClient, scope: RecallScope): SQL {
 		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
 		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
 		sql`(${f.metadata} #>> '{expiresAt}' IS NULL OR ${recallTime(db, sql`${f.metadata} #>> '{expiresAt}'`)} > ${recallInstant(db, now)})`,
-		// Edge direction is newer/source -> older/target for supersedes. For a
-		// contradiction either direction is allowed; actual validity time wins.
 		// A rule no one approved hides nothing.
 		sql`NOT EXISTS (
-			SELECT 1 FROM memory_edges e CROSS JOIN memory_facts newer
-			WHERE (e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})
-			AND e.relation_type IN ('supersedes', 'contradicts')
-			AND newer.organization_id = ${scope.organizationId}
-			AND newer.id = CASE WHEN e.target_fact_id = ${f.id} THEN e.source_fact_id ELSE e.target_fact_id END
-			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id} AND ${stillReplaces(sql`newer`)})
-			OR (e.relation_type = 'contradicts' AND ${notWaitingRule(sql`newer.review_status`, sql`newer.topic_key`)}
-			AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallInstant(db, now)})
-			AND NOT EXISTS (SELECT 1 FROM memory_edges replacement WHERE replacement.relation_type = 'supersedes' AND replacement.source_fact_id = ${f.id} AND replacement.target_fact_id = newer.id)
-			AND (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} > ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)}
-			OR (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} = ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)} AND newer.id > ${f.id}))))
+			SELECT 1 FROM ${recallReplacementEdges("newer")}
+			CROSS JOIN LATERAL (
+				SELECT 1 FROM memory_facts newer
+				WHERE newer.id = edge.other_id AND newer.organization_id = ${scope.organizationId}
+				AND ((edge.relation_type = 'supersedes' AND ${stillReplaces(sql`newer`)})
+				OR (edge.relation_type = 'contradicts' AND ${notWaitingRule(sql`newer.review_status`, sql`newer.topic_key`)}
+				AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallInstant(db, now)})
+				AND NOT EXISTS (SELECT 1 FROM memory_edges replacement WHERE replacement.relation_type = 'supersedes' AND replacement.source_fact_id = ${f.id} AND replacement.target_fact_id = newer.id)
+				AND (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)}, newer.id) >
+					(${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)}, ${f.id})))
+				OFFSET 0
+			) AS replacement_fact
 		)`,
 	)!;
 }

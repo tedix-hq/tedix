@@ -18,6 +18,7 @@ import {
 	POSTGRES_RECALL_POOL,
 	recallAudience,
 	recallInstant,
+	recallReplacementEdges,
 	recallTime,
 	withinBudget,
 } from "./recall-query";
@@ -297,13 +298,15 @@ export async function hydrateRecall(
 		.select({
 			...prefixedColumns(memoryFacts, "fact"),
 			replacesFactIds: sql<string>`(
-			SELECT coalesce(json_agg(older.id)::text, '[]') FROM memory_edges edge
-			JOIN memory_facts older ON older.organization_id = ${scope.organizationId}
-		AND older.id = CASE WHEN edge.source_fact_id = memory_facts.id THEN edge.target_fact_id ELSE edge.source_fact_id END
-			WHERE (older.visibility IN ('org','shared') OR (older.visibility = 'private' AND older.tedi_id = ${scope.tediId ?? ""}))
-			AND ((edge.relation_type = 'supersedes' AND edge.source_fact_id = memory_facts.id)
-			OR (edge.relation_type = 'contradicts' AND (edge.source_fact_id = memory_facts.id OR edge.target_fact_id = memory_facts.id)
-			AND (${recallTime(db, sql`coalesce(older.valid_from,older.created_at)`)}, older.id) < (${recallTime(db, sql`coalesce(memory_facts.valid_from,memory_facts.created_at)`)}, memory_facts.id)))
+			SELECT coalesce(json_agg(older.id)::text, '[]') FROM ${recallReplacementEdges("older")}
+			CROSS JOIN LATERAL (
+				SELECT id, valid_from, created_at FROM memory_facts
+				WHERE id = edge.other_id AND organization_id = ${scope.organizationId}
+				AND (visibility IN ('org','shared') OR (visibility = 'private' AND tedi_id = ${scope.tediId ?? ""}))
+				OFFSET 0
+			) AS older
+			WHERE (edge.relation_type = 'supersedes'
+			OR (${recallTime(db, sql`coalesce(older.valid_from,older.created_at)`)}, older.id) < (${recallTime(db, sql`coalesce(memory_facts.valid_from,memory_facts.created_at)`)}, memory_facts.id))
 		)`
 				.mapWith((value: string) => JSON.parse(value) as string[])
 				.as("replaces_fact_ids"),
