@@ -15,6 +15,8 @@ import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediPolicyHistory } from "@/components/tedi-policy-history";
 import { TediChangeTrail } from "@/components/tedi-change-trail";
 import { TediPinHistory } from "@/components/tedi-pin-history";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import { tediRuntimeToolsQueryOptions } from "@/lib/query-options/apps";
 import {
@@ -94,6 +96,7 @@ function TediRuntimeTools({ tediId }: { tediId: string }) {
  * are not reachable here.
  */
 export function TediAuthority({ tediId }: { tediId: string }) {
+	const organizationId = useOsOperationalContext().data?.organization.id;
 	const tedi = useQuery(tediDetailQueryOptions(tediId));
 	const profile = useQuery({
 		...earnedDelegationProfileQueryOptions(tediId),
@@ -106,6 +109,15 @@ export function TediAuthority({ tediId }: { tediId: string }) {
 
 	return (
 		<>
+			{organizationId && (
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: "tedix:app/team-rules",
+						capabilities: [],
+						config: { organizationId },
+					}}
+				/>
+			)}
 			<TediPermissionToggles
 				tediId={tediId}
 				tediName={tedi.data?.displayName ?? tedi.data?.name ?? "this tedi"}

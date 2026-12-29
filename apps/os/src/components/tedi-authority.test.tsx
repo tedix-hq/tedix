@@ -15,6 +15,7 @@ const delegationApi = vi.hoisted(() => ({
 }));
 const tedisApi = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn() }));
 const appGatingApi = vi.hoisted(() => ({ runtimeTools: vi.fn() }));
+const rulesApi = vi.hoisted(() => ({ list: vi.fn() }));
 const auditApi = vi.hoisted(() => ({ getByResource: vi.fn() }));
 const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/api", () => ({
 		earnedDelegation: delegationApi,
 		tedis: tedisApi,
 		appGating: appGatingApi,
+		rules: rulesApi,
 		controlPlane: controlPlaneApi,
 		audit: auditApi,
 	},
@@ -47,6 +49,7 @@ vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 }));
 
 import { PolicyPackRevisions } from "./admin-policy-pack-revisions";
+import { osQuery } from "@/lib/os-query-options";
 import { formatMinorUnits } from "./delegation-yield-panel";
 import { TediAuthority } from "./tedi-authority";
 
@@ -130,7 +133,7 @@ async function renderPanel(panel = () => <TediAuthority tediId={TEDI_ID} />) {
 	};
 	await render();
 	await flush();
-	return { container, render };
+	return { container, render, client };
 }
 
 async function flush() {
@@ -143,6 +146,7 @@ async function flush() {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	rulesApi.list.mockResolvedValue({ rules: [], nextOffset: null });
 	appGatingApi.runtimeTools.mockResolvedValue([]);
 	delegationApi.getProfile.mockResolvedValue(emptyProfile);
 	delegationApi.listPermissions.mockResolvedValue({
@@ -167,6 +171,35 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup?.();
 	cleanup = undefined;
+});
+
+it("shows current team wording and picks up a newly approved rule", async () => {
+	const current = {
+		id: "one",
+		text: "Keep receipts",
+		proposal: { text: "Proposed replacement" },
+	};
+	const held = { id: "two", text: "Held wording", held: true };
+	rulesApi.list.mockResolvedValue({ rules: [current, held], nextOffset: null });
+	const { container, client } = await renderPanel();
+	await vi.waitFor(() => expect(container.textContent).toContain(current.text));
+	expect(rulesApi.list.mock.calls[0]?.[0]).toMatchObject({
+		scope: "organization",
+		state: "active",
+	});
+	expect(container.textContent).not.toContain(held.text);
+	expect(container.textContent).not.toContain(current.proposal.text);
+	expect(container.querySelector('a[href="/brain?tab=rules"]')).not.toBeNull();
+	rulesApi.list.mockResolvedValue({
+		rules: [current, { id: "three", text: "Check the receipt date" }],
+		nextOffset: null,
+	});
+	await act(() =>
+		client.invalidateQueries({ queryKey: osQuery.rules.list.key() }),
+	);
+	await vi.waitFor(() =>
+		expect(container.textContent).toContain("Check the receipt date"),
+	);
 });
 
 const policyRevision = (version: number): PolicyPack => ({

@@ -172,8 +172,8 @@ export function TediPolicyHistory({
 	} else if (policyPackId === null) {
 		body = (
 			<PolicyHistoryEmpty
-				title="No rules chosen yet"
-				description="Nobody has chosen a set of rules for this tedi, so there is no history to show."
+				title="No permission policy chosen yet"
+				description="This tedi has no permission policy history."
 			/>
 		);
 	} else if (revisions.isError) {
@@ -324,10 +324,10 @@ export function TediPolicyHistory({
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Rules history</SectionTitle>
+					<SectionTitle>Permission policy history</SectionTitle>
 					<SectionDescription>
-						Every time the rules this tedi follows were saved. Compare two of
-						them, or restore earlier rules for this tedi.
+						Compare saved versions of this tedi’s permission policy or restore
+						an earlier version.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

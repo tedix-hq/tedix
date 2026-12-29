@@ -275,6 +275,7 @@ const CatalogSurfaceApp = lazy(() =>
 const AskMemoryApp = lazy(() =>
 	import("./ask-memory-app").then((m) => ({ default: m.AskMemoryApp })),
 );
+const TeamRulesApp = lazy(() => import("./team-rules-app"));
 const AgentBrowserChatApp = lazy(() =>
 	import("./agent-browser-chat-app").then((m) => ({
 		default: m.AgentBrowserChatApp,
@@ -465,6 +466,11 @@ function InstalledApp({
 		typeof manifest.config?.organizationId === "string"
 	)
 		return <AskMemoryApp key={manifest.config.organizationId} />;
+	if (
+		entry === "tedix:app/team-rules" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return <TeamRulesApp key={manifest.config.organizationId} />;
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (
 		entry === "tedix:app/work-gmail-draft" &&
