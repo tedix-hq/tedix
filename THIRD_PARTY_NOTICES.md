@@ -130,6 +130,12 @@ Includes modified debugging and test-audit agent skill instructions from OpenCla
 
 License: MIT (`LICENSES/third-party/openclaw-MIT.txt`)
 
+## opensky-voice-commands
+
+The Desktop app's short spoken commands, apps/desktop/src/mac-commands.ts, follow the command rules of OpenSky at revision 092e73f, Copyright (c) 2026 Saad Kamal and Opensky contributors, under the MIT License.
+
+License: MIT (`LICENSES/third-party/opensky-MIT.txt`)
+
 ## postgres-macos-programs
 
 The Tedix Mac app bundles EnterpriseDB's macOS build of PostgreSQL 17.12, packaged by zonkyio, with the OpenSSL, ICU, MIT Kerberos, libxml2, Zstandard, LZ4, zlib and GNU libiconv libraries it loads. This repository holds only the script that downloads them, apps/desktop/scripts/package-postgres.ts.
