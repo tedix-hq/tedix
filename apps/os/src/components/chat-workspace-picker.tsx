@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { ChatMoveDialog } from "./chat-move-dialog";
+import { useState, lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import {
@@ -16,6 +15,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { osQuery } from "@/lib/os-query-options";
+
+const ChatMoveDialog = lazy(async () => ({
+	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
+}));
 
 /**
  * Choose the destination for this draft, or move an existing conversation.
@@ -135,11 +138,13 @@ export function ChatWorkspacePicker({
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{moving && conversationId ? (
-				<ChatMoveDialog
-					workspaceId={workspaceId}
-					conversationId={conversationId}
-					onClose={() => setMoving(false)}
-				/>
+				<Suspense fallback={null}>
+					<ChatMoveDialog
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						onClose={() => setMoving(false)}
+					/>
+				</Suspense>
 			) : null}
 		</>
 	);

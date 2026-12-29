@@ -289,7 +289,9 @@ export function ComposerInput({
 		// The editor keeps its own caret in view.
 		if (!(field instanceof HTMLTextAreaElement)) return;
 		if (typeof ResizeObserver === "undefined") return;
-		let previous = field.clientHeight;
+		// The observer reports the first height itself; reading it here would
+		// make the browser lay out the whole page first.
+		let previous = 0;
 		const observer = new ResizeObserver(() => {
 			const height = field.clientHeight;
 			if (

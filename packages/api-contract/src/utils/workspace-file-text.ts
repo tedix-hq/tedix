@@ -9,7 +9,8 @@ import {
 	spreadsheetColumnLabel,
 	tableLine,
 } from "./office-file-blocks";
-import { officeFileFormat, type OfficeFileContent } from "./office-file-read";
+import { officeFileFormat } from "./office-file-format";
+import type { OfficeFileContent } from "./office-file-read";
 
 /**
  * The readable text of an uploaded file, or the reason it has none.

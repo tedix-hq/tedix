@@ -140,6 +140,16 @@ export function createNumberFormatters(locale: () => string) {
 		language = locale(),
 	): string => {
 		if (value == null || !Number.isFinite(value)) return "—";
+		// The first Intl formatter takes about 30 ms, and a page's first number
+		// is mostly a small count that reads the same in these languages.
+		if (
+			!options &&
+			Number.isInteger(value) &&
+			value >= 0 &&
+			value < 1000 &&
+			/^(?:de|en|es|fr)\b/.test(language)
+		)
+			return String(value);
 		const key = JSON.stringify([language, options]);
 		let formatter = cache.get(key);
 		if (!formatter) {

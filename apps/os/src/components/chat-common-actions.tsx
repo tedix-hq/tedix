@@ -5,14 +5,17 @@ import {
 	PushPin,
 	PushPinSlash,
 } from "@phosphor-icons/react";
-import { useState } from "react";
-import { ChatMoveDialog } from "@/components/chat-move-dialog";
+import { useState, lazy, Suspense } from "react";
 import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useSaveWorkspaceChat } from "@/components/use-save-workspace-chat";
 import { offerUndo } from "@/lib/undo-toast";
+
+const ChatMoveDialog = lazy(async () => ({
+	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
+}));
 
 /** Pin, Copy link, Download and Move to: the same in every chat list. */
 export function useCommonChatActions() {
@@ -78,10 +81,12 @@ export function useCommonChatActions() {
 			];
 		},
 		dialog: moveTarget ? (
-			<ChatMoveDialog
-				{...moveTarget}
-				onClose={() => setMoveTarget({ ...moveTarget, open: false })}
-			/>
+			<Suspense fallback={null}>
+				<ChatMoveDialog
+					{...moveTarget}
+					onClose={() => setMoveTarget({ ...moveTarget, open: false })}
+				/>
+			</Suspense>
 		) : null,
 	};
 }

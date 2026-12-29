@@ -5,7 +5,7 @@ import { Text } from "@/components/kumo/text";
 import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { refreshWorkspaceItems } from "@/lib/workspace-item-archive";
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 /** A file one approved change saved. Revision 1 means the change created it. */

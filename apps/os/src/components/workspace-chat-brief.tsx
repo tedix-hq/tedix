@@ -1,6 +1,6 @@
 import { KumoTabs } from "./kumo/tabs";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -16,18 +16,32 @@ import {
 } from "./kumo/dialog";
 import { Link } from "./kumo/link";
 import { Text } from "./kumo/text";
-import { WorkspaceChatBriefActivity } from "./workspace-chat-brief-activity";
-import {
-	TediKeepsNote,
-	WorkspaceChatBriefLearning,
-} from "./workspace-chat-brief-learning";
-import { WorkspaceChatBriefRevisions } from "./workspace-chat-brief-revisions";
+import { LoadingArea } from "./loading-area";
 import {
 	BriefChanges,
 	newMessagesLabel,
 	useWorkspaceChatReturn,
 } from "./workspace-chat-return";
-import { WorkspaceMemoryPolicy } from "./workspace-memory-policy";
+
+// The window opens on request; the button is in every chat.
+const WorkspaceChatBriefActivity = lazy(async () => ({
+	default: (await import("./workspace-chat-brief-activity"))
+		.WorkspaceChatBriefActivity,
+}));
+const TediKeepsNote = lazy(async () => ({
+	default: (await import("./workspace-chat-brief-learning")).TediKeepsNote,
+}));
+const WorkspaceChatBriefLearning = lazy(async () => ({
+	default: (await import("./workspace-chat-brief-learning"))
+		.WorkspaceChatBriefLearning,
+}));
+const WorkspaceChatBriefRevisions = lazy(async () => ({
+	default: (await import("./workspace-chat-brief-revisions"))
+		.WorkspaceChatBriefRevisions,
+}));
+const WorkspaceMemoryPolicy = lazy(async () => ({
+	default: (await import("./workspace-memory-policy")).WorkspaceMemoryPolicy,
+}));
 
 function proposeBrief(change: string) {
 	return `Read area.brief from workspace memory. If there is a pending revision, show it for review instead of replacing it. Otherwise merge ${change} with the approved brief. Keep the goal, constraints, decisions, source Work IDs and open questions under 1,800 characters. Omit personal details, speculation and execution logs. If anything changed, write a pending workspace memory revision at area.brief and show the differences. Do not approve it.`;
@@ -183,17 +197,19 @@ export function WorkspaceChatBrief({
 						<div className="grid max-h-[60vh] gap-5 overflow-y-auto type-tedix-body">
 							<BriefChanges changes={changes} select={navigate} />
 							{open && (
-								<WorkspaceChatBriefActivity
-									workspaceId={workspaceId}
-									conversations={state.conversations}
-									turns={state.turns}
-									conversationId={conversationId}
-									hasEarlier={state.hasEarlier}
-									catchingUp={catchingUp}
-									unread={unread}
-									loadEarlier={loadEarlier}
-									onSelect={navigate}
-								/>
+								<Suspense fallback={<LoadingArea className="h-24" />}>
+									<WorkspaceChatBriefActivity
+										workspaceId={workspaceId}
+										conversations={state.conversations}
+										turns={state.turns}
+										conversationId={conversationId}
+										hasEarlier={state.hasEarlier}
+										catchingUp={catchingUp}
+										unread={unread}
+										loadEarlier={loadEarlier}
+										onSelect={navigate}
+									/>
+								</Suspense>
 							)}
 							<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-kumo-line pt-4">
 								{conversationId && (
@@ -228,7 +244,7 @@ export function WorkspaceChatBrief({
 									</Button>
 								</div>
 							) : brief.data ? (
-								<>
+								<Suspense fallback={<LoadingArea className="h-60" />}>
 									<WorkspaceChatBriefRevisions
 										brief={brief.data}
 										onReview={canWrite ? review.mutate : undefined}
@@ -267,10 +283,12 @@ export function WorkspaceChatBrief({
 									>
 										<summary>Rules for what may be remembered</summary>
 										{policyOpen && (
-											<WorkspaceMemoryPolicy workspaceId={workspaceId} />
+											<Suspense fallback={<LoadingArea className="h-24" />}>
+												<WorkspaceMemoryPolicy workspaceId={workspaceId} />
+											</Suspense>
 										)}
 									</details>
-								</>
+								</Suspense>
 							) : (
 								<p role="status">Loading…</p>
 							)}

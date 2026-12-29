@@ -1,18 +1,22 @@
 import { GitDiff } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { AgentRunCardView } from "@/components/agent-run-card-view";
+import { lazy, type ReactNode, Suspense } from "react";
 import {
 	chatPanelTabHref,
 	openInPanel,
 	useChatPanel,
 } from "@/components/chat-panel-context";
+import { ChatCard } from "@/components/workspace-chat-card";
 import { buttonVariants } from "@/components/kumo/button";
 import { useWorkItemRun } from "@/components/work-item-run";
 import type { AgentRunRef } from "@/lib/agent-run-result";
 import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { pollingBackoff } from "@/lib/polling-backoff";
+
+const AgentRunCardView = lazy(async () => ({
+	default: (await import("@/components/agent-run-card-view")).AgentRunCardView,
+}));
 
 /** The run card with its own data: reads the run and keeps it current. */
 export function AgentRunCard({
@@ -65,41 +69,53 @@ export function AgentRunCard({
 		({ request }) => request.metadata?.source === "lane-dispatch-blocker",
 	);
 	return (
-		<AgentRunCardView
-			agentRun={agentRun}
-			children={children}
-			run={showRun ? run : undefined}
-			failed={failed || !showRun}
-			readDenied={denied}
-			stale={Boolean(runError) || targetChanged}
-			targetChanged={targetChanged}
-			attempt={showRun ? attempt : undefined}
-			permissionHold={requests.isError ? undefined : hold?.request.prompt}
-			viewerId={viewerId}
-			ownMessageIds={ownMessageIds}
-			answering={send.isPending}
-			onInterrupt={send.mutateAsync}
-			onStop={stop.mutateAsync}
-			stopping={stop.isPending}
-			stopError={stop.error}
-			onOpenTask={openInPanel(panel, {
-				kind: "run",
-				id: agentRun.workItemId,
-				title,
-				executor: agentRun.executor,
-			})}
-			actions={
-				panel && showRun && attempt?.metadata?.repository ? (
-					<a
-						href={chatPanelTabHref(changes)}
-						onClick={openInPanel(panel, changes)}
-						className={buttonVariants({ variant: "link", size: "sm" })}
-					>
-						<GitDiff size={11} aria-hidden />
-						Changes
-					</a>
-				) : null
+		<Suspense
+			fallback={
+				<li className="flex w-full min-w-0 justify-start">
+					<ChatCard
+						className="max-w-[860px] flex-1"
+						title={title}
+						meta="Loading the run…"
+					/>
+				</li>
 			}
-		/>
+		>
+			<AgentRunCardView
+				agentRun={agentRun}
+				children={children}
+				run={showRun ? run : undefined}
+				failed={failed || !showRun}
+				readDenied={denied}
+				stale={Boolean(runError) || targetChanged}
+				targetChanged={targetChanged}
+				attempt={showRun ? attempt : undefined}
+				permissionHold={requests.isError ? undefined : hold?.request.prompt}
+				viewerId={viewerId}
+				ownMessageIds={ownMessageIds}
+				answering={send.isPending}
+				onInterrupt={send.mutateAsync}
+				onStop={stop.mutateAsync}
+				stopping={stop.isPending}
+				stopError={stop.error}
+				onOpenTask={openInPanel(panel, {
+					kind: "run",
+					id: agentRun.workItemId,
+					title,
+					executor: agentRun.executor,
+				})}
+				actions={
+					panel && showRun && attempt?.metadata?.repository ? (
+						<a
+							href={chatPanelTabHref(changes)}
+							onClick={openInPanel(panel, changes)}
+							className={buttonVariants({ variant: "link", size: "sm" })}
+						>
+							<GitDiff size={11} aria-hidden />
+							Changes
+						</a>
+					) : null
+				}
+			/>
+		</Suspense>
 	);
 }

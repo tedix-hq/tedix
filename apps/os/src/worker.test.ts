@@ -940,6 +940,32 @@ describe("Tedix OS origin router", () => {
 		}
 	});
 
+	it("sends the build's compressed script only to a browser that reads it", async () => {
+		const env = {
+			ASSETS: {
+				fetch: async (request: Request) =>
+					new Response(request.url.endsWith(".br") ? "packed" : "plain", {
+						headers: { "Content-Type": "text/javascript" },
+					}),
+			},
+		};
+		const load = (accepts: string) =>
+			handleOsRequest(
+				new Request(`${TENANT_ORIGIN}/assets/os-AbCd1234.js`, {
+					headers: { "Accept-Encoding": accepts },
+				}),
+				env,
+			);
+		const packed = await load("gzip, br");
+		expect(await packed.text()).toBe("packed");
+		expect(packed.headers.get("Content-Encoding")).toBe("br");
+		expect(packed.headers.get("Content-Type")).toContain("text/javascript");
+		expect(packed.headers.get("Cache-Control")).toContain("immutable");
+		const plain = await load("gzip");
+		expect(await plain.text()).toBe("plain");
+		expect(plain.headers.has("Content-Encoding")).toBe(false);
+	});
+
 	it("serves another release's assets on a shell fallback without looking up data or unversioned paths", async () => {
 		const get = vi.fn(async (key: string) =>
 			key.startsWith("assets/route-12345678.")

@@ -30,7 +30,7 @@ import {
 	pendingApproval,
 	waitingForDecision,
 } from "@/lib/workspace-chat-selectors";
-import { chatIsMoving } from "./chat-move-dialog";
+import { chatIsMoving } from "@/lib/chat-move";
 
 export function useWorkspaceConversation({
 	workspaceId,

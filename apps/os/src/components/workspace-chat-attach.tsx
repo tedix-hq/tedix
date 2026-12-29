@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileText, Paperclip, X } from "@phosphor-icons/react";
-import { officeFileFormat } from "@tedix/api-contract/utils/office-file-read";
+import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	ChatImageOpen,

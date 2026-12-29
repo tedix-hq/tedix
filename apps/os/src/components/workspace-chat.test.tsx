@@ -949,6 +949,11 @@ describe("WorkspaceChat", () => {
 				.find((button) => button.textContent === "Catch up · 1")!
 				.click(),
 		);
+		// The window's parts load when it first opens.
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(document.querySelector('[aria-label="Summary"]')).not.toBeNull();
+		});
 		expect(
 			document.querySelector('[aria-label="Summary"]')?.textContent,
 		).toContain("Keep keyboard navigation.");

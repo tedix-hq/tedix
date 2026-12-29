@@ -22,6 +22,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import { showUnsavedWords } from "@/lib/unsaved-words-notice";
 
 export type WorkspaceArchiveTarget = { title: string } & (
@@ -30,14 +31,6 @@ export type WorkspaceArchiveTarget = { title: string } & (
 );
 
 export const WORKSPACE_ITEM_ARCHIVED = "tedix:workspace-item-archived";
-
-export function refreshWorkspaceItems(queryClient: QueryClient) {
-	return Promise.all([
-		queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-		queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
-		queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() }),
-	]);
-}
 
 async function reopenItem(
 	queryClient: QueryClient,

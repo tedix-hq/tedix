@@ -5,12 +5,12 @@ import {
 import { errorMessage } from "@/lib/orpc-error";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { ProposalDiff } from "@/components/canvas-proposal-diff";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { OpenCreatedApp } from "@/components/workspace-chat-step-detail";
@@ -18,6 +18,10 @@ import { osApi } from "@/lib/api";
 import { appDraftContent, appDraftFileChanges } from "@/lib/app-runtime-drafts";
 import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+
+const ProposalDiff = lazy(async () => ({
+	default: (await import("@/components/canvas-proposal-diff")).ProposalDiff,
+}));
 
 /** The transcript keeps the draft's identity; the proposal owns its live decision. */
 export function WorkspaceChatAppDraft({
@@ -202,11 +206,13 @@ export function WorkspaceChatAppDraft({
 						<Text as="p" role="label">
 							{change.path}
 						</Text>
-						<ProposalDiff
-							baseText={change.before}
-							previewTextValue={change.after}
-							baseMoved={false}
-						/>
+						<Suspense fallback={<LoadingArea label="Loading the changes" />}>
+							<ProposalDiff
+								baseText={change.before}
+								previewTextValue={change.after}
+								baseMoved={false}
+							/>
+						</Suspense>
 					</div>
 				))}
 			{review && base.isError && (

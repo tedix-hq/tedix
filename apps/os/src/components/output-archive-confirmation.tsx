@@ -1,5 +1,7 @@
 import {
 	createContext,
+	lazy,
+	Suspense,
 	useCallback,
 	useContext,
 	useEffect,
@@ -8,7 +10,10 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { rowInUseDependents, type RowInUseDependent } from "@/lib/orpc-error";
-import { OutputRemovalDialog } from "./output-dialogs";
+
+const OutputRemovalDialog = lazy(async () => ({
+	default: (await import("./output-dialogs")).OutputRemovalDialog,
+}));
 
 type ConfirmArchive = (
 	title: string,
@@ -65,14 +70,18 @@ export function OutputArchiveConfirmationProvider({
 	return (
 		<ArchiveConfirmationContext.Provider value={confirm}>
 			{children}
-			<OutputRemovalDialog
-				action="archive"
-				open={open}
-				title={current?.title ?? ""}
-				dependents={current?.uses ?? []}
-				onClose={() => respond(false)}
-				onConfirm={() => respond(true)}
-			/>
+			{current ? (
+				<Suspense fallback={null}>
+					<OutputRemovalDialog
+						action="archive"
+						open={open}
+						title={current.title}
+						dependents={current.uses}
+						onClose={() => respond(false)}
+						onConfirm={() => respond(true)}
+					/>
+				</Suspense>
+			) : null}
 		</ArchiveConfirmationContext.Provider>
 	);
 }

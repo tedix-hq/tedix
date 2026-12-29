@@ -22,11 +22,11 @@ import type {
 	OsSlideChart,
 } from "../schemas/os-output-presentation";
 import { readCsv } from "./office-csv";
+import type { OfficeFileFormat } from "./office-file-format";
 import { readDocx, readPptx } from "./office-docx-pptx";
 import { readXlsx } from "./office-xlsx";
 import { ZipReader } from "./office-zip";
 
-export type OfficeFileFormat = "csv" | "xlsx" | "docx" | "pptx";
 export type OfficeCell = string | number | boolean | null;
 export type OfficeChart = Omit<OsWorkbookChart, "id">;
 
@@ -218,38 +218,6 @@ export const OFFICE_READ_LIMITS = {
 	/** Total bytes inflated from one file, so a small zip cannot expand without bound. */
 	inflatedBytes: 64 * 1024 * 1024,
 };
-
-const EXTENSIONS: Record<string, OfficeFileFormat> = {
-	csv: "csv",
-	tsv: "csv",
-	xlsx: "xlsx",
-	xlsm: "xlsx",
-	docx: "docx",
-	pptx: "pptx",
-};
-const MIME_TYPES: Record<string, OfficeFileFormat> = {
-	"text/csv": "csv",
-	"text/tab-separated-values": "csv",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
-	"application/vnd.ms-excel.sheet.macroenabled.12": "xlsx",
-	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-		"docx",
-	"application/vnd.openxmlformats-officedocument.presentationml.presentation":
-		"pptx",
-};
-
-/** The readable format of a file by its name, then its declared type; null when unsupported. */
-export function officeFileFormat(
-	filename: string,
-	mimeType?: string,
-): OfficeFileFormat | null {
-	const extension = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase();
-	return (
-		(extension ? EXTENSIONS[extension] : undefined) ??
-		(mimeType ? MIME_TYPES[mimeType.toLowerCase()] : undefined) ??
-		null
-	);
-}
 
 export async function readOfficeFile(
 	bytes: Uint8Array,

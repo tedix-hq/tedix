@@ -9,7 +9,7 @@ import {
 	moveChat,
 	useAfterChatMove,
 	useRefreshMovedChat,
-} from "@/components/chat-move-dialog";
+} from "@/lib/chat-move";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { osApi } from "@/lib/api";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";

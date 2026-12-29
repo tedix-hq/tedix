@@ -30,9 +30,59 @@ const SHARE_SIGN_IN_PARAM = "sign-in";
 /** A gallery blueprint's shareable landing page and the one public read it makes. */
 const BLUEPRINT_DOCUMENT_PATH = /^\/blueprint\/[0-9a-f-]{36}$/i;
 
+const BUILD_ASSET_CACHE = "private, max-age=31536000, immutable";
+
 /** Only the flat, content-hashed client files published before activation. */
 const HASHED_BUILD_ASSET =
 	/^\/assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8,}\.(js|css|woff2)$/;
+
+/**
+ * The script or style as the build compressed it, for a browser that reads
+ * Brotli. Null when this version has no such file.
+ */
+async function compressedBuildAsset(
+	request: Request,
+	env: OsRouterEnv,
+	url: URL,
+): Promise<Response | null> {
+	const kind = /\.(js|css)$/.exec(url.pathname)?.[1];
+	// Cloudflare rewrites the header and keeps the browser's own value in `cf`.
+	const { cf } = request as Request & {
+		cf?: { clientAcceptEncoding?: unknown };
+	};
+	const accepts =
+		cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding");
+	if (
+		!kind ||
+		request.method !== "GET" ||
+		typeof accepts !== "string" ||
+		!/\bbr\b/.test(accepts)
+	)
+		return null;
+	const file = await env.ASSETS.fetch(
+		new Request(new URL(`${url.pathname}.br`, url.origin)),
+	).catch(() => null);
+	// An unknown path answers with the page.
+	if (
+		file?.status !== 200 ||
+		file.headers.get("Content-Type")?.includes("text/html")
+	) {
+		await file?.body?.cancel();
+		return null;
+	}
+	// Workers: the body is already compressed, send it as it is.
+	const init: ResponseInit & { encodeBody: "manual" } = {
+		encodeBody: "manual",
+		headers: {
+			"Content-Encoding": "br",
+			"Content-Type": `text/${kind === "css" ? "css" : "javascript"}; charset=utf-8`,
+			Vary: "Accept-Encoding",
+		},
+	};
+	const response = withSecurityHeaders(new Response(file.body, init));
+	if (!url.search) response.headers.set("Cache-Control", BUILD_ASSET_CACHE);
+	return response;
+}
 
 function missingBuildAsset(): Response {
 	return withSecurityHeaders(
@@ -152,6 +202,10 @@ export async function serveOsAsset({
 		assetRequest = new Request(request, { headers });
 	}
 	const isHashedBuildAsset = HASHED_BUILD_ASSET.test(url.pathname);
+	if (isHashedBuildAsset) {
+		const compressed = await compressedBuildAsset(request, env, url);
+		if (compressed) return compressed;
+	}
 	let asset: Response | undefined;
 	try {
 		asset = await env.ASSETS.fetch(assetRequest);
@@ -223,10 +277,7 @@ export async function serveOsAsset({
 			assetType === "text/css" ||
 			assetType === "font/woff2")
 	) {
-		stamped.headers.set(
-			"Cache-Control",
-			"private, max-age=31536000, immutable",
-		);
+		stamped.headers.set("Cache-Control", BUILD_ASSET_CACHE);
 	}
 	if (isSandboxProxy) return stamped;
 	// A share address carries its link preview in the document itself, so a

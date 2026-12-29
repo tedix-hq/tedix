@@ -1,11 +1,9 @@
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
-import {
-	refreshWorkspaceItems,
-	useArchiveWorkspaceItems,
-} from "@/lib/workspace-item-archive";
+import { useArchiveWorkspaceItems } from "@/lib/workspace-item-archive";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { useState } from "react";

@@ -1,11 +1,13 @@
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { lazy, Suspense, useContext } from "react";
 import { ChatConversations } from "@/components/chat-conversations-view";
-import { DesktopChat } from "@/components/chat-desktop-sessions";
 import { LoadingArea } from "@/components/loading-area";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { thisComputer } from "@/lib/this-computer";
 
+const DesktopChat = lazy(async () => ({
+	default: (await import("@/components/chat-desktop-sessions")).DesktopChat,
+}));
 const WorkspaceAppRenderer = lazy(() =>
 	import("@/components/workspace-app-renderer").then((module) => ({
 		default: module.WorkspaceAppRenderer,
@@ -37,7 +39,9 @@ export function ChatPage() {
 			</Suspense>
 		);
 	return thisComputer() === "desktop-app" ? (
-		<DesktopChat />
+		<Suspense fallback={<LoadingArea />}>
+			<DesktopChat />
+		</Suspense>
 	) : (
 		<ChatConversations />
 	);

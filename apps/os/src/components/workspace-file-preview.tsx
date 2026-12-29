@@ -22,7 +22,7 @@ import { buttonVariants } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
-import { officeFileFormat } from "@tedix/api-contract/utils/office-file-read";
+import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ZoomableImage } from "@/components/zoomable-image";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";

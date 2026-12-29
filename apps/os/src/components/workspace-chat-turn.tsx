@@ -5,7 +5,6 @@ import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card
 import { InvestigationBlockCard } from "@/components/workspace-chat-investigation-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { chatImportCaption } from "@tedix/api-contract/schemas/chat-import";
-import { RegisteredAppSchedule } from "./workspace-app-triggers";
 import {
 	lazy,
 	type ReactNode,
@@ -75,6 +74,10 @@ import {
 	TurnFooter,
 	TurnReplyTime,
 } from "./workspace-chat-turn-status";
+
+const RegisteredAppSchedule = lazy(async () => ({
+	default: (await import("./workspace-app-triggers")).RegisteredAppSchedule,
+}));
 
 const ChatCatalogApps = lazy(() => import("./chat-catalog-apps"));
 const WorkspaceChatAppDraft = lazy(async () => ({
@@ -646,11 +649,9 @@ export function TurnView({
 					<TediApprovalCard request={request} key={request.approvalId} />
 				))}
 				{turn.schedules?.map((run) => (
-					<RegisteredAppSchedule
-						key={`${run.gadgetId}:${run.triggerId}`}
-						workspaceId={workspaceId}
-						{...run}
-					/>
+					<Suspense fallback={null} key={`${run.gadgetId}:${run.triggerId}`}>
+						<RegisteredAppSchedule workspaceId={workspaceId} {...run} />
+					</Suspense>
 				))}
 				<TurnAttachments
 					views={turn.views}

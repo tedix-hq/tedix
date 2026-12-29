@@ -1,15 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { ChatActiveHeader } from "@/components/chat-active-header";
 import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { useChatPanelConnections } from "@/components/chat-panel-connections";
 import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
-import { ChatSideChat, SideChatBody } from "@/components/chat-side-chat";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
-import { ChatThread } from "@/components/chat-thread";
 import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { LoadingArea } from "@/components/loading-area";
@@ -38,6 +43,17 @@ import { osQuery } from "@/lib/os-query-options";
 import { ConversationsEmpty } from "@/components/conversations-empty";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OsIdentityContext } from "@/lib/os-identity-context";
+
+// A side chat and a chat from the older Home open less often than a chat.
+const ChatSideChat = lazy(async () => ({
+	default: (await import("@/components/chat-side-chat")).ChatSideChat,
+}));
+const SideChatBody = lazy(async () => ({
+	default: (await import("@/components/chat-side-chat")).SideChatBody,
+}));
+const ChatThread = lazy(async () => ({
+	default: (await import("@/components/chat-thread")).ChatThread,
+}));
 
 const ignoreConversations = () => {};
 
@@ -387,12 +403,14 @@ export function ChatConversations() {
 										close,
 										active: sideChat?.id,
 										body: sideChat ? (
-											<SideChatBody
-												key={sideChat.id}
-												session={sideChat}
-												onCreated={created}
-												onOpenChange={setSideOpen}
-											/>
+											<Suspense fallback={<LoadingArea className="flex-1" />}>
+												<SideChatBody
+													key={sideChat.id}
+													session={sideChat}
+													onCreated={created}
+													onOpenChange={setSideOpen}
+												/>
+											</Suspense>
 										) : null,
 										request,
 									}
@@ -507,33 +525,41 @@ export function ChatConversations() {
 								retrying={conversationLookup.isFetching}
 							/>
 						) : (
-							<ChatThread
-								key={newConversationKey}
-								detailsActions={
-									activeConversationId ? (
-										<SaveAsWorkspaceButton
-											conversationId={activeConversationId}
-										/>
-									) : null
+							<Suspense
+								fallback={
+									<LoadingArea className="flex-1" label="Loading chat" />
 								}
-								conversationId={activeConversationId}
-								searchMessageId={search.message}
-								onStartSideChat={startSideChat}
-								onCarryAnswer={carryAnswer}
-								workspaceId={activeConversation?.workspaceId ?? undefined}
-							/>
+							>
+								<ChatThread
+									key={newConversationKey}
+									detailsActions={
+										activeConversationId ? (
+											<SaveAsWorkspaceButton
+												conversationId={activeConversationId}
+											/>
+										) : null
+									}
+									conversationId={activeConversationId}
+									searchMessageId={search.message}
+									onStartSideChat={startSideChat}
+									onCarryAnswer={carryAnswer}
+									workspaceId={activeConversation?.workspaceId ?? undefined}
+								/>
+							</Suspense>
 						)}
 					</ChatReadingLayout>
 					{sideChat && !wideChat ? (
-						<ChatSideChat
-							key={sideChat.id}
-							session={sideChat}
-							sessions={sessions}
-							show={show}
-							onCreated={created}
-							open={sideOpen}
-							onOpenChange={setSideOpen}
-						/>
+						<Suspense fallback={null}>
+							<ChatSideChat
+								key={sideChat.id}
+								session={sideChat}
+								sessions={sessions}
+								show={show}
+								onCreated={created}
+								open={sideOpen}
+								onOpenChange={setSideOpen}
+							/>
+						</Suspense>
 					) : null}
 				</section>
 			</Page>

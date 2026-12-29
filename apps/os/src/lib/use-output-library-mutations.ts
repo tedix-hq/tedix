@@ -1,3 +1,4 @@
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import { toast } from "@/components/kumo/toast";
 import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
 import { osApi } from "@/lib/api";
@@ -8,10 +9,7 @@ import type {
 	activeOutputLibraryQueryOptions,
 	archivedOutputLibraryQueryOptions,
 } from "@/lib/query-options/workspaces";
-import {
-	refreshWorkspaceItems,
-	reportWorkspaceArchive,
-} from "@/lib/workspace-item-archive";
+import { reportWorkspaceArchive } from "@/lib/workspace-item-archive";
 import {
 	useIsMutating,
 	useMutation,

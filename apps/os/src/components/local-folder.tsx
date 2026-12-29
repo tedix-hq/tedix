@@ -3,9 +3,9 @@ import type {
 	FolderChange,
 	FolderChangePreview,
 } from "@tedix/api-contract/schemas/local-folder";
-import { useState } from "react";
-import { ChangedLines } from "@/components/canvas-proposal-diff";
+import { useState, lazy, Suspense } from "react";
 import { Button } from "@/components/kumo/button";
+import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -13,6 +13,10 @@ import { formatCount } from "@/lib/format";
 import { isLocalWorkersAi } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { computer } from "@/lib/this-computer";
+
+const ChangedLines = lazy(async () => ({
+	default: (await import("@/components/canvas-proposal-diff")).ChangedLines,
+}));
 
 /** One line under the message box of "Tedix on this Mac": what a chat can reach. */
 export function LocalFolderNote({
@@ -51,11 +55,13 @@ export function LocalFolderNote({
 export function FolderChangeLines({ change }: { change: FolderChangePreview }) {
 	return (
 		<div className="grid min-w-0 gap-1">
-			<ChangedLines
-				before={change.created ? null : change.before}
-				after={change.after}
-				firstLine={change.line}
-			/>
+			<Suspense fallback={<LoadingArea label="Loading the changes" />}>
+				<ChangedLines
+					before={change.created ? null : change.before}
+					after={change.after}
+					firstLine={change.line}
+				/>
+			</Suspense>
 			{change.left > 0 ? (
 				<Text role="caption" tone="warning">
 					This change is long: {formatCount(change.left)} more characters are

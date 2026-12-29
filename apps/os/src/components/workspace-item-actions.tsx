@@ -1,3 +1,4 @@
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Input } from "@/components/kumo/input";
@@ -8,10 +9,7 @@ import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 } from "@/lib/query-options/workspaces";
-import {
-	refreshWorkspaceItems,
-	useArchiveWorkspaceItem,
-} from "@/lib/workspace-item-archive";
+import { useArchiveWorkspaceItem } from "@/lib/workspace-item-archive";
 
 export const MAX_WORKSPACE_ITEM_NAME = 120;
 

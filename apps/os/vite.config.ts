@@ -20,6 +20,7 @@ import { fixturePackEnabled, localApiPlugin } from "./dev/local-api-plugin";
 import { localApiProxyOptions } from "./dev/local-api-proxy";
 import { phosphorImports } from "./dev/phosphor-imports";
 import { phosphorWeights } from "./dev/phosphor-weights";
+import { compressedAssetsPlugin } from "./dev/compressed-assets-plugin";
 import { routePreloadPlugin } from "./dev/route-preload-plugin";
 import { shellChunkName } from "./dev/shell-modules";
 import { officeEditorBuildPlugin } from "./dev/office-editor-build";
@@ -95,6 +96,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			officeEditorBuildPlugin(),
 			osVersionPlugin(buildSha),
 			routePreloadPlugin(),
+			compressedAssetsPlugin(),
 			...(command === "build" ? [phosphorWeights()] : []),
 			...(iconImports ? [{ ...iconImports, enforce: "pre" as const }] : []),
 			...(withWorker ? [workerPlugin()] : []),
@@ -227,7 +229,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 									},
 									{
 										name: "shared-ui",
-										test: /@cloudflare[\\/]kumo[\\/]/,
+										// The date picker and the search list are large, and most
+										// pages show neither.
+										test: /@cloudflare[\\/]kumo[\\/](?!.*(?:date-picker|combobox|createItems))/i,
 										minShareCount: 10,
 										includeDependenciesRecursively: false,
 									},
@@ -236,7 +240,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 									// signed-in page requests.
 									{
 										name: "shared-app",
-										test: /packages[\\/]api-contract[\\/]|apps[\\/]os[\\/]src[\\/](?:lib|shared|hooks|components[\\/]kumo)[\\/]/,
+										test: /packages[\\/]api-contract[\\/]|apps[\\/]os[\\/]src[\\/](?:lib|shared|hooks|components[\\/]kumo)[\\/](?!date-picker|combobox|forms)/,
 										minShareCount: 25,
 										includeDependenciesRecursively: false,
 									},

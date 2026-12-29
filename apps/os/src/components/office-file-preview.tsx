@@ -6,8 +6,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	readOfficeFile,
 	type OfficeFileContent,
-	type OfficeFileFormat,
 } from "@tedix/api-contract/utils/office-file-read";
+import type { OfficeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";

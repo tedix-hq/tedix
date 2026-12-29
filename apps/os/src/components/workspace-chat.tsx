@@ -3,11 +3,9 @@ import { useRefreshChatApprovals } from "@/lib/workspace-unread";
 import { ChatSetting } from "./chat-message-box";
 import { LocalFolderNote } from "@/components/local-folder";
 import { ChatTopbar } from "./chat-topbar";
-import { ChatMoveDialog } from "./chat-move-dialog";
 import { ChatDetails } from "./chat-details";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
-import { WorkspaceChatDetails } from "./workspace-chat-details";
 import {
 	isLocalChatModelId,
 	isOwnComputerModelId,
@@ -35,7 +33,14 @@ import { isLocalSession } from "@/lib/local-inference";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+	lazy,
+	Suspense,
+} from "react";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -81,6 +86,14 @@ import { useWorkspaceConversationModel } from "./use-workspace-conversation-mode
 import { useWorkspaceChatSend } from "./use-workspace-chat-send";
 import { useWorkspaceChatPreview } from "./use-workspace-chat-preview";
 import { useChatPanelItems } from "./use-chat-panel-items";
+
+const WorkspaceChatDetails = lazy(async () => ({
+	default: (await import("./workspace-chat-details")).WorkspaceChatDetails,
+}));
+
+const ChatMoveDialog = lazy(async () => ({
+	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
+}));
 
 export type WorkspaceChatProps = {
 	workspaceId: string;
@@ -611,12 +624,14 @@ export function WorkspaceChat({
 			)}
 			{embedded && conversationId ? (
 				<ChatDetails>
-					<WorkspaceChatDetails
-						workspaceId={workspaceId}
-						conversationId={conversationId}
-						viewOnly={viewOnly}
-						turns={catchingUp ? [] : state.turns}
-					/>
+					<Suspense fallback={null}>
+						<WorkspaceChatDetails
+							workspaceId={workspaceId}
+							conversationId={conversationId}
+							viewOnly={viewOnly}
+							turns={catchingUp ? [] : state.turns}
+						/>
+					</Suspense>
 				</ChatDetails>
 			) : null}
 			{currentConversation?.withoutMemory ? (
@@ -633,12 +648,14 @@ export function WorkspaceChat({
 				/>
 			) : null}
 			{movingChat && conversationId ? (
-				<ChatMoveDialog
-					key={`move:${conversationId}`}
-					workspaceId={workspaceId}
-					conversationId={conversationId}
-					onClose={() => setMovingChat(false)}
-				/>
+				<Suspense fallback={null}>
+					<ChatMoveDialog
+						key={`move:${conversationId}`}
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						onClose={() => setMovingChat(false)}
+					/>
+				</Suspense>
 			) : null}
 			{history.confirmRewind}
 			<Thread

@@ -1,11 +1,21 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
-import { type ComponentProps, useLayoutEffect, useRef } from "react";
+import {
+	type ComponentProps,
+	lazy,
+	Suspense,
+	useLayoutEffect,
+	useRef,
+} from "react";
 import { ChatSidebar } from "@/components/chat-sidebar";
 import { ChatTediListFeed } from "@/components/chat-tedi-thread";
 import { Button } from "@/components/kumo/button";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+
+const WorkspaceAppRenderer = lazy(async () => ({
+	default: (await import("@/components/workspace-app-renderer"))
+		.WorkspaceAppRenderer,
+}));
 
 export function ChatDirectoryPanel({
 	readOnly,
@@ -89,16 +99,18 @@ export function ChatDirectoryPanel({
 				personalWorkspace={personalWorkspace ?? undefined}
 				importAction={
 					personalWorkspace ? (
-						<WorkspaceAppRenderer
-							onSelectChat={onSelect}
-							manifest={{
-								entry: CHAT_IMPORT_ENTRY,
-								capabilities: [],
-								config: {
-									organizationId: personalWorkspace.organizationId,
-								},
-							}}
-						/>
+						<Suspense fallback={null}>
+							<WorkspaceAppRenderer
+								onSelectChat={onSelect}
+								manifest={{
+									entry: CHAT_IMPORT_ENTRY,
+									capabilities: [],
+									config: {
+										organizationId: personalWorkspace.organizationId,
+									},
+								}}
+							/>
+						</Suspense>
 					) : null
 				}
 			/>
