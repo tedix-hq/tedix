@@ -269,7 +269,7 @@ const EMPTY_VIEW: Record<ProgressView, string> = {
 	"not-started": "Nothing is waiting to start",
 };
 
-/** Work → In progress: what is moving, what waits and what is stuck. */
+/** Work → Accepted: what is moving, what waits and what is stuck. */
 export function WorkInProgress({
 	progress,
 	show,
@@ -298,13 +298,13 @@ export function WorkInProgress({
 			{!rows ? (
 				error ? (
 					<WorkReadFailure
-						title="Work in progress could not be loaded"
+						title="Accepted tasks could not be loaded"
 						error={error}
 						onRetry={() => Promise.all([query.refetch(), running.refetch()])}
 						retrying={query.isFetching || running.fetching}
 					/>
 				) : (
-					<WorkListSkeleton rows={6} label="Loading work in progress" />
+					<WorkListSkeleton rows={6} label="Loading accepted tasks" />
 				)
 			) : rows.length === 0 ? (
 				<WorkEmpty
@@ -313,15 +313,15 @@ export function WorkInProgress({
 						show
 							? EMPTY_VIEW[show]
 							: scoped
-								? "No matching work in progress"
-								: "Nothing is in progress"
+								? "No matching accepted tasks"
+								: "No accepted tasks"
 					}
 					description={
 						scoped
 							? show === "stuck"
 								? "Try another title, reason, project or work group."
 								: "Try another title, project or work group."
-							: "Accepted work appears here while agents and people work on it."
+							: "Tasks appear here as soon as they’re accepted, even before they start."
 					}
 				/>
 			) : (
@@ -343,7 +343,7 @@ export function WorkInProgress({
 					className="justify-self-start"
 					onClick={onShowAll}
 				>
-					Show all {rows ? rows.length + hidden : hidden} tasks in progress
+					Show all {rows ? rows.length + hidden : hidden} accepted tasks
 				</Button>
 			) : null}
 			{query.data?.truncated ? (

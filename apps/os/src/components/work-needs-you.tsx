@@ -119,7 +119,7 @@ function NeedsYouTable({
 					description={
 						list.scoped
 							? "Try another title, project or work group."
-							: "Decisions, approvals, questions and proposed work appear here when someone asks you. Check In progress to see what is moving."
+							: "Decisions, approvals, questions and proposed work appear here when someone asks you. Open Accepted to see which tasks are running."
 					}
 				/>
 			}

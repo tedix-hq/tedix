@@ -47,8 +47,9 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	},
 	{
 		id: "in-progress",
-		label: "In progress",
-		description: "What agents are working on, what waits and what is stuck.",
+		label: "Accepted",
+		description:
+			"Accepted tasks, including running, scheduled and stuck tasks.",
 		search: { tab: "in-progress" },
 	},
 	{

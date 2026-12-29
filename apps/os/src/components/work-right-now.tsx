@@ -111,7 +111,7 @@ function CountLink({
 
 /**
  * What is running, what is stuck and what needs you, above the Work tabs. The
- * counts come from the same reads as the In progress and Needs you lists they
+ * counts come from the same reads as the Accepted and Needs you lists they
  * open.
  */
 export function WorkRightNow({
@@ -132,6 +132,10 @@ export function WorkRightNow({
 	const rows = viewer.data ? progress.rows : undefined;
 	const failed = !rows && (query.isError || viewer.isError || running.error);
 	const truncated = query.data?.truncated === true;
+	const scheduled = rows?.filter((row) => row.scheduled).length ?? 0;
+	const unknownSchedule = rows?.some(
+		(row) => row.group === "queued" && row.scheduled === undefined,
+	);
 	const count = (view: ProgressView): Count =>
 		rows
 			? {
@@ -306,6 +310,10 @@ export function WorkRightNow({
 								<Dot color={color} />
 								<Text as="span" role="caption" tone="secondary">
 									{label} {countText(count(view)!)}
+									{view === "not-started" &&
+										(unknownSchedule && !scheduled
+											? " (schedule unknown)"
+											: ` (${countText({ value: scheduled, more: truncated || Boolean(unknownSchedule) })} scheduled)`)}
 								</Text>
 							</Link>
 						))}
@@ -325,8 +333,9 @@ export function WorkRightNow({
 				</div>
 			) : rows ? (
 				<Text role="caption" tone="secondary" className="px-2">
-					No accepted tasks{" "}
-					{progress.scoped ? "match these filters" : "are in progress"}.
+					{progress.scoped
+						? "No accepted tasks match these filters."
+						: "No accepted tasks."}
 				</Text>
 			) : !failed ? (
 				// Reserve the progress strip and its wrapping touch targets.
@@ -409,7 +418,7 @@ export function WorkBlockers({
 					})}
 					variant="navigation"
 				>
-					See more in progress
+					See all accepted tasks
 				</Link>
 			)}
 		</div>

@@ -16,8 +16,8 @@ stack). [Development](#development) has the details.
 ## Overview
 
 Tedix OS is the main working interface for durable company work. The entry
-route opens Home. Work has the tabs Insights, Overview, Updates, Needs you, In
-progress, Planned (all work, projects, goals and work groups) and Done. Chat,
+route opens Home. Work has the tabs Insights, Overview, Updates, Needs you,
+Accepted, Planned (all work, projects, goals and work groups) and Done. Chat,
 Workspaces, Files, Team, Skills, Brain, Apps and Connections share the
 authenticated shell. Templates and Activity log are available
 through Settings, alongside organization and personal settings:

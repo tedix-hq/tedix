@@ -13,6 +13,7 @@ import {
 	holdReason,
 	notReadyReason,
 	type QueuedCheck,
+	scheduledStart,
 } from "./work-wait-reasons";
 
 export type InProgressGroup =
@@ -65,6 +66,8 @@ export type InProgressRow = {
 	interactionId?: string;
 	/** Its readiness check, not the map, says exactly why it waits. */
 	checked?: boolean;
+	/** Unknown until the queued task's readiness can be read. */
+	scheduled?: boolean;
 };
 
 const STUCK = new Set(["held", "stalled", "conflict"]);
@@ -165,6 +168,10 @@ export function inProgressRows(
 			return {
 				...base,
 				group: check?.ready ? "ready" : "queued",
+				scheduled: check
+					? check.state === "not_before" &&
+						Boolean(scheduledStart(check.reasons[0]?.detail ?? ""))
+					: undefined,
 				checked: true,
 				blocked: !check?.ready && Boolean(blocked || check),
 				reason: check

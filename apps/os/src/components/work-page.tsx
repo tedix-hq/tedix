@@ -69,7 +69,7 @@ const TAB_LABELS: Record<WorkTab, string> = {
 	overview: "Overview",
 	updates: "Updates",
 	"needs-you": "Needs you",
-	"in-progress": "In progress",
+	"in-progress": "Accepted",
 	planned: "Planned",
 	done: "Done",
 };

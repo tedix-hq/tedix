@@ -60,12 +60,16 @@ function brief(text: string): string {
 	return kept.trim().replace(/([^.!?…])$/, "$1.");
 }
 
+export function scheduledStart(detail: string) {
+	return /^Waits for its start date, (\S+?)\.(?:\s|$)/.exec(detail)?.[1];
+}
+
 /** What a wait recorded by a run, a Check or the runner is for. */
 function waitReason(detail: string): string | null {
 	const match = (pattern: RegExp) => pattern.exec(detail);
 
-	const start = match(/^Waits for its start date, (\S+?)\.(?:\s|$)/);
-	if (start) return `Scheduled to start ${workDate(start[1]!)}.`;
+	const start = scheduledStart(detail);
+	if (start) return `Scheduled to start ${workDate(start)}.`;
 	const recheck = match(
 		/^Waiting until (\S+?)\. The Check runs again by itself then: (.+)$/s,
 	);

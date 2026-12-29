@@ -7,6 +7,7 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
 	orgGraphHealthQueryOptions,
 	workGraphHealthQueryOptions,
+	workItemsReadinessQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
@@ -624,6 +625,8 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 			truncated: true,
 			items: [
 				task("active", { attemptState: "running" }),
+				task("future"),
+				task("paused"),
 				task("quiet", {
 					signals: [
 						{
@@ -657,6 +660,26 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 			],
 		} as never,
 	);
+	client.setQueryData(
+		workItemsReadinessQueryOptions(["another hold", "future", "paused"])
+			.queryKey,
+		{
+			data: [
+				["future", "Waits for its start date, 2099-12-01T09:00:00.000Z."],
+				[
+					"paused",
+					"Waiting until 2099-12-01T09:00:00.000Z. The provider limit resets then.",
+				],
+			].map(([id, detail]) => ({
+				workItem: { id },
+				readiness: {
+					state: "not_before",
+					ready: false,
+					reasons: [{ code: "not_before", detail }],
+				},
+			})),
+		} as never,
+	);
 	// Running is counted from the live runs, not from the newest tasks above.
 	client.setQueryData(runningWorkQueryOptions(project).queryKey, {
 		data: [
@@ -681,13 +704,19 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: "viewer",
 	} as never);
-	await render(<WorkPage search={search} navigate={() => {}} />);
+	await render(
+		<WorkPage search={{ tab: "overview", project }} navigate={() => {}} />,
+	);
+	expect(host.textContent).toContain("Accepted6+");
 	expect(counts()).toEqual([
 		expect.stringContaining("Running1+"),
 		expect.stringContaining("Stuck2+"),
 		expect.stringContaining("Needs you2+"),
 	]);
 	expect(host.textContent).toContain("Only the newest tasks are counted");
+	expect(host.textContent).toContain("6+ accepted tasks");
+	expect(host.textContent).toContain("Not started 2+ (1+ scheduled)");
+	await render(<WorkPage search={search} navigate={() => {}} />);
 	expect(rowTitles()).toEqual(["quiet", "another hold"]);
 	await render(
 		<WorkPage search={{ ...search, q: "owner paused" }} navigate={() => {}} />,
