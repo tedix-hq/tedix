@@ -1738,6 +1738,62 @@ describe("output patch verbs", () => {
 		}
 	});
 
+	it("keeps sheet and document matches when a recalculated date is out of range", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const projection = {
+			kind: "sheet" as const,
+			columns: ["A", "B", "C"],
+			rows: [[45000, 45000, "Lighthouse"]],
+		};
+		const workbook = workbookFromProjection(projection);
+		workbook.sheets[0]!.rows[0]![1] = {
+			input: "=A1",
+			value: 45000,
+			format: { numberFormat: "date" },
+		};
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Dates",
+			content: { ...projection, workbook },
+		});
+		const doc = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Notes",
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Lighthouse" }],
+			},
+		});
+		await c.org1.outputs.setSheetRange({
+			outputId: output.id,
+			startRow: 0,
+			startColumn: 0,
+			cells: [[1798525000000]],
+			expectedRevision: 1,
+		});
+		for (const scope of [workspaceId, undefined]) {
+			const { items } = await c.org1.outputs.library({
+				workspaceId: scope,
+				search: "Lighthouse",
+				status: "active",
+			});
+			expect(items).toContainEqual(
+				expect.objectContaining({
+					output: expect.objectContaining({ id: output.id }),
+					cellLocation: "0:0:2",
+				}),
+			);
+			expect(items.map((item) => item.output.id)).toContain(doc.output.id);
+		}
+		const errors = await c.org1.outputs.library({
+			search: "#NUM!",
+			status: "active",
+		});
+		expect(errors.items[0]?.cellLocation).toBe("0:0:1");
+	});
+
 	it("extends a sheet rectangle without losing formatting and rejects invalid saves", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const { output } = await c.org1.outputs.create({

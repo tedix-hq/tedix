@@ -133,6 +133,8 @@ export function formatWorkbookNumber(
 			? {}
 			: { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
 	if (format === "date" || format === "time" || format === "datetime") {
+		const date = spreadsheetDate(value);
+		if (Number.isNaN(date.getTime())) return "#NUM!";
 		return new Intl.DateTimeFormat(context.locale, {
 			timeZone: "UTC",
 			...(format !== "time"
@@ -141,7 +143,7 @@ export function formatWorkbookNumber(
 			...(format !== "date"
 				? ({ hour: "numeric", minute: "2-digit", second: "2-digit" } as const)
 				: {}),
-		}).format(spreadsheetDate(value));
+		}).format(date);
 	}
 	if (format === "scientific") return value.toExponential(decimals ?? 4);
 	if (format === "automatic" && decimals === undefined) return String(value);
