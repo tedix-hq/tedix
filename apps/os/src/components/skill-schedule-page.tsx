@@ -1,3 +1,4 @@
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
@@ -59,6 +60,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	useOsFormattingPreferences();
 	const queryClient = useQueryClient();
 	const schedules = useQuery(skillSpecificSchedulesQueryOptions(skill.id));
+	const canManage = useCanManageTedis();
 	const role = useOsOperationalContext().data?.authority.role;
 	const canDelete = role === "owner" || role === "admin";
 	const blocker = canDelete
@@ -225,27 +227,36 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 									</Text>
 								) : null}
 								<span className="flex flex-wrap items-center gap-2">
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={update.isPending}
-										onClick={() =>
-											update.mutate({
-												id: schedule.skillId,
-												enabled: !schedule.enabled,
-											})
-										}
-									>
-										{schedule.enabled ? "Turn off" : "Turn on"}
-									</Button>
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={update.isPending}
-										onClick={() => setEditing(schedule)}
-									>
-										Change days or time
-									</Button>
+									{canManage ? (
+										<>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={update.isPending}
+												onClick={() =>
+													update.mutate({
+														id: schedule.skillId,
+														enabled: !schedule.enabled,
+													})
+												}
+											>
+												{schedule.enabled ? "Turn off" : "Turn on"}
+											</Button>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={update.isPending}
+												onClick={() => setEditing(schedule)}
+											>
+												Change days or time
+											</Button>
+										</>
+									) : (
+										<Text as="span" role="label" tone="secondary">
+											To change this schedule, ask an organization owner or
+											admin.
+										</Text>
+									)}
 									{canDelete ? (
 										<Button
 											size="sm"

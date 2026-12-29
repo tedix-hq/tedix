@@ -45,6 +45,6 @@ export const TEDIS_MANAGE_DENIED_REASON =
 export const TEDIS_DELETE_DENIED_REASON =
 	"To retire a tedi, ask an organization owner or admin.";
 export const TEDI_SECRETS_UNKNOWN_REASON =
-	"You cannot see which credentials are saved. You need the Manage secrets or Read tools permission.";
+	"You cannot see which credentials are saved. Ask an organization owner or admin.";
 export const TEDI_SECRETS_MANAGE_DENIED_REASON =
-	"To change credentials, you need the Manage secrets or Write tools permission.";
+	"To change credentials, ask an organization owner or admin.";

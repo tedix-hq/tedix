@@ -47,7 +47,9 @@ vi.mock("@/lib/use-os-preferences", async (original) => ({
 	...(await original<typeof import("@/lib/use-os-preferences")>()),
 	useOsOperationalContext: () => ({
 		data: {
-			authority: { permissions: ["integrations:manage", "settings:manage"] },
+			authority: {
+				permissions: ["integrations:manage", "settings:manage", "tedis:update"],
+			},
 		},
 	}),
 }));

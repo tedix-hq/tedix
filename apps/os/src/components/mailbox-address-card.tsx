@@ -1,3 +1,4 @@
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { Collection } from "@/components/kumo/page";
 import { SettingsRecordRow } from "@/components/settings-record-row";
 import { EnvelopeSimple, Plus, Trash } from "@phosphor-icons/react";
@@ -90,6 +91,7 @@ export function AddressCard({
 	slug: string | null;
 	addresses: EmailAddress[];
 }) {
+	const canManage = useCanManageTedis();
 	const queryClient = useQueryClient();
 	const [plusTag, setPlusTag] = useState("");
 	const [showPlus, setShowPlus] = useState(false);
@@ -133,7 +135,7 @@ export function AddressCard({
 	const primaryAddress = slug ? `${slug}@${TEDI_EMAIL_DOMAIN}` : null;
 	const primary = addresses.find((row) => row.kind === "primary") ?? null;
 	const busy = create.isPending || update.isPending || remove.isPending;
-	const enableMailbox = (
+	const enableMailbox = canManage && (
 		<Button
 			variant="default"
 			disabled={!primaryAddress || busy}
@@ -168,9 +170,11 @@ export function AddressCard({
 							</EmptyMedia>
 							<EmptyTitle>No mailbox yet</EmptyTitle>
 							<EmptyDescription>
-								{primaryAddress
-									? `Enabling creates and activates ${primaryAddress}.`
-									: "The tedi needs a slug before a mailbox can be enabled."}
+								{!canManage
+									? "Ask an organization owner or admin to give this tedi an email address."
+									: primaryAddress
+										? `Enabling creates and activates ${primaryAddress}.`
+										: "The tedi needs a slug before a mailbox can be enabled."}
 							</EmptyDescription>
 						</EmptyHeader>
 						{enableMailbox}
@@ -208,68 +212,71 @@ export function AddressCard({
 								</div>
 							}
 							trailing={
-								<div className="flex items-center gap-2">
-									{row.status !== "reserved" && (
-										<Button
-											variant="secondary"
-											size="sm"
-											disabled={busy}
-											onClick={() =>
-												update.mutate({
-													tediId,
-													addressId: row.id,
-													status: row.status === "paused" ? "active" : "paused",
-												})
-											}
-										>
-											{row.status === "paused" ? "Resume" : "Pause"}
-										</Button>
-									)}
-									<AlertDialog>
-										<AlertDialogTrigger
-											render={
-												<Button
-													variant="ghost"
-													size="sm"
-													disabled={busy}
-													aria-label={`Retire ${row.address}`}
-												>
-													<Trash aria-hidden />
-													Retire
-												</Button>
-											}
-										/>
-										<AlertDialogContent>
-											<AlertDialogHeader>
-												<AlertDialogTitle>
-													Retire {row.address}?
-												</AlertDialogTitle>
-												<AlertDialogDescription>
-													Mail sent to this address stops routing immediately.
-													Stored threads and messages are kept.
-												</AlertDialogDescription>
-											</AlertDialogHeader>
-											<AlertDialogFooter>
-												<AlertDialogCancel>Cancel</AlertDialogCancel>
-												<AlertDialogAction
-													disabled={remove.isPending}
-													onClick={() =>
-														remove.mutate({ tediId, addressId: row.id })
-													}
-												>
-													Retire address
-												</AlertDialogAction>
-											</AlertDialogFooter>
-										</AlertDialogContent>
-									</AlertDialog>
-								</div>
+								canManage && (
+									<div className="flex items-center gap-2">
+										{row.status !== "reserved" && (
+											<Button
+												variant="secondary"
+												size="sm"
+												disabled={busy}
+												onClick={() =>
+													update.mutate({
+														tediId,
+														addressId: row.id,
+														status:
+															row.status === "paused" ? "active" : "paused",
+													})
+												}
+											>
+												{row.status === "paused" ? "Resume" : "Pause"}
+											</Button>
+										)}
+										<AlertDialog>
+											<AlertDialogTrigger
+												render={
+													<Button
+														variant="ghost"
+														size="sm"
+														disabled={busy}
+														aria-label={`Retire ${row.address}`}
+													>
+														<Trash aria-hidden />
+														Retire
+													</Button>
+												}
+											/>
+											<AlertDialogContent>
+												<AlertDialogHeader>
+													<AlertDialogTitle>
+														Retire {row.address}?
+													</AlertDialogTitle>
+													<AlertDialogDescription>
+														Mail sent to this address stops routing immediately.
+														Stored threads and messages are kept.
+													</AlertDialogDescription>
+												</AlertDialogHeader>
+												<AlertDialogFooter>
+													<AlertDialogCancel>Cancel</AlertDialogCancel>
+													<AlertDialogAction
+														disabled={remove.isPending}
+														onClick={() =>
+															remove.mutate({ tediId, addressId: row.id })
+														}
+													>
+														Retire address
+													</AlertDialogAction>
+												</AlertDialogFooter>
+											</AlertDialogContent>
+										</AlertDialog>
+									</div>
+								)
 							}
 						/>
 					))}
 				</Collection>
 
 				{!primary && enableMailbox}
-				{primary && slug && (
+				{canManage && primary && slug && (
 					<div className="space-y-2">
 						{showPlus ? (
 							<form

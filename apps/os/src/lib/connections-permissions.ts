@@ -36,7 +36,7 @@ export function useCanBindPersonalAccounts(): boolean {
 }
 
 export const CONNECTIONS_MANAGE_DENIED_REASON =
-	"Shared accounts require the Manage integrations permission.";
+	"Ask an organization owner or admin to connect a shared account.";
 
 export const PERSONAL_CONNECTION_MANAGE_DENIED_REASON =
 	"Managing your own account requires workspace access.";

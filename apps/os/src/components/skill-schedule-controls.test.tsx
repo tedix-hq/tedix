@@ -40,7 +40,9 @@ vi.mock("@/lib/use-os-preferences", async (load) => {
 	const original = await load<typeof import("@/lib/use-os-preferences")>();
 	return {
 		...original,
-		useOsOperationalContext: () => ({ data: { authority: { role: "admin" } } }),
+		useOsOperationalContext: () => ({
+			data: { authority: { role: "admin", permissions: ["tedis:update"] } },
+		}),
 	};
 });
 

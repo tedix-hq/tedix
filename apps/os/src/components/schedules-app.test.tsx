@@ -7,7 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({ listAll: vi.fn(), role: "member" }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
-		data: { authority: { role: mocks.role } },
+		data: {
+			authority: {
+				role: mocks.role,
+				permissions: mocks.role === "member" ? [] : ["integrations:manage"],
+			},
+		},
 	}),
 }));
 vi.mock("./skill-schedule-add-dialog", () => ({
@@ -95,7 +100,8 @@ describe("Schedules empty state", () => {
 		expect(
 			result?.closest("tr")?.querySelector(`time[datetime="${row.nextRunAt}"]`),
 		).not.toBeNull();
-		expect(view.button("Add event trigger")).toBeDefined();
+		// The server refuses members an event trigger.
+		expect(view.button("Add event trigger")).toBeUndefined();
 		await view.close();
 	});
 

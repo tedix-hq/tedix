@@ -16,6 +16,7 @@ import { osApi } from "@/lib/api";
 import { osTimeZone } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { useCanManageConnections } from "@/lib/connections-permissions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { DeleteScheduleDialog } from "./delete-schedule-dialog";
 import { NewTriggerDialog } from "./new-trigger-dialog";
@@ -32,6 +33,7 @@ type StatusFilter = "all" | keyof typeof scheduleStatuses;
 
 export function SchedulesApp() {
 	const queryClient = useQueryClient();
+	const canAddTrigger = useCanManageConnections();
 	const role = useOsOperationalContext().data?.authority.role;
 	const canSchedule = role === "owner" || role === "admin";
 	const [addingSkill, setAddingSkill] = useState(false);
@@ -148,9 +150,11 @@ export function SchedulesApp() {
 							Schedule a skill
 						</Button>
 					) : null}
-					<Button variant="secondary" onClick={() => setCreating(true)}>
-						Add event trigger
-					</Button>
+					{canAddTrigger && (
+						<Button variant="secondary" onClick={() => setCreating(true)}>
+							Add event trigger
+						</Button>
+					)}
 					<Button
 						variant="secondary"
 						disabled={list.isFetching || change.isPending}

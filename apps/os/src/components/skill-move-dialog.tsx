@@ -118,7 +118,7 @@ export function SkillMoveDialog({
 				title={
 					canManage
 						? undefined
-						: "Moving a skill requires the Update tedis permission."
+						: "Ask an organization owner or admin to move this skill."
 				}
 			>
 				{words.title}

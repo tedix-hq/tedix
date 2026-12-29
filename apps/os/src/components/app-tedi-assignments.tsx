@@ -5,6 +5,7 @@
  * guard admits any member here, so no extra client gate is mirrored.
  */
 
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import {
 	keepPreviousData,
 	useMutation,
@@ -117,6 +118,7 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 		onSubmit: ({ value }) => createAssignment.mutate({ appId, ...value }),
 	});
 
+	const canManage = useCanManageTedis();
 	const { deleteAssignment, updateRole } =
 		useAppTediAssignmentRowMutations(appId);
 
@@ -135,22 +137,24 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 
 	const assignDialog = (
 		<Dialog open={assignDialogOpen} onOpenChange={setAssignDialogOpen}>
-			<DialogTrigger
-				render={
-					<Button
-						size="sm"
-						disabled={
-							assignmentsUnavailable ||
-							tedisLoading ||
-							Boolean(tedisError) ||
-							availableTedis.length === 0
-						}
-						icon={<Plus size={14} />}
-					/>
-				}
-			>
-				Assign tedi
-			</DialogTrigger>
+			{canManage && (
+				<DialogTrigger
+					render={
+						<Button
+							size="sm"
+							disabled={
+								assignmentsUnavailable ||
+								tedisLoading ||
+								Boolean(tedisError) ||
+								availableTedis.length === 0
+							}
+							icon={<Plus size={14} />}
+						/>
+					}
+				>
+					Assign tedi
+				</DialogTrigger>
+			)}
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Assign tedi to app</DialogTitle>
@@ -298,8 +302,10 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 										assignment={assignment}
 										tediName={tediNameMap.get(assignment.tediId)}
 										assignmentsUnavailable={assignmentsUnavailable}
-										updatingRole={updateRole.isPending}
-										deletingAssignment={deleteAssignment.isPending}
+										updatingRole={!canManage || updateRole.isPending}
+										deletingAssignment={
+											!canManage || deleteAssignment.isPending
+										}
 										onUpdateRole={updateRole.mutate}
 										onDeleteAssignment={deleteAssignment.mutate}
 									/>

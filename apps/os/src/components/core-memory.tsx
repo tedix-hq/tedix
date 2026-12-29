@@ -83,8 +83,8 @@ export function CoreMemory({ tediId }: { tediId: string }) {
 				)}
 				{core.data && !canEdit && (
 					<Text as="p" role="label" tone="secondary" className="m-0">
-						You can read this memory. Changing it needs the Update tedis
-						permission.
+						You can read this memory. Ask an organization owner or admin if you
+						need a change.
 					</Text>
 				)}
 				{core.data && (
