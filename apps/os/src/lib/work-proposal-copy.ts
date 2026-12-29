@@ -40,8 +40,8 @@ export function workProposalSummary(item: WorkItem, mayDecide: boolean) {
 	if (recommendation)
 		return `${reason}${/[.!?…]$/.test(reason) ? "" : "."} ${decision} Recommended: ${recommendation}`;
 
-	const advice = item.metadata?.proposalDecisionId
-		? "Recommended: Review Tedix’s notes on the task before deciding."
-		: NO_RECOMMENDATION;
-	return `${decision} ${advice}`;
+	// Only the task page can read Tedix's notes, and some hold no advice.
+	return item.metadata?.proposalDecisionId
+		? decision
+		: `${decision} ${NO_RECOMMENDATION}`;
 }
