@@ -24,6 +24,7 @@ import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import { plainWorkText, type WorkChecklistUpdate } from "@/lib/work-detail";
 import { type PrincipalNames, workDoerName } from "@/lib/work-display";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
@@ -51,6 +52,27 @@ const NewTaskDialog = lazy(() =>
 		default: module.NewTaskDialog,
 	})),
 );
+
+/**
+ * Why the tedi doing this task could not answer the newest comment. The same
+ * line stands under Activity; here it replaces "Waiting for … to start". A
+ * later comment from anyone but Tedix itself means someone has moved on.
+ */
+export function unansweredMention(
+	item: Pick<GetWorkItemResult["workItem"], "executorType" | "executorId">,
+	comments: GetWorkItemResult["comments"],
+): string | undefined {
+	const last = comments.findLast(
+		(comment) =>
+			comment.authorType !== "system" ||
+			comment.metadata?.source === "work_comment_mention_failure",
+	);
+	return last?.authorType === "system" &&
+		item.executorType === "tedi" &&
+		last.metadata?.tediId === item.executorId
+		? last.body
+		: undefined;
+}
 
 /** A finished task stays finished; what is still missing becomes a new one. */
 function FollowUpTask({ item }: { item: GetWorkItemResult["workItem"] }) {
@@ -107,6 +129,7 @@ export function WorkItemOverview({
 	const item = detail.workItem;
 	const resultOutputId = chatTaskResultOutputId(item);
 	const failure = skillRunFailureAlert(item);
+	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
 	const descriptionTitle =
 		item.disposition === "completed"
@@ -226,6 +249,15 @@ export function WorkItemOverview({
 						<Text as="p" tone="error">
 							{detail.tediStart.failure}
 						</Text>
+					) : unanswered ? (
+						<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+							<Text as="p" tone="secondary" className="wrap-anywhere">
+								{sanitizeUntrustedText(unanswered)}
+							</Text>
+							<Link href={`/work/items/${item.id}?tab=activity`}>
+								Open the comments
+							</Link>
+						</div>
 					) : null
 				}
 				attemptState={

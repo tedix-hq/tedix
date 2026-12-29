@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import { expect, it } from "vite-plus/test";
 import { EvidenceReference } from "./work-evidence-reference";
+import { unansweredMention } from "./work-item-overview";
 import { WorkItemStatusSummary } from "./work-item-status";
 
 it("explains the executor wait alongside the required capabilities and authorities", () => {
@@ -77,4 +78,19 @@ it.each([
 	);
 	expect(html).not.toContain("href=");
 	expect(html).toContain(uri.replaceAll("&", "&amp;"));
+});
+
+it("shows why the assigned tedi could not answer until someone writes again", () => {
+	const failure = {
+		authorType: "system",
+		body: "Nova couldn’t answer because its run stopped early.",
+		metadata: { source: "work_comment_mention_failure", tediId: "nova" },
+	};
+	const person = { authorType: "user", body: "@Nova hello", metadata: {} };
+	const other = { authorType: "system", body: "Sent.", metadata: {} };
+	const read = (executorId: string, comments: unknown[]) =>
+		unansweredMention({ executorType: "tedi", executorId }, comments as never);
+	expect(read("nova", [person, failure, other])).toBe(failure.body);
+	expect(read("nova", [person, failure, person])).toBeUndefined();
+	expect(read("scout", [person, failure])).toBeUndefined();
 });
