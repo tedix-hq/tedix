@@ -123,6 +123,7 @@ body.loading #reload .halt{display:block}
 .address:has(input:focus) .site{display:none}
 .host{position:absolute;inset:0 32px 0 30px;display:flex;align-items:center;gap:6px;pointer-events:none;min-width:0}
 .host span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#certificate-warning{flex:none;font-size:11px}
 .address.shown input{color:transparent}
 .address.shown:has(input:focus) input{color:inherit}
 .address:has(input:focus) .host{display:none}
@@ -166,6 +167,11 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #count{min-width:3.5em;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #status{max-height:60px;padding:6px 10px 5px;font-size:12px;line-height:16px;color:var(--muted);overflow:hidden;overflow-wrap:anywhere}
 main{flex:1;min-height:0;overflow:auto;display:flex;user-select:text}
+#tab-question p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+#tab-question-fields{display:grid;gap:8px;margin:8px 0;text-align:left}
+#tab-question-fields label{display:grid;gap:4px}
+#tab-question-fields input{width:100%;padding:4px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:4px}
+#tab-question button{height:26px;padding:0 10px;background:var(--primary);color:var(--on-primary)}
 #annotation{flex-direction:column;user-select:none;overflow:hidden}
 #annotation .row{justify-content:flex-end}
 #annotation-paper{position:relative;flex:1;min-height:0;margin:8px}

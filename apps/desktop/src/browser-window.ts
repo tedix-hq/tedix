@@ -124,6 +124,13 @@ export async function openBrowserWindow(
 		refusedRequest = reason;
 		requests.note(reason);
 	}
+	page.on("login", (event, _details, _auth, callback) => {
+		event.preventDefault();
+		callback();
+		refused(
+			"The site’s sign-in prompt was canceled. Open the site in your own tab to sign in.",
+		);
+	});
 	guardBrowserNavigation(
 		page,
 		(value) => {
@@ -417,6 +424,7 @@ export async function openBrowserWindow(
 		async load() {
 			try {
 				await page.loadURL(url);
+				return refusedRequest;
 			} catch {
 				const note =
 					refusedRequest ??

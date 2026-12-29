@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import {
 	type BrowserWindow,
 	clipboard,
@@ -43,6 +44,12 @@ import {
 	signIns,
 } from "./sign-in-window";
 import { tabRecorder } from "./browser-recording";
+import {
+	localCertificateUrl,
+	tabQuestions,
+	tabQuestionScreen,
+} from "./browser-tab-questions";
+import { tabShortcut } from "./browser-tab-shortcuts";
 import { siteAccessOf } from "./browser-site-access";
 import { siteButton, siteRequests, siteRow } from "./browser-site-requests";
 import {
@@ -68,6 +75,7 @@ import type { WorkspaceFiles } from "./workspace-files";
 const controls = "https://controls.invalid";
 const siteOf = (origin = "") => URL.parse(origin)?.host ?? "this site";
 const SHARE_MS = 30 * 60_000;
+const zoomLevels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const PASSKEY =
 	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
 /** Which cookies and answers a tab uses, and what its toolbar calls it. */
@@ -98,7 +106,7 @@ const toolbar = ({ name }: BrowserProfile) => `<!doctype html>
 ${siteButton}
 <input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false"${name === "Default" ? ' list="recent"' : ""}>
 <datalist id="recent"></datalist>
-<div class="host" aria-hidden="true"><span id="host"></span></div>
+<div class="host" aria-hidden="true"><strong id="certificate-warning" title="You continued past a certificate warning for this site" hidden>Not trusted</strong><span id="host"></span></div>
 <span class="pill" id="zoom" role="status" hidden></span>
 ${name === "Default" ? `<a class="icon" id="bookmark" role="button" href="${controls}/bookmark" hidden>${icons.star}</a>` : ""}
 <a class="icon" id="external" href="${controls}/external" aria-label="Open in system browser" title="Open in system browser" hidden>${icons.external}</a>
@@ -152,6 +160,7 @@ ${siteRow}
 </div>
 <div id="annotation-paper"></div>
 </main>
+${tabQuestionScreen}
 <main id="page">
 <div class="screen" id="start">
 <span class="media">${icons.globeLarge}</span>
@@ -207,6 +216,7 @@ export function openPersonBrowser(
 	recents: RecentAddresses | null,
 	/** Opens a tab of the same profile for a page that asks for one. */
 	openTab: NonNullable<Parameters<typeof siteRequests>[1]["openTab"]>,
+	tabs: (action: "new" | "next" | "previous" | number) => void,
 	opened?: OpenedTab,
 ) {
 	/** Only the Default profile keeps lists and remembers shared sites. */
@@ -226,6 +236,8 @@ export function openPersonBrowser(
 	let floating = false;
 	let ready = false;
 	let focusAddress = !opened;
+	let focusTab = false;
+	let fullscreen = false;
 	let finding = false;
 	let status = "";
 	let navigation = 0;
@@ -241,6 +253,23 @@ export function openPersonBrowser(
 		if (!ready) return void early.push(code);
 		void chrome.executeJavaScript(code).catch(() => {});
 	};
+	const questions = tabQuestions(page, chrome, {
+		update: updateChrome,
+		changed() {
+			if (surface.closed) return;
+			if (questions.waiting) {
+				leaveFullscreen();
+				if (page.isFocused()) chrome.focus();
+			}
+			renderPage();
+		},
+		human: () => !share || share.control.human,
+		refused(message) {
+			showStatus(message);
+			downloads.leaveNotice(message);
+		},
+	});
+	surface.onClosed(questions.cancel);
 
 	/** The chat open beside this tab, which it can be shared with. */
 	let chat: BrowserChat | null = null;
@@ -353,7 +382,10 @@ export function openPersonBrowser(
 	 */
 	function siteOrigin() {
 		const url = secureBrowserUrl(page.getURL());
-		return url && !isTedixSignInHost(url.hostname) && !isLocalHost(url.hostname)
+		return url &&
+			!isTedixSignInHost(url.hostname) &&
+			!localCertificateUrl(url.href) &&
+			!isLocalHost(url.hostname)
 			? url.origin
 			: undefined;
 	}
@@ -654,7 +686,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			},
 			onInput: takeControl,
 			onAct: requests.tediActs,
-			asking: () => requests.asking,
+			asking: () => requests.asking || questions.waiting,
 			recorder,
 			downloads,
 			confirm,
@@ -691,6 +723,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		else if (status === PASSKEY) showStatus("");
 	});
 	function setFind(open: boolean) {
+		if (open) chrome.focus();
 		finding = open;
 		lastQuery = "";
 		findRequest = undefined;
@@ -709,11 +742,12 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		// A shared page stays drawn, so its tedi can still look at it.
 		const broken = Boolean(failure) && !share;
 		const editing = Boolean(annotation?.ready);
-		surface.setPageShown(!empty && !broken && !editing);
+		const questioning = questions.waiting;
+		surface.setPageShown(!questioning && !empty && !broken && !editing);
 		const url = failure ? URL.parse(failure.url) : null;
 		updateChrome(`{
-			document.querySelector("#annotation").hidden = ${!editing};
-			document.querySelector("#page").hidden = ${editing || (!empty && !broken)};
+			document.querySelector("#annotation").hidden = ${questioning || !editing};
+			document.querySelector("#page").hidden = ${questioning || editing || (!empty && !broken)};
 			document.querySelector("#start").hidden = ${!empty};
 			document.querySelector("#error").hidden = ${!broken};
 			document.querySelector("#error-host").textContent = ${JSON.stringify(url?.host ?? "")};
@@ -721,6 +755,39 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			document.querySelector("#error-code").textContent = ${JSON.stringify(failure?.description ?? "")};
 		}`);
 	}
+	function exitPageFullscreen() {
+		if (!page.isDestroyed())
+			void page
+				.executeJavaScriptInIsolatedWorld(102, [
+					{
+						code: "document.fullscreenElement && document.exitFullscreen()",
+					},
+				])
+				.catch(() => {});
+	}
+	function leaveFullscreen() {
+		if (!fullscreen) return;
+		surface.setFullscreen((fullscreen = false));
+		exitPageFullscreen();
+	}
+	page.on("enter-html-full-screen", () => {
+		if (
+			!surface.visible ||
+			questions.waiting ||
+			(share && !share.control.human)
+		) {
+			exitPageFullscreen();
+			return;
+		}
+		surface.setFullscreen((fullscreen = true));
+	});
+	page.on("leave-html-full-screen", () => {
+		// Give Chromium its fullscreen state change before resizing our views.
+		fullscreen = false;
+		setImmediate(() => {
+			if (!fullscreen) surface.setFullscreen(false);
+		});
+	});
 	function canCapture() {
 		return (
 			ready &&
@@ -849,7 +916,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		if (!takeControl()) return;
 		updateChrome('document.querySelector("#address").blur()');
 		asked = url.href;
-		void page.loadURL(url.href).catch(() => {});
+		questions.navigate(() => void page.loadURL(url.href).catch(() => {}));
 	}
 	function updateAddress() {
 		renderStar();
@@ -862,6 +929,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			address.defaultValue = address.title = url;
 			address.parentElement.classList.toggle("shown", Boolean(url));
 			document.querySelector("#host").textContent = ${JSON.stringify(url?.host ?? "")};
+			document.querySelector("#certificate-warning").hidden = ${!questions.acceptedCertificate(url)};
 			document.querySelector("#back").disabled = ${!history.canGoBack()};
 			document.querySelector("#forward").disabled = ${!history.canGoForward()};
 			document.querySelector("#reload").disabled = ${!url};
@@ -965,12 +1033,14 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 	});
 
 	function changeDock() {
+		leaveFullscreen();
 		floating = !floating;
 		if (floating) {
 			// Keep the live page, session and share together; only change window ownership.
 			surface.setAttached(false);
 			place(null);
 			surface.show(true);
+			if (focusAddress) selectAddress();
 		} else {
 			surface.hide();
 			surface.setAttached(true);
@@ -995,6 +1065,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			if (answer.response !== 1 || surface.closed) return;
 			siteAccessOf(page.session).forgetAll();
 			await page.session.clearStorageData({ storages: ["cookies"] });
+			await page.session.clearAuthCache();
 			if (!privateTab) signIns().forget();
 		} else {
 			await page.session.clearCache();
@@ -1025,7 +1096,104 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 	}
 	function goForward() {
 		if (page.navigationHistory.canGoForward() && takeControl())
-			page.navigationHistory.goForward();
+			questions.navigate(() => page.navigationHistory.goForward());
+	}
+	function goBack() {
+		if (page.navigationHistory.canGoBack() && takeControl())
+			questions.navigate(() => page.navigationHistory.goBack());
+	}
+	function reload(hard = false) {
+		if (!takeControl()) return;
+		const retry = personBrowserUrl(failure?.url ?? "");
+		if (retry) {
+			questions.navigate(
+				() =>
+					void page
+						.loadURL(
+							retry.href,
+							hard
+								? { extraHeaders: "Cache-Control: no-cache\r\n" }
+								: undefined,
+						)
+						.catch(() => {}),
+			);
+		} else if (page.getURL()) {
+			questions.navigate(() => {
+				if (hard) page.reloadIgnoringCache();
+				else page.reload();
+			});
+		}
+	}
+	function selectAddress() {
+		focusAddress = false;
+		chrome.focus();
+		updateChrome('document.querySelector("#address").select()');
+	}
+	function setZoom(level: number) {
+		if (device) return showStatus("Hide the device toolbar to zoom the page.");
+		page.setZoomFactor(level);
+		showZoom(level);
+	}
+	function zoomBy(direction: 1 | -1) {
+		const current = page.getZoomFactor();
+		const level =
+			direction === 1
+				? zoomLevels.find((level) => level > current + 0.01)
+				: zoomLevels.findLast((level) => level < current - 0.01);
+		if (level !== undefined) setZoom(level);
+	}
+	function requestClose() {
+		if (!page.getURL() || failure) close();
+		else if (takeControl())
+			questions.navigate(() => page.close({ waitForBeforeUnload: true }));
+	}
+	const printable = () =>
+		Boolean(personBrowserUrl(page.getURL())) && !failure && !questions.waiting;
+	function print() {
+		if (!printable() || !takeControl()) return;
+		page.print({}, (ok, why) => {
+			if (!ok && why !== "Print job canceled" && !surface.closed)
+				showStatus(
+					`Could not print this page: ${why || "check your printer settings."}`,
+				);
+		});
+	}
+	async function savePDF() {
+		if (!printable() || !takeControl()) return;
+		const from = navigation;
+		try {
+			const filename =
+				page
+					.getTitle()
+					.replace(/[\\/:]/g, "-")
+					.trim()
+					.slice(0, 100) || "Web page";
+			const picked = await dialog.showSaveDialog(surface.host(), {
+				title: "Save page as PDF",
+				defaultPath: `${filename}.pdf`,
+				filters: [{ name: "PDF", extensions: ["pdf"] }],
+			});
+			if (picked.canceled || !picked.filePath || surface.closed) return;
+			if (
+				from !== navigation ||
+				!printable() ||
+				(share && !share.control.human)
+			)
+				return showStatus(
+					"The tab changed. Choose Save as PDF again on the page you want.",
+				);
+			const pdf = await page.printToPDF({ printBackground: true });
+			if (surface.closed) return;
+			if (from !== navigation)
+				return showStatus(
+					"The tab changed. Choose Save as PDF again on the page you want.",
+				);
+			await writeFile(picked.filePath, pdf);
+			if (!surface.closed) showStatus("Saved this page as PDF.");
+		} catch {
+			if (!surface.closed)
+				showStatus("Could not save this page as PDF. Try another location.");
+		}
 	}
 	function find(forward: boolean) {
 		if (lastQuery)
@@ -1081,7 +1249,6 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		});
 	});
 	function showMenu() {
-		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
 		const loaded = Boolean(page.getURL());
 		const personTool = {
@@ -1124,9 +1291,13 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			{
 				label: "Hard reload",
 				enabled: loaded,
-				click: () => {
-					if (takeControl()) page.reloadIgnoringCache();
-				},
+				click: () => reload(true),
+			},
+			{ label: "Print…", enabled: printable(), click: print },
+			{
+				label: "Save as PDF…",
+				enabled: printable(),
+				click: () => void savePDF(),
 			},
 			{
 				label: recorder.current ? "Stop recording" : "Record this tab",
@@ -1163,14 +1334,11 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				label: `Zoom (${Math.round(current * 100)}%)`,
 				// A device size sets the scale itself.
 				enabled: !device,
-				submenu: levels.map((level) => ({
+				submenu: zoomLevels.map((level) => ({
 					label: `${Math.round(level * 100)}%`,
 					type: "radio",
 					checked: Math.abs(level - current) < 0.01,
-					click: () => {
-						page.setZoomFactor(level);
-						showZoom(level);
-					},
+					click: () => setZoom(level),
 				})),
 			},
 			...shareItems(),
@@ -1220,12 +1388,12 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		const target = URL.parse(destination);
 		if (
 			target?.origin !== controls ||
+			questions.handle(target) ||
 			downloads.handle(target) ||
 			confirm.handle(target) ||
 			requests.handle(target)
 		)
 			return;
-		const history = page.navigationHistory;
 		switch (target.pathname) {
 			case "/navigate": {
 				const url = addressUrl(target.searchParams.get("url") ?? "");
@@ -1282,7 +1450,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				renderRecents();
 				break;
 			case "/back":
-				if (history.canGoBack() && takeControl()) history.goBack();
+				goBack();
 				break;
 			case "/forward":
 				goForward();
@@ -1290,11 +1458,10 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			case "/reload":
 				if (!takeControl()) break;
 				if (page.isLoadingMainFrame()) page.stop();
-				else page.reload();
+				else reload();
 				break;
 			case "/retry": {
-				const url = personBrowserUrl(failure?.url ?? "");
-				if (url && takeControl()) void page.loadURL(url.href).catch(() => {});
+				reload();
 				break;
 			}
 			case "/external":
@@ -1365,7 +1532,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				showMenu();
 				break;
 			case "/close":
-				close();
+				requestClose();
 				break;
 			case "/find": {
 				const query = target.searchParams.get("query") ?? "";
@@ -1388,12 +1555,56 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				break;
 		}
 	});
-	chrome.on("before-input-event", (event, input) => {
-		if (annotation && input.key === "Escape" && input.type === "keyDown") {
-			event.preventDefault();
-			closeAnnotation();
-		}
-	});
+	const commands = {
+		close: requestClose,
+		address: selectAddress,
+		reload: () => reload(),
+		hardReload: () => reload(true),
+		back: goBack,
+		forward: goForward,
+		find: () => setFind(true),
+		zoomIn: () => zoomBy(1),
+		zoomOut: () => zoomBy(-1),
+		zoomReset: () => setZoom(1),
+		print,
+	};
+	const escape = () => {
+		if (questions.waiting) questions.cancel();
+		else if (fullscreen) leaveFullscreen();
+		else if (annotation) closeAnnotation();
+		else if (finding) {
+			setFind(false);
+			page.focus();
+		} else return false;
+		return true;
+	};
+	for (const contents of [page, chrome])
+		contents.prependListener(
+			"before-input-event",
+			(event: Electron.Event, input: Electron.Input) => {
+				if (!surface.visible) return;
+				if (input.key === "Escape") {
+					// Chromium can consume the key down for its own fullscreen UI.
+					if ((input.type === "keyDown" || fullscreen) && escape())
+						event.preventDefault();
+					return;
+				}
+				if (input.type !== "keyDown") return;
+				const command = tabShortcut(input);
+				if (command === undefined) return;
+				event.preventDefault();
+				if (input.isAutoRepeat && command !== "zoomIn" && command !== "zoomOut")
+					return;
+				if (
+					typeof command === "number" ||
+					command === "new" ||
+					command === "next" ||
+					command === "previous"
+				)
+					tabs(command);
+				else commands[command]();
+			},
+		);
 	void chrome
 		.loadURL(
 			`data:text/html;charset=utf-8,${encodeURIComponent(toolbar(profile))}`,
@@ -1405,8 +1616,8 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			renderLoading();
 			renderRecents();
 			if (opened?.floating) changeDock();
-			if (opened && "url" in opened.from)
-				void page.loadURL(opened.from.url || "about:blank").catch(() => {});
+			if (opened && "url" in opened.from && opened.from.url)
+				void page.loadURL(opened.from.url).catch(() => {});
 			// A picked suggestion opens at once; typed text waits for Enter.
 			updateChrome(`document.querySelector("#address").addEventListener("input", (event) => {
 				if (event.inputType === "insertReplacementText") event.target.form.requestSubmit();
@@ -1428,6 +1639,17 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 
 	return {
 		close,
+		requestClose,
+		focus(address = false) {
+			focusAddress ||= address;
+			if (!surface.visible) {
+				focusTab = true;
+				return;
+			}
+			surface.host().focus();
+			surface.show(true);
+			if (focusAddress) selectAddress();
+		},
 		/** The page's own contents, for the page that opened it. */
 		page,
 		/** The person signed out, or opened a chat without a tedi to share with. */
@@ -1529,6 +1751,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		place(slot: Electron.Rectangle | null, mini = false) {
 			if (!ready || floating || surface.closed) return;
 			if (!slot) {
+				leaveFullscreen();
 				surface.hide();
 				return;
 			}
@@ -1536,10 +1759,10 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			if (surface.shown) return;
 			// Another tab can have opened an address meanwhile.
 			renderRecents();
-			if (focusAddress) {
-				focusAddress = false;
+			if (focusAddress || focusTab) {
+				focusTab = false;
 				surface.show(true);
-				updateChrome('document.querySelector("#address").focus()');
+				if (focusAddress) selectAddress();
 			} else {
 				surface.show();
 			}

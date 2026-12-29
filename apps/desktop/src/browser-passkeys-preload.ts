@@ -62,3 +62,32 @@ contextBridge.executeInMainWorld({
 	func: followClipboardReads,
 	args: [() => ipcRenderer.send("browser-clipboard-read-failed")],
 });
+// Electron supplies native alert/confirm and no prompt. Keep all three in the
+// tab's own chrome; the sync reply waits in this frame, never in the main process.
+if (process.argv.includes("--tedix-person-tab"))
+	contextBridge.executeInMainWorld({
+		func: (
+			ask: (
+				type: string,
+				message: string,
+				initial: string,
+			) => string | boolean | null,
+		) => {
+			window.alert = (message = "") => {
+				ask("alert", String(message).slice(0, 4000), "");
+			};
+			window.confirm = (message = "") =>
+				ask("confirm", String(message).slice(0, 4000), "") === true;
+			window.prompt = (message = "", initial = "") =>
+				ask(
+					"prompt",
+					String(message).slice(0, 4000),
+					String(initial).slice(0, 4096),
+				) as string | null;
+		},
+		args: [
+			(type: string, message: string, initial: string) =>
+				ipcRenderer.sendSync("browser-tab-dialog", type, message, initial) ??
+				null,
+		],
+	});

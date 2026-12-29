@@ -44,7 +44,8 @@ const guestPreferences = {
 export const pagePreferences = (devTools: boolean) => ({
 	...guestPreferences,
 	devTools,
-	// A video that fills the screen fills the tab, under its toolbar.
+	additionalArguments: devTools ? ["--tedix-person-tab"] : [],
+	// A video's fullscreen belongs to its tab, not the Tedix window.
 	disableHtmlFullscreenWindowResize: true,
 	preload: passkeyPreload(),
 });
@@ -170,11 +171,17 @@ export function createBrowserSurface(
 	let toolbarHeight = (_width: number) => TOOLBAR_HEIGHT;
 	let fitPage = (area: Electron.Rectangle, _mini: boolean) => area;
 	let onMini = () => {};
+	let fullscreen = false;
 	function layout() {
 		if (closed) return;
 		const { x, y, width: w, height: h } = frame;
-		const top = toolbarHeight(w);
 		toolbar.setBounds(frame);
+		if (fullscreen) {
+			view.setBounds(frame);
+			cursor.hide();
+			return;
+		}
+		const top = toolbarHeight(w);
 		const fitted = fitPage(
 			{
 				x: 0,
@@ -394,6 +401,12 @@ export function createBrowserSurface(
 		},
 		/** The window that holds the tab now, for its dialogs and menus. */
 		host,
+		setFullscreen(active: boolean) {
+			if (closed || active === fullscreen) return;
+			fullscreen = active;
+			toolbar.setVisible(!active);
+			layout();
+		},
 		/** Whether the floating tab belongs to the Tedix window or stands alone. */
 		setAttached(attached: boolean) {
 			if (!closed) win.setParentWindow(attached ? parent : null);

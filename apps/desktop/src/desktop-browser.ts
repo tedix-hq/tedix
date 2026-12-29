@@ -120,10 +120,42 @@ export function startDesktopBrowser(
 					floating: tab.floating && !background,
 					by: key,
 				}).page,
+			(action) => {
+				if (action === "new") {
+					const next = openPersonTab(
+						parent,
+						profile,
+						tab.floating
+							? {
+									from: { url: "" },
+									background: false,
+									floating: true,
+								}
+							: undefined,
+					);
+					next.focus(true);
+					return;
+				}
+				const keys = [...personTabs.keys()];
+				let target: number | undefined;
+				if (typeof action === "number") {
+					target = keys.at(action === 9 ? -1 : action - 1);
+				} else {
+					const offset = action === "next" ? 1 : -1;
+					target =
+						keys[(keys.indexOf(key) + offset + keys.length) % keys.length];
+				}
+				if (target === undefined) return;
+				const next = personTabs.get(target);
+				if (!next || next === tab) return;
+				if (!next.floating) updateSelection(target);
+				next.focus();
+			},
 			opened,
 		);
 		personTabs.set(key, tab);
-		if (!opened?.background || selected === null) updateSelection(key);
+		if (!opened?.floating && (!opened?.background || selected === null))
+			updateSelection(key);
 		return tab;
 	}
 	function personAction(parent: BrowserWindow, action: string) {
@@ -141,7 +173,7 @@ export function startDesktopBrowser(
 		const tab = personTabs.get(key);
 		if (!tab || tab.floating) return;
 		if (command === "select") updateSelection(key);
-		if (command === "close") tab.close();
+		if (command === "close") tab.requestClose();
 		if (command === "float") tab.float();
 	}
 	/** Tabs can be shared only where a tedi's calls arrive. */
