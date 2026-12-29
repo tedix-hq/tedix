@@ -57,6 +57,8 @@ export function agentCursor(
 				nodeIntegration: false,
 				devTools: false,
 				disableDialogs: true,
+				// The cursor must not take the keyboard from the person.
+				focusOnNavigation: false,
 				partition: randomUUID(),
 			},
 		});

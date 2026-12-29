@@ -12,6 +12,8 @@ export async function saveOpenFiles(
 	contents: WebContents | undefined,
 ): Promise<void> {
 	if (!contents || contents.isDestroyed() || contents.isCrashed()) return;
+	// A page that was never opened has nothing to save, and would not answer.
+	if (!contents.getURL()) return;
 	await Promise.race([
 		contents
 			.executeJavaScript("window.tedixSaveOpenFiles?.()")

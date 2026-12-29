@@ -13,7 +13,12 @@ export function showTaskNotice(
 	dismiss: () => void,
 ): () => void {
 	const view = new WebContentsView({
-		webPreferences: { sandbox: true, contextIsolation: true },
+		webPreferences: {
+			sandbox: true,
+			contextIsolation: true,
+			// It opens by itself, maybe in the middle of a sentence.
+			focusOnNavigation: false,
+		},
 	});
 	view.setVisible(false);
 	view.setBackgroundColor("#00000000");

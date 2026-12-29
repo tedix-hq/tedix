@@ -96,8 +96,10 @@ export function createMainWindow({
 
 	const window = createMainWindowShell(checkOnFocus, updateDock);
 	const view = attachMainOsView(window);
+	// Entries beside the page load without taking the keyboard from it.
+	const quietPage = { ...localPage, focusOnNavigation: false };
 	// The update entry, above the account row of the page's sidebar.
-	const button = new WebContentsView({ webPreferences: localPage });
+	const button = new WebContentsView({ webPreferences: quietPage });
 	setUpdateButton(button);
 	button.setBackgroundColor("#00000000");
 	button.setVisible(false);
@@ -111,6 +113,7 @@ export function createMainWindow({
 						sandbox: true,
 						contextIsolation: true,
 						nodeIntegration: false,
+						focusOnNavigation: false,
 						preload: join(root, "out", "mac-assist-preload.cjs"),
 					},
 				})
@@ -128,7 +131,7 @@ export function createMainWindow({
 			if (!launcher.webContents.isDestroyed()) launcher.webContents.close();
 		});
 	}
-	const banner = new WebContentsView({ webPreferences: localPage });
+	const banner = new WebContentsView({ webPreferences: quietPage });
 	windowState.loginBanner = banner;
 	banner.setVisible(false);
 	guardLocalViewNavigation(banner.webContents);

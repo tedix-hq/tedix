@@ -61,7 +61,7 @@ import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
 import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
-import { saveBeforeClose } from "./save-open-files";
+import { reloadSaved, saveBeforeClose } from "./save-open-files";
 
 const PARTITION = "persist:tedix-local";
 let window: BrowserWindow | undefined;
@@ -461,13 +461,17 @@ function layOutWorkspace() {
 }
 
 function drawToolbar(bar: NonNullable<typeof toolbar>) {
-	showPage(
-		workspaceToolbar(
-			workspacePath === "/chat" ? undefined : settings().localFolder,
-			bar.chat,
-			update,
-		),
+	const body = workspaceToolbar(
+		workspacePath === "/chat" ? undefined : settings().localFolder,
+		bar.chat,
+		update,
 	);
+	// Loading the bar again would take the keyboard from the open file.
+	if (toolbar && toolbar.page === setupPage) {
+		void window?.webContents
+			.executeJavaScript(`document.body.innerHTML = ${JSON.stringify(body)}`)
+			.catch(() => {});
+	} else showPage(body);
 	bar.page = setupPage;
 	toolbar = bar;
 }
@@ -475,7 +479,7 @@ function drawToolbar(bar: NonNullable<typeof toolbar>) {
 /** Shows the update entry in the bar, and what a click on it does. */
 export function showLocalUpdate(view: LocalUpdate, click: () => void): void {
 	clickUpdate = click;
-	// Each change loads the bar again, so it leaves out the running percent.
+	// Screen readers read out each change, so it leaves out the running percent.
 	const text = view.text.replace(/\s*\d+%$/, "");
 	if (view.kind === update.kind && text === update.text) return;
 	update = { kind: view.kind, text, label: view.label };
@@ -624,7 +628,7 @@ export function reopenLocalPage(page: string | undefined): void {
 
 export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {
 	if (!window || window !== focused || window.isDestroyed()) return false;
-	if (workspace) workspace.webContents.reloadIgnoringCache();
+	if (workspace) void reloadSaved(workspace.webContents, false);
 	else if (!bundled) loadWorkspace();
 	else if (!busy) void showHome();
 	return true;
