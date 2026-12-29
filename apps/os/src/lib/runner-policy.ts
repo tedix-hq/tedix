@@ -86,13 +86,15 @@ export function moveSource(
 	policy: OrganizationRunnerPolicy,
 	providers: RunnerProviders,
 	providerId: string,
-	direction: -1 | 1,
+	/** The numbered neighbor to pass; rows between them keep their order. */
+	neighborId: string,
 ): OrganizationRunnerPolicy {
 	const ids = orderedProviders(providers, policy.sourceOrder).map(([id]) => id);
 	const from = ids.indexOf(providerId);
-	const to = from + direction;
-	if (from < 0 || to < 0 || to >= ids.length) return policy;
-	[ids[from], ids[to]] = [ids[to]!, ids[from]!];
+	const to = ids.indexOf(neighborId);
+	if (from < 0 || to < 0) return policy;
+	ids.splice(from, 1);
+	ids.splice(to, 0, providerId);
 	return { ...policy, sourceOrder: ids };
 }
 

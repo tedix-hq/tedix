@@ -30,6 +30,25 @@ export function canRemove(
 	return hasOwnCredential(provider) || !platformRunnerPolicy.providers?.[id];
 }
 
+export type ProviderGroup = "yours" | "included" | "setup";
+
+/**
+ * Built-in plans and local models stay under "Available to set up" until a
+ * computer reports them. Everything else is the organization's own.
+ */
+function providerGroup(
+	id: string,
+	provider: RunnerProvider,
+	reported: boolean,
+): ProviderGroup {
+	if (provider.kind === "tedix_included") return "included";
+	const needsComputer =
+		provider.kind === "subscription" || provider.kind === "local";
+	return needsComputer && !reported && platformRunnerPolicy.providers?.[id]
+		? "setup"
+		: "yours";
+}
+
 // The details sheet uses the same controls and status as the corresponding row.
 export function buildProviderRows(
 	{
@@ -45,6 +64,7 @@ export function buildProviderRows(
 		save,
 		commit,
 		runTest,
+		healthQuery,
 	}: CodingModels,
 	{
 		onDetails,
@@ -61,7 +81,33 @@ export function buildProviderRows(
 	},
 ) {
 	const ordered = orderedProviders(providers, policy.sourceOrder);
-	return ordered.map(([id, provider], index) => {
+	// A computer that is asleep still counts: its last report names what it has.
+	const reported = new Set<string>(
+		(healthQuery.data?.data ?? []).flatMap((report) => [
+			report.executor,
+			...(report.duty?.providers ?? [])
+				.filter((item) => item.status !== "disabled")
+				.map((item) => item.id),
+		]),
+	);
+	const groups = new Map(
+		ordered.map(([id, provider]) => [
+			id,
+			providerGroup(
+				id,
+				provider,
+				// Without the computers' reports, nothing is known to be missing.
+				!healthQuery.data ||
+					reported.has(id) ||
+					(provider.executor !== undefined && reported.has(provider.executor)),
+			),
+		]),
+	);
+	const numbered = ordered
+		.map(([id]) => id)
+		.filter((id) => groups.get(id) !== "setup");
+	return ordered.map(([id, provider]) => {
+		const index = numbered.indexOf(id);
 		const ownCredential = hasOwnCredential(provider);
 		const actions: ProviderActions = {
 			onDetails: () => onDetails(id),
@@ -80,12 +126,15 @@ export function buildProviderRows(
 							: onEnableCodingWork(id)
 				: undefined,
 			onMove:
-				listed[id] !== undefined
-					? (direction) =>
-							commit(() => moveSource(policy, providers, id, direction))
+				listed[id] !== undefined && index >= 0
+					? (direction) => {
+							const neighbor = numbered[index + direction];
+							if (neighbor)
+								commit(() => moveSource(policy, providers, id, neighbor));
+						}
 					: undefined,
 			canMoveUp: index > 0,
-			canMoveDown: index < ordered.length - 1,
+			canMoveDown: index < numbered.length - 1,
 			onRemove: canRemove(id, provider, listed)
 				? () => onRemove(id)
 				: undefined,
@@ -99,6 +148,9 @@ export function buildProviderRows(
 		return {
 			id,
 			provider,
+			group: groups.get(id)!,
+			/** Its place in the order Tedix tries, from 1; none until it is set up. */
+			position: index >= 0 ? index + 1 : undefined,
 			status:
 				provider.enabled && provider.kind === "tedix_included" && planBlock
 					? {
@@ -125,20 +177,21 @@ export function buildProviderRows(
 }
 
 export function ProviderRows({
+	label,
 	rows,
 	test,
 }: {
+	label: string;
 	rows: ReturnType<typeof buildProviderRows>;
 	test: CodingModels["test"];
 }) {
 	return (
 		<Surface className="overflow-hidden p-0">
-			<ul aria-label="Providers, in the order they are tried">
-				{rows.map(({ id, ...props }, index) => (
+			<ul aria-label={label}>
+				{rows.map(({ id, group: _group, ...props }) => (
 					<ProviderRow
 						key={id}
 						{...props}
-						position={index + 1}
 						testing={test?.id === id && test.running}
 					/>
 				))}

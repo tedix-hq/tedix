@@ -87,10 +87,17 @@ export function providerStatus(
 			variant: "secondary",
 			detail: "Waiting for a scheduled connection check.",
 		};
+	if (provider.kind === "tedix_included")
+		return {
+			label: "On",
+			variant: "secondary",
+			detail: "Tedix runs it for you. No recent call shows whether it works.",
+		};
 	return {
-		label: "Not checked",
+		label: "Needs a computer",
 		variant: "secondary",
-		detail: "On. No recent check shows whether this provider works.",
+		detail:
+			"No computer that is online reports it. Sign in to it on a computer that runs Tedix.",
 	};
 }
 

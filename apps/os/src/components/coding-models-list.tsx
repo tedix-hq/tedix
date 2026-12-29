@@ -13,8 +13,15 @@ import {
 } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
 import { TabsContent } from "@/components/kumo/tabs";
+import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import {
 	providerRemovalUses,
@@ -111,6 +118,10 @@ export function CodingModelsList({
 			removalPreview.mutate(id);
 		},
 	});
+	const yours = rows.filter(({ group }) => group === "yours");
+	const included = rows.filter(({ group }) => group === "included");
+	const setup = rows.filter(({ group }) => group === "setup");
+	const inUse = [...yours, ...included];
 	const selected = rows.find(({ id }) => id === details.id);
 	// Runner-reported model servers arrive with the health read, so wait for it.
 	const unknownLinkedId =
@@ -182,7 +193,7 @@ export function CodingModelsList({
 						</Alert>
 					)}
 					<ProvidersStatusSummary
-						rows={rows.map(({ id, provider, status }) => ({
+						rows={inUse.map(({ id, provider, status }) => ({
 							id,
 							name: provider.name,
 							status,
@@ -190,22 +201,65 @@ export function CodingModelsList({
 						onReview={openDetails}
 					/>
 					<ListState
-						query={policyQuery}
+						query={{
+							...policyQuery,
+							isPending: policyQuery.isPending || healthQuery.isPending,
+						}}
 						label="providers"
 						rowClassName="h-14"
-						isEmpty={rows.length === 0}
-						empty={
-							<ListEmpty
-								title="No providers yet"
-								description={
-									canEdit
-										? `Choose Add provider to add your key, your gateway, a subscription or a model on your ${computer}.`
-										: "Ask an organization owner or admin to add a provider."
-								}
-							/>
-						}
+						isEmpty={false}
+						empty={null}
 					>
-						<ProviderRows rows={rows} test={test} />
+						<PageSection aria-label="Yours" className="gap-3">
+							<SectionTitle>Yours</SectionTitle>
+							{yours.length > 0 ? (
+								<ProviderRows label="Yours" rows={yours} test={test} />
+							) : (
+								<ListEmpty
+									title="Nothing of your own yet"
+									description={
+										canEdit
+											? `Choose Add provider to add your key, your gateway, a subscription or a model on your ${computer}.`
+											: "Ask an organization owner or admin to add a provider."
+									}
+								/>
+							)}
+						</PageSection>
+						{included.length > 0 && (
+							<PageSection
+								aria-label="Included with Tedix"
+								className="mt-5 gap-3"
+							>
+								<SectionTitle>Included with Tedix</SectionTitle>
+								<ProviderRows
+									label="Included with Tedix"
+									rows={included}
+									test={test}
+								/>
+							</PageSection>
+						)}
+						{setup.length > 0 && (
+							<PageSection aria-label="Available to set up" className="mt-3">
+								<Collapsible>
+									<CollapsibleDefaultTrigger>
+										Available to set up ({setup.length})
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent>
+										<div className="mt-2 grid gap-3">
+											<Text tone="secondary">
+												Sign in to one of these on a computer that runs Tedix.
+												It then moves to Yours.
+											</Text>
+											<ProviderRows
+												label="Available to set up"
+												rows={setup}
+												test={test}
+											/>
+										</div>
+									</CollapsibleDefaultContent>
+								</Collapsible>
+							</PageSection>
+						)}
 					</ListState>
 					<CodingModelRouting
 						policy={policy}

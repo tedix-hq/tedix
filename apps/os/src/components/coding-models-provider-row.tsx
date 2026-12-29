@@ -96,8 +96,8 @@ export function ProviderRow({
 	onToggle,
 	actions,
 }: {
-	/** Its place in the order sources are tried, from 1. */
-	position: number;
+	/** Its place in the order Tedix tries, from 1; none until it is set up. */
+	position: number | undefined;
 	provider: RunnerProvider;
 	status: ProviderStatus;
 	spend: ProviderSpend | undefined;
@@ -125,18 +125,20 @@ export function ProviderRow({
 				variant="ghost"
 				multiline
 				onClick={actions.onDetails}
-				aria-label={`${position}. ${provider.name}: details`}
+				aria-label={`${position ? `${position}. ` : ""}${provider.name}: details`}
 				aria-description={testing ? "Testing connection" : status.detail}
 				className="min-w-0 flex-1 gap-3 py-2.5 ps-3 text-start"
 			>
-				<Text
-					as="span"
-					role="caption"
-					tone="secondary"
-					className="w-5 shrink-0 text-end tabular-nums max-sm:hidden"
-				>
-					{position}
-				</Text>
+				{position !== undefined && (
+					<Text
+						as="span"
+						role="caption"
+						tone="secondary"
+						className="w-5 shrink-0 text-end tabular-nums max-sm:w-4"
+					>
+						{position}
+					</Text>
+				)}
 				<ProviderLogo provider={provider} className="size-7" />
 				<span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:items-center sm:gap-3">
 					<span className="grid min-w-0 gap-0.5">
@@ -191,12 +193,14 @@ export function ProviderRow({
 					Try again
 				</Button>
 			)}
-			<Switch
-				aria-label={`Enable ${provider.name}`}
-				checked={provider.enabled}
-				disabled={!canEdit || busy}
-				onCheckedChange={(checked) => onToggle(checked === true)}
-			/>
+			{position !== undefined && (
+				<Switch
+					aria-label={`Enable ${provider.name}`}
+					checked={provider.enabled}
+					disabled={!canEdit || busy}
+					onCheckedChange={(checked) => onToggle(checked === true)}
+				/>
+			)}
 			<ProviderMenu
 				provider={provider}
 				canEdit={canEdit}

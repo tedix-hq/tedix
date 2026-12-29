@@ -28,13 +28,19 @@ has view access.
 
 From the top:
 
+- **Yours**: your own keys and gateways, and the plans and model servers that
+  one of your computers has reported.
+- **Included with Tedix**: models Tedix runs for you.
+- **Available to set up**: plans and model servers that none of your computers
+  has reported yet. Open this list to see what each one needs.
 - **Tedix credits**: a switch for all AI that Tedix runs and bills to your
   credits.
 - **Background model**: the model Tedix uses for small jobs, such as chat
   titles, default routing and conversation summaries.
-- **Providers**: every provider, in the order Tedix tries them. Each row
-  shows its kind, its status, a switch to turn it on or off and, for your own
-  keys and gateways, what it has cost this month.
+
+Each row in the first two lists shows its kind, its status, a switch to turn
+it on or off and, for your own keys and gateways, what it has cost this month.
+The number on a row is its place in the order Tedix tries providers.
 
 Click a row to open its details, which have three tabs:
 
@@ -64,14 +70,17 @@ The status next to each provider says whether it works:
 - **Off**: the provider is turned off, so chat and coding skip it.
 - **Check pending**: Tedix is waiting for the provider's scheduled connection check.
 - **Spend limit reached**: this month's estimated spend has hit the limit, so calls are blocked until the UTC month resets or the limit is raised.
-- **Not checked**: the provider is on, but no recent check or call shows whether it works.
+- **Not checked**: you added this gateway, but have not tested its connection yet.
+- **On**: Tedix runs this provider for you, but no recent call shows whether it works.
+- **Needs a computer**: none of your computers reports this plan or model server right now.
 
 Hover over the status to see what it is based on.
 
 Chat and coding use only providers that are on and models that are not
-hidden. When more than one provider can serve a call, Tedix tries them from
-the top. To change the order, open a provider's **⋯** menu and choose
-**Move up** or **Move down**. A key or gateway you add starts at the bottom.
+hidden. When more than one provider can serve a call, Tedix tries them in the
+order of their numbers, starting with 1. To change the order, open a
+provider's **⋯** menu and choose **Move up** or **Move down**. A key or gateway
+you add appears under **Yours** right away and gets the last number.
 
 The order counts when Tedix chooses the model, and between two keys from the
 same vendor. For a model you choose yourself, your own key for that vendor

@@ -16,7 +16,10 @@ export function ProvidersStatusSummary({
 	rows: readonly Row[];
 	onReview: (id: string) => void;
 }) {
-	const on = rows.filter(({ status }) => status.label !== "Off");
+	// Only providers that something can check; the others have no result to wait for.
+	const on = rows.filter(
+		({ status }) => !["Off", "On", "Needs a computer"].includes(status.label),
+	);
 	if (on.length === 0) return null;
 	const attention = on.filter(
 		({ status }) => status.variant === "error" || status.variant === "warning",
@@ -28,7 +31,7 @@ export function ProvidersStatusSummary({
 				<CheckCircle aria-hidden />
 				<AlertTitle>
 					{working.length === on.length
-						? `All enabled providers are working`
+						? "All checked providers are working"
 						: `${working.length} working · ${on.length - working.length} awaiting a check`}
 				</AlertTitle>
 				{working.length < on.length && (

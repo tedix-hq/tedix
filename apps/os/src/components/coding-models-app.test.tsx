@@ -371,7 +371,7 @@ it("names the chat default and requires confirmation of every use before removal
 	await get('[role="dialog"] h2', gateway.name);
 	await click('[role="dialog"] button[aria-label="Close"]');
 	await vi.waitFor(() => {
-		const row = 'ul[aria-label="Providers, in the order they are tried"] li';
+		const row = 'ul[aria-label="Yours"] li';
 		expect(find(`${row} time`)?.getAttribute("datetime")).toBe(
 			"2026-12-02T00:33:00.000Z",
 		);
@@ -394,6 +394,40 @@ it("names the chat default and requires confirmation of every use before removal
 	}
 	await click(`label:has([role="checkbox"][aria-label="${uses[0]}"]) input`);
 	expect(remove.disabled).toBe(true);
+});
+
+it("puts an added key in Yours, and moving it passes only numbered providers", async () => {
+	let saved: OrganizationRunnerPolicy | undefined;
+	const { codex, "workers-ai": workersAi } = platformRunnerPolicy.providers!;
+	await renderApp(
+		{
+			...runnerPolicy({
+				"workers-ai": workersAi!,
+				codex: codex!,
+				[gatewayId]: gateway,
+			}),
+			sourceOrder: ["workers-ai", "codex", gatewayId],
+		},
+		{
+			"dispatcherHealth.list": { data: [] },
+			"dispatcherHealth.setRunnerPolicy": ({
+				policy,
+			}: {
+				policy: OrganizationRunnerPolicy;
+			}) => {
+				saved = policy;
+				return { revision: 2, policy };
+			},
+		},
+	);
+	await get('ul[aria-label="Yours"] button[aria-label^="2. "]');
+	await get('ul[aria-label="Included with Tedix"] button[aria-label^="1. "]');
+	expect(host.textContent).toContain("Available to set up (1)");
+	expect(find(`button[aria-label="Enable ${codex!.name}"]`)).toBeUndefined();
+	await providerAction(gateway.name, "Move up");
+	await vi.waitFor(() =>
+		expect(saved?.sourceOrder).toEqual([gatewayId, "workers-ai", "codex"]),
+	);
 });
 
 it("does not save a listed model and keeps a new id until the save succeeds", async () => {

@@ -60,8 +60,7 @@ export function CodingModelsApp() {
 					<>
 						<Text tone="secondary">
 							When you pick a model, your own key for it is used first. When
-							Tedix picks, it goes down this list from the top and skips what is
-							off.{" "}
+							Tedix picks, it follows the numbers and skips what is off.{" "}
 							{current
 								? `Last changed ${absoluteTime(current.updatedAt)}.`
 								: ""}
