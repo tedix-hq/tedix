@@ -365,11 +365,10 @@ describe("portable rich Doc client", () => {
 			{ root, editor } = await test.mount();
 		fakeClock();
 		editor.commands.insertContentAt(1, "Unsaved ");
-		const read = vi.spyOn(editor.state.doc, "toJSON").mockImplementation(() => {
+		find(root, "More")!.click();
+		vi.spyOn(editor.state.doc, "toJSON").mockImplementationOnce(() => {
 			throw new Error("Could not read the editor");
 		});
-
-		find(root, "More")!.click();
 		find(root, "Export as PDF")!.click();
 		await vi.advanceTimersByTimeAsync(0);
 
@@ -378,7 +377,6 @@ describe("portable rich Doc client", () => {
 			"app.exportOutput",
 			expect.anything(),
 		);
-		read.mockRestore();
 	});
 	it("restores a tab draft and saves it over conflicting saved text", async () => {
 		const test = fixture(),
