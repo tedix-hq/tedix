@@ -444,6 +444,43 @@ describe("Portable Sheet grid", () => {
 		expect(rows[2]?.[0]?.value).toBe("2026-02-30");
 	});
 
+	it.each(["typed", "pasted"])(
+		"saves conditional expense totals from five %s rows",
+		async (entry) => {
+			const app = await editor({ blank: true });
+			const expenses = [
+				["Travel", "12.50"],
+				["Meals", "25"],
+				["Travel", "7.25"],
+				["Lodging", "100"],
+				["Supplies", "8"],
+			];
+			if (entry === "pasted") {
+				select("A2");
+				clipboard("paste", expenses.map((row) => row.join("\t")).join("\n"));
+			} else {
+				for (const [index, [category, amount]] of expenses.entries()) {
+					edit(`A${index + 2}`, category!);
+					edit(`B${index + 2}`, amount!);
+				}
+			}
+
+			edit("A7", "Travel");
+			edit("B7", "=SUMIF(A2:A6,A7,B2:B6)");
+			edit("B8", "=SUMIFS($B$2:$B$6,$A$2:$A$6,$A$7)");
+			edit("B9", '=SUMIFS(B2:B6,A2:A6,"Travel",B2:B6,">10")');
+			await saved();
+
+			expect([display("B7"), display("B8")]).toEqual(["19.75", "19.75"]);
+			expect(
+				app
+					.saved()
+					.rows.slice(6, 9)
+					.map((row) => row[1]),
+			).toEqual([19.75, 19.75, 12.5]);
+		},
+	);
+
 	it("saves and reloads a blank Sheet's cells without turning grid letters into export headers", async () => {
 		const app = await editor({ blank: true });
 		edit("A1", "Lanterns");

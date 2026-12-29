@@ -46,6 +46,54 @@ function stdev(args: unknown[], sample: boolean): number | Error {
 	return typeof value === "number" ? Math.sqrt(value) : value;
 }
 
+type SumCondition = { cells: unknown[][]; criterion: unknown };
+
+function sumMatchingCells(
+	scope: unknown[][],
+	amounts: unknown[][],
+	conditions: SumCondition[],
+): number {
+	let total = 0;
+	for (const [rowIndex, row] of scope.entries()) {
+		for (let column = 0; column < row.length; column += 1) {
+			const amount = amounts[rowIndex]?.[column];
+			if (
+				typeof amount === "number" &&
+				conditions.every(({ cells, criterion }) =>
+					criteriaMatches(cells[rowIndex]?.[column], criterion),
+				)
+			) {
+				total += amount;
+			}
+		}
+	}
+	return total;
+}
+
+function sumif(args: unknown[]): number | Error {
+	if (args.length < 2 || args.length > 3) return error("#VALUE!");
+	const [range, criterion, sumRange = range] = args;
+	const cells = matrix(range);
+	return sumMatchingCells(cells, matrix(sumRange), [{ cells, criterion }]);
+}
+
+function sumifs([sumRange, ...pairs]: unknown[]): number | Error {
+	if (pairs.length < 2 || pairs.length % 2 !== 0) return error("#VALUE!");
+	const amounts = matrix(sumRange);
+	const conditions: SumCondition[] = [];
+	for (let index = 0; index < pairs.length; index += 2) {
+		const cells = matrix(pairs[index]);
+		if (
+			cells.length !== amounts.length ||
+			cells.some((row, rowIndex) => row.length !== amounts[rowIndex]!.length)
+		) {
+			return error("#VALUE!");
+		}
+		conditions.push({ cells, criterion: pairs[index + 1] });
+	}
+	return sumMatchingCells(amounts, amounts, conditions);
+}
+
 export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	VLOOKUP: (args) => lookup(args, false),
 	HLOOKUP: (args) => lookup(args, true),
@@ -141,6 +189,8 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	},
 	COUNTIF: ([raw, criterion]) =>
 		flat(raw).filter((value) => criteriaMatches(value, criterion)).length,
+	SUMIF: sumif,
+	SUMIFS: sumifs,
 	VALUE: ([value]) => {
 		const n = Number(String(value).replaceAll(",", "").replace(/%$/, ""));
 		return Number.isFinite(n)

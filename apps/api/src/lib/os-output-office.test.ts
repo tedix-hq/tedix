@@ -1,8 +1,13 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { OsWorkbookPivotSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
-import { projectWorkbook } from "@tedix/api-contract/utils/os-output-content";
+import {
+	projectWorkbook,
+	workbookFromProjection,
+} from "@tedix/api-contract/utils/os-output-content";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
@@ -57,6 +62,71 @@ function expectPackageTargetsExist(parts: ReturnType<typeof unzipSync>): void {
 }
 
 describe("xlsx export", () => {
+	it("exports conditional totals and pivot totals for 500 expense rows", async () => {
+		const categories = ["Travel", "Meals", "Supplies", "Lodging", "Events"];
+		const formulas = categories.map((category, index) => {
+			const row = 502 + index;
+			return [
+				category,
+				`=SUMIF($C$2:$C$501,$A${row},$E$2:$E$501)`,
+				`=SUMIFS(E2:E501,C2:C501,A${row})`,
+			];
+		});
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["A", "B", "Category", "D", "Amount"],
+			rows: [
+				[],
+				...Array.from({ length: 500 }, (_, index) => [
+					null,
+					null,
+					categories[index % categories.length]!,
+					null,
+					String((index + 1) / 4),
+				]),
+				...formulas,
+			],
+		});
+		const expenses = workbook.sheets[0]!;
+		for (const column of expenses.columns) column.gridLabel = true;
+		workbook.sheets.push({
+			id: "pivot",
+			name: "Pivot",
+			columns: expenses.columns,
+			rows: [],
+			pivot: OsWorkbookPivotSchema.parse({
+				sourceSheetId: expenses.id,
+				sourceRange: "C2:E501",
+				rowField: "Category",
+				valueField: "Amount",
+			}),
+		});
+
+		const content = projectWorkbook(evaluateWorkbook(workbook));
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("xlsx", content, "Expenses"),
+		);
+		const expenseRows = readPart(parts, "xl/worksheets/sheet1.xml").worksheet
+			.sheetData.row;
+		const pivotRows = readPart(parts, "xl/worksheets/sheet2.xml").worksheet
+			.sheetData.row;
+		const pivotTotals = new Map(
+			pivotRows.slice(1).map(({ c }: XmlNode) => [c[0].is.t["#text"], c[1].v]),
+		);
+		const totals = [6212.5, 6237.5, 6262.5, 6287.5, 6312.5];
+		for (const [index, [category, sumif, sumifs]] of formulas.entries()) {
+			const value = String(totals[index]);
+			expect(pivotTotals.get(category)).toBe(value);
+			const { c: cells } = expenseRows.find(
+				(row: XmlNode) => row["@r"] === String(502 + index),
+			);
+			expect(cells.slice(1, 3)).toMatchObject([
+				{ f: sumif!.slice(1), v: value },
+				{ f: sumifs!.slice(1), v: value },
+			]);
+		}
+	});
+
 	const workbook: OsOutputContent = {
 		kind: "sheet",
 		columns: [],
