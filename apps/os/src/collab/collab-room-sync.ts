@@ -23,7 +23,10 @@ import {
 	send,
 	stampLive,
 } from "./collab-room-presence";
-import { LiveDocumentTooLargeError } from "./live-documents";
+import {
+	LiveDocumentSuggestedError,
+	LiveDocumentTooLargeError,
+} from "./live-documents";
 
 export {
 	appDraftRequest,
@@ -225,15 +228,14 @@ export async function liveFrame(
 				t: "live.state",
 				id: frame.id,
 				outputId: frame.outputId,
-				view,
+				view: { ...view, you: { by: author, name: identity.displayName } },
 			});
 		} catch (error) {
-			if (error instanceof LiveDocumentTooLargeError) {
-				send(ws, {
-					t: "error",
-					id: frame.id,
-					message: LiveDocumentTooLargeError.publicMessage,
-				});
+			if (
+				error instanceof LiveDocumentTooLargeError ||
+				error instanceof LiveDocumentSuggestedError
+			) {
+				send(ws, { t: "error", id: frame.id, message: error.message });
 				return;
 			}
 			logger.error("Could not join live collaboration", {

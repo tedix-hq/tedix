@@ -27,7 +27,7 @@ import {
 	shareableOutputRevision,
 } from "./os-share-guest-access";
 import {
-	omitSharedSpeakerNotes,
+	omitUnsharedContent,
 	readSharedOutputContent,
 } from "./os-share-resource-read";
 
@@ -283,10 +283,8 @@ export async function handleGuestAppChanges(
 			current: file.revision,
 			sinceRevision: Number(sinceRevision),
 			canReadRevision: async (revision) => sourceless(revision),
-			projectContent:
-				call.scope.shareAccess === "anyone_with_link"
-					? omitSharedSpeakerNotes
-					: undefined,
+			projectContent: (content) =>
+				omitUnsharedContent(content, call.scope.shareAccess),
 		}),
 	);
 }

@@ -150,6 +150,25 @@ with an organization role that can only read cannot write or resolve them.
 Comments are not part of the file: they never appear in read-only links,
 exports or print.
 
+## Suggest changes to a document
+
+Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,
+what you type is underlined and what you delete is crossed out, in your color
+and with your name. The text itself stays as it was until someone accepts the
+change. Choose **Suggesting** to edit directly again.
+
+Select a suggestion to see who made it, then choose **Accept** or **Refuse**.
+The number of open suggestions in the toolbar takes you to the next one, and
+from there **Accept all** and **Refuse all** settle them together. Undo brings
+a settled suggestion back.
+
+Everyone who can edit the document can suggest, accept and refuse, also at the
+same time. Formatting, and deleting across the cells of a table, cannot be
+suggested yet; switch off **Suggesting** to change them directly.
+
+Open suggestions are not part of the text. Read-only links, exports, print and
+search show the document as it is without them.
+
 ## Versions
 
 Every save of a document, sheet or slide is a version. Older versions stay

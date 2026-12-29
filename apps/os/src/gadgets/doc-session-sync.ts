@@ -1,4 +1,3 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import { savedByAgent } from "../lib/landed-changes";
 import { createOutputSync } from "../lib/output-sync";
 import { lastingSaveFailure } from "../lib/save-failure";
@@ -11,7 +10,11 @@ import {
 	retryLinkedImages,
 } from "./doc-engine";
 import type { createDocSessionCommands } from "./doc-session-commands";
-import type { createDocSessionContent, DocNode } from "./doc-session-content";
+import {
+	savedText,
+	type createDocSessionContent,
+	type DocNode,
+} from "./doc-session-content";
 import {
 	revisionId,
 	type createDocSessionPresence,
@@ -159,16 +162,16 @@ export function createDocSessionSync({
 			return;
 		// The plain-block copy is rebuilt on save; a kept draft only needs the text.
 		const { loaded } = session;
-		const richText = session.editor.getJSON() as OsRichTextDocument;
+		const text = savedText(session.editor.state.doc, session.draft!);
 		void pace
 			.time(() =>
 				bridge.call("app.draft.write", {
 					...draftArgs(),
 					revision: basis,
-					content: { ...session.draft!, richText },
+					content: { ...session.draft!, ...text },
 					unsent: presence.unsent,
 					sent: sentAlone,
-					words: unsavedWords(loaded.revision.content.richText, richText),
+					words: unsavedWords(loaded.revision.content.richText, text.richText),
 				}),
 			)
 			.catch(() => undefined);
@@ -203,11 +206,12 @@ export function createDocSessionSync({
 	 * typeface, can be news.
 	 */
 	function followRoom(latest: Saved) {
-		const { richText, blocks } = session.draft!;
+		const { richText, blocks, suggested } = session.draft!;
 		const beside = (content: DocumentContent) => ({
 			...content,
 			richText,
 			blocks,
+			suggested,
 		});
 		session.draft = reconcileDocContent(
 			beside(session.loaded!.revision.content),
@@ -331,6 +335,7 @@ export function createDocSessionSync({
 						revision,
 						revisionId: revisionId(latest),
 						nodes: nodesOf(check(latest.revision.content)),
+						suggestions: true,
 					}))
 				)
 					return false;
@@ -552,7 +557,7 @@ export function createDocSessionSync({
 			}
 			// Words the room has not taken yet stay kept in this browser.
 			else if (beside || live!.settled) clearDraft();
-			if (!commands.offering) say();
+			commands.settled();
 			failedWhy = "";
 			tries = 0;
 			// A link typed just now can only be fetched once it is saved.

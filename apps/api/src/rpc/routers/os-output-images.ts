@@ -51,7 +51,9 @@ function contentLinksImage(content: OsOutputContent, url: string): boolean {
 	const linked = (node: OsRichTextNode): boolean =>
 		(node.type === "image" && node.attrs?.src === url) ||
 		(node.content ?? []).some(linked);
-	return (content.richText?.content ?? []).some(linked);
+	return [content.richText, content.suggested].some((text) =>
+		(text?.content ?? []).some(linked),
+	);
 }
 
 /** The output an image call names, once the caller may read its current revision. */

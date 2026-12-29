@@ -7,17 +7,92 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
-import { getSchema, mergeAttributes, Node } from "@tiptap/core";
+import {
+	Extension,
+	getSchema,
+	Mark,
+	mergeAttributes,
+	Node,
+} from "@tiptap/core";
 import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
 import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
 import type { Schema } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
+import {
+	allowSuggestions,
+	type BlockSuggestions,
+} from "../collab/doc-suggestions";
+import { personColor } from "../lib/person-color";
 import { DocumentFormatting } from "../lib/document-formatting";
 import {
 	createLinkedImage,
 	DocumentColor,
 	DocumentHighlight,
 } from "./doc-engine-extensions";
+
+const suggestionMark = (name: string, tag: string) =>
+	Mark.create({
+		name,
+		// Text typed beside a suggestion is not part of it.
+		inclusive: false,
+		// It surrounds the text's own formatting.
+		priority: 2000,
+		addAttributes: () => ({
+			by: {
+				default: "",
+				renderHTML: ({ by }) => ({ style: `--who:${personColor(by)}` }),
+			},
+			name: { default: "", rendered: false },
+			at: { default: "", rendered: false },
+		}),
+		renderHTML: ({ HTMLAttributes }) => [
+			tag,
+			{ ...HTMLAttributes, class: name },
+			0,
+		],
+	});
+
+/** Suggested changes; see `../collab/doc-suggestions`. */
+const Suggestions = Extension.create({
+	name: "suggestions",
+	addExtensions: () => [
+		suggestionMark("suggestInsert", "ins"),
+		suggestionMark("suggestDelete", "del"),
+	],
+	addGlobalAttributes: () => [
+		{
+			types: [
+				"paragraph",
+				"heading",
+				"codeBlock",
+				"detailsSummary",
+				"details",
+				"table",
+				"horizontalRule",
+				"pageBreak",
+				"workspaceFile",
+				"image",
+			],
+			attributes: {
+				suggest: {
+					default: null,
+					keepOnSplit: false,
+					parseHTML: () => null,
+					renderHTML: ({ suggest }: { suggest?: BlockSuggestions | null }) =>
+						suggest
+							? {
+									"data-suggest": Object.keys(suggest).join(" "),
+									style: `--who:${personColor((suggest.delete ?? suggest.insert)!.by)}`,
+								}
+							: {},
+				},
+			},
+		},
+	],
+	onBeforeCreate() {
+		allowSuggestions(this.editor.schema);
+	},
+});
 
 /** Everything a document can hold. The editor and the workspace's room share it. */
 export const documentExtensions = (
@@ -107,6 +182,7 @@ export const documentExtensions = (
 			"Workspace file",
 		],
 	}),
+	Suggestions,
 	Node.create({
 		name: "callout",
 		group: "block",
@@ -123,4 +199,4 @@ export const documentExtensions = (
 
 let schema: Schema | undefined;
 export const documentSchema = (): Schema =>
-	(schema ??= getSchema(documentExtensions()));
+	(schema ??= allowSuggestions(getSchema(documentExtensions())));

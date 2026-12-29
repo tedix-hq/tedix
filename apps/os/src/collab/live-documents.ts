@@ -50,6 +50,7 @@ interface Tools {
 	Step: typeof import("@tiptap/pm/transform").Step;
 	EditorState: typeof import("@tiptap/pm/state").EditorState;
 	steps: typeof import("./doc-steps");
+	hasSuggestions: typeof import("./doc-suggestions").hasSuggestions;
 }
 let tools: Promise<Tools> | undefined;
 const loadTools = () =>
@@ -58,12 +59,22 @@ const loadTools = () =>
 		import("@tiptap/pm/transform"),
 		import("@tiptap/pm/state"),
 		import("./doc-steps"),
-	]).then(([{ documentSchema }, { Step }, { EditorState }, steps]) => ({
-		schema: documentSchema(),
-		Step,
-		EditorState,
-		steps,
-	})));
+		import("./doc-suggestions"),
+	]).then(
+		([
+			{ documentSchema },
+			{ Step },
+			{ EditorState },
+			steps,
+			{ hasSuggestions },
+		]) => ({
+			schema: documentSchema(),
+			Step,
+			EditorState,
+			steps,
+			hasSuggestions,
+		}),
+	));
 
 /** Below the 2 MiB a stored value may hold, also when every character is wide. */
 const PART_CHARS = 500_000;
@@ -82,6 +93,16 @@ export class LiveDocumentTooLargeError extends Error {
 
 	constructor() {
 		super(LiveDocumentTooLargeError.publicMessage);
+	}
+}
+
+/** The tab knows nothing of suggested changes and would drop the open ones. */
+export class LiveDocumentSuggestedError extends Error {
+	static readonly publicMessage =
+		"This document has suggested changes. Reload the page to see them.";
+
+	constructor() {
+		super(LiveDocumentSuggestedError.publicMessage);
 	}
 }
 
@@ -258,6 +279,8 @@ export class LiveDocuments {
 			this.#putBase(outputId, doc);
 			this.#writeMeta(outputId, doc);
 		}
+		if (!offer.suggestions && kit.hasSuggestions(doc.node))
+			throw new LiveDocumentSuggestedError();
 		const moved = offer.revision > doc.revision;
 		const taken = this.#take(kit, outputId, doc, offer);
 		const missed =
@@ -338,7 +361,8 @@ export class LiveDocuments {
 	): Promise<{ doc: Meta; taken: LiveSteps | null; moved: boolean } | null> {
 		const kit = await loadTools();
 		const doc = await this.#load(outputId);
-		if (!doc) return null;
+		if (!doc || (!saved.suggestions && kit.hasSuggestions(doc.node)))
+			return null;
 		const moved = saved.revision > doc.revision;
 		const taken = this.#take(kit, outputId, doc, saved);
 		return { doc, taken, moved: moved || !!taken };

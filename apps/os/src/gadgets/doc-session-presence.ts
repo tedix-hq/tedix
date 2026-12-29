@@ -85,6 +85,7 @@ export function createDocSessionPresence({
 			revision: revision.revision,
 			revisionId: revisionId(session.loaded!),
 			nodes: nodesOf(check(revision.content)),
+			suggestions: true as const,
 		};
 	};
 
@@ -149,6 +150,7 @@ export function createDocSessionPresence({
 			joining = kept = undefined;
 			failures = 0;
 			live = room;
+			session.editor.storage.suggesting.me = room.you;
 			onRemote();
 			watchUnsaved(LIVE_LEFT_UNSAVED_MS);
 		} catch {

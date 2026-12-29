@@ -27,3 +27,19 @@ export function normalizeOsOutputInput(
 	if (parsed.kind !== "document") return canonicalizeOutputContent(parsed);
 	return normalizeOsDocumentInput(parsed);
 }
+
+/**
+ * A body written by something that knows nothing of suggested changes keeps the
+ * open ones. The editor puts them on the new text when it opens.
+ */
+export function keepSuggestions(
+	next: OsOutputContent,
+	current: OsOutputContent,
+): OsOutputContent {
+	return next.kind === "document" &&
+		next.suggested === undefined &&
+		current.kind === "document" &&
+		current.suggested
+		? { ...next, suggested: current.suggested }
+		: next;
+}

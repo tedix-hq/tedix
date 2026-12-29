@@ -270,9 +270,18 @@ async function readFolder(db: DbQueryClient, link: OsShareLinkRow) {
 	};
 }
 
-/** Project freshly parsed content for a public link without changing storage. */
-export function omitSharedSpeakerNotes(content: unknown): void {
-	if (isRecord(content) && content.kind === "presentation") {
+/**
+ * Project freshly parsed content for a link without changing storage. A link
+ * shows a document's text, not what people suggested to change in it, and a
+ * public one no speaker notes.
+ */
+export function omitUnsharedContent(
+	content: unknown,
+	access: OsShareAccess,
+): void {
+	if (!isRecord(content)) return;
+	if (content.kind === "document") delete content.suggested;
+	if (content.kind === "presentation" && access === "anyone_with_link") {
 		// Both lists can contain notes, including in older outline-only saves.
 		for (const slides of [content.slides, asRecord(content.deck)?.slides]) {
 			if (!Array.isArray(slides)) continue;
@@ -288,7 +297,7 @@ export async function readSharedOutputContent(
 	access: OsShareAccess,
 ) {
 	const content = await parseOutputContentWithImages(revision);
-	if (access === "anyone_with_link") omitSharedSpeakerNotes(content);
+	omitUnsharedContent(content, access);
 	return content;
 }
 

@@ -6,6 +6,8 @@ import {
 	OsOutputPatchSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { keepSuggestions } from "@tedix/api-contract/utils/os-output-input";
+import { editableStoredContent } from "../../services/os-output-patch";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import type { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
@@ -212,7 +214,14 @@ export async function invokeOutputCapability({
 			id: crypto.randomUUID(),
 			organizationId: scope.organizationId,
 			outputId: output.id,
-			content: JSON.stringify(canonicalizeOutputContent(args.content)),
+			content: JSON.stringify(
+				args.content.kind === "document"
+					? keepSuggestions(
+							canonicalizeOutputContent(args.content),
+							editableStoredContent(revision),
+						)
+					: canonicalizeOutputContent(args.content),
+			),
 			expectedRevision: args.expectedRevision,
 			createdByKind:
 				session.principal.kind === "external_agent" ? "external_agent" : "user",

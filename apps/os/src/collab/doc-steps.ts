@@ -1,6 +1,6 @@
 import { hunks } from "@tedix/api-contract/utils/output-merge-diff";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { type Node as DocNode, Slice } from "@tiptap/pm/model";
+import { type Mark, type Node as DocNode, Slice } from "@tiptap/pm/model";
 import {
 	EditorState,
 	Plugin,
@@ -50,6 +50,8 @@ interface LostText {
 	at: number;
 	pos: number;
 	text: string;
+	/** Whose suggestion it is, when it is one. */
+	mark?: Mark;
 }
 
 const info = new WeakMap<Step, StepInfo>();
@@ -62,6 +64,20 @@ const insertedText = (step: Step): string =>
 		? step.slice.content.textBetween(0, step.slice.content.size, "\n")
 		: "";
 
+/** The suggestion that all text of a step is part of. */
+const suggestionOf = (step: Step): Mark | undefined => {
+	let mark: Mark | undefined;
+	let plain = false;
+	if (step instanceof ReplaceStep)
+		step.slice.content.descendants((node) => {
+			if (!node.isText) return;
+			const own = node.marks.find(({ type }) => type.name === "suggestInsert");
+			mark ??= own;
+			plain ||= !own;
+		});
+	return plain ? undefined : mark;
+};
+
 /** Keep what is known about a step through every move behind other steps. */
 export function nameStep(step: Step, about: StepInfo): Step {
 	info.set(step, about);
@@ -70,7 +86,7 @@ export function nameStep(step: Step, about: StepInfo): Step {
 		step instanceof ReplaceStep && step.from === step.to ? step : undefined;
 	const drop = (at: number, pos: number) => {
 		const text = insertedText(step);
-		if (text) dropped.push({ at, pos, text });
+		if (text) dropped.push({ at, pos, text, mark: suggestionOf(step) });
 		return null;
 	};
 	step.map = (mapping: Mappable) => {
@@ -161,6 +177,7 @@ export function restoreSteps(
 interface PutBack {
 	pos: number;
 	text: string;
+	mark?: Mark;
 	mine: boolean;
 }
 
@@ -208,10 +225,11 @@ export function receiveSteps(
 	const lost: PutBack[] = [];
 	if (theirs.length > 0 && held > 0) {
 		const { mapping } = tr;
-		for (const { at, pos, text } of dropped)
+		for (const { at, pos, text, mark } of dropped)
 			lost.push({
 				pos: at < 0 ? pos : mapping.slice(at).map(pos),
 				text,
+				mark,
 				mine: true,
 			});
 		// Their text inside something this tab removed before it knew of it.
@@ -228,14 +246,23 @@ export function receiveSteps(
 			if (to <= from) return; // They took it out again themselves.
 			const mine = mapping.slice(settled);
 			if (mine.map(to, -1) <= mine.map(from, 1))
-				lost.push({ pos: mine.map(from, -1), text, mine: false });
+				lost.push({
+					pos: mine.map(from, -1),
+					text,
+					mark: suggestionOf(step),
+					mine: false,
+				});
 		});
 	}
 	dropped = [];
 	const parts: PutBack[] = [];
 	for (const item of lost) {
 		const last = parts.at(-1);
-		if (last?.pos === item.pos && last.mine === item.mine)
+		if (
+			last?.pos === item.pos &&
+			last.mine === item.mine &&
+			last.mark?.attrs.by === item.mark?.attrs.by
+		)
 			last.text += item.text;
 		else parts.push({ ...item });
 	}
@@ -246,7 +273,7 @@ export function receiveSteps(
 function putBack(state: EditorState, parts: PutBack[]): Transaction {
 	const { tr, schema } = state;
 	const before = tr.steps.length;
-	for (const { pos, text, mine } of parts) {
+	for (const { pos, text, mark, mine } of parts) {
 		const at = tr.mapping
 			.slice(before)
 			.map(Math.min(pos, state.doc.content.size));
@@ -257,13 +284,19 @@ function putBack(state: EditorState, parts: PutBack[]): Transaction {
 			$at.parent.inlineContent &&
 			(!text.includes("\n") || !schema.nodes.paragraph)
 		)
-			tr.insertText(text, at);
+			if (mark) tr.insert(at, schema.text(text, [mark]));
+			else tr.insertText(text, at);
 		else {
 			const place = $at.depth ? $at.after(1) : at;
 			const lines = text
 				.split("\n")
 				.filter(Boolean)
-				.map((line) => schema.nodes.paragraph!.create(null, schema.text(line)));
+				.map((line) =>
+					schema.nodes.paragraph!.create(
+						mark && { suggest: { insert: mark.attrs } },
+						schema.text(line, mark && [mark]),
+					),
+				);
 			tr.insert(place, lines);
 			end = place + lines.reduce((size, line) => size + line.nodeSize, 0) - 1;
 		}

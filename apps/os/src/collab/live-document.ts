@@ -15,6 +15,8 @@ export interface LiveSavedFile {
 	revision: number;
 	revisionId: string | null;
 	nodes: OsRichTextNode[];
+	/** The tab shows suggested changes, so `nodes` has them all. */
+	suggestions?: true;
 }
 
 /** The room's copy, as a tab gets it when it opens the file. */
@@ -30,6 +32,13 @@ export interface LiveView {
 	/** What a returning tab missed, or else the whole copy. */
 	rows?: LiveSteps[];
 	nodes?: OsRichTextNode[];
+	/** Who this tab is to the others, as its suggestions say. */
+	you?: LivePerson;
+}
+
+export interface LivePerson {
+	by: string;
+	name: string;
 }
 
 export const LIVE_MAX_STEPS = 500;
@@ -76,6 +85,7 @@ export function parseLiveSavedFile(value: unknown): LiveSavedFile | null {
 				revision: input.revision,
 				revisionId: input.revisionId as string | null,
 				nodes,
+				...(input.suggestions === true ? { suggestions: true } : {}),
 			}
 		: null;
 }
@@ -96,6 +106,7 @@ export function parseLiveView(value: unknown): LiveView | null {
 		: null;
 	const nodes = liveNodes(input.nodes);
 	if (rows ? rows.some((row) => !row) : !nodes) return null;
+	const you = asRecord(input.you);
 	return {
 		epoch: input.epoch,
 		version: input.version,
@@ -103,5 +114,8 @@ export function parseLiveView(value: unknown): LiveView | null {
 		revisionId: input.revisionId as string | null,
 		savedVersion: input.savedVersion,
 		...(rows ? { rows: rows as LiveSteps[] } : { nodes: nodes! }),
+		...(typeof you?.by === "string" && typeof you.name === "string"
+			? { you: { by: you.by, name: you.name } }
+			: {}),
 	};
 }

@@ -3,11 +3,38 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
 import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document-colors";
+import {
+	carrySuggestions,
+	hasSuggestions,
+	withoutSuggestions,
+} from "../collab/doc-suggestions";
 import { stepsBetween } from "../collab/doc-steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";
 
 export type DocNode = Editor["state"]["doc"];
+
+/** A document as it is saved: only lines with suggestions say so. */
+function savedNodes(doc: DocNode): OsRichTextDocument {
+	return JSON.parse(JSON.stringify(doc), (key, value) =>
+		key === "suggest" && value === null ? undefined : value,
+	) as OsRichTextDocument;
+}
+
+/**
+ * The text of a document and, beside it, the same with its open suggestions.
+ * What reads the text knows nothing of suggestions.
+ */
+export function savedText(
+	doc: DocNode,
+	before: Pick<DocumentContent, "suggested">,
+): Pick<DocumentContent, "richText" | "suggested"> {
+	const richText = savedNodes(withoutSuggestions(doc));
+	if (hasSuggestions(doc)) return { richText, suggested: savedNodes(doc) };
+	return before.suggested === undefined
+		? { richText }
+		: { richText, suggested: null };
+}
 
 export function createDocSessionContent(
 	page: HTMLElement,
@@ -25,7 +52,7 @@ export function createDocSessionContent(
 	const withText = (doc: DocNode): DocumentContent =>
 		withBlocks({
 			...getDraft()!,
-			richText: doc.toJSON() as OsRichTextDocument,
+			...savedText(doc, getDraft()!),
 		});
 	const nodesOf = (doc: DocNode): OsRichTextNode[] =>
 		(doc.toJSON() as OsRichTextDocument).content;
@@ -33,7 +60,18 @@ export function createDocSessionContent(
 		getEditor()!.schema.nodeFromJSON({ type: "doc", content });
 	/** Check that this editor can show and keep everything in a document. */
 	function check(content: DocumentContent): DocNode {
-		const source = migrateDocumentColors(content.richText);
+		const text = checkText(content.richText);
+		if (!content.suggested) return text;
+		let suggested: DocNode;
+		try {
+			suggested = checkText(content.suggested);
+		} catch {
+			return text;
+		}
+		return carrySuggestions(suggested, text);
+	}
+	function checkText(richText: OsRichTextDocument): DocNode {
+		const source = migrateDocumentColors(richText);
 		const { nodes, marks } = getEditor()!.schema;
 		const known = (
 			part: { type: string; attrs?: Record<string, unknown> },

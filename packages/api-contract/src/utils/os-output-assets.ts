@@ -99,6 +99,7 @@ type ImageContent = {
 		};
 	}>;
 	richText?: { content?: RichNode[] };
+	suggested?: { content?: RichNode[] } | null;
 };
 
 /**
@@ -143,7 +144,8 @@ export function visitOutputImageSources(
 				entry.attrs.src = visit(entry.attrs.src) ?? entry.attrs.src;
 			for (const child of entry.content ?? []) node(child);
 		};
-		for (const entry of body.richText?.content ?? []) node(entry);
+		for (const text of [body.richText, body.suggested])
+			for (const entry of text?.content ?? []) node(entry);
 	}
 }
 

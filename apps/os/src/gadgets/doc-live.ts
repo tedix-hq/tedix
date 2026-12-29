@@ -18,6 +18,7 @@ import {
 } from "../collab/doc-steps";
 import {
 	LIVE_MAX_STEPS,
+	type LivePerson,
 	type LiveSavedFile,
 	type LiveSteps,
 	type LiveView,
@@ -92,6 +93,8 @@ export class LiveDocSync {
 	/** The newest saved revision the room's copy is known to include. */
 	revision = 0;
 	active = true;
+	/** Who this person is to the others. */
+	you: LivePerson | undefined;
 
 	/** Puts `from.doc` under what is on screen, which itself stays the same. */
 	constructor(
@@ -184,6 +187,7 @@ export class LiveDocSync {
 			epoch ? { epoch, version } : undefined,
 		);
 		if (!this.active) return true;
+		this.you = view.you;
 		if (epoch && view.epoch !== epoch && view.nodes) {
 			const other = this.#parseDoc(view.nodes);
 			if (added(this.#room.doc, other) === null) return false;

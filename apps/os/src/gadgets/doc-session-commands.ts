@@ -1,4 +1,3 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import {
 	createLandedChanges,
 	landedDelay,
@@ -8,7 +7,11 @@ import {
 } from "../lib/landed-changes";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, landedRanges, showLanded } from "./doc-engine";
-import type { createDocSessionContent, DocNode } from "./doc-session-content";
+import {
+	savedText,
+	type createDocSessionContent,
+	type DocNode,
+} from "./doc-session-content";
 import type { DocSessionState } from "./doc-session";
 
 type Action = [label: string, run: () => void];
@@ -71,6 +74,14 @@ export function createDocSessionCommands({
 				brief ? 1300 : 7000,
 			);
 	}
+	/** A save went well: what it asked or complained about is over. */
+	function settled() {
+		if (
+			!offering &&
+			(status.dataset.error === "true" || status.childElementCount)
+		)
+			say();
+	}
 	function moveAgentCaret(pos: number) {
 		if (!session.editor) return;
 		agentPos = pos;
@@ -104,7 +115,7 @@ export function createDocSessionCommands({
 		const ranges = landedRanges(before, after);
 		const content = (doc: DocNode): DocumentContent => ({
 			...session.draft!,
-			richText: doc.toJSON() as OsRichTextDocument,
+			...savedText(doc, session.draft!),
 		});
 		if (!before.eq(after)) landed.add(content(before), content(after), agent);
 		if (!ranges.length) return;
@@ -166,6 +177,7 @@ export function createDocSessionCommands({
 		},
 		changed,
 		say,
+		settled,
 		land,
 		undoLanded,
 		followAgentCaret() {

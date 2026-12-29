@@ -209,6 +209,11 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 		richText: OsRichTextDocumentSchema.describe(
 			"Rich interactive document body; blocks remain its semantic/headless projection",
 		),
+		suggested: OsRichTextDocumentSchema.nullable()
+			.optional()
+			.describe(
+				"The same body with the changes people suggested and nobody accepted or refused yet. richText never holds them. Omit it when writing: open suggestions are kept",
+			),
 	}),
 	z.object({
 		kind: z.literal("sheet"),

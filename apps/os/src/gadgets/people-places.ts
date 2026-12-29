@@ -1,19 +1,10 @@
 import type { OutputPlace, PersonPlace } from "../lib/output-places";
+import { personColor } from "../lib/person-color";
 
 /** A place is sent at most this often while someone moves or types. */
 const REPORT_MS = 200;
 /** A name shows for this long after its person moved; the mark stays. */
 const NAME_MS = 3000;
-
-const COLORS = [
-	"#d93025",
-	"#1a73e8",
-	"#188038",
-	"#a65a00",
-	"#9334e6",
-	"#007b83",
-	"#c2185b",
-];
 
 const CSS = `
 .people-places{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
@@ -26,12 +17,6 @@ const CSS = `
 `;
 
 type Box = Pick<DOMRect, "left" | "top" | "width" | "height">;
-
-const colorOf = (key: string) => {
-	let sum = 0;
-	for (const letter of key) sum = (sum * 31 + letter.charCodeAt(0)) >>> 0;
-	return COLORS[sum % COLORS.length]!;
-};
 
 /**
  * Tells the others in this file where this person is, and marks where they
@@ -86,7 +71,7 @@ export function mountPeoplePlaces({
 			if (!mark) {
 				const node = document.createElement("div");
 				const name = document.createElement("span");
-				node.style.setProperty("--person", colorOf(person.key));
+				node.style.setProperty("--person", personColor(person.key));
 				node.append(name);
 				layer.append(node);
 				mark = { node, name, at: "", since: now };

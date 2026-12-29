@@ -7,6 +7,7 @@ import {
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { isAddition } from "../collab/doc-suggestions";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import {
@@ -40,17 +41,26 @@ export const DOC_COMMENTS_CSS = `
 
 /**
  * The document as the lines of text comments are kept against, with the place
- * of each line in the editor. It reads the same as `passageTextOf`.
+ * of each part in the editor. It reads the same as `passageTextOf`.
  */
 export function passageLines(doc: Node) {
 	const lines: { at: number; pos: number; size: number }[] = [];
-	const texts: string[] = [];
-	let at = 0;
+	let text = "";
+	let first = true;
 	doc.descendants((node, pos) => {
 		if (!node.isTextblock) return true;
-		texts.push(node.textBetween(0, node.content.size, "", "\uFFFC"));
-		lines.push({ at, pos: pos + 1, size: node.content.size });
-		at += node.content.size + 1;
+		// What is only suggested is not in the text yet.
+		if (!first && !isAddition(node)) text += "\n";
+		first = false;
+		node.forEach((child, offset) => {
+			if (isAddition(child)) return;
+			lines.push({
+				at: text.length,
+				pos: pos + 1 + offset,
+				size: child.nodeSize,
+			});
+			text += child.text ?? "\uFFFC";
+		});
 		return false;
 	});
 	const toPos = (offset: number, end: boolean) => {
@@ -67,7 +77,7 @@ export function passageLines(doc: Node) {
 			: lines.find((item) => item.pos + item.size > pos);
 		return line && line.at + Math.min(line.size, Math.max(0, pos - line.pos));
 	};
-	return { text: texts.join("\n"), toPos, toOffset };
+	return { text, toPos, toOffset };
 }
 
 function passageOf(doc: Node, { from, to }: Range): TextPassage | null {

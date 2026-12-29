@@ -1,0 +1,173 @@
+// @vitest-environment node
+import type { Node as DocNode } from "@tiptap/pm/model";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { canSplit } from "@tiptap/pm/transform";
+import { describe, expect, it } from "vite-plus/test";
+import { documentSchema } from "../gadgets/doc-schema";
+import {
+	carrySuggestions,
+	decideSuggestions,
+	suggestEdit,
+	suggestionsIn,
+	withoutSuggestions,
+	withoutThoseOf,
+} from "./doc-suggestions";
+
+const schema = documentSchema();
+const ANA = { by: "ana", name: "Ana", at: "2026-01-01T10:00:00Z" };
+const BO = { by: "bo", name: "Bo", at: "2026-01-01T11:00:00Z" };
+const text = (value: string) => (value ? [{ type: "text", text: value }] : []);
+const p = (value: string) => ({ type: "paragraph", content: text(value) });
+const item = (...content: object[]) => ({ type: "listItem", content });
+const cell = (value: string) => ({ type: "tableCell", content: [p(value)] });
+const make = (...content: object[]) => {
+	const doc = schema.nodeFromJSON({ type: "doc", content });
+	doc.check();
+	return doc;
+};
+const sample = () =>
+	make(
+		{ type: "heading", attrs: { level: 1 }, content: text("The plan") },
+		p("One two three"),
+		p(""),
+		{
+			type: "bulletList",
+			content: [
+				item(p("first"), {
+					type: "bulletList",
+					content: [item(p("inner one")), item(p("inner two"))],
+				}),
+				item(p("second")),
+			],
+		},
+		{ type: "codeBlock", content: text("const a = 1;") },
+		{
+			type: "table",
+			content: [
+				{ type: "tableRow", content: [cell("a"), cell("b")] },
+				{ type: "tableRow", content: [cell("c"), cell("d")] },
+			],
+		},
+		p("after the table"),
+		{ type: "horizontalRule" },
+		p("The end"),
+	);
+
+function random(seed: number) {
+	let value = seed;
+	return (below: number) => {
+		value = (Math.imul(value, 1103515245) + 12345) & 0x7fffffff;
+		return Math.floor((value / 0x7fffffff) * below) % below;
+	};
+}
+const at = (doc: DocNode, pos: number) =>
+	TextSelection.near(doc.resolve(Math.min(pos, doc.content.size))).head;
+
+/** One edit like the keyboard makes them. */
+function edit(
+	state: EditorState,
+	pick: (below: number) => number,
+): Transaction | null {
+	const { doc, tr } = state;
+	const a = at(doc, pick(doc.content.size));
+	const kind = pick(6);
+	if (kind < 2)
+		return tr
+			.setSelection(TextSelection.create(tr.doc, a))
+			.insertText(["x", "new words", "y "][pick(3)]!, a);
+	if (kind === 2) {
+		const $a = doc.resolve(a);
+		const depth = $a.node(-1)?.type.name === "listItem" ? 2 : 1;
+		return canSplit(doc, a, depth) ? tr.split(a, depth) : null;
+	}
+	const b = at(doc, a + 1 + pick(kind === 3 ? 4 : 40));
+	if (doc.resolve(a).node(1) !== doc.resolve(b).node(1) && pick(2)) return null;
+	const from = Math.min(a, b);
+	const to = Math.max(a, b);
+	if (from === to) return null;
+	tr.setSelection(TextSelection.create(tr.doc, from, to));
+	return kind === 5
+		? tr.insertText("instead", from, to)
+		: tr.deleteRange(from, to);
+}
+
+const json = (doc: DocNode) =>
+	schema.nodeFromJSON(JSON.parse(JSON.stringify(doc)));
+
+describe("suggested changes", () => {
+	it("never change the text until someone accepts them", () => {
+		let carried = 0;
+		let accepted = 0;
+		for (let seed = 1; seed <= 150; seed++) {
+			const pick = random(seed * 7919);
+			const start = sample();
+			let state = EditorState.create({ doc: start });
+			for (let count = 0; count < 12; count++) {
+				const me = pick(2) ? ANA : BO;
+				const plain = edit(state, pick);
+				const next = plain?.docChanged && suggestEdit(state, plain, me);
+				if (!next) continue;
+				next.doc.check();
+				const where = `seed ${seed}, edit ${count}`;
+				expect(withoutSuggestions(next.doc).eq(start), where).toBe(true);
+				// Nobody changes what someone else suggested.
+				expect(
+					withoutThoseOf(next.doc, me.by).eq(withoutThoseOf(state.doc, me.by)),
+					where,
+				).toBe(true);
+				expect(json(next.doc).eq(next.doc), where).toBe(true);
+				state = state.apply(next);
+			}
+			for (const accept of [true, false]) {
+				const done = decideSuggestions(state.tr, accept).doc;
+				done.check();
+				expect(suggestionsIn(done)).toEqual([]);
+			}
+			let one = state;
+			for (let left = 200; left && suggestionsIn(one.doc).length; left--) {
+				const list = suggestionsIn(one.doc);
+				one = one.apply(
+					decideSuggestions(one.tr, false, [list[pick(list.length)]!]),
+				);
+			}
+			expect(one.doc.eq(start), `seed ${seed}, one by one`).toBe(true);
+			// Accepted, an edit is what it would have been without suggesting.
+			const before = EditorState.create({ doc: start });
+			const plain = edit(before, pick);
+			if (!plain?.docChanged) continue;
+			const alone = suggestEdit(before, plain, ANA);
+			if (
+				alone &&
+				decideSuggestions(before.apply(alone).tr, true).doc.eq(plain.doc)
+			)
+				accepted++;
+			// Someone changes the text without knowing of the suggestions.
+			if (suggestionsIn(state.doc).length) {
+				const both = carrySuggestions(state.doc, plain.doc);
+				expect(withoutSuggestions(both).eq(plain.doc)).toBe(true);
+				if (suggestionsIn(both).length) carried++;
+			}
+		}
+		expect(accepted).toBeGreaterThan(100);
+		expect(carried).toBeGreaterThan(100);
+	});
+
+	it("are counted one by one in a list", () => {
+		const start = make({
+			type: "bulletList",
+			content: [item(p("a")), item(p("b")), item(p("c"))],
+		});
+		let state = EditorState.create({ doc: start });
+		for (const word of ["c", "a"]) {
+			let pos = 0;
+			start.descendants((node, found) => {
+				if (node.text === word) pos = found + 1;
+			});
+			state = state.apply(suggestEdit(state, state.tr.split(pos, 2), ANA)!);
+		}
+		expect(suggestionsIn(state.doc).map(({ added }) => added)).toEqual([
+			"\n",
+			"\n",
+		]);
+	});
+});

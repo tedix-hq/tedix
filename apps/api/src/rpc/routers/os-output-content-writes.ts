@@ -1,7 +1,11 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { requireSavableText } from "../../lib/savable-text";
-import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import {
+	keepSuggestions,
+	normalizeOsOutputInput,
+} from "@tedix/api-contract/utils/os-output-input";
+import { editableStoredContent } from "../../services/os-output-patch";
 import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
 import {
 	passageAt,
@@ -371,6 +375,8 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 				expectedRevision = base.revision;
 			}
 		}
+		if (content.kind === "document")
+			content = keepSuggestions(content, editableStoredContent(base));
 		const revisionId = crypto.randomUUID();
 		const result = await saveOutputRevision(db, {
 			id: revisionId,

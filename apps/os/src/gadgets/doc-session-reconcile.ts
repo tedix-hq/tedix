@@ -1,10 +1,9 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { mergeDocs } from "../collab/doc-steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText } from "./doc-engine";
 import type { Saved } from "./doc-session";
-import type { DocNode } from "./doc-session-content";
+import { savedText, type DocNode } from "./doc-session-content";
 
 export function parseSavedDocument(
 	value: Saved,
@@ -65,12 +64,13 @@ export function reconcileDocContent(
 ): DocumentContent {
 	if (!base) return mine;
 	const text = mergeDocs(check(base), check(mine), check(saved));
-	const richText = text.toJSON() as OsRichTextDocument;
+	const { richText, suggested } = savedText(text, saved);
 	const blocks = blocksFromRichText(richText);
 	const settings = (content: DocumentContent) => ({
 		...content,
 		richText,
 		blocks,
+		suggested,
 	});
 	const merged = mergeOutputContent(
 		settings(base),
@@ -78,7 +78,5 @@ export function reconcileDocContent(
 		settings(saved),
 		{ prefer: "mine", documentBlocks: blocksFromRichText },
 	);
-	return merged.ok
-		? (merged.content as DocumentContent)
-		: { ...mine, richText, blocks };
+	return merged.ok ? (merged.content as DocumentContent) : settings(mine);
 }

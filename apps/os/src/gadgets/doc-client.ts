@@ -2,6 +2,7 @@ import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@/lib/document-formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { parseOutputPassage } from "../lib/output-passage";
+import { withoutSuggestions } from "../collab/doc-suggestions";
 import { isReceived } from "../collab/doc-steps";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
@@ -27,6 +28,7 @@ import { pastedPictures } from "./doc-paste";
 import { createDocPopovers } from "./doc-popovers";
 import { createDocSession } from "./doc-session";
 import { createDocSlashMenu } from "./doc-slash-menu";
+import { mountDocSuggestions } from "./doc-suggest";
 import { createDocTables } from "./doc-tables";
 import { mountDocToolbar } from "./doc-toolbar";
 import { mountDocWorkspaceFiles } from "./doc-workspace-files";
@@ -141,6 +143,8 @@ export async function mountDocClient(
 
 	let comments: ReturnType<typeof mountDocComments> | undefined;
 	let commentedEditor: Editor | undefined;
+	let suggestions: ReturnType<typeof mountDocSuggestions> | undefined;
+	let suggestedEditor: Editor | undefined;
 	let printedDoc: Editor["state"]["doc"] | undefined;
 	let printedAppearance: string | undefined;
 	// Coalesce document and toolbar updates to once per frame.
@@ -160,6 +164,14 @@ export async function mountDocClient(
 				reason,
 			});
 		}
+		if (editor && available && editable && !visitor) {
+			if (suggestedEditor !== editor) {
+				suggestions?.stop();
+				suggestedEditor = editor;
+				suggestions = mountDocSuggestions({ editor, toolbar, page, say });
+			}
+			suggestions!.draw();
+		}
 		// Native browser print cannot paginate the sandboxed editor iframe.
 		// Keep the host ready to print, including changes still awaiting a save.
 		const doc = available ? editor?.state.doc : undefined;
@@ -171,7 +183,9 @@ export async function mountDocClient(
 			void bridge
 				.call(
 					"doc.printContent",
-					doc ? { richText: doc.toJSON(), appearance } : null,
+					doc
+						? { richText: withoutSuggestions(doc).toJSON(), appearance }
+						: null,
 				)
 				.catch(() => undefined);
 		}
@@ -807,6 +821,7 @@ export async function mountDocClient(
 			session.stop();
 			places.stop();
 			comments?.stop();
+			suggestions?.stop();
 			const { openPop } = popovers;
 			stopOutline();
 			cancelAnimationFrame(frame);

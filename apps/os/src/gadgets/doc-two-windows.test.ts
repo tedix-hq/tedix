@@ -17,6 +17,7 @@ import {
 import { CollabRoom } from "@/collab/room";
 import { editableCopyContent } from "@/lib/office-file-copy";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { decideSuggestions, suggestionsIn } from "../collab/doc-suggestions";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";
 
@@ -168,7 +169,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			peerId: sockets.length + 1,
 			identity: {
 				displayName: slot,
-				key: "member",
+				key: name,
 				kind: "human",
 				role: "member",
 				verified: true,
@@ -398,6 +399,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		newRoom,
 		restart,
 		stored: () => lines(revisions.at(-1)!),
+		last: () => revisions.at(-1)!,
 	};
 }
 
@@ -867,4 +869,82 @@ describe("a window without its room", () => {
 		},
 		30_000,
 	);
+});
+
+describe("suggested changes in two windows", () => {
+	type Tab = Awaited<ReturnType<ReturnType<typeof workspace>["open"]>>;
+	const said = (tab: Tab) =>
+		suggestionsIn(tab.editor.state.doc).map(({ by, added, removed }) =>
+			[by, added, removed].join("|"),
+		);
+	it("travel, save beside the text, and survive other edits", async () => {
+		const file = workspace("The first plan");
+		const a = await file.open("ana");
+		const b = await file.open("bo");
+		const start = ["Heading", "The first plan"];
+		await until(
+			() =>
+				!!a.editor.storage.suggesting.me && !!b.editor.storage.suggesting.me,
+		);
+		a.editor.storage.suggesting.on = true;
+		b.editor.storage.suggesting.on = true;
+		// Both suggest at once, in one line.
+		a.editor.commands.setTextSelection({ from: 14, to: 19 });
+		b.editor.commands.setTextSelection(b.editor.state.doc.content.size - 1);
+		await Promise.all([a.type("second", 5), b.type(" for May", 5)]);
+		a.editor.commands.splitBlock();
+		const both = ["ana|second\n|first", "bo| for May|"];
+		await until(() => said(a).length === 2 && said(b).length === 2);
+		await until(() => file.last().suggested != null);
+		await wait(400);
+		expect(said(b)).toEqual(said(a));
+		expect(file.stored()).toEqual(start);
+		// An agent that knows nothing of suggestions adds a line.
+		await file.agent("From an agent");
+		await until(
+			() =>
+				a.lines.includes("From an agent") && b.lines.includes("From an agent"),
+		);
+		expect(said(a)).toEqual(both);
+		// Without a connection, words stay and arrive later.
+		a.offline(true);
+		a.editor.commands.setTextSelection(3);
+		await a.type("XY", 5);
+		b.editor.storage.suggesting.on = false;
+		b.editor.commands.setTextSelection(1);
+		await b.type("My ", 5);
+		await wait(300);
+		a.offline(false);
+		await until(
+			() => said(b).length === 3 && a.lines[0]!.startsWith("My "),
+			20_000,
+		);
+		const all = ["ana|XY|", ...both];
+		expect(said(a)).toEqual(all);
+		// Bo accepts one, and takes it back.
+		const list = suggestionsIn(b.editor.state.doc);
+		b.editor.view.dispatch(
+			decideSuggestions(b.editor.state.tr, true, [list[1]!]),
+		);
+		await until(() => file.stored().includes("The second"));
+		expect(file.stored()).toEqual([
+			"My Heading",
+			"The second",
+			" plan",
+			"From an agent",
+		]);
+		expect(said(a)).toEqual([all[0], all[2]]);
+		b.editor.commands.undo();
+		await until(() => file.stored().includes("The first plan"));
+		expect(said(a)).toEqual(all);
+		a.close();
+		b.close();
+		// Later, and in a room that has no copy.
+		file.restart();
+		const c = await file.open("cy");
+		await until(() => said(c).length === 3);
+		expect(said(c)).toEqual(all);
+		expect(c.lines[0]).toBe("My HeXYading");
+		c.close();
+	}, 40_000);
 });
