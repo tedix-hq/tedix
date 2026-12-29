@@ -30,6 +30,15 @@ describe("boundedEventInput", () => {
 		expect(boundedEventInput(undefined)).toBeUndefined();
 	});
 
+	test("retains a reviewable email without expanding routine events", () => {
+		const input = { args: { subject: "Review", body: "x".repeat(3000) } };
+		expect(boundedEventInput(input)).toMatchObject({ truncated: true });
+		expect(boundedEventInput(input, 32000)).toBe(input);
+		expect(boundedEventInput({ body: "x".repeat(33000) }, 32000)).toMatchObject(
+			{ truncated: true },
+		);
+	});
+
 	test("replaces a 1.2 MB save with a small summary in each event", () => {
 		const input = { outputId: "o1", content: "x".repeat(1_200_000) };
 		const stored = JSON.stringify(boundedEventInput(input));

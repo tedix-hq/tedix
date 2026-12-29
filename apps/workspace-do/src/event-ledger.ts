@@ -359,10 +359,13 @@ export const EVENT_INPUT_CHARS = 2_000;
  * table, so a large payload is replaced by its size and top-level keys
  * instead of being stored again in every event that mentions it.
  */
-export function boundedEventInput(input: unknown): unknown {
+export function boundedEventInput(
+	input: unknown,
+	max = EVENT_INPUT_CHARS,
+): unknown {
 	if (input === undefined) return undefined;
 	const text = JSON.stringify(input) ?? "";
-	if (text.length <= EVENT_INPUT_CHARS) return input;
+	if (text.length <= max) return input;
 	return {
 		truncated: true,
 		chars: text.length,

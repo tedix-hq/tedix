@@ -23,6 +23,10 @@ export interface BindingApprovalCardContext {
 	appStepEffect: "read" | "write" | undefined;
 }
 
+// Only a pending review gets a larger inline copy. Do not change the
+// event log default or the separate check for reusable command approvals.
+const REVIEW_INPUT_CHARS = 32_000;
+
 export function bindingApprovalCard(
 	turnId: string,
 	origin: TurnRow | undefined,
@@ -85,6 +89,12 @@ export function bindingApprovalCard(
 						binding === "apps" && method === "allowRead"
 							? { ...(request as object), mayRead }
 							: request,
+						!appliesNow &&
+							(binding === "outputs" ||
+								binding === "connections" ||
+								(binding === "tedi" && method === "call"))
+							? REVIEW_INPUT_CHARS
+							: undefined,
 					),
 		...(target ? { target: { id: target.id, title: target.title } } : {}),
 		...(appliesNow ? { automatic: true as const } : {}),

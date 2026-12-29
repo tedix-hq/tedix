@@ -336,6 +336,12 @@ export function ApprovalCard({
 					</Suspense>
 				</div>
 			) : null}
+			{input?.truncated === true && typeof input.chars === "number" ? (
+				<Text role="caption" tone="secondary">
+					This request is too large to show in full. Ask for smaller changes
+					before approving.
+				</Text>
+			) : null}
 			{preview ? (
 				<div className="workspace-chat-approval-preview">
 					<Text role="caption" tone="secondary">
