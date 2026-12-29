@@ -214,6 +214,18 @@ function revisionsOf(
 	});
 }
 
+export function ruleAuthorUserId(fact: MemoryFact): string | null {
+	const revisions = fact.metadata?.memoryAdapterRevisions;
+	const initial = ruleMetadataRecord(
+		Array.isArray(revisions) ? revisions[0] : undefined,
+	);
+	const provenance = ruleMetadataRecord(initial.provenance);
+	const actor = ruleMetadataRecord(provenance.actor);
+	return actor.kind === "user" && typeof actor.id === "string"
+		? actor.id
+		: null;
+}
+
 function ruleState(fact: MemoryFact): Rule["state"] {
 	return fact.archivedAt
 		? "retired"

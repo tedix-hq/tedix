@@ -60,6 +60,7 @@ describe("tool-schema-sync scope coverage", () => {
 		"dispatcherHealth/restoreRunnerProviders",
 		"dispatcherHealth/importOpenCodeGateways",
 		"skills/saveScheduledReport",
+		"rules/listPendingApprovals",
 		"workspaceUnread/chatApprovals",
 	])("keeps %s out of tool projection even for explicit repair", (endpoint) => {
 		const { endpoints } = planToolSchemaSyncProjection(

@@ -19,7 +19,7 @@ function useRuleRefresh() {
 	const queryClient = useQueryClient();
 	return () =>
 		Promise.all([
-			queryClient.invalidateQueries({ queryKey: osQuery.rules.list.key() }),
+			queryClient.invalidateQueries({ queryKey: osQuery.rules.key() }),
 			queryClient.invalidateQueries({
 				queryKey: osQuery.agentTurnTriage.listLessons.key(),
 			}),
@@ -104,12 +104,9 @@ function TriggerLines({
 	);
 }
 
-/** Edit, retire, restore or approve one rule at the revision the page read. */
-export function MemoryRuleActions({ rule }: { rule: Rule }) {
+function useRuleMutationOptions() {
 	const refresh = useRuleRefresh();
-	const [text, setText] = useState(rule.text);
-	const [editing, setEditing] = useState(false);
-	const options = {
+	return {
 		onError: (error: unknown) =>
 			toast.error("Could not change the rule", {
 				description: errorMessage(
@@ -119,6 +116,52 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 			}),
 		onSettled: () => refresh(),
 	};
+}
+
+function useRuleDecisions(options: ReturnType<typeof useRuleMutationOptions>) {
+	const retire = useMutation({
+		...osQuery.rules.retire.mutationOptions(),
+		...options,
+		onSuccess: () => toast.success("Rule retired"),
+	});
+	const approve = useMutation({
+		...osQuery.rules.approve.mutationOptions(),
+		...options,
+		onSuccess: () => toast.success("Rule approved"),
+	});
+	return { retire, approve };
+}
+
+export function PendingRuleActions({
+	rule,
+}: {
+	rule: Pick<Rule, "id" | "revision">;
+}) {
+	const { retire, approve } = useRuleDecisions(useRuleMutationOptions());
+	const busy = retire.isPending || approve.isPending;
+	const change = { ruleId: rule.id, expectedRevision: rule.revision };
+	return (
+		<div className="flex flex-wrap gap-2">
+			<Button disabled={busy} onClick={() => approve.mutate(change)}>
+				Approve
+			</Button>
+			<Button
+				variant="secondary"
+				disabled={busy}
+				onClick={() => retire.mutate(change)}
+			>
+				Retire
+			</Button>
+		</div>
+	);
+}
+
+/** Edit, retire, restore or approve one rule at the revision the page read. */
+export function MemoryRuleActions({ rule }: { rule: Rule }) {
+	const [text, setText] = useState(rule.text);
+	const [editing, setEditing] = useState(false);
+	const options = useRuleMutationOptions();
+	const { retire, approve } = useRuleDecisions(options);
 	const update = useMutation({
 		...osQuery.rules.update.mutationOptions(),
 		...options,
@@ -131,20 +174,10 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 			);
 		},
 	});
-	const retire = useMutation({
-		...osQuery.rules.retire.mutationOptions(),
-		...options,
-		onSuccess: () => toast.success("Rule retired"),
-	});
 	const restore = useMutation({
 		...osQuery.rules.restore.mutationOptions(),
 		...options,
 		onSuccess: () => toast.success("Rule restored"),
-	});
-	const approve = useMutation({
-		...osQuery.rules.approve.mutationOptions(),
-		...options,
-		onSuccess: () => toast.success("Rule approved"),
 	});
 	const busy =
 		update.isPending ||

@@ -142,6 +142,64 @@ for (const scope of ["organization", "personal"] as const)
 		});
 	});
 
+it("shows an attributed team rule to approvers only until it is approved or retired", async () => {
+	const f = await fixture();
+	await f.sqlite.engine.exec(
+		"UPDATE organization_members SET name = 'Casey Reed' WHERE id = 'm2'",
+	);
+	const owner = f.client();
+	const member = f.client("member-sub");
+	const rule = await member.create({
+		scope: "organization",
+		text: "Include the task link.",
+	});
+	await member.create({ scope: "personal", text: "Use my template." });
+	const active = await owner.create({
+		scope: "organization",
+		text: "Keep the source.",
+	});
+	await member.update({
+		ruleId: active.id,
+		expectedRevision: active.revision,
+		text: "Keep the source and date.",
+	});
+	await expect(member.listPendingApprovals({})).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	const agent = f.client("owner-sub", { externalAgentPrincipalId: "agent-1" });
+	await expect(agent.listPendingApprovals({})).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	const foreign = f.client("foreign-sub", { organizationId: "org-2" });
+	expect((await foreign.listPendingApprovals({})).rules).toEqual([]);
+	expect((await owner.listPendingApprovals({})).rules).toEqual([
+		{
+			id: rule.id,
+			text: rule.text,
+			revision: rule.revision,
+			authorName: "Casey Reed",
+		},
+	]);
+	await owner.approve({ ruleId: rule.id, expectedRevision: rule.revision });
+	expect((await owner.listPendingApprovals({})).rules).toEqual([]);
+
+	const another = await member.create({
+		scope: "organization",
+		text: "Include the source date.",
+	});
+	await f.sqlite.engine.exec(
+		"UPDATE organization_members SET role = 'admin' WHERE id = 'm2'",
+	);
+	expect((await member.listPendingApprovals({})).rules).toMatchObject([
+		{ id: another.id, authorName: "Casey Reed" },
+	]);
+	await member.retire({
+		ruleId: another.id,
+		expectedRevision: another.revision,
+	});
+	expect((await owner.listPendingApprovals({})).rules).toEqual([]);
+});
+
 it("approve_rule allows only a human owner/admin and gates every agent-written team revision", async () => {
 	const f = await fixture();
 	const owner = f.client();

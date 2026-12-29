@@ -36,6 +36,11 @@ const graphApi = vi.hoisted(() => ({
 	getOrgGraphHealth: vi.fn(),
 	runWorkGraphSteward: vi.fn(),
 }));
+const rulesApi = vi.hoisted(() => ({
+	listPendingApprovals: vi.fn(),
+	approve: vi.fn(),
+	retire: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -44,6 +49,7 @@ vi.mock("@/lib/api", async (original) => {
 		osApi: new Proxy(actual.osApi, {
 			get: (target, key) => {
 				if (key === "projects") return { get: vi.fn(), list: listProjects };
+				if (key === "rules") return rulesApi;
 				if (key === "workItems")
 					return new Proxy(actual.osApi.workItems, {
 						get: (workItems, method) =>
@@ -111,6 +117,7 @@ afterEach(async () => {
 	client.clear();
 	listProjects.mockReset();
 	for (const request of Object.values(graphApi)) request.mockReset();
+	for (const request of Object.values(rulesApi)) request.mockReset();
 	useDeckCount.mockReset();
 	useWorkApps.mockReset();
 	access.role = "member";
@@ -252,6 +259,47 @@ it("lists a handed-in result once in Work and keeps the Inbox review actions", a
 		expect(host.textContent).toContain("Nothing needs you"),
 	);
 	expect(host.querySelector(`[href="/work/items/${item.id}"]`)).toBeNull();
+});
+
+it("shows the author's name to an Inbox approver and clears the rule after approval", async () => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	rulesApi.listPendingApprovals.mockResolvedValue({
+		rules: [
+			{
+				id: "rule-1",
+				text: "Include the task link.",
+				revision: 2,
+				authorName: "Casey Reed",
+			},
+		],
+		nextOffset: null,
+	});
+	rulesApi.approve.mockImplementation(async () => {
+		rulesApi.listPendingApprovals.mockResolvedValue({
+			rules: [],
+			nextOffset: null,
+		});
+	});
+	const inbox = <NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />;
+	await render(inbox);
+	expect(rulesApi.listPendingApprovals).not.toHaveBeenCalled();
+	access.role = "owner";
+	await render(<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />);
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Written by Casey Reed"),
+	);
+	expect(host.textContent).toContain("Rule waiting: Include the task link.");
+	const approve = Array.from(host.querySelectorAll("button")).find(
+		(button) => button.textContent === "Approve",
+	)!;
+	await act(async () => approve.click());
+	expect(rulesApi.approve).toHaveBeenCalledWith(
+		{ ruleId: "rule-1", expectedRevision: 2 },
+		expect.anything(),
+	);
+	await vi.waitFor(() =>
+		expect(host.textContent).not.toContain("Rule waiting:"),
+	);
 });
 
 it.each([

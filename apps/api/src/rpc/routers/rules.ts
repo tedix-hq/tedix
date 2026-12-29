@@ -1,6 +1,8 @@
 import { implement } from "@orpc/server";
 import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
+import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
+import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import { listRules } from "@tedix/db/queries/memory-graph/rules";
 import {
 	factReviewState,
@@ -17,6 +19,7 @@ import {
 	loadRule,
 	resolveRuleCaller,
 	ruleApproval,
+	ruleAuthorUserId,
 	ruleMetadataRecord,
 	ruleProvenance,
 	toRule,
@@ -85,6 +88,8 @@ const create = os.create
 			},
 			ruleProvenance(context, who.actor),
 		);
+		if (input.scope === "organization" && reviewStatus === "pending")
+			announceCommittedSupervisorChange(context.organizationId, "approvals");
 		return toRule(fact);
 	});
 const list = os.list
@@ -108,6 +113,52 @@ const list = os.list
 		);
 		return {
 			rules: rows.slice(0, input.limit).map(toRule),
+			nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
+		};
+	});
+const listPendingApprovals = os.listPendingApprovals
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only a current owner or admin in Tedix OS sees the team rule approval queue",
+			},
+			"mcp:memory.read",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const who = await resolveRuleCaller(context);
+		if (!who.admin)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"An owner or admin reviews pending team rules in Tedix OS",
+			);
+		const organizationId = context.organizationId;
+		const rows = await listRules(context.db, { organizationId }, null, {
+			...input,
+			scope: "organization",
+			state: "pending",
+			excludeProposedChanges: true,
+		});
+		const page = rows.slice(0, input.limit).map((fact) => ({
+			rule: toRule(fact),
+			authorId: ruleAuthorUserId(fact),
+		}));
+		const people = await getMembersByAnyUserId(
+			context.db,
+			organizationId,
+			page.flatMap(({ authorId }) => (authorId ? [authorId] : [])),
+		);
+		return {
+			rules: page.map(({ rule, authorId }) => ({
+				id: rule.id,
+				text: rule.text,
+				revision: rule.revision,
+				authorName: authorId
+					? people.get(authorId)?.name?.trim() || null
+					: null,
+			})),
 			nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
 		};
 	});
@@ -162,9 +213,15 @@ async function saveRule(
 		},
 		{ fact, updates: kept },
 	);
-	return toRule(
+	const saved = toRule(
 		await loadRule(context, context.organizationId!, who.userId, fact.id),
 	);
+	if (
+		saved.scope === "organization" &&
+		(fact.reviewStatus === "pending" || saved.state === "pending")
+	)
+		announceCommittedSupervisorChange(context.organizationId!, "approvals");
+	return saved;
 }
 
 /** New triggers for a team rule in use wait beside any text that already waits. */
@@ -444,6 +501,7 @@ const approve = os.approve
 export const rulesContractRouter = {
 	create,
 	list,
+	listPendingApprovals,
 	get,
 	update,
 	retire,

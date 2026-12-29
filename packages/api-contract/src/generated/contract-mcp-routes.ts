@@ -757,6 +757,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"machines/listGrants": { tool: "list_machine_grants", kind: "read" },
 	"machines/createGrant": { tool: "grant_machine_tool", kind: "write" },
 	"machines/revokeGrant": { tool: "revoke_machine_grant", kind: "write" },
+	"rules/listPendingApprovals": { hidden: true },
 	"workMap/read": { endpointScope: "mcp:work.read" },
 	"tediMemory/readCore": { endpointScope: "mcp:memory.read" },
 	"tediMemory/editCore": { endpointScope: "mcp:memory.write" },

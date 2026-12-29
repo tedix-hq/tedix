@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import {
 	LayerCard,
@@ -12,6 +13,9 @@ import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { needsYouLabel } from "@/lib/use-needs-you";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { osQuery } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOmitRefused } from "@/lib/use-omit-refused";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workHref, type NeedsYouType } from "@/lib/work-home-search";
@@ -20,6 +24,7 @@ import { absoluteTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
 import { HandedInCards } from "./work-hand-in-approval-cards";
+import { PendingRuleActions } from "./memory-rule-editor";
 
 const needsYouHref = workHref({ tab: "needs-you" });
 
@@ -36,16 +41,34 @@ export function NeedsYouCard({
 	limit,
 	prioritize = false,
 	inlineHandIns = false,
+	inlineRuleApprovals = false,
 }: {
 	limit: number;
 	prioritize?: boolean;
 	inlineHandIns?: boolean;
+	inlineRuleApprovals?: boolean;
 }) {
 	const list = useNeedsYouList();
 	const chatApprovals = useOmitRefused()(
 		useQuery(workspaceChatApprovalsQueryOptions()),
 	);
 	const chats = chatApprovals.data?.chats ?? [];
+	const role = useOsOperationalContext().data?.authority.role;
+	const showRules =
+		inlineRuleApprovals && (role === "owner" || role === "admin");
+	const ruleApprovals = useInfiniteQuery({
+		...osQuery.rules.listPendingApprovals.infiniteOptions({
+			input: (offset: number) => ({ limit, offset }),
+			initialPageParam: 0,
+			getNextPageParam: (page) => page.nextOffset ?? undefined,
+		}),
+		enabled: showRules,
+		meta: LIVE_QUERY_META,
+		staleTime: 0,
+	});
+	const rules = showRules
+		? (ruleApprovals.data?.pages.flatMap((page) => page.rules) ?? [])
+		: [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));
 	const handIns = inlineHandIns ? list.handInRows : undefined;
 	const requests = inlineHandIns
@@ -86,10 +109,19 @@ export function NeedsYouCard({
 		};
 	});
 	const first = prioritize ? visible.filter((item) => item.priority).length : 0;
-	const total = list.total + chats.length;
-	const pending = !list.ready || list.settling || chatApprovals.isPending;
-	const failed = list.failed || list.partial || chatApprovals.isError;
-	const more = list.more || chatApprovals.data?.partial;
+	const total = list.total + chats.length + rules.length;
+	const pending =
+		!list.ready ||
+		list.settling ||
+		chatApprovals.isPending ||
+		(showRules && ruleApprovals.isPending);
+	const ruleError = showRules ? ruleApprovals.error : null;
+	const failed =
+		list.failed || list.partial || chatApprovals.isError || Boolean(ruleError);
+	const more =
+		list.more ||
+		chatApprovals.data?.partial ||
+		(showRules && ruleApprovals.hasNextPage);
 	const rows = [
 		...shown.slice(0, first),
 		...chats.map((chat) => ({
@@ -123,7 +155,7 @@ export function NeedsYouCard({
 							{needsYouLabel(total, Boolean(more) || failed || pending)}
 						</Badge>
 					)}
-					{pending && !failed && rows.length > 0 && (
+					{pending && !failed && (rows.length > 0 || rules.length > 0) && (
 						<Text
 							as="span"
 							role="caption"
@@ -143,14 +175,55 @@ export function NeedsYouCard({
 				{failed && (
 					<LoadError
 						title="Some requests could not be loaded"
-						error={chatApprovals.error ?? list.error}
-						onRetry={() => Promise.all([list.retry(), chatApprovals.refetch()])}
+						error={chatApprovals.error ?? ruleError ?? list.error}
+						onRetry={() =>
+							Promise.all([
+								list.retry(),
+								chatApprovals.refetch(),
+								showRules ? ruleApprovals.refetch() : undefined,
+							])
+						}
 					/>
 				)}
 				{chatApprovals.data?.partial && (
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Some chat approvals may be missing.
 					</Text>
+				)}
+				{rules.length > 0 && (
+					<ul
+						aria-label="Team rules waiting for approval"
+						className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
+					>
+						{rules.map((rule) => (
+							<li key={rule.id} className="grid gap-2 px-4 py-3">
+								<Text
+									as="h3"
+									role="control"
+									className="whitespace-pre-wrap wrap-anywhere"
+								>
+									Rule waiting: {sanitizeUntrustedText(rule.text)}
+								</Text>
+								<Text role="caption" tone="secondary">
+									{rule.authorName
+										? `Written by ${sanitizeUntrustedText(rule.authorName)}`
+										: "Author name unavailable"}
+								</Text>
+								<PendingRuleActions key={rule.revision} rule={rule} />
+							</li>
+						))}
+					</ul>
+				)}
+				{showRules && ruleApprovals.hasNextPage && (
+					<div className="px-4 py-2">
+						<Button
+							variant="secondary"
+							disabled={ruleApprovals.isFetching}
+							onClick={() => void ruleApprovals.fetchNextPage()}
+						>
+							Show more rules
+						</Button>
+					</div>
 				)}
 				{rows.length > 0 ? (
 					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
@@ -183,11 +256,11 @@ export function NeedsYouCard({
 							);
 						})}
 					</ul>
-				) : handIns?.length ? null : list.total > 0 ? (
+				) : list.total > 0 && !handIns?.length ? (
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Open Work to review the waiting proposals.
 					</Text>
-				) : pending && !failed ? (
+				) : handIns?.length || rules.length ? null : pending && !failed ? (
 					<div
 						aria-busy="true"
 						aria-label="Loading requests"

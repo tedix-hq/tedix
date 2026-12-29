@@ -113,6 +113,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"workspaceUnread/hasChats": () => ({ hasChats: false }),
 	"workspaceUnread/chatApprovals": () => ({ chats: [], partial: false }),
+	"rules/listPendingApprovals": () => ({ rules: [], nextOffset: null }),
 	"workspaceUnread/workspace": (input: { workspaceId: string }) =>
 		emptyUnreadState(input.workspaceId),
 	"workspaceUnread/markRead": (input: { workspaceId: string }) =>

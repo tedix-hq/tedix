@@ -56,6 +56,7 @@ export async function listRules(
 	options: {
 		scope?: "organization" | "personal";
 		state?: "pending" | "active" | "retired" | "rejected";
+		excludeProposedChanges?: boolean;
 		limit: number;
 		offset: number;
 	},
@@ -73,7 +74,7 @@ export async function listRules(
 					: options.scope === "organization"
 						? organizationVisible()
 						: undefined,
-				options.state === "pending"
+				options.state === "pending" && !options.excludeProposedChanges
 					? waiting
 					: options.state
 						? sql`${state} = ${options.state}`

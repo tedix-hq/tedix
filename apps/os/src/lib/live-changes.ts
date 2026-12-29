@@ -205,7 +205,10 @@ const RELEASE_MS = 2_000;
 const noticeKeys = {
 	runners: () => [osQuery.dispatcherHealth.list.key()],
 	steps: () => [osQuery.workItems.listAttemptSteps.key()],
-	approvals: () => [osQuery.tediApprovals.key()],
+	approvals: () => [
+		osQuery.tediApprovals.key(),
+		osQuery.rules.listPendingApprovals.key(),
+	],
 	activity: () => [
 		osQuery.osWorkspaces.workspaces.activity.key(),
 		osQuery.osWorkspaces.workspaces.readBrief.key(),

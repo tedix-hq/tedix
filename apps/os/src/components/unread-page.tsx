@@ -6,7 +6,7 @@ import { UnreadNotices } from "@/components/unread-notices";
 export function UnreadPage() {
 	return (
 		<PageShell title="Inbox" data-layout="list">
-			<NeedsYouCard limit={10} inlineHandIns />
+			<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />
 			<UnreadNotices />
 		</PageShell>
 	);

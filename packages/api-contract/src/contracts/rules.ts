@@ -5,6 +5,8 @@ import {
 	ChangeRuleInputSchema,
 	CreateRuleInputSchema,
 	GetRuleInputSchema,
+	ListPendingRuleApprovalsInputSchema,
+	ListPendingRuleApprovalsResultSchema,
 	ListRulesInputSchema,
 	ListRulesResultSchema,
 	RuleSchema,
@@ -37,6 +39,17 @@ export const rulesContract = oc
 			})
 			.input(ListRulesInputSchema)
 			.output(ListRulesResultSchema),
+		listPendingApprovals: oc
+			.route({
+				method: "GET",
+				path: "/pending-approvals",
+				operationId: "list_pending_rule_approvals",
+				mcp: { hidden: true },
+				summary:
+					"List new team rules for an owner or admin to review in Tedix OS",
+			})
+			.input(ListPendingRuleApprovalsInputSchema)
+			.output(ListPendingRuleApprovalsResultSchema),
 		get: oc
 			.route({
 				method: "GET",

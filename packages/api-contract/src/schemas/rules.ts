@@ -97,3 +97,16 @@ export const ListRulesResultSchema = z.object({
 	rules: z.array(RuleSchema),
 	nextOffset: z.number().int().nullable(),
 });
+
+export const ListPendingRuleApprovalsInputSchema = ListRulesInputSchema.pick({
+	limit: true,
+	offset: true,
+});
+export const ListPendingRuleApprovalsResultSchema = z.object({
+	rules: z.array(
+		RuleSchema.pick({ id: true, text: true, revision: true }).extend({
+			authorName: z.string().nullable(),
+		}),
+	),
+	nextOffset: z.number().int().nullable(),
+});
