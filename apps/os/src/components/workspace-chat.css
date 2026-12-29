@@ -505,6 +505,29 @@
 	}
 }
 
+/* A phone fits a reply's actions on one row, with the time after them. */
+@media (max-width: 639px) {
+	.workspace-chat-reply-hover {
+		gap: 0;
+	}
+
+	.workspace-chat-reply-hover.workspace-chat-reply-hover
+		> button:not([data-testid]) {
+		width: 40px;
+		min-width: 40px;
+	}
+
+	.workspace-chat-reply-hover > [data-testid="workspace-chat-turn-time"] {
+		order: 1;
+	}
+}
+
+@media (pointer: coarse) {
+	.workspace-chat-stopped-toggle.workspace-chat-stopped-toggle {
+		min-height: 40px;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
 		transition: none;

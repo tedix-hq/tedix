@@ -1,4 +1,3 @@
-import { Notebook } from "@phosphor-icons/react";
 import { KumoTabs } from "./kumo/tabs";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useEffect, useState } from "react";
@@ -136,7 +135,11 @@ export function WorkspaceChatBrief({
 			<Button
 				variant="ghost"
 				size="sm"
-				className="shrink-0"
+				className={
+					// A phone keeps the room for the title until something is new.
+					label === "Catch up" ? "shrink-0 max-sm:hidden" : "shrink-0"
+				}
+				data-chat-catch-up
 				aria-label={label}
 				title="What is new and what tedis remember here"
 				onClick={() => {
@@ -150,13 +153,7 @@ export function WorkspaceChatBrief({
 					setOpen(true);
 				}}
 			>
-				<Notebook
-					aria-hidden
-					className={label === "Catch up" ? "sm:hidden" : "hidden"}
-				/>
-				<span className={label === "Catch up" ? "hidden sm:inline" : undefined}>
-					{label}
-				</span>
+				{label}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="lg">

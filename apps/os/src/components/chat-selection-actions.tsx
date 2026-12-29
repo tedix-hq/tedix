@@ -61,13 +61,16 @@ export function ChatSelectionActions({
 			const { startContainer, startOffset } = range;
 			const box = range.getBoundingClientRect();
 			const host = frame.getBoundingClientRect();
-			// Above the passage, or below it where the header is in the way.
-			const above = box.top - host.top - 40;
+			// Above the passage, or below it where the header is in the way. Under
+			// a finger the bar is taller, and the phone puts its own bar above.
+			const above = window.matchMedia?.("(pointer: coarse)").matches
+				? -1
+				: box.top - host.top - 40;
 			setSelected({
 				text,
 				top: Math.min(
 					above >= 4 ? above : box.bottom - host.top + 8,
-					host.height - 40,
+					host.height - 56,
 				),
 				left: Math.min(
 					Math.max(box.left - host.left, 8),

@@ -772,6 +772,11 @@ export function Composer({
 						state={state}
 						disabledReason={disabledReason}
 						unsentMessage={expandedMessage}
+						onStash={
+							disabledReason === null && (message.trim() || selected.length)
+								? stash.shortcut
+								: undefined
+						}
 					/>
 				}
 				usage={usage}

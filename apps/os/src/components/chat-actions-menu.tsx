@@ -1,5 +1,12 @@
-import { DotsThree, Info, Monitor, SidebarSimple } from "@phosphor-icons/react";
-import { type ReactNode, useContext } from "react";
+import {
+	DotsThree,
+	Info,
+	MagnifyingGlass,
+	Monitor,
+	Notebook,
+	SidebarSimple,
+} from "@phosphor-icons/react";
+import { type ReactNode, useContext, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -11,6 +18,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatReadingContext } from "./chat-reading-context";
 
 export function ChatActionsMenu({
@@ -21,6 +29,13 @@ export function ChatActionsMenu({
 	showDetails: boolean;
 }) {
 	const reading = useContext(ChatReadingContext);
+	const phone = useMediaQuery("(max-width: 639px)");
+	const trigger = useRef<HTMLButtonElement | null>(null);
+	const openCatchUp = () =>
+		trigger.current
+			?.closest(".workspace-chat-header")
+			?.querySelector<HTMLElement>("[data-chat-catch-up]")
+			?.click();
 	return (
 		<>
 			{reading?.sidePanel ? (
@@ -39,7 +54,11 @@ export function ChatActionsMenu({
 				<DropdownMenuTrigger
 					render={
 						<Button
-							ref={showDetails ? reading?.detailsTrigger : undefined}
+							ref={(node) => {
+								trigger.current = node;
+								if (showDetails && reading)
+									reading.detailsTrigger.current = node;
+							}}
 							aria-label="Chat actions"
 							size="icon-sm"
 							variant="ghost"
@@ -51,6 +70,18 @@ export function ChatActionsMenu({
 				<DropdownMenuContent align="end">
 					{reading ? (
 						<>
+							{phone && showDetails ? (
+								<DropdownMenuItem onClick={() => reading.setFindOpen(true)}>
+									<MagnifyingGlass aria-hidden />
+									Find in chat
+								</DropdownMenuItem>
+							) : null}
+							{phone ? (
+								<DropdownMenuItem onClick={() => setTimeout(openCatchUp)}>
+									<Notebook aria-hidden />
+									Catch up
+								</DropdownMenuItem>
+							) : null}
 							{reading.openBrowser ? (
 								<DropdownMenuItem onClick={reading.openBrowser}>
 									<Monitor aria-hidden />
@@ -65,19 +96,22 @@ export function ChatActionsMenu({
 									{reading.detailsOpen ? "Close chat details" : "Chat details"}
 								</DropdownMenuItem>
 							) : null}
-							<DropdownMenuRadioGroup
-								value={reading.wide ? "wide" : "standard"}
-								onValueChange={(value) => reading.setWide(value === "wide")}
-							>
-								<DropdownMenuRadioItem value="standard">
-									Standard reading width
-									<DropdownMenuRadioItemIndicator />
-								</DropdownMenuRadioItem>
-								<DropdownMenuRadioItem value="wide">
-									Wide reading width
-									<DropdownMenuRadioItemIndicator />
-								</DropdownMenuRadioItem>
-							</DropdownMenuRadioGroup>
+							{/* Both widths are the same on a phone. */}
+							{phone ? null : (
+								<DropdownMenuRadioGroup
+									value={reading.wide ? "wide" : "standard"}
+									onValueChange={(value) => reading.setWide(value === "wide")}
+								>
+									<DropdownMenuRadioItem value="standard">
+										Standard reading width
+										<DropdownMenuRadioItemIndicator />
+									</DropdownMenuRadioItem>
+									<DropdownMenuRadioItem value="wide">
+										Wide reading width
+										<DropdownMenuRadioItemIndicator />
+									</DropdownMenuRadioItem>
+								</DropdownMenuRadioGroup>
+							)}
 							{reading.onResumeSideChat ? (
 								<DropdownMenuItem onClick={reading.onResumeSideChat}>
 									Resume side chat

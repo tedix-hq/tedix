@@ -16,7 +16,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 
-import { Star } from "@phosphor-icons/react";
+import { Check, Plus, Star } from "@phosphor-icons/react";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
@@ -150,6 +150,25 @@ export function ChatModelPicker({
 					</span>
 					{!unavailable && <DropdownMenuRadioItemIndicator />}
 				</DropdownMenuRadioItem>
+				{!unavailable && onToggle && model.ref !== selectedRef && (
+					// A finger has no Shift key.
+					<DropdownMenuItem
+						aria-label={
+							extraRefs.includes(model.ref)
+								? `Do not also ask ${name}`
+								: `Also ask ${name}`
+						}
+						className="hidden min-w-11 shrink-0 justify-center coarse:flex"
+						closeOnClick={false}
+						onClick={() => onToggle(model.ref)}
+					>
+						{extraRefs.includes(model.ref) ? (
+							<Check aria-hidden size={16} />
+						) : (
+							<Plus aria-hidden size={16} />
+						)}
+					</DropdownMenuItem>
+				)}
 				{!unavailable && onToggleFavorite && (
 					<DropdownMenuItem
 						aria-label={
@@ -229,7 +248,9 @@ export function ChatModelPicker({
 					</DropdownMenuList>
 					{onToggle && (
 						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
-							Shift-click to ask several models, each in its own chat.
+							<span className="coarse:hidden">Shift-click</span>
+							<span className="hidden coarse:inline">Tap +</span> to ask several
+							models, each in its own chat.
 						</span>
 					)}
 					<DropdownMenuEmpty className="px-2 py-1.5 text-kumo-subtle type-tedix-control">

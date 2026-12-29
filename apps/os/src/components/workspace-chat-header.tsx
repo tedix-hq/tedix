@@ -189,7 +189,10 @@ export function WorkspaceChatHeader({
 			<div className="workspace-chat-header-actions">
 				<ConnectionChip client={client} connection={connection} />
 				{brief}
-				{embedded && conversationId ? <ChatFindButton /> : null}
+				{embedded && conversationId ? (
+					// A phone keeps the room for the title; the menu has it there.
+					<ChatFindButton className="max-sm:hidden" />
+				) : null}
 				{embedded || actions.length ? (
 					<ChatActionsMenu showDetails={embedded && !!conversationId}>
 						{actions.length ? <ChatActionItems actions={actions} /> : null}

@@ -25,6 +25,15 @@ function ContextMenuContent({
 			<ContextMenuPrimitive.Positioner className="isolate z-(--tedix-layer-dropdown)">
 				<ContextMenuPrimitive.Popup
 					data-kumo-component="ContextMenu"
+					// Lifting the finger that held the row open must not pick what
+					// appeared under it: a click counts once a press starts in here.
+					onPointerDownCapture={(event) => {
+						event.currentTarget.dataset.pressed = "";
+					}}
+					onClickCapture={(event) => {
+						if (event.detail && !("pressed" in event.currentTarget.dataset))
+							event.stopPropagation();
+					}}
 					className={cn(
 						overlayMenuClasses,
 						"min-w-[min(11rem,var(--available-width,100vw))]",

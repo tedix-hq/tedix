@@ -10,6 +10,7 @@ import {
 } from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
@@ -81,7 +82,7 @@ export function ChatSideChat({
 							))}
 						</div>
 					) : null}
-					<SheetDescription>
+					<SheetDescription className="max-sm:sr-only">
 						This chat runs in your private Chats workspace. Your parent chat
 						keeps running on its own.
 					</SheetDescription>
@@ -92,7 +93,7 @@ export function ChatSideChat({
 					onConversations={onConversations}
 					onOpenChange={onOpenChange}
 					onReturn={onReturn}
-					chatClassName="h-[min(50dvh,26rem)] min-h-48"
+					chatClassName="h-[min(50dvh,26rem)] min-h-48 max-sm:h-dvh max-sm:min-h-0 max-sm:shrink"
 				/>
 			</SheetContent>
 		</Sheet>
@@ -120,6 +121,8 @@ export function SideChatBody({
 		session.conversationId ?? null,
 	);
 	const [conclusion, setConclusion] = useState("");
+	const phone = useMediaQuery("(max-width: 639px)");
+	const [concluding, setConcluding] = useState(false);
 	const [returnFailed, setReturnFailed] = useState(false);
 	const chat = useRef<HTMLDivElement>(null);
 	// A closed sheet or panel and another tab keep the side chat mounted.
@@ -191,7 +194,14 @@ export function SideChatBody({
 					</ChatOutputLinkContext.Provider>
 				</ChatRailContext.Provider>
 			</div>
-			{session.appendToParent ? (
+			{session.appendToParent && phone && !concluding && !conclusion ? (
+				// The conversation needs the room, most of all above a keyboard.
+				<div className="shrink-0 border-kumo-line border-t px-4 py-1">
+					<Button onClick={() => setConcluding(true)} size="sm" variant="ghost">
+						Write a conclusion for the parent chat
+					</Button>
+				</div>
+			) : session.appendToParent ? (
 				<div className="grid shrink-0 gap-2 border-kumo-line border-t p-4">
 					<Label htmlFor="side-chat-conclusion">
 						Conclusion for parent chat
@@ -199,6 +209,7 @@ export function SideChatBody({
 					<Textarea
 						id="side-chat-conclusion"
 						aria-label="Conclusion for parent chat"
+						autoFocus={concluding}
 						rows={2}
 						value={conclusion}
 						onChange={(event) => {
@@ -220,6 +231,7 @@ export function SideChatBody({
 								return;
 							}
 							setConclusion("");
+							setConcluding(false);
 							onOpenChange(false);
 						}}
 						size="sm"

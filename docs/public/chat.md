@@ -42,7 +42,8 @@ open. In the Mac app it also stays when you quit or restart to update. Signing
 out removes it.
 
 To set a draft and its files aside, press **Cmd+S** (**Ctrl+S** on Windows and
-Linux) in a workspace chat or side chat. Press it again in an empty box to
+Linux) in a workspace chat or side chat, or choose **Stash draft** in **Chat
+settings**. Press the keys again in an empty box to
 bring the draft back, or to choose one if you set several aside. The stash
 stays in this browser after a reload, and signing out removes it.
 
@@ -219,7 +220,8 @@ replies and your pins don't change.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
   choose under **Model**. Starred models are your favorites. Models that are
   unavailable are listed separately. Hold **Shift** while you select to ask
-  several models, each in its own chat. **Cmd+Shift+M** (**Ctrl+Shift+M**)
+  several models, each in its own chat; on a phone, tap **+** beside a model
+  instead. **Cmd+Shift+M** (**Ctrl+Shift+M**)
   opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)
   opens the approval modes. Your organization's plan and limits still
   apply; see [Check credits, plans and usage](./credits-and-billing.md).

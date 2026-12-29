@@ -6,12 +6,13 @@ import { Text } from "@/components/kumo/text";
 import { isImeComposing } from "@/lib/keyboard";
 import { ChatReadingContext } from "./chat-reading-context";
 
-export function ChatFindButton() {
+export function ChatFindButton({ className }: { className?: string }) {
 	const reading = useContext(ChatReadingContext);
 	if (!reading) return null;
 	return (
 		<Button
 			aria-label="Find in chat"
+			className={className}
 			aria-expanded={reading.findOpen}
 			data-chat-find-trigger
 			onClick={() => reading.setFindOpen(!reading.findOpen)}

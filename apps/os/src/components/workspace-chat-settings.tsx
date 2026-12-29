@@ -25,7 +25,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
-import { LinkSimple } from "@phosphor-icons/react";
+import { BookmarkSimple, LinkSimple } from "@phosphor-icons/react";
 import { PROMPT_LINK_MAX } from "@/lib/chat-links";
 import { copyPromptLink } from "./copy-prompt-link";
 import { osApi } from "@/lib/api";
@@ -59,6 +59,7 @@ export function WorkspaceChatSettings({
 	state,
 	disabledReason,
 	unsentMessage,
+	onStash,
 }: {
 	workspaceId: string;
 	modelControl: ReactNode;
@@ -68,6 +69,8 @@ export function WorkspaceChatSettings({
 	disabledReason: string | null;
 	/** What Send would send now. */
 	unsentMessage?: () => string;
+	/** Sets the unsent message aside; absent while there is none. */
+	onStash?: () => void;
 }) {
 	const composerQueryClient = useQueryClient();
 	const followUp = followUpSetting.use();
@@ -177,7 +180,9 @@ export function WorkspaceChatSettings({
 					</Select>
 					<Text role="caption" tone="secondary">
 						Send now reaches the running reply; Queue waits for it to finish.
-						Ctrl or ⌘+Enter does the other.
+						<span className="coarse:hidden">
+							Ctrl or ⌘+Enter does the other.
+						</span>
 					</Text>
 				</>
 			) : null}
@@ -227,7 +232,22 @@ export function WorkspaceChatSettings({
 				label="Hide steps of finished replies"
 				onChange={(hide) => finishedStepsSetting.set(hide ? "hidden" : "shown")}
 			/>
-			{unsentMessage ? <CopyDraftLink message={unsentMessage()} /> : null}
+			<div className="flex flex-wrap gap-2 empty:hidden">
+				{unsentMessage ? <CopyDraftLink message={unsentMessage()} /> : null}
+				{onStash ? (
+					<Button
+						aria-label="Stash draft"
+						icon={<BookmarkSimple aria-hidden size={16} />}
+						onClick={onStash}
+						size="sm"
+						title="Set this message aside for later"
+						type="button"
+						variant="outline"
+					>
+						Stash draft
+					</Button>
+				) : null}
+			</div>
 		</ChatSettingsPopover>
 	);
 }
@@ -243,7 +263,7 @@ function SettingSwitch({
 }) {
 	const id = useId();
 	return (
-		<div className="flex items-center justify-between gap-3">
+		<label className="flex items-center justify-between gap-3 coarse:min-h-11">
 			<span className="type-tedix-label text-kumo-subtle" id={id}>
 				{label}
 			</span>
@@ -253,7 +273,7 @@ function SettingSwitch({
 				onCheckedChange={onChange}
 				size="sm"
 			/>
-		</div>
+		</label>
 	);
 }
 
@@ -263,7 +283,7 @@ function CopyDraftLink({ message }: { message: string }) {
 	if (!length || length > PROMPT_LINK_MAX) return null;
 	return (
 		<Button
-			className="justify-self-start"
+			aria-label="Copy prompt link"
 			icon={<LinkSimple aria-hidden size={16} />}
 			onClick={() => copyPromptLink(message)}
 			size="sm"

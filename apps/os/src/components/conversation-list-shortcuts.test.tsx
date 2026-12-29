@@ -127,6 +127,13 @@ it("runs a chat's current actions although its row looks the same", async () => 
 		const archive = [
 			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
 		].find((item) => item.textContent === "Archive")!;
+		// Lifting the finger that opened the menu clicks what appeared under it.
+		act(() => {
+			archive.dispatchEvent(
+				new MouseEvent("click", { bubbles: true, detail: 1 }),
+			);
+		});
+		expect(now.mock.calls).toEqual([["open chat-59"]]);
 		act(() => archive.click());
 		expect(now.mock.calls).toEqual([["open chat-59"], ["archive 59"]]);
 		expect(before).not.toHaveBeenCalled();

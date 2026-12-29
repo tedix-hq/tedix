@@ -295,6 +295,7 @@ export function WorkspaceChatCommandMenu({
 						<div
 							id={listId}
 							ref={list}
+							className="coarse:max-h-60 coarse:overflow-y-auto"
 							role="listbox"
 							aria-label={kind === "mention" ? "Mention" : label}
 						>
