@@ -12,7 +12,7 @@ export function mountDocToolbar(
 		popovers: { showPop },
 		shortcuts,
 	} = context;
-	const { blockStyle, paintButton } = buildDocToolbarCommands(
+	const { blockStyle, paintButton, sizeField } = buildDocToolbarCommands(
 		context,
 		showShortcuts,
 	);
@@ -84,6 +84,12 @@ export function mountDocToolbar(
 				row("Inline code", combo("mod", "E")),
 				row("Highlight", combo("mod", "shift", "U")),
 				row("Link", combo("mod", "K")),
+				row("Superscript · subscript", combo("mod", "."), combo("mod", ",")),
+				row(
+					"Bigger · smaller text",
+					combo("mod", "shift", "."),
+					combo("mod", "shift", ","),
+				),
 				row("Clear formatting", combo("mod", "\\")),
 				heading("Block types"),
 				row("Text", combo("mod", "alt", "0")),
@@ -156,5 +162,5 @@ export function mountDocToolbar(
 		});
 	}
 
-	return { blockStyle, paintButton, showShortcuts };
+	return { blockStyle, paintButton, sizeField, showShortcuts };
 }

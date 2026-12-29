@@ -60,6 +60,8 @@ const LABELS: Record<string, string> = {
 	italic: "italic",
 	underline: "underline",
 	strike: "strikethrough",
+	superscript: "superscript",
+	subscript: "subscript",
 	code: "code",
 	link: "link",
 	highlight: "highlight",

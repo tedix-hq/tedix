@@ -56,6 +56,8 @@ export function richTextToMarkdown(
 					const pad = /^`|`$/.test(body) ? " " : "";
 					out = fence + pad + body + pad + fence;
 				} else out = escape(body);
+				if (marks.has("superscript")) out = `<sup>${out}</sup>`;
+				if (marks.has("subscript")) out = `<sub>${out}</sub>`;
 				if (marks.has("strike")) out = `~~${out}~~`;
 				if (marks.has("italic")) out = `*${out}*`;
 				if (marks.has("bold")) out = `**${out}**`;

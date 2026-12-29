@@ -764,6 +764,71 @@ describe("portable rich Doc client", () => {
 			[null, null, "After"],
 		]);
 	});
+	it("sets the size of chosen text only, and clears it without settling a suggestion", async () => {
+		const who = { by: "mira", name: "Mira", at: "2026-01-01T00:00:00.000Z" };
+		const test = fixture({
+			nodes: [
+				{
+					type: "heading",
+					attrs: { level: 1 },
+					content: [{ type: "text", text: "Plan" }],
+				},
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Area m2 " },
+						{
+							type: "text",
+							text: "new",
+							marks: [
+								{ type: "bold" },
+								{ type: "suggestInsert", attrs: who },
+								{ type: "link", attrs: { href: "https://example.com" } },
+							],
+						},
+					],
+				},
+			],
+		});
+		const { root, editor } = await test.mount();
+		const field = root.querySelector<HTMLSelectElement>(".doc-size")!;
+		const marks = () =>
+			editor
+				.getJSON()
+				.content.flatMap((line) => line.content ?? [])
+				.map((node) => [
+					(node as { text?: string }).text,
+					(node.marks ?? []).map(({ type, attrs }) =>
+						type === "textStyle" ? attrs?.fontSize : type,
+					),
+				]);
+		editor.commands.setTextSelection({ from: 13, to: 14 });
+		press(editor.view.dom, { key: ".", code: "Period", metaKey: true });
+		editor.commands.setTextSelection({ from: 3, to: 12 });
+		field.value = "18";
+		field.dispatchEvent(new Event("change"));
+		editor.commands.selectAll();
+		// Two sizes at once show none.
+		await vi.waitFor(() => expect(field.value).toBe(""));
+		expect(marks()).toEqual([
+			["Pl", []],
+			["an", ["24px"]],
+			["Area ", ["24px"]],
+			["m", []],
+			["2", ["superscript"]],
+			[" ", []],
+			["new", expect.arrayContaining(["bold", "link", "suggestInsert"])],
+		]);
+		press(editor.view.dom, { key: "\\", metaKey: true });
+		expect(marks()).toEqual([
+			["Plan", []],
+			["Area m2 ", []],
+			["new", expect.not.arrayContaining(["bold"])],
+		]);
+		expect(marks()[2]![1]).toEqual(
+			expect.arrayContaining(["link", "suggestInsert"]),
+		);
+	});
 	it("lists the headings in a table of contents and follows them as they change", async () => {
 		const heading = (text: string, attrs: object) => ({
 			type: "heading",

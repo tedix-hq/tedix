@@ -19,7 +19,13 @@ function markdownNode(node: OsRichTextNode): string {
 		// Markdown has no equivalent for these marks. Keep their sanitized HTML.
 		if (
 			node.marks?.some((mark) =>
-				["underline", "highlight", "textStyle"].includes(mark.type),
+				[
+					"underline",
+					"highlight",
+					"textStyle",
+					"superscript",
+					"subscript",
+				].includes(mark.type),
 			)
 		)
 			return renderRichTextNode(node);

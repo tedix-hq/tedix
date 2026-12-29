@@ -13,6 +13,7 @@ interface RunFormat {
 	italic?: boolean;
 	underline?: boolean;
 	strike?: boolean;
+	raised?: "superscript" | "subscript";
 	code?: boolean;
 	fontSize?: number;
 	fontFamily?: string;
@@ -40,6 +41,7 @@ function runProperties(format: RunFormat): string {
 		format.highlight
 			? `<w:shd w:val="clear" w:fill="${format.highlight}"/>`
 			: "",
+		format.raised ? `<w:vertAlign w:val="${format.raised}"/>` : "",
 	].join("");
 }
 
@@ -109,6 +111,11 @@ function runFormat(list: OsRichTextNode["marks"] = []): RunFormat {
 		italic: marks.has("italic") || marks.has("em"),
 		underline: marks.has("underline"),
 		strike: marks.has("strike") || marks.has("strikethrough"),
+		raised: marks.has("superscript")
+			? "superscript"
+			: marks.has("subscript")
+				? "subscript"
+				: undefined,
 		code: marks.has("code"),
 	};
 }

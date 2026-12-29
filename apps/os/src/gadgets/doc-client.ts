@@ -30,6 +30,7 @@ import { createDocSession } from "./doc-session";
 import { createDocSlashMenu } from "./doc-slash-menu";
 import { mountDocSuggestions } from "./doc-suggest";
 import { createDocTables } from "./doc-tables";
+import { clearFormatting, stepTextSize } from "./doc-text-style";
 import { mountDocToolbar } from "./doc-toolbar";
 import { mountDocWorkspaceFiles } from "./doc-workspace-files";
 import { mountPeoplePlaces } from "./people-places";
@@ -223,6 +224,7 @@ export async function mountDocClient(
 					node.setAttribute("aria-pressed", pressed);
 			}
 		}
+		if (editor) sizeField?.show(editor, on);
 		if (blockStyle) {
 			blockStyle.disabled = !on;
 			if (on) blockStyle.value = currentDocumentStyle(editor!);
@@ -393,44 +395,49 @@ export async function mountDocClient(
 			.trim();
 	}
 
-	const { blockStyle, paintButton, showShortcuts } = mountDocToolbar({
-		get editor() {
-			return session.editor;
-		},
-		run,
-		popovers,
-		focusEditorOnClose,
-		addList,
-		toolbar,
-		menu,
-		colors,
-		shortcuts,
-		imageInput,
-		editable,
-		visitor,
-		mac,
-		controls,
-		buttons,
-		openLink,
-		openTablePicker: (anchor) => openTablePicker(anchor),
-		openFind: find.show,
-		docExport,
-		toggleHeadings,
-		taskDraft: visitor
-			? undefined
-			: {
-					canOpen: () => !!selectedTaskTitle(),
-					open: () => {
-						const title = selectedTaskTitle();
-						if (!title) return;
-						void bridge
-							.call("doc.openTaskDraft", { title: title.slice(0, 500) })
-							.catch((error) =>
-								say(reason(error, "The task form could not be opened."), true),
-							);
+	const { blockStyle, paintButton, sizeField, showShortcuts } = mountDocToolbar(
+		{
+			get editor() {
+				return session.editor;
+			},
+			run,
+			popovers,
+			focusEditorOnClose,
+			addList,
+			toolbar,
+			menu,
+			colors,
+			shortcuts,
+			imageInput,
+			editable,
+			visitor,
+			mac,
+			controls,
+			buttons,
+			openLink,
+			openTablePicker: (anchor) => openTablePicker(anchor),
+			openFind: find.show,
+			docExport,
+			toggleHeadings,
+			taskDraft: visitor
+				? undefined
+				: {
+						canOpen: () => !!selectedTaskTitle(),
+						open: () => {
+							const title = selectedTaskTitle();
+							if (!title) return;
+							void bridge
+								.call("doc.openTaskDraft", { title: title.slice(0, 500) })
+								.catch((error) =>
+									say(
+										reason(error, "The task form could not be opened."),
+										true,
+									),
+								);
+						},
 					},
-				},
-	});
+		},
+	);
 
 	const { showAppearance } = mountDocAppearance({
 		toolbar,
@@ -697,9 +704,20 @@ export async function mountDocClient(
 			editor.isActive("highlight")
 				? run().unsetHighlight().run()
 				: run().setHighlight({ color: DEFAULT_HIGHLIGHT }).run();
-		else if (editor?.isEditable && mod && key === "\\")
-			run().unsetAllMarks().run();
+		else if (editor?.isEditable && mod && key === "\\") clearFormatting(editor);
 		else if (
+			editor?.isEditable &&
+			mod &&
+			!event.altKey &&
+			(event.code === "Period" || event.code === "Comma")
+		) {
+			const up = event.code === "Period";
+			if (event.shiftKey) stepTextSize(editor, up ? 1 : -1);
+			else
+				run()
+					.toggleMark(up ? "superscript" : "subscript")
+					.run();
+		} else if (
 			editor?.isEditable &&
 			mod &&
 			event.altKey &&

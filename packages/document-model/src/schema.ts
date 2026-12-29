@@ -47,6 +47,36 @@ const suggestionMark = (name: string, tag: string, was = {}) =>
 		],
 	});
 
+/** Pasted text may name its size in points; every size here is in pixels. */
+const PixelFontSize = FontSize.extend({
+	addGlobalAttributes() {
+		return this.parent!().map(({ types, attributes }) => ({
+			types,
+			attributes: {
+				fontSize: {
+					...attributes.fontSize,
+					parseHTML: (element) => {
+						const [, size, unit] =
+							/^([\d.]+)(px|pt)$/.exec(element.style.fontSize) ?? [];
+						return size
+							? `${Math.round(Number(size) * (unit === "pt" ? 400 / 3 : 100)) / 100}px`
+							: null;
+					},
+				},
+			},
+		}));
+	},
+});
+
+/** Raised or lowered text. It is never both at once. */
+const raisedMark = (name: string, tag: string, align: string) =>
+	Mark.create({
+		name,
+		excludes: "superscript subscript",
+		parseHTML: () => [{ tag }, { style: `vertical-align=${align}` }],
+		renderHTML: () => [tag, 0],
+	});
+
 /** Suggested changes; see `../collab/doc-suggestions`. */
 const Suggestions = Extension.create({
 	name: "suggestions",
@@ -112,7 +142,9 @@ export const documentExtensions = (
 	DocumentFormatting,
 	TextStyle,
 	FontFamily,
-	FontSize,
+	PixelFontSize,
+	raisedMark("superscript", "sup", "super"),
+	raisedMark("subscript", "sub", "sub"),
 	DocumentColor,
 	DocumentHighlight,
 	createLinkedImage(element, readImage),

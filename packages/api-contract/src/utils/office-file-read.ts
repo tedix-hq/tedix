@@ -55,7 +55,15 @@ export interface OfficePicture {
 	alt?: string;
 }
 
-export type OfficeWordMark = "bold" | "italic" | "underline" | "strike";
+export type OfficeWordMark =
+	| "bold"
+	| "italic"
+	| "underline"
+	| "strike"
+	| "superscript"
+	| "subscript"
+	/** In pixels, where it differs from the size of the line's style. */
+	| `size:${number}`;
 
 interface OfficeWordAuthor {
 	author: string;

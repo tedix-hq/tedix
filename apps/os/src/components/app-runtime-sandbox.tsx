@@ -295,12 +295,14 @@ export function AppRuntimeSandbox({
 		outputReads.some(
 			(read) => read.isError && isWorkspaceAccessDenied(read.error),
 		);
+	const couldEdit = useRef(false);
 	useEffect(() => {
 		if (
 			(role === "viewer" &&
 				(!opened.isError || isWorkspaceAccessDenied(opened.error))) ||
-			// An editor keeps the suggestions of someone who may not edit.
-			(role === "use" && !officeEditor) ||
+			// What someone who may only suggest has suggested stays; what they
+			// wrote while they could still edit does not.
+			(role === "use" && (!officeEditor || couldEdit.current)) ||
 			sourceDenied ||
 			(resources.isError && isWorkspaceAccessDenied(resources.error)) ||
 			(officeEditor && resources.isSuccess && !docResourceAvailable)
@@ -309,6 +311,8 @@ export function AppRuntimeSandbox({
 				if (key.startsWith(`${workspaceId}:${gadget.id}:`))
 					appDrafts?.delete(key);
 		}
+		if (role === "build" || role === "owner") couldEdit.current = true;
+		else if (role === "use") couldEdit.current = false;
 	}, [
 		role,
 		resources.isError,

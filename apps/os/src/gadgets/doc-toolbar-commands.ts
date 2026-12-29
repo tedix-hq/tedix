@@ -7,6 +7,7 @@ import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
 import { insertPageBreak } from "./doc-insert";
 import type { DocPopovers } from "./doc-popovers";
+import { clearFormatting, textSizeField } from "./doc-text-style";
 
 const PALETTE = [{ label: "Default", name: "" }, ...DOCUMENT_COLOR_OPTIONS];
 
@@ -80,6 +81,7 @@ export function buildDocToolbarCommands(
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
 	let paintButton: HTMLButtonElement | undefined;
+	let sizeField: ReturnType<typeof textSizeField> | undefined;
 	const keys = (key: string, shift = false) =>
 		mac
 			? ` ⌘${shift ? "⇧" : ""}${key}`
@@ -172,7 +174,8 @@ export function buildDocToolbarCommands(
 					styles.value as Parameters<typeof applyDocumentStyle>[1],
 				);
 		};
-		toolbar.append(styles);
+		sizeField = textSizeField(() => context.editor);
+		toolbar.append(styles, sizeField.field);
 		divider();
 		for (const [name, label, icon] of [
 			["bold", "Bold" + keys("B"), "bold"],
@@ -304,6 +307,23 @@ export function buildDocToolbarCommands(
 				() => run().setTextAlign(align).run(),
 				() => context.editor!.isActive({ textAlign: align }),
 			);
+		const raised = document.createElement("div");
+		raised.setAttribute("role", "group");
+		menu.append(raised);
+		for (const [name, label, key] of [
+			["superscript", "Superscript", "."],
+			["subscript", "Subscript", ","],
+		] as const)
+			button(
+				raised,
+				label + keys(key),
+				name,
+				() => run().toggleMark(name).run(),
+				() => context.editor!.isActive(name),
+			);
+		button(raised, "Clear formatting" + keys("\\"), "eraser", () =>
+			clearFormatting(context.editor!),
+		);
 		divider(menu);
 		button(menu, "Note", undefined, addNote);
 		button(menu, "Collapsible section", undefined, addSection);
@@ -380,5 +400,5 @@ export function buildDocToolbarCommands(
 			menu.querySelector<HTMLButtonElement>("button:enabled")?.focus();
 	});
 
-	return { blockStyle, paintButton };
+	return { blockStyle, paintButton, sizeField };
 }

@@ -31,6 +31,11 @@ export function RichNode({
 	const contents = useContext(DocumentContents);
 	if (node.type === "text") {
 		let child: React.ReactNode = node.text ?? "";
+		// Innermost, so that it is smaller than a size the words have.
+		if (node.marks?.some(({ type }) => type === "superscript"))
+			child = <sup>{child}</sup>;
+		else if (node.marks?.some(({ type }) => type === "subscript"))
+			child = <sub>{child}</sub>;
 		for (const [index, mark] of (node.marks ?? []).entries()) {
 			const key = `${nodeKey}-mark-${index}`;
 			switch (mark.type) {

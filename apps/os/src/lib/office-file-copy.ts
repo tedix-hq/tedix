@@ -26,6 +26,7 @@ import type {
 	OfficeDocumentBlock,
 	OfficeFileContent,
 	OfficeWordChange,
+	OfficeWordMark,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
 import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
@@ -160,6 +161,11 @@ function documentTable(
 	return nodes;
 }
 
+const wordMark = (mark: OfficeWordMark) =>
+	mark.startsWith("size:")
+		? { type: "textStyle", attrs: { fontSize: `${mark.slice(5)}px` } }
+		: { type: mark };
+
 /** Word's tracked changes as suggestions by the people named in the file. */
 function suggested(change: OfficeWordChange) {
 	const who = (kind: "insert" | "delete" | "format") => {
@@ -187,9 +193,7 @@ function suggested(change: OfficeWordChange) {
 							type: "suggestFormat",
 							attrs: {
 								...format,
-								was: JSON.stringify(
-									(change.format?.marks ?? []).map((type) => ({ type })),
-								),
+								was: JSON.stringify((change.format?.marks ?? []).map(wordMark)),
 							},
 						},
 					]
@@ -282,9 +286,7 @@ function wordParagraphNodes(
 	for (const part of parts) {
 		const change = suggested(part.change ?? {});
 		const marks = [
-			...(part.type === "text" ? (part.marks ?? []) : []).map((type) => ({
-				type,
-			})),
+			...(part.type === "text" ? (part.marks ?? []) : []).map(wordMark),
 			...change.marks,
 		];
 		const marked = marks.length ? { marks } : {};

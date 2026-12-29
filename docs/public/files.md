@@ -176,6 +176,15 @@ center or right. **Caption** adds a line under it for what it shows, or goes
 to the one it has. A picture and its caption stay on the same page in a PDF and
 in print. Word files keep captions and alignment in both directions.
 
+## Change the size of text, and raise or lower it
+
+Select text in a document and choose a size in the toolbar. It changes the
+selected text only; headings and other text keep the size of their style. The
+toolbar's menu also has **Superscript** and **Subscript**, such as for m² or
+H₂O, and **Clear formatting**, which gives the text the look of its style again
+and keeps links. Word files keep sizes and raised or lowered text in both
+directions.
+
 ## Suggest changes to a document
 
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,

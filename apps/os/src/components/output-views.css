@@ -235,6 +235,11 @@
 	text-rendering: optimizeLegibility;
 }
 
+.document-prose :is(sup, sub) {
+	font-size: 0.75em;
+	line-height: 0;
+}
+
 .document-prose ::selection {
 	background: color-mix(in srgb, var(--tedix-document-link) 24%, transparent);
 }

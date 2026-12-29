@@ -325,8 +325,39 @@ function blockNodes(nodes: OsRichTextNode[]): OsRichTextNode[] {
 			: node,
 	);
 }
+/** H<sub>2</sub>O: Markdown has no other way to write raised or lowered text. */
+function raised(nodes: MarkdownNode[]): OsRichTextNode[] {
+	const out: OsRichTextNode[] = [];
+	for (let index = 0; index < nodes.length; index++) {
+		const tag = /^<(sup|sub)>$/i.exec(nodes[index]!.value ?? "")?.[1];
+		const end =
+			tag && nodes[index]!.type === "html"
+				? nodes.findIndex(
+						({ type, value }, at) =>
+							at > index &&
+							type === "html" &&
+							value?.toLowerCase() === `</${tag.toLowerCase()}>`,
+					)
+				: -1;
+		if (!tag || end < 0) {
+			out.push(...convertMarkdown(nodes[index]!));
+			continue;
+		}
+		const mark = {
+			type: tag.toLowerCase() === "sup" ? "superscript" : "subscript",
+		};
+		for (const child of nodes.slice(index + 1, end).flatMap(convertMarkdown))
+			out.push(
+				child.type === "text"
+					? { ...child, marks: [...(child.marks ?? []), mark] }
+					: child,
+			);
+		index = end;
+	}
+	return out;
+}
 function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
-	const children = () => (node.children ?? []).flatMap(convertMarkdown);
+	const children = () => raised(node.children ?? []);
 	switch (node.type) {
 		case "text":
 			return textNode(node.value ?? "");

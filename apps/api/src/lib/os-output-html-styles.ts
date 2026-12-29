@@ -14,6 +14,7 @@ const INLINE_CSS = `
 	article p { margin: 0.6em 0; }
 	blockquote { margin: 0.8em 0; padding: 0.2em 1em; border-left: 3px solid #999999; color: #444444; }
 	pre { background: #f4f4f4; border: 1px solid #dddddd; border-radius: 4px; padding: 0.8em 1em; overflow-x: auto; page-break-inside: avoid; }
+	sup, sub { font-size: .75em; line-height: 0; }
 	code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; white-space: pre-wrap; word-break: break-word; }
 	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 	th, td { border: 1px solid #cccccc; padding: 0.35em 0.6em; text-align: left; vertical-align: top; }
@@ -118,7 +119,7 @@ function documentAppearanceCss(content: OsOutputContent): string {
 	const printSize = Math.round((Number(size) * 500) / 6) / 100;
 	const printLineHeight = Math.round((Number(lineHeight) - 0.2) * 100) / 100;
 	const footer = documentPageCss(content.appearance, String(family));
-	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
+	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{--document-scale:.8333;padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
 	return `${DOCUMENT_CSS}body{font-family:${family};font-size:${size}px;line-height:${lineHeight}}article{line-height:${lineHeight}}article,header.export-header{max-width:${width}px;margin-left:auto;margin-right:auto}${print}`;
 }
 

@@ -159,7 +159,13 @@ function wordText(text: string, parts?: OfficeWordPart[]) {
 						.join(" ") || undefined,
 			}}
 		>
-			{text}
+			{marks?.includes("superscript") ? (
+				<sup>{text}</sup>
+			) : marks?.includes("subscript") ? (
+				<sub>{text}</sub>
+			) : (
+				text
+			)}
 		</span>
 	));
 }

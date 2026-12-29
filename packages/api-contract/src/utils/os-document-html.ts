@@ -35,6 +35,11 @@ export function renderRichTextNode(
 ): string {
 	if (node.type === "text") {
 		let value = escapeHtml(node.text ?? "");
+		// Innermost, so that it is smaller than a size the words have.
+		if (node.marks?.some(({ type }) => type === "superscript"))
+			value = `<sup>${value}</sup>`;
+		else if (node.marks?.some(({ type }) => type === "subscript"))
+			value = `<sub>${value}</sub>`;
 		for (const mark of node.marks ?? []) {
 			switch (mark.type) {
 				case "bold":
@@ -76,7 +81,8 @@ export function renderRichTextNode(
 					const styles = [
 						color ? `color:${color}` : "",
 						typeof size === "string" && /^\d+(?:\.\d+)?px$/.test(size)
-							? `font-size:${size}`
+							? // A page has smaller text than a screen; Markdown has neither.
+								`font-size:${contents ? `calc(${size}*var(--document-scale,1))` : size}`
 							: "",
 						typeof family === "string" && /^[a-zA-Z0-9 ,'"-]+$/.test(family)
 							? `font-family:${escapeHtml(family)}`

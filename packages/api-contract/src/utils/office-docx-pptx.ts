@@ -124,7 +124,14 @@ function enabled(element: XmlElement | undefined) {
 	return !!element && !/^(0|false|off)$/i.test(attr(element, "val") ?? "");
 }
 
-function wordMarks(run: XmlElement) {
+/** The size text has here, in Word's half points. */
+function halfPoints(properties: XmlElement) {
+	const size = firstChild(properties, "sz");
+	const value = size && Number(attr(size, "val"));
+	return value && value > 0 && value <= 768 ? value : undefined;
+}
+
+function wordMarks(run: XmlElement, lineSize: number) {
 	const properties = firstChild(run, "rPr");
 	const marks: OfficeWordMark[] = [];
 	if (!properties) return marks;
@@ -138,6 +145,12 @@ function wordMarks(run: XmlElement) {
 		enabled(firstChild(properties, "dstrike"))
 	)
 		marks.push("strike");
+	const raised = firstChild(properties, "vertAlign");
+	const at = raised && attr(raised, "val");
+	if (at === "superscript" || at === "subscript") marks.push(at);
+	const size = halfPoints(properties);
+	if (size && size !== lineSize)
+		marks.push(`size:${Math.round((size / 1.5) * 100) / 100}`);
 	return marks;
 }
 
@@ -167,12 +180,13 @@ const wordChange = (
 function runChange(
 	run: XmlElement,
 	marks: OfficeWordMark[],
+	lineSize: number,
 	around?: OfficeWordChange,
 ): OfficeWordChange | undefined {
 	const properties = firstChild(run, "rPr");
 	const change = properties && firstChild(properties, "rPrChange");
 	if (!change) return around;
-	const was = wordMarks(change);
+	const was = wordMarks(change, lineSize);
 	return was.join() === marks.join()
 		? around
 		: { ...around, format: { ...wordAuthor(change), marks: was } };
@@ -200,11 +214,14 @@ async function wordParts(
 	pictures: ReturnType<typeof officePictureReader> | undefined,
 	rels: ReturnType<typeof relationships>,
 	footnotes: ReadonlyMap<string, string>,
+	sizes: ReturnType<typeof styleSizes>,
 ) {
 	const parts: OfficeWordPart[] = [];
 	const properties = firstChild(paragraph, "pPr");
 	if (properties && enabled(firstChild(properties, "pageBreakBefore")))
 		parts.push({ type: "pageBreak" });
+	const style = properties && firstChild(properties, "pStyle");
+	const lineSize = sizes((style && attr(style, "val")) ?? undefined);
 	const walk = async (
 		element: XmlElement,
 		marks: OfficeWordMark[] = [],
@@ -213,8 +230,8 @@ async function wordParts(
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
 				case "r": {
-					const own = wordMarks(child);
-					await walk(child, own, runChange(child, own, change));
+					const own = wordMarks(child, lineSize);
+					await walk(child, own, runChange(child, own, lineSize, change));
 					break;
 				}
 				case "ins":
@@ -329,6 +346,32 @@ function wordFootnotes(xml: string | null) {
 		);
 	}
 	return notes;
+}
+
+/** The size of the text in lines of each style, before anyone changes it. */
+function styleSizes(styles: XmlElement) {
+	const byId = new Map<string | undefined, XmlElement>();
+	for (const style of descendants(styles, "style")) {
+		if (attr(style, "type") !== "paragraph") continue;
+		byId.set(attr(style, "styleId") ?? "", style);
+		if (/^(1|true|on)$/i.test(attr(style, "default") ?? ""))
+			byId.set(undefined, style);
+	}
+	const defaults = firstDescendant(styles, "rPrDefault");
+	const preset = defaults && firstChild(defaults, "rPr");
+	// Word's own size when a file names none is 10 points.
+	const plain = (preset && halfPoints(preset)) ?? 20;
+	return (id: string | undefined): number => {
+		let style = byId.get(id) ?? byId.get(undefined);
+		for (let depth = 0; style && depth < 20; depth++) {
+			const properties = firstChild(style, "rPr");
+			const size = properties && halfPoints(properties);
+			if (size) return size;
+			const base = firstChild(style, "basedOn");
+			style = base && byId.get(attr(base, "val") ?? "");
+		}
+		return plain;
+	};
 }
 
 /** Every language of Word calls this style "caption" inside the file. */
@@ -454,6 +497,7 @@ export async function readDocx(
 	const styles = parseXml((await zip.text(part("styles"))) ?? "");
 	const headings = headingStyles(styles);
 	const captions = captionStyles(styles);
+	const sizes = styleSizes(styles);
 	const numbering = parseXml((await zip.text(part("numbering"))) ?? "");
 	const wordComments = forEditableCopy
 		? await readWordComments(zip, rels)
@@ -479,6 +523,7 @@ export async function readDocx(
 		limits.blocks,
 		wordComments,
 		footnotes,
+		sizes,
 	);
 	const previousPictures =
 		forEditableCopy && revisions === "text" && !proposed.truncated
@@ -497,6 +542,7 @@ export async function readDocx(
 					limits.blocks,
 					wordComments,
 					footnotes,
+					sizes,
 				)
 			: undefined;
 	const tracked =
@@ -512,6 +558,7 @@ export async function readDocx(
 					limits.blocks,
 					undefined,
 					footnotes,
+					sizes,
 				)
 			: undefined;
 	const footer =
@@ -566,6 +613,7 @@ async function wordBlocks(
 	maxBlocks: number,
 	commentsById: Awaited<ReturnType<typeof readWordComments>> | undefined,
 	footnotes: ReturnType<typeof wordFootnotes>,
+	sizes: ReturnType<typeof styleSizes>,
 ) {
 	const wordComments = commentsById && new Map(commentsById);
 	let commentCount = 0;
@@ -613,7 +661,7 @@ async function wordBlocks(
 				const label = list?.label ? `${list.label} ` : "";
 				const text = (label + raw.trim()).trimEnd();
 				const parts = includeFormatting
-					? await wordParts(child, pictures, rels, footnotes)
+					? await wordParts(child, pictures, rels, footnotes, sizes)
 					: undefined;
 				const change = before;
 				before = {};
@@ -752,7 +800,7 @@ async function wordBlocks(
 							let end: OfficeWordChange = {};
 							for (const [index, paragraph] of paragraphs.entries()) {
 								const inline = (
-									await wordParts(paragraph, undefined, rels, footnotes)
+									await wordParts(paragraph, undefined, rels, footnotes, sizes)
 								).filter((part) => part.type !== "pageBreak");
 								const label = labels[index];
 								if (!inline.length && !label) continue;
