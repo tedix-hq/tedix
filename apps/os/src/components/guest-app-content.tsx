@@ -25,7 +25,7 @@ import type {
 	AppRuntimeContext,
 	AppRuntimeDraft,
 } from "@/lib/app-runtime-host-types";
-import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { buildAppRuntimeDocument } from "@/lib/build-app-runtime-document";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
 import { OrganizationMark } from "@/shared/organization-mark";

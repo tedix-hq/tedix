@@ -1,4 +1,7 @@
-import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
+import {
+	APP_RUNTIME_CLIENT_MODULE,
+	type AppRuntimeFiles,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { appRuntimeFormattingBootstrap } from "./app-runtime-formatting";
 import {
@@ -23,7 +26,6 @@ import {
 	APP_RUNTIME_TRANSLATE_METHOD,
 	APP_RUNTIME_DETECT_LANGUAGE_METHOD,
 } from "./app-runtime-protocol";
-import { prepareGadgetUiBundle } from "./app-runtime-ui-bundle";
 
 const escapeScript = (source: string) =>
 	source.replace(/<\/script/gi, "<\\/script");
@@ -179,10 +181,10 @@ const APP_RUNTIME_TRANSLATION_SCRIPT = `(function(){
  * this document; the page reads its own line once and the builder knows how
  * far below `client.js` starts, so an error names the line of `client.js`.
  */
-export function buildAppRuntimeDocument(
-	files: AppRuntimeFiles | Record<string, string>,
+export function appRuntimeDocument(
+	entryCode: string,
+	importMapJson: string | null = null,
 ): string {
-	const { entryCode, importMapJson } = prepareGadgetUiBundle(files);
 	const before = appRuntimeDocumentStart(importMapJson);
 	const marker = before.indexOf(CLIENT_LINE_MARKER);
 	const linesToClient = before.slice(marker).split("\n").length - 1;
@@ -190,6 +192,25 @@ export function buildAppRuntimeDocument(
 </script>
 </body>
 </html>`;
+}
+
+/**
+ * The document of an app whose `client.js` stands alone, such as the Doc,
+ * Sheet and Slides editors. An app that names other modules gets null: it
+ * needs `buildAppRuntimeDocument`, which brings the compiler.
+ */
+export function standaloneAppRuntimeDocument(
+	files: AppRuntimeFiles | Record<string, string>,
+): string | null {
+	const client = files[APP_RUNTIME_CLIENT_MODULE];
+	return client && !namesModules(client) ? appRuntimeDocument(client) : null;
+}
+
+/** May also say yes for a quoted example; it never misses an import. */
+function namesModules(code: string): boolean {
+	return /(?:^|[^"'`\w$])(?:import(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*["'(]|from(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*["'])/.test(
+		code,
+	);
 }
 
 /** Replaced by the number of lines from its own line to the first of `client.js`. */

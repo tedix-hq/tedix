@@ -3,9 +3,8 @@ import {
 	GadgetDrawn,
 	useGadgetTiming,
 } from "./use-gadget-timing";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { WorkspaceAppRunsInfo } from "@/components/workspace-app-runs-info";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { gadgetExecutionToolResult } from "@/components/canvas-gadget-execution-result";
 import { CanvasGadgetExecutions } from "@/components/canvas-gadget-executions";
@@ -28,7 +27,6 @@ import {
 	OutputWorkshopCommandBar,
 	OutputWorkshopIdentity,
 } from "@/components/output-workshop";
-import { WidgetFrame } from "@/components/widget-frame";
 import { AppRuntimePreview } from "@/components/app-runtime-panel";
 import { AppRuntimeDrafts } from "@/components/app-runtime-drafts";
 import { isAppDraftProposal } from "@/lib/app-runtime-drafts";
@@ -41,6 +39,18 @@ import { CanvasDocStatusActions } from "@/components/canvas-doc-toolbar";
 import { GADGET_VIEW_OPTIONS } from "@/components/canvas-doc-options";
 import type { OutputFile } from "@/components/output-file-actions";
 import { useCanvasDoc } from "@/components/use-canvas-doc";
+
+// A Doc, Sheet or presentation needs neither of these to open.
+const WorkspaceAppRenderer = lazy(() =>
+	import("@/components/workspace-app-renderer").then((module) => ({
+		default: module.WorkspaceAppRenderer,
+	})),
+);
+const WidgetFrame = lazy(() =>
+	import("@/components/widget-frame").then((module) => ({
+		default: module.WidgetFrame,
+	})),
+);
 
 export function CanvasDocPanel({
 	active,
@@ -290,13 +300,15 @@ export function CanvasDocPanel({
 						/>
 					)}
 					<GadgetTiming.Provider value={timing}>
-						<GadgetDrawn />
-						<WorkspaceAppRenderer
-							key={gadgetDetail.data?.currentRevision?.id}
-							manifest={builtinManifest!}
-							workspaceId={workspaceId}
-							gadgetId={doc.id}
-						/>
+						<Suspense fallback={<LoadingArea />}>
+							<GadgetDrawn />
+							<WorkspaceAppRenderer
+								key={gadgetDetail.data?.currentRevision?.id}
+								manifest={builtinManifest!}
+								workspaceId={workspaceId}
+								gadgetId={doc.id}
+							/>
+						</Suspense>
 					</GadgetTiming.Provider>
 				</div>
 			) : session || isRuntimeApp ? (
@@ -408,20 +420,22 @@ export function CanvasDocPanel({
 									</Text>
 								</div>
 								<GadgetTiming.Provider value={timing}>
-									<WidgetFrame
-										layout="fill"
-										appSlug={gadgetWidgetTarget.appSlug}
-										resourceUri={gadgetWidgetTarget.resourceUri}
-										title={title ?? "Canvas App"}
-										colorMode={gadgetTheme.mode}
-										onFollowUp={onWidgetFollowUp}
-										toolInput={previewExecution?.input ?? undefined}
-										toolResult={
-											previewExecution
-												? gadgetExecutionToolResult(previewExecution)
-												: undefined
-										}
-									/>
+									<Suspense fallback={<LoadingArea />}>
+										<WidgetFrame
+											layout="fill"
+											appSlug={gadgetWidgetTarget.appSlug}
+											resourceUri={gadgetWidgetTarget.resourceUri}
+											title={title ?? "Canvas App"}
+											colorMode={gadgetTheme.mode}
+											onFollowUp={onWidgetFollowUp}
+											toolInput={previewExecution?.input ?? undefined}
+											toolResult={
+												previewExecution
+													? gadgetExecutionToolResult(previewExecution)
+													: undefined
+											}
+										/>
+									</Suspense>
 								</GadgetTiming.Provider>
 							</CardContent>
 						</Card>

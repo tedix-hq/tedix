@@ -1,4 +1,7 @@
-import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
+import {
+	osGadgetRevisions,
+	osGadgets,
+} from "@tedix/db/schema-pg/tables/os-apps";
 import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";
@@ -227,6 +230,48 @@ describe("workspace editor blueprints", () => {
 			expect(reply).toMatchObject(separate);
 			expect(reply.opened?.capability.role).toBe(reply.access.role);
 		}
+	});
+
+	it("answers a file link with the new editor when opening it brings one", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
+		const { output } = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Budget",
+		});
+		const { gadget } = await c.org1.gadgets.installOutputEditor({
+			workspaceId: workspace.id,
+			outputId: output.id,
+			kind: "sheet",
+		});
+		const before = eq(osGadgetRevisions.id, gadget.currentRevisionId!);
+		const [installed] = await c.env.db
+			.select({ manifest: osGadgetRevisions.manifest })
+			.from(osGadgetRevisions)
+			.where(before);
+		await c.env.db
+			.update(osGadgetRevisions)
+			.set({
+				manifest: installed!.manifest.replace(
+					/"blueprintVersion":\d+/,
+					'"blueprintVersion":1',
+				),
+			})
+			.where(before);
+		await c.env.db
+			.update(osGadgets)
+			.set({ sourceBlueprintRevisionId: null })
+			.where(eq(osGadgets.id, gadget.id));
+		const reply = await c.org1.workspaces.openItem({
+			workspaceId: workspace.id,
+			limit: 100,
+			itemType: "gadget",
+			itemId: gadget.id,
+		});
+		const shown = reply.gadget?.currentRevision?.id;
+		expect(shown).not.toBe(gadget.currentRevisionId);
+		expect(reply.code?.code?.revisionId).toBe(shown);
 	});
 
 	it("rejects reopening a gadget retargeted to another slot without overwriting its custom revision", async () => {

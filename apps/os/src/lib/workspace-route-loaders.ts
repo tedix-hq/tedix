@@ -123,6 +123,9 @@ type OpenedItem = Awaited<
 	ReturnType<typeof osApi.osWorkspaces.workspaces.openItem>
 >;
 
+/** A reply asked for when a file was pointed at still serves the click after it. */
+const POINTED_AT_MS = 10_000;
+
 /**
  * A link to a file or an app: one reply carries what its page needs, so one
  * slow server cannot hold it up eight times. Every part keeps the cache entry
@@ -133,8 +136,12 @@ export function prefetchWorkspaceItem(
 	queryClient: QueryClient,
 	workspaceId: string,
 	doc: CanvasWorkpieceSelection | null,
+	/** False when the file is only pointed at. */
+	opening: boolean,
 ) {
 	if (!doc || doc.type === "repository") return;
+	// The page's code runs beside the reply, not after it.
+	void import("@/components/canvas-doc-panel").catch(() => undefined);
 	const startedAt = Date.now();
 	/** Keep what another read or a live change brought in the meantime. */
 	const fill = (queryKey: QueryKey, data: unknown) => {
@@ -182,11 +189,14 @@ export function prefetchWorkspaceItem(
 		return item;
 	};
 	// Asked through the cache for the usual retries after a network failure.
+	const { queryKey } = osQuery.osWorkspaces.workspaces.openItem.queryOptions({
+		input,
+	});
 	const reply = queryClient.fetchQuery({
-		queryKey: osQuery.osWorkspaces.workspaces.openItem.queryKey({ input }),
+		queryKey,
 		queryFn: read,
-		staleTime: 0,
-		gcTime: 0,
+		staleTime: POINTED_AT_MS,
+		gcTime: POINTED_AT_MS,
 	});
 	const wait = <Data>(
 		options: { queryKey: QueryKey },
@@ -200,5 +210,10 @@ export function prefetchWorkspaceItem(
 	wait(canvasGadgetsQueryOptions(workspaceId), (item) => item.gadgets);
 	wait(canvasOutputsQueryOptions(workspaceId), (item) => item.outputs);
 	wait(workspaceResourcesQueryOptions(workspaceId), (item) => item.resources);
-	reply.catch(() => undefined);
+	// One opening per reply: coming back to the file asks again.
+	reply
+		.finally(() => {
+			if (opening) queryClient.removeQueries({ queryKey, exact: true });
+		})
+		.catch(() => undefined);
 }

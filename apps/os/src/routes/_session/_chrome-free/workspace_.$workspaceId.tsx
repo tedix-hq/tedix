@@ -72,6 +72,13 @@ export const Route = createFileRoute(
 				)
 				.catch(() => undefined);
 		}
+		if (cause === "stay") return;
+		prefetchWorkspaceItem(
+			context.queryClient,
+			workspaceId,
+			canvasDocFromSearch(search.workpiece),
+			cause === "enter",
+		);
 		if (cause !== "enter") return;
 		// The page also waits for the access check. It starts at the click, not
 		// after the page's code has loaded and drawn.
@@ -81,11 +88,6 @@ export const Route = createFileRoute(
 				staleTime: 0,
 				retry: false,
 			}),
-		);
-		prefetchWorkspaceItem(
-			context.queryClient,
-			workspaceId,
-			canvasDocFromSearch(search.workpiece),
 		);
 	},
 	loader: ({ context, deps, params }) => {

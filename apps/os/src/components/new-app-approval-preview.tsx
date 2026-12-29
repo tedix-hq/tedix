@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { Text } from "@/components/kumo/text";
-import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { buildAppRuntimeDocument } from "@/lib/build-app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 

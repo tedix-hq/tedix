@@ -1,5 +1,12 @@
 import { GadgetDrawn, useGadgetResult } from "./use-gadget-timing";
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useMemo,
+	useState,
+	type ReactNode,
+} from "react";
 import { z } from "zod";
 import { readWorkLayout } from "@tedix/api-contract/blueprints/work-layout";
 import {
@@ -17,9 +24,7 @@ import { normalizeA2uiToCatalogSurface } from "@tedix/api-contract/utils/catalog
 import { AppLoading } from "@/components/app-loading";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
-import { WorkHomeOverview } from "./work-home-overview";
 import { WorkLayoutContext, WorkLayoutRegion } from "./work-layout";
-import { WorkspaceAppRenderer } from "./workspace-app-renderer";
 import type { OsThemeMode } from "@/lib/theme";
 
 const feedDisplay = z.strictObject({
@@ -29,6 +34,14 @@ const deckDisplay = z.strictObject({
 	cardLayout: z.enum(["compact", "full"]).optional(),
 });
 
+const workHomeOverview = () => import("./work-home-overview");
+const workspaceAppRenderer = () => import("./workspace-app-renderer");
+const WorkHomeOverview = lazy(() =>
+	workHomeOverview().then((m) => ({ default: m.WorkHomeOverview })),
+);
+const WorkspaceAppRenderer = lazy(() =>
+	workspaceAppRenderer().then((m) => ({ default: m.WorkspaceAppRenderer })),
+);
 const WorkDashboardApp = lazy(() =>
 	import("./work-dashboard-app").then((m) => ({
 		default: m.WorkDashboardApp,
@@ -49,6 +62,12 @@ export function useAppRuntimeSurfaces(manifest: OsGadgetManifest) {
 		useState<CatalogSurfaceConfig | null>(null);
 	const workRole = workViewRole(manifest);
 	const dashboard = useMemo(() => workDashboardSettings(manifest), [manifest]);
+	useEffect(() => {
+		// A Work app asks for these once its code runs; have them here by then.
+		if (!workRole) return;
+		void workspaceAppRenderer().catch(() => undefined);
+		if (workRole === "feed") void workHomeOverview().catch(() => undefined);
+	}, [workRole]);
 
 	function displayCatalog(
 		args: unknown,
@@ -174,13 +193,15 @@ export function AppRuntimeSurfaces({
 		</Alert>
 	) : (
 		<WorkLayoutContext.Provider value={workLayout ?? {}}>
-			{!renderWork && workRole === "feed" && workView ? (
-				<WorkHomeOverview>{workView}</WorkHomeOverview>
-			) : workRole === "deck" && workView ? (
-				<WorkLayoutRegion region="desk" slots={{ queue: workView }} />
-			) : (
-				workView
-			)}
+			<Suspense fallback={<AppLoading />}>
+				{!renderWork && workRole === "feed" && workView ? (
+					<WorkHomeOverview>{workView}</WorkHomeOverview>
+				) : workRole === "deck" && workView ? (
+					<WorkLayoutRegion region="desk" slots={{ queue: workView }} />
+				) : (
+					workView
+				)}
+			</Suspense>
 		</WorkLayoutContext.Provider>
 	);
 }

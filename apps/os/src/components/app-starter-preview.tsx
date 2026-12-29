@@ -7,7 +7,7 @@ import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { CatalogSurfaceApp } from "@/components/catalog-surface-app";
 import { Text } from "@/components/kumo/text";
 import { appRuntimeContextFromManifest } from "@/lib/app-runtime-context";
-import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { buildAppRuntimeDocument } from "@/lib/build-app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import {
 	starterCatalogSurface,

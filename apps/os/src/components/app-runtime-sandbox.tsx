@@ -44,6 +44,7 @@ import { appClientErrorStatusQueryOptions } from "@/lib/query-options/workspace-
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { SavedFileOpening } from "@/components/saved-file-opening";
 import { OS_COPY } from "@/shared/os-copy";
 import { useReportWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
@@ -61,7 +62,7 @@ import {
 	useWorkspaceChatDraftHost,
 } from "@/lib/workspace-chat-draft-handoff";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
-import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 
 const docPrintContent = z.object({
 	richText: OsRichTextDocumentSchema,
@@ -141,7 +142,7 @@ export function AppRuntimeSandbox({
 	});
 	const surfaces = useAppRuntimeSurfaces(manifest);
 	const { setCatalogSurface } = surfaces;
-	const html = useMemo(() => buildAppRuntimeDocument(files), [files]);
+	const html = useAppRuntimeDocument(files);
 	// What the running app reported. New files are a new page: start over.
 	const [fileLayout, setFileLayout] = useState<z.infer<typeof docFileLayout>>();
 	const [printContent, setPrintContent] = useState<{
@@ -290,6 +291,7 @@ export function AppRuntimeSandbox({
 			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
 		) : undefined;
 	if (
+		html === null ||
 		resources.isPending ||
 		role === null ||
 		(officeEditor && missingSlotResources.isLoading)
@@ -462,7 +464,22 @@ export function AppRuntimeSandbox({
 					/>
 				)
 			}
-			loadingContent={editorOpening}
+			loadingContent={
+				editorOpening &&
+				officeEditor &&
+				legacyResource &&
+				boundContent &&
+				!attachedFile ? (
+					<SavedFileOpening
+						workspaceId={workspaceId}
+						outputId={legacyResource.providerResourceId}
+						content={boundContent}
+						colorMode={effectiveColorMode}
+					/>
+				) : (
+					editorOpening
+				)
+			}
 			translation={translation}
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}

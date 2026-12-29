@@ -43,6 +43,18 @@ export const openItem = readOs.workspaces.openItem.handler(
 					),
 				);
 			const openApp = async (gadgetId: string) => {
+				const readCode = () =>
+					part(
+						callProcedure(
+							gadgetsGetCode,
+							{
+								workspaceId,
+								gadgetId,
+								knownFilesSha256: input.knownFilesSha256,
+							},
+							options("osWorkspaces/gadgets/getCode"),
+						),
+					);
 				const [gadget, opened, code] = await Promise.all([
 					part(
 						callProcedure(
@@ -58,19 +70,15 @@ export const openItem = readOs.workspaces.openItem.handler(
 							options("osCollaborators/open"),
 						),
 					),
-					part(
-						callProcedure(
-							gadgetsGetCode,
-							{
-								workspaceId,
-								gadgetId,
-								knownFilesSha256: input.knownFilesSha256,
-							},
-							options("osWorkspaces/gadgets/getCode"),
-						),
-					),
+					readCode(),
 				]);
-				return { gadget, opened, code };
+				// Reading the app of a file brings an older editor up to date. The code
+				// read beside it is then the old one, and the page would ask again.
+				const upgraded =
+					code?.code &&
+					gadget?.currentRevision &&
+					code.code.revisionId !== gadget.currentRevision.id;
+				return { gadget, opened, code: upgraded ? await readCode() : code };
 			};
 			const resourceList = callProcedure(
 				osWorkspaceResourceProcedures.list,

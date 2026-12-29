@@ -13,7 +13,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { appRuntimeContextFromManifest } from "./app-runtime-context";
-import { buildAppRuntimeDocument } from "./app-runtime-document";
+import { buildAppRuntimeDocument } from "./build-app-runtime-document";
 import { handleAppRuntimeCall } from "./app-runtime-host";
 import type {
 	AppRuntimeContext,

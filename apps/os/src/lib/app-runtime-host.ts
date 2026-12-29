@@ -21,7 +21,6 @@ import {
 	uploadOutputImage,
 } from "./app-runtime-output-writers";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
-import { evaluateSheet } from "./app-runtime-sheet";
 
 /**
  * The browser half of the workspace app host. `client.js` runs in the OS
@@ -58,7 +57,12 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["app.draft.read", handleDraftCall],
 	["app.draft.write", handleDraftCall],
 	["app.draft.clear", handleDraftCall],
-	["sheet.evaluate", evaluateSheet],
+	[
+		"sheet.evaluate",
+		// The formula library is large, and only a Sheet needs it.
+		async (deps, args) =>
+			(await import("./app-runtime-sheet")).evaluateSheet(deps, args),
+	],
 
 	["app.exportOutput", exportOutput],
 	["app.download", downloadText],
