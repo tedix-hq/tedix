@@ -729,9 +729,15 @@ describe("Portable Sheet grid", () => {
 		expect(address()).toBe("C4");
 		key(" ", { shiftKey: true });
 		expect(address()).toMatch(/^A4:[A-Z]+4$/);
+		const row = address();
 		select("C3");
 		key(" ", { ctrlKey: true });
 		expect(address()).toMatch(/^C1:C[0-9]+$/);
+		const column = address();
+		range("4:4");
+		expect(address()).toBe(row);
+		range("c:c");
+		expect(address()).toBe(column);
 	});
 
 	it("jumps and extends across a pasted block, fills down and undoes the range", async () => {

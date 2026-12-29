@@ -14,6 +14,10 @@ const SHORTCUTS: [string, string][] = [
 		"Move down or up, returning to the starting column after Tab",
 	],
 	["Shift+Space / Ctrl+Space", "Select the row or column"],
+	[
+		"3:3 or C:C",
+		"Type in Cell or range and press Enter to select a row or column",
+	],
 	["Ctrl/⌘ C, X, V", "Copy, cut and paste"],
 	["Ctrl/⌘ Z, Shift Z", "Undo and redo"],
 	["Ctrl/⌘ B, I, U", "Bold, italic and underline"],

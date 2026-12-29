@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/utils/os-output-limits";
 import {
 	clampCoordinate,
+	columnLabel,
 	parseRangeLabel,
 	selectedBounds,
 } from "../lib/sheet-grid";
@@ -130,10 +131,18 @@ export function createSheetGridSelection({
 	function bindNamebox() {
 		namebox.onkeydown = (event) => {
 			if (event.key !== "Enter" || !state.draft) return;
-			const d = dimensions(),
-				next = parseRangeLabel(namebox.value, MAX_ROWS, MAX_COLUMNS);
+			const d = dimensions();
+			// Whole axes cover the grid just like a click on its header.
+			const label = namebox.value
+				.trim()
+				.replace(
+					/^([a-z]+):([a-z]+)$/i,
+					(_, first, last) => `${first}1:${last}${d.rows}`,
+				)
+				.replace(/^(\d+):(\d+)$/, `A$1:${columnLabel(d.columns - 1)}$2`);
+			const next = parseRangeLabel(label, MAX_ROWS, MAX_COLUMNS);
 			if (!next) {
-				note("Enter a cell or range such as A1:C5.", true);
+				note("Enter a cell or range such as A1, A1:C5, C:C or 3:3.", true);
 				return;
 			}
 			state.tabBounds = undefined;
