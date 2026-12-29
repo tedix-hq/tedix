@@ -10,7 +10,11 @@ import {
 import type { StagedCapture } from "./staged-changes";
 import { createStepFiles } from "./step-file";
 import { stepLabel, stepSummary } from "./step-labels";
-import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
+import type {
+	BindingTurn,
+	InvokeBinding,
+	TurnPolicy,
+} from "./workspace-binding-call";
 import {
 	appOperationEffect,
 	isBackgroundBindingCall,
@@ -57,7 +61,7 @@ export function createWorkspaceBindingInvoker(
 		decided = false,
 		fileActionExpected?: WorkspaceFileState,
 		replayStepId?: string,
-	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+	): ReturnType<InvokeBinding> {
 		if (!isBindingName(binding))
 			return { ok: false, error: `Unknown binding ${binding}` };
 		const prepared = prepareBindingArguments(binding, method, args);

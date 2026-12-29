@@ -46,6 +46,7 @@ import { SANDBOX_TIMEOUT_MS } from "../src/sandbox";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { ModelPort } from "../src/model";
 import type { BackgroundModelRoute } from "../src/model-catalog";
+import type { ScriptReplay } from "../src/runtime";
 import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
@@ -895,8 +896,9 @@ class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 		plan: TurnPlan,
 		code: string,
 		operationId: string,
+		replay: ScriptReplay,
 	) {
-		const result = await super.runScript(plan, code, operationId);
+		const result = await super.runScript(plan, code, operationId, replay);
 		const parent = durableObjectStubByName(
 			this.env.WORKSPACE,
 			this.env,

@@ -21,9 +21,11 @@ import {
 	scriptTool,
 	expectMatch,
 	expectFinished,
+	expectSettled,
+	sendUserTurn,
 	fixtureSql,
 	runScriptedTurn,
-	runFinishedTurn,
+	runSettledTurn,
 	firstOfType,
 	ofType,
 	runCode,
@@ -76,7 +78,7 @@ describe("a guest tedi's own skills and tools", () => {
 			text,
 			...(tediId ? { tediId } : {}),
 		});
-		await expectFinished(ws, own, turnId);
+		await expectSettled(ws, own, turnId);
 		return {
 			turnId,
 			conversationId,
@@ -139,14 +141,14 @@ describe("a guest tedi's own skills and tools", () => {
 		expect(
 			ofType(read.events, "step.finished").map((step) => step.summary),
 		).toContain("Read your Gmail for this request");
-		await runFinishedTurn(
+		await runSettledTurn(
 			ws,
 			own,
 			"When is it?",
 			[{ text: "Lunch is on Friday." }],
 			{ tediId: "tedi1", conversationId: read.conversationId },
 		);
-		const other = await runFinishedTurn(ws, own, "Hello", [{ text: "Hi." }], {
+		const other = await runSettledTurn(ws, own, "Hello", [{ text: "Hi." }], {
 			tediId: "tedi1",
 		});
 		const learned = async (conversationId: string) =>
@@ -159,7 +161,7 @@ describe("a guest tedi's own skills and tools", () => {
 		expect(await learned(read.conversationId)).toBe(0);
 
 		// A side chat knows its parent, and so repeats what was read there.
-		const side = await runFinishedTurn(
+		const side = await runSettledTurn(
 			ws,
 			own,
 			"Who asked about lunch?",
@@ -172,7 +174,7 @@ describe("a guest tedi's own skills and tools", () => {
 		expect((await ws.readSystemPrompts(own)).at(-1)).toContain(
 			"Agent: Ben asks about lunch.",
 		);
-		const plain = await runFinishedTurn(ws, own, "Bye", [{ text: "Bye." }], {
+		const plain = await runSettledTurn(ws, own, "Bye", [{ text: "Bye." }], {
 			tediId: "tedi1",
 			sideChatParentId: `ws:${own.workspaceId}:${other.conversationId}`,
 		});
@@ -271,8 +273,10 @@ describe("a guest tedi's own skills and tools", () => {
 			own,
 			`export default async ({machine}) => [
 				await ${open("{}")},
-				await ${open('{ command: "rm -rf build" }')},
-				await ${open('{ folder: "other" }')},
+				...(await Promise.all([
+					${open('{ command: "rm -rf build" }')},
+					${open('{ folder: "other" }')},
+				])),
 			]`,
 			"Opened.",
 			"Open a terminal.",
@@ -425,26 +429,23 @@ describe("a guest tedi's own skills and tools", () => {
 			studioMachine("terminal_open", now),
 			{ status: "grant", covered: false },
 		]);
-		const { conversationId } = await ask(
+		const { conversationId, turnId } = await ask(
 			ws,
 			own,
-			`export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } })`,
-			"Typing waits for approval.",
-			"Type in the terminal.",
+			`export default async ({machine}) => (await Promise.allSettled([
+				machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } }),
+				machine.call({ machine: "Studio", tool: "terminal_open", input: { folder: "other" } }),
+			])).map(({ status }) => status)`,
+			"Both wait for approval.",
+			"Type in the terminal and open another.",
 			"tedi1",
 		);
-		await runFinishedTurn(
-			ws,
-			own,
-			"Open another terminal.",
-			[
-				{
-					code: `export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_open", input: { folder: "other" } })`,
-				},
-				{ text: "Opening waits for approval." },
-			],
-			{ conversationId, tediId: "tedi1" },
-		);
+		// The person asks something else, so the turn ends with both cards open.
+		await sendUserTurn(ws, own, "Is it done?", {
+			conversationId,
+			tediId: "tedi1",
+		});
+		await expectFinished(ws, own, turnId, "Both wait for approval.");
 		const cards = ofType(
 			await conversationEvents(ws, own, conversationId),
 			"approval.requested",
@@ -498,9 +499,11 @@ describe("a guest tedi's own skills and tools", () => {
 			ws,
 			own,
 			`export default async ({machine, tedi}) => {
-				await machine.call({ machine: "Studio", tool: "run_command", input: { command: "rm -rf build" } }).catch(e => e.message);
-				await machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } }).catch(e => e.message);
-				return tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } });
+				return Promise.all([
+					machine.call({ machine: "Studio", tool: "run_command", input: { command: "rm -rf build" } }),
+					machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } }),
+					tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } }),
+				]);
 			}`,
 			"Waiting for approval.",
 			"Send Sam the notes.",
@@ -794,7 +797,7 @@ test.each(["restart", "timeout"])(
 	"a lost approval reply on %s is unknown and never resent",
 	async (fault) => {
 		const { ws, run, chatEvents, decide } = workspaceChat(scope);
-		const { conversationId } = await run(
+		const { conversationId, turnId } = await run(
 			"Read the prices",
 			'export default ({ web }) => web.fetch("https://example.com/prices")',
 		);
@@ -837,11 +840,11 @@ test.each(["restart", "timeout"])(
 		}
 		const fresh = workspaceChat(scope);
 		const events = await fresh.chatEvents(conversationId);
-		if (fault === "timeout")
-			expectMatch(events, {
-				type: "turn.started",
-				text: expect.stringContaining("Do not retry automatically"),
-			});
+		// The script that waited goes on and hears that the result is unknown.
+		await fresh.finished(turnId);
+		expect(await toolResults(fresh.ws, scope, conversationId)).toContain(
+			"Do not retry automatically",
+		);
 		expect(ofType(events, "approval.executed")).toMatchObject([
 			{
 				approvalId: id,
@@ -852,10 +855,6 @@ test.each(["restart", "timeout"])(
 		await runInDurableObject(fresh.ws, (instance) => {
 			const { store } = (instance as WorkspaceDO)["svc"];
 			expect(store.get("test:sent")).toBe("sending");
-			if (fault === "restart")
-				expect(store.get(`decision-notes:${conversationId}`)).toMatchObject([
-					{ text: expect.stringContaining("may have") },
-				]);
 		});
 		expect(await fresh.decide(id)).toMatchObject({
 			alreadyDecided: true,
@@ -871,7 +870,7 @@ test.each(["restart", "timeout"])(
 
 test("a workspace approval resumes the held web read, which fetches only once approved", async () => {
 	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
-	const { conversationId } = await run(
+	const { conversationId, turnId } = await run(
 		"Read the prices",
 		'export default ({ web }) => web.fetch("https://example.com/prices")',
 	);
@@ -883,12 +882,11 @@ test("a workspace approval resumes the held web read, which fetches only once ap
 	await ws.scriptModel(scope, [{ text: "Read the price." }]);
 	const receipt = await decide(request!.approvalId);
 	expect(receipt.applied).toBe(true);
-	await finished(receipt.turnId!);
-	expectMatch(await chatEvents(conversationId), {
-		type: "turn.started",
-		turnId: receipt.turnId,
-		text: expect.stringContaining("Team plan costs 12 euros a month."),
-	});
+	expect(receipt.turnId).toBe(turnId);
+	await finished(turnId);
+	expect(await toolResults(ws, scope, conversationId)).toContain(
+		"Team plan costs 12 euros a month.",
+	);
 	expect(await ws.webFetchCount(scope)).toBe(1);
 });
 
@@ -1226,7 +1224,7 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 		const ws = workspace(own);
 		await seedWorkspaceApprovalPreference(ws, "auto");
 		const ask = async () => {
-			const turn = await runFinishedTurn(
+			const turn = await runSettledTurn(
 				ws,
 				own,
 				"Invite new@example.test.",
@@ -1238,7 +1236,7 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 				"approval.requested",
 			);
 			expect(card).toMatchObject({
-				title: "Inviting a person to the organization",
+				title: "Inviting new@example.test to the organization as member",
 				input: invite,
 			});
 			return card!.approvalId;
@@ -1263,7 +1261,7 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 	// Others can open this workspace: the API is not asked at all.
 	const shared = await newWorkspaceScope();
 	const sharedStub = workspace(shared);
-	const { conversationId } = await runFinishedTurn(
+	const { conversationId } = await runSettledTurn(
 		sharedStub,
 		shared,
 		"Who is on the team?",

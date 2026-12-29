@@ -22,6 +22,7 @@ export function createWorkspaceToolServices(deps: ToolDependencies) {
 	const journal = createBindingJournal(deps);
 	const approvals = createWorkspaceApprovals({
 		...deps,
+		journal,
 		expireStaged: (...args) => stagedCalls.expireStaged(...args),
 		stagedReady: (...args) => stagedCalls.stagedReady(...args),
 		invokeBinding: (...args) => bindingCalls.invokeBinding(...args),

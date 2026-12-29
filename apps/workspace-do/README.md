@@ -99,12 +99,24 @@ streams the model's answer.
    out, failed or finished changes nothing afterwards.
    Only a failed model request or a result that cannot be stored ends the
    turn.
-   A held write does not end the turn. The model reads "Approval required"
-   in its tool result and carries on with work that does not depend on it;
-   the person decides on the card or in the chat's "Waiting for you" tray
-   while the chat goes on. The next turn's prompt lists the proposals still
-   waiting. A decision made while a turn works is answered by one turn after
-   it finishes (or, after a Stop, with the person's next message).
+   A held write pauses the script that made it, on a turn a person sent. The
+   person decides on the card or in the chat's "Waiting for you" tray. When
+   every call the script waits for is held, Pi parks the turn and the
+   workspace can sleep. A decision wakes it: the script runs again from its
+   start, calls it already made are answered from `binding_calls` in the
+   order they first came back, and it goes on where it stopped. The decided
+   call has run once; a denied one throws. The sandbox gives a script the same
+   clock and random values in every run, so it takes the same path; a call
+   whose arguments changed anyway is refused and nothing is sent. An action
+   cut off halfway is reported as unknown and never sent again.
+   A message the person sends meanwhile, or 24 hours without a decision, ends
+   the wait: the call throws "Approval required", the card stays open, and the
+   model answers. Turns sent from an app, a tedi or a schedule never pause, and
+   neither do background commands, which report by themselves: their held calls
+   throw "Approval required" at once. The next turn's prompt
+   lists the proposals still waiting, and a decision nobody's script waits for
+   is answered by one turn (after a working turn finishes or, after a Stop,
+   with the person's next message).
    Each decision takes its request before applying it. A second decision on
    the same request, from another person, another tab or a retry, changes
    nothing: it waits for the first to land and is answered `alreadyDecided`

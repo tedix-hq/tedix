@@ -24,7 +24,7 @@ import {
 	expectMatch,
 	expectFinished,
 	fixtureSql,
-	runFinishedTurn,
+	runSettledTurn,
 	firstOfType,
 	ofType,
 	workspaceChat,
@@ -37,7 +37,7 @@ import {
 	seedCore,
 	coreSql,
 } from "./storage-fence-setup";
-import { parkedPiTurn, tediRow } from "./workspace-do-suite";
+import { expectParked, parkedPiTurn, tediRow } from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -47,7 +47,7 @@ test("parallel binding calls and repeated scripts have distinct reproducible cal
 	const ws = workspace(own);
 	const code =
 		"export default async env => Promise.all([env.outputs.list(), env.outputs.list()])";
-	const turn = await runFinishedTurn(ws, own, "Check twice.", [
+	const turn = await runSettledTurn(ws, own, "Check twice.", [
 		{ code },
 		{ code },
 		{ text: "Done." },
@@ -434,6 +434,145 @@ test("Workspace Pi answers a message sent while parked for approval, and still c
 		.toEqual(["The document is ready."]);
 });
 
+/** A chat whose document deletions need approval; reminders run at once. */
+async function chatWithHolds() {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const chat = workspaceChat(own);
+	await seedOutputs(chat.ws, own);
+	await seedWorkspaceApprovalPreference(chat.ws, "auto");
+	const cards = async (conversationId: string, count: number) => {
+		const all = async () =>
+			ofType(await chat.chatEvents(conversationId), "approval.requested");
+		await expect.poll(async () => (await all()).length).toBe(count);
+		return all();
+	};
+	const reminders = async () =>
+		(await chat.ws.listPersonSchedules(own, "u1")).map(({ text }) => text);
+	return { ...chat, own, cards, reminders };
+}
+const TRIM = `const trim = async (documents, index) => {
+	const doc = await documents.read({ outputId: "out-doc" });
+	return documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: [{ op: "delete", index }] });
+};`;
+
+test("a script pauses at a call that needs approval and goes on there after an eviction, with each effect once", async () => {
+	const { ws, own, cards, decide, reminders, chatEvents } =
+		await chatWithHolds();
+	// The later reminder repeats values from before the pause: a replay that
+	// drew other ones would send a changed call and be refused.
+	await ws.scriptModel(own, [
+		{
+			code: `${TRIM}
+			export default async ({ chat, documents }) => {
+				const seen = [Math.random(), Date.now(), crypto.randomUUID()].join(" ");
+				await chat.remind({ text: "Before " + seen, delayMinutes: 2 });
+				const saved = await trim(documents, 1);
+				await chat.remind({ text: "After " + seen, delayMinutes: 2 });
+				return { revision: saved.revision };
+			}`,
+		},
+		{ text: "Trimmed." },
+	]);
+	const turn = await sendUserTurn(ws, own, "Trim the document.");
+	const [card] = await cards(turn.conversationId, 1);
+	await expectParked(ws, turn.turnId);
+	expect(await ws.awaitTurn(own, turn.turnId, 0)).toMatchObject({
+		status: "running",
+		waitingForApproval: true,
+	});
+	expect(await reminders()).toHaveLength(1);
+	await evictDurableObject(ws);
+	expect(await decide(card!.approvalId)).toMatchObject({ applied: true });
+	await expectFinished(ws, own, turn.turnId, "Trimmed.");
+	const texts = await reminders();
+	expect(texts).toHaveLength(2);
+	expect(new Set(texts.map((text) => text.replace(/^\w+ /, ""))).size).toBe(1);
+	const events = await chatEvents(turn.conversationId);
+	expect(ofType(events, "approval.executed")).toMatchObject([
+		{ status: "applied", output: { outputId: "out-doc", revision: 2 } },
+	]);
+	// The decision continued this turn; it did not start another.
+	expect(ofType(events, "turn.started")).toHaveLength(1);
+	expect(
+		ofType(events, "step.finished").findLast(({ stepId }) =>
+			stepId.startsWith("tool:"),
+		),
+	).toMatchObject({
+		status: "ok",
+		result: expect.stringContaining('"revision": 2'),
+	});
+});
+
+test("a script with several held calls gets each answer, whatever order they are decided in", async () => {
+	const { ws, own, cards, decide, reminders, chatEvents } =
+		await chatWithHolds();
+	await ws.scriptModel(own, [
+		{
+			code: `${TRIM}
+			export default async ({ chat, documents }) => {
+				const answers = await Promise.all([1, 0].map(async (index) => {
+					const answer = await trim(documents, index).then(() => "applied", (error) => error.message);
+					await chat.remind({ text: "Block " + index, delayMinutes: 2 });
+					return answer;
+				}));
+				return answers;
+			}`,
+		},
+		{ text: "Both decided." },
+	]);
+	const turn = await sendUserTurn(ws, own, "Trim two blocks.");
+	const [first, second] = await cards(turn.conversationId, 2);
+	await expectParked(ws, turn.turnId);
+	await decide(second!.approvalId, "deny");
+	await expect.poll(reminders).toEqual(["Block 0"]);
+	await expectParked(ws, turn.turnId);
+	await evictDurableObject(ws);
+	await decide(first!.approvalId);
+	await expectFinished(ws, own, turn.turnId, "Both decided.");
+	expect((await reminders()).sort()).toEqual(["Block 0", "Block 1"]);
+	const events = await chatEvents(turn.conversationId);
+	expect(ofType(events, "approval.requested")).toHaveLength(2);
+	expect(ofType(events, "turn.started")).toHaveLength(1);
+	const [applied, denied] = JSON.parse(
+		ofType(events, "step.finished")
+			.findLast(({ stepId }) => stepId.startsWith("tool:"))!
+			.result!.replace("return value:\n", ""),
+	) as string[];
+	expect(applied).toBe("applied");
+	expect(denied).toContain("The person denied this");
+});
+
+test("a message sent while a script waits for approval is answered, and a later approval still applies", async () => {
+	const { ws, own, cards, decide, chatEvents } = await chatWithHolds();
+	await ws.scriptModel(own, [
+		{
+			code: `${TRIM}
+			export default async ({ documents }) => trim(documents, 1);`,
+		},
+		{ text: "The deletion still waits for you." },
+	]);
+	const turn = await sendUserTurn(ws, own, "Trim the document.");
+	const [card] = await cards(turn.conversationId, 1);
+	await expectParked(ws, turn.turnId);
+	await sendUserTurn(ws, own, "What is it waiting for?", {
+		conversationId: turn.conversationId,
+	});
+	await expectFinished(
+		ws,
+		own,
+		turn.turnId,
+		"The deletion still waits for you.",
+	);
+	await ws.scriptModel(own, [{ text: "Now it is trimmed." }]);
+	const decided = await decide(card!.approvalId);
+	expect(decided).toMatchObject({ applied: true });
+	await expectFinished(ws, own, decided.turnId!, "Now it is trimmed.");
+	expect(
+		ofType(await chatEvents(turn.conversationId), "approval.executed"),
+	).toHaveLength(1);
+});
+
 test("a script replay reuses the saved result, refuses changed arguments and never resends an uncertain call", async () => {
 	const own = { ...scope, workspaceId: "pilot-scripts" };
 	await seedWorkspaceRows([own]);
@@ -665,7 +804,7 @@ test("fresh chats keep an eligible default tedi on slow profiles and retry", asy
 	expect(await ws.readSystemPrompts(ownChat)).toHaveLength(3);
 
 	const otherWorkspace = workspace(other);
-	const denied = await runFinishedTurn(
+	const denied = await runSettledTurn(
 		otherWorkspace,
 		other,
 		"Who answers?",

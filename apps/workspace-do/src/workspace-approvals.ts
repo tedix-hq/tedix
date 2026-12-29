@@ -27,13 +27,18 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import { createWorkspaceApprovalStore } from "./workspace-approval-store";
 import { commandFollowupOwnsApproval } from "./workspace-command-summary";
+import { readQueuedRequest } from "./workspace-message-queue-rows";
 import { unknownActionResult as unknownResult } from "./call-failure";
+import type { createBindingJournal } from "./workspace-binding-journal";
 import {
 	piApprovalKey,
 	wakeParkedPiTurn,
 	type PiApprovalWait,
 	type PiApprovalRegistration,
 } from "./workspace-pi-alarm";
+
+/** How long a script waits for a decision before the turn goes on without it. */
+const SCRIPT_WAIT_MS = 24 * 60 * 60 * 1000;
 
 /** Gates that run something on the sender's computer. */
 const MACHINE_RESOURCES = new Set([
@@ -96,10 +101,85 @@ interface Host {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	turnPolicy(scope: WorkspaceScope, turnId: string): Promise<TurnPolicy>;
 	invokeBinding: InvokeBinding;
+	readonly journal: Pick<
+		ReturnType<typeof createBindingJournal>,
+		"answerHeld" | "openApprovals" | "releaseHeld"
+	>;
 }
 
 export function createWorkspaceApprovals(host: Host) {
 	const approvals = createWorkspaceApprovalStore(host.store);
+
+	/**
+	 * Hand a decision to the script that waits at this call. Answers whether
+	 * the turn goes on by itself, so nobody has to tell it.
+	 */
+	function answerScript(
+		approval: ApprovalRow,
+		reply: Awaited<ReturnType<InvokeBinding>>,
+	) {
+		const turnId = host.journal.answerHeld(approval.approval_id, reply);
+		if (!turnId || host.turn(turnId)?.status !== "running") return false;
+		const wait = host.store.get<PiApprovalRegistration>(piApprovalKey(turnId));
+		// Not parked yet: the script reads the answer when it gets there.
+		if (wait?.pending)
+			wakeParkedPiTurn(host.ctx, approval.conversation_id, turnId, wait);
+		return true;
+	}
+
+	/** Whether a paused script goes on now, or waits for a decision. */
+	function scriptProgress(
+		turn: TurnRow,
+		wait: Omit<PiApprovalWait, "approvalId">,
+		script: { operationId: string; approvalIds: string[]; since: number },
+	) {
+		const { turn_id: turnId } = turn;
+		const waiting = host.journal
+			.openApprovals(turnId, script.operationId)
+			.filter(({ approval_id: approvalId, status }) => {
+				if (status !== "held") return false;
+				const decided = approvals.status(approvalId);
+				if (decided === "pending" || decided === "sending") return true;
+				// Decided before the journal knew that a script waits for it.
+				host.journal.answerHeld(approvalId, {
+					ok: false,
+					error: `The approval finished as ${decided ?? "missing"} before this script paused, so its result is not known here. Read the current state; do not retry it automatically.`,
+				});
+				return false;
+			})
+			.map(({ approval_id }) => approval_id);
+		const goesOn =
+			!waiting.length ||
+			script.approvalIds.some((id) => !waiting.includes(id)) ||
+			Date.now() - script.since > SCRIPT_WAIT_MS ||
+			// A message sent meanwhile must not wait for the decision.
+			host.queue
+				.queuedMessages(turn.conversation_id)
+				.some(
+					(message) => readQueuedRequest(message).input.delivery !== "queue",
+				);
+		const key = piApprovalKey(turnId);
+		if (goesOn) {
+			// Nothing was decided: the calls answer that they still wait, so the
+			// script ends or does something else, and the cards stay open.
+			if (script.approvalIds.every((id) => waiting.includes(id)))
+				host.journal.releaseHeld(turnId, script.operationId);
+			const registration = host.store.get<PiApprovalRegistration>(key);
+			if (registration)
+				host.store.put<PiApprovalRegistration>(key, {
+					...registration,
+					pending: false,
+					resumedAt: Date.now(),
+				});
+			return { pending: false as const };
+		}
+		host.store.put<PiApprovalRegistration>(key, {
+			...wait,
+			approvalId: waiting[0]!,
+			pending: true,
+		});
+		return { pending: true as const };
+	}
 
 	function notifyPiApproval(approval: ApprovalRow) {
 		const running = host.runningTurnIn(approval.conversation_id);
@@ -141,6 +221,7 @@ export function createWorkspaceApprovals(host: Host) {
 				host.store.put(key, {
 					...wait,
 					pending: !yields,
+					...(yields ? { resumedAt: Date.now() } : {}),
 					...(yields ? { yieldedReply: reply } : {}),
 				});
 				if (registration?.taskId !== wait.taskId)
@@ -156,7 +237,11 @@ export function createWorkspaceApprovals(host: Host) {
 		// The rest of this turn continues the request that staged the change.
 		host.queue.continueCreateOrigins(turn.turn_id, approval.turn_id);
 		if (registration?.taskId === wait.taskId)
-			host.store.put(key, { ...wait, pending: false });
+			host.store.put(key, {
+				...wait,
+				pending: false,
+				resumedAt: Date.now(),
+			});
 		if (approval.status === "applied")
 			return {
 				text: `Approved. The staged change was applied.${staged.result_id ? ` Saved output ID: ${staged.result_id}.` : ""}`,
@@ -179,8 +264,14 @@ export function createWorkspaceApprovals(host: Host) {
 			status: "unknown",
 			error: unknownResult,
 		});
+		const continues = answerScript(approval, {
+			ok: false,
+			unknown: true,
+			error: unknownResult,
+		});
 		return {
 			applied: false,
+			continues,
 			unknown: true as const,
 			summary: `Approved ${approval.binding}.${approval.method}: ${unknownResult}`,
 			outcome: {
@@ -194,7 +285,7 @@ export function createWorkspaceApprovals(host: Host) {
 	function recoverInterrupted() {
 		for (const approval of approvals.interrupted()) {
 			const result = recordUnknown(approval);
-			if (notifyPiApproval(approval)) continue;
+			if (result.continues || notifyPiApproval(approval)) continue;
 			host.queue.queueDecisionNote(approval.conversation_id, {
 				by: approval.decided_by ?? approval.actor_id,
 				tediId: approval.tedi_id,
@@ -381,10 +472,11 @@ export function createWorkspaceApprovals(host: Host) {
 						("reviewContinuation" in value &&
 							value.reviewContinuation === true));
 				if (
-					(outcome.unknown && !notifyPiApproval(approval)) ||
-					((!staged || (waitingTurnId && outcome.applied) || failedChange) &&
-						!machineWillContinue &&
-						!commandFollowupOwnsApproval(host.store, approval))
+					!outcome.continues &&
+					((outcome.unknown && !notifyPiApproval(approval)) ||
+						((!staged || (waitingTurnId && outcome.applied) || failedChange) &&
+							!machineWillContinue &&
+							!commandFollowupOwnsApproval(host.store, approval)))
 				) {
 					const conversation = decided.get(approval.conversation_id) ?? {
 						first: approval,
@@ -405,8 +497,15 @@ export function createWorkspaceApprovals(host: Host) {
 				}
 				const failed = approve && !outcome.applied;
 				stopped = failed;
+				// The paused turn goes on with the decision instead of a new one.
+				if (outcome.continues)
+					approvals.saveReceipt(approvalId, {
+						applied: outcome.applied,
+						turnId: approval.turn_id,
+					});
 				results.push({
 					applied: outcome.applied,
+					...(outcome.continues ? { turnId: approval.turn_id } : {}),
 					...(failed
 						? {
 								stopped: {
@@ -520,6 +619,8 @@ export function createWorkspaceApprovals(host: Host) {
 		applied: boolean;
 		summary: string;
 		refusal?: string;
+		/** A paused script took the decision and goes on with it. */
+		continues?: boolean;
 		unknown?: true;
 		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
 	} | null> {
@@ -710,6 +811,7 @@ export function createWorkspaceApprovals(host: Host) {
 		/** For a staged change: the call accepting it runs, or why it cannot. */
 		prepared?: { args: unknown[]; argsHash: string } | { error: string },
 	): Promise<{
+		continues?: boolean;
 		unknown?: true;
 		applied: boolean;
 		summary: string;
@@ -861,7 +963,14 @@ export function createWorkspaceApprovals(host: Host) {
 			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. ${approval.binding}.${approval.method} (approval ${approvalId}) did not run. Do not retry this action unless the person asks again.`;
 		}
 		approvals.saveReceipt(approvalId, { applied });
-		notifyPiApproval(approval);
+		const continues = answerScript(
+			approval,
+			result ?? {
+				ok: false,
+				error: `The person denied this${input.note ? `: ${input.note}` : ""}. ${approval.binding}.${approval.method} did not run. Do not retry it or work around it unless the person asks again.`,
+			},
+		);
+		if (!continues) notifyPiApproval(approval);
 		if (staged) {
 			if (!applied) approvals.clearWaitingTurn(approvalId);
 			else if (!approvals.waitingTurn(approvalId)) {
@@ -874,7 +983,12 @@ export function createWorkspaceApprovals(host: Host) {
 				}
 			}
 		}
-		return { applied, summary, ...(result ? { outcome: result } : {}) };
+		return {
+			applied,
+			summary,
+			continues,
+			...(result ? { outcome: result } : {}),
+		};
 	}
 	return {
 		recoverInterrupted,
@@ -882,6 +996,7 @@ export function createWorkspaceApprovals(host: Host) {
 		approveAllLike,
 		decideApprovals,
 		piApprovalProgress,
+		scriptProgress,
 		waitForStagedApproval,
 		settleApproval,
 	};

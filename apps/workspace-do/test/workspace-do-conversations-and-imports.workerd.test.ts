@@ -41,7 +41,7 @@ import {
 	expectFinished,
 	fixtureSql,
 	runScriptedTurn,
-	runFinishedTurn,
+	runSettledTurn,
 	outputHistory,
 	firstOfType,
 	ofType,
@@ -255,7 +255,7 @@ describe("handing the conversation to a tedi", () => {
 		});
 
 		// The next message tells whoever answers what the tedis found.
-		await runFinishedTurn(ws, own, "Sum it up", [{ text: "Summary." }], {
+		await runSettledTurn(ws, own, "Sum it up", [{ text: "Summary." }], {
 			conversationId: first.conversationId,
 		});
 		const messages = await ws.readMessages(own, first.conversationId);
@@ -1586,7 +1586,7 @@ test("compaction keeps the retained history for the next reply", async () => {
 		content: expect.stringMatching(/^History 150:/),
 	});
 
-	const next = await runFinishedTurn(
+	const next = await runSettledTurn(
 		ws,
 		scope,
 		"Follow up",
@@ -1602,9 +1602,7 @@ test.each(["error", "aborted", "length"] as const)(
 	"compaction keeps history when a partial summary stops with %s",
 	async (stopReason) => {
 		const ws = workspace();
-		const first = await runFinishedTurn(ws, scope, "Start", [
-			{ text: "Ready" },
-		]);
+		const first = await runSettledTurn(ws, scope, "Start", [{ text: "Ready" }]);
 		const { conversationId } = first;
 		await insertRows(ws, {
 			table: "messages",
@@ -1621,7 +1619,7 @@ test.each(["error", "aborted", "length"] as const)(
 		});
 		const before = await ws.readMessages(scope, conversationId);
 
-		const turn = await runFinishedTurn(
+		const turn = await runSettledTurn(
 			ws,
 			scope,
 			"Check status",
@@ -2103,7 +2101,7 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 		fileText,
 		{ mimeValidated: true, chatOnly: true, chatReady: true },
 	);
-	const { turnId, conversationId } = await runFinishedTurn(
+	const { turnId, conversationId } = await runSettledTurn(
 		from,
 		source,
 		"Prepare the draft.",

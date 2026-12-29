@@ -42,6 +42,8 @@ import type { FetchFn } from "./web";
 import type { WorkspaceUsage } from "./workspace-activity-projection";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { CodeRunEffects, LoopEvent } from "./turn-code-run";
+import { unknownActionResult } from "./call-failure";
+import type { ScriptReply } from "./workspace-binding-call";
 import { WorkspaceDoChatRpc } from "./workspace-do-chat-rpc";
 import { wireWorkspaceDo, type WorkspaceServices } from "./workspace-do-wiring";
 
@@ -209,7 +211,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			method: string;
 			args: unknown[];
 		},
-	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+	): Promise<ScriptReply> {
 		return this.svc.stagedCalls.callBinding(scope, input);
 	}
 
@@ -267,12 +269,17 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		}
 	}
 
-	/** The turn stopped waiting for this run: its later calls are refused. */
+	/**
+	 * The turn stopped waiting for this run: its later calls are refused.
+	 * `paused`: every call it still waits for needs an approval, and the same
+	 * script goes on after a decision.
+	 */
 	async endCodeRun(
 		scope: WorkspaceScope,
 		turnId: string,
 		runId: string,
 		operationId?: string,
+		paused = false,
 	): Promise<CodeRunEffects | undefined> {
 		this.bindScope(scope);
 		const run = this.svc.codeRuns.get(turnId);
@@ -283,8 +290,28 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			runId,
 			operationId,
 		);
+		const { journal } = this.svc;
+		const open =
+			operationId === undefined
+				? []
+				: journal.openApprovals(turnId, operationId);
+		if (!paused && operationId !== undefined)
+			journal.releaseHeld(turnId, operationId);
 		return {
 			...(unknownCalls.length ? { unknownCalls } : {}),
+			...(paused
+				? { waitsFor: open.map(({ approval_id }) => approval_id) }
+				: {
+						// Decided while the script ran, which ended without reading it.
+						unread: open
+							.filter(({ status }) => status !== "held")
+							.map(({ tool, result }) =>
+								`Decided while this script ran: ${tool}: ${result ?? unknownActionResult}`.slice(
+									0,
+									2_000,
+								),
+							),
+					}),
 			files: await Promise.all(run.files.map((read) => read())),
 			imageAttachments: run.imageAttachments,
 		};
@@ -361,6 +388,31 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			this.#turn(turnId)!,
 			wait,
 			reply,
+		);
+		if (!state.pending) await this.svc.scheduleAlarm(Date.now());
+		return state;
+	}
+
+	/** A script waits at calls that need approval. Answers when it may go on. */
+	async workspacePiScriptProgress(
+		scope: WorkspaceScope,
+		turnId: string,
+		wait: Omit<PiApprovalWait, "approvalId">,
+		script: { operationId: string; approvalIds: string[]; since: number },
+	) {
+		if (!(await this.#checkWorkspacePiTurn(scope, turnId))) {
+			// Keep the wait registered so a decision can still wake it.
+			this.svc.store.put<PiApprovalRegistration>(piApprovalKey(turnId), {
+				...wait,
+				approvalId: script.approvalIds[0]!,
+				pending: true,
+			});
+			return { pending: true, retryAccess: true } as const;
+		}
+		const state = this.svc.approvals.scriptProgress(
+			this.#turn(turnId)!,
+			wait,
+			script,
 		);
 		if (!state.pending) await this.svc.scheduleAlarm(Date.now());
 		return state;

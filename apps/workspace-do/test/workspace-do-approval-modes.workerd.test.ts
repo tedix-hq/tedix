@@ -81,6 +81,7 @@ describe("approval modes and computer access", () => {
 		await ws.awaitTurn(own, turnId, 20_000);
 		const events = await ws.readEvents(own, { conversationId });
 		return {
+			turnId,
 			held: ofType(events, "approval.requested"),
 			text: JSON.stringify(events),
 		};
@@ -438,7 +439,6 @@ describe("approval modes and computer access", () => {
 		const socket = await openWorkspaceSocket(ws, own);
 		onTestFinished(() => socket.close(1000, "test complete"));
 		const { send, got } = collectFrames(socket, 5_000);
-		await ws.scriptModel(own, [{ text: "Ran the command." }]);
 		await ws.scriptMachine(own, [studio, studio, ...response("done")]);
 		const ruleId = request.approvalId;
 		send({
@@ -453,16 +453,10 @@ describe("approval modes and computer access", () => {
 			rules: [{ id: ruleId, machine: "studio", input: { command } }],
 		});
 
-		const continuation = firstOfType(
-			await ws.readEvents(own, {
-				conversationId: request.conversationId,
-				after: request.seq,
-			}),
-			"turn.started",
-		);
-		if (!continuation)
-			throw new Error("The approval did not continue the chat");
-		await ws.awaitTurn(own, continuation.turnId!, 20_000);
+		expect(await ws.awaitTurn(own, first.turnId, 20_000)).toMatchObject({
+			status: "finished",
+			text: "Done.",
+		});
 
 		await ws.scriptMachine(own, [studio, studio, ...response("done")]);
 		const repeated = await run(ws, own, code({ command }));
@@ -660,10 +654,13 @@ describe("approval modes and computer access", () => {
 						decision: "approve",
 						by: "u1",
 					}),
-				).toEqual({ applied: true });
+				).toEqual({ applied: true, turnId: origin.turnId });
 			} finally {
 				clock.mockRestore();
 			}
+			expect(await ws.awaitTurn(own, origin.turnId, 20_000)).toMatchObject({
+				status: "finished",
+			});
 
 			const key = `command-subscription:${callId}`;
 			const saved = await runInDurableObject(ws, (_instance, state) =>
@@ -2028,7 +2025,6 @@ describe("approval modes and computer access", () => {
 				}`,
 			},
 			{ text: "Done." },
-			{ text: "Noted." },
 		]);
 		const { turnId, conversationId } = await sendUserTurn(
 			ws,
@@ -2059,12 +2055,6 @@ describe("approval modes and computer access", () => {
 					event.type === "step.finished" && event.result?.includes("second"),
 			),
 		).toMatchObject({ result: expect.stringContaining('"second": "applied"') });
-		// The reply to the decision finishes before the next message.
-		await vi.waitFor(async () => {
-			const all = await ws.readEvents(own, { conversationId });
-			if (ofType(all, "turn.finished").length < 2)
-				throw new Error("decision reply still running");
-		}, 10_000);
 		const next = await run(
 			ws,
 			own,

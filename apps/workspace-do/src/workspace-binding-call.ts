@@ -58,5 +58,25 @@ export type InvokeBinding = (
 	fileActionExpected?: WorkspaceFileState,
 	replayStepId?: string,
 ) => Promise<
-	{ ok: true; value: unknown } | { ok: false; error: string; unknown?: true }
+	| { ok: true; value: unknown }
+	| {
+			ok: false;
+			error: string;
+			unknown?: true;
+			/** The approval this call waits for: its script pauses at it. */
+			held?: string;
+	  }
 >;
+
+/** What the sandbox gets for one call. */
+export type ScriptReply =
+	| { held: true }
+	| ((
+			| { ok: true; value: unknown }
+			| { ok: false; error: string; unknown?: true }
+	  ) & {
+			/** Its place among the script's replies, the same on every replay. */
+			order?: number;
+			/** When it was first given: the script's clock moves to it. */
+			at?: number;
+	  });

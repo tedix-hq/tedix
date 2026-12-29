@@ -114,6 +114,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		webSocketError: true,
 		webSocketMessage: true,
 		workspacePiApprovalProgress: true,
+		workspacePiScriptProgress: true,
 		workspacePiRunnerQueue: true,
 		workspacePiRunnerRead: true,
 		workspacePiRunnerState: true,

@@ -3,6 +3,7 @@ import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import {
 	ENDED_CODE_RUN_ERROR,
 	type InvokeBinding,
+	type ScriptReply,
 	type WorkspaceCodeRun,
 } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -39,7 +40,7 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 			method: string;
 			args: unknown[];
 		},
-	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+	): Promise<ScriptReply> {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			host.bindScope(scope);
 			const turn = host.turn(input.turnId);

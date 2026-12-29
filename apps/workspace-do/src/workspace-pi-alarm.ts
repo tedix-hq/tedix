@@ -13,6 +13,8 @@ export type PiApprovalWait = {
 /** `yieldedReply`: the turn stopped waiting so that a newer message gets answered. */
 export type PiApprovalRegistration = PiApprovalWait & {
 	pending: boolean;
+	/** When the wait ended: the turn's idle time starts again from here. */
+	resumedAt?: number;
 	yieldedReply?: string;
 };
 /** How long a turn can stay without a wake after a restart. */

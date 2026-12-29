@@ -447,6 +447,7 @@ export interface WorkspaceRpc
 		conversationId: string;
 		text?: string;
 		error?: string;
+		waitingForApproval?: true;
 	}>;
 	exportChangeRecords(
 		scope: WorkspaceScope,

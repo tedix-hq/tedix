@@ -1,5 +1,9 @@
 import type { WorkspaceImageAttachment } from "./attachments";
-import type { SandboxRunResult, WorkspaceSandbox } from "./runtime";
+import type {
+	SandboxRunResult,
+	ScriptReplay,
+	WorkspaceSandbox,
+} from "./runtime";
 
 /** What a turn reports while it runs; the object turns it into wire events. */
 export type LoopEvent = { type: string; data?: Record<string, unknown> };
@@ -12,12 +16,20 @@ interface CodeRuns {
 	/** Sandbox `env` for one run: one loopback stub per binding. */
 	env(runId: string, operationId: string): Record<string, unknown>;
 	start(runId: string, supportsImages: boolean): void | Promise<void>;
-	end(runId: string, operationId: string): Promise<CodeRunEffects | undefined>;
+	end(
+		runId: string,
+		operationId: string,
+		paused: boolean,
+	): Promise<CodeRunEffects | undefined>;
 	timeoutMs: number;
 }
 
 export interface CodeRunEffects {
 	unknownCalls?: SandboxRunResult["unknownCalls"];
+	/** Approvals a paused script waits for. */
+	waitsFor?: string[];
+	/** Decisions the script never read. */
+	unread?: string[];
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];
 }
@@ -28,6 +40,7 @@ export async function runTurnCode(
 	supportsImages: boolean,
 	code: string,
 	operationId: string,
+	replay: ScriptReplay,
 ) {
 	const runId = crypto.randomUUID();
 	await codeRuns.start(runId, supportsImages);
@@ -41,14 +54,16 @@ export async function runTurnCode(
 			code,
 			env: codeRuns.env(runId, operationId),
 			timeoutMs: codeRuns.timeoutMs,
+			replay,
 		});
 	} finally {
-		effects = await codeRuns.end(runId, operationId);
+		effects = await codeRuns.end(runId, operationId, result?.paused === true);
 	}
-	if (effects?.files.length) result.logs.push(...effects.files);
 	return {
 		...result,
 		unknownCalls: effects?.unknownCalls,
-		imageAttachments: effects?.imageAttachments,
+		waitsFor: effects?.waitsFor,
+		files: [...(effects?.unread ?? []), ...(effects?.files ?? [])],
+		imageAttachments: effects?.imageAttachments ?? [],
 	};
 }

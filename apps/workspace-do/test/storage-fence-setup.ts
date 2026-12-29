@@ -156,6 +156,17 @@ export async function expectFinished(
 	);
 }
 
+/** The turn answered, or its script waits for a person's decision. */
+export async function expectSettled(
+	ws: Stub,
+	scope: WorkspaceScope,
+	turnId: string,
+) {
+	const outcome = await ws.awaitTurn(scope, turnId, 20_000);
+	if (!outcome.waitingForApproval)
+		expect(outcome).toMatchObject({ status: "finished" });
+}
+
 function sendFromNotes(ws: Stub, scope: WorkspaceScope, text: string) {
 	return sendUserTurn(ws, scope, text, { fromAppId: "notes" });
 }
@@ -177,7 +188,8 @@ export async function runScriptedTurn(
 	return started;
 }
 
-export async function runFinishedTurn(
+/** Runs a turn until it answers or waits for a decision. */
+export async function runSettledTurn(
 	ws: Stub,
 	scope: WorkspaceScope,
 	text: string,
@@ -186,7 +198,7 @@ export async function runFinishedTurn(
 ) {
 	await ws.scriptModel(scope, steps);
 	const started = await sendUserTurn(ws, scope, text, options);
-	await expectFinished(ws, scope, started.turnId);
+	await expectSettled(ws, scope, started.turnId);
 	return started;
 }
 
@@ -227,7 +239,7 @@ export function runCode(
 	code: string,
 	options?: Parameters<typeof sendUserTurn>[3],
 ) {
-	return runFinishedTurn(
+	return runSettledTurn(
 		ws,
 		scope,
 		question,
@@ -251,7 +263,7 @@ export function workspaceChat(scope: WorkspaceScope) {
 		played: (text: string, steps: ScriptStep[], options?: Options) =>
 			runScriptedTurn(ws, scope, text, steps, options),
 		answered: (text: string, steps: ScriptStep[], options?: Options) =>
-			runFinishedTurn(ws, scope, text, steps, options),
+			runSettledTurn(ws, scope, text, steps, options),
 		toolScript: (code: string, text: string) =>
 			scriptTool(ws, scope, code, text),
 		finished: (id: string, text?: string) =>

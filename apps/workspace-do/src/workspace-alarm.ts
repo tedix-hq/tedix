@@ -156,12 +156,16 @@ export function createWorkspaceAlarm(host: Host) {
 				turn.turn_id,
 			);
 			const pi = hasSavedTurn(turn.turn_id);
-			const pendingReview = host.store.get<PiApprovalRegistration>(
+			const review = host.store.get<PiApprovalRegistration>(
 				piApprovalKey(turn.turn_id),
-			)?.pending;
+			);
 			const idle =
-				!pendingReview &&
-				Date.now() - Date.parse(last?.at ?? turn.started_at) >=
+				!review?.pending &&
+				Date.now() -
+					Math.max(
+						Date.parse(last?.at ?? turn.started_at),
+						review?.resumedAt ?? 0,
+					) >=
 					TURN_IDLE_TIMEOUT_MS;
 			const noExecutor = !host.running.has(turn.turn_id);
 			const reason =

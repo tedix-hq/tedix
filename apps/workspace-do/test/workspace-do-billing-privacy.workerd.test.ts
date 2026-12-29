@@ -14,7 +14,7 @@ import {
 	scriptTool,
 	expectFinished,
 	fixtureSql,
-	runFinishedTurn,
+	runSettledTurn,
 	ofType,
 	runCode,
 	openWorkspaceSocket,
@@ -47,7 +47,7 @@ test.each([undefined, "tedi1"])(
 		).run();
 		const ws = workspace(own);
 		const phrase = "Orchard launch phrase";
-		const { conversationId, turnId } = await runFinishedTurn(
+		const { conversationId, turnId } = await runSettledTurn(
 			ws,
 			own,
 			"Look up the launch note.",
@@ -248,7 +248,7 @@ test.each([
 			steps: ScriptStep[],
 			conversationId?: string,
 		) =>
-			runFinishedTurn(from, source, text, steps, {
+			runSettledTurn(from, source, text, steps, {
 				...(conversationId ? { conversationId } : {}),
 			});
 		const first = await chat("How much of our plan is left?", [
@@ -386,7 +386,7 @@ test.each([
 			steps: ScriptStep[],
 			turn?: { conversationId: string },
 		) =>
-			runFinishedTurn(
+			runSettledTurn(
 				ws,
 				own,
 				text,
@@ -545,7 +545,7 @@ test.each([
 			steps: ScriptStep[],
 			turn?: { conversationId: string },
 		) =>
-			runFinishedTurn(
+			runSettledTurn(
 				ws,
 				own,
 				text,
@@ -734,7 +734,7 @@ test("answers that read a clean routing receipt stay, come back after version 13
 	const CLEAN = receipt("Allowance pacing chose codex example-5.2 high.");
 	const DIRTY = receipt("Allowance pacing chose it: 27.31% used.");
 	const chat = (text: string, answer: string, conversationId?: string) =>
-		runFinishedTurn(
+		runSettledTurn(
 			ws,
 			own,
 			text,
@@ -746,7 +746,7 @@ test("answers that read a clean routing receipt stay, come back after version 13
 		);
 	// The same chat also has a customer's own spend, which is not ours.
 	const clean = await chat("Which route?", "Codex. The ads spend is $412.77.");
-	const cleanLater = await runFinishedTurn(
+	const cleanLater = await runSettledTurn(
 		ws,
 		own,
 		"And the tests?",
@@ -754,7 +754,7 @@ test("answers that read a clean routing receipt stay, come back after version 13
 		{ conversationId: clean.conversationId },
 	);
 	const dirty = await chat("Which route?", "Codex, 27.31% used.");
-	const report = await runFinishedTurn(ws, own, "placeholder", [
+	const report = await runSettledTurn(ws, own, "placeholder", [
 		{ text: "It ended with 72.69% left." },
 	]);
 	const REPORT = `The agent run "Fix" has ended.\n\nResult: <<<external_agent_run>>>\nThe weekly plan is 27.31% used. The fix is on main.\n<<<end_external_agent_run>>>`;
@@ -849,7 +849,7 @@ test("a store upgraded before credit reads were listed withholds those too, and 
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
 	const chat = (steps: ScriptStep[]) =>
-		runFinishedTurn(ws, own, "How much is left?", steps);
+		runSettledTurn(ws, own, "How much is left?", steps);
 	const credits = await chat([
 		{
 			code: `export default async () => ({ tool: "billing.get_tedi_credits", usedCredits: 412.77 })`,
@@ -900,13 +900,15 @@ test.each([
 			await settings.read({ view: "preferences" }).catch(e => e.message),
 			await settings.updatePreferences({ theme: "dark" }).catch(e => e.message),
 			await settings.updatePreferences({ autonomy: { routineChat: true } }).catch(e => e.message),
-			await settings.setNewChatModel({ modelRef: null }).catch(e => e.message),
-			await settings.requestSupport(${JSON.stringify(support)}).catch(e => e.message),
+			...await Promise.allSettled([
+				settings.setNewChatModel({ modelRef: null }),
+				settings.requestSupport(${JSON.stringify(support)}),
+			]),
 		]`;
 		const run = async (scope: WorkspaceScope, mode: "auto" | "read_only") => {
 			const ws = workspace(scope);
 			await seedWorkspaceApprovalPreference(ws, mode);
-			const turn = await runFinishedTurn(
+			const turn = await runSettledTurn(
 				ws,
 				scope,
 				"Use the dark theme and tell Support.",
@@ -994,12 +996,12 @@ test("a person's priorities are saved only after they agree, and only their priv
 			"approval.requested",
 		);
 	const prompt = async (ws: Stub, scope: WorkspaceScope) => {
-		await runFinishedTurn(ws, scope, "What's the focus?", [{ text: "Hm." }]);
+		await runSettledTurn(ws, scope, "What's the focus?", [{ text: "Hm." }]);
 		return (await ws.readSystemPrompts(scope)).at(-1)!;
 	};
 
 	// Stated but not yet shown back: even in Auto it waits for the person.
-	const stated = await runFinishedTurn(mine, own, "My priority: the pilot.", [
+	const stated = await runSettledTurn(mine, own, "My priority: the pilot.", [
 		{ code: save(LINES) },
 		{ text: "Waiting for you." },
 	]);
@@ -1015,10 +1017,10 @@ test("a person's priorities are saved only after they agree, and only their priv
 	expect(await prompt(mine, own)).toContain("None saved");
 
 	// Shown in a reply, then agreed to with an edit: saved without a card.
-	const drafted = await runFinishedTurn(mine, own, "What's the focus?", [
+	const drafted = await runSettledTurn(mine, own, "What's the focus?", [
 		{ text: "1. **Ship the pilot**\n2. Hire one engineer\n\nSave these?" },
 	]);
-	await runFinishedTurn(
+	await runSettledTurn(
 		mine,
 		own,
 		"Yes, but hire two engineers.",
@@ -1035,10 +1037,10 @@ test("a person's priorities are saved only after they agree, and only their priv
 	expect(sharedPrompt).not.toContain("Hire two engineers");
 
 	// Added from a shared chat, never replaced, and the answer names no others.
-	const offered = await runFinishedTurn(shared, team, "I must fix billing.", [
+	const offered = await runSettledTurn(shared, team, "I must fix billing.", [
 		{ text: "Save “Fix billing” as a priority?" },
 	]);
-	await runFinishedTurn(
+	await runSettledTurn(
 		shared,
 		team,
 		"Yes",
@@ -1055,11 +1057,11 @@ test("a person's priorities are saved only after they agree, and only their priv
 	expect(both).toContain("Fix billing");
 
 	// Saved again on its own, a line keeps the others; only replace drops them.
-	const again = await runFinishedTurn(mine, own, "Billing comes first.", [
+	const again = await runSettledTurn(mine, own, "Billing comes first.", [
 		{ text: "Save “Fix billing” as a priority?" },
 	]);
 	const answer = (code: string) =>
-		runFinishedTurn(mine, own, "Yes", [{ code }, { text: "Fix billing" }], {
+		runSettledTurn(mine, own, "Yes", [{ code }, { text: "Fix billing" }], {
 			conversationId: again.conversationId,
 		});
 	await answer(save("Fix billing"));
@@ -1070,10 +1072,10 @@ test("a person's priorities are saved only after they agree, and only their priv
 	expect(replaced).toContain("Fix billing");
 	expect(replaced).not.toContain("Ship the pilot");
 	expect(await cards(again.conversationId)).toEqual([]);
-	const back = await runFinishedTurn(mine, own, "Put them back.", [
+	const back = await runSettledTurn(mine, own, "Put them back.", [
 		{ text: LINES },
 	]);
-	await runFinishedTurn(
+	await runSettledTurn(
 		mine,
 		own,
 		"Yes",
@@ -1112,7 +1114,7 @@ test("a person's priorities are saved only after they agree, and only their priv
 			`guest-${organizationId}`,
 			`tedi-${organizationId}`,
 		).run();
-		const { conversationId } = await runFinishedTurn(
+		const { conversationId } = await runSettledTurn(
 			mine,
 			own,
 			"What's the focus?",

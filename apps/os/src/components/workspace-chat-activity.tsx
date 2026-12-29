@@ -126,9 +126,12 @@ function countSteps(
 function liveSummary(
 	steps: readonly ChatStep[],
 	waiting: (step: ChatStep) => boolean,
+	/** A script pauses at a call that needs approval until it is decided. */
+	paused: boolean,
 ): string {
 	const running = steps.filter((step) => step.status === "running");
 	const acting = running.filter((step) => step.kind !== "code");
+	if (paused && !acting.length) return "Waiting for your approval";
 	const files = fileNames(acting);
 	if (
 		files.length > 1 &&
@@ -238,7 +241,11 @@ export function Activity({
 	)
 		return null;
 	const summary = live
-		? liveSummary(steps, waiting)
+		? liveSummary(
+				steps,
+				waiting,
+				approvals.some((request) => !request.staged && !request.decision),
+			)
 		: stepsSummary(steps, failed, waiting, approval?.title);
 	return (
 		<Collapsible className="workspace-chat-activity" data-live={live}>

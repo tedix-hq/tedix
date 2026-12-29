@@ -80,7 +80,7 @@ test("only the opted-in member and organization can use personal chat, backgroun
 			const schedule = `env.chat.scheduleTask({text:"Summarize changes.", delayMinutes:60, repeatMinutes:60})`;
 			await ws.scriptModel(scope, [
 				{
-					code: `export default async env => { await env.web.fetch("https://example.com/prices").catch(e => e.message); return ${schedule}; }`,
+					code: `export default async env => Promise.allSettled([env.web.fetch("https://example.com/prices"), ${schedule}])`,
 				},
 				{ text: "Done." },
 			]);
@@ -94,9 +94,9 @@ test("only the opted-in member and organization can use personal chat, backgroun
 				(frame) => frame.type === "turn.accepted" && frame.turnId === turnId,
 			)!;
 			const conversationId = String(receipt.conversationId);
-			expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
-				status: "finished",
-			});
+			expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject(
+				enabled ? { status: "finished" } : { waitingForApproval: true },
+			);
 			const events = await ws.readEvents(scope, { conversationId });
 			expect(ofType(events, "turn.started")[0]).toMatchObject({
 				memberChat: true,
@@ -150,7 +150,9 @@ test("only the opted-in member and organization can use personal chat, backgroun
 						text: "Check the task.",
 					});
 					await client.got({ type: "turn.accepted", turnId: id });
-					await ws.awaitTurn(scope, id, 20_000);
+					// A held script waits for its person; stop it for the next step.
+					if ((await ws.awaitTurn(scope, id, 20_000)).waitingForApproval)
+						await ws.cancelTurn(scope, id);
 					return (await ws.readEvents(scope, { conversationId })).filter(
 						(event) => "turnId" in event && event.turnId === id,
 					);
@@ -159,8 +161,10 @@ test("only the opted-in member and organization can use personal chat, backgroun
 					{ status: "approval_required", approvalId: crypto.randomUUID() },
 				]);
 				const held = await action(`export default async env => {
-					await env.accounts.write("source-1","write_folder",{folderKey:"folder-1"}).catch(e => e.message);
-					return env.memory.review({revisionId:"test", decision:"approve"}).catch(e => e.message);
+					return Promise.allSettled([
+						env.accounts.write("source-1","write_folder",{folderKey:"folder-1"}),
+						env.memory.review({revisionId:"test", decision:"approve"}),
+					]);
 				}`);
 				expect(ofType(held, "approval.requested")).toEqual(
 					expect.arrayContaining([

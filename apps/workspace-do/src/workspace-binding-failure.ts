@@ -22,6 +22,7 @@ import { chatActionGate } from "./chat-actions";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
 import { stepFailure } from "./turn-failure";
+import { commandFollowupOwnsApproval } from "./workspace-command-summary";
 import { organizedChatTarget } from "./workspace-chat-management";
 import { workspaceCardTarget } from "./workspace-management";
 import {
@@ -97,6 +98,18 @@ export async function handleBindingFailure(
 				return draftWaits(host, turn, stepId, started, message);
 		}
 	}
+	// A script a person started pauses at the call. Other turns have nobody
+	// waiting in the chat, and a background command reports by itself.
+	const pauses =
+		!decided &&
+		policy.personSent &&
+		turn.callKey !== undefined &&
+		!commandFollowupOwnsApproval(host.store, {
+			turn_id: turn.turnId,
+			binding,
+			args: JSON.stringify(args),
+		});
+	let waitsFor: string | undefined;
 	if (error instanceof AccountReadHeld) {
 		const requestArgs = args.slice(0, 3);
 		const [inserted] = host.store.exec<{ approval_id: string }>(
@@ -114,7 +127,8 @@ export async function handleBindingFailure(
 			turn.actor.kind,
 			turn.tediId ?? null,
 		);
-		if (inserted)
+		if (inserted) {
+			waitsFor = error.approvalId;
 			host.events.append(turn.conversationId, {
 				type: "approval.requested",
 				...approvalParties(host.turn(turn.turnId)),
@@ -131,6 +145,7 @@ export async function handleBindingFailure(
 					...(method === "write" ? { args: args[2] } : {}),
 				},
 			});
+		}
 	}
 	const finishStep = (outcome: { ok: boolean; error?: string }) =>
 		host.events.append(turn.conversationId, {
@@ -305,6 +320,7 @@ export async function handleBindingFailure(
 			finishStep(outcome.ok ? { ok: true } : outcome);
 			return outcome;
 		}
+		waitsFor = approvalId;
 		message = `${message}. It waits for the person's decision on its card and is not applied yet; carry on with work that does not depend on it.`;
 	}
 	host.events.append(turn.conversationId, {
@@ -315,5 +331,9 @@ export async function handleBindingFailure(
 		durationMs: Date.now() - started,
 		...stepFailure(message),
 	});
-	return { ok: false as const, error: message };
+	return {
+		ok: false as const,
+		error: message,
+		...(pauses && waitsFor ? { held: waitsFor } : {}),
+	};
 }

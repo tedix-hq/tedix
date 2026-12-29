@@ -44,7 +44,7 @@ import {
 	expectFinished,
 	fixtureSql,
 	runScriptedTurn,
-	runFinishedTurn,
+	runSettledTurn,
 	outputHistory,
 	firstOfType,
 	readOutput,
@@ -757,7 +757,7 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	};
 	const recalled = async (target = own) => {
 		const object = workspace(target);
-		await runFinishedTurn(
+		await runSettledTurn(
 			object,
 			target,
 			"What format do we use for release notes?",
@@ -938,7 +938,7 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 test("automatic workspace lessons require a supported sentence from a successful Work attempt", async () => {
 	const { own, ws } = await newWorkspace("private");
 	await ws.setMemoryMode(own, "u1", "automatic");
-	const started = await runFinishedTurn(
+	const started = await runSettledTurn(
 		ws,
 		own,
 		"Research the release checklist.",
@@ -1000,7 +1000,7 @@ test("automatic workspace lessons require a supported sentence from a successful
 			},
 		],
 	});
-	await runFinishedTurn(ws, own, "What do I check about screenshots?", [
+	await runSettledTurn(ws, own, "What do I check about screenshots?", [
 		{ text: "Check the workspace guidance." },
 	]);
 	expect((await ws.readSystemPrompts(own)).at(-1)).toContain(lesson);
@@ -1055,7 +1055,7 @@ test("memory policy layers change saving, limits, recall and review at once and 
 		return result.text;
 	};
 	const recalled = async () => {
-		await runFinishedTurn(ws, own, "How do we write product copy?", [
+		await runSettledTurn(ws, own, "How do we write product copy?", [
 			{ text: "There is a workspace preference." },
 		]);
 		return (await ws.readSystemPrompts(own)).at(-1);
@@ -1212,7 +1212,7 @@ test("sandbox memory requires approval, records trusted provenance and only the 
 	});
 
 	await evictDurableObject(ws);
-	await runFinishedTurn(ws, own, "What language is saved?", [
+	await runSettledTurn(ws, own, "What language is saved?", [
 		{ text: "German." },
 	]);
 	const recalled = (await ws.readSystemPrompts(own)).at(-1)!;
@@ -1227,7 +1227,7 @@ test("sandbox memory requires approval, records trusted provenance and only the 
 	await seedWorkspaceRows([sameOrgOther, foreignOrg]);
 	for (const isolated of [sameOrgOther, foreignOrg]) {
 		const other = workspace(isolated);
-		await runFinishedTurn(other, isolated, "What language is saved?", [
+		await runSettledTurn(other, isolated, "What language is saved?", [
 			{ text: "No memory here." },
 		]);
 		const prompt = (await other.readSystemPrompts(isolated)).at(-1)!;

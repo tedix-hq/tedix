@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS binding_calls (
 	args_hash TEXT NOT NULL,
 	status TEXT NOT NULL,
 	result TEXT,
+	approval_id TEXT,
+	reply_seq INTEGER,
+	replied_at INTEGER,
 	PRIMARY KEY(turn_id, call_key)
 );
 CREATE INDEX IF NOT EXISTS binding_calls_pending ON binding_calls(run_id) WHERE status = 'claimed';
@@ -168,6 +171,9 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		["person_chats", "unread_at", "TEXT"],
 		["change_records", "record_digest", "TEXT"],
 		["change_records", "chain_hash", "TEXT"],
+		["binding_calls", "approval_id", "TEXT"],
+		["binding_calls", "reply_seq", "INTEGER"],
+		["binding_calls", "replied_at", "INTEGER"],
 		["turns", "progress_seq", "INTEGER NOT NULL DEFAULT 0"],
 		["chat_schedules", "last_turn_id", "TEXT"],
 		["chat_schedules", "last_fired_at", "TEXT"],

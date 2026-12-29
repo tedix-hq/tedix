@@ -202,8 +202,11 @@ the source of truth for its own data.
 When a step would change something and policy says a person decides, the
 turn pauses and a card appears in the conversation. It shows what the agent
 wants to do, why, and under which policy. Approve applies the change and
-the agent continues; Deny stops that action, and the agent does not retry
-it. The decision is recorded with the name of who made it.
+the agent continues where it stopped, also hours later; Deny stops that
+action, and the agent does not retry it. If you write something else first,
+the agent answers you and the card stays open. After a day without a decision
+the agent ends its answer, and the card still waits for you. The decision is
+recorded with the name of who made it.
 
 ## Workspace Chat approval modes
 

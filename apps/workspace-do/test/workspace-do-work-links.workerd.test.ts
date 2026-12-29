@@ -26,7 +26,7 @@ import {
 	expectFinished,
 	fixtureSql,
 	runScriptedTurn,
-	runFinishedTurn,
+	runSettledTurn,
 	firstOfType,
 	ofType,
 	runCode,
@@ -84,11 +84,11 @@ test("a requested Work comment produces just one notice in its originating chat"
 			),
 		);
 	await post("w1", exactText, "user", "reviewer");
-	const other = await runFinishedTurn(ws, scope, "Another chat", [
+	const other = await runSettledTurn(ws, scope, "Another chat", [
 		{ text: "Ready." },
 	]);
 	const register = async (workItemId: string, conversationId?: string) => {
-		const started = await runFinishedTurn(
+		const started = await runSettledTurn(
 			ws,
 			scope,
 			`Notify me here when someone posts '${exactText}' on ${workItemId}.`,
@@ -160,7 +160,7 @@ test("a requested Work comment produces just one notice in its originating chat"
 	expect(await notices(other.conversationId)).toEqual([]);
 
 	const cancelled = await register("w1", link.conversationId);
-	await runFinishedTurn(
+	await runSettledTurn(
 		ws,
 		scope,
 		"Cancel that watch.",
@@ -274,7 +274,7 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 			}),
 		);
 	const call = async (code: string, conversationId?: string) => {
-		const sent = await runFinishedTurn(
+		const sent = await runSettledTurn(
 			ws,
 			scope,
 			"Follow this until it finishes or needs me.",
@@ -1311,7 +1311,7 @@ test.each(["cancel", "pass"])(
 		expect(ofType(await events(), "reminder.posted")).toHaveLength(0);
 		const sha = "b".repeat(40);
 		if (outcome === "cancel") {
-			await runFinishedTurn(
+			await runSettledTurn(
 				ws,
 				scope,
 				"Stop this run",

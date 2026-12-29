@@ -45,7 +45,8 @@ import {
 	RUN_CODE_TOOL,
 } from "./prompt";
 import { runnerTurnModel } from "./runner-model";
-import { SANDBOX_TIMEOUT_MS } from "./sandbox";
+import { newScriptReplay, SANDBOX_TIMEOUT_MS } from "./sandbox";
+import type { ScriptReplay } from "./runtime";
 import { INTERRUPTION_CHECK_SCRIPT } from "./test-chat-interruption";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
 import {
@@ -140,6 +141,14 @@ const rootSession = {
 		},
 		maxTurns: 24,
 	},
+};
+const savedScripts = "workspace-pi-script:";
+/** A script's fixed clock and chance, and what its earlier runs left. */
+type SavedScript = {
+	replay: ScriptReplay;
+	files: string[];
+	images: WorkspaceImageAttachment[];
+	waits?: { approvalIds: string[]; since: number };
 };
 const images = (callId: string) => `workspace-pi-images:${callId}`;
 
@@ -737,11 +746,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					execute: async ({ code }, api) => {
 						const { plan } = this.#turn();
 						await this.#project(plan);
-						return this.#code(
+						return this.#script(
 							plan,
 							plan.interruptionCheck ? INTERRUPTION_CHECK_SCRIPT : String(code),
 							api.callId,
-							String(api.taskId),
+							api.taskId,
 						);
 					},
 				}),
@@ -858,7 +867,60 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		return registry;
 	}
 
-	protected async runScript(plan: TurnPlan, code: string, operationId: string) {
+	/**
+	 * Run a script to its end. When every call it waits for needs an approval,
+	 * Pi parks it and the workspace can sleep. After a decision it runs again
+	 * from its start: calls it already made are answered from the record, so
+	 * each happens once, and it goes on where it stopped.
+	 */
+	async #script(plan: TurnPlan, code: string, callId: string, taskId: TaskId) {
+		const { kv } = this.ctx.storage;
+		const key = savedScripts + String(taskId);
+		let script = kv.get<SavedScript>(key);
+		if (!script) {
+			script = { replay: newScriptReplay(), files: [], images: [] };
+			await this.#emit(plan, {
+				type: "code_started",
+				data: { toolCallId: callId, code: stepDetail(code) },
+			});
+			kv.put(key, script);
+		}
+		for (;;) {
+			if (script.waits) {
+				const signalKey = crypto.randomUUID();
+				const state = await this.#parent(plan).workspacePiScriptProgress(
+					plan.scope,
+					plan.turnId,
+					{ taskId, signalKey },
+					{ operationId: String(taskId), ...script.waits },
+				);
+				if (state.pending) {
+					// As for a staged change: Pi owns the wake from here.
+					this.#waiting?.abort();
+					return {
+						kind: "sleep" as const,
+						signals: [approvalDecision.key(signalKey)],
+						until:
+							Date.now() +
+							("retryAccess" in state
+								? APPROVAL_ACCESS_RETRY_MS
+								: APPROVAL_RECHECK_MS),
+					};
+				}
+				delete script.waits;
+				kv.put(key, script);
+			}
+			const result = await this.#code(plan, code, callId, taskId, script);
+			if (result) return result;
+		}
+	}
+
+	protected async runScript(
+		plan: TurnPlan,
+		code: string,
+		operationId: string,
+		replay: ScriptReplay,
+	) {
 		const parent = this.#parent(plan);
 		await parent.assertWorkspacePiTurn(plan.scope, plan.turnId);
 		return runTurnCode(
@@ -874,39 +936,62 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					}),
 				start: (runId, supportsImages) =>
 					parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),
-				end: (runId, operationId) =>
-					parent.endCodeRun(plan.scope, plan.turnId, runId, operationId),
+				end: (runId, operationId, paused) =>
+					parent.endCodeRun(
+						plan.scope,
+						plan.turnId,
+						runId,
+						operationId,
+						paused,
+					),
 				timeoutMs: await this.codeTimeoutMs(plan),
 			},
 			this.#modelForTurn().supportsImages === true,
 			code,
 			operationId,
+			replay,
 		);
 	}
 
+	/** One run of a script. Nothing comes back when it paused. */
 	async #code(
 		plan: TurnPlan,
 		code: string,
 		callId: string,
-		operationId: string,
+		taskId: TaskId,
+		script: SavedScript,
 	) {
-		await this.#emit(plan, {
-			type: "code_started",
-			data: { toolCallId: callId, code: stepDetail(code) },
-		});
 		const started = Date.now();
-		const run = await this.runScript(plan, code, operationId).catch(
-			(error: unknown) => ({
-				ok: false,
-				logs: [],
-				error: callFailureText(error),
-				durationMs: Date.now() - started,
-				unknownCalls: undefined,
-				imageAttachments: undefined,
-			}),
-		);
-		if (run.imageAttachments?.length)
-			this.ctx.storage.kv.put(images(callId), run.imageAttachments);
+		const run = await this.runScript(
+			plan,
+			code,
+			String(taskId),
+			script.replay,
+		).catch((error: unknown) => ({
+			ok: false,
+			logs: [] as string[],
+			error: callFailureText(error),
+			durationMs: Date.now() - started,
+			unknownCalls: undefined,
+			paused: undefined,
+			waitsFor: undefined,
+			files: [] as string[],
+			imageAttachments: [] as WorkspaceImageAttachment[],
+		}));
+		// A replay answers from the record, so it does not read these again.
+		script.files.push(...run.files);
+		script.images.push(...run.imageAttachments);
+		if (run.paused) {
+			if (run.waitsFor?.length) {
+				script.waits = { approvalIds: run.waitsFor, since: Date.now() };
+				this.ctx.storage.kv.put(savedScripts + String(taskId), script);
+				return;
+			}
+			run.error = "The script stopped before it finished.";
+		}
+		run.logs.push(...script.files);
+		if (script.images.length)
+			this.ctx.storage.kv.put(images(callId), script.images);
 		const rendered = renderRun(run);
 		const unknown = Boolean(run.unknownCalls?.length);
 		if (unknown || run.error?.startsWith("Approval required"))
@@ -1032,10 +1117,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					modelErrorCode,
 				])
 					this.ctx.storage.kv.delete(key);
-				for (const [key] of this.ctx.storage.kv.list({
-					prefix: "workspace-pi-images:",
-				}))
-					this.ctx.storage.kv.delete(key);
+				for (const prefix of ["workspace-pi-images:", savedScripts])
+					for (const [key] of this.ctx.storage.kv.list({ prefix }))
+						this.ctx.storage.kv.delete(key);
 			});
 			this.#active = turn;
 		}

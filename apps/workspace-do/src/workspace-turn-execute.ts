@@ -716,6 +716,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						keepPi = true;
 						// Also covers a person deciding while the park is committing.
 						await host.scheduleAlarm(Date.now());
+						for (const wake of host.waiters.get(turnId) ?? []) wake();
+						host.waiters.delete(turnId);
 						return;
 					}
 					if (host.turn(turnId)?.status !== "running") return;

@@ -16,6 +16,13 @@ export interface SandboxRunInput {
 	 */
 	env: Record<string, unknown>;
 	timeoutMs?: number;
+	/** The script's clock and chance, kept so a replay takes the same path. */
+	replay?: ScriptReplay;
+}
+
+export interface ScriptReplay {
+	startedAt: number;
+	seed: number[];
 }
 
 export interface SandboxRunResult {
@@ -26,6 +33,8 @@ export interface SandboxRunResult {
 	result?: unknown;
 	logs: string[];
 	error?: string;
+	/** Not finished: every call it waits for needs an approval. */
+	paused?: true;
 	durationMs: number;
 }
 

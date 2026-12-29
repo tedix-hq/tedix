@@ -35,7 +35,7 @@ import {
 	expectRpcFailure,
 	expectFinished,
 	fixtureSql,
-	runFinishedTurn,
+	runSettledTurn,
 	firstOfType,
 	ofType,
 	runCode,
@@ -228,7 +228,7 @@ test("notification alarms retry delivery after eviction", async () => {
 	await runInDurableObject(ws, (_instance, state) =>
 		state.storage.put("test:pushFailure", true),
 	);
-	await runFinishedTurn(ws, scope, "Hello", [{ text: "Ready." }]);
+	await runSettledTurn(ws, scope, "Hello", [{ text: "Ready." }]);
 	await runInDurableObject(ws, async (instance) => {
 		await expect((instance as WorkspaceDO).alarm()).rejects.toThrow(
 			"Injected push outage",
@@ -372,6 +372,9 @@ test("approval reuses evidence from its own request only", async () => {
 	await privateTo(scope, "u1");
 	const { ws, played, chatEvents, decide, finished } = workspaceChat(scope);
 	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const outcomes = [
+		{ task: "Read the count", status: "done", evidence: "count-proof-57" },
+	];
 	const { conversationId } = await played(
 		"Read the count and check again later.",
 		[
@@ -379,14 +382,11 @@ test("approval reuses evidence from its own request only", async () => {
 			{
 				code: 'export default env => env.chat.scheduleTask({text:"Check again",delayMinutes:11})',
 			},
-			{ text: "Waiting for approval." },
+			{ outcomes },
+			{ text: "Scheduled." },
 		],
 	);
 	const [card] = ofType(await chatEvents(conversationId), "approval.requested");
-	const outcomes = [
-		{ task: "Read the count", status: "done", evidence: "count-proof-57" },
-	];
-	await ws.scriptModel(scope, [{ outcomes }, { text: "Scheduled." }]);
 	const approval = await decide(card!.approvalId);
 	await finished(approval.turnId!, "Scheduled.");
 	const fresh = await played(
@@ -725,8 +725,8 @@ test("a verified browser session can read and remove only its own disposable cha
 test("deleting a chat deletes its child store and leaves the other chat's store", async () => {
 	const { own, ws } = await newWorkspace();
 	const [gone, kept] = [
-		await runFinishedTurn(ws, own, "First chat", [{ text: "Ready." }]),
-		await runFinishedTurn(ws, own, "Second chat", [{ text: "Ready." }]),
+		await runSettledTurn(ws, own, "First chat", [{ text: "Ready." }]),
+		await runSettledTurn(ws, own, "Second chat", [{ text: "Ready." }]),
 	].map((turn) => turn.conversationId) as [string, string];
 	const storeMark = (conversationId: string) =>
 		runInDurableObject(ws, (_instance, state) =>

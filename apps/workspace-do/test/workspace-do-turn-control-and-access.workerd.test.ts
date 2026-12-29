@@ -22,7 +22,7 @@ import {
 	expectFinished,
 	fixtureSql,
 	runScriptedTurn,
-	runFinishedTurn,
+	runSettledTurn,
 	firstOfType,
 	ofType,
 	runCode,
@@ -39,6 +39,7 @@ import {
 	seedOutputs,
 	seedCore,
 	coreSql,
+	expectSettled,
 } from "./storage-fence-setup";
 import {
 	personIndex,
@@ -431,7 +432,7 @@ describe("stopped, failed and interrupted turns", () => {
 		]);
 		expect(JSON.stringify(kept[2])).toContain("wrote it");
 
-		const next = await runFinishedTurn(
+		const next = await runSettledTurn(
 			restarted,
 			scope,
 			"Continue",
@@ -943,7 +944,7 @@ describe("chat goes on while changes wait for approval", () => {
 	const currentDoc = async (ws: Stub) =>
 		(await readOutput(ws, waitingScope, "out-doc"))?.currentRevisionId;
 
-	test("a held removal does not stop the turn and the next turn knows it is still waiting", async () => {
+	test("a turn that goes on without a held removal tells the next one it is still waiting", async () => {
 		const ws = await waitingWorkspace();
 		await scriptTool(
 			ws,
@@ -956,11 +957,17 @@ describe("chat goes on while changes wait for approval", () => {
 			waitingScope,
 			"Remove the list from Priorities and outline it",
 		);
-		const outcome = await ws.awaitTurn(waitingScope, first.turnId, 20_000);
-		expect(outcome).toMatchObject({
-			status: "finished",
-			text: "Removing the list waits for your approval. Here is the outline meanwhile.",
+		await expectSettled(ws, waitingScope, first.turnId);
+		// The person writes on instead of deciding.
+		await sendUserTurn(ws, waitingScope, "Just the outline for now", {
+			conversationId: first.conversationId,
 		});
+		await expectFinished(
+			ws,
+			waitingScope,
+			first.turnId,
+			"Removing the list waits for your approval. Here is the outline meanwhile.",
+		);
 		const events = await conversationEvents(
 			ws,
 			waitingScope,

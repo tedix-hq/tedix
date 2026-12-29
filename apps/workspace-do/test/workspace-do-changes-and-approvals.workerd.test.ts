@@ -47,6 +47,7 @@ import {
 	seedEditableApp,
 	seedCore,
 	coreSql,
+	expectSettled,
 } from "./storage-fence-setup";
 import { newWorkspace, toolResults, expectParked } from "./workspace-do-suite";
 
@@ -1179,6 +1180,8 @@ test("linked account reads use the person who started the turn and replay a held
 			now,
 			now,
 		),
+		// A paused turn checks its access again when it goes on.
+		fixtureSql("UPDATE tedis SET status = 'active' WHERE id = 'tedi1'"),
 	]);
 	await db
 		.insert(osWorkspaceResources)
@@ -1201,9 +1204,9 @@ test("linked account reads use the person who started the turn and replay a held
 			return {
 				list,
 
-				held: await read(list[0].resourceId, args).catch(e => e.message),
-				repeated: await read(list[0].resourceId, args).catch(e => e.message),
-				denied: await read(list[0].resourceId, { ...args, limit: 2 }).catch(e => e.message)
+				answers: await Promise.all([args, args, { ...args, limit: 2 }].map(
+					(input) => read(list[0].resourceId, input).catch(e => e.message)
+				)),
 			};
 		}`,
 		"The rest of the turn still runs.",
@@ -1211,7 +1214,7 @@ test("linked account reads use the person who started the turn and replay a held
 	const { turnId, conversationId } = await send("Read my planning folder.", {
 		tediId: "tedi1",
 	});
-	await finished(turnId, "The rest of the turn still runs.");
+	await expectSettled(ws, own, turnId);
 	const events = await ws.readEvents(own, { conversationId });
 	expect(
 		ofType(events, "approval.requested").map((event) => event.approvalId),
@@ -1239,19 +1242,16 @@ test("linked account reads use the person who started the turn and replay a held
 		approvalRequestId: string,
 		decision: "approve" | "deny",
 	) => ({ ...own, conversationId, approvalRequestId, decision, by });
-	await ws.scriptModel(own, [
-		{ text: "Read continued." },
-		{ text: "Read denied." },
-	]);
 	const allowed = await apply(approvalId, "approve");
 	expect(allowed.applied).toBe(true);
-	await ws.awaitTurn(own, allowed.turnId!, 20_000);
+	expect(allowed.turnId).toBe(turnId);
+	await expectParked(ws, turnId);
 	expect(await apply(approvalId, "approve")).toMatchObject({
 		alreadyDecided: true,
 	});
 	const denied = await apply(denyId, "deny");
 	expect(denied.applied).toBe(false);
-	await ws.awaitTurn(own, denied.turnId!, 20_000);
+	await finished(turnId, "The rest of the turn still runs.");
 	expect((await ws.readAccountCalls(own)).slice(-3)).toEqual([
 		receipt(approvalId, "approve"),
 		{ ...initial, approvalRequestId: approvalId },
@@ -1276,8 +1276,10 @@ test("a connected account write waits with its full arguments and replays once a
 		own,
 		"Update the folder.",
 		`export default async ({accounts}) => {
-			await accounts.write("source-1", "write_folder", ${JSON.stringify(args)}).catch(e => e.message);
-			await accounts.write("source-1", "write_folder", {folderKey:"folder-1",content:"deny"}).catch(e => e.message);
+			await Promise.allSettled([
+				accounts.write("source-1", "write_folder", ${JSON.stringify(args)}),
+				accounts.write("source-1", "write_folder", {folderKey:"folder-1",content:"deny"}),
+			]);
 		}`,
 	);
 	const requests = ofType(
@@ -1290,17 +1292,13 @@ test("a connected account write waits with its full arguments and replays once a
 		input: { resourceId: "source-1", toolName: "write_folder", args },
 	});
 	expect(await ws.readAccountCalls(own)).toHaveLength(2);
-	await ws.scriptModel(own, [
-		{ text: "Change saved." },
-		{ text: "Other change rejected." },
-	]);
 	const accepted = await ws.decideApproval(own, {
 		approvalId,
 		by: "approver",
 		decision: "approve",
 	});
 	expect(accepted.applied).toBe(true);
-	await ws.awaitTurn(own, accepted.turnId!, 20_000);
+	await expectParked(ws, started.turnId);
 	expect((await ws.readAccountCalls(own)).at(-1)).toMatchObject({
 		operation: "write",
 		args,
@@ -1319,7 +1317,7 @@ test("a connected account write waits with its full arguments and replays once a
 		by: "approver",
 		decision: "deny",
 	});
-	await ws.awaitTurn(own, rejected.turnId!, 20_000);
+	await expectFinished(ws, own, rejected.turnId!);
 	const calls = await ws.readAccountCalls(own);
 	expect(
 		calls.filter((c) => "operation" in c && c.operation === "write"),

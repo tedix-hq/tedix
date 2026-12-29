@@ -14,6 +14,7 @@ import { callFailureText } from "./call-failure";
 import type {
 	SandboxRunInput,
 	SandboxRunResult,
+	ScriptReplay,
 	WorkspaceSandbox,
 } from "./runtime";
 
@@ -57,20 +58,111 @@ function failure(error) {
 }
 // An RPC stub's own fetch is HTTP, so web.fetch travels as fetchPage.
 const RPC_NAMES = Object.assign(Object.create(null), { fetch: "fetchPage" });
+// A script that pauses for an approval runs again from its start, and calls it
+// already made are answered from the workspace's record. It takes the same path
+// only if the clock, chance and the order of replies are the same, so all three
+// come from here.
+const realTimeout = globalThis.setTimeout;
+const drained = () => new Promise((resolve) => realTimeout(resolve, 0));
+function replayable({ startedAt, seed }) {
+	let now = startedAt;
+	const RealDate = Date;
+	const VirtualDate = new Proxy(RealDate, {
+		construct: (target, args, type) => Reflect.construct(target, args.length ? args : [now], type),
+		apply: () => new RealDate(now).toString(),
+		get: (target, key) => key === "now" ? () => now : Reflect.get(target, key),
+	});
+	RealDate.prototype.constructor = VirtualDate;
+	globalThis.Date = VirtualDate;
+	// A timer moves the clock too, so a loop that waits for a time ends.
+	globalThis.setTimeout = (run, ms, ...args) => {
+		const due = now + Math.max(0, Number(ms) || 0);
+		return realTimeout(() => { now = Math.max(now, due); run(...args); }, ms);
+	};
+	let [a, b, c, d] = seed;
+	// sfc32
+	const word = () => {
+		const sum = (a + b + d) >>> 0;
+		d = (d + 1) >>> 0;
+		a = (b ^ (b >>> 9)) >>> 0;
+		b = (c + (c << 3)) >>> 0;
+		c = (((c << 21) | (c >>> 11)) + sum) >>> 0;
+		return sum;
+	};
+	for (let i = 0; i < 12; i++) word();
+	Math.random = () => word() / 2 ** 32;
+	const fill = (array) => {
+		const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = word() >>> 24;
+		return array;
+	};
+	Object.defineProperties(crypto, {
+		getRandomValues: { value: fill },
+		randomUUID: { value: () => {
+			const bytes = fill(new Uint8Array(16));
+			bytes[6] = (bytes[6] & 15) | 64;
+			bytes[8] = (bytes[8] & 63) | 128;
+			const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+			return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+		} },
+	});
+	return { advance: (time) => { if (time > now) now = time; } };
+}
 // Each env binding answers { ok, value | error }; the model's code gets a value or a throw.
-function unwrap(env) {
+// "held" means the call waits for a person: it stays open, and once nothing else can
+// happen the script is paused.
+function unwrap(env, clock, pause) {
 	const out = {};
-	let sequence = 0;
+	const replies = [];
+	let sequence = 0, inFlight = 0, held = 0, next = 1, handing = false, paused = false;
+	async function handOut() {
+		if (handing) return;
+		handing = true;
+		for (;;) {
+			// Let the script act on one reply before it gets the next.
+			await drained();
+			replies.sort((x, y) => x.order - y.order);
+			const reply = replies[0];
+			// An earlier reply is still on its way.
+			if (!reply || (reply.order > next && inFlight > 0)) break;
+			replies.shift();
+			next = Math.max(next, reply.order + 1);
+			clock.advance(reply.at);
+			reply.give();
+		}
+		handing = false;
+		if (held && !replies.length && !inFlight) {
+			paused = true;
+			pause();
+		}
+	}
 	for (const [name, stub] of Object.entries(env)) {
 		out[name] = new Proxy({}, {
 			get(_target, method) {
 				if (typeof method !== "string") return undefined;
-				return async (...args) => {
-					// Allocate before crossing RPC, including for concurrent calls.
-					const outcome = await stub[RPC_NAMES[method] ?? method]({ sequence: ++sequence, args });
-					if (outcome && outcome.ok === true) return outcome.value;
-					throw new Error((outcome && outcome.error) || (name + "." + method + " failed"));
-				};
+				return (...args) => new Promise((resolve, reject) => {
+					if (paused) return;
+					inFlight++;
+					// Number the call before crossing RPC, including for concurrent calls.
+					const call = { sequence: ++sequence, args };
+					const answer = (outcome, error) => {
+						inFlight--;
+						if (outcome && outcome.held === true) held++;
+						else replies.push({
+							order: (outcome && outcome.order) || 0,
+							at: (outcome && outcome.at) || 0,
+							give: () => {
+								if (outcome && outcome.ok === true) resolve(outcome.value);
+								else reject(error || new Error((outcome && outcome.error) || (name + "." + method + " failed")));
+							},
+						});
+						handOut();
+					};
+					(async () => stub[RPC_NAMES[method] ?? method](call))().then(
+						(outcome) => answer(outcome),
+						(error) => answer(undefined, error || new Error(name + "." + method + " failed")),
+					);
+				});
 			},
 		});
 	}
@@ -78,23 +170,25 @@ function unwrap(env) {
 }
 export default class extends WorkerEntrypoint {
 	// Binding stubs arrive as the RPC argument: a loader manifest env cannot carry them.
-	async run(env, timeoutMs, timeoutError) {
+	async run(env, timeoutMs, timeoutError, replay) {
 		const logs = [];
 		const capture = (...args) => { if (logs.length < MAX_LOGS) logs.push(args.map(show).join(" ")); };
 		for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = capture;
-		let timer;
+		let timer, pause;
 		try {
 			// Return from the RPC on timeout so workerd can release the Worker
 			// and its argument stubs. Include module evaluation in the deadline.
 			return await Promise.race([
 				new Promise(resolve => {
-					timer = setTimeout(() => resolve({ ok: false, logs: [], error: timeoutError }), timeoutMs);
+					timer = realTimeout(() => resolve({ ok: false, logs: [], error: timeoutError }), timeoutMs);
 				}),
+				new Promise(resolve => { pause = () => resolve({ ok: false, logs: [], paused: true }); }),
 				(async () => {
 					try {
+						const clock = replayable(replay);
 						const { default: main } = await import("./agent.js");
 						if (typeof main !== "function") throw new Error("Module must export default async (env) => …");
-						const result = await main(unwrap(env ?? {}));
+						const result = await main(unwrap(env ?? {}, clock, pause));
 						return { ok: true, result: result === undefined ? undefined : JSON.parse(JSON.stringify(result)), logs };
 					} catch (error) {
 						return { ok: false, logs, error: failure(error) };
@@ -108,11 +202,19 @@ export default class extends WorkerEntrypoint {
 }
 `;
 
+export function newScriptReplay(): ScriptReplay {
+	return {
+		startedAt: Date.now(),
+		seed: [...crypto.getRandomValues(new Uint32Array(4))],
+	};
+}
+
 interface SandboxEntrypoint {
 	run(
 		env: Record<string, unknown>,
 		timeoutMs: number,
 		timeoutError: string,
+		replay: ScriptReplay,
 	): Promise<Omit<SandboxRunResult, "durationMs">>;
 }
 
@@ -147,6 +249,7 @@ export async function runLoadedSandbox(
 			input.env,
 			timeoutMs,
 			sandboxTimeoutError(timeoutMs),
+			input.replay ?? newScriptReplay(),
 		);
 		using pendingHandle = disposable(pending);
 		const outcome = await pending;

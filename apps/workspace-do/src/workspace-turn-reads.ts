@@ -15,6 +15,10 @@ import type { WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
 import type { createWorkspaceConversations } from "./workspace-conversations";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
+import {
+	piApprovalKey,
+	type PiApprovalRegistration,
+} from "./workspace-pi-alarm";
 
 interface Host {
 	readonly store: WorkspaceStorage;
@@ -182,7 +186,7 @@ export function createWorkspaceTurnReads(host: Host) {
 		};
 	}
 
-	/** Resolve when the turn is no longer running, or after `timeoutMs`. */
+	/** Resolve when the turn ends or waits for an approval, or after `timeoutMs`. */
 	async function awaitTurn(
 		scope: WorkspaceScope,
 		turnId: string,
@@ -210,6 +214,11 @@ export function createWorkspaceTurnReads(host: Host) {
 			conversationId: row.conversation_id,
 			...(row.text !== null ? { text: row.text } : {}),
 			...(row.error !== null ? { error: row.error } : {}),
+			...(row.status === "running" &&
+			host.store.get<PiApprovalRegistration>(piApprovalKey(row.turn_id))
+				?.pending
+				? { waitingForApproval: true as const }
+				: {}),
 		};
 	}
 
