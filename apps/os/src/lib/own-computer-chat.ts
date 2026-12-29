@@ -3,7 +3,7 @@ import {
 	OWN_PLAN_MODELS,
 	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
-import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
+import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
 
 /** What a reply on the person's own computer needs, said before they choose it. */
 export const OWN_COMPUTER_NEEDS =
@@ -18,7 +18,9 @@ export const LOCAL_MODEL_LIMITS =
 export const ownComputerLimits = (modelId: string | undefined) =>
 	isOwnPlanModelId(modelId) ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS;
 
-const names = (files: readonly WorkspaceChatAttachment[]) => {
+type ChatFile = { title: string; ownPlanMisses?: OwnPlanMiss };
+
+const names = (files: readonly ChatFile[]) => {
 	const titles = [...new Set(files.map(({ title }) => title))];
 	return titles.length > 3
 		? `${titles.slice(0, 3).join(", ")} and ${titles.length - 3} more`
@@ -27,10 +29,10 @@ const names = (files: readonly WorkspaceChatAttachment[]) => {
 
 /** Names the files of a chat that a person's own plan misses, in whole or in part. */
 export function ownPlanMissedFiles(
-	files: readonly WorkspaceChatAttachment[],
+	files: readonly ChatFile[],
 	plans: readonly OwnPlanModelId[],
 ): string {
-	const missing = (miss: WorkspaceChatAttachment["ownPlanMisses"]) =>
+	const missing = (miss: OwnPlanMiss) =>
 		files.filter(({ ownPlanMisses }) => ownPlanMisses === miss);
 	const [all, rest, scans] = [missing("all"), missing("rest"), missing("scan")];
 	return [

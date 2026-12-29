@@ -1,5 +1,6 @@
 import {
 	WORKSPACE_CHAT_FILE_LIMIT,
+	type OwnPlanMiss,
 	type WorkspaceChatAttachmentInput,
 } from "@tedix/api-contract/schemas/workspace-files";
 import {
@@ -16,6 +17,7 @@ export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput 
 	title: string;
 	localFile?: File;
 	mimeType?: string;
+	ownPlanMisses?: OwnPlanMiss;
 	/** Still only on this device: it is uploaded when the message is sent. */
 	held?: true;
 }
@@ -180,6 +182,7 @@ export function useWorkspaceChatUploads({
 						chatOnly: true,
 						localFile: file,
 						mimeType: result.mimeType,
+						ownPlanMisses: result.ownPlanMisses,
 					});
 				})
 				.catch((error: unknown) =>

@@ -151,7 +151,8 @@ export function Composer({
 	/** This conversation's usage ring, beside the model control. */
 	usage?: ReactNode;
 	/** Something to know before sending; it does not stop a message. */
-	notice?: ReactNode;
+	/** Shown above the message; reads the files added to it. */
+	notice?: (files: WorkspaceChatComposerFile[]) => ReactNode;
 	workspaceId: string;
 	onBrowseResources?: () => void;
 	/** `answerer` is a tedi id, the workspace agent, or absent for the default. */
@@ -844,7 +845,7 @@ export function Composer({
 					</>
 				}
 			>
-				{disabledReason === null ? notice : null}
+				{disabledReason === null ? notice?.(selected) : null}
 				{waitingFor ? (
 					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
 						{waitingFor === "recipient"

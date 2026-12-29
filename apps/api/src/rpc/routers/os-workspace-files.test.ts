@@ -298,6 +298,41 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("says before a chat message is sent what the person's own computer cannot read", async () => {
+		const f = await fixture();
+		const misses = async (
+			filename: string,
+			mimeType: string,
+			bytes: Uint8Array<ArrayBuffer>,
+		) => {
+			const { ticket, receipts } = await f.upload(
+				bytes.length,
+				mimeType,
+				bytes,
+				filename,
+				true,
+			);
+			const file = await f.confirmChat({
+				workspaceId: W,
+				resourceId: ticket.resourceId,
+				parts: receipts,
+			});
+			return file.ownPlanMisses;
+		};
+		expect(await misses("short.txt", "text/plain", ascii("Hello"))).toBe(
+			undefined,
+		);
+		expect(
+			await misses("long.txt", "text/plain", ascii("line\n".repeat(40_000))),
+		).toBe("rest");
+		expect(
+			await misses("scan.pdf", "application/pdf", ascii("%PDF-1.4\n%%EOF")),
+		).toBe("scan");
+		expect(
+			await misses("clip.bin", "application/octet-stream", new Uint8Array(6)),
+		).toBe("all");
+	});
+
 	it("records the same icon and file audit events for chat and OS, as the sender", async () => {
 		const f = await fixture();
 		const organizationId = "fictional-a";

@@ -8,6 +8,7 @@ import {
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
+	OwnPlanMissSchema,
 	WorkspaceFileMetadataSchema,
 	WorkspaceChatFileInputSchema,
 	WorkspaceChatFileLocationSchema,
@@ -147,7 +148,14 @@ export const resourcesContract = oc.router({
 				parts: z.array(WorkspaceFilePartSchema).min(1).max(25),
 			}),
 		)
-		.output(WorkspaceFileMetadataSchema.extend({ resourceId: z.uuid() })),
+		.output(
+			WorkspaceFileMetadataSchema.extend({
+				resourceId: z.uuid(),
+				ownPlanMisses: OwnPlanMissSchema.optional().describe(
+					"What Claude Code or Codex on a person's own computer cannot read of this file: all of it, all but the start (rest), or a scanned PDF (scan, Codex only)",
+				),
+			}),
+		),
 	saveChatFile: oc
 		.route({
 			method: "POST",

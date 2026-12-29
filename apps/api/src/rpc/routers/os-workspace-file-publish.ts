@@ -98,15 +98,17 @@ async function ensureWorkspaceFileDocument(
 				workspaceId,
 				resourceId,
 				manifest.filename,
-				await readAndKeepFileText(
-					context,
-					{
-						organizationId: manifest.organizationId,
-						workspaceId,
-						resourceId,
-					},
-					manifest,
-				),
+				(
+					await readAndKeepFileText(
+						context,
+						{
+							organizationId: manifest.organizationId,
+							workspaceId,
+							resourceId,
+						},
+						manifest,
+					)
+				).blocks,
 			),
 		);
 	}
@@ -182,7 +184,7 @@ export async function publishWorkspaceFile(
 	if (parts) await validateUploadedFile(context, manifest, parts);
 	lap("file-validation");
 	const extract = document
-		? await readAndKeepFileText(context, manifest, manifest)
+		? (await readAndKeepFileText(context, manifest, manifest)).blocks
 		: [];
 	lap("file-extract");
 	const creator = {

@@ -1,8 +1,19 @@
 import {
+	MACHINE_CHAT_FILE_TEXT_MAX_CHARS,
+	MACHINE_CHAT_FILES_MAX_BYTES,
+} from "@tedix/api-contract/schemas/machine-constants";
+import { ChatFileMimeTypeSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
+import {
 	workspaceFileKey,
+	type OwnPlanMiss,
 	type WorkspaceChatFileInput,
+	type WorkspaceFileManifest,
 	type WorkspaceFilePart,
 } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	workspaceFileTextFormat,
+	type WorkspaceFileText,
+} from "@tedix/api-contract/utils/workspace-file-text";
 import { readWorkspaceFileManifest } from "../../lib/workspace-files";
 import type { BaseContext } from "../orpc";
 import { readAndKeepFileText } from "./os-workspace-file-text";
@@ -12,6 +23,33 @@ import {
 } from "./os-workspace-file-upload";
 import { resolveCreator } from "./workspace-request-context";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
+
+/**
+ * What a reply on the person's own computer misses of this file, so the chat
+ * can say it before the message is sent. The message itself settles it.
+ */
+function ownPlanMisses(
+	file: WorkspaceFileManifest,
+	text: WorkspaceFileText | null,
+	startRead: boolean,
+): OwnPlanMiss | undefined {
+	const format = workspaceFileTextFormat(file.filename, file.mimeType);
+	// A plain text or table is read from the upload itself.
+	const length =
+		text?.status === "text"
+			? text.text.length
+			: !text && (format === "text" || format === "csv")
+				? file.size
+				: null;
+	if (length !== null)
+		return length > MACHINE_CHAT_FILE_TEXT_MAX_CHARS ? "rest" : undefined;
+	if (
+		ChatFileMimeTypeSchema.safeParse(file.mimeType).success &&
+		file.size <= MACHINE_CHAT_FILES_MAX_BYTES
+	)
+		return file.mimeType === "application/pdf" ? "scan" : undefined;
+	return startRead ? "rest" : "all";
+}
 
 export async function prepareChatFileUpload(
 	context: BaseContext,
@@ -34,7 +72,13 @@ export async function prepareChatFileUpload(
 		missingWorkspaceFile();
 	if (!manifest.chatReady) {
 		await validateUploadedFile(context, manifest, parts);
-		await readAndKeepFileText(context, manifest, manifest, true);
+		const { text, blocks } = await readAndKeepFileText(
+			context,
+			manifest,
+			manifest,
+			true,
+		);
+		manifest.ownPlanMisses = ownPlanMisses(manifest, text, blocks.length > 0);
 		manifest.chatReady = true;
 		const key = workspaceFileKey(
 			manifest.organizationId,
@@ -51,6 +95,9 @@ export async function prepareChatFileUpload(
 		filename: manifest.filename,
 		mimeType: manifest.mimeType,
 		size: manifest.size,
+		...(manifest.ownPlanMisses
+			? { ownPlanMisses: manifest.ownPlanMisses }
+			: {}),
 	};
 }
 

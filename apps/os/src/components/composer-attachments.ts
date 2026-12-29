@@ -49,12 +49,15 @@ export function writeDraftAttachments(
 			key,
 			uploaded.length
 				? JSON.stringify(
-						uploaded.map(({ outputId, title, mimeType, chatOnly }) => ({
-							outputId,
-							title,
-							mimeType,
-							chatOnly,
-						})),
+						uploaded.map(
+							({ outputId, title, mimeType, chatOnly, ownPlanMisses }) => ({
+								outputId,
+								title,
+								mimeType,
+								chatOnly,
+								ownPlanMisses,
+							}),
+						),
 					)
 				: "",
 		);
@@ -96,9 +99,10 @@ export function mergeReturnedAttachments(
 		...messages
 			.flatMap((message) => message.attachments ?? [])
 			.filter((file) => !files.some((item) => item.outputId === file.outputId))
-			.map(({ outputId, title, chatOnly }) => ({
+			.map(({ outputId, title, chatOnly, ownPlanMisses }) => ({
 				outputId,
 				title,
+				...(ownPlanMisses ? { ownPlanMisses } : {}),
 				...(chatOnly ? { chatOnly } : {}),
 			})),
 	]);
@@ -203,6 +207,7 @@ export function useComposerAttachments(
 					outputId: saved.resourceId,
 					title: saved.filename,
 					mimeType: saved.mimeType,
+					ownPlanMisses: saved.ownPlanMisses,
 				});
 			}),
 		);

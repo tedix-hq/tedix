@@ -299,10 +299,14 @@ export function WorkspaceChat({
 	});
 	const ownPlans = state.models.map(({ id }) => id).filter(isOwnPlanModelId);
 	const chosenPlan = sentModelId ?? shownModelId;
-	const missedFiles = ownPlanMissedFiles(
-		state.turns.flatMap(({ attachments }) => attachments ?? []),
-		isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
-	);
+	const missedFiles = (files: Parameters<typeof ownPlanMissedFiles>[0] = []) =>
+		ownPlanMissedFiles(
+			[
+				...state.turns.flatMap(({ attachments }) => attachments ?? []),
+				...files,
+			],
+			isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
+		);
 	const modelControl = state.models.length ? (
 		<>
 			<WorkspaceModelPicker
@@ -624,7 +628,7 @@ export function WorkspaceChat({
 											key={JSON.stringify([workspaceId, conversationId])}
 											afterMessages={ready}
 											ownPlans={ownPlans}
-											missedFiles={missedFiles}
+											missedFiles={missedFiles()}
 											onUseOwnPlan={selectModel}
 										/>
 									) : null}
@@ -830,15 +834,15 @@ export function WorkspaceChat({
 						? () => client.cancelTurn(running.turnId)
 						: null
 				}
-				notice={
+				notice={(files) =>
 					isOwnComputerModelId(chosenPlan) ? (
 						<Text role="caption" tone="secondary" data-own-computer>
-							{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles ? `${missedFiles} ` : ""}Change this in Chat settings.`}
+							{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(files) ? `${missedFiles(files)} ` : ""}Change this in Chat settings.`}
 						</Text>
 					) : !composerProps.draftConversationId && canWarnAboutCredits ? (
 						<CreditsLowNotice
 							ownPlans={ownPlans}
-							missedFiles={missedFiles}
+							missedFiles={missedFiles(files)}
 							onUseOwnPlan={selectModel}
 						/>
 					) : undefined

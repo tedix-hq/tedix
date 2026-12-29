@@ -50,5 +50,5 @@ export async function readAndKeepFileText(
 	);
 	if (content.text)
 		await storeWorkspaceFileText(context.env, file, content.text, chatOnly);
-	return content.blocks;
+	return content;
 }

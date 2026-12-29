@@ -66,6 +66,8 @@ export const MACHINE_CHAT_TURN_CLAIM_WINDOW_MS = 30 * 60_000;
 /** A claimed chat turn may take this long to answer. */
 export const MACHINE_CHAT_TURN_ANSWER_WINDOW_MS = 10 * 60_000;
 /** The transcript and instructions a chat turn sends to the machine. */
+/** Room for the text of attached files in one message answered on the person's own computer. */
+export const MACHINE_CHAT_FILE_TEXT_MAX_CHARS = 130_000;
 export const MACHINE_CHAT_TURN_PROMPT_MAX_CHARS = 200_000;
 
 export const HOME_MACHINE_WRITE_ACTION = "machine.home_write";

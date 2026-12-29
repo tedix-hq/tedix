@@ -127,6 +127,9 @@ export interface WorkspaceChatAttachmentInput {
 	chatOnly?: true;
 }
 
+export const OwnPlanMissSchema = z.enum(["all", "rest", "scan"]);
+export type OwnPlanMiss = z.infer<typeof OwnPlanMissSchema>;
+
 export interface WorkspaceChatAttachment extends WorkspaceChatAttachmentInput {
 	title: string;
 	revision: number;
@@ -135,7 +138,7 @@ export interface WorkspaceChatAttachment extends WorkspaceChatAttachmentInput {
 	 * What Claude Code or Codex on the person's own computer misses of this
 	 * file: all of it, all but the start, or, for Codex only, a scanned PDF.
 	 */
-	ownPlanMisses?: "all" | "rest" | "scan";
+	ownPlanMisses?: OwnPlanMiss;
 }
 
 export const WorkspaceFileMetadataSchema = z.object({
@@ -203,6 +206,8 @@ export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({
 	mimeValidated: z.boolean().optional(),
 	chatOnly: z.boolean().optional(),
 	chatReady: z.boolean().optional(),
+	/** Read once, when a chat upload is confirmed. */
+	ownPlanMisses: OwnPlanMissSchema.optional(),
 	source: WorkspaceFileSourceSchema.optional(),
 });
 export type WorkspaceFileManifest = z.infer<typeof WorkspaceFileManifestSchema>;

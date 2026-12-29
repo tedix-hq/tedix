@@ -10,6 +10,7 @@ import {
 	type WorkspaceChatAttachment,
 	type WorkspaceFileManifest,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { MACHINE_CHAT_FILE_TEXT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import type { OwnPlanModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceScope } from "./env";
 import { officeExtractText } from "@tedix/api-contract/utils/office-file-blocks";
@@ -36,12 +37,7 @@ export const OWN_PLAN_FILE_TYPES: Record<
 	"claude-code": new Set([...IMAGE_MIME_TYPES, PDF]),
 	codex: IMAGE_MIME_TYPES,
 };
-/**
- * Room for the text of attached files in a message answered on the person's
- * own computer. That reply has no tools to read on with, so it gets far more
- * than a first read. Counted as the text is written into the queued call.
- */
-const OWN_PLAN_TEXT_ROOM = 130_000;
+/** A text's length as it is written into the queued call. */
 const queuedLength = (text: string) =>
 	JSON.stringify(JSON.stringify(text)).length;
 
@@ -268,7 +264,8 @@ export async function resolveAttachments(
 	// Uploaded files share one text budget, so a message stays the size of a read.
 	let fileChars = 0;
 	const own = {
-		text: OWN_PLAN_TEXT_ROOM,
+		// That reply has no tools to read on with, so it gets more than a first read.
+		text: MACHINE_CHAT_FILE_TEXT_MAX_CHARS,
 		files: IMAGE_COUNT,
 		bytes: IMAGE_BYTES,
 	};
