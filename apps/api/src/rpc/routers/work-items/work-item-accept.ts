@@ -65,7 +65,12 @@ export const acceptProcedure = factoryOs.accept.handler(
 					workItem,
 					input.acceptanceContract.doneLooksLike,
 				));
-			const accepted = await acceptWorkItem(context.db, {
+			const startsAsPerson =
+				actor.type === "user" &&
+				isStartedByPerson(context) &&
+				!context.ownerHostSessionId &&
+				resolveKernelConversationOrigin(context) === "human";
+			const acceptance = acceptWorkItem(context.db, {
 				noCodeOutcome,
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
@@ -86,16 +91,14 @@ export const acceptProcedure = factoryOs.accept.handler(
 				keepUnfiled: input.keepUnfiled,
 				applyProjectDispatchDefault: true,
 				acceptedAt: new Date().toISOString(),
-			});
-			if (
-				accepted.executorType === "tedi" &&
-				accepted.executorId &&
-				accepted.dispatchState !== "held" &&
-				actor.type === "user" &&
-				isStartedByPerson(context) &&
-				!context.ownerHostSessionId &&
-				resolveKernelConversationOrigin(context) === "human"
-			) {
+			}).then(async (accepted) => {
+				if (
+					!startsAsPerson ||
+					accepted.executorType !== "tedi" ||
+					!accepted.executorId ||
+					accepted.dispatchState === "held"
+				)
+					return accepted;
 				const { startAcceptedProposal } = await import("./proposal-start");
 				await startAcceptedProposal(context, {
 					orgId: accepted.orgId,
@@ -116,8 +119,14 @@ export const acceptProcedure = factoryOs.accept.handler(
 							.join("\n\n"),
 					},
 				});
-			}
-			return accepted;
+				return accepted;
+			});
+			// Register before the acceptance write can commit. A disconnect can
+			// otherwise strand accepted Work even before we reach the handoff.
+			// The RPC still waits for the handoff and reports acceptance errors.
+			if (startsAsPerson)
+				context.waitUntil?.(acceptance.catch(() => undefined));
+			return await acceptance;
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}

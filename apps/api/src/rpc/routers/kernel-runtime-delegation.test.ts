@@ -473,10 +473,42 @@ describe("kernel runtime router: delegation", () => {
 				attemptQueries.startWorkItemAttempt,
 			);
 		}
-		const results = await Promise.allSettled([
-			client.accept(input),
-			client.accept(input),
+		const keepAlive = Promise.withResolvers<Promise<unknown>[]>();
+		const acceptanceBatchCounts: number[] = [];
+		const batch = vi.spyOn(db, "batch");
+		const acceptingClient = createRouterClient(acceptProcedure, {
+			context: {
+				...context,
+				waitUntil(promise) {
+					context.waitUntil(promise);
+					if (acceptanceBatchCounts.length < 2) {
+						acceptanceBatchCounts.push(batch.mock.calls.length);
+						if (acceptanceBatchCounts.length === 2)
+							keepAlive.resolve(context.waitUntilPromises.slice(0, 2));
+					}
+				},
+			},
+		});
+		const pending = Promise.allSettled([
+			acceptingClient(input),
+			acceptingClient(input),
 		]);
+		try {
+			// Model losing the response: follow the Worker lifetime promises
+			// rather than the two RPC results.
+			const protectedWork = await Promise.race([keepAlive.promise, pending]);
+			expect(acceptanceBatchCounts).toEqual([0, 0]);
+			expect(await Promise.all(protectedWork)).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ id, disposition: "accepted" }),
+				]),
+			);
+			expect(dispatch).toHaveBeenCalledTimes(targetId ? 1 : 0);
+		} finally {
+			await pending;
+			batch.mockRestore();
+		}
+		const results = await pending;
 		expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
 			1,
 		);
