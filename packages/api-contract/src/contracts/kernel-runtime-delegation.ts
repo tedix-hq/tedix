@@ -111,9 +111,9 @@ export const kernelRuntimeDelegationContract = {
 		.route({
 			method: "POST",
 			path: "/delegations/{workItemId}/retry",
-			summary: "Retry a failed delegation attempt",
+			summary: "Restart an interrupted task delegation",
 			description:
-				"Operator-gated recovery for an accepted Work Item whose latest delegation attempt failed proof admission or dispatch. Re-dispatches the linked Home work order to the same target tedi under a fenced attempt and deterministic child-run key, bounded by MAX_DELEGATION_RETRIES derived from immutable attempt history.",
+				"Operator-gated restart for an accepted Work Item whose last delegated run failed, expired, or was stopped. Re-dispatches the linked Home work order to the same tedi only after the previous child has stopped, under a fenced attempt and deterministic child-run key. The number of retries is bounded by MAX_DELEGATION_RETRIES.",
 			mcp: { scope: "mcp:tedis.write" },
 		})
 		.input(RetryDelegationWorkItemInputSchema)

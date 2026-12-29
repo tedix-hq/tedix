@@ -204,7 +204,7 @@ export const KERNEL_RUNTIME_TOOLS: TediToolSpec[] = [
 		name: "retry_delegation",
 		remoteName: "retry_delegation",
 		description:
-			"Recover a proof-gate BLOCKED delegation Work Item: operator-gated re-dispatch, bounded by MAX_DELEGATION_RETRIES.",
+			"Restart an accepted Work Item after its delegated run failed, expired, or was stopped. Requires operator access and confirmation that the old child stopped. Retries are limited.",
 		inputSchema: HOME_DELEGATION_RETRY_SCHEMA,
 		allowExplicitTediId: false,
 		includeTediIdParam: false,

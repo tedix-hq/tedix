@@ -28,6 +28,7 @@ import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import {
 	MAX_DELEGATION_RETRIES,
 	delegationSessionKeyForDispatch,
+	kernelChildStopper,
 	kernelDelegateRunner,
 } from "./delegation-runners";
 import {
@@ -199,11 +200,6 @@ async function retryDelegationWorkItem(
 			`Work item ${workItemId} cannot be retried: no delegated tedi to re-dispatch to`,
 		);
 	const homeRunId = homeRun.id;
-	await requireDelegatedChildTerminalReceipt(context, {
-		organizationId,
-		delegatedTediId: previousTediId ?? delegatedTediId,
-		childRunId: homeRun.childRunId,
-	});
 	const homeRunMetadata = nonNullRecord(homeRun.metadata) ?? {};
 	const storedWorkOrder = recoverableDelegationWorkOrder(homeRunMetadata);
 	const revisedRequest = earlierText
@@ -252,6 +248,37 @@ async function retryDelegationWorkItem(
 			`Home run ${homeRunId} cannot be retried: its delegation work order has no valid execution requirement`,
 		);
 	}
+	const childTediId = previousTediId ?? delegatedTediId;
+	// An expired Work lease does not stop its child. An explicit restart can
+	// stop the exact native child before replacing it, but still needs its receipt.
+	const stopUnreportedChild =
+		trigger === "operator-recovery" &&
+		binding.canonicalReuse &&
+		!earlierText &&
+		attempts.data[0]?.outcome === "expired" &&
+		recoveryExecutionRequirement.data.surface === "native";
+	await requireDelegatedChildTerminalReceipt(
+		context,
+		{
+			organizationId,
+			delegatedTediId: childTediId,
+			childRunId: homeRun.childRunId,
+		},
+		stopUnreportedChild
+			? async (childRunId) => {
+					const result = await kernelChildStopper({
+						context,
+						organizationId,
+						delegatedTediId: childTediId,
+						childRunId,
+						childConversationId: homeRun.childConversationId,
+						reason:
+							"Restarted from the task after the previous run stopped reporting",
+					});
+					return result.outcome === "succeeded";
+				}
+			: undefined,
+	);
 
 	// (4) Deterministic ids keyed off (workItemId, nextRetryCount) — NOT a UUID.
 	const childClientRequestId = `${workItemId}:retry:${nextRetryCount}`;

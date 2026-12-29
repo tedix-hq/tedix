@@ -10,6 +10,7 @@ export async function requireDelegatedChildTerminalReceipt(
 		delegatedTediId: string;
 		childRunId: string | null;
 	},
+	stopUnreportedNativeChild?: (childRunId: string) => Promise<boolean>,
 ): Promise<void> {
 	if (input.childRunId) {
 		const evidence = await readChildRunEvidenceRows(context, {
@@ -27,6 +28,13 @@ export async function requireDelegatedChildTerminalReceipt(
 			)
 		)
 			return;
+		if (
+			stopUnreportedNativeChild &&
+			evidence.eventReadAvailable &&
+			evidence.observedRunIds.length === 1 &&
+			(await stopUnreportedNativeChild(input.childRunId))
+		)
+			return requireDelegatedChildTerminalReceipt(context, input);
 	}
 	throw createError(
 		ErrorCodes.CONFLICT,

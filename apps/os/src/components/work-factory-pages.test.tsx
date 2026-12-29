@@ -85,6 +85,34 @@ it("does not show stale pre-acceptance readiness on an accepted task", () => {
 });
 
 it.each([
+	["failed", "The last run did not finish."],
+	["expired", "The last run did not finish."],
+	["cancelled", "The last run was stopped."],
+	[null, "Waiting for Nova to start."],
+])("shows the next step after a %s run on a ready task", (outcome, message) => {
+	const runHref = "/work/items/task?attempt=last-run";
+	const html = renderToStaticMarkup(
+		<WorkItemStatusSummary
+			disposition="accepted"
+			assignedTedi="Nova"
+			readiness={{ state: "ready", ready: true, reasons: [] }}
+			requirements={{ requiredCapabilities: [], requiredAuthorities: [] }}
+			latestRunOutcome={outcome}
+			latestRunHref={runHref}
+			restartAction={<button>Start again</button>}
+		/>,
+	);
+	expect(html).toContain(message);
+	if (outcome) {
+		expect(html).toContain(`href="${runHref}"`);
+		expect(html).toContain("Start again");
+		expect(html).not.toContain("Waiting for Nova to start.");
+	} else {
+		expect(html).not.toContain("Start again");
+	}
+});
+
+it.each([
 	"javascript:alert(1)",
 	"data:text/html,unsafe",
 	"file:///etc/passwd",

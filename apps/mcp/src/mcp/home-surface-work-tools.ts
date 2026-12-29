@@ -146,7 +146,7 @@ export const HOME_SURFACE_WORK_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "retry_delegation",
 		description:
-			"Recover a proof-gate BLOCKED delegation Work Item: operator-gated re-dispatch, bounded by MAX_DELEGATION_RETRIES.",
+			"Restart an accepted Work Item after its delegated run failed, expired, or was stopped. Requires operator access and confirmation that the old child stopped. Retries are limited.",
 		inputSchema: RETRY_DELEGATION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/retryDelegation",

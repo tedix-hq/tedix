@@ -1105,6 +1105,63 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	}
 
 	type RecoveryFixture = Awaited<ReturnType<typeof reusedWorkRecoveryFixture>>;
+	it("restarts an accepted task after its run was stopped", async () => {
+		const f = await reusedWorkRecoveryFixture();
+		await f.db.pg
+			.update(workAttempts)
+			.set({ runtimeState: "cancelled", outcome: "cancelled" })
+			.where(eq(workAttempts.id, f.attempt.id));
+		await f.db.pg.update(tediRuntimeEvents).set({
+			kind: "run.canceled",
+			payload: { status: "canceled" },
+		});
+
+		const result = await f.retry();
+		expect(result.childRunId).not.toBe("original-child");
+		expect(f.runner).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([true, false])(
+		"restarts a lost run only when stopping it records a terminal receipt (%s)",
+		async (recordsReceipt) => {
+			const f = await reusedWorkRecoveryFixture();
+			await f.db.pg
+				.update(workAttempts)
+				.set({ runtimeState: "expired", outcome: "expired" })
+				.where(eq(workAttempts.id, f.attempt.id));
+			await f.db.pg.delete(tediRuntimeEvents);
+			const stop = vi.fn(async () => {
+				if (recordsReceipt)
+					await f.db.seed(tediRuntimeEvents, [
+						childRuntimeEvent({
+							id: "stop-receipt",
+							runId: "original-child",
+							tediId: "tedi-cpo",
+							kind: "run.canceled",
+							createdAt: "2026-06-06T08:02:00.000Z",
+							payload: { status: "canceled" },
+						}),
+					]);
+				return { attempted: true, outcome: "succeeded" as const };
+			});
+			kernelRuntimeTestHooks.setChildStopperForTest(stop);
+
+			if (recordsReceipt) {
+				await f.retry();
+				expect(f.runner).toHaveBeenCalledTimes(1);
+			} else {
+				await expectRefused(f, /original delegated child may still execute/);
+			}
+			expect(stop).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					organizationId: ORG_ID,
+					childRunId: "original-child",
+					delegatedTediId: "tedi-cpo",
+				}),
+			);
+		},
+	);
+
 	it("starts again with the current task text instead of replaying the earlier request", async () => {
 		const f = await reusedWorkRecoveryFixture(({ work, home }) => {
 			work.title = "Name one tree and one bird";

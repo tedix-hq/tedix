@@ -70,6 +70,8 @@ export function WorkItemStatusSummary({
 	checkLine,
 	attemptState,
 	latestRunOutcome,
+	latestRunHref,
+	restartAction,
 	runsHref,
 	delegationStop,
 	showStatus = true,
@@ -82,6 +84,8 @@ export function WorkItemStatusSummary({
 	attemptState?: string | null;
 	/** How the newest run ended, when it has. */
 	latestRunOutcome?: string | null;
+	latestRunHref?: string;
+	restartAction?: ReactNode;
 	/** Where a person can follow the current run and stop it. */
 	runsHref?: string;
 	delegationStop?: ReactNode;
@@ -165,15 +169,23 @@ export function WorkItemStatusSummary({
 				</div>
 			) : disposition === "accepted" && delegationStop ? (
 				delegationStop
-			) : disposition === "accepted" && latestRunOutcome === "cancelled" ? (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-					<Text as="p" tone="secondary" aria-live="polite">
-						The latest run stopped.
-					</Text>
-					{runsHref ? <Link href={runsHref}>See run history</Link> : null}
-				</div>
 			) : disposition === "accepted" && wait ? (
 				<WorkWaitReason check={wait} />
+			) : disposition === "accepted" &&
+			  (latestRunOutcome === "failed" ||
+					latestRunOutcome === "expired" ||
+					latestRunOutcome === "cancelled") ? (
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<Text as="p" tone="secondary" aria-live="polite">
+						{latestRunOutcome === "cancelled"
+							? "The last run was stopped."
+							: "The last run did not finish."}
+					</Text>
+					{latestRunHref ? (
+						<Link href={latestRunHref}>See the last run</Link>
+					) : null}
+					{restartAction}
+				</div>
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
 					{needsExecutor

@@ -95,15 +95,18 @@ export async function resolveDelegationRecoveryBinding(
 			comment.metadata?.answerForEarlierTaskText === true;
 	}
 	if (canonicalReuse) {
+		const interrupted =
+			(latest?.outcome === "failed" &&
+				["failed", "finished"].includes(latest.runtimeState)) ||
+			(latest?.outcome === "expired" && latest.runtimeState === "expired") ||
+			(latest?.outcome === "cancelled" && latest.runtimeState === "cancelled");
 		if (
 			!latest ||
 			latest.orgId !== organizationId ||
 			latest.workItemId !== workItemId ||
 			latest.executorType !== "tedi" ||
 			!latest.executorId ||
-			(!earlierText &&
-				(!["failed", "finished"].includes(latest.runtimeState) ||
-					latest.outcome !== "failed")) ||
+			(!earlierText && !interrupted) ||
 			!latest.finishedAt ||
 			proof.canonicalWorkItemReuse !== true ||
 			!(

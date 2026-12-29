@@ -134,6 +134,15 @@ export function WorkItemOverview({
 	const failure = skillRunFailureAlert(item);
 	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
+	const canRestart =
+		readiness?.ready &&
+		item.executorType === "tedi" &&
+		latestAttempt?.executorType === "tedi" &&
+		latestAttempt.executorId === item.executorId &&
+		(item.sourceSessionKey != null ||
+			latestAttempt.metadata?.canonicalWorkItemReuse === true) &&
+		item.metadata?.retryable !== false &&
+		latestAttempt.metadata?.retryable !== false;
 	const descriptionTitle =
 		item.disposition === "completed"
 			? "Original request"
@@ -251,6 +260,18 @@ export function WorkItemOverview({
 				}
 				runsHref={`/work/items/${item.id}?tab=runs`}
 				latestRunOutcome={latestAttempt?.outcome ?? null}
+				latestRunHref={
+					latestAttempt && `/work/items/${item.id}?attempt=${latestAttempt.id}`
+				}
+				restartAction={
+					canRestart ? (
+						<WorkDispatchRetry
+							key={latestAttempt?.id}
+							retryItemId={item.id}
+							retryLabel="Start again"
+						/>
+					) : null
+				}
 				delegationStop={
 					isWorkCreditStop(latestAttempt) ? (
 						<WorkCreditStop
@@ -281,7 +302,8 @@ export function WorkItemOverview({
 				attemptState={
 					latestAttempts.data?.data.find(
 						(a) =>
-							a.runtimeState === "running" || a.runtimeState === "retrying",
+							isLiveAttempt(a) &&
+							(a.runtimeState === "running" || a.runtimeState === "retrying"),
 					)?.runtimeState
 				}
 			/>
