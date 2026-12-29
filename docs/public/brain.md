@@ -56,9 +56,11 @@ Open a fact to see its full text and these sections:
 Your organization's **Rules** tab holds rules you write in plain words. A rule's
 details list the source quotes an agent cited for it. If none were recorded,
 Brain says **No source quotes recorded.** A team rule from a member or an
-agent waits for an owner or admin to approve it. So does a team rule that Tedix
-learns from recorded answers, unless people gave all of those answers in Tedix
-OS themselves. If a member or an agent changes the text of a team rule in use,
+agent waits for an owner or admin to approve it. So does a team rule
+that Tedix learns from recorded answers, unless people gave all of those answers
+in Tedix OS themselves. When an owner or admin asks for a team rule in their own
+chat and approves the card that shows its text, that is the approval: the rule
+is in use at once. If a member or an agent changes the text of a team rule in use,
 the current text stays in use until an owner or admin chooses **Approve new
 text**. New triggers, the files, commands and words that bring a
 rule up, wait the same way until they choose **Approve new triggers**. Only an owner or admin can retire a team rule. A personal

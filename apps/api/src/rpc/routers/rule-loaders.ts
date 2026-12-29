@@ -157,10 +157,12 @@ export async function resolveRuleCaller(context: BaseContext) {
 				? member.userId
 				: null,
 		// An agent on this person's sign-in still manages their personal rules,
-		// but a team rule needs the person in Tedix OS, with their current role.
+		// but a team rule needs the person in Tedix OS, with their current role:
+		// there directly, or on the chat card that showed them this rule's text.
 		admin:
-			!context.workspaceRuleApprovalId &&
-			isPersonWithCurrentRole(context) &&
+			personal &&
+			(isPersonWithCurrentRole(context) ||
+				context.workspaceRuleApprovalId !== undefined) &&
 			member?.status === "active" &&
 			["owner", "admin"].includes(member.role),
 	};

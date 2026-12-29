@@ -80,7 +80,7 @@ export interface BaseContext {
 	workspaceAgentTurnId?: string;
 	/** The tedi a person asked in that chat, when it was not the workspace agent. */
 	workspaceAgentTediId?: string;
-	/** A reviewed chat request can propose a team rule but cannot sign it off. */
+	/** The chat card, showing the whole rule text, that this person approved themself. Never from input. */
 	workspaceRuleApprovalId?: string;
 	/** Source workspace pinned by the internal workspace file action. */
 	workspaceFileSourceId?: string;

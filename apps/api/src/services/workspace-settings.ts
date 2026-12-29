@@ -597,24 +597,25 @@ async function applySettings(
 		case "updatePreferences":
 			return updatePreferences(context, action.input);
 		case "manageRule": {
-			const options = {
-				context: { ...context, workspaceRuleApprovalId: approved() },
-			};
+			const workspaceRuleApprovalId = approved();
+			// These cards show the whole rule text, so an owner's or admin's yes is
+			// also their approval of it. A retire or restore card names only an id.
+			const signed = { context: { ...context, workspaceRuleApprovalId } };
 			const { rulesContractRouter: rules } =
 				await import("../rpc/routers/rules");
 			switch (action.input.action) {
 				case "create": {
 					const { action: _, ...input } = action.input;
-					return call(rules.create, input, options);
+					return call(rules.create, input, signed);
 				}
 				case "update": {
 					const { action: _, ...input } = action.input;
-					return call(rules.update, input, options);
+					return call(rules.update, input, signed);
 				}
 				case "retire":
 				case "restore": {
 					const { action: method, ...input } = action.input;
-					return call(rules[method], input, options);
+					return call(rules[method], input, { context });
 				}
 			}
 		}

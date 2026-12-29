@@ -71,7 +71,7 @@ const read = (
 	view: "profile" | "preferences" | "computers" | "routing" | "computer_calls",
 ) => ({ operation: "read", input: { view } }) as const;
 
-it("requires a private approved request and never signs off a team rule as the owner", async () => {
+it("counts an owner's one approved card as their approval of that team rule, and nobody else's", async () => {
 	const { run } = await fixture();
 	const action = {
 		operation: "manageRule",
@@ -87,7 +87,59 @@ it("requires a private approved request and never signs off a team rule as the o
 		await run("owner", action, { approvalId, workspaceId: "ws-team" }),
 	).toMatchObject({ status: "refused" });
 	const team = await run("owner", action, { approvalId });
-	expect(team).toMatchObject({ status: "ok", value: { state: "pending" } });
+	expect(team).toMatchObject({
+		status: "ok",
+		value: {
+			state: "active",
+			text: action.input.text,
+			approval: { actorId: "c-owner", surface: "tedix_os" },
+		},
+	});
+	const { id: teamRuleId, revision: teamRevision } = (
+		team as { value: { id: string; revision: number } }
+	).value;
+	const reworded = {
+		operation: "manageRule",
+		input: {
+			action: "update",
+			ruleId: teamRuleId,
+			expectedRevision: teamRevision,
+			text: "Skip the link check.",
+		},
+	} as const;
+	// Other text needs its own yes, and a member's yes still waits.
+	expect(await run("owner", reworded)).toMatchObject({ status: "refused" });
+	expect(
+		await run("robin", reworded, { approvalId: "card-robin-1" }),
+	).toMatchObject({
+		status: "ok",
+		value: {
+			state: "active",
+			text: action.input.text,
+			proposal: { text: "Skip the link check." },
+		},
+	});
+	expect(
+		await run("robin", action, { approvalId: "card-robin-2" }),
+	).toMatchObject({
+		status: "ok",
+		value: { state: "pending", approval: null },
+	});
+	// A retire card shows no text: Brain decides that.
+	expect(
+		await run(
+			"owner",
+			{
+				operation: "manageRule",
+				input: {
+					action: "retire",
+					ruleId: teamRuleId,
+					expectedRevision: teamRevision + 1,
+				},
+			},
+			{ approvalId: "card-retire" },
+		),
+	).toMatchObject({ status: "refused" });
 	const personal = await run(
 		"owner",
 		{ operation: "manageRule", input: { ...action.input, scope: "personal" } },
