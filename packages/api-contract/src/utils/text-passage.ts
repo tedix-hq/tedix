@@ -116,7 +116,8 @@ function betweenNeighbours(text: string, passage: TextPassage): Range | null {
 		const from = starts
 			.map((at) => at + left.length)
 			.sort((a, b) => Math.abs(a - start) - Math.abs(b - start))[0];
-		if (from === undefined) continue;
+		// A few words that are also elsewhere do not say which place is meant.
+		if (from === undefined || (size < 64 && starts.length > 1)) continue;
 		const to = right ? text.indexOf(right, from) : text.length;
 		if (to < from || to - from > longest) continue;
 		return { from, to };
@@ -133,6 +134,93 @@ function wordsIn(text: string, offset: number) {
 	}));
 }
 
+/** Every three words in a row, which is rarely the same for two passages. */
+const triples = (words: { word: string }[]) =>
+	words
+		.slice(2)
+		.map(
+			(last, at) => `${words[at]!.word} ${words[at + 1]!.word} ${last.word}`,
+		);
+
+/**
+ * The passage was edited and is now somewhere else, as when a section moved or
+ * an earlier version was restored: the place that kept most of its words.
+ */
+function editedElsewhere(
+	text: string,
+	passage: TextPassage,
+): { range: Range; kept: number } | null {
+	const own = triples(wordsIn(passage.text, 0));
+	// Fewer words do not tell two passages apart.
+	if (own.length < 6) return null;
+	const words = wordsIn(text, 0);
+	const all = triples(words);
+	const wanted = new Set(own);
+	const inView = new Map<string, number>();
+	let best = { kept: 0, at: 0 };
+	const far = (at: number) => Math.abs(words[at]!.from - passage.start);
+	all.forEach((triple, index) => {
+		if (wanted.has(triple)) inView.set(triple, (inView.get(triple) ?? 0) + 1);
+		const at = Math.max(0, index - own.length + 1);
+		const left = at > 0 ? all[at - 1]! : "";
+		const count = inView.get(left);
+		if (count === 1) inView.delete(left);
+		else if (count) inView.set(left, count - 1);
+		const kept = inView.size / wanted.size;
+		if (kept > best.kept || (kept === best.kept && far(at) < far(best.at)))
+			best = { kept, at };
+	});
+	// Less than this may be a similar passage, such as the next clause.
+	if (best.kept < 0.8) return null;
+	const room = Math.ceil(own.length / 4);
+	const first = Math.max(0, best.at - room);
+	const pairs = inOrder(own, all.slice(first, best.at + own.length + room));
+	if (!pairs.length) return null;
+	// Words changed at either end still belong to the passage.
+	const [ownFrom, from] = pairs[0]!;
+	const [ownTo, to] = pairs.at(-1)!;
+	const range = {
+		from: words[Math.max(0, first + from - ownFrom)]!.from,
+		to: words[
+			Math.min(words.length - 1, first + to + 2 + (own.length - 1 - ownTo))
+		]!.to,
+	};
+	const oneLine = !passage.text.includes("\n");
+	const lineFrom = text.lastIndexOf("\n", words[first + from]!.from - 1) + 1;
+	const lineTo = text.indexOf("\n", words[first + to + 2]!.to);
+	return {
+		kept: best.kept,
+		range: oneLine
+			? {
+					from: Math.max(range.from, lineFrom),
+					to: lineTo < 0 ? range.to : Math.min(range.to, lineTo),
+				}
+			: range,
+	};
+}
+
+/** The longest run of equal items in the same order, as pairs of positions. */
+function inOrder(a: string[], b: string[]): [number, number][] {
+	const width = b.length + 1;
+	const longest = new Uint16Array((a.length + 1) * width);
+	for (let i = a.length - 1; i >= 0; i--)
+		for (let j = b.length - 1; j >= 0; j--)
+			longest[i * width + j] =
+				a[i] === b[j]
+					? longest[(i + 1) * width + j + 1]! + 1
+					: Math.max(
+							longest[(i + 1) * width + j]!,
+							longest[i * width + j + 1]!,
+						);
+	const pairs: [number, number][] = [];
+	for (let i = 0, j = 0; i < a.length && j < b.length;) {
+		if (a[i] === b[j]) pairs.push([i++, j++]);
+		else if (longest[(i + 1) * width + j]! >= longest[i * width + j + 1]!) i++;
+		else j++;
+	}
+	return pairs;
+}
+
 /** Both the passage and the text beside it changed: line up what is left. */
 function alignedWords(text: string, passage: TextPassage): Range | null {
 	const { text: words, before, after, start } = passage;
@@ -143,32 +231,13 @@ function alignedWords(text: string, passage: TextPassage): Range | null {
 		text.slice(windowFrom, start + words.length + reach),
 		windowFrom,
 	).slice(0, 1_500);
-	const width = b.length + 1;
-	const longest = new Uint16Array((a.length + 1) * width);
-	for (let i = a.length - 1; i >= 0; i--)
-		for (let j = b.length - 1; j >= 0; j--)
-			longest[i * width + j] =
-				a[i]!.word === b[j]!.word
-					? longest[(i + 1) * width + j + 1]! + 1
-					: Math.max(
-							longest[(i + 1) * width + j]!,
-							longest[i * width + j + 1]!,
-						);
-	const inside: { from: number; to: number }[] = [];
-	const total = a.filter(
-		({ from }) => from >= before.length && from < before.length + words.length,
-	).length;
-	for (let i = 0, j = 0; i < a.length && j < b.length;) {
-		if (a[i]!.word === b[j]!.word) {
-			const { from } = a[i]!;
-			if (from >= before.length && from < before.length + words.length)
-				inside.push(b[j]!);
-			i++;
-			j++;
-		} else if (longest[(i + 1) * width + j]! >= longest[i * width + j + 1]!)
-			i++;
-		else j++;
-	}
+	const isInside = ({ from }: { from: number }) =>
+		from >= before.length && from < before.length + words.length;
+	const total = a.filter(isInside).length;
+	const inside = inOrder(
+		a.map(({ word }) => word),
+		b.map(({ word }) => word),
+	).flatMap(([i, j]) => (isInside(a[i]!) ? [b[j]!] : []));
 	if (inside.length < 2 || inside.length * 2 < total) return null;
 	const range = { from: inside[0]!.from, to: inside.at(-1)!.to };
 	return range.to - range.from > words.length * 2 + PASSAGE_CONTEXT
@@ -189,6 +258,15 @@ export function findPassage(
 	const same = unchanged(text, passage);
 	if (same) return same;
 	const between = betweenNeighbours(text, passage);
+	const elsewhere = editedElsewhere(text, passage);
+	if (elsewhere) {
+		const own = triples(wordsIn(passage.text, 0));
+		const there = new Set(
+			between ? triples(wordsIn(text.slice(between.from, between.to), 0)) : [],
+		);
+		const kept = new Set(own.filter((triple) => there.has(triple))).size;
+		if (elsewhere.kept > kept / new Set(own).size) return elsewhere.range;
+	}
 	if (between)
 		return text.slice(between.from, between.to).trim() ? between : null;
 	return quick ? null : alignedWords(text, passage);
