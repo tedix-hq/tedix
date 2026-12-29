@@ -90,7 +90,8 @@ function folderPrompt(item: WorkItem): string {
 /**
  * Codex runs with this folder only: no user config (so none of the person's
  * plugins, hooks or MCP servers), no execpolicy rules, a workspace-write
- * sandbox and no saved session.
+ * sandbox and no saved session. Without "never", Codex approves its own
+ * requests to leave that sandbox, and writes outside the folder.
  */
 async function runCodex(
 	source: Extract<TaskSource, { executor: "codex" }>,
@@ -109,6 +110,8 @@ async function runCodex(
 				folder,
 				"--sandbox",
 				"workspace-write",
+				"--config",
+				'approval_policy="never"',
 				"--ignore-user-config",
 				"--ignore-rules",
 				"--ephemeral",
@@ -117,7 +120,7 @@ async function runCodex(
 				"never",
 				"--output-last-message",
 				reply,
-				folderPrompt(item),
+				`${folderPrompt(item)} You can write only in this folder and your commands have no internet. If the task needs more, do not search for a way around it: say what is missing and why.`,
 			],
 			{
 				cwd: folder,

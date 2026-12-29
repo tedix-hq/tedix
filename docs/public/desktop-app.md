@@ -83,7 +83,11 @@ choice.
   already set up on this Mac. Never put a key in the task.
 - **Claude Code**, **Codex** and **OpenCode** can read and edit files in
   the folder. They use your existing setup and may send the task and file
-  contents to their model provider. Codex can also run commands.
+  contents to their model provider. None of them can change files outside the
+  folder, except that Codex may write temporary files. Codex can also read
+  other files on this Mac; Claude Code and OpenCode cannot. Only Codex runs
+  commands. They have no internet, so Codex cannot install packages, for
+  example. The task then says why.
 
 Choose an available agent or model, then **Post task**. Check the task and
 your choice again before you select **Accept task**. Keep the folder open.
