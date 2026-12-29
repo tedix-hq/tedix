@@ -303,13 +303,6 @@ export async function dispatchParsedCommand(
 			);
 		if (await prepareCliThread(command, client, options)) return;
 		if (command === "work") {
-			// Set up the selected gateway connection while loading the Work command.
-			if (
-				["list", "show", "context", "readiness"].includes(
-					options.positionals?.[0] ?? "",
-				)
-			)
-				fetch.preconnect?.(options.url);
 			const { runWorkCommand } = await import("./cli-work-command");
 			await runWorkCommand(
 				client,
