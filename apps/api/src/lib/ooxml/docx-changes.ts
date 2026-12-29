@@ -1,6 +1,7 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	BlockSuggestions,
+	Suggester,
 	SuggestionKind,
 } from "@tedix/document-model/suggestion-marks";
 import type { DocumentAssets } from "./docx-package-types";
@@ -68,7 +69,9 @@ export function wordChanges(
 	};
 	const visit = (node: OsRichTextNode, around: BlockSuggestions) => {
 		const line = /^(paragraph|heading|codeBlock)$/.test(node.type);
-		const closed = /^(table|tableCell|tableHeader|details\w*)$/.test(node.type);
+		const closed = /^(table|tableRow|tableCell|tableHeader|details\w*)$/.test(
+			node.type,
+		);
 		const part = closed || /^(image|pageBreak|horizontalRule)$/.test(node.type);
 		const change = part ? { ...around, ...suggestOf(node) } : around;
 		if (part) finish();
@@ -85,6 +88,18 @@ export function wordChanges(
 
 const suggestOf = (node: OsRichTextNode) =>
 	(node.attrs?.suggest ?? {}) as BlockSuggestions;
+
+/** Words or a line whose formatting was another before. */
+export function changedFormat(
+	name: "rPr" | "pPr",
+	who: Suggester | undefined,
+	was: string,
+	assets: DocumentAssets,
+): string {
+	return who
+		? `<w:${name}Change ${attributes(who, assets)}><w:${name}>${was}</w:${name}></w:${name}Change>`
+		: "";
+}
 
 const tag = (kind: SuggestionKind) => (kind === "insert" ? "ins" : "del");
 function attributes(

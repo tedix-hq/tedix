@@ -1,4 +1,9 @@
-import type { Mark, Node as DocNode, Schema } from "@tiptap/pm/model";
+import {
+	type Attrs,
+	Mark,
+	type Node as DocNode,
+	type Schema,
+} from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 
 /**
@@ -9,7 +14,11 @@ import { Transform } from "@tiptap/pm/transform";
  * block has no letters to mark, so it says it in its `suggest` attribute:
  * - on a line of text it is about the break before that line. An added line is
  *   joined to the one before when refused, a deleted one when accepted;
- * - on a table, a picture or another whole part it is about that part.
+ * - on a table, a table row, a picture or another whole part it is about that
+ *   part.
+ *
+ * Other formatting is there already; `suggestFormat`, or `format` in a line's
+ * attribute, holds how it `was`.
  *
  * `withoutSuggestions` is the document with every open suggestion refused. It
  * is the document's text: what is saved, exported and searched.
@@ -21,18 +30,32 @@ export interface Suggester {
 	/** When, as an ISO time. */
 	at: string;
 }
-export type SuggestionKind = "insert" | "delete";
-export type BlockSuggestions = Partial<Record<SuggestionKind, Suggester>>;
+export type SuggestionKind = "insert" | "delete" | "format";
+/** How a line was before someone suggested other formatting for it. */
+export interface LineFormat {
+	type: string;
+	attrs: Attrs;
+}
+export type BlockSuggestions = Partial<
+	Record<"insert" | "delete", Suggester>
+> & { format?: Suggester & { was: LineFormat } };
 
 export const MARKS = {
 	insert: "suggestInsert",
 	delete: "suggestDelete",
+	format: "suggestFormat",
 } as const;
-export const KINDS = ["insert", "delete"] as const;
+export const KINDS = ["insert", "delete", "format"] as const;
+const NAMES: ReadonlySet<string> = new Set(Object.values(MARKS));
+/** The marks of words that are their formatting, not what is suggested. */
+export const plainMarks = (marks: readonly Mark[]) =>
+	marks.filter(({ type }) => !NAMES.has(type.name));
+/** As it is kept in the mark: text, so two alike are one. */
+export const marksText = (marks: readonly Mark[]) => JSON.stringify(marks);
 /** Parts that are added and removed as one, whatever is in them. */
 export const isWhole = (node: DocNode) =>
 	node.isBlock &&
-	(node.isAtom || node.type.name === "table" || node.type.name === "details");
+	(node.isAtom || /^(table|tableRow|details)$/.test(node.type.name));
 /** A line inside one of these never joins a line outside of it. */
 const CLOSED = /^(tableCell|tableHeader|details\w*)$/;
 
@@ -156,6 +179,12 @@ export function joinLine(
 ): void {
 	const line = tr.doc.nodeAt(pos)!;
 	const before = lineBefore(tr.doc, pos);
+	// What is suggested about its formatting stays with the line.
+	const { format } = blockOf(line) ?? {};
+	const styled = (suggest: BlockSuggestions): BlockSuggestions | null => {
+		const all = format ? { ...suggest, format } : suggest;
+		return Object.keys(all).length ? all : null;
+	};
 	const $pos = tr.doc.resolve(pos);
 	const alone = (() => {
 		// An empty first line of a list item with more in it still has to join.
@@ -173,7 +202,7 @@ export function joinLine(
 		const others = line.children.map((node) => suggestedBy(node, "insert"));
 		const behind = $pos.nodeBefore && suggestedBy($pos.nodeBefore, "insert");
 		const who = others.every(Boolean) ? (others[0] ?? behind) : behind;
-		tr.setNodeAttribute(pos, "suggest", who ? { insert: who } : null);
+		tr.setNodeAttribute(pos, "suggest", styled(who ? { insert: who } : {}));
 		return;
 	}
 	if (
@@ -182,13 +211,40 @@ export function joinLine(
 		emptied(before.node, before.pos)
 	) {
 		// Two lines where the first is empty: the second is the one that was here.
-		const { suggest } = before.node.attrs;
-		tr.setNodeAttribute(pos, "suggest", suggest ?? null);
+		const suggest = without(blockOf(before.node), ["format"]);
+		tr.setNodeAttribute(pos, "suggest", styled(suggest ?? {}));
 		tr.delete(before.pos, pos);
 		replaced?.(before.pos, pos);
 		return;
 	}
+	// Code has no formatted words.
+	if (!before.node.type.validContent(line.content))
+		formatAs(tr, pos + 1, pos + 1 + line.content.size, []);
 	tr.delete(before.pos + 1 + before.node.content.size, pos + 1);
+}
+
+/** The formatting words had before someone suggested another. */
+export function wasMarks(node: DocNode): Mark[] {
+	const { was } = markOf(node, "format")!.attrs as { was: string };
+	return (JSON.parse(was) as unknown[]).map((mark) =>
+		Mark.fromJSON(node.type.schema, mark),
+	);
+}
+
+/** Give the words between two places exactly this formatting. */
+export function formatAs(
+	tr: Transform,
+	from: number,
+	to: number,
+	marks: readonly Mark[],
+): void {
+	const now = new Set<Mark>();
+	tr.doc.nodesBetween(from, to, (node) => {
+		if (node.isInline) for (const mark of plainMarks(node.marks)) now.add(mark);
+	});
+	for (const mark of now)
+		if (!mark.isInSet(marks)) tr.removeMark(from, to, mark);
+	for (const mark of marks) tr.addMark(from, to, mark);
 }
 
 /** Decide on suggestions; every step is added to `tr`. */
@@ -196,6 +252,7 @@ export function settle(tr: Transform, decide: Decide): void {
 	const { doc } = tr;
 	const { marks } = doc.type.schema;
 	const parts: (() => void)[] = [];
+	const added: (() => void)[] = [];
 	const lines: (() => void)[] = [];
 	const verdicts = (node: DocNode, pos: number, to: number) =>
 		KINDS.flatMap((kind) => {
@@ -211,7 +268,7 @@ export function settle(tr: Transform, decide: Decide): void {
 		node.forEach((child, offset) => {
 			const from = pos + 1 + offset;
 			empty &&= verdicts(child, from, from + child.nodeSize).some(
-				({ verdict }) => verdict === "drop",
+				({ kind, verdict }) => kind !== "format" && verdict === "drop",
 			);
 		});
 		return empty;
@@ -225,27 +282,37 @@ export function settle(tr: Transform, decide: Decide): void {
 		const kept = found.flatMap(({ kind, verdict }) =>
 			verdict === "keep" ? [kind] : [],
 		);
-		const drop = found.some(({ verdict }) => verdict === "drop");
+		const drop = found.some(
+			({ kind, verdict }) => kind !== "format" && verdict === "drop",
+		);
+		const restyle = found.some(
+			({ kind, verdict }) => kind === "format" && verdict === "drop",
+		);
+		if (restyle) kept.push("format");
+		const keep = () => {
+			const at = now(pos);
+			const suggest = without(blockOf(tr.doc.nodeAt(at)!), kept);
+			const was = restyle && blockOf(node)?.format?.was;
+			if (was)
+				tr.setNodeMarkup(at, doc.type.schema.nodes[was.type], {
+					...was.attrs,
+					suggest,
+				});
+			else tr.setNodeAttribute(at, "suggest", suggest);
+		};
 		if (!drop && !kept.length) return true;
 		if (node.isInline)
 			lines.push(() => {
 				const from = now(pos);
 				const end = from + node.nodeSize;
 				if (from > gone.from && from < gone.to) return;
-				if (drop) tr.delete(from, end);
-				else
-					for (const kind of kept)
-						tr.removeMark(from, end, marks[MARKS[kind]]!);
+				if (drop) return tr.delete(from, end);
+				if (restyle) formatAs(tr, from, end, wasMarks(node));
+				for (const kind of kept) tr.removeMark(from, end, marks[MARKS[kind]]!);
 			});
-		else if (!drop)
-			lines.push(() =>
-				tr.setNodeAttribute(
-					now(pos),
-					"suggest",
-					without(blockOf(tr.doc.nodeAt(now(pos))!), kept),
-				),
-			);
-		else if (line)
+		// Before the lines, which look at whether the part before them is open.
+		else if (!drop) (line ? lines : added).push(keep);
+		else if (line) {
 			lines.push(() =>
 				joinLine(
 					tr,
@@ -257,19 +324,21 @@ export function settle(tr: Transform, decide: Decide): void {
 					(from, end) => (gone = { from, to: end }),
 				),
 			);
-		else parts.push(() => removeBlock(tr, pos));
+			// The list is worked off from its end: this comes first.
+			if (kept.includes("format")) lines.push(keep);
+		} else parts.push(() => removeBlock(tr, pos));
 		return line || !drop;
 	});
 	const before = tr.steps.length;
 	for (const step of parts.reverse()) step();
 	moved = tr.mapping.slice(before);
-	for (const step of lines.reverse()) step();
+	for (const step of [...added, ...lines.reverse()]) step();
 }
 
 export const refuse =
 	(those: (who: Suggester) => boolean): Decide =>
 	(kind, who) =>
-		those(who) ? (kind === "insert" ? "drop" : "keep") : "leave";
+		those(who) ? (kind === "delete" ? "keep" : "drop") : "leave";
 
 const clean = new WeakMap<DocNode, DocNode>();
 /** The document's text: every open suggestion refused. */

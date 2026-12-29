@@ -38,7 +38,11 @@ const KIND_LABEL = {
 	presentation: "presentation",
 } as const;
 
-function copyNotice(content: OfficeFileContent, importedComments: number) {
+function copyNotice(
+	content: OfficeFileContent,
+	importedComments: number,
+	suggestions: boolean,
+) {
 	const loss = content.copyLosses ?? {};
 	const messages: string[] = [];
 	const count = (n: number | undefined, label: string) =>
@@ -48,11 +52,14 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		count(loss.insertions, "insertion"),
 		count(loss.deletions, "deletion"),
 	);
-	if (content.kind === "document" && content.wordRevisions) {
+	if (suggestions)
 		messages.push(
 			`Tracked changes${edits ? ` (${edits})` : ""} stay open in the copy as suggested changes, under the names in the file. Accept or refuse them there.`,
 		);
-	}
+	if (loss.formatting)
+		messages.push(
+			`${suggestions ? "That includes formatting such as bold or a heading. " : ""}Tracked changes of fonts, spacing and layout are copied as they look now.`,
+		);
 	const omitted = list(
 		count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment"),
 		count(loss.endnotes, "endnote"),
@@ -330,7 +337,11 @@ function EditableCopy({
 		const comments: ImportedWordComment[] = [];
 		return { body: editableCopyContent(content, comments), comments };
 	}, [content, tracked]);
-	const notice = copyNotice(content, wordCopy?.comments.length ?? 0);
+	const notice = copyNotice(
+		content,
+		wordCopy?.comments.length ?? 0,
+		!!tracked?.body.suggested,
+	);
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
 		const importedWordComments = wordCopy?.comments;

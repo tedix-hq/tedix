@@ -1,5 +1,11 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
-import { changedEnd, changedRuns, inlineChange } from "./docx-changes";
+import type { BlockSuggestions } from "@tedix/document-model/suggestion-marks";
+import {
+	changedEnd,
+	changedFormat,
+	changedRuns,
+	inlineChange,
+} from "./docx-changes";
 import { imageRunXml } from "./docx-images";
 import { checkboxXml, inlineRuns, runXml } from "./docx-inline";
 import type { DocumentAssets } from "./docx-package-types";
@@ -18,6 +24,33 @@ interface ParagraphOptions {
 	indent?: number;
 	/** The tracked change of the mark that ends it. */
 	end?: string;
+	/** The tracked change of its own formatting. */
+	change?: string;
+}
+
+/** The style, place and indent of a line of text. */
+function lineOptions(
+	type: string,
+	attrs: OsRichTextNode["attrs"] = {},
+	inherited: ParagraphOptions,
+): ParagraphOptions {
+	const options = { ...inherited };
+	const { textAlign } = attrs;
+	if (
+		typeof textAlign === "string" &&
+		["left", "center", "right", "justify"].includes(textAlign)
+	)
+		options.alignment = textAlign;
+	const indent = Number(attrs.indent);
+	if (indent > 0) options.indent = indent;
+	if (type === "heading") {
+		const level = Number(attrs.level ?? 1);
+		options.style =
+			level === 1 && attrs.variant === "title"
+				? "Title"
+				: headingStyle(Number.isFinite(level) ? level : 1);
+	} else if (type === "codeBlock") options.style = "CodeBlock";
+	return options;
 }
 
 export function paragraphXml(
@@ -25,6 +58,15 @@ export function paragraphXml(
 	options: ParagraphOptions = {},
 ): string {
 	const properties = [
+		paragraphProperties(options),
+		options.end ? `<w:rPr>${options.end}</w:rPr>` : "",
+		options.change ?? "",
+	].join("");
+	return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}${runs}</w:p>`;
+}
+
+function paragraphProperties(options: ParagraphOptions): string {
+	return [
 		options.style ? `<w:pStyle w:val="${options.style}"/>` : "",
 		options.numId
 			? `<w:numPr><w:ilvl w:val="${options.level ?? 0}"/><w:numId w:val="${options.numId}"/></w:numPr>`
@@ -35,9 +77,7 @@ export function paragraphXml(
 		options.alignment
 			? `<w:jc w:val="${options.alignment === "justify" ? "both" : options.alignment}"/>`
 			: "",
-		options.end ? `<w:rPr>${options.end}</w:rPr>` : "",
 	].join("");
-	return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}${runs}</w:p>`;
 }
 
 /** The change of the table or other part a line is in, when that is one. */
@@ -50,14 +90,18 @@ export function richTextParagraphs(
 	assets: DocumentAssets,
 	inherited: ParagraphOptions = {},
 ): string[] {
-	const alignment = node.attrs?.textAlign;
-	if (
-		typeof alignment === "string" &&
-		["left", "center", "right", "justify"].includes(alignment)
-	)
-		inherited = { ...inherited, alignment };
-	const indent = Number(node.attrs?.indent);
-	if (indent > 0) inherited = { ...inherited, indent };
+	const outer = inherited;
+	inherited = lineOptions(node.type, node.attrs, outer);
+	const { format } = (node.attrs?.suggest ?? {}) as BlockSuggestions;
+	if (format)
+		inherited.change = changedFormat(
+			"pPr",
+			format,
+			paragraphProperties(
+				lineOptions(format.was.type, format.was.attrs, outer),
+			),
+			assets,
+		);
 	const changes = assets.changes.get(node);
 	const end = () => ({ end: changedEnd(changes?.end, assets) });
 	switch (node.type) {
@@ -108,7 +152,7 @@ export function richTextParagraphs(
 					const header = row.content?.some(
 						(cell) => cell.type === "tableHeader",
 					);
-					const properties = `${header ? "<w:tblHeader/>" : ""}${changedEnd(changes?.end, assets)}`;
+					const properties = `${header ? "<w:tblHeader/>" : ""}${changedEnd(assets.changes.get(row)?.end, assets)}`;
 					return `<w:tr>${properties ? `<w:trPr>${properties}</w:trPr>` : ""}${cells}</w:tr>`;
 				})
 				.join("");
@@ -139,19 +183,7 @@ export function richTextParagraphs(
 						: richTextParagraphs(child, assets, inherited),
 				),
 			);
-		case "heading": {
-			const level = Number(node.attrs?.level ?? 1);
-			return [
-				paragraphXml(inlineRuns(node.content, assets, around(node, assets)), {
-					...inherited,
-					...end(),
-					style:
-						level === 1 && node.attrs?.variant === "title"
-							? "Title"
-							: headingStyle(Number.isFinite(level) ? level : 1),
-				}),
-			];
-		}
+		case "heading":
 		case "paragraph":
 			return [
 				paragraphXml(inlineRuns(node.content, assets, around(node, assets)), {
@@ -185,6 +217,7 @@ export function richTextParagraphs(
 				paragraphXml(runs, {
 					style: "CodeBlock",
 					...(inherited.indent ? { indent: inherited.indent } : {}),
+					change: inherited.change,
 					end,
 				}),
 			);

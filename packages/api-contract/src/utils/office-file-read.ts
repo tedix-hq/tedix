@@ -53,10 +53,22 @@ export interface OfficePicture {
 
 export type OfficeWordMark = "bold" | "italic" | "underline" | "strike";
 
-/** Who inserted and who deleted something, with Word's tracked changes on. */
-export type OfficeWordChange = Partial<
-	Record<"insert" | "delete", { author: string; at?: string }>
->;
+interface OfficeWordAuthor {
+	author: string;
+	at?: string;
+}
+/**
+ * Who inserted, deleted or formatted something, with Word's tracked changes
+ * on. Formatted words say which marks they had, and a line its heading level.
+ */
+export interface OfficeWordChange {
+	insert?: OfficeWordAuthor;
+	delete?: OfficeWordAuthor;
+	format?: OfficeWordAuthor & {
+		marks?: OfficeWordMark[];
+		level?: number | null;
+	};
+}
 
 export type OfficeWordPart = { change?: OfficeWordChange } & (
 	| { type: "text"; text: string; marks?: OfficeWordMark[] }
@@ -80,6 +92,8 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			type: "table";
 			rows: string[][];
 			columnSpans?: number[][];
+			/** Rows that are new or go; a whole table says it in `change`. */
+			rowChanges?: Array<{ row: number; change: OfficeWordChange }>;
 			richCells?: Array<{
 				row: number;
 				column: number;
@@ -117,6 +131,7 @@ export type OfficeFileContent = {
 			| "endnotes"
 			| "insertions"
 			| "deletions"
+			| "formatting"
 			| "headers"
 			| "footers"
 			| "firstPageFooter"

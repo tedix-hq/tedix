@@ -1,6 +1,9 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
-import type { BlockSuggestions } from "@tedix/document-model/suggestion-marks";
-import { changedRuns, inlineChange } from "./docx-changes";
+import type {
+	BlockSuggestions,
+	Suggester,
+} from "@tedix/document-model/suggestion-marks";
+import { changedFormat, changedRuns, inlineChange } from "./docx-changes";
 import { imageRunXml } from "./docx-images";
 import { type DocumentAssets, REL_NS } from "./docx-package-types";
 import { xmlEscape } from "./zip";
@@ -17,10 +20,9 @@ interface RunFormat {
 	highlight?: string;
 }
 
-export function runXml(text: string, format: RunFormat = {}): string {
-	if (text.length === 0) return "";
+function runProperties(format: RunFormat): string {
 	const fontFamily = format.code ? "Consolas" : format.fontFamily;
-	const properties = [
+	return [
 		fontFamily
 			? `<w:rFonts w:ascii="${xmlEscape(fontFamily)}" w:hAnsi="${xmlEscape(fontFamily)}"/>`
 			: "",
@@ -39,6 +41,16 @@ export function runXml(text: string, format: RunFormat = {}): string {
 			? `<w:shd w:val="clear" w:fill="${format.highlight}"/>`
 			: "",
 	].join("");
+}
+
+export function runXml(
+	text: string,
+	format: RunFormat = {},
+	/** The tracked change of its formatting. */
+	change = "",
+): string {
+	if (text.length === 0) return "";
+	const properties = runProperties(format) + change;
 	// A hard break inside a run is how Word keeps a multi-line value in one
 	// paragraph; splitting on it keeps line structure without inventing
 	// paragraphs the author never made.
@@ -76,6 +88,31 @@ function wordFont(stack: string): string {
 	);
 }
 
+function runFormat(list: OsRichTextNode["marks"] = []): RunFormat {
+	const marks = new Set(list.map((mark) => mark.type));
+	const style = list.find((mark) => mark.type === "textStyle")?.attrs;
+	return {
+		fontSize:
+			typeof style?.fontSize === "string" &&
+			/^\d+(?:\.\d+)?px$/.test(style.fontSize)
+				? Number.parseFloat(style.fontSize)
+				: undefined,
+		fontFamily:
+			typeof style?.fontFamily === "string"
+				? wordFont(style.fontFamily)
+				: undefined,
+		color: hexColor(style?.color),
+		highlight: hexColor(
+			list.find((mark) => mark.type === "highlight")?.attrs?.color,
+		),
+		bold: marks.has("bold") || marks.has("strong"),
+		italic: marks.has("italic") || marks.has("em"),
+		underline: marks.has("underline"),
+		strike: marks.has("strike") || marks.has("strikethrough"),
+		code: marks.has("code"),
+	};
+}
+
 /** Collect the inline runs of a Tiptap node's children. */
 export function inlineRuns(
 	nodes: OsRichTextNode[] | undefined,
@@ -104,33 +141,19 @@ export function inlineRuns(
 				);
 			}
 			if (typeof node.text === "string") {
-				const marks = new Set((node.marks ?? []).map((mark) => mark.type));
-				const style = node.marks?.find(
-					(mark) => mark.type === "textStyle",
-				)?.attrs;
-				const size =
-					typeof style?.fontSize === "string" &&
-					/^\d+(?:\.\d+)?px$/.test(style.fontSize)
-						? Number.parseFloat(style.fontSize)
-						: undefined;
+				const format = node.marks?.find(({ type }) => type === "suggestFormat")
+					?.attrs as (Suggester & { was: string }) | undefined;
 				const run = tracked(
-					runXml(node.text, {
-						fontSize: size,
-						fontFamily:
-							typeof style?.fontFamily === "string"
-								? wordFont(style.fontFamily)
-								: undefined,
-						color: hexColor(style?.color),
-						highlight: hexColor(
-							node.marks?.find((mark) => mark.type === "highlight")?.attrs
-								?.color,
+					runXml(
+						node.text,
+						runFormat(node.marks),
+						changedFormat(
+							"rPr",
+							format,
+							format ? runProperties(runFormat(JSON.parse(format.was))) : "",
+							assets,
 						),
-						bold: marks.has("bold") || marks.has("strong"),
-						italic: marks.has("italic") || marks.has("em"),
-						underline: marks.has("underline"),
-						strike: marks.has("strike") || marks.has("strikethrough"),
-						code: marks.has("code"),
-					}),
+					),
 				);
 				const href = node.marks?.find((mark) => mark.type === "link")?.attrs
 					?.href;

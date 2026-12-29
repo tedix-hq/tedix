@@ -1334,6 +1334,46 @@ describe("document rich formatting and images", () => {
 			line({ delete: ada }, gone("Old one.")),
 			table(null, line(null, text("Rate "), added("2026"))),
 			line(null, text("Between.")),
+			// Other formatting of words and of a line.
+			line(
+				null,
+				text("Read "),
+				text(
+					"this",
+					["bold", undefined],
+					["suggestFormat", { ...ben, was: '[{"type":"italic"}]' }],
+				),
+				text(" first."),
+			),
+			{
+				type: "heading",
+				attrs: {
+					level: 3,
+					suggest: {
+						format: { ...ada, was: { type: "paragraph", attrs: {} } },
+					},
+				},
+				content: [text("Now a heading")],
+			},
+			// One row of a table is new and one goes.
+			{
+				type: "table",
+				content: [
+					["Kept"],
+					["Row added", { insert: ada }],
+					["Row gone", { delete: ben }],
+				].map(([value, suggest], index) => ({
+					type: "tableRow",
+					...(suggest ? { attrs: { suggest } } : {}),
+					content: [
+						{
+							type: index ? "tableCell" : "tableHeader",
+							content: [line(null, text(value as string))],
+						},
+					],
+				})),
+			},
+			line(null, text("After it.")),
 			table({ insert: ben }, line(null, text("New table"))),
 			// The last line of a document.
 			line(null, text("Near the end.")),
@@ -1375,14 +1415,14 @@ describe("document rich formatting and images", () => {
 			[documentPart]: strToU8(
 				wordBody(
 					body +
-						`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Kept row</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc><w:p><w:r><w:t>Deleted row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+						`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Kept cell</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:cellDel w:id="3"/></w:tcPr><w:p><w:r><w:t>Deleted cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
 				),
 			),
 		});
 		expect(await readOfficeFile(structural, "docx")).toMatchObject({
 			blocks: [
 				{ type: "paragraph", text: "Visible" },
-				{ type: "table", rows: [["Kept row"]] },
+				{ type: "table", rows: [["Kept cell"]] },
 			],
 		});
 		expect(await readOfficeFile(structural, "docx", options)).toHaveProperty(

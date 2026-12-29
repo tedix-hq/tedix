@@ -114,7 +114,7 @@ If the Word file has tracked changes, the copy keeps them as suggested changes
 that you accept or refuse, each under the name it has in the file. This also
 works the other way: a Word export of a document with open suggestions has them
 as tracked changes. Tedix tells you when a file has changes it cannot keep, such
-as tracked formatting; decide on those in Word first.
+as added or removed table columns; decide on those in Word first.
 
 Some things cannot be copied, such as certain charts or merged cells. Tedix
 lists what the copy leaves out before you make it. Open comments from a Word
@@ -161,7 +161,8 @@ exports or print.
 
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,
 what you type is underlined and what you delete is crossed out, in your color
-and with your name. The text itself stays as it was until someone accepts the
+and with your name. Words you format, such as in bold, get a dotted line, and a
+line you turn into a heading gets one beside it. The text itself stays as it was until someone accepts the
 change. Choose **Suggesting** to edit directly again.
 
 Select a suggestion to see who made it, then choose **Accept** or **Refuse**.
@@ -170,16 +171,18 @@ from there **Accept all** and **Refuse all** settle them together. Undo brings
 a settled suggestion back.
 
 Everyone who can edit the document can suggest, accept and refuse, also at the
-same time. Formatting, and deleting across the cells of a table, cannot be
-suggested yet; switch off **Suggesting** to change them directly.
+same time. Some changes cannot be suggested yet: turning text into a list, the
+size of a picture, ticking a checkbox, table columns, and deleting across the
+cells of a table. Switch off **Suggesting** to make them directly.
 
 Someone you share the document with as **Can comment** can suggest changes too,
 and take back their own. They cannot change the text, settle suggestions, or
 touch what others suggested. When somebody else starts to suggest changes in a
 document you made, you get one notice in your **Inbox**, not one for each edit.
 
-Open suggestions are not part of the text. Read-only links, exports, print and
-search show the document as it is without them.
+Open suggestions are not part of the text. Read-only links, print, search and
+exports show the document as it is without them. Only a Word export has them, as
+tracked changes.
 
 ## Versions
 
@@ -373,7 +376,7 @@ skill runs. Its changes show in Files the same way a person's do:
   or refuse all of it on the card in the chat, or go through it in the document
   one by one. Other people can keep writing meanwhile. If the document is
   shared outside its workspace, or suggestions cannot show the change, such as
-  another heading size, only the card in the chat shows it.
+  a new table column, only the card in the chat shows it.
 - **The workspace Activity view lists recent file changes.** It is not a full
   log of everything an agent did. Open the conversation to see every step
   and approval.

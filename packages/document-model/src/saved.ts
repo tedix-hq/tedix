@@ -7,6 +7,7 @@ import { documentSchema } from "./schema";
 import { mergeDocs } from "./steps";
 import {
 	hasSuggestions,
+	KINDS,
 	settle,
 	suggestedBy,
 	type Suggester,
@@ -61,7 +62,7 @@ function decided(doc: DocNode, by: string, accept: boolean): DocNode {
 	const tr = new Transform(doc);
 	settle(tr, (kind, who) =>
 		who.by === by
-			? (kind === "insert") === accept
+			? (kind !== "delete") === accept
 				? "keep"
 				: "drop"
 			: "leave",
@@ -71,9 +72,8 @@ function decided(doc: DocNode, by: string, accept: boolean): DocNode {
 
 function hasThoseOf(node: DocNode, by: string): boolean {
 	return (
-		(["insert", "delete"] as const).some(
-			(kind) => suggestedBy(node, kind)?.by === by,
-		) || node.children.some((child) => hasThoseOf(child, by))
+		KINDS.some((kind) => suggestedBy(node, kind)?.by === by) ||
+		node.children.some((child) => hasThoseOf(child, by))
 	);
 }
 

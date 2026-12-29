@@ -39,12 +39,17 @@ const otherStories = new Set([
 	"glossaryDocument",
 ]);
 
+/**
+ * Other formatting than before. What a document keeps of it can be suggested;
+ * the rest, such as spacing, is not in a copy at all.
+ */
+const FORMATTING = /^(numbering|tblGrid|\w+Pr(?:Ex)?)Change$/;
+
 function isRevision(name: string) {
 	return (
 		/^(ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|conflictIns|conflictDel)$/.test(
 			name,
 		) ||
-		/^(numbering|tblGrid|\w+Pr(?:Ex)?)Change$/.test(name) ||
 		/^(move(?:From|To)|customXml(?:Ins|Del|MoveFrom|MoveTo|ConflictIns|ConflictDel))Range(?:Start|End)$/.test(
 			name,
 		)
@@ -82,7 +87,7 @@ export function plainMoves(element: XmlElement): XmlElement {
 
 /**
  * Whether every tracked change is an insertion or deletion of text, lines or
- * whole tables, which a document can keep as suggestions.
+ * table rows, or formatting, which a document can keep as suggestions.
  */
 export async function inspectWordRevisions(
 	body: XmlElement,
@@ -97,15 +102,12 @@ export async function inspectWordRevisions(
 	): boolean => {
 		const parent = localName(element.name);
 		const insideTextBox = inTextBox || parent === "txbxContent";
-		if (parent === "tbl") {
-			const rows = childElements(element, "tr");
-			for (const kind of ["ins", "del"]) {
-				const tracked = rows.filter((row) => hasMarker(row, "trPr", kind));
-				if (tracked.length && tracked.length < rows.length) return true;
-			}
-		}
 		for (const child of childElements(element)) {
 			const name = localName(child.name);
+			if (FORMATTING.test(name)) {
+				hasTextRevisions = true;
+				continue;
+			}
 			if (isRevision(name)) {
 				if (
 					(name !== "ins" && name !== "del") ||
@@ -149,6 +151,24 @@ export async function inspectWordRevisions(
 	return hasTextRevisions ? "text" : "none";
 }
 
+/** Properties as they are, or as they were before their formatting changed. */
+function properties(element: XmlElement, previous: boolean): XmlElement {
+	const name = localName(element.name);
+	const change = firstChild(element, `${name}Change`);
+	if (!change) return element;
+	const was = previous && firstChild(change, name);
+	const rest = childElements(element).filter(
+		(child) =>
+			child !== change &&
+			// The mark that ends a paragraph is not part of its formatting.
+			(!previous || (name === "pPr" && localName(child.name) === "rPr")),
+	);
+	return {
+		...element,
+		children: [...(was ? childElements(was) : []), ...rest],
+	};
+}
+
 /** The tracked change of the mark that ends a paragraph, or of a table row. */
 export function markedChange(
 	element: XmlElement,
@@ -170,10 +190,13 @@ export function markedChange(
  * removes deleted/moved-away content before generic text and table traversal.
  */
 export function projectWordRevisions(
-	element: XmlElement,
+	source: XmlElement,
 	previous = false,
 ): XmlElement {
-	let changed = false;
+	const element = /^[rp]Pr$/.test(localName(source.name))
+		? properties(source, previous)
+		: source;
+	let changed = element !== source;
 	const gone = previous
 		? /^(ins|moveTo|conflictIns)$/
 		: /^(del|moveFrom|conflictDel)$/;

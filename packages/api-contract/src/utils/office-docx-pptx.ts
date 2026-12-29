@@ -150,19 +150,32 @@ const CHANGES = [
 	["delete", "del"],
 ] as const;
 
-function wordChange(
-	kind: keyof OfficeWordChange,
-	tag: XmlElement,
-	around?: OfficeWordChange,
-): OfficeWordChange {
+function wordAuthor(tag: XmlElement) {
 	const at = attr(tag, "date");
 	return {
-		...around,
-		[kind]: {
-			author: attr(tag, "author")?.trim() || "Unknown Word author",
-			...(at && !Number.isNaN(Date.parse(at)) ? { at } : {}),
-		},
+		author: attr(tag, "author")?.trim() || "Unknown Word author",
+		...(at && !Number.isNaN(Date.parse(at)) ? { at } : {}),
 	};
+}
+const wordChange = (
+	kind: "insert" | "delete",
+	tag: XmlElement,
+	around?: OfficeWordChange,
+): OfficeWordChange => ({ ...around, [kind]: wordAuthor(tag) });
+
+/** Words as they were before someone formatted them otherwise. */
+function runChange(
+	run: XmlElement,
+	marks: OfficeWordMark[],
+	around?: OfficeWordChange,
+): OfficeWordChange | undefined {
+	const properties = firstChild(run, "rPr");
+	const change = properties && firstChild(properties, "rPrChange");
+	if (!change) return around;
+	const was = wordMarks(change);
+	return was.join() === marks.join()
+		? around
+		: { ...around, format: { ...wordAuthor(change), marks: was } };
 }
 
 /** The change of the mark that ends a paragraph. */
@@ -177,11 +190,9 @@ function endChange(paragraph: XmlElement): OfficeWordChange {
 
 const changed = (change: OfficeWordChange | undefined) =>
 	change && Object.keys(change).length ? { change } : {};
-const sameChange = (a?: OfficeWordChange, b?: OfficeWordChange) =>
-	CHANGES.every(
-		([kind]) =>
-			a?.[kind]?.author === b?.[kind]?.author &&
-			a?.[kind]?.at === b?.[kind]?.at,
+const sameChange = (a: OfficeWordChange = {}, b: OfficeWordChange = {}) =>
+	(["insert", "delete", "format"] as const).every(
+		(kind) => JSON.stringify(a[kind]) === JSON.stringify(b[kind]),
 	);
 
 async function wordParts(
@@ -201,9 +212,11 @@ async function wordParts(
 	) => {
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
-				case "r":
-					await walk(child, wordMarks(child), change);
+				case "r": {
+					const own = wordMarks(child);
+					await walk(child, own, runChange(child, own, change));
 					break;
+				}
 				case "ins":
 				case "del":
 					await walk(
@@ -384,6 +397,7 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 		footers: ids("footerReference"),
 		insertions: count("ins"),
 		deletions: count("del"),
+		formatting: count("rPrChange") + count("pPrChange"),
 		mergedRanges,
 	};
 }
@@ -559,9 +573,16 @@ async function wordBlocks(
 					if (!change[kind]) delete change[kind];
 					if (!before[kind]) delete before[kind];
 				}
+				const level = headingLevel(child, headings);
+				const properties = firstChild(child, "pPr");
+				const formatted = properties && firstChild(properties, "pPrChange");
+				if (formatted) {
+					const was = headingLevel(formatted, headings);
+					if (was !== level)
+						change.format = { ...wordAuthor(formatted), level: was };
+				}
 				const rich = parts?.some(isRichPart);
 				if (!text && !rich) continue;
-				const level = headingLevel(child, headings);
 				const ordered =
 					!level && !parts?.some((part) => part.type === "pageBreak")
 						? list?.ordered
@@ -637,12 +658,8 @@ async function wordBlocks(
 				});
 			} else if (local === "tbl") {
 				before = {};
-				const change: OfficeWordChange = {};
-				const [first] = childElements(child, "tr");
-				for (const [kind, tag] of CHANGES) {
-					const marked = first && markedChange(first, tag);
-					if (marked) Object.assign(change, wordChange(kind, marked));
-				}
+				let change: OfficeWordChange = {};
+				const rowChanges: { row: number; change: OfficeWordChange }[] = [];
 				if (
 					pictures &&
 					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
@@ -713,14 +730,31 @@ async function wordBlocks(
 								.join("\n"),
 						);
 					}
+					let rowChange: OfficeWordChange = {};
+					for (const [kind, tag] of CHANGES) {
+						const marked = markedChange(row, tag);
+						if (marked) rowChange = wordChange(kind, marked, rowChange);
+					}
+					if (rowChange.insert || rowChange.delete)
+						rowChanges.push({ row: rows.length, change: rowChange });
 					rows.push(cells);
 					columnSpans.push(spans);
+				}
+				const [first] = rowChanges;
+				if (
+					first &&
+					rowChanges.length === rows.length &&
+					rowChanges.every((one) => sameChange(one.change, first.change))
+				) {
+					change = first.change;
+					rowChanges.length = 0;
 				}
 				if (richCells.length || rows.some((row) => row.some(Boolean)))
 					blocks.push({
 						type: "table",
 						rows,
 						...changed(change),
+						...(rowChanges.length ? { rowChanges } : {}),
 						...(richCells.length ? { richCells } : {}),
 						...(columnSpans.some((row) => row.some((span) => span > 1))
 							? { columnSpans }

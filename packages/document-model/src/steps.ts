@@ -38,7 +38,7 @@ import { withoutNewLines } from "./suggestion-marks";
  */
 
 /** The marks of suggested changes. */
-const SUGGESTED = new Set(["suggestInsert", "suggestDelete"]);
+const SUGGESTED = new Set(["suggestInsert", "suggestDelete", "suggestFormat"]);
 const ME = "me";
 const THEM = "them";
 

@@ -27,6 +27,7 @@ describe("a text an agent wants, as suggestions in the saved document", () => {
 		["more at the end", `${PLAN}\n\n## Costs\n\nNothing yet.`],
 		["a table added", `${PLAN}\n\n| a | b |\n| - | - |\n| 1 | 2 |`],
 		["bold words", PLAN.replace("May", "**May**")],
+		["a smaller heading", PLAN.replace("# The", "## The")],
 		["everything new", "# Another\n\nA whole other text."],
 	])("%s", (_name, wanted) => {
 		const before = file(PLAN);
@@ -67,7 +68,11 @@ describe("a text an agent wants, as suggestions in the saved document", () => {
 	});
 
 	it("says when suggestions cannot hold the change", () => {
-		const smaller = file(PLAN.replace("# The", "## The"));
-		expect(withTextSuggested(file(PLAN), smaller, AGENT)).toBeNull();
+		const table = (...rows: string[]) => file([PLAN, "", ...rows].join("\n"));
+		const [two, three] = [
+			table("| a | b |", "| - | - |", "| 1 | 2 |"),
+			table("| a | b | c |", "| - | - | - |", "| 1 | 2 | 3 |"),
+		];
+		expect(withTextSuggested(two, three, AGENT)).toBeNull();
 	});
 });

@@ -914,6 +914,37 @@ describe("suggested changes in two windows", () => {
 		suggestionsIn(tab.editor.state.doc).map(({ by, added, removed }) =>
 			[by, added, removed].join("|"),
 		);
+	it("of formatting are open to the other and leave the saved text as it was", async () => {
+		const file = workspace("The first plan");
+		const a = await file.open("ana");
+		const b = await file.open("bo");
+		await until(() => !!a.editor.storage.suggesting.me);
+		const plain = (text: string) => {
+			expect(file.stored()).toEqual(["Heading", text]);
+			expect(JSON.stringify(file.last().richText)).not.toMatch(/heading"|bold/);
+		};
+		const formats = (tab: Tab) =>
+			suggestionsIn(tab.editor.state.doc).map(
+				({ formatted, styles }) => `${formatted}|${styles.join()}`,
+			);
+		a.editor.storage.suggesting.on = true;
+		a.editor.commands.setTextSelection({ from: 14, to: 19 });
+		a.editor.commands.toggleBold();
+		a.editor.commands.toggleHeading({ level: 2 });
+		await until(() => formats(b).length === 2 && !!file.last().suggested);
+		expect(formats(b)).toEqual(["The first plan|heading 2", "first|bold"]);
+		plain("The first plan");
+		// Bo writes in the middle of the word, then refuses.
+		b.editor.commands.setTextSelection(16);
+		await b.type("XY", 5);
+		await until(() => a.lines.includes("The fiXYrst plan"));
+		b.editor.view.dispatch(decideSuggestions(b.editor.state.tr, false));
+		await until(() => !formats(a).length && !file.last().suggested);
+		plain("The fiXYrst plan");
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("travel, save beside the text, and survive other edits", async () => {
 		const file = workspace("The first plan");
 		const a = await file.open("ana");

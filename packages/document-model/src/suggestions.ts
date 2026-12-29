@@ -1,5 +1,5 @@
-import type { Mark, Node as DocNode, Schema } from "@tiptap/pm/model";
-import { Fragment, Slice } from "@tiptap/pm/model";
+import type { Attrs, Node as DocNode } from "@tiptap/pm/model";
+import { Fragment, Mark, Slice } from "@tiptap/pm/model";
 import {
 	EditorState,
 	Selection,
@@ -16,20 +16,26 @@ import { collab, receiveTransaction } from "prosemirror-collab";
 import { editsBetween, stepsBetween } from "./steps";
 import {
 	blockOf,
+	type BlockSuggestions,
 	type Decide,
+	formatAs,
 	hasSuggestions,
 	isWhole,
 	joinLine,
 	KINDS,
 	lineBefore,
+	type LineFormat,
 	markOf,
 	MARKS,
+	marksText,
+	plainMarks,
 	refuse,
 	removeBlock,
 	settle,
 	suggestedBy,
 	type Suggester,
 	type SuggestionKind,
+	wasMarks,
 	without,
 	withoutSuggestions,
 	withoutThoseOf,
@@ -42,6 +48,64 @@ export interface Suggestion extends Suggester {
 	/** What it adds and removes, for people to read. */
 	added: string;
 	removed: string;
+	/** The words or line it formats, and how, such as "bold". */
+	formatted: string;
+	styles: string[];
+}
+
+const LABELS: Record<string, string> = {
+	bold: "bold",
+	italic: "italic",
+	underline: "underline",
+	strike: "strikethrough",
+	code: "code",
+	link: "link",
+	highlight: "highlight",
+	color: "text color",
+	fontSize: "font size",
+	fontFamily: "font",
+};
+/** What words were not before: "bold", "no link", "font size". */
+function wordStyles(node: DocNode): string[] {
+	const styles = (marks: readonly Mark[]) =>
+		new Map(
+			marks.flatMap((mark): [string, unknown][] =>
+				mark.type.name === "textStyle"
+					? Object.entries(mark.attrs).filter(([, value]) => value)
+					: [[mark.type.name, JSON.stringify(mark.attrs)]],
+			),
+		);
+	const [was, now] = [styles(wasMarks(node)), styles(plainMarks(node.marks))];
+	return [...new Set([...was.keys(), ...now.keys()])].flatMap((name) =>
+		was.get(name) === now.get(name)
+			? []
+			: [`${now.has(name) ? "" : "no "}${LABELS[name] ?? "other formatting"}`],
+	);
+}
+function lineStyles(was: LineFormat, { type, attrs }: DocNode): string[] {
+	const differs = (name: string) =>
+		(attrs[name] ?? null) !== (was.attrs[name] ?? null);
+	const styles: string[] = [];
+	if (type.name !== was.type || differs("level") || differs("variant"))
+		styles.push(
+			type.name === "heading"
+				? attrs.variant === "title"
+					? "title"
+					: `heading ${attrs.level}`
+				: type.name === "codeBlock"
+					? "code"
+					: "normal text",
+		);
+	if (differs("textAlign"))
+		styles.push(
+			attrs.textAlign === "center"
+				? "centered"
+				: attrs.textAlign === "justify"
+					? "justified"
+					: `aligned ${attrs.textAlign ?? "left"}`,
+		);
+	if (differs("indent")) styles.push("indent");
+	return styles.length ? styles : ["other formatting"];
 }
 
 /** Every open suggestion, in the document's order. */
@@ -55,14 +119,33 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 		from: number,
 		to: number,
 		text: string,
+		styles: string[] = [],
 	) => {
 		let last = list.findLast(({ by }) => by === who.by);
-		if (!last || (last.to !== from && last.from !== from)) {
-			last = { ...who, from, to, added: "", removed: "" };
+		if (
+			!last ||
+			(last.to !== from && last.from !== from) ||
+			// Bold words and the heading they are in are two changes.
+			(last.formatted && styles.length && `${last.styles}` !== `${styles}`)
+		) {
+			last = {
+				...who,
+				from,
+				to,
+				added: "",
+				removed: "",
+				formatted: "",
+				styles: [],
+			};
 			list.push(last);
 		}
 		last.to = Math.max(last.to, to);
-		last[kind === "insert" ? "added" : "removed"] += text;
+		if (kind !== "format")
+			last[kind === "insert" ? "added" : "removed"] += text;
+		else {
+			last.formatted += text;
+			last.styles = [...new Set([...last.styles, ...styles])];
+		}
 	};
 	doc.descendants((node, pos) => {
 		if (node.isInline || !hasSuggestions(node)) {
@@ -74,7 +157,7 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 		if (!node.isTextblock && !whole) return true;
 		for (const kind of KINDS) {
 			const who = suggestedBy(node, kind);
-			if (!who) continue;
+			if (!who || kind === "format") continue;
 			const last = list.findLast(({ by }) => by === who.by);
 			// The break goes with what this person changed right before it.
 			if (last && !whole && last.to === end) last.to = pos;
@@ -91,6 +174,16 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 			return false;
 		}
 		if (!node.isTextblock) return true;
+		const format = blockOf(node)?.format;
+		if (format)
+			add(
+				format,
+				"format",
+				pos,
+				pos + 1,
+				node.textContent,
+				lineStyles(format.was, node),
+			);
 		node.forEach((child, offset) => {
 			const from = pos + 1 + offset;
 			for (const kind of KINDS) {
@@ -102,6 +195,7 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 						from,
 						from + child.nodeSize,
 						child.text ?? (child.type.name === "hardBreak" ? "\n" : "\uFFFC"),
+						kind === "format" ? wordStyles(child) : [],
 					);
 			}
 		});
@@ -119,7 +213,7 @@ const chosen =
 		list.some(
 			(item) => item.by === who.by && item.from <= from && item.to >= to,
 		)
-			? (kind === "insert") === accept
+			? (kind !== "delete") === accept
 				? "keep"
 				: "drop"
 			: "leave";
@@ -276,7 +370,7 @@ function suggestInsertion(
 function continued(doc: DocNode, pos: number, me: Suggester): Suggester {
 	const { nodeBefore, nodeAfter, parent } = doc.resolve(pos);
 	for (const node of [nodeBefore, nodeAfter, parent])
-		for (const kind of KINDS) {
+		for (const kind of ["insert", "delete"] as const) {
 			const who = node && suggestedBy(node, kind);
 			if (who && who.by === me.by) return who;
 		}
@@ -343,6 +437,8 @@ export function suggestEdit(
 	person: Suggester,
 	typed?: { from: number; to: number; text: string },
 ): Transaction | null {
+	const formatted = typed ? undefined : suggestFormat(state, edit, person);
+	if (formatted !== undefined) return formatted;
 	if (
 		(typed || edit.steps.some((step) => !(step instanceof ReplaceStep))) &&
 		withoutThoseOf(edit.doc, person.by).eq(withoutThoseOf(state.doc, person.by))
@@ -435,6 +531,106 @@ export function suggestEdit(
 }
 
 /**
+ * An edit that only formats, as a suggestion. Undefined when it does more, or
+ * nothing at all; null when it cannot be suggested, such as other formatting
+ * for what someone else suggests to format.
+ */
+function suggestFormat(
+	state: EditorState,
+	edit: Transaction,
+	me: Suggester,
+): Transaction | null | undefined {
+	const { tr } = state;
+	const { schema } = state;
+	const work: (() => void)[] = [];
+	let possible = true;
+	const same = (a: DocNode, b: DocNode, pos: number): boolean => {
+		if (a === b) return true;
+		if (a.isTextblock) {
+			if (!b.isTextblock || a.content.size !== b.content.size) return false;
+			const before = a.attrs as Attrs & { suggest?: BlockSuggestions };
+			const { suggest, ...attrs } = before;
+			const { suggest: _suggest, ...next } = b.attrs;
+			if (a.type !== b.type || !a.hasMarkup(a.type, { ...next, suggest })) {
+				const open = suggest?.format;
+				if (open && open.by !== me.by) possible = false;
+				const was = open?.was ?? { type: a.type.name, attrs };
+				const back = schema.nodes[was.type]!.create(was.attrs).hasMarkup(
+					b.type,
+					next,
+				);
+				// Text that stays may end up in this line, and keeps how it was.
+				const mine =
+					suggest?.insert?.by === me.by &&
+					a.children.every(
+						(child) => suggestedBy(child, "insert")?.by === me.by,
+					);
+				const rest = without(suggest ?? null, ["format"]);
+				work.push(() =>
+					tr.setNodeMarkup(pos, b.type, {
+						...next,
+						suggest: back || mine ? rest : { ...rest, format: { ...me, was } },
+					}),
+				);
+			}
+			let matches = true;
+			a.forEach((child, offset) => {
+				if (!matches) return;
+				b.nodesBetween(offset, offset + child.nodeSize, (now, at) => {
+					const from = Math.max(at, offset);
+					const to = Math.min(at + now.nodeSize, offset + child.nodeSize);
+					matches &&= child.isText
+						? now.isText &&
+							child.text!.slice(from - offset, to - offset) ===
+								now.text!.slice(from - at, to - at)
+						: at === offset && now.mark([]).eq(child.mark([]));
+					if (!matches) return false;
+					const [had, has] = [plainMarks(child.marks), plainMarks(now.marks)];
+					if (Mark.sameSet(had, has)) return false;
+					const open = markOf(child, "format");
+					if (open && open.attrs.by !== me.by) possible = false;
+					const was = open ? wasMarks(child) : had;
+					const mine = suggestedBy(child, "insert")?.by === me.by;
+					const type = schema.marks.suggestFormat!;
+					work.push(() => {
+						const [start, end] = [pos + 1 + from, pos + 1 + to];
+						formatAs(tr, start, end, has);
+						if (mine || Mark.sameSet(was, has)) tr.removeMark(start, end, type);
+						else
+							tr.addMark(
+								start,
+								end,
+								type.create({ ...me, was: marksText(was) }),
+							);
+					});
+					return false;
+				});
+			});
+			return matches;
+		}
+		if (!a.sameMarkup(b) || a.childCount !== b.childCount || a.isLeaf)
+			return false;
+		let at = pos + 1;
+		return a.children.every((child, index) => {
+			const found = same(child, b.child(index), at);
+			at += child.nodeSize;
+			return found;
+		});
+	};
+	if (!same(state.doc, edit.doc, -1) || !work.length) return undefined;
+	if (!possible) return null;
+	for (const step of work) step();
+	if (!withoutThoseOf(tr.doc, me.by).eq(withoutThoseOf(state.doc, me.by)))
+		return null;
+	const { anchor, head } = edit.selection;
+	if (edit.selection instanceof TextSelection)
+		tr.setSelection(TextSelection.create(tr.doc, anchor, head));
+	if (edit.storedMarksSet) tr.setStoredMarks(edit.storedMarks);
+	if (edit.scrolledIntoView) tr.scrollIntoView();
+	return tr;
+}
+
+/**
  * `before`, with everything that is different in `after` as a suggestion by
  * `person`. What cannot be suggested, such as other formatting for a whole
  * line, stays as it was and is counted in `left`.
@@ -474,7 +670,7 @@ export function onlyTheirs(
 	if (withoutThoseOf(screen, person.by).eq(text)) return screen;
 	const wish = new Transform(screen);
 	settle(wish, (kind, who) =>
-		who.by === person.by ? (kind === "insert" ? "keep" : "drop") : "leave",
+		who.by === person.by ? (kind === "delete" ? "drop" : "keep") : "leave",
 	);
 	return suggestBetween(text, wish.doc, person).doc;
 }

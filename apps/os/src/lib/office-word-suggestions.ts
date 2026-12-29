@@ -42,7 +42,6 @@ export function trackedWordCopy(
 		const text = savedText(doc, {});
 		const accepted = decideSuggestions(EditorState.create({ doc }).tr, true);
 		if (
-			!text.suggested ||
 			reading(text.richText.content) !== reading(before.richText.content) ||
 			reading(accepted.doc.toJSON().content) !== reading(after.richText.content)
 		)

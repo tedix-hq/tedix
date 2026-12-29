@@ -24,7 +24,7 @@ import { DocumentFormatting } from "./formatting";
 import { DocumentColor, DocumentHighlight } from "./colors";
 import { createLinkedImage, type ImagePage } from "./images";
 
-const suggestionMark = (name: string, tag: string) =>
+const suggestionMark = (name: string, tag: string, was = {}) =>
 	Mark.create({
 		name,
 		// Text typed beside a suggestion is not part of it.
@@ -38,6 +38,7 @@ const suggestionMark = (name: string, tag: string) =>
 			},
 			name: { default: "", rendered: false },
 			at: { default: "", rendered: false },
+			...was,
 		}),
 		renderHTML: ({ HTMLAttributes }) => [
 			tag,
@@ -52,6 +53,9 @@ const Suggestions = Extension.create({
 	addExtensions: () => [
 		suggestionMark("suggestInsert", "ins"),
 		suggestionMark("suggestDelete", "del"),
+		suggestionMark("suggestFormat", "span", {
+			was: { default: "[]", rendered: false },
+		}),
 	],
 	addGlobalAttributes: () => [
 		{
@@ -62,6 +66,7 @@ const Suggestions = Extension.create({
 				"detailsSummary",
 				"details",
 				"table",
+				"tableRow",
 				"horizontalRule",
 				"pageBreak",
 				"workspaceFile",
@@ -76,7 +81,7 @@ const Suggestions = Extension.create({
 						suggest
 							? {
 									"data-suggest": Object.keys(suggest).join(" "),
-									style: `--who:${personColor((suggest.delete ?? suggest.insert)!.by)}`,
+									style: `--who:${personColor((suggest.delete ?? suggest.insert ?? suggest.format)!.by)}`,
 								}
 							: {},
 				},

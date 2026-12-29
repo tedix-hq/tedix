@@ -39,8 +39,7 @@ function suggesters(content: OsOutputContent): Map<string, Set<string>> {
 	};
 	const visit = (node: OsRichTextNode) => {
 		for (const mark of node.marks ?? [])
-			if (mark.type === "suggestInsert" || mark.type === "suggestDelete")
-				note(mark.attrs);
+			if (/^suggest(Insert|Delete|Format)$/.test(mark.type)) note(mark.attrs);
 		for (const one of Object.values(node.attrs?.suggest ?? {})) note(one);
 		node.content?.forEach(visit);
 	};

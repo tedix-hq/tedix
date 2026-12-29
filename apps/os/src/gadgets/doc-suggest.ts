@@ -6,8 +6,10 @@ import {
 	TextSelection,
 	type Transaction,
 } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import type { LivePerson } from "../collab/live-document";
 import {
+	blockOf,
 	hasSuggestions,
 	withoutThoseOf,
 } from "@tedix/document-model/suggestion-marks";
@@ -27,12 +29,14 @@ import { editorIcon } from "./editor-icons";
 export const DOC_SUGGEST_CSS = `
 .tiptap ins.suggestInsert{color:var(--who);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:2px}
 .tiptap del.suggestDelete{color:var(--who);text-decoration:line-through;opacity:.75}
+.tiptap .suggestFormat{text-decoration:underline dotted 1.5px var(--who);text-underline-offset:3px}
 .tiptap .suggest-on{background:color-mix(in srgb,var(--who) 16%,transparent)}
 .tiptap [data-suggest]{position:relative}
 .tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest]::before{content:"";position:absolute;left:-10px;top:.25em;bottom:.25em;width:2px;border-radius:2px;background:var(--who)}
 .tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest~=delete]::before{background:repeating-linear-gradient(var(--who) 0 3px,transparent 3px 6px)}
-.tiptap :is(table,img,hr,div,details)[data-suggest]{outline:2px solid var(--who);outline-offset:2px}
-.tiptap :is(table,img,hr,div,details)[data-suggest~=delete]{outline-style:dashed;opacity:.5}
+.tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest=format]::before{background:radial-gradient(circle,var(--who) 1px,transparent 1.2px) 0 0/2px 5px}
+.tiptap :is(table,tr,img,hr,div,details)[data-suggest]{outline:2px solid var(--who);outline-offset:2px}
+.tiptap :is(table,tr,img,hr,div,details)[data-suggest~=delete]{outline-style:dashed;opacity:.5}
 .doc-suggest-count{font-size:12px;font-weight:600}
 .doc-toolbar .doc-suggest-mode{display:inline-flex;gap:5px;font-size:12.5px;font-weight:550}
 .doc-suggestion{position:fixed;z-index:6;width:min(300px,calc(100vw - 16px));padding:10px;border:1px solid var(--edge);border-radius:10px;background:var(--card);box-shadow:0 6px 22px #0002;font-size:13px;line-height:1.45}
@@ -133,6 +137,20 @@ export const DocSuggesting = Extension.create<object, Suggesting>({
 		return [
 			new Plugin({
 				key: new PluginKey("suggesting"),
+				// The empty line the editor adds behind a heading or table at the end
+				// would be text: it waits until that end is no longer a suggestion.
+				filterTransaction(tr, { doc }) {
+					const [step] = tr.steps;
+					return !(
+						doc.lastChild &&
+						blockOf(doc.lastChild) &&
+						!tr.selectionSet &&
+						tr.steps.length === 1 &&
+						step instanceof ReplaceStep &&
+						step.from === doc.content.size &&
+						tr.doc.lastChild!.eq(doc.type.schema.nodes.paragraph!.create())
+					);
+				},
 				props: {
 					transformCopied: withoutDeleted,
 					transformPasted: (slice: Slice) => plainSlice(slice),
@@ -180,6 +198,7 @@ const quote = (text: string) => {
 };
 const PARTS: Record<string, string> = {
 	table: "a table",
+	tableRow: "a table row",
 	image: "a picture",
 	horizontalRule: "a divider",
 	pageBreak: "a page break",
@@ -190,7 +209,12 @@ const PARTS: Record<string, string> = {
 export function describeSuggestion({
 	added,
 	removed,
-}: Pick<Suggestion, "added" | "removed">): [string, string][] {
+	formatted,
+	styles,
+}: Pick<Suggestion, "added" | "removed" | "formatted" | "styles">): [
+	string,
+	string,
+][] {
 	const say = (verb: string, text: string): [string, string] => {
 		const part = /^\n?\[(\w+)\]$/.exec(text)?.[1];
 		if (part && PARTS[part]) return [`${verb} ${PARTS[part]}`, ""];
@@ -198,9 +222,16 @@ export function describeSuggestion({
 		if (words) return [verb, words];
 		return [`${verb} ${text.includes("\n") ? "a line break" : "a space"}`, ""];
 	};
+	const format: [string, string][] = styles.length
+		? [
+				["Format", quote(formatted) || "an empty line"],
+				[`as ${new Intl.ListFormat("en").format(styles)}`, ""],
+			]
+		: [];
 	if (added && removed && quote(added) && quote(removed))
-		return [say("Replace", removed), ["with", quote(added)]];
+		return [say("Replace", removed), ["with", quote(added)], ...format];
 	return [
+		...format,
 		...(removed ? [say("Delete", removed)] : []),
 		...(added ? [say("Add", added)] : []),
 	];
@@ -424,7 +455,7 @@ export function mountDocSuggestions({
 
 	const click = (event: MouseEvent) => {
 		const marked = (event.target as Element).closest?.(
-			".suggestInsert,.suggestDelete,[data-suggest]",
+			".suggestInsert,.suggestDelete,.suggestFormat,[data-suggest]",
 		);
 		if (!marked || !editor.view.dom.contains(marked)) return;
 		const at = editor.view.posAtCoords({

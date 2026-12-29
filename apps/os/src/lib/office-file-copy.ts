@@ -135,6 +135,11 @@ function documentTable(
 		if (cell)
 			cell.content = wordParagraphNodes(parts, 4_000, { type: "paragraph" });
 	}
+	for (const { row, change } of block.rowChanges ?? []) {
+		const table = nodes[row === 0 ? 0 : Math.floor((row - 1) / 1_000)];
+		const node = table?.content?.[row === 0 ? 0 : ((row - 1) % 1_000) + 1];
+		if (node) node.attrs = { ...node.attrs, suggest: suggested(change).block };
+	}
 	if (spans) {
 		for (const [tableIndex, table] of nodes.entries()) {
 			for (const [index, row] of (table.content ?? []).entries()) {
@@ -157,7 +162,7 @@ function documentTable(
 
 /** Word's tracked changes as suggestions by the people named in the file. */
 function suggested(change: OfficeWordChange) {
-	const who = (kind: keyof OfficeWordChange) => {
+	const who = (kind: "insert" | "delete" | "format") => {
 		const by = change[kind];
 		return (
 			by && {
@@ -167,15 +172,45 @@ function suggested(change: OfficeWordChange) {
 			}
 		);
 	};
-	const [insert, remove] = [who("insert"), who("delete")];
+	const [insert, remove, format] = [
+		who("insert"),
+		who("delete"),
+		who("format"),
+	];
 	return {
 		marks: [
 			...(insert ? [{ type: "suggestInsert", attrs: insert }] : []),
 			...(remove ? [{ type: "suggestDelete", attrs: remove }] : []),
+			...(format
+				? [
+						{
+							type: "suggestFormat",
+							attrs: {
+								...format,
+								was: JSON.stringify(
+									(change.format?.marks ?? []).map((type) => ({ type })),
+								),
+							},
+						},
+					]
+				: []),
 		],
 		block: {
 			...(insert ? { insert } : {}),
 			...(remove ? { delete: remove } : {}),
+			...(format
+				? {
+						format: {
+							...format,
+							was: {
+								type: change.format?.level ? "heading" : "paragraph",
+								attrs: change.format?.level
+									? { level: Math.min(4, change.format.level) }
+									: ({} as Record<string, number>),
+							},
+						},
+					}
+				: {}),
 		},
 	};
 }

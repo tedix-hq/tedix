@@ -68,7 +68,7 @@ function edit(
 ): Transaction | null {
 	const { doc, tr } = state;
 	const a = at(doc, pick(doc.content.size));
-	const kind = pick(6);
+	const kind = pick(9);
 	if (kind < 2)
 		return tr
 			.setSelection(TextSelection.create(tr.doc, a))
@@ -78,12 +78,45 @@ function edit(
 		const depth = $a.node(-1)?.type.name === "listItem" ? 2 : 1;
 		return canSplit(doc, a, depth) ? tr.split(a, depth) : null;
 	}
+	if (kind === 7) {
+		const $a = doc.resolve(a);
+		const line = $a.parent;
+		return !line.isTextblock || line.type.name === "codeBlock"
+			? null
+			: pick(2)
+				? tr.setBlockType(a, a, schema.nodes.heading!, { level: 1 + pick(3) })
+				: tr.setNodeAttribute($a.before(), "textAlign", "center");
+	}
+	if (kind === 8) {
+		const rows: { pos: number; node: DocNode }[] = [];
+		doc.descendants((node, pos) => {
+			if (node.type.name === "tableRow") rows.push({ node, pos });
+		});
+		const row = rows[pick(rows.length || 1)];
+		if (!row) return null;
+		const end = row.pos + row.node.nodeSize;
+		return pick(2)
+			? tr.insert(
+					end,
+					schema.nodeFromJSON({
+						type: "tableRow",
+						content: [cell(""), cell("")],
+					}),
+				)
+			: tr.delete(row.pos, end);
+	}
 	const b = at(doc, a + 1 + pick(kind === 3 ? 4 : 40));
 	if (doc.resolve(a).node(1) !== doc.resolve(b).node(1) && pick(2)) return null;
 	const from = Math.min(a, b);
 	const to = Math.max(a, b);
 	if (from === to) return null;
 	tr.setSelection(TextSelection.create(tr.doc, from, to));
+	if (kind === 6) {
+		const mark = schema.marks[pick(2) ? "bold" : "italic"]!.create();
+		return doc.rangeHasMark(from, to, mark.type)
+			? tr.removeMark(from, to, mark)
+			: tr.addMark(from, to, mark);
+	}
 	return kind === 5
 		? tr.insertText("instead", from, to)
 		: tr.deleteRange(from, to);
