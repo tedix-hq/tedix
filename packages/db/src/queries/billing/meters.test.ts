@@ -13,7 +13,11 @@ import {
 } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCreditPoolSnapshot } from "./credit-pool";
-import { getOrgMeterRollup, settleOrgBillingMeters } from "./meters";
+import {
+	getOrgMeterRollup,
+	getToolRunOverage,
+	settleOrgBillingMeters,
+} from "./meters";
 
 const now = "2026-07-27T12:00:00.000Z";
 const periodStart = "2026-07-01T00:00:00.000Z";
@@ -187,5 +191,12 @@ describe("on migrated Postgres", () => {
 			now,
 		});
 		expect(growth.chargedCredits).toBe(40);
+		expect(
+			await getToolRunOverage(db, {
+				organizationId: "org-meter",
+				periodStart,
+				periodEnd,
+			}),
+		).toEqual({ runs: 900, creditsPerRun: 0.1 });
 	});
 });

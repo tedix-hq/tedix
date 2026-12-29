@@ -27,6 +27,7 @@ import {
 } from "@tedix/db/queries/billing/credit-pool";
 import { postWalletFlush } from "@tedix/db/queries/billing/wallet-flush";
 import {
+	budgetedRunPeriods,
 	claimWalletFlush,
 	countWalletEventAgainst,
 	deleteUnflushedCodeRun,
@@ -41,6 +42,7 @@ import {
 	pruneWalletStore,
 	recordWalletFlush,
 	settleWalletCodeRun,
+	type WalletEvent,
 	uncountWalletEvent,
 	walletAlarmMarks,
 	walletBudgetSpent,
@@ -222,6 +224,7 @@ export class BillingWallet {
 			credits,
 			nowMs,
 			budgets,
+			0,
 		);
 		if (refusal)
 			return timing.done(await this.#refuse(input, refusal, workItemId, nowMs));
@@ -641,6 +644,7 @@ export class BillingWallet {
 			unsettledBeforeMs: nowMs - UNSETTLED_GRACE_MS,
 		});
 		if (rows.length > 0) {
+			let runMicroCredits: Map<string, number>;
 			try {
 				await postWalletFlush(coreDb(this.#env), {
 					organizationId,
@@ -648,6 +652,7 @@ export class BillingWallet {
 					groups: flushGroups(rows),
 					now: new Date(nowMs).toISOString(),
 				});
+				runMicroCredits = await this.#runMicroCredits(organizationId, rows);
 			} catch (error) {
 				console.error("[billing-wallet] flush failed", {
 					exception: error instanceof Error ? error.name : typeof error,
@@ -656,7 +661,11 @@ export class BillingWallet {
 				await this.#storage.setAlarm(nowMs + RETRY_DELAY_MS);
 				return;
 			}
-			recordWalletFlush(this.#db, { flushId: rows[0]!.flushId!, nowMs });
+			recordWalletFlush(this.#db, {
+				flushId: rows[0]!.flushId!,
+				nowMs,
+				runMicroCredits,
+			});
 			// The D1 pool now includes these credits; a cached snapshot would
 			// count them twice.
 			this.#reads.dropSnapshots();
@@ -679,6 +688,35 @@ export class BillingWallet {
 			);
 		else if (next.flushedAt !== null)
 			await this.#storage.setAlarm(next.flushedAt + EVENT_RETENTION_MS);
+	}
+
+	/**
+	 * What each flushed tool run costs a Work budget, by billing period: 0
+	 * inside the plan's allowance. When a flush crosses it, its runs share the
+	 * price of the ones above. Read only when a flushed run has a budget.
+	 */
+	async #runMicroCredits(
+		organizationId: string,
+		rows: WalletEvent[],
+	): Promise<Map<string, number>> {
+		const prices = new Map<string, number>();
+		for (const period of budgetedRunPeriods(this.#db, rows[0]!.flushId!)) {
+			const { getToolRunOverage } =
+				await import("@tedix/db/queries/billing/meters");
+			const { runs, creditsPerRun } = await getToolRunOverage(
+				coreDb(this.#env),
+				{ organizationId, ...period },
+			);
+			const flushed = rows.filter(
+				(row) =>
+					row.kind === "code_run" && row.periodStart === period.periodStart,
+			).length;
+			prices.set(
+				period.periodStart,
+				(Math.min(runs, flushed) / flushed) * creditsPerRun * 1_000_000,
+			);
+		}
+		return prices;
 	}
 
 	/** Tell owners about queued crossings; true when some must be retried. */

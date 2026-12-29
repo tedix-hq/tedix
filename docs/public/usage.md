@@ -152,6 +152,10 @@ group or one Work Item. **Budgets** lists each budget, what it has spent and
 what is left. Choose **Used up** to see only budgets that reached their
 limit.
 
+A budget in credits counts what the work really cost. Tool runs inside your
+plan's [monthly allowance](./credits-and-billing.md#included-allowances-for-runs-and-storage)
+count as 0.
+
 Owners and admins can add or change a budget:
 
 1. Choose **Add a budget**, or **Edit** next to an existing one.

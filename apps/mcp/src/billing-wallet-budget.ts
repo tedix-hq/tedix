@@ -87,6 +87,8 @@ export function walletRefusal(
 	credits: number,
 	nowMs: number,
 	budgets: CreditBudget[],
+	/** What the call adds to a Work budget: nothing for a tool run. */
+	budgetCredits = credits,
 ): WalletRefusal | null {
 	const call = { now: new Date(nowMs).toISOString(), credits };
 	const pool = (usedOnly: boolean) =>
@@ -102,7 +104,10 @@ export function walletRefusal(
 		// An alert-only budget never refuses; it is only told about.
 		if (budget.mode !== "stop") continue;
 		const spentMicros = walletBudgetSpent(db, { budgetId: budget.id, nowMs });
-		if (spentMicros + credits * MICROS_PER_CREDIT > budget.limitMicros)
+		if (
+			spentMicros >= budget.limitMicros ||
+			spentMicros + budgetCredits * MICROS_PER_CREDIT > budget.limitMicros
+		)
 			return { code: "work_budget_exhausted", budget, spentMicros };
 	}
 	return null;

@@ -76,6 +76,8 @@ vi.mock("@tedix/db/queries/work-items/budgets", () => ({
 vi.mock("@tedix/db/queries/billing/wallet-flush", () => ({
 	postWalletFlush,
 }));
+const getToolRunOverage = vi.fn(async () => ({ runs: 0, creditsPerRun: 0.1 }));
+vi.mock("@tedix/db/queries/billing/meters", () => ({ getToolRunOverage }));
 const deliverCreditBudgetAlert = vi.fn(
 	async (_db: unknown, _alert: { envelopeId: string; percent: number }) => 1,
 );
@@ -539,7 +541,7 @@ describe("billing wallet", () => {
 		expect(postWalletFlush).toHaveBeenCalledTimes(2);
 		expect(await alarmDelay()).toBe(5 * 60_000);
 	});
-	it("stops Work spend at a credit budget across runs and model calls, and keeps flushed spend", async () => {
+	it("counts tool runs against a Work budget at their real price", async () => {
 		getCreditBudgetsForWorkItem.mockResolvedValue([
 			{
 				id: "budget-project",
@@ -557,6 +559,40 @@ describe("billing wallet", () => {
 			...snapshot,
 			...left(100),
 		});
+		const spent = () =>
+			wallet.budgetSpend({ budgetIds: ["budget-project"] })["budget-project"];
+		const flushRun = async (eventId: string) => {
+			expect(await run(eventId)).toMatchObject({ allowed: true });
+			wallet.settle({ eventId, anonymousLoads: 1, namedLoads: 0 });
+			await wallet.alarm();
+			return spent();
+		};
+		expect(await flushRun("run-free")).toBe(0);
+		getToolRunOverage.mockResolvedValueOnce({ runs: 7, creditsPerRun: 0.1 });
+		expect(await flushRun("run-above")).toBe(100_000);
+		expect(await holdForWork("call-1")).toMatchObject({ allowed: true });
+		expect(await run("run-1")).toMatchObject({ allowed: true });
+		// 1.1 of 2 credits: no room for another whole credit, but runs go on.
+		expect(await holdForWork("call-over")).toMatchObject({
+			code: "work_budget_exhausted",
+		});
+		getCreditBudgetsForWorkItem.mockResolvedValue([]);
+		getCreditPoolSnapshot.mockResolvedValue(snapshot);
+	});
+	it("refuses runs and calls once a Work budget is used up, and keeps flushed spend", async () => {
+		getCreditBudgetsForWorkItem.mockResolvedValue([
+			{
+				id: "budget-project",
+				scopeType: "project",
+				scopeId: "project-1",
+				limitMicros: 1_000_000,
+				mode: "stop",
+				alertedPercent: 0,
+			},
+		]);
+		getCreditPoolSnapshot.mockResolvedValue({ ...snapshot, ...left(100) });
+		const run = (eventId: string) =>
+			wallet.charge({ ...member(eventId), workItemId: "work-1" });
 		expect(await run("run-1")).toMatchObject({ allowed: true });
 		expect(await holdForWork("call-1")).toMatchObject({ allowed: true });
 		expect(await run("run-2")).toEqual({
@@ -568,18 +604,12 @@ describe("billing wallet", () => {
 		expect(await wallet.charge(member("run-other"))).toMatchObject({
 			allowed: true,
 		});
-		// A run that loaded no Worker gives its budget back.
-		wallet.settle({ eventId: "run-1", anonymousLoads: 0, namedLoads: 0 });
-		expect(await run("run-3")).toMatchObject({ allowed: true });
-		expect(wallet.budgetSpend({ budgetIds: ["budget-project"] })).toEqual({
-			"budget-project": 2_000_000,
-		});
 		// Flushed spend still counts: the budget stays spent after the flush.
-		wallet.settle({ eventId: "run-3", anonymousLoads: 1, namedLoads: 0 });
+		wallet.settle({ eventId: "run-1", anonymousLoads: 1, namedLoads: 0 });
 		await wallet.settleHold({ holdId: "hold-call-1", providerCostMicros: 1 });
 		await wallet.alarm();
 		expect(wallet.budgetSpend({ budgetIds: ["budget-project"] })).toEqual({
-			"budget-project": 2_000_000,
+			"budget-project": 1_000_000,
 		});
 		expect(await holdForWork("call-2")).toMatchObject({
 			code: "work_budget_exhausted",

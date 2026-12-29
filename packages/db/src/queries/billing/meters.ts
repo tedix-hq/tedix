@@ -68,11 +68,13 @@ export interface OrgMeterUsage {
 	activeAgents: number;
 }
 
-/** Used units this period for every meter, plus the live agent count. */
-export async function getOrgMeterUsage(
-	db: DbClient,
-	input: { organizationId: string; periodStart: string; periodEnd: string },
-): Promise<OrgMeterUsage> {
+interface MeterPeriod {
+	organizationId: string;
+	periodStart: string;
+	periodEnd: string;
+}
+
+function toolRunsQuery(db: DbClient, input: MeterPeriod) {
 	// One flush group writes a `runs` count on each of its anonymous/named
 	// rows; group on the shared provider usage id prefix so it counts once.
 	const groupRef = sql`replace(replace(${usage.providerUsageId}, ':anonymous', ''), ':named', '')`;
@@ -95,7 +97,46 @@ export async function getOrgMeterUsage(
 			)
 			.groupBy(groupRef),
 	);
+	return db
+		.with(toolRunGroups)
+		.select({ total: sql<number>`COALESCE(SUM(${toolRunGroups.runs}), 0)` })
+		.from(toolRunGroups);
+}
 
+function liveAgentsQuery(db: DbClient, organizationId: string) {
+	return db
+		.select({ total: sql<number>`COUNT(*)` })
+		.from(tedis)
+		.where(
+			and(eq(tedis.organizationId, organizationId), isNull(tedis.retiredAt)),
+		);
+}
+
+/** Tool runs this period past the plan's allowance, and the price of each. */
+export async function getToolRunOverage(
+	db: DbClient,
+	input: MeterPeriod,
+): Promise<{ runs: number; creditsPerRun: number }> {
+	const entitlement = await getBillingEntitlement(db, input.organizationId);
+	const config = resolveBillingMeterConfig(
+		entitlement?.plan?.metadata,
+	).tool_runs;
+	const [used, agents] = await db.batch([
+		toolRunsQuery(db, input),
+		liveAgentsQuery(db, input.organizationId),
+	]);
+	const included = billingMeterIncluded(config, Number(agents[0]?.total ?? 0));
+	return {
+		runs: Math.max(0, Number(used[0]?.total ?? 0) - included),
+		creditsPerRun: config.creditsPerUnit / config.chargeUnitSize,
+	};
+}
+
+/** Used units this period for every meter, plus the live agent count. */
+export async function getOrgMeterUsage(
+	db: DbClient,
+	input: MeterPeriod,
+): Promise<OrgMeterUsage> {
 	const [
 		toolRuns,
 		backgroundWork,
@@ -105,10 +146,7 @@ export async function getOrgMeterUsage(
 		outputBytes,
 		agents,
 	] = await db.batch([
-		db
-			.with(toolRunGroups)
-			.select({ total: sql<number>`COALESCE(SUM(${toolRunGroups.runs}), 0)` })
-			.from(toolRunGroups),
+		toolRunsQuery(db, input),
 		db
 			.select({ total: sql<number>`COUNT(*)` })
 			.from(submissions)
@@ -150,15 +188,7 @@ export async function getOrgMeterUsage(
 			})
 			.from(outputs)
 			.where(eq(outputs.organizationId, input.organizationId)),
-		db
-			.select({ total: sql<number>`COUNT(*)` })
-			.from(tedis)
-			.where(
-				and(
-					eq(tedis.organizationId, input.organizationId),
-					isNull(tedis.retiredAt),
-				),
-			),
+		liveAgentsQuery(db, input.organizationId),
 	]);
 
 	const n = (rows: { total: number | null }[]) => Number(rows[0]?.total ?? 0);

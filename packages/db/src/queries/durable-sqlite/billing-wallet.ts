@@ -152,7 +152,10 @@ export function insertMemberKeyAdmission(
 		.run();
 }
 
-/** Millionths of a credit a budget has spent: flushed plus live unflushed charges. */
+/**
+ * Millionths of a credit a budget has spent: flushed spend plus live model
+ * calls. A tool run counts at its flush, once its real price is known.
+ */
 export function walletBudgetSpent(
 	db: WalletStoreDb,
 	p: { budgetId: string; nowMs: number },
@@ -171,7 +174,13 @@ export function walletBudgetSpent(
 				walletEventBudgets,
 				eq(walletEventBudgets.eventId, walletEvents.eventId),
 			)
-			.where(and(eq(walletEventBudgets.budgetId, p.budgetId), live(p.nowMs)))
+			.where(
+				and(
+					eq(walletEventBudgets.budgetId, p.budgetId),
+					eq(walletEvents.kind, "ai"),
+					live(p.nowMs),
+				),
+			)
 			.get()?.total ?? 0;
 	return flushed + pending * MICROS_PER_CREDIT;
 }
@@ -339,16 +348,52 @@ export function claimWalletFlush(
 		.all();
 }
 
+/** The billing periods in which a claim has tool runs that count against a budget. */
+export function budgetedRunPeriods(
+	db: WalletStoreDb,
+	flushId: string,
+): { periodStart: string; periodEnd: string }[] {
+	return db
+		.selectDistinct({
+			periodStart: walletEvents.periodStart,
+			periodEnd: walletEvents.periodEnd,
+		})
+		.from(walletEvents)
+		.innerJoin(
+			walletEventBudgets,
+			eq(walletEventBudgets.eventId, walletEvents.eventId),
+		)
+		.where(
+			and(
+				eq(walletEvents.flushId, flushId),
+				isNull(walletEvents.flushedAt),
+				eq(walletEvents.kind, "code_run"),
+			),
+		)
+		.all();
+}
+
 /**
  * Mark a claim flushed and move its budgets' spend from pending to flushed in
- * the same synchronous block, so each charge counts exactly once.
+ * the same synchronous block, so each charge counts exactly once. Tool runs
+ * cost their period's price in `runMicroCredits`: 0 inside the allowance.
  */
 export function recordWalletFlush(
 	db: WalletStoreDb,
-	p: { flushId: string; nowMs: number },
+	p: {
+		flushId: string;
+		nowMs: number;
+		runMicroCredits: ReadonlyMap<string, number>;
+	},
 ): void {
 	const spent = db
-		.select({ budgetId: walletEventBudgets.budgetId, total: creditSum })
+		.select({
+			budgetId: walletEventBudgets.budgetId,
+			kind: walletEvents.kind,
+			periodStart: walletEvents.periodStart,
+			credits: creditSum,
+			events: sql<number>`count(*)`.mapWith(Number),
+		})
 		.from(walletEventBudgets)
 		.innerJoin(
 			walletEvents,
@@ -357,10 +402,18 @@ export function recordWalletFlush(
 		.where(
 			and(eq(walletEvents.flushId, p.flushId), isNull(walletEvents.flushedAt)),
 		)
-		.groupBy(walletEventBudgets.budgetId)
+		.groupBy(
+			walletEventBudgets.budgetId,
+			walletEvents.kind,
+			walletEvents.periodStart,
+		)
 		.all();
-	for (const { budgetId, total } of spent) {
-		const microCredits = total * MICROS_PER_CREDIT;
+	for (const { budgetId, kind, periodStart, credits, events } of spent) {
+		const microCredits =
+			kind === "ai"
+				? credits * MICROS_PER_CREDIT
+				: Math.round(events * (p.runMicroCredits.get(periodStart) ?? 0));
+		if (microCredits === 0) continue;
 		db.insert(walletBudgetSpend)
 			.values({ budgetId, microCredits })
 			.onConflictDoUpdate({
