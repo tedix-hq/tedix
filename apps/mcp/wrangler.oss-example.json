@@ -3,7 +3,8 @@
 	"compatibility_flags": [
 		"nodejs_compat",
 		"global_fetch_strictly_public",
-		"enable_request_signal"
+		"enable_request_signal",
+		"new_module_registry"
 	],
 	"preview_urls": false,
 	"logpush": true,

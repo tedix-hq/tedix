@@ -20,10 +20,13 @@ const remoteDev =
 export const compatibilityDate = "2026-05-14";
 // `enable_request_signal` opts pre-2026-11-17 compatibility dates into
 // aborting `request.signal` when a client disconnects before SSE starts.
+// `new_module_registry` parses a module when something first imports it, so a
+// new instance does not pay for the whole gateway before its first answer.
 export const compatibilityFlags = [
 	"nodejs_compat",
 	"global_fetch_strictly_public",
 	"enable_request_signal",
+	"new_module_registry",
 ];
 // Shown wherever production takes a value from the private deploy values.
 const PLACEHOLDER = "configured-via-private-overlay";
