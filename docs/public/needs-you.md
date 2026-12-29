@@ -29,6 +29,12 @@ Tedix OS. **Everything** lists what is waiting for you. Open a title under
   starts them. They can accept a proposal and say what done looks like,
   decline it, mark it as a duplicate or snooze it.
 
+If you are a member, you see the requests addressed to you. You can also read
+proposed work; an owner or admin decides on it. A request that says **Only they
+can answer it** is meant for the person it names.
+
+Tasks assigned to you are under **Your tasks** on **Home**.
+
 If you see **Nothing needs you**, open **Accepted** to see work that's
 already moving.
 
@@ -50,10 +56,12 @@ A **+** after a number means there may be more than Tedix could count.
 
 ## Answer a card
 
-1. Read the question, who asked it and what your choice will do. Open the
-   linked task or source if you need more context. For example, if an agent
-   drafted a message about a short delivery, check whether it is asking
-   you to confirm the missing quantity or to approve sending the message.
+1. Read the question, who asked it and what your choice will do. **What each
+   choice does** explains every answer, and **Recommended** marks the one the
+   asker suggests. Open the linked task or source if you need more context.
+   For example, if an agent drafted a message about a short delivery, check
+   whether it is asking you to confirm the missing quantity or to approve
+   sending the message.
 2. Choose the option that matches your decision. On a question with a text
    box, pick a suggested answer or write your own, then submit it. Selecting
    a suggestion fills the box; you can edit it before sending.
@@ -63,9 +71,9 @@ A **+** after a number means there may be more than Tedix could count.
 
 ## Leave it for later or hand it off
 
-In **Decisions**, choose **Snooze…** on a card that offers it. Select
-**Until tomorrow**, or pick a future date and time and choose **Until chosen
-time**. The card leaves the queue until then; the question stays open.
+In **Decisions**, open **More actions** on the card. If it offers them, choose
+**Snooze until tomorrow**, or **Snooze until…** to pick a date and time. The
+card leaves the queue until then; the question stays open.
 
 If your organization has designated an agent to decide routine questions,
 choose **Let the CTO tedi decide** on an eligible question (look under
@@ -81,6 +89,6 @@ answer at its next prompt. To see whether it acted, open the Work Item and
 look for the resulting action or evidence, such as the sent message.
 
 You can also start from **Inbox**. Its **Needs you** section links to
-individual cards; **Open Decisions** takes you to the decision queue.
+individual cards; **Open in Work** takes you to the full list.
 **Unread notices** lists updates such as new messages and changed files.
 Marking a notice as read clears the notification without answering the card.

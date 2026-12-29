@@ -559,15 +559,6 @@ that only you can open, you can ask the agent to do all of this for you.
 After you settle, snooze, archive or unpin a chat, **Undo** is offered for five
 seconds.
 
-## Related guides
-
-- [Answer what needs you](./needs-you.md) for approvals and questions that
-  wait in Work.
-- [Add and manage tedis on the Team page](./team.md) for setting up tedis.
-- [What an agent may do and who approves](./workers-and-governance.md) for
-  permissions.
-- [Look up Tedix terms](./concepts.md) for the words used here.
-
 ## Share a chat with a guest
 
 Open **Chat actions** (the three dots) and choose **Share with guest…**, then
@@ -592,3 +583,12 @@ chat opens in its own window. To return it, choose **Bring back to the
 main window** in either window, or close the chat's window. The button in the
 chat's window also opens the main window if you closed it. Text you have not
 sent comes back with it.
+
+## Related guides
+
+- [Answer what needs you](./needs-you.md) for approvals and questions that
+  wait in Work.
+- [Add and manage tedis on the Team page](./team.md) for setting up tedis.
+- [What an agent may do and who approves](./workers-and-governance.md) for
+  permissions.
+- [Look up Tedix terms](./concepts.md) for the words used here.

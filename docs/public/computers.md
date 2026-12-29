@@ -27,7 +27,11 @@ the heading controls shared limits.
 
 ## Read the headline
 
-The line at the top counts what is running:
+**Machines**, at the top, lists every computer that has reported, with its CLI
+version, its last report and whether **Write tools** are on. They let tedis
+[change files on that computer](./mac-machine-tools.md).
+
+The line below it counts what is running:
 
 - **2 computers · 3 agents working on 5 tasks** means three agents are busy.
 - **2 computers · no agents working right now** means every agent is idle,

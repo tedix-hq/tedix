@@ -41,6 +41,9 @@ tab. It goes into the project linked to the workspace; with several, you choose
 one. If none is linked yet, the project you choose or name is linked first,
 which takes an owner or admin.
 
+Changed your mind about a task you proposed? Open it and choose **Withdraw
+proposal** under **⋯**. This works until someone starts to act on it.
+
 ## Open the view
 
 1. In Tedix OS, open **Work** and then **Needs you**.

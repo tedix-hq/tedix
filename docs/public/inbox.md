@@ -24,7 +24,7 @@ have opened.
 
 **Needs you** lists questions, decisions and approvals waiting for you. The
 Inbox shows up to ten items here. Select an item to open it in **Work →
-Needs you**; choose **Open Decisions** to see the full queue. Answering or
+Needs you**; choose **Open in Work** to see the full queue. Answering or
 reviewing one of these requests is separate from marking an unread notice as
 read. See [Answer what needs you](./needs-you.md) for how to respond.
 

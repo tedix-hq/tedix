@@ -88,6 +88,20 @@ To rename a file, open its **More actions** menu and choose **Rename**.
 Titles can be up to 120 characters. A new title shows to every member who
 can see the file.
 
+## Edit a Word, Excel or PowerPoint file
+
+An uploaded Office file opens as a preview. To work on it in Tedix, choose
+**Make an editable copy**. A Word file becomes a document, an Excel file a
+sheet and a PowerPoint file slides, with the same name. The upload stays as it
+is.
+
+If the Word file has tracked changes, choose which text to copy: **Make a copy
+with previous text** or **Make a copy with proposed text**.
+
+Some things cannot be copied, such as certain charts or merged cells. Tedix
+lists what the copy leaves out before you make it. Open comments from a Word
+review come along where Tedix can match them to the text.
+
 ## Comment on a file
 
 Choose what the comment is about:
@@ -180,8 +194,8 @@ old API-host link no longer opens, ask the sender for the current link.
 
 ## Export a file
 
-Open the file with **More actions → View read-only**, then select **Export** to
-download it. The formats depend on the type:
+Open the file. In a document or slides, open **More** in the toolbar and choose
+a format. In a sheet, choose **Download**. The formats depend on the type:
 
 | File type | Formats                                                                                                              |
 | --------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -255,7 +269,7 @@ file actions on this page. Both act within your organization's access rules.
 | Rename, duplicate, move, archive and restore          | Yes                                   | Yes                                                      |
 | Put files in folders, rename or remove a folder, pin  | Yes; removing a folder asks you first | Yes, except removing a folder, which needs your approval |
 | Read earlier versions and restore one                 | Yes                                   | Yes                                                      |
-| Read, answer and resolve comments on a document       | Yes, under your name                  | Yes, under its own name                                  |
+| Read, answer and resolve comments on a file           | Yes, under your name                  | Yes, under its own name                                  |
 | Export                                                | Yes, and gives you a download link    | Makes the export; you download it in OS                  |
 | Save a file you attached to a workspace chat to Files | Yes                                   | No: ask in the workspace chat                            |
 | Delete permanently                                    | Asks you first; needs an admin        | No                                                       |

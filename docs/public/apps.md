@@ -59,8 +59,8 @@ apps** is a listing, not a live test.
   **Name**, **Description** or **Visibility** under **App details**, then
   select **Save changes**. If editing is disabled, ask someone with the
   **Update apps** permission to make the change.
-- **Change discovery.** Where available, **Available in unified gateway**
-  controls whether connected AI clients can discover the app. Turning it off
+- **Choose who can find it.** **Available in Chat and connected AI clients**
+  controls whether Chat and your other AI tools can find the app. Turning it off
   keeps the app installed and leaves its account connection in place.
 - **Remove the app for everyone.** Open **Settings → Danger** and
   select **Delete app**. This permanently deletes the installed app and its

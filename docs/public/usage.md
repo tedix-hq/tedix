@@ -24,31 +24,36 @@ agent at one Work Item.
 
 ## Who can see it
 
-Without billing access, you see **Overview** and **Budgets**. Open
-**Overview → Your credits** to check how many credits you used this month
-and when they renew. During a trial you see when the trial ends instead,
-because trial credits do not renew. If you have a monthly cap, you also
-see how many credits you have left. If credits are unavailable for your
-account, the page says so.
+Without billing access, you see **Overview**. Under **Your credits** you can
+check how many credits you used this month and when they renew. During a trial
+you see when the trial ends instead, because trial credits do not renew. If
+you have a monthly cap, you also see how many credits you have left. If
+credits are unavailable for your account, the page says so.
 
-With billing access, you can see every tab. If you can manage billing,
-**Billing and invoices** also appears at the top right.
+With billing access, you see three tabs:
+
+- **Overview** shows the credits your organization used and has left.
+- **Details** shows what the runs cost, in the sections **Summary**,
+  **Models**, **Projects**, **Results**, **Providers** and **Limits**.
+- **Budgets** shows spending limits.
+
+If you can manage billing, **Billing and invoices** also appears at the top
+right.
 
 ## Choose a period and a measure
 
-Above the tables, choose the period: **24h**, **7d**, **30d** or **90d**.
-The page opens on **7d**. Every tab except **Limits** and **Budgets** uses the
-period you choose. With **24h** the chart shows hours; otherwise it shows
-days. Times are in UTC.
+In **Details**, choose the period: **24h**, **7d**, **30d** or **90d**. It
+starts on **7d**. Every section except **Limits** uses the period you choose.
+With **24h** the chart shows hours; otherwise it shows days. Times are in UTC.
 
-On **Overview** and **Models**, choose **Cost** to see US dollar estimates or
+On **Summary** and **Models**, choose **Cost** to see US dollar estimates or
 **Tokens** to see measured tokens.
 
-## Overview
+## Summary
 
-The large number is the estimated cost for the period. Below it, **Agent
-runs** is what agent runs cost, and **Tedix credits** is how many credits the
-organization used, with their estimated value in US dollars.
+The large number is the estimated cost for the period. Below it are the number
+of finished runs, how many of them have no recorded cost, and the **Tedix
+credits** your organization used, with their estimated value in US dollars.
 
 The chart has one bar per day (or hour). Each colour is one agent, Tedix
 credits, or Cloudflare. The strip under the chart shows each one's share, for
@@ -166,7 +171,7 @@ it.
 
 The page has no agent filter. To compare agents:
 
-- On **Overview**, read each agent's colour in the chart and its share in the
+- On **Summary**, read each agent's colour in the chart and its share in the
   strip below it.
 - On **Models**, open a model's breakdown to see it split by agent.
 - For one tedi's cost, owners can use **Cost by tedi** on **Billing →

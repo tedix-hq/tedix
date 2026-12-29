@@ -18,9 +18,8 @@ The Decision deck is the **Decisions** app in your organization's Tedix OS. It
 shows the requests that are waiting for you one card at a time, so you can
 work through a short batch and get back to your day.
 
-To open it, choose **Open Decisions** on Home or in the [Inbox](./inbox.md), or
-open **Work → Needs you** and choose **Decisions** in the menu at the top
-right. If Work asks you to choose a Decisions app, an owner or admin needs to
+To open it, choose **Open in Work** on Home or in the [Inbox](./inbox.md), then
+choose **Decisions** in the menu at the top right. If Work asks you to choose a Decisions app, an owner or admin needs to
 install one. See [Decisions in the workspace app
 guide](./build-a-workspace-app.md#decisions). For approvals, questions and
 proposed work, see [Answer what needs you](./needs-you.md).

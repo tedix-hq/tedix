@@ -69,16 +69,18 @@ permissions and approvals apply to individual actions, see
 
 ## Pause or retire a tedi
 
-**Team** displays **Paused** as a status. To pause the tedi itself, an
-authorized operator uses the Tedix `update_tedi` tool with the tedi's ID
-and `status: "paused"`. Set the status back to `"active"` to resume it.
-The profile's **More tedi actions** menu has **Copy tedi ID**. Refresh the
-profile to verify the status. The **Pause** control under **Email** applies
-to that mailbox address.
+To stop a tedi for a while, open **Team**, open the actions menu on its row and
+choose **Pause**. It takes no chats, scheduled runs or new tasks until you
+choose **Resume** in the same menu. You need permission to manage tedis.
+
+While a tedi is paused, **Team** shows it as **Paused**. Its scheduled skills
+show **Paused with** its name, and starting one by hand tells you to resume the
+tedi first. The **Pause** control under **Email** is separate: it stops only
+that email address.
 
 To remove a tedi from service, open its **Settings**, find **Lifecycle**,
 and choose **Retire tedi**. Read the confirmation and choose **Retire tedi**
 again. Retirement requires the **Delete tedis** permission. It stops the
-tedi's identity and runtime and keeps its memory, past decisions, skills,
-artifacts, and audit history. If Tedix reports that workspaces, projects, or
-schedules still depend on the tedi, review those dependencies before retiring it.
+tedi and keeps its memory, past decisions, skills, files and history. If
+workspaces, projects or schedules still depend on the tedi, Tedix says so.
+Review those before you retire it.

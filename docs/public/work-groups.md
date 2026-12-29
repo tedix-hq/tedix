@@ -59,8 +59,8 @@ items are finished than the elapsed time would suggest.
 
 The **Task timeline** shows when linked items started and how their
 work overlapped. Items appear on the timeline once they start. To see the
-current status of an individual item or open its record, use the **Work
-Items** tab.
+current status of an individual item or open its record, use the **Tasks**
+tab.
 
 ## Record proof of delivery
 

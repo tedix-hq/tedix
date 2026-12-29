@@ -30,11 +30,9 @@ work. The compute is disposable; the identity, permissions, and record are not.
 
 ## Work and execution
 
-Open Work to review one decision at a time in your installed Decisions app.
-Finish the batch to see when the next cards arrive, or open Activity to read
-recent activity and receipts. Your organization chooses the apps and batch
-settings; [workspace apps](./build-a-workspace-app.md#decisions)
-explains how to set them up.
+**Work** opens on an overview of what is running, stuck or waiting. **Needs
+you** holds the requests only a person can answer, and **Updates** shows what
+people and agents have done. See [Answer what needs you](./needs-you.md).
 
 | Term        | Meaning                                                                                                                                                                                                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

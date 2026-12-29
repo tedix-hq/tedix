@@ -44,6 +44,7 @@ decision with the work.
 
 - [Give an agent a task and find its result](./learning-paths/first-worker.md)
 - [Chat with agents, attach files and answer approvals](./chat.md)
+- [Find files, chats, tasks and pages with Quick search](./search.md)
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
 - [Start and share workspaces with templates](./workspace-templates.md)
 - [Attach repositories, files and accounts to a workspace](./workspace-resources.md)

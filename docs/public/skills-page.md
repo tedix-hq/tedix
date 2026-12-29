@@ -40,20 +40,21 @@ owner or admin, or see [Manage organization settings and members](./organization
 ## Find a skill
 
 1. In the sidebar, under **Team**, choose **Skills**.
-2. Type in **Search skills** to match a skill's name or purpose. The count
-   next to the box shows how many skills match.
-3. Narrow the list with the three menus beside the search box:
-   - **Skill type**: **Reusable skills** (the default), **Learned lessons**
-     or **One-off scripts**.
-   - **Show**: **Current skills** (the default), **Including archived** or
-     **Low quality**. **Low quality** is for owners and admins.
-   - **Group by**: **No grouping** or **Group by folder**.
-4. Open a skill by choosing its name.
+2. Type in the search box to match a skill's name or purpose. The count in
+   the box shows how many skills match.
+3. Use the menu beside it to choose **Current skills** (the default),
+   **Including archived** or **Low quality**. **Low quality** is for owners
+   and admins.
+4. For more choices, open **List options**:
+   - Show **Reusable skills** (the default), **Learned lessons** or
+     **One-off scripts**.
+   - Choose **No grouping** or **Group by folder**.
+5. Open a skill by choosing its name.
 
-Each row shows the skill's **Kind** (**Script** or **Instructions**), its
-**Owner** (a tedi, or **Shared with everyone**), its **Success rate**, when
-it was **Last used** and its **Status**, such as **Active**, **Proven** or
-**Draft**. The list shows 20 skills per page.
+Each row shows the skill's **Status**, such as **Active**, **Proven** or
+**Draft**, and when it was **Last used**. **Details** says whether it is a
+script or instructions and which tedi it belongs to. The list shows 20 skills
+per page.
 
 The other tabs at the top are **Schedules**, **Workflows** and **Tool
 coverage**. **Workflows** lists the skills that include a script. Only owners
