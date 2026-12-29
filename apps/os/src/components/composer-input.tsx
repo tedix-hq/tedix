@@ -22,6 +22,7 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Textarea } from "@/components/kumo/textarea";
 import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
+import { whenIdle } from "@/lib/when-idle";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import type { ComposerEditorProps } from "./composer-editor";
@@ -82,16 +83,6 @@ type ComposerKeyEvent = Pick<
 	| "preventDefault"
 	| "stopPropagation"
 > & { currentTarget: ComposerField };
-
-/** Safari has no idle callback; a short wait stands in for it. */
-function whenIdle(run: () => void): () => void {
-	if (typeof requestIdleCallback === "undefined") {
-		const timer = setTimeout(run, 200);
-		return () => clearTimeout(timer);
-	}
-	const id = requestIdleCallback(run, { timeout: 2_000 });
-	return () => cancelIdleCallback(id);
-}
 
 type Editor = (props: ComposerEditorProps) => ReactNode;
 let loadedEditor: Editor | null = null;

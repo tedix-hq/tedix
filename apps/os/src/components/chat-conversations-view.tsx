@@ -45,7 +45,16 @@ export function ChatConversations() {
 	const identity = useContext(OsIdentityContext);
 	const [temporaryAccount] = useState(() => crypto.randomUUID());
 	useChatWebMcpTools();
-	const [mobileListOpen, setMobileListOpen] = useState(false);
+	// The phone's list, or the chat it closes on leaving. Closing it any sooner
+	// would lay that chat out again only to replace it.
+	const [mobileList, setMobileListOpen] = useState<
+		boolean | { leaving: string | null }
+	>(false);
+	const mobileListOpen =
+		typeof mobileList === "boolean"
+			? mobileList
+			: mobileList.leaving === activeConversationId;
+	if (!mobileListOpen && mobileList) setMobileListOpen(false);
 	const [desktopListOpen, setDesktopListOpen] = useState(true);
 	const [keepDirectoryFocus, setKeepDirectoryFocus] = useState(false);
 	const activePanel = useRef<HTMLElement>(null);
@@ -194,9 +203,12 @@ export function ChatConversations() {
 		conversationId: string | null,
 		briefRecipient?: { tediId: string | null | undefined },
 	) => {
-		setMobileListOpen(false);
+		const stays = conversationId === activeConversationId;
+		if (stays) setMobileListOpen(false);
+		else if (mobileListOpen)
+			setMobileListOpen({ leaving: activeConversationId });
 		setKeepDirectoryFocus(false);
-		if (conversationId && conversationId === activeConversationId) {
+		if (conversationId && stays) {
 			focusConversation();
 			return;
 		}

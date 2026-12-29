@@ -75,7 +75,7 @@ export function useWorkspaceConversation({
 		createClient,
 		onOutputChanged,
 	);
-	const { state, connection, catchingUp } = snapshot;
+	const { state, connection, catchingUp, remembered = false } = snapshot;
 	const loadingConversations = isConversationListLoading(snapshot);
 	useEffect(() => {
 		if (!loadingConversations)
@@ -233,6 +233,7 @@ export function useWorkspaceConversation({
 		client,
 		connection,
 		catchingUp,
+		remembered,
 		notePost,
 		running,
 		waiting,

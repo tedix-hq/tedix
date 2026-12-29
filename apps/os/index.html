@@ -75,6 +75,38 @@
 			if (navigator.userAgent.includes("TedixDesktop/") || window.tedixShell)
 				document.documentElement.dataset.desktopApp = "";
 		</script>
+		<!--
+			A link to a chat connects while the app loads, so its messages are here
+			when the page can draw them. `openChatSocket` in
+			src/lib/workspace-chat-boot-socket.ts takes the connection over.
+		-->
+		<script>
+			(function () {
+				try {
+					var chat = /^ws:([0-9a-f-]{36}):([\w-]{1,48})$/i.exec(
+						new URLSearchParams(location.search).get("conversation") || "",
+					);
+					if (location.pathname !== "/chat" || !chat) return;
+					var boot = { frames: [] };
+					boot.socket = new WebSocket(
+						location.origin.replace(/^http/, "ws") +
+							"/workspace/" +
+							encodeURIComponent(chat[1]) +
+							"/chat?conversation=" +
+							encodeURIComponent(chat[2]),
+					);
+					boot.socket.onmessage = function (event) {
+						boot.frames.push(event);
+					};
+					// Nobody took it, such as after a sign-in page.
+					boot.timer = setTimeout(function () {
+						window.tedixBootChat = undefined;
+						boot.socket.close();
+					}, 20000);
+					window.tedixBootChat = boot;
+				} catch (error) {}
+			})();
+		</script>
 		<!-- Pre-paint theme init: mirrors src/lib/theme.ts (storage key + attribute contract). -->
 		<script>
 			(function () {

@@ -19,6 +19,7 @@ import {
 } from "./workspace-chat-frames";
 import type { WorkspaceChatServerMessage } from "./workspace-chat-protocol";
 import {
+	forgetRemembered,
 	handleCaughtUp,
 	handleLedgerEvent,
 	handleLedgerPage,
@@ -34,6 +35,7 @@ import {
 	handleStagedOutput,
 	handleTurnAccepted,
 } from "./workspace-chat-sends";
+import { keepChat, takeKeptChat } from "./workspace-chat-memory";
 import { setWaitingApprovals } from "./workspace-chat-approval-events";
 import { removeConversation, setConversations } from "./workspace-chat-state";
 import { setWorkspaceUsage } from "./workspace-chat-usage";
@@ -68,6 +70,7 @@ export function dropSocket(core: WorkspaceChatCore, reason: string): void {
 	const current = core.socket;
 	core.socket = null;
 	core.state = { ...core.state, browserView: undefined };
+	forgetRemembered(core);
 	clearTimers(core);
 	abandonRuns(core);
 	if (current) {
@@ -129,10 +132,7 @@ export function establish(core: WorkspaceChatCore): void {
 	try {
 		// The cursor, or the chat to open, rides on the URL too, so the object
 		// can start sending before the first frame arrives.
-		const query =
-			from !== null
-				? `?after=${from}`
-				: `?conversation=${encodeURIComponent(core.conversationId ?? "")}`;
+		const query = `?conversation=${encodeURIComponent(core.conversationId ?? "")}${from === null ? "" : `&after=${from}`}`;
 		candidate = core.createSocket(core.url + query);
 	} catch {
 		scheduleReconnect(core);
@@ -162,6 +162,7 @@ export function establish(core: WorkspaceChatCore): void {
 		if (core.socket !== candidate) return;
 		core.socket = null;
 		core.state = { ...core.state, browserView: undefined };
+		forgetRemembered(core);
 		clearTimers(core);
 		abandonRuns(core);
 		if (!core.sawOpen && core.connection.phase !== "open") {
@@ -347,12 +348,21 @@ export function selectConversation(
 		core.catchingUp ||
 		core.outbox.size ||
 		core.runs.size ||
-		core.state.lastError?.code === "conversation_deleted" ||
-		!send(core, { type: "subscribe", conversationId: nextId, cursor: null })
+		core.state.lastError?.code === "conversation_deleted"
+	)
+		return false;
+	const kept = takeKeptChat(core.options.workspaceId, nextId);
+	if (
+		!send(core, {
+			type: "subscribe",
+			conversationId: nextId,
+			cursor: kept?.cursor ?? null,
+		})
 	)
 		return false;
 
-	resetForSelection(core, nextId);
+	keepChat(core.options.workspaceId, core.state);
+	resetForSelection(core, nextId, kept);
 	expectHello(core, core.socket);
 	setConnection(core, { phase: "connecting", attempt: core.attempt });
 	return true;
@@ -370,6 +380,8 @@ export function retry(core: WorkspaceChatCore): void {
 
 export function close(core: WorkspaceChatCore): void {
 	core.closed = true;
+	if (!core.catchingUp && !core.outbox.size)
+		keepChat(core.options.workspaceId, core.state);
 	if (core.retryTimer !== null) core.clearTimeoutFn(core.retryTimer);
 	const current = core.socket;
 	core.socket = null;

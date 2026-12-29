@@ -23,6 +23,13 @@
 	overflow-wrap: anywhere;
 }
 
+/* One line, as high as the plain field it replaces on a phone. */
+@media (max-width: 767px) {
+	.composer-editor .cm-content {
+		min-height: 20px;
+	}
+}
+
 .composer-editor .cm-line {
 	padding: 0;
 }

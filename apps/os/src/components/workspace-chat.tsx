@@ -210,6 +210,7 @@ export function WorkspaceChat({
 		client,
 		connection,
 		catchingUp,
+		remembered,
 		notePost,
 		running,
 		waiting,
@@ -592,6 +593,7 @@ export function WorkspaceChat({
 				pendingSend={state.pendingSend}
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}
+				remembered={remembered}
 				hasEarlier={state.hasEarlier}
 				onLoadEarlier={() => client?.loadEarlier()}
 				onPreview={onPreview}
@@ -802,7 +804,11 @@ export function WorkspaceChat({
 						<Text role="caption" tone="secondary" data-own-computer>
 							{`${ownComputerAnswers(sentModelId ?? shownModelId)} ${OWN_COMPUTER_LIMITS} Change this in Chat settings.`}
 						</Text>
-					) : // A refused reply says it itself.
+					) : undefined
+				}
+				sendNotice={
+					// A refused reply says it itself.
+					isOwnComputerModelId(sentModelId ?? shownModelId) ||
 					refusedForCredits(state.turns.at(-1)) ? null : (
 						<CreditsLowNotice
 							ownPlans={state.models

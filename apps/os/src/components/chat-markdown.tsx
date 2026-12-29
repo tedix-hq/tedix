@@ -6,6 +6,7 @@ import {
 	createContext,
 	type ComponentProps,
 	isValidElement,
+	memo,
 	type MouseEvent,
 	type ReactElement,
 	type ReactNode,
@@ -506,8 +507,50 @@ export function ImportedChatMarkdown({
 	);
 }
 
-/** Safe rich-text rendering for durable chat content. Raw HTML remains text. */
-export function ChatMarkdown({
+function ReplyLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
+	const { openOutput } = useContext(ChatOutputLinkContext);
+	const resolved = resolveChatMarkdownHref(href);
+	if (!resolved) return <span>{children}</span>;
+	if (resolved.external)
+		return (
+			<Link
+				variant="prose"
+				href={resolved.href}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				{children}
+			</Link>
+		);
+	const outputId = outputIdFromHref(resolved.href);
+	// Another page of the app goes through the router; an output
+	// opens in the host Workspace's pane on a plain click.
+	if (!(outputId && openOutput))
+		return (
+			<Link variant="prose" href={resolved.href}>
+				{children}
+			</Link>
+		);
+	return (
+		<Link
+			variant="prose"
+			render={<a href={resolved.href} />}
+			onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+				if (!isPlainPrimaryClick(event)) return;
+				event.preventDefault();
+				openOutput(outputId);
+			}}
+		>
+			{children}
+		</Link>
+	);
+}
+
+/**
+ * Safe rich-text rendering for durable chat content. Raw HTML remains text.
+ * Formatting is slow on a phone, so the same text is not formatted again.
+ */
+export const ChatMarkdown = memo(function ChatMarkdown({
 	content,
 	preserveLineBreaks = false,
 	components,
@@ -520,7 +563,6 @@ export function ChatMarkdown({
 	preserveLineBreaks?: boolean;
 	components?: Components;
 }) {
-	const { openOutput } = useContext(ChatOutputLinkContext);
 	// `skipHtml` discards raw HTML nodes; `sanitizeUntrustedMarkdown` escapes the
 	// angle brackets first, so the operator keeps a literal transcript, and
 	// strips the bidi controls that would let it render out of order. It is the
@@ -560,43 +602,7 @@ export function ChatMarkdown({
 					...proseComponents,
 					pre: ReplyBlock,
 					code: ReplyCode,
-					a: ({ href, children }) => {
-						const resolved = resolveChatMarkdownHref(href);
-						if (!resolved) return <span>{children}</span>;
-						if (resolved.external)
-							return (
-								<Link
-									variant="prose"
-									href={resolved.href}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{children}
-								</Link>
-							);
-						const outputId = outputIdFromHref(resolved.href);
-						// Another page of the app goes through the router; an output
-						// opens in the host Workspace's pane on a plain click.
-						if (!(outputId && openOutput))
-							return (
-								<Link variant="prose" href={resolved.href}>
-									{children}
-								</Link>
-							);
-						return (
-							<Link
-								variant="prose"
-								render={<a href={resolved.href} />}
-								onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-									if (!isPlainPrimaryClick(event)) return;
-									event.preventDefault();
-									openOutput(outputId);
-								}}
-							>
-								{children}
-							</Link>
-						);
-					},
+					a: ReplyLink,
 					...components,
 				}}
 			>
@@ -604,4 +610,4 @@ export function ChatMarkdown({
 			</ReactMarkdown>
 		</div>
 	);
-}
+});

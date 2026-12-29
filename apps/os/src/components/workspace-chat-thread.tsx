@@ -81,6 +81,7 @@ export function Thread({
 	pendingSend,
 	sendConnectionOpen,
 	catchingUp,
+	remembered,
 	hasEarlier,
 	onLoadEarlier,
 	onDecide,
@@ -126,6 +127,7 @@ export function Thread({
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
+	remembered: boolean;
 	hasEarlier: boolean;
 	onLoadEarlier: () => void;
 	onDecide: DecideApproval;
@@ -209,6 +211,7 @@ export function Thread({
 		workspaceId,
 		conversationId,
 		catchingUp,
+		remembered,
 		turnCount: turns.length,
 		visibleTurnCount: visibleTurns.length,
 		pendingId: pendingSend?.clientTurnId,

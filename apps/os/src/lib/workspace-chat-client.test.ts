@@ -302,3 +302,48 @@ describe("a chat opened before its page", () => {
 		}
 	});
 });
+
+describe("a chat opened again", () => {
+	it("shows what the tab kept, asks for what is new, and drops it when refused", () => {
+		const { client, sockets, advance, hello } = harness();
+		const socket = sockets[0]!;
+		const replies = () => client.getSnapshot().state.turns.map((t) => t.reply);
+		const caughtUp = (conversationId: string) =>
+			socket.receive({ type: "caught_up", conversationId });
+		const open = (conversationId: string) => {
+			expect(client.selectConversation!(conversationId)).toBe(true);
+			return socket.sent.at(-1);
+		};
+		socket.open();
+		hello(socket, 7);
+		socket.receive(delta(7, "First"));
+		caughtUp("c1");
+
+		expect(open("c2")).toMatchObject({ conversationId: "c2", cursor: null });
+		expect(replies()).toEqual([]);
+		hello(socket, 7);
+		caughtUp("c2");
+
+		expect(open("c1")).toMatchObject({ conversationId: "c1", cursor: 7 });
+		expect(replies()).toEqual(["First"]);
+		expect(client.getSnapshot()).toMatchObject({
+			remembered: true,
+			catchingUp: true,
+		});
+		hello(socket, 8);
+		socket.receive(delta(8, " and more"));
+		caughtUp("c1");
+		advance(16);
+		expect(replies()).toEqual(["First and more"]);
+		expect(client.getSnapshot().remembered).toBe(false);
+
+		open("c2");
+		hello(socket, 8);
+		caughtUp("c2");
+		open("c1");
+		// Access was withdrawn: the object closes instead of answering.
+		socket.drop();
+		expect(replies()).toEqual([]);
+		client.close();
+	});
+});

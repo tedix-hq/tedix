@@ -114,6 +114,7 @@ export function handleCaughtUp(
 	if (message.conversationId !== core.conversationId) return;
 	core.replayCursor = null;
 	core.selecting = false;
+	core.remembered = false;
 	core.catchingUp = false;
 	publish(core);
 }
@@ -154,6 +155,7 @@ export function resetForShorterLedger(core: WorkspaceChatCore): void {
 	core.completedSteps.clear();
 	core.notifiedOutputSteps.clear();
 	core.replayCursor = null;
+	core.remembered = false;
 	core.catchingUp = true;
 	send(core, {
 		type: "subscribe",
@@ -162,17 +164,40 @@ export function resetForShorterLedger(core: WorkspaceChatCore): void {
 	});
 }
 
+/** What the workspace's chats share, so a switch between them keeps it. */
+const ofWorkspace = (state: WorkspaceChatState) => ({
+	conversations: state.conversations,
+	conversationsLoaded: state.conversationsLoaded,
+	models: state.models,
+	viewerId: state.viewerId,
+});
+
+/**
+ * The connection ended before the object confirmed a kept chat. It may have
+ * refused it, so nothing of it stays on screen.
+ */
+export function forgetRemembered(core: WorkspaceChatCore): void {
+	if (!core.remembered) return;
+	core.remembered = false;
+	core.replayCursor = null;
+	core.state = {
+		...initialWorkspaceChatState(core.conversationId),
+		...ofWorkspace(core.state),
+	};
+}
+
 /** Follow another conversation on the same socket; the caller has subscribed. */
 export function resetForSelection(
 	core: WorkspaceChatCore,
 	nextId: string | null,
+	kept: WorkspaceChatState | null,
 ): void {
 	core.conversationId = nextId;
 	core.stopping = null;
+	core.remembered = kept !== null;
 	core.state = {
-		...initialWorkspaceChatState(nextId),
-		conversations: core.state.conversations,
-		conversationsLoaded: core.state.conversationsLoaded,
+		...(kept ?? initialWorkspaceChatState(nextId)),
+		...ofWorkspace(core.state),
 	};
 	core.draftEvents = [];
 	core.completedSteps.clear();

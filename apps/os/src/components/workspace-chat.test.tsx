@@ -31,6 +31,12 @@ import {
 	conversationWorkReport,
 	type WorkChange,
 } from "../../../workspace-do/src/conversation-work-report";
+// Turns above the newest ones are drawn in quiet moments; here, at once.
+vi.stubGlobal("requestIdleCallback", (run: () => void) => {
+	run();
+	return 0;
+});
+vi.stubGlobal("cancelIdleCallback", () => {});
 const startRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
@@ -2446,6 +2452,12 @@ describe("WorkspaceChat", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		const notice = () => host.querySelector("[data-credits-low]");
+		// Someone only reading keeps the messages where they are.
+		expect(notice()).toBeNull();
+		act(() => root.unmount());
+		root = createRoot(host);
+		writeWorkspaceChatDraft("ws-1", "c1", "Next question");
+		mount(fake);
 		expect(
 			[...notice()!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
 		).toEqual(["/team?tab=members&role=owner"]);

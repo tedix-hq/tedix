@@ -45,6 +45,11 @@ export type WorkspaceChatCore = {
 	 */
 	replayCursor: number | null;
 	selecting: boolean;
+	/**
+	 * The chat on screen was kept from an earlier visit and the object has not
+	 * confirmed it yet: it is still to check access and send what is new.
+	 */
+	remembered: boolean;
 	snapshot: WorkspaceChatSnapshot;
 	readonly listeners: Set<() => void>;
 
@@ -116,6 +121,7 @@ export function publish(core: WorkspaceChatCore): void {
 		state: shown,
 		connection: core.connection,
 		catchingUp: core.catchingUp,
+		remembered: core.remembered,
 	};
 	for (const listener of core.listeners) listener();
 }

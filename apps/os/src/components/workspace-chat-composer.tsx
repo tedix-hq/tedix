@@ -119,6 +119,7 @@ export function Composer({
 	effort,
 	usage,
 	notice,
+	sendNotice,
 	fillRef,
 	restoreRef,
 	quoteRef,
@@ -152,6 +153,8 @@ export function Composer({
 	usage?: ReactNode;
 	/** Something to know before sending; it does not stop a message. */
 	notice?: ReactNode;
+	/** About the next message. A chat being read shows it once one is written. */
+	sendNotice?: ReactNode;
 	workspaceId: string;
 	onBrowseResources?: () => void;
 	/** `answerer` is a tedi id, the workspace agent, or absent for the default. */
@@ -840,6 +843,10 @@ export function Composer({
 				}
 			>
 				{disabledReason === null ? notice : null}
+				{disabledReason === null &&
+				(draftConversationId === null || message.trim())
+					? sendNotice
+					: null}
 				{waitingFor ? (
 					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
 						{waitingFor === "recipient"

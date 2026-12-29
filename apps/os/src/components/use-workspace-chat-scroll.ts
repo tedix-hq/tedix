@@ -1,6 +1,7 @@
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { whenIdle } from "@/lib/when-idle";
 
 export type CaughtUpChat = { workspaceId: string; conversationId: string };
 
@@ -8,20 +9,28 @@ type ThreadPosition = {
 	top: number;
 	turnId?: string;
 	offset?: number;
+	/** How many turns were above that row, drawn or not. */
+	turnsAbove?: number;
 };
 
 // Missing entries follow the end, including when a new conversation opens.
 const threadPositions = new Map<string, ThreadPosition>();
 
-/** Turns a chat draws when it opens, and each time the person scrolls up. */
-const INITIAL_DRAWN_TURNS = 30;
+/** Turns a chat draws first: formatting more delays the first message. */
+const OPENING_TURNS = 2;
 
-const DRAWN_TURNS_PAGE = 30;
+/** Turns drawn in quiet moments after that, ready for scrolling up. */
+const READY_TURNS = 30;
+const READY_TURNS_STEP = 2;
+
+/** Turns added each time the person nears the top. */
+const DRAWN_TURNS_PAGE = 10;
 
 export function useWorkspaceChatScroll({
 	workspaceId,
 	conversationId,
 	catchingUp,
+	remembered,
 	turnCount,
 	visibleTurnCount,
 	pendingId,
@@ -40,6 +49,8 @@ export function useWorkspaceChatScroll({
 	workspaceId: string;
 	conversationId: string | null;
 	catchingUp: boolean;
+	/** The turns are from an earlier visit; only newer ones are still to come. */
+	remembered: boolean;
 	turnCount: number;
 	visibleTurnCount: number;
 	pendingId?: string;
@@ -66,16 +77,20 @@ export function useWorkspaceChatScroll({
 	// at the latest message, instead of growing and scrolling batch by batch.
 	// A reconnect later keeps the drawn thread on screen.
 	const [shownKey, setShownKey] = useState<string | null>(null);
-	const holding = catchingUp && shownKey !== threadKey;
+	const incomplete = catchingUp && !remembered;
+	const holding = incomplete && shownKey !== threadKey;
 	const loading = holding || (catchingUp && turnCount === 0);
-	// A long chat draws only its newest turns first; older ones are added as
-	// the person scrolls up, so opening it does not lay out every turn at once.
-	const [drawn, setDrawn] = useState({
-		key: threadKey,
-		count: INITIAL_DRAWN_TURNS,
-	});
+	// A long chat draws only its newest turns first, or those from the row the
+	// person left it at. Older ones follow in quiet moments and on scrolling up.
+	const [drawn, setDrawn] = useState<{ key: string; count: number }>();
 	const drawnCount =
-		drawn.key === threadKey ? drawn.count : INITIAL_DRAWN_TURNS;
+		drawn?.key === threadKey
+			? drawn.count
+			: Math.max(
+					OPENING_TURNS,
+					visibleTurnCount -
+						(threadPositions.get(threadKey)?.turnsAbove ?? visibleTurnCount),
+				);
 	const firstDrawn = Math.max(0, visibleTurnCount - drawnCount);
 	const unreadDivider = useRef<HTMLDivElement>(null);
 	const [messageJump, setMessageJump] = useState<{
@@ -93,7 +108,7 @@ export function useWorkspaceChatScroll({
 		: approvalKey;
 	const openingTarget = targetKey !== undefined && openedTarget !== targetKey;
 	const keepPlace = useRef<{ turnId: string; offset: number } | null>(null);
-	const drawEarlier = (node: HTMLDivElement) => {
+	const drawEarlier = (node: HTMLDivElement, turns = DRAWN_TURNS_PAGE) => {
 		if (firstDrawn === 0 || keepPlace.current) return;
 		const top = node.getBoundingClientRect().top;
 		const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
@@ -105,7 +120,7 @@ export function useWorkspaceChatScroll({
 				turnId,
 				offset: row.getBoundingClientRect().top - top,
 			};
-		setDrawn({ key: threadKey, count: drawnCount + DRAWN_TURNS_PAGE });
+		setDrawn({ key: threadKey, count: drawnCount + turns });
 	};
 	// Older turns were added above: put the turn the person was reading back
 	// where it was, before paint.
@@ -130,7 +145,7 @@ export function useWorkspaceChatScroll({
 		if (!node) return;
 		const opening = positioned.current !== node;
 		// During replay the saved row may not have arrived yet.
-		if (opening && catchingUp) return;
+		if (opening && incomplete) return;
 		const sent = pendingId !== undefined && lastPendingId.current !== pendingId;
 		lastPendingId.current = pendingId;
 		if (opening) {
@@ -159,8 +174,23 @@ export function useWorkspaceChatScroll({
 			setAtLatest(true);
 		}
 		if (stick.current) node.scrollTop = node.scrollHeight;
-		if (!catchingUp && shownKey !== threadKey) setShownKey(threadKey);
+		if (!incomplete && shownKey !== threadKey) setShownKey(threadKey);
 	});
+	// Short turns may not fill the screen: add more before paint, so none
+	// arrive above the first message later and push it down.
+	useLayoutEffect(() => {
+		const node = scroller.current;
+		if (node && !loading && node.scrollHeight < 1.5 * node.clientHeight)
+			drawEarlier(node, OPENING_TURNS);
+	}, [firstDrawn, loading, threadKey]);
+	useEffect(() => {
+		if (loading || !atLatest || !firstDrawn || drawnCount >= READY_TURNS)
+			return;
+		return whenIdle(() => {
+			const node = scroller.current;
+			if (node && stick.current) drawEarlier(node, READY_TURNS_STEP);
+		});
+	}, [firstDrawn, loading, threadKey, atLatest]);
 	useLayoutEffect(() => {
 		if (!messageJump) return;
 		const node = scroller.current;
@@ -299,13 +329,16 @@ export function useWorkspaceChatScroll({
 			threadPositions.delete(threadKey);
 		} else {
 			const top = node.getBoundingClientRect().top;
-			const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
+			const rows = Array.from(node.querySelectorAll("[data-chat-turn-id]"));
+			const index = rows.findIndex(
 				(element) => element.getBoundingClientRect().bottom > top,
 			);
+			const row = rows[index];
 			threadPositions.set(threadKey, {
 				top: node.scrollTop,
 				turnId: row?.getAttribute("data-chat-turn-id") ?? undefined,
 				offset: row ? top - row.getBoundingClientRect().top : undefined,
+				turnsAbove: row ? firstDrawn + index : undefined,
 			});
 		}
 	};

@@ -1,4 +1,10 @@
-import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import {
+	useEffect,
+	useLayoutEffect,
+	useReducer,
+	useRef,
+	useSyncExternalStore,
+} from "react";
 import type {
 	WorkspaceChatClient,
 	WorkspaceChatClientOptions,
@@ -52,7 +58,8 @@ export function useWorkspaceChat(
 		client: WorkspaceChatClient;
 	} | null>(null);
 	const [, rerender] = useReducer((count: number) => count + 1, 0);
-	useEffect(() => {
+	// Before paint, so moving between chats never shows an empty one.
+	useLayoutEffect(() => {
 		const previous = live.current;
 		if (
 			previous &&

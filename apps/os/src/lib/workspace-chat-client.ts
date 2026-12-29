@@ -20,6 +20,7 @@ import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-cat
  */
 
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { openChatSocket } from "./workspace-chat-boot-socket";
 import { workspaceChatSocketUrl } from "./workspace-chat-path";
 import type {
 	ApprovalDecision,
@@ -45,6 +46,7 @@ import {
 	trackWork,
 	selectInvestigationOffer,
 } from "./workspace-chat-sends";
+import { takeKeptChat } from "./workspace-chat-memory";
 import { loadEarlier } from "./workspace-chat-sequence";
 import {
 	close,
@@ -70,6 +72,8 @@ export type WorkspaceChatSnapshot = {
 	connection: WorkspaceChatConnection;
 	/** True until the object has replayed everything up to its cursor. */
 	catchingUp: boolean;
+	/** Messages from an earlier visit are shown while it catches up. */
+	remembered?: boolean;
 };
 
 export type SocketLike = {
@@ -191,10 +195,6 @@ export type ConversationChange = Extract<
 	}
 >;
 
-function defaultCreateSocket(url: string): SocketLike {
-	return new WebSocket(url);
-}
-
 export function createWorkspaceChatClient(
 	options: WorkspaceChatClientOptions,
 ): WorkspaceChatClient {
@@ -203,11 +203,13 @@ export function createWorkspaceChatClient(
 		phase: "connecting",
 		attempt: 0,
 	};
-	const state = initialWorkspaceChatState(options.conversationId);
+	const kept = takeKeptChat(options.workspaceId, options.conversationId);
+	const state = kept ?? initialWorkspaceChatState(options.conversationId);
+	const remembered = kept !== null;
 	const core: WorkspaceChatCore = {
 		options,
 		url: workspaceChatSocketUrl(origin, options.workspaceId),
-		createSocket: options.createSocket ?? defaultCreateSocket,
+		createSocket: options.createSocket ?? openChatSocket,
 		setTimeoutFn:
 			options.setTimeoutFn ?? ((callback, ms) => setTimeout(callback, ms)),
 		clearTimeoutFn:
@@ -235,7 +237,8 @@ export function createWorkspaceChatClient(
 		catchingUp: true,
 		replayCursor: null,
 		selecting: false,
-		snapshot: { state, connection, catchingUp: true },
+		remembered,
+		snapshot: { state, connection, catchingUp: true, remembered },
 		listeners: new Set(),
 		socket: null,
 		closed: false,
