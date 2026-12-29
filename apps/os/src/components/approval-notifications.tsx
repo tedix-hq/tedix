@@ -58,7 +58,7 @@ export function ApprovalNotifications({
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
+								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${unread > 0 ? `, ${unread} unread ${unread === 1 ? "notice" : "notices"}` : ""}`}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}
