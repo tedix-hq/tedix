@@ -18,6 +18,7 @@ interface NativeCommand {
 	/** How long a resolved callable is reused; defaults to the descriptor TTL. */
 	resolutionTtlMs?: number;
 	context?: z.infer<typeof McpNativeBootstrapSchema>;
+	bootstrapRead?: Promise<z.infer<typeof McpNativeBootstrapSchema>>;
 	/** The bootstrap came from the local cache, not this command's get_info. */
 	contextFromCache?: boolean;
 	/** Native tool names recorded with the cached bootstrap. */
@@ -99,6 +100,7 @@ function checkedBootstrap(
 export async function nativeBootstrap(ctx: NativeToolContext) {
 	const state = nativeCommands.get(ctx)!;
 	if (state.context) return state.context;
+	if (state.bootstrapRead) return state.bootstrapRead;
 	if (!ctx.mcpUrl)
 		throw new Error("Work native transport requires the selected gateway");
 	const key = bootstrapCacheKey(ctx);
@@ -113,6 +115,17 @@ export async function nativeBootstrap(ctx: NativeToolContext) {
 			ctx.bootstrapCache!.forget(key!);
 		}
 	}
+	state.bootstrapRead = readGatewayBootstrap(ctx, state, key).finally(() => {
+		state.bootstrapRead = undefined;
+	});
+	return state.bootstrapRead;
+}
+
+async function readGatewayBootstrap(
+	ctx: NativeToolContext,
+	state: NativeCommand,
+	key: string | undefined,
+) {
 	const info = await ctx.client.callTool("get_info", {}, nativeOptions(ctx));
 	if (!isRecord(info)) throw new Error("Malformed native gateway bootstrap");
 	state.context = checkedBootstrap(ctx, info);

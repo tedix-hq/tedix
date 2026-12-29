@@ -295,5 +295,24 @@ export function laneRetryBackoff(db: DbQueryClient, now: string) {
 		.groupBy(retry.cause)
 		.orderBy(desc(max(retry.attemptNumber)))
 		.limit(1);
-	return sql<string | null>`CASE WHEN ${externalLane(db)} THEN ${backoff} END`;
+	// No cause can hold Work for more than an hour. Avoid classifying historical
+	// attempts (including their JSON evidence) unless one could still hold it.
+	const recentFailure = db
+		.select({ one: sql`1` })
+		.from(failure)
+		.where(
+			and(
+				eq(failure.orgId, items.orgId),
+				eq(failure.workItemId, items.id),
+				eq(failure.executorType, "external_agent"),
+				or(
+					inArray(failure.outcome, ["failed", "rejected", "expired"]),
+					and(isNull(failure.outcome), lte(failure.expiresAt, now)),
+				),
+				gt(lastFailedAt, cutoff(60)),
+			),
+		);
+	return sql<
+		string | null
+	>`CASE WHEN ${externalLane(db)} AND ${exists(recentFailure)} THEN ${backoff} END`;
 }

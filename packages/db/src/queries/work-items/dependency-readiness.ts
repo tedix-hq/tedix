@@ -40,12 +40,9 @@ export function workWaitsForChildren(
 ) {
 	const child = alias(workItems, "child");
 	const outcome = sql`lower(coalesce(${jsonRead(parent.acceptanceContract, ["doneLooksLike"])}, ''))`;
-	const quote = sql`chr(34)`;
+	const separators = '"\n\t.,:;()/-`';
 	const wordsIn = (text: SQL) =>
-		["\n", "\t", ".", ",", ":", ";", "(", ")", "/", "-", "`"].reduce(
-			(words, separator) => sql`replace(${words}, ${separator}, ' ')`,
-			sql`replace(${text}, ${quote}, ' ')`,
-		);
+		sql`translate(${text}, ${separators}, ${" ".repeat(separators.length)})`;
 	const words = sql`' ' || ${wordsIn(outcome)} || ' '`;
 	const childTitle = sql`trim(${wordsIn(sql`lower(${child.title})`)})`;
 	const contains = (text: SQL, term: SQL) => sql`strpos(${text}, ${term}) > 0`;

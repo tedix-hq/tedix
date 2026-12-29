@@ -280,6 +280,11 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			(_, index) => `readiness-${index}`,
 		);
 		for (const id of workItemIds) await insertWork(id);
+		// Exercise both side reads: the linked Check and its current executor.
+		await db
+			.update(workItems)
+			.set({ reviewWorkItemId: workItemIds[1], handedInAt: at })
+			.where(eq(workItems.id, workItemIds[0]!));
 		const query = postgresClient.query.bind(postgresClient);
 		let inFlight = 0;
 		let peak = 0;
