@@ -48,6 +48,7 @@ export function createDesktopMenu({
 	getStatus,
 	getAppSignIn,
 	openInputBar,
+	openMacVoice,
 	openSettings,
 	openSetup,
 	reopenTedix,
@@ -66,6 +67,7 @@ export function createDesktopMenu({
 	getStatus: () => Status | undefined;
 	getAppSignIn: () => AppSignIn;
 	openInputBar: (prepare?: boolean) => void;
+	openMacVoice: () => void;
 	openSettings: (section?: "this-mac" | "coding-tools") => void;
 	openSetup: () => void;
 	reopenTedix: () => void;
@@ -234,6 +236,9 @@ export function createDesktopMenu({
 				label: "File",
 				submenu: [
 					newChatItem(openInputBar),
+					...(process.platform === "darwin"
+						? [{ label: "Talk to your Mac…", click: openMacVoice }]
+						: []),
 					// The message box keeps a large paste in the text on this
 					// shortcut; macOS only pastes for a shortcut in the menu.
 					{

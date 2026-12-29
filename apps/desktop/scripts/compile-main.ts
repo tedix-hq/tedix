@@ -32,6 +32,7 @@ const proc = Bun.spawnSync(
 		`__TEDIX_DESKTOP_T3_CONFIG__=${configExpr}`,
 		"src/main.ts",
 		"src/preload.ts",
+		"src/mac-voice-preload.ts",
 		"src/browser-passkeys-preload.ts",
 		"src/sign-in-preload.ts",
 		"--outdir",

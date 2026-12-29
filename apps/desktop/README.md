@@ -46,6 +46,14 @@ commands. The shared shell CLI and background runners are managed by Tedix.
 
 ## What you can do
 
+- **Talk to your Mac.** Open **File → Talk to your Mac** or press Option+Shift+Space.
+  Choose a window, then select **Start sharing** to send that window and your
+  microphone to OpenAI. Ask Tedix to open Downloads or show its most recently
+  modified PDF in Finder. Use **Interrupt actions** before giving a new instruction,
+  or **Stop** to end sharing and stop further actions. Voice needs an OpenAI API key
+  in **Settings → This Mac → Models and API keys**, plus macOS microphone and screen
+  recording permission.
+
 - **Keep Tedix in the menu bar.** Closing the window leaves Tedix running
   with its icon in the menu bar; it leaves the Dock until a window opens
   again. A click on the icon opens **New Chat…**. Type a message and press

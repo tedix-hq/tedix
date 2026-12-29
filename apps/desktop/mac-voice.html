@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:"
+		/>
+		<title>Talk to your Mac</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font: 14px system-ui;
+			}
+			body {
+				margin: 18px;
+			}
+			h1 {
+				font-size: 19px;
+				margin: 0 0 8px;
+			}
+			p {
+				margin: 8px 0 14px;
+			}
+			select {
+				display: block;
+				width: 100%;
+				margin: 6px 0 12px;
+			}
+			button {
+				margin-right: 6px;
+			}
+		</style>
+		<script defer src="out/mac-voice-ui.js"></script>
+	</head>
+	<body>
+		<h1>Talk to your Mac</h1>
+		<p>
+			Share one window and your microphone with OpenAI. You can ask Tedix to
+			open Downloads or show its newest PDF in Finder.
+		</p>
+		<label for="window">Window to share</label>
+		<select id="window" disabled></select>
+		<button id="start" disabled>Start sharing</button>
+		<button id="revise" disabled>Interrupt actions</button>
+		<button id="stop">Stop</button>
+		<p id="status" role="status">Finding open windows…</p>
+		<audio id="reply" autoplay></audio>
+	</body>
+</html>

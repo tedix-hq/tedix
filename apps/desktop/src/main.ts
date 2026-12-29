@@ -30,6 +30,7 @@ import {
 } from "./local-service";
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
+import { createMacVoice } from "./mac-voice";
 import { isOsPage } from "./navigation";
 import {
 	placesWindows,
@@ -204,11 +205,13 @@ const getHelp = createGetHelp({
 	closeSettings,
 });
 
+const macVoice = createMacVoice(root);
 const desktopMenu = createDesktopMenu({
 	root,
 	getStatus: () => panel.status,
 	getAppSignIn: () => desktopSignIn.appSignIn,
 	openInputBar: inputBar.openInputBar,
+	openMacVoice: macVoice.open,
 	openSettings,
 	openSetup,
 	reopenTedix,
@@ -272,6 +275,7 @@ else {
 		});
 	});
 	void app.whenReady().then(async () => {
+		macVoice.install();
 		if (placesWindows())
 			startDesktopBrowser(windowState, log, {
 				enableAgentSocket: app.isPackaged,

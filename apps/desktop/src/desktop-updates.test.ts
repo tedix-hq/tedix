@@ -227,6 +227,7 @@ function testMenu(
 			waiting: false,
 		}),
 		openInputBar: noop,
+		openMacVoice: noop,
 		openSettings: noop,
 		openSetup: noop,
 		reopenTedix: noop,
