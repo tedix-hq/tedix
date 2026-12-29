@@ -4,6 +4,7 @@ import {
 	type ConnectionToolCapability,
 } from "@tedix/api-contract/schemas/connections";
 import type { CredentialScope } from "./connection-candidates";
+import type { AppPin } from "./inventory-accounts";
 import { normalizeRequestedScopes } from "./url-and-scopes";
 
 export type ReferencedProviders = {
@@ -17,6 +18,8 @@ export type ReferencedProviders = {
 		}>
 	>;
 	complete: boolean;
+	/** The provider and account each of the organization's own apps is set to. */
+	appPins: Map<string, AppPin>;
 	personalAccountReferences: Map<string, Set<string | null>>;
 	/** Per provider, the apps that work only on a personal account, with their pins. */
 	personalOnlyApps: Map<string, Map<string, Set<string | null>>>;

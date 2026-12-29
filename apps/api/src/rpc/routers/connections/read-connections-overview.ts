@@ -23,7 +23,7 @@ import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { readConnectionProviders } from "./provider-read";
 import { requireUserId } from "./connection-tenant-resolution";
-import { foldDefaultAccounts, type AppPin } from "./inventory-accounts";
+import { foldDefaultAccounts } from "./inventory-accounts";
 import { readDefaultInventoryAccounts } from "./inventory-default-accounts";
 import { readNamedInventoryAccounts } from "./inventory-named-accounts";
 import { assembleInventoryPage } from "./inventory-page";
@@ -164,24 +164,6 @@ export async function readConnectionsOverview(
 						!appId,
 				});
 
-	// App id -> the provider and account slot its MCP config pins, read once.
-	const appPins = new Map<string, Promise<AppPin>>();
-	const appPin = (appId: string) => {
-		let pin = appPins.get(appId);
-		if (!pin) {
-			pin = getAppByIdForOrganization(context.db, appId, organizationId).then(
-				(app) => {
-					const config = app ? getAppMetadataJson(app)?.mcpConfig : undefined;
-					return {
-						providerId: config?.connectionProviderId,
-						connectionInstanceId: config?.connectionInstanceId,
-					};
-				},
-			);
-			appPins.set(appId, pin);
-		}
-		return pin;
-	};
 	const namedRows = await readNamedInventoryAccounts(context, {
 		organizationId,
 		userId,
@@ -194,7 +176,6 @@ export async function readConnectionsOverview(
 				? instances
 				: instances.filter(({ id }) => id === checkedAccount),
 		templateByAppId,
-		appPin,
 		check,
 		problems,
 		limited,
@@ -202,13 +183,6 @@ export async function readConnectionsOverview(
 	});
 	const namedProviders = new Set(
 		instances.map((instance) => instance.providerId),
-	);
-	const defaultReferenceAppIds = new Set(
-		defaultRows.flatMap((row) =>
-			namedProviders.has(row.provider.appId)
-				? row.references.map((reference) => reference.appId)
-				: [],
-		),
 	);
 	// A personal default sign-in can be adopted by a named account. Until a check
 	// recorded whether it is, beside a connected named account it is unknown.
@@ -253,13 +227,7 @@ export async function readConnectionsOverview(
 		instances,
 		defaultTokenIds,
 		sharedWith: outcomes?.sharedWith,
-		pins: new Map(
-			await Promise.all(
-				[...defaultReferenceAppIds].map(
-					async (appId) => [appId, await appPin(appId)] as const,
-				),
-			),
-		),
+		pins: references.appPins,
 	});
 	return assembleInventoryPage(context, input, {
 		organizationId,

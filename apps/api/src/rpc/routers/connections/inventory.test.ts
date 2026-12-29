@@ -185,6 +185,7 @@ vi.mock("./provider-references", () => ({
 				]),
 			),
 			complete: true,
+			appPins: new Map(),
 			personalAccountReferences:
 				organizationId === "org-1"
 					? new Map([["present", new Set([null])]])

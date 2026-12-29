@@ -7,11 +7,7 @@ import { resolveConnectionAccessCheck } from "../../../services/connection-acces
 import type { BaseContext } from "../../orpc";
 import { fetchNamedConnection } from "./connection-candidates";
 import { summarizeToken } from "./credential-summary";
-import {
-	type AppPin,
-	type InventoryAccount,
-	refusedAccount,
-} from "./inventory-accounts";
+import { type InventoryAccount, refusedAccount } from "./inventory-accounts";
 import { saveNamedChecks } from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
@@ -32,7 +28,6 @@ export async function readNamedInventoryAccounts(
 		references,
 		instances,
 		templateByAppId,
-		appPin,
 		check,
 		problems,
 		limited,
@@ -48,7 +43,6 @@ export async function readNamedInventoryAccounts(
 		templateByAppId: ReturnType<
 			typeof buildConnectionProviderMaps
 		>["byDescopeAppId"];
-		appPin: (appId: string) => Promise<AppPin>;
 		/** False lists the accounts as unknown without asking Descope. */
 		check: boolean;
 		/** What the last checks of the person's accounts found. */
@@ -118,8 +112,8 @@ export async function readNamedInventoryAccounts(
 				const bindingTargets: ConnectionInventoryRow["references"] = [];
 				for (const reference of references.references.get(provider.appId) ??
 					[]) {
-					const config = await appPin(reference.appId);
-					if (config.providerId === provider.appId) {
+					const config = references.appPins.get(reference.appId);
+					if (config?.providerId === provider.appId) {
 						if (
 							!bindingTargets.some((target) => target.appId === reference.appId)
 						)

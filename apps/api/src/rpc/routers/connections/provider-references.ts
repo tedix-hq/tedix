@@ -12,6 +12,7 @@ import {
 	type ReferencedProviders,
 	rememberReferencedProvider,
 } from "./provider-credential-profiles";
+import { stringOrNull } from "./url-and-scopes";
 
 const CredentialScopeSchema = z.enum(["tenant", "user", "hybrid"]);
 
@@ -38,6 +39,7 @@ export async function collectReferencedProviders(
 	const referenced: ReferencedProviders = {
 		references: new Map(),
 		complete: true,
+		appPins: new Map(),
 		personalAccountReferences: new Map(),
 		personalOnlyApps: new Map(),
 		accountScopes: new Map(),
@@ -85,6 +87,7 @@ export async function collectReferencedProviders(
 			id: string;
 			slug: string;
 			name: string;
+			organizationId: string;
 			metadata: unknown;
 		}> = await listAppReferenceMetadataByOrganization(db, orgId);
 		while (appWave.length > 0) {
@@ -114,6 +117,13 @@ export async function collectReferencedProviders(
 				const openApiSync = mcpConfig?.openApiSync as
 					| Record<string, unknown>
 					| undefined;
+				if (app.organizationId === orgId)
+					referenced.appPins.set(app.id, {
+						providerId:
+							stringOrNull(mcpConfig?.connectionProviderId) ?? undefined,
+						connectionInstanceId:
+							stringOrNull(mcpConfig?.connectionInstanceId) ?? undefined,
+					});
 				recordReference(
 					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId,
 					"app",
