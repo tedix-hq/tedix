@@ -838,6 +838,24 @@ describe("Portable Sheet grid", () => {
 		expect(q<HTMLInputElement>("#formula").disabled).toBe(false);
 	});
 
+	it("says when someone else replaced a value just saved, and puts it back when asked", async () => {
+		const app = await editor();
+		edit("A1", "8");
+		await vi.waitFor(() =>
+			expect(q(".editor-save-status").dataset.state).toBe("saved"),
+		);
+		app.changeExternal(4);
+		await vi.waitFor(() =>
+			expect(q("#updates").textContent).toContain("“4” over your “8”"),
+		);
+		expect(display("C1")).toBe("6");
+		[...q("#updates").querySelectorAll("button")]
+			.find((button) => button.textContent === "Put mine back")!
+			.click();
+		await vi.waitFor(() => expect(display("C1")).toBe("10"));
+		expect(q("#updates").textContent).toBe("");
+	});
+
 	it("keeps undo working after someone else's save, without undoing their change", async () => {
 		const app = await editor();
 		edit("B1", "5");

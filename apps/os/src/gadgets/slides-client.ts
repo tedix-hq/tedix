@@ -11,6 +11,7 @@ import {
 	type SlidesClientBridge,
 	type SlidesContext,
 } from "./slides-context";
+import { mountPeoplePlaces } from "./people-places";
 import { createSlidesComments } from "./slides-comments";
 import { createSlidesEdit } from "./slides-edit";
 import { createSlidesImages } from "./slides-images";
@@ -458,8 +459,10 @@ export async function mountSlidesClient(
 		controls();
 	}
 
+	let places: ReturnType<typeof mountPeoplePlaces> | undefined;
 	const destroy = () => {
 		state.destroyed = true;
+		places?.stop();
 		cancelAnimationFrame(printFrame);
 		comments.stop();
 		zoom.dispose();
@@ -477,6 +480,44 @@ export async function mountSlidesClient(
 	try {
 		await load();
 		await bridge.onNavigate?.(openSearchPassage);
+		places = mountPeoplePlaces({
+			bridge,
+			slot,
+			root: main,
+			place: () => {
+				const slide = active();
+				return slide
+					? {
+							target: `${slide.id}/${[...state.selection].at(-1) ?? ""}`,
+							anchor: 0,
+							head: 0,
+						}
+					: null;
+			},
+			locate: ({ target }) => {
+				const at = target.indexOf("/");
+				const slideId = target.slice(0, at);
+				const node =
+					slideId === active()?.id
+						? stageNodes.get(target.slice(at + 1))?.node
+						: undefined;
+				if (node)
+					return {
+						box: node.getBoundingClientRect(),
+						within: canvasArea.getBoundingClientRect(),
+					};
+				// Elsewhere, or nothing selected: mark the slide in the list.
+				const thumb = nav.querySelector(
+					`[data-slide-id="${CSS.escape(slideId)}"]`,
+				);
+				return thumb
+					? {
+							box: thumb.getBoundingClientRect(),
+							within: nav.getBoundingClientRect(),
+						}
+					: null;
+			},
+		});
 		// Someone invited to edit through a link sees no comments.
 		if (!visitor) comments.ready();
 	} catch (error) {

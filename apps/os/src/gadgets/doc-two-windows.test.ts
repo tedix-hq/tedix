@@ -132,8 +132,11 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		};
 	}
 
-	async function open(name: string) {
+	/** `kept` is what an earlier window left; `early` opens before the room is up. */
+	async function open(name: string, kept: unknown = null, early = false) {
 		const slot = `${name} ${crypto.randomUUID()}`;
+		let draft = kept;
+		let roomDown = early;
 		const pending = new Map<number, (frame: CollabServerFrame) => void>();
 		const rejects: (() => void)[] = [];
 		let nextId = 1;
@@ -217,10 +220,14 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 							},
 						],
 					};
-				if (method.startsWith("app.draft.")) return null;
+				if (method === "app.draft.read") return draft;
+				if (method === "app.draft.write")
+					return void (draft = structuredClone(input));
+				if (method === "app.draft.clear") return void (draft = null);
 				if (offline) throw new Error("offline");
 				if (method === "outputs.patch") return patch(input as never);
 				if (method === "outputs.live") {
+					if (roomDown) throw new Error("no room");
 					const { action, slot: _slot, ...rest } = input;
 					const id = nextId++;
 					const frame = {
@@ -289,6 +296,14 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			root,
 			stall,
 			close,
+			get draft() {
+				return draft;
+			},
+			/** Take the room away and bring it back; the file can still be saved. */
+			room(on: boolean) {
+				roomDown = !on;
+				post("tedix/output-live", { t: "live.connection", connected: on });
+			},
 			/** Cut this window off, and back on. */
 			offline(on: boolean) {
 				offline = on;
@@ -663,4 +678,64 @@ describe.concurrent("two windows typing in one document", () => {
 		expected.sort();
 		expect(all()).toEqual([expected, expected, expected]);
 	}, 30_000);
+});
+
+// One after another: word of a connection reaches every window here.
+describe("a window without its room", () => {
+	it("adds words once when a window closed offline is opened before the room is up", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		await wait(60);
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		await a.type(" one two three", 15);
+		a.offline(true);
+		await a.type(" four five", 15);
+		await wait(600);
+		const left = a.draft;
+		a.close();
+		const b = await file.open("again", left, true);
+		await wait(300);
+		b.room(true);
+		const text = "Intro one two three four five";
+		await until(() => file.stored()[1] === text && b.status === "Saved");
+		expect([b.lines[1], file.stored()[1]]).toEqual([text, text]);
+	}, 30_000);
+
+	it("adds words once when the answer to a save without a room was lost", async () => {
+		const file = workspace();
+		const a = await file.open("left", null, true);
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		file.lag.notice = 1_000;
+		await a.type(" one two", 5);
+		await until(() => file.stored()[1] === "Intro one two");
+		await a.type(" three", 5);
+		await wait(600);
+		const left = a.draft;
+		a.close();
+		const b = await file.open("again", left, true);
+		const text = "Intro one two three";
+		await until(() => file.stored()[1] === text);
+		expect([b.lines[1], file.stored()[1]]).toEqual([text, text]);
+	}, 30_000);
+
+	it("shows everyone the words saved while this window had no room", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		await wait(60);
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		await a.type(" one two three", 15);
+		a.room(false);
+		await a.type(" four five", 15);
+		const text = "Intro one two three four five";
+		await until(() => file.stored()[1] === text, 15_000);
+		a.close();
+		const b = await file.open("right");
+		await until(() => b.lines[1] === text);
+		await b.typeLine("bravo", 5);
+		await until(() => file.stored().includes("bravo"));
+		expect([b.lines, file.stored()]).toEqual([
+			["Heading", text, "bravo"],
+			["Heading", text, "bravo"],
+		]);
+	}, 40_000);
 });

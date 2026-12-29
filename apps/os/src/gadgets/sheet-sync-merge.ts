@@ -9,7 +9,9 @@ import type { Content } from "./sheet-state";
 import type { SheetSync } from "./sheet-sync-types";
 
 /** How long this tab remembers cells it saved, to say when someone replaces them. */
-const RACE_WINDOW_MS = 3000;
+const RACE_WINDOW_MS = 60_000;
+/** How long the notice about replaced cells stays, with the way back. */
+const REPLACED_MS = 20_000;
 /** A save touching more cells than this (a paste) is not followed cell by cell. */
 const RACE_NOTICE_CELLS = 100;
 
@@ -120,7 +122,12 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			]);
 		else {
 			state.offering = false;
-			banner();
+			if (replaced)
+				banner(replaced.text, [
+					["Put mine back", "put-back", putBack],
+					["Keep theirs", "theirs", forgetReplaced],
+				]);
+			else banner();
 		}
 		const current = Math.max(s.pendingRevision, state.loaded.revision.revision);
 		if (current <= s.basis) {
@@ -138,57 +145,126 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	 * Cells this tab saved a moment ago, so a later save by someone else that
 	 * replaces them is said out loud instead of changing them unseen.
 	 */
-	const recentSaves = new Map<string, { input: string; at: number }>();
+	const recentSaves = new Map<
+		string,
+		{ input: string; at: number; line: string[] }
+	>();
+	let replaced:
+		| {
+				text: string;
+				cells: { sheet: string; row: number; column: number; input: string }[];
+		  }
+		| undefined;
+	let replacedTimer: ReturnType<typeof setTimeout> | undefined;
+	function forgetReplaced() {
+		clearTimeout(replacedTimer);
+		replaced = undefined;
+		if (!state.destroyed) external();
+	}
+	function putBack() {
+		const cells = replaced?.cells ?? [];
+		s.edit(() => {
+			for (const { sheet: id, row, column, input } of cells) {
+				const target = state.draft!.workbook!.sheets.find(
+					(item) => item.id === id,
+				);
+				if (!target) continue;
+				s.ctx.pad(target, row, column);
+				target.rows[row]![column] = {
+					...target.rows[row]![column],
+					input,
+					value: null,
+				};
+			}
+		});
+		forgetReplaced();
+	}
+	/**
+	 * Whether a row is still the one saved, by its other cells: rows added or
+	 * removed above it put another row in its place.
+	 */
+	const sameRow = (
+		line: string[],
+		now: OsWorkbookSheet["rows"][number],
+		column: number,
+	) => {
+		const others = line.flatMap((input, index) =>
+			input && index !== column ? [input === (now[index]?.input ?? "")] : [],
+		);
+		return !others.length || others.includes(true);
+	};
 	function rememberSaved(before: Content | undefined, after: Content) {
 		const now = Date.now();
 		for (const [key, entry] of recentSaves)
 			if (now - entry.at > RACE_WINDOW_MS) recentSaves.delete(key);
-		const changed: Array<[string, string]> = [];
+		const changed: Array<[string, string, string[]]> = [];
 		for (const item of after.workbook?.sheets ?? []) {
 			const old = before?.workbook?.sheets.find((row) => row.id === item.id);
 			item.rows.forEach((line, row) =>
 				line.forEach((cell, column) => {
 					const input = cell?.input ?? "";
 					if ((old?.rows[row]?.[column]?.input ?? "") !== input)
-						changed.push([`${item.id}!${row}:${column}`, input]);
+						changed.push([
+							`${item.id}!${row}:${column}`,
+							input,
+							line.map((other) => other?.input ?? ""),
+						]);
 				}),
 			);
 			if (changed.length > RACE_NOTICE_CELLS) return;
 		}
-		for (const [key, input] of changed)
-			recentSaves.set(key, { input, at: now });
+		for (const [key, input, line] of changed)
+			recentSaves.set(key, { input, at: now, line });
 	}
 	/** Say so when someone else's save just replaced cells this tab saved. */
 	function noticeReplaced(incoming: Content, agent: boolean) {
 		if (agent || !recentSaves.size) return;
 		const now = Date.now();
-		const replaced: Array<{
+		const cells: {
 			sheet: OsWorkbookSheet;
 			row: number;
 			column: number;
-		}> = [];
+			input: string;
+			theirs: string;
+		}[] = [];
 		for (const item of incoming.workbook?.sheets ?? [])
 			item.rows.forEach((line, row) =>
 				line.forEach((cell, column) => {
 					const key = `${item.id}!${row}:${column}`,
-						saved = recentSaves.get(key);
-					if (!saved || now - saved.at > RACE_WINDOW_MS) return;
+						saved = recentSaves.get(key),
+						theirs = cell?.input ?? "";
+					if (!saved || saved.input === theirs) return;
 					recentSaves.delete(key);
-					if ((cell?.input ?? "") !== saved.input)
-						replaced.push({ sheet: item, row, column });
+					if (
+						now - saved.at <= RACE_WINDOW_MS &&
+						sameRow(saved.line, line, column)
+					)
+						cells.push({
+							sheet: item,
+							row,
+							column,
+							input: saved.input,
+							theirs,
+						});
 				}),
 			);
-		if (!replaced.length) return;
-		const first = replaced[0]!,
+		if (!cells.length) return;
+		const first = cells[0]!,
 			ref = cellLabel({ row: first.row, column: first.column }),
 			name = first.sheet.id === sheet().id ? ref : `${first.sheet.name}!${ref}`;
-		s.note(
-			replaced.length === 1
-				? `${name} changed elsewhere after your edit, so the other value is shown`
-				: `${replaced.length} cells changed elsewhere after your edits, so the other values are shown`,
-			true,
-			2200,
-		);
+		const short = (value: string) =>
+			value.length > 40 ? `${value.slice(0, 39)}…` : value;
+		clearTimeout(replacedTimer);
+		replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
+		replaced = {
+			cells: cells.map((cell) => ({ ...cell, sheet: cell.sheet.id })),
+			text:
+				cells.length > 1
+					? `Someone else changed ${cells.length} cells you just edited.`
+					: first.theirs
+						? `${name}: someone else wrote “${short(first.theirs)}” over your ${first.input ? `“${short(first.input)}”` : "empty cell"}.`
+						: `${name}: someone else cleared your “${short(first.input)}”.`,
+		};
 	}
 	/** Show someone else's save in place when nothing here is unsaved. */
 	async function refresh() {

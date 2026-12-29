@@ -1,9 +1,10 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { Step } from "@tiptap/pm/transform";
 import type { LiveSteps } from "../collab/live-document";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import { LiveDocSync, type LiveStart } from "./doc-live";
 import { createDocLiveTransport } from "./doc-live-transport";
-import type { createDocSessionContent } from "./doc-session-content";
+import type { createDocSessionContent, DocNode } from "./doc-session-content";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 
 /**
@@ -63,6 +64,12 @@ export function createDocSessionPresence({
 		/** When the room was lost, or 0. */
 		downSince = 0,
 		failures = 0,
+		/**
+		 * A room that could not be joined: this tab's edits by name, for the next
+		 * try. The room may have some of them. Void once the file is read or
+		 * saved without it.
+		 */
+		kept: { start: LiveStart; loaded: Saved; since: number } | undefined,
 		unsavedTimer: ReturnType<typeof setTimeout> | undefined,
 		retryTimer: typeof unsavedTimer;
 
@@ -128,16 +135,24 @@ export function createDocSessionPresence({
 			const room = joining;
 			await room.join(offer());
 			if (!room.active) return;
-			joining = undefined;
+			joining = kept = undefined;
 			live = room;
 			onRemote();
 		} catch {
 			// No room: saving and change notices carry on as before.
+			const since = waiting()?.since ?? Date.now();
+			const start = joining?.draft;
 			leave();
+			// A room this tab was never in has none of its edits.
+			if (start?.at?.epoch && start.unsent?.length && session.loaded)
+				kept = { start, loaded: session.loaded, since };
 		}
 	}
+	const waiting = () => (kept?.loaded === session.loaded ? kept : undefined);
 	/** Pick up a kept draft, or whatever is on screen, on top of the saved copy. */
 	const opened = (retained: Draft | null) => async (): Promise<LiveStart> => {
+		const again = waiting();
+		if (again) return again.start;
 		const saved = session.loaded!.revision;
 		const unsent = retained?.unsent;
 		if (unsent)
@@ -182,19 +197,20 @@ export function createDocSessionPresence({
 		clearTimeout(retryTimer);
 		const room = live;
 		if (!room || !downSince || !session.loaded || session.destroyed) return;
+		try {
+			await room.join(offer());
+		} catch {
+			return onFailure();
+		}
+		if (live !== room) return;
+		downSince = 0;
 		if (failures > LIVE_RETRIES && !session.editor!.view.composing) {
 			// The room does not take these steps: work out new ones from the
-			// difference between its last copy and the screen.
+			// difference between its copy, which is up to date now, and the screen.
 			failures = 0;
 			const { doc, at } = room.draft;
 			leave();
 			return startLive(async () => ({ doc, at }));
-		}
-		try {
-			await room.join(offer());
-			if (live === room) downSince = 0;
-		} catch {
-			onFailure();
 		}
 	}
 	const onLive = (params: Record<string, unknown>) => {
@@ -239,9 +255,39 @@ export function createDocSessionPresence({
 		},
 		/** The room's text with these edits is the screen. */
 		get unsent(): UnsentEdits | undefined {
-			if (!live) return undefined;
-			const { doc, at, unsent } = live.draft;
+			const from = (live ?? joining)?.draft ?? waiting()?.start;
+			if (!from?.at?.epoch) return undefined;
+			const { doc, at, unsent } = from;
 			return { ...at!, nodes: nodesOf(doc), steps: unsent! };
+		},
+		/**
+		 * For how long edits have waited for a room that may have some of them,
+		 * or undefined when there are none.
+		 */
+		get waitingFor() {
+			const since = waiting()?.since;
+			return since === undefined ? undefined : Date.now() - since;
+		},
+		/** Whether a saved file is the room's last known copy and only this tab's edits. */
+		reached(saved: DocNode): boolean {
+			const start = waiting()?.start;
+			if (!start) return false;
+			let { doc } = start;
+			for (const { s } of start.unsent ?? []) {
+				const next = Step.fromJSON(doc.type.schema, s).apply(doc).doc;
+				if (!next) return false;
+				doc = next;
+				if (doc.eq(saved)) return true;
+			}
+			return false;
+		},
+		/** The file was saved without the room, which takes it in when back. */
+		savedAlone() {
+			leave();
+			retryTimer = setTimeout(
+				() => void (!live && startLive(opened(null))),
+				LIVE_RETRY_MAX_MS,
+			);
 		},
 		/** Wait for a join in progress to finish. */
 		joined: () => starting ?? Promise.resolve(),

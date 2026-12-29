@@ -2,6 +2,7 @@ import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@/lib/document-formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { parseOutputPassage } from "../lib/output-passage";
+import { isReceived } from "../collab/doc-steps";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
 import { blockSelection, blockSelectionKey, unitAt } from "./doc-blocks";
@@ -22,6 +23,7 @@ import { createDocSlashMenu } from "./doc-slash-menu";
 import { createDocTables } from "./doc-tables";
 import { mountDocToolbar } from "./doc-toolbar";
 import { mountDocWorkspaceFiles } from "./doc-workspace-files";
+import { mountPeoplePlaces } from "./people-places";
 
 type Context = {
 	documentUrl?: string;
@@ -626,6 +628,47 @@ export async function mountDocClient(
 	document.addEventListener("keydown", keydown, true);
 	paint();
 	await session.start();
+	let written = false;
+	const places = mountPeoplePlaces({
+		bridge,
+		slot,
+		root: page,
+		place: () => {
+			const { editor } = session;
+			// Only opening the file puts nobody at its first word.
+			written ||= !!editor?.isFocused;
+			if (!editor || !written) return null;
+			const { anchor, head } = editor.state.selection;
+			return { target: "text", anchor, head };
+		},
+		locate: ({ head }) => {
+			const { editor } = session;
+			if (!editor || editor.isDestroyed) return null;
+			const at = editor.view.coordsAtPos(
+				Math.min(head, editor.state.doc.content.size),
+			);
+			const { bottom } = toolbar.getBoundingClientRect();
+			return {
+				box: {
+					left: at.left,
+					top: at.top,
+					width: 0,
+					height: at.bottom - at.top,
+				},
+				within: {
+					left: 0,
+					top: bottom,
+					width: innerWidth,
+					height: innerHeight - bottom,
+				},
+			};
+		},
+	});
+	session.editor?.on("transaction", ({ transaction }) => {
+		// Others send their place again once they have this person's words.
+		if (transaction.docChanged && !isReceived(transaction))
+			places.shift((position) => transaction.mapping.map(position));
+	});
 	style.append(
 		".tiptap [data-output-search-match]{outline:2px solid var(--pri);border-radius:4px}",
 	);
@@ -669,6 +712,7 @@ export async function mountDocClient(
 		save,
 		destroy() {
 			session.stop();
+			places.stop();
 			comments?.stop();
 			const { openPop } = popovers;
 			stopOutline();

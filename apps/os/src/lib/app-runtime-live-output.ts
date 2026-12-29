@@ -5,7 +5,14 @@ import { outputPayloadTooLarge } from "./app-runtime-output-size";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
 import { boundOutputId } from "./app-runtime-slots";
 
-const LIVE_ACTIONS = ["join", "steps", "saved", "stamp", "leave"] as const;
+const LIVE_ACTIONS = [
+	"join",
+	"steps",
+	"saved",
+	"stamp",
+	"leave",
+	"place",
+] as const;
 
 export async function liveOutput(
 	deps: AppRuntimeHostDeps,
@@ -23,7 +30,7 @@ export async function liveOutput(
 	const slot = args.slot;
 	// Following a file needs read access; changing it, write access.
 	const operations =
-		action === "join" || action === "leave"
+		action === "join" || action === "leave" || action === "place"
 			? (["outputs.read"] as const)
 			: (["outputs.patch", "outputs.write"] as const);
 	const permission = operations

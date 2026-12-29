@@ -1,4 +1,7 @@
-import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
+import {
+	type WorkspaceOutputRevisionNotice,
+	workspaceRoomDocKey,
+} from "@tedix/api-contract/utils/workspace-room";
 import { useCallback, useEffect, useState } from "react";
 import type { OtBlockedState } from "@/collab/ot/client-delegate";
 import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change-validation";
@@ -10,6 +13,11 @@ import {
 	publishOutputLive,
 	registerOutputLiveChannel,
 } from "@/lib/output-live-channel";
+import {
+	type PersonPlace,
+	placeSelection,
+	placesOf,
+} from "@/lib/output-places";
 import { canonicalFiles, collabSocketUrl } from "./collab-doc-helpers";
 import type {
 	CollabCommitBasis,
@@ -86,6 +94,18 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			return;
 		}
 		let active = true;
+		// The workspace's own room says where everyone is in its files. That
+		// goes to the open editors: people move all the time, and the page
+		// around them shows none of it.
+		const wholeWorkspace =
+			scope === "workspace" && docKey === workspaceRoomDocKey(scopeId);
+		let people: PersonPlace[] = [];
+		let placedIn: string | null = null;
+		const showPlaces = (next: PersonPlace[]) => {
+			if (JSON.stringify(next) === JSON.stringify(people)) return;
+			people = next;
+			publishOutputLive(scopeId, { t: "live.people", people });
+		};
 		const guard =
 			<T>(apply: (value: T) => void) =>
 			(value: T) => {
@@ -104,7 +124,19 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 							connected: value === "connected",
 						});
 				}),
-				onParticipants: guard(setParticipants),
+				onParticipants: guard((value: CollabParticipant[]) => {
+					if (!wholeWorkspace) return setParticipants(value);
+					showPlaces(placesOf(value));
+					const present = value.map((person) => ({
+						...person,
+						selection: null,
+					}));
+					setParticipants((current) =>
+						JSON.stringify(current) === JSON.stringify(present)
+							? current
+							: present,
+					);
+				}),
 				...(scope === "workspace"
 					? {
 							onOutputRevision: guard((notice: WorkspaceOutputRevisionNotice) =>
@@ -137,6 +169,15 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 				? registerOutputLiveChannel(scopeId, {
 						get connected() {
 							return next.connected;
+						},
+						get people() {
+							return people;
+						},
+						place(outputId, place) {
+							// A file left behind cannot take back the place in the next one.
+							if (!wholeWorkspace || (!place && placedIn !== outputId)) return;
+							placedIn = place && outputId;
+							next.setSelection(place && placeSelection(outputId, place));
 						},
 						request: (frame) => next.requestLive(frame),
 						send: (frame) => next.sendLive(frame),

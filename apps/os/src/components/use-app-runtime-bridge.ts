@@ -8,6 +8,7 @@ import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host-types";
 import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";
+import { readOutputPlace } from "@/lib/output-places";
 import {
 	outputDetailQueryOptions,
 	outputImageQueryOptions,
@@ -61,6 +62,14 @@ export function useAppRuntimeBridge({
 		undefined,
 	);
 	useEffect(() => () => clearTimeout(listRefresh.current), []);
+	const placedIn = useRef<string | null>(null);
+	useEffect(
+		() => () => {
+			if (placedIn.current)
+				outputLiveChannel(workspaceId)?.place(placedIn.current, null);
+		},
+		[workspaceId],
+	);
 
 	return useCallback(
 		(method: unknown, args: unknown) =>
@@ -75,6 +84,14 @@ export function useAppRuntimeBridge({
 					patchOutput,
 					liveOutput: async ({ outputId, action, args }) => {
 						const channel = outputLiveChannel(workspaceId);
+						if (action === "place") {
+							const place = readOutputPlace(args.place);
+							placedIn.current = place && outputId;
+							channel?.place(outputId, place);
+							return (channel?.people ?? []).filter(
+								(person) => person.outputId === outputId,
+							);
+						}
 						if (!channel?.connected)
 							throw new Error("The workspace's live connection is closed.");
 						if (action === "stamp" || action === "leave") {

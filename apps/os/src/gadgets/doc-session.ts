@@ -16,6 +16,8 @@ export type Draft = {
 	revision: number;
 	content: DocumentContent;
 	unsent?: UnsentEdits;
+	/** Saves of this copy made without a room. One may have arrived unanswered. */
+	sent?: { basis: number; texts: string[] };
 };
 
 export type DocSessionState = {

@@ -244,7 +244,8 @@ export function createSheetSync(ctx: SyncContext) {
 	Object.assign(s, createSheetMerge(s));
 	Object.assign(s, createSheetSave(s));
 
-	async function connect() {
+	/** Opens the sheet; resolves to the name its file is bound under. */
+	async function connect(): Promise<string> {
 		window.addEventListener("message", s.onMessage);
 		document.addEventListener("visibilitychange", s.onVisibility);
 		window.addEventListener("pagehide", s.leaving);
@@ -278,6 +279,7 @@ export function createSheetSync(ctx: SyncContext) {
 			restStatus();
 			controls();
 		}
+		return s.slot;
 	}
 	function dispose(observer: ResizeObserver | undefined, mouseup: () => void) {
 		if (state.destroyed) return s.settled();

@@ -71,6 +71,8 @@ const PART_CHARS = 500_000;
 const KEPT_STEPS = 5_000;
 /** How far the copy may run ahead of its stored base. */
 const BASE_STEPS = 500;
+/** Fewer letters than this in common may be two people's own. */
+const SHARED_CHARS = 4;
 /** How long others wait for a tab whose steps arrived too late. */
 const TURN_MS = 1_000;
 
@@ -86,6 +88,18 @@ export class LiveDocumentTooLargeError extends Error {
 const versionKey = (version: number) => String(version).padStart(12, "0");
 const contentOf = (node: DocNode) =>
 	(node.toJSON() as { content?: OsRichTextNode[] }).content ?? [];
+
+/**
+ * How much `file` adds to a copy in one place, or null when some of the
+ * copy's own text is not in it.
+ */
+function added(copy: DocNode, file: DocNode): number | null {
+	const start = copy.content.findDiffStart(file.content);
+	const end = copy.content.findDiffEnd(file.content);
+	if (start === null || !end) return 0;
+	const overlap = Math.max(0, start - Math.min(end.a, end.b));
+	return end.a + overlap > start ? null : end.b + overlap - start;
+}
 
 export class LiveDocuments {
 	readonly #docs = new Map<string, LiveDocument>();
@@ -391,18 +405,16 @@ export class LiveDocuments {
 		if (saved.revision <= doc.revision) return null;
 		const { EditorState, Step, schema, steps: tool } = kit;
 		const file = this.#parse(kit, saved.nodes);
-		const from = Math.max(doc.savedVersion, doc.baseVersion);
-		const holds = this.#versionOf(kit, doc, from, file);
-		if (holds !== null) {
+		const { version: from, before, exact } = this.#madeFrom(kit, doc, file);
+		if (exact) {
 			// The file is this copy as it was: a save whose report never came.
 			doc.revision = saved.revision;
 			doc.revisionId = saved.revisionId;
-			doc.savedVersion = Math.max(doc.savedVersion, holds);
+			doc.savedVersion = Math.max(doc.savedVersion, from);
 			this.#setFile(outputId, doc, null);
 			this.#writeMeta(outputId, doc);
 			return null;
 		}
-		const before = doc.file ?? this.#at(kit, doc, from);
 		let state = EditorState.create({
 			doc: before,
 			plugins: tool.sharedEditing(),
@@ -410,18 +422,19 @@ export class LiveDocuments {
 		const tr = state.tr;
 		for (const step of tool.stepsBetween(before, file)) tr.step(step);
 		state = state.apply(tr);
-		const newer: { k: string; step: DocStep }[] = doc.file
-			? tool
-					.stepsBetween(before, doc.node)
-					.map((step, index) => ({ k: `file:${index}`, step }))
-			: doc.rows
-					.filter((row) => row.version >= from)
-					.flatMap((row) =>
-						row.steps.map(({ k, s }) => ({
-							k,
-							step: Step.fromJSON(schema, s),
-						})),
-					);
+		const newer: { k: string; step: DocStep }[] =
+			before === doc.file
+				? tool
+						.stepsBetween(before, doc.node)
+						.map((step, index) => ({ k: `file:${index}`, step }))
+				: doc.rows
+						.filter((row) => row.version >= from)
+						.flatMap((row) =>
+							row.steps.map(({ k, s }) => ({
+								k,
+								step: Step.fromJSON(schema, s),
+							})),
+						);
 		if (newer.length) {
 			const { tr: behind, putBack } = tool.receiveSteps(
 				state,
@@ -447,20 +460,29 @@ export class LiveDocuments {
 		return row;
 	}
 
-	/** The newest version from `from` on that reads exactly like `file`. */
-	#versionOf(
+	/**
+	 * The copy a file saved outside the room was made from. That is the last
+	 * saved one, unless the file holds all the words the room was given since:
+	 * a tab that lost the room saves on its own, and they must not count twice.
+	 */
+	#madeFrom(
 		kit: Tools,
 		doc: LiveDocument,
-		from: number,
 		file: DocNode,
-	): number | null {
-		if (doc.node.eq(file)) return doc.version;
-		let node = this.#at(kit, doc, from);
-		let found = node.eq(file) ? from : null;
+	): { version: number; before: DocNode; exact: boolean } {
+		let version = Math.max(doc.savedVersion, doc.baseVersion);
+		let node = this.#at(kit, doc, version);
+		let least = (added(node, file) ?? Number.POSITIVE_INFINITY) - SHARED_CHARS;
+		let found = { version, before: doc.file ?? node, exact: node.eq(file) };
 		for (const row of doc.rows) {
-			if (row.version < from) continue;
+			if (row.version < version) continue;
 			node = this.#apply(kit, node, row.steps);
-			if (node.eq(file)) found = row.version + row.steps.length;
+			version = row.version + row.steps.length;
+			const size = added(node, file);
+			if (size === null || (size > 0 && (found.exact || size > least)))
+				continue;
+			found = { version, before: node, exact: size === 0 };
+			least = size;
 		}
 		return found;
 	}

@@ -345,7 +345,23 @@ export function useAppRuntimeFrameBridge({
 
 	useEffect(() => {
 		if (state !== "ready" || !liveWorkspaceId) return;
+		let shown = "[]";
 		return subscribeOutputLive(liveWorkspaceId, (notice) => {
+			if (notice.t === "live.people") {
+				const [row] = latest.current.outputRevisions;
+				const people = notice.people.filter(
+					(person) => person.outputId === row?.outputId,
+				);
+				const next = JSON.stringify(people);
+				if (!row || next === shown) return;
+				shown = next;
+				postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+					jsonrpc: "2.0",
+					method: APP_RUNTIME_OUTPUT_LIVE_METHOD,
+					params: { t: notice.t, slot: row.slot, people },
+				});
+				return;
+			}
 			// Notices sent while the connection was down are gone, so its return
 			// counts as a change.
 			if (

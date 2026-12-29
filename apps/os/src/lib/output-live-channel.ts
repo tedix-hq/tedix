@@ -2,6 +2,7 @@ import type {
 	CollabLiveClientFrame,
 	CollabLiveServerFrame,
 } from "@/collab/protocol";
+import type { OutputPlace, PersonPlace } from "@/lib/output-places";
 
 /**
  * Live document editing travels over the workspace room connection every
@@ -20,6 +21,8 @@ export type OutputLiveReply = Extract<
 export type OutputLiveNotice =
 	| Exclude<CollabLiveServerFrame, OutputLiveReply>
 	| { t: "live.connection"; outputId?: undefined; connected: boolean }
+	/** Where the others are in the workspace's files. */
+	| { t: "live.people"; outputId?: undefined; people: PersonPlace[] }
 	/** An app of this workspace changed its own state. */
 	| { t: "app"; outputId?: undefined; appId: string }
 	/** Someone commented on a file, or answered or resolved a comment. */
@@ -27,6 +30,9 @@ export type OutputLiveNotice =
 
 export interface OutputLiveChannel {
 	readonly connected: boolean;
+	readonly people: readonly PersonPlace[];
+	/** Say where this person is in a file; null when no longer in it. */
+	place(outputId: string, place: OutputPlace | null): void;
 	request(frame: OutputLiveRequest): Promise<OutputLiveReply>;
 	send(
 		frame: Extract<CollabLiveClientFrame, { t: "live.stamp" | "live.leave" }>,

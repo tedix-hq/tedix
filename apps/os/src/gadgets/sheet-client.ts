@@ -19,6 +19,7 @@ import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import { createSheetGridPaint } from "./sheet-grid-paint";
 import { createSheetGridSelection } from "./sheet-grid-selection";
 import { createSheetState } from "./sheet-state";
+import { mountPeoplePlaces } from "./people-places";
 import { createSheetSync } from "./sheet-sync";
 import type { SheetClientBridge } from "./sheet-sync-types";
 
@@ -674,12 +675,54 @@ export async function mountSheetClient(
 			: undefined;
 	observer?.observe(grid);
 	observer?.observe(toolbar);
-	await connect();
+	const slot = await connect();
+	const places = mountPeoplePlaces({
+		bridge,
+		slot,
+		root,
+		place: () =>
+			state.draft
+				? {
+						target: sheet().id,
+						anchor: state.selection.focus.row,
+						head: state.selection.focus.column,
+					}
+				: null,
+		locate: ({ target, anchor, head }) => {
+			if (!state.draft) return null;
+			const view = grid.getBoundingClientRect();
+			if (target === sheet().id) {
+				const cell = cellAt(anchor, head);
+				return cell
+					? {
+							box: cell.getBoundingClientRect(),
+							within: {
+								left: view.left + INDEX,
+								top: view.top + HEAD,
+								width: view.width - INDEX,
+								height: view.height - HEAD,
+							},
+						}
+					: null;
+			}
+			// On another tab: mark the tab.
+			const tab = tabButtons.querySelector(
+				`[data-sheet="${CSS.escape(target)}"]`,
+			);
+			return tab
+				? {
+						box: tab.getBoundingClientRect(),
+						within: tabButtons.getBoundingClientRect(),
+					}
+				: null;
+		},
+	});
 	// Someone invited to edit through a link sees no comments.
 	if (!state.visitor) comments.ready();
 	return {
 		dispose: () => {
 			comments.stop();
+			places.stop();
 			return dispose(observer, mouseup);
 		},
 		save: () => save(true),

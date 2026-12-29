@@ -81,6 +81,7 @@ export async function handleDraftCall(
 		revision: Number(args.revision),
 		content: canonicalizeOutputContent(content.data),
 		...(isRecord(args.unsent) ? { unsent: args.unsent } : {}),
+		...(isRecord(args.sent) ? { sent: args.sent } : {}),
 	});
 	return { ok: true, value: null };
 }

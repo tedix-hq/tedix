@@ -28,6 +28,8 @@ export type AppRuntimeDraft = {
 	content: OsOutputContent;
 	/** Edits the workspace's room has not confirmed, as the editor wrote them. */
 	unsent?: Record<string, unknown>;
+	/** The saves the editor had no answer to when this was kept. */
+	sent?: Record<string, unknown>;
 };
 
 export interface AppRuntimeHostDeps {
@@ -88,7 +90,7 @@ export interface AppRuntimeHostDeps {
 	 */
 	liveOutput?: (input: {
 		outputId: string;
-		action: "join" | "steps" | "saved" | "stamp" | "leave";
+		action: "join" | "steps" | "saved" | "stamp" | "leave" | "place";
 		args: Record<string, unknown>;
 	}) => Promise<unknown>;
 	/** What changed in the bound Output since a revision the app holds. */
