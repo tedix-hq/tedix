@@ -48,10 +48,13 @@ export const workInteractionsQueryOptions = (
 	return osQuery.workInteractions.listInbox.queryOptions({ input });
 };
 
-/** Start Decisions with a small page; the remaining requests use the returned cursor. */
+/**
+ * One full page, so most people get every open request from a single read. The
+ * count waits for all of them, and a longer inbox continues from the cursor.
+ */
 export const firstDecisionPageOptions = (projectId?: string, limit = 50) =>
 	osQuery.workInteractions.listInbox.queryOptions({
-		input: { projectId, limit: Math.min(limit, 5), states: ["open"] },
+		input: { projectId, limit, states: ["open"] },
 	});
 
 export const decisionWorkApprovalsOptions = (projectId?: string, limit = 50) =>

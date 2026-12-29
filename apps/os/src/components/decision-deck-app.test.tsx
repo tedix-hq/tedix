@@ -267,7 +267,7 @@ async function mount(
 			osQuery.workInteractions.listInbox.queryOptions({
 				input: {
 					projectId: undefined,
-					limit: state === "open" ? 5 : 50,
+					limit: 50,
 					states: [state],
 				},
 			}).queryKey,
