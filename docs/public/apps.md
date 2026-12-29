@@ -20,12 +20,13 @@ organization; connecting an account gives it access to a provider such as Notion
 
 1. Check the organization name in the sidebar, then select **Browse apps**
    (`/explore/apps`). Apps under **Ready to add** work today. Search by name or
-   narrow the full list with **All categories**.
+   narrow the full list with **All categories**. **No sign-in required** shows
+   only the apps that work without an account.
 2. Open the app’s listing and check the publisher and description. An app
    marked **Not available yet** cannot be added so far. If the listing
    includes a **Tools** tab, you can preview its tools.
 3. Select **Add app**, check the app’s name, then confirm with **Add app**.
-   Choose **Connect your account** to continue.
+   If the app needs an account, choose **Connect your account** to continue.
 
 ## Connect an account
 

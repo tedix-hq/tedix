@@ -79,10 +79,17 @@ and updates from apps or scheduled work. Select an update's link to open the
 related work. If your organization shows a custom view there, choose **Show
 standard view** to open the standard list.
 
+When something failed in the past week and has not recovered, **What went
+wrong** comes first. It lists each problem once, with the reason and a link such
+as **Open task**.
+
 To narrow the list, choose **People**, **Tedis** or **Apps**, or **Shipped** for
-finished work and results. Choose **All** to clear the filter. If the filters
-are collapsed, open **Feed options** first. If you see **Source**, use it to
-pick one factory or workspace.
+finished work and results. Choose **All** to clear the filter. To see what one
+person or agent did, open **Everyone** and choose a name. If you see
+**Source**, use it to pick one factory or workspace.
+
+Deleted files, new members and settings changes are not in this list. Find them
+in the [activity log](./audit-log.md), linked at the bottom of the page.
 
 To remove an update, open **More actions** on its card and choose **Hide**. This
 changes only your own list. The work itself and any open request stay.

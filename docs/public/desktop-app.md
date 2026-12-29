@@ -229,6 +229,13 @@ To see this Mac's agents and what they are doing, open
 After a restart, sign in to macOS so Tedix can open and pick up tasks.
 If FileVault is on, someone must unlock the Mac first.
 
+### Use a chat and a browser tab side by side
+
+- [Pop a chat out into its own window](./chat.md#pop-a-chat-out-into-its-own-window)
+  to keep it open while you do something else.
+- [Let a tedi use a browser tab you opened](./mac-machine-tools.md#let-a-tedi-use-a-browser-tab-you-opened)
+  when it needs a site you are signed in to.
+
 ## Run your first task on a Mac
 
 Give a task to Claude Code, Codex or another agent and let it do the work on

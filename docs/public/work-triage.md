@@ -1,23 +1,25 @@
 ---
 sidebar:
   order: 33
-title: "Triage proposed work"
+title: "Decide on tasks and follow them"
 topic: "Platform"
 resource_type: guide
-description: "Review work that someone proposed in Tedix OS: accept it, decline it, mark it as a duplicate or snooze it, and give accepted work a project."
-summary: "How proposed work reaches triage, how to decide on it, how to file work under a project, and what happens next"
+description: "Accept, decline, merge or snooze proposed work in Tedix OS, then stop, change, restart or follow up on a task you accepted."
+summary: "How to decide on proposed work, file it under a project, and stop, change, restart or follow up on a task"
 read_when:
   - You see Proposed work in Work → Needs you
   - Deciding what to do with a task an agent or teammate suggested
   - Finding accepted work that has no project
+  - Stopping, changing or restarting a task, or asking for more after it is done
 visibility: public
 ---
 
-# Triage proposed work
+# Decide on tasks and follow them
 
 Anyone and any agent can suggest a task. Nothing starts until an owner or
 admin of your organization agrees to it. The **Proposed work** view is where
-they decide.
+they decide. Afterwards, you follow, stop or change the task on
+[its own page](#stop-change-or-follow-up-on-a-task).
 
 ## How new work arrives
 
@@ -138,6 +140,44 @@ is waiting. As with triage, only owners and admins can move work from here.
 
 A failed decision shows an error in the form. Nothing changes until it
 succeeds, so you can try again.
+
+## Stop, change or follow up on a task
+
+Open the task from **Work**. Its page shows who does it, the latest run and,
+when it is finished, the result. What you can do there depends on your access.
+
+### Stop a task that is running
+
+1. Open the **Runs** tab.
+2. Choose **Stop run**, then **Stop run** again to confirm. To let it go on,
+   choose **Keep running**.
+
+Stopping the run does not undo what the agent already did.
+
+To drop an accepted task that is not running, open **⋯** and choose
+**Cancel task…**. The page then says that nobody needs to do anything more.
+
+### Change what you asked for
+
+Choose **Edit task details**. You can change the title, description,
+**Done when**, priority and due date. Then choose **Save task details**.
+
+If a tedi is already working, it carries on with the earlier text, and the
+page tells you so when you save. When its answer arrives, the task stays open
+and says **This answer is for the earlier task text.** Choose **Start again**
+to have the new text done.
+
+### Start again after a problem
+
+If a run stopped early, the page says **The last run did not finish.** Choose
+**See the last run** to find out why, then **Start again**.
+
+### Ask for more after it is done
+
+Open the task from **Done** and read **Result**. Under **Is something missing
+or wrong?**, choose **Make a follow-up task**. A new task form opens with a
+title and a link back to the first task. Say what is still needed. The finished
+task stays as it is.
 
 Triage is meant to end up empty. For the commands and terms behind it, see
 [How work is organized](./how-work-is-organized.md#triage-sort-new-work-before-accepting-it).

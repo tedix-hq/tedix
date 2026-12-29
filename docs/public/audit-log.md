@@ -18,7 +18,7 @@ visibility: public
 The audit log is the organization's record of what happened and who did it.
 In Tedix OS it appears as **Activity log** at `/audit`. To start, open
 **Settings** and choose **Activity log** under **History**. Use it to answer
-questions such as "who archived this workspace?", "which agent ran this
+questions such as "who deleted this file?", "which agent ran this
 skill?" and "when was this approval requested?".
 
 Reading and exporting need the organization's activity-read permission,
@@ -30,6 +30,9 @@ or delete events from this page.
 1. Open **Settings**.
 2. Under **History**, choose **Activity log**.
 
+You can also follow the **activity log** link at the bottom of **Work →
+Updates**.
+
 The page shows a count of events, newest first, with a **Refresh** button and
 an **Export** menu above them.
 
@@ -38,13 +41,13 @@ an **Export** menu above them.
 On a wide screen the events are a table with these columns. On a narrow
 screen each event is a short card with the same information.
 
-| Column       | What it tells you                                                                                                |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| **Actor**    | Who or what acted: a name, a type badge and the start of its ID.                                                 |
-| **Action**   | What was done, such as "Workspace created" or "Approval requested".                                              |
-| **Resource** | The kind of thing it was done to and its ID, such as `workspace` or `approval`.                                  |
-| **Source**   | The network address the request came from, or a dash when none was recorded.                                     |
-| **When**     | How long ago it happened. Hover over it to see the exact time. In the cards, the address appears after the time. |
+| Column       | What it tells you                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **Actor**    | Who or what acted: a name, a type badge and the start of its ID.                                                        |
+| **Action**   | What was done, such as "File deleted" or "Approval requested".                                                          |
+| **Resource** | The kind of thing it was done to and its name, such as "File · Harbour plan". Without a recorded name, it shows the ID. |
+| **Source**   | The network address the request came from, or a dash when none was recorded.                                            |
+| **When**     | How long ago it happened. Hover over it to see the exact time. In the cards, the address appears after the time.        |
 
 The type badge in **Actor** tells people and agents apart:
 
