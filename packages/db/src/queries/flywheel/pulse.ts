@@ -14,7 +14,8 @@ import {
 	type DecisionReader,
 	decisionReadableBy,
 } from "../rationale-records/readable-by";
-import { notLearnedInChat, notWaitingRule } from "../memory-graph/recall-query";
+import { type FactReader, factOpenTo } from "../memory-graph/readable-by";
+import { notWaitingRule } from "../memory-graph/recall-query";
 
 export interface FlywheelAccess {
 	tediId: string;
@@ -78,7 +79,7 @@ export interface FlywheelPulseData {
 export async function getFlywheelPulse(
 	db: DbClient,
 	access: FlywheelAccess,
-	reader: DecisionReader,
+	reader: FactReader,
 ): Promise<FlywheelPulseData> {
 	const now24hAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
@@ -93,7 +94,7 @@ export async function getFlywheelPulse(
 		skillUsagesLast24hRow,
 	] = await Promise.all([
 		getLastRationale(db, access, reader),
-		getLastFact(db, access),
+		getLastFact(db, access, reader),
 		getLastSkill(db, access),
 		getLastMuscle(db, access),
 		getLastToolCall(db, access),
@@ -149,6 +150,7 @@ async function getLastRationale(
 async function getLastFact(
 	db: DbClient,
 	access: FlywheelAccess,
+	reader: FactReader,
 ): Promise<LastFact[]> {
 	// Two seeks on idx_memory_facts_flywheel_created, one for the tedi and one
 	// for organization-wide facts. A single `tedi_id = ? OR tedi_id IS NULL`
@@ -170,7 +172,7 @@ async function getLastFact(
 					tedi,
 					isNull(memoryFacts.archivedAt),
 					notWaitingRule(),
-					notLearnedInChat(),
+					factOpenTo(reader),
 				),
 			)
 			.orderBy(desc(memoryFacts.createdAt))

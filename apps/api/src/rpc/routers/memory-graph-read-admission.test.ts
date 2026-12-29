@@ -51,6 +51,7 @@ vi.mock("../../integrations/graph-db/client", async (importOriginal) => {
 
 vi.mock("../../services/decision-reader", () => ({
 	resolveDecisionReader: async () => ({ userIds: [] }),
+	resolveFactReader: async () => ({ userIds: [] }),
 }));
 vi.mock("@tedix/db/queries/rationale-records/reads", () => ({
 	listReadableRationaleIds: async (

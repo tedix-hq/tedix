@@ -31,8 +31,8 @@ async function seed(seeds: FactSeed[]) {
 	const insert = `
 		INSERT INTO memory_facts
 			(id, organization_id, tedi_id, content, fact_type, confidence,
-			 priority, last_accessed_at, archived_at)
-		VALUES ($1, 'org-1', $2, $3, 'observation', $4, $5, $6, $7)
+			 priority, last_accessed_at, archived_at, visibility)
+		VALUES ($1, 'org-1', $2, $3, 'observation', $4, $5, $6, $7, $8)
 	`;
 	for (const fact of seeds) {
 		await engine.query(insert, [
@@ -43,6 +43,7 @@ async function seed(seeds: FactSeed[]) {
 			fact.priority ?? "active",
 			fact.lastAccessedAt ?? null,
 			fact.archivedAt ?? null,
+			fact.tediId ? "private" : "org",
 		]);
 	}
 	return db;

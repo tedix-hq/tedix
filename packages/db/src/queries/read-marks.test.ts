@@ -127,6 +127,7 @@ describe("Postgres read marks", () => {
 				content: id,
 				factType: "procedural",
 				confidence: 0.8,
+				visibility: "org",
 				createdAt: old,
 				updatedAt: old,
 				validFrom: null,
@@ -134,9 +135,9 @@ describe("Postgres read marks", () => {
 		await markRowsRead(db, "org-1", "lesson", ["read-lesson"]);
 		await markRowsRead(db, "org-2", "lesson", ["foreign-mark"]);
 		await markRowsRead(db, "org-1", "skill", ["wrong-kind"]);
-		const unused = (await getMemoryHealthFindings(db, scope)).findings.find(
-			(f) => f.kind === "unused",
-		)!;
+		const unused = (
+			await getMemoryHealthFindings(db, scope, { userIds: [] })
+		).findings.find((f) => f.kind === "unused")!;
 		expect(unused.count).toBe(2);
 		expect(unused.samples.map((s) => s.factId).sort()).toEqual([
 			"foreign-mark",

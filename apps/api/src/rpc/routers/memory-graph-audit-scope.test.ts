@@ -24,6 +24,9 @@ vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
+vi.mock("../../services/decision-reader", () => ({
+	resolveFactReader: async () => ({ userIds: ["user-1"] }),
+}));
 vi.mock("@tedix/db/queries/memory-audit", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/memory-audit")>()),
 	auditMemoryGraph: mocks.auditMemoryGraph,
@@ -161,6 +164,7 @@ describe("memory search and audit target ownership", () => {
 					organizationId,
 					content: "Saved audit evidence",
 					factType: "knowledge" as const,
+					visibility: "org" as const,
 					sourceSessionId: "exact-chat-run",
 					metadata: { producer: "audit-regression" },
 				})),

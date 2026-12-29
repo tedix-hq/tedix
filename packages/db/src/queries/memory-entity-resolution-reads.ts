@@ -12,7 +12,8 @@ import type {
 	MemoryEntityMention,
 	MemoryEntityResolutionDecision,
 } from "../schema/memory-entities";
-import { notLearnedInChat, notWaitingRule } from "./memory-graph/recall-query";
+import { readableFactVisibility } from "./memory-graph/fact-search";
+import { notWaitingRule } from "./memory-graph/recall-query";
 import { clampPageLimit, type MemoryEntityPageCursor } from "./memory-entities";
 
 export interface MemoryEntityResolutionProposal {
@@ -179,7 +180,7 @@ export async function listRecentPeopleFacts(
 				eq(memoryFacts.organizationId, input.organizationId),
 				gte(memoryFacts.updatedAt, input.since),
 				notWaitingRule(),
-				notLearnedInChat(),
+				readableFactVisibility(),
 			),
 		)
 		.orderBy(desc(memoryFacts.updatedAt))

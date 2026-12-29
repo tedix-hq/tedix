@@ -22,7 +22,8 @@ import {
 	finish,
 	toSample,
 } from "./health-finding-samples";
-import { notLearnedInChat, notWaitingRule } from "./recall-query";
+import { type FactReader, factIdOpenTo, factOpenTo } from "./readable-by";
+import { notWaitingRule } from "./recall-query";
 
 /** Orphans are measured over this many most recently updated active facts. */
 const ORPHAN_WINDOW = 2000;
@@ -32,6 +33,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export async function getMemoryHealthFindings(
 	db: DbClient,
 	tenantScope: TenantScope,
+	reader: FactReader,
 	options: MemoryHealthFindingsOptions = {},
 ): Promise<MemoryHealthFindingsResult> {
 	const sampleColumns = {
@@ -75,7 +77,7 @@ export async function getMemoryHealthFindings(
 		isNull(memoryFacts.archivedAt),
 		// Unapproved rules are read on the Rules page only.
 		notWaitingRule(),
-		notLearnedInChat(),
+		factOpenTo(reader),
 	);
 	// Seekable on idx_memory_facts_flywheel_accessed (org, last_accessed_at): the
 	// NULL and range branches are separate statements because one OR defeats it.
@@ -112,8 +114,8 @@ export async function getMemoryHealthFindings(
 		isNull(other.archivedAt),
 		notWaitingRule(),
 		notWaitingRule(other.reviewStatus, other.topicKey),
-		notLearnedInChat(),
-		notLearnedInChat(other.visibility),
+		factOpenTo(reader),
+		factIdOpenTo(other.id, reader),
 	);
 	const recentWindow = db
 		.select({ windowId: memoryFacts.id })

@@ -43,6 +43,7 @@ import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
 } from "./fact-change-recorder";
+import { type FactReader, factIdOpenTo, factOpenTo } from "./readable-by";
 import { notLearnedInChat, notWaitingRule, wasRuleInUse } from "./recall-query";
 
 export type FactType = MemoryFactType;
@@ -185,13 +186,18 @@ export async function getFactById(
 	db: DbClient,
 	tenantScope: TenantScope,
 	factId: string,
+	/** Who is asking, when the answer or a write is theirs. */
+	reader?: FactReader,
 ): Promise<MemoryFact | undefined> {
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	return db.query.memoryFacts.findFirst({
 		where: {
 			id: factId,
 			organizationId,
-			RAW: (fact) => notLearnedInChat(fact.visibility),
+			RAW: (fact) =>
+				reader
+					? factIdOpenTo(fact.id, reader)
+					: notLearnedInChat(fact.visibility),
 		},
 	});
 }
@@ -200,7 +206,7 @@ export async function getFactsByIds(
 	db: DbClient,
 	tenantScope: TenantScope,
 	factIds: string[],
-	options?: { includeGraphAnchors?: boolean },
+	options?: { includeGraphAnchors?: boolean; reader?: FactReader },
 ): Promise<MemoryFact[]> {
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (factIds.length === 0) return [];
@@ -211,7 +217,7 @@ export async function getFactsByIds(
 			and(
 				eq(memoryFacts.organizationId, organizationId),
 				sql`${memoryFacts.id} = ANY(${sql.param(factIds)}::text[])`,
-				notLearnedInChat(),
+				options?.reader ? factOpenTo(options.reader) : notLearnedInChat(),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 				options?.includeGraphAnchors

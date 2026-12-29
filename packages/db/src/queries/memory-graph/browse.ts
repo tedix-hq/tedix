@@ -5,7 +5,7 @@ import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import type { DecisionReader } from "../rationale-records/readable-by";
-import { factReadableBy, mentionRow, ownFact } from "./readable-by";
+import { factOpenTo, mentionRow, ownFact } from "./readable-by";
 import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
@@ -30,7 +30,7 @@ export async function browseMemory(
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${input.tediId}))`
 		: input.reader
-			? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${factReadableBy(input.reader)})`
+			? factOpenTo(input.reader)
 			: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),

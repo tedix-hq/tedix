@@ -1,4 +1,12 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import {
+	and,
+	eq,
+	isNull,
+	or,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbClient } from "../../client";
 import { memoryFacts, memoryFactVectors } from "../../schema-pg/tables/memory";
@@ -40,6 +48,19 @@ export function factReadableBy(reader: DecisionReader): SQL {
 	return sql`(${learnedInReadableChat(reader)} OR (${memoryFacts.visibility} = 'private' AND (${ownPersonalTedi(reader)} OR (${memoryFacts.sourceSessionId} ~ ${ORGANIZATION_ORIGIN} AND ${memoryFacts.tediId} NOT IN (SELECT ${tedis.id} FROM ${tedis} WHERE ${tedis.scope} = 'personal' AND ${tedis.ownerUserId} IS NOT NULL)))))`;
 }
 
+/** Who a memory read answers: the people, and the tedi reading as itself. */
+export type FactReader = DecisionReader & { tediId?: string };
+
+/** Every fact this reader may be shown. Each read of stored facts asks this. */
+export function factOpenTo(reader: FactReader): SQL {
+	return sql`(${memoryFacts.visibility} IN ('org', 'shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${reader.tediId ?? ""}) OR ${factReadableBy(reader)})`;
+}
+
+/** The same question about a fact joined under another name. */
+export function factIdOpenTo(factId: SQLWrapper, reader: FactReader): SQL {
+	return sql`EXISTS (SELECT 1 FROM ${memoryFacts} WHERE ${memoryFacts.id} = ${factId} AND ${factOpenTo(reader)})`;
+}
+
 /** It came from a chat this person can open, or from their personal tedi. */
 export function ownFact(reader: DecisionReader): SQL<boolean> {
 	return sql<boolean>`coalesce(${learnedInReadableChat(reader)} OR (${memoryFacts.visibility} = 'private' AND ${ownPersonalTedi(reader)}), false)`;
@@ -68,7 +89,7 @@ export async function getFactForPerson(
 				eq(memoryFacts.id, factId),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
-				sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${factReadableBy(reader)})`,
+				factOpenTo(reader),
 			),
 		);
 	return row;

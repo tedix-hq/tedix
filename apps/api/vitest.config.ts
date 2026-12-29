@@ -142,6 +142,7 @@ const postgresTests = [
 	"src/rpc/routers/memory-graph-audit-scope.test.ts",
 	"src/rpc/routers/memory-graph-maintenance.test.ts",
 	"src/rpc/routers/memory-graph-opine-visibility.test.ts",
+	"src/rpc/routers/memory-graph-readers.test.ts",
 	"src/rpc/routers/memory-graph.test.ts",
 	"src/rpc/routers/memory-graph/import-bundle.test.ts",
 	"src/rpc/routers/model-catalog.test.ts",

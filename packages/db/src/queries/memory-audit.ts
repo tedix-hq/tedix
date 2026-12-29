@@ -1,5 +1,6 @@
 import { withoutRuleDrafts } from "../schema/memory-fact-policy";
 import { sql as statementSql } from "drizzle-orm";
+import type { FactReader } from "./memory-graph/readable-by";
 import type { DbQueryClient } from "../query-client";
 
 import { normalizeTenantScope, type TenantScope } from "../tenant-scope";
@@ -104,6 +105,8 @@ export interface BrainAuditDeps extends TenantScope {
 				};
 		  };
 	tediId: string;
+	/** Who the answer is for; without one, the tedi reads for itself. */
+	reader?: FactReader;
 }
 
 const GROUP_COLUMNS = {

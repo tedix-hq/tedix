@@ -12,13 +12,9 @@ import { preferConsolidatedFacts } from "./consolidation-evidence";
 
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { readableFactVisibility } from "./fact-search";
 import { type MemoryFact } from "../../schema/memory-facts";
-import {
-	notLearnedInChat,
-	notWaitingRule,
-	recallInstant,
-	recallTime,
-} from "./recall-query";
+import { notWaitingRule, recallInstant, recallTime } from "./recall-query";
 
 export async function getTopPlatformFacts(
 	db: DbClient,
@@ -47,7 +43,8 @@ export async function getTopPlatformFacts(
 		const conditions = [
 			eq(memoryFacts.organizationId, orgId),
 			eq(memoryFacts.priority, priority),
-			notLearnedInChat(),
+			// A private fact is its own tedi's; it never takes a place in the limit.
+			readableFactVisibility(options?.tediId),
 			isNull(memoryFacts.archivedAt),
 			// Before the limit, so waiting rules and replaced or expired facts
 			// cannot push out facts in use.

@@ -1,5 +1,5 @@
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
-import { resolveDecisionReader } from "../../../services/decision-reader";
+import { resolveFactReader } from "../../../services/decision-reader";
 import { listMuscleMemory } from "@tedix/db/queries/cognitive/muscle-memory";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
 import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/delegation-profile";
@@ -79,7 +79,7 @@ export const listOperationsSummariesProcedure =
 				).map(([id, pack]) => [id, pack?.definition ?? null]),
 			);
 
-			const reader = await resolveDecisionReader(context);
+			const reader = await resolveFactReader(context);
 			const now24hAgo = new Date(
 				Date.now() - 24 * 60 * 60 * 1000,
 			).toISOString();

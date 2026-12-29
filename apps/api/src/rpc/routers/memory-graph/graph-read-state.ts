@@ -1,5 +1,8 @@
 import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
-import { resolveDecisionReader } from "../../../services/decision-reader";
+import {
+	resolveDecisionReader,
+	resolveFactReader,
+} from "../../../services/decision-reader";
 import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { BaseContext } from "../../orpc";
 import type { CuriosityStatus } from "@tedix/db/queries/memory-graph/curiosity";
@@ -199,6 +202,7 @@ export async function getCanonicalGraphFacts(
 	factIds: string[],
 ) {
 	const ids = [...new Set(factIds)].slice(0, 500);
+	const reader = await resolveFactReader(context);
 	const facts = [];
 	for (let offset = 0; offset < ids.length; offset += 80) {
 		facts.push(
@@ -208,6 +212,7 @@ export async function getCanonicalGraphFacts(
 				ids.slice(offset, offset + 80),
 				{
 					includeGraphAnchors: true,
+					reader,
 				},
 			)),
 		);

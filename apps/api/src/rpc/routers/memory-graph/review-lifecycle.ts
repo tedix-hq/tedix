@@ -6,6 +6,7 @@ import {
 	organizationMemoryWriter,
 	storeOrganizationMemoryReview,
 } from "../../../services/organization-memory-binding";
+import { resolveFactReader } from "../../../services/decision-reader";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
@@ -57,6 +58,7 @@ const promote = authed.promote
 			context.db,
 			{ organizationId: orgId },
 			input.factId,
+			await resolveFactReader(context),
 		);
 		if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Fact not found");
 		// Before any write: making room in a full domain changes another fact.
@@ -223,6 +225,7 @@ const review = authed.review
 			context.db,
 			{ organizationId: orgId },
 			input.factId,
+			await resolveFactReader(context),
 		);
 		if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Fact not found");
 		const reviewerTediId = input.tediId ?? context.tediId ?? null;

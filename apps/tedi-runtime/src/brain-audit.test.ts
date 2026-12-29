@@ -21,9 +21,9 @@ const tediId = "me";
 		INSERT INTO tedis (id, organization_id, name, slug)
 		VALUES ('me', 'org', 'Caller', 'caller'), ('peer', 'org', 'Peer', 'peer');
 		INSERT INTO memory_facts
-			(id, organization_id, tedi_id, topic_key, archived_at, review_status, metadata, content, fact_type)
+			(id, organization_id, tedi_id, topic_key, archived_at, review_status, metadata, content, fact_type, visibility)
 		SELECT id, org, tedi, topic, archived_at, review, jsonb_build_object('producer', producer),
-			'audit fact', 'decision'
+			'audit fact', 'decision', CASE WHEN tedi IS NULL THEN 'org' ELSE 'private' END
 		FROM (VALUES
 			('mine',           'org',   'me',   ' ',  NULL,         'pending',   'observer'),
 			('other-producer', 'org',   'me',   NULL, NULL,         'pending',   'writer'),

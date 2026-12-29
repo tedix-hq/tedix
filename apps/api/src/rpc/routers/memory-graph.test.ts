@@ -1034,6 +1034,7 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 			factType: "technical",
 			memoryScope: "tedi",
 			visibility: "private",
+			sourceSessionId: "work:guide",
 			reviewStatus: "confirmed",
 			source: "doc://guide",
 			metadata: { retained: true },

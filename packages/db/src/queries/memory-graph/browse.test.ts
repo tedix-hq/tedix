@@ -266,7 +266,7 @@ describe("memory browser reads", () => {
 			),
 		).toEqual(["approved"]);
 		const health = JSON.stringify(
-			await getMemoryHealthFindings(db, organization),
+			await getMemoryHealthFindings(db, organization, { userIds: [] }),
 		);
 		expect(health).toContain("Full text approved");
 		expect(health).not.toContain("Full text waiting");

@@ -11,6 +11,7 @@ import {
 	closedHomeRuns,
 	EVERYONE_READER,
 } from "@tedix/db/queries/rationale-records/readable-by";
+import type { FactReader } from "@tedix/db/queries/memory-graph/readable-by";
 import { getRationaleRecordById } from "@tedix/db/queries/rationale-records/reads";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { listPrivateWorkspaceIdsSharedWith } from "@tedix/db/queries/os-workspace-access/batch-reads";
@@ -44,6 +45,16 @@ export async function resolveDecisionReader(
 	return tedi && isPersonal(tedi)
 		? personalOwnerReader(context, tedi)
 		: EVERYONE_READER;
+}
+
+/** Who stored facts are read for: the same people, and a tedi as itself. */
+export async function resolveFactReader(
+	context: BaseContext,
+): Promise<FactReader> {
+	return {
+		...(await resolveDecisionReader(context)),
+		tediId: context.tediId,
+	};
 }
 
 type TediAccess = Pick<Tedi, "id" | "organizationId" | "scope" | "ownerUserId">;

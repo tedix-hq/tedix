@@ -429,6 +429,7 @@ it("recalls recent Postgres people facts without crossing tenant boundaries", as
 			organizationId,
 			content: id,
 			factType: "technical",
+			visibility: "org",
 			updatedAt,
 		});
 		await seedMention(db, `mention-${id}`, {

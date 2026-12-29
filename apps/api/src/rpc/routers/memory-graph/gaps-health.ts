@@ -1,4 +1,5 @@
 import { organizationMemoryWriter } from "../../../services/organization-memory-binding";
+import { resolveFactReader } from "../../../services/decision-reader";
 import { AUTHZ } from "../../orpc-authorization";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import {
@@ -172,7 +173,8 @@ export const gapsResolve = authed.gaps.resolve
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const scope = { organizationId: context.organizationId };
-		const gap = await getFactById(context.db, scope, input.gapId);
+		const reader = await resolveFactReader(context);
+		const gap = await getFactById(context.db, scope, input.gapId, reader);
 		if (
 			!gap ||
 			gap.organizationId !== scope.organizationId ||
@@ -184,6 +186,7 @@ export const gapsResolve = authed.gaps.resolve
 			context.db,
 			scope,
 			input.resolvedByFactId,
+			reader,
 		);
 		if (!resolvedBy || resolvedBy.organizationId !== scope.organizationId) {
 			throw createError(
@@ -251,9 +254,11 @@ export const healthFindings = authed.healthFindings
 	.use(withOrg)
 	.handler(async ({ context }) => {
 		const orgId = context.organizationId;
-		const result = await getMemoryHealthFindings(context.db, {
-			organizationId: orgId,
-		});
+		const result = await getMemoryHealthFindings(
+			context.db,
+			{ organizationId: orgId },
+			await resolveFactReader(context),
+		);
 		// Configuration only: no Neo4j probe. D1 stays canonical either way.
 		return {
 			...result,

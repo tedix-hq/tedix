@@ -11,7 +11,7 @@ async function fixture() {
 	`);
 	const fact = (id: string, org: string, updated: string) =>
 		engine.query(
-			"INSERT INTO memory_facts (id, organization_id, content, fact_type, updated_at) VALUES ($1, $2, $1, 'observation', $3)",
+			"INSERT INTO memory_facts (id, organization_id, content, fact_type, visibility, updated_at) VALUES ($1, $2, $1, 'observation', 'org', $3)",
 			[id, org, updated],
 		);
 	const mention = (id: string, org: string, factId: string, type: string) =>

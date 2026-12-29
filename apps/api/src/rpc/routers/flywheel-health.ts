@@ -85,11 +85,10 @@ const pulseProcedure = authOs.pulse
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ input, context }) => {
 		const access = await requireFlywheelTediAccess(context, input.tediId);
-		const pulse = await getFlywheelPulse(
-			context.db,
-			access,
-			await resolveDecisionReader(context, input.tediId),
-		);
+		const pulse = await getFlywheelPulse(context.db, access, {
+			...(await resolveDecisionReader(context, input.tediId)),
+			tediId: context.tediId,
+		});
 
 		return {
 			lastRationale: pulse.lastRationale,

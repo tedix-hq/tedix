@@ -4,9 +4,11 @@ import type {
 	BrainAuditResult,
 	BrainAuditScope,
 } from "./memory-audit";
+import type { SQL } from "drizzle-orm";
+import { factOpenTo } from "./memory-graph/readable-by";
 import { trimmedString } from "@tedix/worker-kit/text";
 
-export type QueryValue = string | number | null;
+export type QueryValue = string | number | null | SQL;
 
 export type WhereClause = {
 	sql: string;
@@ -15,7 +17,7 @@ export type WhereClause = {
 	scopeOnlyParams: QueryValue[];
 };
 
-type AuditScope = Pick<BrainAuditDeps, "organizationId" | "tediId">;
+type AuditScope = Pick<BrainAuditDeps, "organizationId" | "tediId" | "reader">;
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -128,6 +130,14 @@ function buildScopeClause(
 		clauses.push(
 			"(tedi_id = ? OR tedi_id IS NULL OR memory_scope IN ('org', 'kernel') OR visibility IN ('shared', 'org'))",
 		);
+		params.push(deps.tediId);
+	}
+	// Another person's or tedi's private facts are nobody else's to audit.
+	if (deps.reader) {
+		clauses.push("?");
+		params.push(factOpenTo(deps.reader));
+	} else {
+		clauses.push("(coalesce(visibility, '') <> 'private' OR tedi_id = ?)");
 		params.push(deps.tediId);
 	}
 	return { clauses, params };

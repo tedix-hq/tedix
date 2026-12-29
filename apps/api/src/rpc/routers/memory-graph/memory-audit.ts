@@ -1,6 +1,7 @@
 import { auditMemoryGraph } from "@tedix/db/queries/memory-audit";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
+import { resolveFactReader } from "../../../services/decision-reader";
 import { AUTHZ } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
 import { callerTediScope, readsPrivateMemoryOf } from "./memory-search-scope";
@@ -32,6 +33,13 @@ const auditProcedure = authed.audit
 				db: context.db,
 				organizationId: orgId,
 				tediId,
+				// The tedi itself, its owner or the platform reads its private facts.
+				reader: {
+					...(await resolveFactReader(context)),
+					tediId: readsPrivateMemoryOf(tedi, context)
+						? tedi.id
+						: context.tediId,
+				},
 			},
 			{
 				scope: input.scope,
