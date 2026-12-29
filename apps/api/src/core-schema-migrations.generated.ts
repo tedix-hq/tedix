@@ -241,4 +241,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229105325_share_folder_links",
 	"20261229151048_withdraw_ended_approval_requests",
 	"20261229153536_catalog-listing-source-index",
+	"20261229162647_person-task-deadline-cards",
 ];

@@ -98,7 +98,10 @@ export function YourTasksCard() {
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					Your tasks
 				</Text>
-				<Link href={workHref({ tab: "planned", due: "week" })}>
+				<Link
+					variant="navigation"
+					href={workHref({ tab: "planned", due: "week" })}
+				>
 					Due in the team
 				</Link>
 			</LayerCardSecondary>
