@@ -51,7 +51,7 @@ export async function checkMessageInput(
 	) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"This local installation does not run tedis. Send a Home message without delegateToTediId to draft or use local tools, or use Tedix Cloud for delegated worker tasks. Nothing was dispatched.",
+			"Tedis run only in Tedix Cloud. Here, ask in a chat or give the task to an app on this computer.",
 		);
 	}
 	// Schema allows empty content so attachment-only sends (voice notes

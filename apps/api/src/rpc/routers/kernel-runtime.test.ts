@@ -181,7 +181,7 @@ describe("kernel runtime router: core", () => {
 				delegateToTediId: "tedi-cpo",
 				idempotencyKey: "local-delegation",
 			}),
-		).rejects.toThrow("This local installation does not run tedis");
+		).rejects.toThrow("Tedis run only in Tedix Cloud");
 		expect(delegateRunner).not.toHaveBeenCalled();
 		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
 		expect(await db.read(workItems)).toHaveLength(0);

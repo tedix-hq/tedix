@@ -385,7 +385,7 @@ export async function startAcceptedProposal(
 				? error.message.replace(/\s+/g, " ").trim().slice(0, 300)
 				: undefined;
 		const failure = message
-			? `starting it failed: ${message}`
+			? `starting it failed: ${message.replace(/\.$/, "")}`
 			: "it could not be started";
 		receipt = {
 			kind: input.start.kind,

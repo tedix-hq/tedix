@@ -27,6 +27,7 @@ import { projectKey } from "@/components/work-home-project-picker";
 import { OperationPicker } from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { isLocalSession } from "@/lib/local-inference";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osApi } from "@/lib/api";
@@ -260,7 +261,10 @@ export function NewTaskDialog({
 									label="Choose a person or agent"
 									options={[
 										{ value: "", label: "Decide later" },
-										{ value: tediAssignee, label: "Tedi" },
+										// Tedis run only in Tedix Cloud.
+										...(isLocalSession()
+											? []
+											: [{ value: tediAssignee, label: "Tedi" }]),
 										...people,
 									]}
 									status={
@@ -283,7 +287,9 @@ export function NewTaskDialog({
 										? "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
 										: assignee
 											? "This person will own the task and can start once it’s accepted."
-											: "Choose Tedi or a teammate to do the task, or decide after you create it."}
+											: isLocalSession()
+												? "You can also choose who does it after you create it."
+												: "Choose Tedi or a teammate to do the task, or decide after you create it."}
 								</Text>
 							</fieldset>
 						)

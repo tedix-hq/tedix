@@ -343,7 +343,9 @@ export function WorkExecutorChoice({
 				<Text tone="secondary">
 					{item.metadata?.stewardStarts === true
 						? "The tedi that looks after these tasks does this one. It starts within about 10 minutes of accepting, and its answer appears under Activity."
-						: "Nobody is chosen yet. If it stays like this, the task waits for an agent on a connected computer."}
+						: isLocalSession()
+							? "Nobody is chosen yet, so the task waits for you to choose."
+							: "Nobody is chosen yet. If it stays like this, the task waits for an agent on a connected computer."}
 				</Text>
 			) : null}
 			{localExecutor || canStart ? (

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
+import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	awaitsHumanTaskOperator,
@@ -260,7 +261,9 @@ export function WorkItemPage({
 			)?.text ??
 			runNextStep ??
 			(item.disposition === "proposed"
-				? "An organization owner or admin accepts or declines it"
+				? isLocalSession()
+					? "Accept or decline it"
+					: "An organization owner or admin accepts or declines it"
 				: item.disposition !== "accepted" || item.executorType !== "human"
 					? undefined
 					: workDetail.canHandIn

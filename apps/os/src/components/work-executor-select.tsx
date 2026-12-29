@@ -15,7 +15,16 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { isLocalSession } from "@/lib/local-inference";
 import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
+
+/** What can do a task in Tedix on this Mac: tedis and other apps need Tedix Cloud. */
+const LOCAL_EXECUTORS: readonly WorkExecutor[] = [
+	"human",
+	"codex",
+	"claude-code",
+	"opencode",
+];
 
 export function WorkExecutorSelect({
 	value,
@@ -44,9 +53,10 @@ export function WorkExecutorSelect({
 		? configured.map(({ executor }) => executor)
 		: BuiltInWorkExecutorSchema.options.filter(
 				(executor) =>
-					!localAppsOptional ||
-					showLocalApps ||
-					workExecutorReference(executor).type !== "external_agent",
+					(!isLocalSession() || LOCAL_EXECUTORS.includes(executor)) &&
+					(!localAppsOptional ||
+						showLocalApps ||
+						workExecutorReference(executor).type !== "external_agent"),
 			);
 	if (value && !choices.includes(value)) choices.push(value);
 	const items = Object.fromEntries(

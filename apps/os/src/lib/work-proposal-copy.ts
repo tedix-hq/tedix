@@ -1,6 +1,7 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import { NO_RECOMMENDATION } from "@/components/choice-effects";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	SKILL_FAILURE_EFFECTS,
 	SKILL_FAILURE_RECOMMENDATION,
@@ -29,13 +30,19 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 		effects: {
 			accept: !canQueueAgent
 				? "Adds it to Accepted work."
-				: cloudTedi
-					? "Adds it to Accepted work and starts Tedi in the cloud."
-					: item.executorType === "tedi"
-						? "Adds it to Accepted work, and the chosen tedi can start."
+				: isLocalSession()
+					? item.executorType === "tedi"
+						? "Adds it to Accepted work. Tedi can’t do tasks on this computer, so choose who does it first."
 						: item.executorType === "external_agent" && item.executorId
-							? `Adds it to Accepted work. A connected computer with ${workExecutorAgents(item.executorId)} can then start it.`
-							: "Adds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.",
+							? `Adds it to Accepted work. ${workExecutorAgents(item.executorId)} on this computer can then start it.`
+							: "Adds it to Accepted work. Nobody is chosen yet, so choose who does it."
+					: cloudTedi
+						? "Adds it to Accepted work and starts Tedi in the cloud."
+						: item.executorType === "tedi"
+							? "Adds it to Accepted work, and the chosen tedi can start."
+							: item.executorType === "external_agent" && item.executorId
+								? `Adds it to Accepted work. A connected computer with ${workExecutorAgents(item.executorId)} can then start it.`
+								: "Adds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.",
 			decline: "Cancels it and shares any reason you give with the proposer.",
 		},
 	};
