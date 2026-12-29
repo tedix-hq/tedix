@@ -104,6 +104,7 @@ beforeEach(() => {
 		recoveryRequired: false,
 		recoverableFiles: null,
 		blocked: null,
+		full: false,
 		tooLarge: false,
 		retry: vi.fn(),
 		participants: [],

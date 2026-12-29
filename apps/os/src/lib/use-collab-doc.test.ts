@@ -81,9 +81,9 @@ class FakeWebSocket {
 		});
 	}
 
-	drop() {
+	drop(code = 1006) {
 		this.close();
-		this.#emit("close", {});
+		this.#emit("close", { code });
 	}
 
 	request<T extends CollabClientFrame["t"]>(type: T) {
@@ -203,6 +203,22 @@ afterEach(() => {
 });
 
 describe("useCollabDoc", () => {
+	it("connects again when the room stops answering, and says when it is full", async () => {
+		vi.useFakeTimers();
+		const rendered = renderCollabDoc(input("five"));
+		await handshake(lastSocket(), "five");
+		expect(rendered.room.status).toBe("connected");
+		await act(async () => vi.advanceTimersByTimeAsync(26_000));
+		expect(sockets).toHaveLength(2);
+		expect(rendered.room.status).toBe("connecting");
+		await lastSocket().open();
+		act(() => lastSocket().drop(1013));
+		expect(rendered.room.full).toBe(true);
+		await act(async () => vi.advanceTimersByTimeAsync(1_100));
+		await handshake(lastSocket(), "five");
+		expect(rendered.room.full).toBe(false);
+	});
+
 	it("opens no room for a saved version longer than a room can hold", () => {
 		const large = "x".repeat(MAX_FILE_TEXT_LENGTH + 1);
 		const rendered = renderCollabDoc(input(large));

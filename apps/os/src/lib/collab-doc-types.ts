@@ -77,6 +77,8 @@ export type UseCollabDocResult = {
 	 */
 	session: OtEditSession | null;
 	status: CollabDocStatus;
+	/** The room has no place left for this tab. */
+	full: boolean;
 	/**
 	 * The saved version is longer than a room can hold (`MAX_FILE_TEXT_LENGTH`), so no
 	 * room is opened and `status` stays `"disconnected"`. The surface shows the

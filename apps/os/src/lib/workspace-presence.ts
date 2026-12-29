@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { workspaceRoomDocKey } from "@tedix/api-contract/utils/workspace-room";
 import { publishOutputRevisionNotice } from "@/lib/output-revision-notices";
 import type { CollabLocation, CollabParticipant } from "@/collab/presence";
+import { toast } from "@/components/kumo/toast";
 import { useCollabDoc } from "@/lib/use-collab-doc";
 
 /** How often a tab outside the workspace's live room asks about its files. */
@@ -59,5 +60,15 @@ export function useWorkspacePresence({
 			document.removeEventListener("visibilitychange", onVisible);
 		};
 	}, [connected, enabled, workspaceId]);
+	const { full } = room;
+	useEffect(() => {
+		if (!full) return;
+		const id = toast.info("Many tabs are open in this workspace", {
+			duration: 0,
+			description:
+				"Other people's changes may appear later here. What you write is still saved.",
+		});
+		return () => toast.dismiss(id);
+	}, [full]);
 	return room.participants;
 }

@@ -53,6 +53,38 @@ export function forget(room: CollabRoomContext, ws: CollabSocket): void {
 	if (room.presence.delete(peerId)) broadcastPresence(room, ws);
 }
 
+/** How exactly the room knows when it last heard from a tab. */
+const HEARD_MS = 30_000;
+
+/** Every open tab reports in every 15 seconds; see `forgetSilent`. */
+export function noteHeard(ws: CollabSocket, now = Date.now()): void {
+	const attachment = readAttachment(ws);
+	if (now - (attachment.heardAt ?? 0) >= HEARD_MS)
+		ws.serializeAttachment({ ...attachment, heardAt: now });
+}
+
+/**
+ * Let go of tabs not heard from for `ms`. A laptop that lost its network never
+ * says goodbye: its connection would count, and its person show, for good. A
+ * tab that was only asleep connects again when it wakes.
+ */
+export function forgetSilent(
+	room: CollabRoomContext,
+	ms: number,
+	now = Date.now(),
+): void {
+	for (const ws of room.state.getWebSockets()) {
+		const { peerId, identity, heardAt } = readAttachment(ws);
+		if (!identity) continue;
+		if (heardAt === undefined) noteHeard(ws, now);
+		else if (now - heardAt > ms) {
+			ws.serializeAttachment({ peerId, identity: null });
+			room.presence.delete(peerId);
+			ws.close(4008, "Not heard from for a while; reconnect.");
+		}
+	}
+}
+
 export function broadcastRow(
 	room: CollabRoomContext,
 	row: CodeChangeRow,

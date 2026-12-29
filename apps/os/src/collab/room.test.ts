@@ -181,6 +181,18 @@ describe("CollabRoom requests", () => {
 			expect(tab.of("app")).toEqual([{ t: "app", appId }]);
 	});
 
+	it("lets a newcomer in when a full room holds tabs that went silent", async () => {
+		const old = Date.now() - 10 * 60_000;
+		const sockets = Array.from({ length: 32 }, (_, index) =>
+			hibernated({ peerId: index + 1, heardAt: index < 31 ? old : Date.now() }),
+		);
+		const room = new CollabRoom(state(sockets));
+		const newcomer = await connect(room, other);
+		expect(newcomer.of("hello")).toHaveLength(1);
+		expect(sockets[0]!.close).toHaveBeenCalled();
+		expect(sockets[31]!.close).not.toHaveBeenCalled();
+	});
+
 	it("refuses an upgrade without the Worker's verified presence envelope", async () => {
 		const room = new CollabRoom(state());
 		expect((await room.fetch(upgrade(null))).status).toBe(403);

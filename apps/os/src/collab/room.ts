@@ -96,6 +96,7 @@ import {
 	broadcastRow,
 	type CollabRoomContext,
 	forget,
+	noteHeard,
 	presenceFrame,
 	send,
 } from "./collab-room-presence";
@@ -210,6 +211,7 @@ export class CollabRoom {
 			await revalidateRepositorySockets(room);
 		const { peerId, identity, repositoryAccess } = readAttachment(ws);
 		if (!identity) return;
+		noteHeard(ws);
 		if (room.repositoryCandidate.descriptor && !repositoryAccess) {
 			ws.serializeAttachment({ peerId, identity: null });
 			room.presence.delete(peerId);

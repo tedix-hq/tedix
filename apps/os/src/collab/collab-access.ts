@@ -58,6 +58,8 @@ export interface SocketAttachment {
 	};
 	/** Files this socket follows live; see `CollabRoomContext.live`. */
 	live?: string[];
+	/** When this tab last said something, to about half a minute. */
+	heardAt?: number;
 }
 
 export function parseAccess(value: unknown): SocketAttachment["access"] {
@@ -126,6 +128,9 @@ export function readAttachment(ws: CollabSocket): SocketAttachment {
 				identity: parseCollabVerifiedIdentity(attachment.identity),
 				access: parseAccess(attachment.access),
 				repositoryAccess: parseRepositoryAccess(attachment.repositoryAccess),
+				...(Number.isSafeInteger(attachment.heardAt)
+					? { heardAt: attachment.heardAt as number }
+					: {}),
 				...(Array.isArray(attachment.live)
 					? {
 							live: attachment.live.filter(

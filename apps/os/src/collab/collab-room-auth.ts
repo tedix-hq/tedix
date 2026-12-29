@@ -16,6 +16,7 @@ import {
 import {
 	broadcastPresence,
 	type CollabRoomContext,
+	forgetSilent,
 	send,
 } from "./collab-room-presence";
 
@@ -28,6 +29,10 @@ type WebSocketPairCtor = new () => { 0: AcceptableSocket; 1: AcceptableSocket };
 export const COLLAB_ACCESS_CHECK_MS = 45_000;
 
 const MAX_SOCKETS = 32;
+/** A browser lets a tab in the background speak only once a minute. */
+const SILENT_MS = 180_000;
+/** In a full room someone else needs the place sooner. */
+const SILENT_WHEN_FULL_MS = 100_000;
 /** 1013 = "try again later": the room is over its concurrency cap. */
 const CLOSE_ROOM_FULL = 1013;
 
@@ -58,7 +63,11 @@ export async function upgrade(
 	}
 	const { 0: client, 1: server } = new Pair();
 
-	if (room.state.getWebSockets().length >= MAX_SOCKETS) {
+	const full = () =>
+		room.state.getWebSockets().filter((ws) => readAttachment(ws).identity)
+			.length >= MAX_SOCKETS;
+	if (full()) forgetSilent(room, SILENT_WHEN_FULL_MS);
+	if (full()) {
 		// Accept outside the hibernation set purely to deliver the close code.
 		server.accept();
 		server.close(CLOSE_ROOM_FULL, "Room is at capacity; try again later.");
@@ -104,6 +113,7 @@ export async function upgrade(
 		identity,
 		access,
 		repositoryAccess,
+		heardAt: Date.now(),
 	} satisfies SocketAttachment);
 	if (access || repositoryAccess) await scheduleAccessCheck(room);
 	send(server, { t: "hello", peerId });
@@ -125,6 +135,7 @@ async function scheduleAccessCheck(room: CollabRoomContext): Promise<void> {
 /** Alarms and attachments survive hibernation; no credential is retained. */
 export async function checkAccess(room: CollabRoomContext): Promise<void> {
 	await room.repositoryCandidate.load();
+	forgetSilent(room, SILENT_MS);
 	await revalidateRepositorySockets(room);
 	const groups = new Map<string, { ws: CollabSocket; userId: string }[]>();
 	for (const ws of room.state.getWebSockets()) {

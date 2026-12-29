@@ -43,6 +43,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 	const [status, setStatus] = useState<CollabDocStatus>(
 		enabled ? "connecting" : "disconnected",
 	);
+	const [full, setFull] = useState(false);
 	const [participants, setParticipants] = useState<CollabParticipant[]>([]);
 	const [blocked, setBlocked] = useState<OtBlockedState | null>(null);
 	const [unsynced, setUnsynced] = useState(false);
@@ -124,6 +125,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 							connected: value === "connected",
 						});
 				}),
+				onFull: guard(setFull),
 				onParticipants: guard((value: CollabParticipant[]) => {
 					if (!wholeWorkspace) return setParticipants(value);
 					showPlaces(placesOf(value));
@@ -195,6 +197,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			next.dispose();
 			setSession(null);
 			setStatus("disconnected");
+			setFull(false);
 			setParticipants([]);
 			setBlocked(null);
 			setUnsynced(false);
@@ -285,6 +288,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 		// A transient disconnect must not unmount the editor and destroy its view.
 		session,
 		status: tooLarge ? "disconnected" : status,
+		full,
 		tooLarge,
 		retry,
 		participants,

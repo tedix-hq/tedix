@@ -136,6 +136,7 @@ export function createDocSessionPresence({
 			await room.join(offer());
 			if (!room.active) return;
 			joining = kept = undefined;
+			failures = 0;
 			live = room;
 			onRemote();
 		} catch {
@@ -146,6 +147,12 @@ export function createDocSessionPresence({
 			// A room this tab was never in has none of its edits.
 			if (start?.at?.epoch && start.unsent?.length && session.loaded)
 				kept = { start, loaded: session.loaded, since };
+			// The connection may have come up while this try was failing.
+			if (failures++ < LIVE_RETRIES)
+				retryTimer = setTimeout(
+					() => void (!live && startLive(opened(null))),
+					LIVE_RETRY_MS * failures,
+				);
 		}
 	}
 	const waiting = () => (kept?.loaded === session.loaded ? kept : undefined);

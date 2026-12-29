@@ -63,9 +63,15 @@ import { CollabSocketTransport } from "./collab-socket-transport";
 const READINESS_TIMEOUT_MS = 10_000;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
+/** The room answers every report at once; after a wake this is long enough. */
+const ANSWER_MS = 10_000;
+/** The code a full room closes with. */
+const CLOSE_ROOM_FULL = 1013;
 
 type SessionHandlers = {
 	onStatus(status: CollabDocStatus): void;
+	/** The room has no place left for this tab, or has one again. */
+	onFull(full: boolean): void;
 	onParticipants(participants: CollabParticipant[]): void;
 	/** A file of this workspace has a new saved revision (workspace room only). */
 	onOutputRevision?(notice: WorkspaceOutputRevisionNotice): void;
@@ -134,6 +140,7 @@ export class CollabSession implements OtEditSession {
 	#reconnectMs = RECONNECT_BASE_MS;
 	#reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	#presenceTimer: ReturnType<typeof setInterval> | null = null;
+	#answerTimer: ReturnType<typeof setTimeout> | null = null;
 	#readinessTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(
@@ -150,12 +157,30 @@ export class CollabSession implements OtEditSession {
 		if (paused && initial)
 			this.#content = new Map(canonicalFiles(initial, path));
 		this.#connect();
+		window.addEventListener("online", this.#report);
+		document.addEventListener("visibilitychange", this.#report);
 		if (!this.paused)
-			this.#presenceTimer = setInterval(
-				() => this.#presence.send(),
-				PRESENCE_REBROADCAST_MS,
-			);
+			this.#presenceTimer = setInterval(this.#report, PRESENCE_REBROADCAST_MS);
 	}
+
+	/**
+	 * Say that this tab is here. The room answers with who else is; without an
+	 * answer the connection is dead, though the browser may not know it after a
+	 * sleep or a lost network, and this tab must not pass for live.
+	 */
+	readonly #report = () => {
+		if (this.paused || !this.#ready) return;
+		this.#presence.send();
+		// A browser slows the clock of a tab in the background.
+		if (document.visibilityState !== "visible") return;
+		const socket = this.#socket;
+		this.#answerTimer ??= setTimeout(() => {
+			this.#answerTimer = null;
+			if (!socket || this.#socket !== socket) return;
+			this.#teardownSocket();
+			this.#connect();
+		}, ANSWER_MS);
+	};
 
 	// =====================================================================
 	// OtEditSession
@@ -436,10 +461,7 @@ export class CollabSession implements OtEditSession {
 			this.#teardownSocket();
 		} else {
 			this.#connect();
-			this.#presenceTimer = setInterval(
-				() => this.#presence.send(),
-				PRESENCE_REBROADCAST_MS,
-			);
+			this.#presenceTimer = setInterval(this.#report, PRESENCE_REBROADCAST_MS);
 		}
 	}
 
@@ -453,6 +475,8 @@ export class CollabSession implements OtEditSession {
 
 	dispose(): void {
 		this.#disposed = true;
+		window.removeEventListener("online", this.#report);
+		document.removeEventListener("visibilitychange", this.#report);
 		if (this.#presenceTimer !== null) clearInterval(this.#presenceTimer);
 		if (this.#reconnectTimer !== null) clearTimeout(this.#reconnectTimer);
 		this.#teardownSocket();
@@ -479,7 +503,6 @@ export class CollabSession implements OtEditSession {
 		}, READINESS_TIMEOUT_MS);
 		socket.addEventListener("open", () => {
 			if (this.#socket !== socket) return;
-			this.#reconnectMs = RECONNECT_BASE_MS;
 			this.#presence.send();
 			// A fresh client per socket: see the module header. The session object
 			// the editor holds is unaffected; it receives the difference as one
@@ -499,6 +522,9 @@ export class CollabSession implements OtEditSession {
 				},
 				onRemoteChange: (events) => {
 					this.#ready = true;
+					// Not sooner: a full room opens the socket only to close it.
+					this.#reconnectMs = RECONNECT_BASE_MS;
+					this.handlers.onFull(false);
 					if (this.#readinessTimer !== null) clearTimeout(this.#readinessTimer);
 					this.#readinessTimer = null;
 					this.handlers.onStatus("connected");
@@ -546,6 +572,7 @@ export class CollabSession implements OtEditSession {
 		socket.addEventListener("message", (event) => {
 			if (this.#socket !== socket) return;
 			if (typeof event.data !== "string") return;
+			this.#heard();
 			this.#handleFrame(event.data);
 		});
 		const drop = () => {
@@ -553,11 +580,21 @@ export class CollabSession implements OtEditSession {
 			this.#teardownSocket();
 			this.#scheduleReconnect();
 		};
-		socket.addEventListener("close", drop);
+		socket.addEventListener("close", (event) => {
+			if (this.#socket === socket && event.code === CLOSE_ROOM_FULL)
+				this.handlers.onFull(true);
+			drop();
+		});
 		socket.addEventListener("error", drop);
 	}
 
+	#heard(): void {
+		if (this.#answerTimer !== null) clearTimeout(this.#answerTimer);
+		this.#answerTimer = null;
+	}
+
 	#teardownSocket(): void {
+		this.#heard();
 		if (this.#readinessTimer !== null) clearTimeout(this.#readinessTimer);
 		this.#readinessTimer = null;
 		const socket = this.#socket;
