@@ -5,6 +5,7 @@ import { SectionTitle } from "@/components/kumo/page";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
 
@@ -20,10 +21,12 @@ const STAGE: Record<string, string> = {
  */
 export function MemoryMaintenanceTasks() {
 	const queryClient = useQueryClient();
+	const role = useOsOperationalContext().data?.authority.role;
 	const tasks = useQuery({
 		...osQuery.memoryGraph.graph.maintenanceTaskList.queryOptions({
 			input: {},
 		}),
+		enabled: role === "owner" || role === "admin",
 		refetchInterval: 5_000,
 		retry: false,
 	});

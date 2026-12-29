@@ -1,3 +1,4 @@
+import type { OsCallerAuthority } from "@tedix/api-contract/schemas/user-settings";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
@@ -5,6 +6,7 @@ import {
 	workExternalPrincipalsQueryOptions,
 } from "@/lib/query-options/admin";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	workExternalAgentName,
 	workPrincipalTooltip,
@@ -18,7 +20,21 @@ export function namedWorkPrincipal(
 	return workPrincipalTooltip(type ?? "recipient", id, names);
 }
 
+/** The server names external agents to owners and admins only. */
+export function mayNameExternalAgents(
+	authority: OsCallerAuthority | undefined,
+): boolean {
+	return (
+		authority?.role === "owner" ||
+		authority?.role === "admin" ||
+		authority?.permissions?.includes("platform:admin") === true
+	);
+}
+
 export function useWorkPrincipalDirectory(organizationId?: string) {
+	const canReadPrincipals = mayNameExternalAgents(
+		useOsOperationalContext().data?.authority,
+	);
 	const tedis = useQuery({
 		...tediRosterQueryOptions(100),
 		enabled: Boolean(organizationId),
@@ -35,7 +51,7 @@ export function useWorkPrincipalDirectory(organizationId?: string) {
 	});
 	const external = useQuery({
 		...workExternalPrincipalsQueryOptions(organizationId ?? ""),
-		enabled: Boolean(organizationId),
+		enabled: Boolean(organizationId) && canReadPrincipals,
 		retry: false,
 	});
 	const names = useMemo(() => {

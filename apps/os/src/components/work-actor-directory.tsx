@@ -14,17 +14,14 @@ import {
 } from "@/lib/query-options/admin";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { workExternalAgentName } from "@/lib/work-display";
+import { mayNameExternalAgents } from "./work-operations-hooks";
 
 export function WorkActorDirectory({ children }: { children: ReactNode }) {
 	const context = useQuery(operationalContextQueryOptions());
 	const organizationId = context.data?.organization.id;
 	const authority = context.data?.authority;
 	const canReadMembers = authority?.permissions.includes("team:read") === true;
-	// External principal names use the governance endpoint, not team membership.
-	const canReadPrincipals =
-		authority?.role === "owner" ||
-		authority?.role === "admin" ||
-		authority?.permissions.includes("platform:admin") === true;
+	const canReadPrincipals = mayNameExternalAgents(authority);
 	const profile = useQuery(userProfileQueryOptions());
 	const tedis = useQuery({
 		...tediRosterQueryOptions(100),

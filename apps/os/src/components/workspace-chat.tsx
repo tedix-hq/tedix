@@ -243,7 +243,7 @@ export function WorkspaceChat({
 		remembered,
 		notePost,
 		running,
-		waiting,
+		waiting: allWaiting,
 		connected,
 		currentConversation,
 		title,
@@ -261,6 +261,10 @@ export function WorkspaceChat({
 		onLeftDeletedChat,
 		onActivity,
 	});
+	// The chat beside a side chat already lists what other chats ask for.
+	const waiting = sideChatParentId
+		? allWaiting.filter((request) => request.conversationId === conversationId)
+		: allWaiting;
 	const { onPreview, preview } = useWorkspaceChatPreview({
 		workspaceId,
 		conversationId: state.conversationId,

@@ -262,7 +262,8 @@ export function ApprovalTray({
 				) : null
 			}
 			actions={
-				approvals.length > 1 ? (
+				// A single group already has both buttons in its own row.
+				groups.length > 1 ? (
 					<>
 						<Button
 							disabled={busy || undecided.length === 0}

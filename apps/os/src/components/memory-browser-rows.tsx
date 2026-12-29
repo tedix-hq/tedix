@@ -84,7 +84,10 @@ function FactDetails({
 				</Text>
 			)}
 			<MemoryRelatedFacts factId={fact.id} onOpen={onWalk} />
-			<MemoryFactRevisions factId={fact.id} />
+			{/* Only what the whole organization shares keeps earlier versions. */}
+			{(fact.visibility === "org" || fact.visibility === "shared") && (
+				<MemoryFactRevisions factId={fact.id} />
+			)}
 			{fact.metadata && !consolidated && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>

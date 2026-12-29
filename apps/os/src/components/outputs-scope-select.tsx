@@ -78,7 +78,7 @@ export function ScopeSelect(props: {
 	const label = typeof value === "string" ? SCOPE_LABELS[value] : value.name;
 	const compactLabel =
 		value === "all"
-			? "All sharing"
+			? "All files"
 			: value === "mine"
 				? "Yours"
 				: value === "organization"

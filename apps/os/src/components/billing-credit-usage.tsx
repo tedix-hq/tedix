@@ -93,7 +93,7 @@ export function CreditsPausedAlert({
 								window.location.assign(`${settingsPagePath("models")}?add=key`)
 							}
 						>
-							Use your own key
+							Use your own API key
 						</Button>
 					</>
 				)

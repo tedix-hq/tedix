@@ -158,6 +158,7 @@ export function SideChatBody({
 							onCaughtUp={setCaughtUp}
 							useWorkspaceAgent
 							composerLabel="Message side chat"
+							placeholder="Ask on the side…"
 							starters={[]}
 							emptyText={
 								// Home chats are kept elsewhere, so theirs stays unknown here.

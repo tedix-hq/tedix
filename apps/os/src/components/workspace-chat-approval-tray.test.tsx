@@ -78,6 +78,18 @@ describe("ApprovalTray", () => {
 		expect(button("Deny all")?.disabled).toBe(true);
 	});
 
+	it("offers one Approve all when a single group waits", async () => {
+		await render([
+			proposal("a1", "Creating a new output", "Budget"),
+			proposal("a2", "Creating a new output", "Forecast"),
+		]);
+		expect(
+			Array.from(host.querySelectorAll("button")).filter(
+				(el) => el.textContent === "Approve all",
+			),
+		).toHaveLength(1);
+	});
+
 	it("shows what each priorities change does, also when several wait", async () => {
 		const change = (approvalId: string, text: string, replace: boolean) => ({
 			...proposal(approvalId, "Saving your current priorities", ""),

@@ -179,7 +179,7 @@ export async function mountSheetClient(
 		<h2 id="pivot-title">Create pivot table</h2>
 		<p id="pivot-source"></p>
 		<label><input id="pivot-headers" type="checkbox"> First row contains headers</label>
-		<label>Row field <select id="pivot-row" required autofocus></select></label>
+		<label>Row field <select id="pivot-row" required></select></label>
 		<label>Column field (optional) <select id="pivot-column"></select></label>
 		<label>Value field <select id="pivot-value" required></select></label>
 		<label>Summarize by <select id="pivot-aggregate">

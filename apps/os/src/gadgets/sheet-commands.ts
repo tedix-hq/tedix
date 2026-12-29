@@ -553,6 +553,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 			}));
 		};
 		pivotDialog.showModal();
+		q("#pivot-row").focus();
 	};
 	tabs.onchange = () => switchTab(tabs.value);
 	q("#sum").onclick = () => workbook((w) => autoSum(w, sheet().id, bounds()));
