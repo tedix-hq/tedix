@@ -1,7 +1,5 @@
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
-import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import type { Node as DocNode, Schema } from "@tiptap/pm/model";
 import type { Step as DocStep } from "@tiptap/pm/transform";
 import type { LiveSavedFile, LiveSteps, LiveView } from "./live-document";
@@ -15,10 +13,10 @@ import type { OtAuthorityStorage } from "./ot/ot-authority-types";
  * on an older one are refused, and the tab moves them behind what it missed
  * and sends them again (`./doc-steps`).
  *
- *   doc:<outputId>:meta      newest version, saved revision, base version
- *   doc:<outputId>:base:<n>  the document at the base version, in parts
- *   doc:<outputId>:file:<n>  the saved file, while the copy holds more than it
- *   doc:<outputId>:s:<v>:<n> steps taken in at version <v>, in parts
+ *   copy:<outputId>:meta      newest version, saved revision, base version
+ *   copy:<outputId>:base:<n>  the document at the base version, in parts
+ *   copy:<outputId>:file:<n>  the saved file, while the copy holds more than it
+ *   copy:<outputId>:s:<v>:<n> steps taken in at version <v>, in parts
  *
  * Writes are enqueued and not awaited, like the OT authority's: the Durable
  * Object's output gate holds the replies and broadcasts until they commit.
@@ -26,6 +24,8 @@ import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 interface Meta {
 	epoch: string;
+	/** The version the copy started at. */
+	from: number;
 	version: number;
 	revision: number;
 	revisionId: string | null;
@@ -131,25 +131,22 @@ export class LiveDocuments {
 	#writeMeta(outputId: string, doc: LiveDocument): void {
 		const { base: _base, node: _node, rows: _rows, keys: _keys, ...rest } = doc;
 		const { file: _file, ...meta } = rest;
-		void this.storage.put(`doc:${outputId}:meta`, meta satisfies Meta);
+		void this.storage.put(`copy:${outputId}:meta`, meta satisfies Meta);
 	}
 
 	async #load(outputId: string): Promise<LiveDocument | null> {
 		const cached = this.#docs.get(outputId);
 		if (cached) return cached;
 		const kit = await loadTools();
-		const prefix = `doc:${outputId}:`;
+		const prefix = `copy:${outputId}:`;
 		const records = await this.storage.list<unknown>({ prefix });
 		const meta = records.get(`${prefix}meta`) as Meta | undefined;
-		const doc = meta
-			? this.#restore(kit, meta, records, prefix)
-			: await this.#convert(kit, outputId);
+		if (!meta) return this.#docs.get(outputId) ?? null;
+		const doc = this.#restore(kit, meta, records, prefix);
 		// Another message may have loaded it while this one waited.
 		const raced = this.#docs.get(outputId);
 		if (raced) return raced;
-		if (!doc) return null;
 		this.#docs.set(outputId, doc);
-		if (!meta) this.#writeNew(outputId, doc);
 		return doc;
 	}
 
@@ -213,51 +210,18 @@ export class LiveDocuments {
 		return node;
 	}
 
-	/**
-	 * Copies kept as separate blocks, before the room ordered steps. The text
-	 * moves over as it stands, without billing figures that were taken out of
-	 * the saved file.
-	 */
-	async #convert(kit: Tools, outputId: string): Promise<LiveDocument | null> {
-		const prefix = `live:${outputId}:`;
-		const records = await this.storage.list<unknown>({ prefix });
-		const meta = records.get(`${prefix}meta`) as
-			| {
-					seq: number;
-					revision: number;
-					revisionId: string | null;
-					savedSeq: number;
-			  }
-			| undefined;
-		const order = records.get(`${prefix}order`) as string[] | undefined;
-		if (!meta || !order) return null;
-		const nodes = order.map(
-			(id) =>
-				(records.get(`${prefix}b:${id}`) as { node: OsRichTextNode }).node,
-		);
-		const doc = this.#seed(
-			kit,
-			withoutQuotedReads(
-				nodes as unknown as JsonValue,
-			) as unknown as OsRichTextNode[],
-			meta,
-			meta.seq,
-		);
-		doc.savedVersion = Math.min(meta.savedSeq, meta.seq);
-		for (const key of records.keys())
-			if (!key.startsWith(`${prefix}r:`)) void this.storage.delete(key);
-		return doc;
-	}
-
 	#seed(
 		kit: Tools,
 		nodes: OsRichTextNode[],
 		{ revision, revisionId }: { revision: number; revisionId: string | null },
-		version: number,
 	): LiveDocument {
 		const node = this.#parse(kit, nodes);
+		// Every copy counts from its own start, so that a save made from another
+		// copy, such as one before this, is not taken for a save of this one.
+		const version = Math.floor(Date.now() / 10);
 		return {
 			epoch: crypto.randomUUID(),
+			from: version,
 			version,
 			revision,
 			revisionId,
@@ -273,14 +237,14 @@ export class LiveDocuments {
 		};
 	}
 
-	#writeNew(outputId: string, doc: LiveDocument): void {
-		this.#putBase(outputId, doc);
-		this.#writeMeta(outputId, doc);
+	/** The saved revision the room's copy holds, if there is a copy. */
+	async revision(outputId: string): Promise<number | null> {
+		return (await this.#load(outputId))?.revision ?? null;
 	}
 
 	#putBase(outputId: string, doc: LiveDocument): void {
 		doc.baseParts = this.#put(
-			`doc:${outputId}:base`,
+			`copy:${outputId}:base`,
 			contentOf(doc.base),
 			doc.baseParts,
 		);
@@ -301,9 +265,10 @@ export class LiveDocuments {
 		if (!doc) {
 			if (JSON.stringify(offer.nodes).length > OS_OUTPUT_CONTENT_MAX_BYTES)
 				throw new LiveDocumentTooLargeError();
-			doc = this.#seed(kit, offer.nodes, offer, 1);
+			doc = this.#seed(kit, offer.nodes, offer);
 			this.#docs.set(outputId, doc);
-			this.#writeNew(outputId, doc);
+			this.#putBase(outputId, doc);
+			this.#writeMeta(outputId, doc);
 		}
 		const moved = offer.revision > doc.revision;
 		const taken = this.#take(kit, outputId, doc, offer);
@@ -373,7 +338,7 @@ export class LiveDocuments {
 		for (const { k } of steps) doc.keys.add(k);
 		doc.version += steps.length;
 		doc.node = node;
-		this.#put(`doc:${outputId}:s:${versionKey(row.version)}`, row);
+		this.#put(`copy:${outputId}:s:${versionKey(row.version)}`, row);
 		this.#writeMeta(outputId, doc);
 		return row;
 	}
@@ -490,7 +455,7 @@ export class LiveDocuments {
 	#setFile(outputId: string, doc: LiveDocument, file: DocNode | null): void {
 		doc.file = file;
 		doc.fileParts = this.#put(
-			`doc:${outputId}:file`,
+			`copy:${outputId}:file`,
 			file && contentOf(file),
 			doc.fileParts,
 		);
@@ -509,6 +474,7 @@ export class LiveDocuments {
 		if (
 			!doc ||
 			input.revision < doc.revision ||
+			input.seq < doc.from ||
 			input.seq > doc.version ||
 			(input.revision === doc.revision && input.seq <= doc.savedVersion)
 		)
@@ -536,7 +502,7 @@ export class LiveDocuments {
 		for (const row of doc.rows)
 			if (row.version < oldest) {
 				this.#put(
-					`doc:${outputId}:s:${versionKey(row.version)}`,
+					`copy:${outputId}:s:${versionKey(row.version)}`,
 					null,
 					Math.ceil(JSON.stringify(row).length / PART_CHARS),
 				);
