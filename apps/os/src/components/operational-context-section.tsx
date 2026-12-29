@@ -1,6 +1,7 @@
 import type { OsCallerAuthority } from "@tedix/api-contract/schemas/user-settings";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
+import { canAccessAdminSection } from "@/components/admin-layout";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -109,6 +110,9 @@ export function OperationalContextSection({
 	const failedAccountRead = accountReads.find((read) => read.isError);
 
 	const organizationId = context.data?.organization.id ?? "";
+	const canOpenAdmin =
+		localEvaluation ||
+		(context.data && canAccessAdminSection(context.data.authority));
 	const canReadMembers =
 		context.data?.authority.permissions.includes("team:read") === true;
 	const activeMembers = useQuery({
@@ -144,7 +148,7 @@ export function OperationalContextSection({
 					<SectionDescription>
 						{localEvaluation
 							? "A sample organization kept on this computer. It gives no access to real data."
-							: "Your organization, permissions and usage. Open each page to make changes."}
+							: "Your organization, permissions and usage."}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -205,13 +209,15 @@ export function OperationalContextSection({
 									: "No purpose has been written for this organization yet."
 						}
 					>
-						<Button
-							render={<MembersLinkComponent to="/admin/organization" />}
-							size="sm"
-							variant="outline"
-						>
-							Manage
-						</Button>
+						{canOpenAdmin && (
+							<Button
+								render={<MembersLinkComponent to="/admin/organization" />}
+								size="sm"
+								variant="outline"
+							>
+								Manage
+							</Button>
+						)}
 					</SettingsRow>
 
 					<SettingsRow
@@ -241,13 +247,15 @@ export function OperationalContextSection({
 								Try again
 							</Button>
 						)}
-						<Button
-							render={<MembersLinkComponent to="/admin/billing" />}
-							size="sm"
-							variant="outline"
-						>
-							Billing
-						</Button>
+						{canOpenAdmin && (
+							<Button
+								render={<MembersLinkComponent to="/admin/billing" />}
+								size="sm"
+								variant="outline"
+							>
+								Billing
+							</Button>
+						)}
 					</SettingsRow>
 
 					<SettingsRow

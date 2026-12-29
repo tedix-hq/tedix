@@ -2,6 +2,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { missingPermissions } from "@/components/account-list-model";
 import { AdminAutomationInventory } from "@/components/admin-automation-inventory";
+import { canAccessAdminSection } from "@/components/admin-layout";
 import { AdminScheduleHealth } from "@/components/admin-schedule-health";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
@@ -24,16 +25,14 @@ function StatusRow({
 	title,
 	status,
 }: {
-	to: string;
+	to?: string;
 	title: string;
 	status: OverviewStatus;
 }) {
-	return (
-		<Link
-			variant="collection"
-			className="flex w-full min-w-0 gap-3! rounded-none! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!"
-			href={to}
-		>
+	const className =
+		"flex w-full min-w-0 items-center gap-3! rounded-none! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!";
+	const content = (
+		<>
 			<div className="min-w-0 flex-1">
 				<Text weight="medium">{title}</Text>
 				<Text
@@ -48,6 +47,12 @@ function StatusRow({
 			<Badge variant={status.variant} className="shrink-0">
 				{status.label}
 			</Badge>
+		</>
+	);
+	if (!to) return <div className={className}>{content}</div>;
+	return (
+		<Link variant="collection" className={className} href={to}>
+			{content}
 			<CaretRight
 				className="shrink-0 text-kumo-subtle max-sm:hidden"
 				size={14}
@@ -58,13 +63,14 @@ function StatusRow({
 
 /**
  * What needs attention in the organization, at the top of Organization
- * overview: connected accounts and credits, each linking to its page. Rows the
+ * overview: connected accounts and credits, with links for admins. Rows the
  * caller cannot read are left out; platform admins also see maintenance
  * health and the automation inventory.
  */
 export function OrganizationStatusSummary() {
 	const context = useOsOperationalContext();
 	const authority = context.data?.authority;
+	const canOpenAdmin = authority && canAccessAdminSection(authority);
 	const can = (permission: "apps:read" | "billing:read") =>
 		authority?.permissions.includes(permission) ||
 		authority?.machineScopes.includes(permission) ||
@@ -126,14 +132,13 @@ export function OrganizationStatusSummary() {
 				? {
 						label: "Not fully checked",
 						variant: "secondary",
-						detail:
-							"Open Connected accounts to see which accounts still need to be checked.",
+						detail: "Some accounts still need to be checked.",
 					}
 				: connections.data.rows.length === 0
 					? {
 							label: "No accounts",
 							variant: "outline",
-							detail: "Open Connected accounts to connect an account.",
+							detail: "No accounts are connected to this organization.",
 						}
 					: {
 							label: "All signed in",
@@ -154,11 +159,11 @@ export function OrganizationStatusSummary() {
 					variant: "warning",
 					detail:
 						billing.data.admission.blockingReason === "billing_period_inactive"
-							? `${plan} plan · Billing period ended. Review Billing to resume AI.`
+							? `${plan} plan · Billing period ended.`
 							: billing.data.admission.blockingReason ===
 								  "monthly_credit_limit_reached"
 								? `${plan} plan · Monthly credit limit reached.`
-								: `${plan} plan · AI is unavailable. Review Billing for details.`,
+								: `${plan} plan · AI is unavailable.`,
 				};
 
 	const rows = [
@@ -208,7 +213,11 @@ export function OrganizationStatusSummary() {
 										empty={null}
 									>
 										{status ? (
-											<StatusRow title={title} to={to} status={status} />
+											<StatusRow
+												title={title}
+												to={canOpenAdmin ? to : undefined}
+												status={status}
+											/>
 										) : null}
 									</ListState>
 								</li>

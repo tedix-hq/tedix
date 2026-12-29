@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { OperationalContextSection } from "./operational-context-section";
 import { OrganizationStatusSummary } from "./organization-status-summary";
 
 (
@@ -11,13 +12,27 @@ import { OrganizationStatusSummary } from "./organization-status-summary";
 const mocks = vi.hoisted(() => ({
 	inventory: vi.fn(),
 	scheduleHealth: vi.fn(),
+	role: "admin",
 	permissions: [] as string[],
 }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		billing: { getOverview: vi.fn() },
-		connections: { getConnectionsOverview: vi.fn() },
+		billing: {
+			getOverview: async () => ({
+				plan: { name: "Example" },
+				admission: { available: false },
+			}),
+		},
+		connections: {
+			getConnectionsOverview: async () => ({
+				rows: [
+					{ accountState: "expired", hasStoredGrant: false, provider: {} },
+				],
+			}),
+		},
+		runtimeEntitlements: { get: async () => ({ entitlement: null }) },
+		members: { listMembers: vi.fn() },
 		controlPlane: {
 			listPlatformCronHealth: mocks.scheduleHealth,
 		},
@@ -29,8 +44,9 @@ vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
 		data: {
 			organization: { name: "Example" },
+			purpose: { access: "restricted" },
 			authority: {
-				role: "admin",
+				role: mocks.role,
 				permissions: mocks.permissions,
 				machineScopes: [],
 			},
@@ -39,16 +55,64 @@ vi.mock("@/lib/use-os-preferences", () => ({
 }));
 
 vi.mock("@/components/kumo/link", () => ({
-	Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
+	Link: ({ children, href }: { children: ReactNode; href: string }) => (
+		<a href={href}>{children}</a>
+	),
 }));
 
 beforeEach(() => {
+	mocks.role = "admin";
 	mocks.permissions = [];
 	mocks.inventory.mockReset().mockResolvedValue({
 		organizations: [],
 		nextCursor: null,
 	});
 	mocks.scheduleHealth.mockReset().mockResolvedValue({ schedules: [] });
+});
+
+it("shows members status and personal connections but reserves admin links for authorized viewers", async () => {
+	mocks.permissions = ["apps:read", "billing:read"];
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const render = (role: string) =>
+		act(async () => {
+			mocks.role = role;
+			root.render(
+				<QueryClientProvider client={client}>
+					<OrganizationStatusSummary />
+					<OperationalContextSection
+						localEvaluation={false}
+						localInferenceEnabled={false}
+						MembersLinkComponent={({ to, children }) => (
+							<a href={to}>{children}</a>
+						)}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+	const links = () => Array.from(host.querySelectorAll("a"), (a) => a.pathname);
+	try {
+		await render("member");
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Needs attention");
+			expect(host.textContent).toContain("Plan and credits");
+		});
+		expect(host.textContent).toContain("Purpose");
+		expect(host.textContent).toContain("AI usage and limits");
+		expect(links()).toEqual(["/account/connections"]);
+		await render("admin");
+		expect(links().sort()).toEqual([
+			"/account/connections",
+			"/admin/billing",
+			"/admin/billing",
+			"/admin/connections",
+			"/admin/organization",
+		]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
 });
 
 it("keeps the inventory from organization admins and loads the next organization page for platform admins", async () => {
