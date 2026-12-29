@@ -21,6 +21,8 @@ vi.mock("../../services/site-versions", () => ({
 const scanUrl = "https://example.com/";
 const cmsUrl = "https://example.cms.tedix.dev/";
 const docsUrl = "https://example.docs.tedix.dev/";
+const docsApex = "https://docs.tedix.dev/";
+const docsAlias = "https://help.tedix.dev/";
 const customCmsUrl = "https://tedix.dev/";
 const siteId = "055aef25-feb9-42dc-a1d7-f511ba49e404";
 const client = createRouterClient(aeoContractRouter, {
@@ -94,21 +96,34 @@ function mockDocsSite(canonicalUrl: string) {
 	]);
 }
 
+function routeCheckUrl(siteUrl: string) {
+	const url = new URL("/.well-known/tedix-docs-route", docsApex);
+	url.searchParams.set("hostname", new URL(siteUrl).hostname);
+	url.searchParams.set("siteId", siteId);
+	return url.toString();
+}
+
 describe("aeo.scanHostname", () => {
 	it.each([
-		["default CMS site", cmsUrl, () => mockSites(1)],
-		["default Docs site", docsUrl, () => mockDocsSite(docsUrl)],
+		["default CMS site", cmsUrl, () => mockSites(1), false],
+		["default Docs site", docsUrl, () => mockDocsSite(docsUrl), true],
+		["Docs apex", docsApex, () => mockDocsSite(docsApex), true],
+		["Docs alias", docsAlias, () => mockDocsSite(docsAlias), true],
 		[
 			"CMS site with a platform-assigned custom domain",
 			customCmsUrl,
 			() => mockSites(1, customCmsUrl, "tedix.dev"),
+			false,
 		],
 	])(
 		"scans the published %s and keeps discovered internal origins blocked",
-		async (_label, siteUrl, setup) => {
+		async (_label, siteUrl, setup, isDocs) => {
 			setup();
 			const sitemapUrl = "https://another.docs.tedix.dev/sitemap.xml";
-			const fetchMock = vi.fn(async (url: string) => {
+			const lookup = routeCheckUrl(siteUrl);
+			const fetchMock = vi.fn(async (url: string, _options?: RequestInit) => {
+				if (isDocs && url === lookup)
+					return new Response(null, { status: 204 });
 				if (url === siteUrl) return Response.redirect(`${siteUrl}en/`);
 				if (url === `${siteUrl}en/`)
 					return new Response("# Site", {
@@ -129,31 +144,44 @@ describe("aeo.scanHostname", () => {
 			expect(result.hostname).toBe(new URL(siteUrl).hostname);
 			expect(result.summary.pass).toBeGreaterThan(0);
 			expect(result.summary.fail).toBeGreaterThan(0);
+			if (isDocs)
+				expect(fetchMock).toHaveBeenNthCalledWith(
+					1,
+					lookup,
+					expect.objectContaining({ method: "HEAD", redirect: "manual" }),
+				);
 			expect(
 				fetchMock.mock.calls.every(
-					([url]) => new URL(url).origin === new URL(siteUrl).origin,
+					([url]) =>
+						(isDocs && url === lookup) ||
+						new URL(url).origin === new URL(siteUrl).origin,
 				),
 			).toBe(true);
 		},
 	);
 
 	it("does not treat a Docs canonical URL as an assignment of another Tedix hostname", async () => {
-		mockDocsSite("https://another.docs.tedix.dev/");
-		const fetchMock = vi.fn();
+		mockDocsSite(docsAlias);
+		const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
 		vi.stubGlobal("fetch", fetchMock);
 
 		await expect(client.scanHostname({ siteId })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+			routeCheckUrl(docsAlias),
+			expect.objectContaining({ method: "HEAD", redirect: "manual" }),
+		);
 	});
 
-	it("does not follow a CMS redirect to a Tedix service", async () => {
-		mockSites(1);
+	it("does not follow a routed Docs alias redirect to a Tedix service", async () => {
+		mockDocsSite(docsAlias);
 		const fetchMock = vi.fn(async (url: string) =>
-			url === cmsUrl
-				? Response.redirect("https://api.tedix.dev/health")
-				: new Response(null, { status: 404 }),
+			url === routeCheckUrl(docsAlias)
+				? new Response(null, { status: 204 })
+				: url === docsAlias
+					? Response.redirect("https://api.tedix.dev/health")
+					: new Response(null, { status: 404 }),
 		);
 		vi.stubGlobal("fetch", fetchMock);
 
@@ -226,6 +254,8 @@ describe("aeo.scanHostname", () => {
 		"https://127.0.0.1/",
 		cmsUrl,
 		docsUrl,
+		docsApex,
+		docsAlias,
 		customCmsUrl,
 		"https://api.tedix.dev/",
 	])("rejects %s as BAD_REQUEST before fetching", async (url) => {

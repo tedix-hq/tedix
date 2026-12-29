@@ -37,16 +37,34 @@ export default {
 					headers: { Allow: "GET, HEAD" },
 				});
 			}
+			// A lookup on the Docs apex can confirm a route without fetching
+			// the candidate hostname or exposing site data.
+			const routeCheck =
+				request.method === "HEAD" &&
+				url.hostname === env.DOCS_BASE_DOMAIN.toLowerCase() &&
+				url.pathname === "/.well-known/tedix-docs-route";
 			const slug = resolveSiteSlug(
-				url.hostname,
+				routeCheck ? (url.searchParams.get("hostname") ?? "") : url.hostname,
 				env.DOCS_BASE_DOMAIN,
 				env.DOCS_ROOT_SITE_SLUG,
 				parseHostAliases(env.DOCS_HOST_ALIASES),
 			);
-			if (!slug) return new Response("Not Found", { status: 404 });
-			const site = await withCoreStore(env, () =>
-				getRuntimeDocsSiteBySlug(coreQueryDb(env), slug),
-			);
+			const site = slug
+				? await withCoreStore(env, () =>
+						getRuntimeDocsSiteBySlug(coreQueryDb(env), slug),
+					)
+				: null;
+			if (routeCheck) {
+				const matches =
+					site?.status === "active" &&
+					site.accessMode === "public" &&
+					site.activeBuildId !== null &&
+					site.id === url.searchParams.get("siteId");
+				return new Response(null, {
+					status: matches ? 204 : 404,
+					headers: { "Cache-Control": "no-store" },
+				});
+			}
 			if (!site) return new Response("Not Found", { status: 404 });
 			const brokerResponse = await handleDocsSessionBroker(request, env, site);
 			if (brokerResponse) return brokerResponse;

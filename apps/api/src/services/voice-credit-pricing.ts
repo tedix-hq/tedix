@@ -18,7 +18,7 @@ import {
 	VoiceBillingRefusal,
 } from "@tedix/voice/billing";
 import type { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
-import { BILLING_POLICY_DENIED_MESSAGE } from "../rpc/routers/kernel/billing-reservation";
+import { BILLING_POLICY_DENIED_MESSAGE } from "../lib/billing-policy-denial";
 
 export interface VoiceBillingEnv extends CoreStoreEnv {
 	TEDIX_BILLING_SETTLEMENT_MODE?: string;

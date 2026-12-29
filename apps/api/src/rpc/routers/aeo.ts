@@ -23,6 +23,7 @@
 import { call, implement } from "@orpc/server";
 import { aeoContract } from "@tedix/api-contract/contracts/aeo";
 import { isUserToken } from "@tedix/auth/jwt";
+import { validateUrl } from "@tedix/ssrf-guard";
 import { buildSurfaceUrl, isSurfaceSlug } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -43,12 +44,43 @@ import { withAuth } from "../orpc-forwarded-identity";
 const aeoOs = implement(aeoContract).$context<BaseContext>();
 const authedOs = aeoOs.use(withAuth);
 
+async function routedDocsOrigin(
+	url: string,
+	siteId: string,
+	domain: string,
+): Promise<string | undefined> {
+	const target = URL.parse(url);
+	if (
+		!target ||
+		target.port ||
+		target.username ||
+		target.password ||
+		!validateUrl(url) ||
+		validateUrl(url, { allowTedixHosts: true })
+	) {
+		return;
+	}
+	const routeCheck = new URL(
+		`https://docs.${domain}/.well-known/tedix-docs-route`,
+	);
+	routeCheck.searchParams.set("hostname", target.hostname);
+	routeCheck.searchParams.set("siteId", siteId);
+	const response = await fetch(routeCheck.toString(), {
+		method: "HEAD",
+		redirect: "manual",
+		signal: AbortSignal.timeout(5_000),
+	});
+	if (response.status === 204) return target.origin;
+	if (response.status !== 404) throw new Error("Docs route lookup failed");
+}
+
 export const scanHostname = authedOs.scanHostname
 	.use(AUTHZ.appsRead)
 	.use(withOrg)
 	.handler(async ({ input, context, errors }) => {
 		let url = input.url;
 		let managedOrigin: string | undefined;
+		let publicDocsSiteId: string | undefined;
 		if (input.siteId) {
 			const { sitesContractRouter } = await import("./sites");
 			const { sites } = await call(sitesContractRouter.list, {}, { context });
@@ -60,21 +92,17 @@ export const scanHostname = authedOs.scanHostname
 			url = site.url;
 			const domain = platformDomain(context.env);
 			const origin = URL.parse(url)?.origin;
-			if (isSurfaceSlug(site.slug)) {
-				const defaultOrigin =
-					site.type === "docs"
-						? `https://${site.slug}.docs.${domain}`
-						: buildSurfaceUrl("cms", site.slug, { platformDomain: domain });
-				if (origin === defaultOrigin) managedOrigin = origin;
-			}
-			// The CMS field is set by domain activation or platform routing.
-			// A Docs canonical URL alone does not establish a routing assignment.
-			if (
-				site.type === "cms" &&
-				site.customDomain &&
-				origin === `https://${site.customDomain}`
-			) {
-				managedOrigin = origin;
+			if (site.type === "docs") {
+				if (site.accessMode === "public") publicDocsSiteId = site.id;
+			} else {
+				const defaultOrigin = isSurfaceSlug(site.slug)
+					? buildSurfaceUrl("cms", site.slug, { platformDomain: domain })
+					: null;
+				const customOrigin = site.customDomain
+					? `https://${site.customDomain}`
+					: null;
+				if (origin === defaultOrigin || origin === customOrigin)
+					managedOrigin = origin;
 			}
 		}
 		if (!url)
@@ -83,6 +111,12 @@ export const scanHostname = authedOs.scanHostname
 				"Choose a site or enter a URL to scan.",
 			);
 		try {
+			if (publicDocsSiteId)
+				managedOrigin = await routedDocsOrigin(
+					url,
+					publicDocsSiteId,
+					platformDomain(context.env),
+				);
 			return await scanAgentReadiness(url, input.profile, fetch, managedOrigin);
 		} catch (error) {
 			if (error instanceof InvalidReadinessUrlError) {

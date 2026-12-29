@@ -10,22 +10,13 @@ import {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { coreDb, scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import type { z } from "zod";
+import { BILLING_POLICY_DENIED_MESSAGE } from "../../../lib/billing-policy-denial";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { walletRpc } from "../../../lib/wallet-rpc";
 import { authorizeRuntimeInference } from "../../../services/runtime-entitlement-admission";
 import { releaseInferenceReservation } from "../../../services/workspace-inference-admission";
 import { bindKernelExecution } from "./billing-execution";
 import type { KernelGatewayContext } from "./gateway-attribution";
-
-/**
- * Canonical policy-denial marker. `billingPolicyDenialCode` in
- * apps/tedi-runtime/src/billing-policy-denial.ts classifies exactly this
- * prefix as a deterministic denial; {@link billingPolicyDenialCode} below is
- * the apps/api mirror of that classification. Any other error shape is a
- * retryable transport failure.
- */
-export const BILLING_POLICY_DENIED_MESSAGE =
-	"Inference blocked by billing policy: ";
 
 export type BillingPolicyDenialCode = z.infer<
 	typeof RuntimeEntitlementDenialCodeSchema
