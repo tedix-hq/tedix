@@ -29,6 +29,21 @@ it("keeps catalog selection unbounded when a discovery argument is not constant"
 	expect(extractCodeModeProviderNamespacesFromCode(code)).toBeNull();
 });
 
+it("needs no catalog to page a stored result, and keeps what the program also names", () => {
+	const page = `await discover.read_result({"handle":"h","offset":offset})`;
+	const read = extractCodeModeProviderNamespacesFromCode;
+
+	expect(
+		read(`async () => await discover.read_result({"handle":"h","offset":0})`),
+	).toEqual(new Set());
+	expect(
+		read(`async () => { ${page}; return work.get_work_item({ id: "1" }); }`),
+	).toContain("work");
+	expect(
+		read(`async () => { ${page}; return discover.search("mail"); }`),
+	).toBeNull();
+});
+
 it("ignores namespace-like text in literals and comments when finding direct calls", () => {
 	const code = `
 		async () => {

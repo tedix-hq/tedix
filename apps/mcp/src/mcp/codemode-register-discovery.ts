@@ -24,6 +24,7 @@ import {
 import type { AppTool } from "./server-context";
 import { roleDiscoveryProbe } from "./codemode-role-discovery";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
+import { buildResultReader } from "./codemode-discovery-filesystem";
 import { UI_TOOL_COUNT } from "./codemode-register-runtime-ui";
 
 const MAX_INLINE_COMPACT_TYPE_TOOLS = 300;
@@ -173,23 +174,21 @@ export function resolveLazyCatalogProvider(
 		);
 	};
 	const functions = Object.fromEntries(
-		["search", "describe", "list_namespaces", "read_result", "ls", "read"].map(
-			(name) => [
-				name,
-				async (...args: unknown[]) => {
-					const resolved = await (resolving ??= resolveCatalog());
-					const result = await resolved.fns[name]!(...args);
-					// Token telemetry: discovery output stays in the sandbox, but its
-					// size is what a direct client would have read. read_result pages
-					// a tool result, so it is not discovery.
-					if (name !== "read_result")
-						executionRefs.discoverResultChars +=
-							JSON.stringify(result)?.length ?? 0;
-					return result;
-				},
-			],
-		),
+		["search", "describe", "list_namespaces", "ls", "read"].map((name) => [
+			name,
+			async (...args: unknown[]) => {
+				const resolved = await (resolving ??= resolveCatalog());
+				const result = await resolved.fns[name]!(...args);
+				// Token telemetry: discovery output stays in the sandbox, but its
+				// size is what a direct client would have read.
+				executionRefs.discoverResultChars +=
+					JSON.stringify(result)?.length ?? 0;
+				return result;
+			},
+		]),
 	);
+	// Paging a stored result is not discovery and needs no catalog.
+	functions.read_result = buildResultReader(serverCtx).execute;
 	const verifyRoles =
 		roleDiscoveryTools &&
 		roleDiscoveryProbe(

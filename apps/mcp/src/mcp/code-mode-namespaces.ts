@@ -163,6 +163,13 @@ function literalDiscoveryNamespaces(
 	let match = callStart.exec(masked);
 	while (match !== null) {
 		const method = match[1];
+		// Paging a stored result reads no catalog rows, whatever its arguments.
+		// The CLI pages large results in parallel; loading every tool for each
+		// page was half of the gateway's heaviest calls (29 Dec 2026).
+		if (method === "read_result") {
+			match = callStart.exec(masked);
+			continue;
+		}
 		const input = readDiscoveryLiteralArgument(code, callStart.lastIndex);
 		if (input === undefined) return null;
 		if (method === "search") {
