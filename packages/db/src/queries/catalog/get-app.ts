@@ -31,6 +31,18 @@ export async function getCatalogAppById(
 	return row ?? null;
 }
 
+export async function getCatalogMcpSignIn(db: Database, id: string) {
+	const [row] = await db
+		.select({
+			mcpEndpointNormalized: appCatalog.mcpEndpointNormalized,
+			authTypes: appCatalog.authTypes,
+		})
+		.from(appCatalog)
+		.where(eq(appCatalog.id, id))
+		.limit(1);
+	return row ?? null;
+}
+
 /**
  * Get a catalog app by slug
  * Used for SEO-friendly URLs (e.g., /marketplace/kleinanzeigen)

@@ -10,6 +10,7 @@ import "@orpc/openapi/extensions/route";
 
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
+import { McpHealthToolInventorySchema } from "../schemas/mcp-health";
 import * as z from "zod";
 
 const CheckResultSchema = z.object({
@@ -83,6 +84,12 @@ export const mcpHealthContract = oc
 						.describe(
 							"Expected io.modelcontextprotocol/tasks advertisement in server/discover for latestSpec probes. Defaults to 'absent' unless this probe targets a surface expected to mount Tasks handlers.",
 						),
+					includeTools: z
+						.boolean()
+						.optional()
+						.describe(
+							"Include the bounded live tool inventory, without schemas.",
+						),
 				}),
 			)
 			.output(
@@ -107,6 +114,7 @@ export const mcpHealthContract = oc
 					failCount: z.number(),
 					totalDurationMs: z.number(),
 					checks: z.array(CheckResultSchema),
+					inventory: McpHealthToolInventorySchema.optional(),
 				}),
 			),
 	});

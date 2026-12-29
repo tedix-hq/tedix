@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { mcpHealthContractRouter } from "./mcp-health";
 import { resolveHealthProbeApp, resolveProbeAuth } from "./mcp-health-auth";
+import { checkedProbeResult } from "./mcp-health-diagnostics";
 import { runHealthChecks } from "./mcp-health-probe";
 import { resolveAuthToken } from "./mcp-health-token-lookup";
 
@@ -94,7 +95,7 @@ describe("runHealthChecks", () => {
 	type Seen = {
 		headers: Headers;
 		method: string;
-		params: { _meta?: Record<string, unknown> };
+		params: { _meta?: Record<string, unknown>; cursor?: string };
 	};
 	const fakeMcp = (seen: Seen[], overrides: Record<string, unknown> = {}) =>
 		({
@@ -113,7 +114,11 @@ describe("runHealthChecks", () => {
 						error: { code: -32602, message: "missing resource" },
 					});
 				}
-				const result = overrides[body.method] ?? results[body.method];
+				const override = overrides[body.method];
+				const result =
+					typeof override === "function"
+						? override(body.params)
+						: (override ?? results[body.method]);
 				return Response.json({
 					jsonrpc: "2.0",
 					id: body.id,
@@ -128,6 +133,46 @@ describe("runHealthChecks", () => {
 			{},
 			fetcher,
 		);
+
+	it("returns live names across pages with the same count as Test connection", async () => {
+		const seen: Seen[] = [];
+		const checks = await runHealthChecks(
+			"https://mcp.tedix.dev/mcp",
+			"example.mcp.tedix.dev",
+			{ includeTools: true },
+			fakeMcp(seen, {
+				"tools/list": ({ cursor }: Seen["params"]) => ({
+					...hint,
+					tools: [
+						{
+							name: cursor ? "publish" : "search",
+							inputSchema: { type: "object" },
+							annotations: { readOnlyHint: !cursor },
+						},
+					],
+					...(cursor ? {} : { nextCursor: "next" }),
+				}),
+			}),
+		);
+		expect(
+			checkedProbeResult("example", "example.mcp.tedix.dev", checks, 0),
+		).toMatchObject({
+			allPassed: true,
+			toolCount: 2,
+			inventory: {
+				tools: [
+					{ name: "search", readOnly: true },
+					{ name: "publish", readOnly: false },
+				],
+				truncated: false,
+			},
+		});
+		expect(
+			seen
+				.filter((request) => request.method === "tools/list")
+				.map((request) => request.params.cursor),
+		).toEqual([undefined, "next"]);
+	});
 
 	it("uses only stateless MCP 2026 requests for Tedix app probes", async () => {
 		const seen: Seen[] = [];

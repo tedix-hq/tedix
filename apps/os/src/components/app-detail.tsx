@@ -5,6 +5,10 @@ import { useMemo } from "react";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { AppLifecyclePanel } from "@/components/app-lifecycle-panel";
 import {
+	AppLiveTools,
+	signInFreeCatalogMcpAddress,
+} from "@/components/app-live-tools";
+import {
 	AppToolRow,
 	appOverviewToolPreview,
 	sortTools,
@@ -135,21 +139,22 @@ export function AppOverviewPage() {
 		...appDetailQueryOptions(appId),
 		enabled: appId.length > 0,
 	});
+	const publicAddress = detail.data && signInFreeCatalogMcpAddress(detail.data);
 
 	// Sibling-tab counters. Each degrades independently: a failed read renders
 	// an em dash on its tile rather than blocking the overview.
 	const adapters = useQuery({
 		...appAdaptersListQueryOptions(appId),
-		enabled: appId.length > 0,
+		enabled: appId.length > 0 && !publicAddress,
 	});
 	const sources = useQuery({
 		...contentSourcesQueryOptions(appId),
-		enabled: appId.length > 0,
+		enabled: appId.length > 0 && !publicAddress,
 	});
 	const range = useMemo(() => appAnalyticsRange(), []);
 	const metrics = useQuery({
 		...appMetricsQueryOptions(appId, range),
-		enabled: appId.length > 0,
+		enabled: appId.length > 0 && !publicAddress,
 		retry: false,
 		refetchOnWindowFocus: false,
 	});
@@ -180,6 +185,8 @@ export function AppOverviewPage() {
 		);
 	}
 	if (!app) return null;
+	if (publicAddress)
+		return <AppLiveTools app={app} publicAddress={publicAddress} overview />;
 
 	const enabledTools = tools.filter((tool) => tool.enabled !== false);
 	const adapterRows = adapters.data?.data ?? null;

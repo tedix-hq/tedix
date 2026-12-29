@@ -1,5 +1,9 @@
 import { implement } from "@orpc/server";
 import { mcpHealthContract } from "@tedix/api-contract/contracts/mcp-health";
+import { catalogMcpIsSignInFree } from "@tedix/api-contract/schemas/mcp-health";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { readAppMcpConfig } from "@tedix/db/queries/catalog/app-mcp-config";
+import { getCatalogMcpSignIn } from "@tedix/db/queries/catalog/get-app";
 import { buildMcpHost, buildMcpUrl } from "../../lib/mcp-client";
 import { AUTHZ } from "../orpc-authorization";
 import {
@@ -36,6 +40,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 			resourceUri,
 			missingResourceUri,
 			tasksExtension,
+			includeTools,
 		} = input;
 
 		const mcpBaseUrl = context.env.MCP_URL;
@@ -53,6 +58,36 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 			(app as { organizationId?: string | null } | null)?.organizationId ??
 				null,
 		);
+		if (includeTools) {
+			// A protocol probe can use privileged service credentials. Return
+			// names/descriptions only for the caller's installed, authless source.
+			const config = app && readAppMcpConfig(app);
+			const source = asRecord(config?.aggregateApps?.[0]);
+			if (
+				!app?.sourceAppId ||
+				!app.catalogAppId ||
+				app.organizationId !== context.organizationId ||
+				app.slug !== appSlug ||
+				config?.aggregateApps?.length !== 1 ||
+				source?.appId !== app.sourceAppId ||
+				source.connectionProviderId ||
+				config.connectionProviderId ||
+				config.tenantMcpEndpointRequired ||
+				config.tenantMcpBinding ||
+				isCodeModeApp(app) ||
+				authStrategy !== "auto" ||
+				connectionId ||
+				tediId ||
+				!catalogMcpIsSignInFree(
+					await getCatalogMcpSignIn(context.db, app.catalogAppId),
+				)
+			) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Live inventory is available only for installed catalog apps that need no provider sign-in",
+				);
+			}
+		}
 		const probeAuth = await resolveProbeAuth(
 			context,
 			{ authStrategy, connectionId, tediId, scope },
@@ -83,6 +118,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 				resourceUri,
 				missingResourceUri,
 				tasksExtension,
+				includeTools,
 			},
 			mcpService,
 			authHeaders,

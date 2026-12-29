@@ -168,6 +168,7 @@ export const AppCatalogMcpMetadataSchema = z.object({
 	scanConnectionId: z.string().nullable(),
 	scanConnectionHeader: z.string().nullable(),
 	scanConnectionTemplate: z.string().nullable(),
+	authTypes: z.array(z.string()).nullable().optional(),
 });
 
 /**
@@ -195,6 +196,7 @@ export const AppWithToolsSchema = z.object({
 		.optional(),
 	catalogPrompts: z.array(CatalogMcpPromptSchema).optional(),
 });
+export type AppWithTools = z.infer<typeof AppWithToolsSchema>;
 
 /** Fresh mount ownership and enabled row identities, without tool schemas. */
 export const AppPolicyMountMetadataSchema = z.object({

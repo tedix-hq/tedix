@@ -6,6 +6,7 @@ import { Toaster, toast } from "@/components/kumo/toast";
 import { APP_TOOLS_PAGE_SIZE } from "@/lib/query-options/apps";
 import { AdapterPriorityControl } from "./app-adapter-actions";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
+import { AppOverviewPage } from "./app-detail";
 import { ToolCreateDialog } from "./app-tool-create-dialog";
 import { AppToolsPage } from "./app-tools-page";
 
@@ -20,6 +21,9 @@ const shopify = {
 type SecretList = { data: { id: string; name: string }[] };
 
 const api = vi.hoisted(() => ({
+	detail: vi.fn(),
+	health: vi.fn(),
+	canManage: vi.fn(),
 	tools: vi.fn(),
 	deleteTool: vi.fn(),
 	adapters: vi.fn(),
@@ -35,7 +39,11 @@ const api = vi.hoisted(() => ({
 	getContext: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/api", () => ({
+	osDirectReadApi: { mcpHealth: { run: api.health } },
 	osApi: {
+		mcpHealth: { run: api.health },
+		content: { listSources: async () => ({ sources: [] }) },
+		analytics: { getMetrics: async () => ({ totalSessions: 0 }) },
 		appTools: {
 			list: api.tools,
 			delete: api.deleteTool,
@@ -43,7 +51,7 @@ vi.mock("@/lib/api", () => ({
 			preflight: api.preflight,
 			create: api.create,
 		},
-		apps: { list: vi.fn() },
+		apps: { list: vi.fn(), getByIdWithTools: api.detail },
 		appAdapters: { list: api.adapters, update: api.updateAdapter },
 		mcpServer: { previewToolScopes: api.gateway },
 		adapterBindings: {
@@ -58,9 +66,32 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@tanstack/react-router", async (original) => ({
 	...(await original<typeof import("@tanstack/react-router")>()),
 	useParams: () => ({ appId }),
+	Link: ({
+		to,
+		search,
+		params: _params,
+		...props
+	}: {
+		to: string;
+		search?: { prompt?: string };
+		params?: unknown;
+	}) => (
+		<a
+			{...props}
+			href={
+				search?.prompt
+					? `${to}?${new URLSearchParams({ prompt: search.prompt })}`
+					: to
+			}
+		/>
+	),
 }));
-vi.mock("@/lib/app-permissions", () => ({
-	useCanManageApps: () => true,
+vi.mock("@/lib/app-permissions", async (original) => ({
+	...(await original<typeof import("@/lib/app-permissions")>()),
+	useCanManageApps: api.canManage,
+}));
+vi.mock("@/lib/use-workspace-menu-permissions", () => ({
+	useWorkspaceMenuPermissions: () => ({ canBuild: api.canManage() }),
 }));
 
 let client: QueryClient;
@@ -69,6 +100,8 @@ let root: Root;
 
 beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	api.canManage.mockReturnValue(true);
+	api.detail.mockResolvedValue({ app: { id: appId }, tools: [] });
 	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	host = document.body.appendChild(document.createElement("div"));
 	root = createRoot(host);
@@ -110,9 +143,107 @@ function alertWith(container: HTMLElement, message: string) {
 function buttonWith(container: ParentNode, label: string) {
 	return [...container.querySelectorAll("button")].find(
 		(button) =>
-			(button.getAttribute("aria-label") ?? button.textContent) === label,
+			button.getAttribute("aria-label") === label ||
+			button.textContent === label,
 	);
 }
+
+it.each([true, false])(
+	"shows live tools on a fresh load with manage permission %s",
+	async (canManage) => {
+		api.canManage.mockReturnValue(canManage);
+		api.detail.mockResolvedValue({
+			app: {
+				id: appId,
+				slug: "docs-installed",
+				metadata: {
+					mcpConfig: {
+						authMode: "authenticated",
+						aggregateApps: [{ slug: "docs" }],
+					},
+				},
+			},
+			catalogMcp: {
+				mcpEndpointNormalized: "https://docs.example/mcp",
+				authTypes: ["NONE"],
+			},
+			tools: [],
+		});
+		api.health.mockResolvedValue({
+			allPassed: true,
+			toolCount: 2,
+			inventory: {
+				tools: [
+					{ name: "docs__search", readOnly: true },
+					{ name: "docs__publish", readOnly: false },
+				],
+				truncated: false,
+			},
+		});
+		api.tools.mockResolvedValue({
+			data: [],
+			pagination: { total: 0 },
+			inventoryTotal: 0,
+		});
+		api.reviews.mockResolvedValue({ reviews: [] });
+		api.adapters.mockResolvedValue({ data: [] });
+		api.gateway.mockResolvedValue({
+			complete: true,
+			toolCount: 0,
+			toolScopes: {},
+		});
+
+		await render(<AppOverviewPage />);
+		await act(async () =>
+			vi.waitFor(() => expect(api.health).toHaveBeenCalledTimes(1)),
+		);
+		expect(host.textContent).toContain("Ready · No sign-in required");
+		expect(host.textContent).not.toMatch(/0\/0|No tools yet/);
+		expect(buttonWith(host, "Connect")).toBeUndefined();
+		await act(async () => buttonWith(host, "Test connection")!.click());
+		await act(async () =>
+			vi.waitFor(() => expect(api.health).toHaveBeenCalledTimes(2)),
+		);
+
+		await render(<AppToolsPage />);
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Ready · No sign-in required"),
+		);
+		expect(host.textContent).toContain("docs__search");
+		expect(host.textContent).toContain("docs__publish");
+		const tryLink = host.querySelector<HTMLAnchorElement>(
+			'[aria-label="Try docs__search in Chat"]',
+		);
+		if (canManage) {
+			expect(new URL(tryLink!.href).searchParams.get("prompt")).toContain(
+				"docs__search",
+			);
+		} else {
+			expect(tryLink).toBeNull();
+			await act(async () =>
+				buttonWith(host, "Try in your MCP client")!.click(),
+			);
+			expect(host.textContent).toContain("https://docs.example/mcp");
+		}
+		expect(
+			host.querySelector('[aria-label="Try docs__publish in Chat"]'),
+		).toBeNull();
+		expect(buttonWith(host, "Add adapter")).toBeUndefined();
+		await act(async () => buttonWith(host, "Advanced")!.click());
+		await vi.waitFor(() =>
+			expect(buttonWith(host, "Add adapter")?.disabled).toBe(!canManage),
+		);
+
+		await render(null);
+		client.clear();
+		await render(<AppToolsPage />);
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Ready · No sign-in required"),
+		);
+		expect(api.health).toHaveBeenCalledTimes(3);
+		expect(buttonWith(host, "Add adapter")).toBeUndefined();
+	},
+);
 
 async function openSecrets() {
 	await render(<AdapterSecretsDialog {...shopify} adapterType="shopify" />);

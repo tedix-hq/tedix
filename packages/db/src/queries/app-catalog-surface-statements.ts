@@ -29,6 +29,7 @@ export type CatalogMcpSurface = {
 		scanConnectionId: string | null;
 		scanConnectionHeader: string | null;
 		scanConnectionTemplate: string | null;
+		authTypes?: (typeof appCatalog.$inferSelect)["authTypes"];
 	} | null;
 	catalogResources: Array<typeof schemaAppCatalogMcpResources.$inferSelect>;
 	catalogResourceTemplates: Array<
@@ -68,6 +69,7 @@ export function buildCatalogMcpSurfaceStatements(
 				scanConnectionId: appCatalog.scanConnectionId,
 				scanConnectionHeader: appCatalog.scanConnectionHeader,
 				scanConnectionTemplate: appCatalog.scanConnectionTemplate,
+				authTypes: appCatalog.authTypes,
 			})
 			.from(appCatalog)
 			.where(

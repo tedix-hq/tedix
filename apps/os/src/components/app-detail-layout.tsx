@@ -81,7 +81,9 @@ export function AppDetailLayout() {
 	const { appId } = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const detail = useQuery(appDetailQueryOptions(appId));
 	const app = detail.data?.app;
-	const isGateway = useIsOrganizationGateway(app ?? null);
+	const isGateway = useIsOrganizationGateway(
+		detail.data?.catalogMcp ? null : (app ?? null),
+	);
 
 	if (detail.isPending) return <AppDetailPending />;
 

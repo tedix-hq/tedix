@@ -1,5 +1,6 @@
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 import { osQuery } from "@/lib/os-query-options";
+import { osDirectReadApi } from "@/lib/api";
 
 export const appListQueryOptions = (limit: number, query?: string) =>
 	osQuery.apps.list.queryOptions({
@@ -67,6 +68,22 @@ export const catalogAppChangelogQueryOptions = (catalogAppId: string) =>
  */
 export const appDetailQueryOptions = (appId: string) =>
 	osQuery.apps.getByIdWithTools.queryOptions({ input: { appId } });
+
+export const appLiveToolHealthQueryOptions = (appSlug: string) => {
+	const input = {
+		appSlug,
+		authStrategy: "auto",
+		tasksExtension: "ignore",
+		includeTools: true,
+	} as const;
+	return osQuery.mcpHealth.run.queryOptions({
+		input,
+		queryFn: ({ signal }) => osDirectReadApi.mcpHealth.run(input, { signal }),
+		staleTime: 60_000,
+		retry: false,
+		refetchOnWindowFocus: false,
+	});
+};
 
 export const appEffectiveConfigQueryOptions = (appId: string) =>
 	osQuery.controlPlane.getEffectiveAppConfig.queryOptions({

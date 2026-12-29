@@ -30,9 +30,21 @@
  */
 
 import { useContext } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
+import { AppTabError, AppTabLoading } from "@/components/app-detail-tab-shared";
+import {
+	AppLiveTools,
+	signInFreeCatalogMcpAddress,
+} from "@/components/app-live-tools";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { useCanManageApps } from "@/lib/app-permissions";
 import { OsIdentityContext } from "@/lib/os-identity-context";
+import { appDetailQueryOptions } from "@/lib/query-options/apps";
 import { AppAdaptersSection } from "./app-adapters-section";
 import { AppToolInventory } from "./app-tool-inventory";
 
@@ -42,10 +54,30 @@ export function AppToolsPage() {
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
 	const hasManagePermission = useCanManageApps();
 	const canManage = !agent && hasManagePermission;
-	return (
+	const detail = useQuery({ ...appDetailQueryOptions(appId), enabled: !agent });
+	if (!agent && detail.isPending)
+		return <AppTabLoading label="Loading app tools" />;
+	if (!agent && detail.isError)
+		return <AppTabError title="App is unavailable" query={detail} />;
+	const app = detail.data?.app;
+	const publicAddress =
+		!agent && detail.data && signInFreeCatalogMcpAddress(detail.data);
+	const configuration = (
 		<div className="grid gap-6">
 			{!agent && <AppToolInventory appId={appId} canManage={canManage} />}
 			<AppAdaptersSection appId={appId} canManage={canManage} />
+		</div>
+	);
+	if (!publicAddress || !app) return configuration;
+	return (
+		<div className="grid gap-6">
+			<AppLiveTools app={app} publicAddress={publicAddress} />
+			<Collapsible>
+				<CollapsibleDefaultTrigger className="group/disclosure">
+					Advanced
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>{configuration}</CollapsibleDefaultContent>
+			</Collapsible>
 		</div>
 	);
 }

@@ -602,6 +602,7 @@
 		"./schemas/mcp-credentials": "./src/schemas/mcp-credentials.ts",
 		"./schemas/mcp-events": "./src/schemas/mcp-events.ts",
 		"./schemas/mcp-governance": "./src/schemas/mcp-governance.ts",
+		"./schemas/mcp-health": "./src/schemas/mcp-health.ts",
 		"./schemas/tenant-tool-policy": "./src/schemas/tenant-tool-policy.ts",
 		"./schemas/provider-identity-profile": "./src/schemas/provider-identity-profile.ts",
 		"./schemas/provider-probe-receipt": "./src/schemas/provider-probe-receipt.ts",

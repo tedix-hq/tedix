@@ -48,6 +48,9 @@ export function checkedProbeResult(
 		passCount,
 		failCount,
 		totalDurationMs,
-		checks,
+		checks: checks.map(({ inventory: _inventory, ...check }) => check),
+		...(listToolsCheck?.inventory
+			? { inventory: listToolsCheck.inventory }
+			: {}),
 	};
 }

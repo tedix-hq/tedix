@@ -1,4 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type { McpHealthToolInventory } from "@tedix/api-contract/schemas/mcp-health";
+import { collectBoundedMcpList } from "@tedix/mcp-shared/bounded-list";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	MCP_SERVER_INFO_META_KEY,
@@ -14,6 +16,7 @@ interface McpTool {
 	name: string;
 	description?: string;
 	inputSchema?: Record<string, unknown>;
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
 interface McpResource {
@@ -32,6 +35,7 @@ export interface HealthCheckOptions {
 	resourceUri?: string;
 	missingResourceUri?: string;
 	tasksExtension?: "absent" | "present" | "ignore";
+	includeTools?: boolean;
 }
 
 export interface CheckResult {
@@ -40,12 +44,13 @@ export interface CheckResult {
 	detail: string;
 	durationMs: number;
 	data?: Record<string, unknown>;
+	inventory?: McpHealthToolInventory;
 }
 
 async function runCheck(
 	name: string,
 	fn: () => Promise<
-		string | { detail: string; data?: Record<string, unknown> }
+		string | Pick<CheckResult, "detail" | "data" | "inventory">
 	>,
 ): Promise<CheckResult> {
 	const start = Date.now();
@@ -62,8 +67,7 @@ async function runCheck(
 		return {
 			name,
 			passed: true,
-			detail: result.detail,
-			data: result.data,
+			...result,
 			durationMs: Date.now() - start,
 		};
 	} catch (err: unknown) {
@@ -165,23 +169,47 @@ export async function runProtocolChecks(
 	// 2. List tools
 	results.push(
 		await runCheck("list-tools", async () => {
-			const data = await rpc("tools/list");
-			if (data.error)
-				throw baseErrorConstructors.BAD_GATEWAY({
-					message: data.error.message,
-				});
-			const res = data.result as { tools?: McpTool[] };
-			tools = res?.tools ?? [];
-			if (tools.length === 0)
-				throw baseErrorConstructors.BAD_GATEWAY({ message: "No tools found" });
-			if (!hasCacheHint(data.result)) {
-				throw baseErrorConstructors.BAD_GATEWAY({
-					message: "tools/list result is missing ttlMs/cacheScope",
-				});
+			const listPage = async (cursor?: string) => {
+				const { result, error } = await rpc(
+					"tools/list",
+					cursor === undefined ? undefined : { cursor },
+				);
+				if (error)
+					throw baseErrorConstructors.BAD_GATEWAY({ message: error.message });
+				if (!hasCacheHint(result))
+					throw baseErrorConstructors.BAD_GATEWAY({
+						message: "tools/list result is missing ttlMs/cacheScope",
+					});
+				const page = result as { tools?: McpTool[]; nextCursor?: string };
+				return { items: page.tools ?? [], nextCursor: page.nextCursor };
+			};
+			const listed = options.includeTools
+				? await collectBoundedMcpList(listPage)
+				: { items: (await listPage()).items, truncated: false };
+			tools = listed.items;
+			const inventory = options.includeTools
+				? {
+						tools: tools.map(({ name, description, annotations }) => ({
+							name,
+							description: description?.slice(0, 500),
+							readOnly:
+								annotations?.readOnlyHint === true &&
+								annotations.destructiveHint !== true,
+						})),
+						truncated: listed.truncated,
+					}
+				: undefined;
+			if (!tools.length && !listed.truncated) {
+				if (!inventory)
+					throw baseErrorConstructors.BAD_GATEWAY({
+						message: "No tools found",
+					});
+				return { detail: "No tools found", data: { toolCount: 0 }, inventory };
 			}
 			return {
 				detail: `${tools.length} tools available`,
-				data: { toolCount: tools.length },
+				data: listed.truncated ? undefined : { toolCount: tools.length },
+				...(inventory ? { inventory } : {}),
 			};
 		}),
 	);

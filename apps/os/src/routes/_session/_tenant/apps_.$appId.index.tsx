@@ -21,7 +21,9 @@ function AppOverviewRoute() {
 		enabled: appId.length > 0,
 	});
 	const app = detail.data?.app ?? null;
-	const isGateway = useIsOrganizationGateway(app);
+	const isGateway = useIsOrganizationGateway(
+		detail.data?.catalogMcp ? null : app,
+	);
 	if (!app || !isGateway) return <AppOverviewPage />;
 	const tools = detail.data?.tools ?? [];
 	return (
