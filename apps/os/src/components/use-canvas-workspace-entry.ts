@@ -33,6 +33,7 @@ export function useCanvasWorkspaceEntry({
 	preferredAppId,
 	primaryWorkpieceWorkspaceRef,
 	queryClient,
+	requestedConversation,
 	requestedDoc,
 	requestedPane,
 	selectionRequestRef,
@@ -54,6 +55,7 @@ export function useCanvasWorkspaceEntry({
 	preferredAppId: string | undefined;
 	primaryWorkpieceWorkspaceRef: RefObject<string | null>;
 	queryClient: QueryClient;
+	requestedConversation: string | undefined;
 	requestedDoc: CanvasWorkpieceSelection | null;
 	requestedPane: CanvasMobilePane | undefined;
 	selectionRequestRef: RefObject<number>;
@@ -76,7 +78,8 @@ export function useCanvasWorkspaceEntry({
 			persistCanvasPhonePane(window.localStorage, workspaceId, requestedPane);
 			return;
 		}
-		if (requestedDoc) return;
+		// A link to a chat opens that chat, whatever was open last.
+		if (requestedDoc || requestedConversation) return;
 		// Chat is where a bare URL already lands once nothing opens by itself
 		// (see the next effect), so only Files needs writing.
 		if (restoreCanvasPhonePane(window.localStorage, workspaceId) !== "files") {
@@ -85,7 +88,14 @@ export function useCanvasWorkspaceEntry({
 		setMobilePane("files");
 		setResourceRailOpen(false);
 		writeCanvasSearch({ pane: "files" }, true);
-	}, [narrow, requestedDoc, requestedPane, workspaceId, writeCanvasSearch]);
+	}, [
+		narrow,
+		requestedConversation,
+		requestedDoc,
+		requestedPane,
+		workspaceId,
+		writeCanvasSearch,
+	]);
 
 	// Keep explicit URL panes intact. On a bare URL, wait for both lists and
 	// open the workspace's default app if one is set. The ref prevents reopening
@@ -103,6 +113,7 @@ export function useCanvasWorkspaceEntry({
 		}
 		// A phone that last had Chat or Files open goes back there instead.
 		if (narrow) {
+			if (requestedConversation) return;
 			const remembered = restoreCanvasPhonePane(
 				window.localStorage,
 				workspaceId,
@@ -167,6 +178,7 @@ export function useCanvasWorkspaceEntry({
 		outputEditors,
 		outputs,
 		queryClient,
+		requestedConversation,
 		requestedDoc,
 		requestedPane,
 		updateOpenedDocs,

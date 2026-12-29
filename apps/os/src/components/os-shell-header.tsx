@@ -90,7 +90,13 @@ function MobileNavigationTrigger() {
 	);
 }
 
-function SettingsBack({ href }: { href: string | undefined }) {
+function SettingsBack({
+	href,
+	label,
+}: {
+	href: string | undefined;
+	label: string;
+}) {
 	const router = useRouter();
 	const exit = async () => {
 		// An app-menu Settings view starts directly on Settings in its own view.
@@ -107,7 +113,7 @@ function SettingsBack({ href }: { href: string | undefined }) {
 			size="sm"
 			variant="ghost"
 		>
-			<span className="max-sm:sr-only">Back to Tedix</span>
+			<span className="max-sm:sr-only">{label}</span>
 		</Button>
 	);
 }
@@ -146,7 +152,19 @@ export function OsShellHeader({
 			data-workspace-header={workspaceWorkbench || undefined}
 		>
 			{settingsOpen ? (
-				<SettingsBack href={previousPage} />
+				<SettingsBack
+					// On a phone a settings page steps back to Settings itself first.
+					href={
+						phone && pathname !== "/account/settings"
+							? "/account/settings"
+							: previousPage
+					}
+					label={
+						phone && pathname !== "/account/settings"
+							? "Back to Settings"
+							: "Back to Tedix"
+					}
+				/>
 			) : workspaceWorkbench ? (
 				<Link
 					aria-label={OS_COPY.workspace.allWorkspaces}

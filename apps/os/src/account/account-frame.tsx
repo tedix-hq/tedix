@@ -1,4 +1,5 @@
 import {
+	ArrowLeft,
 	Buildings,
 	CaretDown,
 	PlugsConnected,
@@ -25,6 +26,7 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { useBackInApp } from "@/lib/use-back-in-app";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
 
@@ -146,15 +148,27 @@ export function AccountFrame({
 	);
 }
 
+/** These pages have no Tedix menu around them, so a phone needs a way back. */
+function AccountBack() {
+	const back = useBackInApp();
+	if (!back) return null;
+	return (
+		<Button aria-label="Back" onClick={back} size="icon-sm" variant="ghost">
+			<ArrowLeft aria-hidden size={18} />
+		</Button>
+	);
+}
+
 /** Phone row that opens the account menu and names the current page. */
 function AccountMenuTrigger({ label }: { label: string | undefined }) {
 	const { isMobile, openMobile, toggleSidebar } = useSidebar();
 	if (!isMobile) return null;
 	return (
-		<div className="shrink-0 border-b border-kumo-hairline bg-kumo-base px-2 py-1">
+		<div className="flex shrink-0 items-center gap-1 border-b border-kumo-hairline bg-kumo-base px-2 py-1">
+			<AccountBack />
 			<Button
 				aria-expanded={openMobile}
-				className="min-h-11 w-full justify-start gap-2"
+				className="min-h-11 min-w-0 flex-1 justify-start gap-2"
 				onClick={toggleSidebar}
 				variant="ghost"
 			>

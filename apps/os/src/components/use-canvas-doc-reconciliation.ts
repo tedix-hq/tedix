@@ -395,6 +395,7 @@ export function useCanvasDocReconciliation({
 		preferredAppId,
 		primaryWorkpieceWorkspaceRef,
 		queryClient,
+		requestedConversation: canvasSearch.conversation,
 		requestedDoc,
 		requestedPane,
 		selectionRequestRef,

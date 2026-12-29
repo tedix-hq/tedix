@@ -375,6 +375,12 @@
 		/* Always shown on touch, so it takes the row's surface, not a chip's. */
 		background: transparent;
 	}
+
+	/* The menu button is always there on touch: the title and who is in the
+	   file end before it. */
+	:where(.workspace-outputs-list) .workspace-outputs-row.workspace-outputs-row {
+		padding-right: 44px;
+	}
 }
 
 .workspace-outputs-rename {
