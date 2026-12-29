@@ -17,6 +17,7 @@ import {
 } from "@/lib/work-detail";
 import { workPrincipalTooltip } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
+import { useTediModelLine } from "./tedi-model-line";
 import { attemptOutcomeLabel } from "./work-item-attempts";
 import { WorkItemOwnerEditor } from "./work-item-owner-editor";
 import { type PrincipalNames, workOwnerName } from "./work-item-status";
@@ -54,6 +55,13 @@ export function WorkItemFacts({
 				principalNames,
 			)
 		: null;
+	const modelLine = useTediModelLine(
+		item.executorType === "tedi" &&
+			item.disposition !== "completed" &&
+			item.disposition !== "cancelled"
+			? item.executorId
+			: null,
+	);
 	return (
 		<DetailFacts>
 			<DetailFact label="Done when">
@@ -81,6 +89,11 @@ export function WorkItemFacts({
 						{OS_COPY.work.unassigned}
 					</Text>
 				)}
+				{modelLine ? (
+					<Text as="span" tone="secondary" className="block">
+						Answers with {modelLine}
+					</Text>
+				) : null}
 			</DetailFact>
 			<DetailFact label={OS_COPY.work.project}>
 				{detail.project ? (
