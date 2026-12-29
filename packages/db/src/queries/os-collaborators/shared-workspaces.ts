@@ -1,4 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { announceUnreadChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { osWorkspaceCollaborators } from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceCollaboratorRow } from "../../schema/os-collaborators";
@@ -34,9 +35,9 @@ export async function recordOsWorkspaceCollaboratorOpen(
 }
 
 /**
- * Put a workspace on a person's list as soon as it is shared with them by
- * name, before they first open it. Call it only after their access was
- * granted: it stores the workspace's name for them.
+ * Put a workspace on a person's list and in their Inbox as soon as it is
+ * shared with them by name, also when they had it before and lost it. Call it
+ * only after their access was granted: it stores the workspace's name for them.
  */
 export async function recordOsWorkspaceShareNotice(
 	db: DbQueryClient,
@@ -52,7 +53,8 @@ export async function recordOsWorkspaceShareNotice(
 			cachedTitle: params.title,
 			cachedOwnerName: params.ownerName,
 			dismissedAt: null,
-			unread: sql`${osWorkspaceCollaborators.firstOpenedAt} is null`,
+			createdAt: new Date().toISOString(),
+			unread: true,
 		})
 		.where(
 			and(
@@ -61,6 +63,7 @@ export async function recordOsWorkspaceShareNotice(
 				eq(osWorkspaceCollaborators.userId, params.userId),
 			),
 		);
+	announceUnreadChange(params.organizationId, { userId: params.userId });
 }
 
 /**
