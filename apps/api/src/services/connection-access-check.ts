@@ -1,3 +1,4 @@
+import { canonicalDigest } from "../lib/blueprint-digest";
 import type { ConnectionAccessCheck } from "@tedix/api-contract/schemas/connection-inventory";
 import { resourceCapabilityProfile } from "@tedix/api-contract/utils/provider-capability-profiles";
 import type { OrganizationMetadata } from "@tedix/db/schema/organizations";
@@ -158,9 +159,17 @@ export async function checkOwnProviderAccess(
 			own.id,
 		);
 		if (!token?.accessToken) return "check_failed";
-		return (await probe(token.accessToken, resource, options.fetchFn))
+		if (!(await probe(token.accessToken, resource, options.fetchFn)))
+			return "no_access";
+		// Consent can change while the provider answers. A successful probe
+		// only applies to the grant that started it.
+		const current = (
+			await listConnectionInstances(context.db, { userId: actingUserId })
+		).find((row) => row.id === own.id);
+		return current &&
+			(await canonicalDigest(current)) === (await canonicalDigest(own))
 			? "verified"
-			: "no_access";
+			: "check_failed";
 	} catch {
 		return "check_failed";
 	}

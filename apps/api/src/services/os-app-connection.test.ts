@@ -516,6 +516,24 @@ describe("app connection own-access checks", () => {
 		await appCall(approved, options);
 	}
 
+	it("discards a successful access check if the reader reconnected during the probe", async () => {
+		linkOwnNotion();
+		fetchMock.mockImplementationOnce(async () => {
+			mocks.ownAccounts.mockResolvedValue([
+				{
+					...ownAccount,
+					id: "member-notion",
+					providerId: "notion",
+					tokenIds: ["replacement"],
+				},
+			]);
+			return new Response("{}");
+		});
+		await expect(appCall(notionInput, notionOptions)).rejects.toThrow();
+		expect(observation().row.status).toBe("denied");
+		expect(mocks.gateway).not.toHaveBeenCalled();
+	});
+
 	it("refuses a member whose own Notion account cannot open the page", async () => {
 		linkOwnNotion();
 		fetchMock.mockResolvedValue(
@@ -674,6 +692,26 @@ describe("workspace agent linked account reads", () => {
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).toHaveBeenCalledTimes(1);
 	});
+	it("discards a scheduled result if the organization grant changed during the read", async () => {
+		tenant();
+		mocks.gateway.mockImplementationOnce(async () => {
+			mocks.account.mockResolvedValue({
+				...ownerAccount,
+				tokenIds: ["replacement"],
+			});
+			return { content: [{ type: "text", text: providerResult }] };
+		});
+		expect(await read({ actor: schedule })).toMatchObject({
+			status: "refused",
+		});
+		expect(mocks.settle).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ status: "failed" }),
+		);
+		expect(await read({ actor: schedule })).toMatchObject({ status: "ok" });
+		expect(mocks.gateway).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		{
 			actor: schedule,

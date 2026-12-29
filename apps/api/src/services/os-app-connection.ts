@@ -311,14 +311,29 @@ export async function callWorkspaceResourceConnection(
 				},
 			},
 		},
-	).catch(async (error: unknown) => {
-		await settleOsAppCallExecution(db, {
-			...receiptScope,
-			status: "failed",
-			error: "Connection read failed",
+	)
+		.then(async (reply) => {
+			// Never deliver a read across a disconnect or a replacement grant.
+			// Writes may already have taken effect and must retain their receipt.
+			if (!writing && !(isRecord(reply) && reply.isError === true)) {
+				const current = await resolveActingAccount(
+					context.db,
+					actingUserId,
+					resource,
+				);
+				if ((await canonicalDigest(current)) !== target.accountHash)
+					refuseConnectionCall();
+			}
+			return reply;
+		})
+		.catch(async (error: unknown) => {
+			await settleOsAppCallExecution(db, {
+				...receiptScope,
+				status: "failed",
+				error: "Connection read failed",
+			});
+			throw error;
 		});
-		throw error;
-	});
 	const failed =
 		typeof result === "object" &&
 		result !== null &&
