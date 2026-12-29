@@ -3,6 +3,7 @@ import { Folder, FolderPlus } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -34,15 +35,18 @@ export { normalizeFolderInput, patchWorkspaceOutputs, renamedFolderPath };
  */
 export function MoveToFolderDialog({
 	workspaceId,
-	files,
+	files: fileOptions,
 	folders: knownFolders,
 	currentFolder,
 	initialTarget = "",
+	chooseFiles = false,
 	onClose,
 	onMoved,
 }: {
 	workspaceId: string;
 	files: readonly { outputId: string; title: string }[];
+	/** Offer the supplied files as choices for a new folder. */
+	chooseFiles?: boolean;
 	/** Preselected choice; "__new__" opens straight on the new-folder field. */
 	initialTarget?: string;
 	/** Folder paths currently in use in this workspace. */
@@ -57,9 +61,10 @@ export function MoveToFolderDialog({
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(true);
 	// The server's list covers folders the loaded files do not show.
-	const serverFolders = useQuery(
-		workspaceOutputFoldersQueryOptions(workspaceId),
-	);
+	const serverFolders = useQuery({
+		...workspaceOutputFoldersQueryOptions(workspaceId),
+		enabled: !chooseFiles,
+	});
 	const folders = useMemo(
 		() =>
 			[...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])])]
@@ -69,7 +74,11 @@ export function MoveToFolderDialog({
 	);
 	const [target, setTarget] = useState<string>(initialTarget);
 	const [newFolder, setNewFolder] = useState("");
-	const creatingNew = target === "__new__";
+	const [pickedIds, setPickedIds] = useState(() => new Set<string>());
+	const files = chooseFiles
+		? fileOptions.filter((file) => pickedIds.has(file.outputId))
+		: fileOptions;
+	const creatingNew = chooseFiles || target === "__new__";
 	const folderPath = creatingNew
 		? normalizeFolderInput(newFolder)
 		: target === "__root__"
@@ -122,15 +131,13 @@ export function MoveToFolderDialog({
 			onMoved?.(moved, path);
 		},
 	});
+	const canSave =
+		files.length > 0 &&
+		(creatingNew ? Boolean(folderPath) : Boolean(target)) &&
+		folderPath !== currentFolder &&
+		!move.isPending;
 	const save = () => {
-		if (
-			!target ||
-			move.isPending ||
-			(creatingNew && !folderPath) ||
-			folderPath === currentFolder
-		)
-			return;
-		move.mutate(folderPath);
+		if (canSave) move.mutate(folderPath);
 	};
 	return (
 		<Dialog
@@ -140,49 +147,87 @@ export function MoveToFolderDialog({
 		>
 			<DialogContent size="sm" showCloseButton={!move.isPending}>
 				<DialogHeader>
-					<DialogTitle>Move to folder</DialogTitle>
+					<DialogTitle>
+						{chooseFiles ? "New folder" : "Move to folder"}
+					</DialogTitle>
 					<DialogDescription className="wrap-anywhere">
-						{single?.title ?? subject}
+						{chooseFiles
+							? "Choose the files to move into this folder."
+							: (single?.title ?? subject)}
 					</DialogDescription>
 				</DialogHeader>
-				<Radio.Group
-					legend="Destination folder"
-					className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
-					value={target}
-					onValueChange={(value) => {
-						setTarget(value);
-						move.reset();
-					}}
-					disabled={move.isPending}
-				>
-					{currentFolder !== null && (
-						<Radio.Item value="__root__" label="Workspace root (no folder)" />
-					)}
-					{folders.map((path) => (
-						<Radio.Item
-							key={path}
-							value={path}
-							label={
-								<span className="flex min-w-0 items-start gap-1.5">
+				{chooseFiles ? (
+					<fieldset className="min-w-0">
+						<legend className="sr-only">Files to move</legend>
+						<div className="max-h-40 overflow-y-auto">
+							{fileOptions.map(({ outputId, title }) => (
+								<label
+									key={outputId}
+									className="flex min-h-11 items-start gap-2 px-1 py-3"
+								>
 									<span className="flex h-lh shrink-0 items-center">
-										<Folder size={14} aria-hidden />
+										<Checkbox
+											aria-label={title}
+											checked={pickedIds.has(outputId)}
+											disabled={move.isPending}
+											onCheckedChange={(checked) => {
+												setPickedIds((current) => {
+													const next = new Set(current);
+													if (checked) next.add(outputId);
+													else next.delete(outputId);
+													return next;
+												});
+												move.reset();
+											}}
+										/>
 									</span>
-									<span className="wrap-anywhere">{path}</span>
+									<Text as="span" role="body" className="min-w-0 wrap-anywhere">
+										{title}
+									</Text>
+								</label>
+							))}
+						</div>
+					</fieldset>
+				) : (
+					<Radio.Group
+						legend="Destination folder"
+						className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
+						value={target}
+						onValueChange={(value) => {
+							setTarget(value);
+							move.reset();
+						}}
+						disabled={move.isPending}
+					>
+						{currentFolder !== null && (
+							<Radio.Item value="__root__" label="Workspace root (no folder)" />
+						)}
+						{folders.map((path) => (
+							<Radio.Item
+								key={path}
+								value={path}
+								label={
+									<span className="flex min-w-0 items-start gap-1.5">
+										<span className="flex h-lh shrink-0 items-center">
+											<Folder size={14} aria-hidden />
+										</span>
+										<span className="wrap-anywhere">{path}</span>
+									</span>
+								}
+							/>
+						))}
+						<Radio.Item
+							value="__new__"
+							label={
+								<span className="flex min-w-0 items-center gap-1.5">
+									<FolderPlus size={14} className="shrink-0" aria-hidden />
+									New folder…
 								</span>
 							}
 						/>
-					))}
-					<Radio.Item
-						value="__new__"
-						label={
-							<span className="flex min-w-0 items-center gap-1.5">
-								<FolderPlus size={14} className="shrink-0" aria-hidden />
-								New folder…
-							</span>
-						}
-					/>
-				</Radio.Group>
-				{serverFolders.isError && (
+					</Radio.Group>
+				)}
+				{!chooseFiles && serverFolders.isError && (
 					<LoadError
 						title="Could not load all folders"
 						help="You can still choose a folder shown here or enter a new name."
@@ -199,7 +244,7 @@ export function MoveToFolderDialog({
 					>
 						<Input
 							label="New folder name"
-							autoFocus
+							autoFocus={!chooseFiles}
 							disabled={move.isPending}
 							placeholder="Use / to create subfolders"
 							value={newFolder}
@@ -217,13 +262,20 @@ export function MoveToFolderDialog({
 						</AlertDescription>
 					</Alert>
 				) : null}
-				<Text as="p" role="label" className="wrap-anywhere" aria-live="polite">
-					{target === "__root__"
-						? "Destination: Workspace root"
-						: folderPath
-							? `Destination: ${folderPath}`
-							: "Choose a destination folder."}
-				</Text>
+				{!chooseFiles && (
+					<Text
+						as="p"
+						role="label"
+						className="wrap-anywhere"
+						aria-live="polite"
+					>
+						{target === "__root__"
+							? "Destination: Workspace root"
+							: folderPath
+								? `Destination: ${folderPath}`
+								: "Choose a destination folder."}
+					</Text>
+				)}
 				<DialogFooter>
 					<Button
 						variant="outline"
@@ -232,17 +284,12 @@ export function MoveToFolderDialog({
 					>
 						Cancel
 					</Button>
-					<Button
-						loading={move.isPending}
-						disabled={
-							!target ||
-							move.isPending ||
-							(creatingNew && !folderPath) ||
-							folderPath === currentFolder
-						}
-						onClick={save}
-					>
-						{move.isPending ? "Moving…" : "Move"}
+					<Button loading={move.isPending} disabled={!canSave} onClick={save}>
+						{move.isPending
+							? "Moving…"
+							: chooseFiles
+								? "Create folder"
+								: "Move"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

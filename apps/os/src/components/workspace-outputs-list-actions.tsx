@@ -44,6 +44,7 @@ export function useWorkspaceOutputsListActions({
 	const [filesToFolder, setFilesToFolder] = useState<{
 		items: WorkspaceOutputsPanelItem[];
 		initialTarget?: string;
+		chooseFiles?: boolean;
 	} | null>(null);
 	const archive = useArchiveWorkspaceItems((archived) =>
 		removeFromSelection(
@@ -79,21 +80,29 @@ export function useWorkspaceOutputsListActions({
 	const moveToFolder = (item: WorkspaceOutputsPanelItem) =>
 		setFilesToFolder({ items: [item] });
 
-	// Folders exist through the files in them, so New > Folder… starts one
-	// for the selected files, or says how to choose them.
+	// A folder needs at least one file. On phones, offer a picker when nothing
+	// is selected so there is no need for modifier keys.
 	const handledFolderRequest = useRef(newFolderRequest);
 	useEffect(() => {
 		if (newFolderRequest === handledFolderRequest.current) return;
 		handledFolderRequest.current = newFolderRequest;
 		const files = selectedItems.filter((item) => item.outputId);
-		if (files.length)
+		if (files.length) {
 			setFilesToFolder({ items: files, initialTarget: "__new__" });
-		else
+		} else if (window.matchMedia("(max-width: 819px)").matches) {
+			const choices = items.filter((item) => item.outputId);
+			if (choices.length) {
+				setFilesToFolder({ items: choices, chooseFiles: true });
+			} else {
+				toast.message("Add a file before creating a folder");
+			}
+		} else {
 			toast.message("Choose the files for the new folder", {
 				description:
 					"Select files with ⌘-click or Shift-click, then choose New › Folder… again. Or use Move to folder… on any file.",
 			});
-	}, [newFolderRequest, selectedItems]);
+		}
+	}, [items, newFolderRequest, selectedItems]);
 
 	const queryClient = useQueryClient();
 	const [dragging, setDragging] = useState<readonly string[] | null>(null);
@@ -222,10 +231,11 @@ export function useWorkspaceOutputsListActions({
 					)}
 					folders={folders}
 					currentFolder={
-						filesToFolder.items.length === 1
+						!filesToFolder.chooseFiles && filesToFolder.items.length === 1
 							? (filesToFolder.items[0]?.folderPath ?? null)
 							: undefined
 					}
+					chooseFiles={filesToFolder.chooseFiles}
 					initialTarget={filesToFolder.initialTarget}
 					onClose={() => setFilesToFolder(null)}
 					onMoved={(files) => {

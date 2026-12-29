@@ -6,6 +6,8 @@ import {
 	MoveToFolderDialog,
 	normalizeFolderInput,
 } from "./output-folder-dialog";
+import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
+import type { WorkspaceOutputsPanelItem } from "./workspace-outputs-model";
 
 const outputs = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -69,3 +71,104 @@ it("shows the refusal in the open dialog when every file is refused", async () =
 		container.remove();
 	}
 });
+
+it.each([390, 1440])(
+	"starts a new folder from Files at %i px",
+	async (width) => {
+		const upload: WorkspaceOutputsPanelItem = {
+			doc: { type: "output", id: "upload" },
+			key: "output:upload",
+			outputId: "upload",
+			title: "Receipt.pdf",
+			kind: "pdf",
+			kindLabel: "PDF",
+			updatedAt: "",
+		};
+		const matchMedia = window.matchMedia.bind(window);
+		const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+			const result = matchMedia(query);
+			if (query === "(max-width: 819px)")
+				Object.defineProperty(result, "matches", { value: width <= 819 });
+			return result;
+		});
+		outputs.setFolder.mockReset().mockResolvedValue({});
+		const client = new QueryClient();
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+		function Files({
+			request,
+			selected,
+		}: {
+			request: number;
+			selected: boolean;
+		}) {
+			return useWorkspaceOutputsListActions({
+				workspaceId: "workspace-1",
+				items: [upload],
+				selectedItems: selected ? [upload] : [],
+				folders: [],
+				newFolderRequest: request,
+				removeFromSelection: () => {},
+			}).dialogs;
+		}
+		const render = (request: number, selected = false) =>
+			act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<Files request={request} selected={selected} />
+					</QueryClientProvider>,
+				);
+			});
+
+		try {
+			await render(0);
+			await render(1);
+			if (width === 1440) {
+				expect(document.querySelector('[role="dialog"]')).toBeNull();
+				await render(2, true);
+			}
+			const dialog = document.querySelector('[role="dialog"]')!;
+			const name = dialog.querySelector<HTMLInputElement>(
+				'input[placeholder="Use / to create subfolders"]',
+			)!;
+			const actionLabel = width === 390 ? "Create folder" : "Move";
+			const create = [...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent === actionLabel,
+			)!;
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(name, "Receipts");
+				name.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			if (width === 390) {
+				expect(create.disabled).toBe(true);
+				await act(async () =>
+					dialog.querySelector<HTMLElement>("label")!.click(),
+				);
+			}
+			expect(create.disabled).toBe(false);
+			await act(async () => {
+				create.click();
+				await vi.waitFor(() =>
+					expect(outputs.setFolder).toHaveBeenCalledExactlyOnceWith({
+						outputId: "upload",
+						folderPath: "Receipts",
+					}),
+				);
+			});
+			await vi.waitFor(() =>
+				expect(document.querySelector('[role="dialog"]')).toBeNull(),
+			);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			container.remove();
+			media.mockRestore();
+		}
+	},
+);
