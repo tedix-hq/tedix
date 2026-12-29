@@ -140,7 +140,7 @@ export function PersonalAgentEnrollments() {
 						appearance="inline"
 						className="p-0"
 						title="No eligible projects"
-						description="An agent shares its findings with a project that serves a goal, and there is none yet. Ask an organization owner or admin to link one."
+						description="An agent shares its findings with a project that serves a goal, and there is none yet. An organization owner or admin can link a project to a goal."
 					/>
 				) : (
 					<KumoSelect<string>
