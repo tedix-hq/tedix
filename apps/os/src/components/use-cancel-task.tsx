@@ -36,7 +36,7 @@ export function useCancelTask() {
 				title="Cancel this task?"
 				description={
 					task
-						? `“${plainWorkText(task.title)}” stops and leaves the open list. You can’t reopen it here. Search for its title to see its runs and history.`
+						? `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.`
 						: ""
 				}
 				confirmLabel="Cancel task"

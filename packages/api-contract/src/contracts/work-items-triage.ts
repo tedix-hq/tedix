@@ -121,6 +121,27 @@ export const workItemTriageProcedures = {
 		)
 		.output(WorkItemSchema),
 
+	reopenHumanTask: oc
+		.route({
+			method: "POST",
+			path: "/{id}/reopen-human-task",
+			summary: "Reopen a cancelled human task",
+			description:
+				"An organization owner or admin can return a previously accepted human task to Accepted. Its assignment, review requirements and history stay in place. No run starts.",
+			mcp: {
+				tool: "reopen_human_task",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				expectedWorkItemVersion: z.number().int().positive(),
+			}),
+		)
+		.output(WorkItemSchema),
+
 	restoreWithdrawnProposal: oc
 		.route({
 			method: "POST",

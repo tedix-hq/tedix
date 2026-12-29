@@ -1,5 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { useContext } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
 import {
 	awaitsHumanTaskOperator,
 	humanHandInStep,
@@ -124,6 +127,23 @@ export function WorkItemPage({
 	useDocumentTitle(item ? `${item.title} · Work` : "Task");
 	useWorkItemWebMcpTools(itemId);
 	const cancelTask = useCancelTask();
+	const client = useQueryClient();
+	const [reopenVersion, setReopenVersion] = useState<{
+		id: string;
+		version: number;
+	} | null>(null);
+	const reopen = useMutation({
+		mutationFn: (task: { id: string; version: number }) =>
+			osApi.workItems.reopenHumanTask({
+				id: task.id,
+				expectedWorkItemVersion: task.version,
+			}),
+		onSuccess: () => {
+			setReopenVersion(null);
+			toast.success("Task reopened");
+			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+		},
+	});
 
 	// Ledger failures must not prevent the task itself from appearing.
 	if (detail.isPending) return <WorkItemPending />;
@@ -294,6 +314,19 @@ export function WorkItemPage({
 					>
 						Copy task ID
 					</DropdownMenuItem>
+					{mayDecide &&
+						item.disposition === "cancelled" &&
+						item.acceptedAt &&
+						item.executorType === "human" && (
+							<DropdownMenuItem
+								onClick={() => {
+									reopen.reset();
+									setReopenVersion({ id: item.id, version: item.version });
+								}}
+							>
+								Reopen task…
+							</DropdownMenuItem>
+						)}
 					{canCancel ? (
 						<>
 							<DropdownMenuSeparator />
@@ -386,6 +419,20 @@ export function WorkItemPage({
 				<WorkItemRelations item={item} />
 			)}
 			{cancelTask.dialog}
+			<ConfirmDialog
+				open={reopenVersion?.id === item.id}
+				onOpenChange={(open) => {
+					if (!open) setReopenVersion(null);
+				}}
+				title="Reopen this task?"
+				description={`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. No run will start.`}
+				confirmLabel="Reopen task"
+				cancelLabel="Keep cancelled"
+				pendingLabel="Reopening…"
+				isPending={reopen.isPending}
+				error={reopen.error}
+				onConfirm={() => reopenVersion && reopen.mutate(reopenVersion)}
+			/>
 		</DetailLayout>
 	);
 }

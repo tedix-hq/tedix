@@ -115,6 +115,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	decideEscalatedReview: review("decideEscalatedReviewProcedure"),
 	openHistoricalCheck: review("openHistoricalCheckProcedure"),
 	restoreFiling: review("restoreFilingProcedure"),
+	reopenHumanTask: review("reopenHumanTaskProcedure"),
 	restoreWithdrawnProposal: review("restoreWithdrawnProposalProcedure"),
 	replaceAdmissionSpecification: lifecycle(
 		"replaceAdmissionSpecificationProcedure",

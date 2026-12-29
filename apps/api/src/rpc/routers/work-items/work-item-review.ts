@@ -11,7 +11,10 @@ import {
 	requireOrgObjective,
 	WorkItemProjectError,
 } from "@tedix/db/queries/work-items/purpose";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
+import {
+	cancelWorkItem,
+	reopenHumanTask,
+} from "@tedix/db/queries/work-items/work-item-cancel";
 import { restoreWorkItemFiling } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	decideEscalatedWorkReview,
@@ -255,6 +258,41 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 		}
 	},
 );
+
+export const reopenHumanTaskProcedure = authOs.reopenHumanTask
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an organization owner or admin can reopen a cancelled human task",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		if (actor.type !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"An organization owner or admin must reopen this task.",
+			);
+		const userId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			item.orgId,
+			"Reopening a human task",
+		);
+		try {
+			return await reopenHumanTask(
+				context.db,
+				item,
+				userId,
+				input.expectedWorkItemVersion,
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
 
 export const restoreWithdrawnProposalProcedure = authOs.restoreWithdrawnProposal
 	.use(

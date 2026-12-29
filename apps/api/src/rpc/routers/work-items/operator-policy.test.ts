@@ -24,6 +24,7 @@ import { completeProcedure } from "./work-item-complete";
 import {
 	cancelFactoryWorkItemProcedure,
 	handInHumanTaskProcedure,
+	reopenHumanTaskProcedure,
 	sendBackHandInProcedure,
 } from "./work-item-review";
 import { projectsContractRouter } from "../projects";
@@ -201,6 +202,57 @@ describe("project member Work operators", () => {
 		);
 		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
+	});
+	it("reopens only an accepted human cancellation, once, without changing its review or starting a run", async () => {
+		const { context, sql, setRole } = await fixture();
+		await setRole("admin");
+		await sql.exec(
+			"UPDATE work_items SET disposition='accepted', accepted_at='2026-10-19', executor_type='human', executor_id='member', review_policy='approval', reviewer_type='user', reviewer_id='member'",
+		);
+		const cancelled = await call(cancelFactoryWorkItemProcedure, context, {
+			id,
+			reason: "Mistake",
+		});
+		const reopen = () =>
+			call(reopenHumanTaskProcedure, context, {
+				id,
+				expectedWorkItemVersion: cancelled.version,
+			});
+		await setRole("member");
+		await expect(reopen()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await setRole("admin");
+		await sql.exec("UPDATE work_items SET executor_type='external_agent'");
+		await expect(reopen()).rejects.toThrow();
+		await sql.exec(
+			"UPDATE work_items SET executor_type='human', accepted_at=NULL",
+		);
+		await expect(reopen()).rejects.toThrow();
+		await sql.exec("UPDATE work_items SET accepted_at='2026-10-19'");
+		await expect(reopen()).resolves.toMatchObject({
+			id,
+			disposition: "accepted",
+			cancelledAt: null,
+			executorId: "member",
+			reviewPolicy: "approval",
+			reviewerId: "member",
+			dispatchState: "held",
+		});
+		await expect(reopen()).rejects.toThrow();
+		expect(
+			(
+				await sql.query(
+					"SELECT event_type FROM work_events WHERE work_item_id=$1 ORDER BY sequence",
+					[id],
+				)
+			).rows.map((row) => row.event_type),
+		).toEqual(["work.created", "work.cancelled", "work.reopened"]);
+		expect(
+			(
+				await sql.query("SELECT id FROM work_attempts WHERE work_item_id=$1", [
+					id,
+				])
+			).rows,
+		).toHaveLength(0);
 	});
 	it("routes a member's hand-in to the operator without giving the member completion rights", async () => {
 		const { context, sql } = await fixture();

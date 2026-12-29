@@ -320,6 +320,57 @@ it("shows the member's hand-in and send-back without a directory or stale Check 
 	}
 });
 
+it("waits for confirmation before reopening the displayed cancelled human task", async () => {
+	const id = "44444444-4444-4444-8444-444444444444";
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: { role: "admin" },
+	};
+	api.reads["workItems.getById"] = {
+		comments: [],
+		workItem: {
+			id,
+			orgId: "org",
+			title: "Review the draft",
+			disposition: "cancelled",
+			workKind: "other",
+			priority: "normal",
+			executorType: "human",
+			acceptedAt: "2026-12-01T00:00:00Z",
+			createdAt: "2026-12-01T00:00:00Z",
+			version: 3,
+			requiredCapabilities: [],
+			requiredAuthorities: [],
+		},
+	};
+	api.reads["workItems.getReadiness"] = { reasons: [] };
+	const view = await mount(<WorkItemPage itemId={id} tab="runs" />);
+	try {
+		await act(async () =>
+			view.host
+				.querySelector<HTMLButtonElement>('[aria-label="More task actions"]')!
+				.click(),
+		);
+		const action = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((el) => el.textContent === "Reopen task…");
+		await act(async () => action!.click());
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		expect(dialog.textContent).toContain("No run will start");
+		expect(mutations("workItems.reopenHumanTask")).toEqual([]);
+		const confirm = [...dialog.querySelectorAll("button")].find(
+			(el) => el.textContent === "Reopen task",
+		);
+		await act(async () => confirm!.click());
+		expect(mutations("workItems.reopenHumanTask")).toEqual([
+			{ id, expectedWorkItemVersion: 3 },
+		]);
+	} finally {
+		await view.unmount();
+	}
+});
+
 it("saves the selected namesake as owner using their membership user ID", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
 	let item = {

@@ -8,7 +8,7 @@ import {
 } from "../../schema-pg/tables/work";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, not, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, not, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
@@ -27,6 +27,56 @@ import {
 	lifecycleEventInsert,
 	refusedWorkWriteReason,
 } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
+
+export async function reopenHumanTask(
+	db: DbQueryClient,
+	item: WorkItem,
+	userId: string,
+	expectedVersion: number,
+) {
+	const at = new Date().toISOString();
+	const revision = crypto.randomUUID();
+	const [rows] = await db.batch([
+		db
+			.update(workItems)
+			.set({
+				disposition: "accepted",
+				cancelledAt: null,
+				dispatchState: "held",
+				admissionSpecRevision: revision,
+				updatedAt: at,
+				version: expectedVersion + 1,
+			})
+			.where(
+				and(
+					eq(workItems.orgId, item.orgId),
+					eq(workItems.id, item.id),
+					eq(workItems.version, expectedVersion),
+					eq(workItems.disposition, "cancelled"),
+					eq(workItems.executorType, "human"),
+					isNotNull(workItems.acceptedAt),
+				),
+			)
+			.returning(selectedStoredColumns(workItems, workItemStoredColumns)),
+		lifecycleEventInsert(db, {
+			orgId: item.orgId,
+			workItemId: item.id,
+			disposition: "accepted",
+			expectedVersion: expectedVersion + 1,
+			eventType: "work.reopened",
+			actor: { type: "user", id: userId },
+			occurredAt: at,
+			after: eq(workItems.admissionSpecRevision, revision),
+			payload: { projectId: item.projectId },
+		}),
+	]);
+	if (!rows[0])
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only a previously accepted, cancelled human task at the expected version can be reopened.",
+		);
+	return normalizeWorkItemRow(rows[0]);
+}
 
 export async function cancelWorkItem(
 	db: DbQueryClient,
