@@ -26,6 +26,7 @@ import { createSlidesPresent } from "./slides-present";
 import { createSlidesRail } from "./slides-rail";
 import { createSlidesSelbar } from "./slides-selbar";
 import { createSlidesSheetCharts } from "./slides-sheet-charts";
+import { createSlidesSheetLinks } from "./slides-sheet-links";
 import { createSlidesStage } from "./slides-stage";
 import { mountSlidesBrand } from "./slides-brand-panel";
 import { createSlidesSync } from "./slides-sync";
@@ -315,6 +316,7 @@ export async function mountSlidesClient(
 			context.capabilities?.includes("slides.workspaceBrand") === true,
 	);
 	const charts = createSlidesSheetCharts(shared, storeImage, !visitor);
+	const sheetLinks = createSlidesSheetLinks(shared, !visitor);
 	const { renderSelbar, stepFontSize } = createSlidesSelbar(
 		shared,
 		charts.refresh,
@@ -475,6 +477,7 @@ export async function mountSlidesClient(
 		if (state.words.size) measure.markWords();
 		renderInspector();
 		renderSelbar();
+		sheetLinks.render();
 		comments.update();
 		if (document.activeElement !== notes) notes.value = active()?.notes ?? "";
 		// An empty box to write in means nothing to someone who can only look.
@@ -498,6 +501,7 @@ export async function mountSlidesClient(
 		disposeImages();
 		disposeTables();
 		charts.dispose();
+		sheetLinks.dispose();
 		measure.dispose();
 		present.dispose();
 		disconnectPointer();
@@ -505,6 +509,7 @@ export async function mountSlidesClient(
 	};
 	try {
 		await load();
+		void sheetLinks.refresh();
 		await bridge.onNavigate?.(openSearchPassage);
 		places = mountPeoplePlaces({
 			bridge,

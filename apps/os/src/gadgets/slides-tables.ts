@@ -1,17 +1,52 @@
 import {
-	OS_SLIDE_TABLE_MAX_CELL_CHARS,
-	OS_SLIDE_TABLE_MAX_COLUMNS,
-	OS_SLIDE_TABLE_MAX_ROWS,
 	presentationSlideTextLength,
+	type OsPresentationCanvasSlide,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	OS_SLIDE_MAX_ELEMENTS,
 	OS_SLIDE_MAX_TEXT_CHARS,
+	OS_SLIDE_TABLE_MAX_CELL_CHARS,
+	OS_SLIDE_TABLE_MAX_COLUMNS,
+	OS_SLIDE_TABLE_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import { SLIDE_TABLE_STYLE } from "@tedix/api-contract/utils/presentation-style";
 import { parseClipboardTable } from "../lib/sheet-grid";
 import type { SlidesContext } from "./slides-context";
 import { newSlideElement } from "./slides-engine";
+
+export function sheetTableElement(
+	ctx: SlidesContext,
+	slide: OsPresentationCanvasSlide,
+	rows: string[][],
+) {
+	const columns = rows[0]!.length;
+	const element = newSlideElement("table", ctx.sameType(slide, "table"));
+	element.width = Math.min(1056, columns * 200);
+	const { fontSize, paddingX, paddingY } = SLIDE_TABLE_STYLE;
+	const charsPerLine =
+		(element.width / columns - 2 * paddingX) / (fontSize * 0.55);
+	const lines = Math.max(
+		...rows
+			.flat()
+			.map((cell) =>
+				cell
+					.split("\n")
+					.reduce(
+						(count, line) =>
+							count + Math.max(1, Math.ceil(line.length / charsPerLine)),
+						0,
+					),
+			),
+	);
+	element.height = Math.min(
+		560,
+		rows.length * Math.max(36, lines * 22 + 2 * paddingY + 2),
+	);
+	element.x = Math.min(element.x, 1200 - 72 - element.width);
+	element.y = Math.min(element.y, 675 - 35 - element.height);
+	element.props = { rows };
+	return element;
+}
 
 export function createSlidesTables(ctx: SlidesContext) {
 	const dialog = ctx.find<HTMLDialogElement>("#slide-table");
@@ -93,31 +128,7 @@ export function createSlidesTables(ctx: SlidesContext) {
 			const rows = parsed.map((row) =>
 				Array.from({ length: columns }, (_, column) => row[column] ?? ""),
 			);
-			const element = newSlideElement("table", ctx.sameType(current, "table"));
-			element.width = Math.min(1056, columns * 200);
-			const { fontSize, paddingX, paddingY } = SLIDE_TABLE_STYLE;
-			const charsPerLine =
-				(element.width / columns - 2 * paddingX) / (fontSize * 0.55);
-			const lines = Math.max(
-				...rows
-					.flat()
-					.map((cell) =>
-						cell
-							.split("\n")
-							.reduce(
-								(count, line) =>
-									count + Math.max(1, Math.ceil(line.length / charsPerLine)),
-								0,
-							),
-					),
-			);
-			element.height = Math.min(
-				560,
-				rows.length * Math.max(36, lines * 22 + 2 * paddingY + 2),
-			);
-			element.x = Math.min(element.x, 1200 - 72 - element.width);
-			element.y = Math.min(element.y, 675 - 35 - element.height);
-			element.props = { rows };
+			const element = sheetTableElement(ctx, current, rows);
 			if (
 				presentationSlideTextLength(current) +
 					presentationSlideTextLength({ elements: [element] }) >
@@ -133,16 +144,33 @@ export function createSlidesTables(ctx: SlidesContext) {
 
 	const onPaste = (event: ClipboardEvent) => {
 		if (
+			event.defaultPrevented ||
 			!ctx.canWrite() ||
 			!ctx.stage.contains(event.target as Node) ||
 			(event.target as HTMLElement).closest(
 				"input,textarea,[contenteditable=true]",
-			) ||
-			event.clipboardData?.files.length
+			)
 		)
 			return;
-		const value = event.clipboardData?.getData("text/plain");
-		if (!value?.includes("\t")) return;
+		const data = event.clipboardData;
+		if (!data) return;
+		let value = data.getData("text/plain");
+		const html = data.getData("text/html");
+		if (html.length <= OS_SLIDE_MAX_TEXT_CHARS && /<table[\s>]/i.test(html)) {
+			const template = document.createElement("template");
+			template.innerHTML = html;
+			const table = template.content.querySelector("table");
+			if (!table?.rows.length) return;
+			// Excel supplies HTML even for a single cell. Use TSV when present,
+			// otherwise take plain cell text and ignore all embedded markup.
+			if (!value)
+				value = Array.from(table.rows, (row) =>
+					Array.from(
+						row.cells,
+						(cell) => `"${(cell.textContent ?? "").replace(/"/g, '""')}"`,
+					).join("\t"),
+				).join("\n");
+		} else if (data.files.length || !value.includes("\t")) return;
 		event.preventDefault();
 		insertTable(value);
 	};

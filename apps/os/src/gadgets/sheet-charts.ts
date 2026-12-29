@@ -4,6 +4,11 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { slideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
+import {
+	setSheetClipboard,
+	writeSheetClipboard,
+} from "./office-sheet-clipboard";
 import type { Bounds } from "../lib/sheet-grid";
 import {
 	chartData,
@@ -13,7 +18,7 @@ import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
 interface ChartsContext {
-	state: Pick<SheetState, "draft">;
+	state: Pick<SheetState, "draft" | "loaded">;
 	chartLayer: HTMLElement;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	sheet: () => OsWorkbookSheet;
@@ -49,6 +54,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 			card.style.width = `${chart.width}px`;
 			card.style.height = `${chart.height}px`;
 			card.setAttribute("aria-label", chart.title || "Spreadsheet chart");
+			card.tabIndex = 0;
 			for (const event of ["mousedown", "click", "dblclick", "contextmenu"])
 				card.addEventListener(event, (e) => e.stopPropagation());
 
@@ -117,7 +123,42 @@ export function createSheetCharts(ctx: ChartsContext) {
 							: item,
 					),
 				}));
-			header.append(type, headerLabel, remove);
+			const copy = document.createElement("button");
+			copy.type = "button";
+			copy.textContent = "Copy";
+			copy.setAttribute("aria-label", "Copy chart");
+			const copyChart = async (event?: ClipboardEvent) => {
+				if (!state.loaded || !state.draft) return;
+				event?.preventDefault();
+				const source = {
+					kind: "chart" as const,
+					outputId: state.loaded.output.id,
+					sheetId: current.id,
+					chartId: chart.id,
+				};
+				const values = slideSheetValues(state.draft.workbook, current, source);
+				if (!values) {
+					ctx.note(
+						"This chart has no values or is too large for Slides.",
+						true,
+					);
+					return;
+				}
+				const text = chart.title || "Sheet chart";
+				try {
+					if (event?.clipboardData)
+						setSheetClipboard(event.clipboardData, text, { source, values });
+					else await writeSheetClipboard(text, { source, values });
+					ctx.note("Chart copied. Open Slides and paste.", false, 3500);
+				} catch {
+					ctx.note("The chart could not be copied.", true);
+				}
+			};
+			copy.onclick = () => void copyChart();
+			card.addEventListener("copy", (event) => {
+				if (event.target === card) void copyChart(event);
+			});
+			header.append(type, headerLabel, copy, remove);
 			const graphic = document.createElement("div");
 			graphic.innerHTML = chartSvg(chart, chartData(current, chart));
 			card.append(header, graphic);

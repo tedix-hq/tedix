@@ -504,12 +504,16 @@ export function AppRuntimeSandbox({
 					typeof method === "string" &&
 					method.startsWith("slides.sheetChart.")
 				) {
+					const refreshesSheetValues =
+						method === "slides.sheetChart.values" &&
+						typeof (args as { proof?: unknown } | null)?.proof === "string";
 					if (
 						!officeEditor ||
+						!legacyResource ||
 						boundContent?.kind !== "presentation" ||
 						sourceDenied ||
 						draftScopeId ||
-						(role !== "build" && role !== "owner")
+						(!refreshesSheetValues && role !== "build" && role !== "owner")
 					)
 						return { ok: false, error: "not_permitted" };
 					const client = files["client.js"];
@@ -520,7 +524,12 @@ export function AppRuntimeSandbox({
 						return { ok: false, error: "not_permitted" };
 					const { callSlidesSheetChart } =
 						await import("@/lib/app-runtime-slides-sheet-chart");
-					return callSlidesSheetChart(workspaceId, method, args);
+					return callSlidesSheetChart(
+						workspaceId,
+						legacyResource.providerResourceId,
+						method,
+						args,
+					);
 				}
 				if (method === "sheet.printContent") {
 					if (

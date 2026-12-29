@@ -131,6 +131,7 @@ export interface AppRuntimeHostDeps {
 		expectedRevision: number;
 		sheetId?: string;
 		revisionHeader?: boolean;
+		linkedSheetView?: import("@tedix/api-contract/schemas/os-output-presentation").OsSlideSheetView;
 	}) => Promise<{
 		filename: string;
 		revision: number;

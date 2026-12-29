@@ -2,6 +2,10 @@ import {
 	getOrganizationProfile,
 	getOrganizationOsTheme,
 } from "@tedix/db/queries/organizations/records";
+import { Buffer } from "node:buffer";
+import { presentationSlideTextLength } from "@tedix/api-contract/schemas/os-output-presentation";
+import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
+import { withSlideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
@@ -163,6 +167,43 @@ export const outputsExport = authorOs.outputs.export.handler(
 				ErrorCodes.CONFLICT,
 				"The saved revision changed. Reload before exporting.",
 			);
+		if (input.linkedSheetView) {
+			if (
+				revision.content.kind !== "presentation" ||
+				input.expectedRevision === undefined
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Linked values require a presentation and its saved revision",
+				);
+			const { deck } = revision.content;
+			for (const { slideId, elementId, values } of input.linkedSheetView) {
+				const slide = deck.slides.find(({ id }) => id === slideId);
+				const index =
+					slide?.elements.findIndex(({ id }) => id === elementId) ?? -1;
+				const element = slide?.elements[index];
+				if (
+					!slide ||
+					!element?.props?.sheetSource ||
+					element.type !== values.kind
+				)
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"Linked element is not in the saved presentation",
+					);
+				slide.elements[index] = withSlideSheetValues(element, values);
+			}
+			if (
+				deck.slides.some(
+					(slide) =>
+						presentationSlideTextLength(slide) > OS_SLIDE_MAX_TEXT_CHARS,
+				)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Linked values exceed the slide text limit",
+				);
+		}
 		let selectedSheetIndex: number | undefined;
 		if (input.sheetId) {
 			if (input.format !== "csv") {
@@ -310,6 +351,21 @@ export const outputsExport = authorOs.outputs.export.handler(
 		// the same revision, so neither replaces the other.
 		const headerSuffix = revisionHeader ? "-header" : "";
 		const file = `rev-${revision.revision}${tabSuffix}${headerSuffix}.${extension}`;
+		// An open view can contain values visible only to this caller. Never
+		// replace the shared export for a saved revision with those values.
+		if (input.linkedSheetView)
+			return {
+				key: "",
+				url: "",
+				format: input.format,
+				revision: revision.revision,
+				sizeBytes: bytes.byteLength,
+				inline: {
+					filename: `view-${file}`,
+					mimeType: contentType,
+					base64: Buffer.from(bytes).toString("base64"),
+				},
+			};
 		const key = `os-exports/${output.organizationId}/${output.id}/${file}`;
 		await context.env.R2_BUCKET.put(key, bytes, {
 			httpMetadata: { contentType },

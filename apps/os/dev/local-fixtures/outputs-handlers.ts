@@ -11,6 +11,11 @@ import {
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import type { OsSlideSheetSource } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	dropSlideSheetLink,
+	slideSheetValues,
+} from "@tedix/api-contract/utils/slide-sheet-values";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type { OsGadgetRevision } from "@tedix/api-contract/schemas/os-gadgets";
@@ -143,14 +148,41 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		state.outputRevisions.push(revision);
 		return { output, revision };
 	},
-	"osWorkspaces/outputs/get": (input: { outputId: string }) => {
+	"osWorkspaces/outputs/get": (input: {
+		outputId: string;
+		sheetSelection?: OsSlideSheetSource;
+		sheetLink?: { presentationId: string; proof?: string };
+	}) => {
 		const output = findOutput(input.outputId);
 		const currentRevision = latestRevision(
 			state.outputRevisions.filter((row) => row.outputId === output.id),
 		);
 		if (!currentRevision)
 			throw new RpcError("NOT_FOUND", "Output revision not found");
-		return { output, currentRevision, authoringHomeRun: null };
+		const { content } = currentRevision;
+		const { sheetSelection } = input;
+		const sheet =
+			content.kind === "sheet" && output.status === "active"
+				? content.workbook.sheets.find(
+						({ id }) => id === sheetSelection?.sheetId,
+					)
+				: undefined;
+		return {
+			output,
+			currentRevision,
+			authoringHomeRun: null,
+			...(sheetSelection
+				? {
+						sheetValues:
+							sheet && content.kind === "sheet"
+								? slideSheetValues(content.workbook, sheet, sheetSelection)
+								: null,
+						...(input.sheetLink && !input.sheetLink.proof
+							? { sheetLinkProof: "A".repeat(43) }
+							: {}),
+					}
+				: {}),
+		};
 	},
 	// The sample data makes no network requests: every linked image is one grey
 	// stand-in. An image stored with a file is kept in memory and read back.
@@ -215,12 +247,16 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		);
 		if (!current) throw new RpcError("NOT_FOUND", "Output revision not found");
 		const createdAt = now();
+		const content = structuredClone(current.content);
+		if (content.kind === "presentation")
+			for (const slide of content.deck.slides)
+				slide.elements.forEach(dropSlideSheetLink);
 		const revision: OsOutputRevision = {
 			...current,
 			id: nextId(),
 			outputId: nextId(),
 			revision: 1,
-			content: structuredClone(current.content),
+			content,
 			note: `Copy of “${source.title}”`,
 			createdByKind: "user",
 			createdById: "dev-operator",

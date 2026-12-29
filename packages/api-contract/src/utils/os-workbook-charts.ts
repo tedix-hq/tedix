@@ -4,7 +4,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "../schemas/os-output-workbook";
-import { parseWorkbookRange } from "./os-workbook-pivot";
+import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 
 export interface WorkbookChartSeries {
 	name: string;

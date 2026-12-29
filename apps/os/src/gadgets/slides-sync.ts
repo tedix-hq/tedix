@@ -11,6 +11,7 @@ import { isSlidesAccessDenied } from "./slides-errors";
 import {
 	EXPORTS,
 	exportSlides,
+	shownSheetValues,
 	type SlidesExportFormat,
 } from "./slides-export";
 import { createSlidesSyncChanges } from "./slides-sync-changes";
@@ -68,6 +69,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		resetInspector,
 		resetRail,
 	} = ctx;
+	const canSave = () => !!editable && state.available && !state.loading;
 	let loaded: SavedPresentation | undefined;
 	let basis = 0;
 	let dirty = false,
@@ -128,7 +130,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	}
 	function markSave() {
 		showEditorSaveStatus(saveStatus, {
-			active: canWrite(),
+			active: canWrite() || (canSave() && (dirty || !!saving || !!saveError)),
 			dirty,
 			saving: !!saving,
 			error: saveError,
@@ -142,7 +144,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		saveTimer = undefined;
 		if (
 			!dirty ||
-			!canWrite() ||
+			!canSave() ||
 			state.destroyed ||
 			state.exporting ||
 			reading ||
@@ -195,7 +197,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		// A save never races a read that is about to change what it builds on,
 		// and a refused save is not sent again unchanged.
 		if (
-			!canWrite() ||
+			!canSave() ||
 			!state.deck ||
 			reading ||
 			stale ||
@@ -577,7 +579,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 			await flush();
 			if (dirty)
 				throw new Error("Your latest changes are not saved yet. Try again.");
-			await exportSlides(bridge, slot, format, basis);
+			const linkedSheetView =
+				!editable && loaded && state.deck
+					? shownSheetValues(loaded.revision.content.deck, state.deck)
+					: undefined;
+			await exportSlides(bridge, slot, format, basis, linkedSheetView);
 			message(`${name} is ready`, false, 2400);
 		} catch (error) {
 			message(

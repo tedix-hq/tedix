@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { sheetContent } from "./local-output-content";
 import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.json";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
@@ -131,6 +132,8 @@ export const uid = (family: number, n: number): string =>
 	`${family.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
 export const demoWorkOutcomesId = uid(49, 42);
+export const demoRevenueSheetId = uid(64, 21);
+export const demoRevenueRevisionId = uid(65, 21);
 
 export type Group = 0 | 1 | 2;
 export const groupOf = (card: PackCard): Group =>
@@ -435,6 +438,22 @@ export function applyDemoPack(
 		}),
 		createdAt: stamp(),
 	}));
+	list(state, "outputs").push({
+		...outputTemplate,
+		id: demoRevenueSheetId,
+		workspaceId: workspaces[0]!.id,
+		kind: "sheet",
+		title: "Weekly Revenue Summary",
+		currentRevisionId: demoRevenueRevisionId,
+		updatedAt: stamp(),
+	});
+	list(state, "outputRevisions").push({
+		...revisionTemplate,
+		id: demoRevenueRevisionId,
+		outputId: demoRevenueSheetId,
+		content: sheetContent,
+		createdAt: stamp(),
+	});
 	state.workspaceResources = [];
 	state.collaborationProposals = [];
 	state.executions = [];

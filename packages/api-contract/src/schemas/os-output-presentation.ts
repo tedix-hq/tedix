@@ -9,6 +9,11 @@ import {
 	OS_SLIDE_MAX_Y,
 	OS_SLIDE_MIN_X,
 	OS_SLIDE_MIN_Y,
+	OS_SLIDE_TABLE_MAX_ROWS,
+	OS_SLIDE_TABLE_MAX_COLUMNS,
+	OS_SLIDE_TABLE_MAX_CELL_CHARS,
+	OS_SLIDE_CHART_MAX_CATEGORIES,
+	OS_SLIDE_CHART_MAX_SERIES,
 } from "../utils/os-output-limits";
 
 export const OsPresentationElementTypeSchema = z.enum([
@@ -30,10 +35,6 @@ export const OsPresentationElementTypeSchema = z.enum([
 	"table",
 	"chart",
 ]);
-
-export const OS_SLIDE_TABLE_MAX_ROWS = 20;
-export const OS_SLIDE_TABLE_MAX_COLUMNS = 12;
-export const OS_SLIDE_TABLE_MAX_CELL_CHARS = 2_000;
 
 const tableRowsSchema = z
 	.array(
@@ -63,22 +64,56 @@ export type OsSheetChartSource = z.infer<typeof OsSheetChartSourceSchema>;
 export type OsSheetChartSnapshot = z.infer<typeof OsSheetChartSnapshotSchema>;
 
 export const OsSlideChartSchema = OsChartOptionsSchema.extend({
-	categories: z.array(z.string().max(200)).min(1).max(500),
+	categories: z
+		.array(z.string().max(200))
+		.min(1)
+		.max(OS_SLIDE_CHART_MAX_CATEGORIES),
 	series: z
 		.array(
 			z.object({
 				name: z.string().max(200),
-				values: z.array(z.number()).min(1).max(500),
+				values: z.array(z.number()).min(1).max(OS_SLIDE_CHART_MAX_CATEGORIES),
 			}),
 		)
 		.min(1)
-		.max(16),
+		.max(OS_SLIDE_CHART_MAX_SERIES),
 }).refine((chart) =>
 	chart.series.every(
 		(series) => series.values.length === chart.categories.length,
 	),
 );
 export type OsSlideChart = z.infer<typeof OsSlideChartSchema>;
+
+const sheetSource = OsSheetChartSourceSchema.omit({ chartId: true });
+export const OsSlideSheetSourceSchema = z.discriminatedUnion("kind", [
+	sheetSource.extend({
+		kind: z.literal("chart"),
+		chartId: OsSheetChartSourceSchema.shape.chartId,
+	}),
+	sheetSource.extend({
+		kind: z.literal("table"),
+		range: z.string().min(1).max(32),
+	}),
+]);
+export type OsSlideSheetSource = z.infer<typeof OsSlideSheetSourceSchema>;
+export const OsSlideSheetLinkProofSchema = z.string().regex(/^[\w-]{43}$/);
+
+export const OsSlideSheetValuesSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("chart"), chart: OsSlideChartSchema }),
+	z.object({ kind: z.literal("table"), rows: tableRowsSchema }),
+]);
+export type OsSlideSheetValues = z.infer<typeof OsSlideSheetValuesSchema>;
+export const OsSlideSheetViewSchema = z
+	.array(
+		z.object({
+			slideId: z.string().min(1).max(80),
+			elementId: z.string().min(1).max(80),
+			values: OsSlideSheetValuesSchema,
+		}),
+	)
+	.min(1)
+	.max(1_000);
+export type OsSlideSheetView = z.infer<typeof OsSlideSheetViewSchema>;
 
 const connectorAttachment = z.object({
 	shapeId: z.string().min(1).max(80),
@@ -88,6 +123,10 @@ export type OsSlideConnectorAttachment = z.infer<typeof connectorAttachment>;
 
 export const OsPresentationElementPropsSchema = z.object({
 	chart: OsSlideChartSchema.optional(),
+	sheetSource: OsSlideSheetSourceSchema.optional().describe(
+		"Source of a linked chart or table. Its displayed values are stored in chart or rows and can be read without access to the source file.",
+	),
+	sheetLinkProof: OsSlideSheetLinkProofSchema.optional(),
 	rows: tableRowsSchema
 		.optional()
 		.describe(
@@ -312,7 +351,18 @@ export const OsPresentationElementSchema = presentationElementObject
 		path: ["props", "chart"],
 		message:
 			"Chart data is required on chart elements and only supported on charts",
-	});
+	})
+	.refine(
+		(element) =>
+			!element.props?.sheetSource ||
+			(element.type === element.props.sheetSource.kind &&
+				!!element.props.sheetLinkProof),
+		{
+			path: ["props", "sheetSource"],
+			message:
+				"A sheet link must match its slide element type and include its proof",
+		},
+	);
 
 export const OsPresentationCanvasSlideSchema = z.object({
 	id: z.string().min(1).max(80),

@@ -46,6 +46,11 @@ export const OS_SLIDE_MIN_Y = -100;
 export const OS_SLIDE_MAX_Y = 800;
 /** Characters of text one slide may hold in all: its elements and its notes. */
 export const OS_SLIDE_MAX_TEXT_CHARS = 900_000;
+export const OS_SLIDE_TABLE_MAX_ROWS = 20;
+export const OS_SLIDE_TABLE_MAX_COLUMNS = 12;
+export const OS_SLIDE_TABLE_MAX_CELL_CHARS = 2_000;
+export const OS_SLIDE_CHART_MAX_CATEGORIES = 500;
+export const OS_SLIDE_CHART_MAX_SERIES = 16;
 
 /**
  * The note on a revision an editor wrote by itself, a moment after someone

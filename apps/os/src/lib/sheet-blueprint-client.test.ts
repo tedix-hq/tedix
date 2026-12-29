@@ -319,19 +319,19 @@ function range(value: string) {
 	key("Enter", {}, input);
 }
 function clipboard(type: string, text = "") {
+	const entries = new Map([["text/plain", text]]);
 	const data = {
-		text,
-		setData(_type: string, value: string) {
-			this.text = value;
+		setData(format: string, value: string) {
+			entries.set(format, value);
 		},
-		getData() {
-			return this.text;
+		getData(format: string) {
+			return entries.get(format) ?? "";
 		},
 	};
 	const event = new Event(type, { bubbles: true, cancelable: true });
 	Object.defineProperty(event, "clipboardData", { value: data });
 	q(".grid").dispatchEvent(event);
-	return data.text;
+	return data.getData("text/plain");
 }
 const display = (address: string) =>
 	cell(address)?.querySelector("output")?.textContent;

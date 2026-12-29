@@ -128,10 +128,17 @@ export async function exportOutput(
 	const format = OsOutputExportFormatSchema.safeParse(
 		isRecord(args) ? args.format : null,
 	);
+	const linkedSheetView =
+		isRecord(args) && args.linkedSheetView !== undefined
+			? (
+					await import("@tedix/api-contract/schemas/os-output-presentation")
+				).OsSlideSheetViewSchema.safeParse(args.linkedSheetView)
+			: undefined;
 	if (
 		!isRecord(args) ||
 		typeof args.slot !== "string" ||
 		!format.success ||
+		linkedSheetView?.success === false ||
 		(args.revisionHeader !== undefined &&
 			typeof args.revisionHeader !== "boolean") ||
 		!Number.isInteger(args.expectedRevision) ||
@@ -162,6 +169,9 @@ export async function exportOutput(
 			...(args.revisionHeader === true ? { revisionHeader: true } : {}),
 			expectedRevision: Number(args.expectedRevision),
 			...(typeof args.sheetId === "string" ? { sheetId: args.sheetId } : {}),
+			...(linkedSheetView?.success
+				? { linkedSheetView: linkedSheetView.data }
+				: {}),
 		}),
 	};
 }

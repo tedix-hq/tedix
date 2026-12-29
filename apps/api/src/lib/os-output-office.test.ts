@@ -3,7 +3,7 @@ import {
 	OsWorkbookChartSchema,
 	OsWorkbookPivotSchema,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/schemas/os-output-presentation";
+import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-limits";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";

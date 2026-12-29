@@ -353,6 +353,150 @@ describe("outputs", () => {
 		}
 	});
 
+	it("reads linked slide values without giving a deck reader access to the source Sheet", async () => {
+		await c.env.engine.exec(`
+			UPDATE organization_members SET role = 'owner' WHERE id = 'member-1';
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status)
+			VALUES ('member-2', 'org-1', 'user-2', 'reader@example.test', 'Deck reader', 'member', 'active');
+		`);
+		const reader = workspaceClient({
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				sub: "user-2",
+				userId: "user-2",
+			}),
+		});
+		const { workspace: privateWorkspace } = await c.org1.workspaces.create({
+			name: "Private data",
+			visibility: "private",
+		});
+		const { workspace: publicWorkspace } = await c.org1.workspaces.create({
+			name: "Shared slides",
+			visibility: "org",
+		});
+		const { output: sheet } = await c.org1.outputs.create({
+			workspaceId: privateWorkspace.id,
+			kind: "sheet",
+			title: "Private source",
+			content: {
+				kind: "sheet",
+				columns: ["Shown", "Hidden"],
+				rows: [[42, "Unshared cell"]],
+			},
+		});
+		const { output: deck } = await c.org1.outputs.create({
+			workspaceId: publicWorkspace.id,
+			kind: "presentation",
+			title: "Shared deck",
+		});
+		const selection = {
+			outputId: sheet.id,
+			sheetId: "sheet-1",
+			kind: "table" as const,
+			range: "A1",
+		};
+		const link = { presentationId: deck.id };
+		const { sheetValues, sheetLinkProof: proof } = await c.org1.outputs.get({
+			outputId: sheet.id,
+			sheetSelection: selection,
+			sheetLink: link,
+		});
+		expect(sheetValues).toEqual({ kind: "table", rows: [["42"]] });
+		if (!proof || sheetValues?.kind !== "table")
+			throw new Error("Expected linked table values");
+		await c.org1.outputs.patchSlides({
+			outputId: deck.id,
+			ops: [
+				{
+					op: "insert",
+					index: 0,
+					slide: {
+						title: "Quarterly update",
+						canvas: {
+							elements: [
+								{
+									id: "metric",
+									type: "table",
+									x: 80,
+									y: 80,
+									width: 200,
+									height: 100,
+									props: {
+										rows: sheetValues.rows,
+										sheetSource: selection,
+										sheetLinkProof: proof,
+									},
+								},
+							],
+						},
+					},
+				},
+			],
+		});
+		const { currentRevision } = await reader.outputs.get({ outputId: deck.id });
+		expect(currentRevision.content).toMatchObject({
+			deck: {
+				slides: [
+					{
+						elements: expect.arrayContaining([
+							expect.objectContaining({
+								type: "table",
+								props: expect.objectContaining({
+									rows: [["42"]],
+									sheetSource: selection,
+									sheetLinkProof: proof,
+								}),
+							}),
+						]),
+					},
+				],
+			},
+		});
+		expect(JSON.stringify(currentRevision.content)).not.toContain(
+			"Unshared cell",
+		);
+		const refresh = {
+			outputId: sheet.id,
+			sheetSelection: selection,
+			sheetLink: { ...link, proof },
+		};
+		await expect(reader.outputs.get(refresh)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: OS_OUTPUT_NOT_FOUND_MESSAGE,
+		});
+		await expect(
+			c.org1.outputs.get({
+				...refresh,
+				sheetSelection: { ...selection, range: "B1" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		if (currentRevision.content.kind !== "presentation")
+			throw new Error("Expected a saved presentation");
+		const shown = await c.org1.outputs.export({
+			outputId: deck.id,
+			expectedRevision: currentRevision.revision,
+			format: "pptx",
+			linkedSheetView: [
+				{
+					slideId: currentRevision.content.deck.slides[0]!.id,
+					elementId: "metric",
+					values: { kind: "table", rows: [["Refreshed preview value"]] },
+				},
+			],
+		});
+		expect(shown.key).toBe("");
+		const bytes = Uint8Array.from(atob(shown.inline!.base64), (character) =>
+			character.charCodeAt(0),
+		);
+		expect(
+			new TextDecoder().decode(unzipSync(bytes)["ppt/slides/slide1.xml"]),
+		).toContain("Refreshed preview value");
+		expect(
+			(await reader.outputs.get({ outputId: deck.id })).currentRevision,
+		).toEqual(currentRevision);
+	});
+
 	it("lets a use-role workflow read and write only its granted sheet", async () => {
 		const db = c.env.db;
 		const tediId = crypto.randomUUID();

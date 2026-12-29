@@ -1,5 +1,8 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import {
+	canonicalizeOutputContent,
+	workbookFromProjection,
+} from "@tedix/api-contract/utils/os-output-content";
 
 export const documentContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "document",
@@ -25,8 +28,8 @@ export const documentContent: OsOutputContent = canonicalizeOutputContent({
 	],
 });
 
-export const sheetContent: OsOutputContent = canonicalizeOutputContent({
-	kind: "sheet",
+const revenue = {
+	kind: "sheet" as const,
 	columns: ["Week", "Revenue (MXN)", "Orders", "Notes"],
 	rows: [
 		["W29", 371500, 502, "Baseline"],
@@ -34,6 +37,29 @@ export const sheetContent: OsOutputContent = canonicalizeOutputContent({
 		["W31", 388900, 509, null],
 		["W32", 412000, 541, "Wholesale onboarding"],
 	],
+};
+const revenueWorkbook = workbookFromProjection(revenue);
+revenueWorkbook.sheets[0]!.charts = [
+	{
+		id: "weekly-revenue",
+		type: "column",
+		range: "A1:B4",
+		title: "Revenue by week",
+		xAxisTitle: "Week",
+		yAxisTitle: "Revenue (MXN)",
+		legend: false,
+		smooth: false,
+		firstRowHeaders: false,
+		firstColLabels: true,
+		x: 530,
+		y: 42,
+		width: 520,
+		height: 320,
+	},
+];
+export const sheetContent: OsOutputContent = canonicalizeOutputContent({
+	...revenue,
+	workbook: revenueWorkbook,
 });
 
 /** A factory's card sheet and rules, read by the Card review app fixture. */

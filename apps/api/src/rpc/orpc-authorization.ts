@@ -532,6 +532,19 @@ export function hasTedisCreateAuthorization(context: BaseContext): boolean {
 	}
 }
 
+/** Issuing a Sheet link attests to the same authority as editing a deck. */
+export function assertOsAuthorAuthorization(context: BaseContext): void {
+	if (context.authType === "user") {
+		if (!hasRequiredScope(context, "apps:write"))
+			throw createReasonedError(
+				ErrorCodes.FORBIDDEN,
+				"oidc_scope_missing",
+				"OIDC scope required",
+			);
+		assertUserPermissions(context, ["os:author"]);
+	} else assertMachineScope(context, "apps:write");
+}
+
 /** Handler-level parity with AUTHZ.osApprove for conversational approval entry points. */
 export function assertOsApprovalAuthorization(context: BaseContext): void {
 	if (context.authType === "user") {

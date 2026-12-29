@@ -229,6 +229,7 @@
 		"./utils/factory-class-autonomy": "./src/utils/factory-class-autonomy.ts",
 		"./utils/agent-decision-journal": "./src/utils/agent-decision-journal.ts",
 		"./utils/sheet-range": "./src/utils/sheet-range.ts",
+		"./utils/slide-sheet-values": "./src/utils/slide-sheet-values.ts",
 		"./schemas/request-filing-policy": "./src/schemas/request-filing-policy.ts",
 		"./assets/request-filing.v1.json": "./src/assets/request-filing.v1.json",
 		"./utils/focus-feed": "./src/utils/focus-feed.ts",

@@ -2,7 +2,14 @@ import {
 	canonicalizeOutputContent,
 	type OsOutputContentDraft,
 } from "@tedix/api-contract/utils/os-output-content";
-import { demoTodayContent, demoTodayId, uid } from "../apps/os/dev/demo-pack";
+import {
+	demoRevenueRevisionId,
+	demoRevenueSheetId,
+	demoTodayContent,
+	demoTodayId,
+	uid,
+} from "../apps/os/dev/demo-pack";
+import { sheetContent } from "../apps/os/dev/local-output-content";
 import cards from "../apps/os/dev/demo-pack/cards.json";
 import {
 	APP_WORKSPACE,
@@ -56,6 +63,15 @@ export function demoPackWorkspaceFiles(
 						current_revision_id: sheetRevision,
 						...owner,
 					},
+					{
+						id: demoRevenueSheetId,
+						organization_id: ORG,
+						workspace_id: APP_WORKSPACE,
+						kind: "sheet",
+						title: "Weekly Revenue Summary",
+						current_revision_id: demoRevenueRevisionId,
+						...owner,
+					},
 				],
 				os_output_revisions: [
 					{
@@ -64,6 +80,15 @@ export function demoPackWorkspaceFiles(
 						output_id: sheetId,
 						revision: 1,
 						...inlineRevisionBody(sheet),
+						access_envelope: ENVELOPE,
+						...owner,
+					},
+					{
+						id: demoRevenueRevisionId,
+						organization_id: ORG,
+						output_id: demoRevenueSheetId,
+						revision: 1,
+						...inlineRevisionBody(sheetContent),
 						access_envelope: ENVELOPE,
 						...owner,
 					},

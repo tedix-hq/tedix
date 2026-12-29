@@ -14,6 +14,7 @@ import {
 	OS_SLIDE_MAX_TEXT_CHARS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import { errorMessage } from "@tedix/worker-kit/error-message";
+import { dropSlideSheetLink } from "@tedix/api-contract/utils/slide-sheet-values";
 import * as z from "zod";
 import type { SlidesContext } from "./slides-context";
 import { duplicateCanvasSlide } from "./slides-engine";
@@ -43,6 +44,7 @@ function encodeSlides(slides: OsPresentationCanvasSlide[], images: string[]) {
 
 function freezeChart(slide: OsPresentationCanvasSlide) {
 	for (const element of slide.elements) {
+		dropSlideSheetLink(element);
 		if (!element.props?.sheetChart) continue;
 		const { sheetChart: _source, ...props } = element.props;
 		element.props = { ...props, sheetChartSnapshot: true };

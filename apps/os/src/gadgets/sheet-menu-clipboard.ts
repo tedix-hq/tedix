@@ -4,7 +4,15 @@ import {
 } from "@tedix/api-contract/utils/os-output-limits";
 import { formatComputedWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
-import { offsetFormula } from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
+	offsetFormula,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
+import { slideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
+import {
+	setSheetClipboard,
+	writeSheetClipboard,
+} from "./office-sheet-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
 
 export function bindSheetClipboard(ctx: MenusContext) {
@@ -67,9 +75,22 @@ export function bindSheetClipboard(ctx: MenusContext) {
 		state.copied = { data, row: b.rowStart, column: b.columnStart, cut };
 		return data.tsv;
 	}
+	function selectionLink() {
+		if (!state.loaded || !state.draft) return undefined;
+		const tab = sheet();
+		const source = {
+			kind: "table" as const,
+			outputId: state.loaded.output.id,
+			sheetId: tab.id,
+			range: workbookRangeText(bounds()),
+		};
+		const values = slideSheetValues(state.draft.workbook, tab, source);
+		return values ? { source, values } : undefined;
+	}
 	grid.addEventListener("copy", (event) => {
 		if (state.editing || !state.draft) return;
-		event.clipboardData?.setData("text/plain", copySelection());
+		if (event.clipboardData)
+			setSheetClipboard(event.clipboardData, copySelection(), selectionLink());
 		event.preventDefault();
 	});
 	grid.addEventListener("cut", (event) => {
@@ -87,7 +108,9 @@ export function bindSheetClipboard(ctx: MenusContext) {
 	function menuCopy(cut = false) {
 		if (!state.draft || (cut && !ctx.editable())) return;
 		const value = copySelection(cut);
-		void navigator.clipboard?.writeText(value).catch(() => undefined);
+		void writeSheetClipboard(value, cut ? undefined : selectionLink()).catch(
+			() => ctx.note("Use Ctrl/⌘ C to copy the range.", true),
+		);
 		if (cut) clear();
 	}
 	async function menuPaste() {

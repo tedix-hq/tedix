@@ -1,4 +1,5 @@
 import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsSlideSheetView } from "@tedix/api-contract/schemas/os-output-presentation";
 
 export async function exportAppRuntimeOutput(input: {
 	workspaceId: string;
@@ -7,6 +8,7 @@ export async function exportAppRuntimeOutput(input: {
 	expectedRevision: number;
 	sheetId?: string;
 	revisionHeader?: boolean;
+	linkedSheetView?: OsSlideSheetView;
 }) {
 	const { osApi, OS_API_URL } = await import("./api");
 	const { workspaceId, ...request } = input;
@@ -16,6 +18,19 @@ export async function exportAppRuntimeOutput(input: {
 	});
 	if (result.revision !== input.expectedRevision)
 		throw new Error("The saved revision changed. Reload before exporting.");
+	if (result.inline) {
+		const { filename, mimeType, base64 } = result.inline;
+		const bytes = Uint8Array.from(atob(base64), (character) =>
+			character.charCodeAt(0),
+		);
+		const href = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+		const download = document.createElement("a");
+		download.href = href;
+		download.download = filename;
+		download.click();
+		setTimeout(() => URL.revokeObjectURL(href), 30_000);
+		return { filename, revision: result.revision, format: result.format };
+	}
 	const url = new URL(result.url);
 	if (!url.pathname.startsWith("/os-exports/"))
 		throw new Error("The export download is unavailable.");

@@ -15,7 +15,11 @@ import {
 	mapOsOutputRow,
 } from "../../services/os-output-library";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
+import {
+	assertOsAuthorAuthorization,
+	AUTHZ,
+	hasTedisReadAuthorization,
+} from "../orpc-authorization";
 import {
 	createError,
 	ErrorCodes,
@@ -36,6 +40,13 @@ import {
 	requireWorkspace,
 } from "./workspace-guards";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
+import { slideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
+import { base64UrlEncode } from "@tedix/auth/utils";
+import {
+	deriveHkdfHmacKey,
+	hmacSha256,
+	timingSafeEqual,
+} from "@tedix/worker-kit/crypto";
 import { describePresentationLook } from "@tedix/api-contract/utils/presentation-patch";
 import {
 	canReadDerivedRevision,
@@ -278,6 +289,67 @@ export const outputsGet = skipOutputValidation(
 		lap("output-resolve");
 		const currentRevision = await readVisibleOutputRevision(context, output);
 		lap("output-revision");
+		let sheetValues = null;
+		let sheetLinkProof: string | undefined;
+		const { sheetSelection, sheetLink } = input;
+		if (sheetSelection) {
+			if (sheetSelection.outputId !== output.id)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Sheet selection must belong to this output",
+				);
+			if (sheetLink) {
+				if (!sheetLink.proof) assertOsAuthorAuthorization(context);
+				const deck = await requireSharedOutput(
+					context,
+					sheetLink.presentationId,
+					sheetLink.proof ? "comment" : "edit",
+					sheetLink.proof ? "outputs.read" : "outputs.write",
+				);
+				if (deck.kind !== "presentation" || deck.status !== "active")
+					throw createError(
+						ErrorCodes.NOT_FOUND,
+						"Presentation is unavailable",
+					);
+				if (!sheetLink.proof) await readVisibleOutputRevision(context, deck);
+				// Attest that someone could read this selection and edit this
+				// deck when linking it. Refresh also requires the current reader
+				// to be able to open the sheet; the proof grants no read access.
+				const key = await deriveHkdfHmacKey(
+					context.env.SECRETS_MASTER_KEY,
+					"tedix-slide-sheet-link:v1",
+				);
+				const expected = base64UrlEncode(
+					await hmacSha256(
+						key,
+						JSON.stringify([
+							output.organizationId,
+							deck.id,
+							output.id,
+							sheetSelection.sheetId,
+							sheetSelection.kind,
+							sheetSelection.kind === "chart"
+								? sheetSelection.chartId
+								: sheetSelection.range,
+						]),
+					),
+				);
+				if (sheetLink.proof && !timingSafeEqual(expected, sheetLink.proof))
+					throw createError(ErrorCodes.FORBIDDEN, "Sheet link is unavailable");
+				if (!sheetLink.proof) sheetLinkProof = expected;
+			}
+			const { content } = currentRevision;
+			if (output.status === "active" && content.kind === "sheet") {
+				const { evaluateWorkbook } =
+					await import("@tedix/api-contract/utils/workbook-formulas");
+				const workbook = evaluateWorkbook(content.workbook);
+				const sheet = workbook.sheets.find(
+					({ id }) => id === sheetSelection.sheetId,
+				);
+				if (sheet)
+					sheetValues = slideSheetValues(workbook, sheet, sheetSelection);
+			}
+		}
 		const candidate = hasTedisReadAuthorization(context)
 			? await findKernelRuntimeRunForOutputRevision(queryDb(context), {
 					organizationId: output.organizationId,
@@ -297,6 +369,8 @@ export const outputsGet = skipOutputValidation(
 		return {
 			output: OsOutputSchema.parse(mapOsOutputRow(output)),
 			currentRevision,
+			...(input.sheetSelection ? { sheetValues } : {}),
+			...(sheetValues && sheetLinkProof ? { sheetLinkProof } : {}),
 			...(input.sheetTabId && input.sheetChartId
 				? {
 						sheetChart: await renderSheetChartSnapshot(

@@ -7,6 +7,10 @@ import {
 	OsPresentationLookSummarySchema,
 	OsSheetChartSnapshotSchema,
 	OsSheetChartSourceSchema,
+	OsSlideSheetSourceSchema,
+	OsSlideSheetValuesSchema,
+	OsSlideSheetLinkProofSchema,
+	OsSlideSheetViewSchema,
 } from "../schemas/os-output-presentation";
 import {
 	OsOutputContentInputSchema,
@@ -242,7 +246,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
 			description:
-				"Read the current revision of an output. For a Sheet, pass sheetTabId and sheetChartId to render a saved chart. To insert or refresh it in Slides, patch the destination slide with a contained SVG element using the returned src and text. Keep the source output, tab and chart IDs in props.sheetChart for later refreshes.",
+				"Read the current revision of an output. For a Sheet, pass sheetSelection to read values for a native Slides chart or table. To create a link, also pass sheetLink.presentationId and store the selection and returned sheetLinkProof in the element props. To refresh, pass the saved proof in sheetLink along with the presentation ID. For existing SVG chart links, sheetTabId and sheetChartId still render the saved chart.",
 		})
 		.input(
 			outputIdInput.extend({
@@ -253,12 +257,25 @@ export const outputsContract = oc.router({
 					.describe("Read from this workspace when its ID is known"),
 				sheetTabId: OsSheetChartSourceSchema.shape.sheetId.optional(),
 				sheetChartId: OsSheetChartSourceSchema.shape.chartId.optional(),
+				sheetSelection: OsSlideSheetSourceSchema.optional(),
+				sheetLink: z
+					.object({
+						presentationId: z.uuid(),
+						proof: OsSlideSheetLinkProofSchema.optional(),
+					})
+					.optional(),
 			}),
 		)
 		.output(
 			z.object({
 				output: OsOutputSchema,
 				currentRevision: OsOutputRevisionSchema,
+				sheetLinkProof: OsSlideSheetLinkProofSchema.optional(),
+				sheetValues: OsSlideSheetValuesSchema.nullable()
+					.optional()
+					.describe(
+						"The requested native chart or table values, or null if the selection is missing or does not fit in Slides.",
+					),
 				sheetChart: OsSheetChartSnapshotSchema.nullable()
 					.optional()
 					.describe(
@@ -528,7 +545,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/slides/patch",
 			summary: "Patch a Tedix OS presentation output slide-by-slide",
 			description:
-				"Fill a new empty presentation or edit ordered slides; indices follow earlier operations. First use list_os_outputs with workspaceId and presentationLooks=true. Choose a saved look unless a different look is requested. Pass lookOutputId on the first edit, then use layoutId and placeholderText for each slide when the look has layouts. Without a look, title and bullets keep the default layout. Use one message per slide and write speaker notes. Use the real Sheet chart via get_os_output (sheetTabId and sheetChartId) and place the returned SVG in canvas.elements. If no chart is saved, use the actual Sheet cells for a chart element with props.chart. Check layoutWarnings and revise overflow or overlap before reporting the deck ready.",
+				"Fill a new empty presentation or edit ordered slides; indices follow earlier operations. First use list_os_outputs with workspaceId and presentationLooks=true. Choose a saved look unless a different look is requested. Pass lookOutputId on the first edit, then use layoutId and placeholderText for each slide when the look has layouts. Without a look, title and bullets keep the default layout. Use one message per slide and write speaker notes. For Sheet data, call get_os_output with sheetSelection and place its chart or rows in the props of a native chart or table element in canvas.elements. For a link, also request sheetLink and include props.sheetSource and props.sheetLinkProof. Check layoutWarnings and revise overflow or overlap before reporting the deck ready.",
 		})
 		.input(patchSlidesInput)
 		.output(patchSlidesResult),
@@ -586,6 +603,9 @@ export const outputsContract = oc.router({
 					.describe(
 						"Add title, revision and save time to document or sheet PDF, PNG or HTML.",
 					),
+				linkedSheetView: OsSlideSheetViewSchema.optional().describe(
+					"Download the linked values shown in an unsaved presentation view. Requires expectedRevision and returns a private inline download instead of a saved export.",
+				),
 			}),
 		)
 		.output(
@@ -597,6 +617,13 @@ export const outputsContract = oc.router({
 				revision: z.number().int().positive(),
 				sizeBytes: z.number().int().nonnegative(),
 				url: z.string().describe("Download with an organization bearer token"),
+				inline: z
+					.object({
+						filename: z.string(),
+						mimeType: z.string(),
+						base64: z.string(),
+					})
+					.optional(),
 			}),
 		),
 	listComments: oc

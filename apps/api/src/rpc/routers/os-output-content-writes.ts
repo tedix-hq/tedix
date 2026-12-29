@@ -27,6 +27,7 @@ import {
 	saveOutputRevision,
 } from "../../services/workspace-output-revisions";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
+import { dropSlideSheetLink } from "@tedix/api-contract/utils/slide-sheet-values";
 import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
 import type { NewOutputCommentRow } from "@tedix/db/queries/output-comments";
 import {
@@ -266,7 +267,17 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		);
 		// Stored images belong to one file. Embedding them here lets the copy
 		// store its own, so neither file depends on the other.
-		const content = await parseOutputContentWithImages(current);
+		let content = await parseOutputContentWithImages(current);
+		if (
+			source.kind === "presentation" &&
+			current.content.includes('"sheetLinkProof"')
+		) {
+			const parsed = OsOutputContentSchema.parse(content);
+			if (parsed.kind === "presentation")
+				for (const slide of parsed.deck.slides)
+					slide.elements.forEach(dropSlideSheetLink);
+			content = parsed;
+		}
 		const creator = resolveCreator(context);
 		const now = new Date().toISOString();
 		const outputId = crypto.randomUUID();

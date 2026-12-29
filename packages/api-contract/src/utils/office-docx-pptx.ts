@@ -2,7 +2,7 @@ import {
 	OS_SLIDE_TABLE_MAX_CELL_CHARS,
 	OS_SLIDE_TABLE_MAX_COLUMNS,
 	OS_SLIDE_TABLE_MAX_ROWS,
-} from "../schemas/os-output-presentation";
+} from "./os-output-limits";
 import type {
 	OFFICE_READ_LIMITS,
 	OfficeDocumentBlock,
