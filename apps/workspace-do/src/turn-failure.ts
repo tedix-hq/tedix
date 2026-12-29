@@ -229,3 +229,11 @@ export function stepFailure(
 					: "Didn't work";
 	return { error: plain, detail };
 }
+
+/** What the person reads when a request in a chat fails. A storage error names tables, not a next step. */
+export function shownRequestError(error: unknown): string {
+	const message = error instanceof Error ? error.message : String(error);
+	return message.includes("SQLITE_")
+		? "Tedix could not save or load this right now. Try again in a minute."
+		: message;
+}

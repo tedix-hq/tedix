@@ -12,7 +12,7 @@ import {
 	workspaceSessionAccess,
 	workspaceSessionAllowed,
 } from "./session-access";
-import { turnFailureReason } from "./turn-failure";
+import { turnFailureReason, shownRequestError } from "./turn-failure";
 import { workspaceLog } from "./log";
 import { handleMcpRequest } from "./mcp";
 import type { ClientFrame } from "./wire-client-frames";
@@ -427,7 +427,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						frame?.type === "change_queued_message"
 							? "queued_message_change_failed"
 							: "failed",
-					message: error instanceof Error ? error.message : String(error),
+					message: shownRequestError(error),
 					...(ownModelGone ? { models: error.offered } : {}),
 					...(frame && "clientTurnId" in frame
 						? { clientTurnId: frame.clientTurnId }
