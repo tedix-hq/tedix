@@ -29,7 +29,10 @@ export async function buildDocx(
 	const assets: DocumentAssets = { checkboxCount: 0, links: [], images: [] };
 	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
-	const heading = paragraphXml(runXml(title), { style: "Heading1" });
+	const heading =
+		content.includeTitleInWordExport === false
+			? ""
+			: paragraphXml(runXml(title), { style: "Heading1" });
 	const wide = content.appearance?.wide === true;
 	const document =
 		`<w:document xmlns:w="${WORD_NS}" xmlns:r="${REL_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +

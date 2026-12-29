@@ -1,5 +1,5 @@
 import { errorMessage } from "../lib/orpc-error";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	readOfficeFile,
@@ -143,6 +143,8 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
+	const wordCopyNoticeId = useId();
+	const isWord = content.kind === "document";
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
 		const { output } = await create.mutateAsync({
@@ -170,10 +172,24 @@ function EditableCopy({
 	const error = create.error ?? install.error;
 	return (
 		<div className="flex flex-wrap items-center gap-2">
+			{isWord && (
+				<Text
+					as="p"
+					id={wordCopyNoticeId}
+					className="basis-full"
+					role="body"
+					tone="warning"
+				>
+					The editable copy keeps text, headings and basic tables. It leaves out
+					images, page breaks and Word formatting such as bold text.
+					{content.truncated && " Only the start of this file can be copied."}
+				</Text>
+			)}
 			<Button
 				size="sm"
 				variant="secondary"
 				disabled={pending}
+				aria-describedby={isWord ? wordCopyNoticeId : undefined}
 				onClick={() => void makeCopy().catch(() => undefined)}
 			>
 				{pending ? "Making a copy…" : "Make an editable copy"}

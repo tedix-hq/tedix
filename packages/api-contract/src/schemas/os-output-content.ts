@@ -180,6 +180,12 @@ export const OsOutputPatchSchema = z.discriminatedUnion("kind", [
 export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("document"),
+		includeTitleInWordExport: z
+			.boolean()
+			.optional()
+			.describe(
+				"Whether to add the output title as a heading in Word; defaults to true. Word copies keep their original body headings and set this to false.",
+			),
 		appearance: OsDocumentAppearanceSchema.optional().describe(
 			"Shared document typeface and measure; omitted for the default sans, 700px presentation",
 		),

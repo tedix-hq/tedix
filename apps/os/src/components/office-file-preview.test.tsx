@@ -2,6 +2,7 @@ import {
 	readOfficeFile,
 	type OfficeFileContent,
 } from "@tedix/api-contract/utils/office-file-read";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -10,7 +11,27 @@ import { OfficeFilePreview } from "./office-file-preview";
 vi.mock("@tedix/api-contract/utils/office-file-read", () => ({
 	readOfficeFile: vi.fn(),
 }));
-vi.mock("@/lib/os-query-options", () => ({ osQuery: {} }));
+const { createCopy } = vi.hoisted(() => ({ createCopy: vi.fn() }));
+vi.mock("@/lib/os-query-options", () => ({
+	osQuery: {
+		osWorkspaces: {
+			outputs: {
+				create: { mutationOptions: () => ({ mutationFn: createCopy }) },
+			},
+			gadgets: {
+				installOutputEditor: {
+					mutationOptions: () => ({
+						mutationFn: async () => ({ gadget: { id: "editor" } }),
+					}),
+				},
+			},
+			resources: {
+				list: { queryOptions: () => ({ queryKey: ["resources"] }) },
+			},
+		},
+	},
+	osQueryKeys: { outputs: () => ["outputs"], gadgets: () => ["gadgets"] },
+}));
 
 const previews = [
 	{
@@ -74,3 +95,54 @@ it.each(previews)(
 		}
 	},
 );
+
+it("discloses Word copy losses before creating a separate editable file", async () => {
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const content = previews[1]!.content;
+	vi.mocked(readOfficeFile).mockResolvedValueOnce(content);
+	createCopy.mockResolvedValueOnce({ output: { id: "copy" } });
+	const fetchFile = vi.fn().mockResolvedValue(new Response("file"));
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	vi.stubGlobal("fetch", fetchFile);
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OfficeFilePreview
+						workspaceId="workspace"
+						resourceId="upload"
+						url="/original.docx"
+						filename="Original.docx"
+						format="docx"
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const button = host.querySelector("button")!;
+		const notice = host.querySelector("p[id]");
+		expect(button.getAttribute("aria-describedby")).toBe(notice?.id);
+		expect(notice?.textContent).toContain(
+			"out images, page breaks and Word formatting",
+		);
+		expect(createCopy).not.toHaveBeenCalled();
+
+		await act(async () => button.click());
+		expect(createCopy.mock.calls[0]?.[0]).toMatchObject({
+			kind: "document",
+			title: "Original",
+			workspaceId: "workspace",
+			content: {
+				includeTitleInWordExport: false,
+				blocks: [{ type: "heading", level: 1, text: "Meeting notes" }],
+			},
+		});
+		expect(fetchFile.mock.calls).toEqual([["/original.docx"]]);
+	} finally {
+		await act(() => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});

@@ -1,4 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
@@ -271,6 +274,36 @@ describe("xlsx export", () => {
 });
 
 describe("document rich formatting and images", () => {
+	it("reopens an edited Word copy with its own headings and no filename heading", async () => {
+		const copy = normalizeOsOutputInput({
+			kind: "document",
+			includeTitleInWordExport: false,
+			blocks: [
+				{ type: "heading", level: 1, text: "Meeting notes" },
+				{ type: "table", headers: ["Topic"], rows: [["Budget"]] },
+				{ type: "heading", level: 2, text: "Next steps" },
+			],
+		});
+		if (copy.kind !== "document") throw new Error("Expected a document copy");
+		const edited = applyDocumentBlockPatch(copy, [
+			{
+				op: "insert",
+				index: 3,
+				block: { type: "paragraph", text: "Reviewed" },
+			},
+		]);
+		const word = await buildOsOutputOfficeExport("docx", edited, "Original");
+
+		expect(await readOfficeFile(word, "docx")).toMatchObject({
+			blocks: [
+				{ type: "heading", level: 1, text: "Meeting notes" },
+				{ type: "table", rows: [["Topic"], ["Budget"]] },
+				{ type: "heading", level: 2, text: "Next steps" },
+				{ type: "paragraph", text: "Reviewed" },
+			],
+		});
+	});
+
 	it("connects rich text and embedded images to their Word package parts", async () => {
 		const href = "https://example.com/books?a=1&b=2";
 		const gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";

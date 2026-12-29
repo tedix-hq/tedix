@@ -162,7 +162,12 @@ export function editableCopyContent(
 	}
 	if (content.kind === "document") {
 		const blocks = documentBlocks(content);
-		return { kind: "document", blocks, richText: richTextFromBlocks(blocks) };
+		return {
+			kind: "document",
+			includeTitleInWordExport: false,
+			blocks,
+			richText: richTextFromBlocks(blocks),
+		};
 	}
 	return canonicalizeOutputContent({
 		kind: "presentation",
