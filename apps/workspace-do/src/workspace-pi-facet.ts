@@ -332,9 +332,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 				turnId: plan.turnId,
 				port: onRunner
 					? runnerTurnModel({
-							localModelId: isLocalChatModelId(plan.modelId)
-								? plan.modelId
-								: undefined,
+							modelId: plan.modelId,
 							port: {
 								queue: (turn) =>
 									parent.workspacePiRunnerQueue(plan.scope, plan.turnId, turn),

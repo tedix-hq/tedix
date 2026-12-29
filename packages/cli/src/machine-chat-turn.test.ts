@@ -2,6 +2,7 @@ import { expect, it, onTestFinished } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { answerChatTurnWithCodex } from "./codex-chat-turn";
 import {
 	answerChatTurnWithClaude,
 	answerChatTurnWithLocalModel,
@@ -28,6 +29,96 @@ echo '{"type":"result","subtype":"success","result":"answer"}'
 			{ command, env: {} },
 		),
 	).rejects.toThrow(/API key/i);
+});
+
+it("answers with Codex on a ChatGPT plan only, without tools or the owner's connections", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "tedix-codex-turn-"));
+	onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+	const command = join(folder, "codex");
+	const setup = join(folder, "setup.json");
+	const seen = join(folder, "seen.jsonl");
+	// A stand-in for `codex app-server --stdio`.
+	writeFileSync(
+		command,
+		`#!${process.execPath}
+const { appendFileSync, readFileSync } = require("node:fs");
+const setup = JSON.parse(readFileSync(${JSON.stringify(setup)}, "utf8"));
+const out = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const item = (item) => out({ method: "item/completed", params: { threadId: "t1", item } });
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+	const { id, method, params } = JSON.parse(line);
+	if (id === undefined) return;
+	appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ method, params, key: process.env.OPENAI_API_KEY }) + "\\n");
+	const results = {
+		"account/read": { account: setup.account },
+		"config/read": { config: { mcp_servers: { files: { command: "x" } } } },
+		"thread/start": { thread: { id: "t1" }, modelProvider: setup.provider ?? "openai" },
+		"mcpServerStatus/list": { data: [{ name: "files", runtimeStatus: "disabled" }], nextCursor: null },
+	};
+	out({ id, result: results[method] ?? {} });
+	if (method !== "turn/start") return;
+	item({ type: "userMessage" });
+	item({ type: "agentMessage", text: "Let me think." });
+	if (setup.tool) return item({ type: "commandExecution" });
+	item({ type: "agentMessage", text: "From my plan" });
+	out({ method: "turn/completed", params: { threadId: "t1", turn: setup.failed ? { status: "failed", error: { message: "Usage limit reached" } } : { status: "completed" } } });
+});
+process.stdin.on("end", () => process.exit(0));
+`,
+		{ mode: 0o755 },
+	);
+	const answer = (state: object) => {
+		writeFileSync(setup, JSON.stringify(state));
+		writeFileSync(seen, "");
+		return answerChatTurnWithCodex(
+			{ system: "sys", prompt: "hello" },
+			{ command, env: { OPENAI_API_KEY: "fake" } },
+		);
+	};
+	const requests = (): {
+		method: string;
+		params: Record<string, unknown>;
+		key?: string;
+	}[] =>
+		readFileSync(seen, "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+	const plan = { type: "chatgpt", planType: "plus" };
+
+	expect(await answer({ account: plan })).toBe("From my plan");
+	const sent = requests();
+	expect(sent.every(({ key }) => key === undefined)).toBe(true);
+	expect(
+		sent.find(({ method }) => method === "thread/start")?.params,
+	).toMatchObject({
+		ephemeral: true,
+		approvalPolicy: "never",
+		sandbox: "read-only",
+		baseInstructions: "sys",
+		config: {
+			mcp_servers: { files: { enabled: false } },
+			"features.shell_tool": false,
+		},
+	});
+
+	for (const [state, reason] of [
+		[{ account: null }, /not signed in on this computer/],
+		[{ account: { type: "apiKey" } }, /not signed in with a ChatGPT plan/],
+		[{ account: plan, provider: "other" }, /another provider/],
+	] as const) {
+		await expect(answer(state)).rejects.toThrow(reason);
+		// Nothing of the chat was sent before the refusal.
+		expect(requests().some(({ method }) => method === "turn/start")).toBe(
+			false,
+		);
+	}
+	await expect(answer({ account: plan, tool: true })).rejects.toThrow(
+		/started with tools/,
+	);
+	await expect(answer({ account: plan, failed: true })).rejects.toThrow(
+		/Usage limit reached/,
+	);
 });
 
 it("reviews a plan to delete data without giving anything a way to run it", async () => {

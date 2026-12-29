@@ -1,11 +1,13 @@
 import { LocalChatServerSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_CODEX_CHAT_TURN_TOOL,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import {
 	localChatModelId,
-	OWN_CLAUDE_MODEL_ID,
+	OWN_PLAN_MODELS,
+	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { coreDb } from "@tedix/db/core-store/scope";
 import {
@@ -18,16 +20,33 @@ import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispat
 import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import type { readQueuedMachineCall } from "./organization-machine";
 
-/** The organization's enabled Claude subscription provider, by its Providers id. */
-export function enabledClaudeSubscription(
+/** How each own-plan model is run and where its text goes. */
+export const OWN_PLAN_ROUTES = {
+	"claude-code": {
+		tool: MACHINE_CHAT_TURN_TOOL,
+		provider: "anthropic",
+		model: "claudeAgent",
+		origin: "https://api.anthropic.com",
+	},
+	codex: {
+		tool: MACHINE_CODEX_CHAT_TURN_TOOL,
+		provider: "openai",
+		model: "codex",
+		origin: "https://chatgpt.com",
+	},
+} as const satisfies Record<OwnPlanModelId, unknown>;
+
+/** The organization's enabled subscription provider for one own-plan model, by its Providers id. */
+export function enabledSubscription(
 	providers: Awaited<ReturnType<typeof getOrganizationProviders>>,
+	plan: OwnPlanModelId,
 ): string | null {
 	return (
 		Object.entries(providers).find(
 			([, provider]) =>
 				provider.enabled &&
 				provider.kind === "subscription" &&
-				provider.executor === "claude-code",
+				provider.executor === plan,
 		)?.[0] ?? null
 	);
 }
@@ -51,20 +70,21 @@ export function reportedProviders(
 	return newest?.duty?.providers ?? [];
 }
 
-/** Whether this person's computer can answer a chat with their own Claude plan. */
-export function claudeOn(
+/** Whether this person's computer can answer a chat with this plan of theirs. */
+export function planOn(
 	machine: { machineName: string; machineTools: readonly string[] },
-	claudeId: string,
+	plan: OwnPlanModelId,
+	providerId: string,
 	owners: Awaited<ReturnType<typeof listMachineOwners>>,
 	reports: Awaited<ReturnType<typeof listDispatcherHealthReports>>,
 	account: string,
 ): boolean {
 	return (
 		owners.get(machine.machineName.toLowerCase()) === account &&
-		machine.machineTools.includes(MACHINE_CHAT_TURN_TOOL) &&
+		machine.machineTools.includes(OWN_PLAN_ROUTES[plan].tool) &&
 		reportedProviders(reports, machine.machineName, account).some(
 			({ id, kind, connected, allowanceLeftPercent, backoffUntil }) =>
-				id === claudeId &&
+				id === providerId &&
 				kind === "subscription" &&
 				connected &&
 				allowanceLeftPercent !== 0 &&
@@ -74,11 +94,11 @@ export function claudeOn(
 }
 
 /**
- * Claude Code on the person's own computer as a model for one chat. Nobody
- * else is offered it, and it is missing when the organization has Claude
- * turned off, limits its spend, or does not allow the data to go there.
+ * Claude Code and Codex on the person's own computer as models for one chat.
+ * Nobody else is offered them, and one is missing when the organization has
+ * it turned off, limits its spend, or does not allow the data to go there.
  */
-export async function ownClaudeChoice(
+export async function ownPlanChoices(
 	db: ReturnType<typeof coreDb>,
 	orgId: string,
 	userId: string,
@@ -88,56 +108,65 @@ export async function ownClaudeChoice(
 		listMachineOwners(db, { orgId }),
 	]);
 	const account = `user:${userId}`;
-	const claudeId = enabledClaudeSubscription(providers);
+	const allowed = (["claude-code", "codex"] as const).flatMap((plan) => {
+		const providerId = enabledSubscription(providers, plan);
+		return providerId &&
+			providers[providerId]?.monthlySpendLimitUsd === undefined
+			? [{ plan, providerId }]
+			: [];
+	});
 	// Every opened chat asks; most people have no computer of their own here.
-	if (
-		!claudeId ||
-		providers[claudeId]?.monthlySpendLimitUsd !== undefined ||
-		![...owners.values()].includes(account)
-	)
-		return [];
-	const [machines, reports, refusal] = await Promise.all([
+	if (!allowed.length || ![...owners.values()].includes(account)) return [];
+	const [machines, reports] = await Promise.all([
 		listMachines(db, { orgId }),
 		listDispatcherHealthReports(db, orgId),
-		routeResidencyRefusal(db, orgId, false, ""),
 	]);
-	return !refusal &&
-		machines.some((machine) =>
-			claudeOn(machine, claudeId, owners, reports, account),
-		)
-		? [{ id: OWN_CLAUDE_MODEL_ID, label: "Claude Code on your computer" }]
-		: [];
+	const choices = await Promise.all(
+		allowed.map(async ({ plan, providerId }) =>
+			machines.some((machine) =>
+				planOn(machine, plan, providerId, owners, reports, account),
+			) && !(await routeResidencyRefusal(db, orgId, { plan }))
+				? [
+						{
+							id: plan,
+							label: `${OWN_PLAN_MODELS[plan].agent} on your computer`,
+						},
+					]
+				: [],
+		),
+	);
+	return choices.flat();
 }
 
 export async function routeResidencyRefusal(
 	db: ReturnType<typeof coreDb>,
 	orgId: string,
-	local: boolean,
-	model: string,
+	target: { plan: OwnPlanModelId } | { localModel: string },
 ) {
 	try {
 		await authorizeRouteResidency({
 			db,
 			organizationId: orgId,
-			execution: local
-				? {
-						provider: "local-openai",
-						requestModel: model,
-						providerOrigin: null,
-						providerResource: null,
-						deployment: null,
-						gatewayAccountId: null,
-						gatewayId: null,
-					}
-				: {
-						provider: "anthropic",
-						requestModel: "claudeAgent",
-						providerOrigin: "https://api.anthropic.com",
-						providerResource: null,
-						deployment: null,
-						gatewayAccountId: null,
-						gatewayId: null,
-					},
+			execution:
+				"localModel" in target
+					? {
+							provider: "local-openai",
+							requestModel: target.localModel,
+							providerOrigin: null,
+							providerResource: null,
+							deployment: null,
+							gatewayAccountId: null,
+							gatewayId: null,
+						}
+					: {
+							provider: OWN_PLAN_ROUTES[target.plan].provider,
+							requestModel: OWN_PLAN_ROUTES[target.plan].model,
+							providerOrigin: OWN_PLAN_ROUTES[target.plan].origin,
+							providerResource: null,
+							deployment: null,
+							gatewayAccountId: null,
+							gatewayId: null,
+						},
 			now: Date.now(),
 			modalities: ["text"],
 		});
@@ -179,6 +208,10 @@ export async function recordWorkspaceChatUsage(
 ) {
 	if (call.status !== "done") return;
 	const local = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
+	const route =
+		OWN_PLAN_ROUTES[
+			call.tool === MACHINE_CODEX_CHAT_TURN_TOOL ? "codex" : "claude-code"
+		];
 	await insertCallCosts(db, [
 		{
 			id: crypto.randomUUID(),
@@ -187,10 +220,10 @@ export async function recordWorkspaceChatUsage(
 			gatewayLogId: `workspace-chat:${call.id}`,
 			gatewayId: "workspace-chat",
 			snapshotAt: call.finishedAt ?? new Date().toISOString(),
-			model: local ? localModelFromCall(call.input) : "claudeAgent",
-			provider: local ? "local" : "anthropic",
+			model: local ? localModelFromCall(call.input) : route.model,
+			provider: local ? "local" : route.provider,
 			providerResource: null,
-			providerBaseUrl: local ? null : "https://api.anthropic.com",
+			providerBaseUrl: local ? null : route.origin,
 			deployment: null,
 			runId: call.id,
 			workItemId: null,

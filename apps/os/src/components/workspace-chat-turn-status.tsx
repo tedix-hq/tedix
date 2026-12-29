@@ -1,3 +1,8 @@
+import {
+	isOwnPlanModelId,
+	OWN_PLAN_MODELS,
+	type OwnPlanModelId,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import { computer } from "@/lib/this-computer";
 import {
 	monthlyCreditCapPath,
@@ -90,6 +95,7 @@ export function TurnFooter({
 	reviewText,
 	onContinue,
 	onRetry,
+	ownPlans,
 	onUseOwnPlan,
 }: {
 	turn: ChatTurn;
@@ -98,8 +104,10 @@ export function TurnFooter({
 	replyActions?: ReactNode;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
-	/** Sends a message refused for lack of credits to the person's own computer. */
-	onUseOwnPlan: (() => void) | null;
+	/** The viewer's own plans that can answer this chat on their computer. */
+	ownPlans: readonly OwnPlanModelId[];
+	/** Sends a message refused for lack of credits to one of those plans. */
+	onUseOwnPlan: ((plan: OwnPlanModelId) => void) | null;
 }) {
 	const running = turn.status === "running";
 	const stopped = isTurnStopped(turn);
@@ -112,6 +120,7 @@ export function TurnFooter({
 					turn={turn}
 					onContinue={partialReply(turn) ? onContinue : null}
 					onRetry={onRetry}
+					ownPlans={ownPlans}
 					onUseOwnPlan={onUseOwnPlan}
 				/>
 			) : null}
@@ -126,7 +135,9 @@ export function TurnFooter({
 					<Text role="control" tone="secondary">
 						{turn.runner.state === "waiting"
 							? `Waiting for your ${computer} (${turn.runner.machine})`
-							: `${turn.runner.machine} is answering…`}
+							: isOwnPlanModelId(turn.requestedModelId)
+								? `${OWN_PLAN_MODELS[turn.requestedModelId].agent} on ${turn.runner.machine} is answering…`
+								: `${turn.runner.machine} is answering…`}
 					</Text>
 				</div>
 			) : waiting && !waiting.staged ? null : turn.status === "waiting" ? (
@@ -230,13 +241,16 @@ function TurnStopped({
 	turn,
 	onContinue,
 	onRetry,
+	ownPlans,
 	onUseOwnPlan,
 }: {
 	turn: ChatTurn;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
-	/** Sends a message refused for lack of credits to the person's own computer. */
-	onUseOwnPlan: (() => void) | null;
+	/** The viewer's own plans that can answer this chat on their computer. */
+	ownPlans: readonly OwnPlanModelId[];
+	/** Sends a message refused for lack of credits to one of those plans. */
+	onUseOwnPlan: ((plan: OwnPlanModelId) => void) | null;
 }) {
 	const failed = turn.status === "error" && turn.errorKind !== "step_ceiling";
 	// Only the workspace's own sorting makes the text safe to show as it is.
@@ -286,13 +300,24 @@ function TurnStopped({
 						Try again
 					</Button>
 				) : null}
-				{onUseOwnPlan && denial?.code === "monthly_credit_limit_reached" ? (
+				{onUseOwnPlan &&
+				ownPlans.length > 0 &&
+				denial?.code === "monthly_credit_limit_reached" ? (
 					<>
-						<Button onClick={onUseOwnPlan} size="xs" variant="outline">
-							Answer on my computer
-						</Button>
+						{ownPlans.map((plan) => (
+							<Button
+								key={plan}
+								onClick={() => onUseOwnPlan(plan)}
+								size="xs"
+								variant="outline"
+							>
+								{ownPlans.length === 1
+									? "Answer on my computer"
+									: `Answer with ${OWN_PLAN_MODELS[plan].agent}`}
+							</Button>
+						))}
 						<Text as="span" role="caption" tone="secondary">
-							Uses your own Claude plan, for this chat only.
+							{`Uses your own ${ownPlans.map((plan) => OWN_PLAN_MODELS[plan].plan).join(" or ")} plan, for this chat only.`}
 						</Text>
 					</>
 				) : null}
@@ -307,7 +332,7 @@ function TurnStopped({
 								denial.code,
 								denial.detail,
 								canManage === true,
-								onUseOwnPlan !== null,
+								onUseOwnPlan !== null && ownPlans.length > 0,
 							).map(({ label, href }) => (
 								<Text as="span" role="caption" key={href}>
 									<Link href={href}>{label}</Link>

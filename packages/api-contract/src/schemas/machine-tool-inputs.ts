@@ -12,6 +12,7 @@ import { machineTerminalTextProblem } from "./machine-terminal-text";
 import {
 	isMachineHomePath,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_CODEX_CHAT_TURN_TOOL,
 	MACHINE_REVIEW_TOOL,
 	type StoredMachineToolName,
 } from "./machine-tool-names";
@@ -563,6 +564,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		material: z.string().min(1).max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
 	}),
 	run_chat_turn: MachineChatTurnSchema,
+	run_codex_chat_turn: MachineChatTurnSchema,
 	run_local_chat_turn: MachineChatTurnSchema.extend({
 		server: LocalChatServerSchema,
 		model: z.string().min(1).max(300),
@@ -596,7 +598,9 @@ export function parseMachineToolInput(
 	const maxChars =
 		tool === "write_file" || tool === "edit_file" || tool === "apply_patch"
 			? MACHINE_WRITE_INPUT_MAX_CHARS
-			: tool === MACHINE_CHAT_TURN_TOOL || tool === MACHINE_REVIEW_TOOL
+			: tool === MACHINE_CHAT_TURN_TOOL ||
+				  tool === MACHINE_CODEX_CHAT_TURN_TOOL ||
+				  tool === MACHINE_REVIEW_TOOL
 				? MACHINE_WRITE_INPUT_MAX_CHARS
 				: MACHINE_TOOL_INPUT_MAX_CHARS;
 	if (JSON.stringify(parsed.data).length > maxChars)

@@ -35,12 +35,15 @@ export function chatTurnEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	return child;
 }
 
-/** Whether a `claude` command is on this machine's PATH. */
-export function claudeInstalled(env: NodeJS.ProcessEnv = process.env): boolean {
+/** Whether a coding agent's command is on this machine's PATH. */
+export function agentInstalled(
+	command: "claude" | "codex",
+	env: NodeJS.ProcessEnv = process.env,
+): boolean {
 	return (env.PATH ?? "").split(delimiter).some((folder) => {
 		if (!folder) return false;
 		try {
-			accessSync(join(folder, "claude"), constants.X_OK);
+			accessSync(join(folder, command), constants.X_OK);
 			return true;
 		} catch {
 			return false;

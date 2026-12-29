@@ -16,9 +16,18 @@ export function isLocalChatModelId(id: string | undefined) {
 
 /** Claude Code on the sender's own computer, signed in to their own plan. */
 export const OWN_CLAUDE_MODEL_ID = "claude-code";
+/** The coding agents that answer a chat on the sender's own plan, by model id. */
+export const OWN_PLAN_MODELS = {
+	[OWN_CLAUDE_MODEL_ID]: { agent: "Claude Code", plan: "Claude" },
+	codex: { agent: "Codex", plan: "ChatGPT" },
+} as const;
+export type OwnPlanModelId = keyof typeof OWN_PLAN_MODELS;
+export function isOwnPlanModelId(id: string | undefined): id is OwnPlanModelId {
+	return id !== undefined && Object.hasOwn(OWN_PLAN_MODELS, id);
+}
 /** A choice that answers on the sender's own computer and uses no Tedix credits. */
 export function isOwnComputerModelId(id: string | undefined) {
-	return id === OWN_CLAUDE_MODEL_ID || isLocalChatModelId(id);
+	return isOwnPlanModelId(id) || isLocalChatModelId(id);
 }
 
 const RunnerChatTurnBase = {

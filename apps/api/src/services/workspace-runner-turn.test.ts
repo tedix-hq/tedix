@@ -49,7 +49,11 @@ vi.mock("./machine-connections", () => ({
 }));
 vi.mock("./organization-machine-list", () => ({
 	listOrganizationMachines: async () => [
-		{ machineName: MACHINE, machineTools: ["run_chat_turn"], online: true },
+		{
+			machineName: MACHINE,
+			machineTools: ["run_chat_turn", "run_codex_chat_turn"],
+			online: true,
+		},
 	],
 }));
 vi.mock("./organization-machine", () => ({
@@ -221,6 +225,69 @@ describe("useRunnerChatTurn", () => {
 		}
 		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
 	});
+	it("lets a person with both plans pick one, and follows the organization's switch for each", async () => {
+		mocks.getTedixCreditsOff.mockResolvedValue(false);
+		mocks.listMachines.mockResolvedValue([
+			{
+				machineName: MACHINE,
+				machineTools: ["run_chat_turn", "run_codex_chat_turn"],
+				online: true,
+			},
+		]);
+		mocks.listDispatcherHealthReports.mockResolvedValue([
+			{
+				machineName: MACHINE,
+				reportedBy: "user:user-1",
+				reportedAt: "2026-12-14T19:00:00.000Z",
+				duty: {
+					providers: [connectedClaude, { ...connectedClaude, id: "codex" }],
+				},
+			},
+		]);
+		const codex = { ...subscription, executor: "codex" };
+		const own = { ...queue, modelId: "codex" };
+		const offered = async () => {
+			const listed = await useRunnerChatTurn(ENV, { ...scope, op: "list" });
+			return listed.status === "models" ? listed.models : listed;
+		};
+		const claudeChoice = {
+			id: "claude-code",
+			label: "Claude Code on your computer",
+		};
+		mocks.getOrganizationProviders.mockResolvedValue({
+			claudeAgent: subscription,
+			codex,
+		});
+		expect(await offered()).toEqual([
+			claudeChoice,
+			{ id: "codex", label: "Codex on your computer" },
+		]);
+		expect(await useRunnerChatTurn(ENV, own)).toMatchObject({
+			status: "queued",
+		});
+		expect(mocks.createQueuedMachineCall).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ tool: "run_codex_chat_turn" }),
+		);
+		expect(mocks.authorizeRouteResidency).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				execution: expect.objectContaining({ provider: "openai" }),
+			}),
+		);
+		mocks.createQueuedMachineCall.mockClear();
+		for (const change of [{ enabled: false }, { monthlySpendLimitUsd: 10 }]) {
+			mocks.getOrganizationProviders.mockResolvedValue({
+				claudeAgent: subscription,
+				codex: { ...codex, ...change },
+			});
+			expect(await offered()).toEqual([claudeChoice]);
+			expect(await useRunnerChatTurn(ENV, own)).toMatchObject({
+				status: "refused",
+				message: expect.stringContaining("Codex"),
+			});
+		}
+		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
+	});
 	it("dispatches the selected local model to the reporting computer", async () => {
 		mocks.getOrganizationProviders.mockResolvedValue({
 			"opencode/lmstudio": { kind: "local", enabled: true, models: {} },
@@ -258,6 +325,13 @@ describe("useRunnerChatTurn", () => {
 			tool: "run_chat_turn",
 			input: null,
 			model: "claudeAgent",
+			source: "workspace_chat:subscription_no_tenant_charge",
+			costReason: "personal_subscription_no_tenant_charge",
+		},
+		{
+			tool: "run_codex_chat_turn",
+			input: null,
+			model: "codex",
 			source: "workspace_chat:subscription_no_tenant_charge",
 			costReason: "personal_subscription_no_tenant_charge",
 		},

@@ -1,4 +1,4 @@
-import { OWN_CLAUDE_MODEL_ID } from "@tedix/api-contract/schemas/runner-chat-turn";
+import type { OwnPlanModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { ChatPartCard } from "@/components/workspace-chat-part-card";
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
@@ -150,7 +150,7 @@ export function TurnView({
 	review,
 	onContinue,
 	onRetry,
-	hasOwnPlan = false,
+	ownPlans = [],
 	onEdit,
 	onFork,
 	onOpenChat,
@@ -193,8 +193,8 @@ export function TurnView({
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
-	/** The viewer can have this chat answered on their own computer. */
-	hasOwnPlan?: boolean;
+	/** The viewer's own plans that can answer this chat on their computer. */
+	ownPlans?: readonly OwnPlanModelId[];
 	/** "Edit from here" on this turn's message; `null` while busy. */
 	onEdit: (() => void) | null;
 	/** "Fork from here" on this reply; `null` when nobody can write. */
@@ -683,11 +683,8 @@ export function TurnView({
 					}
 					onContinue={onContinue}
 					onRetry={sendAgain}
-					onUseOwnPlan={
-						sendAgain && hasOwnPlan
-							? () => onRetry?.(turn, OWN_CLAUDE_MODEL_ID)
-							: null
-					}
+					ownPlans={ownPlans}
+					onUseOwnPlan={sendAgain ? (plan) => onRetry?.(turn, plan) : null}
 				/>
 				{turn.goalEnd ? (
 					<Text role="caption" tone="secondary">

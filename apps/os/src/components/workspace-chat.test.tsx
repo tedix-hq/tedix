@@ -2390,6 +2390,29 @@ describe("WorkspaceChat", () => {
 		expect(sendTurns(fake)).toMatchObject([
 			["sendTurn", { modelId: "claude-code", retryOfTurnId: "t1" }],
 		]);
+		act(() =>
+			fake.set({
+				state: {
+					...fake.getSnapshot().state,
+					models: [
+						{ id: "claude-code", label: "Claude Code on your computer" },
+						{ id: "codex", label: "Codex on your computer" },
+					],
+				},
+			}),
+		);
+		expect(host.textContent).toContain(
+			"Uses your own Claude or ChatGPT plan, for this chat only.",
+		);
+		act(() =>
+			[...host.querySelectorAll("button")]
+				.find(({ textContent }) => textContent === "Answer with Codex")!
+				.click(),
+		);
+		expect(sendTurns(fake).at(-1)).toMatchObject([
+			"sendTurn",
+			{ modelId: "codex", retryOfTurnId: "t1" },
+		]);
 	});
 	it("warns a member of low organization credits and keeps the message box open", async () => {
 		queryClient.setQueryData<unknown>(

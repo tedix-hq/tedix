@@ -205,12 +205,20 @@ credits stops. Work starts again when:
 During a trial, buy a credit pack or choose a plan to continue. Pay-as-you-go needs a plan, and
 trial credits do not renew.
 
-If you have your own Claude plan, connected in Tedix Desktop on your computer,
-choose **Answer on my computer** under the stopped reply. Your message goes to
-Claude Code there. It uses your own Claude plan and no Tedix credits, for that
-chat only; to go back, pick another model in **Chat settings**. You see this
-choice only when your organization allows Claude under **Settings → Providers**
-and has no spend limit on it.
+If you have your own Claude or ChatGPT plan, connected in Tedix Desktop on your
+computer, choose **Answer on my computer** under the stopped reply. Your message
+goes to Claude Code or Codex there. It uses your own plan and no Tedix credits,
+for that chat only. With both plans connected, you pick one: **Answer with
+Claude Code** or **Answer with Codex**. The chat shows which one answered. To go
+back, pick another model in **Chat settings**, where you can also choose either
+plan before you send a message.
+
+Codex needs a ChatGPT sign-in; it does not answer a chat when it is set up with
+an API key. If you wrote your own standing instructions for Codex on that
+computer, they apply to these replies too.
+
+You see a plan only when your organization allows Claude or Codex under
+**Settings → Providers** and has no spend limit on it.
 
 You can also keep going without credits. In a chat, the stopped reply gives an
 owner or admin a link to add your organization's

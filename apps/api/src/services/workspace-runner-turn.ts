@@ -1,13 +1,15 @@
 import { ORPCError } from "@orpc/server";
 import {
 	isMachineChatTurn,
-	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	isLocalChatModelId,
+	isOwnPlanModelId,
 	OWN_CLAUDE_MODEL_ID,
+	OWN_PLAN_MODELS,
+	type OwnPlanModelId,
 	RUNNER_CHAT_TURN_BUSY,
 	RunnerChatTurnInputSchema,
 	type RunnerChatTurnResult,
@@ -30,10 +32,11 @@ import {
 } from "./organization-machine";
 import { listOrganizationMachines } from "./organization-machine-list";
 import {
-	enabledClaudeSubscription,
-	claudeOn,
+	enabledSubscription,
 	localChatModels,
-	ownClaudeChoice,
+	OWN_PLAN_ROUTES,
+	ownPlanChoices,
+	planOn,
 	recordWorkspaceChatUsage,
 	routeResidencyRefusal,
 } from "./workspace-runner-models";
@@ -47,14 +50,18 @@ const refused = (message: string, code?: string): RunnerChatTurnResult => ({
 export const NO_RUNNER_FOR_CHAT =
 	"Tedix credits are off and none of your computers can run Claude Code right now. In Chat settings, choose a model connected to your own key or gateway, or connect Claude Code in Tedix Desktop.";
 
-const OWN_COMPUTER_UNAVAILABLE =
-	"None of your computers can run Claude Code right now. Check in Tedix Desktop that Claude Code is connected and has allowance left, or choose another model in Chat settings.";
+const ownPlanUnavailable = (agent: string) =>
+	`None of your computers can run ${agent} right now. Check in Tedix Desktop that ${agent} is connected and has allowance left, or choose another model in Chat settings.`;
 
-export const CLAUDE_SUBSCRIPTION_OFF =
-	"Claude is turned off for this organization under Providers, so chat cannot answer through Claude Code on your computer. Turn Claude on under Providers.";
+/** Claude or Codex, as the Providers page names them. */
+const providerName = (plan: OwnPlanModelId) =>
+	plan === "codex" ? "Codex" : "Claude";
 
-const CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE =
-	"Claude has a monthly spend limit in Providers, but computer chat cannot verify subscription spend against it. Chat is paused to avoid exceeding the limit.";
+const subscriptionOff = (plan: OwnPlanModelId) =>
+	`${providerName(plan)} is turned off for this organization under Providers, so chat cannot answer through ${OWN_PLAN_MODELS[plan].agent} on your computer. Turn ${providerName(plan)} on under Providers.`;
+
+const subscriptionLimitUnverifiable = (plan: OwnPlanModelId) =>
+	`${providerName(plan)} has a monthly spend limit in Providers, but computer chat cannot verify subscription spend against it. Chat is paused to avoid exceeding the limit.`;
 
 /** List, queue, and read chat turns for a signed-in member's own computer. */
 export async function useRunnerChatTurn(
@@ -119,7 +126,7 @@ export async function useRunnerChatTurn(
 			const choices = (
 				await Promise.all([
 					localChatModels(deps.db, orgId, member.userId),
-					ownClaudeChoice(deps.db, orgId, member.userId),
+					ownPlanChoices(deps.db, orgId, member.userId),
 				])
 			).flat();
 			return {
@@ -128,10 +135,13 @@ export async function useRunnerChatTurn(
 			};
 		}
 		const local = isLocalChatModelId(request.modelId);
-		const ownChoice = request.modelId === OWN_CLAUDE_MODEL_ID;
+		const ownChoice = isOwnPlanModelId(request.modelId);
+		const plan = isOwnPlanModelId(request.modelId)
+			? request.modelId
+			: OWN_CLAUDE_MODEL_ID;
 		let machine: { machineName: string; online: boolean };
 		let tool:
-			| typeof MACHINE_CHAT_TURN_TOOL
+			| (typeof OWN_PLAN_ROUTES)[OwnPlanModelId]["tool"]
 			| typeof MACHINE_LOCAL_CHAT_TURN_TOOL;
 		let turn: unknown;
 		if (local) {
@@ -159,11 +169,11 @@ export async function useRunnerChatTurn(
 					"FORBIDDEN",
 				);
 			const providers = await getOrganizationProviders(deps.db, orgId);
-			const claudeId = enabledClaudeSubscription(providers);
-			if (!claudeId) return refused(CLAUDE_SUBSCRIPTION_OFF, "FORBIDDEN");
-			if (providers[claudeId]?.monthlySpendLimitUsd !== undefined)
+			const providerId = enabledSubscription(providers, plan);
+			if (!providerId) return refused(subscriptionOff(plan), "FORBIDDEN");
+			if (providers[providerId]?.monthlySpendLimitUsd !== undefined)
 				return refused(
-					CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE,
+					subscriptionLimitUnverifiable(plan),
 					"provider_spend_limit_unverifiable",
 				);
 			const [machines, owners, reports] = await Promise.all([
@@ -174,7 +184,7 @@ export async function useRunnerChatTurn(
 			const account = `user:${member.userId}`;
 			const selected = machines
 				.filter((candidate) =>
-					claudeOn(candidate, claudeId, owners, reports, account),
+					planOn(candidate, plan, providerId, owners, reports, account),
 				)
 				.sort(
 					(a, b) =>
@@ -183,17 +193,25 @@ export async function useRunnerChatTurn(
 				)[0];
 			if (!selected)
 				return ownChoice
-					? refused(OWN_COMPUTER_UNAVAILABLE, "model_unavailable")
+					? refused(
+							ownPlanUnavailable(OWN_PLAN_MODELS[plan].agent),
+							"model_unavailable",
+						)
 					: refused(NO_RUNNER_FOR_CHAT, "tedix_credits_off");
 			machine = selected;
-			tool = MACHINE_CHAT_TURN_TOOL;
+			tool = OWN_PLAN_ROUTES[plan].tool;
 			turn = request.turn;
 		}
 		const residencyRefusal = await routeResidencyRefusal(
 			deps.db,
 			orgId,
-			local,
-			local ? String((turn as { model?: unknown }).model ?? "unknown") : "",
+			local
+				? {
+						localModel: String(
+							(turn as { model?: unknown }).model ?? "unknown",
+						),
+					}
+				: { plan },
 		);
 		if (residencyRefusal)
 			return refused(residencyRefusal.message, residencyRefusal.code);

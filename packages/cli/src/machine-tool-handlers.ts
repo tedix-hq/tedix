@@ -1,3 +1,4 @@
+import { answerChatTurnWithCodex } from "./codex-chat-turn";
 import { desktopBrowser } from "./machine-browser";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -152,6 +153,13 @@ export function machineToolHandlers(options: {
 					signal: context?.signal,
 					onText: context?.onChatText,
 				},
+			);
+		},
+
+		async run_codex_chat_turn(input, context) {
+			return answerChatTurnWithCodex(
+				{ system: String(input.system), prompt: String(input.prompt) },
+				{ env: options.env ?? process.env, signal: context?.signal },
 			);
 		},
 

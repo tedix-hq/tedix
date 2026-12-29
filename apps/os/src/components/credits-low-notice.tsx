@@ -1,3 +1,7 @@
+import {
+	OWN_PLAN_MODELS,
+	type OwnPlanModelId,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import { useQuery } from "@tanstack/react-query";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -13,10 +17,12 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
  * fit. Shows nothing until the read has answered.
  */
 export function CreditsLowNotice({
+	ownPlans = [],
 	onUseOwnPlan,
 }: {
-	/** Has this chat answered on the person's own computer; missing without one. */
-	onUseOwnPlan?: () => void;
+	/** The person's own plans that can answer this chat on their computer. */
+	ownPlans?: readonly OwnPlanModelId[];
+	onUseOwnPlan?: (plan: OwnPlanModelId) => void;
 }) {
 	const context = useOsOperationalContext();
 	const authority = context.data?.authority;
@@ -39,10 +45,19 @@ export function CreditsLowNotice({
 			data-credits-low
 			title="Your organization is low on Tedix credits"
 			action={
-				onUseOwnPlan && (
-					<Button size="sm" variant="outline" onClick={onUseOwnPlan}>
-						Use my Claude plan in this chat
-					</Button>
+				ownPlans.length > 0 && (
+					<div className="flex flex-wrap gap-2">
+						{ownPlans.map((plan) => (
+							<Button
+								key={plan}
+								size="sm"
+								variant="outline"
+								onClick={() => onUseOwnPlan?.(plan)}
+							>
+								{`Use my ${OWN_PLAN_MODELS[plan].plan} plan in this chat`}
+							</Button>
+						))}
+					</div>
 				)
 			}
 			description={
@@ -53,7 +68,7 @@ export function CreditsLowNotice({
 						{outOfCreditsLinks({
 							trial: credits.data.accountStatus === "trial",
 							canManage,
-							hasOwnPlan: onUseOwnPlan !== undefined,
+							hasOwnPlan: ownPlans.length > 0,
 						}).map(({ label, href }) => (
 							<Link key={href} href={href} variant="prose">
 								{label}

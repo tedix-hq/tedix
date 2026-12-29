@@ -11,11 +11,11 @@ const context: Context = {
 	messages: [{ role: "user", content: "Hello?", timestamp: 0 }],
 };
 
-function scripted(reads: RunnerChatTurnResult[], localModelId?: string) {
+function scripted(reads: RunnerChatTurnResult[], modelId?: string) {
 	const states: string[] = [];
 	const queued: Array<{ system: string; prompt: string }> = [];
 	const model = runnerTurnModel({
-		localModelId,
+		modelId,
 		pollMs: () => 1,
 		onState: (machine, state) => states.push(`${machine}:${state}`),
 		port: {

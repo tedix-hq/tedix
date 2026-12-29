@@ -62,21 +62,26 @@ export type MachineToolName = z.infer<typeof MachineToolNameSchema>;
 
 /**
  * A chat turn answered by the signed-in coding agent on the sender's own
- * machine, while the organization has Tedix credits off. Only Tedix queues
+ * machine, because they chose it or the organization has Tedix credits off. Only Tedix queues
  * it, for the person who sent the turn; agents and tedis cannot call it, so
  * it is not one of {@link MACHINE_TOOL_NAMES}.
  */
 export const MACHINE_CHAT_TURN_TOOL = "run_chat_turn" as const;
+/** The same, answered by Codex on the sender's ChatGPT plan. */
+export const MACHINE_CODEX_CHAT_TURN_TOOL = "run_codex_chat_turn" as const;
 export const MACHINE_LOCAL_CHAT_TURN_TOOL = "run_local_chat_turn" as const;
 export function isMachineChatTurn(tool: string): boolean {
 	return (
-		tool === MACHINE_CHAT_TURN_TOOL || tool === MACHINE_LOCAL_CHAT_TURN_TOOL
+		tool === MACHINE_CHAT_TURN_TOOL ||
+		tool === MACHINE_CODEX_CHAT_TURN_TOOL ||
+		tool === MACHINE_LOCAL_CHAT_TURN_TOOL
 	);
 }
 /** Every tool a queued call may name: the agent tools and the chat turn. */
 export const MACHINE_STORED_TOOL_NAMES = [
 	...MACHINE_TOOL_NAMES,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_CODEX_CHAT_TURN_TOOL,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 ] as const;
 export const StoredMachineToolNameSchema = z.enum(MACHINE_STORED_TOOL_NAMES);

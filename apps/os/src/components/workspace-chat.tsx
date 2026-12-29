@@ -6,7 +6,7 @@ import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import {
 	isOwnComputerModelId,
-	OWN_CLAUDE_MODEL_ID,
+	isOwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { CreditsLowNotice } from "./credits-low-notice";
@@ -790,11 +790,10 @@ export function WorkspaceChat({
 					isOwnComputerModelId(sentModelId ?? shownModelId) ||
 					refusedForCredits(state.turns.at(-1)) ? null : (
 						<CreditsLowNotice
-							onUseOwnPlan={
-								state.models.some(({ id }) => id === OWN_CLAUDE_MODEL_ID)
-									? () => selectModel(OWN_CLAUDE_MODEL_ID)
-									: undefined
-							}
+							ownPlans={state.models
+								.map(({ id }) => id)
+								.filter(isOwnPlanModelId)}
+							onUseOwnPlan={selectModel}
 						/>
 					)
 				}

@@ -6,6 +6,7 @@ import {
 	isMachineTerminalTool,
 	isMachineWriteTool,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_CODEX_CHAT_TURN_TOOL,
 	MACHINE_HOME_TOOL_NAMES,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_READ_TOOL_NAMES,
@@ -15,7 +16,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { agentTraits } from "./agent-traits";
 import { supportsMachineImageRead } from "./lane-machine-home";
-import { claudeInstalled } from "./machine-chat-turn";
+import { agentInstalled } from "./machine-chat-turn";
 import { linkedMachineDevice } from "./machine-device";
 import { supportsMachineTerminals } from "./machine-terminal-daemon";
 import { readRunnerDuties } from "./supervise-runner-records";
@@ -88,11 +89,14 @@ export function machineToolsIdentity(
 			? [
 					...MACHINE_READ_TOOL_NAMES,
 					MACHINE_LOCAL_CHAT_TURN_TOOL,
-					// Chat turns of the owner's organization while it has Tedix credits off.
-					...(claudeInstalled(env) ? [MACHINE_CHAT_TURN_TOOL] : []),
+					// Chat replies on the owner's own plan.
+					...(agentInstalled("claude", env) ? [MACHINE_CHAT_TURN_TOOL] : []),
+					...(agentInstalled("codex", env)
+						? [MACHINE_CODEX_CHAT_TURN_TOOL]
+						: []),
 					...(duty.machineWriteMode === "allow"
 						? [
-								...(claudeInstalled(env) ? [MACHINE_REVIEW_TOOL] : []),
+								...(agentInstalled("claude", env) ? [MACHINE_REVIEW_TOOL] : []),
 								...MACHINE_HOME_TOOL_NAMES.filter(
 									(name) => name !== "read_image" || supportsMachineImageRead,
 								),

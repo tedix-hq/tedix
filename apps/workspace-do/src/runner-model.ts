@@ -1,5 +1,10 @@
 /** Chat on the member's machine reports no billable model usage. */
-import { OWN_CLAUDE_MODEL_ID } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	isLocalChatModelId,
+	isOwnPlanModelId,
+	OWN_CLAUDE_MODEL_ID,
+	OWN_PLAN_MODELS,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
@@ -40,6 +45,7 @@ function messageText(message: Message): string {
 export function runnerTurnInput(
 	context: Context,
 	local = false,
+	agent: string = OWN_PLAN_MODELS[OWN_CLAUDE_MODEL_ID].agent,
 ): {
 	system: string;
 	prompt: string;
@@ -51,7 +57,7 @@ export function runnerTurnInput(
 	);
 	const source = local
 		? ""
-		: "This reply is written by Claude Code on the person's own computer, because the organization switched Tedix credits off.";
+		: `This reply is written by ${agent} on the person's own computer, on their own plan.`;
 	const system = `${instructions}\n\n${source}${TEXT_ONLY_NOTE}`;
 	const lines = context.messages.flatMap((message) => {
 		const text = messageText(message).trim();
@@ -122,15 +128,20 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  */
 export function runnerTurnModel(deps: {
 	port: RunnerTurnPort;
-	localModelId?: string;
+	/** The computer model picked for the chat; without one, Claude Code answers. */
+	modelId?: string;
 	onState(machine: string, state: "waiting" | "answering"): void;
 	/** Poll interval; a test passes a short one. */
 	pollMs?: (elapsedMs: number) => number;
 }): ModelPort {
 	const pollMs =
 		deps.pollMs ?? ((elapsed: number) => (elapsed < 60_000 ? 2_000 : 5_000));
-	const id = deps.localModelId ?? OWN_CLAUDE_MODEL_ID;
-	const local = deps.localModelId !== undefined;
+	const local = isLocalChatModelId(deps.modelId);
+	const plan = isOwnPlanModelId(deps.modelId)
+		? deps.modelId
+		: OWN_CLAUDE_MODEL_ID;
+	const id = local && deps.modelId ? deps.modelId : plan;
+	const { agent } = OWN_PLAN_MODELS[plan];
 	let refusalCode: string | null = null;
 	async function answer(
 		context: Context,
@@ -139,7 +150,9 @@ export function runnerTurnModel(deps: {
 	) {
 		refusalCode = null;
 		signal?.throwIfAborted();
-		const queued = await deps.port.queue(runnerTurnInput(context, local));
+		const queued = await deps.port.queue(
+			runnerTurnInput(context, local, agent),
+		);
 		if (queued.status === "refused") {
 			refusalCode = queued.code ?? null;
 			throw new Error(queued.message);
@@ -175,7 +188,7 @@ export function runnerTurnModel(deps: {
 				);
 			if (read.callStatus === "failed")
 				throw new Error(
-					`${local ? "The local model" : "Claude Code"} on ${machine} could not answer: ${read.error ?? "no reason was given"}`,
+					`${local ? "The local model" : agent} on ${machine} could not answer: ${read.error ?? "no reason was given"}`,
 				);
 		}
 	}

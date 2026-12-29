@@ -1930,58 +1930,72 @@ describe("managing conversations", () => {
 		]);
 	});
 
-	test("a chat the sender moved to their own computer is answered and named nowhere else", async () => {
-		const { ws, privateScope } = await fixture();
-		const turnId = crypto.randomUUID();
-		// No scripted model: a call to one would fail this turn.
-		await runInDurableObject(ws, async (instance: WorkspaceDO, state) => {
-			state.storage.kv.put("test:title", "Named by Tedix");
-			const { env } = instance as unknown as { env: Record<string, unknown> };
-			const before = env.API_SERVICE;
-			onTestFinished(() => {
-				env.API_SERVICE = before;
-			});
-			const callId = crypto.randomUUID();
-			env.API_SERVICE = {
-				useRunnerChatTurn: async (input: { op: string; modelId?: string }) =>
-					input.op === "list"
-						? {
-								status: "models",
-								models: [{ id: "claude-code", label: "Claude Code" }],
-							}
-						: input.op === "queue" && input.modelId === "claude-code"
+	test.each([
+		["claude-code", "Claude Code"],
+		["codex", "Codex"],
+	])(
+		"a chat the sender moved to %s on their own computer is answered and named nowhere else",
+		async (modelId, agent) => {
+			const systems: string[] = [];
+			const { ws, privateScope } = await fixture();
+			const turnId = crypto.randomUUID();
+			// No scripted model: a call to one would fail this turn.
+			await runInDurableObject(ws, async (instance: WorkspaceDO, state) => {
+				state.storage.kv.put("test:title", "Named by Tedix");
+				const { env } = instance as unknown as { env: Record<string, unknown> };
+				const before = env.API_SERVICE;
+				onTestFinished(() => {
+					env.API_SERVICE = before;
+				});
+				const callId = crypto.randomUUID();
+				env.API_SERVICE = {
+					useRunnerChatTurn: async (input: {
+						op: string;
+						modelId?: string;
+						turn?: { system: string };
+					}) => {
+						if (input.turn) systems.push(input.turn.system);
+						return input.op === "list"
 							? {
-									status: "queued",
-									callId,
-									machine: "test-mac",
-									online: true,
+									status: "models",
+									models: [{ id: modelId, label: agent }],
 								}
-							: input.op === "read"
+							: input.op === "queue" && input.modelId === modelId
 								? {
-										status: "call",
-										callStatus: "done",
-										result: "From your computer",
+										status: "queued",
+										callId,
+										machine: "test-mac",
+										online: true,
 									}
-								: { status: "refused", message: "not chosen" },
-			};
-		});
-		const { conversationId } = await ws.sendTurn(privateScope, {
-			turnId,
-			text: "Carry on here",
-			modelId: "claude-code",
-			actorId: "fictional-builder",
-			actorKind: "user",
-		});
-		expect(await ws.awaitTurn(privateScope, turnId, 10_000)).toMatchObject({
-			status: "finished",
-		});
-		const events = await conversationEvents(ws, privateScope, conversationId);
-		expect(firstOfType(events, "assistant.done")).toMatchObject({
-			text: "From your computer",
-			model: "claude-code",
-		});
-		expect(JSON.stringify(events)).not.toContain("Named by Tedix");
-	});
+								: input.op === "read"
+									? {
+											status: "call",
+											callStatus: "done",
+											result: "From your computer",
+										}
+									: { status: "refused", message: "not chosen" };
+					},
+				};
+			});
+			const { conversationId } = await ws.sendTurn(privateScope, {
+				turnId,
+				text: "Carry on here",
+				modelId,
+				actorId: "fictional-builder",
+				actorKind: "user",
+			});
+			expect(await ws.awaitTurn(privateScope, turnId, 10_000)).toMatchObject({
+				status: "finished",
+			});
+			const events = await conversationEvents(ws, privateScope, conversationId);
+			expect(firstOfType(events, "assistant.done")).toMatchObject({
+				text: "From your computer",
+				model: modelId,
+			});
+			expect(systems.join()).toContain(`written by ${agent} on`);
+			expect(JSON.stringify(events)).not.toContain("Named by Tedix");
+		},
+	);
 
 	test("snooze, settle and unread stay with one person, and new activity brings the chat back", async () => {
 		const { ws, privateScope, say } = await fixture();

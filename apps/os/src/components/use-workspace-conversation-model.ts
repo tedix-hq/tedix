@@ -1,4 +1,4 @@
-import { OWN_CLAUDE_MODEL_ID } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { isOwnPlanModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
@@ -78,7 +78,7 @@ export function useWorkspaceConversationModel({
 			// A pick in a person's chat stays in that chat: the remembered
 			// model belongs to the ordinary workspace chats. A person's own plan is
 			// a choice for one chat, so it is never remembered for the next.
-			if (!personChat && value !== OWN_CLAUDE_MODEL_ID)
+			if (!personChat && !isOwnPlanModelId(value))
 				saveModelPreference(refForWorkspaceModelId(value));
 		},
 		[conversationId, personChat, saveModelPreference],

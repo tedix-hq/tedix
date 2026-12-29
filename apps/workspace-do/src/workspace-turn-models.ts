@@ -5,7 +5,6 @@ import {
 	type OrganizationChatModelPreferences,
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import {
-	isLocalChatModelId,
 	isOwnComputerModelId,
 	type RunnerChatTurnInput,
 	type RunnerChatTurnResult,
@@ -295,7 +294,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 	function runnerModelFor(plan: TurnPlan, conversationId: string): ModelPort {
 		return runnerTurnModel({
 			port: host.runnerTurnPort(plan),
-			localModelId: isLocalChatModelId(plan.modelId) ? plan.modelId : undefined,
+			modelId: plan.modelId,
 			onState: (machine, state) => {
 				if (host.turn(plan.turnId)?.status !== "running") return;
 				host.events.append(conversationId, {

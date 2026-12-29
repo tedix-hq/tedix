@@ -108,7 +108,7 @@ export function settleOverdue(
 				WHEN tool = 'run_command' THEN ?
 				WHEN tool = 'clean_storage' THEN ?
 				WHEN tool IN ('read_file', 'read_image') THEN ?
-				WHEN tool IN ('run_chat_turn', 'run_local_chat_turn', 'run_review') THEN ?
+				WHEN tool IN ('run_chat_turn', 'run_codex_chat_turn', 'run_local_chat_turn', 'run_review') THEN ?
 				ELSE ? END))`,
 		MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR,
 		MACHINE_TOOL_CALL_TIMEOUT_ERROR,
