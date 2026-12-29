@@ -33,7 +33,7 @@ afterAll(() => {
 });
 
 /** One stored presentation, saved as the server does, and the tabs that show it. */
-function workspace(text: string) {
+function workspace(text: string, more = false) {
 	const revisions = [
 		projectDeck({
 			width: 1200,
@@ -61,6 +61,13 @@ function workspace(text: string) {
 			],
 		}),
 	];
+	const [first] = revisions[0]!.deck.slides;
+	if (more)
+		revisions[0]!.deck.slides.push({
+			...structuredClone(first!),
+			id: "slide-2",
+			name: "Two",
+		});
 	const slots: string[] = [];
 	const at = (revision: number) => structuredClone(revisions[revision - 1]!);
 	const notify = async () => {
@@ -271,6 +278,31 @@ describe.concurrent("two people in one presentation", () => {
 			end: mine.length - 1,
 		});
 	});
+
+	it("keeps a slide someone writes on while another person deletes it", async () => {
+		const file = workspace("Plan: ", true);
+		const a = await file.open("left");
+		const b = await file.open("right");
+		a.write();
+		const typing = a.type(sentences[0]!, 50);
+		await wait(500);
+		b.root
+			.querySelector<HTMLButtonElement>(
+				'.slides-thumb[data-slide-id="slide-1"] [data-act=delete]',
+			)!
+			.click();
+		await typing;
+		await vi.waitFor(
+			() => {
+				const { slides } = file.deck();
+				expect(slides.map(({ id }) => id)).toEqual(["slide-1", "slide-2"]);
+				expect(slides[0]!.elements[0]!.text).toBe(`Plan: ${sentences[0]}`);
+				expect([a.status, b.status]).toEqual(["Saved", "Saved"]);
+			},
+			{ timeout: 5_000 },
+		);
+		expect(a.root.textContent).toContain("Someone else deleted slide 1");
+	}, 15_000);
 
 	it("lets the last color and position count, and keeps both people's notes", async () => {
 		const file = workspace("Plan");

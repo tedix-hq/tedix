@@ -4,6 +4,9 @@ import { toast } from "@/components/kumo/toast";
 const RECENT_MS = 20_000;
 const SHOWN_CHARS = 160;
 
+/** The latest notice, with the words of each file in it. */
+let shown: { id: string; files: Map<string, string> } | undefined;
+
 const kept = new Map<string, { words: string; at: number }>();
 
 /** What was typed into an open file and is not saved yet, for this page only. */
@@ -18,13 +21,19 @@ export const forgetUnsavedWords = (outputId: string) => kept.delete(outputId);
  */
 export function showUnsavedWords(outputId?: string): void {
 	const ids = outputId ? [outputId] : [...kept.keys()];
-	const words = ids
-		.map((id) => kept.get(id))
-		.filter((entry) => entry && Date.now() - entry.at < RECENT_MS)
-		.map((entry) => entry!.words)
-		.join("\n");
+	const found = ids.flatMap((id): [string, string][] => {
+		const entry = kept.get(id);
+		return entry && Date.now() - entry.at < RECENT_MS
+			? [[id, entry.words]]
+			: [];
+	});
 	for (const id of ids) kept.delete(id);
-	if (!words) return;
+	if (!found.length) return;
+	// More was typed while the file was closing: one notice, with all of it.
+	const again = shown && found.some(([id]) => shown!.files.has(id));
+	if (again) toast.dismiss(shown!.id);
+	const files = new Map([...(again ? shown!.files : []), ...found]);
+	const words = [...files.values()].join("\n");
 	const id = toast.message("Your last words may not be saved", {
 		duration: 60_000,
 		description:
@@ -43,4 +52,5 @@ export function showUnsavedWords(outputId?: string): void {
 			},
 		],
 	});
+	shown = { id, files };
 }

@@ -36,6 +36,9 @@ const SAVE_IDLE_MS = 220,
 	SAVE_MAX_WAIT_MS = 1200,
 	SAVE_RETRY_MS = 40,
 	SAVE_RETRY_MAX_MS = 10_000;
+/** Text written this short a time ago can cross with someone's delete. */
+const WROTE_MS = 3_000,
+	KEPT_MS = 12_000;
 
 export function createSlidesSync(ctx: SlidesContext) {
 	const {
@@ -84,6 +87,10 @@ export function createSlidesSync(ctx: SlidesContext) {
 		saveError = "",
 		reading = false;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The slide written on last, and until when its rescue is told. */
+	let wroteOn: string | undefined,
+		wroteAt = 0,
+		keptUntil = 0;
 	const texts = createSlideTexts();
 	const sync = createSlidesRevisionSync(ctx);
 	const draft = createSlidesRecoveryDraft(ctx, {
@@ -114,6 +121,8 @@ export function createSlidesSync(ctx: SlidesContext) {
 	}
 	/** Nothing to report: empty unless a save is failing or editing is off. */
 	function quiet() {
+		// What someone else did to this slide stays readable through saves.
+		if (Date.now() < keptUntil && !saveError) return markSave();
 		message(saveError || (editable ? "" : "View only"), !!saveError);
 		markSave();
 	}
@@ -156,6 +165,10 @@ export function createSlidesSync(ctx: SlidesContext) {
 		saveTimer = setTimeout(() => void save(), wait);
 	}
 	function changed(typing = false) {
+		if (typing) {
+			wroteOn = active()?.id;
+			wroteAt = Date.now();
+		}
 		// The person's own edit is now the newest change.
 		changes.clearLanded();
 		dirty = true;
@@ -290,6 +303,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	 */
 	function take(base: PresentationContent, latest: SavedPresentation) {
 		const open = openText();
+		const writing = open && active()?.id;
 		const mine = projectDeck(state.deck!);
 		texts.note(base.deck, state.deck!);
 		const { content } = latest.revision;
@@ -300,6 +314,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			open,
 		);
 		state.deck = merged.deck;
+		keepWritten(base, mine, latest, writing);
 		if (!open || !merged.open) return;
 		const slide = active();
 		const element = slide?.elements.find(({ id }) => id === state.editingId);
@@ -312,6 +327,41 @@ export function createSlidesSync(ctx: SlidesContext) {
 		open.input.value = value;
 		open.input.setSelectionRange(merged.open.start, merged.open.end);
 		open.input.dispatchEvent(new Event("slides-merged"));
+	}
+	/**
+	 * Someone else deleted a slide this person is writing on, or wrote on a
+	 * moment ago: it stays, or their words would go without a trace.
+	 */
+	function keepWritten(
+		base: PresentationContent,
+		mine: PresentationContent,
+		latest: SavedPresentation,
+		writing: string | undefined,
+	) {
+		const inDeck = (content: PresentationContent, id: string) =>
+			content.deck.slides.find((slide) => slide.id === id);
+		const recent = Date.now() - wroteAt < WROTE_MS ? wroteOn : undefined;
+		mine.deck.slides.forEach((slide, index) => {
+			const before = inDeck(base, slide.id);
+			if (
+				!before ||
+				inDeck(latest.revision.content, slide.id) ||
+				(slide.id !== writing &&
+					slide.id !== recent &&
+					JSON.stringify(before) === JSON.stringify(slide))
+			)
+				return;
+			if (!state.deck!.slides.some(({ id }) => id === slide.id))
+				state.deck!.slides.splice(index, 0, slide);
+			dirty = true;
+			edits++;
+			keptUntil = Date.now() + KEPT_MS;
+			message(
+				`Someone else deleted slide ${index + 1} while you were writing on it. It is kept; delete it if you agree.`,
+				false,
+				KEPT_MS + 100,
+			);
+		});
 	}
 	/** Save now rather than after the usual pause. */
 	function flush(asked = false) {
