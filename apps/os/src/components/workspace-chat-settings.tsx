@@ -39,6 +39,8 @@ export interface ChatEffortSetting {
 	options: readonly ModelReasoningEffort[];
 	value?: ModelReasoningEffort;
 	onSelect: (effort: ModelReasoningEffort | null) => void;
+	/** The shown model is not paid with Tedix credits. */
+	usesOwnAi?: boolean;
 }
 
 const EFFORT_LABELS: Record<ModelReasoningEffort, string> = {
@@ -218,7 +220,9 @@ export function WorkspaceChatSettings({
 						</SelectContent>
 					</Select>
 					<Text role="caption" tone="secondary">
-						Higher effort uses more credits.
+						{effort.usesOwnAi
+							? "Higher effort uses more of your own AI."
+							: "Higher effort uses more credits."}
 					</Text>
 				</>
 			)}

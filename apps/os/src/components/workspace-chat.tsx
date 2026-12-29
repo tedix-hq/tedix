@@ -18,7 +18,10 @@ import {
 	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
 import { Link } from "@/components/kumo/link";
-import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	ownModelGoneText,
+	runsOnOwnAi,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { Text } from "@/components/kumo/text";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
@@ -342,9 +345,17 @@ export function WorkspaceChat({
 			disabled={connection.phase !== "open"}
 		/>
 	);
+	const shownModel = state.models.find(({ id }) => id === shownModelId);
+	const usesOwnAi =
+		shownModel !== undefined && runsOnOwnAi(shownModel.id, shownModel);
 	const modelControl = state.models.length ? (
 		<>
 			{modelPicker}
+			{shownModel && (
+				<Text role="caption" tone="secondary" data-model-payer>
+					{usesOwnAi ? "Runs on your own AI" : "Uses Tedix credits"}
+				</Text>
+			)}
 			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
 				<Text role="caption" tone="secondary" className="w-0 min-w-full">
 					{`A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`}
@@ -416,7 +427,12 @@ export function WorkspaceChat({
 		state,
 		modelControl,
 		effort: efforts?.length
-			? { options: efforts, value: reasoningEffort, onSelect: selectEffort }
+			? {
+					options: efforts,
+					value: reasoningEffort,
+					onSelect: selectEffort,
+					usesOwnAi,
+				}
 			: undefined,
 		workspaceId,
 		onBrowseResources,

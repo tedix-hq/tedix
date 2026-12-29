@@ -405,7 +405,7 @@ export function ProviderKeyDialog({
 									? `${result.model ?? "The model"} answered. ${
 											replacing
 												? "The provider's on/off setting is unchanged."
-												: "The provider is on, so people can pick its models in chat."
+												: "The provider is on. To use it, open a chat and pick its model in Chat settings > Model. New chats start on the default model until you do."
 										}`
 									: `${result.error ?? "The provider refused the call."}${
 											replacing ? " Your current key is unchanged." : ""

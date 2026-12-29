@@ -579,7 +579,8 @@ confirm each one. Removing your own key or gateway also deletes its stored key.
 Chats that used its models stop: each one says that its model is gone and asks
 the person to choose another before it answers again. An automation in such a
 chat, and a tedi set to a model on your own gateway, also stop and say why. A
-chat where nobody picked a model uses the chat default. If you remove the
+chat where nobody picked a model uses the chat default, also right after you
+add your own provider, so pick your model in each new chat. If you remove the
 provider of your own chat default, those chats move to Tedix's default model,
 paid with Tedix credits, and the list says so.
 Providers that Tedix lists for every organization cannot be removed; turn
