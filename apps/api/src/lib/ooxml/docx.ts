@@ -58,7 +58,7 @@ export async function buildDocx(
 		),
 	);
 	const first = text[0];
-	// A document that opens with its own title does not get it twice.
+	// A letterhead opens the page itself, and a title is not given twice.
 	const opensWithTitle =
 		first?.type === "heading" &&
 		(first.content ?? [])
@@ -66,7 +66,9 @@ export async function buildDocx(
 			.join("")
 			.trim() === title.trim();
 	const heading =
-		content.includeTitleInWordExport === false || opensWithTitle
+		content.includeTitleInWordExport === false ||
+		content.appearance?.look ||
+		opensWithTitle
 			? ""
 			: paragraphXml(runXml(title), {
 					// The table of contents lists headings, not the title.

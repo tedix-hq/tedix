@@ -1657,7 +1657,7 @@ describe("document rich formatting and images", () => {
 						},
 					},
 				},
-				"Offer",
+				"File name",
 			),
 		);
 		const text = (name: string) => strFromU8(file[name]!);
@@ -1666,6 +1666,7 @@ describe("document rich formatting and images", () => {
 		);
 		const document = text("word/document.xml");
 		expect(document).toContain("<w:titlePg/>");
+		expect(document).not.toContain("File name");
 		expect(document).toContain('w:left="1440"');
 		// The letterhead stands on the first page only, the footer on every page.
 		const holding = (words: string) =>

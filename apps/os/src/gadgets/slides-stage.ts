@@ -12,7 +12,7 @@ import {
 	slideElementStyle,
 	slideThemeFontFamily,
 } from "@tedix/api-contract/utils/presentation-style";
-import { ensureSlideFontLoaded } from "../lib/slide-fonts";
+import { loadEditorFont } from "./editor-font";
 import type { SlidesContext, Handle } from "./slides-context";
 import { ELEMENT_NAMES } from "./slides-context";
 
@@ -71,7 +71,11 @@ export function createSlidesStage(ctx: SlidesContext) {
 		// Nodes are reused, so a value that went away has to be cleared.
 		for (const key in next)
 			target[key] = next[key] === undefined ? "" : String(next[key]);
-		ensureSlideFontLoaded(slideThemeFontFamily(element, state.deck?.theme));
+		loadEditorFont(
+			ctx.bridge,
+			ctx.slot,
+			slideThemeFontFamily(element, state.deck?.theme),
+		);
 	}
 	/** Paint a whole slide from scratch: thumbnails and the presenter. */
 	function paintCanvas(

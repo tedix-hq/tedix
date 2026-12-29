@@ -200,7 +200,8 @@ template**, and pick it from the list. It asks for each field and for the look.
 A field you leave empty stays marked in the document.
 
 Looks and templates are files of the workspace, marked **Look** and
-**Template**. Open one to change it, or archive it to stop offering it.
+**Template** in its **Files** panel. Open one to change it, or archive it to
+stop offering it.
 
 Ask an agent for an offer or a letter, and it uses the template and look that
 fit, and fills in the fields it knows.

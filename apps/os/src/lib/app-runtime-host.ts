@@ -10,6 +10,7 @@ import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
 import { workspaceDocumentLook } from "./app-runtime-doc-look";
+import { readAppRuntimeFont } from "./app-runtime-font";
 import { workspaceSlidesBrand } from "./app-runtime-slides-brand";
 import {
 	readOutput,
@@ -53,6 +54,7 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["outputs.changes", readOutputChanges],
 	["outputs.live", liveOutput],
 	["outputs.image", readOutputImage],
+	["outputs.font", readAppRuntimeFont],
 	["outputs.replace", replaceOutput],
 	["outputs.patch", patchOutput],
 	["outputs.uploadImage", uploadOutputImage],

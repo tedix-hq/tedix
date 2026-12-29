@@ -232,10 +232,29 @@ export function useCanvasWorkspaceData({
 		enabled: workspaceId !== null,
 		refetchInterval: itemListRefresh,
 	});
-	const outputLibrary = useQuery({
+	const libraryPage = useQuery({
 		...canvasOutputLibraryQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
 	});
+	// Only the workspace's own list knows which files are looks and templates.
+	const libraryData = useMemo(() => {
+		const saved = new Map(
+			outputPage.data?.items.flatMap(({ id, savedAs }) =>
+				savedAs ? [[id, savedAs] as const] : [],
+			),
+		);
+		if (!libraryPage.data || !saved.size) return libraryPage.data;
+		return {
+			...libraryPage.data,
+			items: libraryPage.data.items.map((item) => {
+				const savedAs = saved.get(item.output.id);
+				return savedAs
+					? { ...item, output: { ...item.output, savedAs } }
+					: item;
+			}),
+		};
+	}, [libraryPage.data, outputPage.data]);
+	const outputLibrary = { ...libraryPage, data: libraryData };
 	const resources = useQuery({
 		...workspaceResourcesQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,

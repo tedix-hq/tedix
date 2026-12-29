@@ -134,6 +134,7 @@ describe("workspace feed", () => {
 			currentRevisionId: "rev-1",
 			pinnedAt: null,
 			folderPath: null,
+			savedAs: null,
 			createdAt,
 			updatedAt: createdAt,
 		} as const;

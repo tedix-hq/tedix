@@ -13,7 +13,7 @@ import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { fileToStoredImage } from "../lib/image-downscale";
-import { ensureSlideFontLoaded } from "../lib/slide-fonts";
+import { loadEditorFont } from "./editor-font";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import { hexColor } from "./slides-inspector-fields";
 
@@ -175,8 +175,8 @@ export function mountDocLook(options: {
 				".doc-page[data-look] .doc-letterhead",
 			);
 		page.style.setProperty("--letter-line", current?.accentColor ?? "#c8c8c8");
-		ensureSlideFontLoaded(current?.font);
-		ensureSlideFontLoaded(current?.headingFont);
+		loadEditorFont(bridge, slot, current?.font);
+		loadEditorFont(bridge, slot, current?.headingFont);
 		const lines = current?.letterhead?.trim() ?? "";
 		const logo = current?.logo;
 		if (logo || lines) {
