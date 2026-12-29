@@ -9,10 +9,10 @@ import {
 	addAppRuntimeError,
 	EMPTY_APP_RUNTIME_ERROR_LOG,
 } from "../src/lib/app-runtime-protocol";
-import { buildAppRuntimeDocument } from "../src/lib/app-runtime-document";
 import { handleAppRuntimeCall } from "../src/lib/app-runtime-host";
 import { createAppRuntimeServerCall } from "../src/lib/app-runtime-session";
 import { osApi, osAppRuntimeCall } from "../src/lib/api";
+import { buildAppRuntimeDocument } from "../src/lib/build-app-runtime-document";
 
 const callServer = createAppRuntimeServerCall(
 	{ open: osApi.osAppRuntime.open, call: osAppRuntimeCall },
