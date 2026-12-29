@@ -75,6 +75,8 @@ export interface WorkspaceModelCall {
 	 * went wrong, in words for the person, or null when it answered.
 	 */
 	onOwnProviderAnswer?(failed: OwnProviderFailedError | null): void;
+	/** Called when a call was allowed, before it is sent. */
+	onAdmitted?(): void;
 }
 
 /** Gateway work id for workspace chat calls, which belong to no Work Item. */
@@ -405,6 +407,7 @@ export async function admittedProviderFetch(input: {
 		input.onRefused(refused);
 		throw refused;
 	}
+	input.call.onAdmitted?.();
 	// The provider SDK turns an answer into its own error text, so read why the
 	// organization's own provider failed here, where its answer is still whole.
 	const ref =

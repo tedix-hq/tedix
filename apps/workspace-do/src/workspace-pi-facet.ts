@@ -216,6 +216,13 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	/** The turn whose move to Tedix credits is already in the chat. */
 	#shownFallback?: string;
 	#running?: Promise<WorkspacePiResult>;
+	/** When each step up to the turn's first words ended; logged once. */
+	#steps?: {
+		startedAt: number;
+		readyAt?: number;
+		checkedAt?: number;
+		admittedAt?: number;
+	};
 	/** Reply text that waits for the next call, which takes all of it. */
 	#text = "";
 	#checkingOutcomes = false;
@@ -320,7 +327,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	protected modelFor(plan: TurnPlan): ModelPort | Promise<ModelPort> {
-		return admittedTurnModel(this.env, this.ctx, plan);
+		return admittedTurnModel(this.env, this.ctx, plan, () => {
+			if (this.#steps) this.#steps.admittedAt ??= Date.now();
+		});
 	}
 
 	protected codeTimeoutMs(_plan: TurnPlan): number | Promise<number> {
@@ -378,6 +387,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			?.some((item) => item.status === "open");
 		const own = request.messages.filter((message) => message.role !== "system");
 		await this.#openModelCall(plan, port.id, own);
+		if (this.#steps) this.#steps.checkedAt ??= Date.now();
 		const context = turnContext({
 			model: port,
 			systemPrompt: plan.systemPrompt,
@@ -478,9 +488,26 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		return true;
 	}
 
+	/** Where the wait for a turn's first words went, from the start of its run. */
+	#logSteps(plan: TurnPlan) {
+		const steps = this.#steps;
+		if (!steps) return;
+		this.#steps = undefined;
+		const after = (at?: number) => (at ? at - steps.startedAt : null);
+		workspaceLog.info("Workspace reply started", {
+			event: "workspace.reply_steps",
+			traceId: plan.turnId,
+			readyMs: after(steps.readyAt),
+			checkedMs: after(steps.checkedAt),
+			admittedMs: after(steps.admittedAt),
+			firstTextMs: Date.now() - steps.startedAt,
+		});
+	}
+
 	/** Show reply text at once, then what arrived every `SHOW_TEXT_MS`. */
 	#showText(plan: TurnPlan, text: string) {
 		if (this.#turn().report || this.#checkingOutcomes) return;
+		this.#logSteps(plan);
 		this.#text += text;
 		if (this.#sendingText) return;
 		const send = async () => {
@@ -1056,6 +1083,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			wakeBy: number;
 		},
 	) {
+		const startedAt = Date.now();
 		await this.#wake.covered(options.wakeBy);
 		const settling = () =>
 			this.#running !== undefined && this.#turn().plan.turnId !== plan.turnId;
@@ -1070,6 +1098,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			throw new Error(
 				"Workspace Pi facet is still settling the preceding turn",
 			);
+		if (!this.#running)
+			this.#steps = options.restart ? { startedAt } : undefined;
 		return (this.#running ??= this.#run(plan, options).finally(() => {
 			this.#running = undefined;
 			this.#waiting = undefined;
@@ -1155,6 +1185,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		await this.#prepareModel();
 		const session = await this.#pi.root(rootSession);
 		const conversation = await this.#pi.conversation(session.session.id);
+		if (this.#steps) this.#steps.readyAt ??= Date.now();
 		const retained = await (
 			await this.#pi.storage()
 		).submissionByRequest(conversation.id, operationId, background);

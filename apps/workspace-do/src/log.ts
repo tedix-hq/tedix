@@ -44,6 +44,12 @@ export type WorkspaceLogFields = {
 	/** From the start of a turn to the model call, then to its first answer text. */
 	modelCalledMs: number | null;
 	firstTextMs: number | null;
+	/** From the start of a turn until its plan was ready. */
+	planMs: number | null;
+	/** From the start of the reply's run: opened, access checked, call allowed. */
+	readyMs: number | null;
+	checkedMs: number | null;
+	admittedMs: number | null;
 	cachedInputTokens: number | null;
 	cacheWriteTokens: number | null;
 	usagePartial: boolean | null;

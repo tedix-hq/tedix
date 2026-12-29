@@ -47,6 +47,7 @@ export function admittedTurnModel(
 	env: WorkspaceEnv,
 	ctx: DurableObjectState,
 	plan: TurnPlan,
+	onAdmitted?: () => void,
 ): ModelPort {
 	if (!env.API_SERVICE)
 		throw new Error(
@@ -69,6 +70,7 @@ export function admittedTurnModel(
 			onOwnProviderAnswer: (failed) => {
 				ownProviderFailed = failed?.message ?? null;
 			},
+			onAdmitted,
 		},
 		apiInferenceAdmission(env.API_SERVICE, ctx),
 		plan.modelId,

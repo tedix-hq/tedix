@@ -16,8 +16,6 @@ import type { TediGuestService } from "./tedi";
 import { type GuestProfile, tediStub } from "./tedi-stub";
 import type { TurnRow } from "./workspace-chat-rows";
 
-const SLOW_GUEST_PROFILE_MS = 4_000;
-
 export class GuestProfileError extends Error {}
 
 /** The one line a reply shows when the workspace agent stands in. */
@@ -167,16 +165,15 @@ export function createWorkspaceGuestProfile(
 				...(personaOnly ? { personaOnly: true } : { compact: true, turnId }),
 			});
 			const finishedAt = Date.now();
-			if (finishedAt - startedAt >= SLOW_GUEST_PROFILE_MS)
-				workspaceLog.info("A guest tedi profile was slow to load", {
-					event: "workspace.guest_profile_slow",
-					...host.diagnostics(),
-					traceId: turnId,
-					durationMs: finishedAt - startedAt,
-					tediLookupMs,
-					memoryAccessMs,
-					profileRpcMs: finishedAt - rpcStartedAt,
-				});
+			workspaceLog.info("A guest tedi profile loaded", {
+				event: "workspace.guest_profile_loaded",
+				...host.diagnostics(),
+				traceId: turnId,
+				durationMs: finishedAt - startedAt,
+				tediLookupMs,
+				memoryAccessMs,
+				profileRpcMs: finishedAt - rpcStartedAt,
+			});
 			// Without memory leave out per-turn addenda, which carry recall.
 			return withMemory ? profile : { ...profile, addenda: "" };
 		} catch (error) {

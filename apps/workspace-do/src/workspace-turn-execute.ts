@@ -314,6 +314,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 			host.ctx,
 			async () => {
 				const startedAt = Date.now();
+				let plannedAt: number | undefined;
 				let modelCalledAt: number | undefined;
 				let answered = false;
 				let keepPi = false;
@@ -547,6 +548,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 									}
 								: input,
 						));
+					plannedAt = Date.now();
 					const ownComputer = isOwnComputerModelId(plan.modelId);
 					const onRunner =
 						recoveredPi?.onRunner ??
@@ -847,6 +849,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							durationMs: Date.now() - startedAt,
 							// Where the wait for the first words went: our preparation
 							// up to the model call, then the model's first answer text.
+							planMs: plannedAt ? plannedAt - startedAt : null,
 							modelCalledMs: modelCalledAt ? modelCalledAt - startedAt : null,
 							firstTextMs: firstText ? Date.parse(firstText) - startedAt : null,
 							inputTokens: usage?.inputTokens ?? null,
