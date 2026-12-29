@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { archiveCache, downloadArchive } from "./download-archive";
 import { packagePostgres } from "./package-postgres";
 import { packageScratch } from "./package-scratch";
+import { pruneLocalWorkspace } from "./prune-local-workspace";
 
 type Arch = "arm64" | "x64";
 const archs = [...new Set(process.argv.slice(2))] as Arch[];
@@ -205,9 +206,8 @@ async function buildSource(runtime: string) {
 }
 
 async function pack(arch: Arch, runtime: string) {
-	// Type declarations and source maps are a third of the files, and the first
-	// unpack on a customer's Mac takes about as long as there are files to
-	// create. Astro copies its own declarations when it starts, so those stay.
+	await pruneLocalWorkspace(runtime);
+	// Type declarations and source maps are a third of what is left.
 	await run("/usr/bin/find", [
 		join(runtime, "node_modules"),
 		"-type",
@@ -217,9 +217,6 @@ async function pack(arch: Arch, runtime: string) {
 			index ? ["-o", "-name", name] : ["-name", name],
 		),
 		")",
-		"-not",
-		"-path",
-		"*/node_modules/astro/*",
 		"-delete",
 	]);
 	const output = join(desktop, "local-workspace", arch);

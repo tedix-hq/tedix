@@ -78,6 +78,7 @@
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
+		"@cloudflare/vite-plugin": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"@tedix/agent-governance": "workspace:*",
 		"@tedix/api-client": "workspace:*",
