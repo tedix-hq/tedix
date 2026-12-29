@@ -40,18 +40,20 @@ export function RunSummary({
 	run,
 	assistantName,
 }: {
-	run: Pick<SkillRun, "startedAt" | "completedAt" | "workItemId">;
+	run: Pick<SkillRun, "status" | "startedAt" | "completedAt" | "workItemId">;
 	assistantName: string;
 }) {
 	return (
 		<DetailFacts>
 			<DetailFact label="Assistant">{assistantName}</DetailFact>
 			{run.startedAt && (
-				<DetailFact label="Started">
+				<DetailFact
+					label={run.status === "skipped" ? "Scheduled for" : "Started"}
+				>
 					<time dateTime={run.startedAt}>{absoluteTime(run.startedAt)}</time>
 				</DetailFact>
 			)}
-			{run.completedAt && (
+			{run.completedAt && run.status !== "skipped" && (
 				<DetailFact label="Finished">
 					<time dateTime={run.completedAt}>
 						{absoluteTime(run.completedAt)}

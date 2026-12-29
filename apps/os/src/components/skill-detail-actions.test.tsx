@@ -7,12 +7,14 @@ import { SkillActionDialogs } from "./skill-action-dialogs";
 import { SkillPrimaryAction } from "./skill-primary-action";
 import { useSkillActions } from "./use-skill-actions";
 
+const { runWorkflow } = vi.hoisted(() => ({ runWorkflow: vi.fn() }));
+
 vi.mock("@tanstack/react-router", () => ({
 	Link: () => null,
 	useNavigate: () => vi.fn(),
 	useSearch: () => false,
 }));
-vi.mock("@/lib/api", () => ({ osApi: {} }));
+vi.mock("@/lib/api", () => ({ osApi: { skills: { runWorkflow } } }));
 vi.mock("@/lib/os-query-options", () => ({ osQueryKeys: {} }));
 vi.mock("@/lib/query-options/skills", () => ({
 	skillCatalogPagesQueryOptions: () => ({
@@ -36,6 +38,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const skill: SkillEntry = {
 	id: "draft",
+	tediId: "my-tedi",
 	organizationId: "example-org",
 	title: "Draft workflow",
 	content: "Run the example workflow.",
@@ -66,7 +69,11 @@ function SkillActionsHarness() {
 	);
 }
 
-it("opens the certification dialog from an executable draft's primary action", async () => {
+it("offers the Team resume link when the draft test is refused because its tedi is paused", async () => {
+	runWorkflow.mockRejectedValue({
+		code: "CONFLICT",
+		data: { reason: "tedi_paused" },
+	});
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
@@ -89,6 +96,19 @@ it("opens the certification dialog from an executable draft's primary action", a
 		expect(dialog?.textContent).toContain(
 			"A test can make the same changes as a normal run",
 		);
+		await act(async () => dialog?.querySelector("form")?.requestSubmit());
+		expect(runWorkflow).toHaveBeenCalledWith(
+			expect.objectContaining({
+				certification: true,
+				tediId: "my-tedi",
+			}),
+		);
+		await act(async () => {
+			await new Promise((done) => setTimeout(done, 0));
+		});
+		expect(
+			dialog?.querySelector('[role="alert"] a[href="/team"]')?.textContent,
+		).toBe("Resume it in Team");
 	} finally {
 		await act(async () => root.unmount());
 		container.remove();

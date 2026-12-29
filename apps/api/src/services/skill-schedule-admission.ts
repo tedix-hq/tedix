@@ -6,6 +6,7 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { readWorkspaceTedi } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
 	advanceSkillScheduleToSlot,
+	recordPausedSkillScheduleSlot,
 	recordSkillScheduleDispatch,
 	recordSkillScheduleRetry,
 	recordSkillScheduleSuppressed,
@@ -41,6 +42,7 @@ export type ScheduledBudgetSuppression = {
 type ScheduleAdmission =
 	| { status: "rescheduled" }
 	| { status: "dispatched" | "deduplicated"; runId: string }
+	| { status: "skipped"; runId: string; error: string }
 	| {
 			status: "suppressed";
 			error: string;
@@ -119,18 +121,6 @@ export async function admitScheduledRun(
 			"Scheduled tedi no longer exists",
 			runsAt,
 		);
-	if (owner.status === "paused") {
-		if (!input.retryOf)
-			await advanceSkillScheduleToSlot(
-				db,
-				schedule,
-				nextSkillScheduleFireAt(schedule.cron, input.scheduledTime, runsAt),
-			);
-		return {
-			status: "suppressed",
-			error: "Tedi is paused. Resume it in Team to run its schedules again.",
-		};
-	}
 	const nextFireAt = () =>
 		nextSkillScheduleFireAt(
 			schedule.cron,
@@ -155,6 +145,24 @@ export async function admitScheduledRun(
 				await advanceSkillScheduleToSlot(db, schedule, nextFireAt());
 			return { status: "rescheduled" };
 		}
+	}
+	if (owner.status === "paused") {
+		const error = "The tedi was paused when this run was due.";
+		if (input.retryOf) return { status: "suppressed", error };
+		const runId = await recordPausedSkillScheduleSlot(db, schedule, {
+			nextFireAt: nextSkillScheduleFireAt(
+				schedule.cron,
+				schedule.nextFireAt,
+				runsAt,
+			),
+			skillRevision: skill.revision,
+			skillSlug: skill.slug,
+			runtimeEnvironment: env.ENVIRONMENT ?? "production",
+			reason: error,
+		});
+		return runId
+			? { status: "skipped", runId, error }
+			: { status: "rescheduled" };
 	}
 	const budgetClass = scheduledBudgetClassForSkillSlug(skill.slug);
 	// Budget-aware suppression: if the owning tedi's background inference

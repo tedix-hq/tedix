@@ -29,12 +29,13 @@ import {
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { KumoSelect, SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { SkillRunFields } from "@/components/skill-run-fields";
 import type { SkillActions } from "@/components/use-skill-actions";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorReason } from "@/lib/orpc-error";
 
 export function SkillActionDialogs({
 	skill,
@@ -310,12 +311,17 @@ export function SkillActionDialogs({
 						{runNow.error ? (
 							<div role="alert">
 								<Text role="label" tone="error">
-									{testRun
-										? "Couldn't start the test; check the selected tedi and try again."
-										: errorMessage(
-												runNow.error,
-												"The run could not be started.",
-											)}
+									{orpcErrorReason(runNow.error) === "tedi_paused" ? (
+										<>
+											This tedi is paused.{" "}
+											<Link href="/team">Resume it in Team</Link>, then try
+											again.
+										</>
+									) : testRun ? (
+										"Couldn't start the test; check the selected tedi and try again."
+									) : (
+										errorMessage(runNow.error, "The run could not be started.")
+									)}
 								</Text>
 							</div>
 						) : null}

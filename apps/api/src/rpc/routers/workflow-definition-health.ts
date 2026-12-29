@@ -150,7 +150,7 @@ function staticRunEvidence(
 function dynamicRunEvidence(
 	run: SkillRunSummaryRow | undefined,
 ): DefinitionRunEvidence {
-	if (!run) return null;
+	if (!run || run.status === "skipped") return null;
 	return {
 		id: run.id,
 		status: run.status,

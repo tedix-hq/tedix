@@ -41,6 +41,7 @@ const STATUS_OPTIONS = [
 	{ value: "failed", label: "Failed" },
 	{ value: "completed", label: "Completed" },
 	{ value: "canceled", label: "Canceled" },
+	{ value: "skipped", label: "Skipped" },
 ] as const;
 
 const TRIGGER_OPTIONS = [

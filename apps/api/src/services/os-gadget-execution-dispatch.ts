@@ -3,11 +3,13 @@ import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-col
 import type { OsGadgetContextEnvelope } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { SkillRunStatus } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import type { DbClient } from "@tedix/db/client";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { GadgetSkillExecutable } from "./os-gadget-execution-preflight";
 import { callSkillRuntime } from "./skill-runtime-client";
 
 export interface GadgetDispatchContext {
+	db: DbClient;
 	env: CloudflareEnv;
 	authType?: string;
 	user?: { sub?: string };
@@ -19,7 +21,7 @@ export interface GadgetDispatchContext {
 interface SkillRuntimeRunResponse {
 	runId: string;
 	workflowInstanceId: string;
-	status?: SkillRunStatus;
+	status?: Exclude<SkillRunStatus, "skipped">;
 	executionEpoch?: number;
 }
 
@@ -92,7 +94,7 @@ export async function dispatchGovernedGadgetExecution(
 }
 
 export function dispatchedReceiptStatus(
-	status: SkillRunStatus | undefined,
-): SkillRunStatus {
+	status: SkillRuntimeRunResponse["status"],
+): Exclude<SkillRunStatus, "skipped"> {
 	return status ?? "queued";
 }

@@ -89,7 +89,13 @@ export async function settleExecutionFromRunEvidence(
 		row.organizationId,
 		environment as SkillRunRuntimeEnvironment,
 	);
-	if (!run || run.status === "queued" || run.status === row.status) return row;
+	if (
+		!run ||
+		run.status === "queued" ||
+		run.status === "skipped" ||
+		run.status === row.status
+	)
+		return row;
 	const terminal =
 		run.status === "completed" ||
 		run.status === "failed" ||

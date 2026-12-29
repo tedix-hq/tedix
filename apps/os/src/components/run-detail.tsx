@@ -348,7 +348,14 @@ function RunDetail({ runId }: { runId: string }) {
 				</Alert>
 			)}
 
-			{run.error && <RunErrorAlert error={run.error} />}
+			{run.error &&
+				(run.status === "skipped" ? (
+					<Alert>
+						<AlertDescription>{run.error}</AlertDescription>
+					</Alert>
+				) : (
+					<RunErrorAlert error={run.error} />
+				))}
 
 			{run.status === "completed" && <RunResultSection result={run.result} />}
 

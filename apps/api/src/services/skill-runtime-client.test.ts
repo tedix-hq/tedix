@@ -1,12 +1,45 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { readWorkspaceTedi } from "@tedix/db/queries/os-workspace-access/tedi";
 import { type BaseContext, ErrorCodes } from "../rpc/orpc";
 import { callSkillRuntime } from "./skill-runtime-client";
 
-function contextWithFetcher(fetch: Fetcher["fetch"]): Pick<BaseContext, "env"> {
-	return { env: { SKILL_RUNTIME: { fetch } } as BaseContext["env"] };
+vi.mock("@tedix/db/queries/os-workspace-access/tedi", () => ({
+	readWorkspaceTedi: vi.fn(),
+}));
+
+function contextWithFetcher(
+	fetch: Fetcher["fetch"],
+): Pick<BaseContext, "db" | "env"> {
+	return {
+		db: {} as BaseContext["db"],
+		env: { SKILL_RUNTIME: { fetch } } as BaseContext["env"],
+	};
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([true, false])(
+	"refuses a paused tedi before dispatch (certification=%s)",
+	async (certification) => {
+		vi.mocked(readWorkspaceTedi).mockResolvedValue({
+			status: "paused",
+			scope: "organization",
+			ownerUserId: null,
+		});
+		const fetch = vi.fn();
+		await expect(
+			callSkillRuntime(contextWithFetcher(fetch), "/run", {
+				orgId: "org",
+				tediId: "tedi",
+				certification,
+			}),
+		).rejects.toMatchObject({
+			code: ErrorCodes.CONFLICT,
+			data: { reason: "tedi_paused" },
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	},
+);
 
 it("returns SERVICE_UNAVAILABLE when a hung fetcher ignores the timeout signal", async () => {
 	const controller = new AbortController();

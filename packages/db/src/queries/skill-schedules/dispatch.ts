@@ -74,6 +74,44 @@ export async function recordSkillScheduleDispatch(
 		);
 }
 
+/** Advance the timer and write its skipped occurrence together. */
+export async function recordPausedSkillScheduleSlot(
+	db: DbClient,
+	schedule: SkillSchedule,
+	input: {
+		nextFireAt: string;
+		skillRevision: number;
+		skillSlug: string | null;
+		runtimeEnvironment: typeof skillRuns.$inferInsert.runtimeEnvironment;
+		reason: string;
+	},
+): Promise<string | undefined> {
+	const runId = crypto.randomUUID();
+	const result = await db.get<{ id: string }>(sql`
+		WITH advanced AS (
+			UPDATE ${skillSchedules}
+			SET next_fire_at = ${input.nextFireAt}, last_fire_at = ${schedule.nextFireAt},
+				last_run_id = ${runId}, last_error = NULL, last_budget_blocked_at = NULL,
+				last_budget_blocked_reason = NULL, last_budget_reset_at = NULL,
+				last_budget_admission_class = NULL, updated_at = ${new Date().toISOString()}
+			WHERE id = ${schedule.id} AND organization_id = ${schedule.organizationId}
+				AND tedi_id = ${schedule.tediId} AND enabled
+				AND next_fire_at = ${schedule.nextFireAt}
+			RETURNING organization_id, skill_id, tedi_id, last_fire_at, params
+		)
+		INSERT INTO ${skillRuns} (
+			id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment,
+			status, skill_revision, skill_slug, created_by, completed_at, started_at, error, params
+		)
+		SELECT ${runId}, ${`skipped:${runId}`}, organization_id, skill_id, tedi_id,
+			${input.runtimeEnvironment}, 'skipped', ${input.skillRevision}, ${input.skillSlug},
+			'schedule', last_fire_at, last_fire_at, ${input.reason}, params
+		FROM advanced
+		RETURNING id
+	`);
+	return result?.id;
+}
+
 /**
  * Advance a schedule PAST the current occurrence WITHOUT dispatching a run,
  * because the owning tedi's background inference budget is exhausted for the

@@ -1,4 +1,5 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs/list";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -54,13 +55,16 @@ async function schedulerFixture(owners: string[]) {
 }
 
 it("skips a paused tedi's slot and dispatches its next slot after resume", async () => {
-	const { engine, bindings, seedSchedule } = await schedulerFixture(["owner"]);
+	const { db, engine, bindings, seedSchedule } = await schedulerFixture([
+		"owner",
+	]);
 	await seedSchedule("skill", "owner", "owner", "2026-12-16T04:00:00.000Z");
 	const fetch = vi.fn(async () =>
 		Response.json({ runId: "run", workflowInstanceId: "workflow" }),
 	);
 	const env = {
 		...bindings,
+		ENVIRONMENT: "production",
 		SKILL_RUNTIME: { fetch },
 	} as unknown as CloudflareEnv;
 	const dispatch = (hour: number) =>
@@ -68,11 +72,35 @@ it("skips a paused tedi's slot and dispatches its next slot after resume", async
 			dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, hour)),
 		);
 	await engine.exec("UPDATE tedis SET status='paused' WHERE id='owner'");
-	expect(await dispatch(4)).toMatchObject({ suppressed: 1, dispatched: 0 });
+	const first = await dispatch(4);
+	expect(first).toMatchObject({
+		suppressed: 1,
+		dispatched: 0,
+		runs: [{ status: "skipped", runId: expect.any(String) }],
+	});
+	expect(await dispatch(4)).toMatchObject({ due: 0 });
+	expect(await dispatch(5)).toMatchObject({ suppressed: 1, dispatched: 0 });
 	expect(fetch).not.toHaveBeenCalled();
 	await engine.exec("UPDATE tedis SET status='active' WHERE id='owner'");
-	expect(await dispatch(4)).toMatchObject({ due: 0 });
-	expect(await dispatch(5)).toMatchObject({ dispatched: 1 });
+	expect(await dispatch(5)).toMatchObject({ due: 0 });
+	expect(
+		await listSkillRunsForSkill(db, "org-1", "skill", "production", {
+			status: "skipped",
+		}),
+	).toMatchObject([
+		{
+			status: "skipped",
+			startedAt: "2026-12-16T05:00:00.000Z",
+			errorPreview: "The tedi was paused when this run was due.",
+			trigger: "scheduled",
+		},
+		{
+			id: first.runs[0]?.runId,
+			status: "skipped",
+			startedAt: "2026-12-16T04:00:00.000Z",
+		},
+	]);
+	expect(await dispatch(6)).toMatchObject({ dispatched: 1 });
 });
 
 it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {

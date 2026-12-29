@@ -2922,7 +2922,8 @@
 							"paused",
 							"completed",
 							"failed",
-							"canceled"
+							"canceled",
+							"skipped"
 						]
 					},
 					"trigger": {
@@ -18065,7 +18066,8 @@
 							"paused",
 							"completed",
 							"failed",
-							"canceled"
+							"canceled",
+							"skipped"
 						]
 					},
 					"trigger": {
@@ -20861,7 +20863,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"idempotencyKey": {
@@ -20929,7 +20932,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"skillRevision": {
@@ -21281,7 +21285,8 @@
 									"paused",
 									"completed",
 									"failed",
-									"canceled"
+									"canceled",
+									"skipped"
 								]
 							},
 							"skillSlug": {
@@ -21901,7 +21906,8 @@
 								"paused",
 								"completed",
 								"failed",
-								"canceled"
+								"canceled",
+								"skipped"
 							]
 						},
 						"skillRevision": {
@@ -22164,7 +22170,8 @@
 								"paused",
 								"completed",
 								"failed",
-								"canceled"
+								"canceled",
+								"skipped"
 							]
 						},
 						"observedAt": {
@@ -24020,7 +24027,8 @@
 									"paused",
 									"completed",
 									"failed",
-									"canceled"
+									"canceled",
+									"skipped"
 								]
 							},
 							"observedAt": {
@@ -24286,7 +24294,8 @@
 								"paused",
 								"completed",
 								"failed",
-								"canceled"
+								"canceled",
+								"skipped"
 							]
 						},
 						"observedAt": {
@@ -24552,7 +24561,8 @@
 								"paused",
 								"completed",
 								"failed",
-								"canceled"
+								"canceled",
+								"skipped"
 							]
 						},
 						"observedAt": {
@@ -24801,7 +24811,8 @@
 								"paused",
 								"completed",
 								"failed",
-								"canceled"
+								"canceled",
+								"skipped"
 							]
 						},
 						"observedAt": {
@@ -25574,6 +25585,9 @@
 									"enabled": {
 										"type": "boolean"
 									},
+									"pausedTediName": {
+										"type": "string"
+									},
 									"cron": {
 										"type": ["string", "null"]
 									},
@@ -25597,6 +25611,7 @@
 															"completed",
 															"failed",
 															"canceled",
+															"skipped",
 															"denied",
 															"awaiting_approval",
 															"budget_blocked",
@@ -25608,6 +25623,9 @@
 														"type": ["string", "null"]
 													},
 													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
 														"type": "string"
 													}
 												},
@@ -25657,6 +25675,9 @@
 									"enabled": {
 										"type": "boolean"
 									},
+									"pausedTediName": {
+										"type": "string"
+									},
 									"cron": {
 										"type": ["string", "null"]
 									},
@@ -25680,6 +25701,7 @@
 															"completed",
 															"failed",
 															"canceled",
+															"skipped",
 															"denied",
 															"awaiting_approval",
 															"budget_blocked",
@@ -25691,6 +25713,9 @@
 														"type": ["string", "null"]
 													},
 													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
 														"type": "string"
 													}
 												},
@@ -25770,6 +25795,9 @@
 									"enabled": {
 										"type": "boolean"
 									},
+									"pausedTediName": {
+										"type": "string"
+									},
 									"cron": {
 										"type": ["string", "null"]
 									},
@@ -25793,6 +25821,7 @@
 															"completed",
 															"failed",
 															"canceled",
+															"skipped",
 															"denied",
 															"awaiting_approval",
 															"budget_blocked",
@@ -25804,6 +25833,9 @@
 														"type": ["string", "null"]
 													},
 													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
 														"type": "string"
 													}
 												},
@@ -25862,6 +25894,9 @@
 									"enabled": {
 										"type": "boolean"
 									},
+									"pausedTediName": {
+										"type": "string"
+									},
 									"cron": {
 										"type": ["string", "null"]
 									},
@@ -25885,6 +25920,7 @@
 															"completed",
 															"failed",
 															"canceled",
+															"skipped",
 															"denied",
 															"awaiting_approval",
 															"budget_blocked",
@@ -25896,6 +25932,9 @@
 														"type": ["string", "null"]
 													},
 													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
 														"type": "string"
 													}
 												},
@@ -25945,6 +25984,9 @@
 									"enabled": {
 										"type": "boolean"
 									},
+									"pausedTediName": {
+										"type": "string"
+									},
 									"cron": {
 										"type": ["string", "null"]
 									},
@@ -25968,6 +26010,7 @@
 															"completed",
 															"failed",
 															"canceled",
+															"skipped",
 															"denied",
 															"awaiting_approval",
 															"budget_blocked",
@@ -25979,6 +26022,9 @@
 														"type": ["string", "null"]
 													},
 													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
 														"type": "string"
 													}
 												},
@@ -26058,7 +26104,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26144,7 +26191,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26231,7 +26279,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26318,7 +26367,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26405,7 +26455,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26492,7 +26543,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {
@@ -26579,7 +26631,8 @@
 						"paused",
 						"completed",
 						"failed",
-						"canceled"
+						"canceled",
+						"skipped"
 					]
 				},
 				"engine": {

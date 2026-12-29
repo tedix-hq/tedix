@@ -290,6 +290,12 @@ function revokedSkillRunReason(error: string | null): string | undefined {
 }
 
 function requireRevocableSkillRunProjection(run: SkillRun): void {
+	if (run.status === "skipped") {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This run was skipped and has no artifacts to revoke",
+		);
+	}
 	if (isPendingSkillWorkflowAdmission(run)) {
 		throw createError(
 			ErrorCodes.CONFLICT,

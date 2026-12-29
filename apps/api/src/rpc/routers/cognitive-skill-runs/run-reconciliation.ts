@@ -33,7 +33,7 @@ export async function reconcileSkillRunWithEngine(
 	run: SkillRun,
 	logPrefix = "skills.runWorkflowStatus",
 ): Promise<{ run: SkillRun; engine: Record<string, unknown> | null }> {
-	if (run.workflowRetiredAt) {
+	if (run.workflowRetiredAt || run.status === "skipped") {
 		return { run, engine: null };
 	}
 	const existingOutcome =

@@ -89,12 +89,12 @@ export const skillsInspectWorkflowRun = authedSkills.inspectWorkflowRun
 				`Structured inspection was truncated at ${inspectionRecordLimit} step/call records; use the paginated step and tool-call tools for deeper review.`,
 			);
 		}
-		if (run.workflowSource == null) {
+		if (run.status !== "skipped" && run.workflowSource == null) {
 			warnings.push(
 				"This executed run has no pinned workflow source snapshot.",
 			);
 		}
-		if (run.skillDoc == null) {
+		if (run.status !== "skipped" && run.skillDoc == null) {
 			warnings.push("This executed run has no pinned SKILL.md snapshot.");
 		}
 		const runtimeVariants =

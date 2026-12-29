@@ -10,6 +10,7 @@ export const SkillRunStatusSchema = z.enum([
 	"completed",
 	"failed",
 	"canceled",
+	"skipped",
 ]);
 export type SkillRunStatus = z.infer<typeof SkillRunStatusSchema>;
 

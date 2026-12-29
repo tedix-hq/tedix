@@ -238,7 +238,7 @@ export async function listSkillWorkflowRetryCandidateRuns(
 }
 
 /**
- * Return the latest run snapshot for each requested skill in one bounded
+ * Return the latest execution snapshot for each requested skill in one bounded
  * tenant/environment-scoped read. A global "recent runs" sample is not enough:
  * a busy skill could otherwise hide the only evidence for a quieter one.
  */
@@ -266,6 +266,7 @@ export async function listLatestSkillRunsForSkills(
 					sql`${skillRuns.skillId} = ANY(${pgTextArray(ids)}::text[])`,
 					eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 					sql`${skillRuns.startedAt} IS NOT NULL`,
+					sql`${skillRuns.status} <> 'skipped'`,
 				),
 			),
 	);

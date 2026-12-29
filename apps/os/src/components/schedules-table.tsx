@@ -32,6 +32,7 @@ export const scheduleStatuses = {
 export function scheduleStatus(
 	row: OsScheduleRow,
 ): keyof typeof scheduleStatuses {
+	if (row.pausedTediName && row.enabled) return "paused";
 	if (row.enabled) return "scheduled";
 	return row.kind === "event" && row.checkInWakeAt ? "finished" : "paused";
 }
@@ -46,6 +47,7 @@ const resultLabels: Record<
 	completed: "Completed",
 	failed: "Failed",
 	canceled: "Canceled",
+	skipped: "Skipped",
 	denied: "Denied",
 	awaiting_approval: "Awaiting approval",
 	budget_blocked: "Held by spending limit",
@@ -76,6 +78,7 @@ function LastResult({ row }: { row: OsScheduleRow }) {
 					status: "delivered" as const,
 					at: row.checkInWakeAt,
 					skillRunId: undefined,
+					reason: undefined,
 				}
 			: null);
 	if (!result)
@@ -89,6 +92,11 @@ function LastResult({ row }: { row: OsScheduleRow }) {
 				<Link href={`/work/runs/${result.skillRunId}`}>{label}</Link>
 			) : (
 				label
+			)}
+			{result.reason && (
+				<Text as="p" tone="secondary">
+					{result.reason}
+				</Text>
 			)}
 			{result.at ? (
 				<Text as="p" tone="secondary">
@@ -172,7 +180,7 @@ export function SchedulesTable({
 							<LastResult row={row} />
 						</TableCell>
 						<TableCell label="Next run">
-							{!row.enabled ? (
+							{!row.enabled || row.pausedTediName ? (
 								"—"
 							) : row.nextRunAt ? (
 								<ScheduleTime at={row.nextRunAt} />
@@ -183,7 +191,9 @@ export function SchedulesTable({
 							)}
 						</TableCell>
 						<TableCell label="Status">
-							{scheduleStatuses[scheduleStatus(row)]}
+							{row.enabled && row.pausedTediName
+								? `Paused with ${row.pausedTediName}`
+								: scheduleStatuses[scheduleStatus(row)]}
 						</TableCell>
 						<TableCell>
 							{row.canManage ? (

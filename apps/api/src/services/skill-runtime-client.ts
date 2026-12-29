@@ -1,5 +1,6 @@
+import { readWorkspaceTedi } from "@tedix/db/queries/os-workspace-access/tedi";
 import type { BaseContext } from "../rpc/orpc";
-import { createError, ErrorCodes } from "../rpc/orpc";
+import { createError, createReasonedError, ErrorCodes } from "../rpc/orpc";
 import {
 	parseSkillRuntimeErrorBody,
 	skillRuntimeErrorCode,
@@ -39,10 +40,24 @@ async function readErrorBody(
 
 /** Shared service-binding client for canonical skill workflow operations. */
 export async function callSkillRuntime<T>(
-	context: Pick<BaseContext, "env">,
+	context: Pick<BaseContext, "db" | "env">,
 	path: string,
 	body: Record<string, unknown>,
 ): Promise<T> {
+	if (
+		path === "/run" &&
+		typeof body.orgId === "string" &&
+		typeof body.tediId === "string"
+	) {
+		const tedi = await readWorkspaceTedi(context.db, body.orgId, body.tediId);
+		if (tedi?.status === "paused") {
+			throw createReasonedError(
+				ErrorCodes.CONFLICT,
+				"tedi_paused",
+				"This tedi is paused. Resume it in Team, then try again.",
+			);
+		}
+	}
 	const env = context.env as {
 		SKILL_RUNTIME?: Fetcher;
 		PLATFORM_SERVICE_TOKEN?: string;

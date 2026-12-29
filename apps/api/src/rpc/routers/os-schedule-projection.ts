@@ -4,7 +4,8 @@ import type { Tedi } from "@tedix/db/schema/tedis";
 
 export function projectTediSchedule(
 	raw: unknown,
-	tedi: Pick<Tedi, "id" | "name" | "displayName">,
+	tedi: Pick<Tedi, "id" | "name" | "displayName"> &
+		Partial<Pick<Tedi, "status">>,
 	actor: {
 		userId: string;
 		ownsTedi: boolean;
@@ -31,7 +32,13 @@ export function projectTediSchedule(
 		source: tedi.displayName ?? tedi.name,
 		enabled: true,
 		cron: typeof raw.expr === "string" ? raw.expr : null,
-		nextRunAt: typeof raw.nextRunAt === "string" ? raw.nextRunAt : null,
+		nextRunAt:
+			tedi.status !== "paused" && typeof raw.nextRunAt === "string"
+				? raw.nextRunAt
+				: null,
+		...(tedi.status === "paused"
+			? { pausedTediName: tedi.displayName ?? tedi.name }
+			: {}),
 		canManage: actor !== null && raw.source !== "template",
 	};
 }

@@ -37,6 +37,8 @@ export const skillsRunWorkflowCancel = authedSkills.runWorkflowCancel
 		);
 		if (!run) throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		requireWorkflowRunTedi(run, input.tediId);
+		if (run.status === "skipped")
+			return { runId: run.id, status: run.status, engine: null };
 		if (isPendingSkillWorkflowAdmission(run)) {
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -150,6 +152,11 @@ export const skillsRunWorkflowSendEvent = authedSkills.runWorkflowSendEvent
 		);
 		if (!run) throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		requireWorkflowRunTedi(run, input.tediId);
+		if (run.status === "skipped")
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This run was skipped and never started",
+			);
 		let payload = input.payload ?? {};
 		if (input.type.startsWith("connection_recovery_")) {
 			if (

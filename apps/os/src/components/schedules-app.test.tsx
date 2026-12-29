@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({ listAll: vi.fn(), role: "member" }));
@@ -37,14 +38,14 @@ const row = {
 		skillRunId: "last-run",
 	},
 	canManage: false,
-};
+} satisfies OsScheduleRow;
 
 beforeEach(() => {
 	mocks.listAll.mockReset();
 	mocks.role = "member";
 });
 
-async function mount(items: (typeof row)[]) {
+async function mount(items: OsScheduleRow[]) {
 	mocks.listAll.mockResolvedValue({ items, nextPage: null, warnings: [] });
 	const node = document.createElement("div");
 	document.body.appendChild(node);
@@ -96,6 +97,30 @@ describe("Schedules empty state", () => {
 		).not.toBeNull();
 		expect(view.button("Add event trigger")).toBeDefined();
 		await view.close();
+	});
+
+	it("lists an enabled schedule under Paused while its tedi is paused", async () => {
+		const reason = "The tedi was paused when this run was due.";
+		const view = await mount([
+			{
+				...row,
+				pausedTediName: "My Tedi",
+				lastResult: { ...row.lastResult, status: "skipped", reason },
+			},
+		]);
+		try {
+			await act(async () => view.button("Paused")?.click());
+			const result = view.node.querySelector('a[href="/work/runs/last-run"]');
+			expect(result?.textContent).toBe("Skipped");
+			const schedule = result?.closest("tr");
+			expect(schedule?.textContent).toContain("Paused with My Tedi");
+			expect(schedule?.textContent).toContain(reason);
+			expect(
+				schedule?.querySelector(`time[datetime="${row.nextRunAt}"]`),
+			).toBeNull();
+		} finally {
+			await view.close();
+		}
 	});
 
 	it("points to Skills when there are no schedules", async () => {

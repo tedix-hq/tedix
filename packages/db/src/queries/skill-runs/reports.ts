@@ -74,6 +74,11 @@ export async function listScheduledSkillRunResults(
 			id: skillRuns.id,
 			skillId: skillRuns.skillId,
 			status: skillRuns.status,
+			skipReason: sql<
+				string | null
+			>`case when ${skillRuns.status} = 'skipped' then ${skillRuns.error} end`.as(
+				"skip_reason",
+			),
 			at: sql<
 				string | null
 			>`coalesce(${skillRuns.completedAt}, ${skillRuns.startedAt})`.as(

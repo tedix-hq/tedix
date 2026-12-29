@@ -150,7 +150,12 @@ export function TediRowActions({ tedi }: { tedi: TediType }) {
 			toast.success(
 				`${saved.displayName ?? saved.name} ${saved.status === "paused" ? "paused" : "resumed"}`,
 			);
-			await client.invalidateQueries({ queryKey: osQueryKeys.tedis() });
+			await Promise.all([
+				client.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+				client.invalidateQueries({
+					queryKey: osQuery.osWorkspaces.schedules.listAll.key(),
+				}),
+			]);
 		},
 		onError: (error) =>
 			toast.error(errorMessage(error, "Could not change tedi status")),

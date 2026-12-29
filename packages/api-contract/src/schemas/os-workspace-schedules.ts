@@ -64,6 +64,7 @@ const scheduleRow = {
 	name: z.string(),
 	source: z.string(),
 	enabled: z.boolean(),
+	pausedTediName: z.string().optional(),
 	cron: z.string().nullable(),
 	nextRunAt: z.string().nullable(),
 	canManage: z.boolean(),
@@ -76,6 +77,7 @@ const scheduleRow = {
 				"completed",
 				"failed",
 				"canceled",
+				"skipped",
 				"denied",
 				"awaiting_approval",
 				"budget_blocked",
@@ -84,6 +86,7 @@ const scheduleRow = {
 			]),
 			at: z.string().nullable(),
 			skillRunId: z.string().optional(),
+			reason: z.string().optional(),
 		})
 		.nullable()
 		.optional(),

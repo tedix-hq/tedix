@@ -92,6 +92,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 							status: run.status,
 							at: run.at ?? skill.lastFireAt,
 							skillRunId: run.id,
+							...(run.skipReason ? { reason: run.skipReason } : {}),
 						}
 					: null;
 		return {
@@ -102,7 +103,9 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			enabled: skill.enabled,
 			cron: skill.cron,
 			runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,
-			nextRunAt: skill.enabled ? skill.nextFireAt : null,
+			nextRunAt:
+				skill.enabled && !skill.pausedTediName ? skill.nextFireAt : null,
+			...(skill.pausedTediName ? { pausedTediName: skill.pausedTediName } : {}),
 			lastResult,
 			canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
 		};

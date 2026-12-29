@@ -1,7 +1,8 @@
-import type {
-	SkillRunStatus,
-	SkillRunSummary,
-	SkillRunTrigger,
+import {
+	SkillRunStatusSchema,
+	type SkillRunStatus,
+	type SkillRunSummary,
+	type SkillRunTrigger,
 } from "@tedix/api-contract/schemas/skill-run-schemas";
 import * as z from "zod";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
@@ -11,10 +12,7 @@ export const SKILL_RUN_RANGES = ["day", "week", "month"] as const;
 export type SkillRunRange = (typeof SKILL_RUN_RANGES)[number];
 
 export const skillRunsSearchSchema = z.object({
-	status: z
-		.enum(["queued", "running", "paused", "completed", "failed", "canceled"])
-		.optional()
-		.catch(undefined),
+	status: SkillRunStatusSchema.optional().catch(undefined),
 	trigger: z
 		.enum(["scheduled", "manual", "agent", "test"])
 		.optional()
@@ -184,6 +182,11 @@ export function skillRunResultLine(
 	if (revoked !== null)
 		return {
 			text: revoked ? `Run data deleted: ${revoked}` : "Run data deleted",
+			tone: "secondary",
+		};
+	if (run.status === "skipped")
+		return {
+			text: run.errorPreview ?? "The run was skipped.",
 			tone: "secondary",
 		};
 	if (run.status === "failed") {

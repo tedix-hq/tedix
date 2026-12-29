@@ -31,6 +31,7 @@ export type SkillScheduleScanResult = {
 			| "deduplicated"
 			| "failed"
 			| "suppressed"
+			| "skipped"
 			| "rescheduled";
 		error?: string;
 		budget?: ScheduledBudgetSuppression;
@@ -167,13 +168,15 @@ export async function dispatchDueSkillSchedules(
 				});
 				continue;
 			}
-			if (admitted.status === "deduplicated") result.deduplicated++;
+			if (admitted.status === "skipped") result.suppressed++;
+			else if (admitted.status === "deduplicated") result.deduplicated++;
 			else result.dispatched++;
 			result.runs.push({
 				scheduleId: schedule.id,
 				skillId: schedule.skillId,
 				runId: admitted.runId,
 				status: admitted.status,
+				...(admitted.status === "skipped" ? { error: admitted.error } : {}),
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);

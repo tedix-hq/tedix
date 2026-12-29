@@ -305,7 +305,15 @@ export const skillRuns = pgTable(
 		}).notNull(),
 		lastReconciledAt: text("last_reconciled_at"),
 		status: text("status", {
-			enum: ["queued", "running", "paused", "completed", "failed", "canceled"],
+			enum: [
+				"queued",
+				"running",
+				"paused",
+				"completed",
+				"failed",
+				"canceled",
+				"skipped",
+			],
 		})
 			.notNull()
 			.default("queued"),

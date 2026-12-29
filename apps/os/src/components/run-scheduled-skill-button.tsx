@@ -6,7 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { osApi } from "@/lib/api";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode, orpcErrorReason } from "@/lib/orpc-error";
 
 type RunNowInput = {
 	skillId: string;
@@ -33,6 +33,10 @@ export function RunScheduledSkillButton({
 				reason: "Operator run-now from Schedules",
 			}),
 		onError: (error, input) => {
+			if (orpcErrorReason(error) === "tedi_paused") {
+				setRunToConfirm(null);
+				return;
+			}
 			if (
 				!input.confirmDestructive &&
 				orpcErrorCode(error) === "PRECONDITION_FAILED" &&
@@ -98,7 +102,14 @@ export function RunScheduledSkillButton({
 			) : null}
 			{runNow.isError && runToConfirm === null && (
 				<p className="m-0 text-kumo-danger type-tedix-body" role="alert">
-					{errorMessage(runNow.error, "The run could not be started.")}
+					{orpcErrorReason(runNow.error) === "tedi_paused" ? (
+						<>
+							This tedi is paused. <Link href="/team">Resume it in Team</Link>,
+							then try again.
+						</>
+					) : (
+						errorMessage(runNow.error, "The run could not be started.")
+					)}
 				</p>
 			)}
 			{runNow.isSuccess && (

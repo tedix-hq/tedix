@@ -79,7 +79,7 @@ export function SkillRunTable({
 				<TableRow>
 					<TableHead scope="col">Run</TableHead>
 					<TableHead scope="col">Started by</TableHead>
-					<TableHead scope="col">Started</TableHead>
+					<TableHead scope="col">Time</TableHead>
 					<TableHead scope="col">Duration</TableHead>
 					<TableHead scope="col">Result</TableHead>
 				</TableRow>
@@ -122,9 +122,10 @@ export function SkillRunTable({
 									</Text>
 								)}
 							</TableCell>
-							<TableCell label="Started">
+							<TableCell label="Time">
 								{started ? (
 									<time dateTime={run.startedAt!} title={absoluteTime(started)}>
+										{run.status === "skipped" ? "Due " : ""}
 										{relativeTime(started)}
 									</time>
 								) : (
@@ -132,7 +133,10 @@ export function SkillRunTable({
 								)}
 							</TableCell>
 							<TableCell label="Duration" className="tabular-nums">
-								{formatDurationBetween(run.startedAt, run.completedAt) ?? "—"}
+								{run.status === "skipped"
+									? "—"
+									: (formatDurationBetween(run.startedAt, run.completedAt) ??
+										"—")}
 							</TableCell>
 							<TableCell
 								label="Result"

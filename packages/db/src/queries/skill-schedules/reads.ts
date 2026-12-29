@@ -1,6 +1,7 @@
 import { and, asc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { workItems } from "../../schema-pg/tables/work";
 import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 
@@ -103,6 +104,7 @@ export async function listSkillSchedulesPage(
 		skillTitle: string | null;
 		skillContent: string | null;
 		lifecycleState: SkillEntry["lifecycleState"];
+		pausedTediName: string | null;
 	})[];
 	total: number;
 }> {
@@ -147,6 +149,11 @@ export async function listSkillSchedulesPage(
 			.select({
 				...getColumns(skillSchedules),
 				skillContent: linkedSkillContent,
+				pausedTediName: sql<
+					string | null
+				>`case when ${tedis.status} = 'paused' then coalesce(${tedis.displayName}, ${tedis.name}) end`.as(
+					"paused_tedi_name",
+				),
 				skillTitle: sql<
 					string | null
 				>`(select ${skillEntries.title} from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId})`,
@@ -155,6 +162,13 @@ export async function listSkillSchedulesPage(
 				>`(select ${skillEntries.lifecycleState} from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId})`,
 			})
 			.from(skillSchedules)
+			.leftJoin(
+				tedis,
+				and(
+					eq(tedis.id, skillSchedules.tediId),
+					eq(tedis.organizationId, skillSchedules.organizationId),
+				),
+			)
 			.where(whereClause)
 			.orderBy(asc(skillSchedules.nextFireAt), asc(skillSchedules.skillId))
 			.limit(limit)
