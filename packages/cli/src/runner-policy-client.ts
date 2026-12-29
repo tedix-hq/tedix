@@ -91,7 +91,7 @@ export async function readOrganizationRoutingProfile(
 			`async () => {
 				const [mode, profile] = await Promise.all([
 					tedis.resolve_routing_mode({}),
-					tedis.get_profile({scope: "organization", _fields: ["effective"]}),
+					tedis.get_routing_profile({scope: "organization", _fields: ["effective"]}),
 				]);
 				return {mode, profile};
 			}`,

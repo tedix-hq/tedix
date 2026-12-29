@@ -65,6 +65,9 @@ it("reads the selected organization's routing mode and saved route preferences",
 				"org_example",
 				"code",
 			]);
+			expect(args[5]).toContain(
+				'tedis.get_routing_profile({scope: "organization"',
+			);
 			return { mode, profile: { effective: { defaultRoute, routes } } };
 		},
 	);
