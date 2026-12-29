@@ -159,6 +159,14 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 		expect(client.getQueryState(open.queryKey)?.data).toEqual(tasks);
 		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
 		expect(readTasks).toHaveBeenCalledTimes(2);
+
+		// Nothing on screen reads steps, so this must not hold up the answer.
+		publish("steps");
+		await vi.advanceTimersByTimeAsync(3_000);
+		tasks = [{ id: "first-task", disposition: "completed" }];
+		publish("changed");
+		await vi.advanceTimersByTimeAsync(700);
+		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
 	} finally {
 		uninstall();
 		stopLinks();

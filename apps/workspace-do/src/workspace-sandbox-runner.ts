@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import {
+	durableObjectNamespace,
+	durableObjectNewUniqueId,
+} from "@tedix/worker-kit/durable-objects";
 import type { WorkspaceEnv } from "./env";
 import type { SandboxRunInput } from "./runtime";
 import { createLimitedSandbox, runLoadedSandbox } from "./sandbox";
@@ -13,10 +16,11 @@ export class WorkspaceSandboxRunner extends DurableObject<WorkspaceEnv> {
 
 export function createRunnerSandbox(env: WorkspaceEnv) {
 	return createLimitedSandbox((input) => {
-		const runner = durableObjectStubByName(
-			env.SANDBOX_RUNNER,
-			env,
-			crypto.randomUUID(),
+		// The first use of a named object waits for a check around the world that
+		// nobody else made it. A new ID needs no check.
+		const { SANDBOX_RUNNER } = env;
+		const runner = durableObjectNamespace(SANDBOX_RUNNER, env).get(
+			durableObjectNewUniqueId(SANDBOX_RUNNER, env),
 		);
 		return runner.run(input);
 	});

@@ -171,7 +171,8 @@ export function subscribeLiveChanges(listener: Listener): () => void {
 
 /**
  * Collect notices and run at most one read at a time, `gapMs` apart, so a busy
- * organization does not make every screen read without pause.
+ * organization does not make every screen read without pause. A run that
+ * answers false read nothing, so the next one need not wait for it.
  */
 export function throttledNotices(
 	run: (notices: ReadonlySet<LiveChangeNotice>) => Promise<unknown>,
@@ -193,9 +194,10 @@ export function throttledNotices(
 				// The next connection will catch up on everything missed while hidden.
 				if (document.hidden) return;
 				running = true;
+				const previous = startedAt;
 				startedAt = Date.now();
 				try {
-					await run(notices);
+					if ((await run(notices)) === false) startedAt = previous;
 				} finally {
 					running = false;
 					arm();
@@ -317,7 +319,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		return !named.length && Date.now() - began > READS_GAP_MS;
 	};
 
-	const refresh = (
+	const refresh = async (
 		notices: ReadonlySet<LiveChangeNotice>,
 		awaited: boolean,
 	) => {
@@ -343,7 +345,10 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			);
 		};
 		const attentionKey = osQuery.workAgentSessions.attention.key();
-		return Promise.all([
+		const reading = cache
+			.getAll()
+			.some((query) => query.isActive() && shouldRefresh(query));
+		await Promise.all([
 			client.invalidateQueries({
 				predicate: (query) =>
 					shouldRefresh(query) &&
@@ -354,6 +359,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 				{ cancelRefetch: false },
 			),
 		]);
+		return reading;
 	};
 	const reads = throttledNotices(
 		(notices) => refresh(notices, false),
