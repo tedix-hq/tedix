@@ -212,7 +212,7 @@ it("refuses a deactivated member as accountable owner", async () => {
 			accountableOwnerType: "user",
 			accountableOwnerId: "gone",
 		}),
-	).rejects.toThrow("is not active in organization");
+	).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 });
 
 it("refuses an active tedi from another organization as accountable owner", async () => {
@@ -222,7 +222,7 @@ it("refuses an active tedi from another organization as accountable owner", asyn
 	);
 	await expect(
 		create(person, { ...tediOwner, accountableOwnerId: "other-cto" }),
-	).rejects.toThrow("is not active in organization");
+	).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 });
 
 it("hands back the Work a tedi chat already opened when its message is retried", async () => {
