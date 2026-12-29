@@ -19,6 +19,7 @@ import { formatCount } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
+import { HandedInCards } from "./work-hand-in-approval-cards";
 
 const needsYouHref = workHref({ tab: "needs-you" });
 
@@ -34,9 +35,11 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 export function NeedsYouCard({
 	limit,
 	prioritize = false,
+	inlineHandIns = false,
 }: {
 	limit: number;
 	prioritize?: boolean;
+	inlineHandIns?: boolean;
 }) {
 	const list = useNeedsYouList();
 	const chatApprovals = useOmitRefused()(
@@ -44,9 +47,13 @@ export function NeedsYouCard({
 	);
 	const chats = chatApprovals.data?.chats ?? [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));
+	const handIns = inlineHandIns ? list.handInRows : undefined;
+	const requests = inlineHandIns
+		? list.rows.filter((row) => !row.handIn)
+		: list.rows;
 	// The queue is newest first. Stable sorting preserves recency within a rank.
-	const ranked = (prioritize ? list.rows : list.rows.slice(0, limit)).map(
-		(row) => needsYouPriority(row, now),
+	const ranked = (prioritize ? requests : requests.slice(0, limit)).map((row) =>
+		needsYouPriority(row, now),
 	);
 	if (prioritize) ranked.sort((a, b) => a.rank - b.rank);
 	const visible = ranked.slice(0, limit);
@@ -176,7 +183,7 @@ export function NeedsYouCard({
 							);
 						})}
 					</ul>
-				) : list.total > 0 ? (
+				) : handIns?.length ? null : list.total > 0 ? (
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Open Work to review the waiting proposals.
 					</Text>
@@ -194,6 +201,11 @@ export function NeedsYouCard({
 						className="px-4! py-4!"
 						title="Nothing needs you"
 					/>
+				) : null}
+				{handIns?.length ? (
+					<div className="p-4">
+						<HandedInCards rows={handIns} />
+					</div>
 				) : null}
 			</LayerCardPrimary>
 		</LayerCard>

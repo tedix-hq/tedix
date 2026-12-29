@@ -1,29 +1,25 @@
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import { useQuery } from "@tanstack/react-query";
+import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useWorkApps } from "@/lib/use-work-apps";
 
 /**
- * How many things wait on the signed-in person: decisions, questions and
- * approvals, counted from the Decisions queue. The sidebar badge, the bell and
- * Inbox all show this one number. File-change notices are never part of it.
+ * The sidebar and Activity count decisions and results awaiting this person's
+ * approval. Ordinary unread notices have their own count.
  */
 export function useNeedsYou() {
 	const workApps = useWorkApps();
 	const deck = workApps.apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config).data;
 	const queue = useDeckCount(config);
+	const handIns = useQuery(workItemsAwaitingMyApprovalQueryOptions());
+	const deckReady = !!config && !queue.pending && !queue.failed;
 	return {
-		config,
-		queue,
-		count: queue.count,
-		more: queue.more,
-		ready: !!config && !queue.pending && !queue.failed,
-		pending: workApps.pending || (!!config && queue.pending),
-		failed: workApps.failed || (!!config && queue.failed),
-		retry: () => {
-			if (workApps.failed) workApps.retry();
-			if (config && queue.failed) void queue.refetch();
-		},
+		handIns,
+		count:
+			(deckReady ? queue.count : 0) + (handIns.data?.pagination.total ?? 0),
+		more: deckReady && queue.more,
 	};
 }
 

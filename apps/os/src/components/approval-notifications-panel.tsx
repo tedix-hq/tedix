@@ -71,15 +71,23 @@ export function ActivityPanel({
 		workspaceId: here ? workspaceId : null,
 	});
 	const { count } = inbox;
-	const needsYou = useNeedsYou();
-	const waitingInDecisions = needsYou.ready ? needsYou.count : 0;
+	const { count: waiting, more, handIns } = useNeedsYou();
 	const unread = useUnreadTotal();
 	const shown = inbox.workspace ?? {
 		items: inbox.items,
 		count,
 		loading: inbox.loading,
 	};
-	const elsewhere = Math.max(0, count - shown.count);
+	const waitingHere = here ? shown.count : waiting;
+	const empty = shown.count === 0 && waitingHere === 0;
+	const loading = empty && (shown.loading || (!here && handIns.isLoading));
+	const readError = inbox.readError ?? (here ? null : handIns.error);
+	const retryReads = () => {
+		if (inbox.readError) void inbox.retryReads();
+		if (!here && handIns.isError) void handIns.refetch();
+	};
+	const elsewhere =
+		Math.max(0, count - shown.count) + (handIns.data?.pagination.total ?? 0);
 	const now = useNow(tab === "review" && shown.items.length > 0, 5_000);
 	const { urgent, routine } = partitionApprovalDigest(shown.items, now);
 	const renderRow = (row: typeof shown.items) => (
@@ -110,12 +118,12 @@ export function ActivityPanel({
 										? "Manage rules for automatic approval."
 										: tab === "workspace"
 											? "Activity in this workspace."
-											: shown.loading
+											: loading
 												? "Checking for approval requests…"
-												: inbox.readError
-													? "Approvals could not be loaded."
-													: waitingInDecisions > 0 && !here
-														? `${needsYouLabel(waitingInDecisions, needsYou.more)} need you`
+												: waitingHere > 0 && !here
+													? `${needsYouLabel(waitingHere, more)} need you`
+													: readError
+														? "Approvals could not be loaded."
 														: shown.count === 0
 															? here
 																? "No requests awaiting approval in this workspace."
@@ -126,13 +134,9 @@ export function ActivityPanel({
 					<TabsList aria-label="Activity and approvals sections" variant="line">
 						<TabsTrigger className="px-2!" value="review">
 							Needs you
-							{(here ? shown.count : waitingInDecisions) > 0 ? (
+							{waitingHere > 0 ? (
 								<Badge className="ml-1.5 tabular-nums" variant="secondary">
-									{here
-										? shown.count > 99
-											? "99+"
-											: shown.count
-										: needsYouLabel(waitingInDecisions, needsYou.more)}
+									{needsYouLabel(waitingHere, !here && more)}
 								</Badge>
 							) : null}
 						</TabsTrigger>
@@ -209,21 +213,19 @@ export function ActivityPanel({
 							tediNames={inbox.tediNames}
 							workspaceId={here ? workspaceId : null}
 						/>
-					) : shown.loading ? (
+					) : loading ? (
 						<div aria-busy className="px-4 py-3">
 							<ListSkeleton rows={3} rowClassName="h-16" />
 						</div>
-					) : inbox.readError &&
-					  shown.count === 0 &&
-					  (here || waitingInDecisions === 0) ? (
+					) : readError && empty ? (
 						<LoadError
 							className="mx-4 my-3 w-auto"
-							error={inbox.readError}
-							onRetry={inbox.retryReads}
-							retrying={inbox.readRetrying}
+							error={readError}
+							onRetry={retryReads}
+							retrying={inbox.readRetrying || (!here && handIns.isRefetching)}
 							title="Approvals could not be loaded"
 						/>
-					) : shown.count === 0 && (here || waitingInDecisions === 0) ? (
+					) : empty ? (
 						<Empty
 							appearance="inline"
 							className="px-4! py-6!"
@@ -247,25 +249,50 @@ export function ActivityPanel({
 						/>
 					) : (
 						<div className="grid grid-cols-[minmax(0,1fr)]">
-							{inbox.readError ? (
+							{readError ? (
 								<LoadError
 									className="mx-4 my-3 w-auto"
-									error={inbox.readError}
-									onRetry={inbox.retryReads}
-									retrying={inbox.readRetrying}
+									error={readError}
+									onRetry={retryReads}
+									retrying={
+										inbox.readRetrying || (!here && handIns.isRefetching)
+									}
 									title="Some approvals could not be loaded"
 								/>
 							) : null}
-							{!here && waitingInDecisions > 0 && (
+							{!here && waiting > 0 && (
 								<Link
 									href="/work?tab=needs-you"
 									className="px-4 py-3"
 									onClick={onClose}
 								>
-									Open Needs you (
-									{needsYouLabel(waitingInDecisions, needsYou.more)} waiting)
+									Open Needs you ({needsYouLabel(waiting, more)} waiting)
 								</Link>
 							)}
+							{!here && handIns.data?.data.length ? (
+								<section aria-labelledby="activity-hand-ins">
+									<h3
+										className={approvalGroupHeadingClassName}
+										id="activity-hand-ins"
+									>
+										Results awaiting your approval
+									</h3>
+									<ul className="m-0 list-none p-0">
+										{handIns.data.data.map((item) => (
+											<li key={item.id}>
+												<Link
+													className="flex px-4 py-2.5 wrap-anywhere"
+													href={`/work/items/${item.id}`}
+													onClick={onClose}
+													variant="collection"
+												>
+													{sanitizeUntrustedText(item.title)}
+												</Link>
+											</li>
+										))}
+									</ul>
+								</section>
+							) : null}
 							{!here && inbox.workStartPending.length > 0 && (
 								<Link
 									href="/work?tab=needs-you&type=approvals"

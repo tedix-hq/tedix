@@ -15,15 +15,15 @@ export function isRequestWaitingOnYou(row: {
 
 /** The sidebar badge next to Work. */
 export function WorkNeedsYouCount() {
-	const { count, more, ready } = useNeedsYou();
-	if (!ready || count === 0) return null;
+	const { count, more } = useNeedsYou();
+	if (count === 0) return null;
 	return (
 		<span className="ml-auto group-data-[state=collapsed]/sidebar:hidden">
 			<Badge
 				variant="warning"
 				className="tabular-nums"
-				aria-label={`${needsYouLabel(count, more)} decisions waiting`}
-				title={WORK_COUNT_DEFINITIONS.decisions}
+				aria-label={`${needsYouLabel(count, more)} need you`}
+				title={WORK_COUNT_DEFINITIONS.approvals}
 			>
 				{needsYouLabel(count, more)}
 			</Badge>

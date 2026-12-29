@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
 import {
 	orgGraphHealthQueryOptions,
 	workGraphHealthQueryOptions,
@@ -214,6 +215,44 @@ function rowTitles() {
 		(row) => row.querySelector("a")?.textContent,
 	);
 }
+
+it("lists a handed-in result once in Work and keeps the Inbox review actions", async () => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const item = {
+		...WORK_ITEMS[0]!,
+		executorType: "human" as const,
+		handedInAt: "2026-12-28T12:00:00Z",
+		latestAttempt: null,
+	};
+	const { queryKey } = workItemsAwaitingMyApprovalQueryOptions();
+	const pagination = { total: 1, limit: 50, offset: 0, hasMore: false };
+	client.setQueryData(queryKey, { data: [item], pagination });
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [],
+		partial: false,
+	});
+	await render(<NeedsYou />);
+	expect(rowTitles()).toEqual([item.title]);
+	expect(host.textContent).toContain("Everything 1");
+	await render(<NeedsYouCard limit={10} inlineHandIns />);
+	expect(host.querySelectorAll("[data-approval-card]")).toHaveLength(1);
+	expect(host.querySelector("[data-needs-you] > *")?.textContent).toContain(
+		"Needs you1",
+	);
+	expect(host.textContent).toContain("Finish task");
+	expect(host.textContent).toContain("Send back");
+	expect(host.querySelector(`a[href="/work/items/${item.id}"]`)).not.toBeNull();
+	await act(async () => {
+		client.setQueryData(queryKey, {
+			data: [],
+			pagination: { ...pagination, total: 0 },
+		});
+	});
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Nothing needs you"),
+	);
+	expect(host.querySelector(`[href="/work/items/${item.id}"]`)).toBeNull();
+});
 
 it.each([
 	{ role: "viewer", code: "FORBIDDEN", warns: false },

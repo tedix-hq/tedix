@@ -39,12 +39,12 @@ export function ApprovalNotifications({
 }) {
 	const [open, setOpen] = useState(false);
 	const needsYou = useNeedsYou();
-	const count = needsYou.ready ? needsYou.count : 0;
+	const { count } = needsYou;
 	const [tab, setTab] = useState<ActivityTab>();
 	const unread = useUnreadTotal();
 	// Nothing to decide but something new: open on what is new.
 	const openPanel = (next: boolean) => {
-		if (next && count === 0 && unread > 0) setTab("unread");
+		if (next) setTab(count === 0 && unread > 0 ? "unread" : "review");
 		if (overflow) overflow.onOpenChange(next);
 		else setOpen(next);
 	};

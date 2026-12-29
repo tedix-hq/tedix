@@ -4,6 +4,8 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { approvalRulesQueryOptions } from "@/lib/query-options/approvals";
+import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
+import { WORK_ITEMS } from "../../dev/local-fixtures/work";
 import { runtimeApprovalItem } from "./approval-inbox-items";
 import { ApprovalNotifications } from "./approval-notifications";
 import { TooltipProvider } from "./kumo/tooltip";
@@ -11,7 +13,7 @@ import { WorkApprovalsPage } from "./work-approvals";
 
 const decide = vi.hoisted(() => vi.fn(async () => null));
 const retryReads = vi.hoisted(() => vi.fn());
-const readState = vi.hoisted(() => ({ failed: false }));
+const readState = vi.hoisted(() => ({ failed: false, unread: 0 }));
 
 vi.mock("./approval-inbox", () => ({
 	useApprovalInbox: () => ({
@@ -28,17 +30,11 @@ vi.mock("./approval-inbox", () => ({
 		retryReads,
 	}),
 }));
-vi.mock("@/lib/use-needs-you", async (original) => ({
-	...(await original<typeof import("@/lib/use-needs-you")>()),
-	useNeedsYou: () => ({
-		count: readState.failed ? 0 : 2,
-		ready: true,
-		more: false,
-	}),
-}));
+vi.mock("@/lib/use-work-apps", () => ({ useWorkApps: () => ({ apps: [] }) }));
+vi.mock("@/lib/use-deck-count", () => ({ useDeckCount: () => ({ count: 0 }) }));
 vi.mock("@/lib/workspace-unread", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-unread")>()),
-	useUnreadTotal: () => 0,
+	useUnreadTotal: () => readState.unread,
 }));
 vi.mock("@/components/kumo/toast", () => ({ toast: { error: vi.fn() } }));
 
@@ -222,6 +218,51 @@ it("shows a load error with Retry, not the empty state, when approvals cannot be
 	expect(panel.textContent).not.toContain("No approvals waiting");
 	await act(async () => enabledButton(panel, "Try again").click());
 	expect(retryReads).toHaveBeenCalledOnce();
+});
+
+it("opens Activity on a pending result and keeps ordinary unread notices separate", async () => {
+	let client!: QueryClient;
+	const { queryKey } = workItemsAwaitingMyApprovalQueryOptions();
+	const item = {
+		...WORK_ITEMS[0]!,
+		handedInAt: "2026-12-15T10:00:00Z",
+		latestAttempt: null,
+	};
+	const pending = {
+		data: [item],
+		pagination: { total: 1, limit: 50, offset: 0, hasMore: false },
+	};
+	readState.unread = 2;
+	onTestFinished(() => {
+		readState.unread = 0;
+	});
+	const host = await renderApprovalSurface(
+		<ApprovalNotifications />,
+		(cache) => {
+			client = cache;
+			cache.setQueryData(queryKey, pending);
+		},
+	);
+	const trigger = host.querySelector<HTMLButtonElement>(
+		'button[aria-label^="Activity and approvals:"]',
+	)!;
+	expect(trigger.getAttribute("aria-label")).toBe(
+		"Activity and approvals: 1 need you, 2 unread notices",
+	);
+	await act(async () => trigger.click());
+	const panel = document.querySelector("[data-approvals-popover]")!;
+	const link = `a[href="/work/items/${item.id}"]`;
+	await vi.waitFor(() => expect(panel.querySelectorAll(link)).toHaveLength(1));
+	await act(async () => {
+		client.setQueryData(queryKey, {
+			data: [],
+			pagination: { ...pending.pagination, total: 0 },
+		});
+	});
+	await vi.waitFor(() => expect(panel.querySelector(link)).toBeNull());
+	expect(trigger.getAttribute("aria-label")).toBe(
+		"Activity and approvals: none need you, 2 unread notices",
+	);
 });
 
 it.each([

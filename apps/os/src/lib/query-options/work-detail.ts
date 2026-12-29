@@ -227,9 +227,14 @@ export const workApprovalsQueryOptions = (cursor?: {
 	});
 
 /** Accepted Work handed in for the viewer's approval. */
-export const workItemsAwaitingMyApprovalQueryOptions = () =>
+export const workItemsAwaitingMyApprovalQueryOptions = (
+	scope?: Pick<
+		ClientInput<typeof osApi.workItems.list>,
+		"projectId" | "epicId" | "withoutWorkGroup" | "titleContains"
+	>,
+) =>
 	osQuery.workItems.list.queryOptions({
-		input: { awaitingApprovalBy: "me", limit: 50 },
+		input: { ...scope, awaitingApprovalBy: "me", limit: 50 },
 		meta: LIVE_QUERY_META,
 	});
 

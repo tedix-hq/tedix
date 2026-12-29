@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { plainAskerName } from "@/lib/plain-decision-text";
 import { projectNameQueryOptions } from "@/lib/query-options/projects";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
 import {
 	workItemListQueryOptions,
 	workTriageQueryOptions,
@@ -73,6 +74,7 @@ type NeedsYouRow = {
 	dueAt?: string | null;
 	expiresAt?: string | null;
 	handoff?: boolean;
+	handIn?: boolean;
 	blockedWorkItems?: { id: string; title: string }[];
 };
 
@@ -142,6 +144,13 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		...workGroupScopeFilters(search.group),
 		...(search.project ? { projectId: search.project } : {}),
 	};
+	const handIns = useQuery(
+		workItemsAwaitingMyApprovalQueryOptions({
+			...groupScope,
+			...(title ? { titleContains: title } : {}),
+		}),
+	);
+	const handInRows = handIns.data?.data;
 	/** The Work in the chosen group and project. */
 	const scope = useQuery({
 		...workMapQueryOptions(12, groupScope),
@@ -253,6 +262,18 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 				}),
 			});
 		}
+		for (const item of handInRows ?? []) {
+			list.push({
+				key: `hand-in:${item.id}`,
+				type: "approvals",
+				handIn: true,
+				title: item.title,
+				detail: "Result awaiting your approval",
+				at: item.handedInAt,
+				dueAt: item.reviewDueAt,
+				href: `/work/items/${item.id}`,
+			});
+		}
 		for (const row of queue.pendingRuntimeApprovals ?? []) {
 			if (
 				!hasOsApprovalAuthority(authority) ||
@@ -333,6 +354,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		queue.pendingRuntimeApprovals,
 		authority,
 		queue.factoryCount,
+		handInRows,
 		proposedRows,
 		scope.data,
 		search.group,
@@ -351,17 +373,18 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			: 0;
 	const counts: Record<NeedsYouType, number> = {
 		decisions: 0,
-		approvals: 0,
+		approvals: handIns.data?.pagination.total ?? 0,
 		questions: 0,
 		proposed: proposedTotal,
 	};
 	for (const row of rows)
-		if (row.type !== "proposed")
+		if (row.type !== "proposed" && !row.handIn)
 			counts[row.type] += row.key === "factory-cards" ? queue.factoryCount : 1;
 	const total =
 		counts.decisions + counts.approvals + counts.questions + counts.proposed;
 	return {
 		rows,
+		handInRows,
 		counts,
 		/** Proposed work in the count that has no row, such as a project's queue. */
 		unlistedProposed: Math.max(
@@ -379,21 +402,25 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		ready:
 			config.success &&
 			!queue.queuePending &&
+			!handIns.isLoading &&
 			(!inGroupOrProject || !scope.isPending) &&
 			(!mayDecideProposed || !proposalsQuery.isPending),
 		/** A first read is still running, so the count is not known yet. */
 		loading:
 			pending ||
+			handIns.isLoading ||
 			(config.success && !queue.queueFailed && Boolean(queue.queuePending)) ||
 			(inGroupOrProject && scope.isLoading) ||
 			(mayDecideProposed && proposalsQuery.isLoading),
 		error:
 			queue.queueError ??
+			handIns.error ??
 			(inGroupOrProject ? scope.error : null) ??
 			(mayDecideProposed ? proposalsQuery.error : null),
 		failed:
 			(!pending && !config.success) ||
 			queue.queueFailed ||
+			handIns.isError ||
 			(inGroupOrProject && scope.isError) ||
 			(mayDecideProposed && proposalsQuery.isError),
 		/** Results from scheduled work and card routing load after the queue. */
@@ -403,6 +430,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			if (!config.success) retryApps();
 			return Promise.all([
 				config.success ? queue.refetch() : undefined,
+				handIns.refetch(),
 				inGroupOrProject ? scope.refetch() : undefined,
 				mayDecideProposed ? proposalsQuery.refetch() : undefined,
 			]);
