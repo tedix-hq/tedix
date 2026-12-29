@@ -1,4 +1,5 @@
 import type {
+	OsChartOptions,
 	OsWorkbookChart,
 	OsWorkbookCell,
 	OsWorkbookSheet,
@@ -67,7 +68,9 @@ export function chartData(
 			name:
 				chart.firstRowHeaders && sheet.rows[range.rowStart]?.[column]
 					? display(sheet.rows[range.rowStart]?.[column])
-					: (sheet.columns[column]?.label ?? `Series ${column + 1}`),
+					: (chart.seriesNames?.[column - firstColumn] ??
+						sheet.columns[column]?.label ??
+						`Series ${column + 1}`),
 			values,
 		});
 	}
@@ -75,12 +78,12 @@ export function chartData(
 }
 
 export function chartSvg(
-	chart: OsWorkbookChart,
+	chart: OsChartOptions & Partial<Pick<OsWorkbookChart, "width" | "height">>,
 	data: WorkbookChartData | null,
 	presentation = false,
 ): string {
-	const width = presentation ? 960 : Math.max(180, chart.width - 24);
-	const height = presentation ? 500 : Math.max(120, chart.height - 66);
+	const width = presentation ? 960 : Math.max(180, (chart.width ?? 520) - 24);
+	const height = presentation ? 500 : Math.max(120, (chart.height ?? 320) - 66);
 	if (!data)
 		return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="No chart data"><text x="12" y="28" fill="currentColor">Add numeric values beside labels to chart them.</text></svg>`;
 	let min = 0;
@@ -107,12 +110,21 @@ export function chartSvg(
 	const max = maxValue === min ? min + 1 : maxValue;
 	const pie = chart.type === "pie";
 	const bar = chart.type === "stackedBar";
+	const column = chart.type === "column";
 	const left = presentation ? (bar ? 250 : 92) : bar ? 72 : 36;
 	const top = presentation ? 85 : 14;
 	const right = presentation ? (pie && chart.legend ? 525 : 860) : width - 8;
 	const bottom = height - (presentation ? 75 : 30);
 	const plotWidth = Math.max(1, right - left);
 	const plotHeight = Math.max(1, bottom - top);
+	const categoryWidth = plotWidth / Math.max(1, data.categories.length);
+	const pointX = (index: number) =>
+		column
+			? left + (index + 0.5) * categoryWidth
+			: left +
+				(data.categories.length <= 1
+					? plotWidth / 2
+					: (index / (data.categories.length - 1)) * plotWidth);
 	const y = (value: number) =>
 		bottom - ((value - min) / (max - min)) * plotHeight;
 	const x = (value: number) => left + ((value - min) / (max - min)) * plotWidth;
@@ -169,12 +181,25 @@ export function chartSvg(
 					.join("");
 			})
 			.join("");
+	} else if (column) {
+		const barWidth = (categoryWidth * 0.72) / data.series.length;
+		marks = data.series
+			.map((series, seriesIndex) =>
+				series.values
+					.map((value, index) => {
+						const leftEdge =
+							pointX(index) - categoryWidth * 0.36 + seriesIndex * barWidth;
+						const valueY = y(value);
+						const zeroY = y(0);
+						const label = chart.showValues
+							? `<text x="${leftEdge + barWidth / 2}" y="${value < 0 ? valueY + 12 : valueY - 3}" text-anchor="middle" font-size="${presentation ? 16 : 10}" fill="currentColor">${value}</text>`
+							: "";
+						return `<rect x="${leftEdge}" y="${Math.min(valueY, zeroY)}" width="${barWidth}" height="${Math.abs(valueY - zeroY)}" fill="${colors[seriesIndex]}"><title>${escapeXml(`${data.categories[index]} · ${series.name}`)}: ${value}</title></rect>${label}`;
+					})
+					.join(""),
+			)
+			.join("");
 	} else {
-		const pointX = (index: number) =>
-			left +
-			(data.categories.length <= 1
-				? plotWidth / 2
-				: (index / (data.categories.length - 1)) * plotWidth);
 		marks = data.series
 			.map((series, seriesIndex) => {
 				const points = series.values
@@ -208,11 +233,7 @@ export function chartSvg(
 					.map((value, index) => ({ value, index }))
 					.filter(({ index }) => index % labelStep === 0)
 					.map(({ value, index }) => {
-						const point =
-							left +
-							(data.categories.length <= 1
-								? plotWidth / 2
-								: (index / (data.categories.length - 1)) * plotWidth);
+						const point = pointX(index);
 						const label = trim(value, presentation ? 27 : 14);
 						const words = presentation
 							? (label.match(/.{1,14}(?:\s|$)|.{1,14}/g) ?? [])
@@ -259,5 +280,18 @@ export function chartSvg(
 	const attributes = presentation
 		? ` xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" color="#172033" font-family="Arial, sans-serif"`
 		: "";
-	return `<svg${attributes} viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">${backdrop}${axes}${marks}<g>${presentation && pie && chart.legend ? "" : categoryLabels}</g><g>${legend}</g></svg>`;
+	const axisTitles =
+		presentation && !pie
+			? `<text x="${(left + right) / 2}" y="${height - 8}" text-anchor="middle" fill="currentColor" font-size="16">${escapeXml(chart.xAxisTitle)}</text><text x="24" y="${(top + bottom) / 2}" transform="rotate(-90 24 ${(top + bottom) / 2})" text-anchor="middle" fill="currentColor" font-size="16">${escapeXml(chart.yAxisTitle)}</text>`
+			: "";
+	return `<svg${attributes} viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">${backdrop}${axes}${marks}<g>${presentation && pie && chart.legend ? "" : categoryLabels}</g><g>${legend}</g>${axisTitles}</svg>`;
+}
+
+export function slideChartMarkup(chart: OsChartOptions & WorkbookChartData) {
+	const title =
+		chart.title || (chart.series.length === 1 ? chart.series[0]!.name : "");
+	return chartSvg({ ...chart, title }, chart, true).replace(
+		'width="960" height="500"',
+		'width="100%" height="100%"',
+	);
 }

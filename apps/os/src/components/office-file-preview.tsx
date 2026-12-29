@@ -94,6 +94,7 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		);
 	if (content.truncated)
 		messages.push("Only the start of this file can be copied.");
+	messages.push(...(content.chartWarnings ?? []));
 	return messages.join(" ");
 }
 
@@ -172,6 +173,12 @@ export function OfficeFilePreview({
 					content={content}
 				/>
 			) : null}
+			{!allowEditableCopy &&
+				content.chartWarnings?.map((warning) => (
+					<Text key={warning} as="p" role="body" tone="warning">
+						{warning}
+					</Text>
+				))}
 			{content.kind === "sheet" ? (
 				<SheetPreview content={content} />
 			) : content.kind === "document" ? (

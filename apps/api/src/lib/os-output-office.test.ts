@@ -13,11 +13,12 @@ import {
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildOsOutputOfficeExport } from "./os-output-office";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
+import { chartData } from "@tedix/api-contract/utils/os-workbook-charts";
 
 const parser = new XMLParser({
 	ignoreAttributes: false,
@@ -177,6 +178,153 @@ function expectPackageTargetsExist(parts: ReturnType<typeof unzipSync>): void {
 		}
 	}
 }
+
+it("keeps the Summary column chart on the workbook’s original rows", async () => {
+	const chart = OsWorkbookChartSchema.parse({
+		id: "region-totals",
+		type: "column",
+		range: "A1:B3",
+		title: "Summary",
+		firstRowHeaders: true,
+	});
+	const sheet = {
+		id: "summary",
+		name: "Summary",
+		columns: ["A", "B"].map((label) => ({
+			id: label,
+			label,
+			gridLabel: true,
+			width: 120,
+		})),
+		rows: [
+			["Region", "Total"],
+			["East", 3126250],
+			["West", 9376250],
+		].map((row) => row.map((value) => ({ input: "", value }))),
+		charts: [chart],
+		frozenRows: 0,
+		frozenColumns: 0,
+	};
+	const bytes = await buildOsOutputOfficeExport(
+		"xlsx",
+		projectWorkbook({
+			activeSheetId: sheet.id,
+			sheets: [sheet],
+		}),
+		"Ledger",
+	);
+	const file = await readOfficeFile(bytes, "xlsx", { forEditableCopy: true });
+	if (file.kind !== "sheet") throw new Error("Ledger must be a sheet");
+	expect(file.chartWarnings).toEqual([]);
+	expect(file.sheets[0]?.charts).toEqual([
+		expect.objectContaining({
+			type: "column",
+			range: "A1:B3",
+			firstRowHeaders: true,
+		}),
+	]);
+	expect(
+		chartData(sheet, { ...file.sheets[0]!.charts![0]!, id: chart.id }),
+	).toEqual({
+		categories: ["East", "West"],
+		series: [{ name: "Total", values: [3126250, 9376250] }],
+	});
+});
+
+it("exports the Boats chart as a native PowerPoint chart with editable data", async () => {
+	const chart = {
+		type: "column",
+		title: "Boats",
+		xAxisTitle: "Region",
+		yAxisTitle: "Count",
+		legend: true,
+		smooth: false,
+		showValues: true,
+		categories: ["East", "West"],
+		series: [{ name: "Boats", values: [12, 9] }],
+	};
+	const content = normalizeOsOutputInput({
+		kind: "presentation",
+		slides: [],
+		deck: {
+			activeSlideId: "results",
+			slides: [
+				{
+					id: "results",
+					name: "Results",
+					elements: [
+						{
+							id: "boats",
+							type: "chart",
+							x: 72,
+							y: 120,
+							width: 640,
+							height: 350,
+							props: { chart },
+						},
+					],
+				},
+			],
+		},
+	});
+	const bytes = await buildOsOutputOfficeExport("pptx", content, "Brief");
+	const parts = unzipSync(bytes);
+	expectPackageTargetsExist(parts);
+	const embedded = await readOfficeFile(
+		parts["ppt/embeddings/chart1-0.xlsx"]!,
+		"xlsx",
+	);
+	expect(embedded).toMatchObject({
+		sheets: [
+			{
+				rows: [
+					["Category", "Boats"],
+					["East", 12],
+					["West", 9],
+				],
+			},
+		],
+	});
+	const slides = await readOfficeFile(bytes, "pptx");
+	expect(slides).toMatchObject({
+		slides: [{ charts: [chart] }],
+		chartWarnings: [],
+	});
+
+	const chartPart = "ppt/charts/chart1-0.xml";
+	const slideRels = "ppt/slides/_rels/slide1.xml.rels";
+	const encoder = new TextEncoder();
+	const decoder = new TextDecoder();
+	const unsupported = zipSync({
+		...parts,
+		[chartPart]: encoder.encode(
+			decoder
+				.decode(parts[chartPart])
+				.replaceAll("c:barChart", "c:doughnutChart"),
+		),
+	});
+	expect(await readOfficeFile(unsupported, "pptx")).toMatchObject({
+		chartWarnings: [
+			"Slide 1: Chart “Boats” was left out: doughnut charts aren’t supported.",
+		],
+	});
+	const external = zipSync({
+		...parts,
+		[slideRels]: encoder.encode(
+			decoder
+				.decode(parts[slideRels])
+				.replace(
+					'Target="../charts/chart1-0.xml"',
+					'Target="https://example.invalid/chart.xml" TargetMode="External"',
+				),
+		),
+	});
+	expect(await readOfficeFile(external, "pptx")).toMatchObject({
+		chartWarnings: [
+			"Slide 1: A chart was left out: its chart data is missing or linked outside the file.",
+		],
+	});
+});
 
 describe("xlsx export", () => {
 	it("exports conditional totals and pivot totals for 500 expense rows", async () => {

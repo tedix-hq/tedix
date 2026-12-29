@@ -4,6 +4,7 @@ import {
 	spreadsheetColumnLabel,
 } from "@tedix/api-contract/utils/office-file-blocks";
 import type { OfficeFileContent } from "@tedix/api-contract/utils/office-file-read";
+import { slideChartMarkup } from "@tedix/api-contract/utils/os-workbook-charts";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { KumoTabs } from "@/components/kumo/tabs";
 import {
@@ -222,6 +223,13 @@ export function SlidesPreview({
 									))}
 								</TableBody>
 							</Table>
+						))}
+						{slide.charts?.map((chart, chartIndex) => (
+							<div
+								key={chartIndex}
+								className="aspect-[960/500] w-full max-w-[46rem]"
+								dangerouslySetInnerHTML={{ __html: slideChartMarkup(chart) }}
+							/>
 						))}
 						{slide.notes && (
 							<Text as="p" role="caption" tone="secondary">

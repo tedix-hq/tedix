@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { OsChartOptionsSchema } from "./os-output-workbook";
 import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
 import {
 	OS_DECK_MAX_SLIDES,
@@ -27,6 +28,7 @@ export const OsPresentationElementTypeSchema = z.enum([
 	"sectionLabel",
 	"tonePill",
 	"table",
+	"chart",
 ]);
 
 export const OS_SLIDE_TABLE_MAX_ROWS = 20;
@@ -60,7 +62,26 @@ export const OsSheetChartSnapshotSchema = z.object({
 export type OsSheetChartSource = z.infer<typeof OsSheetChartSourceSchema>;
 export type OsSheetChartSnapshot = z.infer<typeof OsSheetChartSnapshotSchema>;
 
+export const OsSlideChartSchema = OsChartOptionsSchema.extend({
+	categories: z.array(z.string().max(200)).min(1).max(500),
+	series: z
+		.array(
+			z.object({
+				name: z.string().max(200),
+				values: z.array(z.number()).min(1).max(500),
+			}),
+		)
+		.min(1)
+		.max(16),
+}).refine((chart) =>
+	chart.series.every(
+		(series) => series.values.length === chart.categories.length,
+	),
+);
+export type OsSlideChart = z.infer<typeof OsSlideChartSchema>;
+
 export const OsPresentationElementPropsSchema = z.object({
+	chart: OsSlideChartSchema.optional(),
 	rows: tableRowsSchema
 		.optional()
 		.describe(
@@ -253,13 +274,16 @@ const presentationElementObject = z.object({
 		.default({}),
 });
 
-export const OsPresentationElementSchema = presentationElementObject.refine(
-	(element) => (element.type === "table") === !!element.props?.rows,
-	{
+export const OsPresentationElementSchema = presentationElementObject
+	.refine((element) => (element.type === "table") === !!element.props?.rows, {
 		path: ["props", "rows"],
 		message: "Rows are required for a table and only supported on tables",
-	},
-);
+	})
+	.refine((element) => (element.type === "chart") === !!element.props?.chart, {
+		path: ["props", "chart"],
+		message:
+			"Chart data is required on chart elements and only supported on charts",
+	});
 
 export const OsPresentationCanvasSlideSchema = z.object({
 	id: z.string().min(1).max(80),

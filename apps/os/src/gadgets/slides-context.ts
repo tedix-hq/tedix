@@ -55,6 +55,7 @@ export const NO_TEXT: OsPresentationElementType[] = [
 	"arrow",
 	"logo",
 	"table",
+	"chart",
 ];
 export const ELEMENT_NAMES: Record<OsPresentationElementType, string> = {
 	text: "Text",
@@ -73,6 +74,7 @@ export const ELEMENT_NAMES: Record<OsPresentationElementType, string> = {
 	sectionLabel: "Section label",
 	tonePill: "Pill",
 	table: "Table",
+	chart: "Chart",
 };
 
 export function createSlidesState() {

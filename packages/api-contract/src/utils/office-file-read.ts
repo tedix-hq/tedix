@@ -12,7 +12,11 @@
  * do not inflate picture parts.
  */
 
-import type { OsWorkbookCellFormat } from "../schemas/os-output-workbook";
+import type {
+	OsWorkbookCellFormat,
+	OsWorkbookChart,
+} from "../schemas/os-output-workbook";
+import type { OsSlideChart } from "../schemas/os-output-presentation";
 import { readCsv } from "./office-csv";
 import { readDocx, readPptx } from "./office-docx-pptx";
 import { readXlsx } from "./office-xlsx";
@@ -20,23 +24,7 @@ import { ZipReader } from "./office-zip";
 
 export type OfficeFileFormat = "csv" | "xlsx" | "docx" | "pptx";
 export type OfficeCell = string | number | boolean | null;
-export type OfficeChartType = "line" | "area" | "pie" | "stackedBar";
-
-export interface OfficeChart {
-	type: OfficeChartType;
-	range: string;
-	title: string;
-	xAxisTitle: string;
-	yAxisTitle: string;
-	legend: boolean;
-	firstRowHeaders: boolean;
-	firstColLabels: boolean;
-	smooth: boolean;
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-}
+export type OfficeChart = Omit<OsWorkbookChart, "id">;
 
 export interface OfficeSheet {
 	name: string;
@@ -89,10 +77,12 @@ export interface OfficeSlide {
 	tables?: string[][][];
 	notes?: string;
 	pictures?: OfficePicture[];
+	charts?: OsSlideChart[];
 }
 
 export type OfficeFileContent = {
 	truncated: boolean;
+	chartWarnings?: string[];
 	/** Counts of features that the editable copy cannot retain. */
 	copyLosses?: Partial<
 		Record<

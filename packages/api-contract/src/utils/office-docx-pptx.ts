@@ -13,6 +13,7 @@ import type {
 } from "./office-file-read";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
+import { officeChart, slideChartData } from "./office-charts";
 import {
 	OS_SLIDE_MAX_ELEMENTS,
 	OS_SLIDE_MAX_TEXT_CHARS,
@@ -447,7 +448,11 @@ function readSlideTables(
 				childElements(row, "tc"),
 			);
 			const rows = cells.map((row) =>
-				row.map((cell) => [...descendants(cell, "p")].map(paragraphText)),
+				row.map((cell) =>
+					[...descendants(cell, "p")].map((paragraph) =>
+						paragraphText(paragraph),
+					),
+				),
 			);
 			if (
 				tables.length < maxTables &&
@@ -522,6 +527,7 @@ export async function readPptx(
 		backgrounds: 0,
 		animations: 0,
 	};
+	const chartWarnings = new Set<string>();
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
 	for (const id of descendants(parseXml(presentationXml), "sldId")) {
@@ -553,6 +559,45 @@ export async function readPptx(
 			await zip.text(relsPath(part)),
 			folder(part),
 		);
+		const charts: NonNullable<OfficeSlide["charts"]> = [];
+		for (const frame of descendants(tree, "graphicFrame")) {
+			const ref = firstDescendant(frame, "chart");
+			if (!ref) continue;
+			const warn = (message: string) => {
+				if (chartWarnings.size < 20)
+					chartWarnings.add(`Slide ${slides.length + 1}: ${message}`);
+			};
+			if (charts.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
+				warn("This slide has more charts than the copy can hold.");
+				break;
+			}
+			const rel = slideRels.get(relationshipId(ref) ?? "");
+			if (rel?.type.endsWith("/chartEx")) {
+				warn("A chart was left out: extended Office charts aren’t supported.");
+				continue;
+			}
+			const chartXml = rel?.type.endsWith("/chart")
+				? await zip.text(rel.target)
+				: null;
+			if (!chartXml) {
+				warn(
+					"A chart was left out: its chart data is missing or linked outside the file.",
+				);
+				continue;
+			}
+			const chart = officeChart(chartXml);
+			if (chart.warning) {
+				warn(chart.warning);
+				continue;
+			}
+			const data = slideChartData(chart);
+			if (data) charts.push(data);
+			else
+				warn(
+					`${chart.label} was left out: its stored chart data is missing or can’t be represented.`,
+				);
+		}
+		if (forEditableCopy) losses.charts -= charts.length;
 		const notesPart = [...slideRels.values()].find((rel) =>
 			rel.type.endsWith("/notesSlide"),
 		)?.target;
@@ -566,7 +611,7 @@ export async function readPptx(
 		const slidePictures: NonNullable<OfficeSlide["pictures"]> = [];
 		if (pictures) {
 			for (const shape of descendants(tree, "pic")) {
-				if (slidePictures.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
+				if (slidePictures.length + charts.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
 					pictures.skip();
 					continue;
 				}
@@ -586,7 +631,9 @@ export async function readPptx(
 			tree,
 			text,
 			// Reserve elements for the title and bullets.
-			forEditableCopy ? OS_SLIDE_MAX_ELEMENTS - 2 - slidePictures.length : 0,
+			forEditableCopy
+				? OS_SLIDE_MAX_ELEMENTS - 2 - slidePictures.length - charts.length
+				: 0,
 			// Reserve text for the copied title, bullets and notes.
 			OS_SLIDE_MAX_TEXT_CHARS - 65_000 - pictureTextLength,
 		);
@@ -599,6 +646,7 @@ export async function readPptx(
 			...(tables.length ? { tables } : {}),
 			...(notes ? { notes } : {}),
 			...(slidePictures.length ? { pictures: slidePictures } : {}),
+			...(charts.length ? { charts } : {}),
 		});
 	}
 	return {
@@ -606,6 +654,7 @@ export async function readPptx(
 		format: "pptx",
 		truncated,
 		slides,
+		chartWarnings: [...chartWarnings],
 		...(pictures
 			? { copyLosses: { ...losses, pictures: pictures.omitted } }
 			: {}),

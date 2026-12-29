@@ -167,6 +167,25 @@ const ELEMENT_DEFAULTS: Record<OsPresentationElementType, ElementDefault> = {
 		height: 76,
 		style: {},
 	},
+	chart: {
+		x: 72,
+		y: 176,
+		width: 600,
+		height: 312.5,
+		style: {},
+		props: {
+			chart: {
+				type: "column",
+				title: "Chart",
+				xAxisTitle: "",
+				yAxisTitle: "",
+				legend: false,
+				smooth: false,
+				categories: ["Category 1", "Category 2"],
+				series: [{ name: "Series 1", values: [1, 2] }],
+			},
+		},
+	},
 };
 
 /**

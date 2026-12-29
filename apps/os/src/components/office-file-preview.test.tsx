@@ -215,7 +215,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 	}
 });
 
-it("previews and copies PowerPoint backgrounds, a native table, picture and notes", async () => {
+it("previews and copies PowerPoint charts and tables alongside pictures, backgrounds and notes", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
@@ -225,10 +225,24 @@ it("previews and copies PowerPoint backgrounds, a native table, picture and note
 		["Dock", "Lead"],
 		["East", "Mia"],
 	];
+	const chart = {
+		type: "column" as const,
+		title: "Boats",
+		xAxisTitle: "",
+		yAxisTitle: "",
+		legend: true,
+		smooth: false,
+		showValues: true,
+		categories: ["East", "West"],
+		series: [{ name: "Boats", values: [12, 9] }],
+	};
 	vi.mocked(readOfficeFile).mockResolvedValueOnce({
 		kind: "slides",
 		format: "pptx",
 		truncated: false,
+		chartWarnings: [
+			"Slide 1: Chart “Distribution” was left out: doughnut charts aren’t supported.",
+		],
 		slides: [
 			{ title: "First", text: ["Body"], background: "#cdebe4" },
 			{
@@ -238,6 +252,7 @@ it("previews and copies PowerPoint backgrounds, a native table, picture and note
 				tables: [rows],
 				notes: "Notes",
 				pictures: [picture],
+				charts: [chart],
 			},
 		],
 	});
@@ -279,6 +294,12 @@ it("previews and copies PowerPoint backgrounds, a native table, picture and note
 		expect(host.querySelector('table[aria-label="Table 1"]')?.textContent).toBe(
 			"DockLeadEastMia",
 		);
+		expect(warning?.textContent).toContain("doughnut charts aren’t supported");
+		const preview = host.querySelector('svg[aria-label="Boats"]');
+		expect(preview?.textContent).toContain("East");
+		expect(preview?.textContent).toContain("West");
+		expect(preview?.textContent).toContain("12");
+		expect(preview?.textContent).toContain("9");
 		await act(async () => button?.click());
 		expect(createCopy.mock.calls[0]?.[0]).toMatchObject({
 			kind: "presentation",
@@ -299,6 +320,7 @@ it("previews and copies PowerPoint backgrounds, a native table, picture and note
 								{ type: "title", style: { color: "#FFFFFF" } },
 								{ type: "bullet", style: { color: "#FFFFFF" } },
 								{ type: "table", props: { rows } },
+								{ type: "chart", props: { chart } },
 								{ type: "image", src: picture.src, text: picture.alt },
 							],
 						},

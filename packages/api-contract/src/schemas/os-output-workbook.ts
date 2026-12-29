@@ -98,22 +98,32 @@ export const OsWorkbookColumnSchema = z.object({
 	width: z.number().int().min(36).max(640).default(120),
 });
 
-export const OsWorkbookChartSchema = z.object({
-	id: z.string().min(1).max(80),
-	type: z.enum(["line", "area", "pie", "stackedBar"]),
-	range: z.string().min(1).max(8_192),
+export const OsChartOptionsSchema = z.object({
+	type: z.enum(["line", "area", "pie", "stackedBar", "column"]),
 	title: z.string().max(200).default(""),
 	xAxisTitle: z.string().max(100).default(""),
 	yAxisTitle: z.string().max(100).default(""),
 	legend: z.boolean().default(true),
+	smooth: z.boolean().default(false),
+	showValues: z.boolean().optional(),
+});
+
+export const OsWorkbookChartSchema = OsChartOptionsSchema.extend({
+	id: z.string().min(1).max(80),
+	range: z.string().min(1).max(8_192),
+	seriesNames: z
+		.array(z.string().max(200).nullable())
+		.max(OS_SHEET_MAX_COLUMNS)
+		.optional(),
 	firstRowHeaders: z.boolean().default(false),
 	firstColLabels: z.boolean().default(true),
-	smooth: z.boolean().default(false),
 	x: z.number().int().min(0).max(2_000_000).default(0),
 	y: z.number().int().min(0).max(2_000_000).default(0),
 	width: z.number().int().min(240).max(1_600).default(520),
 	height: z.number().int().min(160).max(1_200).default(320),
 });
+
+export type OsChartOptions = z.infer<typeof OsChartOptionsSchema>;
 
 export const OsWorkbookPivotSchema = z.object({
 	sourceSheetId: z.string().min(1).max(80),

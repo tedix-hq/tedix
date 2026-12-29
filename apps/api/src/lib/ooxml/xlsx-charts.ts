@@ -9,7 +9,8 @@ import { xmlEscape } from "./zip";
 const DRAWING_NS =
 	"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const DRAWING_MAIN_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+export const CHART_NS =
+	"http://schemas.openxmlformats.org/drawingml/2006/chart";
 
 interface ChartRange {
 	firstRow: number;
@@ -132,7 +133,7 @@ function chartSeriesXml(
 					`Series ${order + 1}`,
 				),
 			])}</c:strRef></c:tx>`
-		: `<c:tx><c:v>${xmlEscape(sheet.columns[column]?.label ?? `Series ${order + 1}`)}</c:v></c:tx>`;
+		: `<c:tx><c:v>${xmlEscape(chart.seriesNames?.[order] ?? sheet.columns[column]?.label ?? `Series ${order + 1}`)}</c:v></c:tx>`;
 	const categories = Array.from({ length: pointCount }, (_, index) => {
 		const row = firstDataRow + index;
 		return chart.firstColLabels
@@ -185,6 +186,7 @@ function chartAxes(chart: OsWorkbookChart): string {
 export function chartXml(
 	sheet: NormalizedSheet,
 	chart: OsWorkbookChart,
+	embeddedWorkbookRelId?: string,
 ): string {
 	const range = chartRange(chart.range);
 	if (!range) throw new Error(`Chart ${chart.id} has an invalid source range`);
@@ -203,26 +205,32 @@ export function chartXml(
 		)
 		.join("");
 	const title = richTitle(chart.title);
+	const labels = chart.showValues
+		? '<c:dLbls><c:showVal val="1"/></c:dLbls>'
+		: "";
+	const axes = `<c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/>`;
 	const type =
 		chart.type === "pie"
-			? `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`
-			: chart.type === "stackedBar"
-				? `<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>${series}<c:gapWidth val="150"/><c:overlap val="100"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:barChart>`
+			? `<c:pieChart><c:varyColors val="1"/>${series}${labels}<c:firstSliceAng val="0"/></c:pieChart>`
+			: chart.type === "stackedBar" || chart.type === "column"
+				? `<c:barChart><c:barDir val="${chart.type === "column" ? "col" : "bar"}"/><c:grouping val="${chart.type === "column" ? "clustered" : "stacked"}"/><c:varyColors val="0"/>${series}${labels}<c:gapWidth val="150"/><c:overlap val="${chart.type === "column" ? 0 : 100}"/>${axes}</c:barChart>`
 				: chart.type === "area"
-					? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:areaChart>`
-					: `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="0"/><c:smooth val="${chart.smooth ? 1 : 0}"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:lineChart>`;
+					? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${labels}${axes}</c:areaChart>`
+					: `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}${labels}<c:marker val="0"/><c:smooth val="${chart.smooth ? 1 : 0}"/>${axes}</c:lineChart>`;
 	const legend = chart.legend
 		? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
 		: "";
 	return (
-		`<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWING_MAIN_NS}">` +
+		`<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWING_MAIN_NS}" xmlns:r="${REL_NS}">` +
 		'<c:lang val="en-US"/><c:chart>' +
 		`${title}<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
 		`<c:plotArea><c:layout/>${type}${chartAxes(chart)}</c:plotArea>` +
 		`${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/>` +
-		"</c:chart><c:printSettings><c:headerFooter/><c:pageMargins b=" +
-		'"0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/>' +
-		"<c:pageSetup/></c:printSettings></c:chartSpace>"
+		"</c:chart>" +
+		(embeddedWorkbookRelId
+			? `<c:externalData r:id="${xmlEscape(embeddedWorkbookRelId)}"><c:autoUpdate val="0"/></c:externalData>`
+			: '<c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings>') +
+		"</c:chartSpace>"
 	);
 }
 

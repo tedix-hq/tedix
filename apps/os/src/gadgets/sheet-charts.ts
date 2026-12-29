@@ -64,6 +64,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 				["area", "Area"],
 				["pie", "Pie"],
 				["stackedBar", "Stacked bar"],
+				["column", "Column"],
 			] as const) {
 				const option = document.createElement("option");
 				option.value = value;

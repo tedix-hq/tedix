@@ -10,6 +10,7 @@
  */
 
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { pptxChartFrame, pptxChartParts } from "./pptx-charts";
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
@@ -356,6 +357,8 @@ function slideXml(
 	const background = presentationFill(slide.background);
 	const shapes = slide.elements
 		.map((element, index) => {
+			if (element.type === "chart" && element.props?.chart)
+				return pptxChartFrame(element, index + 2, `chart${index}`, EMU_PER_PX);
 			const image = images.get(element.src ?? "");
 			return image
 				? pptxPicture(element, index + 2, `image${index}`, image)
@@ -566,6 +569,7 @@ export async function buildPptx(
 	];
 
 	const notesOverrides: string[] = [];
+	const chartOverrides: string[] = [];
 	for (const [index, slide] of slides.entries()) {
 		const number = index + 1;
 		const slideRels: Array<{ id: string; type: string; target: string }> = [
@@ -576,6 +580,19 @@ export async function buildPptx(
 			},
 		];
 		for (const [elementIndex, element] of slide.elements.entries()) {
+			if (element.type === "chart" && element.props?.chart) {
+				const name = `chart${number}-${elementIndex}`;
+				slideRels.push({
+					id: `chart${elementIndex}`,
+					type: `${REL_NS}/chart`,
+					target: `../charts/${name}.xml`,
+				});
+				parts.push(...(await pptxChartParts(element.props.chart, name)));
+				chartOverrides.push(
+					`<Override PartName="/ppt/charts/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`,
+				);
+				continue;
+			}
 			const image = images.get(element.src ?? "");
 			if (image)
 				slideRels.push({
@@ -684,6 +701,9 @@ export async function buildPptx(
 		'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
 		'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
 		'<Default Extension="xml" ContentType="application/xml"/><Default Extension="txt" ContentType="text/plain"/>' +
+		(chartOverrides.length
+			? '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
+			: "") +
 		["png", "jpeg", "gif", "webp", "svg"]
 			.map(
 				(extension) =>
@@ -702,6 +722,7 @@ export async function buildPptx(
 			)
 			.join("") +
 		notesOverrides.join("") +
+		chartOverrides.join("") +
 		"</Types>";
 
 	if (

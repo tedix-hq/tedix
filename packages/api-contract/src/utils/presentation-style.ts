@@ -16,6 +16,7 @@ import {
 	OS_SLIDE_MIN_X,
 	OS_SLIDE_MIN_Y,
 } from "./os-output-limits";
+import { slideChartMarkup } from "./os-workbook-charts";
 
 export interface PresentationAppearance {
 	name?: string;
@@ -334,6 +335,8 @@ export function slideElementMarkup(
 			: presentationCanvasLength;
 	const props = element.props;
 	const text = (value: string) => slideTextMarkup(value, element, organization);
+	if (element.type === "chart" && props?.chart)
+		return slideChartMarkup(props.chart);
 	if (element.type === "table" && props?.rows) {
 		const rows = props.rows;
 		const { borderColor, background, paddingX, paddingY } = SLIDE_TABLE_STYLE;

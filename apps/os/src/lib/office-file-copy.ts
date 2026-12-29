@@ -292,20 +292,26 @@ export function editableCopyContent(
 	};
 	const deck = deckFromProjection(outline);
 	for (const [index, slide] of deck.slides.entries()) {
-		const { background, pictures = [], tables = [] } = content.slides[index]!;
+		const {
+			background,
+			pictures = [],
+			tables = [],
+			charts = [],
+		} = content.slides[index]!;
 		if (background) {
 			slide.background = background;
 			const color = getContrastColor(background);
 			for (const element of slide.elements) element.style.color = color;
 		}
+		const visuals = [...charts, ...pictures];
 		const body = slide.elements.find((element) => element.type === "bullet");
-		if (body && pictures.length) body.width = 520;
+		if (body && visuals.length) body.width = 520;
 		if (tables.length) {
 			if (body) body.height = 180;
 			const top = body ? body.y + body.height + 16 : 180;
 			const columns = Math.ceil(Math.sqrt(tables.length));
 			const rows = Math.ceil(tables.length / columns);
-			const cellWidth = (pictures.length ? 560 : 1056) / columns;
+			const cellWidth = (visuals.length ? 560 : 1056) / columns;
 			const cellHeight = (600 - top) / rows;
 			for (const [tableIndex, rows] of tables.entries()) {
 				slide.elements.push({
@@ -320,31 +326,33 @@ export function editableCopyContent(
 				});
 			}
 		}
-		if (!pictures.length) continue;
+		if (!visuals.length) continue;
 		const left = body || tables.length ? 648 : 72;
 		const areaWidth = 1128 - left;
-		const columns = Math.ceil(Math.sqrt(pictures.length));
-		const rows = Math.ceil(pictures.length / columns);
+		const columns = Math.ceil(Math.sqrt(visuals.length));
+		const rows = Math.ceil(visuals.length / columns);
 		const cellWidth = areaWidth / columns;
 		const cellHeight = 420 / rows;
-		for (const [pictureIndex, picture] of pictures.entries()) {
+		for (const [visualIndex, visual] of visuals.entries()) {
 			const scale = Math.min(
 				1,
-				(cellWidth - 8) / picture.width,
-				(cellHeight - 8) / picture.height,
+				(cellWidth - 8) / ("src" in visual ? visual.width : 960),
+				(cellHeight - 8) / ("src" in visual ? visual.height : 500),
 			);
-			const width = Math.max(1, picture.width * scale);
-			const height = Math.max(1, picture.height * scale);
+			const width = Math.max(1, ("src" in visual ? visual.width : 960) * scale);
+			const height = Math.max(
+				1,
+				("src" in visual ? visual.height : 500) * scale,
+			);
 			slide.elements.push({
-				id: `${slide.id}-picture-${pictureIndex + 1}`,
-				type: "image",
-				src: picture.src,
-				...(picture.alt ? { text: picture.alt } : {}),
-				x:
-					left + (pictureIndex % columns) * cellWidth + (cellWidth - width) / 2,
+				id: `${slide.id}-visual-${visualIndex + 1}`,
+				...("src" in visual
+					? { type: "image" as const, src: visual.src, text: visual.alt }
+					: { type: "chart" as const, props: { chart: visual } }),
+				x: left + (visualIndex % columns) * cellWidth + (cellWidth - width) / 2,
 				y:
 					180 +
-					Math.floor(pictureIndex / columns) * cellHeight +
+					Math.floor(visualIndex / columns) * cellHeight +
 					(cellHeight - height) / 2,
 				width,
 				height,

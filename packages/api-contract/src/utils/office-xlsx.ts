@@ -3,10 +3,10 @@ import type {
 	OFFICE_READ_LIMITS,
 	OfficeCell,
 	OfficeChart,
-	OfficeChartType,
 	OfficeFileContent,
 	OfficeSheet,
 } from "./office-file-read";
+import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
 import {
 	attr,
 	childElements,
@@ -214,36 +214,13 @@ function nativeChart(
 	xml: string,
 	sheetName: string,
 	anchor: XmlElement,
-): OfficeChart | null {
-	const root = parseXml(xml);
-	const chart =
-		firstDescendant(root, "lineChart") ??
-		firstDescendant(root, "areaChart") ??
-		firstDescendant(root, "pieChart") ??
-		firstDescendant(root, "barChart");
-	if (!chart) return null;
-	const typeName = localName(chart.name);
-	const grouping = firstChild(chart, "grouping");
-	const barDirection = firstChild(chart, "barDir");
-	const type: OfficeChartType | null =
-		typeName === "lineChart"
-			? "line"
-			: typeName === "areaChart"
-				? "area"
-				: typeName === "pieChart"
-					? "pie"
-					: typeName === "barChart" &&
-						  attr(
-								barDirection ?? { name: "", attrs: {}, children: [] },
-								"val",
-						  ) === "bar" &&
-						  attr(grouping ?? { name: "", attrs: {}, children: [] }, "val") ===
-								"stacked"
-						? "stackedBar"
-						: null;
-	if (!type) return null;
-	const series = [...descendants(chart, "ser")];
-	const parsed = series.map((item) => {
+	rows: OfficeCell[][],
+	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+): OfficeChart | string {
+	const chart = officeChart(xml);
+	if (chart.warning) return chart.warning;
+	const rangeWarning = `${chart.label} was left out: its data and labels must use one rectangular range on this sheet.`;
+	const parsed = chart.series.map((item) => {
 		const value = firstDescendant(item, "val"),
 			title = firstDescendant(item, "tx"),
 			category = firstDescendant(item, "cat");
@@ -260,6 +237,8 @@ function nativeChart(
 				category ? xmlText(firstDescendant(category, "f")) : undefined,
 				sheetName,
 			),
+			hasCategory: !!category,
+			name: chartSeriesName(item),
 		};
 	});
 	const values = parsed.map((item) => item.valueRange);
@@ -273,14 +252,14 @@ function nativeChart(
 				range.lastRow !== values[0]!.lastRow,
 		)
 	)
-		return null;
+		return rangeWarning;
 	const firstValues = values[0]!;
 	if (
 		values.some(
 			(range, index) => range!.firstColumn !== values[0]!.firstColumn + index,
 		)
 	)
-		return null;
+		return rangeWarning;
 	const titleRanges = parsed.map((item) => item.titleRange);
 	const firstRowHeaders =
 		titleRanges.every(
@@ -290,74 +269,90 @@ function nativeChart(
 				range.lastRow === range.firstRow &&
 				range.firstColumn === values[index]!.firstColumn &&
 				range.lastColumn === range.firstColumn,
-		) && firstValues.firstRow > 2;
+		) && firstValues.firstRow > 1;
 	const categories = parsed[0]!.categoryRange;
 	const firstColLabels =
 		!!categories &&
 		categories.firstColumn + 1 === firstValues.firstColumn &&
+		categories.lastColumn === categories.firstColumn &&
 		categories.firstRow === firstValues.firstRow &&
-		categories.lastRow === firstValues.lastRow;
+		categories.lastRow === firstValues.lastRow &&
+		parsed.every(
+			({ categoryRange }) =>
+				categoryRange?.firstColumn === categories.firstColumn &&
+				categoryRange.lastColumn === categories.lastColumn &&
+				categoryRange.firstRow === categories.firstRow &&
+				categoryRange.lastRow === categories.lastRow,
+		);
+	if (!firstColLabels && parsed.some((item) => item.hasCategory)) {
+		// Our exported charts without category references use numbered literals.
+		const numbered = chart.series.every((item) => {
+			const cat = firstChild(item, "cat");
+			const literal = cat && firstChild(cat, "strLit");
+			return (
+				!!literal &&
+				childElements(literal, "pt").every(
+					(point, index) =>
+						xmlText(firstChild(point, "v")) === String(index + 1),
+				)
+			);
+		});
+		if (!numbered) return rangeWarning;
+	}
 	const firstColumn = firstColLabels
 		? categories!.firstColumn
 		: firstValues.firstColumn;
-	const startRow = firstValues.firstRow - (firstRowHeaders ? 3 : 2);
-	const endRow = firstValues.lastRow - 2;
-	if (startRow < 0 || endRow < startRow) return null;
+	const startRow = firstValues.firstRow - (firstRowHeaders ? 1 : 0);
+	const endRow = firstValues.lastRow;
+	const lastColumn = values.at(-1)!.lastColumn;
+	if (
+		endRow > limits.rows ||
+		lastColumn >= limits.columns ||
+		(endRow - startRow + 1) * (lastColumn - firstColumn + 1) > 200_000
+	)
+		return `${chart.label} was left out: its source range exceeds the copy limit.`;
 	const range =
-		`${officeColumnName(firstColumn)}${startRow + 1}:` +
-		`${officeColumnName(values.at(-1)!.lastColumn)}${endRow + 1}`;
-	const titleElement =
-		firstDescendant(root, "chart") &&
-		firstChild(firstDescendant(root, "chart")!, "title");
-	const title = titleElement
-		? [...descendants(titleElement, "t")].map(xmlText).join("")
-		: "";
-	const categoryAxis = firstDescendant(root, "catAx");
-	const valueAxis = firstDescendant(root, "valAx");
-	const axisText = (axis: XmlElement | undefined) => {
-		const axisTitle = axis && firstChild(axis, "title");
-		return axisTitle
-			? [...descendants(axisTitle, "t")].map(xmlText).join("")
-			: "";
-	};
+		`${officeColumnName(firstColumn)}${startRow}:` +
+		`${officeColumnName(lastColumn)}${endRow}`;
+	const seriesNames = parsed.map(({ titleRange, name }) => {
+		const cell =
+			titleRange && rows[titleRange.firstRow - 1]?.[titleRange.firstColumn];
+		return firstRowHeaders
+			? null
+			: (cell == null ? name : String(cell).slice(0, 200)) || null;
+	});
 	const from = chartMarkers(anchor, "from"),
 		to = chartMarkers(anchor, "to");
-	if (!from || !to) return null;
-	const x = 40 + from.column * 120 + from.columnOffset;
-	const y = 22 + from.row * 24 + from.rowOffset;
-	const width = Math.max(
-		240,
-		Math.min(
-			1_600,
-			(to.column - from.column) * 120 + to.columnOffset - from.columnOffset,
-		),
-	);
-	const height = Math.max(
-		160,
-		Math.min(1_200, (to.row - from.row) * 24 + to.rowOffset - from.rowOffset),
-	);
+	const pos = firstChild(anchor, "pos");
+	const extent = firstChild(anchor, "ext");
+	const emu = (node: XmlElement | undefined, key: string, fallback: number) => {
+		const value = Number(chartAttribute(node, key));
+		return Number.isFinite(value) ? value / 9525 : fallback;
+	};
+	const x = from
+		? 40 + from.column * 120 + from.columnOffset
+		: emu(pos, "x", 40);
+	const y = from ? 22 + from.row * 24 + from.rowOffset : emu(pos, "y", 22);
+	const width =
+		from && to
+			? (to.column - from.column) * 120 + to.columnOffset - from.columnOffset
+			: emu(extent, "cx", 520);
+	const height =
+		from && to
+			? (to.row - from.row) * 24 + to.rowOffset - from.rowOffset
+			: emu(extent, "cy", 320);
+	const bounded = (value: number, min: number, max: number) =>
+		Math.round(Math.max(min, Math.min(max, value)));
 	return {
-		type,
+		...chart.options,
 		range,
-		title,
-		xAxisTitle: axisText(categoryAxis),
-		yAxisTitle: axisText(valueAxis),
-		legend: !!firstDescendant(root, "legend"),
 		firstRowHeaders,
 		firstColLabels,
-		smooth:
-			attr(
-				firstDescendant(chart, "smooth") ?? {
-					name: "",
-					attrs: {},
-					children: [],
-				},
-				"val",
-			) === "1",
-		x: Math.max(0, Math.round(x)),
-		y: Math.max(0, Math.round(y)),
-		width: Math.round(width),
-		height: Math.round(height),
+		...(seriesNames.some(Boolean) ? { seriesNames } : {}),
+		x: bounded(x, 0, 2_000_000),
+		y: bounded(y, 0, 2_000_000),
+		width: bounded(width, 240, 1_600),
+		height: bounded(height, 160, 1_200),
 	};
 }
 
@@ -366,6 +361,9 @@ async function readSheetCharts(
 	sheetPart: string,
 	sheetXml: string,
 	sheetName: string,
+	rows: OfficeCell[][],
+	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	warnings: Set<string>,
 	losses?: { charts: number; mergedRanges: number; pictures: number },
 ): Promise<OfficeChart[]> {
 	const sheetRoot = parseXml(sheetXml);
@@ -381,7 +379,8 @@ async function readSheetCharts(
 		if (!drawingPart) continue;
 		const drawingXml = await zip.text(drawingPart);
 		if (!drawingXml) continue;
-		const drawingRoot = parseXml(drawingXml);
+		const drawingRoot = firstChild(parseXml(drawingXml), "wsDr");
+		if (!drawingRoot) continue;
 		if (losses) {
 			losses.charts += [...descendants(drawingRoot, "chart")].length;
 			losses.pictures += [...descendants(drawingRoot, "pic")].length;
@@ -390,16 +389,27 @@ async function readSheetCharts(
 			await zip.text(relsPath(drawingPart)),
 			drawingPart.slice(0, drawingPart.lastIndexOf("/") + 1),
 		);
-		for (const anchor of descendants(drawingRoot, "twoCellAnchor")) {
+		for (const anchor of childElements(drawingRoot)) {
 			const chartRef = firstDescendant(anchor, "chart");
-			const chartPart = chartRef
-				? drawingRels.get(relationshipId(chartRef) ?? "")?.target
-				: undefined;
-			const chartXml = chartPart ? await zip.text(chartPart) : null;
-			if (!chartXml) continue;
-			const chart = nativeChart(chartXml, sheetName, anchor);
-			if (chart) charts.push(chart);
-			if (charts.length >= 100) return charts;
+			if (!chartRef) continue;
+			if (charts.length >= 100) {
+				warnings.add(
+					`${sheetName}: only the first 100 supported charts can be copied.`,
+				);
+				continue;
+			}
+			const rel = drawingRels.get(relationshipId(chartRef) ?? "");
+			const chartXml = rel?.type.endsWith("/chart")
+				? await zip.text(rel.target)
+				: null;
+			const chart = rel?.type.endsWith("/chartEx")
+				? "A chart was left out: extended Office charts aren’t supported."
+				: chartXml
+					? nativeChart(chartXml, sheetName, anchor, rows, limits)
+					: "A chart was left out: its chart data is missing or linked outside the file.";
+			if (typeof chart === "string") {
+				if (warnings.size < 20) warnings.add(`${sheetName}: ${chart}`);
+			} else charts.push(chart);
 		}
 	}
 	return charts;
@@ -429,6 +439,7 @@ export async function readXlsx(
 	const losses = forEditableCopy
 		? { charts: 0, mergedRanges: 0, dates: 0, pictures: 0 }
 		: undefined;
+	const chartWarnings = new Set<string>();
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
 	for (const sheet of declared) {
@@ -448,7 +459,16 @@ export async function readXlsx(
 			losses,
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
-		const charts = await readSheetCharts(zip, target!, xml, name, losses);
+		const charts = await readSheetCharts(
+			zip,
+			target!,
+			xml,
+			name,
+			read.rows,
+			limits,
+			chartWarnings,
+			losses,
+		);
 		if (losses) losses.charts -= charts.length;
 		truncated ||= sheetTruncated;
 		sheets.push({ name, ...read, charts });
@@ -461,6 +481,7 @@ export async function readXlsx(
 		truncated,
 		sheets,
 		...(losses ? { copyLosses: losses } : {}),
+		chartWarnings: [...chartWarnings],
 	};
 }
 
