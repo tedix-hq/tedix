@@ -635,7 +635,7 @@ export function WorkspaceChat({
 				</ChatDetails>
 			) : null}
 			{currentConversation?.withoutMemory ? (
-				<div className="workspace-chat-notice">
+				<div className="workspace-chat-notice pt-2">
 					<ChatWithoutMemoryNote />
 				</div>
 			) : null}

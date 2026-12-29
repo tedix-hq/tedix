@@ -146,6 +146,7 @@ describe("a guest tedi's own skills and tools", () => {
 
 		const plain = await start("Hello", {});
 		expect(await prompt()).toContain("Recall for: Hello");
+		expect(await prompt()).toContain("drinks tea");
 		await vi.waitFor(async () =>
 			expect(await learned(plain.conversationId)).toBe(1),
 		);
@@ -155,6 +156,8 @@ describe("a guest tedi's own skills and tools", () => {
 		expect(await prompt()).toContain("This chat has no memory");
 		expect(await prompt()).not.toContain("Recall for:");
 		expect(await prompt()).not.toContain("## Current priorities");
+		expect(await prompt()).not.toContain("drinks tea");
+		expect(await prompt()).toContain("Be brief.");
 		// Later messages, a side chat and a fork stay without memory too.
 		await start("And now?", { conversationId: bare.conversationId });
 		expect(await prompt()).not.toContain("Recall for:");

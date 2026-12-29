@@ -1,3 +1,4 @@
+import { withoutOwnerNotes } from "./chat-without-memory";
 import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
@@ -177,7 +178,14 @@ export function createWorkspaceGuestProfile(
 				profileRpcMs: finishedAt - rpcStartedAt,
 			});
 			// Without memory leave out per-turn addenda, which carry recall.
-			return withMemory ? profile : { ...profile, addenda: "" };
+			if (withMemory) return profile;
+			return {
+				...profile,
+				...(withoutMemory
+					? { systemPrompt: withoutOwnerNotes(profile.systemPrompt) }
+					: {}),
+				addenda: "",
+			};
 		} catch (error) {
 			workspaceLog.warn("A guest tedi profile failed to load", {
 				event: "workspace.guest_profile_failed",

@@ -18,6 +18,14 @@ export function chatWithoutMemory(
 	);
 }
 
+/** A tedi's setup text without what its owner wrote about themself. */
+export function withoutOwnerNotes(systemPrompt: string): string {
+	return systemPrompt.replace(
+		/^## USER\.md\n[\s\S]*?(?=^## [A-Z]+\.md$|(?![\s\S]))/m,
+		"",
+	);
+}
+
 const MEMORY_CALLS: Record<string, readonly string[] | "all"> = {
 	memory: "all",
 	organization: ["searchMemory", "openMemory"],

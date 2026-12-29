@@ -1060,7 +1060,7 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		if (input.userText === "Simulate a slow tedi profile")
 			await new Promise((resolve) => setTimeout(resolve, 5_000));
 		return {
-			systemPrompt: `You are tedi ${input.tediId}.`,
+			systemPrompt: `You are tedi ${input.tediId}.\n\n## USER.md\n\nThe owner drinks tea.\n\n## AGENTS.md\n\nBe brief.`,
 			addenda: `Recall for: ${input.userText}`,
 		};
 	}
