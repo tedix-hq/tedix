@@ -12,7 +12,11 @@ export function buildTediContextWakeRequest(
 	body: {
 		session_key: string;
 		client_request_id: string;
-		metadata: Record<string, JsonValue>;
+		/**
+		 * Name a Work Item in `text`: a `workItemId` here marks the turn as a
+		 * supervised run, which the runtime refuses without its Home run.
+		 */
+		metadata: Record<string, JsonValue> & { workItemId?: never };
 		text: string;
 	},
 ): Request {

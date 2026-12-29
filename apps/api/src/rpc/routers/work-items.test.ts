@@ -1143,10 +1143,11 @@ describe("Work Item router collaboration ledgers", () => {
 				["tedi-nova", "scout"].map((tediId) =>
 					expect.objectContaining({
 						client_request_id: `work-comment-mention:${mixed.id}:${tediId}`,
-						metadata: expect.objectContaining({
-							workItemId: id,
+						// The runtime refuses a Work Item id without its Home run.
+						metadata: {
+							source: "work_comment_mention",
 							commentId: mixed.id,
-						}),
+						},
 					}),
 				),
 			),
@@ -1239,6 +1240,17 @@ describe("Work Item router collaboration ledgers", () => {
 				conversationId: `nova:work:${PARENT}`,
 			});
 			expect((await task.listComments({ id: PARENT })).comments).toEqual([]);
+			if (kind === "run.failed")
+				// The runtime also completes a message for a failed turn.
+				await runtime.recordEvent({
+					...outcome,
+					kind: "message.completed",
+					payload: {
+						role: "assistant",
+						status: "failed",
+						content: "I couldn't complete that turn.",
+					},
+				});
 			await runtime.recordEvent(outcome);
 			await runtime.recordEvent(outcome);
 			const { comments } = await task.listComments({
