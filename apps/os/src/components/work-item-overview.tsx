@@ -1,4 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
+import { lazy, Suspense, useState } from "react";
 import {
 	isWorkCreditStop,
 	isWorkDispatchFailure,
@@ -16,11 +17,12 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
-import type { WorkChecklistUpdate } from "@/lib/work-detail";
+import { plainWorkText, type WorkChecklistUpdate } from "@/lib/work-detail";
 import { type PrincipalNames, workDoerName } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -43,6 +45,38 @@ import {
 	WorkProposalVerdictDetails,
 } from "./work-proposal-verdict";
 import { WorkRequestCheck } from "./work-request-check";
+
+const NewTaskDialog = lazy(() =>
+	import("./new-task-dialog").then((module) => ({
+		default: module.NewTaskDialog,
+	})),
+);
+
+/** A finished task stays finished; what is still missing becomes a new one. */
+function FollowUpTask({ item }: { item: GetWorkItemResult["workItem"] }) {
+	const [open, setOpen] = useState(false);
+	const title = plainWorkText(item.title);
+	return (
+		<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+			<Text as="p" tone="secondary">
+				Is something missing or wrong?
+			</Text>
+			<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+				Make a follow-up task
+			</Button>
+			{open ? (
+				<Suspense fallback={null}>
+					<NewTaskDialog
+						projectId={item.projectId ?? undefined}
+						initialTitle={`Follow-up: ${title}`.slice(0, 500)}
+						initialDescription={`\n\nThis follows [an earlier task](/work/items/${item.id}), which is finished.`}
+						onClose={() => setOpen(false)}
+					/>
+				</Suspense>
+			) : null}
+		</div>
+	);
+}
 
 export function WorkItemOverview({
 	humanStepShown,
@@ -112,6 +146,7 @@ export function WorkItemOverview({
 					retrying={latestAttempts.isFetching}
 				/>
 			) : null}
+			{item.disposition === "completed" ? <FollowUpTask item={item} /> : null}
 			<WorkItemStatusSummary
 				humanStepShown={humanStepShown}
 				showStatus={false}

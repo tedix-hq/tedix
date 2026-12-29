@@ -48,7 +48,7 @@ it.each([
 			});
 			await act(async () => {
 				const confirm = Array.from(dialog.querySelectorAll("button")).find(
-					(button) => button.textContent === "Request a Check",
+					(button) => button.textContent === "Ask for a check",
 				);
 				confirm!.click();
 			});
@@ -60,7 +60,7 @@ it.each([
 			expect(dialog.hasAttribute("data-open")).toBe(false);
 			const outlet = document.querySelector("[data-os-toast-outlet]");
 			expect(outlet?.querySelector("[data-toast-title]")?.textContent).toBe(
-				"Check requested",
+				"Check asked for",
 			);
 			expect(outlet?.querySelector("a")?.getAttribute("href")).toBe(href);
 		} finally {

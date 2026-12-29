@@ -132,7 +132,8 @@ export function WorkItemActivity({
 								const authorName =
 									principalNames.get(
 										`${comment.authorType}:${comment.authorId}`,
-									) ?? "Team member";
+									) ??
+									(comment.authorType === "system" ? "Tedix" : "Team member");
 								return (
 									<li
 										ref={comment.id === target ? targetRow : undefined}

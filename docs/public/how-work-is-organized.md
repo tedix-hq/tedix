@@ -355,7 +355,7 @@ verdict:
   wait for the deadline when nothing can check it: it completes within the hour
   when no check is open for it, its check failed after a rethink, or it waits
   only on an unfinished Fix. To check completed Work again, an owner or admin
-  runs `tedix work recheck <id>` or uses Request a Check on its page.
+  runs `tedix work recheck <id>` or chooses **Ask for an independent check** on its page.
 
 An organization owner or admin can always close the Work with a note instead,
 for example

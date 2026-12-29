@@ -21,9 +21,9 @@ export function WorkRequestCheck({ itemId }: { itemId: string }) {
 			}),
 		onSuccess: (check) => {
 			setOpen(false);
-			toast.success("Check requested", {
+			toast.success("Check asked for", {
 				description: check?.id ? (
-					<Link href={`/work/items/${check.id}`}>Open Check</Link>
+					<Link href={`/work/items/${check.id}`}>Open the check</Link>
 				) : undefined,
 			});
 			return client.invalidateQueries({
@@ -43,14 +43,14 @@ export function WorkRequestCheck({ itemId }: { itemId: string }) {
 					setOpen(true);
 				}}
 			>
-				Request a Check
+				Ask for an independent check
 			</Button>
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title="Request a Check of this delivery?"
-				description="A new Check item looks at the finished delivery on its own. The existing completion stays as it is. Your reason is saved in Work activity."
-				confirmLabel="Request a Check"
+				title="Have this result checked?"
+				description="An agent that did not do the task looks at the result on its own. This task stays completed, and your reason is saved with it."
+				confirmLabel="Ask for a check"
 				pendingLabel="Requesting…"
 				isPending={request.isPending}
 				confirmDisabled={!reason.trim()}
@@ -58,8 +58,8 @@ export function WorkRequestCheck({ itemId }: { itemId: string }) {
 				onConfirm={() => request.mutate()}
 			>
 				<Textarea
-					aria-label="Reason for requesting a Check"
-					placeholder="What should the Check look at?"
+					aria-label="What to check"
+					placeholder="What should the check look at?"
 					value={reason}
 					maxLength={4000}
 					disabled={request.isPending}

@@ -80,7 +80,13 @@ export function WorkDeliveryEvidence({ item }: { item: WorkItemRow }) {
 	const delivery = item.latestAttempt?.delivery;
 	return (
 		<span className="grid gap-0.5">
-			<Link href={`${workItemHref(item.id)}?tab=evidence`}>View evidence</Link>
+			{delivery ? (
+				<Link href={`${workItemHref(item.id)}?tab=evidence`}>
+					View evidence
+				</Link>
+			) : (
+				<Link href={workItemHref(item.id)}>View result</Link>
+			)}
 			{delivery?.verifiedAt || delivery?.landedAt ? (
 				<Text as="span" role="caption" tone="secondary">
 					{delivery.verifiedAt
@@ -200,7 +206,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		...(!context.planned
 			? [
 					{
-						header: "Delivery evidence",
+						header: "Result",
 						width: "10rem",
 						cellClassName: "whitespace-normal",
 						accessor: (item: WorkItemRow) => (
