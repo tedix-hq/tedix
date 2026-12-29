@@ -1,4 +1,8 @@
 import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
+import {
+	CATALOG_SURFACE_ENTRY,
+	CatalogSurfaceConfigSchema,
+} from "@tedix/api-contract/schemas/os-catalog-surface";
 /** The resource a Tedix OS share link shows: its output, app or workspace. */
 
 import type {
@@ -48,17 +52,21 @@ export function shareEnvelope(link: OsShareLinkRow) {
 	};
 }
 
-function exposedManifest(manifest: unknown, role: OsShareRole) {
-	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
-		return null;
+function exposedManifest(
+	manifest: unknown,
+	role: OsShareRole,
+	includeDashboard = false,
+) {
+	if (!isRecord(manifest)) return null;
 	if (role === "build") return manifest;
-	const parsed = manifest as {
-		entry?: unknown;
-		navigation?: { workspaceDefault?: unknown };
-	};
+	const config =
+		includeDashboard && manifest.entry === CATALOG_SURFACE_ENTRY
+			? CatalogSurfaceConfigSchema.safeParse(manifest.config)
+			: null;
 	return {
-		entry: typeof parsed.entry === "string" ? parsed.entry : "",
-		...(parsed.navigation?.workspaceDefault === true
+		entry: typeof manifest.entry === "string" ? manifest.entry : "",
+		...(config?.success ? { config: config.data } : {}),
+		...(asRecord(manifest.navigation)?.workspaceDefault === true
 			? { navigation: { workspaceDefault: true } }
 			: {}),
 	};
@@ -85,7 +93,11 @@ async function readGadget(
 			})
 		: null;
 	if (!revision || revision.gadgetId !== gadget.id) return null;
-	const manifest = exposedManifest(parseJson(revision.manifest), role);
+	const manifest = exposedManifest(
+		parseJson(revision.manifest),
+		role,
+		link.access === "organization" && role === "use",
+	);
 	if (!manifest) return null;
 	return {
 		type: "gadget" as const,

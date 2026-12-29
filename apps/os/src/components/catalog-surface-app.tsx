@@ -90,9 +90,11 @@ export function CatalogSurfaceApp({
 	workspaceId,
 	colorMode,
 	sampleRows,
+	shared = false,
 }: {
 	config: CatalogSurfaceConfig;
 	workspaceId?: string;
+	shared?: boolean;
 	/**
 	 * Rows per data source to draw instead of reading the workspace's sheets:
 	 * a gallery preview of a surface nobody has added yet.
@@ -146,6 +148,13 @@ export function CatalogSurfaceApp({
 	);
 	const failedRead = activeReads.find((query) => query.isError);
 	const isLoading = activeReads.some((query) => query.isPending);
+	const missingSheet =
+		shared &&
+		resolvedOutputIds.some(
+			({ outputId }, idx) =>
+				!outputId ||
+				outputQueries[idx]?.data?.currentRevision.content.kind !== "sheet",
+		);
 
 	const sheetsBySource = useMemo(() => {
 		if (sampleRows) return sampleRows;
@@ -635,13 +644,29 @@ export function CatalogSurfaceApp({
 				</header>
 				{failedRead ? (
 					<LoadError
-						title="Catalog data couldn't be loaded"
-						error={failedRead.error}
+						title={
+							shared
+								? "Dashboard data couldn't be loaded"
+								: "Catalog data couldn't be loaded"
+						}
+						error={shared ? undefined : failedRead.error}
+						help={
+							shared
+								? "Try again or check that you have access to its workspace sheets."
+								: undefined
+						}
 						onRetry={() => runAction({ kind: "refresh" })}
 						retrying={failedRead.isFetching}
 					/>
 				) : isLoading ? (
 					<LoadingArea label="Loading catalog data" />
+				) : missingSheet ? (
+					<LoadError
+						title="A dashboard sheet is missing"
+						help="Ask the app owner to check which sheets are connected to the dashboard."
+						onRetry={() => runAction({ kind: "refresh" })}
+						retrying={activeReads.some((query) => query.isFetching)}
+					/>
 				) : (
 					renderElement(config.root)
 				)}

@@ -7,7 +7,18 @@ import type {
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	CATALOG_SURFACE_ENTRY,
+	CatalogSurfaceConfigSchema,
+} from "@tedix/api-contract/schemas/os-catalog-surface";
+import {
+	lazy,
+	Suspense,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -26,6 +37,12 @@ import { followDeviceTheme } from "@/lib/theme";
 import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
 import { pollShareSession } from "@/lib/share-session-refresh";
+
+const CatalogSurfaceApp = lazy(() =>
+	import("./catalog-surface-app").then((module) => ({
+		default: module.CatalogSurfaceApp,
+	})),
+);
 
 export type SharePayload = {
 	organization?: { name: string; logoUrl: string | null } | null;
@@ -220,6 +237,17 @@ export function SharedResourceView({
 }) {
 	const resource = payload.resource;
 	const role = payload.share.effectiveRole;
+	const dashboard =
+		resource.type === "gadget" &&
+		resource.revision.manifest.entry === CATALOG_SURFACE_ENTRY
+			? resource
+			: null;
+	const canUseDashboard =
+		payload.share.access === "organization" && role === "use";
+	const dashboardConfig =
+		dashboard && canUseDashboard
+			? CatalogSurfaceConfigSchema.safeParse(dashboard.revision.manifest.config)
+			: null;
 	const title =
 		resource.type === "output"
 			? resource.output.title
@@ -368,6 +396,28 @@ export function SharedResourceView({
 							/>
 						)}
 					/>
+				</div>
+			) : dashboard ? (
+				<div className="min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto">
+					{dashboardConfig?.success ? (
+						<Suspense fallback={<LoadingArea label="Opening dashboard" />}>
+							<CatalogSurfaceApp
+								key={dashboard.revision.id}
+								config={dashboardConfig.data}
+								workspaceId={dashboard.gadget.workspaceId}
+								shared
+							/>
+						</Suspense>
+					) : (
+						<Alert variant="warning">
+							<AlertTitle>This dashboard couldn't open</AlertTitle>
+							<AlertDescription>
+								{canUseDashboard
+									? "This version is missing valid dashboard settings. Ask the app owner to check its setup."
+									: "To open it here, ask the app owner for an organization link with Can use access."}
+							</AlertDescription>
+						</Alert>
+					)}
 				</div>
 			) : resource.type === "gadget" && role === "use" ? (
 				<div className="flex flex-1 flex-col lg:min-h-0 lg:overflow-hidden">

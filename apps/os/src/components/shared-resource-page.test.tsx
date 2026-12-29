@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -10,9 +12,15 @@ import {
 	vi,
 } from "vite-plus/test";
 
+const sheetReads = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
+
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osShares: { reviews: { get: async () => ({ batch: null, feedback: [] }) } },
+		osWorkspaces: {
+			resources: { list: sheetReads.list },
+			outputs: { get: sheetReads.get },
+		},
 	},
 }));
 
@@ -75,12 +83,20 @@ async function renderPage() {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	await act(async () => {
-		root.render(<SharedResourcePage />);
+		root.render(
+			<QueryClientProvider client={client}>
+				<SharedResourcePage />
+			</QueryClientProvider>,
+		);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 	cleanups.push(() => {
 		act(() => root.unmount());
+		client.clear();
 		container.remove();
 	});
 	return container;
@@ -99,6 +115,80 @@ afterEach(() => {
 });
 
 describe("SharedResourcePage", () => {
+	it("uses the workspace dashboard controls and explains a missing sheet", async () => {
+		await import("./catalog-surface-app");
+		const original = payload();
+		vi.mocked(fetch).mockResolvedValueOnce(
+			Response.json({
+				...original,
+				share: { ...original.share, access: "organization" },
+				resource: {
+					...original.resource,
+					revision: {
+						...original.resource.revision,
+						manifest: {
+							entry: CATALOG_SURFACE_ENTRY,
+							config: {
+								version: 1,
+								dataSources: { report: { slot: "report" } },
+								root: "content",
+								elements: {
+									content: { type: "Stack", children: ["table", "reload"] },
+									table: {
+										type: "DataTable",
+										caption: "Report",
+										data: { $sheet: { source: "report", op: "rows" } },
+										columns: [{ key: "name", label: "Name" }],
+									},
+									reload: {
+										type: "Button",
+										label: "Reload",
+										action: { kind: "refresh" },
+									},
+								},
+							},
+						},
+					},
+				},
+			}),
+		);
+		sheetReads.list
+			.mockResolvedValueOnce({
+				items: [
+					{
+						slot: "report",
+						status: "active",
+						providerId: "tedix",
+						resourceType: "output",
+						providerResourceId: "report-output",
+					},
+				],
+			})
+			.mockResolvedValue({ items: [] });
+		sheetReads.get.mockResolvedValue({
+			currentRevision: {
+				content: {
+					kind: "sheet",
+					columns: ["name"],
+					rows: [["Live report row"]],
+				},
+			},
+		});
+		const page = await renderPage();
+		await vi.waitFor(() =>
+			expect(page.textContent).toContain("Live report row"),
+		);
+		const reload = Array.from(page.querySelectorAll("button")).find(
+			(button) => button.textContent === "Reload",
+		);
+		expect(reload).toBeDefined();
+		await act(async () => reload?.click());
+		await vi.waitFor(() =>
+			expect(page.textContent).toContain("A dashboard sheet is missing"),
+		);
+		expect(page.textContent).not.toContain("Live report row");
+	});
+
 	it.each([
 		[
 			canonicalizeOutputContent({ kind: "document", blocks: [] }),

@@ -1,4 +1,5 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
@@ -675,6 +676,53 @@ describe("handleOsShareRedemption", () => {
 			entry: "ui://widgets/mcp-app/tedix/r/launch.html",
 		});
 		expect(body.resource.openPath).toBeNull();
+	});
+
+	it("opens the declarative dashboard for members and rechecks access on reload", async () => {
+		const db = await fixture();
+		const config = {
+			version: 1,
+			root: "page",
+			elements: { page: { type: "Text", text: "Workspace Analytics" } },
+		};
+		await seedGadget(
+			db,
+			JSON.stringify({
+				entry: CATALOG_SURFACE_ENTRY,
+				config,
+				notes: "private build notes",
+			}),
+		);
+		await seedShare(db, {
+			resourceType: "gadget",
+			resourceId: "gadget-1",
+			access: "organization",
+			role: "use",
+		});
+		const member = { identify: asInvitee, authorize: allowRecipient };
+		const opened = await openById(db, member);
+		expect(opened.status).toBe(200);
+		const payload = (await opened.json()) as { sessionToken: string };
+		const expected = {
+			resource: {
+				revision: { manifest: { entry: CATALOG_SURFACE_ENTRY, config } },
+				openPath: null,
+			},
+		};
+		expect(payload).toMatchObject(expected);
+		expect(payload).not.toHaveProperty("resource.revision.manifest.notes");
+		const reloaded = await handleOsShareSessionRead(
+			db,
+			payload.sessionToken,
+			allowRecipient,
+		);
+		expect(await reloaded.json()).toMatchObject(expected);
+		const denied = { ...member, authorize: denyRecipient };
+		expect((await openById(db, denied)).status).toBe(404);
+		expect(
+			(await handleOsShareSessionRead(db, payload.sessionToken, denyRecipient))
+				.status,
+		).toBe(404);
 	});
 
 	it("mints a fresh session on each redemption and closes all entry points on revoke", async () => {
