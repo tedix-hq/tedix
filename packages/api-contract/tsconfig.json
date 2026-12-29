@@ -3,6 +3,7 @@
 	"compilerOptions": {
 		"lib": ["ESNext", "DOM"],
 		"noEmit": true,
+		"lib": ["ES2024", "DOM"],
 		"types": ["node"]
 	},
 	"include": ["src/**/*"],
