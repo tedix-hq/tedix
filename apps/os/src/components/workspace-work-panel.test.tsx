@@ -312,7 +312,8 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 	const finished = Array.from({ length: 2_500 }, (_, index) =>
 		row(`done-${index}`, "completed"),
 	);
-	listLinks.mockResolvedValueOnce({ items: [{ projectId: "large" }] });
+	const originalListLinks = listLinks.getMockImplementation()!;
+	listLinks.mockResolvedValue({ items: [{ projectId: "large" }] });
 	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
 	listWork.mockClear();
 	listWork.mockImplementation(async ({ openOnly, offset }) => {
@@ -389,5 +390,6 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+		listLinks.mockImplementation(originalListLinks);
 	}
 });

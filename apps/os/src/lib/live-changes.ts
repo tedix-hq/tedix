@@ -203,6 +203,14 @@ const independentWorkKeys = () => [
 	osQuery.learningFeedback.key(),
 ];
 
+// The open panel waits for the Inbox link and its first task; an open detail
+// waits for the disposition to change. These reads use the shorter gap.
+const visibleWorkKeys = () => [
+	osQuery.osWorkspaces.work.listProjects.key(),
+	osQuery.workItems.list.key({ input: { openOnly: true } }),
+	osQuery.workItems.getById.key(),
+];
+
 /**
  * Read every `meta.live` query again when the server says it may have changed.
  * The stream is open only while such a query is on screen.
@@ -213,10 +221,15 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 	let unsubscribe: (() => void) | undefined;
 	let release: ReturnType<typeof setTimeout> | undefined;
 
-	const refresh = (notices: ReadonlySet<LiveChangeNotice>) => {
+	const refresh = (
+		notices: ReadonlySet<LiveChangeNotice>,
+		awaited: boolean,
+	) => {
 		const reconnect = notices.has("connected");
-		const workKeys =
-			!reconnect && notices.has("changed") ? independentWorkKeys() : undefined;
+		const workChanged = !reconnect && notices.has("changed");
+		const visibleKeys = workChanged ? visibleWorkKeys() : [];
+		const independentKeys =
+			workChanged && !awaited ? independentWorkKeys() : [];
 		const keys = (Object.keys(noticeKeys) as (keyof typeof noticeKeys)[])
 			.filter((topic) => notices.has(topic))
 			.flatMap((topic) => noticeKeys[topic]());
@@ -226,7 +239,10 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 				matchQuery({ queryKey }, query);
 			return (
 				reconnect ||
-				(workKeys !== undefined && !workKeys.some(matches)) ||
+				(workChanged &&
+					(awaited
+						? visibleKeys.some(matches)
+						: !visibleKeys.some(matches) && !independentKeys.some(matches))) ||
 				keys.some(matches)
 			);
 		};
@@ -243,11 +259,14 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			),
 		]);
 	};
-	const reads = throttledNotices(refresh, READS_GAP_MS);
+	const reads = throttledNotices(
+		(notices) => refresh(notices, false),
+		READS_GAP_MS,
+	);
 	const awaited = throttledNotices((notices) => {
 		// The catch-up after connecting reads everything "changed" would.
 		if (notices.has("connected")) reads.postpone();
-		return refresh(notices);
+		return refresh(notices, true);
 	}, AWAITED_GAP_MS);
 
 	function reconcile() {
@@ -258,8 +277,12 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			clearTimeout(release);
 			release = undefined;
 			unsubscribe ??= subscribeLiveChanges({
-				onNotice: (notice) =>
-					(AWAITED_NOTICES.has(notice) ? awaited : reads).add(notice),
+				onNotice: (notice) => {
+					if (notice === "changed" || AWAITED_NOTICES.has(notice)) {
+						awaited.add(notice);
+					}
+					if (!AWAITED_NOTICES.has(notice)) reads.add(notice);
+				},
 			});
 		} else if (unsubscribe && !release) {
 			release = setTimeout(() => {

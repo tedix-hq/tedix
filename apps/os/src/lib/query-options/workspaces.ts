@@ -1,4 +1,5 @@
 import type { osApi } from "@/lib/api";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
 /** Stable inputs shared by route loaders, components, and realtime invalidation. */
@@ -140,6 +141,7 @@ export const workspaceSkillSuggestionsQueryOptions = (workspaceId: string) =>
 
 export const workspaceWorkProjectsQueryOptions = (workspaceId: string) =>
 	osQuery.osWorkspaces.work.listProjects.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: { workspaceId, status: "active", limit: 100 },
 	});
 
