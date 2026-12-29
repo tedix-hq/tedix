@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { copyDocumentNode } from "../lib/document-formatting";
+import { copyDocumentNode } from "@tedix/document-model/formatting";
 import type { Node as DocNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";

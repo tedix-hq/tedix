@@ -15,7 +15,7 @@ import {
 	stepKey,
 	stepsBetween,
 	unsentSteps,
-} from "../collab/doc-steps";
+} from "@tedix/document-model/steps";
 import {
 	LIVE_MAX_STEPS,
 	type LivePerson,

@@ -7,7 +7,7 @@ import {
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { isAddition } from "../collab/doc-suggestions";
+import { isAddition } from "@tedix/document-model/suggestions";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import {

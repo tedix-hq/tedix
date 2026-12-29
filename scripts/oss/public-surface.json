@@ -259,6 +259,11 @@
 			"licenseClass": "agpl-product"
 		},
 		{
+			"path": "packages/document-model",
+			"decision": "public-product",
+			"licenseClass": "agpl-product"
+		},
+		{
 			"path": "packages/webmcp-core",
 			"decision": "public-ecosystem",
 			"licenseClass": "mit-ecosystem"

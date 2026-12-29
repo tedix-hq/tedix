@@ -4,11 +4,8 @@ import { lastingSaveFailure } from "../lib/save-failure";
 import { sameAppearance } from "./doc-appearance";
 import { blockSelectionPlugin } from "./doc-blocks";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
-import {
-	blocksFromRichText,
-	createDocEngine,
-	retryLinkedImages,
-} from "./doc-engine";
+import { retryLinkedImages } from "@tedix/document-model/images";
+import { blocksFromRichText, createDocEngine } from "./doc-engine";
 import type { createDocSessionCommands } from "./doc-session-commands";
 import {
 	savedText,

@@ -1,5 +1,5 @@
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
-import { mergeDocs } from "../collab/doc-steps";
+import { mergeDocs } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText } from "./doc-engine";
 import type { Saved } from "./doc-session";

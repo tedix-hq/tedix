@@ -17,7 +17,10 @@ import {
 import { CollabRoom } from "@/collab/room";
 import { editableCopyContent } from "@/lib/office-file-copy";
 import { afterAll, describe, expect, it } from "vite-plus/test";
-import { decideSuggestions, suggestionsIn } from "../collab/doc-suggestions";
+import {
+	decideSuggestions,
+	suggestionsIn,
+} from "@tedix/document-model/suggestions";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";
 

@@ -1,7 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { Fragment, type Node as DocNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
-import { INDENT_STEP_PX, MAX_INDENT } from "@/lib/output-models";
+import { INDENT_STEP_PX, MAX_INDENT } from "./indent";
 
 /**
  * Document formatting that StarterKit does not carry: the Title paragraph

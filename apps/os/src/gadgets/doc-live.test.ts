@@ -13,7 +13,7 @@ import {
 import type { CollabVerifiedIdentity } from "@/collab/presence";
 import { LiveDocSync, type LiveStart } from "./doc-live";
 import type { LiveTransport } from "./doc-live-transport";
-import { documentSchema } from "./doc-schema";
+import { documentSchema } from "@tedix/document-model/schema";
 
 const OUTPUT = "11111111-1111-4111-8111-111111111111";
 const FOREIGN = "22222222-2222-4222-8222-222222222222";

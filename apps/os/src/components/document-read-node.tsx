@@ -2,11 +2,8 @@ import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/worksp
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { createContext, useContext, useEffect, useId, useState } from "react";
-import {
-	INDENT_STEP_PX,
-	MAX_INDENT,
-	safeImageSource,
-} from "@/lib/output-models";
+import { INDENT_STEP_PX, MAX_INDENT } from "@tedix/document-model/indent";
+import { safeImageSource } from "@/lib/output-models";
 import { FileOutputView } from "@/components/file-output-view";
 
 export const DocumentReadImages = createContext<ReadonlyMap<

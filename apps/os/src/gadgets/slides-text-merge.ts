@@ -8,7 +8,7 @@ import {
 	stepKey,
 	stepsBetween,
 	unsentSteps,
-} from "../collab/doc-steps";
+} from "@tedix/document-model/steps";
 
 /** The text of one box or note, as the shared editing code reads it. */
 const schema = new Schema({

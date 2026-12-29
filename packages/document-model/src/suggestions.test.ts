@@ -1,9 +1,8 @@
-// @vitest-environment node
 import type { Node as DocNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { describe, expect, it } from "vite-plus/test";
-import { documentSchema } from "../gadgets/doc-schema";
+import { documentSchema } from "./schema";
 import {
 	carrySuggestions,
 	decideSuggestions,
@@ -11,7 +10,7 @@ import {
 	suggestionsIn,
 	withoutSuggestions,
 	withoutThoseOf,
-} from "./doc-suggestions";
+} from "./suggestions";
 
 const schema = documentSchema();
 const ANA = { by: "ana", name: "Ana", at: "2026-01-01T10:00:00Z" };

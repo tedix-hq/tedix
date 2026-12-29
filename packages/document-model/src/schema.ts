@@ -18,17 +18,11 @@ import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
 import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
 import type { Schema } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
-import {
-	allowSuggestions,
-	type BlockSuggestions,
-} from "../collab/doc-suggestions";
-import { personColor } from "../lib/person-color";
-import { DocumentFormatting } from "../lib/document-formatting";
-import {
-	createLinkedImage,
-	DocumentColor,
-	DocumentHighlight,
-} from "./doc-engine-extensions";
+import { allowSuggestions, type BlockSuggestions } from "./suggestions";
+import { personColor } from "./person-color";
+import { DocumentFormatting } from "./formatting";
+import { DocumentColor, DocumentHighlight } from "./colors";
+import { createLinkedImage } from "./images";
 
 const suggestionMark = (name: string, tag: string) =>
 	Mark.create({

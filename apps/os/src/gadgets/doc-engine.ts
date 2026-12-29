@@ -5,19 +5,15 @@ import { DocCopy } from "./doc-copy";
 import { DocSuggesting } from "./doc-suggest";
 import { DocFind } from "./doc-find";
 import { cleanPastedHtml, markdownSlice } from "./doc-paste";
-import { documentExtensions } from "./doc-schema";
+import { documentExtensions } from "@tedix/document-model/schema";
 
 export {
 	moveDocumentBlock,
 	applyDocumentStyle,
 	currentDocumentStyle,
-} from "../lib/document-formatting";
+} from "@tedix/document-model/formatting";
 export { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
-export {
-	landedRanges,
-	retryLinkedImages,
-	showLanded,
-} from "./doc-engine-extensions";
+export { landedRanges, showLanded } from "./doc-engine-extensions";
 export type { Editor };
 
 export function createDocEngine(options: {

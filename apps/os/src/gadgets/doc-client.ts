@@ -1,9 +1,9 @@
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
-import { duplicateDocumentBlock } from "@/lib/document-formatting";
+import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { parseOutputPassage } from "../lib/output-passage";
-import { withoutSuggestions } from "../collab/doc-suggestions";
-import { isReceived } from "../collab/doc-steps";
+import { withoutSuggestions } from "@tedix/document-model/suggestions";
+import { isReceived } from "@tedix/document-model/steps";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
 import { blockSelection, blockSelectionKey, unitAt } from "./doc-blocks";

@@ -1,5 +1,5 @@
 import { TextSelection } from "@tiptap/pm/state";
-import { MAX_INDENT } from "../lib/output-models";
+import { MAX_INDENT } from "@tedix/document-model/indent";
 import type { Editor } from "./doc-engine";
 
 /** Start a new page at the caret, or after the list or table it is in. */

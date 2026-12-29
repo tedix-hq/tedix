@@ -13,7 +13,7 @@ import {
 	Transform,
 } from "@tiptap/pm/transform";
 import { collab, receiveTransaction } from "prosemirror-collab";
-import { stepsBetween } from "./doc-steps";
+import { stepsBetween } from "./steps";
 
 /**
  * Suggested changes in a document.

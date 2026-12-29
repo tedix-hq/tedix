@@ -7,8 +7,8 @@ import {
 	carrySuggestions,
 	hasSuggestions,
 	withoutSuggestions,
-} from "../collab/doc-suggestions";
-import { stepsBetween } from "../collab/doc-steps";
+} from "@tedix/document-model/suggestions";
+import { stepsBetween } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";
 

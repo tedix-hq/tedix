@@ -16,8 +16,8 @@ import {
 	suggestionsIn,
 	suggestJoin,
 	withoutDeleted,
-} from "../collab/doc-suggestions";
-import { personColor } from "../lib/person-color";
+} from "@tedix/document-model/suggestions";
+import { personColor } from "@tedix/document-model/person-color";
 import type { Editor } from "./doc-engine";
 import { editorIcon } from "./editor-icons";
 

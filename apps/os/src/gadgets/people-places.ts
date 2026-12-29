@@ -1,5 +1,5 @@
 import type { OutputPlace, PersonPlace } from "../lib/output-places";
-import { personColor } from "../lib/person-color";
+import { personColor } from "@tedix/document-model/person-color";
 
 /** A place is sent at most this often while someone moves or types. */
 const REPORT_MS = 200;

@@ -49,17 +49,17 @@ interface Tools {
 	schema: Schema;
 	Step: typeof import("@tiptap/pm/transform").Step;
 	EditorState: typeof import("@tiptap/pm/state").EditorState;
-	steps: typeof import("./doc-steps");
-	hasSuggestions: typeof import("./doc-suggestions").hasSuggestions;
+	steps: typeof import("@tedix/document-model/steps");
+	hasSuggestions: typeof import("@tedix/document-model/suggestions").hasSuggestions;
 }
 let tools: Promise<Tools> | undefined;
 const loadTools = () =>
 	(tools ??= Promise.all([
-		import("../gadgets/doc-schema"),
+		import("@tedix/document-model/schema"),
 		import("@tiptap/pm/transform"),
 		import("@tiptap/pm/state"),
-		import("./doc-steps"),
-		import("./doc-suggestions"),
+		import("@tedix/document-model/steps"),
+		import("@tedix/document-model/suggestions"),
 	]).then(
 		([
 			{ documentSchema },

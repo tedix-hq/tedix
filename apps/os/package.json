@@ -62,6 +62,7 @@
 		"@tedix/chat-transport": "workspace:*",
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/design-tokens": "workspace:*",
+		"@tedix/document-model": "workspace:*",
 		"@tedix/mcp-shared": "workspace:*",
 		"@tedix/tenant-directory": "workspace:*",
 		"@tedix/webmcp-core": "workspace:*",
