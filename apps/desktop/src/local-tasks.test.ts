@@ -10,16 +10,25 @@ afterEach(() => {
 	globalThis.fetch = realFetch;
 });
 
-test("starts a ready task that sits past the first 50 accepted tasks", async () => {
+test("starts a ready task past 50 waiting ones, and leaves another folder's task alone", async () => {
 	const items = [
 		...Array.from({ length: 60 }, (_, index) => ({
 			id: `waiting-${index}`,
+			projectId: "p",
 			executorType: "external_agent",
 			executorId: "claude-code",
 			dispatchState: "waiting",
 		})),
 		{
+			id: "other-folder-task",
+			projectId: "q",
+			executorType: "external_agent",
+			executorId: "claude-code",
+			dispatchState: "ready",
+		},
+		{
 			id: "ready-task",
+			projectId: "made-on-the-work-page",
 			executorType: "external_agent",
 			executorId: "claude-code",
 			dispatchState: "ready",
@@ -41,6 +50,16 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 				json: { data: matching.slice(0, json.limit as number) },
 			});
 		}
+		if (String(url).endsWith("/projects/list"))
+			return Response.json({
+				json: {
+					data: [
+						{ id: "p", key: "folder-1" },
+						{ id: "q", key: "folder-2" },
+						{ id: "made-on-the-work-page", key: "general" },
+					],
+				},
+			});
 		if (String(url).endsWith("/externalAgentIdentity/openOwnerHostSession"))
 			return Response.json({ json: { session: { id: "session-1" } } });
 		if (String(url).endsWith("/workItems/startAttempt"))
@@ -59,7 +78,6 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 	);
 	expect(await started.promise).toBe("ready-task");
 	expect(listInput).toMatchObject({
-		projectId: "p",
 		executorType: "external_agent",
 		executor: ["claude-code"],
 	});
@@ -67,6 +85,7 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 
 const task = {
 	id: "task-1",
+	projectId: "project-1",
 	title: "Test folder task",
 	description: null,
 	disposition: "accepted",

@@ -404,6 +404,7 @@ test("the same folder job and Attempt heartbeat and finish once after OS view re
 							{
 								id: job.id,
 								title: "Test",
+								projectId: "p",
 								executorType: "external_agent",
 								executorId: "claude-code",
 								dispatchState: "ready",

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { type WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { call, LocalApiError } from "./local-rpc";
+import { FOLDER_PROJECT_KEY } from "./local-task-discovery";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -68,7 +69,7 @@ export async function openFolderWorkspace(
 	}
 
 	// One project per folder, so choosing the same folder again finds it.
-	const key = `folder-${createHash("sha256").update(folder).digest("hex").slice(0, 12)}`;
+	const key = `${FOLDER_PROJECT_KEY}${createHash("sha256").update(folder).digest("hex").slice(0, 12)}`;
 	const project = await call<{ id: string }>("projects/create", {
 		organizationId: ORGANIZATION_ID,
 		key,

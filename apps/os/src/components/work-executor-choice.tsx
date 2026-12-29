@@ -210,6 +210,8 @@ export function WorkExecutorChoice({
 		localExecutor &&
 		executor &&
 		executor !== "any-local" &&
+		// On this Mac the person picks one app; there is no other to switch to.
+		!isLocalSession() &&
 		(item.metadata?.onlyExecutor === true || required);
 	const prefix = `${routingHoldPrefix(item.version)} `;
 	const hold =
