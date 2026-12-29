@@ -113,6 +113,7 @@ function chartSeriesXml(
 	column: number,
 	order: number,
 ): string {
+	const rowOffset = sheet.headers.length > 0 ? 2 : 1;
 	const firstDataRow = Math.min(
 		range.firstRow + (chart.firstRowHeaders ? 1 : 0),
 		range.lastRow,
@@ -123,7 +124,7 @@ function chartSeriesXml(
 		? `<c:tx><c:strRef><c:f>${xmlEscape(
 				chartFormula(
 					sheet.name,
-					`$${columnName(column)}$${range.firstRow + 2}`,
+					`$${columnName(column)}$${range.firstRow + rowOffset}`,
 				),
 			)}</c:f>${cacheXml("str", [
 				chartText(
@@ -142,7 +143,7 @@ function chartSeriesXml(
 		? `<c:cat><c:strRef><c:f>${xmlEscape(
 				chartFormula(
 					sheet.name,
-					`$${columnName(range.firstColumn)}$${firstDataRow + 2}:$${columnName(range.firstColumn)}$${lastDataRow + 2}`,
+					`$${columnName(range.firstColumn)}$${firstDataRow + rowOffset}:$${columnName(range.firstColumn)}$${lastDataRow + rowOffset}`,
 				),
 			)}</c:f>${cacheXml("str", categories)}</c:strRef></c:cat>`
 		: `<c:cat>${cacheXml("str", categories)
@@ -154,7 +155,7 @@ function chartSeriesXml(
 	});
 	const formula = chartFormula(
 		sheet.name,
-		`$${columnName(column)}$${firstDataRow + 2}:$${columnName(column)}$${lastDataRow + 2}`,
+		`$${columnName(column)}$${firstDataRow + rowOffset}:$${columnName(column)}$${lastDataRow + rowOffset}`,
 	);
 	const dataPoints =
 		chart.type === "pie"

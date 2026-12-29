@@ -2,6 +2,7 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-cont
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
+import { renderOsOutputHtml } from "./os-output-html";
 import { buildOsOutputOfficeExport } from "./os-output-office";
 
 const parser = new XMLParser({
@@ -159,6 +160,99 @@ describe("xlsx export", () => {
 			f: 'IF(Pipeline!$B$2>1000,"A1 big",LOG10(Pipeline!B2:B3))',
 			v: "A1 big",
 		});
+	});
+
+	it("keeps grid-only sheets at A1 and exports only authored column titles", async () => {
+		const grid = {
+			id: "grid",
+			name: "Grid",
+			columns: [
+				{ id: "column-1", label: "A", width: 120 },
+				{
+					id: "column-c43c7b96-978e-4c3a-a58f-2e39816722db",
+					label: "B",
+					width: 120,
+				},
+				{ id: "column-3", label: "C", width: 120, gridLabel: true },
+			],
+			rows: [
+				[
+					{ input: "Item", value: "Item" },
+					{ input: "Units", value: "Units" },
+				],
+				[
+					{ input: "Orchid", value: "Orchid" },
+					{ input: "42", value: 42 },
+					{
+						input: "=B2*2",
+						value: 84,
+					},
+				],
+			],
+			frozenRows: 1,
+		};
+		const content: OsOutputContent = {
+			kind: "sheet",
+			columns: [],
+			rows: [],
+			workbook: {
+				activeSheetId: grid.id,
+				sheets: [
+					grid,
+					{
+						...grid,
+						id: "named",
+						name: "Named",
+						columns: grid.columns.map((column, index) =>
+							index === 1 ? { ...column, gridLabel: false } : column,
+						),
+						rows: [[null, { input: "=Grid!C2", value: 84 }]],
+					},
+				],
+			},
+		};
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("xlsx", content, "Orchids"),
+		);
+		const exported = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+		expect(
+			exported.sheetData.row[0].c.map((cell: XmlNode) => [
+				cell["@r"],
+				cell.is.t["#text"],
+			]),
+		).toEqual([
+			["A1", "Item"],
+			["B1", "Units"],
+		]);
+		expect(exported.sheetData.row[1].c[2]).toMatchObject({
+			"@r": "C2",
+			f: "B2*2",
+			v: "84",
+		});
+		expect(exported.sheetViews.sheetView.pane["@topLeftCell"]).toBe("A2");
+
+		const named = readPart(parts, "xl/worksheets/sheet2.xml").worksheet;
+		expect(named.sheetData.row[0].c).toEqual([
+			expect.objectContaining({
+				"@r": "B1",
+				is: { t: { "#text": "B", "@xml:space": "preserve" } },
+			}),
+		]);
+		expect(named.sheetData.row[1].c[0]).toMatchObject({
+			"@r": "B2",
+			f: "Grid!C2",
+		});
+
+		const html = renderOsOutputHtml(
+			{ kind: "sheet", title: "Orchids" },
+			{ revision: 1, createdAt: "2026-08-13T00:00:00.000Z", content },
+		);
+		expect(html).toContain(
+			"<h2>Grid</h2><table><tbody><tr><td>Item</td><td>Units</td>",
+		);
+		expect(html).toContain(
+			"<thead><tr><th></th><th>B</th><th></th></tr></thead>",
+		);
 	});
 
 	it("round-trips XML-sensitive text in a legacy flat sheet", async () => {

@@ -135,6 +135,7 @@ export function editableCopyContent(
 				columns: Array.from({ length: width }, (_, column) => ({
 					id: `column-${column + 1}`,
 					label: columnLabel(column),
+					gridLabel: true,
 					width: 120,
 				})),
 				rows: rows.map((row, rowIndex) =>

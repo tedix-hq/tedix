@@ -84,6 +84,7 @@
 		"./utils/os-collaborator-graph": "./src/utils/os-collaborator-graph.ts",
 		"./assets/sheet-blueprint": "./src/blueprints/sheets/blueprint.ts",
 		"./utils/sheet-csv": "./src/utils/sheet-csv.ts",
+		"./utils/workbook-column-labels": "./src/utils/workbook-column-labels.ts",
 		"./utils/office-file-read": "./src/utils/office-file-read.ts",
 		"./utils/office-file-blocks": "./src/utils/office-file-blocks.ts",
 		"./utils/office-zip": "./src/utils/office-zip.ts",

@@ -280,8 +280,10 @@ export async function mountSheetClient(
 			(value) =>
 				edit(() => {
 					ensure(0, column);
-					sheet().columns[column]!.label =
-						value.trim().slice(0, 200) || columnLabel(column);
+					const title = value.trim().slice(0, 200);
+					const target = sheet().columns[column]!;
+					target.label = title || columnLabel(column);
+					target.gridLabel = !title;
 				}),
 		);
 	}

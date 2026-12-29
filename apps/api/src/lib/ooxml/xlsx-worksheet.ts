@@ -133,15 +133,18 @@ export function worksheetXml(
 		1,
 	);
 	const rowsXml: string[] = [];
-	if (sheet.columns.length > 0) {
-		const header = sheet.columns
-			.map((column, index) =>
-				literalCellXml(`${columnName(index)}1`, ' s="1"', column.label),
+	const headerCount = sheet.headers.length > 0 ? 1 : 0;
+	if (headerCount) {
+		const header = sheet.headers
+			.map((label, index) =>
+				label === null
+					? ""
+					: literalCellXml(`${columnName(index)}1`, ' s="1"', label),
 			)
 			.join("");
 		rowsXml.push(`<row r="1">${header}</row>`);
 	}
-	const firstDataRow = sheet.columns.length > 0 ? 2 : 1;
+	const firstDataRow = 1 + headerCount;
 	for (const [rowIndex, row] of sheet.rows.entries()) {
 		const reference = firstDataRow + rowIndex;
 		const cells = row
@@ -160,9 +163,7 @@ export function worksheetXml(
 	const lastRow = firstDataRow + sheet.rows.length - 1;
 	const dimension = `<dimension ref="A1:${columnName(width - 1)}${Math.max(lastRow, 1)}"/>`;
 
-	// `frozenRows` counts data rows, and the header occupies row 1, so the
-	// split is one row lower than the model's count.
-	const ySplit = sheet.frozenRows + (sheet.columns.length > 0 ? 1 : 0);
+	const ySplit = sheet.frozenRows + headerCount;
 	const xSplit = sheet.frozenColumns;
 	const pane =
 		ySplit > 0 || xSplit > 0

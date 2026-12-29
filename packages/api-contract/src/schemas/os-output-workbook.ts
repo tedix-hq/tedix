@@ -85,6 +85,12 @@ export const OsWorkbookCellSchema = z.object({
 export const OsWorkbookColumnSchema = z.object({
 	id: z.string().min(1).max(80),
 	label: z.string().min(1).max(200),
+	gridLabel: z
+		.boolean()
+		.optional()
+		.describe(
+			"True for an automatic grid letter; false for an explicitly named column",
+		),
 	width: z.number().int().min(36).max(640).default(120),
 });
 

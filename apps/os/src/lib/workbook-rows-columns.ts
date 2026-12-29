@@ -6,6 +6,7 @@ import type {
 	OsWorkbook,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { isWorkbookGridLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import {
 	changeSheet,
 	columnLabel,
@@ -72,11 +73,22 @@ function structure(
 				}
 			: {
 					...current,
-					columns: splice(current.columns, (i) => ({
-						id: `column-${crypto.randomUUID()}`,
-						label: columnLabel(at + i),
-						width: 120,
-					})),
+					columns: splice(
+						current.columns.map((column, index) => ({
+							...column,
+							gridLabel: isWorkbookGridLabel(column, index),
+						})),
+						(i) => ({
+							id: `column-${crypto.randomUUID()}`,
+							label: columnLabel(at + i),
+							gridLabel: true,
+							width: 120,
+						}),
+					).map((column, index) =>
+						column.gridLabel
+							? { ...column, label: columnLabel(index) }
+							: column,
+					),
 					rows: current.rows.map((row) =>
 						splice(
 							current.columns.map((_, i) => row[i] ?? null),

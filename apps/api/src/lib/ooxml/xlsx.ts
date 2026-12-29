@@ -21,7 +21,7 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 	const headerRows = new Map(
 		sheets.map((sheet) => [
 			sheet.name.toLowerCase(),
-			sheet.columns.length > 0 ? 1 : 0,
+			sheet.headers.length > 0 ? 1 : 0,
 		]),
 	);
 	let drawingIndex = 0;

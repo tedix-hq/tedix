@@ -53,9 +53,10 @@ export function workbookFromProjection(
 			? content.columns.map((label, index) => ({
 					id: `column-${index + 1}`,
 					label,
+					gridLabel: false,
 					width: 120,
 				}))
-			: [{ id: "column-1", label: "A", width: 120 }];
+			: [{ id: "column-1", label: "A", gridLabel: true, width: 120 }];
 	return {
 		activeSheetId: sheetId,
 		sheets: [

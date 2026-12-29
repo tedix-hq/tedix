@@ -3,6 +3,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookChart,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 
 export type SheetContent = Extract<OsOutputContent, { kind: "sheet" }>;
 
@@ -32,6 +33,7 @@ export function sheetName(raw: string, fallback: string): string {
 export interface NormalizedSheet {
 	name: string;
 	columns: Array<{ label: string; width: number }>;
+	headers: Array<string | null>;
 	rows: Array<Array<OsWorkbookCell | null>>;
 	frozenRows: number;
 	frozenColumns: number;
@@ -51,6 +53,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 				label: column.label,
 				width: column.width ?? 120,
 			})),
+			headers: workbookColumnHeaders(sheet.columns),
 			rows: sheet.rows,
 			frozenRows: sheet.frozenRows ?? 0,
 			frozenColumns: sheet.frozenColumns ?? 0,
@@ -61,6 +64,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 		{
 			name: "Sheet1",
 			columns: content.columns.map((label) => ({ label, width: 120 })),
+			headers: content.columns,
 			// The flat model has no formula concept: every value is a literal,
 			// so a leading `=` stays text rather than becoming a formula the
 			// author never wrote.

@@ -19,6 +19,7 @@ import {
 	slideElementMarkup,
 	slideElementStyle,
 } from "@tedix/api-contract/utils/presentation-style";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 
@@ -47,8 +48,8 @@ function renderWorkbook(
 	}
 	return content.workbook.sheets
 		.map((sheet) => {
-			const head = sheet.columns
-				.map((column) => `<th>${escapeHtml(column.label)}</th>`)
+			const head = workbookColumnHeaders(sheet.columns)
+				.map((label) => `<th>${escapeHtml(label ?? "")}</th>`)
 				.join("");
 			const rows = sheet.rows
 				.map(
@@ -82,7 +83,7 @@ function renderWorkbook(
 							.join("")}</tr>`,
 				)
 				.join("");
-			return `<section class="sheet"><h2>${escapeHtml(sheet.name)}</h2><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
+			return `<section class="sheet"><h2>${escapeHtml(sheet.name)}</h2><table>${head ? `<thead><tr>${head}</tr></thead>` : ""}<tbody>${rows}</tbody></table></section>`;
 		})
 		.join("");
 }

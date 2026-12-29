@@ -10,6 +10,7 @@ export function blankColumn(index: number) {
 	return {
 		id: "column-" + crypto.randomUUID(),
 		label: columnLabel(index),
+		gridLabel: true,
 		width: COLUMN,
 	};
 }

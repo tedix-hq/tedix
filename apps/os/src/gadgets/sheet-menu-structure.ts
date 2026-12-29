@@ -103,7 +103,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 							const next = {
 								id: "sheet-" + crypto.randomUUID(),
 								name: value,
-								columns: [{ ...blankColumn(0), label: "A" }],
+								columns: [blankColumn(0)],
 								rows: [],
 								frozenRows: 0,
 								frozenColumns: 0,
