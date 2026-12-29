@@ -1182,6 +1182,7 @@
   "patchedDependencies": {
     "agents@0.38.1": "patches/agents@0.38.1.patch",
     "@modelcontextprotocol/server-memory@2.2.3": "patches/@modelcontextprotocol/server-memory@2.2.3.patch",
+    "@cloudflare/kumo@2.22.0": "patches/@cloudflare/kumo@2.22.0.patch",
     "@emdash-cms/cloudflare@1.8.0": "patches/@emdash-cms/cloudflare@1.8.0.patch",
     "emdash@1.8.0": "patches/emdash@1.8.0.patch",
   },

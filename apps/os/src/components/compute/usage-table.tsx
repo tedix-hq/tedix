@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
+import { DataTable } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { ListEmpty } from "@/components/list-state";
 

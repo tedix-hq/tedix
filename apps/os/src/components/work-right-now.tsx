@@ -23,7 +23,7 @@ import {
 } from "./use-needs-you-list";
 import type { useInProgress } from "./work-in-progress";
 import { progressViewRows } from "./work-in-progress-rows";
-import { WorkProjectFilter } from "./work-items-filters";
+import { WorkProjectFilter } from "./work-item-filter-controls";
 
 /** Bar order, left to right, with the color that stands for each count. */
 const SEGMENTS: readonly {

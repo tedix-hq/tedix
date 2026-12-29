@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MediaHTMLAttributes } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+	type MediaHTMLAttributes,
+} from "react";
 import {
 	WORKSPACE_FILE_AUDIO_TYPES,
 	WORKSPACE_FILE_IMAGE_TYPES,
@@ -20,13 +27,16 @@ import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ZoomableImage } from "@/components/zoomable-image";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import {
-	OFFICE_PREVIEW_MAX_BYTES,
-	OfficeFilePreview,
-} from "@/components/office-file-preview";
-import {
 	TEXT_PREVIEW_MAX_BYTES,
 	TextFilePreview,
 } from "@/components/text-file-preview";
+
+const OfficeFilePreview = lazy(async () => ({
+	default: (await import("@/components/office-file-preview")).OfficeFilePreview,
+}));
+
+/** Larger files are offered as a download; reading them would stall the page. */
+const OFFICE_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 
 export const IMAGE_MIME_TYPES = WORKSPACE_FILE_IMAGE_TYPES;
 
@@ -220,14 +230,22 @@ function FilePreviewContent({
 					alt={file.filename}
 				/>
 			) : officeFormat ? (
-				<OfficeFilePreview
-					workspaceId={workspaceId}
-					resourceId={resourceId}
-					url={src}
-					filename={file.filename}
-					format={officeFormat}
-					allowEditableCopy={allowEditableCopy}
-				/>
+				<Suspense
+					fallback={
+						<Text as="p" role="body" tone="secondary">
+							Reading file…
+						</Text>
+					}
+				>
+					<OfficeFilePreview
+						workspaceId={workspaceId}
+						resourceId={resourceId}
+						url={src}
+						filename={file.filename}
+						format={officeFormat}
+						allowEditableCopy={allowEditableCopy}
+					/>
+				</Suspense>
 			) : file.size <= TEXT_PREVIEW_MAX_BYTES &&
 			  !officeFileFormat(file.filename, file.mimeType) &&
 			  isTextFile(file.filename, file.mimeType) ? (

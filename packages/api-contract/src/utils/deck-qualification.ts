@@ -1,7 +1,7 @@
 import {
 	AttentionOfferedChoicesSchema,
 	DeckOwnerTaskSchema,
-} from "../schemas/attention";
+} from "../schemas/attention-option";
 import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,

@@ -1,10 +1,10 @@
 import { ShieldCheck } from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { type RefObject, useState } from "react";
+import { lazy, type RefObject, Suspense, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import { useUnreadTotal } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
-import { ActivityPanel } from "@/components/approval-notifications-panel";
+import { ListSkeleton } from "@/components/list-skeleton";
 import type { ActivityTab } from "@/components/approval-notifications-scope";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -16,6 +16,13 @@ import {
 	PopoverTrigger,
 } from "@/components/kumo/popover";
 import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
+
+const loadPanel = () => import("@/components/approval-notifications-panel");
+const ActivityPanel = lazy(async () => ({
+	default: (await loadPanel()).ActivityPanel,
+}));
+/** Pointing at the button is enough warning to have the panel ready. */
+const preloadPanel = () => void loadPanel().catch(() => undefined);
 
 export function ApprovalNotifications({
 	conversationId = null,
@@ -53,6 +60,8 @@ export function ApprovalNotifications({
 							<Button
 								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
 								className="relative"
+								onFocus={preloadPanel}
+								onPointerEnter={preloadPanel}
 								size="icon-sm"
 								variant="ghost"
 							>
@@ -83,23 +92,25 @@ export function ApprovalNotifications({
 				data-approvals-popover=""
 				side="bottom"
 			>
-				<ActivityPanel
-					conversationId={conversationId}
-					heading={(summary) => (
-						<>
-							<PopoverTitle className="m-0 font-semibold text-kumo-default type-tedix-body">
-								Activity and approvals
-							</PopoverTitle>
-							<PopoverDescription className="m-0 text-kumo-subtle type-tedix-label">
-								{summary}
-							</PopoverDescription>
-						</>
-					)}
-					onClose={() => openPanel(false)}
-					onTabChange={setTab}
-					tab={tab ?? (count === 0 && unread > 0 ? "unread" : "review")}
-					workspaceId={workspaceId}
-				/>
+				<Suspense fallback={<ListSkeleton />}>
+					<ActivityPanel
+						conversationId={conversationId}
+						heading={(summary) => (
+							<>
+								<PopoverTitle className="m-0 font-semibold text-kumo-default type-tedix-body">
+									Activity and approvals
+								</PopoverTitle>
+								<PopoverDescription className="m-0 text-kumo-subtle type-tedix-label">
+									{summary}
+								</PopoverDescription>
+							</>
+						)}
+						onClose={() => openPanel(false)}
+						onTabChange={setTab}
+						tab={tab ?? (count === 0 && unread > 0 ? "unread" : "review")}
+						workspaceId={workspaceId}
+					/>
+				</Suspense>
 			</PopoverContent>
 		</PopoverRoot>
 	);

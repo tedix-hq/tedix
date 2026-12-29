@@ -23,7 +23,10 @@ import {
 } from "@/lib/widget-lifecycle-event";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { resolveOsTenant } from "@/shared/os-tenant";
-import { quickChatHomeOptions } from "./os-quick-chat-home";
+import {
+	preloadQuickChatHome,
+	quickChatHomeOptions,
+} from "./os-quick-chat-home";
 import { quickChatPreferenceKey } from "./os-quick-chat-preferences";
 import {
 	createOsPortableRouteAdapter,
@@ -323,6 +326,7 @@ function OsQuickChatWidget() {
 					}),
 					window.Tedix.on("opened", () => {
 						recordLifecycle({ event: "opened" });
+						preloadQuickChatHome();
 						void getQuickChatTediCandidates().catch(() => {});
 					}),
 					window.Tedix.on("closed", () => recordLifecycle({ event: "closed" })),

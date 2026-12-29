@@ -2,11 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { Empty } from "@/components/kumo/empty";

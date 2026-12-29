@@ -4,7 +4,7 @@ import type { OsSharedWorkspace } from "@tedix/api-contract/schemas/os-collabora
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Collection } from "@/components/kumo/page";

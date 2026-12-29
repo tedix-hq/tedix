@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { AttentionDisplayOptionSchema } from "./attention-option";
+import {
+	AttentionDisplayOptionSchema,
+	DeckOwnerTaskSchema,
+} from "./attention-option";
 import { DeckPipelineStatusSchema } from "./deck-pipeline";
 import {
 	CardHistorySchema,
@@ -94,11 +97,6 @@ export const DeckAskKindSchema = z.enum([
 	"consent",
 ]);
 export type DeckAskKind = z.infer<typeof DeckAskKindSchema>;
-export const DeckOwnerTaskSchema = z.strictObject({
-	presence: z.enum(["login", "mfa", "consent"]),
-	steps: z.array(z.string().trim().min(1).max(1000)).min(1).max(20),
-	estimatedMinutes: z.number().int().min(1).max(480),
-});
 export const DeckResponseOptionSchema = z.strictObject({
 	id: z.string().min(1).max(100),
 	label: z.string().min(1).max(120),
@@ -336,22 +334,4 @@ export const AttentionAppViewSchema = z.strictObject({
 	empty: z.boolean(),
 	notice: z.string(),
 	markdown: z.string(),
-});
-
-export const AttentionOfferedChoicesSchema = z.object({
-	decisionCard: z
-		.object({
-			recommendedOptionId: z.string().optional(),
-			options: z
-				.array(
-					z.object({
-						id: z.string(),
-						label: z.string(),
-						body: z.string().optional(),
-					}),
-				)
-				.max(8),
-		})
-		.optional(),
-	suggestedAnswers: z.array(z.string()).max(8).optional(),
 });

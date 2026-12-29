@@ -11,11 +11,8 @@ import {
 	describeSession,
 	type AgentSession,
 } from "@/components/agent-session-labels";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { Computer } from "@/lib/this-computer";
 import { cn } from "@/lib/utils";
 

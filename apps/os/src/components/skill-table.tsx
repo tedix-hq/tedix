@@ -2,7 +2,8 @@ import { BookOpenText, FolderOpen } from "@phosphor-icons/react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { useMemo, type ReactNode } from "react";
 import { ArchiveSelectedSkills } from "@/components/archive-selected-skills";
-import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
+import { DataTable } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	Empty,
 	EmptyDescription,

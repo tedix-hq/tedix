@@ -52,7 +52,9 @@ export function installOsVersionNotice(): () => void {
 		});
 	};
 	const version = installOsVersionChecks({
-		buildSha: __OS_BUILD_SHA__,
+		buildSha:
+			document.querySelector<HTMLMetaElement>('meta[name="tedix-build"]')
+				?.content ?? "",
 		notify,
 	});
 	const onPreloadError = (event: Event & { payload?: unknown }) => {

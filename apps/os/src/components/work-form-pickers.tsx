@@ -7,11 +7,8 @@ import {
 	workCaseListQueryOptions,
 	workItemListQueryOptions,
 } from "@/lib/query-options/work";
-import {
-	OperationPicker,
-	type PickerStatus,
-	useWorkPrincipalDirectory,
-} from "./work-operations-shared";
+import { useWorkPrincipalDirectory } from "./work-operations-shared";
+import { OperationPicker, type PickerStatus } from "./operation-picker";
 
 type Option = { value: string; label: string };
 

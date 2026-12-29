@@ -1,13 +1,13 @@
 import {
+	AGENT_USAGE_ENTRY,
+	AGENTS_ENTRY,
+	COMPUTERS_ENTRY,
+} from "@tedix/api-contract/schemas/app-entries";
+import {
 	workSourceManifest,
 	workViewRole,
 } from "@tedix/api-contract/assets/work-view-blueprint";
 import { useQuery } from "@tanstack/react-query";
-import { AGENT_USAGE_ENTRY } from "@tedix/api-contract/schemas/billing-agent-usage";
-import {
-	AGENTS_ENTRY,
-	COMPUTERS_ENTRY,
-} from "@tedix/api-contract/schemas/os-session-apps";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type {
 	OsGadget,

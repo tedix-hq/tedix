@@ -1,6 +1,7 @@
 import { Eye } from "@phosphor-icons/react";
 import type { OsInspectableWorkspace } from "@tedix/api-contract/schemas/os-workspace-inspections";
-import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
+import { DataTable } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";

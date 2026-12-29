@@ -1,11 +1,9 @@
+import { AGENTS_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { useState } from "react";
 import { ChatConversations } from "@/components/chat-conversations-view";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
-import {
-	AGENTS_ENTRY,
-	AgentsConfigSchema,
-} from "@tedix/api-contract/schemas/os-session-apps";
+import { AgentsConfigSchema } from "@tedix/api-contract/schemas/os-session-apps";
 import { defaultSessionsApp, useWorkApps } from "@/lib/use-work-apps";
 
 export function DesktopChat() {

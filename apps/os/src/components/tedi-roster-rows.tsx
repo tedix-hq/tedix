@@ -8,7 +8,8 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import { RowActionsMenu, type TableColumn } from "@/components/kumo/data-table";
+import { type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	DropdownMenuItem,
 	DropdownMenuLinkItem,

@@ -7,7 +7,7 @@ import {
 import { useId, useState } from "react";
 import type { UsageResets } from "@tedix/api-contract/schemas/billing-credits";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
-import { formatResetDate } from "@/components/billing-credit-usage";
+import { formatResetDate } from "@/lib/credit-period";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -27,7 +27,7 @@ import { toast } from "@/components/kumo/toast";
 import {
 	OperationPicker,
 	type PickerStatus,
-} from "@/components/work-operations-shared";
+} from "@/components/operation-picker";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";

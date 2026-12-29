@@ -14,7 +14,7 @@ import {
 } from "@/components/os-topbar-actions-context";
 
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	Page,
 	PageActions,

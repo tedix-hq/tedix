@@ -1,10 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SettingsSection } from "@/components/kumo/page";

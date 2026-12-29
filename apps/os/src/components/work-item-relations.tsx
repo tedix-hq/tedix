@@ -14,10 +14,8 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { useWorkItemOptions } from "@/components/work-form-pickers";
-import {
-	MutationError,
-	OperationPicker,
-} from "@/components/work-operations-shared";
+import { MutationError } from "@/components/work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker";
 import {
 	Collection,
 	PageSection,

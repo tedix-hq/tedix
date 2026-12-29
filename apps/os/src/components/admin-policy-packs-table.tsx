@@ -1,11 +1,8 @@
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/kumo/badge";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { Text } from "@/components/kumo/text";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 

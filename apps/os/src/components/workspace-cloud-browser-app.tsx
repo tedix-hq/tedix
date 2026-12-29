@@ -39,9 +39,6 @@ import {
 } from "./cloud-browser-ask";
 import { CloudBrowserTouchBar } from "./cloud-browser-touch-bar";
 
-export const WORKSPACE_CLOUD_BROWSER_ENTRY =
-	"tedix:app/workspace-cloud-browser";
-
 type BrowserState = Exclude<
 	WorkspaceCloudBrowserStatus,
 	{ state: "error" | "busy" }
@@ -537,9 +534,7 @@ export function WorkspaceCloudBrowserApp({
 						)}
 					</div>
 				)}
-				{ask.choosing ? (
-					<CloudBrowserElementChoice {...ask.choosing} />
-				) : null}
+				{ask.choosing ? <CloudBrowserElementChoice {...ask.choosing} /> : null}
 			</div>
 			{usesTouch && !ask.choosing ? (
 				<CloudBrowserTouchBar

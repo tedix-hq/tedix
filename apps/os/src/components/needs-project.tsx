@@ -19,10 +19,8 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { workOwnerName } from "@/components/work-item-status";
-import {
-	OperationPicker,
-	useWorkPrincipalNames,
-} from "@/components/work-operations-shared";
+import { useWorkPrincipalNames } from "@/components/work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";

@@ -14,11 +14,8 @@ import { DefinitionRevisionDialog } from "@/components/definition-revision-dialo
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";

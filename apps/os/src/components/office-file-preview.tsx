@@ -22,9 +22,6 @@ import {
 	SlidesPreview,
 } from "./office-file-preview-formats";
 
-/** Larger files are offered as a download; reading them would stall the page. */
-export const OFFICE_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
-
 type Loaded =
 	| { status: "loading" }
 	| { status: "error"; message: string }

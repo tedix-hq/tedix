@@ -2,7 +2,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { OperationPicker } from "@/components/work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";

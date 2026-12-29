@@ -19,6 +19,8 @@ import {
 import { fixturePackEnabled, localApiPlugin } from "./dev/local-api-plugin";
 import { localApiProxyOptions } from "./dev/local-api-proxy";
 import { phosphorImports } from "./dev/phosphor-imports";
+import { phosphorWeights } from "./dev/phosphor-weights";
+import { shellChunkName } from "./dev/shell-modules";
 import { officeEditorBuildPlugin } from "./dev/office-editor-build";
 
 const optionalPublicValue = (name: string) =>
@@ -90,6 +92,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		plugins: [
 			officeEditorBuildPlugin(),
 			osVersionPlugin(buildSha),
+			...(command === "build" ? [phosphorWeights()] : []),
 			...(iconImports ? [{ ...iconImports, enforce: "pre" as const }] : []),
 			...(withWorker ? [workerPlugin()] : []),
 			TanStackRouterVite({ target: "react", autoCodeSplitting: true }),
@@ -117,7 +120,6 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			...(browserSpecServer ? { ignoreOutdatedRequests: true } : {}),
 		},
 		define: {
-			__OS_BUILD_SHA__: JSON.stringify(buildSha),
 			__LOCAL_MCP_PORT__: JSON.stringify(
 				process.env.TEDIX_LOCAL_MCP_PORT || "3000",
 			),
@@ -179,7 +181,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			],
 			...(viteApiProxy ? { proxy: { "/api": viteApiProxy } } : {}),
 		},
-		build: { target: "es2022" },
+		// The page maps each script to its current file, so a release renames only
+		// the files it changed and a returning browser keeps the rest.
+		build: { target: "es2022", chunkImportMap: true },
 		environments: {
 			client: {
 				build: {
@@ -195,6 +199,11 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 									{
 										name: "react-runtime",
 										test: /node_modules[\\/]react(?:-dom)?[\\/]/,
+										includeDependenciesRecursively: false,
+									},
+									{
+										name: "forms-runtime",
+										test: /node_modules[\\/]@tanstack[\\/](?:react-)?form/,
 										includeDependenciesRecursively: false,
 									},
 									{
@@ -215,6 +224,11 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 									{
 										name: "bootstrap",
 										tags: ["$initial"],
+										includeDependenciesRecursively: false,
+									},
+									{
+										debugName: "shell",
+										name: shellChunkName(),
 										includeDependenciesRecursively: false,
 									},
 									{

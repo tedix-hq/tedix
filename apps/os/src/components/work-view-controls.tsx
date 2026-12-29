@@ -17,7 +17,7 @@ import {
 	type WorkHomeSearch,
 } from "@/lib/work-home-search";
 import { WorkGroupSelect } from "./work-group-select";
-import { TitleSearch } from "./work-items-filters";
+import { TitleSearch } from "./work-item-filter-controls";
 
 export function WorkViewControls({
 	search,

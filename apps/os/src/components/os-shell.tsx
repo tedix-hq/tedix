@@ -60,7 +60,7 @@ const FirstRunWelcome = lazy(() =>
 );
 
 const GetStartedChecklist = lazy(() =>
-	import("@/components/get-started").then((module) => ({
+	import("@/components/get-started-checklist").then((module) => ({
 		default: module.GetStartedChecklist,
 	})),
 );

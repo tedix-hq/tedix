@@ -43,7 +43,8 @@ vi.mock("@/components/kumo/link-provider", () => ({
 
 import { SidebarProvider } from "@/components/kumo/sidebar";
 import { osQuery } from "@/lib/os-query-options";
-import { GetStartedChecklist, GetStartedEntry } from "./get-started";
+import { GetStartedEntry } from "./get-started";
+import { GetStartedChecklist } from "./get-started-checklist";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

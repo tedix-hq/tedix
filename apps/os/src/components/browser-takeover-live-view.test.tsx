@@ -12,28 +12,6 @@ import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { useChatRail } from "./chat-rail";
 import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 
-vi.mock("./workspace-app-renderer", async () => {
-	const { WorkspaceCloudBrowserApp, WORKSPACE_CLOUD_BROWSER_ENTRY } =
-		await import("./workspace-cloud-browser-app");
-	return {
-		WorkspaceAppRenderer: ({
-			workspaceId,
-			manifest,
-		}: {
-			workspaceId: string;
-			manifest: { entry: string; config: { conversationId: string } };
-		}) => {
-			expect(manifest.entry).toBe(WORKSPACE_CLOUD_BROWSER_ENTRY);
-			return (
-				<WorkspaceCloudBrowserApp
-					workspaceId={workspaceId}
-					conversationId={manifest.config.conversationId}
-				/>
-			);
-		},
-	};
-});
-
 const listPending = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/query-options/approvals", () => ({
 	pendingApprovalsQueryOptions: () => ({
@@ -229,6 +207,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	expect(
 		host.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
 	).toBe("Browser");
+	await vi.waitFor(() => expect(host.querySelector("input")).not.toBeNull());
 	const input = host.querySelector("input")!;
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
@@ -282,9 +261,11 @@ it("opens the cloud browser over a narrow screen, which has no side panel", asyn
 	await act(async () => root.render(<Rail />));
 	expect(document.querySelector('[aria-label="Cloud browser"]')).toBeNull();
 	await act(async () => openBrowser!());
-	expect(
-		document.querySelector('[role="dialog"] [aria-label="Cloud browser"]'),
-	).not.toBeNull();
+	await vi.waitFor(() =>
+		expect(
+			document.querySelector('[role="dialog"] [aria-label="Cloud browser"]'),
+		).not.toBeNull(),
+	);
 	await act(async () =>
 		document
 			.querySelector<HTMLButtonElement>('[aria-label="Close browser"]')!

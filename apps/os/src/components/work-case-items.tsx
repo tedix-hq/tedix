@@ -5,11 +5,8 @@ import type { output } from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	Dialog,
 	DialogContent,
@@ -44,10 +41,10 @@ import {
 } from "./work-case-item-queries";
 import {
 	MutationError,
-	OperationPicker,
 	PageControls,
 	useCursorPaging,
 } from "./work-operations-shared";
+import { OperationPicker } from "./operation-picker";
 
 type CaseItemRow = {
 	id: string;

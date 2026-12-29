@@ -8,7 +8,6 @@ import { CreditFxRateSchema } from "./billing";
 import { creditPoolReadingSchema } from "./runner-providers";
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 
-export const AGENT_USAGE_ENTRY = "tedix:app/usage";
 export const AgentUsagePeriodSchema = z
 	.enum(["24h", "7d", "30d", "90d"])
 	.describe(

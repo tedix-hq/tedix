@@ -7,7 +7,7 @@ import {
 	AlertTitle,
 	LoadError,
 } from "@/components/kumo/alert";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";

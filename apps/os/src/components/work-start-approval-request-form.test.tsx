@@ -16,8 +16,7 @@ vi.mock("@/components/kumo/responsive-form-surface", () => ({
 		children,
 }));
 
-vi.mock("./work-operations-shared", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./work-operations-shared")>()),
+vi.mock("./operation-picker", () => ({
 	OperationPicker: ({
 		label,
 		options,

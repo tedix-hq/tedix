@@ -1,0 +1,13 @@
+diff --git a/dist/code.js b/dist/code.js
+index 7a9395b92aa56a92463316c1e2ce7d70baf84993..f916e7f210e9a668e3ca34c314dc689299260839 100644
+--- a/dist/code.js
++++ b/dist/code.js
+@@ -105,6 +105,8 @@ function ShikiProvider({ engine, languages, labels, children }) {
+ 	});
+ 	const languageKey = [...new Set(languages.map((lang) => normalizeLanguage(lang)).filter((lang) => lang !== null))].sort().join(",");
+ 	useEffect(() => {
++		// Tedix: nothing to highlight yet, so do not load Shiki.
++		if (!languageKey) return;
+ 		let cancelled = false;
+ 		let ownedHighlighter = null;
+ 		const validLanguages = languageKey ? languageKey.split(",") : [];

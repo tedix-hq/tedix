@@ -18,6 +18,15 @@ export function osVersionPlugin(sha: string): Plugin {
 	const source = JSON.stringify({ sha });
 	return {
 		name: "tedix-os-version",
+		// In the page, not in a script: a script holding it would be a new file
+		// on every release.
+		transformIndexHtml: () => [
+			{
+				tag: "meta",
+				attrs: { name: "tedix-build", content: sha },
+				injectTo: "head",
+			},
+		],
 		generateBundle() {
 			if (this.environment.name === "client") {
 				this.emitFile({ type: "asset", fileName: "version.json", source });

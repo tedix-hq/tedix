@@ -1,19 +1,15 @@
 "use client";
 
-import { CaretDown, CaretUp, DotsThree } from "@phosphor-icons/react";
+import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import * as React from "react";
 import { LoadError } from "./alert";
 
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 import { cn } from "./cn";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuTrigger,
-} from "./dropdown-menu";
 import { Empty } from "./empty";
 import { Collection } from "./page";
+import { RowActionsMenu } from "./row-actions-menu";
 import { Skeleton } from "./skeleton";
 import {
 	Table,
@@ -209,31 +205,6 @@ function Header<T>({
 				) : null}
 			</TableRow>
 		</TableHeader>
-	);
-}
-
-/** The '⋯' button and menu for one row or page. */
-export function RowActionsMenu({
-	label,
-	children,
-	size = "icon-sm",
-}: {
-	label: string;
-	children: React.ReactNode;
-	/** `icon` beside standard page actions; rows keep the compact default. */
-	size?: "icon" | "icon-sm";
-}) {
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<Button aria-label={label} title={label} size={size} variant="ghost">
-						<DotsThree size={16} weight="bold" />
-					</Button>
-				}
-			/>
-			<DropdownMenuContent align="end">{children}</DropdownMenuContent>
-		</DropdownMenu>
 	);
 }
 

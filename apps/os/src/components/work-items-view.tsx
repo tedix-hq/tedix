@@ -15,11 +15,11 @@ import {
 import {
 	MoreFilters,
 	readinessSummary,
-	TitleSearch,
 	TriageLink,
 	triageCount,
 	WorkProjectKindFilters,
 } from "@/components/work-items-filters";
+import { TitleSearch } from "@/components/work-item-filter-controls";
 import { WorkTable } from "@/components/work-items-table";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";

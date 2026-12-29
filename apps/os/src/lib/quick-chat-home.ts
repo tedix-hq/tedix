@@ -20,8 +20,6 @@ import {
 import type { createWorkspaceChatClient } from "./workspace-chat-client";
 import type { ChatTurn } from "./workspace-chat-state";
 
-export const QUICK_CHAT_HOME_LABEL = "Agent";
-
 /** The model list follows the first hello; without it the default answers. */
 const MODELS_TIMEOUT_MS = 3_000;
 

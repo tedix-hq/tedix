@@ -1,3 +1,10 @@
+import {
+	OFFICE_ENTRY,
+	AGENTS_ENTRY,
+	AGENT_SCORECARD_ENTRY,
+	COMPUTERS_ENTRY,
+	WORK_DISPATCH_ENTRY,
+} from "./app-entries";
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import { CARD_REVIEW_ENTRY, CardReviewConfigSchema } from "./os-card-review";
@@ -29,11 +36,6 @@ import {
 	OutboundReviewConfigSchema,
 } from "./os-outbound-review";
 import {
-	OFFICE_ENTRY,
-	AGENTS_ENTRY,
-	AGENT_SCORECARD_ENTRY,
-	COMPUTERS_ENTRY,
-	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
 	OfficeConfigSchema,
 	AgentsConfigSchema,

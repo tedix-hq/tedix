@@ -32,6 +32,44 @@ type ShareDialog =
 type FormDialog =
 	typeof import("@/components/workspace-form-dialog").WorkspaceFormDialog;
 
+type ArchiveDialog =
+	typeof import("@/components/workspace-archive-dialog").WorkspaceArchiveDialog;
+
+type MuteDialog =
+	typeof import("@/components/workspace-mute-dialog").WorkspaceMuteDialog;
+type InfoDialog =
+	typeof import("@/components/workspace-info-dialog").WorkspaceInfoDialog;
+
+/** Choosing how long a workspace stays muted. */
+export const WorkspaceMuteDialog = loadedOnOpen<ComponentProps<MuteDialog>>(
+	async () => ({
+		default: (await import("@/components/workspace-mute-dialog"))
+			.WorkspaceMuteDialog,
+	}),
+);
+
+const LoadedInfoDialog = lazy(async () => ({
+	default: (await import("@/components/workspace-info-dialog"))
+		.WorkspaceInfoDialog,
+}));
+
+/** The facts about a workspace; rendered only while open. */
+export function WorkspaceInfoDialog(props: ComponentProps<InfoDialog>) {
+	return (
+		<Suspense fallback={null}>
+			<LoadedInfoDialog {...props} />
+		</Suspense>
+	);
+}
+
+/** Archiving a workspace. */
+export const WorkspaceArchiveDialog = loadedOnOpen<
+	ComponentProps<ArchiveDialog>
+>(async () => ({
+	default: (await import("@/components/workspace-archive-dialog"))
+		.WorkspaceArchiveDialog,
+}));
+
 /** Sharing a workspace or one item in it. */
 export const WorkspaceShareDialog = loadedOnOpen<ComponentProps<ShareDialog>>(
 	async () => ({

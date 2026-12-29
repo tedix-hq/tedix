@@ -18,7 +18,8 @@ import { orpcErrorCode } from "@/lib/orpc-error";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { MutationError, OperationPicker } from "./work-operations-shared";
+import { MutationError } from "./work-operations-shared";
+import { OperationPicker } from "./operation-picker";
 
 const EPIC_KIND_OPTIONS = Object.entries(WORK_EPIC_KIND_LABELS).map(
 	([value, label]) => ({ value, label }),

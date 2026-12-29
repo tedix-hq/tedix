@@ -15,7 +15,7 @@ import { isRecord } from "./is-record";
 import { rowReviewDisplayRows } from "./row-review";
 import { DECK_ASK_LABELS } from "./deck-ask";
 import type { JsonValue } from "../schemas/common";
-import { AttentionOfferedChoicesSchema } from "../schemas/attention";
+import { AttentionOfferedChoicesSchema } from "../schemas/attention-option";
 import type { DeckCard, AttentionDisplayCard } from "../schemas/attention";
 import { PersonalAgentContributionSchema } from "../schemas/personal-agent-inbound";
 import {

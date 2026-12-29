@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CreditAllowance } from "@tedix/api-contract/schemas/billing-credits";
-import { creditPeriodLabel } from "@/components/billing-credit-usage";
 import { LoadError } from "@/components/kumo/alert";
 import { Meter } from "@/components/kumo/meter";
 import {
@@ -12,33 +11,17 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { usagePercent } from "@/lib/billing-credits";
+import {
+	creditAllowancePercent,
+	creditAllowanceRenewal,
+	creditAllowanceSummary,
+} from "@/lib/credit-allowance";
 import { formatCredits, useOsFormattingPreferences } from "@/lib/format";
 import {
 	myCreditsQueryOptions,
 	tediCreditsQueryOptions,
 } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-
-/** "3,760 credits left of 5,000" or, without a cap, "1,240 credits used". */
-export function creditAllowanceSummary(allowance: CreditAllowance): string {
-	if (allowance.capCredits === null)
-		return `${formatCredits(allowance.usedCredits)} used, no monthly cap`;
-	return `${formatCredits(allowance.remainingCredits)} left of ${formatCredits(allowance.capCredits)}`;
-}
-
-export function creditAllowanceRenewal(allowance: CreditAllowance): string {
-	return creditPeriodLabel(allowance.periodEnd, allowance.accountStatus);
-}
-
-/** Share of the cap used; null without a cap. */
-export function creditAllowancePercent(
-	allowance: CreditAllowance,
-): number | null {
-	return allowance.capCredits === null
-		? null
-		: usagePercent(allowance.usedCredits, allowance.capCredits);
-}
 
 export function CreditAllowanceMeter({
 	allowance,

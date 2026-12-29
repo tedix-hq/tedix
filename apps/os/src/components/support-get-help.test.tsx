@@ -46,6 +46,9 @@ describe("Get help consent preview", () => {
 			)!;
 		try {
 			await act(async () => button("Get help").click());
+			await vi.waitFor(() =>
+				expect(document.querySelector("textarea")).not.toBeNull(),
+			);
 			const fields = Array.from(
 				document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
 					"input:not([type=checkbox]),textarea",

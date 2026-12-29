@@ -1,3 +1,4 @@
+import { formatResetDate } from "@/lib/credit-period";
 import { formatCredits } from "@/lib/format";
 import {
 	type BillingCatalogPlan,
@@ -11,7 +12,6 @@ import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import {
 	type AddCredits,
 	CreditsPausedAlert,
-	formatResetDate,
 	includedCreditsLabel,
 	PLAN_END_KEEPS,
 	PLAN_END_STOPS,

@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { projectKey } from "@/components/work-home-project-picker";
-import { OperationPicker } from "@/components/work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";

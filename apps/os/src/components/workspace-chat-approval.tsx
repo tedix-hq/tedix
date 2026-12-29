@@ -11,7 +11,7 @@ import {
 import { ChatCard } from "@/components/workspace-chat-card";
 import { CodeInline } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
-import { AppEditDiff, AppEditUndo } from "@/components/app-edit-approval";
+import { LoadingArea } from "@/components/loading-area";
 import { appEditRequestFrom } from "@/lib/app-edit-approval";
 import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { type ChatApproval } from "@/lib/workspace-chat-state";
@@ -42,6 +42,13 @@ export {
 
 const NewAppApprovalPreview = lazy(async () => ({
 	default: (await import("./new-app-approval-preview")).NewAppApprovalPreview,
+}));
+
+const AppEditDiff = lazy(async () => ({
+	default: (await import("./app-edit-approval")).AppEditDiff,
+}));
+const AppEditUndo = lazy(async () => ({
+	default: (await import("./app-edit-approval")).AppEditUndo,
 }));
 
 /** `likeThis` also approves the same kind of action for the rest of that turn. */
@@ -313,10 +320,20 @@ export function ApprovalCard({
 				)}
 			{appEdit ? (
 				<div className="workspace-chat-approval-preview">
-					<AppEditDiff workspaceId={workspaceId} edit={appEdit} />
-					{applied ? (
-						<AppEditUndo workspaceId={workspaceId} edit={appEdit} />
-					) : null}
+					<Suspense
+						fallback={
+							<LoadingArea
+								className="h-16"
+								label="Loading what this changes"
+								size="base"
+							/>
+						}
+					>
+						<AppEditDiff workspaceId={workspaceId} edit={appEdit} />
+						{applied ? (
+							<AppEditUndo workspaceId={workspaceId} edit={appEdit} />
+						) : null}
+					</Suspense>
 				</div>
 			) : null}
 			{preview ? (

@@ -20,7 +20,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Toolbar } from "@/components/kumo/toolbar";
-import { WorkspaceArchiveDialog } from "@/components/workspace-archive-dialog";
+import {
+	WorkspaceArchiveDialog,
+	WorkspaceFormDialog,
+	WorkspaceMuteDialog,
+	WorkspaceShareDialog,
+} from "@/components/workspace-dialogs-on-open";
 import { WorkspaceBlueprintDialog } from "@/components/workspace-blueprint-dialog";
 import {
 	BlueprintUpdateButton,
@@ -28,14 +33,9 @@ import {
 	useBlueprintUpdate,
 } from "@/components/workspace-blueprint-update";
 import { ShareButton } from "@/components/share-controls";
-import { WorkspaceFormDialog } from "@/components/workspace-dialogs-on-open";
 import { useWorkspaceLeave } from "@/components/workspace-leave";
 import type { WorkspaceShareItem } from "@/components/workspace-item-access";
-import {
-	useWorkspaceMute,
-	WorkspaceMuteDialog,
-} from "@/components/workspace-mute-dialog";
-import { WorkspaceShareDialog } from "@/components/workspace-dialogs-on-open";
+import { useWorkspaceMute } from "@/lib/use-workspace-mute";
 
 export function CanvasWorkspaceControls({
 	workspace,

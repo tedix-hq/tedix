@@ -1,9 +1,7 @@
+import { WORK_DISPATCH_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import {
-	WORK_DISPATCH_ENTRY,
-	type WorkDispatchConfig,
-} from "@tedix/api-contract/schemas/os-session-apps";
+import { type WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { call, LocalApiError } from "./local-rpc";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";

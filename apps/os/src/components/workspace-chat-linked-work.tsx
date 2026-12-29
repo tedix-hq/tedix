@@ -15,7 +15,7 @@ import { absoluteTime } from "@/lib/time";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { openInPanel, useChatPanel } from "@/components/chat-panel-context";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
-import { OperationPicker } from "@/components/work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker-on-demand";
 import { workRunStateLabel } from "@/components/work-executor-labels";
 import { type ChatTurn } from "@/lib/workspace-chat-state";
 

@@ -12,7 +12,8 @@ import {
 	toolCountLabel,
 } from "@/components/apps-page-model";
 import { Button } from "@/components/kumo/button";
-import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
+import { DataTable } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	DropdownMenuItem,
 	DropdownMenuLinkItem,

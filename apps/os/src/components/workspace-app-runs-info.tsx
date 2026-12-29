@@ -1,8 +1,8 @@
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	AGENTS_ENTRY,
 	OFFICE_ENTRY,
-} from "@tedix/api-contract/schemas/os-session-apps";
+} from "@tedix/api-contract/schemas/app-entries";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";

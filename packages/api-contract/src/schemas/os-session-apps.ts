@@ -5,10 +5,6 @@ import {
 } from "./work-agent-sessions";
 import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
 
-export const OFFICE_ENTRY = "tedix:app/office";
-export const AGENTS_ENTRY = "tedix:app/agents";
-export const AGENT_SCORECARD_ENTRY = "tedix:app/agent-scorecard";
-export const WORK_DISPATCH_ENTRY = "tedix:app/work";
 export const WorkDispatchConfigSchema = z.strictObject({
 	version: z.literal(1),
 	projectId: z.uuid(),
@@ -48,7 +44,6 @@ export const AgentScorecardConfigSchema = z.strictObject({
 export type AgentScorecardConfig = z.infer<typeof AgentScorecardConfigSchema>;
 
 /** The computers agents run on, and the shared limits they wait for. */
-export const COMPUTERS_ENTRY = "tedix:app/computers";
 export const ComputersSectionSchema = z.enum(["computers", "limits"]);
 export type ComputersSection = z.infer<typeof ComputersSectionSchema>;
 export const ComputersConfigSchema = z.strictObject({

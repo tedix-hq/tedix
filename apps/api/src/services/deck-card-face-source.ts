@@ -1,8 +1,6 @@
+import { AttentionOfferedChoicesSchema } from "@tedix/api-contract/schemas/attention-option";
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
-import {
-	AttentionOfferedChoicesSchema,
-	type DeckCard,
-} from "@tedix/api-contract/schemas/attention";
+import { type DeckCard } from "@tedix/api-contract/schemas/attention";
 import { workApprovalDecision } from "@tedix/api-contract/utils/work-approval-decision";
 import { decisionCardProducerContext } from "./decision-card-prompt";
 import {

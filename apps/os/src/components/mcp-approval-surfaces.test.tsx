@@ -166,7 +166,9 @@ async function openActivityApprovals() {
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
 	await act(async () => trigger.click());
-	return document.querySelector("[data-approvals-popover]")!;
+	const panel = document.querySelector("[data-approvals-popover]")!;
+	await vi.waitFor(() => expect(panel.querySelector("button")).not.toBeNull());
+	return panel;
 }
 
 function enabledButton(scope: Element, label: string) {

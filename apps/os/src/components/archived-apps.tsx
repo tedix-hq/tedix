@@ -10,7 +10,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { toast } from "@/components/kumo/toast";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { Button } from "@/components/kumo/button";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Collection } from "@/components/kumo/page";
 import { WorkspaceListRow } from "@/components/workspace-list-row";

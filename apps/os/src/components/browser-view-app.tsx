@@ -18,8 +18,6 @@ import { Link } from "@/components/kumo/link";
 import type { PlayerBox } from "./browser-player-layout";
 import { useFloatingPlayer } from "./use-floating-player";
 
-export const BROWSER_VIEW_ENTRY = "tedix:app/browser-view";
-
 const corners = {
 	northwest: "top-0 left-0 cursor-nwse-resize",
 	northeast: "top-0 right-0 cursor-nesw-resize",

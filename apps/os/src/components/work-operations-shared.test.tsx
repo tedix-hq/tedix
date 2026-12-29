@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { OperationPicker, type PickerStatus } from "./work-operations-shared";
+import { OperationPicker, type PickerStatus } from "./operation-picker";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

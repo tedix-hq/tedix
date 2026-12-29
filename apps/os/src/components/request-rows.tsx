@@ -7,7 +7,7 @@ import * as z from "zod";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	DropdownMenuItem,
 	DropdownMenuLinkItem,

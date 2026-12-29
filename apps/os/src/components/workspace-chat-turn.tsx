@@ -5,7 +5,14 @@ import { InvestigationBlockCard } from "@/components/workspace-chat-investigatio
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { chatImportCaption } from "@tedix/api-contract/schemas/chat-import";
 import { RegisteredAppSchedule } from "./workspace-app-triggers";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
 import {
@@ -30,7 +37,6 @@ import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatQuestionCard } from "@/components/chat-question";
 import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions";
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
-import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import type { CarriedAnswer } from "@/lib/carried-answer";
@@ -69,6 +75,11 @@ import {
 	TurnFooter,
 	TurnReplyTime,
 } from "./workspace-chat-turn-status";
+
+const WorkspaceChatAppDraft = lazy(async () => ({
+	default: (await import("@/components/workspace-chat-app-draft"))
+		.WorkspaceChatAppDraft,
+}));
 
 /** Approves every listed proposal of one reply together. */
 export type ApproveAll = (
@@ -595,11 +606,12 @@ export function TurnView({
 					/>
 				))}
 				{turn.appDrafts?.map((draft) => (
-					<WorkspaceChatAppDraft
+					<Suspense
 						key={draft.proposalId}
-						workspaceId={workspaceId}
-						draft={draft}
-					/>
+						fallback={<ChatCard title={draft.name} meta={draft.summary} />}
+					>
+						<WorkspaceChatAppDraft workspaceId={workspaceId} draft={draft} />
+					</Suspense>
 				))}
 				{turn.connectionRequests?.map((request) => (
 					<ConnectionRequestCard request={request} key={request.requestId} />

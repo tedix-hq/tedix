@@ -21,7 +21,7 @@ import {
 	creditAllowancePercent,
 	creditAllowanceRenewal,
 	creditAllowanceSummary,
-} from "@/components/credit-allowance-app";
+} from "@/lib/credit-allowance";
 import type { AllowanceUsage } from "@/lib/billing-credits";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { myCreditsQueryOptions } from "@/lib/query-options/billing";

@@ -1,11 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { cn } from "@/components/kumo/cn";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import {
 	DropdownMenuItem,

@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/billing";
 import { useQuery } from "@tanstack/react-query";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
-import { formatResetDate } from "@/components/billing-credit-usage";
+import { formatResetDate } from "@/lib/credit-period";
 import { BillingDataTable } from "@/components/billing-table";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

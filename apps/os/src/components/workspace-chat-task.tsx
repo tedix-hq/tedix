@@ -18,7 +18,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { OperationPicker } from "./work-operations-shared";
+import { OperationPicker } from "@/components/operation-picker-on-demand";
 
 export function BackgroundTask({
 	draft,

@@ -9,7 +9,7 @@ import { formatCount, formatCredits } from "@/lib/format";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "@phosphor-icons/react";
 import { BillingTable } from "@/components/billing-table";
-import { formatResetDate } from "@/components/billing-credit-usage";
+import { formatResetDate } from "@/lib/credit-period";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

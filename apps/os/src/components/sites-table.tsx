@@ -2,11 +2,8 @@ import { Globe } from "@phosphor-icons/react";
 import type { SiteSummarySchema } from "@tedix/api-contract/contracts/sites";
 import type * as z from "zod";
 import { Badge } from "@/components/kumo/badge";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { parseSiteUrl } from "@/lib/site-url";

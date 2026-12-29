@@ -7,7 +7,7 @@ import {
 } from "@/components/account-list-model";
 import type { AccountListProps } from "@/components/account-list-props";
 import { Button } from "@/components/kumo/button";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
 	DropdownMenuGroup,
 	DropdownMenuItem,

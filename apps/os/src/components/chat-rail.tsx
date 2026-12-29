@@ -3,18 +3,16 @@ import {
 	type PointerEvent,
 	type ReactNode,
 	type RefObject,
+	lazy,
+	Suspense,
 	useEffect,
 	useRef,
 	useState,
 } from "react";
+import { AppLoading } from "@/components/app-loading";
 import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
-import { WorkspaceAppRenderer } from "./workspace-app-renderer";
-import {
-	WORKSPACE_CLOUD_BROWSER_ENTRY,
-	WorkspaceCloudBrowserApp,
-} from "./workspace-cloud-browser-app";
 import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
 import {
 	ChatPanelMenuItems,
@@ -40,6 +38,11 @@ import {
 	SidePanelBrowser,
 	SidePanelTabs,
 } from "./side-panel-tabs";
+
+const WorkspaceCloudBrowserApp = lazy(async () => ({
+	default: (await import("./workspace-cloud-browser-app"))
+		.WorkspaceCloudBrowserApp,
+}));
 
 const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
@@ -274,11 +277,13 @@ export function useChatRail({
 						showCloseButton={false}
 					>
 						<SheetTitle className="sr-only">Browser</SheetTitle>
-						<WorkspaceCloudBrowserApp
-							key={chat}
-							{...browser}
-							onClose={() => setFullScreenFor(null)}
-						/>
+						<Suspense fallback={<AppLoading className="h-60" />}>
+							<WorkspaceCloudBrowserApp
+								key={chat}
+								{...browser}
+								onClose={() => setFullScreenFor(null)}
+							/>
+						</Suspense>
 					</SheetContent>
 				</Sheet>
 			) : null,
@@ -442,15 +447,13 @@ export function useChatRail({
 				idle={
 					cloudBrowser ? (
 						open && shown === "browser" ? (
-							<WorkspaceAppRenderer
-								key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
-								workspaceId={cloudBrowser.workspaceId}
-								manifest={{
-									entry: WORKSPACE_CLOUD_BROWSER_ENTRY,
-									capabilities: [],
-									config: { conversationId: cloudBrowser.conversationId },
-								}}
-							/>
+							<Suspense fallback={<AppLoading className="h-60" />}>
+								<WorkspaceCloudBrowserApp
+									key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
+									workspaceId={cloudBrowser.workspaceId}
+									conversationId={cloudBrowser.conversationId}
+								/>
+							</Suspense>
 						) : null
 					) : undefined
 				}

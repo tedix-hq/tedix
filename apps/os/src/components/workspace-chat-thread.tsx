@@ -1,6 +1,5 @@
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
-import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { BrowserViewApp } from "@/components/browser-view-app";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
@@ -230,11 +229,7 @@ export function Thread({
 			/>
 			{browserView?.view &&
 			turns.some((turn) => turn.turnId === browserView.turnId) ? (
-				<WorkspaceAppRenderer
-					key={browserView.turnId}
-					manifest={{ entry: BROWSER_VIEW_ENTRY, capabilities: [] }}
-					browserView={browserView.view}
-				/>
+				<BrowserViewApp key={browserView.turnId} view={browserView.view} />
 			) : null}
 			{conversationId && readingMode ? (
 				<ChatFindBar

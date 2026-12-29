@@ -1,19 +1,19 @@
-import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import {
-	BrowserViewApp,
+	AGENT_USAGE_ENTRY,
+	WORK_DISPATCH_ENTRY,
+	OFFICE_ENTRY,
+	AGENTS_ENTRY,
+	AGENT_SCORECARD_ENTRY,
+	COMPUTERS_ENTRY,
 	BROWSER_VIEW_ENTRY,
-} from "@/components/browser-view-app";
-import {
-	WorkspaceCloudBrowserApp,
 	WORKSPACE_CLOUD_BROWSER_ENTRY,
-} from "./workspace-cloud-browser-app";
+} from "@tedix/api-contract/schemas/app-entries";
+import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { BrowserViewApp } from "@/components/browser-view-app";
 import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
-import {
-	AGENT_USAGE_ENTRY,
-	AgentUsagePeriodSchema,
-} from "@tedix/api-contract/schemas/billing-agent-usage";
+import { AgentUsagePeriodSchema } from "@tedix/api-contract/schemas/billing-agent-usage";
 import {
 	WORKSPACE_ACTIVITY_ENTRY,
 	WorkspaceActivityConfigSchema,
@@ -27,12 +27,7 @@ import {
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import {
-	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
-	OFFICE_ENTRY,
-	AGENTS_ENTRY,
-	AGENT_SCORECARD_ENTRY,
-	COMPUTERS_ENTRY,
 	OfficeConfigSchema,
 	AgentsConfigSchema,
 	AgentScorecardConfigSchema,
@@ -95,6 +90,12 @@ import {
 	SKILL_LOW_QUALITY_ENTRY,
 	SKILL_WORKSHOP_ENTRY,
 } from "@/components/skill-diagnostic-app-entries";
+
+const WorkspaceCloudBrowserApp = lazy(() =>
+	import("./workspace-cloud-browser-app").then((m) => ({
+		default: m.WorkspaceCloudBrowserApp,
+	})),
+);
 
 const SkillWorkshop = lazy(() =>
 	import("./skill-workshop").then((m) => ({ default: m.SkillWorkshop })),
@@ -326,10 +327,12 @@ export function WorkspaceAppRenderer({
 		typeof manifest.config?.conversationId === "string"
 	)
 		return (
-			<WorkspaceCloudBrowserApp
-				workspaceId={workspaceId}
-				conversationId={manifest.config.conversationId}
-			/>
+			<Suspense fallback={<AppLoading className="h-60" />}>
+				<WorkspaceCloudBrowserApp
+					workspaceId={workspaceId}
+					conversationId={manifest.config.conversationId}
+				/>
+			</Suspense>
 		);
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;

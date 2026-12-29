@@ -1,3 +1,4 @@
+import { WORK_DISPATCH_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
 import type {
 	OsGadget,
@@ -8,7 +9,6 @@ import {
 	GADGET_STATE_READ,
 	GADGET_STATE_WRITE,
 } from "@tedix/api-contract/schemas/os-gadget-state";
-import { WORK_DISPATCH_ENTRY } from "@tedix/api-contract/schemas/os-session-apps";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";

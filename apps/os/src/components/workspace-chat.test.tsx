@@ -1011,6 +1011,13 @@ describe("WorkspaceChat", () => {
 				)!
 				.click(),
 		);
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector<HTMLButtonElement>(
+					'[aria-label="Choose lead project"]',
+				)?.disabled,
+			).toBe(false),
+		);
 		const done = document.querySelector<HTMLTextAreaElement>(
 			'[role="dialog"] textarea',
 		)!;

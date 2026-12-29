@@ -1,23 +1,51 @@
 import { osApi } from "@/lib/api";
 import { privateChatWorkspaceId } from "@/lib/private-chat-workspace";
-import {
-	createQuickChatHome,
-	QUICK_CHAT_HOME_LABEL,
-} from "@/lib/quick-chat-home";
-import { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
+import type { createQuickChatHome } from "@/lib/quick-chat-home";
 
-const quickChatHome = createQuickChatHome({
-	workspaceId: privateChatWorkspaceId,
-	createClient: createWorkspaceChatClient,
-	readOlderMessages: async (conversationId) =>
-		(await osApi.kernelRuntime.readMessages({ conversationId, limit: 100 }))
-			.messages,
-});
+type QuickChatHome = ReturnType<typeof createQuickChatHome>;
+
+let loaded: Promise<QuickChatHome> | undefined;
+
+/** The chat connection loads when someone opens or uses the quick chat. */
+function quickChatHome(): Promise<QuickChatHome> {
+	loaded ??= Promise.all([
+		import("@/lib/quick-chat-home"),
+		import("@/lib/workspace-chat-client"),
+	])
+		.then(([{ createQuickChatHome }, { createWorkspaceChatClient }]) =>
+			createQuickChatHome({
+				workspaceId: privateChatWorkspaceId,
+				createClient: createWorkspaceChatClient,
+				readOlderMessages: async (conversationId) =>
+					(
+						await osApi.kernelRuntime.readMessages({
+							conversationId,
+							limit: 100,
+						})
+					).messages,
+			}),
+		)
+		.catch((error: unknown) => {
+			loaded = undefined;
+			throw error;
+		});
+	return loaded;
+}
+
+/** Fetches the connection's code as soon as the quick chat opens. */
+export function preloadQuickChatHome() {
+	void quickChatHome().catch(() => {});
+}
 
 export function quickChatHomeOptions(
 	authority: { permissions?: readonly string[] } | undefined,
 ) {
-	return authority?.permissions?.includes("os:run") === true
-		? { home: { label: QUICK_CHAT_HOME_LABEL, ...quickChatHome } }
-		: {};
+	if (authority?.permissions?.includes("os:run") !== true) return {};
+	const home: QuickChatHome = {
+		turn: async (input) => (await quickChatHome()).turn(input),
+		transcript: async (input) => (await quickChatHome()).transcript(input),
+		openTurn: async (input) => (await quickChatHome()).openTurn(input),
+		resume: async (input) => (await quickChatHome()).resume(input),
+	};
+	return { home: { label: "Agent", ...home } };
 }

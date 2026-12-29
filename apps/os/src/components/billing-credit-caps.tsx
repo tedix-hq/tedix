@@ -12,7 +12,7 @@ import {
 	type BillingSubjectGroup,
 	type BillingSubjectRow,
 } from "@/components/billing-table";
-import { RowActionsMenu } from "@/components/kumo/data-table";
+import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
 import {
