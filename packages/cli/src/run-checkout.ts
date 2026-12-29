@@ -345,8 +345,11 @@ export async function prepareRunCheckout(
 		savedWorkBrief(saved);
 	receipt.repoFree =
 		wantsRepoFree && (!previousLane || previousLane.repoFree === true);
-	const checkoutLog = (detail: string) =>
+	let reusedPreparation = false;
+	const checkoutLog = (detail: string, reused = false) => {
+		reusedPreparation = reused;
 		runner.log("checkout-prepared", item.id, detail);
+	};
 	if (!retainedRepo && !receipt.repoFree) {
 		const diskHold = runner.admission.diskHoldReason(
 			existsSync(dir) ? dir : existsSync(runs) ? runs : runner.directory,
@@ -405,12 +408,18 @@ export async function prepareRunCheckout(
 		liveHere.retryRepo = repo;
 		runner.saveRetained(retainedLane!);
 	}
-	if (!adopted && !receipt.repoFree)
+	if (!adopted && !receipt.repoFree) {
+		const checkout = retainedRepo
+			? `Continues in the earlier checkout ${repo} with its commits and uncommitted files`
+			: reusedPreparation
+				? `Continues in the earlier checkout ${repo} prepared before admission`
+				: `Uses the new checkout ${repo}`;
 		runner.log(
 			"run-checkout",
 			item.id,
-			`${retainedRepo ? `Continues in the earlier checkout ${repo} with its commits and uncommitted files` : `Uses the new checkout ${repo}`}${saved.length ? `; the brief names saved work ${saved.map(({ ref }) => ref).join(", ")}` : ""}`,
+			`${checkout}${saved.length ? `; the brief names saved work ${saved.map(({ ref }) => ref).join(", ")}` : ""}`,
 		);
+	}
 	receipt.repo = repo;
 	receipt.sourceRepo = receipt.repoFree ? undefined : source;
 	const checkoutName =

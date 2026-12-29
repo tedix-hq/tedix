@@ -417,9 +417,9 @@ export async function finalizeRun(
 			runner.log("admission-recovery-deferred", receipt.itemId, String(error));
 		}
 	}
-	if (!laneState.preflightPaused && !laneState.turnEndDeferred)
-		runner.maintenance.scheduleCleanup(receipt, true);
 	// A pre-flight pause before preparation has no receipt to update.
 	if (!laneState.preflightPaused || receipt.session) runner.save(path, receipt);
+	if (!laneState.preflightPaused && !laneState.turnEndDeferred)
+		runner.maintenance.scheduleCleanup(receipt, true);
 	return false;
 }

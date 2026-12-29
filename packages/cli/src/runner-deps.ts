@@ -56,6 +56,7 @@ import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { evictedLaneWork } from "./lane-worktree-eviction";
 import { gitOutput } from "./lane-git";
 import {
+	type LaneCheckoutLog,
 	refreshRetainedLaneWorktree,
 	provisionLaneWorktree,
 } from "./lane-worktree";
@@ -155,7 +156,7 @@ export interface RunnerDeps {
 	provision: (
 		source: string,
 		destination: string,
-		log?: (detail: string) => void,
+		log?: LaneCheckoutLog,
 	) => string | Promise<string>;
 	refreshRetainedCheckout: typeof refreshRetainedLaneWorktree;
 	installDependencies: typeof installLaneDependencies;

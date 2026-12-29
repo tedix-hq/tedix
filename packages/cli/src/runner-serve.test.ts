@@ -1499,6 +1499,52 @@ describe("dispatcher admission", () => {
 		expect(starts).toHaveLength(1);
 		expect(starts[0]!.input?.metadata).toMatchObject({ dispatchVersion: 3 });
 	});
+	it("reuses a prepared worktree after the runner stops before admission", async () => {
+		const f = fixture();
+		const { repo: source, git } = gitFixture();
+		f.config.repo = source;
+		f.control.releaseTurnsImmediately = true;
+		f.deps.provision = provisionLaneWorktree;
+		f.deps.cleanup = (source, repo, evict, refused) =>
+			cleanupLaneWorktree(source, repo, () => false, evict, refused);
+		const install = f.deps.installDependencies!;
+		f.deps.installDependencies = async (repo) => {
+			runner.stop();
+			await install(repo);
+		};
+		const runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+
+		const saved = readReceipt(f.dir);
+		expect(saved).toMatchObject({
+			phase: "deferred",
+			outcome: "cancelled",
+			admissionState: "not_sent",
+		});
+		expect(workStarts(f.events)).toHaveLength(0);
+		expect(runFolderSettled(dirname(saved.repo))).toBe(false);
+		expect(runFolderSettled(dirname(saved.repo), true)).toBe(true);
+		const registration = git(["rev-parse", "--absolute-git-dir"], saved.repo);
+
+		f.deps.installDependencies = install;
+		const registrations: string[] = [];
+		f.deps.provision = async (...args) => {
+			const repo = await provisionLaneWorktree(...args);
+			registrations.push(git(["rev-parse", "--absolute-git-dir"], repo));
+			return repo;
+		};
+		const replacement = f.restart();
+		await replacement.tick();
+		await replacement.drain();
+
+		expect(workStarts(f.events)).toHaveLength(1);
+		expect(registrations).toEqual([registration]);
+		expect(readReceipt(f.dir).repo).toBe(saved.repo);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			`Continues in the earlier checkout ${saved.repo} prepared before admission`,
+		);
+	});
 	it("protects the run folder during preparation and restores it before writing the first brief", async () => {
 		const f = fixture();
 		f.control.releaseTurnsImmediately = true;

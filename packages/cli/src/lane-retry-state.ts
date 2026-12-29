@@ -28,17 +28,43 @@ export function retainsInterruptedWork(receipt: Receipt): boolean {
 }
 /** How long a failed run's checkout waits for the retry that reuses it. */
 const RETRY_CHECKOUT_MS = 24 * 60 * 60_000;
+const CANCELLED_PREPARATION_CHECKOUT_MS = 15 * 60_000;
+
+function cancelledCheckoutPreparation(receipt: Receipt): boolean {
+	return (
+		receipt.phase === "deferred" &&
+		receipt.outcome === "cancelled" &&
+		receipt.admissionState === "not_sent" &&
+		!!receipt.repo &&
+		!!receipt.sourceRepo &&
+		!receipt.attemptId &&
+		!receipt.retainedAttemptId &&
+		!receipt.t3Turn &&
+		!receipt.pid
+	);
+}
 
 export function hasRetryCheckout(receipt: Receipt): boolean {
 	return (
 		!receipt.repoFree &&
-		(retryableCheckoutOutcome(receipt.outcome) || !!receipt.retainedAttemptId)
+		(retryableCheckoutOutcome(receipt.outcome) ||
+			!!receipt.retainedAttemptId ||
+			cancelledCheckoutPreparation(receipt))
 	);
 }
 
 export function awaitsRetry(receipt: Receipt): boolean {
+	if (!hasRetryCheckout(receipt)) return false;
+	if (cancelledCheckoutPreparation(receipt)) {
+		// A replacement runner can reuse the prepared checkout for this
+		// revision. Older receipts only recorded when preparation started.
+		const since = receipt.retentionSettledAt ?? receipt.startedAt;
+		return (
+			since !== undefined &&
+			Date.now() - since < CANCELLED_PREPARATION_CHECKOUT_MS
+		);
+	}
 	return (
-		hasRetryCheckout(receipt) &&
 		receipt.retentionSettledAt !== undefined &&
 		Date.now() - receipt.retentionSettledAt < RETRY_CHECKOUT_MS
 	);

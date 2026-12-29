@@ -160,14 +160,15 @@ async function addLaneWorktreeOnce(
 	}
 }
 
-/** Reports how one checkout preparation waited on the shared Git locks. */
-export type LaneCheckoutLog = (detail: string) => void;
+/** Reports checkout timing and whether provisioning reused a registration. */
+export type LaneCheckoutLog = (detail: string, reused?: boolean) => void;
 
 function logLaneCheckout(
 	log: LaneCheckoutLog | undefined,
 	refresh: LaneMainRefresh,
 	worktreeWait: { ms: number; holder?: string },
 	started: number,
+	reused?: boolean,
 ) {
 	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 	const origin = refresh.fallback
@@ -180,6 +181,7 @@ function logLaneCheckout(
 		: "";
 	log?.(
 		`${origin} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWait.ms)} waiting for the worktree lock${worktreeWait.holder ? ` (held by ${worktreeWait.holder})` : ""}; ready in ${seconds(Date.now() - started)}${sourceUpdate}`,
+		reused,
 	);
 }
 
@@ -272,7 +274,7 @@ export async function provisionLaneWorktree(
 		) {
 			if (lock === undefined)
 				await gitOutput(source, lockLaneWorktreeArgs(destination));
-			logLaneCheckout(log, refresh, worktreeWait, started);
+			logLaneCheckout(log, refresh, worktreeWait, started, true);
 			return destination;
 		}
 	}
