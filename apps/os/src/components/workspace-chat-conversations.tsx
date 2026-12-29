@@ -1,10 +1,10 @@
 import { ArrowLeft, Bell, BellSlash } from "@phosphor-icons/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	WorkspaceChatPersonState,
 	WorkspaceChatStateChange,
 } from "@tedix/api-contract/schemas/workspace-chat-state";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { type ActionChat, useChatActions } from "@/components/chat-actions";
 import { useCommonChatActions } from "@/components/chat-common-actions";
 import { changeConversation } from "@/components/chat-sidebar-mutations";
@@ -27,7 +27,9 @@ import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { useChatGroups } from "@/lib/chat-groups";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
 import { errorMessage } from "@/lib/orpc-error";
+import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
 import { shortDeadline } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	parseTediChatConversationId,
 	tediChatConversationId,
@@ -105,6 +107,38 @@ export function ConversationList({
 }) {
 	const queryClient = useQueryClient();
 	const [showArchived, setShowArchived] = useState(false);
+	const [query, setQuery] = useState("");
+	const [debouncedSearch, setDebouncedSearch] = useState("");
+	const searched = query.trim().toLowerCase();
+	const activeSearch = showArchived ? "" : searched;
+	useEffect(() => {
+		if (!activeSearch) return;
+		const timer = window.setTimeout(
+			() => setDebouncedSearch(activeSearch),
+			250,
+		);
+		return () => window.clearTimeout(timer);
+	}, [activeSearch]);
+	const organizationId = useOsOperationalContext().data?.organization?.id;
+	const searchOptions = workspaceChatSearchOptions(
+		organizationId,
+		workspaceId,
+		activeSearch && activeSearch === debouncedSearch
+			? debouncedSearch
+			: undefined,
+	);
+	const messageSearch = useQuery(searchOptions);
+	const searching =
+		!!activeSearch &&
+		(activeSearch !== debouncedSearch || messageSearch.isFetching);
+	const searchError = messageSearch.isError ? (
+		<LoadError
+			title="Messages could not be searched"
+			error={messageSearch.error}
+			onRetry={() => void messageSearch.refetch()}
+			retrying={messageSearch.isFetching}
+		/>
+	) : undefined;
 	// The connection names the newest only; the rest is read at the list's end.
 	const workspace = { id: workspaceId };
 	const olderActive = useOlderConversations(workspace, newest, false);
@@ -126,6 +160,14 @@ export function ConversationList({
 		onChange &&
 		((next: ConversationChange) => {
 			onChange(next);
+			if (
+				next.type === "delete_conversation" ||
+				(next.type === "archive_conversation" && next.archived)
+			) {
+				queryClient.setQueryData(searchOptions.queryKey, (hits) =>
+					hits?.filter((hit) => hit.id !== next.conversationId),
+				);
+			}
 			if (!("conversationId" in next) || named.has(next.conversationId)) return;
 			changeOlderConversation<ConversationSummary>(
 				queryClient,
@@ -144,10 +186,7 @@ export function ConversationList({
 	const agentsListedElsewhere = !!onOpenAgents;
 	const conversations = agentsListedElsewhere ? ownConversations(all) : all;
 	const agentRuns = agentsListedElsewhere ? agentConversations(all) : [];
-	const [query, setQuery] = useState("");
 	const archivedCount = conversations.filter((row) => row.archivedAt).length;
-	const viewingArchived = showArchived && archivedCount > 0;
-	const searched = query.trim().toLowerCase();
 	const isWorking = (conversation: ConversationSummary) =>
 		(conversation.id === activeId && activeRunning) ||
 		conversation.running === true;
@@ -196,7 +235,10 @@ export function ConversationList({
 		archived: !!conversation.archivedAt,
 		running: isWorking(conversation),
 	});
-	const row = (conversation: ConversationSummary): ConversationListRow => {
+	const row = (
+		conversation: ConversationSummary,
+		match?: string,
+	): ConversationListRow => {
 		const active = conversation.id === activeId;
 		const working = isWorking(conversation);
 		const notifying = notifications?.on.has(conversation.id) ?? false;
@@ -206,6 +248,7 @@ export function ConversationList({
 		return {
 			id: conversation.id,
 			title: conversation.title ?? UNTITLED,
+			match,
 			at: lastActiveAt(conversation),
 			pinned: Boolean(conversation.pinnedAt),
 			importedSideChat: conversation.importedSideChat,
@@ -258,15 +301,47 @@ export function ConversationList({
 			}),
 		};
 	};
-	const rows = conversations
-		.filter(
-			(conversation) =>
-				!!conversation.archivedAt === viewingArchived &&
-				(!searched ||
-					(conversation.title ?? UNTITLED).toLowerCase().includes(searched)),
-		)
-		.map(row);
-	const toolbar = viewingArchived ? (
+	const visible = new Map(
+		conversations
+			.filter(
+				(conversation) =>
+					!!conversation.archivedAt === showArchived &&
+					(!searched ||
+						(conversation.title ?? UNTITLED).toLowerCase().includes(searched)),
+			)
+			.map((conversation) => [conversation.id, conversation]),
+	);
+	const excerpts = new Map<string, string>();
+	if (activeSearch && messageSearch.data?.length) {
+		const loaded = new Map(
+			all.map((conversation) => [conversation.id, conversation]),
+		);
+		for (const hit of messageSearch.data) {
+			if (!hit.match) continue;
+			const conversation = loaded.get(hit.id);
+			if (
+				conversation?.archivedAt ||
+				(agentsListedElsewhere && conversation?.startedBy)
+			)
+				continue;
+			// The authorized search also finds chats beyond the loaded pages.
+			visible.set(
+				hit.id,
+				conversation ?? {
+					id: hit.id,
+					title: hit.title,
+					updatedAt: hit.updatedAt,
+					lastTurnAt: null,
+					pinnedAt: hit.pinnedAt ?? undefined,
+				},
+			);
+			excerpts.set(hit.id, hit.match);
+		}
+	}
+	const rows = [...visible.values()].map((conversation) =>
+		row(conversation, excerpts.get(conversation.id)),
+	);
+	const toolbar = showArchived ? (
 		<div className="flex items-center justify-between gap-2">
 			<Button onClick={() => setShowArchived(false)} size="sm" variant="ghost">
 				<ArrowLeft aria-hidden />
@@ -307,7 +382,12 @@ export function ConversationList({
 			}}
 			className="workspace-chat-list"
 			empty={
-				agentRuns.length > 0 ? (
+				showArchived ? (
+					<ConversationsEmpty
+						title="No archived chats"
+						description="Chats you archive appear here."
+					/>
+				) : agentRuns.length > 0 ? (
 					// Not an empty workspace: every conversation in it is an agent's run.
 					<ConversationsEmpty
 						description="The ones agents started are under Agents."
@@ -322,6 +402,7 @@ export function ConversationList({
 			}
 			footer={
 				<>
+					{rows.length > 0 ? searchError : null}
 					{older.query.error ? (
 						<LoadError
 							title="Older chats could not be loaded"
@@ -373,21 +454,22 @@ export function ConversationList({
 			onSelect={onSelect}
 			selectionActions={(ids, clear) =>
 				chatActions.actions(
-					all
-						.filter((conversation) => ids.includes(conversation.id))
-						.map(target),
+					ids.flatMap((id) => visible.get(id) ?? []).map(target),
 					{ clear },
 				)
 			}
 			placeholder={
-				loading ? (
+				loading || searching ? (
 					<div aria-busy="true" aria-label="Loading chats" role="status">
 						<ListSkeleton rows={5} rowClassName="h-10" />
 					</div>
-				) : undefined
+				) : (
+					searchError
+				)
 			}
 			query={query}
 			rows={rows}
+			searching={searching}
 			toolbar={toolbar}
 		/>
 	);

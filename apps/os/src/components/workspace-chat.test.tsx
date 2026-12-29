@@ -870,6 +870,79 @@ describe("WorkspaceChat", () => {
 		expect(sendTurns(fake)).toEqual([]);
 	});
 
+	it("opens a workspace chat found only by its message and keeps archived search separate", async () => {
+		const fake = fakeClient("c1");
+		const select = vi.fn();
+		const excerpt = "Reply with the word cobalt lantern.";
+		const search = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			Response.json([
+				{
+					id: "older-chat",
+					title: "Acknowledgment",
+					updatedAt: at,
+					match: excerpt,
+				},
+			]),
+		);
+		onTestFinished(() => search.mockRestore());
+		fake.set({
+			state: {
+				...fake.getSnapshot().state,
+				conversationsLoaded: true,
+				conversations: [
+					{ id: "c1", title: "Shared planning", updatedAt: at, lastTurnAt: at },
+					{
+						id: "archived",
+						title: "Cobalt lantern archive",
+						archivedAt: at,
+						updatedAt: at,
+						lastTurnAt: at,
+					},
+				],
+			},
+		});
+		mount(fake, undefined, undefined, {
+			listOpen: true,
+			onSelectConversation: select,
+		});
+
+		const input = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Search chats"]',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, "Cobalt lantern");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		const result = await vi.waitFor(async () => {
+			await act(async () => {});
+			const row = host.querySelector('[data-conversation-id="older-chat"]');
+			expect(row?.textContent).toContain(excerpt);
+			return row!;
+		});
+		expect(search).toHaveBeenCalledWith(
+			"/workspace/ws-1/chat?search=cobalt%20lantern",
+			expect.objectContaining({ credentials: "include" }),
+		);
+		expect(host.querySelector('[data-conversation-id="archived"]')).toBeNull();
+		act(() => result.querySelector("button")!.click());
+		expect(select).toHaveBeenCalledWith("older-chat");
+
+		act(() =>
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent === "Archived (1)")!
+				.click(),
+		);
+		expect(
+			host.querySelector('[data-conversation-id="older-chat"]'),
+		).toBeNull();
+		expect(
+			host.querySelector('[data-conversation-id="archived"]')?.textContent,
+		).toContain("Cobalt lantern archive");
+	});
+
 	it("catches up on unread chats and live linked tasks from the conversation list", async () => {
 		const fake = fakeClient("c1");
 		const select = vi.fn();
