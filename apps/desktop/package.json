@@ -28,7 +28,7 @@
 		"electron": "45.7.0",
 		"electron-builder": "26.18.0",
 		"happy-dom": "^21.0.4",
-		"ipaddr.js": "2.2.0",
+		"ipaddr.js": "2.5.0",
 		"typescript": "catalog:"
 	},
 	"build": {

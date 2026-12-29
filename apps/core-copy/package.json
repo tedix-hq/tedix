@@ -23,7 +23,7 @@
 		"@tedix/db": "workspace:*",
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
-		"postgres": "^4.3.0"
+		"postgres": "^4.4.0"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "catalog:",

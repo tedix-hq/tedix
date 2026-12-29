@@ -43,7 +43,7 @@
 		"@tedix/worker-kit": "workspace:*",
 		"@x402/core": "catalog:",
 		"@x402/evm": "catalog:",
-		"acorn": "8.19.0",
+		"acorn": "8.19.2",
 		"drizzle-orm": "catalog:",
 		"hono": "catalog:",
 		"parse5": "8.1.1",

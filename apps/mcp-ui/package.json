@@ -26,8 +26,8 @@
 	"dependencies": {
 		"@astrojs/cloudflare": "^14.4.11",
 		"@astrojs/react": "^7.1.10",
-		"@fontsource-variable/comfortaa": "^5.3.1",
-		"@fontsource-variable/raleway": "^5.3.1",
+		"@fontsource-variable/comfortaa": "^6.0.1",
+		"@fontsource-variable/raleway": "^6.0.1",
 		"@json-render/core": "catalog:",
 		"@json-render/devtools-react": "^0.24.0",
 		"@json-render/directives": "^0.24.0",
@@ -50,7 +50,7 @@
 	"devDependencies": {
 		"@tailwindcss/vite": "4.3.5",
 		"@tedix/tsconfig": "workspace:*",
-		"@types/react": "^19.3.3",
+		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
 		"cf": "catalog:",
 		"happy-dom": "^21.0.4",

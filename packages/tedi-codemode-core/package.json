@@ -24,7 +24,7 @@
 	"dependencies": {
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/mcp-shared": "workspace:*",
-		"acorn": "8.19.0"
+		"acorn": "8.19.2"
 	},
 	"devDependencies": {
 		"@cloudflare/codemode": "catalog:",

@@ -894,7 +894,7 @@
 		"@tedix/context-core": "workspace:*",
 		"@tedix/tenant-directory": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
-		"acorn": "8.19.0",
+		"acorn": "8.19.2",
 		"hot-formula-parser": "^4.0.0",
 		"mdast-util-from-markdown": "^2.1.0",
 		"mdast-util-gfm": "^3.1.0",

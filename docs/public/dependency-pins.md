@@ -50,7 +50,7 @@ updated independently.
 
 ## Overrides
 
-Security overrides pin `dompurify` to 3.5.1, `body-parser` to 2.4.0 and
+Security overrides pin `dompurify` to 3.5.2, `body-parser` to 2.4.0 and
 `fast-uri` to 4.2.4. Undici uses version-scoped overrides: 7.x consumers stay
 on 7.30.5 and 8.x consumers stay on 8.14.1. This includes Miniflare's exact
 7.x dependency without moving it to a different major. Bun 1.4.5 writes these
@@ -59,11 +59,12 @@ The independently installed CMS starters carry the same security overrides
 in their manifests and lockfiles, and in the generated template snapshot.
 Review these pins against upstream security releases when upgrading callers.
 
-| Override         | Why                                                                                                                                                                                                                                           | Upstream                                            |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `zod`            | Forces one zod copy. The AI SDK and `@orpc/zod` check schemas by identity, and several transitive packages still request zod 3; without the override the lockfile resolves several zod versions and schemas fail at runtime.                  | [colinhacks/zod](https://github.com/colinhacks/zod) |
-| `chat`           | Uses the catalog version for transitive requests as well as direct dependencies. The lockfile resolves `chat` and its Telegram/shared adapters to 4.47.0, satisfying the `agents` peer range. Review upgrades with `agents` and the adapters. | [vercel/chat](https://github.com/vercel/chat)       |
-| `vite`, `vitest` | Apply the catalog versions above to transitive requests too, including `vite-plus`'s own.                                                                                                                                                     | —                                                   |
+| Override             | Why                                                                                                                                                                                                                                           | Upstream                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `zod`                | Forces one zod copy. The AI SDK and `@orpc/zod` check schemas by identity, and several transitive packages still request zod 3; without the override the lockfile resolves several zod versions and schemas fail at runtime.                  | [colinhacks/zod](https://github.com/colinhacks/zod)                                   |
+| `chat`               | Uses the catalog version for transitive requests as well as direct dependencies. The lockfile resolves `chat` and its Telegram/shared adapters to 4.49.0, satisfying the `agents` peer range. Review upgrades with `agents` and the adapters. | [vercel/chat](https://github.com/vercel/chat)                                         |
+| `@opentelemetry/api` | Forces one copy. Packages that take it as an optional peer otherwise install twice, and their types stop matching.                                                                                                                            | [open-telemetry/opentelemetry-js](https://github.com/open-telemetry/opentelemetry-js) |
+| `vite`, `vitest`     | Apply the catalog versions above to transitive requests too, including `vite-plus`'s own.                                                                                                                                                     | —                                                                                     |
 
 ## Patches
 
@@ -80,7 +81,7 @@ The root `patchedDependencies` names the following packages.
   facet wake is armed or dispatched. It also exposes `Symbol.dispose` on
   renewing Workflow stubs so the SDK releases the current stub at the end of
   the run.
-- `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
+- `patches/@modelcontextprotocol/server-memory@2.2.4.patch` records the
   packaged upstream license as an SPDX expression in the npm manifest.
 
 The shared runtime and all six CMS starters use EmDash 1.8.0. Each starter

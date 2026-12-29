@@ -120,7 +120,7 @@ License: MIT (`LICENSES/third-party/ink-text-input-MIT.txt`)
 
 ## mcp-reference-memory-license
 
-Includes a patch to @modelcontextprotocol/server-memory 2.2.3 that records the packaged upstream LICENSE as the SPDX expression `Apache-2.0 AND MIT` in the manifest. The packaged LICENSE retains upstream's CC-BY-4.0 documentation notice.
+Includes a patch to @modelcontextprotocol/server-memory 2.2.4 that records the packaged upstream LICENSE as the SPDX expression `Apache-2.0 AND MIT` in the manifest. The packaged LICENSE retains upstream's CC-BY-4.0 documentation notice.
 
 License: Apache-2.0 AND MIT, Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
 

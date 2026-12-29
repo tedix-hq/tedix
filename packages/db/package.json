@@ -1136,7 +1136,7 @@
 		"db:migrate:check": "python3 scripts/admit-db-check.py bun scripts/check-migration-suite.ts"
 	},
 	"dependencies": {
-		"@babel/parser": "^8.1.6",
+		"@babel/parser": "^8.1.9",
 		"@tedix/agent-governance": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/context-core": "workspace:*",
@@ -1144,7 +1144,7 @@
 		"@tedix/worker-kit": "workspace:*",
 		"drizzle-orm": "catalog:",
 		"pg": "^8.23.1",
-		"postgres": "^4.3.0",
+		"postgres": "^4.4.0",
 		"yaml": "^2.9.1",
 		"zod": "catalog:"
 	},
@@ -1154,7 +1154,7 @@
 		"@tedix/tsconfig": "workspace:*",
 		"@types/pg": "^8.23.1",
 		"drizzle-kit": "1.0.0-rc.6",
-		"fast-check": "4.11.0",
+		"fast-check": "5.0.1",
 		"jiti": "catalog:",
 		"vite-plus": "catalog:"
 	},

@@ -98,7 +98,7 @@
 		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"dependencies": {
-		"@descope/node-sdk": "^3.1.0",
+		"@descope/node-sdk": "^3.4.0",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/chat-transport": "workspace:*",
 		"@tedix/design-tokens": "workspace:*",

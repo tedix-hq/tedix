@@ -23,7 +23,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/dynamic-workflows": "^0.1.1",
-		"@noble/hashes": "2.5.0",
+		"@noble/hashes": "2.5.1",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/db": "workspace:*",
@@ -31,7 +31,7 @@
 		"@tedix/mcp-shared": "workspace:*",
 		"@tedix/tedi-codemode-core": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
-		"es-module-lexer": "^3.0.5",
+		"es-module-lexer": "^3.0.6",
 		"hono": "catalog:",
 		"sucrase": "^3.35.1",
 		"zod": "catalog:"
