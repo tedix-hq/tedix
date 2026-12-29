@@ -53,16 +53,21 @@ export function createMacAssist(
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: (() => void) | undefined;
+	const input = macInput(root);
 	function install() {
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close();
 		});
 		globalShortcut.register(shortcut, () => open());
-		listenForMacTasks((job) => {
+		listenForMacTasks(async (job) => {
 			if (panel || powerMonitor.getSystemIdleState(300) === "locked")
 				return job.finish("Mac busy or locked.");
-			open(job);
+			// Electron can report idle on a Mac that was already locked at launch.
+			const front = await input.front(job.signal).catch(() => undefined);
+			if (!front || panel || job.signal.aborted)
+				return job.finish("Mac busy or locked.");
+			open(job, front);
 		});
 		app.once("will-quit", () => {
 			globalShortcut.unregister(shortcut);
@@ -77,7 +82,10 @@ export function createMacAssist(
 		panel?.destroy();
 	}
 
-	function open(job?: MacJob) {
+	function open(
+		job?: MacJob,
+		targetApp?: Awaited<ReturnType<typeof input.front>>,
+	) {
 		if (process.platform !== "darwin") return;
 		if (panel) return close();
 		const isolation = session.fromPartition("mac-assist");
@@ -364,11 +372,7 @@ export function createMacAssist(
 			window.setFocusable(false);
 			resize(68);
 		});
-		const input = macInput(root);
-		const targetApp = job
-			? input.front(controller.signal).catch(() => undefined)
-			: undefined;
-		let initial: Awaited<typeof targetApp>;
+		let initial: typeof targetApp;
 		const eligible = (bundle: string | undefined) =>
 			bundle &&
 			bundle !== "-" &&
@@ -689,7 +693,7 @@ export function createMacAssist(
 						port: server.port,
 						model,
 					});
-			const front = await targetApp;
+			const front = targetApp;
 			return {
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
@@ -726,7 +730,7 @@ export function createMacAssist(
 			)
 				return { error: "Start sharing the display again." };
 			connecting = true;
-			if (job && automatic === true) initial = await targetApp;
+			if (job && automatic === true) initial = targetApp;
 			if (text && model) {
 				const local = models.get(model);
 				if (!local) return { error: "Select a running local vision model." };

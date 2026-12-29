@@ -278,7 +278,10 @@ func identity(_ request: Request) -> String {
     }
     return Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
 }
-guard let app = NSWorkspace.shared.frontmostApplication else { fail("No active application") }
+guard let app = NSWorkspace.shared.frontmostApplication,
+      app.bundleIdentifier != "com.apple.loginwindow",
+      let session = CGSessionCopyCurrentDictionary() as? [String:Any],
+      session["CGSSessionScreenIsLocked"] as? Bool != true else { fail("No unlocked session") }
 if CommandLine.arguments.last == "front" {
     print(app.processIdentifier)
     print(app.localizedName ?? "Active app")
