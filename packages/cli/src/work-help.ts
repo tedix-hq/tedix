@@ -120,6 +120,7 @@ Options:
   --desc <text>              The brief
   --owner <type>:<id>        Who answers for it
   --executor <exec|local:tedi>  --model <provider/model>
+  --only-executor            Runners never move the task off --executor
   --risk low|medium|high|critical   (people and operator API keys)
   --review-policy none|check|review|approval  --approval-reviewer <user-id>
   --task-contract <json|@path>

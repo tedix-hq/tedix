@@ -23,6 +23,7 @@ import {
 } from "./lane-dispatch-projection";
 import { dispatchSkip, HELD_ITEM_RECHECK_MS } from "./lane-dispatch-skips";
 import { DEFERRED_RETRY_MS } from "./runner-failover";
+import { sessionReturnHold } from "./session-return-hold";
 import type { WorkRunner } from "./work-runner";
 import { devinStatus } from "./runner-availability";
 
@@ -241,6 +242,7 @@ export async function takeIdleWork(runner: WorkRunner) {
 		runner.offers.toolLoad(now),
 		now,
 	);
+	const returning = sessionReturnHold(runner.directory, now);
 	for (const [donor, unavailable] of runner.unavailable) {
 		const minutes = runner.options.idleTakeoverMinutes ?? 10;
 		if (donor === executor) continue;
@@ -278,6 +280,7 @@ export async function takeIdleWork(runner: WorkRunner) {
 		);
 		for (const item of page.data) {
 			if (
+				returning?.items.has(item.id) ||
 				runner.leftToProjectRunner(item) ||
 				dispatchSkip(
 					item,

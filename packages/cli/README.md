@@ -840,6 +840,9 @@ item's executor has had no serving runner for 10 minutes, an idle named runner
 moves it to a serving tool, unless the item sets `metadata.onlyExecutor`. The
 item carries a comment with the reason meanwhile. `--idle-takeover-minutes`
 changes that interval.
+When this computer was offline and a session lost its Attempt meanwhile, its
+runners leave that task alone for 10 minutes after the return, so the session can
+start it again.
 The owner/admin runner records a reassignment comment and preserves the Work
 revision, failure count and admission fences. It never takes held Work, human
 waits, retained working copies, named harness requirements, or Work with required
@@ -1123,7 +1126,7 @@ When a runner's own tool cannot take Work for 5 minutes (out of credits or at
 its usage limit, or failing its start check), waiting Work can move to a
 different eligible tool chosen by Clef. Running tasks stay where they are. Set
 `metadata.onlyExecutor: true` (or `requiredExecutor`) on a task to keep it on
-its tool. The task's wording never decides this. A tool counts as back by itself at the reset
+its tool, or create it with `tedix work create --only-executor`. The task's wording never decides this. A tool counts as back by itself at the reset
 time it named in its own limit message (Codex "try again at …", Claude Code
 "resets 9pm" or "limit reached|<time>", or "resets at <ISO time>"); without a
 stated time the runner waits 1 minute, doubling up to an hour. When every tool

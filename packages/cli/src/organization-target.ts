@@ -190,7 +190,8 @@ export function organizationScopedAttemptStore(
 ): WorkAttemptStore {
 	return {
 		get: (key) => store.get({ ...key, workspace }),
-		set: (key, attemptId) => store.set({ ...key, workspace }, attemptId),
+		set: (key, attemptId, heldUntil) =>
+			store.set({ ...key, workspace }, attemptId, heldUntil),
 		remove: (key, attemptId) => store.remove({ ...key, workspace }, attemptId),
 	};
 }

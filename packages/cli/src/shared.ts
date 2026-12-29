@@ -160,6 +160,8 @@ export interface CliOptions {
 	/** `work edit`: owner renewal of a task deadline and of operational purpose. */
 	workTaskDeadline?: string;
 	workRenewPurpose?: boolean;
+	/** `work create`: keep the task on the tool named by --executor. */
+	workOnlyExecutor?: boolean;
 	/** `work create --owner <type>:<id>` (parsed as the shared `--owner`). */
 	workOwner?: string;
 	workKind?: string;

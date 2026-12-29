@@ -4,6 +4,12 @@ import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/work-tool-choice";
+import {
+	updateSource,
+	writeDispatcherHealthSource,
+	type DispatcherHealthSource,
+} from "./dispatcher-health-source";
+import { createFileWorkAttemptStore } from "./work-attempt-store";
 import { creditPoolReading } from "@tedix/api-contract/utils/credit-pool-pacing";
 import { pickRoute } from "@tedix/api-contract/utils/routing-score";
 import { recordRouteResult } from "./lane-route-health";
@@ -1349,6 +1355,51 @@ it("moves Work off an executor no runner serves, after saying why", async () => 
 	f.control.fleet = [report(30)];
 	await pass(f.create({ executor: "codex" }));
 	expect(f.item.executorId).toBe("codex");
+});
+
+it("leaves Work to its session on this Mac for ten minutes after an outage", async () => {
+	const f = fixture();
+	const configDir = process.env.TEDIX_CONFIG_DIR;
+	process.env.TEDIX_CONFIG_DIR = f.dir;
+	try {
+		const scope = ["--workspace", "acme", "--organization", "org_acme"];
+		const lapsed = { ...f.item };
+		const idle = { ...f.item, id: "66666666-6666-4666-8666-666666666666" };
+		f.control.items = [lapsed, idle];
+		const minutesAgo = (minutes: number) =>
+			new Date(Date.now() - minutes * 60_000).toISOString();
+		createFileWorkAttemptStore().set(
+			{
+				workspace: "acme",
+				actor: "credential",
+				agentSession: "claude-code:77777777-7777-4777-8777-777777777777",
+				workItemId: lapsed.id,
+			},
+			f.control.attemptId,
+			Date.parse(minutesAgo(42)),
+		);
+		// The runner last reached Tedix 47 minutes ago, then restarted.
+		const contact = (patch: Partial<DispatcherHealthSource>) => {
+			writeDispatcherHealthSource(f.dir, { scope, executor: "any-local" });
+			updateSource(f.dir, patch, process.pid);
+			writeDispatcherHealthSource(f.dir, { scope, executor: "any-local" });
+		};
+		contact({ contact: { at: minutesAgo(47) } });
+		await pass(f.create());
+		expect([lapsed.executorId, idle.executorId]).toEqual([undefined, "codex"]);
+		// Ten minutes after the return the item is anybody's again.
+		contact({
+			contact: {
+				at: minutesAgo(0),
+				gap: { from: minutesAgo(58), to: minutesAgo(11) },
+			},
+		});
+		await pass(f.create());
+		expect(lapsed.executorId).toBe("codex");
+	} finally {
+		if (configDir === undefined) delete process.env.TEDIX_CONFIG_DIR;
+		else process.env.TEDIX_CONFIG_DIR = configDir;
+	}
 });
 
 it("counts runs that fail together in one agent outage as one lane pause", () => {

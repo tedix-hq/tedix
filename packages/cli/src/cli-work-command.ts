@@ -116,6 +116,7 @@ export async function runWorkCommand(
 				? { taskDeadline: options.workTaskDeadline }
 				: {}),
 			...(options.workRenewPurpose ? { renewPurpose: true } : {}),
+			...(options.workOnlyExecutor ? { onlyExecutor: true } : {}),
 			...(options.workDescriptionFile !== undefined
 				? { descriptionFile: options.workDescriptionFile }
 				: {}),

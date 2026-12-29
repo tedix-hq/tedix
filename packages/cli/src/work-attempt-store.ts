@@ -3,8 +3,10 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
+	statSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -20,7 +22,8 @@ export interface WorkAttemptKey {
 
 export interface WorkAttemptStore {
 	get(key: WorkAttemptKey): string | null;
-	set(key: WorkAttemptKey, attemptId: string): void;
+	/** `heldUntil` is the last confirmed lease of a watched heartbeat. */
+	set(key: WorkAttemptKey, attemptId: string, heldUntil?: number): void;
 	remove(key: WorkAttemptKey, expectedAttemptId: string): boolean;
 }
 
@@ -33,6 +36,7 @@ interface StoredWorkAttempt {
 	version: 1;
 	key: WorkAttemptKey;
 	attemptId: string;
+	heldUntil?: number;
 }
 
 function resolveDir(opts?: WorkAttemptStoreOpts): string {
@@ -123,6 +127,7 @@ function loadAttempt(
 function saveAttempt(
 	key: WorkAttemptKey,
 	attemptId: string,
+	heldUntil?: number,
 	opts?: WorkAttemptStoreOpts,
 ): void {
 	const dir = resolveDir(opts);
@@ -140,6 +145,7 @@ function saveAttempt(
 				version: 1,
 				key,
 				attemptId,
+				heldUntil,
 			} satisfies StoredWorkAttempt),
 			{ mode: 0o600 },
 		);
@@ -155,6 +161,38 @@ function saveAttempt(
 	}
 }
 
+/**
+ * Work whose session on this computer watched its Attempt until the lease
+ * ended inside the window. Settled Attempts have no record any more.
+ */
+export function workLapsedBetween(
+	from: number,
+	to: number,
+	opts?: WorkAttemptStoreOpts,
+): Set<string> {
+	const items = new Set<string>();
+	const dir = resolveAttemptDir(opts);
+	let names: string[] = [];
+	try {
+		names = readdirSync(dir).filter((name) => name.endsWith(".json"));
+	} catch {
+		// No session on this computer has started Work.
+	}
+	for (const name of names) {
+		try {
+			const path = join(dir, name);
+			// Each renewal rewrites the record, minutes before the lease ends.
+			if (statSync(path).mtimeMs < from - 60 * 60_000) continue;
+			const row = JSON.parse(readFileSync(path, "utf8")) as StoredWorkAttempt;
+			if (row.heldUntil && row.heldUntil >= from && row.heldUntil <= to)
+				items.add(row.key.workItemId);
+		} catch {
+			// Another process replaced or removed this record.
+		}
+	}
+	return items;
+}
+
 export function createFileWorkAttemptStore(
 	opts?: WorkAttemptStoreOpts,
 ): WorkAttemptStore {
@@ -162,8 +200,8 @@ export function createFileWorkAttemptStore(
 		get(key) {
 			return loadAttempt(key, opts)?.attemptId ?? null;
 		},
-		set(key, attemptId) {
-			saveAttempt(key, attemptId, opts);
+		set(key, attemptId, heldUntil) {
+			saveAttempt(key, attemptId, heldUntil, opts);
 		},
 		remove(key, expectedAttemptId) {
 			const current = loadAttempt(key, opts);

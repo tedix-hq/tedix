@@ -279,6 +279,15 @@ export async function workHeartbeat(
 					);
 					return { kind: "stop" };
 				}
+				try {
+					// A runner on this computer leaves the item to this session for a
+					// while when an outage ends the lease. A settled Attempt has no record.
+					const key = workAttemptKey(ctx, id);
+					if (ctx.attemptStore.get(key) === attemptId)
+						ctx.attemptStore.set(key, attemptId, renewedExpiry);
+				} catch {
+					// The note never costs a lease.
+				}
 				rateRetries = 0;
 				return { kind: "renewed", expiresAt: renewedExpiry };
 			} catch (error) {

@@ -82,6 +82,7 @@ export function workOptionNames(): string[] {
 		"--contradicts",
 		"--changes-question",
 		"--renew-purpose",
+		"--only-executor",
 	];
 }
 
@@ -147,6 +148,10 @@ export function parseWorkOption(
 		// `work edit`: owner renewal of a lapsed purpose window.
 		case "--renew-purpose":
 			options.workRenewPurpose = true;
+			break;
+		// `work create`: runners never move the task to another tool.
+		case "--only-executor":
+			options.workOnlyExecutor = true;
 			break;
 
 		default:

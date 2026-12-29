@@ -19,6 +19,8 @@ import {
 import { UUID_RE } from "./work-identity";
 
 const RELIABILITY_WINDOW_MS = 86_400_000;
+/** A shorter silence cannot end a lease that was being renewed. */
+const CONTACT_GAP_MS = 2 * 60_000;
 
 export function recordDispatcherSkips(
 	directory: string,
@@ -280,9 +282,15 @@ export function dispatcherReliability(
 }
 
 export function recordDispatcherAdmissionPoll(directory: string): void {
+	const at = new Date().toISOString();
+	const previous = readSource(directory)?.contact;
+	const gap =
+		previous && Date.parse(at) - Date.parse(previous.at) > CONTACT_GAP_MS
+			? { from: previous.at, to: at }
+			: previous?.gap;
 	updateSource(
 		directory,
-		{ lastSuccessfulAdmissionPassAt: new Date().toISOString() },
+		{ lastSuccessfulAdmissionPassAt: at, contact: { at, gap } },
 		process.pid,
 	);
 }

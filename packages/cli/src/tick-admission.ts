@@ -22,6 +22,7 @@ import {
 import type { Receipt } from "./lane-receipts";
 import { policyExecutors, type LocalExecutor } from "./lane-routing";
 import { startOwnRun } from "./own-runs";
+import { sessionReturnHold } from "./session-return-hold";
 import type { TickAdmissionHost } from "./tick-admission-host";
 import { checkReceiptEligibility } from "./tick-receipt-eligibility";
 import { checkRouteEligibility } from "./tick-route-eligibility";
@@ -158,6 +159,7 @@ export async function admitListedWork(
 		}
 		if (!admissionPause && offset === 0 && !recheckRound)
 			recordDispatcherAdmissionPoll(host.directory);
+		const returning = sessionReturnHold(host.directory);
 		const routingWaits = new Map<string, string>();
 		const reads = pollWorkReads(
 			new Map(
@@ -177,6 +179,11 @@ export async function admitListedWork(
 			if (!recheckRound && listed.has(item.id)) continue;
 			listed.add(item.id);
 			host.coordinatorSample.skips.delete(item.id);
+			if (returning?.items.has(item.id)) {
+				observeSkip(item, returning.reason, returning.until);
+				host.logSkipped(item, returning.reason);
+				continue;
+			}
 			const attemptLimit = host.admission.attemptLimitHold(item);
 			if (attemptLimit) {
 				observeSkip(item, attemptLimit);

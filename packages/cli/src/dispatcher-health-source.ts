@@ -60,6 +60,8 @@ export interface DispatcherHealthSource {
 	providers?: ReportedProviderStatus[];
 	providerPauses?: ReportedProviderPause[];
 	lastSuccessfulAdmissionPassAt?: string;
+	/** Last contact with Tedix and the last gap before it; kept over restarts. */
+	contact?: { at: string; gap?: { from: string; to: string } };
 	dispatcherHoldReason?: string | null;
 	admissionPass?: {
 		emptyPasses: number;
@@ -105,6 +107,7 @@ export function writeDispatcherHealthSource(
 		source.lastAdmissionAt = previous.lastAdmissionAt;
 		source.latestAdmission = previous.latestAdmission;
 		source.lastCompleted = previous.lastCompleted;
+		source.contact = previous.contact;
 		source.providerPauses = previous.providerPauses;
 		source.identityApprovals = previous.identityApprovals;
 		// A restarted runner stays a declared user of its rules skill.

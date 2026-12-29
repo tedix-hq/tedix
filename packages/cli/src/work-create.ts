@@ -48,6 +48,11 @@ export async function workCreate(
 	if (caseId !== undefined && !isUuid(caseId))
 		throw new Error("--epic requires the canonical epic UUID");
 	const executor = workExecutorArg(ctx.work.executor);
+	const namedExecutor = executor !== undefined && executor !== "any-local";
+	if (ctx.work.onlyExecutor && !namedExecutor)
+		throw new Error(
+			"--only-executor requires --executor with a named tool, such as claude-code",
+		);
 	const parentArgs = await workParentArgs(ctx);
 	if (caseId) {
 		const epic = await boardCall(ctx, "work.get_work_case", {
@@ -103,6 +108,7 @@ export async function workCreate(
 		...(executor
 			? { executorReference: workExecutorReferenceArg(executor) }
 			: {}),
+		...(ctx.work.onlyExecutor ? { metadata: { onlyExecutor: true } } : {}),
 		...(ctx.work.model?.trim() ? { executorModel: ctx.work.model.trim() } : {}),
 		...(desc?.trim() ? { description: desc.trim() } : {}),
 		...owner,
@@ -171,6 +177,17 @@ export async function workCreate(
 			)}  ${truncate(t, 60)}`,
 		);
 		if (caseId) console.log(`  Attached to epic ${caseId}.`);
+		if (
+			namedExecutor &&
+			isRecord(item.metadata) &&
+			item.metadata.onlyExecutor !== true
+		)
+			console.log(
+				dim(
+					`  Runners may move this from ${executor} to another tool. Use --only-executor when creating to prevent that.`,
+					ctx.color,
+				),
+			);
 		if (id) {
 			console.log(
 				dim(

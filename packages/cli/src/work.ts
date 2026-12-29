@@ -133,6 +133,8 @@ export interface WorkOptions {
 	/** `edit`: owner renewal; --task-deadline <duration|iso>, --renew-purpose [--expires]. */
 	taskDeadline?: string;
 	renewPurpose?: boolean;
+	/** `create`: keep the task on the tool named by --executor. */
+	onlyExecutor?: boolean;
 	/** `create` / `accept`: --owner <user|tedi|team|system>:<id>. */
 	owner?: string;
 	/** `create`: adapter-neutral work kind. */
@@ -382,6 +384,7 @@ function verbBoundFlags(work: WorkOptions) {
 		flag("--title", work.title !== undefined, "edit"),
 		flag("--description-file", work.descriptionFile !== undefined, "edit"),
 		flag("--renew-purpose", !!work.renewPurpose, "edit"),
+		flag("--only-executor", !!work.onlyExecutor, "create"),
 		flag("--task-deadline", work.taskDeadline !== undefined, "edit"),
 		flag("--contradicts", !!work.contradicts, "comment"),
 		flag("--changes-question", !!work.changesQuestion, "comment"),
