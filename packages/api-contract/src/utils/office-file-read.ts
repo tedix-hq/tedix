@@ -53,13 +53,20 @@ export interface OfficePicture {
 
 export type OfficeWordMark = "bold" | "italic" | "underline" | "strike";
 
-export type OfficeWordPart =
+/** Who inserted and who deleted something, with Word's tracked changes on. */
+export type OfficeWordChange = Partial<
+	Record<"insert" | "delete", { author: string; at?: string }>
+>;
+
+export type OfficeWordPart = { change?: OfficeWordChange } & (
 	| { type: "text"; text: string; marks?: OfficeWordMark[] }
 	| { type: "footnote"; text: string }
 	| { type: "pageBreak" }
-	| { type: "picture"; picture: OfficePicture };
+	| { type: "picture"; picture: OfficePicture }
+);
 
-export type OfficeDocumentBlock =
+/** `change` is about the break before a line, or about a whole table. */
+export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 	| ({ parts?: OfficeWordPart[]; comments?: OfficeWordComment[] } & (
 			| { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
 			| {
@@ -78,7 +85,8 @@ export type OfficeDocumentBlock =
 				column: number;
 				parts: OfficeWordPart[];
 			}>;
-	  };
+	  }
+);
 
 export interface OfficeWordComment {
 	authorName: string;
@@ -136,7 +144,11 @@ export type OfficeFileContent = {
 			blocks: OfficeDocumentBlock[];
 			wordAppearance?: { footer?: string; pageNumbers?: boolean };
 			wordRevisions?:
-				| { previousBlocks: OfficeDocumentBlock[] }
+				| {
+						previousBlocks: OfficeDocumentBlock[];
+						/** With both the inserted and the deleted text; for a copy. */
+						trackedBlocks?: OfficeDocumentBlock[];
+				  }
 				| "requiresWord";
 	  }
 	| { kind: "slides"; format: "pptx"; slides: OfficeSlide[] }

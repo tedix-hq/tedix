@@ -1,4 +1,6 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type { BlockSuggestions } from "@tedix/document-model/suggestion-marks";
+import { changedRuns, inlineChange } from "./docx-changes";
 import { imageRunXml } from "./docx-images";
 import { type DocumentAssets, REL_NS } from "./docx-package-types";
 import { xmlEscape } from "./zip";
@@ -78,17 +80,28 @@ function wordFont(stack: string): string {
 export function inlineRuns(
 	nodes: OsRichTextNode[] | undefined,
 	assets: DocumentAssets,
+	within?: BlockSuggestions,
 ): string {
 	if (!nodes) return "";
 	return nodes
 		.map((node) => {
-			if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
-			if (node.type === "inlineImage") return imageRunXml(node, assets);
+			const tracked = (xml: string) =>
+				changedRuns(
+					xml,
+					// All of a new or deleted table is, without saying so itself.
+					{ ...within, ...inlineChange(node) },
+					assets,
+				);
+			if (node.type === "hardBreak") return tracked("<w:r><w:br/></w:r>");
+			if (node.type === "inlineImage")
+				return tracked(imageRunXml(node, assets));
 			if (node.type === "footnoteReference") {
 				const text = node.attrs?.text;
 				if (typeof text !== "string") return "";
 				const id = assets.footnotes.push(text);
-				return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`;
+				return tracked(
+					`<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`,
+				);
 			}
 			if (typeof node.text === "string") {
 				const marks = new Set((node.marks ?? []).map((mark) => mark.type));
@@ -100,22 +113,25 @@ export function inlineRuns(
 					/^\d+(?:\.\d+)?px$/.test(style.fontSize)
 						? Number.parseFloat(style.fontSize)
 						: undefined;
-				const run = runXml(node.text, {
-					fontSize: size,
-					fontFamily:
-						typeof style?.fontFamily === "string"
-							? wordFont(style.fontFamily)
-							: undefined,
-					color: hexColor(style?.color),
-					highlight: hexColor(
-						node.marks?.find((mark) => mark.type === "highlight")?.attrs?.color,
-					),
-					bold: marks.has("bold") || marks.has("strong"),
-					italic: marks.has("italic") || marks.has("em"),
-					underline: marks.has("underline"),
-					strike: marks.has("strike") || marks.has("strikethrough"),
-					code: marks.has("code"),
-				});
+				const run = tracked(
+					runXml(node.text, {
+						fontSize: size,
+						fontFamily:
+							typeof style?.fontFamily === "string"
+								? wordFont(style.fontFamily)
+								: undefined,
+						color: hexColor(style?.color),
+						highlight: hexColor(
+							node.marks?.find((mark) => mark.type === "highlight")?.attrs
+								?.color,
+						),
+						bold: marks.has("bold") || marks.has("strong"),
+						italic: marks.has("italic") || marks.has("em"),
+						underline: marks.has("underline"),
+						strike: marks.has("strike") || marks.has("strikethrough"),
+						code: marks.has("code"),
+					}),
+				);
 				const href = node.marks?.find((mark) => mark.type === "link")?.attrs
 					?.href;
 				if (typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href)) {
@@ -131,7 +147,7 @@ export function inlineRuns(
 				return run;
 			}
 			// An unexpected inline wrapper still contributes its text.
-			return inlineRuns(node.content, assets);
+			return inlineRuns(node.content, assets, within);
 		})
 		.join("");
 }

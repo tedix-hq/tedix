@@ -1,4 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type { WordChanges } from "./docx-changes";
 import type { relationships, ZipEntry } from "./zip";
 
 export type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
@@ -10,6 +12,9 @@ export interface DocumentAssets {
 	images: ZipEntry[];
 	orderedLists: Array<{ level: number; start: number }>;
 	footnotes: string[];
+	/** Tracked changes, and how many are written so far: each has an id. */
+	changes: Map<OsRichTextNode, WordChanges>;
+	changeCount: number;
 }
 
 export const WORD_NS =

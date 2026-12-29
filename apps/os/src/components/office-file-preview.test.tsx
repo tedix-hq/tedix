@@ -163,7 +163,7 @@ it.each(previews)(
 	},
 );
 
-it("shows both versions before copying and submits only the chosen body and table text", async () => {
+it("shows both versions of tracked changes and copies them as open suggestions", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
@@ -182,6 +182,18 @@ it("shows both versions before copying and submits only the chosen body and tabl
 			},
 		],
 	});
+	const swap = (before: string, after: string) => [
+		{
+			type: "text" as const,
+			text: before,
+			change: { delete: { author: "Alex Reed" } },
+		},
+		{
+			type: "text" as const,
+			text: after,
+			change: { insert: { author: "Alex Reed" } },
+		},
+	];
 	const content: OfficeFileContent = {
 		kind: "document",
 		format: "docx",
@@ -191,6 +203,21 @@ it("shows both versions before copying and submits only the chosen body and tabl
 			previousBlocks: [
 				reviewedLimit("$9000"),
 				{ type: "table", rows: [["30 days"]] },
+			],
+			trackedBlocks: [
+				{
+					type: "paragraph",
+					text: "",
+					parts: [
+						{ type: "text", text: "Release limit: " },
+						...swap("$9000", "$3000"),
+					],
+				},
+				{
+					type: "table",
+					rows: [["10 days"]],
+					richCells: [{ row: 0, column: 0, parts: swap("30 days", "10 days") }],
+				},
 			],
 		},
 		copyLosses: { insertions: 2, deletions: 2, comments: 1 },
@@ -218,40 +245,32 @@ it("shows both versions before copying and submits only the chosen body and tabl
 		);
 	try {
 		await render(true);
-		expect(
-			host.querySelector('[aria-label="Previous text"] p')?.textContent,
-		).toBe("Release limit: $9000");
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('[aria-label="Previous text"] p')?.textContent,
+			).toBe("Release limit: $9000"),
+		);
 		expect(
 			host.querySelector('[aria-label="Proposed text"] p')?.textContent,
 		).toBe("Release limit: $3000");
-		expect(host.textContent).toContain(
-			"The copy and its exports contain only that version",
-		);
 		expect(host.textContent).toContain("2 insertions and 2 deletions");
 		expect(createCopy).not.toHaveBeenCalled();
-		const buttons = [...host.querySelectorAll("button")];
-		expect(buttons.map((button) => button.textContent)).toEqual([
-			"Make a copy with previous text",
-			"Make a copy with proposed text",
+		await act(async () => host.querySelector("button")!.click());
+		await vi.waitFor(() => expect(createCopy).toHaveBeenCalled());
+		const [copy] = createCopy.mock.calls[0]!;
+		expect(copy.content.blocks).toMatchObject([
+			{ type: "paragraph", text: "Release limit: $9000" },
+			{ type: "table", headers: ["30 days"], rows: [] },
 		]);
-		for (const [i, limit, period] of [
-			[0, "$9000", "30 days"],
-			[1, "$3000", "10 days"],
-		] as const) {
-			await act(async () => buttons[i]!.click());
-			expect(createCopy.mock.calls[i]?.[0].content.blocks).toMatchObject([
-				{ type: "paragraph", text: `Release limit: ${limit}` },
-				{ type: "table", headers: [period], rows: [] },
-			]);
-			expect(createCopy.mock.calls[i]?.[0].importedWordComments).toEqual([
-				{
-					authorName: "Alex Reed",
-					body: "Check this amount.",
-					start: 15,
-					text: limit,
-				},
-			]);
-		}
+		expect(JSON.stringify(copy.content.suggested)).toContain("$3000");
+		expect(copy.importedWordComments).toEqual([
+			{
+				authorName: "Alex Reed",
+				body: "Check this amount.",
+				start: 15,
+				text: "$9000",
+			},
+		]);
 		await render(false);
 		expect(vi.mocked(readOfficeFile)).toHaveBeenLastCalledWith(
 			expect.any(Uint8Array),

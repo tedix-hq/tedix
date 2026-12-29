@@ -1,5 +1,6 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
+import { savedText } from "@tedix/document-model/saved";
+import { hasSuggestions } from "@tedix/document-model/suggestion-marks";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
@@ -30,7 +31,8 @@ export function createDocExport(context: {
 			await save(false);
 			if (context.destroyed) return;
 			if (format === "md") {
-				const richText = context.editor!.getJSON() as OsRichTextDocument;
+				// The text itself: Markdown has no way to show suggestions.
+				const { richText } = savedText(context.editor!.state.doc, {});
 				// Fetch each stored picture once, even if it appears more than once.
 				const stored = new Map<string, string>();
 				for (const src of listOutputImageSources(
@@ -82,7 +84,13 @@ export function createDocExport(context: {
 				expectedRevision: context.loaded.revision.revision,
 			});
 			say(
-				`Exported as ${name}.${context.dirty ? " Your newest changes are not in it yet." : ""}`,
+				`Exported as ${name}.${context.dirty ? " Your newest changes are not in it yet." : ""}${
+					format === "docx" &&
+					context.editor &&
+					hasSuggestions(context.editor.state.doc)
+						? " Open suggestions are in it as tracked changes."
+						: ""
+				}`,
 			);
 		} catch (error) {
 			say(reason(error, "Export failed"), true);

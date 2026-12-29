@@ -25,6 +25,7 @@ import type {
 	OfficeCell,
 	OfficeDocumentBlock,
 	OfficeFileContent,
+	OfficeWordChange,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
 import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
@@ -37,7 +38,6 @@ import {
 } from "@tedix/api-contract/utils/text-passage";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
-export type WordCopyVersion = "previous" | "proposed";
 
 export function editableCopyKind(content: OfficeFileContent): EditableCopyKind {
 	return content.kind === "slides" ? "presentation" : content.kind;
@@ -155,7 +155,44 @@ function documentTable(
 	return nodes;
 }
 
+/** Word's tracked changes as suggestions by the people named in the file. */
+function suggested(change: OfficeWordChange) {
+	const who = (kind: keyof OfficeWordChange) => {
+		const by = change[kind];
+		return (
+			by && {
+				by: `word:${by.author}`,
+				name: by.author,
+				at: by.at ?? new Date(0).toISOString(),
+			}
+		);
+	};
+	const [insert, remove] = [who("insert"), who("delete")];
+	return {
+		marks: [
+			...(insert ? [{ type: "suggestInsert", attrs: insert }] : []),
+			...(remove ? [{ type: "suggestDelete", attrs: remove }] : []),
+		],
+		block: {
+			...(insert ? { insert } : {}),
+			...(remove ? { delete: remove } : {}),
+		},
+	};
+}
+
 function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
+	const nodes = blockNodes(block);
+	if (!block.change) return nodes;
+	const { block: suggest } = suggested(block.change);
+	for (const node of nodes) {
+		if (node.type === "pageBreak") continue;
+		node.attrs = { ...node.attrs, suggest };
+		if (node.type !== "table") break;
+	}
+	return nodes;
+}
+
+function blockNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	if (block.type === "table") return documentTable(block);
 	const max = block.type === "heading" ? 2_000 : 20_000;
 	if (!block.parts) {
@@ -197,25 +234,37 @@ function wordParagraphNodes(
 		}
 	};
 	for (const part of parts) {
+		const change = suggested(part.change ?? {});
+		const marks = [
+			...(part.type === "text" ? (part.marks ?? []) : []).map((type) => ({
+				type,
+			})),
+			...change.marks,
+		];
+		const marked = marks.length ? { marks } : {};
 		if (part.type === "text") {
 			const text = clip(part.text, remaining);
 			remaining -= text.length;
 			for (const [index, line] of text.split("\n").entries()) {
-				if (index > 0) inline.push({ type: "hardBreak" });
-				if (line)
+				if (index > 0)
 					inline.push({
-						type: "text",
-						text: line,
-						...(part.marks
-							? { marks: part.marks.map((type) => ({ type })) }
-							: {}),
+						type: "hardBreak",
+						...(change.marks.length ? { marks: change.marks } : {}),
 					});
+				if (line) inline.push({ type: "text", text: line, ...marked });
 			}
 		} else if (part.type === "pageBreak") {
 			flush();
-			nodes.push({ type: "pageBreak" });
+			nodes.push({
+				type: "pageBreak",
+				...(part.change ? { attrs: { suggest: change.block } } : {}),
+			});
 		} else if (part.type === "footnote") {
-			inline.push({ type: "footnoteReference", attrs: { text: part.text } });
+			inline.push({
+				type: "footnoteReference",
+				attrs: { text: part.text },
+				...marked,
+			});
 		} else {
 			const { width, height } = part.picture;
 			const scale = Math.min(1, 624 / width, 864 / height);
@@ -226,6 +275,7 @@ function wordParagraphNodes(
 					width: Math.max(1, Math.round(width * scale)),
 					height: Math.max(1, Math.round(height * scale)),
 				},
+				...marked,
 			});
 		}
 	}
@@ -233,11 +283,111 @@ function wordParagraphNodes(
 	return nodes;
 }
 
-/** Convert an Office upload into the native Output content accepted by create. */
+/** A document with these paragraphs and tables of a Word file. */
+export function wordCopyContent(
+	content: Pick<
+		Extract<OfficeFileContent, { kind: "document" }>,
+		"wordAppearance"
+	>,
+	blocks: OfficeDocumentBlock[],
+	importedWordComments?: ImportedWordComment[],
+): Extract<OsOutputContent, { kind: "document" }> {
+	const collectComments =
+		importedWordComments &&
+		blocks.some((block) => block.type !== "table" && block.comments?.length);
+	const richText = {
+		type: "doc" as const,
+		content: [] as OsRichTextNode[],
+	};
+	let active: { id: string; next: number; items: OsRichTextNode[] } | undefined;
+	let offset = 0;
+	let hasLines = false;
+	for (const block of blocks) {
+		const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
+		const ordered = block.type === "paragraph" ? block.ordered : undefined;
+		const nodes = documentNodes(block);
+		if (ordered) {
+			const { id, number } = ordered;
+			if (
+				!active ||
+				active.id !== id ||
+				active.next !== number ||
+				active.items.length >= 200
+			) {
+				if (remaining <= 0) break;
+				active = { id, next: number, items: [] };
+				richText.content.push({
+					type: "orderedList",
+					attrs: { start: number },
+					content: active.items,
+				});
+			}
+			active.items.push({ type: "listItem", content: nodes });
+			active.next++;
+		} else {
+			if (remaining <= 0) break;
+			active = undefined;
+			richText.content.push(...nodes.slice(0, remaining));
+		}
+		if (!collectComments || !importedWordComments) continue;
+		// The create route expands Markdown-like paragraphs. Measure
+		// offsets against that same text, including preceding blocks.
+		const lines = ordered
+			? passageLinesOf({ type: "listItem", content: nodes })
+			: passageLinesOf(
+					normalizeOsDocumentInput({
+						kind: "document",
+						blocks: [],
+						richText: { type: "doc", content: nodes.slice(0, remaining) },
+					}).richText,
+				);
+		if (!lines.length) continue;
+		if (hasLines) offset++;
+		const text = lines.join("\n");
+		if (block.type !== "table" && lines.length === 1)
+			for (const review of block.comments ?? []) {
+				const { authorName, body, from, to, sourceText } = review;
+				const quote = text.slice(from, to);
+				if (
+					to <= text.length &&
+					sourceText.startsWith(text) &&
+					quote.trim() &&
+					quote.length <= PASSAGE_MAX
+				)
+					importedWordComments.push({
+						authorName,
+						body,
+						start: offset + from,
+						text: quote,
+					});
+			}
+		offset += text.length;
+		hasLines = true;
+	}
+	return {
+		kind: "document",
+		includeTitleInWordExport: false,
+		...(content.wordAppearance
+			? {
+					appearance: {
+						typeface: "sans" as const,
+						wide: false,
+						...content.wordAppearance,
+					},
+				}
+			: {}),
+		blocks: blocksFromRichText(richText),
+		richText,
+	};
+}
+
+/**
+ * Convert an Office upload into the native Output content accepted by create.
+ * `trackedWordCopy` does it for a Word file with tracked changes.
+ */
 export function editableCopyContent(
 	content: OfficeFileContent,
 	importedWordComments?: ImportedWordComment[],
-	wordVersion?: WordCopyVersion,
 ): OsOutputContent {
 	if (content.kind === "sheet") {
 		const used = new Set<string>();
@@ -308,104 +458,9 @@ export function editableCopyContent(
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });
 	}
 	if (content.kind === "document") {
-		const revisions = content.wordRevisions;
-		if (revisions === "requiresWord" || (revisions && !wordVersion))
-			throw new Error(
-				"Choose a reviewed version before copying tracked changes.",
-			);
-		const blocks =
-			revisions && wordVersion === "previous"
-				? revisions.previousBlocks
-				: content.blocks;
-		const collectComments =
-			importedWordComments &&
-			blocks.some((block) => block.type !== "table" && block.comments?.length);
-		const richText = {
-			type: "doc" as const,
-			content: [] as OsRichTextNode[],
-		};
-		let active:
-			| { id: string; next: number; items: OsRichTextNode[] }
-			| undefined;
-		let offset = 0;
-		let hasLines = false;
-		for (const block of blocks) {
-			const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
-			const ordered = block.type === "paragraph" ? block.ordered : undefined;
-			const nodes = documentNodes(block);
-			if (ordered) {
-				const { id, number } = ordered;
-				if (
-					!active ||
-					active.id !== id ||
-					active.next !== number ||
-					active.items.length >= 200
-				) {
-					if (remaining <= 0) break;
-					active = { id, next: number, items: [] };
-					richText.content.push({
-						type: "orderedList",
-						attrs: { start: number },
-						content: active.items,
-					});
-				}
-				active.items.push({ type: "listItem", content: nodes });
-				active.next++;
-			} else {
-				if (remaining <= 0) break;
-				active = undefined;
-				richText.content.push(...nodes.slice(0, remaining));
-			}
-			if (!collectComments || !importedWordComments) continue;
-			// The create route expands Markdown-like paragraphs. Measure
-			// offsets against that same text, including preceding blocks.
-			const lines = ordered
-				? passageLinesOf({ type: "listItem", content: nodes })
-				: passageLinesOf(
-						normalizeOsDocumentInput({
-							kind: "document",
-							blocks: [],
-							richText: { type: "doc", content: nodes.slice(0, remaining) },
-						}).richText,
-					);
-			if (!lines.length) continue;
-			if (hasLines) offset++;
-			const text = lines.join("\n");
-			if (block.type !== "table" && lines.length === 1)
-				for (const review of block.comments ?? []) {
-					const { authorName, body, from, to, sourceText } = review;
-					const quote = text.slice(from, to);
-					if (
-						to <= text.length &&
-						sourceText.startsWith(text) &&
-						quote.trim() &&
-						quote.length <= PASSAGE_MAX
-					)
-						importedWordComments.push({
-							authorName,
-							body,
-							start: offset + from,
-							text: quote,
-						});
-				}
-			offset += text.length;
-			hasLines = true;
-		}
-		return {
-			kind: "document",
-			includeTitleInWordExport: false,
-			...(content.wordAppearance
-				? {
-						appearance: {
-							typeface: "sans" as const,
-							wide: false,
-							...content.wordAppearance,
-						},
-					}
-				: {}),
-			blocks: blocksFromRichText(richText),
-			richText,
-		};
+		if (content.wordRevisions)
+			throw new Error("This file has tracked changes to keep or decide on.");
+		return wordCopyContent(content, content.blocks, importedWordComments);
 	}
 	const outline = {
 		kind: "presentation" as const,

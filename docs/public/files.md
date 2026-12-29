@@ -110,8 +110,11 @@ An uploaded Office file opens as a preview. To work on it in Tedix, choose
 sheet and a PowerPoint file slides, with the same name. The upload stays as it
 is.
 
-If the Word file has tracked changes, choose which text to copy: **Make a copy
-with previous text** or **Make a copy with proposed text**.
+If the Word file has tracked changes, the copy keeps them as suggested changes
+that you accept or refuse, each under the name it has in the file. This also
+works the other way: a Word export of a document with open suggestions has them
+as tracked changes. Tedix tells you when a file has changes it cannot keep, such
+as tracked formatting; decide on those in Word first.
 
 Some things cannot be copied, such as certain charts or merged cells. Tedix
 lists what the copy leaves out before you make it. Open comments from a Word

@@ -8,6 +8,7 @@ import type {
 	OfficeDocumentBlock,
 	OfficeFileContent,
 	OfficeSlide,
+	OfficeWordChange,
 	OfficeWordComment,
 	OfficeWordMark,
 	OfficeWordPart,
@@ -19,6 +20,8 @@ import { wordFooter } from "./office-word-footer";
 import { wordNumbering } from "./office-word-numbering";
 import {
 	inspectWordRevisions,
+	markedChange,
+	plainMoves,
 	projectWordRevisions,
 } from "./office-word-revisions";
 import {
@@ -139,8 +142,47 @@ function wordMarks(run: XmlElement) {
 }
 
 function isRichPart(part: OfficeWordPart) {
-	return part.type !== "text" || !!part.marks?.length;
+	return part.type !== "text" || !!part.marks?.length || !!part.change;
 }
+
+const CHANGES = [
+	["insert", "ins"],
+	["delete", "del"],
+] as const;
+
+function wordChange(
+	kind: keyof OfficeWordChange,
+	tag: XmlElement,
+	around?: OfficeWordChange,
+): OfficeWordChange {
+	const at = attr(tag, "date");
+	return {
+		...around,
+		[kind]: {
+			author: attr(tag, "author")?.trim() || "Unknown Word author",
+			...(at && !Number.isNaN(Date.parse(at)) ? { at } : {}),
+		},
+	};
+}
+
+/** The change of the mark that ends a paragraph. */
+function endChange(paragraph: XmlElement): OfficeWordChange {
+	let change: OfficeWordChange = {};
+	for (const [kind, tag] of CHANGES) {
+		const marked = markedChange(paragraph, tag);
+		if (marked) change = wordChange(kind, marked, change);
+	}
+	return change;
+}
+
+const changed = (change: OfficeWordChange | undefined) =>
+	change && Object.keys(change).length ? { change } : {};
+const sameChange = (a?: OfficeWordChange, b?: OfficeWordChange) =>
+	CHANGES.every(
+		([kind]) =>
+			a?.[kind]?.author === b?.[kind]?.author &&
+			a?.[kind]?.at === b?.[kind]?.at,
+	);
 
 async function wordParts(
 	paragraph: XmlElement,
@@ -152,25 +194,47 @@ async function wordParts(
 	const properties = firstChild(paragraph, "pPr");
 	if (properties && enabled(firstChild(properties, "pageBreakBefore")))
 		parts.push({ type: "pageBreak" });
-	const walk = async (element: XmlElement, marks: OfficeWordMark[] = []) => {
+	const walk = async (
+		element: XmlElement,
+		marks: OfficeWordMark[] = [],
+		change?: OfficeWordChange,
+	) => {
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
 				case "r":
-					await walk(child, wordMarks(child));
+					await walk(child, wordMarks(child), change);
+					break;
+				case "ins":
+				case "del":
+					await walk(
+						child,
+						marks,
+						wordChange(
+							localName(child.name) === "ins" ? "insert" : "delete",
+							child,
+							change,
+						),
+					);
 					break;
 				case "t":
+				case "delText":
 				case "tab":
 				case "br":
 				case "cr": {
 					const name = localName(child.name);
 					if (name === "br" && attr(child, "type") === "page")
-						parts.push({ type: "pageBreak" });
+						parts.push({ type: "pageBreak", ...changed(change) });
 					else {
 						const text =
-							name === "t" ? xmlText(child) : name === "tab" ? "\t" : "\n";
+							name === "tab"
+								? "\t"
+								: name === "br" || name === "cr"
+									? "\n"
+									: xmlText(child);
 						const last = parts.at(-1);
 						if (
 							last?.type === "text" &&
+							sameChange(last.change, change) &&
 							(last.marks?.length ?? 0) === marks.length &&
 							marks.every((mark, index) => last.marks?.[index] === mark)
 						)
@@ -180,6 +244,7 @@ async function wordParts(
 								type: "text",
 								text,
 								...(marks.length ? { marks } : {}),
+								...changed(change),
 							});
 					}
 					break;
@@ -208,7 +273,7 @@ async function wordParts(
 							Math.max(width, height) <= 100_000
 						)
 							Object.assign(picture, { width, height });
-						parts.push({ type: "picture", picture });
+						parts.push({ type: "picture", picture, ...changed(change) });
 					}
 					break;
 				}
@@ -217,16 +282,16 @@ async function wordParts(
 					break;
 				case "footnoteReference": {
 					const text = footnotes.get(attr(child, "id") ?? "");
-					if (text !== undefined) parts.push({ type: "footnote", text });
+					if (text !== undefined)
+						parts.push({ type: "footnote", text, ...changed(change) });
 					break;
 				}
-				case "del":
 				case "instrText":
 				case "pPr":
 				case "rPr":
 					break;
 				default:
-					await walk(child, marks);
+					await walk(child, marks, change);
 			}
 		}
 	};
@@ -332,7 +397,8 @@ export async function readDocx(
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
-	const body = firstDescendant(parseXml(xml), "body");
+	const source = firstDescendant(parseXml(xml), "body");
+	const body = source && reviewWordChanges ? plainMoves(source) : source;
 	const rels = relationships(
 		await zip.text("word/_rels/document.xml.rels"),
 		"word/",
@@ -385,6 +451,20 @@ export async function readDocx(
 					footnotes,
 				)
 			: undefined;
+	const tracked =
+		body && previous && forEditableCopy
+			? await wordBlocks(
+					body,
+					headings,
+					wordNumbering(styles, numbering),
+					true,
+					officePictureReader(zip),
+					rels,
+					limits.blocks,
+					undefined,
+					footnotes,
+				)
+			: undefined;
 	const footer =
 		forEditableCopy && body ? await wordFooter(body, zip, rels) : undefined;
 	const copyLosses =
@@ -408,8 +488,11 @@ export async function readDocx(
 		...(revisions !== "none"
 			? {
 					wordRevisions:
-						previous && !previous.truncated
-							? { previousBlocks: previous.blocks }
+						previous && !previous.truncated && !tracked?.truncated
+							? {
+									previousBlocks: previous.blocks,
+									...(tracked ? { trackedBlocks: tracked.blocks } : {}),
+								}
 							: ("requiresWord" as const),
 				}
 			: {}),
@@ -432,6 +515,8 @@ async function wordBlocks(
 	let listItems = 0;
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
+	// What the end of one paragraph says about the start of the next.
+	let before: OfficeWordChange = {};
 	const walk = async (element: XmlElement) => {
 		for (const child of childElements(element)) {
 			if (blocks.length >= maxBlocks) {
@@ -463,6 +548,17 @@ async function wordBlocks(
 				const parts = includeFormatting
 					? await wordParts(child, pictures, rels, footnotes)
 					: undefined;
+				const change = before;
+				before = {};
+				const end = endChange(child);
+				for (const [kind] of CHANGES) {
+					// A paragraph that is new, or goes, as a whole says so itself.
+					if (!change[kind] && parts?.every((part) => part.change?.[kind]))
+						change[kind] = end[kind];
+					else before[kind] = end[kind];
+					if (!change[kind]) delete change[kind];
+					if (!before[kind]) delete before[kind];
+				}
 				const rich = parts?.some(isRichPart);
 				if (!text && !rich) continue;
 				const level = headingLevel(child, headings);
@@ -479,6 +575,7 @@ async function wordBlocks(
 					parts.splice(firstContent < 0 ? parts.length : firstContent, 0, {
 						type: "text",
 						text: prefix,
+						...changed(change),
 					});
 				}
 				const comments: OfficeWordComment[] = [];
@@ -535,9 +632,17 @@ async function wordBlocks(
 								...(ordered ? { ordered } : {}),
 							}),
 					...(rich ? { parts } : {}),
+					...changed(change),
 					...(comments.length ? { comments } : {}),
 				});
 			} else if (local === "tbl") {
+				before = {};
+				const change: OfficeWordChange = {};
+				const [first] = childElements(child, "tr");
+				for (const [kind, tag] of CHANGES) {
+					const marked = first && markedChange(first, tag);
+					if (marked) Object.assign(change, wordChange(kind, marked));
+				}
 				if (
 					pictures &&
 					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
@@ -567,17 +672,22 @@ async function wordBlocks(
 						});
 						if (
 							includeFormatting &&
-							(firstDescendant(cell, "rPr") ||
+							(["rPr", "ins", "del"].some((tag) =>
+								firstDescendant(cell, tag),
+							) ||
 								(footnotes.size && firstDescendant(cell, "footnoteReference")))
 						) {
 							const parts: OfficeWordPart[] = [];
+							let end: OfficeWordChange = {};
 							for (const [index, paragraph] of paragraphs.entries()) {
 								const inline = (
 									await wordParts(paragraph, undefined, rels, footnotes)
 								).filter((part) => part.type !== "pageBreak");
 								const label = labels[index];
 								if (!inline.length && !label) continue;
-								if (parts.length) parts.push({ type: "text", text: "\n" });
+								if (parts.length)
+									parts.push({ type: "text", text: "\n", ...changed(end) });
+								end = endChange(paragraph);
 								if (label)
 									parts.push({
 										type: "text",
@@ -610,6 +720,7 @@ async function wordBlocks(
 					blocks.push({
 						type: "table",
 						rows,
+						...changed(change),
 						...(richCells.length ? { richCells } : {}),
 						...(columnSpans.some((row) => row.some((span) => span > 1))
 							? { columnSpans }

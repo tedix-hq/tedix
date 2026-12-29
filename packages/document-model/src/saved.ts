@@ -48,6 +48,10 @@ function opened({ richText, suggested }: SavedDocument): DocNode {
 		: text;
 }
 
+/** The text of a saved document with its open suggestions in it. */
+export const withOpenSuggestions = (content: SavedDocument) =>
+	savedNodes(opened(content));
+
 const withText = (content: SavedDocument, doc: DocNode): SavedDocument => {
 	const text = savedText(doc, content);
 	return { ...content, ...text, blocks: blocksFromRichText(text.richText) };

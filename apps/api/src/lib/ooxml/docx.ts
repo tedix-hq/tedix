@@ -10,6 +10,7 @@
  */
 
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
+import { wordChanges } from "./docx-changes";
 import { paragraphXml, richTextParagraphs } from "./docx-blocks";
 import { runXml } from "./docx-inline";
 import {
@@ -32,10 +33,19 @@ export async function buildDocx(
 		images: [],
 		orderedLists: [],
 		footnotes: [],
+		changes: new Map(),
+		changeCount: 0,
 	};
-	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
+	const text = (content.richText ?? richTextFromBlocks(content.blocks)).content;
+	let rich = text;
+	if (content.suggested) {
+		// Loaded when needed: most documents have no open suggestions.
+		const { withOpenSuggestions } = await import("@tedix/document-model/saved");
+		rich = withOpenSuggestions(content).content;
+		assets.changes = wordChanges(rich);
+	}
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
-	const first = rich[0];
+	const first = text[0];
 	// A document that opens with its own title does not get it twice.
 	const opensWithTitle =
 		first?.type === "heading" &&

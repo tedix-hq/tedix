@@ -1,4 +1,5 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { changedEnd, changedRuns, inlineChange } from "./docx-changes";
 import { imageRunXml } from "./docx-images";
 import { checkboxXml, inlineRuns, runXml } from "./docx-inline";
 import type { DocumentAssets } from "./docx-package-types";
@@ -15,6 +16,8 @@ interface ParagraphOptions {
 	alignment?: string;
 	/** Block indent level outside lists; 40 CSS px (600 twips) per level. */
 	indent?: number;
+	/** The tracked change of the mark that ends it. */
+	end?: string;
 }
 
 export function paragraphXml(
@@ -32,9 +35,14 @@ export function paragraphXml(
 		options.alignment
 			? `<w:jc w:val="${options.alignment === "justify" ? "both" : options.alignment}"/>`
 			: "",
+		options.end ? `<w:rPr>${options.end}</w:rPr>` : "",
 	].join("");
 	return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}${runs}</w:p>`;
 }
+
+/** The change of the table or other part a line is in, when that is one. */
+const around = (line: OsRichTextNode, assets: DocumentAssets) =>
+	line.attrs?.suggest ? undefined : assets.changes.get(line)?.all;
 
 /** Flatten a Tiptap block node into Word body XML. */
 export function richTextParagraphs(
@@ -50,6 +58,8 @@ export function richTextParagraphs(
 		inherited = { ...inherited, alignment };
 	const indent = Number(node.attrs?.indent);
 	if (indent > 0) inherited = { ...inherited, indent };
+	const changes = assets.changes.get(node);
+	const end = () => ({ end: changedEnd(changes?.end, assets) });
 	switch (node.type) {
 		case "table": {
 			let columns = 0;
@@ -98,7 +108,8 @@ export function richTextParagraphs(
 					const header = row.content?.some(
 						(cell) => cell.type === "tableHeader",
 					);
-					return `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells}</w:tr>`;
+					const properties = `${header ? "<w:tblHeader/>" : ""}${changedEnd(changes?.end, assets)}`;
+					return `<w:tr>${properties ? `<w:trPr>${properties}</w:trPr>` : ""}${cells}</w:tr>`;
 				})
 				.join("");
 			return [
@@ -111,11 +122,18 @@ export function richTextParagraphs(
 					child.type === "paragraph" && index === 0
 						? [
 								paragraphXml(
-									checkboxXml(
-										++assets.checkboxCount,
-										item.attrs?.checked === true,
-									) + inlineRuns(child.content, assets),
-									inherited,
+									changedRuns(
+										checkboxXml(
+											++assets.checkboxCount,
+											item.attrs?.checked === true,
+										),
+										assets.changes.get(child)?.all,
+										assets,
+									) + inlineRuns(child.content, assets, around(child, assets)),
+									{
+										...inherited,
+										end: changedEnd(assets.changes.get(child)?.end, assets),
+									},
 								),
 							]
 						: richTextParagraphs(child, assets, inherited),
@@ -124,8 +142,9 @@ export function richTextParagraphs(
 		case "heading": {
 			const level = Number(node.attrs?.level ?? 1);
 			return [
-				paragraphXml(inlineRuns(node.content, assets), {
+				paragraphXml(inlineRuns(node.content, assets, around(node, assets)), {
 					...inherited,
+					...end(),
 					style:
 						level === 1 && node.attrs?.variant === "title"
 							? "Title"
@@ -134,20 +153,42 @@ export function richTextParagraphs(
 			];
 		}
 		case "paragraph":
-			return [paragraphXml(inlineRuns(node.content, assets), inherited)];
+			return [
+				paragraphXml(inlineRuns(node.content, assets, around(node, assets)), {
+					...inherited,
+					...end(),
+				}),
+			];
 		case "blockquote":
 			return (node.content ?? []).flatMap((child) =>
 				richTextParagraphs(child, assets, { ...inherited, style: "Quote" }),
 			);
-		case "codeBlock":
-			return (node.content ?? [])
-				.flatMap((child) => (child.text ?? "").split("\n"))
-				.map((line) =>
-					paragraphXml(runXml(line, { code: true }), {
-						style: "CodeBlock",
-						...(inherited.indent ? { indent: inherited.indent } : {}),
-					}),
-				);
+		case "codeBlock": {
+			const lines = [{ runs: "", end: "" }];
+			for (const child of node.content ?? []) {
+				const change = { ...around(node, assets), ...inlineChange(child) };
+				for (const [index, text] of (child.text ?? "").split("\n").entries()) {
+					if (index > 0) {
+						lines.at(-1)!.end = changedEnd(change, assets);
+						lines.push({ runs: "", end: "" });
+					}
+					lines.at(-1)!.runs += changedRuns(
+						runXml(text, { code: true }),
+						change,
+						assets,
+					);
+				}
+			}
+			if (!node.content?.length) return [];
+			lines.at(-1)!.end = end().end;
+			return lines.map(({ runs, end }) =>
+				paragraphXml(runs, {
+					style: "CodeBlock",
+					...(inherited.indent ? { indent: inherited.indent } : {}),
+					end,
+				}),
+			);
+		}
 		case "bulletList":
 		case "orderedList": {
 			const level = Math.min((inherited.level ?? -1) + 1, 8);
@@ -176,11 +217,21 @@ export function richTextParagraphs(
 			);
 		}
 		case "image":
-			return [paragraphXml(imageRunXml(node, assets), inherited)];
+			return [
+				paragraphXml(
+					changedRuns(imageRunXml(node, assets), changes?.all, assets),
+					{ ...inherited, ...end() },
+				),
+			];
 		case "pageBreak":
-			return [paragraphXml('<w:r><w:br w:type="page"/></w:r>')];
+			return [
+				paragraphXml(
+					changedRuns('<w:r><w:br w:type="page"/></w:r>', changes?.all, assets),
+					end(),
+				),
+			];
 		case "horizontalRule":
-			return [paragraphXml("", { style: "HorizontalRule" })];
+			return [paragraphXml("", { style: "HorizontalRule", ...end() })];
 		default: {
 			if (typeof node.text === "string") {
 				return [paragraphXml(runXml(node.text), inherited)];

@@ -14,6 +14,12 @@ import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
+import { savedText } from "@tedix/document-model/saved";
+import { documentSchema } from "@tedix/document-model/schema";
+import { suggestionsIn } from "@tedix/document-model/suggestions";
+import { trackedWordCopy } from "../../../os/src/lib/office-word-suggestions";
 import { editableCopyContent } from "../../../os/src/lib/office-file-copy";
 import { WORD_NS } from "./ooxml/docx-package-types";
 import { createZip, xmlPart } from "./ooxml/zip";
@@ -1210,7 +1216,7 @@ describe("document rich formatting and images", () => {
 	const replacement = (before: string, after: string) =>
 		`<w:del w:id="1"><w:r><w:delText>${before}</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>${after}</w:t></w:r></w:ins>`;
 
-	it("keeps previous body and table text review-only and exports either chosen copy without revisions", async () => {
+	it("copies tracked changes as suggestions and leaves them out of what agents read", async () => {
 		const xml = wordBody(
 			`<w:p><w:r><w:t xml:space="preserve">Release limit: </w:t></w:r><w:commentRangeStart w:id="4"/>${replacement("$9000", "$3000")}<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r></w:p>` +
 				`<w:tbl><w:tr><w:tc><w:p>${replacement("30 days", "10 days")}</w:p></w:tc></w:tr></w:tbl>`,
@@ -1253,37 +1259,113 @@ describe("document rich formatting and images", () => {
 			typeof reviewed.wordRevisions !== "object"
 		)
 			throw new Error("Expected both Word review states.");
-		expect(() => editableCopyContent(reviewed)).toThrow(/choose/i);
-		for (const [version, blocks, expected] of [
-			["proposed", reviewed.blocks, proposed],
-			["previous", reviewed.wordRevisions.previousBlocks, previous],
-		] as const) {
-			expect(blocks[0]).toMatchObject({
-				comments: [
-					{
-						authorName: "Alex Reed",
-						body: "Check this amount.",
-						from: 15,
-						to: 20,
-						sourceText: expected[0]?.text,
-					},
-				],
-			});
-			const exported = await buildOsOutputOfficeExport(
-				"docx",
-				normalizeOsOutputInput(
-					editableCopyContent(reviewed, undefined, version),
-				),
-				"Harbor",
-			);
-			expect(
-				await readOfficeFile(exported, "docx", { reviewWordChanges: true }),
-			).toMatchObject({ blocks: expected });
-			expect(
-				new TextDecoder().decode(unzipSync(exported)[documentPart]),
-			).not.toMatch(/<w:(?:ins|del)\b/);
-		}
+		expect(() => editableCopyContent(reviewed)).toThrow(/tracked/i);
+		const copy = trackedWordCopy(reviewed);
+		expect(copy?.comments).toEqual([
+			{
+				authorName: "Alex Reed",
+				body: "Check this amount.",
+				start: 15,
+				text: "$9000",
+			},
+		]);
+		expect(copy?.body.blocks).toMatchObject([
+			{ type: "paragraph", text: "Release limit: $9000" },
+			{ type: "table", headers: ["30 days"] },
+		]);
 		expect(original).toEqual(originalBytes);
+	});
+
+	it("keeps every kind of suggested change through Word and back", async () => {
+		const [ada, ben] = ["Ada", "Ben"].map((name) => ({
+			by: `word:${name}`,
+			name,
+			at: "2026-12-01T10:00:00Z",
+		}));
+		const text = (value: string, ...marks: [string, unknown][]) => ({
+			type: "text",
+			text: value,
+			...(marks.length
+				? { marks: marks.map(([type, attrs]) => ({ type, attrs })) }
+				: {}),
+		});
+		const added = (value: string, who = ada) =>
+			text(value, ["suggestInsert", who]);
+		const gone = (value: string, who = ada) =>
+			text(value, ["suggestDelete", who]);
+		const line = (suggest: unknown, ...content: unknown[]) => ({
+			type: "paragraph",
+			...(suggest ? { attrs: { suggest } } : {}),
+			content,
+		});
+		const table = (suggest: unknown, cell: unknown) => ({
+			type: "table",
+			...(suggest ? { attrs: { suggest } } : {}),
+			content: [
+				{
+					type: "tableRow",
+					content: [{ type: "tableHeader", content: [cell] }],
+				},
+			],
+		});
+		const nodes = [
+			// Words, also by two people at once.
+			line(
+				null,
+				text("The pilot "),
+				gone("ends"),
+				added("starts", ben),
+				text(" in "),
+				text("early ", ["suggestInsert", ada], ["suggestDelete", ben]),
+				text("May."),
+			),
+			// A line split in two, and two lines made one.
+			line(null, text("First half")),
+			line({ insert: ada }, text("second half.")),
+			line({ delete: ben }, text("Joined to it.")),
+			// New lines, also in a row, and one of another kind before a kept one.
+			line({ insert: ada }, added("New one.")),
+			{
+				type: "heading",
+				attrs: { level: 2, suggest: { insert: ada } },
+				content: [added("New heading")],
+			},
+			line(null, text("Kept.")),
+			line({ delete: ada }, gone("Old one.")),
+			table(null, line(null, text("Rate "), added("2026"))),
+			line(null, text("Between.")),
+			table({ insert: ben }, line(null, text("New table"))),
+			// The last line of a document.
+			line(null, text("Near the end.")),
+			line({ insert: ben }, added("The end.", ben)),
+		] as OsRichTextNode[];
+		const doc = documentSchema().nodeFromJSON({ type: "doc", content: nodes });
+		doc.check();
+		const { richText, suggested } = savedText(doc, {});
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				includeTitleInWordExport: false,
+				blocks: blocksFromRichText(richText),
+				richText,
+				suggested,
+			},
+			"Pilot",
+		);
+		const back = await readOfficeFile(word, "docx", {
+			forEditableCopy: true,
+			reviewWordChanges: true,
+		});
+		if (back.kind !== "document") throw new Error("Expected a document.");
+		const copy = trackedWordCopy(back);
+		// A new table is written with its rows and its words marked as new.
+		const seen = (content: unknown) =>
+			suggestionsIn(documentSchema().nodeFromJSON(content)).map(
+				({ name, added, removed }) => [name, added, removed],
+			);
+		expect(copy && seen(copy.body.suggested)).toEqual(seen(suggested));
+		expect(copy?.body.blocks).toEqual(blocksFromRichText(richText));
 	});
 
 	it("blocks flattening structural edits or revisions in omitted parts, but not tracking settings alone", async () => {
@@ -1293,12 +1375,15 @@ describe("document rich formatting and images", () => {
 			[documentPart]: strToU8(
 				wordBody(
 					body +
-						`<w:tbl><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc><w:p><w:r><w:t>Deleted row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+						`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Kept row</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc><w:p><w:r><w:t>Deleted row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
 				),
 			),
 		});
 		expect(await readOfficeFile(structural, "docx")).toMatchObject({
-			blocks: [{ type: "paragraph", text: "Visible" }],
+			blocks: [
+				{ type: "paragraph", text: "Visible" },
+				{ type: "table", rows: [["Kept row"]] },
+			],
 		});
 		expect(await readOfficeFile(structural, "docx", options)).toHaveProperty(
 			"wordRevisions",
