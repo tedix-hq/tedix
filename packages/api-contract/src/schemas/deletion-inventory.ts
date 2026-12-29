@@ -19,7 +19,6 @@ const DeletionInventorySourceSchema = z.enum([
 	"workspaces",
 	"tedi-storage",
 	"logs-db",
-	"kv",
 	"organization-r2",
 	"dependents",
 ]);
@@ -41,10 +40,6 @@ const DeletionInventoryTargetSchema = z.discriminatedUnion("kind", [
 		binding: z.enum(["R2_BUCKET", "TEDI_R2_BUCKET", "TEDI_STORAGE"]),
 		prefix: z.string(),
 		tediId: z.string().optional(),
-	}),
-	z.object({
-		kind: z.literal("identity-routing-kv"),
-		organizationId: z.string(),
 	}),
 	z.object({
 		kind: z.literal("dependent"),
@@ -105,6 +100,7 @@ export const OrganizationStoragePurgeResultSchema = z.object({
 	receipts: z.array(
 		z.object({
 			organizationId: z.string(),
+			// "kv" names a store that no longer exists; earlier purges recorded it.
 			source: z.enum(["r2", "logs-db", "kv", "workspace-do"]),
 			target: z.string(),
 			completedAt: z.string(),

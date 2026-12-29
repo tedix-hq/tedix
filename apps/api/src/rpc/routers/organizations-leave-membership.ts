@@ -20,10 +20,9 @@ function readOwnMembership(
 	organizationId: string,
 	subject: string,
 ) {
-	const direct = { direct: true };
 	return context.oidcScopes
-		? getMemberByCanonicalUserId(context.db, organizationId, subject, direct)
-		: getMemberByUserId(context.db, organizationId, subject, direct);
+		? getMemberByCanonicalUserId(context.db, organizationId, subject)
+		: getMemberByUserId(context.db, organizationId, subject);
 }
 
 export const leaveMembershipContract = authedOrganizationsOs.leaveMembership

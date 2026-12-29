@@ -178,8 +178,4 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 	});
 	expect(JSON.stringify(targets)).not.toMatch(/(?:org|workspace|tedi)-ab/);
 	expect(result.status).toBe("partial");
-	expect(targets).toContainEqual({
-		kind: "identity-routing-kv",
-		organizationId: "org-a",
-	});
 });

@@ -4,10 +4,6 @@ import {
 	memberSubject,
 	memberSubjectExtra,
 } from "./member-subject";
-import {
-	readIdentityRoutingValue,
-	type IdentityReadOptions,
-} from "../identity-routing-cache";
 import { organizationMembers } from "../schema-pg/tables/access";
 import { principalIdentities } from "../schema-pg/tables/organizations";
 import { tedis } from "../schema-pg/tables/tedis";
@@ -59,22 +55,14 @@ export async function getMemberByUserId(
 	db: DbClient,
 	organizationId: string,
 	descopeUserId: string,
-	options?: IdentityReadOptions,
 ): Promise<OrganizationMember | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		["member-subject", organizationId, descopeUserId],
-		async () => {
-			return db.query.organizationMembers.findFirst({
-				where: {
-					organizationId,
-					RAW: (member) => isMemberSubject(member.userId, descopeUserId),
-				},
-				extras: memberSubjectExtra,
-			});
+	return db.query.organizationMembers.findFirst({
+		where: {
+			organizationId,
+			RAW: (member) => isMemberSubject(member.userId, descopeUserId),
 		},
-		options,
-	);
+		extras: memberSubjectExtra,
+	});
 }
 
 /** Minimal live membership check for resource-bound app actions. */
@@ -185,19 +173,11 @@ export async function getMemberByCanonicalUserId(
 	db: DbClient,
 	organizationId: string,
 	userId: string,
-	options?: IdentityReadOptions,
 ): Promise<OrganizationMember | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		["member-user", organizationId, userId],
-		async () => {
-			return db.query.organizationMembers.findFirst({
-				where: { organizationId, userId },
-				extras: memberSubjectExtra,
-			});
-		},
-		options,
-	);
+	return db.query.organizationMembers.findFirst({
+		where: { organizationId, userId },
+		extras: memberSubjectExtra,
+	});
 }
 
 /**

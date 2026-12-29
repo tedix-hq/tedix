@@ -1,7 +1,6 @@
 import { and, inArray, eq } from "drizzle-orm";
 import { organizations } from "../../schema-pg/tables/access";
 import { projects } from "../../schema-pg/tables/work";
-import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import { type Organization } from "../../schema/organizations";
 
@@ -22,18 +21,12 @@ export function isOrganizationOffboarding(
 }
 
 async function getOrganizationRoutingMetadata(db: DbQueryClient, id: string) {
-	return readIdentityRoutingValue(
-		db,
-		["organization-metadata", id],
-		async () => {
-			const [row] = await db
-				.select({ metadata: organizations.metadata })
-				.from(organizations)
-				.where(eq(organizations.id, id))
-				.limit(1);
-			return row?.metadata;
-		},
-	);
+	const [row] = await db
+		.select({ metadata: organizations.metadata })
+		.from(organizations)
+		.where(eq(organizations.id, id))
+		.limit(1);
+	return row?.metadata;
 }
 
 export async function getOrganizationSecretEgressMode(

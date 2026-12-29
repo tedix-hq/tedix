@@ -106,10 +106,8 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 
 		// Find or create member
 		let member =
-			(await getMemberByCanonicalUserId(db, org.id, canonicalUser.id, {
-				direct: true,
-			})) ??
-			(await getMemberByUserId(db, org.id, descopeUserId, { direct: true })) ??
+			(await getMemberByCanonicalUserId(db, org.id, canonicalUser.id)) ??
+			(await getMemberByUserId(db, org.id, descopeUserId)) ??
 			(
 				await acceptPendingInvitations(db, {
 					organizationId: org.id,

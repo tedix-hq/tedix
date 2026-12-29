@@ -313,7 +313,7 @@ async function createOrganizationResources(
 	});
 
 	// Add creator as owner in D1
-	const owner = await getMemberByUserId(db, org.id, userId, { direct: true });
+	const owner = await getMemberByUserId(db, org.id, userId);
 	if (owner && (owner.role !== "owner" || owner.status !== "active")) {
 		throw createError(
 			ErrorCodes.CONFLICT,
@@ -333,7 +333,7 @@ async function createOrganizationResources(
 			});
 		} catch (error) {
 			const winner = providerKey
-				? await getMemberByUserId(db, org.id, userId, { direct: true })
+				? await getMemberByUserId(db, org.id, userId)
 				: undefined;
 			if (!winner || winner.role !== "owner" || winner.status !== "active")
 				throw error;

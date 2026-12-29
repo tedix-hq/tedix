@@ -2,11 +2,6 @@ import { isMemberSubject, memberSubject } from "./member-subject";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { principalIdentities } from "../schema-pg/tables/organizations";
 import { projects } from "../schema-pg/tables/work";
-import {
-	identityRoutingCacheConfigured,
-	readIdentityRoutingValue,
-	type IdentityReadOptions,
-} from "../identity-routing-cache";
 import { PrincipalIdentityConflictError as IdentityConflictError } from "../utils/principal-identities";
 
 export const PrincipalIdentityConflictError = IdentityConflictError;
@@ -61,26 +56,6 @@ export async function resolveUserTenantIdentityContext(
 		userIdentity: ExternalIdentity;
 		reviewProjectId?: string;
 	},
-): Promise<UserTenantIdentityContext | undefined> {
-	if (!identityRoutingCacheConfigured(db))
-		return loadUserTenantIdentityContext(db, input);
-	const { reviewProjectId, ...identityInput } = input;
-	const identity = await readIdentityRoutingValue(
-		db,
-		["user-tenant", identityInput],
-		() => loadUserTenantIdentityContext(db, identityInput),
-	);
-	if (!identity || !reviewProjectId) return identity;
-	const [project] = await db
-		.select()
-		.from(projects)
-		.where(eq(projects.id, reviewProjectId));
-	return { ...identity, reviewProject: { id: reviewProjectId, project } };
-}
-
-async function loadUserTenantIdentityContext(
-	db: DbQueryClient,
-	input: Parameters<typeof resolveUserTenantIdentityContext>[1],
 ): Promise<UserTenantIdentityContext | undefined> {
 	const organizationIdentity = normalizeExternalIdentity(
 		input.organizationIdentity,
@@ -234,51 +209,35 @@ export async function resolvePrincipalIdentity(
 		principalType?: PrincipalType;
 		organizationId?: string | null;
 		includeRevoked?: boolean;
-	} & IdentityReadOptions,
+	},
 ): Promise<PrincipalIdentity | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		[
-			"principal-identity",
-			identity,
-			options?.principalType,
-			options?.includeRevoked ?? false,
-			options && "organizationId" in options
-				? [options.organizationId ?? null]
-				: [],
-		],
-		async () => {
-			const external = normalizeExternalIdentity(identity);
-			const conditions = [
-				eq(principalIdentities.provider, external.provider),
-				eq(principalIdentities.issuer, external.issuer),
-				eq(principalIdentities.subject, external.subject),
-			];
-			if (!options?.includeRevoked) {
-				conditions.push(eq(principalIdentities.status, "active"));
-			}
-			if (options?.principalType) {
-				conditions.push(
-					eq(principalIdentities.principalType, options.principalType),
-				);
-			}
-			if (options && "organizationId" in options) {
-				conditions.push(
-					options.organizationId === null ||
-						options.organizationId === undefined
-						? isNull(principalIdentities.organizationId)
-						: eq(principalIdentities.organizationId, options.organizationId),
-				);
-			}
-			const [row] = await db
-				.select()
-				.from(principalIdentities)
-				.where(and(...conditions))
-				.limit(1);
-			return row;
-		},
-		options,
-	);
+	const external = normalizeExternalIdentity(identity);
+	const conditions = [
+		eq(principalIdentities.provider, external.provider),
+		eq(principalIdentities.issuer, external.issuer),
+		eq(principalIdentities.subject, external.subject),
+	];
+	if (!options?.includeRevoked) {
+		conditions.push(eq(principalIdentities.status, "active"));
+	}
+	if (options?.principalType) {
+		conditions.push(
+			eq(principalIdentities.principalType, options.principalType),
+		);
+	}
+	if (options && "organizationId" in options) {
+		conditions.push(
+			options.organizationId === null || options.organizationId === undefined
+				? isNull(principalIdentities.organizationId)
+				: eq(principalIdentities.organizationId, options.organizationId),
+		);
+	}
+	const [row] = await db
+		.select()
+		.from(principalIdentities)
+		.where(and(...conditions))
+		.limit(1);
+	return row;
 }
 
 export async function bindPrincipalIdentity(
@@ -293,7 +252,6 @@ export async function bindPrincipalIdentity(
 	const external = normalizeExternalIdentity(input);
 	const existing = await resolvePrincipalIdentity(db, external, {
 		includeRevoked: true,
-		direct: true,
 	});
 	if (existing) {
 		if (
@@ -342,7 +300,6 @@ export async function bindPrincipalIdentity(
 
 	const bound = await resolvePrincipalIdentity(db, external, {
 		includeRevoked: true,
-		direct: true,
 	});
 	if (!bound) throw new Error("Failed to bind principal identity mapping");
 	if (

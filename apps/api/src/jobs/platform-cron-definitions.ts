@@ -66,7 +66,6 @@ export const PLATFORM_CRON_IDS = [
 	"site-versions",
 	"cms-template-upstream",
 	"d1-retention",
-	"identity-routing-cache-expiry",
 	"capture-health-heartbeat",
 	"dispatcher-health-alarm",
 	"work-routing",
@@ -89,7 +88,6 @@ interface PlatformCronDefinition {
 		| "SKILL_RUNTIME"
 		| "TEDI_SERVICE"
 		| "TEDI_MCP_ACCESS_HEALTH_WORKFLOW"
-		| "IDENTITY_ROUTING_KV"
 		| "MCP_SERVICE";
 }
 
@@ -373,11 +371,5 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		cron: MAINTENANCE_CRONS["d1-retention"],
 		intervalMinutes: 16,
 		requiresFleet: true,
-	},
-	{
-		id: "identity-routing-cache-expiry",
-		cron: MAINTENANCE_CRONS["identity-routing-cache-expiry"],
-		intervalMinutes: 30,
-		requiresBinding: "IDENTITY_ROUTING_KV",
 	},
 ];

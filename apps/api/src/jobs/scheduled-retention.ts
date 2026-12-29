@@ -47,30 +47,6 @@ export async function runLogAndCacheRetention(
 			return runD1RetentionTick(env, event);
 		});
 	}
-
-	if (
-		maintenanceIsDue("identity-routing-cache-expiry", event) &&
-		env.IDENTITY_ROUTING_KV
-	) {
-		await trackPlatformCronPath(
-			env,
-			event,
-			"identity-routing-cache-expiry",
-			async () => {
-				const [
-					{ withDeletionLedger },
-					{ pruneExpiredIdentityRoutingCacheKeys },
-				] = await Promise.all([
-					import("@tedix/db/core-store/deletion-ledger"),
-					import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys"),
-				]);
-				const expired = await withDeletionLedger(env, (ledger) =>
-					pruneExpiredIdentityRoutingCacheKeys(ledger, event.scheduledTime),
-				);
-				return { expired };
-			},
-		);
-	}
 }
 
 export async function runOutputAssetGc(

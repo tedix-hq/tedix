@@ -1,6 +1,5 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { pruneExpiredIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
 import { recordPlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions/executions";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { migratedCoreDatabase } from "../../test/core-postgres";
@@ -18,12 +17,6 @@ vi.mock("@tedix/db/queries/platform-cron-executions/executions", () => ({
 	recordPlatformCronExecutionStart: vi.fn().mockResolvedValue(true),
 	recordPlatformCronExecutionFinish: vi.fn(),
 }));
-vi.mock(
-	"@tedix/db/queries/deletion-inventory/identity-routing-cache-keys",
-	() => ({
-		pruneExpiredIdentityRoutingCacheKeys: vi.fn().mockResolvedValue(3),
-	}),
-);
 vi.mock("./provider-connection-checks", () => ({
 	runProviderConnectionChecks: vi.fn(),
 }));
@@ -67,7 +60,6 @@ const INSTALLATION_MAINTENANCE = new Set([
 	"content-sync",
 	"decision-outcome-labeller",
 	"factory-weight-update",
-	"identity-routing-cache-expiry",
 	"models-dev-sync",
 	"provider-connection-checks",
 	"routing-retune",
@@ -95,21 +87,15 @@ it("does not touch fleet bindings on maintenance slots with authority disabled",
 	expect(accessed).toEqual([]);
 });
 
-it("dispatches provider checks and identity cache expiry only at their slots with authority disabled", async () => {
+it("dispatches provider checks only at their slot with authority disabled", async () => {
 	const env = await postgresEnv({
 		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-		IDENTITY_ROUTING_KV: {} as KVNamespace,
 	});
-	const cacheSlot = Date.UTC(2026, 11, 12, 0, 9);
 	const providerSlot = Date.UTC(2026, 11, 12, 0, 33);
 	await withCoreStore(env, async () => {
-		await fire(MAINTENANCE_TRIGGER, cacheSlot, env);
 		await fire(MAINTENANCE_TRIGGER, providerSlot, env);
 	});
 
-	expect(vi.mocked(pruneExpiredIdentityRoutingCacheKeys).mock.calls).toEqual([
-		[expect.anything(), cacheSlot],
-	]);
 	expect(vi.mocked(runProviderConnectionChecks).mock.calls).toEqual([
 		[env, providerSlot],
 	]);

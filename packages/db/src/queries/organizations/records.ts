@@ -10,10 +10,6 @@ import {
 } from "../../schema-pg/tables/access";
 import { apiKeys } from "../../schema-pg/tables/connections";
 import { tedis } from "../../schema-pg/tables/tedis";
-import {
-	readIdentityRoutingValue,
-	type IdentityReadOptions,
-} from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
@@ -53,9 +49,7 @@ export async function getOrganizationById(
 	db: DbClient,
 	id: string,
 ): Promise<Organization | undefined> {
-	return readIdentityRoutingValue(db, ["organization-id", id], async () => {
-		return db.query.organizations.findFirst({ where: { id } });
-	});
+	return db.query.organizations.findFirst({ where: { id } });
 }
 
 /** Narrow identity-edge lookup that avoids hydrating an organization's relations. */
@@ -225,26 +219,18 @@ export async function getOrganizationBySlug(
 export async function getOrganizationByDescopeId(
 	db: DbClient,
 	descopeTenantId: string,
-	options?: IdentityReadOptions,
 ): Promise<Organization | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		["organization-descope", descopeTenantId],
-		async () => {
-			const [row] = await db
-				.select()
-				.from(organizations)
-				.where(
-					and(
-						eq(organizations.descopeTenantId, descopeTenantId),
-						sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
-					),
-				)
-				.limit(1);
-			return row;
-		},
-		options,
-	);
+	const [row] = await db
+		.select()
+		.from(organizations)
+		.where(
+			and(
+				eq(organizations.descopeTenantId, descopeTenantId),
+				sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
+			),
+		)
+		.limit(1);
+	return row;
 }
 
 /**
@@ -266,20 +252,11 @@ export async function getOrganizationHoldingTenantId(
 export async function getOrganizationByExternalIdentity(
 	db: DbClient,
 	identity: ExternalIdentity,
-	options?: IdentityReadOptions,
 ): Promise<Organization | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		["organization-identity", identity],
-		async () => {
-			const mapping = await resolvePrincipalIdentity(db, identity, {
-				principalType: "organization",
-				...options,
-			});
-			return mapping ? getOrganizationById(db, mapping.principalId) : undefined;
-		},
-		options,
-	);
+	const mapping = await resolvePrincipalIdentity(db, identity, {
+		principalType: "organization",
+	});
+	return mapping ? getOrganizationById(db, mapping.principalId) : undefined;
 }
 
 export async function bindOrganizationExternalIdentity(

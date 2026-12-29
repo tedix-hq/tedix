@@ -16,7 +16,6 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { BaseContext } from "../rpc/orpc";
 import {
-	identityRoutingInventory,
 	logsInventory,
 	organizationR2Inventory,
 	organizationTediStorage,
@@ -174,7 +173,6 @@ function inventoryWithLedger(
 	const { organizationId } = owner;
 	const shared: Sources = {
 		"logs-db": () => logsInventory(context, owner),
-		kv: () => identityRoutingInventory(organizationId),
 	};
 	if (owner.kind === "tedi") {
 		if (tedi?.id !== owner.tediId || tedi.organizationId !== organizationId) {

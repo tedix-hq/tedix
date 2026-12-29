@@ -28,7 +28,6 @@ export const MAINTENANCE_CRONS = {
 	"provider-credit-refresh": "37 */3 * * *",
 	"tedi-mcp-access-health": "25 */6 * * *",
 	"d1-retention": "11,27,41,57 * * * *",
-	"identity-routing-cache-expiry": "9,39 * * * *",
 } as const;
 
 export function maintenanceIsDue(

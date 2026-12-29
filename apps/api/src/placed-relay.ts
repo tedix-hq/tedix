@@ -70,35 +70,6 @@ function runner(ctx: ExecutionContext, env: CloudflareEnv) {
 	);
 }
 
-/** Same hashed key always reaches the same directory writer across API isolates. */
-export function identityRoutingDirectoryWriter(
-	namespace: Cloudflare.Exports["PlacedJobRunner"],
-	env: CloudflareEnv,
-) {
-	return (
-		owners: readonly string[],
-		key: string,
-		minimumExpiry: number,
-		leaseExpiry: number,
-	) => {
-		const slot = Number.parseInt(key.slice(-1), 16) % PLACED_JOB_RUNNERS;
-		const target = durableObjectNamespace(namespace, env).get(
-			durableObjectIdFromName(
-				namespace,
-				env,
-				`identity-routing-directory:${slot}`,
-			),
-			{ locationHint: PLACED_JOB_LOCATION },
-		);
-		return target.ensureIdentityRoutingCacheKeys(
-			owners,
-			key,
-			minimumExpiry,
-			leaseExpiry,
-		);
-	};
-}
-
 /**
  * Counts saved billing answers in files, one part of a page per object: calls
  * from one job share its six connections, separate objects have their own.

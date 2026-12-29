@@ -3,7 +3,6 @@ import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/con
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
 import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
-import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,
@@ -186,9 +185,7 @@ export const withAuth = base.middleware(async (options, input) => {
 	if (!alreadyAuthenticated) {
 		// Strategy 1: Try User JWT authentication
 		try {
-			await withIdentityRoutingSnapshot(context.db, () =>
-				authenticateUserJwt(context),
-			);
+			await authenticateUserJwt(context);
 		} catch (userJwtError) {
 			if (isAuthInfrastructureError(userJwtError)) throw userJwtError;
 			if (
@@ -207,9 +204,7 @@ export const withAuth = base.middleware(async (options, input) => {
 				} catch (tediJwtError) {
 					// Strategy 4: Try API Key authentication
 					try {
-						await withIdentityRoutingSnapshot(context.db, () =>
-							authenticateApiKey(context),
-						);
+						await authenticateApiKey(context);
 					} catch (apiKeyError) {
 						// A key was presented but its lookup did not finish. Answering
 						// 401 would tell the host its working key is invalid.

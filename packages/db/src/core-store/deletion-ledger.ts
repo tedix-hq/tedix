@@ -1,8 +1,7 @@
 /**
  * The organization deletion ledger: deletion_inventory_sources,
  * workspace_deletion_receipts, organization_storage_deletions,
- * organization_storage_writes, organization_storage_receipts and
- * identity_routing_cache_keys.
+ * organization_storage_writes and organization_storage_receipts.
  *
  * It lives only in the core Postgres store.
  */

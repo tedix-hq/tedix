@@ -1,6 +1,5 @@
 /** Core app record and hydrated-surface queries. */
 
-import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { pgTextArray } from "../core-store/pg-sql";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { and, eq, exists, or, sql } from "drizzle-orm";
@@ -34,9 +33,7 @@ import {
  * Get app by ID
  */
 export async function getAppById(db: DbClient, id: string) {
-	return readIdentityRoutingValue(db, ["app-id", id], async () => {
-		return db.query.apps.findFirst({ where: { id } });
-	});
+	return db.query.apps.findFirst({ where: { id } });
 }
 
 /**
@@ -51,13 +48,7 @@ export async function getAppByIdForOrganization(
 	id: string,
 	organizationId: string,
 ) {
-	return readIdentityRoutingValue(
-		db,
-		["app-org-id", organizationId, id],
-		async () => {
-			return db.query.apps.findFirst({ where: { id, organizationId } });
-		},
-	);
+	return db.query.apps.findFirst({ where: { id, organizationId } });
 }
 
 /** Ownership and row identity checks must not hydrate input/output schemas. */
@@ -290,16 +281,12 @@ export async function getAppsBySlugsWithTools(
  * Custom MCP domains allow apps to use their own TLD for AI app submissions
  */
 export async function getAppByDomain(db: DbClient, domain: string) {
-	return readIdentityRoutingValue(db, ["app-domain", domain], async () => {
-		const rows = await db
-			.select()
-			.from(apps)
-			.where(
-				or(eq(apps.primaryDomain, domain), eq(apps.customMcpDomain, domain)),
-			)
-			.limit(1);
-		return rows[0] ?? undefined;
-	});
+	const rows = await db
+		.select()
+		.from(apps)
+		.where(or(eq(apps.primaryDomain, domain), eq(apps.customMcpDomain, domain)))
+		.limit(1);
+	return rows[0] ?? undefined;
 }
 
 /**

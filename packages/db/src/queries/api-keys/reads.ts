@@ -1,7 +1,6 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { apiKeys } from "../../schema-pg/tables/connections";
-import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type ApiKey,
@@ -21,11 +20,9 @@ export async function getApiKeyAuthorityById(
 	db: DbClient,
 	id: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	return readIdentityRoutingValue(db, ["api-key-id", id], async () => {
-		return db.query.apiKeys.findFirst({
-			where: { id },
-			columns: { metadata: false },
-		});
+	return db.query.apiKeys.findFirst({
+		where: { id },
+		columns: { metadata: false },
 	});
 }
 
@@ -34,11 +31,9 @@ export async function getApiKeyByHash(
 	db: DbClient,
 	keyHash: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	return readIdentityRoutingValue(db, ["api-key-hash", keyHash], async () => {
-		return db.query.apiKeys.findFirst({
-			where: { keyHash },
-			columns: { metadata: false },
-		});
+	return db.query.apiKeys.findFirst({
+		where: { keyHash },
+		columns: { metadata: false },
 	});
 }
 
@@ -47,33 +42,21 @@ export async function getApiKeyByPreviousHash(
 	db: DbClient,
 	keyHash: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	return readIdentityRoutingValue(
-		db,
-		["api-key-previous-hash", keyHash],
-		async () => {
-			const now = new Date().toISOString();
-			const { metadata: _metadata, ...columns } = getColumns(apiKeys);
-			const [result] = await db
-				.select(columns)
-				.from(apiKeys)
-				.where(
-					and(
-						eq(apiKeys.previousKeyHash, keyHash),
-						eq(apiKeys.status, "active"),
-						sql`${apiKeys.previousKeyExpiresAt} IS NOT NULL`,
-						sql`${apiKeys.previousKeyExpiresAt} > ${now}`,
-					),
-				)
-				.limit(1);
-			return result;
-		},
-		{
-			valueExpiresAt: (value) =>
-				value?.previousKeyExpiresAt
-					? Date.parse(value.previousKeyExpiresAt)
-					: 0,
-		},
-	);
+	const now = new Date().toISOString();
+	const { metadata: _metadata, ...columns } = getColumns(apiKeys);
+	const [result] = await db
+		.select(columns)
+		.from(apiKeys)
+		.where(
+			and(
+				eq(apiKeys.previousKeyHash, keyHash),
+				eq(apiKeys.status, "active"),
+				sql`${apiKeys.previousKeyExpiresAt} IS NOT NULL`,
+				sql`${apiKeys.previousKeyExpiresAt} > ${now}`,
+			),
+		)
+		.limit(1);
+	return result;
 }
 
 export interface ListApiKeysPageOptions {

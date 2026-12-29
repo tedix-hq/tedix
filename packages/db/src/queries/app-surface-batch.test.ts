@@ -1,6 +1,5 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { configureIdentityRoutingCache } from "../identity-routing-cache";
 import { getAggregateAllowedSourceOrganizationIds } from "./app-aggregate-sources";
 import {
 	type AppSurfaceRequest,
@@ -45,12 +44,8 @@ async function surfaceFixture(
 }
 
 describe("getAppsBySlugsWithTools", () => {
-	it("keeps request order and independent tool selections without the routing cache ledger", async () => {
+	it("keeps request order and independent tool selections", async () => {
 		const { client, engine } = await surfaceFixture();
-		configureIdentityRoutingCache(client, {
-			get: async () => null,
-			put: async () => {},
-		});
 		await engine.exec(`
 			INSERT INTO app_tool_csp_domains (id, app_tool_id, domain_type, domain_url, active) VALUES
 				('csp-first', 't-beta-1', 'connect', 'https://first.example', true),

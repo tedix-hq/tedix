@@ -23,16 +23,6 @@
  * `orpc.ts` re-exports both symbols, so existing call sites are unaffected.
  */
 
-import {
-	exports as workerExports,
-	waitUntil as workerWaitUntil,
-} from "cloudflare:workers";
-import { identityRoutingDirectoryWriter } from "../placed-relay";
-import {
-	configureIdentityRoutingCache,
-	identityRoutingCacheConfigured,
-} from "@tedix/db/identity-routing-cache";
-import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { configureApiLogArchive } from "../services/api-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
@@ -252,23 +242,6 @@ export function createContext(
 		env,
 		get db() {
 			const db = coreDb(env);
-			// Runner policy already uses Postgres. Read its caller's identity there
-			// too: a KV hit can otherwise wait on the deletion ledger.
-			if (
-				env.IDENTITY_ROUTING_KV &&
-				context.procedurePath !== "dispatcherHealth.getRunnerPolicy" &&
-				!identityRoutingCacheConfigured(db)
-			) {
-				const directory = workerExports.PlacedJobRunner;
-				configureIdentityRoutingCache(
-					db,
-					env.IDENTITY_ROUTING_KV,
-					// Every fence refresh needs the ledger's primary, including after the first read.
-					postgresDeletionLedger(db),
-					waitUntil ?? workerWaitUntil,
-					directory && identityRoutingDirectoryWriter(directory, env),
-				);
-			}
 			configureApiLogArchive(db, env);
 			return db;
 		},

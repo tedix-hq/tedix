@@ -1,4 +1,3 @@
-import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import { ORPCError } from "@orpc/server";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -27,9 +26,7 @@ export async function authorizeOsShareRecipient(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await withIdentityRoutingSnapshot(context.db, () =>
-			authenticateUserJwt(context),
-		);
+		await authenticateUserJwt(context);
 	} catch {
 		return false;
 	}
@@ -66,9 +63,7 @@ export async function identifyOsShareRecipient(
 ): Promise<{ userId: string; email: string | null } | null> {
 	const context = createContext(request, env);
 	try {
-		await withIdentityRoutingSnapshot(context.db, () =>
-			authenticateUserJwt(context),
-		);
+		await authenticateUserJwt(context);
 	} catch {
 		return null;
 	}
@@ -87,9 +82,7 @@ export async function osShareCallerFileAccess(
 ) {
 	const context = createContext(request, env);
 	try {
-		await withIdentityRoutingSnapshot(context.db, () =>
-			authenticateUserJwt(context),
-		);
+		await authenticateUserJwt(context);
 	} catch {
 		return null;
 	}
@@ -138,9 +131,7 @@ export async function osShareCallerMayManage(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await withIdentityRoutingSnapshot(context.db, () =>
-			authenticateUserJwt(context),
-		);
+		await authenticateUserJwt(context);
 	} catch {
 		return false;
 	}
@@ -188,9 +179,7 @@ export async function authorizeOsOutputExportRecipient(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await withIdentityRoutingSnapshot(context.db, () =>
-			authenticateUserJwt(context),
-		);
+		await authenticateUserJwt(context);
 	} catch {
 		return false;
 	}

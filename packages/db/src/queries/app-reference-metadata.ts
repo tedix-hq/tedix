@@ -1,7 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
-import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { apps, organizations } from "../schema-pg/tables/access";
 
 type App = typeof apps.$inferSelect;
@@ -17,18 +16,14 @@ export async function getAppByUniqueSlug(
 	db: DbClient,
 	slug: string,
 ): Promise<App | null> {
-	return readIdentityRoutingValue(db, ["app-unique-slug", slug], async () => {
-		const [row, other] = await db
-			.select()
-			.from(apps)
-			.where(eq(apps.slug, slug.toLowerCase()))
-			.limit(2);
-		if (other)
-			throw new Error(
-				`App slug "${slug}" exists in more than one organization`,
-			);
-		return row ?? null;
-	});
+	const [row, other] = await db
+		.select()
+		.from(apps)
+		.where(eq(apps.slug, slug.toLowerCase()))
+		.limit(2);
+	if (other)
+		throw new Error(`App slug "${slug}" exists in more than one organization`);
+	return row ?? null;
 }
 
 /**
@@ -45,23 +40,17 @@ export async function getAppBySlugForOrg(
 	slug: string,
 	organizationId: string,
 ): Promise<App | null> {
-	return readIdentityRoutingValue(
-		db,
-		["app-org-slug", organizationId, slug],
-		async () => {
-			const [row] = await db
-				.select()
-				.from(apps)
-				.where(
-					and(
-						eq(apps.slug, slug.toLowerCase()),
-						eq(apps.organizationId, organizationId),
-					),
-				)
-				.limit(1);
-			return row ?? null;
-		},
-	);
+	const [row] = await db
+		.select()
+		.from(apps)
+		.where(
+			and(
+				eq(apps.slug, slug.toLowerCase()),
+				eq(apps.organizationId, organizationId),
+			),
+		)
+		.limit(1);
+	return row ?? null;
 }
 
 export type AppReferenceMetadataRow = Pick<

@@ -50,13 +50,13 @@ holds shared platform tables.
   keeps rows so cascades never fire.
 - **Storage purge is explicit and permanent.** The internal
   `organizations.purgeStorage` procedure requires platform authority and an
-  exact `confirmOrganizationId`. It fences tenant R2 writers and
-  identity-routing KV in core before cleanup, and installs local
+  exact `confirmOrganizationId`. It fences tenant R2 writers
+  in core before cleanup, and installs local
   log-partition fences that also reject retention backfills. Existing writes
   must finish before cleanup proceeds. An abandoned write intent blocks proof;
   do not clear it without establishing that its executor can no longer write.
   Retrying the same organization reuses its inventory and per-target receipts,
-  including WorkspaceDO receipts. KV keys are hashed and registered by owner. Cleanup
+  including WorkspaceDO receipts. Cleanup
   starts two hours after fencing, once writes admitted from isolates'
   cached fence checks have finished or registered.
   The returned `unresolved` entries still block source retirement;

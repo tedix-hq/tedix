@@ -1,7 +1,6 @@
 import { deletionLogPartitions } from "./deletion-inventory-sources";
 import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { listIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
 import {
 	readOrganizationStorageReceipts,
 	readWorkspaceDeletionReceipts,
@@ -116,18 +115,6 @@ async function purgeWithLedger(
 				if (!partition)
 					throw new Error(`Missing deletion partition: ${target.partitionId}`);
 				await deleteOrganizationLogPartition(partition, organizationId);
-			});
-		} else if (target.kind === "identity-routing-kv") {
-			await clean("kv", "IDENTITY_ROUTING_KV", async () => {
-				const kv = context.env.IDENTITY_ROUTING_KV;
-				if (!kv) throw new Error("Identity routing KV binding unavailable");
-				// Already past the write grace, which outlasts v1's five-minute TTL
-				// and v2's isolate-local read checks. v2 never reads v1 entries.
-				for (const { key } of await listIdentityRoutingCacheKeys(
-					ledger,
-					organizationId,
-				))
-					await kv.delete(key);
 			});
 		}
 	}

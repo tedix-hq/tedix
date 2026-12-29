@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import type { JWTPayload } from "@tedix/auth/types";
-import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { measureMiningPhase } from "../lib/mining-phase-timing";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
@@ -67,9 +66,7 @@ export async function bindForwardedMcpUser(
 ): Promise<void> {
 	try {
 		const reusable = await measureMiningPhase(context, "auth.forwarded", () =>
-			withIdentityRoutingSnapshot(context.db, () =>
-				authenticateForwardedMcpUserJwt(context, path),
-			),
+			authenticateForwardedMcpUserJwt(context, path),
 		);
 		await bindBrowserAgentSeat(context);
 		if (reusable && context.user)

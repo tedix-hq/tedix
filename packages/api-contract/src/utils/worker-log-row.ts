@@ -50,8 +50,7 @@ export function workerLogRow(event: LogEvent, error?: WorkerError) {
 	const timing = Object.fromEntries(
 		Object.entries(source).filter(
 			([key, value]) =>
-				typeof value === "number" &&
-				/(?:Ms|_ms|DbCalls|CacheReads|CacheMisses)$/.test(key),
+				typeof value === "number" && /(?:Ms|_ms|DbCalls)$/.test(key),
 		),
 	);
 	return {

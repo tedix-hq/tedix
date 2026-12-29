@@ -78,32 +78,10 @@ export async function runQueue(
 /**
  * Runs cron events and queue batches near D1 for `placed-relay.ts`: one of
  * PLACED_JOB_RUNNERS named objects created with a Western Europe location
- * hint. Separately named objects also coordinate identity cache directory writes.
+ * hint.
  * Only this Worker can reach these objects.
  */
 export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
-	#registerIdentityRoutingCacheKeys?: ReturnType<
-		typeof import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys").createIdentityRoutingCacheKeyRegistrar
-	>;
-
-	async ensureIdentityRoutingCacheKeys(
-		owners: readonly string[],
-		key: string,
-		minimumExpiry: number,
-		leaseExpiry: number,
-	) {
-		const [{ withDeletionLedger }, { createIdentityRoutingCacheKeyRegistrar }] =
-			await Promise.all([
-				import("@tedix/db/core-store/deletion-ledger"),
-				import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys"),
-			]);
-		const register = (this.#registerIdentityRoutingCacheKeys ??=
-			createIdentityRoutingCacheKeyRegistrar());
-		return withDeletionLedger(this.env, (ledger) =>
-			register(ledger, owners, key, minimumExpiry, leaseExpiry),
-		);
-	}
-
 	/** One part of a page, for the count of saved billing answers in files. */
 	async countBillingFiles(bucket: FileBucket, keys: string[]) {
 		const { readFilePart } = await import("./services/billing-answer-files");

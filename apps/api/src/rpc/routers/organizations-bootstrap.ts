@@ -41,18 +41,14 @@ import {
 
 type StoreStats = Partial<NonNullable<ReturnType<typeof coreStoreStats>>>;
 
-/** Database and identity cache use since `before`. */
+/** Database use since `before`. */
 function storeUse(before: StoreStats) {
 	const now: StoreStats = coreStoreStats() ?? {};
-	const since = (
-		key: "statementMs" | "calls" | "cacheMs" | "cacheReads" | "cacheMisses",
-	) => (now[key] ?? 0) - (before[key] ?? 0);
+	const since = (key: "statementMs" | "calls") =>
+		(now[key] ?? 0) - (before[key] ?? 0);
 	return {
 		DbMs: since("statementMs"),
 		DbCalls: since("calls"),
-		CacheMs: since("cacheMs"),
-		CacheReads: since("cacheReads"),
-		CacheMisses: since("cacheMisses"),
 	};
 }
 
@@ -62,7 +58,7 @@ class BootstrapTimings {
 	private readonly before = { ...coreStoreStats() };
 	private readonly steps: Record<string, number> = {};
 
-	/** `work` starts here, so its share of the database and cache time is its own. */
+	/** `work` starts here, so its share of the database time is its own. */
 	async time<T>(step: string, work: () => Promise<T>): Promise<T> {
 		const startedAt = Date.now();
 		const before = { ...coreStoreStats() };

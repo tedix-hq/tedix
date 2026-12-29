@@ -2,14 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { readOrganizationStorageReceipts } from "@tedix/db/queries/deletion-inventory/receipts";
-import {
-	readIdentityRoutingValue,
-	configureIdentityRoutingCache,
-} from "@tedix/db/identity-routing-cache";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 import { purgeOrganizationStorage } from "./organization-storage-purge";
@@ -28,8 +23,6 @@ async function fixture() {
 		INSERT INTO skill_entries (id, organization_id, title, slug, content) VALUES ('skill', 'purge-org', 'Example', 'example', '');
 		INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
 			VALUES (1, 'owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production');
-		INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')
-			ON CONFLICT (id) DO UPDATE SET version = excluded.version;
 	`);
 	const logs = new DatabaseSync(":memory:");
 	const otherLogs = new DatabaseSync(":memory:");
@@ -109,17 +102,12 @@ async function fixture() {
 			IDENTITY_ROUTING_KV: kv,
 		},
 	} as unknown as BaseContext;
-	// Fence-check copies hold only a timestamp and expire before the purge's grace ends.
-	const cacheEntries = () =>
-		[...entries.keys()].filter((key) => key.startsWith("identity-routing:"));
 	return {
 		db,
 		logs,
 		otherLogs,
 		bucket,
 		objects,
-		kv,
-		cacheEntries,
 		purge: () =>
 			withCoreStore(context.env, () =>
 				purgeOrganizationStorage(context, "purge-org"),
@@ -127,27 +115,21 @@ async function fixture() {
 	};
 }
 
-it("keeps receipts across cleanup failures, fences three stores and preserves another tenant", async () => {
+it("keeps receipts across cleanup failures, fences both stores and preserves another tenant", async () => {
 	const f = await fixture();
 	vi.useFakeTimers({ toFake: ["Date"] });
-	configureIdentityRoutingCache(f.db, f.kv, postgresDeletionLedger(f.db));
-	await readIdentityRoutingValue(
-		f.db,
-		["organization-id", "purge-org"],
-		async () => ({ id: "purge-org" }),
-	);
-	expect(f.cacheEntries()).toHaveLength(1);
+	await fencedOrganizationBucket(f.bucket, "purge-org").put();
 	await expect(f.purge()).rejects.toThrow(
 		"admitted organization storage writes",
 	);
 	expect(f.bucket.delete).not.toHaveBeenCalled();
-	// The fill's admission check stays valid in this isolate for two hours.
+	// The first write's admission check stays valid in this isolate for two hours.
 	await fencedOrganizationBucket(f.bucket, "purge-org").put();
 	vi.setSystemTime(Date.now() + 7_201_000);
 	await expect(
 		fencedOrganizationBucket(f.bucket, "purge-org").put(),
 	).rejects.toThrow("purged");
-	expect(f.bucket.put).toHaveBeenCalledOnce();
+	expect(f.bucket.put).toHaveBeenCalledTimes(2);
 	expect(() =>
 		f.logs.exec(
 			"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('late', 'purge-org', 'actor', 'user', 'test', 'test', 1)",
@@ -163,13 +145,6 @@ it("keeps receipts across cleanup failures, fences three stores and preserves an
 			"INSERT INTO skill_run_artifacts (id, run_id, path) VALUES ('late-artifact', 'owned-run', 'late')",
 		),
 	).toThrow("purged");
-	const puts = f.kv.put.mock.calls.length;
-	await readIdentityRoutingValue(
-		f.db,
-		["organization-id", "purge-org"],
-		async () => ({ id: "purge-org", changed: true }),
-	);
-	expect(f.kv.put).toHaveBeenCalledTimes(puts);
 	vi.setSystemTime(Date.now() + 120_000);
 	const remove = f.bucket.delete.getMockImplementation()!;
 	f.bucket.delete.mockImplementation(async (keys) => {
@@ -182,14 +157,13 @@ it("keeps receipts across cleanup failures, fences three stores and preserves an
 	await expect(f.purge()).rejects.toThrow("R2 unavailable");
 	expect(
 		(await readOrganizationStorageReceipts(f.db, "purge-org")).some(
-			(row) => row.source === "kv",
+			(row) => row.source === "logs-db",
 		),
 	).toBe(true);
 	const result = await f.purge();
 	expect(new Set(result.receipts.map((row) => row.source))).toEqual(
-		new Set(["r2", "logs-db", "kv"]),
+		new Set(["r2", "logs-db"]),
 	);
-	expect(f.cacheEntries()).toEqual([]);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
 		"pg-archive/v1/audit_events/other-org/2026-06/source-one.parquet",
@@ -216,7 +190,7 @@ it("keeps receipts across cleanup failures, fences three stores and preserves an
 		),
 	).toThrow("purged");
 	await fencedOrganizationBucket(f.bucket, "other-org").put();
-	expect(f.bucket.put).toHaveBeenCalledTimes(2);
+	expect(f.bucket.put).toHaveBeenCalledTimes(3);
 });
 
 it("does not start removing tenant data while a retained source is unbound", async () => {

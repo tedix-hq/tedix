@@ -248,7 +248,6 @@ describe("organizations.leaveMembership", () => {
 			expect.anything(),
 			ORG_ID,
 			"owner-user",
-			{ direct: true },
 		);
 		expect(mocks.leaveOrganizationMembership).toHaveBeenCalledWith(
 			expect.anything(),

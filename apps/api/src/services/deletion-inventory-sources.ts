@@ -207,12 +207,6 @@ export async function organizationTediStorage(
 	return tediStorage(tedis.sort((a, b) => a.id.localeCompare(b.id)));
 }
 
-export function identityRoutingInventory(
-	organizationId: string,
-): SourceContents {
-	return { targets: [{ kind: "identity-routing-kv", organizationId }] };
-}
-
 export async function tediDependentsInventory(
 	db: BaseContext["db"],
 	tedi: TediOwner,
