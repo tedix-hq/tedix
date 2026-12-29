@@ -8,14 +8,6 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 
-/** The message box's own Markdown for a quoted passage and what the person says about it. */
-export function quoteMarkdown(text: string, comment = "") {
-	return `${text
-		.split("\n")
-		.map((line) => (line.trim() ? `> ${line}` : ">"))
-		.join("\n")}\n\n${comment ? `${comment}\n\n` : ""}`;
-}
-
 /** Quote, Comment, Ask in side chat or Read from here, above the text a person selected in one reply. */
 export function ChatSelectionActions({
 	scroller,

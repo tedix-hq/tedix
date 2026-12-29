@@ -27,6 +27,8 @@ export function chatMentionMatches(
 	tedis: readonly { id: string; name: string }[],
 	people: readonly { id: string; name: string }[],
 	chats: readonly ChatMentionChoice[] = [],
+	projects: readonly { id: string; name: string }[] = [],
+	models: readonly { id: string; name: string }[] = [],
 ) {
 	const prefix = query.toLowerCase();
 	const matchesPrefix = (recipient: { name: string }) =>
@@ -37,10 +39,9 @@ export function chatMentionMatches(
 		namedTedis.length,
 		6 - Math.min(3, namedPeople.length),
 	);
-	// Any part of a chat's title finds it; names match from their start.
-	const namedChats = chats
-		.filter((chat) => chat.name.toLowerCase().includes(prefix))
-		.slice(0, 5);
+	// Any part of a title finds it; names match from their start.
+	const titled = <T extends { name: string }>(items: readonly T[]) =>
+		items.filter(({ name }) => name.toLowerCase().includes(prefix));
 	return [
 		...namedTedis
 			.slice(0, tediCount)
@@ -48,7 +49,15 @@ export function chatMentionMatches(
 		...namedPeople
 			.slice(0, 6 - tediCount)
 			.map((person) => ({ ...person, kind: "person" as const })),
-		...namedChats.map((chat) => ({ ...chat, kind: "chat" as const })),
+		...titled(chats)
+			.slice(0, 5)
+			.map((chat) => ({ ...chat, kind: "chat" as const })),
+		...titled(projects)
+			.slice(0, 3)
+			.map((project) => ({ ...project, kind: "project" as const })),
+		...titled(models)
+			.slice(0, 3)
+			.map((model) => ({ ...model, kind: "model" as const })),
 	];
 }
 
@@ -287,9 +296,7 @@ export function WorkspaceChatCommandMenu({
 							id={listId}
 							ref={list}
 							role="listbox"
-							aria-label={
-								kind === "mention" ? "Mention a person or tedi" : label
-							}
+							aria-label={kind === "mention" ? "Mention" : label}
 						>
 							{items.map((item, index) => (
 								<div

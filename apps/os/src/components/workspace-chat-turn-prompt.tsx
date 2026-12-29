@@ -1,9 +1,8 @@
 import { LinkSimple } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
-import { toast } from "@/components/kumo/toast";
-import { copyText } from "@/hooks/use-copy-text";
-import { PROMPT_LINK_MAX, promptLink } from "@/lib/chat-links";
+import { PROMPT_LINK_MAX } from "@/lib/chat-links";
+import { copyPromptLink } from "./copy-prompt-link";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
 import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
@@ -108,13 +107,7 @@ function CopyPromptLink({ text }: { text: string }) {
 		<Button
 			aria-label="Copy prompt link"
 			icon={<LinkSimple size={16} />}
-			onClick={() =>
-				void copyText(promptLink(text)).then((ok) =>
-					ok
-						? toast.success("Prompt link copied")
-						: toast.error("Could not copy the link"),
-				)
-			}
+			onClick={() => copyPromptLink(text)}
 			size="icon-sm"
 			title="Copy a link that opens a new chat with this message filled in"
 			variant="ghost"

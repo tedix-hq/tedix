@@ -26,11 +26,14 @@ export function useComposerStash({
 	draft,
 	setDraft,
 	attachments,
+	onStashed,
 }: {
 	workspaceId: string;
 	draft: string;
 	setDraft: (next: string | ((text: string) => string)) => void;
 	attachments: ReturnType<typeof useComposerAttachments>;
+	/** The draft was set aside, with what waited beside it. */
+	onStashed?: () => void;
 }) {
 	const [open, setOpen] = useState(false);
 	// Storage is read on each render, so another tab's stash shows too.
@@ -98,6 +101,7 @@ export function useComposerStash({
 		};
 		if (!save([entry, ...stored])) return;
 		setDraft("");
+		onStashed?.();
 		setSelected(() => []);
 		uploads.setNotice(null);
 	};

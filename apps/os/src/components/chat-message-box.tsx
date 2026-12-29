@@ -328,14 +328,21 @@ export function ChatRecipientMenu({
 	);
 }
 
+/** The settings a key opens directly, with Cmd or Ctrl+Shift. */
+const SETTING_KEYS: Record<string, string> = {
+	m: "[data-chat-model-picker]",
+	a: "[data-chat-approval-mode]",
+};
+
 /** The gear in the message box: the model and what else this chat can set. */
 export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const settingsId = useId();
 	const trigger = useRef<HTMLButtonElement>(null);
-	const openModels = useEffectEvent((event: KeyboardEvent) => {
+	const openSetting = useEffectEvent((event: KeyboardEvent) => {
+		const setting = SETTING_KEYS[event.key.toLowerCase()];
 		if (
-			event.key.toLowerCase() !== "m" ||
+			!setting ||
 			!event.shiftKey ||
 			event.altKey ||
 			event.metaKey === event.ctrlKey ||
@@ -357,12 +364,12 @@ export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 		requestAnimationFrame(() =>
 			document
 				.getElementById(settingsId)
-				?.querySelector<HTMLButtonElement>("[data-chat-model-picker]")
+				?.querySelector<HTMLElement>(setting)
 				?.click(),
 		);
 	});
 	useEffect(() => {
-		const onKey = (event: KeyboardEvent) => openModels(event);
+		const onKey = (event: KeyboardEvent) => openSetting(event);
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, []);

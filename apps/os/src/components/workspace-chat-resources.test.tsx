@@ -139,7 +139,7 @@ it("names the resource over the limit and lets it be added after removal", async
 	try {
 		writeDraftAttachments(
 			key,
-			Array.from({ length: 50 }, (_, index) => ({
+			Array.from({ length: 100 }, (_, index) => ({
 				outputId: `file-${index}`,
 				title: `File ${index}`,
 				chatOnly: true,
@@ -154,11 +154,11 @@ it("names the resource over the limit and lets it be added after removal", async
 		});
 		await chooseExtraFile();
 		expect(host.textContent).toContain(
-			"You can attach up to 50 files. Not added: Extra file.",
+			"You can attach up to 100 files. Not added: Extra file.",
 		);
 		await act(async () =>
 			[...host.querySelectorAll("button")]
-				.find((button) => button.textContent?.trim() === "50 files")!
+				.find((button) => button.textContent?.trim() === "100 files")!
 				.click(),
 		);
 		expect(host.querySelector('[aria-label="Remove Extra file"]')).toBeNull();

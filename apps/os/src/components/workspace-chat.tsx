@@ -16,7 +16,6 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { useChatHistoryActions } from "./use-chat-history-actions";
-import { quoteMarkdown } from "./chat-selection-actions";
 import { FollowUps } from "./workspace-chat-follow-ups";
 import { ReadAloudBar } from "./workspace-chat-read-aloud";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
@@ -232,6 +231,9 @@ export function WorkspaceChat({
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
 	const chatPanel = useRef<HTMLDivElement>(null);
 	const fillComposer = useRef<FillComposer | null>(null);
+	const quoteInComposer = useRef<
+		((text: string, comment?: string) => void) | null
+	>(null);
 	const restoreComposer = useRef<
 		((messages: RestoredMessage[]) => void) | null
 	>(null);
@@ -496,11 +498,7 @@ export function WorkspaceChat({
 				onQuote={
 					viewOnly
 						? undefined
-						: (text, comment) =>
-								fillComposer.current?.(
-									(draft) =>
-										`${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quoteMarkdown(text, comment)}`,
-								)
+						: (text, comment) => quoteInComposer.current?.(text, comment)
 				}
 				onStartSideChat={
 					onStartSideChat && !viewOnly
@@ -714,6 +712,7 @@ export function WorkspaceChat({
 				}}
 				fillRef={fillComposer}
 				restoreRef={restoreComposer}
+				quoteRef={quoteInComposer}
 				onFork={fork}
 				onSideQuestion={askInSideChat}
 				disabledReason={

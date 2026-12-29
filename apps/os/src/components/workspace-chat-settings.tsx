@@ -25,6 +25,9 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { LinkSimple } from "@phosphor-icons/react";
+import { PROMPT_LINK_MAX } from "@/lib/chat-links";
+import { copyPromptLink } from "./copy-prompt-link";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -38,12 +41,15 @@ export function WorkspaceChatSettings({
 	client,
 	state,
 	disabledReason,
+	unsentMessage,
 }: {
 	workspaceId: string;
 	modelControl: ReactNode;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
 	disabledReason: string | null;
+	/** What Send would send now. */
+	unsentMessage?: () => string;
 }) {
 	const composerQueryClient = useQueryClient();
 	const followUp = followUpSetting.use();
@@ -168,6 +174,7 @@ export function WorkspaceChatSettings({
 				label="Hide steps of finished replies"
 				onChange={(hide) => finishedStepsSetting.set(hide ? "hidden" : "shown")}
 			/>
+			{unsentMessage ? <CopyDraftLink message={unsentMessage()} /> : null}
 		</ChatSettingsPopover>
 	);
 }
@@ -194,5 +201,24 @@ function SettingSwitch({
 				size="sm"
 			/>
 		</div>
+	);
+}
+
+/** Shown while something is written that fits in a link. */
+function CopyDraftLink({ message }: { message: string }) {
+	const { length } = message.trim();
+	if (!length || length > PROMPT_LINK_MAX) return null;
+	return (
+		<Button
+			className="justify-self-start"
+			icon={<LinkSimple aria-hidden size={16} />}
+			onClick={() => copyPromptLink(message)}
+			size="sm"
+			title="Copy a link that opens a new chat with your unsent message filled in"
+			type="button"
+			variant="outline"
+		>
+			Copy prompt link
+		</Button>
 	);
 }

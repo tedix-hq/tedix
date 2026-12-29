@@ -212,15 +212,16 @@ replies and your pins don't change.
 
 ## Pick a tedi or model
 
-- **Who answers:** Select the send-target button and choose **Home (picks for
-  you)** or one of the tedis listed. Choose a tedi when you know which one
+- **Who answers:** Select the send-target button and choose **Workspace
+  agent** or one of the tedis listed. Choose a tedi when you know which one
   should handle the job. Wait for the button to show a name before you send;
   it reads **Loading recipient…** until your organization's list is ready.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
   choose under **Model**. Starred models are your favorites. Models that are
   unavailable are listed separately. Hold **Shift** while you select to ask
   several models, each in its own chat. **Cmd+Shift+M** (**Ctrl+Shift+M**)
-  opens the list from the keyboard. Your organization's plan and limits still
+  opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)
+  opens the approval modes. Your organization's plan and limits still
   apply; see [Check credits, plans and usage](./credits-and-billing.md).
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
@@ -268,7 +269,7 @@ settings.
 ## Attach files
 
 Select **Attach files** in the message box. You can also paste
-files or drop files and folders onto the chat. A message can include up to 50
+files or drop files and folders onto the chat. A message can include up to 100
 files. If some don't fit, the message box names the files it left out.
 For a long list, select the file count to open it, before or after sending.
 Before you send, select **×** beside a file to remove it. The agent sees the
@@ -291,6 +292,20 @@ also have a **+** menu for skills, commands, **Read from connected app**, and
 command or a Create choice adds a sentence to your message, so you can add your
 own details before you send.
 
+### Quote part of a reply
+
+Select text in a reply and choose **Quote**, or **Comment** to say something
+about it. The quote waits above the message box. Add as many as you like,
+select one to read it in full or change its comment, or remove it with **×**.
+They go out ahead of your message when you send it.
+
+### Mention a project or a model
+
+Type **@** and part of its name. A project is sent as a link, so the agent
+knows which one you mean. A model is sent with its exact name, for example
+when you ask for a task to run on it. Mentioning a model does not change the
+one that answers you.
+
 ### Mention another chat
 
 Type **@** and part of a chat's title, drag the chat from the list onto the
@@ -302,7 +317,9 @@ Tedix asks before it sends.
 
 Point at a message you sent and choose **Copy prompt link**. The link opens a
 new chat with that message filled in. Nothing is sent until the person who
-opens it presses **Send**, and they need access to your organization.
+opens it presses **Send**, and they need access to your organization. For a
+message you have not sent yet, open **Chat settings** and choose **Copy prompt
+link**. Attached files are not part of the link.
 
 You can also write such a link yourself, with your organization's own address:
 

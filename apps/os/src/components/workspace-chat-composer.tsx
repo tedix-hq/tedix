@@ -24,6 +24,8 @@ import {
 	expandChatMentions,
 	readChatMentions,
 } from "@/lib/chat-mentions";
+import { useChatQuotes, withQuotes } from "@/lib/chat-quotes";
+import { ComposerQuotes } from "./composer-quotes";
 import { ConfirmDialog } from "./confirm-dialog";
 import { directReadIntent, type DirectReadCommand } from "./chat-direct-read";
 import {
@@ -114,6 +116,7 @@ export function Composer({
 	usage,
 	fillRef,
 	restoreRef,
+	quoteRef,
 	askOnOpen,
 	onFork,
 	onSideQuestion,
@@ -128,6 +131,8 @@ export function Composer({
 	fillRef?: { current: FillComposer | null };
 	/** Puts sent messages and their files back, after "Edit from here". */
 	restoreRef?: { current: ((messages: RestoredMessage[]) => void) | null };
+	/** Adds a passage of a reply beside the message. */
+	quoteRef?: { current: ((text: string, comment?: string) => void) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: (canChooseWorkspace: boolean) => ReactNode;
@@ -177,6 +182,8 @@ export function Composer({
 	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
 	type Submission = {
 		text: string;
+		/** The part of `text` the person typed, without quotes. */
+		typed?: string;
 		files: WorkspaceChatComposerFile[];
 		answerer?: string;
 		/**
@@ -388,7 +395,8 @@ export function Composer({
 		if (!next) return;
 		if (next.answererUnread) {
 			if (recipientLoading) return;
-			const mention = hasMention(next.text);
+			const typed = next.typed ?? next.text;
+			const mention = hasMention(typed);
 			if (mention && recipientPicker.roster === "loading") return;
 			if (mention && recipientPicker.roster === "failed") {
 				restoreSubmissions(waitingToSend.current.splice(0));
@@ -397,7 +405,7 @@ export function Composer({
 				);
 				return;
 			}
-			next.answerer = resolveComposerAnswerer(next.text, recipientPicker);
+			next.answerer = resolveComposerAnswerer(typed, recipientPicker);
 		}
 		waitingToSend.current.shift();
 		if (!sendSubmission(next))
@@ -412,17 +420,36 @@ export function Composer({
 		);
 	});
 
+	const mentionsKey = `${textScope}:${draftConversationId ?? "new"}`;
+	const quotes = useChatQuotes(mentionsKey);
+	/** The whole message: the quotes, then what is typed. */
+	const message = withQuotes(quotes.quotes, draft);
+	/** The same with each picked `@` name written as what it stands for. */
+	const expandedMessage = () =>
+		withQuotes(
+			quotes.quotes,
+			expandChatMentions(draft, readChatMentions(mentionsKey)),
+		);
+	if (quoteRef)
+		quoteRef.current = (text, comment) => {
+			quotes.add(text, comment);
+			textarea.current?.focus({ preventScroll: true });
+		};
 	const read = useMutation({
 		mutationFn: (input: DirectReadCommand & { requestId: string }) =>
 			osDirectReadApi.osWorkspaces.conversations.startRead(input),
 		retry: false,
 	});
-	const command = directReadIntent(draft, selected.length > 0);
+	const command = directReadIntent(
+		draft,
+		selected.length > 0 || quotes.quotes.length > 0,
+	);
 	const stash = useComposerStash({
 		workspaceId,
-		draft,
+		draft: message,
 		setDraft,
 		attachments,
+		onStashed: quotes.clear,
 	});
 	const preferences = useQuery(userPreferencesQueryOptions());
 	const lastTurn = state.turns.at(-1);
@@ -437,6 +464,7 @@ export function Composer({
 		lastTurn.status === "done" &&
 		!busy &&
 		!selected.length &&
+		!quotes.quotes.length &&
 		!dismissedSuggestions.has(next.turnId)
 			? {
 					text: next.text,
@@ -449,7 +477,6 @@ export function Composer({
 	const [heldReady, setHeldReady] = useState(false);
 	const heldAlternate = useRef(false);
 	const followUp = followUpSetting.use();
-	const mentionsKey = `${textScope}:${draftConversationId ?? "new"}`;
 	// A linked private chat in a shared workspace waits for the person's answer.
 	const [shareCheck, setShareCheck] = useState<
 		| {
@@ -463,6 +490,7 @@ export function Composer({
 	/** Why this control cannot run now; `/side` and `/fork` run here. */
 	const refusedControl = ({ name, argument }: WorkspaceChatCommand) => {
 		if (selected.length) return `Remove attachments before using /${name}.`;
+		if (quotes.quotes.length) return `Remove the quotes before using /${name}.`;
 		if (name === "fork")
 			return onFork ? null : "Send a message first, then /fork.";
 		if (name === "side")
@@ -520,7 +548,7 @@ export function Composer({
 			);
 			return;
 		}
-		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
+		if (disabledReason || uploads.busy || (!message.trim() && !selected.length))
 			return;
 		if (selected.some((file) => file.held)) {
 			heldAlternate.current = alternate;
@@ -538,7 +566,7 @@ export function Composer({
 				: undefined;
 		let sendText = shared;
 		if (sendText === undefined) {
-			const expanded = expandChatMentions(draft, readChatMentions(mentionsKey));
+			const expanded = expandedMessage();
 			// A confirmation is this send's answer, never text typed or pasted.
 			sendText = markChatReferences(expanded, () => false);
 			const elsewhere = parseChatReferences(sendText).filter(
@@ -555,9 +583,10 @@ export function Composer({
 				: undefined;
 		const focus = appSelection.read();
 		const submission: Submission = {
-			text: draft,
+			text: message,
 			files: selected,
-			...(sendText === draft ? {} : { sendText }),
+			...(quotes.quotes.length ? { typed: draft } : {}),
+			...(sendText === message ? {} : { sendText }),
 			...(delivery ? { delivery } : {}),
 			...(focus ? { focus } : {}),
 			...(answererUnread
@@ -569,6 +598,7 @@ export function Composer({
 			waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
 		clearChatMentions(mentionsKey);
+		quotes.clear();
 		appSelection.clear?.(focus);
 		setDraft("");
 		setSelected(() => []);
@@ -678,6 +708,15 @@ export function Composer({
 								conversationId: chat.id,
 							}),
 					},
+					named: {
+						models: state.models.map(({ id, label }) => ({ id, name: label })),
+						onPick: (kind, { id, name }) =>
+							addChatMention(
+								mentionsKey,
+								name,
+								kind === "project" ? { projectId: id } : { modelId: id },
+							),
+					},
 				}}
 				dictation={dictation}
 				readOnly={read.isPending || uploadingHeld || shareCheck !== undefined}
@@ -686,7 +725,7 @@ export function Composer({
 				disabledNotice={
 					disabledReason === PLAN_ENDED_TITLE ? <PlanEndedNotice /> : undefined
 				}
-				hasAttachments={selected.length > 0}
+				hasAttachments={selected.length > 0 || quotes.quotes.length > 0}
 				uploadsBusy={uploads.busy || uploadingHeld}
 				addFiles={uploads.addFiles}
 				onSubmit={submit}
@@ -726,6 +765,7 @@ export function Composer({
 						client={client}
 						state={state}
 						disabledReason={disabledReason}
+						unsentMessage={expandedMessage}
 					/>
 				}
 				usage={usage}
@@ -749,7 +789,7 @@ export function Composer({
 							disabledReason={disabledReason}
 						/>
 						<ComposerStashMenu stash={stash} />
-						{draft.trim() &&
+						{message.trim() &&
 						!disabledReason &&
 						!recipientLoading &&
 						!command &&
@@ -762,17 +802,22 @@ export function Composer({
 						state.approvalMode?.mode !== "read_only" ? (
 							<BackgroundTask
 								key={attachmentKey}
-								draft={draft}
+								draft={message}
 								mode={
 									state.approvalMode?.backgroundMode ?? state.approvalMode?.mode
 								}
 								workspaceId={workspaceId}
 								onStart={(backgroundTask) => {
 									if (
-										!sendSubmission({ text: draft, files: [], backgroundTask })
+										!sendSubmission({
+											text: message,
+											files: [],
+											backgroundTask,
+										})
 									)
 										return false;
 									setDraft("");
+									quotes.clear();
 									return true;
 								}}
 							/>
@@ -801,6 +846,11 @@ export function Composer({
 						appSelection.clear?.(appSelection.focus);
 						textarea.current?.focus();
 					}}
+				/>
+				<ComposerQuotes
+					quotes={quotes}
+					disabled={disabledReason !== null || shareCheck !== undefined}
+					onRemoved={() => textarea.current?.focus()}
 				/>
 				<ComposerAttachmentBar
 					workspaceId={workspaceId}

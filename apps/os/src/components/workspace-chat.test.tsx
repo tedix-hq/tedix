@@ -1128,17 +1128,17 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
-	it("sends 50 files from a folder and names the files that do not fit", async () => {
+	it("sends 100 files from a folder and names the files that do not fit", async () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		const files = Array.from(
-			{ length: 52 },
+			{ length: 102 },
 			(_, index) =>
 				new File(["receipt"], `receipt-${index + 1}.txt`, {
 					type: "text/plain",
 				}),
 		);
-		for (const file of files.slice(0, 50)) {
+		for (const file of files.slice(0, 100)) {
 			uploadWorkspaceChatFile.mockResolvedValueOnce({
 				resourceId: file.name,
 				filename: file.name,
@@ -1159,7 +1159,7 @@ describe("WorkspaceChat", () => {
 		const rootEntry = folder(entries.slice(0, 25), [folder(entries.slice(25))]);
 		const disclosure = () =>
 			[...host.querySelectorAll("button")].find(
-				(button) => button.textContent?.trim() === "50 files",
+				(button) => button.textContent?.trim() === "100 files",
 			)!;
 		await act(async () => {
 			host.querySelector("textarea")!.dispatchEvent(
@@ -1174,17 +1174,17 @@ describe("WorkspaceChat", () => {
 		});
 		expect(
 			host.querySelector('[data-slot="attachment-error"]')?.textContent,
-		).toContain("Not added: receipt-51.txt, receipt-52.txt.");
+		).toContain("Not added: receipt-101.txt, receipt-102.txt.");
 		expect(disclosure().getAttribute("aria-expanded")).toBe("false");
 		await act(async () => disclosure().click());
 		expect(
 			host.querySelectorAll('[aria-label="Files added to this message"] li'),
-		).toHaveLength(50);
+		).toHaveLength(100);
 		await act(async () =>
 			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
 		);
 		const attachments = files
-			.slice(0, 50)
+			.slice(0, 100)
 			.map(({ name }) => ({ outputId: name, chatOnly: true as const }));
 		expect(sendTurns(fake)).toEqual([
 			["sendTurn", expect.objectContaining({ attachments })],

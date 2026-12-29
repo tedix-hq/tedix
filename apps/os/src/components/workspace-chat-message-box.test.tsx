@@ -187,6 +187,37 @@ describe.each([
 		);
 	});
 
+	it("sends the quotes that were kept ahead of the message, without a removed one", async () => {
+		sessionStorage.setItem(
+			"tedix.workspace-chat.quotes.ws-1:c1",
+			JSON.stringify([
+				{ id: "1", text: "First line\n\nSecond @Ada", comment: "Why?" },
+				{ id: "2", text: "Not this one", comment: "" },
+			]),
+		);
+		const fake = fakeWorkspaceChatClient("c1");
+		await mount(fake, formatted);
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Remove quote: Not this one"]',
+				)!
+				.click(),
+		);
+		type("And what next?");
+		press("Enter");
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: "> First line\n>\n> Second @Ada\n\nWhy?\n\nAnd what next?",
+			}),
+		]);
+		expect(host.querySelector('[aria-label^="Remove quote"]')).toBeNull();
+		expect(
+			sessionStorage.getItem("tedix.workspace-chat.quotes.ws-1:c1"),
+		).toBeNull();
+	});
+
 	it("offers the suggested next message until Tab takes it or Escape drops it", async () => {
 		const fake = fakeWorkspaceChatClient("c1");
 		await mount(fake, formatted);

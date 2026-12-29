@@ -28,6 +28,7 @@ import {
 	WorkspaceFilePreview,
 } from "@/components/workspace-file-preview";
 import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
+import { WhenSeen } from "./when-seen";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
@@ -101,29 +102,35 @@ export function WorkspaceChatMessageFiles({
 					aria-label="Message files"
 					className="m-0 grid list-none justify-items-end gap-1 p-0"
 				>
-					{files.map((file) => (
-						<li key={file.outputId} className="flex flex-col items-end gap-1">
-							{file.chatOnly ? (
-								chat ? (
-									<ChatUpload
-										workspaceId={workspaceId}
-										file={file}
-										chat={chat}
-										canSave={canSave}
-										onOpen={() => setOpened(file.outputId)}
-									/>
+					{files.map((file) => {
+						const shown = !file.chatOnly ? (
+							<WorkspaceFile
+								workspaceId={workspaceId}
+								file={file}
+								onOpen={() => setOpened(file.outputId)}
+							/>
+						) : chat ? (
+							<ChatUpload
+								workspaceId={workspaceId}
+								file={file}
+								chat={chat}
+								canSave={canSave}
+								onOpen={() => setOpened(file.outputId)}
+							/>
+						) : (
+							file.title
+						);
+						return (
+							<li key={file.outputId} className="flex flex-col items-end gap-1">
+								{/* A long list reads each file as it scrolls into view. */}
+								{files.length > 20 ? (
+									<WhenSeen className="h-8 w-px">{shown}</WhenSeen>
 								) : (
-									file.title
-								)
-							) : (
-								<WorkspaceFile
-									workspaceId={workspaceId}
-									file={file}
-									onOpen={() => setOpened(file.outputId)}
-								/>
-							)}
-						</li>
-					))}
+									shown
+								)}
+							</li>
+						);
+					})}
 				</ul>
 			</ChatFileDisclosure>
 			<Dialog

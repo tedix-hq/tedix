@@ -100,6 +100,23 @@ export type WorkspaceChatUpload = {
 	error: string | null;
 };
 
+/** Uploads run a few at a time, so a hundred files do not start at once. */
+const UPLOADS_AT_ONCE = 8;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(upload: () => Promise<T>): Promise<T> {
+	if (running >= UPLOADS_AT_ONCE)
+		await new Promise<void>((start) => waiting.push(start));
+	else running++;
+	try {
+		return await upload();
+	} finally {
+		const next = waiting.shift();
+		if (next) next();
+		else running--;
+	}
+}
+
 /**
  * Stages dropped or pasted files for the current chat and hands each upload
  * to `onAttached`. One file failing leaves the others alone.
@@ -147,9 +164,13 @@ export function useWorkspaceChatUploads({
 					items.map((item) => (item.id === id ? { ...item, ...change } : item)),
 				);
 			};
-			void uploadWorkspaceChatFile(workspaceId, file, (progress) =>
-				patch({ progress }),
-			)
+			void inTurn(() => {
+				if (generation.current !== run || removed.current.has(id))
+					throw new Error("Removed before it was uploaded.");
+				return uploadWorkspaceChatFile(workspaceId, file, (progress) =>
+					patch({ progress }),
+				);
+			})
 				.then((result) => {
 					if (generation.current !== run || removed.current.has(id)) return;
 					setUploads((items) => items.filter((item) => item.id !== id));

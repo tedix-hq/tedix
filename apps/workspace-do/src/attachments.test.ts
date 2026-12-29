@@ -1,5 +1,8 @@
 import { expect, mock, test } from "bun:test";
-import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	WORKSPACE_CHAT_FILE_LIMIT,
+	workspaceFileKey,
+} from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	hydrateWorkspaceImages,
@@ -222,8 +225,11 @@ test("a chat-only upload supplies private text through its scoped file reference
 	expect(contextEntries(context)[0].fileText).toBe("note");
 });
 
-test("all 50 attachments are named even after the inline text budget runs out", async () => {
-	const ids = Array.from({ length: 50 }, (_, index) => `receipt-${index + 1}`);
+test("every attachment is named even after the inline text budget runs out", async () => {
+	const ids = Array.from(
+		{ length: WORKSPACE_CHAT_FILE_LIMIT },
+		(_, index) => `receipt-${index + 1}`,
+	);
 	const data = {
 		getOutput: async (id: string) => fileOutput(id),
 		readFileText: async () => ({
@@ -238,10 +244,10 @@ test("all 50 attachments are named even after the inline text budget runs out", 
 	expect(entries.map(({ title }) => title)).toEqual(ids);
 	expect(entries.at(-1)).not.toHaveProperty("fileText");
 	expect(entries.at(-1)?.fileTextNote).toContain(
-		'env.outputs.readFileText({ outputId: "receipt-50"',
+		'env.outputs.readFileText({ outputId: "receipt-100"',
 	);
 	await expect(
-		resolveAttachments(data, [...request, { outputId: "receipt-51" }]),
+		resolveAttachments(data, [...request, { outputId: "receipt-101" }]),
 	).rejects.toThrow();
 });
 

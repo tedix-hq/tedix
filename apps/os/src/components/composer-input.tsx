@@ -1,5 +1,9 @@
 import { WarningCircle } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
@@ -59,6 +63,12 @@ import {
 	workspaceChatCommand,
 } from "./workspace-chat-command-menu";
 
+const MENTION_LABELS = {
+	tedi: "Tedi",
+	person: "Person",
+	project: "Project",
+	model: "Model",
+};
 const NO_COMMANDS: readonly { name: string; description: string }[] = [];
 type ComposerKeyEvent = Pick<
 	ReactKeyboardEvent,
@@ -173,6 +183,15 @@ export function ComposerInput({
 			currentId: string | null;
 			/** Remembers the pick; returns the name to write after `@`. */
 			onPick: (chat: ChatMentionChoice) => string;
+		};
+		/** `@` also finds projects and the models this chat offers. */
+		named?: {
+			models: readonly { id: string; name: string }[];
+			/** Remembers the pick; returns the name to write after `@`. */
+			onPick: (
+				kind: "project" | "model",
+				item: { id: string; name: string },
+			) => string;
 		};
 	};
 	draft: string;
@@ -342,6 +361,24 @@ export function ComposerInput({
 						workspaceName: chat.workspaceName,
 					}))
 			: [];
+	const projects = useQuery({
+		...osQuery.projects.list.queryOptions({
+			input: {
+				limit: 10,
+				status: "active",
+				...(command?.kind === "mention" && command.query
+					? { search: command.query }
+					: {}),
+			},
+		}),
+		enabled:
+			mentions.named !== undefined &&
+			command?.kind === "mention" &&
+			!commandDismissed,
+		placeholderData: keepPreviousData,
+		staleTime: 30_000,
+		retry: false,
+	});
 	const mentionMatches =
 		command?.kind === "mention"
 			? chatMentionMatches(
@@ -349,6 +386,8 @@ export function ComposerInput({
 					mentions.tedis,
 					mentions.people ? mentionPeople : [],
 					mentionChats,
+					mentions.named ? projects.data?.data : [],
+					mentions.named?.models,
 				)
 			: [];
 	const commandItems =
@@ -362,9 +401,7 @@ export function ComposerInput({
 					detail:
 						recipient.kind === "chat"
 							? `Chat · ${recipient.workspaceName}`
-							: recipient.kind === "person"
-								? "Person"
-								: "Tedi",
+							: MENTION_LABELS[recipient.kind],
 				}))
 			: [
 					...chatCommands.map(({ name, description }) => ({
@@ -490,7 +527,10 @@ export function ComposerInput({
 				command,
 				recipient.kind === "chat" && mentions.chats
 					? mentions.chats.onPick(recipient)
-					: recipient.name,
+					: (recipient.kind === "project" || recipient.kind === "model") &&
+						  mentions.named
+						? mentions.named.onPick(recipient.kind, recipient)
+						: recipient.name,
 			);
 			historyCaret.current = nextCaret;
 			setSelection({ draft: nextDraft, caret: nextCaret });

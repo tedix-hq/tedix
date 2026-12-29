@@ -1,6 +1,7 @@
 /**
- * Chats picked with `@` in an unsent message. The box shows `@Title`; the
- * sent message carries the link, so the agent can read the chat.
+ * Chats, projects and models picked with `@` in an unsent message. The box
+ * shows `@Title`; the sent message also says which one it is, so the agent can
+ * read the chat or project, or use that exact model.
  */
 import { formatChatReference } from "@tedix/api-contract/utils/chat-reference";
 
@@ -9,7 +10,12 @@ export interface MentionedChat {
 	conversationId: string;
 }
 
-export type ChatMentions = Record<string, MentionedChat>;
+export type ChatMention =
+	| MentionedChat
+	| { projectId: string }
+	| { modelId: string };
+
+export type ChatMentions = Record<string, ChatMention>;
 
 const KEY = "tedix-os:chat-mentions:";
 const unsaved = new Map<string, ChatMentions>();
@@ -29,27 +35,33 @@ export function clearChatMentions(draftKey: string) {
 	} catch {}
 }
 
+const mentionId = (mention: ChatMention) =>
+	"conversationId" in mention
+		? mention.conversationId
+		: "projectId" in mention
+			? mention.projectId
+			: mention.modelId;
+
 /** Remembers a pick and returns the name to write after `@`. */
 export function addChatMention(
 	draftKey: string,
 	title: string,
-	chat: MentionedChat,
+	target: ChatMention,
 ): string {
 	const base =
 		title
 			.replace(/[[\]\\`<>*_@\s]+/g, " ")
 			.trim()
-			.slice(0, 60) || "Chat";
+			.slice(0, 60) || "Untitled";
 	const mentions = readChatMentions(draftKey);
 	let label = base;
 	for (
 		let n = 2;
-		(mentions[label]?.conversationId ?? chat.conversationId) !==
-		chat.conversationId;
+		mentions[label] && mentionId(mentions[label]!) !== mentionId(target);
 		n++
 	)
 		label = `${base} ${n}`;
-	const next = { ...mentions, [label]: chat };
+	const next = { ...mentions, [label]: target };
 	unsaved.set(draftKey, next);
 	try {
 		localStorage.setItem(KEY + draftKey, JSON.stringify(next));
@@ -59,7 +71,7 @@ export function addChatMention(
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The text to send: each picked `@Title` becomes its link. */
+/** The text to send: each picked `@Title` gains its link or its id. */
 export function expandChatMentions(
 	text: string,
 	mentions: ChatMentions,
@@ -72,7 +84,14 @@ export function expandChatMentions(
 		"gu",
 	);
 	return text.replace(pattern, (_, label: string) => {
-		const chat = mentions[label]!;
-		return formatChatReference(label, chat.workspaceId, chat.conversationId);
+		const mention = mentions[label]!;
+		if ("projectId" in mention)
+			return `[@${label}](/work/projects/${mention.projectId})`;
+		if ("modelId" in mention) return `@${label} (model \`${mention.modelId}\`)`;
+		return formatChatReference(
+			label,
+			mention.workspaceId,
+			mention.conversationId,
+		);
 	});
 }

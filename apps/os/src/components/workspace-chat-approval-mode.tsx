@@ -43,6 +43,7 @@ export function ApprovalModePicker({
 		>
 			<SelectTrigger
 				aria-label="Approval mode"
+				data-chat-approval-mode=""
 				className="workspace-chat-meta-button"
 				size="sm"
 				title={APPROVAL_MODE_TEXT[state.mode].description}

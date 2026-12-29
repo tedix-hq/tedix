@@ -108,7 +108,7 @@ export const WorkspaceChatFileInputSchema = WorkspaceFileReferenceSchema.extend(
 	},
 );
 
-export const WORKSPACE_CHAT_FILE_LIMIT = 50;
+export const WORKSPACE_CHAT_FILE_LIMIT = 100;
 
 export const WorkspaceChatAttachmentsSchema = z
 	.array(

@@ -7,6 +7,7 @@
 const DRAFTS = [
 	"tedix.workspace-chat.draft.",
 	"tedix.workspace-chat.attachments.",
+	"tedix.workspace-chat.quotes.",
 ];
 /** The account whose drafts this window holds. */
 const OWNER = "tedix.workspace-chat.owner";

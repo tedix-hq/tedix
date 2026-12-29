@@ -17,8 +17,10 @@ export function ChatFileDisclosure({
 	return (
 		<Collapsible className="min-w-0 max-w-full">
 			<CollapsibleDefaultTrigger>
-				<Paperclip aria-hidden size={16} />
-				{count} files
+				<span className="inline-flex items-center gap-1 whitespace-nowrap">
+					<Paperclip aria-hidden size={16} />
+					{count} files
+				</span>
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
 				<div className="max-h-[min(16rem,30dvh)] overflow-y-auto p-0.5">
