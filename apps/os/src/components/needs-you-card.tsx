@@ -245,6 +245,11 @@ export function NeedsYouCard({
 											<Text as="span" role="control">
 												{sanitizeUntrustedText(row.title)}
 											</Text>
+											{row.type === "proposed" && row.proposalSummary && (
+												<Text as="span" role="caption" tone="secondary">
+													{row.proposalSummary}
+												</Text>
+											)}
 											{row.detail && (
 												<Text as="span" role="caption" tone="secondary">
 													{sanitizeUntrustedText(row.detail)}

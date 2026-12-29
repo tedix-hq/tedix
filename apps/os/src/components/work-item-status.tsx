@@ -12,6 +12,10 @@ import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { plainWorkText } from "@/lib/work-detail";
+import {
+	SKILL_FAILURE_DECISION,
+	skillRunFailureAlert,
+} from "@/lib/skill-run-failure-alert";
 import { Link } from "@/components/kumo/link";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -323,6 +327,11 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 		);
 	return (
 		<div className="grid gap-1">
+			{skillRunFailureAlert(item) && (
+				<Text as="p" role="caption" tone="secondary">
+					{SKILL_FAILURE_DECISION}
+				</Text>
+			)}
 			<div className="flex flex-wrap gap-2">
 				<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
 					{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}

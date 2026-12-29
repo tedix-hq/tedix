@@ -8,6 +8,7 @@ import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { useMemo } from "react";
 import { plainAskerName } from "@/lib/plain-decision-text";
 import { projectNameQueryOptions } from "@/lib/query-options/projects";
+import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
 import {
@@ -67,6 +68,7 @@ type NeedsYouRow = {
 	type: NeedsYouType;
 	title: string;
 	detail: string | null;
+	proposalSummary?: string;
 	skillRunId?: string;
 	at: string | null;
 	href: string;
@@ -330,6 +332,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 					key: `proposed:${item.id}`,
 					type: "proposed",
 					title: item.title,
+					proposalSummary: skillRunFailureAlert(item)?.summary,
 					skillRunId:
 						typeof item.metadata?.skillRunId === "string"
 							? item.metadata.skillRunId

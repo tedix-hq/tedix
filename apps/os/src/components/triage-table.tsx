@@ -31,6 +31,7 @@ import {
 	useListShortcuts,
 } from "@/components/use-list-shortcuts";
 import { plainWorkText, workDate } from "@/lib/work-detail";
+import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import { OS_COPY } from "@/shared/os-copy";
 
 const PRIORITY_LABELS: Record<WorkItem["priority"], string> = {
@@ -52,7 +53,7 @@ export function TriageTable({
 	principalNames,
 	onExit,
 }: {
-	items: readonly TriageItem[];
+	items: readonly WorkItem[];
 	projectNames: ReadonlyMap<string, string>;
 	principalNames?: Map<string, string>;
 	/** Absent for people who may not decide: the list is then read-only. */
@@ -94,6 +95,7 @@ export function TriageTable({
 				<TableBody>
 					{items.map((item) => {
 						const title = plainWorkText(item.title);
+						const failure = skillRunFailureAlert(item);
 						const project = item.projectId
 							? projectNames.get(item.projectId)
 							: undefined;
@@ -112,6 +114,11 @@ export function TriageTable({
 									>
 										<span className="line-clamp-2">{title}</span>
 									</Link>
+									{failure && (
+										<Text as="p" role="caption" tone="secondary">
+											{failure.summary}
+										</Text>
+									)}
 								</TableCell>
 								<TableCell
 									className="py-2! sm:truncate"

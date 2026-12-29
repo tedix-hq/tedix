@@ -15,7 +15,13 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
+import {
+	SKILL_FAILURE_RECOMMENDATION,
+	skillRunFailureAlert,
+} from "@/lib/skill-run-failure-alert";
 import type { WorkChecklistUpdate } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -59,6 +65,7 @@ export function WorkItemOverview({
 	checklistUpdates: readonly WorkChecklistUpdate[];
 }) {
 	const item = detail.workItem;
+	const failure = skillRunFailureAlert(item);
 	const latestAttempt = latestAttempts.data?.data[0];
 	const descriptionTitle =
 		item.disposition === "completed"
@@ -76,7 +83,9 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			<WorkItemStatusSummary
-				humanStepShown={humanStepShown}
+				humanStepShown={
+					humanStepShown || (!!failure && item.disposition === "proposed")
+				}
 				showStatus={false}
 				disposition={item.disposition}
 				accountableOwnerType={item.accountableOwnerType}
@@ -175,7 +184,43 @@ export function WorkItemOverview({
 					</div>
 				</PageSection>
 			)}
-			{item.description ? (
+			{failure ? (
+				<PageSection aria-label="Why the skill stopped">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Why the skill stopped</SectionTitle>
+						</SectionHeading>
+					</SectionHeader>
+					<Text as="p">{failure.reason}</Text>
+					{item.disposition === "proposed" && (
+						<Text as="p">
+							<strong>Recommended:</strong> {SKILL_FAILURE_RECOMMENDATION}
+						</Text>
+					)}
+					<div className="flex flex-wrap gap-3 empty:hidden">
+						{failure.runHref && (
+							<Link href={failure.runHref}>Open failed run</Link>
+						)}
+						{failure.skillHref && (
+							<Link href={failure.skillHref}>Open skill</Link>
+						)}
+					</div>
+					{failure.details && (
+						<details>
+							<summary className="type-tedix-control cursor-pointer">
+								Technical details
+							</summary>
+							<Text
+								as="p"
+								tone="secondary"
+								className="whitespace-pre-wrap wrap-anywhere"
+							>
+								{failure.details}
+							</Text>
+						</details>
+					)}
+				</PageSection>
+			) : item.description ? (
 				<PageSection aria-label={descriptionTitle}>
 					<SectionHeader>
 						<SectionHeading>

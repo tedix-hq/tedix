@@ -191,7 +191,11 @@ it("keeps four same-title Home failures linked to their own time and run", async
 		id: `work-${i}`,
 		title: "Skill run failed: Daily report",
 		createdAt: `2026-12-28T12:0${i}:00Z`,
-		metadata: { skillRunId: `run-${i}` },
+		metadata: {
+			source: "skills.reconcile.skillRunFailed",
+			skillRunId: `run-${i}`,
+			errorPreview: "WorkflowToolsRefused: WORKFLOW_TOOLS_REFUSED",
+		},
 	}));
 	client.setQueryData(workTriageQueryOptions().queryKey, {
 		data: failures,
@@ -214,6 +218,20 @@ it("keeps four same-title Home failures linked to their own time and run", async
 		expect(link.textContent).toContain(absoluteTime(failure.createdAt));
 		expect(link.textContent).toContain(`Run ${failure.metadata.skillRunId}`);
 	}
+	expect(links[0]?.textContent).toContain(
+		"Access to a tool it needs was refused.",
+	);
+	expect(links[0]?.textContent).toContain(
+		"Accept adds the task to Accepted work; Decline closes the alert.",
+	);
+	expect(links[0]?.textContent).toContain(
+		"Recommended: Review the failed run before deciding.",
+	);
+	expect(links[0]?.textContent).not.toContain("WORKFLOW_TOOLS_REFUSED");
+	await render(<NeedsYou />);
+	expect(host.querySelector("tbody")?.textContent).toContain(
+		"Access to a tool it needs was refused.",
+	);
 });
 
 function rowTitles() {

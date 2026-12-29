@@ -171,6 +171,11 @@ function NeedsYouTable({
 										<Link variant="record" href={row.href}>
 											{row.title}
 										</Link>
+										{row.proposalSummary ? (
+											<Text as="p" role="caption" tone="secondary">
+												{row.proposalSummary}
+											</Text>
+										) : null}
 										{row.detail ? (
 											<Text as="p" role="caption" tone="secondary">
 												{row.detail}

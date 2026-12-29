@@ -321,6 +321,74 @@ it("shows the member's hand-in and send-back without a directory or stale Check 
 	}
 });
 
+it("explains a saved skill failure proposal without exposing the error until details are opened", async () => {
+	const id = "44444444-4444-4444-8444-444444444444";
+	const diagnostic =
+		"Error: WorkflowToolsRefused: WORKFLOW_TOOLS_REFUSED: a tool capability in step call was wholly refused";
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: { role: "owner" },
+	};
+	api.reads["workItems.getReadiness"] = { reasons: [] };
+	api.reads["workItems.getProposalVerdict"] = null;
+	api.reads["workItems.matchRules"] = { rules: [] };
+	api.reads["workItems.getById"] = {
+		comments: [],
+		workItem: {
+			id,
+			orgId: "org",
+			title: "Skill run failed: Daily report",
+			disposition: "proposed",
+			workKind: "incident",
+			priority: "high",
+			createdAt: "2026-12-01T00:00:00Z",
+			version: 1,
+			requiredCapabilities: [],
+			requiredAuthorities: [],
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "tedi",
+			provenance: {
+				source: "skills.reconcile.skillRunFailed",
+				skillId: "daily-report",
+				skillRunId: "failed-run",
+			},
+			description: `Skill workflow run record failed unattended.\n${diagnostic}`,
+		},
+	};
+	const { host, unmount } = await mount(<WorkItemPage itemId={id} />);
+	try {
+		expect(host.textContent).toContain("Skill run failed: Daily report");
+		expect(host.textContent).toContain(
+			"Access to a tool it needs was refused.",
+		);
+		expect(host.textContent).toContain(
+			"Accept adds the task to Accepted work; Decline closes the alert. Neither reruns the skill.",
+		);
+		expect(host.textContent).toContain(
+			"Recommended: Review the failed run before deciding.",
+		);
+		expect(host.textContent).not.toContain("needs to accept this");
+		expect(
+			host.querySelector('a[href="/skills/daily-report"]')?.textContent,
+		).toBe("Open skill");
+		expect(
+			host.querySelector('a[href="/work/runs/failed-run"]')?.textContent,
+		).toBe("Open failed run");
+		const details = host.querySelector(
+			'[aria-label="Why the skill stopped"] details',
+		)!;
+		expect(details.querySelector("summary")?.textContent).toBe(
+			"Technical details",
+		);
+		expect(details.hasAttribute("open")).toBe(false);
+		expect(details.textContent).toContain(diagnostic);
+		expect(host.textContent?.split("WORKFLOW_TOOLS_REFUSED")).toHaveLength(2);
+	} finally {
+		await unmount();
+	}
+});
+
 it("waits for confirmation before reopening the displayed cancelled human task", async () => {
 	const id = "44444444-4444-4444-8444-444444444444";
 	api.reads["externalAgentIdentity.listPrincipals"] = [];
