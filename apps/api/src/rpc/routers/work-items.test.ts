@@ -1153,71 +1153,108 @@ describe("Work Item router collaboration ledgers", () => {
 		);
 	});
 
-	it("shows a mentioned tedi's credit refusal once on the task after terminal event replay", async () => {
-		await seed({ id: ITEM });
-		await seed({ id: PARENT });
-		await exec("UPDATE tedis SET scope='organization' WHERE id='tedi-nova'");
-		const owner = context("owner");
-		const wakes: Promise<unknown>[] = [];
-		owner.waitUntil = (wake) => {
-			wakes.push(wake);
-		};
-		const fetch = vi.fn(async (_request: Request) =>
-			Response.json({ accepted: true, run_id: "wake-run" }, { status: 202 }),
-		);
-		owner.env.TEDI_SERVICE = {
-			fetch,
-		} as unknown as typeof owner.env.TEDI_SERVICE;
-		const task = clientFor(owner);
-		const mention = await task.addComment({
-			id: ITEM,
-			body: "@Nova Can you check this?",
-		});
-		await Promise.all(wakes);
-		const request = await fetch.mock.calls[0]![0].json<{
-			client_request_id: string;
-			session_key: string;
-		}>();
-		const runtimeContext = context("tedi");
-		runtimeContext.authType = "service-binding";
-		runtimeContext.tediScopes = ["tedis:write"];
-		runtimeContext.headers.set("X-Tedix-Caller", "brain-bridge");
-		runtimeContext.headers.set("X-Tedix-Caller-Source", "http-platform-client");
-		const runtime = createRouterClient(cognitiveRuntimeContractRouter, {
-			context: runtimeContext,
-		});
-		const failure = {
-			tediId: "tedi-nova",
+	it.each([
+		{
 			kind: "run.failed" as const,
-			runId: buildRuntimeRunId({
-				tediId: "tedi-nova",
-				turnKey: request.client_request_id,
-				surface: "mcp",
-			}),
-			conversationId: `nova:${request.session_key}`,
 			payload: {
 				reason: "llm_error",
 				error:
 					"workflow errored before terminal: Inference blocked by billing policy: monthly_credit_limit_reached — 3 credits left\nprivate diagnostic",
 			},
-		};
-		await runtime.recordEvent({
-			...failure,
-			conversationId: `nova:work:${PARENT}`,
-		});
-		expect((await task.listComments({ id: PARENT })).comments).toEqual([]);
-		await runtime.recordEvent(failure);
-		await runtime.recordEvent(failure);
-		const { comments } = await task.listComments({ id: ITEM, order: "oldest" });
-		expect(comments).toMatchObject([
-			{ id: mention.id },
-			{
-				authorType: "system",
-				body: "Nova couldn’t answer because the organization doesn’t have enough Tedix credits. Ask an owner to add credits in Billing, then mention the tedi again.",
-				metadata: { commentId: mention.id, runId: failure.runId },
+			authorType: "system",
+			body: "Nova couldn’t answer because the organization doesn’t have enough Tedix credits. Ask an owner to add credits in Billing, then mention the tedi again.",
+		},
+		{
+			kind: "message.completed" as const,
+			payload: {
+				role: "assistant",
+				content: "Yes, it looks right to me.",
 			},
-		]);
-	});
+			authorType: "tedi",
+			body: "Yes, it looks right to me.",
+		},
+	])(
+		"shows a mentioned tedi's $kind on the original task once after replay",
+		async ({ kind, payload, authorType, body }) => {
+			await seed({ id: ITEM });
+			await seed({ id: PARENT });
+			await exec("UPDATE tedis SET scope='organization' WHERE id='tedi-nova'");
+			const owner = context("owner");
+			const wakes: Promise<unknown>[] = [];
+			owner.waitUntil = (wake) => {
+				wakes.push(wake);
+			};
+			const fetch = vi.fn(async (_request: Request) =>
+				Response.json({ accepted: true, run_id: "wake-run" }, { status: 202 }),
+			);
+			owner.env.TEDI_SERVICE = {
+				fetch,
+			} as unknown as typeof owner.env.TEDI_SERVICE;
+			const task = clientFor(owner);
+			const mention = await task.addComment({
+				id: ITEM,
+				body: "@Nova Can you check this?",
+			});
+			await Promise.all(wakes);
+			const request = await fetch.mock.calls[0]![0].json<{
+				client_request_id: string;
+				session_key: string;
+			}>();
+			const runtimeContext = context("tedi");
+			runtimeContext.authType = "service-binding";
+			runtimeContext.tediScopes = ["tedis:write"];
+			runtimeContext.headers.set("X-Tedix-Caller", "brain-bridge");
+			runtimeContext.headers.set(
+				"X-Tedix-Caller-Source",
+				"http-platform-client",
+			);
+			const runtime = createRouterClient(cognitiveRuntimeContractRouter, {
+				context: runtimeContext,
+			});
+			const outcome = {
+				tediId: "tedi-nova",
+				kind,
+				runId: buildRuntimeRunId({
+					tediId: "tedi-nova",
+					turnKey: request.client_request_id,
+					surface: "mcp",
+				}),
+				conversationId: `nova:${request.session_key}`,
+				payload,
+			};
+			if (kind === "message.completed") {
+				const untrusted = createRouterClient(cognitiveRuntimeContractRouter, {
+					context: context("tedi"),
+				});
+				// Only the runtime itself may speak for the tedi on the task.
+				await untrusted
+					.recordEvent({ ...outcome, payload: { ...payload, content: "No" } })
+					.catch(() => {});
+				expect((await task.listComments({ id: ITEM })).comments).toHaveLength(
+					1,
+				);
+			}
+			await runtime.recordEvent({
+				...outcome,
+				conversationId: `nova:work:${PARENT}`,
+			});
+			expect((await task.listComments({ id: PARENT })).comments).toEqual([]);
+			await runtime.recordEvent(outcome);
+			await runtime.recordEvent(outcome);
+			const { comments } = await task.listComments({
+				id: ITEM,
+				order: "oldest",
+			});
+			expect(comments).toMatchObject([
+				{ id: mention.id },
+				{
+					authorType,
+					body,
+					metadata: { commentId: mention.id, runId: outcome.runId },
+				},
+			]);
+		},
+	);
 
 	it("saves progress and ordinary owner tool comments without steering the active Attempt", async () => {
 		await seed({ id: ITEM, disposition: "accepted" });
