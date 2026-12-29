@@ -35,7 +35,13 @@ export function openSlidesSpeakerWindow(
 	appearance: PresentationAppearance | undefined,
 	readImage: (url: string) => Promise<string>,
 ) {
-	const popup = window.open("", "_blank", "popup,width=960,height=720");
+	// The desktop app lets only a window with this name open blank. The rest of
+	// the name keeps two presentations out of each other's window.
+	const popup = window.open(
+		"",
+		`tedix-speaker-${crypto.randomUUID()}`,
+		"popup,width=960,height=720",
+	);
 	if (!popup) return;
 	popup.opener = null;
 	const doc = popup.document;

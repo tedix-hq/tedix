@@ -10,7 +10,9 @@ import { startDesktopBrowser } from "./desktop-browser";
 import { desktopUserAgent } from "./channel";
 import {
 	allowChatWindow,
+	allowSpeakerWindow,
 	CHAT_WINDOW_MARKS,
+	lockSpeakerWindow,
 } from "./desktop-window-navigation";
 import { windowState } from "./desktop-window-state";
 import {
@@ -61,7 +63,12 @@ import { localAddress } from "./local-ports";
 import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
 import { answerNotifications, askingNotifications } from "./mac-notifications";
-import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
+import {
+	chatReturnPage,
+	isChatPopOut,
+	isSpeakerWindow,
+	showsChat,
+} from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
 import { reloadSaved, saveBeforeClose } from "./save-open-files";
 
@@ -473,10 +480,13 @@ function handleAction(url: URL) {
 	}
 }
 
+let presenting = false;
+
 function layOutWorkspace() {
 	if (!window || !workspace) return;
 	const { width, height } = window.getContentBounds();
-	const y = bundled ? toolbarHeight : 0;
+	// Slides fill the whole screen, without the app's own bar.
+	const y = bundled && !presenting ? toolbarHeight : 0;
 	workspace.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
 }
 
@@ -563,7 +573,9 @@ function keepInside(
 	};
 	contents.on("will-navigate", guard);
 	contents.on("will-redirect", guard);
-	contents.setWindowOpenHandler(({ url }) => {
+	contents.setWindowOpenHandler(({ url, frameName }) => {
+		if (isSpeakerWindow({ url, frameName }, contents.getURL(), inside))
+			return allowSpeakerWindow();
 		const chat = chatReturnPage(url, contents.getURL(), inside);
 		if (chat) showChat(chat);
 		else if (isChatPopOut(url, contents.getURL(), inside))
@@ -571,7 +583,9 @@ function keepInside(
 		else if (inside(url)) void contents.loadURL(url).catch(() => {});
 		return { action: "deny" };
 	});
-	contents.on("did-create-window", (chat) => {
+	contents.on("did-create-window", (chat, details) => {
+		if (isSpeakerWindow(details, contents.getURL(), inside))
+			return lockSpeakerWindow(chat.webContents);
 		keepInside(chat.webContents, inside);
 		chat.webContents.setUserAgent(contents.getUserAgent());
 		chatWindows.add(chat);
@@ -600,6 +614,14 @@ function loadWorkspace() {
 	window.contentView.addChildView(view);
 	layOutWorkspace();
 	const contents = view.webContents;
+	const present = (on: boolean) => {
+		if (workspace !== view) return;
+		presenting = on;
+		layOutWorkspace();
+	};
+	present(false);
+	contents.on("enter-html-full-screen", () => present(true));
+	contents.on("leave-html-full-screen", () => present(false));
 	if (bundled)
 		contents.setUserAgent(
 			`${desktopUserAgent(contents.getUserAgent(), app.getVersion())} ${CHAT_WINDOW_MARKS}`,

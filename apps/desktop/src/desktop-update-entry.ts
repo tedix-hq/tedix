@@ -40,12 +40,15 @@ export function createUpdateEntry({
 		/** Where the Tedix OS page’s sidebar footer is, in the view’s pixels. */
 		sidebarSpot: { x: number; y: number; width: number; rail: boolean } | null;
 		sidebarMoving: boolean;
+		/** Slides fill the page, so nothing of the app may lie on top. */
+		presenting: boolean;
 		/** How much room the entry’s page asked for. */
 		width: number;
 		height: number;
 	} = {
 		sidebarSpot: null,
 		sidebarMoving: false,
+		presenting: false,
 		width: 0,
 		height: 0,
 	};
@@ -96,9 +99,10 @@ export function createUpdateEntry({
 		}
 		// The page reports CSS pixels, while the native overlay uses window coordinates.
 		const zoom = contents.getZoomFactor();
-		const footer = (await contents
+		const found = (await contents
 			.executeJavaScript(
 				`(() => {
+				if (document.fullscreenElement || history.state?.tedixPresent) return "presenting";
 				const footer = document.querySelector('[data-sidebar="sidebar"]:not([data-mobile]) [data-sidebar="footer"]');
 				const box = footer?.getBoundingClientRect();
 				if (!box?.width) return null;
@@ -113,8 +117,16 @@ export function createUpdateEntry({
 				};
 			})()`,
 			)
-			.catch(() => null)) as typeof overlay.sidebarSpot;
+			.catch(() => null)) as typeof overlay.sidebarSpot | "presenting";
 		if (contents.isDestroyed() || contents.getZoomFactor() !== zoom) return;
+		const presenting = found === "presenting";
+		if (presenting !== overlay.presenting) {
+			overlay.presenting = presenting;
+			windowState.layoutMain();
+		}
+		// The sidebar is where it was once the slides end.
+		if (presenting) return;
+		const footer = found;
 		const spot = footer && {
 			x: Math.round(footer.x * zoom),
 			y: Math.round(footer.y * zoom),

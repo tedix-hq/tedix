@@ -167,9 +167,11 @@ export function createMainWindow({
 				? ""
 				: windowState.settingsView?.getVisible()
 					? "Settings is open"
-					: overlay.sidebarMoving
-						? "the sidebar is moving"
-						: "";
+					: overlay.presenting
+						? "slides are presented"
+						: overlay.sidebarMoving
+							? "the sidebar is moving"
+							: "";
 		const shown = kind !== "hidden" && !held;
 		if (launcher) {
 			const slot = overlay.sidebarSpot;
@@ -178,6 +180,7 @@ export function createMainWindow({
 			launcher.setVisible(
 				!windowState.settingsView?.getVisible() &&
 					!overlay.sidebarMoving &&
+					!overlay.presenting &&
 					!restartOverlay.view?.getVisible(),
 			);
 			launcher.setBounds({
@@ -375,6 +378,12 @@ export function createMainWindow({
 		clearInterval(sidebarTimer);
 		sidebarTimer = undefined;
 	};
+	const presents = (on: boolean) => {
+		overlay.presenting = on;
+		layout();
+	};
+	contents.on("enter-html-full-screen", () => presents(true));
+	contents.on("leave-html-full-screen", () => presents(false));
 	window.on("show", resumeSidebar);
 	window.on("restore", resumeSidebar);
 	window.on("hide", pauseSidebar);

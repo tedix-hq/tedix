@@ -9,6 +9,7 @@ import {
 	chatReturnPage,
 	isChatPopOut,
 	isSessionHandoff,
+	isSpeakerWindow,
 	isDesktopOauthHandoff,
 	isOsHost,
 	isOsPage,
@@ -42,6 +43,28 @@ export function allowChatWindow() {
 			autoHideMenuBar: true,
 		},
 	};
+}
+
+/** The speaker's notes, filled in by the page that is presenting. */
+export function allowSpeakerWindow() {
+	return {
+		action: "allow" as const,
+		overrideBrowserWindowOptions: {
+			width: 960,
+			height: 720,
+			minWidth: 480,
+			minHeight: 360,
+			title: desktopName,
+			autoHideMenuBar: true,
+		},
+	};
+}
+
+/** The speaker window shows only what its opener writes; it goes nowhere. */
+export function lockSpeakerWindow(contents: Electron.WebContents): void {
+	contents.on("will-navigate", (event) => event.preventDefault());
+	contents.on("will-redirect", (event) => event.preventDefault());
+	contents.setWindowOpenHandler(() => ({ action: "deny" }));
 }
 
 /** Sign-in pages that refuse to work inside an app window. */
@@ -179,7 +202,9 @@ export function createWindowNavigation({
 
 	/** Editors and other sites belong in the browser, outside the OS view. */
 	function configureWindowOpen(contents: Electron.WebContents): void {
-		contents.setWindowOpenHandler(({ url }) => {
+		contents.setWindowOpenHandler(({ url, frameName }) => {
+			if (isSpeakerWindow({ url, frameName }, contents.getURL()))
+				return allowSpeakerWindow();
 			if (isSessionHandoff(url, contents.getURL())) {
 				void shell
 					.openExternal(url)
@@ -207,7 +232,9 @@ export function createWindowNavigation({
 			return { action: "deny" };
 		});
 		// The chat's window follows the same rules about where it may go.
-		contents.on("did-create-window", (window) => {
+		contents.on("did-create-window", (window, details) => {
+			if (isSpeakerWindow(details, contents.getURL()))
+				return lockSpeakerWindow(window.webContents);
 			configureOsNavigation(window.webContents);
 			configureWindowOpen(window.webContents);
 			// Its page must know it runs in this app, like the page it left.

@@ -105,7 +105,12 @@ export function createSlidesPresent(ctx: SlidesContext) {
 		if (active === false) {
 			button("exit").click();
 			if (status === "blocked")
-				ctx.message("Allow pop-ups for Tedix to open Speaker view.", true);
+				ctx.message(
+					navigator.userAgent.includes("TedixDesktop/")
+						? "Update the Tedix app to open Speaker view."
+						: "Allow pop-ups for Tedix to open Speaker view.",
+					true,
+				);
 		} else if (speaker && Number.isInteger(index)) ctx.selectSlide(index);
 	};
 	window.addEventListener("message", onMessage);

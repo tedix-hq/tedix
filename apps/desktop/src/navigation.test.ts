@@ -9,6 +9,7 @@ import {
 	workLinkPage,
 	chatReturnPage,
 	isChatPopOut,
+	isSpeakerWindow,
 	showsChat,
 } from "./navigation";
 import {
@@ -153,6 +154,18 @@ test("only the open organization's chat pops out into a window", () => {
 	);
 	assert.equal(
 		isChatPopOut(local + chat, opener, () => true),
+		false,
+	);
+});
+
+test("only a Tedix page's speaker window opens blank", () => {
+	const page = "https://acme.os.tedix.dev/files";
+	const speaker = { url: "about:blank", frameName: "tedix-speaker-1" };
+	assert.equal(isSpeakerWindow(speaker, page), true);
+	assert.equal(isSpeakerWindow(speaker, "https://example.com"), false);
+	assert.equal(isSpeakerWindow({ ...speaker, frameName: "" }, page), false);
+	assert.equal(
+		isSpeakerWindow({ ...speaker, url: "https://example.com" }, page),
 		false,
 	);
 });

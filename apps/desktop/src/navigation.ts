@@ -58,6 +58,22 @@ export function isChatPopOut(
 	return isChatPage(url, opener, "1", allowed);
 }
 
+/**
+ * The blank window a Tedix page opens to show the speaker's notes. The page
+ * asks for it by this name; every other blank window stays refused.
+ */
+export function isSpeakerWindow(
+	{ url, frameName }: { url: string; frameName: string },
+	opener: string,
+	allowed = isOsPage,
+): boolean {
+	return (
+		frameName.startsWith("tedix-speaker-") &&
+		(url === "" || url === "about:blank") &&
+		allowed(opener)
+	);
+}
+
 /** The page to show in the main window when a chat's own window asks. */
 export function chatReturnPage(
 	url: string,
