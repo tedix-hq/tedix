@@ -39,13 +39,13 @@ function listNames(names: readonly string[], max = 3): string {
 	return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
 }
 
-export function usedByLine(group: AccountGroup): string {
+export function compatibleApps(group: AccountGroup): string {
 	const references = group.accounts.flatMap((row) => row.references);
 	const names = appNames(references);
-	if (names.length) return `Used by ${listNames(names)}`;
+	if (names.length) return listNames(names);
 	return group.accounts.every((row) => row.referencesComplete)
-		? "Not used by any app yet"
-		: "Apps using it could not be loaded";
+		? "No apps listed"
+		: "App list unavailable";
 }
 
 export function AvailableRow({
@@ -64,7 +64,7 @@ export function AvailableRow({
 						<div className="min-w-0">
 							<Text className="wrap-anywhere">{name}</Text>
 							<Text role="label" tone="secondary" className="wrap-anywhere">
-								{usedByLine(group)}
+								Apps that can use it: {compatibleApps(group)}
 							</Text>
 						</div>
 					</div>

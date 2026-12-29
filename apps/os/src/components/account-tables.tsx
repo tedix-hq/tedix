@@ -16,7 +16,7 @@ import {
 	AccountName,
 	AccountUsage,
 	AvailableRow,
-	usedByLine,
+	compatibleApps,
 } from "@/components/account-rows";
 import { ProviderLogo, StatusLine } from "@/components/account-status-line";
 import { DataTable } from "@/components/kumo/data-table";
@@ -122,9 +122,9 @@ export function AvailableAccountsTable({
 					),
 				},
 				{
-					header: "Used by",
+					header: "Apps that can use it",
 					cellClassName: "whitespace-normal text-kumo-subtle",
-					accessor: ({ group }) => usedByLine(group),
+					accessor: ({ group }) => compatibleApps(group),
 				},
 				{
 					header: <span className="sr-only">Connect</span>,
