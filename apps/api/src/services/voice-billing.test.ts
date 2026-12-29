@@ -206,7 +206,7 @@ describe("voice Providers admission", () => {
 		).toEqual({ cost: 4_500, credits: 1, quality: "provider_reported" });
 	});
 
-	it("charges each part of a live session once and refuses the next part without credits", async () => {
+	it("charges only the used seconds of a live session once and refuses the next part without credits", async () => {
 		const { env, scoped, subject, first, publishRate } = await setup();
 		const scope =
 			'["azure-openai","acct","gw","https://tedix-voice.openai.azure.com","gpt-live-1.2"]';
@@ -233,13 +233,14 @@ describe("voice Providers admission", () => {
 					NOW,
 				),
 			);
-		for (let count = 0; count < 2; count++) {
+		// Three short sessions: were an unused rest still held, the fourth could not start.
+		for (const quantity of [15, 15, 15, 300]) {
 			const admitted = await part();
 			// The session object can restart, so it finishes from the stored receipt.
 			const completion = {
 				organizationId: ORG,
 				receipt: structuredClone(admitted!.receipt),
-				usage: { quantity: 300, measured: true },
+				usage: { quantity, measured: true },
 			};
 			await scoped(() => finishVoiceUsage(env, completion, NOW));
 			await scoped(() => finishVoiceUsage(env, completion, NOW));
@@ -249,7 +250,7 @@ describe("voice Providers admission", () => {
 				`SELECT COUNT(*)::int AS count, SUM(provider_cost_micros)::int AS cost, SUM(credits)::int AS credits
 				FROM billing_usage_charges`,
 			),
-		).toEqual({ count: 2, cost: 500_000, credits: 100 });
+		).toEqual({ count: 4, cost: 287_500, credits: 59 });
 		await expect(part()).rejects.toThrow("credit");
 	});
 

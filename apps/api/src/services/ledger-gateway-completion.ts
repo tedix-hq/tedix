@@ -1,6 +1,7 @@
 import {
 	screenRequest,
 	type ScreenContext,
+	type ScreenModel,
 } from "@tedix/api-contract/utils/mac-control";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
@@ -54,7 +55,7 @@ export async function fetchLedgerGatewayCompletion(
 		/** `<harness>:<session key>` of that session. */
 		sessionKey?: string;
 	} & (
-		| { screen: ScreenContext; screenModel: "gpt-6.3-astra" | "gpt-6.2-astra" }
+		| { screen: ScreenContext; screenModel: ScreenModel }
 		| { model: string; system: string; prompt: string }
 	),
 ): Promise<Response | null> {

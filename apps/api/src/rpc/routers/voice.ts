@@ -4,6 +4,7 @@ import { createVoiceBilling } from "../../services/voice-billing";
 import { VoiceCreditRefusal } from "../../services/voice-credit-pricing";
 import { implement } from "@orpc/server";
 import { voiceContract } from "@tedix/api-contract/contracts/voice";
+import type { ScreenModel } from "@tedix/api-contract/utils/mac-control";
 import {
 	getTediById,
 	getTediByIdForOrganization,
@@ -71,7 +72,7 @@ export const voiceContractRouter = voiceOs.router({
 				"Control Mac",
 				{ admitted: true },
 			);
-			const plan = (screenModel: "gpt-6.3-astra" | "gpt-6.2-astra") =>
+			const plan = (screenModel: ScreenModel) =>
 				fetchLedgerGatewayCompletion(context.env, {
 					screenModel,
 					organizationId,
@@ -80,12 +81,14 @@ export const voiceContractRouter = voiceOs.router({
 					billingSource: "kernel",
 					screen: input,
 				});
-			let response = await plan("gpt-6.3-astra");
+			// Terra answers in less than half the time of Astra and found the same
+			// targets in a comparison of invented screens (29 Dec 2026).
+			let response = await plan("gpt-6.1-terra");
 			// A rate limit rejects the inference before any Mac action is proposed.
 			// Admit the second deployment separately against the same workspace policy.
 			if (response?.status === 429) {
 				await response.body?.cancel();
-				response = await plan("gpt-6.2-astra");
+				response = await plan("gpt-6.3-astra");
 			}
 			if (!response?.ok) {
 				await response?.body?.cancel();

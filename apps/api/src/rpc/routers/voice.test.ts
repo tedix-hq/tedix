@@ -104,8 +104,8 @@ it("binds screen planning to the signed-in member and refuses API keys and remot
 		step: '{"action":"done"}',
 	});
 	expect(completion.mock.calls.map(([, input]) => input.screenModel)).toEqual([
+		"gpt-6.1-terra",
 		"gpt-6.3-astra",
-		"gpt-6.2-astra",
 	]);
 	completion.mockResolvedValue(new Response(null, { status: 429 }));
 	await expect(client.planMacStep(input)).rejects.toMatchObject({
