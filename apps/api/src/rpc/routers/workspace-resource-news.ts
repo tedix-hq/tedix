@@ -36,6 +36,23 @@ export function canReadTaskNews(context: BaseContext) {
 
 export const TASK_NEWS_LIMIT = 50;
 
+function handoffKind(eventType: string, ownerChanged: boolean) {
+	switch (eventType) {
+		case "work.hand_in_sent_back":
+			return "task_sent_back" as const;
+		case "work.completed":
+			return "task_completed" as const;
+		case "work.cancelled":
+			return "task_cancelled" as const;
+		case "work.specification_updated":
+			return ownerChanged
+				? ("task_assigned" as const)
+				: ("task_changed" as const);
+		default:
+			return "task_assigned" as const;
+	}
+}
+
 export async function taskNews(
 	context: BaseContext,
 ): Promise<WorkspaceUnreadItem[]> {
@@ -47,10 +64,10 @@ export async function taskNews(
 		listUnreadTaskHandoffs(db, scope, TASK_NEWS_LIMIT + 1),
 	]);
 	const items: WorkspaceUnreadItem[] = [
-		...handoffs.map(({ actorType, eventType: _, sentBack, ...event }) => ({
+		...handoffs.map(({ actorType, eventType, ownerChanged, ...event }) => ({
 			...event,
 			byAgent: actorType !== "user",
-			kind: sentBack ? ("task_sent_back" as const) : ("task_assigned" as const),
+			kind: handoffKind(eventType, ownerChanged),
 		})),
 		...events.map(({ actorType, eventType, ...event }) => ({
 			...event,

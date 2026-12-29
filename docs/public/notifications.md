@@ -60,9 +60,10 @@ can still appear in Inbox while a workspace is muted.
 
 ## Tasks given to you
 
-When someone gives you a task to do, or sends back a result you handed in, your
-Inbox shows it without any setup. The notice goes away when you open it or hand
-in the task. Open tasks stay on Home under **Your tasks**.
+Your Inbox tells you without any setup when someone gives you a task to do,
+changes what it asks for, sends back a result you handed in, marks the task
+completed or cancels it. The notice goes away when you open it. Open tasks stay
+on Home under **Your tasks**.
 
 ## Follow or mute one task or file
 

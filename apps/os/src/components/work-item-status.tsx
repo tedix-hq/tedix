@@ -178,6 +178,10 @@ export function WorkItemStatusSummary({
 										: OS_COPY.work.ready
 								: OS_COPY.work.waitingNextStep}
 				</Text>
+			) : disposition === "cancelled" ? (
+				<Text as="p" tone="secondary">
+					This task was cancelled. Nobody needs to do anything more on it.
+				</Text>
 			) : null}
 			{requiredCapabilities.length || requiredAuthorities.length ? (
 				<details>

@@ -1037,9 +1037,24 @@ describe("Work Item router collaboration ledgers", () => {
 			eventId: news![0]!.id,
 		});
 		expect((await recipient.summary({})).total).toBe(0);
+		// Filing the task differently is no news; asking for more is.
+		const filed = await author.updateSpecification({
+			id: given.id,
+			expectedWorkItemVersion: mine.version,
+			priority: "high",
+		});
+		expect((await recipient.summary({})).total).toBe(0);
+		const changed = await author.updateSpecification({
+			id: given.id,
+			expectedWorkItemVersion: filed.version,
+			description: "Also on the stairs",
+		});
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: given.id, kind: "task_changed" },
+		]);
 		const handedIn = await readAsRecipient.handInHumanTask({
 			id: given.id,
-			expectedVersion: mine.version,
+			expectedVersion: changed.version,
 			note: "Three doors done",
 		});
 		await author.sendBackHandIn({
@@ -1055,6 +1070,24 @@ describe("Work Item router collaboration ledgers", () => {
 			choice: "mute",
 		});
 		expect((await recipient.summary({})).total).toBe(0);
+
+		// Given on creation: accepting it is the news, then stopping it.
+		const direct = await author.create({
+			title: "Count the lamps",
+			projectId: PROJECT_ID,
+			accountableOwnerType: "user",
+			accountableOwnerId: "recipient",
+			executorReference: { type: "human", id: "human" },
+		});
+		await author.accept({ id: direct.id, acceptanceContract: ACCEPTANCE });
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: direct.id, kind: "task_assigned" },
+		]);
+		await author.cancel({ id: direct.id, reason: "Plans changed" });
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ workItemId: direct.id, kind: "task_cancelled" },
+		]);
+		expect((await bystander.list({})).taskNews).toBeUndefined();
 	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {

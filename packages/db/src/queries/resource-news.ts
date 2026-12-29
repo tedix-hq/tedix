@@ -6,6 +6,7 @@ import {
 	gt,
 	inArray,
 	isNull,
+	ne,
 	notExists,
 	or,
 	sql,
@@ -41,7 +42,23 @@ const newsTypes = ["comment", "work.completed", "work.cancelled"];
 const assignedType = "work.assigned";
 const sentBackType = "work.hand_in_sent_back";
 const editedType = "work.specification_updated";
-const handoffTypes = [assignedType, sentBackType, editedType];
+const acceptedType = "work.accepted";
+const endedTypes = ["work.completed", "work.cancelled"];
+const handoffTypes = [
+	assignedType,
+	acceptedType,
+	sentBackType,
+	editedType,
+	...endedTypes,
+];
+/** Edits that change what the person has to do, not how the task is filed. */
+const requestFields = [
+	"title",
+	"description",
+	"doneLooksLike",
+	"dueDate",
+	"deadline",
+];
 /** A task given to someone long ago stays under Your tasks; it is no longer news. */
 const HANDOFF_DAYS = 14;
 
@@ -246,15 +263,16 @@ export async function listUnreadTaskNews(
 }
 
 /**
- * Open tasks the reader has to do that someone else gave them or sent back,
- * newest first: at most one notice for each task, gone once it is handed in.
- * No follow choice is needed; muting the task still hides it.
+ * Tasks the reader has to do that someone else gave them, sent back, changed or
+ * ended, newest first: at most one notice for each task. No follow choice is
+ * needed; muting the task still hides it. Changes and endings count only when a
+ * person made them, and an ending reaches a follower as followed-task news.
  */
 export async function listUnreadTaskHandoffs(
 	db: DbQueryClient,
 	scope: Scope,
 	limit: number,
-): Promise<(TaskNewsEvent & { sentBack: boolean })[]> {
+): Promise<(TaskNewsEvent & { ownerChanged: boolean })[]> {
 	const pg = db as unknown as PostgresJsDatabase;
 	const event = workEvents;
 	const choice = aliasedTable(userConfigs, "task_news_choice");
@@ -262,6 +280,13 @@ export async function listUnreadTaskHandoffs(
 	const readAll = aliasedTable(userConfigs, "all_task_news_read");
 	const ns = taskReadNamespace(scope.organizationId);
 	const since = new Date(Date.now() - HANDOFF_DAYS * 86_400_000).toISOString();
+	// Changing the owner of a person's task gives it to someone else.
+	const ownerChanged = sql<boolean>`coalesce(${event.payload}->'changedFields' @>
+		'["accountableOwnerId"]'::jsonb, false)`;
+	const requestChanged = sql`${event.payload}->'changedFields' ?| array[${sql.join(
+		requestFields.map((field) => sql`${field}`),
+		sql`, `,
+	)}]::text[]`;
 	const latest = pg
 		.select({
 			id: event.id,
@@ -271,6 +296,7 @@ export async function listUnreadTaskHandoffs(
 			eventType: event.eventType,
 			occurredAt: event.occurredAt,
 			sequence: event.sequence,
+			ownerChanged: ownerChanged.as("owner_changed"),
 		})
 		.from(event)
 		.where(
@@ -278,10 +304,29 @@ export async function listUnreadTaskHandoffs(
 				eq(event.orgId, scope.organizationId),
 				eq(event.workItemId, workItems.id),
 				gt(event.occurredAt, since),
-				// Changing the owner of a person's task gives it to someone else.
-				sql`(${event.eventType} in (${assignedType}, ${sentBackType}) or
-					(${event.eventType} = ${editedType} and
-					${event.payload}->'changedFields' @> '["accountableOwnerId"]'::jsonb))`,
+				or(
+					and(
+						eq(workItems.disposition, "accepted"),
+						or(
+							inArray(event.eventType, [
+								assignedType,
+								acceptedType,
+								sentBackType,
+							]),
+							and(
+								eq(event.eventType, editedType),
+								or(
+									ownerChanged,
+									and(eq(event.actorType, "user"), requestChanged),
+								),
+							),
+						),
+					),
+					and(
+						inArray(event.eventType, endedTypes),
+						eq(event.actorType, "user"),
+					),
+				),
 				sql`${event.sequence} > greatest(
 					(${jsonRead(read.value, ["after"])})::bigint,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
@@ -293,7 +338,7 @@ export async function listUnreadTaskHandoffs(
 		.as("latest_handoff");
 	const mine = (table: typeof read, namespace: string) =>
 		and(eq(table.userId, scope.userId), eq(table.namespace, namespace));
-	const rows = await pg
+	return await pg
 		.select({
 			id: latest.id,
 			workItemId: latest.workItemId,
@@ -302,6 +347,7 @@ export async function listUnreadTaskHandoffs(
 			eventType: latest.eventType,
 			occurredAt: latest.occurredAt,
 			title: workItems.title,
+			ownerChanged: latest.ownerChanged,
 		})
 		.from(workItems)
 		.leftJoin(
@@ -317,9 +363,20 @@ export async function listUnreadTaskHandoffs(
 		.where(
 			and(
 				eq(workItems.orgId, scope.organizationId),
-				eq(workItems.disposition, "accepted"),
+				inArray(workItems.disposition, ["accepted", "completed", "cancelled"]),
 				eq(workItems.executorType, "human"),
-				isNull(workItems.handedInAt),
+				inArray(workItems.executorId, [scope.userId, "human"]),
+				or(
+					and(
+						eq(workItems.disposition, "accepted"),
+						isNull(workItems.handedInAt),
+					),
+					and(
+						ne(workItems.disposition, "accepted"),
+						gt(workItems.updatedAt, since),
+						sql`${jsonRead(choice.value, ["choice"])} is distinct from 'follow'`,
+					),
+				),
 				or(
 					eq(workItems.executorId, scope.userId),
 					and(
@@ -346,10 +403,6 @@ export async function listUnreadTaskHandoffs(
 		)
 		.orderBy(sql`${latest.sequence} desc`)
 		.limit(limit);
-	return rows.map((row) => ({
-		...row,
-		sentBack: row.eventType === sentBackType,
-	}));
 }
 
 export async function markTaskNewsRead(

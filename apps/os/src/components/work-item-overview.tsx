@@ -345,6 +345,7 @@ export function WorkItemOverview({
 				</PageSection>
 			) : null}
 			{item.disposition !== "completed" &&
+				item.disposition !== "cancelled" &&
 				!(resultOutputId && item.handedInAt) && (
 					<WorkExecutorChoice
 						item={item}
