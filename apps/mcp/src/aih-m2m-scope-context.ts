@@ -1,4 +1,5 @@
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import { isDescopeUserSubject } from "@tedix/auth/external-identity";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { extractJwtScopes, type JWTPayload } from "@tedix/auth/types";
 import { federatedWorkloadCredentialId } from "@tedix/auth/workload-identity";
@@ -45,7 +46,11 @@ function shouldAttemptAihM2mScopeHydration(
 	// tokens skip this lookup and must pass the human grant check instead.
 	if (
 		getPayloadString(payload, "dci") &&
-		getPayloadString(payload, "tedixConsentRevision")
+		(getPayloadString(payload, "tedixConsentRevision") ||
+			// Repeat sign-ins carry the provider consent and user subject but
+			// no Tedix revision. Their authority still comes from the live grant.
+			(payload.token_type === "access_token" &&
+				isDescopeUserSubject(payload.sub)))
 	)
 		return false;
 	const hasClientId =

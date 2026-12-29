@@ -618,6 +618,30 @@ describe("resolveAihM2mClientScopeContext", () => {
 		return { ...apiEnv(fetch), DESCOPE_PROJECT_ID: "project-id" };
 	}
 
+	it("skips machine registration for a repeat human consent, but still looks up a machine subject", async () => {
+		const fetch = vi.fn(async () => Response.json({ json: { clients: [] } }));
+		const env = registrationEnv(fetch);
+		const consent = {
+			token_type: "access_token",
+			dci: "consent",
+			azp: "client",
+		};
+		await expect(
+			resolveAihM2mClientScopeContext(
+				env,
+				{ ...consent, sub: "Ufixture" },
+				"server",
+			),
+		).resolves.toBeNull();
+		expect(fetch).not.toHaveBeenCalled();
+		await resolveAihM2mClientScopeContext(
+			env,
+			{ ...consent, sub: "TPAfixture" },
+			"server",
+		);
+		expect(fetch).toHaveBeenCalledOnce();
+	});
+
 	it("rejects an external client that also claims tedi identity", async () => {
 		const client = {
 			id: "mixed-client-record",

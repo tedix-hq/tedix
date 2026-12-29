@@ -56,7 +56,10 @@ export function descopeUserIdentity(
 }
 
 /** Descope user ids; AIH client-credentials subjects are `TPA…` client ids. */
-const DESCOPE_USER_SUBJECT_RE = /^U[A-Za-z0-9]+$/;
+export function isDescopeUserSubject(subject: unknown): subject is string {
+	return typeof subject === "string" && /^U[A-Za-z0-9]+$/.test(subject);
+}
+
 const DESCOPE_AGENTIC_APP_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
 
 /**
@@ -101,7 +104,7 @@ export function descopeAgenticAppUserIssuer(
 		return null;
 	}
 	const subject = payload.sub?.trim();
-	if (!subject || !DESCOPE_USER_SUBJECT_RE.test(subject)) return null;
+	if (!isDescopeUserSubject(subject)) return null;
 	// Machine, tedi, external-agent and delegated (RFC 8693 `act`) tokens keep
 	// their own issuer, so they can never resolve to a human user binding.
 	if (!isUserToken(payload)) return null;

@@ -409,13 +409,19 @@ async function fetchWithCorrelation(
 		void mcpRequest?.body?.cancel().catch(() => {});
 	} else if (response.status >= 400 && !anonymousAuthChallenge) {
 		const serverError = response.status >= 500;
+		const grantReason = logOperationId(
+			response.headers.get("X-Tedix-Grant-Reason"),
+		);
 		const fields = {
 			event: "tedix.mcp.error",
 			traceId: traceIdFromHeaders(response.headers),
 			httpStatus: response.status,
 			method,
 			route: routeLabel,
-			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
+			grantReason,
+			...(requestCtx && grantReason === "grant_check_timeout"
+				? requestPhaseTimings(requestCtx).deadlineReport()
+				: {}),
 			grantPath: logOperationId(response.headers.get("X-Tedix-Grant-Path")),
 			serverHost: serverError ? new URL(request.url).hostname : undefined,
 		};
