@@ -63,6 +63,23 @@ describe("prompt", () => {
 		expect(prompt("2026-11-07T17:05:00.000Z")).toBe(first);
 	});
 
+	test("a model that cannot call tools is not told about any", () => {
+		const prompt = buildSystemPrompt({
+			workspaceName: "Delivery",
+			nowIso: "2026-11-07T17:00:00.000Z",
+			localFolder: "Delivery",
+			smallModel: "chat_only",
+			capabilities: {
+				mode: "ask_every_time",
+				organizationWork: false,
+				computer: false,
+				tedi: false,
+			},
+		});
+		expect(prompt).toContain("I can only chat");
+		expect(prompt).not.toContain("env.");
+	});
+
 	test("a small model's bare call or statements still run as a script", () => {
 		expect(moduleForSmallModel("await env.work.listOpen();")).toContain(
 			"return (await env.work.listOpen());",

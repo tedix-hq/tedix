@@ -15,6 +15,7 @@ import {
 	LocalFolderRefusal,
 } from "@tedix/api-contract/schemas/local-folder";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
+import { chatOnlyModelRefs } from "@tedix/api-contract/schemas/local-model";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
@@ -173,14 +174,17 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 const localFolder = readOs.workspaces.localFolder.handler(
 	async ({ context, input }) => {
 		const config = localFolderConfig(env);
-		if (!config) return { folder: null };
+		if (!config)
+			return { folder: null, chatOnly: await chatOnlyModelRefs(env) };
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		return {
-			folder: await callLocalFolder<string | null>(config, {
+		const [folder, chatOnly] = await Promise.all([
+			callLocalFolder<string | null>(config, {
 				op: "info",
 				workspaceId: workspace.id,
 			}),
-		};
+			chatOnlyModelRefs(env),
+		]);
+		return { folder, chatOnly };
 	},
 );
 

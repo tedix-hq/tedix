@@ -3,6 +3,7 @@ import {
 	localModelProviders,
 	type LocalModelProvider,
 } from "./local-model-client";
+import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
 import { ollamaMemoryNotice } from "./local-model-memory";
 import { settings } from "./setup-runtime";
 
@@ -54,6 +55,23 @@ export async function discoverLocalModels() {
 			},
 		),
 	);
+}
+
+/** The models of a server that can chat but not call tools, so not do tasks. */
+export async function chatOnlyModels({
+	port,
+	ids,
+}: {
+	port: number;
+	ids: string[];
+}): Promise<Set<string>> {
+	const chatOnly = await Promise.all(
+		ids.map(
+			async (id) =>
+				!(await localModelAbilities(`http://127.0.0.1:${port}/v1`, id)).tools,
+		),
+	);
+	return new Set(ids.filter((_, index) => chatOnly[index]));
 }
 
 /** Looks at the usual local ports. A server that is not running counts zero. */

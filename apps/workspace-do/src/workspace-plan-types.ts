@@ -25,7 +25,7 @@ export interface TurnPlan {
 	 * A model on the person's own computer answers, with short instructions and
 	 * few tools. It reads the current time with the person's message.
 	 */
-	smallModel?: { currentTime: string };
+	smallModel?: { currentTime: string; chatOnly: boolean };
 	priorSummary?: string | null;
 	history: Message[];
 	/** Negative history offsets of tool results from this request's linked turns. */

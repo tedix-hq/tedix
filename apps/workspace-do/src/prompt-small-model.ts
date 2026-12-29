@@ -5,6 +5,7 @@
  * describe_binding.
  */
 import type { Message } from "@earendil-works/pi-ai";
+import { SUGGESTED_LOCAL_MODEL } from "@tedix/api-contract/schemas/local-model";
 import { describeBinding } from "./binding-declarations";
 import { FOLDER_BINDING } from "./binding-names";
 
@@ -73,6 +74,15 @@ const WORKSPACE_AGENT =
 
 const TEDI =
 	"You are answering in the chat of one Tedix workspace on the person's computer. Your own skills and tools: await env.tedi.list({ query }) finds them, env.tedi.describe({ tool }) shows the arguments, env.tedi.call({ tool, args }) runs one.";
+
+/**
+ * For a model that cannot call tools. These are often tiny: longer or stricter
+ * rules made one refuse or miscount simple questions. The chat's screen also
+ * says that such a model can only chat.
+ */
+export const CHAT_ONLY_RULES = `You are a helpful assistant in a chat. Answer every question as well as you can, in the person's language.
+
+You see only the text in this chat. If someone asks you to open a file or page, to change something or to remind them, say: “I can only chat. Paste the text here, or choose another model, such as ${SUGGESTED_LOCAL_MODEL} in Ollama.”`;
 
 export function smallModelRules(tedi: boolean): string {
 	return `${tedi ? TEDI : WORKSPACE_AGENT}\n\n${HOW_TO_ACT}\n\n${COMMON_CALLS}`;

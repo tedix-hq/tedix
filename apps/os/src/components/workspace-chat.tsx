@@ -478,7 +478,10 @@ export function WorkspaceChat({
 				answersNow={shownModel.label}
 			/>
 		) : isLocalSession() ? (
-			<LocalFolderNote workspaceId={workspaceId} />
+			<LocalFolderNote
+				workspaceId={workspaceId}
+				modelId={sentModelId ?? shownModelId}
+			/>
 		) : isOwnComputerModelId(chosenPlan) ? (
 			<OwnPlanCheckedFiles
 				workspaceId={workspaceId}

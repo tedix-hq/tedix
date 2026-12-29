@@ -1,7 +1,7 @@
 import { harnessTarget } from "./harness-target";
 import { findApiKeySources, type ApiKeyProvider } from "./local-api-keys";
 import type { LocalModelProvider } from "./local-model-client";
-import { discoverLocalModels } from "./local-model-scan";
+import { chatOnlyModels, discoverLocalModels } from "./local-model-scan";
 
 type CommandSource = { label: string; command: string };
 type ApiKeySource = {
@@ -25,7 +25,7 @@ export type TaskSource =
 			model: string;
 	  }
 	/** A chat in the folder's workspace, on the model chosen for chats. */
-	| { executor: "tedi"; label: string; model: string };
+	| { executor: "tedi"; label: string; model: string; chatOnly: boolean };
 
 export async function findModelServer(
 	preferred: string | undefined,
@@ -41,15 +41,18 @@ export async function findModelServer(
 	const server = preferred ? preferredServer : servers[0];
 	if (!server) return null;
 	const { port, provider, label, ids } = server;
-	const first = ids.find((id) => `${provider}:${port}:${id}` === preferred);
+	const chatOnly = await chatOnlyModels(server);
+	const first =
+		ids.find((id) => `${provider}:${port}:${id}` === preferred) ??
+		ids.find((id) => !chatOnly.has(id)) ??
+		ids[0]!;
 	return {
 		provider,
 		label,
 		port,
-		ids: (first ? [first, ...ids.filter((id) => id !== first)] : ids).slice(
-			0,
-			256,
-		),
+		ids: [first, ...ids.filter((id) => id !== first)].slice(0, 256),
+		/** Whether the first one can chat but not do tasks. */
+		chatOnly: chatOnly.has(first),
 	};
 }
 
@@ -70,7 +73,12 @@ export async function taskSources(
 			model,
 		});
 	if (chatModel)
-		sources.push({ executor: "tedi", label: "Tedi", model: chatModel });
+		sources.push({
+			executor: "tedi",
+			label: "Tedi",
+			model: chatModel,
+			chatOnly: server?.ids[0] === chatModel && server.chatOnly,
+		});
 	sources.push(...installedTaskSources(), ...(await findApiKeySources()));
 	return sources;
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { localModelFetch } from "./local-model";
+import { localModelAbilities, localModelFetch } from "./local-model";
 
 const baseUrl = "http://localhost:1234/v1";
 const completionUrl = `${baseUrl}/chat/completions`;
@@ -122,4 +122,25 @@ it("asks Ollama for room for the whole request and returns its tool call", async
 		usage: { prompt_tokens: 9, completion_tokens: 2 },
 	});
 	expect(events[3]).toBe("data: [DONE]");
+});
+
+it("knows which models cannot call tools, and which see pictures", async () => {
+	const answers: Record<string, unknown> = {
+		"http://localhost:7001/api/version": { version: "0.40.26" },
+		"http://localhost:7001/api/show": { capabilities: ["completion"] },
+		"http://localhost:7002/api/v0/models/looks": {
+			type: "vlm",
+			capabilities: ["tool_use"],
+		},
+	};
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+		const answer = answers[String(input)];
+		return Response.json(answer ?? {}, { status: answer ? 200 : 404 });
+	});
+	expect(
+		await localModelAbilities("http://localhost:7001/v1", "talks"),
+	).toEqual({ pictures: false, tools: false });
+	expect(
+		await localModelAbilities("http://localhost:7002/v1", "looks"),
+	).toEqual({ pictures: true, tools: true });
 });

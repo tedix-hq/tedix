@@ -159,6 +159,8 @@ export const LocalFolderActionSchema = z.discriminatedUnion("action", [
 export const LocalFolderResultSchema = z.object({
 	/** The folder's name; null when this workspace has none. */
 	folder: z.string().nullable(),
+	/** The local models that can chat but not call tools, so not read files. */
+	chatOnly: z.array(z.string()),
 });
 
 /** A task given to Tedi on this Mac: one chat of the folder's workspace. */

@@ -132,15 +132,19 @@ async function isOllama(
 	}
 }
 
+/** The model to name to someone who has none that can do tasks. */
+export const SUGGESTED_LOCAL_MODEL = "qwen3:4b-instruct";
+
 /**
- * Whether a model can look at pictures, from the server that runs it. Others
- * than Ollama and LM Studio do not say, so for them the answer is no.
+ * Whether a model can look at pictures and call tools, from the server that
+ * runs it. Ollama refuses tools for a model without them. Other servers take
+ * them for every model, and only LM Studio says which ones see pictures.
  */
-export async function localModelSeesPictures(
+export async function localModelAbilities(
 	baseUrl: string,
 	id: string,
 	apiKey?: string,
-): Promise<boolean> {
+): Promise<{ pictures: boolean; tools: boolean }> {
 	const signal = AbortSignal.timeout(3_000);
 	const ollama = await isOllama(baseUrl, signal);
 	const response = await (
@@ -161,9 +165,11 @@ export async function localModelSeesPictures(
 		capabilities?: unknown;
 		type?: unknown;
 	} | null;
-	return Array.isArray(body?.capabilities)
-		? body.capabilities.includes("vision")
-		: body?.type === "vlm";
+	const can = Array.isArray(body?.capabilities) ? body.capabilities : null;
+	return {
+		pictures: can?.includes("vision") || body?.type === "vlm",
+		tools: !ollama || !can || can.includes("tools"),
+	};
 }
 
 /** Keep both SDKs on the exact completion endpoint and reject redirects. */
@@ -229,4 +235,18 @@ export function localModelFetch(
 		}
 		return response;
 	};
+}
+
+/** The offered models on this computer that can chat but not call tools. */
+export async function chatOnlyModelRefs(env: LocalModelEnv): Promise<string[]> {
+	const config = localModelConfig(env);
+	if (!config) return [];
+	const abilities = await Promise.all(
+		config.ids.map((id) =>
+			localModelAbilities(config.baseUrl, id, config.apiKey),
+		),
+	);
+	return config.ids
+		.filter((_, index) => !abilities[index]!.tools)
+		.map(localModelRef);
 }

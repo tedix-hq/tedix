@@ -1,4 +1,5 @@
 import type { UpdateView } from "./api";
+import { SUGGESTED_LOCAL_MODEL } from "@tedix/api-contract/schemas/local-model";
 import type { discoverLocalModels } from "./local-model-scan";
 import { basename } from "node:path";
 import { type ApiKeyProvider, apiKeyLabel } from "./local-api-keys";
@@ -79,19 +80,24 @@ export function folderOptionsPage(
 	folder: string | undefined,
 	message: string,
 	keychainAvailable: boolean,
-	servers: Awaited<ReturnType<typeof discoverLocalModels>> = [],
+	servers: (Awaited<ReturnType<typeof discoverLocalModels>>[number] & {
+		chatOnly: Set<string>;
+	})[] = [],
 	selected = "",
 	advanced = false,
 	aiOn = false,
 ) {
-	const choices = servers.flatMap(({ provider, label, port, ids }) =>
+	const choices = servers.flatMap(({ provider, label, port, ids, chatOnly }) =>
 		ids.map((id) => {
 			const key = `${provider}:${port}:${id}`;
-			return `<option value="${escape(key)}" ${selected === key ? "selected" : ""}>${escape(label)} · ${escape(id)}</option>`;
+			return `<option value="${escape(key)}" ${selected === key ? "selected" : ""}>${escape(label)} · ${escape(id)}${chatOnly.has(id) ? " (chat only)" : ""}</option>`;
 		}),
 	);
 	const models = choices.length
 		? `<form action="${actionOrigin}//models"><label>Local model<select name="model">${choices.join("")}</select></label><button class="primary">Open Chat</button></form>`
+		: "";
+	const chatOnly = servers.some((server) => server.chatOnly.size)
+		? `<p>Models marked “chat only” can chat, but cannot read files or do tasks. In Ollama, ${SUGGESTED_LOCAL_MODEL} can do both.</p>`
 		: "";
 	const memory = servers
 		.map((server) => server.memory)
@@ -112,7 +118,7 @@ export function folderOptionsPage(
 		${memory}<details id="advanced"${advanced ? " open" : ""}><summary>Advanced</summary>
 		<p>Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>
-		${models}${ports}<div class="actions">${action("advanced", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div></details>
+		${models}${chatOnly}${ports}<div class="actions">${action("advanced", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div></details>
 		<h2>Setup</h2>
 		<div class="actions">${action("back", "Sign in or change setup")}</div></main>`;
 }

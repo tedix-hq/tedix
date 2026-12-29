@@ -34,7 +34,7 @@ import type {
 	WorkspaceEnv,
 	WorkspaceScope,
 } from "./env";
-import { localModelSeesPictures } from "@tedix/api-contract/schemas/local-model";
+import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { localWorkspaceModel } from "./model";
 import {
@@ -385,7 +385,14 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		const local = isLocalChatModelId(input.modelId);
 		const nowIso = new Date().toISOString();
 		const localModel = localWorkspaceModel(host.env, input.modelId);
-		const smallModel = localModel !== null;
+		const abilities = localModel
+			? await localModelAbilities(
+					localModel.config.baseUrl,
+					localModel.id,
+					localModel.config.apiKey,
+				)
+			: null;
+		const chatOnly = abilities?.tools === false;
 		const folderConfig = localFolderConfig(host.env);
 		const started = input.defaultTedi
 			? host.events.ofTurn(turnId, "turn.started")[0]
@@ -527,7 +534,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 									" Browser sharing works separately. For a requested website in Desktop, use env.machine.list({tool: 'browser_tab'}) and env.machine.call with tool browser_tab and input {action: 'list'} on the sender’s computer. Use only a tab explicitly shared in this chat. If none, ask the person to open the site beside this chat and choose Share tab. Never ask for computer access for this. Draft before sending and use confirm for any submission."
 								: null,
 						localFolder,
-						smallModel,
+						smallModel: chatOnly ? "chat_only" : abilities !== null,
 						readOnly: policy.mode === "read_only",
 						priorities,
 						parentChat,
@@ -579,15 +586,16 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			...(input.actorKind === "user" ? { memberId: input.actorId } : {}),
 			modelId: input.modelId,
 			...route,
-			...(smallModel
-				? { smallModel: { currentTime: currentTime(nowIso, input.timeZone) } }
+			...(abilities
+				? {
+						smallModel: {
+							currentTime: currentTime(nowIso, input.timeZone),
+							chatOnly,
+						},
+					}
 				: {}),
-			supportsImages: localModel
-				? await localModelSeesPictures(
-						localModel.config.baseUrl,
-						localModel.id,
-						localModel.config.apiKey,
-					)
+			supportsImages: abilities
+				? abilities.pictures
 				: !!input.modelId &&
 					resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===
 						"supported",

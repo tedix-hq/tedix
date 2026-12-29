@@ -417,7 +417,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			{
 				messages,
 				systemPrompt: context.systemPrompt,
-				...(context.tools
+				...(context.tools && !plan.smallModel?.chatOnly
 					? {
 							tools: plan.smallModel ? SMALL_MODEL_TOOLS : TURN_TOOLS,
 						}

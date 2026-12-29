@@ -27,7 +27,11 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { bindingIndex } from "./env-declarations";
 import { BINDING_NAMES } from "./binding-names";
-import { FOLDER_CALLS, smallModelRules } from "./prompt-small-model";
+import {
+	CHAT_ONLY_RULES,
+	FOLDER_CALLS,
+	smallModelRules,
+} from "./prompt-small-model";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
 
 export const TRACK_OUTCOMES_TOOL = "track_outcomes";
@@ -171,7 +175,8 @@ export interface DynamicPromptInput {
 	/** The folder on this Mac the person chose for this workspace. */
 	localFolder?: string | null;
 	/** A model on the person's own computer answers: say only what it needs. */
-	smallModel?: boolean;
+	/** "chat_only": a model on this computer that cannot call tools. */
+	smallModel?: boolean | "chat_only";
 	/** The person picked Read only for this chat. */
 	readOnly?: boolean;
 	/** The sender's own priorities; absent when no person sent the message. */
@@ -468,7 +473,9 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 		);
 	if (input.machineUnavailable && !input.smallModel)
 		parts.push(input.machineUnavailable);
-	if (input.localFolder) parts.push(localFolderBlock(input.localFolder));
+	const chatOnly = input.smallModel === "chat_only";
+	if (input.localFolder && !chatOnly)
+		parts.push(localFolderBlock(input.localFolder));
 	if (input.readOnly) parts.push(READ_ONLY_CONTEXT);
 	if (input.linkedAccounts === null) parts.push(ACCOUNTS_UNAVAILABLE);
 	else if (input.linkedAccounts?.length)
@@ -484,7 +491,7 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 					"linked_accounts",
 				),
 		);
-	if (input.capabilities)
+	if (input.capabilities && !chatOnly)
 		parts.push(
 			input.smallModel
 				? // With a folder open, a small model would read its files that way.
@@ -582,7 +589,9 @@ export function buildSystemPrompt(
 		{
 			name: "workspace_rules",
 			text: input.smallModel
-				? smallModelRules(Boolean(input.tediPrompt))
+				? input.smallModel === "chat_only"
+					? CHAT_ONLY_RULES
+					: smallModelRules(Boolean(input.tediPrompt))
 				: staticPromptPrefix(Boolean(input.tediPrompt)),
 		},
 		...dynamicPromptParts(input),

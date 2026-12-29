@@ -76,7 +76,9 @@ choice.
 - **A model on this Mac** gets the task, folder name and up to 100 visible
   names from the top of the folder when available. It cannot open the files.
   Start a chat model in Ollama, LM Studio or another compatible local server
-  and reopen the folder if the model is missing. See
+  and reopen the folder if the model is missing. If you have none yet, get
+  [Ollama](https://ollama.com) and its model `qwen3:4b-instruct`. In a
+  chat it can also read your files, and Tedi can use it for tasks. See
   [how much memory a model needs](#keep-ollama-from-filling-your-macs-memory).
 - **Anthropic API key** or **OpenAI API key** sends the same information to
   the provider, which may charge for the request. Tedix looks for keys
@@ -124,6 +126,11 @@ boxes?” or “Add today's delivery to notes.md”.
   reads one. They are left out of searches.
 - **Large folders:** `.git`, `node_modules` and what `.gitignore` names are left
   out, and the chat is told when a list was cut.
+
+- **Some models can only chat.** They cannot read files or do tasks. **Options →
+  Advanced** marks them “chat only”. In our tests `qwen3:4b-instruct` was both
+  quick and reliable. Smaller models such as `llama3.2:3b` often made mistakes,
+  even without that mark.
 
 A chat cannot leave the folder, delete or rename a file, or run a program. With
 a model on this Mac, the files stay on this Mac. If you connected Cloudflare,

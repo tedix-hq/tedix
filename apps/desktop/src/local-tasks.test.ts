@@ -303,7 +303,9 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 		runFolderTasks(
 			import.meta.dir,
 			{ projectId: "project-1", workspaceId: "w", appId: "app-1" },
-			() => [{ executor: "tedi", label: "Tedi", model: "small" }],
+			() => [
+				{ executor: "tedi", label: "Tedi", model: "small", chatOnly: false },
+			],
 			controller.signal,
 			{ openRuns: { read: () => open, write: (runs) => (open = runs) } },
 		);

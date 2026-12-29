@@ -15,13 +15,27 @@ import { errorMessage } from "@/lib/orpc-error";
 import { computer } from "@/lib/this-computer";
 
 /** One line under the message box of "Tedix on this Mac": what a chat can reach. */
-export function LocalFolderNote({ workspaceId }: { workspaceId: string }) {
+export function LocalFolderNote({
+	workspaceId,
+	modelId,
+}: {
+	workspaceId: string;
+	modelId: string | undefined;
+}) {
 	const { data } = useQuery(
 		osQuery.osWorkspaces.workspaces.localFolder.queryOptions({
 			input: { workspaceId },
 			staleTime: 5 * 60_000,
 		}),
 	);
+	if (modelId && data?.chatOnly.includes(modelId))
+		return (
+			<Text role="caption" tone="secondary" data-local-folder>
+				This model can only chat. It cannot read files, set reminders or do
+				tasks, even if it says so. To do more, choose another model in Chat
+				settings.
+			</Text>
+		);
 	if (!data?.folder) return null;
 	return (
 		<Text role="caption" tone="secondary" data-local-folder>

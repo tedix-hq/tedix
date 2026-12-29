@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { askApiKeyModel, type ApiKeyProvider } from "./local-api-keys";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { streamLocalModelReply } from "./local-model-client";
+import { SUGGESTED_LOCAL_MODEL } from "@tedix/api-contract/schemas/local-model";
 import { call, LocalApiError } from "./local-rpc";
 import { listReadyFolderTasks, type WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
@@ -28,6 +29,11 @@ const SUMMARY_LIMIT = 10_000;
 const LISTING_TIMEOUT_MS = 3_000;
 /** How much of an earlier question or answer goes along with a follow-up. */
 const EARLIER_LIMIT = 5_000;
+
+function chatOnlyOutcome(model: string) {
+	const text = `${model} can chat, but it cannot do tasks. Choose another model in Options, for example ${SUGGESTED_LOCAL_MODEL} in Ollama. Then choose Start again.`;
+	return { ok: false, text, hold: text };
+}
 
 function brief(item: WorkItem): string {
 	const description = item.description?.trim();
@@ -705,15 +711,17 @@ export function runFolderTasks(
 			const text = await taskText(item);
 			outcome =
 				source.executor === "tedi"
-					? await runTediTask({
-							chat: chat!,
-							text,
-							stop: stop.signal,
-							leave: left,
-							step: run.step,
-							needsApproval: (at) => needsApproval?.(item, at),
-							takeFollowUp: run.takeFollowUp,
-						})
+					? source.chatOnly
+						? chatOnlyOutcome(source.model)
+						: await runTediTask({
+								chat: chat!,
+								text,
+								stop: stop.signal,
+								leave: left,
+								step: run.step,
+								needsApproval: (at) => needsApproval?.(item, at),
+								takeFollowUp: run.takeFollowUp,
+							})
 					: await answerWithFollowUps(source, folder, text, run, taskSignal);
 		} catch (error) {
 			outcome = {

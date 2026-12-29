@@ -1,3 +1,4 @@
+import { SUGGESTED_LOCAL_MODEL } from "@tedix/api-contract/schemas/local-model";
 import {
 	namedAgentTool,
 	openAgentApp,
@@ -25,7 +26,9 @@ export function localScreen(now: PanelState): Screen {
 			sub: server.models
 				? `${plural(server.models, "model")} ready.`
 				: server.reachable
-					? "Running. Load a chat model, then check again."
+					? server.provider === "ollama"
+						? `Running. Get a chat model such as ${SUGGESTED_LOCAL_MODEL}, then check again.`
+						: "Running. Load a chat model, then check again."
 					: "Not running. Start it if you want to use it.",
 			note: server.memory,
 			control: server.models ? done("Found") : undefined,

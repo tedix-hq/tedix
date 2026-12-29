@@ -56,7 +56,8 @@ import {
 	saveKeychainKey,
 } from "./local-api-keys";
 import { ollamaMemoryNotice } from "./local-model-memory";
-import { discoverLocalModels } from "./local-model-scan";
+import { chatOnlyModels, discoverLocalModels } from "./local-model-scan";
+import { SUGGESTED_LOCAL_MODEL } from "@tedix/api-contract/schemas/local-model";
 import { validModelPort, localModelProviders } from "./local-model-client";
 import { findModelServer, taskSources } from "./local-task-sources";
 import { localAddress } from "./local-ports";
@@ -145,7 +146,7 @@ async function showHome(advanced = false) {
 	const render = (
 		message: string,
 		open: boolean,
-		servers?: Awaited<ReturnType<typeof discoverLocalModels>>,
+		servers?: Parameters<typeof folderOptionsPage>[3],
 	) =>
 		showPage(
 			folderOptionsPage(
@@ -160,7 +161,12 @@ async function showHome(advanced = false) {
 		);
 	render("Looking for agents and models on this Mac…", advanced);
 	const page = setupPage;
-	const servers = await discoverLocalModels();
+	const servers = await Promise.all(
+		(await discoverLocalModels()).map(async (found) => ({
+			...found,
+			chatOnly: await chatOnlyModels(found),
+		})),
+	);
 	const server = await findModelServer(
 		settings().localModels?.modelKey,
 		servers,
@@ -177,7 +183,7 @@ async function showHome(advanced = false) {
 			: "") +
 			(sources.length
 				? `Found: ${sources.map(({ label }) => label).join(", ")}.`
-				: "No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models."),
+				: `No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models. In Ollama, ${SUGGESTED_LOCAL_MODEL} is a good first model: it can chat and do tasks, and needs about 7 GB of memory.`),
 		open,
 		servers,
 	);
