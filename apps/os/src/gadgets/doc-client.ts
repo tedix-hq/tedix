@@ -4,7 +4,7 @@ import { fileToStoredImage } from "../lib/image-downscale";
 import { parseOutputPassage } from "../lib/output-passage";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
-import { blockSelectionKey } from "./doc-blocks";
+import { blockSelection, blockSelectionKey, unitAt } from "./doc-blocks";
 import type { DocClientBridge } from "./doc-client-types";
 import {
 	applyDocumentStyle,
@@ -280,6 +280,23 @@ export async function mountDocClient(
 			return session.dirty;
 		},
 	});
+	function selectedTaskTitle() {
+		const editor = session.editor;
+		if (!editor || blockSelection(editor)) return;
+		const { from, to } = editor.state.selection;
+		const item = unitAt(editor, from);
+		if (
+			item?.node.type.name !== "taskItem" ||
+			unitAt(editor, to)?.pos !== item.pos
+		)
+			return;
+		const line = item.node.firstChild;
+		return line
+			?.textBetween(0, line.content.size, " ", " ")
+			.replace(/\s+/g, " ")
+			.trim();
+	}
+
 	const { blockStyle, paintButton, showShortcuts } = mountDocToolbar({
 		get editor() {
 			return session.editor;
@@ -301,6 +318,20 @@ export async function mountDocClient(
 		openLink,
 		openTablePicker: (anchor) => openTablePicker(anchor),
 		docExport,
+		taskDraft: visitor
+			? undefined
+			: {
+					canOpen: () => !!selectedTaskTitle(),
+					open: () => {
+						const title = selectedTaskTitle();
+						if (!title) return;
+						void bridge
+							.call("doc.openTaskDraft", { title: title.slice(0, 500) })
+							.catch((error) =>
+								say(reason(error, "The task form could not be opened."), true),
+							);
+					},
+				},
 	});
 
 	const { showAppearance } = mountDocAppearance({
@@ -319,9 +350,11 @@ export async function mountDocClient(
 
 	menu.onclick = () => closePop(menu);
 	menu.onkeydown = (event) => {
-		const items = [...menu.querySelectorAll("button")],
+		const items = [
+				...menu.querySelectorAll<HTMLButtonElement>("button:enabled"),
+			],
 			step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-		if (!step) return;
+		if (!step || items.length === 0) return;
 		event.preventDefault();
 		items[
 			(items.indexOf(document.activeElement as HTMLButtonElement) +

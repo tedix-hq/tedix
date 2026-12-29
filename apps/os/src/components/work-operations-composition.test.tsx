@@ -78,7 +78,7 @@ const { OfficeActivityTimeline } = await import("./office-activity-timeline");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
-const { NewTaskDialog } = await import("./new-task-dialog");
+const { DocTaskDialog, NewTaskDialog } = await import("./new-task-dialog");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -559,6 +559,51 @@ it.each(["owner", "member"])(
 		}
 	},
 );
+
+it("prefills a Doc task and files it in the linked project only on confirmation", async () => {
+	api.reads["userSettings.getContext"] = {
+		authority: { role: "member", permissions: [] },
+	};
+	api.reads["osWorkspaces.work.listProjects"] = {
+		items: [{ projectId: "launch-project" }],
+	};
+	api.reads["projects.list"] = {
+		data: [{ id: "launch-project", name: "Launch" }],
+		pagination: { hasMore: false },
+	};
+	api.reads["workItems.create"] = { id: "new-task", disposition: "proposed" };
+	const view = await mount(
+		<DocTaskDialog
+			workspaceId="workspace"
+			outputId="launch-plan"
+			title="Order packaging"
+			onClose={() => {}}
+		/>,
+	);
+	try {
+		const dialog = document.querySelector('[role="dialog"]')!;
+		expect(
+			dialog.querySelector<HTMLInputElement>('input[maxlength="500"]')?.value,
+		).toBe("Order packaging");
+		expect(dialog.querySelector("textarea")?.value).toBe(
+			"Source: [Open the document](/outputs/launch-plan)",
+		);
+		expect(dialog.textContent).toContain("Project: Launch");
+		expect(mutations("workItems.create")).toEqual([]);
+		await act(async () => dialog.querySelector("form")!.requestSubmit());
+		await settle();
+		expect(mutations("workItems.create")).toEqual([
+			{
+				title: "Order packaging",
+				description: "Source: [Open the document](/outputs/launch-plan)",
+				projectId: "launch-project",
+			},
+		]);
+		expect(mutations("osWorkspaces.work.attachProject")).toEqual([]);
+	} finally {
+		await view.unmount();
+	}
+});
 
 it.each(["member", "admin"])(
 	"shows a legacy credit stop on Overview for a trial %s",

@@ -33,6 +33,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
+import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 
 const lastUsedKey = (workspaceId: string) =>
 	`tedix-workspace-task-project:${workspaceId}`;
@@ -65,12 +66,16 @@ function rememberProject(workspaceId: string, projectId: string) {
 export function NewTaskDialog({
 	projectId: initialProjectId,
 	workspace,
+	initialTitle = "",
+	initialDescription = "",
 	onClose,
 }: {
 	/** The project the Work page is filtered to. */
 	projectId?: string;
 	/** The workspace whose Work tab the task should appear in, and its projects. */
 	workspace?: { id: string; projects: { id: string; name: string }[] };
+	initialTitle?: string;
+	initialDescription?: string;
 	onClose: () => void;
 }) {
 	const navigate = useNavigate();
@@ -102,8 +107,8 @@ export function NewTaskDialog({
 	const unavailable =
 		!!assignee &&
 		(!canAssign || !people.some((person) => person.value === assignee));
-	const [title, setTitle] = useState("");
-	const [description, setDescription] = useState("");
+	const [title, setTitle] = useState(initialTitle);
+	const [description, setDescription] = useState(initialDescription);
 	const [dueDate, setDueDate] = useState("");
 	const [projectName, setProjectName] = useState("");
 	// Fixed when the form opens: linking a first project must not change it.
@@ -351,5 +356,57 @@ export function NewTaskDialog({
 				</form>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+export function DocTaskDialog({
+	workspaceId,
+	outputId,
+	title,
+	onClose,
+}: {
+	workspaceId: string;
+	outputId: string;
+	title: string;
+	onClose: () => void;
+}) {
+	const { links, linked, projectName } = useWorkspaceWorkProjects(workspaceId);
+	if (!links.data)
+		return (
+			<Dialog open onOpenChange={(open) => !open && onClose()}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>New task</DialogTitle>
+					</DialogHeader>
+					{links.isError ? (
+						<LoadError
+							error={links.error}
+							onRetry={() => void links.refetch()}
+							retrying={links.isFetching}
+							title="Workspace projects could not be loaded"
+						/>
+					) : (
+						<Skeleton
+							aria-label="Loading workspace projects"
+							className="h-9"
+							role="status"
+						/>
+					)}
+				</DialogContent>
+			</Dialog>
+		);
+	return (
+		<NewTaskDialog
+			workspace={{
+				id: workspaceId,
+				projects: linked.map(({ projectId }) => ({
+					id: projectId,
+					name: projectName(projectId),
+				})),
+			}}
+			initialTitle={title}
+			initialDescription={`Source: [Open the document](/outputs/${encodeURIComponent(outputId)})`}
+			onClose={onClose}
+		/>
 	);
 }

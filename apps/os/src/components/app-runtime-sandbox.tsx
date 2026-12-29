@@ -20,6 +20,8 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	lazy,
+	Suspense,
 	type ReactNode,
 } from "react";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
@@ -68,6 +70,14 @@ import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 const docPrintContent = z.object({
 	richText: OsRichTextDocumentSchema,
 	typeface: z.enum(["sans", "serif", "mono"]).optional(),
+});
+const DocTaskDialog = lazy(() =>
+	import("./new-task-dialog").then(({ DocTaskDialog }) => ({
+		default: DocTaskDialog,
+	})),
+);
+const docTaskDraftInput = z.strictObject({
+	title: z.string().trim().min(1).max(500),
 });
 
 /**
@@ -157,6 +167,10 @@ export function AppRuntimeSandbox({
 	const [sheetPrint, setSheetPrint] =
 		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
+	const [taskDraft, setTaskDraft] = useState<{
+		title: string;
+		outputId: string;
+	}>();
 	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
 	const finishFilePick = (resourceId: string | null) => {
 		filePick.current?.(resourceId);
@@ -170,6 +184,7 @@ export function AppRuntimeSandbox({
 		setSheetPrint(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
+		setTaskDraft(undefined);
 		return () => {
 			filePick.current?.(null);
 			filePick.current = null;
@@ -312,6 +327,19 @@ export function AppRuntimeSandbox({
 		portableDoc && boundContent?.kind === "document"
 			? boundContent.file
 			: undefined;
+	const canDraftDocTask =
+		portableDoc &&
+		legacyResource &&
+		boundContent?.kind === "document" &&
+		!attachedFile &&
+		!sourceDenied &&
+		!draftScopeId &&
+		(role === "build" || role === "owner") &&
+		context.grants.some(
+			(grant) =>
+				grant.slot === legacyResource.slot &&
+				grant.operations.includes("outputs.write"),
+		);
 	// Old links can still point at the Doc gadget. Open the authorized file
 	// even if its editor binding is missing from the bounded resource list.
 	if (portableDoc) {
@@ -465,6 +493,22 @@ export function AppRuntimeSandbox({
 					setFileLayout(parsed.data);
 					return { ok: true, value: null };
 				}
+				if (method === "doc.openTaskDraft") {
+					if (
+						!canDraftDocTask ||
+						!legacyResource ||
+						navigator.userActivation?.isActive === false ||
+						taskDraft
+					)
+						return { ok: false, error: "not_permitted" };
+					const parsed = docTaskDraftInput.safeParse(args);
+					if (!parsed.success) return { ok: false, error: "bad_arguments" };
+					setTaskDraft({
+						title: parsed.data.title,
+						outputId: legacyResource.providerResourceId,
+					});
+					return { ok: true, value: null };
+				}
 				if (method === "catalog.display")
 					return surfaces.displayCatalog(args, role);
 				if (method === "work.display") return surfaces.displayWork(args);
@@ -518,6 +562,17 @@ export function AppRuntimeSandbox({
 				open={filePickerOpen}
 				onPick={finishFilePick}
 			/>
+			{canDraftDocTask &&
+				taskDraft &&
+				taskDraft.outputId === legacyResource?.providerResourceId && (
+					<Suspense fallback={null}>
+						<DocTaskDialog
+							workspaceId={workspaceId}
+							{...taskDraft}
+							onClose={() => setTaskDraft(undefined)}
+						/>
+					</Suspense>
+				)}
 			<AppRuntimeSurfaces
 				manifest={manifest}
 				files={files}

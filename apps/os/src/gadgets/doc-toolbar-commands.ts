@@ -31,6 +31,7 @@ export type DocToolbarCommandsContext = {
 	openLink: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
 	docExport: ReturnType<typeof createDocExport>;
+	taskDraft?: { canOpen: () => boolean; open: () => void };
 };
 
 export function buildDocToolbarCommands(
@@ -54,6 +55,7 @@ export function buildDocToolbarCommands(
 		openLink,
 		openTablePicker,
 		docExport: { exportAs, exports },
+		taskDraft,
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
 	let paintButton: HTMLButtonElement | undefined;
@@ -286,6 +288,15 @@ export function buildDocToolbarCommands(
 		button(menu, "Collapsible section", undefined, addSection);
 		button(menu, "Divider", undefined, () => run().setHorizontalRule().run());
 		divider(menu);
+		if (taskDraft)
+			button(
+				menu,
+				"Create task from checklist item",
+				undefined,
+				taskDraft.open,
+				undefined,
+				taskDraft.canOpen,
+			);
 		button(menu, "Keyboard shortcuts" + keys("/"), undefined, showShortcuts);
 		divider(menu);
 	} else {
@@ -315,7 +326,8 @@ export function buildDocToolbarCommands(
 	more.setAttribute("aria-haspopup", "menu");
 	// Opened from the keyboard: carry on with the keyboard.
 	more.addEventListener("click", (event) => {
-		if (!event.detail && isPopOpen(menu)) menu.querySelector("button")?.focus();
+		if (!event.detail && isPopOpen(menu))
+			menu.querySelector<HTMLButtonElement>("button:enabled")?.focus();
 	});
 
 	return { blockStyle, paintButton };

@@ -47,6 +47,11 @@ vi.mock("./app-runtime-frame", () => ({
 		return <div data-office-frame />;
 	},
 }));
+vi.mock("./new-task-dialog", () => ({
+	DocTaskDialog: ({ outputId, title }: { outputId: string; title: string }) => (
+		<div data-task-source={outputId}>{title}</div>
+	),
+}));
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -269,6 +274,40 @@ it("uses the open Doc's live text for print and removes it when the bound source
 			}),
 	);
 	expect(view.host.querySelector(".document-print")).toBeNull();
+});
+
+it("opens a task draft for the bound Doc and closes it when editing access is lost", async () => {
+	const view = setup("readDocument", false, "document-v3");
+	await act(async () => {
+		expect(
+			await lifecycle.onCall!("doc.openTaskDraft", {
+				title: "Order packaging",
+				outputId: OTHER_WORKSPACE,
+			}),
+		).toEqual({ ok: false, error: "bad_arguments" });
+		expect(
+			await lifecycle.onCall!("doc.openTaskDraft", {
+				title: "Order packaging",
+			}),
+		).toEqual({ ok: true, value: null });
+	});
+	await vi.waitFor(() => {
+		expect(
+			view.host.querySelector(`[data-task-source="${view.detail.output.id}"]`)
+				?.textContent,
+		).toBe("Order packaging");
+	});
+	await settle(() =>
+		view.client.setQueryData(
+			view.openKey,
+			(current) =>
+				current && { ...current, role: "use" as const, isOwner: false },
+		),
+	);
+	expect(view.host.querySelector("[data-task-source]")).toBeNull();
+	expect(
+		await lifecycle.onCall!("doc.openTaskDraft", { title: "Order packaging" }),
+	).toEqual({ ok: false, error: "not_permitted" });
 });
 
 it("prepares live slides in deck order without printing notes or a denied source", async () => {

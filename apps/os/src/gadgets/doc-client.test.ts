@@ -101,6 +101,7 @@ function fixture({
 				return null;
 			}
 			if (method === "app.download") return { filename: "Doc.md" };
+			if (method === "doc.openTaskDraft") return null;
 			if (method === "outputs.patch") {
 				if (refusal) throw Object.assign(new Error(refusal), { code: refusal });
 				await gate;
@@ -228,6 +229,61 @@ const saveStatus = (root: HTMLElement) =>
 	root.querySelector(".editor-save-status")!.textContent;
 
 describe("portable rich Doc client", () => {
+	it("offers a task draft only for one checklist line, and only on request", async () => {
+		const checklistItem = (text: string, checked = false) => ({
+			type: "taskItem",
+			attrs: { checked },
+			content: [paragraph(text)],
+		});
+		const test = fixture({
+			role: "build",
+			nodes: [
+				paragraph("Launch"),
+				{
+					type: "taskList",
+					content: [
+						{
+							...checklistItem("Order packaging", true),
+							content: [
+								paragraph("Order packaging"),
+								{ type: "taskList", content: [checklistItem("Check samples")] },
+							],
+						},
+						checklistItem("Book shipping"),
+					],
+				},
+			],
+		});
+		const { root, editor } = await test.mount();
+		const draftCalls = () =>
+			test.calls.mock.calls.filter(
+				([method]) => method === "doc.openTaskDraft",
+			);
+		const action = find(root, "Create task from checklist item")!;
+		expect(action.disabled).toBe(true);
+		root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+		expect(draftCalls()).toEqual([]);
+
+		const positions = new Map<string, number>();
+		editor.state.doc.descendants((node, position) => {
+			if (node.text) positions.set(node.text, position);
+		});
+		const first = positions.get("Order packaging")!;
+		editor.commands.setTextSelection({
+			from: first,
+			to: positions.get("Book shipping")! + 4,
+		});
+		expect(action.disabled).toBe(true);
+		editor.commands.setTextSelection(first + 3);
+		await vi.waitFor(() => expect(action.disabled).toBe(false));
+		expect(draftCalls()).toEqual([]);
+		find(root, "More")!.click();
+		action.click();
+		expect(draftCalls()).toEqual([
+			["doc.openTaskDraft", { title: "Order packaging" }],
+		]);
+	});
+
 	it("reveals a late block only in the saved revision the search matched", async () => {
 		const target = "Lighthouse at the end";
 		const doc = fixture({
