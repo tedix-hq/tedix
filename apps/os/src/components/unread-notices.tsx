@@ -74,6 +74,22 @@ function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 	);
 }
 
+function StoppedNoticeDetail({ item }: { item: WorkspaceUnreadItem }) {
+	if (item.kind !== "agent_stopped") return null;
+	return (
+		<Text
+			as="span"
+			role="caption"
+			tone="secondary"
+			className="block wrap-anywhere"
+		>
+			<time dateTime={item.occurredAt}>{absoluteTime(item.occurredAt)}</time>
+			{" · Notice #"}
+			{item.id}
+		</Text>
+	);
+}
+
 function NoticeContext({ row }: { row: UnreadRow }) {
 	return (
 		<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -92,10 +108,13 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			accessor: ({ item }) => (
 				<Link
 					variant="record"
-					className="line-clamp-2 wrap-anywhere"
+					className="block"
 					href={unreadItemHref(workspaceId, item)}
 				>
-					{unreadItemLabel(item)}
+					<span className="line-clamp-2 wrap-anywhere">
+						{unreadItemLabel(item)}
+					</span>
+					<StoppedNoticeDetail item={item} />
 				</Link>
 			),
 		},
@@ -144,6 +163,7 @@ function NoticeTable({
 						>
 							{unreadItemLabel(row.item)}
 						</Text>
+						<StoppedNoticeDetail item={row.item} />
 						<Text
 							as="span"
 							role="caption"
