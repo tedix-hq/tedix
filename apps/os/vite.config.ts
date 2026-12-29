@@ -20,6 +20,7 @@ import { fixturePackEnabled, localApiPlugin } from "./dev/local-api-plugin";
 import { localApiProxyOptions } from "./dev/local-api-proxy";
 import { phosphorImports } from "./dev/phosphor-imports";
 import { phosphorWeights } from "./dev/phosphor-weights";
+import { routePreloadPlugin } from "./dev/route-preload-plugin";
 import { shellChunkName } from "./dev/shell-modules";
 import { officeEditorBuildPlugin } from "./dev/office-editor-build";
 
@@ -92,6 +93,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		plugins: [
 			officeEditorBuildPlugin(),
 			osVersionPlugin(buildSha),
+			routePreloadPlugin(),
 			...(command === "build" ? [phosphorWeights()] : []),
 			...(iconImports ? [{ ...iconImports, enforce: "pre" as const }] : []),
 			...(withWorker ? [workerPlugin()] : []),

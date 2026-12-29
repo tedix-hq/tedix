@@ -83,6 +83,16 @@ type ComposerKeyEvent = Pick<
 	| "stopPropagation"
 > & { currentTarget: ComposerField };
 
+/** Safari has no idle callback; a short wait stands in for it. */
+function whenIdle(run: () => void): () => void {
+	if (typeof requestIdleCallback === "undefined") {
+		const timer = setTimeout(run, 200);
+		return () => clearTimeout(timer);
+	}
+	const id = requestIdleCallback(run, { timeout: 2_000 });
+	return () => cancelIdleCallback(id);
+}
+
 type Editor = (props: ComposerEditorProps) => ReactNode;
 let loadedEditor: Editor | null = null;
 
@@ -107,15 +117,20 @@ function useComposerEditor(
 	useEffect(() => {
 		if (!wanted || loaded) return;
 		let current = true;
-		void import("./composer-editor").then(
-			(module) => {
-				loadedEditor = module.ComposerEditor;
-				if (current) setLoaded(() => module.ComposerEditor);
-			},
-			() => undefined,
-		);
+		// The page is still starting: the field takes letters sooner if the
+		// editor waits for the first quiet moment.
+		const cancel = whenIdle(() => {
+			void import("./composer-editor").then(
+				(module) => {
+					loadedEditor = module.ComposerEditor;
+					if (current) setLoaded(() => module.ComposerEditor);
+				},
+				() => undefined,
+			);
+		});
 		return () => {
 			current = false;
+			cancel();
 		};
 	}, [wanted, loaded]);
 	// A layout effect swaps before the next key can reach the plain field.

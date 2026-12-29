@@ -1,10 +1,16 @@
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
-import { useContext } from "react";
+import { lazy, Suspense, useContext } from "react";
 import { ChatConversations } from "@/components/chat-conversations-view";
 import { DesktopChat } from "@/components/chat-desktop-sessions";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { LoadingArea } from "@/components/loading-area";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { thisComputer } from "@/lib/this-computer";
+
+const WorkspaceAppRenderer = lazy(() =>
+	import("@/components/workspace-app-renderer").then((module) => ({
+		default: module.WorkspaceAppRenderer,
+	})),
+);
 
 /**
  * The Chat surface.
@@ -24,9 +30,11 @@ export function ChatPage() {
 	const identity = useContext(OsIdentityContext);
 	if (identity?.agentSession)
 		return (
-			<WorkspaceAppRenderer
-				manifest={{ entry: AGENT_BROWSER_CHAT_ENTRY, capabilities: [] }}
-			/>
+			<Suspense fallback={<LoadingArea />}>
+				<WorkspaceAppRenderer
+					manifest={{ entry: AGENT_BROWSER_CHAT_ENTRY, capabilities: [] }}
+				/>
+			</Suspense>
 		);
 	return thisComputer() === "desktop-app" ? (
 		<DesktopChat />

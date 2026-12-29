@@ -6,7 +6,7 @@ export function TedixBrandMark({ size = 40 }: { size?: number }) {
 	return (
 		<img
 			className="brand-logo"
-			src="/images/tedi-astronaut-waving.png"
+			src="/images/tedi-astronaut-waving-small.webp"
 			alt=""
 			aria-hidden="true"
 			width={size}
@@ -21,7 +21,7 @@ export function TedixBrandLogo({ size = 44 }: { size?: number }) {
 		<div className="brand-lockup" role="img" aria-label="Tedix">
 			<img
 				className="brand-logo"
-				src="/images/tedi-astronaut-waving.png"
+				src="/images/tedi-astronaut-waving-small.webp"
 				alt=""
 				aria-hidden="true"
 				width={size}

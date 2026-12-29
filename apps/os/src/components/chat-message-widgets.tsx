@@ -1,6 +1,13 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import { WidgetFrame } from "@/components/widget-frame";
+import { lazy, Suspense } from "react";
+import { LoadingArea } from "@/components/loading-area";
 import { chatWidgetTargetsFromMetadata } from "@/lib/chat-widget-targets";
+
+const WidgetFrame = lazy(() =>
+	import("@/components/widget-frame").then((module) => ({
+		default: module.WidgetFrame,
+	})),
+);
 
 /** MCP Apps returned with a durable assistant turn, rendered in Kumo chat chrome. */
 export function ChatMessageWidgets({
@@ -23,14 +30,16 @@ export function ChatMessageWidgets({
 					className="flex min-w-0 max-w-full justify-start overflow-hidden"
 				>
 					<div className="min-w-0 max-w-full flex-1 overflow-hidden">
-						<WidgetFrame
-							appSlug={target.appSlug}
-							resourceUri={target.resourceUri}
-							title={`${target.appSlug} app`}
-							toolInput={target.toolInput}
-							toolResult={target.toolResult}
-							onFollowUp={onFollowUp}
-						/>
+						<Suspense fallback={<LoadingArea />}>
+							<WidgetFrame
+								appSlug={target.appSlug}
+								resourceUri={target.resourceUri}
+								title={`${target.appSlug} app`}
+								toolInput={target.toolInput}
+								toolResult={target.toolResult}
+								onFollowUp={onFollowUp}
+							/>
+						</Suspense>
 					</div>
 				</li>
 			))}

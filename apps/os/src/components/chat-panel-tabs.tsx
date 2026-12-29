@@ -6,7 +6,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { FileOutputView } from "@/components/file-output-view";
 import { LoadError } from "@/components/kumo/alert";
@@ -18,8 +18,6 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
-import { SavedOutputContentView } from "@/components/saved-output-content";
-import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { workItemAttemptsQueryOptions } from "@/lib/query-options/work";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
@@ -31,6 +29,18 @@ import {
 	openInPanel,
 } from "./chat-panel-context";
 import { PanelTab } from "./side-panel-tabs";
+
+// The code editor and the file views are large. A chat opens without them.
+const SavedOutputContentView = lazy(() =>
+	import("@/components/saved-output-content").then((module) => ({
+		default: module.SavedOutputContentView,
+	})),
+);
+const WorkRepositoryReview = lazy(() =>
+	import("@/components/work-repository-review").then((module) => ({
+		default: module.WorkRepositoryReview,
+	})),
+);
 
 const KEY = "tedix-chat-panel-tabs:";
 /** The newest runs and files the plus menu lists. */
@@ -274,10 +284,14 @@ export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
 							}}
 						/>
 					</ul>
-				) : tab.kind === "changes" ? (
-					<ChangesTab key={tab.id} workItemId={tab.id} />
 				) : (
-					<FileTab key={tab.id} outputId={tab.id} />
+					<Suspense fallback={<LoadingArea className="h-60" />}>
+						{tab.kind === "changes" ? (
+							<ChangesTab key={tab.id} workItemId={tab.id} />
+						) : (
+							<FileTab key={tab.id} outputId={tab.id} />
+						)}
+					</Suspense>
 				)}
 			</div>
 		</ChatPanelContext.Provider>

@@ -4,7 +4,7 @@ import type {
 	PortableRouteContext,
 	PortableToolCaller,
 } from "@tedix/webmcp-core/portable-profile";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { osApi } from "@/lib/api";
 import { reportOsIssue } from "@/lib/error-reporting/install";
 import { OsIdentityContext } from "@/lib/os-identity-context";
@@ -213,6 +213,10 @@ function OsQuickChatWidget() {
 		select: (state) => state.location.pathname,
 	});
 
+	// It loads on the first page that shows its launcher, and stays from then on.
+	const [wanted, setWanted] = useState(false);
+	if (!wanted && !shouldSuppressQuickChatLauncher(pathname)) setWanted(true);
+
 	useEffect(() => {
 		if (portableRouteAdapterRef.current)
 			publishOsPortableRouteContext(portableRouteAdapterRef.current, pathname);
@@ -261,7 +265,7 @@ function OsQuickChatWidget() {
 	}, []);
 
 	useEffect(() => {
-		if (import.meta.env.MODE === "test") return;
+		if (!wanted || import.meta.env.MODE === "test") return;
 		// Local Workers AI powers Home, not the embedded tedi runtime.
 		if (
 			__LOCAL_DEMO_ENABLED__ &&
@@ -485,7 +489,7 @@ function OsQuickChatWidget() {
 			script.remove();
 			document.documentElement.removeAttribute("data-quick-chat-launcher");
 		};
-	}, [queryClient]);
+	}, [queryClient, wanted]);
 
 	return null;
 }

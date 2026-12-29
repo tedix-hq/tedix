@@ -52,6 +52,13 @@ document.addEventListener("selectionchange", (event) =>
 	event.stopImmediatePropagation(),
 );
 
+// The page is quiet at once, so the formatted editor starts with it.
+vi.stubGlobal("requestIdleCallback", (run: () => void) => {
+	run();
+	return 0;
+});
+vi.stubGlobal("cancelIdleCallback", () => {});
+
 let host: HTMLDivElement;
 let root: Root;
 
