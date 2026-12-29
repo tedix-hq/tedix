@@ -25,6 +25,7 @@ import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { UnreadBadge } from "@/components/unread-badge";
 import type { ChatGroupsControl } from "@/lib/chat-groups";
+import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 
 const CHATS = "application/x-tedix-chats";
 const GROUP = "application/x-tedix-chat-group";
@@ -34,10 +35,33 @@ export const canDragChats = () =>
 	typeof window !== "undefined" &&
 	!!window.matchMedia?.("(pointer: fine)").matches;
 
-export function dragChats(transfer: DataTransfer, fullIds: readonly string[]) {
-	transfer.effectAllowed = "move";
-	transfer.setData(CHATS, JSON.stringify(fullIds));
+/** A workspace chat dragged from a list, to mention it in a message. */
+export type DraggedChat = {
+	workspaceId: string;
+	conversationId: string;
+	title: string;
+};
+const MENTIONS = "application/x-tedix-chat-mentions";
+
+export function dragChats(
+	transfer: DataTransfer,
+	chats: readonly { fullId: string; title: string }[],
+) {
+	transfer.effectAllowed = "copyMove";
+	transfer.setData(CHATS, JSON.stringify(chats.map(({ fullId }) => fullId)));
+	const workspaceChats = chats.flatMap(({ fullId, title }): DraggedChat[] => {
+		const address = parseTediChatConversationId(fullId);
+		return address ? [{ ...address, title }] : [];
+	});
+	if (workspaceChats.length)
+		transfer.setData(MENTIONS, JSON.stringify(workspaceChats));
 }
+
+export const carriesChats = (transfer: DataTransfer) =>
+	transfer.types.includes(MENTIONS);
+
+export const draggedChats = (transfer: DataTransfer) =>
+	JSON.parse(transfer.getData(MENTIONS) || "[]") as DraggedChat[];
 
 /** Where a group lands when it is dropped on another: it takes that place. */
 function placeInstead(

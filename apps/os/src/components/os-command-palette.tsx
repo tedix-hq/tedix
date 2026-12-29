@@ -254,6 +254,13 @@ export function OsCommandPalette({
 						keys: ["Esc"],
 						does: "Stop the reply when no menu, dialog, or panel is open",
 					},
+					{ keys: [`${mod}+Shift+M`], does: "Choose the model" },
+					{
+						keys: ["/", "$"],
+						does: "Find a skill, or a command at the start of a message",
+					},
+					{ keys: [":"], does: "Insert a skill’s instructions by its name" },
+					{ keys: ["@"], does: "Mention a person, a tedi or another chat" },
 					{ keys: [`${mod}+S`], does: "Stash or restore a draft" },
 					{
 						keys: [`${mod}+B`],

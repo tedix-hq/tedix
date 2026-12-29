@@ -1,4 +1,9 @@
+import { LinkSimple } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/kumo/button";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { PROMPT_LINK_MAX, promptLink } from "@/lib/chat-links";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
 import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
@@ -69,10 +74,15 @@ export function TurnPrompt({
 						onEdit={own && turn.text ? onEdit : null}
 						editLabel="Edit from here"
 						actions={
-							own && turn.text && onStartSideChat ? (
-								<StartSideChatButton
-									onClick={() => onStartSideChat(turn.text)}
-								/>
+							own && turn.text ? (
+								<>
+									{onStartSideChat ? (
+										<StartSideChatButton
+											onClick={() => onStartSideChat(turn.text)}
+										/>
+									) : null}
+									<CopyPromptLink text={turn.text} />
+								</>
 							) : null
 						}
 					/>
@@ -88,6 +98,27 @@ export function TurnPrompt({
 				</>
 			) : null}
 		</>
+	);
+}
+
+/** A link that opens a new chat with this message filled in. */
+function CopyPromptLink({ text }: { text: string }) {
+	if (text.length > PROMPT_LINK_MAX) return null;
+	return (
+		<Button
+			aria-label="Copy prompt link"
+			icon={<LinkSimple size={16} />}
+			onClick={() =>
+				void copyText(promptLink(text)).then((ok) =>
+					ok
+						? toast.success("Prompt link copied")
+						: toast.error("Could not copy the link"),
+				)
+			}
+			size="icon-sm"
+			title="Copy a link that opens a new chat with this message filled in"
+			variant="ghost"
+		/>
 	);
 }
 

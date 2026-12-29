@@ -230,6 +230,7 @@ export function WorkspaceChat({
 		onPreviewChange: onStagedPreviewChange,
 	});
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
+	const chatPanel = useRef<HTMLDivElement>(null);
 	const fillComposer = useRef<FillComposer | null>(null);
 	const restoreComposer = useRef<
 		((messages: RestoredMessage[]) => void) | null
@@ -432,6 +433,7 @@ export function WorkspaceChat({
 
 	return (
 		<WorkspaceChatDropZone
+			ref={chatPanel}
 			className="workspace-chat relative"
 			data-testid="workspace-chat"
 		>
@@ -682,7 +684,10 @@ export function WorkspaceChat({
 				/>
 			)}
 			{viewOnlyNote}
-			<ReadAloudBar replyIds={state.turns.map((turn) => turn.turnId)} />
+			<ReadAloudBar
+				replyIds={state.turns.map((turn) => turn.turnId)}
+				thread={chatPanel}
+			/>
 			<Composer
 				key="composer"
 				{...composerProps}

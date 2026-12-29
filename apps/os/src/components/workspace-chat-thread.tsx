@@ -30,6 +30,8 @@ import {
 } from "./workspace-chat-thread-turns";
 import { Working } from "./workspace-chat-turn-status";
 import { ChatSelectionActions } from "./chat-selection-actions";
+import { canReadAloud } from "@/lib/read-aloud";
+import { readReplyFrom } from "./workspace-chat-read-aloud";
 import { ChatFindBar } from "./chat-find";
 import { DesktopBrowserMini } from "./desktop-browser-mini";
 import { useChatReadingMode } from "./chat-reading-context";
@@ -418,6 +420,16 @@ export function Thread({
 				scroller={scroller}
 				onQuote={onQuote}
 				onAskInSideChat={onStartSideChat}
+				onReadFrom={
+					canReadAloud()
+						? (replyId) => {
+								const turn = turns.find((turn) => turn.turnId === replyId);
+								if (!turn?.reply || !turn.replyDone) return null;
+								return (node, at) =>
+									readReplyFrom(replyId, turn.reply, node, at);
+							}
+						: undefined
+				}
 			/>
 			{atLatest ? null : (
 				<Button

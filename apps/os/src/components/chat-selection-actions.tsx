@@ -1,4 +1,9 @@
-import { ChatCircleDots, ChatText, Quotes } from "@phosphor-icons/react";
+import {
+	ChatCircleDots,
+	ChatText,
+	Quotes,
+	SpeakerHigh,
+} from "@phosphor-icons/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
@@ -11,15 +16,18 @@ export function quoteMarkdown(text: string, comment = "") {
 		.join("\n")}\n\n${comment ? `${comment}\n\n` : ""}`;
 }
 
-/** Quote, Comment or Ask in side chat, above the text a person selected in one reply. */
+/** Quote, Comment, Ask in side chat or Read from here, above the text a person selected in one reply. */
 export function ChatSelectionActions({
 	scroller,
 	onQuote,
 	onAskInSideChat,
+	onReadFrom,
 }: {
 	scroller: RefObject<HTMLDivElement | null>;
 	onQuote?: (text: string, comment?: string) => void;
 	onAskInSideChat?: (text: string) => void;
+	/** Reads the reply aloud from a place in it; `null` when it cannot be read. */
+	onReadFrom?: (replyId: string) => ((node: Node, at: number) => void) | null;
 }) {
 	const [selected, setSelected] = useState<{
 		text: string;
@@ -28,12 +36,15 @@ export function ChatSelectionActions({
 		/** The size of the thread the bar sits in. */
 		width: number;
 		room: number;
+		read: (() => void) | null;
 	} | null>(null);
 	const [comment, setComment] = useState<string | null>(null);
 	// Typing a comment moves the selection into its field; the passage stays.
 	const commenting = useRef(false);
 	commenting.current = comment !== null;
-	const enabled = Boolean(onQuote || onAskInSideChat);
+	const readFrom = useRef(onReadFrom);
+	readFrom.current = onReadFrom;
+	const enabled = Boolean(onQuote || onAskInSideChat || onReadFrom);
 	useEffect(() => {
 		const thread = scroller.current;
 		const frame = thread?.parentElement;
@@ -52,6 +63,10 @@ export function ChatSelectionActions({
 				setSelected(null);
 				return;
 			}
+			const replyId = reply.closest<HTMLElement>("[data-chat-turn-id]")?.dataset
+				.chatTurnId;
+			const readAt = replyId ? readFrom.current?.(replyId) : null;
+			const { startContainer, startOffset } = range;
 			const box = range.getBoundingClientRect();
 			const host = frame.getBoundingClientRect();
 			// Above the passage, or below it where the header is in the way.
@@ -64,10 +79,11 @@ export function ChatSelectionActions({
 				),
 				left: Math.min(
 					Math.max(box.left - host.left, 8),
-					Math.max(8, host.width - 320),
+					Math.max(8, host.width - 440),
 				),
 				width: host.width,
 				room: host.height,
+				read: readAt ? () => readAt(startContainer, startOffset) : null,
 			});
 		};
 		const onDown = (event: PointerEvent) => {
@@ -162,7 +178,7 @@ export function ChatSelectionActions({
 		<div
 			role="toolbar"
 			aria-label="Selected text"
-			className="absolute z-20 flex gap-1 rounded-lg border border-kumo-line bg-kumo-base p-1 shadow-md"
+			className="absolute z-20 flex max-w-[calc(100%-1rem)] flex-wrap gap-1 rounded-lg border border-kumo-line bg-kumo-base p-1 shadow-md"
 			style={{ top: selected.top, left: selected.left }}
 			// Pressing a button must not clear the selection first.
 			onPointerDown={(event) => event.preventDefault()}
@@ -196,6 +212,16 @@ export function ChatSelectionActions({
 					variant="ghost"
 				>
 					Ask in side chat
+				</Button>
+			) : null}
+			{selected.read ? (
+				<Button
+					icon={<SpeakerHigh aria-hidden />}
+					onClick={use(() => selected.read?.())}
+					size="xs"
+					variant="ghost"
+				>
+					Read from here
 				</Button>
 			) : null}
 		</div>

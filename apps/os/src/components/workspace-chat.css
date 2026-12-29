@@ -640,7 +640,25 @@
 	gap: 6px;
 	/* The same edges as the composer card below it. */
 	width: calc(100% - 32px);
+	max-width: var(--chat-reading-width, none);
 	margin: 0 auto 4px;
+}
+
+::highlight(read-aloud-paragraph) {
+	background-color: var(--color-kumo-tint);
+}
+
+::highlight(read-aloud-word) {
+	background-color: color-mix(
+		in srgb,
+		var(--color-kumo-brand) 35%,
+		transparent
+	);
+}
+
+.workspace-chat-composer-card[data-chat-over] {
+	outline: 2px dashed var(--color-kumo-brand);
+	outline-offset: -2px;
 }
 
 .workspace-chat-read-aloud-label {

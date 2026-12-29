@@ -218,7 +218,9 @@ replies and your pins don't change.
   it reads **Loading recipient…** until your organization's list is ready.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
   choose under **Model**. Starred models are your favorites. Models that are
-  unavailable are listed separately. Your organization's plan and limits still
+  unavailable are listed separately. Hold **Shift** while you select to ask
+  several models, each in its own chat. **Cmd+Shift+M** (**Ctrl+Shift+M**)
+  opens the list from the keyboard. Your organization's plan and limits still
   apply; see [Check credits, plans and usage](./credits-and-billing.md).
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
@@ -281,11 +283,35 @@ your message. Some models
 cannot read images. If the send button is unavailable after you attach an
 image, choose another model or remove the image.
 
-In any chat, type **/** on a new line to pick a skill. Older Home conversations
+In any chat, type **/** on a new line or **$** anywhere to pick a skill. Type
+**:** and part of a skill's name to put its instructions into your message
+instead, so you can change them before you send. Older Home conversations
 also have a **+** menu for skills, commands, **Read from connected app**, and
 **Create Document**, **Create Spreadsheet** or **Create Presentation**. A
 command or a Create choice adds a sentence to your message, so you can add your
 own details before you send.
+
+### Mention another chat
+
+Type **@** and part of a chat's title, drag the chat from the list onto the
+message box, or paste a link you copied with **Copy link**. The agent reads that
+chat when it needs it. If only you can open it and others can open this one,
+Tedix asks before it sends.
+
+## Share a message as a link
+
+Point at a message you sent and choose **Copy prompt link**. The link opens a
+new chat with that message filled in. Nothing is sent until the person who
+opens it presses **Send**, and they need access to your organization.
+
+You can also write such a link yourself, with your organization's own address:
+
+```text
+https://your-organization.os.tedix.dev/chat?prompt=Plan%20my%20week
+```
+
+A link carries up to 8,000 characters. Characters a reader cannot see are left
+out.
 
 ## Answer an approval card
 
@@ -418,6 +444,12 @@ If a run fails, a **Retry** control appears on that run.
 Under a finished reply in a workspace chat, choose **Read aloud** (the speaker
 icon). A small player above the message box lets you pause, stop and change the
 speed. Code blocks are skipped. Leaving the chat stops the reading.
+
+The paragraph and the word being read are marked, and the chat scrolls along
+until you scroll yourself. **Back to the word** returns to the place. Click any
+word of the reply to continue from there, or select text and choose **Read from
+here**. Some device voices do not report each word; then only the paragraph is
+marked.
 
 Your device's own voices do the reading, so the reply's text is not sent to a
 speech service. If your device has no voice of its own, Tedix says so instead

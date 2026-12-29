@@ -1,6 +1,7 @@
 import { optionalUuidSearchParam } from "@/lib/route-params";
 import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
+import { promptFromLink } from "./chat-links";
 import { parseTediChatConversationId } from "./chat-tedi-conversations";
 
 export type CanvasDocSelection =
@@ -202,6 +203,8 @@ export type ChatSearch = CarriedAnswerSearch & {
 	details?: string;
 	branch?: string;
 	draftSkill?: true;
+	/** A prompt link: a message written into a new chat and not sent. */
+	prompt?: string;
 };
 
 /**
@@ -234,6 +237,7 @@ export function validateChatSearch(
 ): ChatSearch {
 	// A chat with a picked tedi lives in the person's private workspace.
 	const conversation = chatConversationFromSearch(search.conversation);
+	const prompt = promptFromLink(search.prompt);
 	const from = conversation
 		? undefined
 		: chatConversationFromSearch(search.from);
@@ -251,6 +255,7 @@ export function validateChatSearch(
 		...(branch ? { branch } : {}),
 		...(from && answer ? { from, answer } : {}),
 		...(recipient ? { recipient } : {}),
+		...(!conversation && !answer && prompt ? { prompt } : {}),
 		...(!conversation && !answer && search.draftSkill === true
 			? { draftSkill: true }
 			: {}),

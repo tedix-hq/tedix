@@ -32,6 +32,16 @@ let state: ReadAloudState = {
 };
 const listeners = new Set<() => void>();
 
+/** The word being said. `at` is `null` until the voice reports one. */
+export type ReadAloudPosition = { piece: number; at: number | null };
+const positionListeners = new Set<() => void>();
+let position: ReadAloudPosition = { piece: 0, at: null };
+
+function moveTo(piece: number, at: number | null) {
+	position = { piece, at };
+	for (const listener of positionListeners) listener();
+}
+
 let pieces: string[] = [];
 let index = 0;
 /** Where in the current piece the voice started, and the last word it reached. */
@@ -113,9 +123,11 @@ function speak() {
 	utterance.rate = state.speed;
 	const startedAt = from;
 	reached = from;
+	moveTo(index, from > 0 ? from : null);
 	utterance.onboundary = (event) => {
-		if (run === generation && event.name !== "sentence")
-			reached = startedAt + event.charIndex;
+		if (run !== generation || event.name === "sentence") return;
+		reached = startedAt + event.charIndex;
+		moveTo(index, reached);
 	};
 	utterance.onend = () => {
 		if (run !== generation) return;
@@ -138,12 +150,22 @@ export const readAloud = {
 		};
 	},
 	getSnapshot: () => state,
-	start(id: string, markdown: string) {
+	/** Word by word, apart from `subscribe` so buttons do not redraw. */
+	subscribePosition(listener: () => void) {
+		positionListeners.add(listener);
+		return () => {
+			positionListeners.delete(listener);
+		};
+	},
+	getPosition: () => position,
+	getPieces: (): readonly string[] => pieces,
+	/** Reads a reply, from its start or from one of its words. */
+	start(id: string, markdown: string, begin?: { piece: number; from: number }) {
 		if (!canReadAloud()) return;
 		silence();
 		pieces = speakablePieces(markdown);
-		index = 0;
-		from = 0;
+		index = begin?.piece ?? 0;
+		from = begin?.from ?? 0;
 		if (!pieces.length)
 			return fail("This reply has nothing to read besides code.");
 		update({ id, paused: false });
@@ -161,6 +183,15 @@ export const readAloud = {
 	},
 	resume() {
 		if (!state.id || !state.paused) return;
+		update({ paused: false });
+		speak();
+	},
+	/** Continues from another word of the reply being read. */
+	jump(piece: number, at: number) {
+		if (!state.id) return;
+		silence();
+		index = piece;
+		from = at;
 		update({ paused: false });
 		speak();
 	},

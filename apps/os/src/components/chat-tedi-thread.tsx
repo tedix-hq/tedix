@@ -64,6 +64,7 @@ export function ChatTediThread({
 	onCarryAnswer,
 	carried,
 	draftSkill,
+	prompt,
 	onFreshChat,
 	onSelectConversation,
 	onDirectReadCreated,
@@ -90,6 +91,8 @@ export function ChatTediThread({
 	/** This new chat's draft quotes an answer; it stays apart from other drafts. */
 	carried?: { draftScope: string; onBack: () => void };
 	draftSkill?: true;
+	/** A prompt link's message; its draft stays apart from other drafts. */
+	prompt?: string;
 	onFreshChat: (tediId: string | null | undefined) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	onDirectReadCreated?: (id: string) => void;
@@ -298,10 +301,16 @@ export function ChatTediThread({
 				composerLabel="Message Tedix"
 				draftScope={draftScope}
 				newDraftScope={
-					draftSkill ? `${draftScope}:new-skill` : carried?.draftScope
+					draftSkill
+						? `${draftScope}:new-skill`
+						: prompt
+							? `${draftScope}:prompt:${prompt}`
+							: carried?.draftScope
 				}
-				initialDraft={draftSkill ? NEW_SKILL_PROMPT : undefined}
-				isolateNewDraftFiles={draftSkill || carried !== undefined}
+				initialDraft={draftSkill ? NEW_SKILL_PROMPT : prompt}
+				isolateNewDraftFiles={
+					draftSkill || prompt !== undefined || carried !== undefined
+				}
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker

@@ -51,6 +51,8 @@ export type ComposerEditorProps = {
 	onKeyDown: (event: KeyboardEvent, field: ComposerField) => void;
 	onFiles: (files: File[]) => void;
 	pastedFiles: (clipboard: DataTransfer) => File[];
+	/** Whether the message box writes this paste itself. */
+	takesPaste: (clipboard: DataTransfer) => boolean;
 	onScroll: (scrollTop: number) => void;
 };
 
@@ -119,7 +121,13 @@ export function ComposerEditor(props: ComposerEditorProps) {
 								const files = event.clipboardData
 									? latest.current.pastedFiles(event.clipboardData)
 									: [];
-								if (!files.length) return false;
+								if (!files.length) {
+									const taken =
+										event.clipboardData !== null &&
+										latest.current.takesPaste(event.clipboardData);
+									if (taken) event.preventDefault();
+									return taken;
+								}
 								event.preventDefault();
 								latest.current.onFiles(files);
 								return true;

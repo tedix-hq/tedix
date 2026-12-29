@@ -1,5 +1,5 @@
 import { WarningCircle } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
@@ -44,8 +44,13 @@ import {
 import {
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
+	skillDetailQueryOptions,
 } from "@/lib/query-options/skills";
 import { osQuery } from "@/lib/os-query-options";
+import { pastedChatLink } from "@/lib/chat-links";
+import { errorMessage } from "@/lib/orpc-error";
+import { toast } from "@/components/kumo/toast";
+import type { DraggedChat } from "./chat-group-section";
 import {
 	type ChatMentionChoice,
 	WorkspaceChatCommandMenu,
@@ -146,7 +151,10 @@ export function ComposerInput({
 	onStash,
 	onEditFollowUp,
 	onSendFollowUp,
+	addChatsRef,
 }: {
+	/** Takes chats dropped on the message box and mentions them. */
+	addChatsRef?: { current: ((chats: readonly DraggedChat[]) => void) | null };
 	/** Markdown is formatted as it is typed. */
 	formatting?: boolean;
 	/** Shown above the field: the files and what else goes with the message. */
@@ -208,6 +216,7 @@ export function ComposerInput({
 	const historyCaret = useRef<number | null>(null);
 	/** Set by Cmd or Ctrl+Shift+V: the paste that follows stays in the text. */
 	const inlinePasteUntil = useRef(0);
+	const pastesInline = useRef(false);
 	const offered = draft === "" && disabledReason === null ? suggestion : null;
 	const acceptSuggestion = () => {
 		if (!offered) return;
@@ -275,8 +284,10 @@ export function ComposerInput({
 		caret !== null && disabledReason === null && dictation.phase === "idle"
 			? workspaceChatCommand(draft, caret)
 			: null;
-	const skillTrigger = command?.kind === "skill" ? command.query : null;
+	const skillTrigger =
+		command && command.kind !== "mention" ? command.query : null;
 	const commandListId = useId();
+	const queryClient = useQueryClient();
 	// Archived skills and improvement copies are dropped on the server; a
 	// large catalog otherwise fills the bounded page with skills the picker
 	// never offers, and `/` shows nothing.
@@ -303,7 +314,7 @@ export function ComposerInput({
 		[reachableSkills, skillTrigger],
 	);
 	const chatCommands =
-		skillTrigger !== null && command?.start === 0
+		skillTrigger !== null && command?.start === 0 && draft[0] === "/"
 			? commands.filter(({ name }) => name.startsWith(skillTrigger))
 			: [];
 	const mentionPeople = useChatMentionPeople(
@@ -364,19 +375,22 @@ export function ComposerInput({
 					...skillMatches.map((skill) => ({ ...skill, detail: skill.slug })),
 				];
 	const commandLoading =
-		command?.kind === "skill" &&
+		skillTrigger !== null &&
 		skillCatalog.isPending &&
 		chatCommands.length === 0;
 	const commandError =
-		command?.kind === "skill" &&
-		skillCatalog.isError &&
-		chatCommands.length === 0;
+		skillTrigger !== null && skillCatalog.isError && chatCommands.length === 0;
 	const commandOpen =
 		command !== null &&
 		!commandDismissed &&
 		(commandLoading || commandError || commandItems.length > 0);
+	// `/` text can be a whole message, so its list starts without a choice.
+	const picksFirst =
+		command !== null &&
+		(command.kind === "mention" ||
+			(draft[command.start] !== "/" && command.query !== ""));
 	const activeCommandIndex = Math.min(
-		command?.kind === "mention" ? Math.max(0, commandIndex) : commandIndex,
+		picksFirst ? Math.max(0, commandIndex) : commandIndex,
 		commandItems.length - 1,
 	);
 	const skillPills = useMemo(() => {
@@ -388,6 +402,84 @@ export function ComposerInput({
 			title: titles.get(slug) ?? slug,
 		}));
 	}, [draft, reachableSkills]);
+	/** Replaces part of the draft and puts the caret after what was written. */
+	const write = (from: number, to: number, text: string) => {
+		const next = draft.slice(0, from) + text + draft.slice(to);
+		historyCaret.current = from + text.length;
+		setSelection({ draft: next, caret: from + text.length });
+		setDraft(next);
+		textarea.current?.focus();
+	};
+	const latestWrite = useRef(write);
+	latestWrite.current = write;
+	/** `:skill`: the skill's instructions, to change before sending. */
+	const writeSkill = async (
+		skill: { id: string; title: string },
+		start: number,
+	) => {
+		const typed = draft;
+		try {
+			const { entry } = await queryClient.fetchQuery(
+				skillDetailQueryOptions(skill.id),
+			);
+			const text = (entry?.content ?? "")
+				.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+				.trim();
+			// What was typed meanwhile stays as it is.
+			if (textarea.current?.value !== typed) return;
+			if (text) latestWrite.current(start, command?.end ?? start, text);
+			else toast.error(`${skill.title} has no instructions to insert.`);
+		} catch (error) {
+			toast.error(errorMessage(error, `${skill.title} could not be read.`));
+		}
+	};
+	const mentionChatsAtCaret = (chats: readonly DraggedChat[]) => {
+		const picked = chats.filter(
+			({ conversationId }) => conversationId !== mentions.chats?.currentId,
+		);
+		const field = textarea.current;
+		if (!mentions.chats || !field || !picked.length || readOnly) return;
+		const names = picked.map(
+			({ conversationId: id, workspaceId, title }) =>
+				`@${mentions.chats!.onPick({ id, name: title, workspaceId, workspaceName: "" })}`,
+		);
+		const { selectionStart, selectionEnd } = field;
+		const space = /\S$/.test(draft.slice(0, selectionStart)) ? " " : "";
+		write(selectionStart, selectionEnd, `${space}${names.join(" ")} `);
+	};
+	const latestMention = useRef(mentionChatsAtCaret);
+	latestMention.current = mentionChatsAtCaret;
+	useEffect(() => {
+		if (!addChatsRef) return;
+		addChatsRef.current = (chats) => latestMention.current(chats);
+		return () => {
+			addChatsRef.current = null;
+		};
+	}, [addChatsRef]);
+	/** A pasted chat link becomes a mention of that chat. */
+	const takesPaste = (clipboard: DataTransfer) => {
+		const chat =
+			pastesInline.current || !mentions.chats
+				? null
+				: pastedChatLink(clipboard.getData("text/plain"));
+		if (!chat || chat.conversationId === mentions.chats?.currentId)
+			return false;
+		void queryClient
+			.fetchQuery({
+				...osQuery.workspaceUnread.recentChats.queryOptions({
+					input: { limit: 100 },
+				}),
+				staleTime: 30_000,
+			})
+			.catch(() => null)
+			.then((recent) => {
+				const title = recent?.chats.find(
+					(item) => item.conversationId === chat.conversationId,
+				)?.title;
+				latestMention.current([{ ...chat, title: title ?? "Chat" }]);
+			});
+		return true;
+	};
 	const confirmCommand = (index: number) => {
 		if (!command) return;
 		if (command.kind === "mention") {
@@ -415,7 +507,8 @@ export function ComposerInput({
 			const after = draft.slice(command.end);
 			const skill = skillMatches[index - chatCommands.length];
 			if (!skill) return;
-			setDraft(insertSkillReference(before + after, skill.slug));
+			if (command.kind === "expand") void writeSkill(skill, command.start);
+			else setDraft(insertSkillReference(before + after, skill.slug));
 		}
 		setCommandDismissed(true);
 		setCommandIndex(-1);
@@ -448,8 +541,7 @@ export function ComposerInput({
 			if (
 				!event.shiftKey &&
 				activeCommandIndex >= 0 &&
-				(event.key === "Enter" ||
-					(event.key === "Tab" && command.kind === "mention"))
+				(event.key === "Enter" || (event.key === "Tab" && picksFirst))
 			) {
 				event.preventDefault();
 				confirmCommand(activeCommandIndex);
@@ -631,6 +723,7 @@ export function ComposerInput({
 	const filesFromPaste = (clipboard: DataTransfer) => {
 		const inline = Date.now() < inlinePasteUntil.current;
 		inlinePasteUntil.current = 0;
+		pastesInline.current = inline;
 		const files = pastedFiles(clipboard);
 		if (files.length || inline || readOnly) return files;
 		const file = largePasteFile(clipboard);
@@ -709,6 +802,7 @@ export function ComposerInput({
 					}
 					onFiles={addFiles}
 					pastedFiles={filesFromPaste}
+					takesPaste={takesPaste}
 					onScroll={setComposerScrollTop}
 				/>
 			) : (
@@ -731,7 +825,10 @@ export function ComposerInput({
 					}
 					onPaste={(event) => {
 						const files = filesFromPaste(event.clipboardData);
-						if (files.length === 0) return;
+						if (files.length === 0) {
+							if (takesPaste(event.clipboardData)) event.preventDefault();
+							return;
+						}
 						event.preventDefault();
 						addFiles(files);
 					}}

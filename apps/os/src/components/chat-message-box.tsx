@@ -3,9 +3,11 @@ import { GearSix, Microphone, PaperPlaneRight } from "@phosphor-icons/react";
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import {
 	type ComponentProps,
+	type DragEvent,
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
+	useId,
 	useRef,
 	useState,
 } from "react";
@@ -34,6 +36,11 @@ import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
 import { ComposerInput } from "./composer-input";
 import { ComposerStopButton } from "./composer-stop-button";
+import {
+	carriesChats,
+	type DraggedChat,
+	draggedChats,
+} from "./chat-group-section";
 
 const STOP_PENDING_MAX_MS = 8_000;
 
@@ -79,6 +86,18 @@ export function ChatMessageBox({
 	const { draft, dictation, disabledReason, readOnly, hasAttachments } = input;
 	const [canDictate] = useState(dictationSupported);
 	const form = useRef<HTMLFormElement>(null);
+	const addChats = useRef<((chats: readonly DraggedChat[]) => void) | null>(
+		null,
+	);
+	const [chatOver, setChatOver] = useState(false);
+	const takesChats =
+		input.mentions.chats !== undefined && disabledReason === null && !readOnly;
+	const chatDragged = (event: DragEvent) => {
+		if (!takesChats || !carriesChats(event.dataTransfer)) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = "copy";
+		setChatOver(true);
+	};
 	const [stopping, setStopping] = useState<string | null>(null);
 	const pending = stop !== null && stopping === stop.runId;
 	const stopReply = () => {
@@ -169,8 +188,24 @@ export function ChatMessageBox({
 				submit();
 			}}
 		>
-			<div className="workspace-chat-composer-card">
-				<ComposerInput {...input} submit={submit} />
+			<div
+				className="workspace-chat-composer-card"
+				data-chat-over={chatOver || undefined}
+				onDragEnterCapture={chatDragged}
+				onDragOverCapture={chatDragged}
+				onDragLeaveCapture={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+						setChatOver(false);
+				}}
+				onDropCapture={(event) => {
+					setChatOver(false);
+					if (!takesChats || !carriesChats(event.dataTransfer)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					addChats.current?.(draggedChats(event.dataTransfer));
+				}}
+			>
+				<ComposerInput {...input} addChatsRef={addChats} submit={submit} />
 				<div className="workspace-chat-composer-row">
 					{tools}
 					<div className="workspace-chat-meta">
@@ -295,14 +330,51 @@ export function ChatRecipientMenu({
 
 /** The gear in the message box: the model and what else this chat can set. */
 export function ChatSettingsPopover({ children }: { children: ReactNode }) {
+	const [open, setOpen] = useState(false);
+	const settingsId = useId();
+	const trigger = useRef<HTMLButtonElement>(null);
+	const openModels = useEffectEvent((event: KeyboardEvent) => {
+		if (
+			event.key.toLowerCase() !== "m" ||
+			!event.shiftKey ||
+			event.altKey ||
+			event.metaKey === event.ctrlKey ||
+			event.defaultPrevented ||
+			event.repeat ||
+			!trigger.current ||
+			!isVisible(trigger.current) ||
+			hasOpenShortcutOverlay()
+		)
+			return;
+		// With two chats open, the keys act on the one being typed in.
+		const box = trigger.current.closest('[data-slot="chat-message-box"]');
+		const boxes = Array.from(
+			document.querySelectorAll<HTMLElement>('[data-slot="chat-message-box"]'),
+		).filter(isVisible);
+		if (boxes.length > 1 && !box?.contains(event.target as Node)) return;
+		event.preventDefault();
+		setOpen(true);
+		requestAnimationFrame(() =>
+			document
+				.getElementById(settingsId)
+				?.querySelector<HTMLButtonElement>("[data-chat-model-picker]")
+				?.click(),
+		);
+	});
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => openModels(event);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, []);
 	return (
-		<PopoverRoot>
+		<PopoverRoot open={open} onOpenChange={setOpen}>
 			<Tooltip>
 				<TooltipTrigger
 					render={
 						<PopoverTrigger
 							render={
 								<Button
+									ref={trigger}
 									aria-label="Chat settings"
 									className="text-kumo-subtle"
 									size="icon-sm"
@@ -323,7 +395,9 @@ export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 				className="grid min-w-48 gap-2 p-3"
 			>
 				<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
-				{children}
+				<div id={settingsId} className="contents">
+					{children}
+				</div>
 			</PopoverContent>
 		</PopoverRoot>
 	);

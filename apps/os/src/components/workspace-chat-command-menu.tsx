@@ -7,7 +7,8 @@ import { skillPickerTrigger } from "@/lib/chat-skill-picker";
 import type { ComposerField } from "./composer-input-controls";
 
 type CommandTrigger = {
-	kind: "mention" | "skill";
+	/** `skill` names a skill for the agent; `expand` writes its text here. */
+	kind: "mention" | "skill" | "expand";
 	query: string;
 	start: number;
 	end: number;
@@ -81,6 +82,20 @@ export function workspaceChatCommand(
 		const tail = /^[\p{L}\p{M}\p{N}_-]*/u.exec(after)?.[0] ?? "";
 		return {
 			kind: "mention",
+			query,
+			start: caret - query.length - 1,
+			end: caret + tail.length,
+		};
+	}
+	// `$` and `:` find a skill anywhere in a line; an amount or a time does not.
+	const skill = /(?:^|\s)(?:\$([a-z][a-z0-9-]*)?|:([a-z][a-z0-9-]*))$/.exec(
+		before,
+	);
+	if (skill) {
+		const query = skill[1] ?? skill[2] ?? "";
+		const tail = /^[a-z0-9-]*/.exec(after)?.[0] ?? "";
+		return {
+			kind: skill[2] === undefined ? "skill" : "expand",
 			query,
 			start: caret - query.length - 1,
 			end: caret + tail.length,
@@ -192,7 +207,7 @@ export function WorkspaceChatCommandMenu({
 	scrollTop: number;
 	kind: CommandTrigger["kind"];
 	listId: string;
-	/** Names the list of a `/` trigger. */
+	/** Names the list of a skill trigger. */
 	label?: string;
 	items: readonly WorkspaceChatCommandItem[];
 	activeIndex: number;
@@ -240,7 +255,7 @@ export function WorkspaceChatCommandMenu({
 			>
 				<div
 					data-workspace-chat-command-menu=""
-					data-slot={kind === "skill" ? "skill-picker" : undefined}
+					data-slot={kind === "mention" ? undefined : "skill-picker"}
 				>
 					{error ? (
 						<div

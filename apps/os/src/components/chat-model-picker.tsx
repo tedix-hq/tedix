@@ -174,6 +174,7 @@ export function ChatModelPicker({
 			size="sm"
 			variant="ghost"
 			className="workspace-chat-meta-button"
+			data-chat-model-picker=""
 			disabled={inactive}
 			aria-label={`Model: ${label}`}
 			title={selected?.modelId ?? "Your organization picks the model"}

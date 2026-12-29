@@ -8,6 +8,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { alignSpokenWords } from "@/lib/read-aloud-follow";
 import { speakablePieces } from "@/lib/read-aloud-text";
 import { ReadAloudBar, ReadAloudButton } from "./workspace-chat-read-aloud";
 
@@ -83,6 +84,25 @@ describe("read aloud", () => {
 				"# Plan\n\nRun `bun test` first.\n\n```sh\nrm -rf x\n```\n\n- Then ship",
 			),
 		).toEqual(["Plan", "Run bun test first.", "Then ship"]);
+	});
+
+	it("finds each spoken word in the shown reply, past text only one side has", () => {
+		const shown =
+			"Plan\nRun bun test first (see https://a.dev/x).\nCopy\nThen, ship the plan.";
+		const words = alignSpokenWords(
+			speakablePieces(
+				"# Plan\n\nRun `bun test` first (see https://a.dev/x).\n\nThen, ship **the plan**.",
+			),
+			shown,
+		);
+		expect(
+			words.map(({ shown: at }) => at && shown.slice(at.from, at.to)),
+		).toEqual(
+			"Plan Run bun test first see - Then ship the plan"
+				.split(" ")
+				.map((word) => (word === "-" ? null : word)),
+		);
+		expect(words.at(-1)?.shown?.from).toBe(shown.lastIndexOf("plan"));
 	});
 
 	it("uses a device voice, resumes at the word it paused on, and stops on leaving", () => {

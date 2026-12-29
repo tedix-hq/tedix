@@ -327,8 +327,16 @@ export function ConversationListView({
 		},
 		startDrag: (id, transfer) => {
 			if (!chatGroups) return;
-			const ids = picked.has(id) ? selected.map((row) => row.id) : [id];
-			dragChats(transfer, ids.map(chatGroups.fullId));
+			const dragged = picked.has(id)
+				? selected
+				: rows.filter((row) => row.id === id);
+			dragChats(
+				transfer,
+				dragged.map((row) => ({
+					fullId: chatGroups.fullId(row.id),
+					title: row.title || "Chat",
+				})),
+			);
 		},
 		dropFiles: (id, files) => onDropFiles?.(id, files),
 		menuActions: (id) => {
@@ -364,7 +372,7 @@ export function ConversationListView({
 						active={row.id === activeId}
 						commands={commands}
 						disabled={menusDisabled}
-						draggable={!!chatGroups?.control.groups.length}
+						draggable={!!chatGroups}
 						hasMenu={
 							isPicked && bulkActions
 								? bulkActions.length > 0
