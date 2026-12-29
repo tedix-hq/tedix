@@ -31,14 +31,14 @@ const flush = async () =>
 		await new Promise((done) => setTimeout(done, 20));
 	});
 
-async function mount() {
+async function mount(provider = { name: "GitHub", appId: "github" }) {
 	mocks.get.mockResolvedValue({ allowedResources: null });
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
 	const row = {
-		provider: { name: "GitHub", appId: "github" },
-		accountLabel: "GitHub",
+		provider,
+		accountLabel: provider.name,
 	} as ConnectionInventoryRow;
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -122,4 +122,24 @@ it("links the repository textarea to its help text and validation message", asyn
 	const ids = invalid.getAttribute("aria-describedby")!.split(" ");
 	expect(ids).toContain(helpId);
 	expect(ids).toContain(view.host.querySelector('[role="alert"]')?.id);
+});
+
+it("stores case-sensitive task list IDs under the Tasks resource type", async () => {
+	const view = await mount({ name: "Google Tasks", appId: "google-tasks" });
+	await view.click(view.host.querySelector('[role="switch"]')!);
+	const area = view.host.querySelector("textarea")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(area, "AbC_1");
+		area.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await view.click(view.save());
+	expect(mocks.set.mock.calls[0]![0]).toMatchObject({
+		providerId: "google-tasks",
+		allowedResources: [
+			{ resourceType: "google_task_list", resourceId: "AbC_1" },
+		],
+	});
 });

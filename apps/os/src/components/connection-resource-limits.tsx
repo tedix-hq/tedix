@@ -20,7 +20,13 @@ export function ConnectionResourceLimitsEditor({
 	const id = useId();
 	const helpId = `${id}-help`;
 	const errorId = `${id}-error`;
+	const tasks =
+		row.provider.appId === "google-tasks" ||
+		/^Google Tasks$/i.test(row.provider.name) ||
+		row.allowedResources?.some((r) => r.resourceType === "google_task_list");
+	const noun = tasks ? "task lists" : "repositories";
 	const supported =
+		tasks ||
 		/github/i.test(row.provider.name) ||
 		row.allowedResources?.some((r) => r.resourceType === "github_repository");
 	const input = {
@@ -47,7 +53,10 @@ export function ConnectionResourceLimitsEditor({
 			.split(/\r?\n/)
 			.map((id) => id.trim())
 			.filter(Boolean)
-			.map((resourceId) => ({ resourceType: "github_repository", resourceId })),
+			.map((resourceId) => ({
+				resourceType: tasks ? "google_task_list" : "github_repository",
+				resourceId,
+			})),
 	);
 	const save = useMutation({
 		...osQuery.connections.setAllowedResources.mutationOptions(),
@@ -81,15 +90,15 @@ export function ConnectionResourceLimitsEditor({
 				<div className="flex flex-wrap items-center gap-3">
 					<Switch
 						className="min-h-6 min-w-11"
-						aria-label={`Limit repositories for ${row.accountLabel ?? row.provider.name}`}
+						aria-label={`Limit ${noun} for ${row.accountLabel ?? row.provider.name}`}
 						checked={limited}
 						disabled={disabled}
 						onCheckedChange={(checked) => set({ limited: checked })}
 					/>
 					<span>
 						{limited
-							? "Only these repositories"
-							: "All repositories this account can access"}
+							? `Only these ${noun}`
+							: `All ${noun} this account can access`}
 					</span>
 				</div>
 			) : null}
@@ -101,21 +110,26 @@ export function ConnectionResourceLimitsEditor({
 			{limited ? (
 				<>
 					<Textarea
-						aria-label="Allowed repositories"
+						aria-label={`Allowed ${noun}`}
 						aria-describedby={parsed.success ? helpId : `${helpId} ${errorId}`}
 						aria-invalid={!parsed.success}
-						placeholder={"example/repo-x\nexample/repo-z"}
+						placeholder={
+							tasks ? "List_A\nList_B" : "example/repo-x\nexample/repo-z"
+						}
 						value={text}
 						disabled={disabled}
 						onChange={(e) => set({ text: e.target.value })}
 					/>
 					<p id={helpId} className="m-0 text-kumo-subtle">
-						One owner/repository per line. An empty list blocks every
-						repository. Only supported operations can use a limited connection.
+						{tasks
+							? "Enter one Google Tasks list ID per line. Copy the part after #list/ in the list link. Leave this blank to block all lists. Agents can read, add and edit tasks within the allowed lists only."
+							: "One owner/repository per line. An empty list blocks every repository. Only supported operations can use a limited connection."}
 					</p>
 					{!parsed.success ? (
 						<p id={errorId} role="alert">
-							Enter repository names as owner/repository.
+							{tasks
+								? "Use list IDs, not links or names."
+								: "Enter repository names as owner/repository."}
 						</p>
 					) : null}
 				</>
