@@ -103,7 +103,10 @@ export interface AppRuntimeHostDeps {
 	/** Something was written; `patchedOutputId` names a file saved by patch. */
 	onWrite?: (patchedOutputId?: string) => void;
 	appRevisionId?: string;
-	drafts?: Map<string, AppRuntimeDraft>;
+	drafts?: Map<string, AppRuntimeDraft> & {
+		/** Brings back edits kept from before a quit or an update. */
+		recover?: (key: string) => Promise<void>;
+	};
 	replaceOutput?: (input: {
 		workspaceId: string;
 		outputId: string;

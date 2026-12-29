@@ -13,11 +13,13 @@ const DRAFTS = [
 	"tedix.workspace-chat.quotes.",
 	"tedix.work-comment.draft.",
 ];
-/** The account whose drafts this window holds. */
 const OWNER = "tedix.workspace-chat.owner";
 const SAVED = "tedix.workspace-chat.saved.";
 /** Drafts the person set aside, kept across reloads under their account. */
 const STASHED = "tedix.workspace-chat.stash.";
+/** File edits not saved yet, see `FileDrafts`; removed together with the rest. */
+export const SAVED_FILE_DRAFTS = "tedix.file-draft.saved.";
+const PER_ACCOUNT = [SAVED, STASHED, SAVED_FILE_DRAFTS];
 
 const stashPrefix = (owner: string) =>
 	`${STASHED}${encodeURIComponent(owner)}.`;
@@ -30,13 +32,18 @@ export function chatStashKey(workspaceId: string) {
 
 const savedPrefix = (owner: string) => `${SAVED}${encodeURIComponent(owner)}.`;
 
+/** The account whose drafts this window holds. */
+export const draftAccount = () => sessionStorage.getItem(OWNER);
+
+/** Only the Mac app keeps drafts after it quits; a browser tab does not. */
+export const keepsDraftsAfterQuit = () =>
+	// A popped-out chat's window does not name the app in its user agent.
+	navigator.userAgent.includes("TedixDesktop/") || isPoppedOutWindow();
+
 /** The key of the copy that outlives the app; a browser tab has none. */
 function savedKey(key: string): string | null {
-	const account = sessionStorage.getItem(OWNER);
-	// A popped-out chat's window does not name the app in its user agent.
-	const inApp =
-		navigator.userAgent.includes("TedixDesktop/") || isPoppedOutWindow();
-	if (!account || !inApp) return null;
+	const account = draftAccount();
+	if (!account || !keepsDraftsAfterQuit()) return null;
 	// A side chat not yet started cannot be opened again after a restart.
 	if (key.includes("side:")) return null;
 	return savedPrefix(account) + key;
@@ -57,11 +64,12 @@ export function openChatDrafts(next: string) {
 		if (owner === next) return;
 		if (owner !== null) removeKeys(sessionStorage, isDraft);
 		sessionStorage.setItem(OWNER, next);
-		removeKeys(
-			localStorage,
-			(key) =>
-				(key.startsWith(SAVED) && !key.startsWith(savedPrefix(next))) ||
-				(key.startsWith(STASHED) && !key.startsWith(stashPrefix(next))),
+		removeKeys(localStorage, (key) =>
+			PER_ACCOUNT.some(
+				(prefix) =>
+					key.startsWith(prefix) &&
+					!key.startsWith(`${prefix}${encodeURIComponent(next)}.`),
+			),
 		);
 	} catch {
 		// Without storage there are no drafts to remove.
@@ -95,13 +103,12 @@ export function setChatDraftItem(key: string, value: string) {
 		localStorage.removeItem(saved);
 }
 
-/** Removes every unsent message kept on this device. */
+/** Removes every unsent message and unsaved file edit kept on this device. */
 export function clearChatDrafts() {
 	try {
 		removeKeys(sessionStorage, isDraft);
-		removeKeys(
-			localStorage,
-			(key) => key.startsWith(SAVED) || key.startsWith(STASHED),
+		removeKeys(localStorage, (key) =>
+			PER_ACCOUNT.some((prefix) => key.startsWith(prefix)),
 		);
 	} catch {
 		// Without storage there is nothing to remove.

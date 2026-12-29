@@ -1,9 +1,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { AppRuntimeDraft } from "@/lib/app-runtime-host-types";
+import { FileDrafts } from "@/lib/file-draft-storage";
 
-const Drafts = createContext<Map<string, AppRuntimeDraft> | null>(null);
+const Drafts = createContext<FileDrafts | null>(null);
 
-/** Unsaved app edits live only as long as the authenticated workspace panel. */
+/** Unsaved file edits of the open workspace; the Mac app also keeps a copy. */
 export function AppRuntimeDraftProvider({
 	children,
 	scope = "current",
@@ -11,7 +11,7 @@ export function AppRuntimeDraftProvider({
 	children: ReactNode;
 	scope?: string;
 }) {
-	const drafts = useMemo(() => new Map<string, AppRuntimeDraft>(), [scope]);
+	const drafts = useMemo(() => new FileDrafts(), [scope]);
 	return <Drafts.Provider value={drafts}>{children}</Drafts.Provider>;
 }
 

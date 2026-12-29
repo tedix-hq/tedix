@@ -19,7 +19,7 @@ export async function handleDraftCall(
 		typeof args.outputId !== "string"
 	)
 		return { ok: false, error: "bad_arguments" };
-	// Unsaved changes stay in this page's memory. Where the server
+	// Where the server
 	// resolves slots, the id the app read with the file names them.
 	const outputId = deps.serverResolvesSlots
 		? args.outputId
@@ -53,6 +53,7 @@ export async function handleDraftCall(
 		return { ok: true, value: null };
 	}
 	if (method === "app.draft.read") {
+		await deps.drafts.recover?.(key).catch(() => undefined);
 		// Opening a file with nothing kept needs no second read of it.
 		if (!deps.drafts.has(key)) return { ok: true, value: null };
 		try {
