@@ -270,7 +270,10 @@ async function runOpenCode(
 			? { ok: true, text }
 			: {
 					ok: false,
-					text: `OpenCode stopped without a result. ${error || text.slice(-2_000)}`,
+					// Version 1 does not know --standalone and prints its help.
+					text: result.output.includes("opencode run [message")
+						? "This OpenCode is too old for tasks from Tedix. Update it to version 2, then run the task again."
+						: `OpenCode stopped without a result. ${error || text.slice(-2_000)}`,
 				};
 	} finally {
 		await rm(scratch, { recursive: true, force: true }).catch(() => {});

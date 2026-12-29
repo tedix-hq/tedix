@@ -13,6 +13,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import { isLocalSession } from "@/lib/local-inference";
 import { Globe, ShareNetwork } from "@phosphor-icons/react";
 import { type Ref, useState } from "react";
 
@@ -41,6 +42,8 @@ export function ShareButton(props: {
 	isPublic?: boolean;
 	onClick: () => void;
 }) {
+	// Nobody else can open what is only on this computer.
+	if (isLocalSession()) return null;
 	const label = props.label ?? "Share";
 	const Icon = props.isPublic ? Globe : ShareNetwork;
 	if (props.inToolbar) {

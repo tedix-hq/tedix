@@ -148,6 +148,8 @@ export function WorkExecutorChoice({
 	});
 	const wanted = starting ? host : executor;
 	const noComputer =
+		// The Mac app itself starts the tasks of a folder on this Mac.
+		!isLocalSession() &&
 		health.data !== undefined &&
 		wanted !== null &&
 		wanted !== "local-model" &&
@@ -234,7 +236,6 @@ export function WorkExecutorChoice({
 		!required;
 	const offerTedi =
 		editable &&
-		!isLocalSession() &&
 		!locked &&
 		!required &&
 		(!choices || choices.some((choice) => choice.executor === "tedi"));

@@ -27,6 +27,19 @@ export interface BindingApprovalCardContext {
 // event log default or the separate check for reusable command approvals.
 const REVIEW_INPUT_CHARS = 32_000;
 
+/** What a reminder or repeating task will do, for the person who approves it. */
+function scheduleSentence(method: string, request: unknown): string {
+	if (method !== "scheduleTask" && method !== "remind") return "";
+	const { text, delayMinutes, repeatMinutes } = (request ?? {}) as Record<
+		string,
+		unknown
+	>;
+	const minutes = (value: unknown) =>
+		value === 1 ? "minute" : `${String(value)} minutes`;
+	const first = delayMinutes === 1 ? "1 minute" : minutes(delayMinutes);
+	return `In ${first}${repeatMinutes ? `, and then every ${minutes(repeatMinutes)}` : ""}: “${String(text)}”. `;
+}
+
 export function bindingApprovalCard(
 	turnId: string,
 	origin: TurnRow | undefined,
@@ -80,7 +93,7 @@ export function bindingApprovalCard(
 				"The computer owner pays for the review through their Claude plan. Claude reads only the text supplied for review and cannot run commands or change files."
 			: cls === "always"
 				? "This action needs a person's decision in every approval mode."
-				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
+				: `${binding === "chat" ? scheduleSentence(method, request) : ""}${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 		policy: error.decision.gate,
 		input:
 			binding === "apps" && method === "create"
