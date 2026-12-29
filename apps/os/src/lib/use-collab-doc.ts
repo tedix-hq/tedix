@@ -95,9 +95,11 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			return;
 		}
 		let active = true;
-		// The workspace's own room says where everyone is in its files. That
-		// goes to the open editors: people move all the time, and the page
-		// around them shows none of it.
+		// Only the workspace's own room carries live editing: the server tells
+		// that one about saves, and everyone in the workspace is in it. A room of
+		// one app beside it must not take its place. It also says where everyone
+		// is in the files. That goes to the open editors: people move all the
+		// time, and the page around them shows none of it.
 		const wholeWorkspace =
 			scope === "workspace" && docKey === workspaceRoomDocKey(scopeId);
 		let people: PersonPlace[] = [];
@@ -119,7 +121,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			{
 				onStatus: guard((value: CollabDocStatus) => {
 					setStatus(value);
-					if (scope === "workspace")
+					if (wholeWorkspace)
 						publishOutputLive(scopeId, {
 							t: "live.connection",
 							connected: value === "connected",
@@ -139,7 +141,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 							: present,
 					);
 				}),
-				...(scope === "workspace"
+				...(wholeWorkspace
 					? {
 							onOutputRevision: guard((notice: WorkspaceOutputRevisionNotice) =>
 								publishOutputRevisionNotice({
@@ -166,25 +168,24 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			canonicalBox.paused,
 		);
 		setSession(next);
-		const unregisterLive =
-			scope === "workspace"
-				? registerOutputLiveChannel(scopeId, {
-						get connected() {
-							return next.connected;
-						},
-						get people() {
-							return people;
-						},
-						place(outputId, place) {
-							// A file left behind cannot take back the place in the next one.
-							if (!wholeWorkspace || (!place && placedIn !== outputId)) return;
-							placedIn = place && outputId;
-							next.setSelection(place && placeSelection(outputId, place));
-						},
-						request: (frame) => next.requestLive(frame),
-						send: (frame) => next.sendLive(frame),
-					})
-				: undefined;
+		const unregisterLive = wholeWorkspace
+			? registerOutputLiveChannel(scopeId, {
+					get connected() {
+						return next.connected;
+					},
+					get people() {
+						return people;
+					},
+					place(outputId, place) {
+						// A file left behind cannot take back the place in the next one.
+						if (!place && placedIn !== outputId) return;
+						placedIn = place && outputId;
+						next.setSelection(place && placeSelection(outputId, place));
+					},
+					request: (frame) => next.requestLive(frame),
+					send: (frame) => next.sendLive(frame),
+				})
+			: undefined;
 		setStatus(canonicalBox.paused ? "disconnected" : "connecting");
 		// Every derived signal is reset here, `discarded` included. It describes one
 		// document's session, so carrying it into the next document would put a
