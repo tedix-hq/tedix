@@ -2,6 +2,14 @@ import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
+import {
+	LOCAL_DEMO_PROJECT_ID,
+	LOCAL_DEMO_TENANT_ID,
+	LOCAL_DEMO_TOKEN,
+	LOCAL_DEMO_USER_EMAIL,
+	LOCAL_DEMO_USER_ID,
+} from "@tedix/auth/local-demo";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
 	osShareEmailCodes,
@@ -32,6 +40,8 @@ import {
 import { getWorkspaceOutputRuntime } from "../services/workspace-output-storage-runtime";
 import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { Hono } from "hono";
+import { registerOsSharedRoutes } from "../http/os-shared-routes";
 import {
 	generateOsShareToken,
 	handleOsShareOpen,
@@ -433,6 +443,92 @@ describe("handleOsShareOpen", () => {
 				})
 			).status,
 		).toBe(200);
+	});
+});
+
+describe("signed-in access to an invited file link", () => {
+	it("opens with existing file access and rechecks it on every session read", async () => {
+		const { db, engine, url } = await createWorkspaceTestCore("org-1");
+		await engine.exec(
+			`UPDATE organizations SET descope_tenant_id = '${LOCAL_DEMO_TENANT_ID}' WHERE id = 'org-1'`,
+		);
+		workspaceOutputFixture(db);
+		await db.insert(organizationMembers).values({
+			id: "demo-member",
+			organizationId: "org-1",
+			userId: LOCAL_DEMO_USER_ID,
+			email: LOCAL_DEMO_USER_EMAIL,
+			role: "member",
+			status: "active",
+		});
+		await db.insert(osWorkspaces).values({
+			...accountability,
+			id: "output-workspace",
+			name: "Private workspace",
+			visibility: "private",
+			ownerUserId: LOCAL_DEMO_USER_ID,
+			status: "active",
+			updatedAt: accountability.createdAt,
+		});
+		await seedOutput(db);
+		await seedShare(db, {
+			access: "invited",
+			standalone: true,
+			createdById: LOCAL_DEMO_USER_ID,
+		});
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: url,
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+		} as CloudflareEnv;
+		const app = new Hono<{ Bindings: CloudflareEnv }>();
+		registerOsSharedRoutes(app);
+		const post = (path: string, body: object, signedIn = true) =>
+			withCoreStore(env, () =>
+				app.request(
+					`http://localhost/os-shared/${path}`,
+					{
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Tedix-Tenant-Id": LOCAL_DEMO_TENANT_ID,
+							...(signedIn ? { Cookie: `DS=${LOCAL_DEMO_TOKEN}` } : {}),
+						},
+						body: JSON.stringify(body),
+					},
+					env,
+				),
+			);
+		const preview = await (
+			await post("open", { id: PUBLIC_ID, preview: true })
+		).json();
+		expect(preview).toMatchObject({ needsEmailCode: true });
+		expect(preview).not.toHaveProperty("resource");
+
+		const opened = await (await post("open", { id: PUBLIC_ID })).json();
+		expect(opened).toMatchObject({
+			resource: { type: "output", output: { title: "Launch brief" } },
+			sessionToken: expect.any(String),
+		});
+		expect(await db.select().from(osShareLinkInvitees)).toEqual([]);
+		expect(await db.select().from(osShareSessions)).toMatchObject([
+			{ verifiedEmail: null },
+		]);
+		const { sessionToken } = opened as { sessionToken: string };
+		expect((await post("session", { sessionToken })).status).toBe(200);
+		expect(
+			(await post("session", { sessionToken, preview: true })).status,
+		).toBe(404);
+		expect((await post("session", { sessionToken }, false)).status).toBe(404);
+		await db
+			.update(osWorkspaces)
+			.set({ ownerUserId: "another-owner" })
+			.where(eq(osWorkspaces.id, "output-workspace"));
+		expect((await post("session", { sessionToken })).status).toBe(404);
+		expect(await (await post("open", { id: PUBLIC_ID })).json()).toEqual(
+			preview,
+		);
 	});
 });
 

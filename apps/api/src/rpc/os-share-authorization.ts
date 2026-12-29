@@ -4,7 +4,7 @@ import { ORPCError } from "@orpc/server";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { createContext } from "./context";
 import { authenticateUserJwt } from "./orpc-authentication";
-import { userHoldsPermission } from "./orpc-authorization";
+import { hasRequiredScope, userHoldsPermission } from "./orpc-authorization";
 
 /**
  * Authenticate a human recipient opening a governed OS Gadget/workspace share.
@@ -77,6 +77,43 @@ export async function identifyOsShareRecipient(
 		userId: context.user.sub,
 		email: typeof context.user.email === "string" ? context.user.email : null,
 	};
+}
+
+/** Check normal signed-in file access without granting any share permissions. */
+export async function osShareCallerCanReadFile(
+	request: Request,
+	env: CloudflareEnv,
+	link: Pick<OsShareLinkRow, "organizationId" | "resourceId">,
+): Promise<boolean> {
+	const context = createContext(request, env);
+	try {
+		await withIdentityRoutingSnapshot(context.db, () =>
+			authenticateUserJwt(context),
+		);
+	} catch {
+		return false;
+	}
+	if (
+		context.authType !== "user" ||
+		!context.user?.sub ||
+		context.organizationId !== link.organizationId ||
+		!userHoldsPermission(context, "os:read") ||
+		!hasRequiredScope(context, "apps:read")
+	)
+		return false;
+	const { requireSharedOutput } = await import("./routers/workspace-guards");
+	try {
+		const output = await requireSharedOutput(
+			context,
+			link.resourceId,
+			"comment",
+			"outputs.read",
+		);
+		return output.status === "active";
+	} catch (error) {
+		if (error instanceof ORPCError) return false;
+		throw error;
+	}
 }
 
 /**

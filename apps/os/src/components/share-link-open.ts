@@ -86,19 +86,26 @@ export function subtitle(access: OsShareAccess | undefined): string {
  */
 async function openShareLink(
 	id: string,
+	preview: boolean,
 ): Promise<Opened | "sign-in" | "email" | "ask"> {
+	const previewOptions = preview ? { preview: true } : {};
 	const stored = readShareLinkSession(id);
 	if (stored) {
 		try {
 			const payload = await sharePayloadRequest("/api/os-shared/session", {
 				sessionToken: stored,
+				...previewOptions,
 			});
 			return { payload, sessionToken: stored };
 		} catch {
-			storeShareLinkSession(id, null);
+			// Preview can refuse a session that still works for this person.
+			if (!preview) storeShareLinkSession(id, null);
 		}
 	}
-	const payload = await shareRequest("/api/os-shared/open", { id });
+	const payload = await shareRequest("/api/os-shared/open", {
+		id,
+		...previewOptions,
+	});
 	// A link that needs a person first answers without its content.
 	const gate = asRecord(payload);
 	if (gate?.needsEmailCode) return gate.mayAskForAccess ? "ask" : "email";
@@ -113,7 +120,7 @@ export async function openSharePage(
 	id: string,
 	preview: boolean,
 ): Promise<OpenedPage | "sign-in" | "email" | "ask"> {
-	const opened = await openShareLink(id);
+	const opened = await openShareLink(id, preview);
 	if (typeof opened === "string") return opened;
 	if (preview) opened.payload.canManage = false;
 	const { payload, sessionToken } = opened;

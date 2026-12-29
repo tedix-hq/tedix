@@ -134,7 +134,7 @@ export function ShareLinkPage({
 		let stopRefreshing: (() => void) | undefined;
 		const fail = () => {
 			if (!alive) return;
-			storeShareLinkSession(id, null);
+			if (!preview) storeShareLinkSession(id, null);
 			lastReady.current = null;
 			setState({ status: "unavailable", signedIn: backFromSignIn });
 		};
@@ -181,6 +181,7 @@ export function ShareLinkPage({
 							"/api/os-shared/session",
 							{
 								sessionToken: opened.sessionToken,
+								...(preview ? { preview: true } : {}),
 								// A file whose version has not changed is not sent again.
 								...(shown?.type === "output"
 									? {

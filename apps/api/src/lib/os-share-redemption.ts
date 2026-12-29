@@ -23,7 +23,6 @@ import {
 import {
 	getOsShareCreatorName,
 	getOsShareMemberEmail,
-	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
@@ -35,7 +34,9 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import {
 	type AuthorizeOsShareRecipient,
+	type CanReadOsShareFile,
 	effectiveRole,
+	hasInvitedShareAccess,
 	type IdentifyOsShareRecipient,
 	isActive,
 	publicShareSenderName,
@@ -304,6 +305,7 @@ export async function openOsShareSession(
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
 	verifiedEmail?: string | null,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<Response> {
 	if (link.access === "invited" && !verifiedEmail) {
 		const email = (await identifyRecipient?.())?.email?.trim().toLowerCase();
@@ -350,6 +352,7 @@ export async function openOsShareSession(
 			authorizeRecipient,
 			identifyRecipient,
 			verifiedEmail,
+			canReadFile,
 		))
 	)
 		return notFound();
@@ -406,9 +409,9 @@ export async function handleOsShareRedemption(
  * or its organization id for OIDC tenants), and it must name the link's
  * organization. A link that needs a signed-in person answers `needsSignIn`
  * when the request carries no identity, so the page can start sign-in and
- * come back to the same address. Invited links offer email verification when
- * the signed-in identity is not on the list, so a person can use another
- * invited email. Other refusals get the same 404 as an unknown link.
+ * come back to the same address. Invited links also admit signed-in readers
+ * who can already open the file in Tedix. Other visitors can verify an invited
+ * email. Other refusals get the same 404 as an unknown link.
  */
 export async function handleOsShareOpen(
 	db: DbQueryClient,
@@ -417,6 +420,7 @@ export async function handleOsShareOpen(
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<Response> {
 	if (!hostTenantId || !OS_SHARE_PUBLIC_ID_PATTERN.test(publicId))
 		return notFound();
@@ -434,7 +438,7 @@ export async function handleOsShareOpen(
 		link.access !== "anyone_with_link" ? await identifyRecipient?.() : null;
 	const needsEmailCode =
 		link.access === "invited" &&
-		(!identity || !(await isOsShareLinkInvitee(db, { link, ...identity })));
+		!(await hasInvitedShareAccess(db, link, identity ?? null, canReadFile));
 	if (link.access !== "anyone_with_link" && (!identity || needsEmailCode)) {
 		const body: OsShareOpenResult = {
 			needsSignIn: link.access !== "invited",
@@ -450,7 +454,14 @@ export async function handleOsShareOpen(
 		return noStoreJson(body);
 	}
 	if (
-		!(await recipientMayOpen(db, link, authorizeRecipient, identifyRecipient))
+		!(await recipientMayOpen(
+			db,
+			link,
+			authorizeRecipient,
+			identifyRecipient,
+			undefined,
+			canReadFile,
+		))
 	)
 		return notFound();
 	return openOsShareSession(
@@ -460,6 +471,8 @@ export async function handleOsShareOpen(
 		authorizeRecipient,
 		identifyRecipient,
 		mayManage,
+		undefined,
+		canReadFile,
 	);
 }
 
@@ -537,6 +550,7 @@ export async function handleOsShareSessionRead(
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
 	knownRevisionId?: string,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<Response> {
 	if (!TOKEN_SHAPE.test(sessionToken)) return notFound();
 	const now = new Date().toISOString();
@@ -555,6 +569,7 @@ export async function handleOsShareSessionRead(
 			authorizeRecipient,
 			identifyRecipient,
 			session.verifiedEmail,
+			canReadFile,
 		))
 	)
 		return notFound();

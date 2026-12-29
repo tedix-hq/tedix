@@ -16,6 +16,7 @@ export async function shareRecipient(request: Request, env: CloudflareEnv) {
 	const {
 		authorizeOsShareRecipient,
 		identifyOsShareRecipient,
+		osShareCallerCanReadFile,
 		osShareCallerMayManage,
 	} = await import("../rpc/os-share-authorization");
 	return {
@@ -30,6 +31,8 @@ export async function shareRecipient(request: Request, env: CloudflareEnv) {
 				accessEnvelope,
 			}),
 		identify: () => identifyOsShareRecipient(request, env),
+		canReadFile: (link: Parameters<typeof osShareCallerCanReadFile>[2]) =>
+			osShareCallerCanReadFile(request, env, link),
 		mayManage: (link: Parameters<typeof osShareCallerMayManage>[2]) =>
 			osShareCallerMayManage(request, env, link),
 	};

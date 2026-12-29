@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { guestAppStage } from "../lib/os-guest-app-stage";
 import {
 	bodyString,
@@ -89,15 +90,16 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 					shareRecipient(c.req.raw, c.env),
 				]),
 			);
-		const id = bodyString(await readShareBody(c.req), "id");
+		const body = await readShareBody(c.req);
 		return guestAppStage("share_open", "redemption", () =>
 			handleOsShareOpen(
 				coreQueryDb(c.env),
-				id,
+				bodyString(body, "id"),
 				c.req.header("X-Tedix-Tenant-Id") ?? null,
 				recipient.authorize,
 				recipient.identify,
 				recipient.mayManage,
+				asRecord(body)?.preview === true ? undefined : recipient.canReadFile,
 			),
 		);
 	});
@@ -169,6 +171,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			recipient.mayManage,
 			// The file version the page already shows: unchanged, it is not resent.
 			bodyString(body, "knownRevisionId") || undefined,
+			asRecord(body)?.preview === true ? undefined : recipient.canReadFile,
 		);
 	});
 
@@ -210,6 +213,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			bodyString(body, "outputId"),
 			recipient.authorize,
 			recipient.identify,
+			recipient.canReadFile,
 		);
 	});
 	// authz: public — signed per session, Output and file; every range read rechecks the session, link and file.
@@ -230,6 +234,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			},
 			recipient.authorize,
 			recipient.identify,
+			recipient.canReadFile,
 		);
 	});
 

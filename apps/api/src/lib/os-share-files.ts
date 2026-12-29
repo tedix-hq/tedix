@@ -22,6 +22,7 @@ import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import {
 	type AuthorizeOsShareRecipient,
+	type CanReadOsShareFile,
 	type IdentifyOsShareRecipient,
 	isActive,
 	linkListsFilesIn,
@@ -179,6 +180,7 @@ async function openLink(
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
 	verifiedEmail?: string | null,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<OsShareLinkRow | null> {
 	const link = await getOsShareLinkById(db, shareLinkId);
 	if (!link || !isActive(link, now)) return null;
@@ -188,6 +190,7 @@ async function openLink(
 		authorizeRecipient,
 		identifyRecipient,
 		verifiedEmail,
+		canReadFile,
 	))
 		? link
 		: null;
@@ -201,6 +204,7 @@ export async function handleOsShareFile(
 	outputId: string,
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<Response> {
 	if (!TOKEN_SHAPE.test(sessionToken) || !OUTPUT_ID_SHAPE.test(outputId))
 		return notFound();
@@ -218,6 +222,7 @@ export async function handleOsShareFile(
 		authorizeRecipient,
 		identifyRecipient,
 		session.verifiedEmail,
+		canReadFile,
 	);
 	if (!link) return notFound();
 	const file = await resolveShareFile(env, db, link, outputId);
@@ -251,6 +256,7 @@ export async function serveOsShareFile(
 	params: { sessionId: string; outputId: string },
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<Response> {
 	const { sessionId, outputId } = params;
 	const sig = new URL(request.url).searchParams.get("sig") ?? "";
@@ -270,6 +276,7 @@ export async function serveOsShareFile(
 		authorizeRecipient,
 		identifyRecipient,
 		session.verifiedEmail,
+		canReadFile,
 	);
 	if (!link) return notFound();
 	const file = await resolveShareFile(env, db, link, outputId);

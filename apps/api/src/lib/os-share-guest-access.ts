@@ -94,6 +94,24 @@ export type IdentifyOsShareRecipient = () => Promise<{
 	email: string | null;
 } | null>;
 
+export type CanReadOsShareFile = (link: OsShareLinkRow) => Promise<boolean>;
+
+/** An invitation or the caller's own permission to read this file in Tedix. */
+export async function hasInvitedShareAccess(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	identity: Awaited<ReturnType<IdentifyOsShareRecipient>>,
+	canReadFile?: CanReadOsShareFile,
+): Promise<boolean> {
+	if (!identity) return false;
+	return (
+		(await isOsShareLinkInvitee(db, { link, ...identity })) ||
+		(link.resourceType === "output" &&
+			canReadFile !== undefined &&
+			(await canReadFile(link)))
+	);
+}
+
 /**
  * True when a private workspace stops this link. A link to one file, folder or app
  * that was made, or turned back on, while its workspace was private
@@ -442,7 +460,7 @@ export async function appRunsForGuests(
 /**
  * The recipient boundary, re-run on every read. The link's access mode comes
  * first: `organization` needs a member of the link's organization and
- * `invited` needs someone on the invite list; `anyone_with_link` keeps the
+ * `invited` needs an invitation or existing file access; `anyone_with_link` keeps the
  * guest scope. Then the resource's own rules apply: source-derived outputs
  * recheck every connection, apps that run their own code admit guests for
  * `use`, an "Anyone with the link" workspace link admits guests read-only,
@@ -454,6 +472,7 @@ export async function recipientMayOpen(
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
 	verifiedEmail?: string | null,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<boolean> {
 	if (
 		!(await linkAdmitsPerson(
@@ -462,6 +481,7 @@ export async function recipientMayOpen(
 			authorizeRecipient,
 			identifyRecipient,
 			verifiedEmail,
+			canReadFile,
 		))
 	)
 		return false;
@@ -515,6 +535,7 @@ async function linkAdmitsPerson(
 	authorizeRecipient?: AuthorizeOsShareRecipient,
 	identifyRecipient?: IdentifyOsShareRecipient,
 	verifiedEmail?: string | null,
+	canReadFile?: CanReadOsShareFile,
 ): Promise<boolean> {
 	// A link minted before its workspace became private stops working; one
 	// made on purpose for a single file or app there keeps opening.
@@ -539,8 +560,8 @@ async function linkAdmitsPerson(
 			if (!(await isOsShareEmailInvited(db, link.id, verifiedEmail)))
 				return false;
 		} else {
-			const identity = identifyRecipient ? await identifyRecipient() : null;
-			if (!identity || !(await isOsShareLinkInvitee(db, { link, ...identity })))
+			const identity = (await identifyRecipient?.()) ?? null;
+			if (!(await hasInvitedShareAccess(db, link, identity, canReadFile)))
 				return false;
 		}
 	}
