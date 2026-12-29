@@ -111,6 +111,21 @@ try {
 		true,
 	);
 	await assertPageFits();
+
+	const panes = page.getByLabel("Workspace pane");
+	const files = panes.getByText("Files", { exact: true });
+	const sheet = page
+		.locator("#workspace-outputs-panel")
+		.getByText("Browser test file", { exact: true });
+	for (const viaChat of [false, true]) {
+		if (viaChat) await panes.getByText("Chat", { exact: true }).tap();
+		await files.tap();
+		await sheet.tap();
+		await quantity
+			.getByText("37", { exact: true })
+			.waitFor({ state: "visible" });
+		await sheet.waitFor({ state: "hidden" });
+	}
 	console.log(
 		"PASS 390 × 844 phone: 44 px controls, secondary menu, touch edit and CSV download without page overflow",
 	);

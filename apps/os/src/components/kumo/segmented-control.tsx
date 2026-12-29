@@ -27,6 +27,7 @@ type IconSegmentedOption<Value extends string> = {
 type SegmentedControlProps<Value extends string> = {
 	value: Value;
 	onValueChange: (value: Value) => void;
+	onReselect?: (value: Value) => void;
 	ariaLabel: string;
 	className?: string;
 	/** Disables every segment; the selection stays visible. */
@@ -59,6 +60,7 @@ type SegmentedControlProps<Value extends string> = {
 function SegmentedControl<Value extends string>({
 	value,
 	onValueChange,
+	onReselect,
 	options,
 	ariaLabel,
 	className,
@@ -110,7 +112,8 @@ function SegmentedControl<Value extends string>({
 				// A segmented control always has a selection: pressing the active
 				// segment must not clear it.
 				const next = groupValue[0];
-				if (next !== undefined && next !== value) onValueChange(next);
+				if (next === undefined) onReselect?.(value);
+				else if (next !== value) onValueChange(next);
 			}}
 			disabled={disabled}
 			value={[value]}

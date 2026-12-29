@@ -99,6 +99,7 @@ export function CanvasPaneSwitcher({
 				fill
 				tabBar
 				onValueChange={onChange}
+				onReselect={tab === "files" ? onChange : undefined}
 				options={[
 					{
 						value: "chat",

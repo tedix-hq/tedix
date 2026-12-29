@@ -202,7 +202,6 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 	return {
 		workspaceId,
 		selectedWorkspace: data.selectedWorkspace,
-		selectedDoc: stage.selectedDoc,
 		activeAppId: docs.activeAppId,
 		unread: chatPanel.unread,
 		unreadFiles: chatPanel.unreadFiles,

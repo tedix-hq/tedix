@@ -41,7 +41,6 @@ export function CanvasPage({
 	const {
 		workspaceId,
 		selectedWorkspace,
-		selectedDoc,
 		activeAppId,
 		unread,
 		unreadFiles,
@@ -183,15 +182,7 @@ export function CanvasPage({
 							{/* A phone shows one pane at a time and switches at the bottom, where
 							    the thumb is. Files holds the list and whatever opens from it. */}
 							<CanvasPaneSwitcher
-								onChange={(tab) =>
-									showPane(
-										tab === "chat"
-											? "chat"
-											: selectedDoc
-												? "workpiece"
-												: "files",
-									)
-								}
+								onChange={showPane}
 								tab={canvasPhoneTab(visibleMobilePane)}
 								unreadChat={unread?.chat}
 								unreadFiles={unread?.files}
