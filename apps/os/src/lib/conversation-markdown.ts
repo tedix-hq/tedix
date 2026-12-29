@@ -3,8 +3,12 @@ import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversatio
 
 type ExportMessage = Pick<
 	HomeMessage,
-	"id" | "role" | "content" | "createdAt" | "attachments"
->;
+	"id" | "role" | "content" | "createdAt"
+> & {
+	attachments?: readonly { fileName: string }[];
+	/** Who wrote it, where that is not simply you or the assistant. */
+	author?: string;
+};
 
 const ROLE_LABEL: Record<string, string> = {
 	user: "You",
@@ -54,7 +58,7 @@ export function conversationToMarkdown(
 	}
 	for (const message of ordered) {
 		lines.push(
-			`## ${ROLE_LABEL[message.role] ?? message.role} · ${message.createdAt}`,
+			`## ${message.author ?? ROLE_LABEL[message.role] ?? message.role} · ${message.createdAt}`,
 			"",
 		);
 		const text = message.content.trim();

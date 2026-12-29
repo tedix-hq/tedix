@@ -976,6 +976,31 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 	expect(JSON.stringify(earlier.events).length).toBeLessThan(pageLimit);
 	expect(earlier.events.at(-1)?.seq).toBe(shown[0]! - 1);
 	expect(earlier.hasMore).toBe(true);
+	// A download reads the whole chat over plain requests.
+	const saved: number[] = [];
+	for (let before: number | null = Number.MAX_SAFE_INTEGER; before !== null;) {
+		const response: Response = await ws.fetch(
+			new Request(
+				`https://workspace.test/conversations?messages=${conversationId}&before=${before}`,
+				{
+					headers: {
+						"X-Workspace-Org": scope.organizationId,
+						"X-Workspace-Id": scope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		const page = (await response.json()) as {
+			events: Array<{ seq: number }>;
+			next: number | null;
+		};
+		saved.unshift(...page.events.map((event) => event.seq));
+		before = page.next;
+	}
+	expect(new Set(saved).size).toBe(saved.length);
+	expect(saved.slice(-shown.length)).toEqual(shown);
+	expect(saved[0]).toBeLessThan(earlier.events[0]!.seq);
 	// The tab's own first subscribe brings no second copy; a later one is
 	// answered, as when the person comes back to this chat.
 	const asked = fresh.frames.length;

@@ -7,7 +7,10 @@ import type {
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
-import { assertWorkspaceGuestTedi } from "./session-access";
+import {
+	assertWorkspaceGuestTedi,
+	type WorkspaceSession,
+} from "./session-access";
 import type { ClientFrame } from "./wire-client-frames";
 import { ChatTitleError } from "./workspace-conversation-title";
 import { control } from "./workspace-socket-frames";
@@ -15,7 +18,10 @@ import type {
 	WorkspaceSocketAttachment,
 	WorkspaceSocketHost,
 } from "./workspace-socket-host";
-import { canReadPrivateMemoryChat } from "./workspace-private-memory";
+import {
+	canReadPrivateMemoryChat,
+	PRIVATE_MEMORY_CHAT,
+} from "./workspace-private-memory";
 
 export function createChatHandlers(host: WorkspaceSocketHost) {
 	async function changeChatConversation(
@@ -186,6 +192,36 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 					.slice(0, 200)
 					.filter(({ id }) => canReadPrivateMemoryChat(host.store, id, viewer)),
 				more: rows.length > 200,
+			},
+			{ headers: { "Cache-Control": "private, no-store" } },
+		);
+	}
+
+	/** One page of a chat, newest first, for a tab that saves the whole chat. */
+	async function messagePage(
+		session: WorkspaceSession,
+		url: URL,
+	): Promise<Response> {
+		host.bindScope(session.scope);
+		const conversationId = url.searchParams.get("messages");
+		const before = Number(url.searchParams.get("before"));
+		if (
+			!conversationId ||
+			conversationId.length > 48 ||
+			!Number.isSafeInteger(before) ||
+			before < 1
+		)
+			return new Response("Invalid page", { status: 400 });
+		if (!canReadPrivateMemoryChat(host.store, conversationId, session.actorId))
+			return new Response(PRIVATE_MEMORY_CHAT, { status: 403 });
+		const page = host.events.historyPage(conversationId, before, 2_000);
+		const visible = await host.visibleChatEvents(session, page.events);
+		return Response.json(
+			{
+				events: visible.map((event) => host.withTurnAuthors(event)),
+				// Taken before events are left out, so a page of those still moves on.
+				next: page.more ? (page.events[0]?.seq ?? null) : null,
+				viewerId: session.actorId,
 			},
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);
@@ -485,6 +521,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		cloudBrowser,
 		searchConversations,
 		olderConversations,
+		messagePage,
 		sendTurn,
 		decideApprovals,
 		cancelTurn,

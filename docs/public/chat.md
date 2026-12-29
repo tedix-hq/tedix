@@ -443,8 +443,8 @@ Each chat's menu also has these actions:
   workspace chat.
 - **Pin** or **Unpin** to keep a chat at the top.
 - **Copy link** to copy a link that opens that chat.
-- **Download as Markdown** to save a copy of the messages in an older Home
-  chat. Workspace chats do not have this yet.
+- **Download as Markdown** to save a copy of all the messages in the chat, with
+  who wrote each one. Files are listed by name.
 - **Move to…** to move a workspace chat to another workspace you can use. In
   a private workspace that only you can open, you can also ask the agent to move
   this chat or another one. It shows a card, and the chat moves when you confirm.

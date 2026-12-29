@@ -230,6 +230,7 @@ export function ConversationList({
 				extra: [
 					...common.actions({
 						fullId: tediChatConversationId(workspaceId, conversation.id),
+						title: conversation.title ?? UNTITLED,
 						pinned: Boolean(conversation.pinnedAt),
 						running: working,
 						setPinned: (pinned) => setPinned(conversation.id, pinned),

@@ -144,6 +144,7 @@ export function useConversationActions({
 			extra: [
 				...common.actions({
 					fullId: conversation.id,
+					title: conversationTitle(conversation),
 					pinned: isPinned(conversation),
 					running: extras.get(conversation.id)?.running,
 					setPinned: (pinned) =>

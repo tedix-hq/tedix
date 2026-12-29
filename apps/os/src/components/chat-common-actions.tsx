@@ -1,5 +1,6 @@
 import {
 	ArrowsLeftRight,
+	DownloadSimple,
 	Link as LinkIcon,
 	PushPin,
 	PushPinSlash,
@@ -10,23 +11,27 @@ import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { useSaveWorkspaceChat } from "@/components/use-save-workspace-chat";
 import { offerUndo } from "@/lib/undo-toast";
 
-/** Pin, Copy link and Move to: the same in every chat list. */
+/** Pin, Copy link, Download and Move to: the same in every chat list. */
 export function useCommonChatActions() {
 	const [moveTarget, setMoveTarget] = useState<{
 		workspaceId: string;
 		conversationId: string;
 		open: boolean;
 	} | null>(null);
+	const saveChat = useSaveWorkspaceChat();
 	return {
 		actions: ({
 			fullId,
+			title,
 			pinned,
 			running,
 			setPinned,
 		}: {
 			fullId: string;
+			title: string;
 			pinned: boolean;
 			running?: boolean;
 			setPinned: (pinned: boolean) => void;
@@ -56,6 +61,11 @@ export function useCommonChatActions() {
 				},
 				...(address
 					? [
+							{
+								label: "Download as Markdown",
+								icon: <DownloadSimple size={14} />,
+								onSelect: () => saveChat(address, title),
+							},
 							{
 								label: "Move to…",
 								icon: <ArrowsLeftRight size={14} />,

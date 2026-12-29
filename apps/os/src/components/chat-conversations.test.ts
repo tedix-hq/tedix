@@ -16,6 +16,7 @@ vi.mock("@/lib/conversation-markdown", async (importOriginal) => ({
 	downloadMarkdownFile,
 }));
 
+import { downloadWorkspaceChatMarkdown } from "@/lib/workspace-chat-markdown";
 import { downloadConversationMarkdown } from "./chat-conversations";
 
 it.each([true, false])(
@@ -54,3 +55,52 @@ it.each([true, false])(
 		).toBe(hasMore);
 	},
 );
+
+it("saves every page of a workspace chat with who wrote each message", async () => {
+	downloadMarkdownFile.mockClear();
+	const event = (seq: number, type: string, body: object) => ({
+		seq,
+		type,
+		conversationId: "c1",
+		at: `2026-12-29T08:00:0${seq}.000Z`,
+		...body,
+	});
+	const turn = (seq: number, turnId: string, text: string, authorId: string) =>
+		event(seq, "turn.started", {
+			turnId,
+			text,
+			authorId,
+			authorKind: "person",
+			respondingTediId: turnId === "t2" ? "maya" : null,
+		});
+	const reply = (seq: number, turnId: string, text: string) =>
+		event(seq, "assistant.done", { turnId, messageId: `m${seq}`, text });
+	const older = [turn(1, "t1", "First", "me"), reply(2, "t1", "Answer one")];
+	const newer = [turn(3, "t2", "Second", "ana"), reply(4, "t2", "Answer two")];
+	const fetched = vi.fn(async (url: string) =>
+		Response.json(
+			url.includes("before=3&") || url.endsWith("before=3")
+				? { events: older, next: null, viewerId: "me" }
+				: { events: newer, next: 3, viewerId: "me" },
+		),
+	);
+	vi.stubGlobal("fetch", fetched);
+	try {
+		await downloadWorkspaceChatMarkdown(
+			{ workspaceId: "w1", conversationId: "c1" },
+			"Plan",
+			(id) => ({ ana: "Ana", maya: "Maya" })[id] ?? id,
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	expect(fetched).toHaveBeenCalledTimes(2);
+	const [, markdown] = downloadMarkdownFile.mock.calls[0]!;
+	const parts = [...markdown.matchAll(/^## (.+?) · .+\n\n(.+)$/gm)];
+	expect(parts.map(([, author, text]) => [author, text])).toEqual([
+		["You", "First"],
+		["Workspace agent", "Answer one"],
+		["Ana", "Second"],
+		["Maya", "Answer two"],
+	]);
+});

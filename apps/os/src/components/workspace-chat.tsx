@@ -445,10 +445,8 @@ export function WorkspaceChat({
 						title={title}
 						currentConversation={currentConversation}
 						unreadElsewhere={unreadElsewhere}
-						state={state}
 						client={client}
 						connection={connection}
-						catchingUp={catchingUp}
 						brief={brief}
 						changeConversation={changeConversation}
 						onOpenList={onOpenList}
