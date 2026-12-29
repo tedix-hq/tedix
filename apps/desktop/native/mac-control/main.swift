@@ -201,6 +201,7 @@ struct Request: Decodable {
     let pid: Int32
     let window: UInt32?
     let target: String?
+    let background: Bool?
 }
 
 func fail(_ reason: String) -> Never {
@@ -344,6 +345,68 @@ guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardI
 // Let an in-flight key or button release finish when the session stops.
 var cancelled: sig_atomic_t = 0
 signal(SIGTERM) { _ in cancelled = 1 }
+// Adapted from Freefall Executor.axClick (97f98bf, MIT). Only an explicit
+// button press is allowed. Never focus a field or fall through to Quartz.
+if r.background == true {
+    guard r.action == "click", let id = r.window, id != 0, r.pid > 0,
+          (0..<1000).contains(r.x), (0..<1000).contains(r.y),
+          let frame = rect(id) else { fail("Select a window and a button") }
+    let display = CGDisplayBounds(r.display)
+    let point = CGPoint(x: display.minX + r.x * display.width / 1000,
+                        y: display.minY + r.y * display.height / 1000)
+    let root = AXUIElementCreateApplication(r.pid)
+    AXUIElementSetMessagingTimeout(root, 0.25)
+    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
+    }
+    // AX windows have no public CGWindowID. Require a unique match on
+    // both sides so stacked, same-sized documents cannot be confused.
+    let matching = windows().filter { entry in
+        guard entry[kCGWindowOwnerPID as String] as? Int32 == r.pid,
+              let box = entry[kCGWindowBounds as String] as? [String:Any] else { return false }
+        return CGRect(dictionaryRepresentation: box as CFDictionary) == frame
+    }
+    guard frame.contains(point), matching.count == 1,
+          matching.first?[kCGWindowNumber as String] as? UInt32 == id,
+          let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
+    let candidates = owned.filter { axFrame($0) == frame }
+    guard candidates.count == 1, let window = candidates.first else { fail("Ambiguous window") }
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit) == .success else {
+        fail("No accessible button")
+    }
+    for _ in 0..<4 {
+        guard let node = hit, !CFEqual(node, window) else { break }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
+              let owner = read(node, kAXWindowAttribute), CFEqual(owner, window) else { break }
+        let role = read(node, kAXRoleAttribute) as? String
+        if role == kAXButtonRole {
+            var names: CFArray?
+            guard read(node, kAXEnabledAttribute) as? Bool == true,
+                  let name = read(node, kAXTitleAttribute) as? String, !name.isEmpty,
+                  let bounds = axFrame(node), bounds.contains(point),
+                  AXUIElementCopyActionNames(node, &names) == .success,
+                  (names as? [String])?.contains(kAXPressAction) == true else { break }
+            let parts = [String(pid), String(id), String(describing: frame),
+                         read(window, kAXTitleAttribute) as? String ?? "",
+                         String(describing: bounds), read(node, kAXIdentifierAttribute) as? String ?? "", name]
+            guard let encoded = try? JSONEncoder().encode(parts) else { break }
+            let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
+            if CommandLine.arguments.last == "inspect" { print(hash); exit(0) }
+            guard r.target == hash, cancelled == 0, rect(id) == frame,
+                  AXUIElementPerformAction(node, kAXPressAction as CFString) == .success else {
+                fail("Background button changed or unavailable")
+            }
+            exit(0)
+        }
+        guard role == kAXStaticTextRole || role == kAXImageRole,
+              let parent = read(node, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+        hit = (parent as! AXUIElement)
+    }
+    fail("No supported background button")
+}
 let action: WireGUIAction
 switch r.action {
 case "move": action = .move(x: r.x, y: r.y)

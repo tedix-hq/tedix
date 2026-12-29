@@ -1,5 +1,5 @@
 import { macCloud, type MacAccount } from "./mac-cloud";
-import { screenPlanner } from "./mac-control";
+import { macInput, screenPlanner } from "./mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, test } from "bun:test";
@@ -65,6 +65,33 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 			display,
 		),
 	).toBeUndefined();
+});
+
+test("background requests cannot fall back to global input without a window or for keyboard actions", async () => {
+	const input = macInput("/missing-test-app");
+	const signal = new AbortController().signal;
+	const click = {
+		action: "click" as const,
+		x: 400,
+		y: 400,
+		x2: 0,
+		y2: 0,
+		text: "",
+	};
+	await expect(
+		input.perform(click, 1, 1, signal, "target", undefined, true),
+	).rejects.toThrow("Background control requires a window button");
+	await expect(
+		input.perform(
+			{ ...click, action: "press", text: "enter" },
+			1,
+			1,
+			signal,
+			"target",
+			2,
+			true,
+		),
+	).rejects.toThrow("Background control requires a window button");
 });
 
 test("Cloud uses the OS session for dictation and screen steps and stops on a workspace switch", async () => {

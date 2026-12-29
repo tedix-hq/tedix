@@ -180,12 +180,15 @@ export function macInput(root: string) {
 			display: number,
 			signal: AbortSignal,
 			window?: number,
+			background = false,
 		) {
+			if (background && (!window || action.action !== "click"))
+				throw Error("Background control requires a window button");
 			return run(
 				helper,
 				["inspect"],
 				signal,
-				JSON.stringify({ ...action, pid, display, window }),
+				JSON.stringify({ ...action, pid, display, background, window }),
 			);
 		},
 		activate(window: number, signal: AbortSignal) {
@@ -220,7 +223,10 @@ export function macInput(root: string) {
 			signal: AbortSignal,
 			target: string,
 			window?: number,
+			background = false,
 		) {
+			if (background && (!window || action.action !== "click"))
+				throw Error("Background control requires a window button");
 			if (action.action === "open_app")
 				await run("/usr/bin/open", ["-a", action.text], signal);
 			else
@@ -228,7 +234,14 @@ export function macInput(root: string) {
 					helper,
 					[],
 					signal,
-					JSON.stringify({ ...action, pid, display, window, target }),
+					JSON.stringify({
+						...action,
+						pid,
+						display,
+						background,
+						window,
+						target,
+					}),
 				);
 		},
 	};
@@ -301,8 +314,7 @@ export function screenPlanner(
 											role: "system",
 											content:
 												instructions +
-												" Reply only with JSON matching " +
-												JSON.stringify(stepSchema),
+												` Follow the current request literally. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${stepSchema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
 										},
 										{
 											role: "user",
