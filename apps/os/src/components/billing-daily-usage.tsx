@@ -73,9 +73,12 @@ const dayLabel = (day: string) =>
  */
 export function BillingDailyUsage({
 	noneIncluded = false,
+	trial = false,
 }: {
 	/** The plan includes no credits, so there is no allowance to share out. */
 	noneIncluded?: boolean;
+	/** On a trial the shares are of the trial credits, not of a monthly allowance. */
+	trial?: boolean;
 }) {
 	const [usageWindow, setUsageWindow] = useState<BillingUsageWindow>("month");
 	const usage = useQuery({
@@ -83,13 +86,14 @@ export function BillingDailyUsage({
 		staleTime: 60_000,
 	});
 	const unit = usageUnit(noneIncluded, usage.data);
+	const allowance = trial ? "your trial credits" : "the monthly allowance";
 	return (
 		<BillingCard
 			title="Daily credit use"
 			description={
 				unit === "Credits"
 					? "Credits used each day (UTC)."
-					: "Share of the monthly allowance used each day (UTC)."
+					: `Share of ${allowance} used each day (UTC).`
 			}
 			actions={
 				<SegmentedControl
@@ -123,6 +127,7 @@ export function BillingDailyUsage({
 				<DailyUsageChart
 					days={usage.data}
 					unit={unit}
+					allowance={allowance}
 					range={RANGE_NAMES[usageWindow]}
 				/>
 			)}
@@ -133,10 +138,13 @@ export function BillingDailyUsage({
 function DailyUsageChart({
 	days,
 	unit,
+	allowance,
 	range,
 }: {
 	days: DailyUsage;
 	unit: Unit;
+	/** What a share is of, as it reads mid-sentence, such as "the monthly allowance". */
+	allowance: string;
 	/** The chosen range as it reads mid-sentence, such as "the last 7 days". */
 	range: string;
 }) {
@@ -179,7 +187,7 @@ function DailyUsageChart({
 						? `${range.charAt(0).toUpperCase()}${range.slice(1)}`
 						: dayLabel(days[activeIndex]!.day)}
 					: {format(total(shown))}
-					{unit === "Percent" && " of the monthly allowance"}
+					{unit === "Percent" && ` of ${allowance}`}
 				</span>
 				<span className="text-kumo-subtle"> · {describe(shown)}</span>
 			</p>
@@ -190,7 +198,7 @@ function DailyUsageChart({
 				</p>
 			)}
 			<figure
-				aria-label={`${unit === "Credits" ? "Credits used each day" : "Daily share of the monthly credit allowance"} by AI, code runs and service actions (UTC)`}
+				aria-label={`${unit === "Credits" ? "Credits used each day" : `Daily share of ${allowance}`} by AI, code runs and service actions (UTC)`}
 			>
 				<p className="pb-1 type-tedix-caption text-kumo-subtle tabular-nums">
 					Peak day {format(max)}

@@ -304,6 +304,7 @@ function AdminBillingBody({
 		<>
 			<BillingDailyUsage
 				noneIncluded={overview.data.credits.includedCredits === 0}
+				trial={overview.data.account.status === "trial"}
 			/>
 			<BillingMetersCard meters={overview.data.credits.meters} />
 		</>

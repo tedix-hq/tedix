@@ -343,8 +343,8 @@ export function BillingCreditUsage({
 			)}
 			<p className="type-tedix-caption text-kumo-subtle">
 				Credit value used {trial ? "during this trial" : "this billing period"}:{" "}
-				{creditValue} (EUR), at {creditRate} per credit. This is the value of
-				credits used, including any included credits.
+				{creditValue} (EUR), at {creditRate} per credit. This counts every
+				credit used, also the ones your {trial ? "trial" : "plan"} includes.
 			</p>
 			{account.status === "trial" && account.billingMode === "trial" && (
 				<div className="space-y-1 type-tedix-body">
