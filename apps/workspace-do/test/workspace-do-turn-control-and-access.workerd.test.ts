@@ -2247,6 +2247,27 @@ describe("chat controls", () => {
 			expect(ofType(await at.events(id), "turn.started")).toHaveLength(1);
 	});
 
+	test("a refused message that is sent again reaches the agent once", async () => {
+		const { own, ws, send, answered } = await chat();
+		const first = await answered("Remember apples", [{ text: "Apples." }]);
+		const { conversationId } = first;
+		await ws.failNextModelCall(own, "The provider refused this request");
+		const refused = await send("What is in it?", { conversationId });
+		await ws.awaitTurn(own, refused.turnId, 20_000);
+		await answered("What is in it?", [{ text: "Pears." }], {
+			conversationId,
+			retryOfTurnId: refused.turnId,
+		});
+		await answered("And how many?", [{ text: "Two." }], { conversationId });
+		const calls = await ws.readModelCalls(own);
+		expect(calls.at(-2)).toEqual(["Remember apples", "What is in it?"]);
+		expect(calls.at(-1)).toEqual([
+			"Remember apples",
+			"What is in it?",
+			"And how many?",
+		]);
+	});
+
 	test("/compact, /clear and /fork change what the agent reads, not what is shown", async () => {
 		const { own, ws, send, answered, events } = await chat();
 		const first = await answered("Remember apples", [{ text: "Apples." }]);

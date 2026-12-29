@@ -468,6 +468,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			await attributedHistory(
 				scope.organizationId,
 				conversationId,
+				turnId,
 				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
 				host.store.get<string[]>(`create-origins:${turnId}`),
 			);

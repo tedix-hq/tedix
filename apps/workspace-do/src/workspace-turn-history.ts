@@ -42,6 +42,40 @@ export function visibleTurnReply(
 	return { finished, partial };
 }
 
+/**
+ * The stored rows of the message this turn sends again, when nothing was
+ * answered to it. The new turn holds the message, so these would repeat it.
+ */
+export function sentAgainRows(
+	host: Pick<HistoryHost, "events" | "store">,
+	conversationId: string,
+	turnId: string,
+): number[] {
+	const [started] = host.events.ofTurn(turnId, "turn.started");
+	if (started?.type !== "turn.started" || !started.retryOfTurnId) return [];
+	const [first] = host.events.ofTurn(started.retryOfTurnId, "turn.started");
+	if (first?.type !== "turn.started" || first.text !== started.text) return [];
+	const rows = host.store
+		.exec<{ seq: number; message: string }>(
+			"SELECT seq, message FROM messages WHERE conversation_id = ? AND turn_id = ?",
+			conversationId,
+			started.retryOfTurnId,
+		)
+		.map((row) => ({
+			seq: row.seq,
+			message: JSON.parse(row.message) as Message,
+		}));
+	const asked = rows.filter(({ message }) => message.role === "user");
+	return asked.length === 1 &&
+		rows.every(
+			({ message }) =>
+				message.role === "user" ||
+				(message.role === "assistant" && message.content.length === 0),
+		)
+		? rows.map(({ seq }) => seq)
+		: [];
+}
+
 export function createWorkspaceTurnHistory(host: HistoryHost) {
 	function history(conversationId: string, limit: number): Message[] {
 		return turnMessages(conversationId, limit).map((row) => row.message);
@@ -74,12 +108,13 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 	/** A conversation's latest messages, oldest first, each with its turn. */
 	function turnMessages(conversationId: string, limit: number) {
 		return host.store
-			.exec<{ turn_id: string; message: string }>(
-				"SELECT turn_id, message FROM (SELECT seq, turn_id, message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC",
+			.exec<{ seq: number; turn_id: string; message: string }>(
+				"SELECT seq, turn_id, message FROM (SELECT seq, turn_id, message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC",
 				conversationId,
 				limit,
 			)
 			.map((row) => ({
+				seq: row.seq,
 				turnId: row.turn_id,
 				message: JSON.parse(row.message) as Message,
 			}));
@@ -93,10 +128,14 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 	async function attributedHistory(
 		organizationId: string,
 		conversationId: string,
+		turnId: string,
 		responder: string | null,
 		origins: readonly string[] = [],
 	) {
-		const rows = turnMessages(conversationId, 200);
+		const sentAgain = new Set(sentAgainRows(host, conversationId, turnId));
+		const rows = turnMessages(conversationId, 200).filter(
+			({ seq }) => !sentAgain.has(seq),
+		);
 		// The responder of each turn; absent when the turn is unknown.
 		const responders = new Map<string, string | null | undefined>();
 		for (const { turnId } of rows) {

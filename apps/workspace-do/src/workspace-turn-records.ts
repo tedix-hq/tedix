@@ -9,6 +9,7 @@ import {
 import { stepFailure } from "./turn-failure";
 import type { TurnUsage, WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
+import { sentAgainRows } from "./workspace-turn-history";
 import type { LoopEvent } from "./turn-code-run";
 
 interface WorkspaceTurnRecordsHost {
@@ -16,7 +17,7 @@ interface WorkspaceTurnRecordsHost {
 		WorkspaceStorage,
 		"delete" | "exec" | "get" | "put" | "run"
 	>;
-	readonly events: Pick<SqlEventLedger, "append" | "latestSeq">;
+	readonly events: Pick<SqlEventLedger, "append" | "latestSeq" | "ofTurn">;
 	readonly ctx: DurableObjectState;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 }
@@ -181,6 +182,10 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 					turnId,
 				);
 			}
+			// Before the count below, which leaves these rows out.
+			if (progress.messages.length)
+				for (const seq of sentAgainRows(host, conversationId, turnId))
+					host.store.run("DELETE FROM messages WHERE seq = ?", seq);
 			if (progress.compaction) {
 				host.store.put(
 					`compaction:${conversationId}`,

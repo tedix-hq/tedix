@@ -27,7 +27,7 @@ import type { ModelPort } from "./model";
 
 /** Keeps the stored call within the queue's input bound after JSON escaping. */
 const INPUT_BUDGET_CHARS = MACHINE_WRITE_INPUT_MAX_CHARS - 10_000;
-const SYSTEM_MAX_CHARS = 40_000;
+const SYSTEM_MAX_CHARS = 60_000;
 
 const TEXT_ONLY_NOTE =
 	" You have no tools in this reply: answer in text only from the conversation and what is attached to it, and never say you ran code, searched files or took an action.";
@@ -80,7 +80,7 @@ export function runnerTurnInput(
 		? ""
 		: `This reply is written by ${agent} on the person's own computer, on their own plan.`;
 	const system = `${instructions}\n\n${source}${TEXT_ONLY_NOTE}`;
-	const lines = context.messages.flatMap((message) => {
+	const said = context.messages.flatMap((message) => {
 		const attached =
 			message.role === "user"
 				? ((message as WorkspaceUserMessage).imageAttachments ?? [])
@@ -106,10 +106,6 @@ export function runnerTurnInput(
 		if (!text) return [];
 		return [`${message.role === "user" ? "Person" : "You"}: ${text}`];
 	});
-	// A message sent again after a refused reply is one message, not two.
-	const said = lines.filter(
-		(line, index) => !line.startsWith("Person: ") || line !== lines[index - 1],
-	);
 	const ask =
 		'\n\nReply to the person\'s last message above as "You". Write only the reply.';
 	const fits = (prompt: string) =>
@@ -283,7 +279,8 @@ export function runnerTurnModel(deps: {
 		supportsImages: false,
 		takesFileReferences: !local,
 		// The queue bounds the prompt; compaction keeps the transcript within it.
-		contextWindow: 48_000,
+		// It leaves room for one message with full file texts and a follow-up.
+		contextWindow: local ? 48_000 : 64_000,
 		maxOutputTokens: 8_000,
 		responseMetadata: () => ({ model: id, usageReported: false }),
 		admissionRefusalCode: () => refusalCode,

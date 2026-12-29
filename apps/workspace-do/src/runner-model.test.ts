@@ -3,6 +3,8 @@ import type { Context } from "@earendil-works/pi-ai";
 import { MACHINE_WRITE_INPUT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { runnerTurnInput, runnerTurnModel } from "./runner-model";
+import { compactionCut } from "./turn-compaction";
+import { summarizeHistory } from "./turn-summary";
 import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
 import { turnFailureReason } from "./turn-failure";
 
@@ -176,7 +178,7 @@ describe("runner turn model", () => {
 				file("huge", "image/png", 9 * 1024 * 1024),
 			],
 		} as Context["messages"][number];
-		// The refused message and its retry name the same files.
+		// Two messages naming the same files send them once.
 		const chat = { ...context, messages: [ask, ask] };
 		const claude = runnerTurnInput(chat, false, "claude-code");
 		expect(claude.files?.map(({ resourceId }) => resourceId).sort()).toEqual([
@@ -191,20 +193,52 @@ describe("runner turn model", () => {
 		expect(runnerTurnInput(chat, true).files).toBeUndefined();
 	});
 
-	test("sends a message tried again after a refusal once", () => {
-		const user = context.messages[0]!;
-		expect(
-			runnerTurnInput({ ...context, messages: [user, user] }).prompt.match(
-				/Hello\?/g,
-			),
-		).toHaveLength(1);
-	});
-
 	test("identifies the offline computer when the call expires", async () => {
 		const { model } = scripted([{ status: "call", callStatus: "expired" }]);
 		const message = await model.stream(context).result();
 		expect(message.stopReason).toBe("error");
 		expect(message.errorMessage).toContain("mac");
+	});
+
+	test("a large document stays for the follow-up, and a later summary sees its pictures", async () => {
+		const { model, queued } = scripted([
+			{ status: "call", callStatus: "done", result: "A garden." },
+		]);
+		const ask = {
+			role: "user" as const,
+			// The most text one message carries, as it is counted when queued.
+			content: "x".repeat(130_000),
+			timestamp: 0,
+			imageAttachments: [
+				{
+					resourceId: "photo",
+					mimeType: "image/png",
+					size: 10,
+					title: "photo.png",
+				},
+			],
+		};
+		const followUp = {
+			role: "user" as const,
+			content: "And page two?",
+			timestamp: 1,
+		};
+		const systemPrompt = "s".repeat(35_000);
+		expect(
+			compactionCut({
+				history: [ask],
+				userMessage: followUp,
+				systemPrompt,
+				baseSystemPrompt: systemPrompt,
+				model,
+			}),
+		).toBe(0);
+		expect(
+			runnerTurnInput({ systemPrompt, messages: [ask, followUp] }).prompt,
+		).toContain(ask.content);
+
+		await summarizeHistory(model, [ask], null);
+		expect(queued[0]).toMatchObject({ files: [{ resourceId: "photo" }] });
 	});
 
 	test("keeps the newest messages when the conversation is too long to send", () => {
