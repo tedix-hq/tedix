@@ -6,6 +6,7 @@ import {
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-item-graph";
+import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { withAuthorization } from "../../orpc-authorization";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/case-items";
@@ -62,10 +63,12 @@ export const getByIdProcedure = authOs.getById.handler(
 							workItemId: id,
 							limit: 1,
 						}),
+						// This route skips output validation, and the gateway refuses
+						// fields the published schema does not name.
 						readCallerReadiness(context, {
 							orgId: requireOrgId(context),
 							id,
-						}),
+						}).then((readiness) => WorkItemReadinessSchema.parse(readiness)),
 					])
 				: undefined;
 		const workItem = await assertWorkItemAccess(context, id);

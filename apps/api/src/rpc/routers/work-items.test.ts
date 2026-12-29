@@ -1027,9 +1027,16 @@ describe("Work Item router collaboration ledgers", () => {
 			ownCommentIds: newestIds,
 		});
 		expect(detail.readiness).toBeUndefined();
-		expect(await c.getById({ id, includeRunState: true })).toMatchObject({
-			latestAttempt: null,
-			readiness: await c.getReadiness({ id }).then(({ state }) => ({ state })),
+		// Held Work carries an internal reason that neither read may return.
+		await sql(
+			"UPDATE work_items SET disposition = 'accepted', dispatch_state = 'held' WHERE id = $1",
+			[id],
+		);
+		const runState = await c.getById({ id, includeRunState: true });
+		expect(runState.latestAttempt).toBeNull();
+		expect(runState.readiness).toEqual({
+			...(await c.getReadiness({ id })),
+			derivedAt: expect.any(String),
 		});
 		const commentsView = await c.getById({ id, view: "comments" });
 		expect(commentsView).toMatchObject({
