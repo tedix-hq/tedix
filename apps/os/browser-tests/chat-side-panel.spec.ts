@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { chromium, type Page } from "playwright";
+import { fid, workspaceRow } from "../dev/local-fixtures/core";
+import { tediChatConversationId } from "../src/lib/chat-tedi-conversations";
+import type {
+	ConversationSummary,
+	WorkspaceChatClientMessage,
+	WorkspaceChatLedgerEvent,
+	WorkspaceChatServerMessage,
+} from "../src/lib/workspace-chat-protocol";
+import { startFixtureServer } from "./fixture-server";
+
+const viewerId = "fixture-reader";
+const shared = workspaceRow(fid("30", 81), "Launch project", "");
+const personal = {
+	...workspaceRow(fid("30", 80), "Private notes", ""),
+	visibility: "private" as const,
+	ownerUserId: viewerId,
+};
+const date = new Date().toISOString();
+const parent: ConversationSummary = {
+	id: "release-decision",
+	title: "Release decision",
+	updatedAt: date,
+	lastTurnAt: date,
+	tediId: null,
+};
+const parentAddress = tediChatConversationId(shared.id, parent.id);
+const savedSideChat = {
+	...parent,
+	id: "saved-side-chat",
+	title: "Saved side chat",
+	sideChatParentId: parentAddress,
+};
+
+function completedTurn(
+	conversationId: string,
+	reply: string,
+): WorkspaceChatLedgerEvent[] {
+	const turn = { conversationId, turnId: `${conversationId}-turn`, at: date };
+	return [
+		{
+			...turn,
+			type: "turn.started",
+			seq: 1,
+			text: "A fixture question",
+			authorId: viewerId,
+			authorKind: "person",
+		},
+		{
+			...turn,
+			type: "assistant.done",
+			seq: 2,
+			messageId: `${conversationId}-reply`,
+			text: reply,
+		},
+		{ ...turn, type: "turn.finished", seq: 3, status: "done", durationMs: 1 },
+	];
+}
+
+async function mockWorkspaceChat(page: Page) {
+	const workspaces = [shared, personal];
+	const chats = new Map([
+		[
+			shared.id,
+			{ row: parent, ledger: completedTurn(parent.id, "Parent reply") },
+		],
+		[
+			personal.id,
+			{
+				row: savedSideChat,
+				ledger: completedTurn(savedSideChat.id, "Side reply"),
+			},
+		],
+	]);
+	await page.route("**/api/rpc/osWorkspaces/workspaces/personal", (route) =>
+		route.fulfill({
+			json: { json: { workspace: personal, created: false, choices: [] } },
+		}),
+	);
+	await page.route("**/api/rpc/osWorkspaces/workspaces/list", (route) =>
+		route.fulfill({ json: { json: { items: workspaces, truncated: false } } }),
+	);
+	await page.route("**/api/rpc/osWorkspaces/workspaces/get", (route) => {
+		const { workspaceId } = route.request().postDataJSON().json;
+		const workspace = workspaces.find(({ id }) => id === workspaceId);
+		return workspace
+			? route.fulfill({ json: { json: { workspace } } })
+			: route.fallback();
+	});
+	await page.route(
+		`**/workspace/${personal.id}/chat?sideChatParentId=*`,
+		(route) => route.fulfill({ json: [savedSideChat] }),
+	);
+	await page.routeWebSocket(/\/workspace\/[^/]+\/chat(?:\?|$)/, (socket) => {
+		const workspaceId = new URL(socket.url()).pathname.split("/")[2]!;
+		const chat = chats.get(workspaceId);
+		const send = (message: WorkspaceChatServerMessage) =>
+			socket.send(JSON.stringify(message));
+		socket.onMessage((data) => {
+			const message = JSON.parse(String(data)) as WorkspaceChatClientMessage;
+			if (message.type === "ping") send({ type: "pong" });
+			if (message.type !== "subscribe") return;
+			const ledger = chat?.ledger ?? [];
+			send({
+				type: "hello",
+				// The ledger tail is workspace-wide, even for an empty subscription.
+				// A smaller value makes the client discard its cached state and resubscribe.
+				cursor: ledger.at(-1)?.seq ?? 0,
+				serverTime: date,
+				conversations: chat ? [chat.row] : [],
+				waiting: [],
+				viewerId,
+			});
+			for (const event of ledger) {
+				if (
+					(message.conversationId === null ||
+						event.conversationId === message.conversationId) &&
+					event.seq > (message.cursor ?? 0)
+				)
+					send(event);
+			}
+			send({ type: "caught_up", conversationId: message.conversationId });
+		});
+	});
+}
+
+const server = await startFixtureServer("/chat");
+try {
+	const browser = await chromium.launch();
+	try {
+		const page = await browser.newPage({
+			viewport: { width: 1400, height: 900 },
+		});
+		const depthWarnings: string[] = [];
+		const record = (message: string) => {
+			if (message.includes("Maximum update depth exceeded"))
+				depthWarnings.push(message);
+		};
+		page.on("console", (message) => record(message.text()));
+		page.on("pageerror", (error) => record(error.message));
+		await mockWorkspaceChat(page);
+		await page.goto(
+			`${server.origin}/chat?conversation=${encodeURIComponent(parentAddress)}`,
+		);
+		await page
+			.locator('article.workspace-chat-turn[data-status="done"]')
+			.getByText("Parent reply")
+			.waitFor();
+		await page.getByRole("button", { name: "Side panel", exact: true }).click();
+		const panel = page.getByRole("complementary", { name: "Side panel" });
+		const saved = panel.getByRole("tab", { name: savedSideChat.title });
+		const sideReply = panel.getByText("Side reply", { exact: true });
+		await saved.waitFor();
+		await sideReply.waitFor();
+		assert.deepEqual(depthWarnings, [], "opening the side panel");
+
+		await panel.getByRole("button", { name: "Add a tab" }).click();
+		await page
+			.getByRole("menuitem", { name: "Side chat", exact: true })
+			.click();
+		await panel
+			.getByRole("tab", { name: "Side chat", selected: true })
+			.waitFor();
+		await panel.getByRole("textbox", { name: "Message side chat" }).waitFor();
+		await sideReply.waitFor({ state: "hidden" });
+		assert.deepEqual(depthWarnings, [], "opening a new side chat");
+
+		await saved.click();
+		await sideReply.waitFor();
+		assert.deepEqual(depthWarnings, [], "returning to the saved side tab");
+		console.log(
+			"PASS side panel, new side chat and saved side tab without update-depth warnings",
+		);
+	} finally {
+		await browser.close();
+	}
+} finally {
+	await server.stop();
+}
