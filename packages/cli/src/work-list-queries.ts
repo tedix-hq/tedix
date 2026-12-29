@@ -1,3 +1,4 @@
+import { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim } from "./format-colors";
 import type { WorkContext } from "./work";
@@ -16,6 +17,7 @@ import {
 import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";
 import {
+	renderReadinessCounts,
 	renderWorkHeading,
 	renderWorkItems,
 	terminalWidth,
@@ -122,10 +124,8 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	// Rows with readiness say what they wait for, in the table and in --json.
 	for (const item of items)
 		if ("readiness" in item) item.waiting = waitingFor(item.readiness);
-	const pagination =
-		isRecord(call.value) && isRecord(call.value.pagination)
-			? call.value.pagination
-			: undefined;
+	const board = isRecord(call.value) ? call.value : undefined;
+	const pagination = isRecord(board?.pagination) ? board.pagination : undefined;
 	const total =
 		typeof pagination?.total === "number" ? pagination.total : undefined;
 	const nextOffset =
@@ -155,5 +155,10 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 					ctx.color,
 				),
 			);
+		const counts = WorkListReadinessCountsSchema.safeParse(
+			board?.readinessCounts,
+		);
+		if (counts.success)
+			console.log(wrapWorkText(renderReadinessCounts(counts.data), width));
 	});
 }

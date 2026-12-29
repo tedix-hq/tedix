@@ -189,6 +189,8 @@ export async function parseWorkListFilters(
 		...(readiness ? { readiness: readiness.replace("-", "_") } : {}),
 		includeReadiness: true,
 	};
+	if (filters.disposition === "accepted" || readiness)
+		filters.includeReadinessReasons = true;
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {
 		throw new Error(

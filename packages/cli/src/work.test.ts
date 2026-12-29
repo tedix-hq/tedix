@@ -1396,6 +1396,37 @@ describe("work comment mutations", () => {
 	);
 });
 
+test("work list ends with readiness reason counts for accepted Work", async () => {
+	const readinessCounts = {
+		ready: 1,
+		notReady: 3,
+		notReadyByReason: { not_before: 2, evaluation_required: 1 },
+		truncated: false,
+	};
+	const { ctx } = makeContext(
+		{ disposition: "accepted", limit: 1 },
+		undefined,
+		(source) => ({
+			view: "board",
+			data: [boardRow()],
+			pagination: { limit: 1, offset: 0, total: 4, hasMore: true },
+			...(source.includes('"includeReadinessReasons":true')
+				? { readinessCounts }
+				: {}),
+		}),
+		{ json: false },
+	);
+	const { code, out } = await capture("list", ctx);
+	expect(code).toBe(0);
+	expect(out.at(-1)?.replace(/\s+/g, " ")).toBe(
+		"Readiness: 1 ready, 3 not ready of 4 accepted. Not-ready reasons: 2 not before, 1 evaluation required.",
+	);
+	const json = await capture("list", { ...ctx, json: true });
+	expect(JSON.parse(json.out.join("\n")).readinessCounts).toEqual(
+		readinessCounts,
+	);
+});
+
 test("work list does not hide why blocked items cannot start", async () => {
 	const dependency = "77777777-7777-4777-8777-777777777777";
 	const row = (state: string, reason: string, waitingFor?: string) =>
