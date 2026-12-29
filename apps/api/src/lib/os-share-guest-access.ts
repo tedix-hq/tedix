@@ -484,6 +484,7 @@ export async function recipientMayOpen(
 		const revision = revisionId
 			? await readFullOutputRevision(db, {
 					organizationId: link.organizationId,
+					workspaceId: output?.workspaceId ?? undefined,
 					revisionId,
 				})
 			: null;

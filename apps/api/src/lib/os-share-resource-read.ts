@@ -307,9 +307,11 @@ async function readOutput(
 		link.revisionMode === "pinned"
 			? link.pinnedRevisionId
 			: output.currentRevisionId;
+	// Straight from the workspace: the index by id follows a save a moment later.
 	const revision = revisionId
 		? await readFullOutputRevision(db, {
 				organizationId: link.organizationId,
+				workspaceId: output.workspaceId ?? undefined,
 				revisionId,
 			})
 		: null;

@@ -164,7 +164,7 @@ export function WorkspaceFolderRow({
 							{shared ? (
 								<UsersThree
 									aria-label="Shared with people by name"
-									className="shrink-0"
+									className="ml-1 shrink-0"
 									size={14}
 								/>
 							) : null}

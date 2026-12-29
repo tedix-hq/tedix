@@ -319,6 +319,7 @@ export async function requireShareableOutputRevision(
 	const revision = selectedRevisionId
 		? await readFullOutputRevision(queryDb(context), {
 				organizationId,
+				workspaceId: output?.workspaceId ?? undefined,
 				revisionId: selectedRevisionId,
 			})
 		: null;

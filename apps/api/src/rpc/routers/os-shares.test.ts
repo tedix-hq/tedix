@@ -18,6 +18,7 @@ import {
 	osShareLinks,
 	osShareSessions,
 	osWorkspaces,
+	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -866,6 +867,18 @@ describe("shares.invitees", () => {
 		expect(
 			(await h.org1.shares.invitees.list({ shareId: items[0]!.id })).items,
 		).toMatchObject([{ email: "kai.holm@example.test", fileRole: "view" }]);
+	});
+
+	it("keeps an open page open when it refreshes right after a save", async () => {
+		const h = await harness();
+		const { input, token } = await seedShare(h);
+		const session = await openSession(h, token);
+		// The index by revision follows a save a moment later.
+		await h.db
+			.update(workspaceOutputIndex)
+			.set({ revisionId: crypto.randomUUID() })
+			.where(eq(workspaceOutputIndex.outputId, input.resourceId));
+		expect(await sessionStatus(h, session)).toBe(200);
 	});
 
 	it("lets a colleague comment on or edit one file, and nothing else in its workspace", async () => {
