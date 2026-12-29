@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo } from "react";
 import type { GadgetCategory, GadgetFailure } from "@/lib/gadget-timing";
+import { reportFileArrived } from "@/lib/after-file-arrived";
 import { WEBMCP_TELEMETRY_PATH } from "@/lib/webmcp/telemetry";
 
 type Finish = (failure: GadgetFailure) => void;
@@ -72,6 +73,9 @@ export function useGadgetTiming(
 
 export function useGadgetResult(result: GadgetFailure | null) {
 	const finish = useContext(GadgetTiming);
+	useEffect(() => {
+		if (result) reportFileArrived();
+	}, [result]);
 	useEffect(() => {
 		if (!finish || !result) return;
 		if (result !== "none") {

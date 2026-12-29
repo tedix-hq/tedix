@@ -18,7 +18,6 @@ import { CanvasChatColumn } from "./canvas-chat-column";
 import { CanvasPaneSwitcher, canvasPhoneTab } from "./canvas-pane-switcher";
 import { CanvasStagePane } from "./canvas-stage-pane";
 import { ChatRailContext } from "./chat-reading-context";
-import { ChatSideChat } from "./chat-side-chat";
 import { CanvasHeader } from "./canvas-workspace-header";
 import {
 	NoPersonBrowserChat,
@@ -29,6 +28,9 @@ import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import { WORKSPACE_WORKBENCH_ID } from "./canvas-layout-state";
 import { useCanvasPageState } from "./use-canvas-page-state";
 
+const ChatSideChat = lazy(async () => ({
+	default: (await import("./chat-side-chat")).ChatSideChat,
+}));
 const OsCommandPalette = lazy(async () => ({
 	default: (await import("@/components/os-command-palette")).OsCommandPalette,
 }));
@@ -188,10 +190,12 @@ export function CanvasPage({
 								unreadFiles={unread?.files}
 							/>
 							{sideChatSheet ? (
-								<ChatSideChat
-									key={sideChatSheet.session.id}
-									{...sideChatSheet}
-								/>
+								<Suspense fallback={null}>
+									<ChatSideChat
+										key={sideChatSheet.session.id}
+										{...sideChatSheet}
+									/>
+								</Suspense>
 							) : null}
 							{selectedWorkspace ? (
 								<WorkspaceShareDialog

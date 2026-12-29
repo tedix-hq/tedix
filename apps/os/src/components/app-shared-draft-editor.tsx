@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { type OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
-import { CanvasCodeEditor } from "@/components/canvas-editor";
+import { CanvasCodeEditor } from "@/components/canvas-editor-lazy";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";

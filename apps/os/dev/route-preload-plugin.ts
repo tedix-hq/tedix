@@ -1,10 +1,37 @@
 import type { Plugin } from "vite";
 
-/** Pages people open from a link, by path. One that ends in `/` takes every path below it. */
-const PAGES = {
-	"/chat": "routes/_session/_tenant/chat.tsx",
-	"/workspace/": "routes/_session/_chrome-free/workspace_.$workspaceId.tsx",
-};
+const SHELL = "routes/_session/_tenant.tsx?tsr-split=component";
+
+/**
+ * Pages people open from a link: a pattern for the path and query, and the
+ * modules that page shows first. An address can match more than one.
+ */
+const PAGES: [address: string, modules: string[]][] = [
+	[
+		"^/(\\?|$)",
+		[SHELL, "routes/_session/_tenant/index.tsx?tsr-split=component"],
+	],
+	[
+		"^/chat(\\?|$)",
+		[SHELL, "routes/_session/_tenant/chat.tsx?tsr-split=component"],
+	],
+	[
+		"^/work/items/",
+		[
+			SHELL,
+			"routes/_session/_tenant/work.items.$workItemId.tsx?tsr-split=component",
+		],
+	],
+	[
+		"^/workspace/",
+		[
+			"routes/_session/_chrome-free/workspace_.$workspaceId.tsx?tsr-split=component",
+			"components/canvas-page.tsx",
+		],
+	],
+	["^/workspace/.*[?&]workpiece=", ["components/canvas-doc-panel.tsx"]],
+	["^/workspace/(?!.*[?&]workpiece=)", ["components/workspace-chat.tsx"]],
+];
 
 /**
  * Lets the browser fetch a page's own code beside the start code. Without it
@@ -38,20 +65,21 @@ export function routePreloadPlugin(): Plugin {
 				const start = collect(
 					chunks.filter(({ isEntry }) => isEntry).map((c) => c.fileName),
 				);
-				const pages = Object.entries(PAGES).map(([path, route]) => {
-					const page = chunks.find((chunk) =>
-						chunk.moduleIds.some((id) =>
-							id.endsWith(`${route}?tsr-split=component`),
-						),
-					);
-					if (!page) throw new Error(`No page code found for ${route}`);
-					return [path, [...collect([page.fileName], start)]];
+				const pages = PAGES.map(([address, modules]) => {
+					const files = modules.map((module) => {
+						const file = chunks.find((chunk) =>
+							chunk.moduleIds.some((id) => id.endsWith(`/src/${module}`)),
+						);
+						if (!file) throw new Error(`No page code found for ${module}`);
+						return file.fileName;
+					});
+					return [address, [...collect(files, start)]];
 				});
 				return [
 					{
 						tag: "script",
 						injectTo: "head",
-						children: `(function(p,m){m.forEach(function(e){if(p===e[0]||(e[0].slice(-1)==="/"&&p.indexOf(e[0])===0))e[1].forEach(function(f){var l=document.createElement("link");if(f.slice(-3)===".js")l.rel="modulepreload";else{l.rel="preload";l.as="style"}l.crossOrigin="";l.setAttribute("fetchpriority","low");l.href="/"+f;document.head.append(l)})})})(location.pathname,${JSON.stringify(pages)})`,
+						children: `(function(u,m){var d={};m.forEach(function(e){if(new RegExp(e[0]).test(u))e[1].forEach(function(f){if(d[f])return;d[f]=1;var l=document.createElement("link");if(f.slice(-3)===".js")l.rel="modulepreload";else{l.rel="preload";l.as="style"}l.crossOrigin="";l.setAttribute("fetchpriority","low");l.href="/"+f;document.head.append(l)})})})(location.pathname+location.search,${JSON.stringify(pages)})`,
 					},
 				];
 			},

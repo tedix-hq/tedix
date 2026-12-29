@@ -42,7 +42,6 @@ import {
 import { missingWorkpieceCopy } from "./canvas-connections";
 import { CanvasStageControls } from "./canvas-stage-controls";
 import { CanvasStageWorkpiece } from "./canvas-stage-workpiece";
-import { SideChatBody } from "./chat-side-chat";
 import {
 	PersonBrowserMenu,
 	PersonBrowserSlot,
@@ -61,6 +60,9 @@ import type {
 } from "./canvas-layout-state";
 import type { WorkspaceMenuItem } from "@/components/workspace-item-menu";
 
+const SideChatBody = lazy(async () => ({
+	default: (await import("./chat-side-chat")).SideChatBody,
+}));
 // Keep the editor family off the workspace route's first-paint chunk graph.
 const CanvasDocPanel = lazy(async () => ({
 	default: (await import("@/components/canvas-doc-panel")).CanvasDocPanel,
@@ -466,14 +468,16 @@ export function CanvasStagePane({
 						hidden={panelView !== "side"}
 						className="flex min-h-0 flex-1 flex-col"
 					>
-						<SideChatBody
-							key={side.session.id}
-							session={side.session}
-							onCreated={side.body.onCreated}
-							onConversations={side.body.onConversations}
-							onOpenChange={side.body.onOpenChange}
-							onReturn={side.body.onReturn}
-						/>
+						<Suspense fallback={<CanvasStagePending />}>
+							<SideChatBody
+								key={side.session.id}
+								session={side.session}
+								onCreated={side.body.onCreated}
+								onConversations={side.body.onConversations}
+								onOpenChange={side.body.onOpenChange}
+								onReturn={side.body.onReturn}
+							/>
+						</Suspense>
 					</div>
 				) : null}
 				<div

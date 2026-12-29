@@ -13,7 +13,6 @@ import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { WorkspaceAccessBoundary } from "@/components/workspace-access-boundary";
 import { OsShell } from "@/components/os-shell";
-import { PhoneWorkspaceChat } from "@/components/phone-workspace-chat";
 import {
 	Dialog,
 	DialogContent,
@@ -40,6 +39,9 @@ declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
 const CanvasPage = preloadable(() =>
 	import("@/components/canvas-page").then((m) => m.CanvasPage),
+);
+const PhoneWorkspaceChat = preloadable(() =>
+	import("@/components/phone-workspace-chat").then((m) => m.PhoneWorkspaceChat),
 );
 const WorkspaceFilePreview = lazy(async () => ({
 	default: (await import("@/components/workspace-file-preview"))
@@ -92,7 +94,10 @@ export const Route = createFileRoute(
 	},
 	loader: ({ context, deps, params }) => {
 		const workspaceId = requireUuidRouteParam(params.workspaceId);
-		if (deps.phoneChat) return;
+		if (deps.phoneChat) {
+			void PhoneWorkspaceChat.preload().catch(() => undefined);
+			return;
+		}
 		const { queryClient } = context;
 		// Fetch code and initial data while the route verifies access. Only the
 		// access boundary can mount the workspace.
@@ -168,30 +173,32 @@ function WorkspaceContent() {
 	return (
 		<WorkspaceAccessBoundary workspaceId={workspaceId}>
 			{phoneChat ? (
-				<PhoneWorkspaceChat
-					conversationId={search.conversation ?? null}
-					chatApproval={search.chatApproval}
-					onConversationChange={updateConversation}
-					onOpenAgents={() =>
-						void navigate({
-							search: (previous) => ({ ...previous, pane: "agents" }),
-						})
-					}
-					onOpenFiles={() =>
-						void navigate({
-							search: (previous) => ({ ...previous, pane: "files" }),
-						})
-					}
-					onOpenWorkspace={() =>
-						void navigate({
-							search: (previous) => ({
-								...previous,
-								pane: "resources",
-							}),
-						})
-					}
-					workspaceId={workspaceId}
-				/>
+				<Suspense fallback={<CanvasPending embedded />}>
+					<PhoneWorkspaceChat
+						conversationId={search.conversation ?? null}
+						chatApproval={search.chatApproval}
+						onConversationChange={updateConversation}
+						onOpenAgents={() =>
+							void navigate({
+								search: (previous) => ({ ...previous, pane: "agents" }),
+							})
+						}
+						onOpenFiles={() =>
+							void navigate({
+								search: (previous) => ({ ...previous, pane: "files" }),
+							})
+						}
+						onOpenWorkspace={() =>
+							void navigate({
+								search: (previous) => ({
+									...previous,
+									pane: "resources",
+								}),
+							})
+						}
+						workspaceId={workspaceId}
+					/>
+				</Suspense>
 			) : (
 				<Suspense fallback={<CanvasPending embedded />}>
 					<CanvasPage workspaceId={workspaceId} />

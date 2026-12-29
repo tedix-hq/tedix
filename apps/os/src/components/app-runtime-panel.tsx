@@ -1,3 +1,4 @@
+import { reportFileArrived } from "@/lib/after-file-arrived";
 import { useGadgetResult } from "./use-gadget-timing";
 import {
 	workSourceManifest,
@@ -119,6 +120,9 @@ export function AppRuntimePreview({
 			? callServer
 			: null;
 	useEffect(() => callsServer?.prime(), [callsServer]);
+	useEffect(() => {
+		if (!code.isPending) reportFileArrived();
+	}, [code.isPending]);
 	useGadgetResult(
 		!code.isPending && !code.data?.code && !renderWork ? "load" : null,
 	);

@@ -1,4 +1,4 @@
-import { CanvasCodeEditor } from "@/components/canvas-editor";
+import { CanvasCodeEditor } from "@/components/canvas-editor-lazy";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";

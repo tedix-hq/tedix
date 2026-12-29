@@ -1,10 +1,13 @@
 import { CanvasStagePending } from "@/routes/-pending";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
-import { WorkspaceChat } from "@/components/workspace-chat";
+import type { WorkspaceChat } from "@/components/workspace-chat";
+import { afterFileArrived } from "@/lib/after-file-arrived";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { WORKSPACE_CHAT_PANE_ID } from "./canvas-layout-state";
 import type { CanvasSearch, CanvasMobilePane } from "@/lib/canvas-search";
 import {
+	lazy,
+	Suspense,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -24,6 +27,13 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
+
+const loadChat = async () => ({
+	default: (await import("@/components/workspace-chat")).WorkspaceChat,
+});
+const Chat = lazy(loadChat);
+// Beside a file that a link opened, the chat gives way to the file.
+const ChatAfterFile = lazy(() => afterFileArrived().then(loadChat));
 
 export function useCanvasChatState(requestedConversation: string | undefined) {
 	const chatPaneRef = useRef<HTMLElement>(null);
@@ -232,6 +242,9 @@ export function CanvasChatColumn({
 	onStartSideChat: ComponentProps<typeof WorkspaceChat>["onStartSideChat"];
 	onOpenSideChat: (() => void) | undefined;
 }) {
+	const [Body] = useState(() =>
+		canvasSearch.workpiece ? ChatAfterFile : Chat,
+	);
 	return (
 		<aside
 			aria-hidden={chatHidden || undefined}
@@ -246,52 +259,54 @@ export function CanvasChatColumn({
 				{workspaceId === null ? (
 					<CanvasStagePending />
 				) : (
-					<WorkspaceChat
-						autoFocusComposer={simpleMode}
-						onBrowseResources={showCanvasResources}
-						stagedPreviewTarget={stagedPreviewTarget}
-						onStagedPreviewChange={onStagedPreviewChange}
-						conversationId={activeConversationId}
-						listOpen={conversationListOpen}
-						onConversationCreated={(conversationId) => {
-							setActiveConversationId(conversationId);
-							setConversationListOpen(false);
-							writeCanvasSearch({
-								...canvasSearch,
-								conversation: conversationId,
-								chatApproval: undefined,
-								pane: conversationPane,
-							});
-						}}
-						onOpenList={() => setConversationListOpen(true)}
-						onSelectConversation={(conversationId) => {
-							setActiveConversationId(conversationId);
-							setConversationListOpen(false);
-							writeCanvasSearch({
-								...canvasSearch,
-								conversation: conversationId ?? undefined,
-								chatApproval: undefined,
-								pane: conversationPane,
-							});
-						}}
-						onSendMessageReady={registerWidgetFollowUp}
-						onActivity={reportChatActivity}
-						onConversations={setChatConversations}
-						onOpenAgents={() => showPane("agents")}
-						unreadByConversation={unreadByConversation}
-						firstUnread={firstUnread}
-						chatApproval={
-							activeConversationId === canvasSearch.conversation
-								? canvasSearch.chatApproval
-								: undefined
-						}
-						onCaughtUp={setCaughtUpChat}
-						chatNotifications={chatNotifications}
-						onStartSideChat={onStartSideChat}
-						onOpenSideChat={onOpenSideChat}
-						viewOnly={chatViewOnly}
-						workspaceId={workspaceId}
-					/>
+					<Suspense fallback={<CanvasStagePending />}>
+						<Body
+							autoFocusComposer={simpleMode}
+							onBrowseResources={showCanvasResources}
+							stagedPreviewTarget={stagedPreviewTarget}
+							onStagedPreviewChange={onStagedPreviewChange}
+							conversationId={activeConversationId}
+							listOpen={conversationListOpen}
+							onConversationCreated={(conversationId) => {
+								setActiveConversationId(conversationId);
+								setConversationListOpen(false);
+								writeCanvasSearch({
+									...canvasSearch,
+									conversation: conversationId,
+									chatApproval: undefined,
+									pane: conversationPane,
+								});
+							}}
+							onOpenList={() => setConversationListOpen(true)}
+							onSelectConversation={(conversationId) => {
+								setActiveConversationId(conversationId);
+								setConversationListOpen(false);
+								writeCanvasSearch({
+									...canvasSearch,
+									conversation: conversationId ?? undefined,
+									chatApproval: undefined,
+									pane: conversationPane,
+								});
+							}}
+							onSendMessageReady={registerWidgetFollowUp}
+							onActivity={reportChatActivity}
+							onConversations={setChatConversations}
+							onOpenAgents={() => showPane("agents")}
+							unreadByConversation={unreadByConversation}
+							firstUnread={firstUnread}
+							chatApproval={
+								activeConversationId === canvasSearch.conversation
+									? canvasSearch.chatApproval
+									: undefined
+							}
+							onCaughtUp={setCaughtUpChat}
+							chatNotifications={chatNotifications}
+							onStartSideChat={onStartSideChat}
+							onOpenSideChat={onOpenSideChat}
+							viewOnly={chatViewOnly}
+							workspaceId={workspaceId}
+						/>
+					</Suspense>
 				)}
 			</ChatOutputLinkContext.Provider>
 		</aside>

@@ -201,6 +201,11 @@ vi.mock("@/lib/use-collab-doc", () => ({
 	useCollabDoc: collab.useCollabDoc,
 }));
 
+// The chat beside a file loads once the file has arrived; these files have none.
+vi.mock("@/lib/after-file-arrived", () => ({
+	afterFileArrived: () => Promise.resolve(),
+	reportFileArrived: () => undefined,
+}));
 vi.mock("@/components/canvas-editor", () => ({
 	CanvasCodeEditor: () => null,
 }));

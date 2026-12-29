@@ -4,7 +4,7 @@ import type {
 	RepositoryCandidateDescriptor,
 	RepositoryCandidateState,
 } from "@tedix/api-contract/schemas/repository-candidate";
-import { CanvasCodeEditor } from "@/components/canvas-editor";
+import { CanvasCodeEditor } from "@/components/canvas-editor-lazy";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
