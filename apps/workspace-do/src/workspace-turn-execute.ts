@@ -818,7 +818,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					});
 					host.showOpenAppDrafts(conversationId, turnId);
 					const stepLimit = result.stopReason === "step_ceiling";
-					if ((plan.tediId && !ownComputer && !report) || stepLimit) {
+					if (
+						(!ownComputer &&
+							!report &&
+							!isAgentBrowserTurn(input.actorKind, input.actorId)) ||
+						stepLimit
+					) {
 						const firstText = host.store.exec<{ at: string }>(
 							"SELECT at FROM events WHERE turn_id = ? AND type = 'assistant.delta' ORDER BY seq LIMIT 1",
 							turnId,
