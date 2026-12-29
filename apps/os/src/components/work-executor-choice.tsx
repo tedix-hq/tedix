@@ -312,7 +312,7 @@ export function WorkExecutorChoice({
 			{open && unassigned && item.dispatchState !== "held" ? (
 				<Text tone="secondary">
 					{item.metadata?.stewardStarts === true
-						? "The tedi that looks after these tasks starts this one within about 10 minutes. To give it to someone else, choose them here."
+						? "The tedi that looks after these tasks does this one. It starts within about 10 minutes of accepting, and its answer appears under Activity."
 						: "Nobody is chosen yet. If it stays like this, an agent on a connected computer may take this task."}
 				</Text>
 			) : null}
