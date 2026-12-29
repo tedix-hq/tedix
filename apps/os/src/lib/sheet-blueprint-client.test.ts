@@ -690,6 +690,30 @@ describe("Portable Sheet grid", () => {
 		expect(display("B28")).toBe("Final tally");
 	});
 
+	it("leaves a cell typed over with an arrow, but not one opened for editing", async () => {
+		await editor();
+		const type = (first: string, text: string) => {
+			key(first);
+			q<HTMLInputElement>(".cell-edit").value = text;
+		};
+		select("D12");
+		type("a", "above");
+		key("ArrowDown", {}, q(".cell-edit"));
+		type("b", "below");
+		key("ArrowRight", {}, q(".cell-edit"));
+		expect(display("D12")).toBe("above");
+		expect(display("D13")).toBe("below");
+		expect(q(".cell-edit")).toBeNull();
+		type("=", "=D12");
+		key("ArrowLeft", {}, q(".cell-edit"));
+		expect(q(".cell-edit")).not.toBeNull();
+		key("Escape", {}, q(".cell-edit"));
+		select("D12");
+		key("F2");
+		key("ArrowUp", {}, q(".cell-edit"));
+		expect(q(".cell-edit")).not.toBeNull();
+	});
+
 	it("inserts a function from the picker into the selected cell", async () => {
 		await editor();
 		select("B2");

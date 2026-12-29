@@ -426,6 +426,9 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		input.value =
 			initial ?? sheet().rows[point.row]?.[point.column]?.input ?? "";
 		input.maxLength = 8192;
+		// Typed over the cell, an arrow leaves it, as in other sheets. In text
+		// the person opened or clicked into, it moves the cursor.
+		let typedOver = initial !== undefined;
 		state.editing = input;
 		cell.append(input);
 		assist(input);
@@ -459,7 +462,27 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 					event.key === "Tab" ? "horizontal" : "vertical",
 					event.shiftKey ? -1 : 1,
 				);
+			} else if (
+				typedOver &&
+				/^Arrow(Up|Down|Left|Right)$/.test(event.key) &&
+				!(event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) &&
+				!input.value.startsWith("=")
+			) {
+				event.preventDefault();
+				event.stopPropagation();
+				commitCell();
+				const step = /Up|Left/.test(event.key) ? -1 : 1;
+				const across = /Left|Right/.test(event.key);
+				choose(
+					point.row + (across ? 0 : step),
+					point.column + (across ? step : 0),
+				);
+				reveal();
+				grid.focus();
 			}
+		};
+		input.onpointerdown = () => {
+			typedOver = false;
 		};
 		input.onblur = () => commitCell();
 		input.focus();
