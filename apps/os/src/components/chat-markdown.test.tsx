@@ -192,6 +192,12 @@ describe("ChatMarkdown formulas and diagrams", () => {
 			expect(html).not.toContain("$$");
 		}
 		expect(render("So \\(a < b\\) holds.")).toContain("a &lt; b");
+		// Chats keep single new lines, which once broke on a formula in a sentence.
+		expect(
+			renderToStaticMarkup(
+				<ChatMarkdown content={"So $$a < b$$\nholds."} preserveLineBreaks />,
+			),
+		).toContain("a &lt; b");
 	});
 
 	it("draws a diagram only once its block is finished", () => {

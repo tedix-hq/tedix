@@ -3,6 +3,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Children,
 	cloneElement,
+	Component,
 	createContext,
 	type ComponentProps,
 	isValidElement,
@@ -547,6 +548,39 @@ function ReplyLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
 }
 
 /**
+ * Text that cannot be formatted is shown as it was written. Without this, one
+ * reply takes down the page it is on, every time its chat is opened.
+ */
+class PlainTextOnError extends Component<
+	{ content: string; children: ReactNode },
+	{ content: string; failed: boolean }
+> {
+	override state = { content: this.props.content, failed: false };
+
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+
+	/** A reply that is still being written is tried again with its next words. */
+	static getDerivedStateFromProps(
+		{ content }: { content: string },
+		state: { content: string },
+	) {
+		return content === state.content ? null : { content, failed: false };
+	}
+
+	override render() {
+		return this.state.failed ? (
+			<div className={`${markdownClassName} whitespace-pre-wrap`}>
+				{sanitizeUntrustedText(this.props.content)}
+			</div>
+		) : (
+			this.props.children
+		);
+	}
+}
+
+/**
  * Safe rich-text rendering for durable chat content. Raw HTML remains text.
  * Formatting is slow on a phone, so the same text is not formatted again.
  */
@@ -584,30 +618,32 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 		);
 	}
 	return (
-		<div className={markdownClassName}>
-			<ReactMarkdown
-				skipHtml
-				remarkPlugins={[
-					remarkGfm,
-					// One dollar sign is a price, not a formula.
-					[remarkMath, { singleDollarTextMath: false }],
-					remarkAppPaths,
-					remarkCodeText,
-					remarkDrawnBlocks,
-					remarkFactoryRunTable,
-					...(preserveLineBreaks ? [remarkLineBreaks] : []),
-				]}
-				rehypePlugins={[rehypeStripDirectionControls]}
-				components={{
-					...proseComponents,
-					pre: ReplyBlock,
-					code: ReplyCode,
-					a: ReplyLink,
-					...components,
-				}}
-			>
-				{markdown}
-			</ReactMarkdown>
-		</div>
+		<PlainTextOnError content={content}>
+			<div className={markdownClassName}>
+				<ReactMarkdown
+					skipHtml
+					remarkPlugins={[
+						remarkGfm,
+						// One dollar sign is a price, not a formula.
+						[remarkMath, { singleDollarTextMath: false }],
+						remarkAppPaths,
+						remarkCodeText,
+						remarkDrawnBlocks,
+						remarkFactoryRunTable,
+						...(preserveLineBreaks ? [remarkLineBreaks] : []),
+					]}
+					rehypePlugins={[rehypeStripDirectionControls]}
+					components={{
+						...proseComponents,
+						pre: ReplyBlock,
+						code: ReplyCode,
+						a: ReplyLink,
+						...components,
+					}}
+				>
+					{markdown}
+				</ReactMarkdown>
+			</div>
+		</PlainTextOnError>
 	);
 });

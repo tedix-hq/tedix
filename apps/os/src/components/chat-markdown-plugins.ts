@@ -161,7 +161,9 @@ export function remarkFactoryRunTable() {
 /** Shows each new line in prose as a line, the way the author wrote it. */
 export function remarkLineBreaks() {
 	const visit = (node: MarkdownTreeNode): void => {
-		node.children = node.children?.flatMap((child) => {
+		// A formula has no children, and an empty `children` key breaks its rendering.
+		if (!node.children) return;
+		node.children = node.children.flatMap((child) => {
 			if (child.type !== "text" || !child.value?.includes("\n")) {
 				visit(child);
 				return [child];
