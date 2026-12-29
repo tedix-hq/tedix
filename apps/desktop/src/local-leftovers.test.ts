@@ -1,6 +1,10 @@
 /// <reference types="bun-types" />
 import { expect, test } from "bun:test";
-import { findLeftovers } from "./local-leftovers";
+import {
+	findLeftAgents,
+	findLeftovers,
+	FOLDER_TASK_START,
+} from "./local-leftovers";
 
 test("only what this app's earlier run left behind is stopped", () => {
 	const state = "/Users/a/Library/Application Support/Tedix/Local Workspace";
@@ -26,4 +30,16 @@ test("only what this app's earlier run left behind is stopped", () => {
 			100,
 		),
 	).toEqual({ launchers: [201], servers: [202, 203], databases: [204] });
+});
+
+test("only a coding app that lost its Tedix is ended", () => {
+	expect(
+		findLeftAgents(
+			[
+				`  400     1 opencode run --auto ${FOLDER_TASK_START} Count the boxes`,
+				`  401   100 claude -p ${FOLDER_TASK_START} Count the boxes`,
+				"  402     1 claude -p Count the boxes",
+			].join("\n"),
+		),
+	).toEqual([400]);
 });

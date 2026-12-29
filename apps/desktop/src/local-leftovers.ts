@@ -108,3 +108,40 @@ export async function stopLeftovers(
 	if (databases.length > 0)
 		log("local: the database of the earlier run did not stop");
 }
+
+/** Each coding app gets a prompt that starts with this, also in its command. */
+export const FOLDER_TASK_START =
+	"This task was posted in the Tedix workspace for this folder.";
+
+/** Coding apps of an earlier run of the app: nothing waits for their answer. */
+export function findLeftAgents(list: string): number[] {
+	return list.split("\n").flatMap((line) => {
+		const [, pid, command] = /^\s*(\d+)\s+1\s+(.*)$/.exec(line) ?? [];
+		return pid && command?.includes(FOLDER_TASK_START) ? [Number(pid)] : [];
+	});
+}
+
+/** A coding app works on after a crash, and would meet its own next run. */
+export async function stopLeftAgents(): Promise<void> {
+	const find = async () =>
+		findLeftAgents(
+			(
+				await run("/bin/ps", ["-axwwo", "pid=,ppid=,command="], {
+					maxBuffer: 16 * 1024 * 1024,
+				})
+			).stdout,
+		);
+	for (const name of ["SIGTERM", "SIGKILL"] as const)
+		for (let look = 0; look < 12; look++) {
+			const left = await find();
+			if (left.length === 0) return;
+			if (look === 0)
+				for (const pid of left)
+					try {
+						process.kill(pid, name);
+					} catch {
+						// It ended in the meantime.
+					}
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		}
+}

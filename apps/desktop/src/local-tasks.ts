@@ -16,6 +16,7 @@ import {
 	unfinishedTaskChat,
 } from "./local-tedi-task";
 import { log } from "./log";
+import { FOLDER_TASK_START, stopLeftAgents } from "./local-leftovers";
 import { run } from "./shell";
 
 const POLL_MS = 5_000;
@@ -131,7 +132,7 @@ async function runClaude(
 }
 
 function folderPrompt(task: string): string {
-	return `This task was posted in the Tedix workspace for this folder.\n\n${task}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
+	return `${FOLDER_TASK_START}\n\n${task}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
 }
 
 /**
@@ -663,9 +664,7 @@ export function runFolderTasks(
 			sessionId,
 		);
 		log(`local tasks: ${source.executor} started task ${item.id}`);
-		// A coding app may outlive this app; its run ends when its claim does.
-		if (!("command" in source))
-			remember({ id: item.id, attemptId: attempt.id, sessionId });
+		remember({ id: item.id, attemptId: attempt.id, sessionId });
 		const rejected = new AbortController();
 		const stop = new AbortController();
 		const left = AbortSignal.any([signal, rejected.signal]);
@@ -768,7 +767,9 @@ export function runFolderTasks(
 	};
 
 	const closeLeftRuns = async () => {
-		for (const { sessionId, ...run } of openRuns?.read() ?? []) {
+		const runs = openRuns?.read() ?? [];
+		if (runs.length) await stopLeftAgents();
+		for (const { sessionId, ...run } of runs) {
 			await call(
 				"workItems/settleAttempt",
 				{ ...run, outcome: "cancelled", summary: RUN_LEFT_OPEN },
