@@ -181,12 +181,14 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			],
 			...(viteApiProxy ? { proxy: { "/api": viteApiProxy } } : {}),
 		},
-		// The page maps each script to its current file, so a release renames only
-		// the files it changed and a returning browser keeps the rest.
-		build: { target: "es2022", chunkImportMap: true },
+		build: { target: "es2022" },
 		environments: {
 			client: {
 				build: {
+					// The page maps each script to its current file, so a release
+					// renames only the files it changed and a returning browser
+					// keeps the rest. The Worker has no page to read a map from.
+					chunkImportMap: true,
 					rolldownOptions: {
 						output: {
 							strictExecutionOrder: true,
