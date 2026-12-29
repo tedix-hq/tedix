@@ -92,9 +92,8 @@ tedi learned. Only an owner or admin can change a fact the whole organization
 uses. For anything else, tell an owner or admin which fact it is and in which
 tab it appears.
 
-- **Correct** replaces the words. Tedis use yours from then on, and a tedi
-  does not go back to the earlier ones by itself. To go back to an earlier
-  text, open **Earlier versions** and choose **Restore version**.
+- **Correct** replaces the words and erases the earlier ones. Tedis use yours
+  from then on, and a tedi does not go back to the earlier ones by itself.
 - **Delete** erases the words and their earlier versions. No tedi uses them
   again, and this cannot be undone. The chat or task the fact came from stays,
   and so do decisions and notes that mention it: delete those separately. The
@@ -102,7 +101,12 @@ tab it appears.
   Tedix can learn it again.
 
 A summary of several facts changes when its facts change, so correct or delete
-those. After you change a fact, ask the question again to check the new answer.
+those.
+
+If a tedi changed a fact and the earlier text was better, open **Earlier
+versions** and choose **Restore version**.
+
+After you change a fact, ask the question again to check the new answer.
 
 ## Choose whether chats are learned from
 
