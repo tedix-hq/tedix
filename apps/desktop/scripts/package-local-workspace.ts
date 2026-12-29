@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PREPARED_DATA } from "../../../scripts/lib/native-postgres";
 import { archiveCache, downloadArchive } from "./download-archive";
 import { packagePostgres } from "./package-postgres";
 import { packageScratch } from "./package-scratch";
@@ -138,6 +139,28 @@ async function addPrograms(arch: Arch, runtime: string) {
 		target: join(runtime, "postgres"),
 		cacheDirectory: archiveCache,
 	});
+}
+
+/**
+ * The empty database a first start copies. Both processor types lay out the
+ * data alike, so this Mac's Postgres makes the one both packages get.
+ */
+async function prepareDatabase(source: string): Promise<string> {
+	const work = join(scratch.path, "database");
+	const postgres = join(work, "postgres");
+	mkdirSync(work);
+	await packagePostgres({
+		arch: process.arch as Arch,
+		work,
+		target: postgres,
+		cacheDirectory: archiveCache,
+	});
+	await run(
+		process.execPath,
+		["scripts/prepare-local-database.ts", postgres],
+		source,
+	);
+	return join(postgres, PREPARED_DATA);
 }
 
 const selectedPackages = [
@@ -270,12 +293,14 @@ try {
 		await run("/usr/bin/tar", ["-xf", copy, "-C", runtime]);
 		await timed(`${arch} install`, () => install(arch, runtime));
 	}
+	const database = await timed("database", () => prepareDatabase(native));
 	await Promise.all(
 		archs.map(async (arch) => {
 			const runtime = others.includes(arch)
 				? join(work, `runtime-${arch}`)
 				: native;
 			await timed(`${arch} programs`, () => addPrograms(arch, runtime));
+			cpSync(database, join(runtime, "postgres", PREPARED_DATA));
 			await timed(`${arch} packing`, () => pack(arch, runtime));
 		}),
 	);

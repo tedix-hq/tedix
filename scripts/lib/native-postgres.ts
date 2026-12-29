@@ -9,6 +9,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
 	freeLoopbackPort,
@@ -27,18 +28,26 @@ export interface NativePostgresOptions {
 }
 
 const PASSWORD_FILE = "tedix-password";
+/**
+ * An empty database with its tables, made when the Mac app is packaged. One
+ * file, because its thousands would slow every unpack and only a first start
+ * needs them.
+ */
+export const PREPARED_DATA = "prepared-data.tar.gz";
 
 type Server = Pick<NativePostgresOptions, "installation" | "data">;
 
 function command(
 	options: Server,
-	program: "initdb" | "pg_ctl",
+	program: "initdb" | "pg_ctl" | "postgres",
 	args: string[],
+	input?: string,
 ) {
 	return spawnSync(join(options.installation, "bin", program), args, {
 		encoding: "utf8",
 		// pg_ctl hands its streams to the server, so only stderr of the tool is read.
-		stdio: ["ignore", "ignore", "pipe"],
+		stdio: [input === undefined ? "ignore" : "pipe", "ignore", "pipe"],
+		input,
 		timeout: 120_000,
 		// macOS refuses to start Postgres without a valid locale in the environment.
 		env: {
@@ -73,18 +82,21 @@ function initialize(options: NativePostgresOptions): void {
 		const passwordFile = join(staging, "password");
 		const data = join(staging, "data");
 		writeFileSync(passwordFile, password, { mode: 0o600 });
-		const result = command(options, "initdb", [
-			`--pgdata=${data}`,
-			"--username=postgres",
-			`--pwfile=${passwordFile}`,
-			"--auth=scram-sha-256",
-			"--encoding=UTF8",
-			// Built in: a macOS update cannot change its sort order under an index.
-			"--locale-provider=builtin",
-			"--builtin-locale=C.UTF-8",
-			"--locale=C",
-			"--text-search-config=pg_catalog.english",
-		]);
+		const prepared = join(options.installation, PREPARED_DATA);
+		const result = existsSync(prepared)
+			? copyPrepared(options, prepared, data, password)
+			: command(options, "initdb", [
+					`--pgdata=${data}`,
+					"--username=postgres",
+					`--pwfile=${passwordFile}`,
+					"--auth=scram-sha-256",
+					"--encoding=UTF8",
+					// Built in: a macOS update cannot change its sort order under an index.
+					"--locale-provider=builtin",
+					"--builtin-locale=C.UTF-8",
+					"--locale=C",
+					"--text-search-config=pg_catalog.english",
+				]);
 		if (result.status !== 0)
 			throw failure(
 				options,
@@ -95,6 +107,66 @@ function initialize(options: NativePostgresOptions): void {
 		renameSync(data, options.data);
 	} finally {
 		rmSync(staging, { recursive: true, force: true });
+	}
+}
+
+/** The copy gets its password before any server listens on it. */
+function copyPrepared(
+	options: Server,
+	prepared: string,
+	data: string,
+	password: string,
+) {
+	mkdirSync(data, { mode: 0o700 });
+	const unpacked = spawnSync("/usr/bin/tar", ["-xzf", prepared, "-C", data], {
+		encoding: "utf8",
+	});
+	if (unpacked.status !== 0) return unpacked;
+	return command(
+		options,
+		"postgres",
+		["--single", "-D", data, "postgres"],
+		`ALTER ROLE postgres PASSWORD '${password}'\n`,
+	);
+}
+
+/**
+ * Packaging only: adds the data a first start copies to an installation.
+ * `fill` gets the server's address. Nobody keeps the password it is made with.
+ */
+export async function preparePostgresData(
+	options: Omit<NativePostgresOptions, "data">,
+	fill: (url: string) => void,
+): Promise<void> {
+	const prepared = join(options.installation, PREPARED_DATA);
+	rmSync(prepared, { force: true });
+	const work = mkdtempSync(join(tmpdir(), "tedix-prepared-data-"));
+	const data = join(work, "data");
+	try {
+		const server = await startNativePostgres({
+			...options,
+			data,
+			// Used log files would ship with the data.
+			settings: ["wal_recycle=off", "min_wal_size=32MB", "max_wal_size=32MB"],
+		});
+		try {
+			fill(server.url);
+			await runLocalPostgresSql(server.url, "SELECT pg_switch_wal()");
+		} finally {
+			server.stop();
+		}
+		if (recordedPort(data) !== null)
+			throw new Error("The prepared database did not stop");
+		rmSync(join(data, PASSWORD_FILE));
+		const packed = spawnSync(
+			"/usr/bin/tar",
+			["--no-mac-metadata", "--no-xattrs", "-czf", prepared, "-C", data, "."],
+			{ encoding: "utf8" },
+		);
+		if (packed.status !== 0)
+			throw new Error(`Packing the prepared database failed: ${packed.stderr}`);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
 	}
 }
 

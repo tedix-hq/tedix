@@ -8,7 +8,11 @@ import {
 	startLocalPostgres,
 } from "@tedix/db/test/local-postgres";
 import { run, step } from "./local-progress";
-import { startNativePostgres, stopNativePostgres } from "./native-postgres";
+import {
+	preparePostgresData,
+	startNativePostgres,
+	stopNativePostgres,
+} from "./native-postgres";
 
 /** Set by `bun run-local`; the local Workers read the core store from it. */
 export const LOCAL_CORE_DATABASE_URL_ENV = "TEDIX_LOCAL_CORE_DATABASE_URL";
@@ -119,6 +123,14 @@ export function installLocalCoreSchema(url: string): void {
 		throw new Error(
 			`Installing the core schema failed: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
 		);
+}
+
+/** Packaging only: adds an empty core store for first starts to a Postgres. */
+export function prepareLocalCoreData(installation: string): Promise<void> {
+	return preparePostgresData(
+		{ installation: resolve(installation), database: DATABASE },
+		installLocalCoreSchema,
+	);
 }
 
 /** Removes a state directory's Postgres server and its data. */
