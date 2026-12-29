@@ -31,6 +31,8 @@ export interface MacCommandContext {
 const PAGE = 600;
 const LITTLE = 200;
 const FOLLOW_UP_MS = 15_000;
+/** The live voice session answers later than this Mac hears. */
+const HEARD_TWICE_MS = 6_000;
 
 /** Command+[ means Back here. In an editor it moves text instead. */
 const HAS_BACK = new Set([
@@ -187,6 +189,7 @@ export function macCommands(now: () => number = () => performance.now()) {
 	let sentence: string | number | undefined;
 	let early: MacCommand | undefined;
 	let scrolled: { at: number; pixels: number } | undefined;
+	let ran: Array<{ at: number; name: string }> = [];
 
 	const label = (command: MacCommand) =>
 		command.type === "stop" ? "stop" : command.name;
@@ -201,7 +204,11 @@ export function macCommands(now: () => number = () => performance.now()) {
 		return macCommand(text, context);
 	}
 
+	const recent = () =>
+		(ran = ran.filter(({ at }) => now() - at < HEARD_TWICE_MS));
+
 	function run(command: MacCommand): Heard {
+		recent().push({ at: now(), name: label(command) });
 		scrolled =
 			command.type === "action" && command.action.action === "scroll"
 				? { at: now(), pixels: command.action.y2 }
@@ -243,9 +250,24 @@ export function macCommands(now: () => number = () => performance.now()) {
 				? { do: "ask_model", done: label(done) }
 				: { do: "ask_model" };
 		},
-		/** A command did not work, so "a little more" has nothing to follow. */
+		/**
+		 * The live voice session hears the same words and may ask for the same
+		 * thing. True when this Mac just did it; each time counts once, so
+		 * saying it twice still does it twice.
+		 */
+		alreadyDone(task: string, context: MacCommandContext): boolean {
+			const command = macCommand(task, context);
+			const at = command
+				? recent().findIndex(({ name }) => name === label(command))
+				: -1;
+			if (at < 0) return false;
+			ran.splice(at, 1);
+			return true;
+		},
+		/** A command did not work, so it is not done and nothing follows it. */
 		failed() {
 			scrolled = undefined;
+			ran.pop();
 		},
 	};
 }

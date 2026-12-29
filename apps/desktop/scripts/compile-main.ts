@@ -4,23 +4,25 @@ import { join } from "node:path";
 const appRoot = join(import.meta.dirname, "..");
 if (process.platform === "darwin") {
 	const dir = join(appRoot, "out/mac-control");
-	mkdirSync(dir, { recursive: true });
 	for (const arch of process.env.DESKTOP_SOURCE_SHA
 		? ["arm64", "x64"]
 		: [process.arch]) {
-		const build = Bun.spawnSync(
-			[
-				"xcrun",
-				"swiftc",
-				"-target",
-				(arch === "arm64" ? "arm64" : "x86_64") + "-apple-macosx13.0",
-				"native/mac-control/main.swift",
-				"-o",
-				join(dir, arch),
-			],
-			{ cwd: appRoot, stderr: "inherit" },
-		);
-		if (build.exitCode) process.exit(build.exitCode);
+		for (const helper of ["mac-control", "mac-speech"]) {
+			mkdirSync(join(appRoot, "out", helper), { recursive: true });
+			const build = Bun.spawnSync(
+				[
+					"xcrun",
+					"swiftc",
+					"-target",
+					(arch === "arm64" ? "arm64" : "x86_64") + "-apple-macosx13.0",
+					`native/${helper}/main.swift`,
+					"-o",
+					join(appRoot, "out", helper, arch),
+				],
+				{ cwd: appRoot, stderr: "inherit" },
+			);
+			if (build.exitCode) process.exit(build.exitCode);
+		}
 	}
 	await Bun.write(
 		join(dir, "LICENSE"),

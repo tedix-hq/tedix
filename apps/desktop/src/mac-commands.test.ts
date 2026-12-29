@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { macCommand, macCommands } from "./mac-commands";
+import { macTurn } from "./mac-turns";
 
 const safari = {
 	apps: ["Safari", "Notes", "Calculator", "Google Chrome", "Terminal"],
@@ -82,6 +83,29 @@ describe("short spoken Mac commands", () => {
 		expect(hear(5, "Undo the last two changes.", true)).toEqual({
 			do: "ask_model",
 		});
+	});
+
+	test("what this Mac did is not done again for the live voice session", () => {
+		let time = 0;
+		const talk = macCommands(() => time);
+		talk.hear(1, "scroll down", false, safari);
+		expect(talk.alreadyDone("Scroll down.", safari)).toBe(true);
+		expect(talk.alreadyDone("Scroll down.", safari)).toBe(false);
+		talk.hear(2, "scroll down", true, safari);
+		expect(talk.alreadyDone("Scroll down to the end", safari)).toBe(false);
+		time = 7_000;
+		expect(talk.alreadyDone("Scroll down.", safari)).toBe(false);
+		talk.hear(3, "open notes", true, safari);
+		talk.failed();
+		expect(talk.alreadyDone("Open Notes", safari)).toBe(false);
+	});
+
+	test("new words replace the running task unless they come afterwards", () => {
+		expect(macTurn("Nein.")).toBe("stop");
+		expect(macTurn("Then open the mail")).toBe("after");
+		expect(macTurn("Und dann speichern")).toBe("after");
+		expect(macTurn("No, the blue one")).toBe("replace");
+		expect(macTurn("Andrea anrufen")).toBe("replace");
 	});
 
 	test("a little more follows only a recent scroll", () => {

@@ -118,6 +118,12 @@ Includes a modified input rendering implementation from ink-text-input 6.0.0, Co
 
 License: MIT (`LICENSES/third-party/ink-text-input-MIT.txt`)
 
+## localdive-voice-turns
+
+The Desktop app's rules for speaking while a Control Mac task runs, apps/desktop/src/mac-turns.ts, are adapted from LocalDive at revision 06b0ed2, under the Apache License 2.0.
+
+License: Apache-2.0 (`LICENSES/third-party/localdive-Apache-2.0.txt`)
+
 ## mcp-reference-memory-license
 
 Includes a patch to @modelcontextprotocol/server-memory 2.2.4 that records the packaged upstream LICENSE as the SPDX expression `Apache-2.0 AND MIT` in the manifest. The packaged LICENSE retains upstream's CC-BY-4.0 documentation notice.
@@ -132,7 +138,7 @@ License: MIT (`LICENSES/third-party/openclaw-MIT.txt`)
 
 ## opensky-voice-commands
 
-The Desktop app's short spoken commands, apps/desktop/src/mac-commands.ts, follow the command rules of OpenSky at revision 092e73f, Copyright (c) 2026 Saad Kamal and Opensky contributors, under the MIT License.
+The Desktop app's short spoken commands, apps/desktop/src/mac-commands.ts, and the room level in apps/desktop/native/mac-speech/main.swift follow the rules of OpenSky at revision 092e73f, Copyright (c) 2026 Saad Kamal and Opensky contributors, under the MIT License.
 
 License: MIT (`LICENSES/third-party/opensky-MIT.txt`)
 
