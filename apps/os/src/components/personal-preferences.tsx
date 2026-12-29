@@ -9,6 +9,7 @@ import {
 	LoadError,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
@@ -157,6 +158,11 @@ export function PersonalPreferences({
 							<SignOut size={14} />
 							Sign out
 						</Button>
+					</SettingsRow>
+					<SettingsRow title="Name and photo">
+						<Link href="/account/profile" className="inline-flex items-center">
+							Edit profile
+						</Link>
 					</SettingsRow>
 				</SettingsRows>
 			</SettingsSection>
