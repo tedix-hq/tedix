@@ -1,0 +1,235 @@
+// From apps/desktop, run: env -u ELECTRON_RUN_AS_NODE node_modules/.bin/electron scripts/probe-mac-control.cjs
+// Optional ARENA points at MiniSkydive/skydive-arena. This checks renderer
+// interruptions, not recognition quality, physical input or an Arena score.
+const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { homedir, tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { setTimeout: wait } = require("node:timers/promises");
+const root =
+	process.env.CONTROL_APP ||
+	join(
+		homedir(),
+		"Applications/Tedix Local Build.app/Contents/Resources/app.asar",
+	);
+const profile = mkdtempSync(join(tmpdir(), "tedix-voice-"));
+app.setPath("userData", profile);
+app.dock?.hide();
+app.on("quit", () => rmSync(profile, { recursive: true, force: true }));
+app.on("window-all-closed", () => {});
+function cases() {
+	if (!process.env.ARENA)
+		return [{ name: "tone", pcm: null, words: "I want a strawberry instead." }];
+	const dir = join(process.env.ARENA, "voice");
+	const { clips } = JSON.parse(
+		readFileSync(join(dir, "manifest.json"), "utf8"),
+	);
+	// Parse only the data. Never execute scripts from the checkout.
+	const source = readFileSync(join(dir, "en.js"), "utf8");
+	const marker = "ArenaClips.en=";
+	const audio = JSON.parse(
+		source.slice(
+			source.indexOf(marker) + marker.length,
+			source.lastIndexOf("}") + 1,
+		),
+	);
+	return ["3", "0", "1", "2", "4", "5", "swap", "restore"].map((id) => {
+		const name = "box_" + id;
+		const pcm = audio[name],
+			words = clips["en." + name].text;
+		if (!pcm || !words) throw Error("Missing Arena clip " + name);
+		return { name, pcm, words };
+	});
+}
+async function until(test) {
+	const deadline = Date.now() + 6000;
+	while (!(await test())) {
+		if (Date.now() > deadline) throw Error("Timed out: " + test);
+		await wait(25);
+	}
+}
+function setupMedia() {
+	const canvas = document.createElement("canvas");
+	canvas.width = 800;
+	canvas.height = 600;
+	const ctx = canvas.getContext("2d");
+	setInterval(() => ctx.fillText("Sample", 30, 20), 100);
+	navigator.mediaDevices.getDisplayMedia = async () =>
+		(window.screenStream = canvas.captureStream(10));
+	navigator.mediaDevices.getUserMedia = async () => {
+		const audio = new AudioContext(),
+			dest = audio.createMediaStreamDestination();
+		window.speak = (pcm) => {
+			const src = pcm ? audio.createBufferSource() : audio.createOscillator();
+			if (pcm) {
+				const data = Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0));
+				const samples = new Int16Array(data.buffer);
+				src.buffer = audio.createBuffer(1, samples.length, 24000);
+				src.buffer.copyToChannel(
+					Float32Array.from(samples, (x) => x / 32768),
+					0,
+				);
+			}
+			src.connect(dest);
+			src.start();
+			if (!pcm) src.stop(audio.currentTime + 0.55);
+			return new Promise(
+				(resolve) => (src.onended = () => resolve(Date.now())),
+			);
+		};
+		return (window.mic = dest.stream);
+	};
+	document.getElementById("start").click();
+}
+async function run() {
+	session.defaultSession.setPermissionRequestHandler((_, __, reply) =>
+		reply(false),
+	);
+	session.defaultSession.webRequest.onBeforeRequest(
+		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
+		(_, reply) => reply({ cancel: true }),
+	);
+	const clips = cases();
+	let passed = true;
+	for (const [i, clip] of clips.entries()) {
+		if (!(await check(clip, false, i === 0 ? 3 : 0))) passed = false;
+	}
+	if (!(await check(clips[0], true, 0))) passed = false;
+	return passed ? 0 : 1;
+}
+async function check({ name, pcm, words }, running, initial) {
+	const heard = [],
+		plans = [],
+		approved = [],
+		cancelled = [];
+	let release;
+	const held = new Promise((resolve) => {
+		release = resolve;
+	});
+
+	const handlers = {
+		options: () => ({
+			cloud: true,
+			model: "",
+			models: [],
+			resource: "",
+			teach: false,
+			automatic: true,
+		}),
+		access: () => true,
+		share: () => true,
+		connect: () => ({ ready: true }),
+		compact: () => {},
+		done: () => {},
+		end: () => {},
+		listen: () => {
+			heard.push(Date.now());
+			return heard.length <= initial
+				? "Check the number"
+				: heard.length === initial + 1
+					? "Choose a pear"
+					: words;
+		},
+		planStep: async (_, { input }) => {
+			plans.push(input.task);
+			if (plans.length === initial + 1) {
+				if (!running) await held;
+				return {
+					ticket: "stale",
+					description: "Choose a pear",
+					automatic: true,
+				};
+			}
+			return { message: "done: Checked" };
+		},
+		approve: async (_, { ticket }) => {
+			approved.push(ticket);
+			if (running) await held;
+			return "Action sent";
+		},
+		"cancel-actions": () => cancelled.push(Date.now()),
+	};
+	for (const [name, fn] of Object.entries(handlers))
+		ipcMain.handle("mac-assist:" + name, fn);
+	const win = new BrowserWindow({
+		show: false,
+		frame: false,
+		width: 400,
+		height: 448,
+		webPreferences: {
+			backgroundThrottling: false,
+			preload: join(root, "out/mac-assist-preload.cjs"),
+		},
+	});
+	const js = (s) => win.webContents.executeJavaScript(s, true);
+	await win.loadFile(join(root, "mac-assist.html"));
+	await until(() =>
+		js(
+			"!document.getElementById('start').disabled && document.getElementById('model').hidden",
+		),
+	);
+	await js(`(${setupMedia.toString()})()`);
+	await until(() =>
+		js(
+			"!!window.speak && document.getElementById('label').textContent.includes('Listening')",
+		),
+	);
+	const delays = [];
+	for (let i = 0; i <= initial; i++) {
+		await wait(300);
+		const end = await js("speak()");
+		await until(() => plans.length > i);
+		delays.push(heard[i] - end);
+	}
+	if (running) await until(() => approved.length === 1);
+	const before = cancelled.length;
+	const onset = Date.now();
+	await js("speak(" + JSON.stringify(pcm) + ")");
+	const interruptedDuringSpeech = cancelled.length > before;
+	release();
+	await wait(2200);
+	await js("document.getElementById('mute').click()");
+	const muted = await js("!mic.getAudioTracks()[0].enabled");
+	await js("document.getElementById('stop').click()");
+	await until(() =>
+		js(
+			"[mic,screenStream].every(s=>s.getTracks().every(t=>t.readyState==='ended'))",
+		),
+	);
+	win.destroy();
+	for (const key of Object.keys(handlers))
+		ipcMain.removeHandler("mac-assist:" + key);
+	// A dispatched action cannot be undone. Reject every follow-up for that task.
+	const corrected =
+		plans.length === initial + 2 && plans.at(-1).includes(words);
+	const passed =
+		interruptedDuringSpeech &&
+		approved.length === (running ? 1 : 0) &&
+		corrected &&
+		muted;
+	console.log(
+		JSON.stringify({
+			input: name,
+			phase: running ? "acting" : "planning",
+			passed,
+			cancelMs: interruptedDuringSpeech ? cancelled[before] - onset : null,
+			delays,
+			heard: heard.length,
+			plans,
+			interruptedDuringSpeech,
+			approved,
+			corrected,
+			muted,
+			tracksEnded: true,
+		}),
+	);
+	return passed;
+}
+app
+	.whenReady()
+	.then(run)
+	.then((code) => app.exit(code))
+	.catch((error) => {
+		console.error(error);
+		app.exit(2);
+	});
