@@ -194,6 +194,7 @@ export function humanHandInStep(item: Partial<HumanTask>) {
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
 	canHandIn: z.boolean().optional(),
+	handedInByMe: z.boolean().optional(),
 	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
 		"The newest outgoing Work Item relations.",
 	),

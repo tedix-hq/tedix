@@ -247,7 +247,8 @@ export function WorkItemPage({
 						typeof item.metadata?.humanHandInBy === "string" && (
 							<li>
 								Handed in by{" "}
-								{viewerId === item.metadata.humanHandInBy
+								{(workDetail.handedInByMe ??
+								viewerId === item.metadata.humanHandInBy)
 									? "you"
 									: (principalNames.get(
 											`user:${item.metadata.humanHandInBy}`,

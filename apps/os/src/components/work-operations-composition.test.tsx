@@ -267,6 +267,59 @@ it("groups a nested Work Map epic under its project objective without listing it
 	}
 });
 
+it("shows the member's hand-in and send-back without a directory or stale Check message", async () => {
+	const id = "44444444-4444-4444-8444-444444444444";
+	const at = "2026-12-01T00:00:00Z";
+	api.reads["workItems.getProposalVerdict"] = null;
+	api.reads["workItems.matchRules"] = { rules: [] };
+	api.reads["workItems.getReadiness"] = {
+		state: "evaluation_required",
+		reasons: [
+			{ detail: "Handed in. Waiting for an independent Check to be assigned." },
+		],
+	};
+	for (const state of ["submitted", "returned", "completed"]) {
+		const returned = state === "returned";
+		api.reads["workItems.getById"] = {
+			workItem: {
+				id,
+				title: "Review receipt",
+				disposition: state === "completed" ? "completed" : "accepted",
+				reviewPolicy: "none",
+				workKind: "task",
+				priority: "normal",
+				createdAt: at,
+				executorType: "human",
+				requiredCapabilities: [],
+				requiredAuthorities: [],
+				handedInAt: returned ? null : at,
+				metadata: {
+					humanHandInBy: "member",
+					humanHandInReviewerNames: ["the organization owner"],
+					handInFeedback: returned ? { reason: "Add the receipt" } : null,
+				},
+			},
+			handedInByMe: !returned,
+			comments: [],
+		};
+		const { host, unmount } = await mount(<WorkItemPage itemId={id} />);
+		try {
+			expect(host.textContent).toContain(
+				returned
+					? "Sent back for changes: Add the receipt"
+					: state === "completed"
+						? "Handed in by you"
+						: "Handed in by you · Waiting for review: the organization owner",
+			);
+			expect(host.textContent).not.toContain(
+				"Waiting for an independent Check",
+			);
+		} finally {
+			await unmount();
+		}
+	}
+});
+
 it("saves the selected namesake as owner using their membership user ID", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
 	let item = {

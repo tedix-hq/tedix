@@ -144,8 +144,9 @@ export const getByIdProcedure = authOs.getById.handler(
 		]);
 		const [attempts, readiness] = (await runState) ?? [];
 		const assignee = humanHandInAssignee(workItem);
+		const submitter = workItem.handedInAt && workItem.metadata?.humanHandInBy;
 		const handInMember =
-			assignee &&
+			(assignee || typeof submitter === "string") &&
 			context.authType === "user" &&
 			!context.ownerHostSessionId &&
 			!context.tediId &&
@@ -169,7 +170,9 @@ export const getByIdProcedure = authOs.getById.handler(
 				relations: relationPage.relations.map(workRelationEdge),
 				truncated: relationPage.truncated,
 			},
+			handedInByMe: !!handInMember && handInMember.userId === submitter,
 			canHandIn:
+				!!assignee &&
 				!!handInMember &&
 				handInMember.userId === assignee &&
 				["member", "owner", "admin"].includes(handInMember.role),

@@ -241,7 +241,11 @@ describe("project member Work operators", () => {
 		expect((await inbox(context)).data).toEqual([]);
 		await expect(
 			call(getByIdProcedure, operator, { id }),
-		).resolves.toMatchObject({ canHandIn: false, canComplete: true });
+		).resolves.toMatchObject({
+			canHandIn: false,
+			canComplete: true,
+			handedInByMe: false,
+		});
 		await expect(
 			call(completeProcedure, context, {
 				id,
@@ -268,6 +272,13 @@ describe("project member Work operators", () => {
 				expectedHandInVersion: next.version,
 			}),
 		).resolves.toMatchObject({ disposition: "completed" });
+		await expect(
+			call(getByIdProcedure, context, { id }),
+		).resolves.toMatchObject({
+			handedInByMe: true,
+			canHandIn: false,
+			canComplete: false,
+		});
 	});
 	it("lets only the assigned human reviewer send back the current hand-in", async () => {
 		const { context, sql, setRole } = await fixture();
