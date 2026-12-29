@@ -7,6 +7,7 @@ import { listActiveExternalAgentMcpCredentialsForSession } from "@tedix/db/queri
 import { revokeExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { ExternalAgentIdentityError } from "@tedix/db/queries/external-agent-identity/errors";
 import { endExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-closeout";
+import { findActiveSessionOrganization } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { getExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-state";
 import { createError, ErrorCodes } from "../orpc";
@@ -100,16 +101,19 @@ export const resolveOwnerHostSession = authed.resolveOwnerHostSession.handler(
 					"Resolving across selected organizations requires the MCP gateway",
 				);
 			}
-			for (const organizationId of new Set(input.candidateOrganizationIds)) {
+			const organizationId = await findActiveSessionOrganization(context.db, {
+				sessionId: input.sessionId,
+				organizationIds: input.candidateOrganizationIds,
+			});
+			if (organizationId)
 				try {
 					resolved = await resolveCallerOwnerHostSession(
 						context,
 						organizationId,
 						input.sessionId,
 					);
-					break;
 				} catch (error) {
-					// Another selected organization may own the session.
+					// Another person's session answers like one that does not exist.
 					if (
 						!(error instanceof ORPCError) ||
 						(error.code !== ErrorCodes.UNAUTHORIZED &&
@@ -118,7 +122,6 @@ export const resolveOwnerHostSession = authed.resolveOwnerHostSession.handler(
 						throw error;
 					}
 				}
-			}
 			if (!resolved) {
 				throw createError(
 					ErrorCodes.UNAUTHORIZED,

@@ -462,6 +462,8 @@ function walkRouterFiles(dir: string): string[] {
  * supplying only an id is still safe. Each entry must say why.
  */
 export const SCOPED_BY_CONSTRUCTION: Record<string, string> = {
+	findActiveSessionOrganization:
+		"Names which of the organizations the MCP gateway selected holds an active session; only the gateway's service binding reaches it, and it returns an organization id, never the session. resolveCallerOwnerHostSession then checks the caller's active membership and ownership in that organization before anything is returned, and a refusal reads the same as no session. Verified in apps/api/src/rpc/routers/owner-host-sessions.ts.",
 	getMemoryPolicyRevision:
 		"Matches the revision id only within one scope's rows: the predicate binds organization_id, scope_kind and scope_id, and the caller builds that scope from its own organization and a workspace or tedi it checked belongs to it. Verified in apps/api/src/rpc/routers/os-workspace-memory-policy.ts.",
 	readableWorkspace:

@@ -15,26 +15,14 @@ import { readMarks } from "../schema-pg/tables/work-interactions";
  * `getReadMarkDates` or the `freshReadMarkExists` SQL fragment.
  */
 
-import {
-	and,
-	eq,
-	inArray,
-	lt,
-	sql,
-	type SQL,
-	type SQLWrapper,
-} from "drizzle-orm";
+import { and, eq, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { type ReadMarkKind } from "../schema/read-marks";
-import { chunkForBoundParams } from "../utils/batch";
 
 /** Bound ids per markRowsRead call; callers pass listing-sized sets. */
 const MAX_MARK_IDS = 500;
-/** Keep write batches small so partial failures can be retried. */
-const UPSERT_CHUNK = 15;
-/** IN() lookups bind one param per id plus org/kind. */
-const LOOKUP_CHUNK = 50;
 
 /**
  * In-isolate memory of "already marked today". Worker isolates are ephemeral,
@@ -85,35 +73,32 @@ export async function markRowsRead(
 		.slice(0, MAX_MARK_IDS);
 	if (pending.length === 0) return;
 
-	const written = new Set<string>();
 	try {
-		for (const chunk of chunkForBoundParams(pending, UPSERT_CHUNK)) {
-			await db
-				.insert(readMarks)
-				.values(
-					chunk.map((rowId) => ({
-						organizationId,
-						kind,
-						rowId,
-						lastReadOn: today,
-						updatedAt: now.toISOString(),
-					})),
-				)
-				.onConflictDoUpdate({
-					target: [readMarks.organizationId, readMarks.kind, readMarks.rowId],
-					set: { lastReadOn: today, updatedAt: now.toISOString() },
-					setWhere: lt(readMarks.lastReadOn, today),
-				});
-			for (const rowId of chunk) written.add(rowId);
-		}
+		await db
+			.insert(readMarks)
+			.values(
+				pending.map((rowId) => ({
+					organizationId,
+					kind,
+					rowId,
+					lastReadOn: today,
+					updatedAt: now.toISOString(),
+				})),
+			)
+			.onConflictDoUpdate({
+				target: [readMarks.organizationId, readMarks.kind, readMarks.rowId],
+				set: { lastReadOn: today, updatedAt: now.toISOString() },
+				setWhere: lt(readMarks.lastReadOn, today),
+			});
 	} catch (error) {
 		console.warn("[read-marks] markRowsRead failed", {
 			kind,
 			count: pending.length,
 			exception: error instanceof Error ? error.message : String(error),
 		});
+		return;
 	}
-	for (const rowId of written) {
+	for (const rowId of pending) {
 		if (markedToday.size >= MARKED_CACHE_CAP) markedToday.clear();
 		markedToday.set(markKey(organizationId, kind, rowId), today);
 	}
@@ -129,25 +114,19 @@ export async function getReadMarkDates(
 	kind: ReadMarkKind,
 	rowIds: readonly string[],
 ): Promise<Map<string, string>> {
-	const marks = new Map<string, string>();
 	const ids = [...new Set(rowIds)];
-	for (const chunk of chunkForBoundParams(ids, LOOKUP_CHUNK)) {
-		const rows = await db
-			.select({
-				rowId: readMarks.rowId,
-				lastReadOn: readMarks.lastReadOn,
-			})
-			.from(readMarks)
-			.where(
-				and(
-					eq(readMarks.organizationId, organizationId),
-					eq(readMarks.kind, kind),
-					inArray(readMarks.rowId, chunk),
-				),
-			);
-		for (const row of rows) marks.set(row.rowId, row.lastReadOn);
-	}
-	return marks;
+	if (ids.length === 0) return new Map();
+	const rows = await db
+		.select({ rowId: readMarks.rowId, lastReadOn: readMarks.lastReadOn })
+		.from(readMarks)
+		.where(
+			and(
+				eq(readMarks.organizationId, organizationId),
+				eq(readMarks.kind, kind),
+				anyIds(readMarks.rowId, ids),
+			),
+		);
+	return new Map(rows.map((row) => [row.rowId, row.lastReadOn]));
 }
 
 /**

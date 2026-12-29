@@ -16,6 +16,7 @@ import {
 	type ExternalAgentPrincipal,
 	type ExternalAgentSession,
 } from "../../schema/external-agent-identity";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { prefixedColumns } from "../../utils/select";
 
 export const OWNER_USER_BINDING_TYPE = "owner_user" as const;
@@ -121,4 +122,26 @@ export async function resolveOwnerHostSession(
 	const row = rows[0];
 	if (!row) return null;
 	return { principal: row.principal, session: row.session };
+}
+
+/**
+ * Which of these organizations holds the active session. It names where to
+ * look and authorizes nothing: the caller still resolves the session there.
+ */
+export async function findActiveSessionOrganization(
+	db: DbClient,
+	params: { sessionId: string; organizationIds: readonly string[] },
+): Promise<string | undefined> {
+	const [row] = await db
+		.select({ organizationId: externalAgentSessions.organizationId })
+		.from(externalAgentSessions)
+		.where(
+			and(
+				eq(externalAgentSessions.id, params.sessionId),
+				eq(externalAgentSessions.status, "active"),
+				sql`${externalAgentSessions.organizationId} = ANY(${pgTextArray(params.organizationIds)}::text[])`,
+			),
+		)
+		.limit(1);
+	return row?.organizationId;
 }

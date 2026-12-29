@@ -90,31 +90,27 @@ describe("Postgres read marks", () => {
 		).toBe("2026-11-25");
 	});
 
-	it("recovers a large read-mark batch after a partial write without rewriting cached marks", async () => {
+	it("writes a batch again after a failed write and never twice after a good one", async () => {
 		const ids = Array.from({ length: 121 }, (_, i) => `retry-${i}`);
 		const input = [...ids, ids[0]!, ""];
-		const write = (rowIds: string[]) =>
-			markRowsRead(db, "org-1", "policy_pack", rowIds, { now: DAY });
+		const write = () =>
+			markRowsRead(db, "org-1", "policy_pack", input, { now: DAY });
 		const read = () =>
 			getReadMarkDates(db, "org-1", "policy_pack", [...input, "missing"]);
-		const insert = db.insert.bind(db);
 		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const spy = vi.spyOn(db, "insert");
-		spy.mockImplementationOnce(insert).mockImplementationOnce(() => {
+		const spy = vi.spyOn(db, "insert").mockImplementationOnce(() => {
 			throw new Error("write unavailable");
 		});
 		try {
-			await write(input);
-			const persisted = await read();
-			expect(persisted.size).toBeGreaterThan(0);
-			expect(persisted.size).toBeLessThan(ids.length);
-			spy.mockClear();
-			await write([...persisted.keys()]);
-			expect(spy).not.toHaveBeenCalled();
-			await write(input);
+			await write();
+			expect(await read()).toEqual(new Map());
+			await write();
 			expect(await read()).toEqual(
 				new Map(ids.map((id) => [id, "2026-11-25"])),
 			);
+			spy.mockClear();
+			await write();
+			expect(spy).not.toHaveBeenCalled();
 		} finally {
 			spy.mockRestore();
 			warning.mockRestore();
