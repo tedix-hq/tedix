@@ -3,6 +3,9 @@
  * editors, blueprints, the output library and the catalog.
  */
 
+import { SLIDES_BLUEPRINT_VERSION } from "../../../../packages/api-contract/src/assets/office-editor-versions";
+import { decodeClientSource } from "../../../../packages/api-contract/src/blueprints/decode-client-source";
+import slidesClient from "../../../../packages/api-contract/src/blueprints/slides/slides-client.v2.generated.json";
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
 import { gallerySheetInputs } from "@tedix/api-contract/utils/os-app-starter";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
@@ -114,7 +117,7 @@ const LOCAL_EDITORS = {
 		family: "d1",
 	},
 	presentation: {
-		version: 1,
+		version: SLIDES_BLUEPRINT_VERSION,
 		label: "Slides",
 		slot: "slides",
 		family: "d2",
@@ -136,6 +139,9 @@ function localEditorDefinition(
 						version: 1,
 						settings: {
 							slot,
+							...(kind === "presentation"
+								? { blueprintVersion: editor.version, readySignal: true }
+								: {}),
 						},
 					},
 					resourceGrants: [
@@ -147,7 +153,9 @@ function localEditorDefinition(
 				},
 				files: {
 					"client.js":
-						"document.getElementById('app').textContent = 'Local editor preview';",
+						kind === "presentation"
+							? decodeClientSource(slidesClient.sourceBrotliBase64)
+							: "document.getElementById('app').textContent = 'Local editor preview';",
 					"server.js": "export class App {}",
 				},
 			},
