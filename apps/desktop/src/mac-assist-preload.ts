@@ -11,8 +11,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),
 		compact: () => ipcRenderer.invoke("mac-assist:compact"),
-		prepare: (input: unknown, revision: number) =>
-			ipcRenderer.invoke("mac-assist:prepare", { input, revision }),
+		planStep: (input: unknown, revision: number) =>
+			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		approve: (ticket: string, allowTask: boolean) =>
 			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask }),
 		share: () => ipcRenderer.invoke("mac-assist:share"),

@@ -3,7 +3,7 @@ declare const macVoice: {
 	access: (request: boolean) => Promise<boolean>;
 	share: () => Promise<boolean>;
 	compact: () => Promise<void>;
-	prepare: (
+	planStep: (
 		input: unknown,
 		revision: number,
 	) => Promise<
@@ -243,7 +243,7 @@ async function drive(task: string, version: number) {
 			canvas
 				.getContext("2d")!
 				.drawImage(monitor, 0, 0, canvas.width, canvas.height);
-			const request = await macVoice.prepare(
+			const request = await macVoice.planStep(
 				{
 					taskId,
 					task,

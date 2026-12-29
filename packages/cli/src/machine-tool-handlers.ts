@@ -1,4 +1,5 @@
 import { answerChatTurnWithCodex } from "./codex-chat-turn";
+import { MachineToolRequesterSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { controlMac } from "./machine-mac";
 import { desktopBrowser } from "./machine-browser";
 import { homedir } from "node:os";
@@ -28,6 +29,9 @@ import type { MachineTerminals } from "./machine-terminals";
 import { readRunnerDuties } from "./supervise-runner-records";
 import { runnersForWork } from "./supervise-runner-schema";
 
+const macRequester = MachineToolRequesterSchema.extend({
+	type: MachineToolRequesterSchema.shape.type.extract(["tedi"]),
+});
 export type MachineToolHandler = (
 	input: MachineToolInput,
 	context?: MachineCommandContext,
@@ -86,7 +90,8 @@ export function machineToolHandlers(options: {
 						context?: MachineCommandContext,
 					) => {
 						if (
-							context?.requestedBy?.type !== "tedi" ||
+							!context ||
+							!macRequester.safeParse(context.requestedBy).success ||
 							typeof input.task !== "string"
 						)
 							throw Error("A tedi and a Mac task are required.");

@@ -315,7 +315,7 @@ export function createMacAssist(root: string) {
 		};
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
-		handle("prepare", async (value) => {
+		handle("planStep", async (value) => {
 			const command = value as {
 				input: { taskId: string; task: string };
 				revision: number;
