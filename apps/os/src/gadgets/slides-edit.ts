@@ -113,10 +113,12 @@ export function createSlidesEdit(ctx: SlidesContext) {
 			state.fresh = new Set([element.id]);
 		});
 	}
-	function insertElement(type: OsPresentationElementType) {
+	function insertElement(type: OsPresentationElementType, line = false) {
 		const slide = ctx.active();
 		if (!slide || slide.elements.length >= OS_SLIDE_MAX_ELEMENTS) return;
-		addElement(newSlideElement(type, sameType(slide, type)));
+		const element = newSlideElement(type, sameType(slide, type));
+		if (line) element.props = { ...element.props, arrowhead: "none" };
+		addElement(element);
 		// Ready for arrow keys and typing shortcuts straight away.
 		stage.focus({ preventScroll: true });
 	}
@@ -222,7 +224,10 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		item.onclick = () => addSlide(item.dataset.layout as NewSlideLayout);
 	for (const item of root.querySelectorAll<HTMLButtonElement>("[data-insert]"))
 		item.onclick = () =>
-			insertElement(item.dataset.insert as OsPresentationElementType);
+			insertElement(
+				item.dataset.insert as OsPresentationElementType,
+				item.hasAttribute("data-line"),
+			);
 	for (const [id, action] of [
 		["duplicate-element", "duplicate"],
 		["delete-element", "delete"],

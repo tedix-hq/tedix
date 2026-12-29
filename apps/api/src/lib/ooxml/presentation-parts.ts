@@ -5,7 +5,9 @@ import type {
 	OsPresentationTheme,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
+	isSlideConnectorShape,
 	slideArrowEndpoints,
+	slideConnectorElements,
 	slideThemeFontFamily,
 	slideTone,
 	type PresentationAppearance,
@@ -16,8 +18,9 @@ export function pptxSlideParts(
 	organization: PresentationAppearance,
 	theme?: OsPresentationTheme,
 	logo?: OsPresentationLogo,
-): OsPresentationElement[] {
+) {
 	const parts: OsPresentationElement[] = [];
+	const shapeSites = new Map<string, { id: number; ellipse: boolean }>();
 	if (slide.backgroundImage)
 		parts.push({
 			id: "cover",
@@ -55,7 +58,12 @@ export function pptxSlideParts(
 			style: { background: color, borderRadius: radius },
 		});
 	}
-	for (const element of slide.elements) {
+	for (const element of slideConnectorElements(slide.elements)) {
+		if (isSlideConnectorShape(element))
+			shapeSites.set(element.id, {
+				id: parts.length + 2,
+				ellipse: element.props?.kind === "ellipse",
+			});
 		const tone = slideTone(element.props?.tone, organization);
 		const container = element.type === "card" || element.type === "box";
 		const pill =
@@ -206,7 +214,11 @@ export function pptxSlideParts(
 				y += heights[index]! + gap;
 			});
 		} else if (element.type === "arrow") {
-			parts.push({ ...resolved, text: undefined });
+			parts.push({
+				...resolved,
+				text: undefined,
+				style: { ...resolved.style, color: resolved.style.color ?? tone.color },
+			});
 			if (element.props?.label) {
 				const { from, to } = slideArrowEndpoints(element);
 				parts.push({
@@ -250,5 +262,5 @@ export function pptxSlideParts(
 			style: { fit: "contain" },
 		});
 	}
-	return parts;
+	return { elements: parts, shapeSites };
 }

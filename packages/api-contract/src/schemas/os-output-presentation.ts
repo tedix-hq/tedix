@@ -80,6 +80,12 @@ export const OsSlideChartSchema = OsChartOptionsSchema.extend({
 );
 export type OsSlideChart = z.infer<typeof OsSlideChartSchema>;
 
+const connectorAttachment = z.object({
+	shapeId: z.string().min(1).max(80),
+	side: z.enum(["top", "right", "bottom", "left"]),
+});
+export type OsSlideConnectorAttachment = z.infer<typeof connectorAttachment>;
+
 export const OsPresentationElementPropsSchema = z.object({
 	chart: OsSlideChartSchema.optional(),
 	rows: tableRowsSchema
@@ -115,6 +121,9 @@ export const OsPresentationElementPropsSchema = z.object({
 			y: z.number().min(OS_SLIDE_MIN_Y).max(OS_SLIDE_MAX_Y),
 		})
 		.optional(),
+	fromAttachment: connectorAttachment.optional(),
+	toAttachment: connectorAttachment.optional(),
+	arrowhead: z.literal("none").optional(),
 	label: z.string().max(300).optional(),
 	dashed: z.boolean().optional(),
 	strokeWidth: z.number().min(0.5).max(24).optional(),

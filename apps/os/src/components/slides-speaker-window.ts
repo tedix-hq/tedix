@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	slideElementStyle,
+	slideConnectorElements,
 	slideThemeFontFamily,
 	type PresentationAppearance,
 } from "@tedix/api-contract/utils/presentation-style";
@@ -61,7 +62,6 @@ export function openSlidesSpeakerWindow(
 		.notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:#27272a;padding:12px}
 	`;
 	doc.head.append(style);
-	// Only fixed markup enters the popup shell. Notes are assigned as text.
 	doc.body.innerHTML = `
 		<header><h1>Speaker view</h1><div>Elapsed <time id="elapsed"></time> · Clock <time id="clock"></time></div></header>
 		<nav aria-label="Presentation controls"><button id="prev">Previous</button>
@@ -113,14 +113,15 @@ export function openSlidesSpeakerWindow(
 		go(target);
 	});
 	tick();
-	const timer = window.setInterval(tick, 1000);
+	const timer = popup.setInterval(tick, 1000);
+	const clearTimer = popup.clearInterval.bind(popup);
 	popup.addEventListener("pagehide", end);
-	function close() {
-		window.clearInterval(timer);
+	const close = () => {
+		clearTimer(timer);
 		window.removeEventListener("pagehide", close);
 		popup.removeEventListener("pagehide", end);
 		popup.close();
-	}
+	};
 	window.addEventListener("pagehide", close);
 
 	function paint(
@@ -137,7 +138,7 @@ export function openSlidesSpeakerWindow(
 		background.className = "background";
 		canvas.append(background);
 		linked.background(background, frame.slide, appearance, frame.logo);
-		for (const element of frame.slide.elements) {
+		for (const element of slideConnectorElements(frame.slide.elements)) {
 			const node = doc.createElement("div");
 			Object.assign(
 				node.style,

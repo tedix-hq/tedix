@@ -33,7 +33,6 @@ type PointerGesture = {
 	box: DOMRect;
 	handle: Grip | null;
 	moving: Array<{
-		node: HTMLElement;
 		original: OsPresentationElement;
 		next?: OsPresentationElement;
 	}>;
@@ -161,8 +160,7 @@ export interface SlidesContext {
 	partAt(event: Event): CardPart | undefined;
 	beginText(elementId: string, part?: CardPart): void;
 	editTable(elementId: string, cell?: string): void;
-	cssBox(node: HTMLElement, element: OsPresentationElement): void;
-	addHandles(node: HTMLElement, element: OsPresentationElement): void;
+	renderStage(elements?: readonly OsPresentationElement[]): void;
 	beginPointer(event: PointerEvent, id: string, handle: Grip | null): void;
 	updateElements(next: OsPresentationElement[]): void;
 	elementAction(action: SlideElementAction): void;

@@ -1,8 +1,13 @@
 import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	SLIDE_CONNECTOR_SIDES,
+	slideConnectorSite,
+} from "@tedix/api-contract/utils/presentation-style";
 import { computeSnapTargets, applySnap } from "../lib/slide-snap";
 import { updateElementGeometry } from "./slides-engine";
 import { NO_TEXT, type Grip, type SlidesContext } from "./slides-context";
 import {
+	connectorTarget,
 	groupBox,
 	groupShift,
 	marqueeBounds,
@@ -20,8 +25,6 @@ export function createSlidesPointer(ctx: SlidesContext) {
 	const {
 		state,
 		stage,
-		context,
-		linked,
 		editable,
 		guides,
 		selbar,
@@ -36,8 +39,7 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		render,
 		partAt,
 		beginText,
-		cssBox,
-		addHandles,
+		renderStage,
 		remember,
 		updateElements,
 		changed,
@@ -59,6 +61,19 @@ export function createSlidesPointer(ctx: SlidesContext) {
 				return line;
 			}),
 		);
+	}
+	function showConnectorSites(target: ReturnType<typeof connectorTarget>) {
+		guides.replaceChildren();
+		if (!target) return;
+		for (const side of SLIDE_CONNECTOR_SIDES) {
+			const site = document.createElement("div");
+			const { x, y } = slideConnectorSite(target.shape, side);
+			site.className = "slides-connector-site";
+			site.classList.toggle("active", side === target.side);
+			site.style.left = `${(x / 1200) * 100}%`;
+			site.style.top = `${(y / 675) * 100}%`;
+			guides.append(site);
+		}
 	}
 	/** Keep receiving the pointer when it leaves the slide mid-gesture. */
 	function capture(pointerId: number) {
@@ -109,12 +124,11 @@ export function createSlidesPointer(ctx: SlidesContext) {
 			}
 			return;
 		}
-		const moving = handle
-			? [{ node, original: element }]
-			: selectedElements().flatMap((original) => {
-					const member = stageNodes.get(original.id)?.node;
-					return member ? [{ node: member, original }] : [];
-				});
+		const moving = (handle ? [element] : selectedElements()).map(
+			(original) => ({
+				original,
+			}),
+		);
 		state.pointer = {
 			id: event.pointerId,
 			x: event.clientX,
@@ -171,11 +185,25 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		selbar.hidden = true;
 		if (gesture.marquee) return drawMarquee(gesture, gesture.marquee, dx, dy);
 		const { handle, moving } = gesture;
+		const slide = active();
+		if (!slide) return;
 		const originals = moving.map((member) => member.original);
 		let nexts: OsPresentationElement[];
-		if (handle === "from" || handle === "to")
-			nexts = [moveArrowEnd(originals[0]!, handle, dx, dy)];
-		else if (handle)
+		if (handle === "from" || handle === "to") {
+			const point = {
+				x: ((event.clientX - gesture.box.left) * 1200) / gesture.box.width,
+				y: ((event.clientY - gesture.box.top) * 675) / gesture.box.height,
+			};
+			const target = event.altKey
+				? undefined
+				: connectorTarget(
+						slide.elements,
+						point,
+						(8 * 1200) / gesture.box.width,
+					);
+			showConnectorSites(target);
+			nexts = [moveArrowEnd(originals[0]!, handle, point, target)];
+		} else if (handle)
 			nexts = [resizeElement(originals[0]!, handle, dx, dy, event.shiftKey)];
 		else {
 			let [shiftX, shiftY] = groupShift(originals, dx, dy);
@@ -183,9 +211,7 @@ export function createSlidesPointer(ctx: SlidesContext) {
 			else {
 				// The group snaps as one box, to everything that is not moving.
 				gesture.targets ??= computeSnapTargets(
-					active()!.elements.filter(
-						(element) => !state.selection.has(element.id),
-					),
+					slide.elements.filter((element) => !state.selection.has(element.id)),
 					1200,
 					675,
 				);
@@ -208,32 +234,28 @@ export function createSlidesPointer(ctx: SlidesContext) {
 				}),
 			);
 		}
-		// Only the moving nodes are touched until the gesture ends.
-		moving.forEach((member, index) => {
-			const next = nexts[index]!;
-			member.next = next;
-			cssBox(member.node, next);
-			if (next.props !== member.original.props) {
-				linked.element(member.node, next, context.appearance);
-				if (state.selection.size === 1) addHandles(member.node, next);
-			}
-		});
+		moving.forEach((member, index) => (member.next = nexts[index]));
+		const changed = new Map(nexts.map((element) => [element.id, element]));
+		renderStage(
+			slide.elements.map((element) => changed.get(element.id) ?? element),
+		);
 	};
 	const endPointer = (event: PointerEvent) => {
 		const gesture = state.pointer;
 		if (!gesture || event.pointerId !== gesture.id) return;
+		if (
+			event.type === "pointerup" &&
+			gesture.moved &&
+			(gesture.handle === "from" || gesture.handle === "to")
+		)
+			onPointerMove(event);
 		state.pointer = undefined;
 		showGuides();
 		const moved = gesture.moving.flatMap((member) =>
 			member.next ? [member.next] : [],
 		);
-		if (moved.length && event.type === "pointercancel") {
-			for (const member of gesture.moving) {
-				const entry = stageNodes.get(member.original.id);
-				if (entry) entry.element = undefined;
-			}
-			render();
-		} else if (moved.length) {
+		if (moved.length && event.type === "pointercancel") render();
+		else if (moved.length) {
 			// The whole gesture is one undo step, one draft and one save.
 			remember();
 			state.group = "";

@@ -160,7 +160,21 @@ export function createElementFieldBuilders(
 				{ choices: ["normal", "compact"], wide: true },
 			);
 		if (type === "arrow") {
-			propsField("Arrow label", "label", "");
+			propsField("Label", "label", "");
+			field(
+				basics,
+				"End",
+				() => (selected()?.props?.arrowhead === "none" ? "plain" : "arrow"),
+				(value) =>
+					edit((current) => ({
+						...current,
+						props: {
+							...current.props,
+							arrowhead: value === "plain" ? "none" : undefined,
+						},
+					})),
+				{ choices: ["arrow", "plain"] },
+			);
 			colorField(
 				basics,
 				"Line color",

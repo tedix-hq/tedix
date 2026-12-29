@@ -4,6 +4,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationLogo,
 	OsPresentationTheme,
+	OsSlideConnectorAttachment,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	DEFAULT_ORGANIZATION_OS_THEME,
@@ -53,6 +54,97 @@ export function slideArrowEndpoints(element: OsPresentationElement) {
 			y: element.y + element.height / 2,
 		},
 	};
+}
+
+export const SLIDE_CONNECTOR_SIDES = [
+	"top",
+	"right",
+	"bottom",
+	"left",
+] as const;
+
+export function isSlideConnectorShape(element: OsPresentationElement) {
+	return (
+		element.type === "shape" ||
+		element.type === "box" ||
+		element.type === "card"
+	);
+}
+
+export function slideShapeCenter(shape: OsPresentationElement) {
+	return { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
+}
+
+/** Rotate about the same center as the CSS and PowerPoint shape. */
+export function slideShapePoint(
+	shape: OsPresentationElement,
+	point: { x: number; y: number },
+	inverse = false,
+) {
+	const angle =
+		((shape.style.rotation ?? 0) * Math.PI * (inverse ? -1 : 1)) / 180;
+	const center = slideShapeCenter(shape);
+	const dx = point.x - center.x;
+	const dy = point.y - center.y;
+	return {
+		x: center.x + dx * Math.cos(angle) - dy * Math.sin(angle),
+		y: center.y + dx * Math.sin(angle) + dy * Math.cos(angle),
+	};
+}
+
+export function slideConnectorSite(
+	shape: OsPresentationElement,
+	side: OsSlideConnectorAttachment["side"],
+) {
+	const { x, y } = slideShapeCenter(shape);
+	const point = {
+		top: { x, y: shape.y },
+		right: { x: shape.x + shape.width, y },
+		bottom: { x, y: shape.y + shape.height },
+		left: { x: shape.x, y },
+	}[side];
+	return slideShapePoint(shape, point);
+}
+
+/** Attachments refer only to shapes on the same slide. Keep free coordinates as a fallback. */
+export function slideConnectorElements(
+	elements: readonly OsPresentationElement[],
+) {
+	if (
+		!elements.some(
+			(element) =>
+				element.type === "arrow" &&
+				(element.props?.fromAttachment || element.props?.toAttachment),
+		)
+	)
+		return elements;
+	const shapes = new Map(
+		elements.filter(isSlideConnectorShape).map((shape) => [shape.id, shape]),
+	);
+	return elements.map((element) => {
+		if (element.type !== "arrow") return element;
+		const { fromAttachment, toAttachment } = element.props ?? {};
+		const resolve = (attachment: OsSlideConnectorAttachment | undefined) => {
+			const shape = attachment && shapes.get(attachment.shapeId);
+			return shape && slideConnectorSite(shape, attachment.side);
+		};
+		const from = resolve(fromAttachment);
+		const to = resolve(toAttachment);
+		if (!from && !to) return element;
+		return {
+			...element,
+			// Attached endpoints are already in slide coordinates.
+			style: element.style.rotation
+				? { ...element.style, rotation: undefined }
+				: element.style,
+			props: {
+				...element.props,
+				...slideArrowEndpoints(element),
+				...(from && { from }),
+				...(to && { to }),
+			},
+		};
+	});
 }
 
 export function slideElementBox(element: OsPresentationElement) {
@@ -251,6 +343,8 @@ export function slideArrowPath(element: OsPresentationElement): string {
 		const head = Math.min(12, Math.hypot(to.x - from.x, to.y - from.y) / 3);
 		const x = to.x - box.x,
 			y = to.y - box.y;
+		if (element.props.arrowhead === "none")
+			return `M ${from.x - box.x} ${from.y - box.y} L ${x} ${y}`;
 		return `M ${from.x - box.x} ${from.y - box.y} L ${x} ${y} M ${x - head * Math.cos(angle - Math.PI / 6)} ${y - head * Math.sin(angle - Math.PI / 6)} L ${x} ${y} L ${x - head * Math.cos(angle + Math.PI / 6)} ${y - head * Math.sin(angle + Math.PI / 6)}`;
 	}
 	const { width, height } = element;
@@ -258,6 +352,8 @@ export function slideArrowPath(element: OsPresentationElement): string {
 	const middle = height / 2;
 	const head = Math.min(height / 2 - inset, width / 4);
 	const tip = width - inset;
+	if (element.props?.arrowhead === "none")
+		return `M ${inset} ${middle} H ${tip}`;
 	return `M ${inset} ${middle} H ${tip} M ${tip - head} ${middle - head} L ${tip} ${middle} L ${tip - head} ${middle + head}`;
 }
 

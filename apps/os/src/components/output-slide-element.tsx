@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { ensureSlideFontLoaded } from "@/lib/slide-fonts";
 import {
 	slideBackgroundMarkup,
+	slideConnectorElements,
 	slideElementMarkup,
 	slideElementStyle,
 	slideThemeFontFamily,
@@ -111,7 +112,7 @@ export function ReadOnlySlide({
 			}}
 		>
 			<SlideBackground slide={slide} logo={logo} />
-			{slide.elements.map((element) => (
+			{slideConnectorElements(slide.elements).map((element) => (
 				<ReadOnlyElement key={element.id} element={element} theme={theme} />
 			))}
 		</div>

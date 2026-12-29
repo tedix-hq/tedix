@@ -25,7 +25,10 @@ import {
 	ReadOnlyElement,
 	SlideBackground,
 } from "@/components/output-slide-element";
-import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
+import {
+	slideConnectorElements,
+	slideDeckLogo,
+} from "@tedix/api-contract/utils/presentation-style";
 import { useSlideEntrance, useSlideSwipe } from "@/components/slide-motion";
 import { bareKey, slideNavigationTarget } from "@/components/slide-navigation";
 
@@ -190,7 +193,7 @@ export function SlidePresenter({
 								slide={slide}
 								logo={slideDeckLogo(deck, index)}
 							/>
-							{slide.elements.map((element) => (
+							{slideConnectorElements(slide.elements).map((element) => (
 								<ReadOnlyElement
 									key={element.id}
 									element={element}

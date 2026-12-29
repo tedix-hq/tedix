@@ -15,6 +15,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 	OsPresentationTheme,
+	OsSlideConnectorAttachment,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	createZip,
@@ -208,8 +209,9 @@ function shapeProperties(element: OsPresentationElement): string {
 	const flip = arrow
 		? `${endpoints.to.x < endpoints.from.x ? ' flipH="1"' : ""}${endpoints.to.y < endpoints.from.y ? ' flipV="1"' : ""}`
 		: "";
-	const geometry =
-		arrow || element.type === "divider"
+	const geometry = arrow
+		? "straightConnector1"
+		: element.type === "divider"
 			? "line"
 			: element.props?.kind === "ellipse"
 				? "ellipse"
@@ -225,7 +227,7 @@ function shapeProperties(element: OsPresentationElement): string {
 		: (style.borderWidth ?? (border ? 1 : 0));
 	const line =
 		border && borderWidth > 0
-			? `<a:ln w="${Math.round(borderWidth * EMU_PER_PX)}">${solidFill(border)}${element.props?.dashed || style.borderStyle === "dashed" ? '<a:prstDash val="dash"/>' : style.borderStyle === "dotted" ? '<a:prstDash val="dot"/>' : ""}${arrow ? '<a:tailEnd type="triangle" w="sm" len="sm"/>' : ""}</a:ln>`
+			? `<a:ln w="${Math.round(borderWidth * EMU_PER_PX)}">${solidFill(border)}${element.props?.dashed || style.borderStyle === "dashed" ? '<a:prstDash val="dash"/>' : style.borderStyle === "dotted" ? '<a:prstDash val="dot"/>' : ""}${arrow && element.props?.arrowhead !== "none" ? '<a:tailEnd type="arrow" w="sm" len="sm"/>' : ""}</a:ln>`
 			: "<a:ln><a:noFill/></a:ln>";
 	const radius = style.borderRadius ?? 0;
 	const adjust =
@@ -349,21 +351,47 @@ function shapeXml(
 		: '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>';
 	return (
 		`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(element.type)} ${id}"/>` +
-		'<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+		`${element.type === "shape" ? "<p:cNvSpPr/>" : '<p:cNvSpPr txBox="1"/>'}<p:nvPr/></p:nvSpPr>` +
 		shapeProperties(element) +
 		body +
 		"</p:sp>"
 	);
 }
 
+type ShapeSites = ReturnType<typeof pptxSlideParts>["shapeSites"];
+
+function connectorXml(
+	element: OsPresentationElement,
+	id: number,
+	shapeSites: ShapeSites,
+) {
+	const connection = (
+		tag: "stCxn" | "endCxn",
+		attachment: OsSlideConnectorAttachment | undefined,
+	) => {
+		const shape = attachment && shapeSites.get(attachment.shapeId);
+		if (!shape || !attachment) return "";
+		// DrawingML orders the cardinal sites top, left, bottom, right.
+		// The ellipse preset also has four interleaved diagonal sites.
+		const side = { top: 0, left: 1, bottom: 2, right: 3 }[attachment.side];
+		return `<a:${tag} id="${shape.id}" idx="${side * (shape.ellipse ? 2 : 1)}"/>`;
+	};
+	const links =
+		connection("stCxn", element.props?.fromAttachment) +
+		connection("endCxn", element.props?.toAttachment);
+	return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id}"/><p:cNvCxnSpPr>${links}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>${shapeProperties(element)}</p:cxnSp>`;
+}
+
 function slideXml(
-	slide: OsPresentationCanvasSlide,
+	slide: OsPresentationCanvasSlide & { shapeSites: ShapeSites },
 	organization: PresentationAppearance,
 	images: Map<string, PptxImage>,
 ): string {
 	const background = presentationFill(slide.background);
 	const shapes = slide.elements
 		.map((element, index) => {
+			if (element.type === "arrow")
+				return connectorXml(element, index + 2, slide.shapeSites);
 			if (element.type === "chart" && element.props?.chart)
 				return pptxChartFrame(element, index + 2, `chart${index}`, EMU_PER_PX);
 			const image = images.get(element.src ?? "");
@@ -512,7 +540,7 @@ export async function buildPptx(
 			: [canvasFromOutline({ title: "Untitled", bullets: [] }, 0)]
 	).map((slide, index) => ({
 		...slide,
-		elements: pptxSlideParts(
+		...pptxSlideParts(
 			slide,
 			organization,
 			theme,

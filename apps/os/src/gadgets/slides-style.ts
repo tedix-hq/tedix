@@ -145,6 +145,8 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-guide{position:absolute;background:var(--tedix-primary,#3669e8)}
 .slides-guide.v{top:0;bottom:0;width:1px}
 .slides-guide.h{left:0;right:0;height:1px}
+.slides-connector-site{position:absolute;width:10px;height:10px;translate:-50% -50%;border:2px solid var(--primary);border-radius:50%;background:var(--bg)}
+.slides-connector-site.active{width:14px;height:14px;background:var(--primary);outline:2px solid var(--bg)}
 .slides-marquee{position:absolute;border:1px solid var(--tedix-primary,#3669e8);background:color-mix(in srgb,var(--tedix-primary,#3669e8) 12%,transparent)}
 .slides-hint{margin:0;color:var(--muted-fg);font-size:13px;line-height:1.4}
 .slides-inline-editor{display:block;width:100%;height:100%;resize:none;border:0!important;border-radius:0;padding:0!important;margin:0;background:transparent;color:inherit!important;font:inherit!important;text-align:inherit;line-height:inherit;letter-spacing:inherit;outline:none!important;user-select:text;cursor:text}
@@ -181,6 +183,7 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-app #layers button[aria-pressed=true]{background:color-mix(in srgb,var(--primary) 14%,transparent)}
 #presenter{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#000;color:#fff;outline:none;animation:slides-fade .2s var(--ease)}
 #presenter[hidden]{display:none}
+.slides-app[data-presenting]>:not(#presenter){display:none}
 #presenter.idle{cursor:none}
 .slides-present-stage{width:min(100vw,calc(100vh*16/9))}
 .slides-present-stage.switching>*{animation:slides-swap .22s var(--ease)}

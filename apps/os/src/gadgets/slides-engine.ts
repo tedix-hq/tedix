@@ -5,7 +5,10 @@ import type {
 	OsPresentationElementType,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { slideNameFollowsTitle } from "@tedix/api-contract/utils/presentation-label";
-import { slideElementGeometry } from "@tedix/api-contract/utils/presentation-style";
+import {
+	slideConnectorElements,
+	slideElementGeometry,
+} from "@tedix/api-contract/utils/presentation-style";
 import {
 	OS_SLIDE_MAX_X,
 	OS_SLIDE_MAX_Y,
@@ -13,6 +16,7 @@ import {
 	OS_SLIDE_MIN_Y,
 } from "@tedix/api-contract/utils/os-output-limits";
 import { createElement } from "../lib/slide-element-defaults";
+import { rebindSlideConnector } from "../lib/slide-element-actions";
 
 export type NewSlideLayout =
 	| "title"
@@ -152,9 +156,16 @@ export function duplicateCanvasSlide(
 	copy.id = `slide-${crypto.randomUUID()}`;
 	copy.name = name;
 	copy.nameMode = slideNameFollowsTitle(slide) ? "title" : "custom";
-	copy.elements = copy.elements.map((element) => ({
-		...element,
-		id: `${element.type}-${crypto.randomUUID()}`,
+	const ids = new Map(
+		copy.elements.map((element) => [
+			element.id,
+			`${element.type}-${crypto.randomUUID()}`,
+		]),
+	);
+	const resolved = slideConnectorElements(copy.elements);
+	copy.elements = copy.elements.map((element, index) => ({
+		...rebindSlideConnector(element, resolved[index]!, (id) => ids.get(id)),
+		id: ids.get(element.id)!,
 	}));
 	return copy;
 }

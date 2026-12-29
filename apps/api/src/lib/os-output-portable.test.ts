@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { strFromU8, unzipSync } from "fflate";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildPptx } from "./ooxml/pptx";
@@ -74,6 +75,49 @@ function deck(
 		},
 	};
 }
+it("uses the same connector endpoints for PDF rendering and native PowerPoint links", async () => {
+	const content = deck([]);
+	const slide = content.deck!.slides[0]!;
+	slide.elements.push(
+		{
+			id: "arrow",
+			type: "arrow",
+			x: 100,
+			y: 100,
+			width: 200,
+			height: 56,
+			style: {},
+			props: {
+				from: { x: 100, y: 150 },
+				to: { x: 300, y: 150 },
+				toAttachment: { shapeId: "oval", side: "left" },
+				arrowhead: "none",
+			},
+		},
+		{
+			id: "oval",
+			type: "shape",
+			x: 600,
+			y: 100,
+			width: 200,
+			height: 100,
+			style: {},
+			props: { kind: "ellipse" },
+		},
+	);
+	const html = renderOsOutputHtml(
+		{ kind: "presentation", title: "Connector" },
+		{ content, createdAt: "today", revision: 1 },
+	);
+	expect(html).toContain('<path d="M 16 28 L 516 28"');
+	const parts = unzipSync(await buildPptx(content));
+	const xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
+	expect(xml).toMatch(
+		/<p:cxnSp>.*?<a:endCxn id="3" idx="2"\/>.*?<a:ext cx="5080000" cy="1"\/>.*?<\/p:cxnSp>/,
+	);
+	expect(xml).not.toContain("<a:tailEnd");
+});
+
 describe("PPTX images", () => {
 	afterEach(() => vi.unstubAllGlobals());
 	it("reads JPEG dimensions from an arithmetic-coded frame header", () => {

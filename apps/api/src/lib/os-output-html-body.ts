@@ -14,6 +14,7 @@ import {
 import {
 	type PresentationAppearance,
 	slideBackgroundMarkup,
+	slideConnectorElements,
 	slideCss,
 	slideDeckLogo,
 	slideElementMarkup,
@@ -130,7 +131,13 @@ function renderDeck(
 	return deck.slides
 		.map((slide, index) => {
 			const logo = slideDeckLogo(deck, index);
-			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined)}${slide.elements.map((element) => renderDeckElement(element, safeOrganization, deck.theme)).join("")}</section>`;
+			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined)}${slideConnectorElements(
+				slide.elements,
+			)
+				.map((element) =>
+					renderDeckElement(element, safeOrganization, deck.theme),
+				)
+				.join("")}</section>`;
 		})
 		.join("");
 }

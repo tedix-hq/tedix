@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	slideArrowEndpoints,
+	slideConnectorElements,
 	slideDeckLogo,
 	slideElementBox,
 	slideElementStyle,
@@ -42,7 +43,9 @@ export function createSlidesStage(ctx: SlidesContext) {
 	const elementLabel = (element: OsPresentationElement) => {
 		const name = element.props?.sheetChartSnapshot
 			? "Sheet chart snapshot (last saved values)"
-			: ELEMENT_NAMES[element.type];
+			: element.props?.arrowhead === "none" && element.type === "arrow"
+				? "Line"
+				: ELEMENT_NAMES[element.type];
 		return `${name}: ${(element.text || element.props?.title || "Visual").slice(0, 80)}`;
 	};
 
@@ -71,7 +74,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 		background.className = "slides-background";
 		linked.background(background, slide, context.appearance, logoOf(slide));
 		container.append(background);
-		for (const element of slide.elements) {
+		for (const element of slideConnectorElements(slide.elements)) {
 			const node = document.createElement("div");
 			node.className = "slides-element";
 			node.dataset.elementId = element.id;
@@ -119,6 +122,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 	function addHandles(node: HTMLElement, element: OsPresentationElement) {
 		// An arrow is moved by its two ends; everything else by its box.
 		const arrow = element.type === "arrow";
+		const line = element.props?.arrowhead === "none" ? "line" : "arrow";
 		const ends = arrow ? slideArrowEndpoints(element) : undefined;
 		const box = arrow ? slideElementBox(element) : element;
 		for (const handle of arrow ? (["from", "to"] as const) : HANDLES) {
@@ -129,12 +133,14 @@ export function createSlidesStage(ctx: SlidesContext) {
 			grip.setAttribute(
 				"aria-label",
 				handle === "from"
-					? "Move arrow start"
+					? `Move ${line} start`
 					: handle === "to"
-						? "Move arrow end"
+						? `Move ${line} end`
 						: "Resize element",
 			);
 			if (ends && (handle === "from" || handle === "to")) {
+				grip.title =
+					"Drag onto a shape to attach. Hold Alt to keep this end free.";
 				grip.style.left = `${((ends[handle].x - box.x) / box.width) * 100}%`;
 				grip.style.top = `${((ends[handle].y - box.y) / box.height) * 100}%`;
 			}
@@ -145,7 +151,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 		}
 	}
 	/** Bring the stage in line with the current slide, touching only what changed. */
-	function renderStage() {
+	function renderStage(elements?: readonly OsPresentationElement[]) {
 		const slide = ctx.active();
 		if (!slide || slide.id !== stageSlideId) {
 			const switched = !!slide && stageSlideId !== undefined;
@@ -177,7 +183,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 		const restyle = stageTheme !== state.deck?.theme;
 		const keep = new Set<string>();
 		let previous: Element = stageBackground;
-		for (const element of slide.elements) {
+		for (const element of slideConnectorElements(elements ?? slide.elements)) {
 			keep.add(element.id);
 			let entry = stageNodes.get(element.id);
 			if (!entry) {
@@ -219,8 +225,6 @@ export function createSlidesStage(ctx: SlidesContext) {
 
 	return {
 		logoOf,
-		cssBox,
-		addHandles,
 		paintCanvas,
 		renderStage,
 	};

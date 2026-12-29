@@ -16,6 +16,10 @@ import {
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
 import { projectPresentationDeck } from "@tedix/api-contract/utils/presentation-patch";
+import {
+	slideArrowEndpoints,
+	slideConnectorElements,
+} from "@tedix/api-contract/utils/presentation-style";
 
 const projections = { presentationSlides: projectPresentationDeck };
 
@@ -803,6 +807,97 @@ describe("portable Slides canvas", () => {
 				Array.from(row.children, (entry) => entry.textContent),
 			),
 		).toEqual(expected);
+	});
+
+	it("saves a line attached to a shape, follows a resize, and detaches with Alt", async () => {
+		const api = fixture();
+		const deck = structuredClone(api.content().deck);
+		deck.slides[0]!.elements.push(
+			{
+				id: "shape",
+				type: "shape",
+				x: 600,
+				y: 300,
+				width: 160,
+				height: 120,
+				style: {},
+			},
+			{
+				id: "line",
+				type: "arrow",
+				x: 900,
+				y: 325,
+				width: 200,
+				height: 70,
+				style: {},
+				props: { arrowhead: "none" },
+			},
+		);
+		api.seed(deck);
+		const { app } = await mount(api);
+		button("mode").click();
+		const stage = document.querySelector<HTMLElement>(".slides-stage")!;
+		vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 1200, 675),
+		);
+		const element = (id: string) =>
+			stage.querySelector<HTMLElement>(`[data-element-id="${id}"]`)!;
+		const pointer = (
+			target: HTMLElement,
+			type: string,
+			x: number,
+			y: number,
+			altKey = false,
+		) =>
+			target.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					pointerId: 1,
+					button: 0,
+					clientX: x,
+					clientY: y,
+					altKey,
+				}),
+			);
+		const select = (id: string, x: number, y: number) => {
+			pointer(element(id), "pointerdown", x, y);
+			pointer(stage, "pointerup", x, y);
+		};
+		const grip = (handle: string) =>
+			stage.querySelector<HTMLElement>(`[data-handle="${handle}"]`)!;
+		const saved = () => api.content().deck.slides[0]!.elements;
+		const endpoint = () =>
+			slideArrowEndpoints(
+				slideConnectorElements(saved()).find(({ id }) => id === "line")!,
+			).from;
+		select("line", 960, 360);
+		pointer(grip("from"), "pointerdown", 902, 360);
+		pointer(stage, "pointermove", 757, 350);
+		expect(stage.querySelectorAll(".slides-connector-site")).toHaveLength(4);
+		pointer(stage, "pointerup", 757, 350);
+		await app.save();
+		expect(
+			saved().find(({ id }) => id === "line")?.props?.fromAttachment,
+		).toEqual({ shapeId: "shape", side: "right" });
+		expect(endpoint()).toEqual({ x: 760, y: 360 });
+		select("shape", 640, 360);
+		const path = () => element("line").querySelector("path")!.getAttribute("d");
+		const before = path();
+		pointer(grip("e"), "pointerdown", 760, 360);
+		pointer(stage, "pointermove", 810, 360);
+		expect(path()).not.toBe(before);
+		pointer(stage, "pointerup", 810, 360);
+		await app.save();
+		expect(endpoint()).toEqual({ x: 810, y: 360 });
+		select("line", 960, 360);
+		pointer(grip("from"), "pointerdown", 810, 360);
+		pointer(stage, "pointermove", 785, 350, true);
+		pointer(stage, "pointerup", 785, 350, true);
+		await app.save();
+		expect(
+			saved().find(({ id }) => id === "line")?.props?.fromAttachment,
+		).toBeUndefined();
+		expect(endpoint()).toEqual({ x: 785, y: 350 });
 	});
 
 	it("saves a proportional corner resize with the opposite corner anchored", async () => {

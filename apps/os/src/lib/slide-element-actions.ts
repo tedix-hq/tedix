@@ -1,4 +1,15 @@
-import { slideElementGeometry } from "@tedix/api-contract/utils/presentation-style";
+import {
+	slideArrowEndpoints,
+	slideConnectorElements,
+	slideElementBox,
+	slideElementGeometry,
+} from "@tedix/api-contract/utils/presentation-style";
+import {
+	OS_SLIDE_MIN_X,
+	OS_SLIDE_MIN_Y,
+	OS_SLIDE_MAX_X,
+	OS_SLIDE_MAX_Y,
+} from "@tedix/api-contract/utils/os-output-limits";
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
@@ -25,6 +36,49 @@ export type SlideElementAction =
 let clipboard: OsPresentationElement[] = [];
 export const hasSlideElementClipboard = () => clipboard.length > 0;
 
+/** Rebind copied links, or leave an endpoint at its last position if its shape is removed. */
+export function rebindSlideConnector(
+	element: OsPresentationElement,
+	resolved: OsPresentationElement,
+	shapeId: (old: string) => string | undefined,
+) {
+	if (
+		element.type !== "arrow" ||
+		(!element.props?.fromAttachment && !element.props?.toAttachment)
+	)
+		return element;
+	const props = { ...element.props };
+	let detached = false;
+	const ends = slideArrowEndpoints(resolved);
+	for (const end of ["from", "to"] as const) {
+		const field = `${end}Attachment` as const;
+		const link = props[field];
+		if (!link) continue;
+		const id = shapeId(link.shapeId);
+		if (id === link.shapeId) continue;
+		if (id) props[field] = { ...link, shapeId: id };
+		else {
+			delete props[field];
+			props[end] = {
+				x: Math.max(OS_SLIDE_MIN_X, Math.min(OS_SLIDE_MAX_X, ends[end].x)),
+				y: Math.max(OS_SLIDE_MIN_Y, Math.min(OS_SLIDE_MAX_Y, ends[end].y)),
+			};
+			detached = true;
+		}
+	}
+	if (!detached)
+		return props.fromAttachment === element.props.fromAttachment &&
+			props.toAttachment === element.props.toAttachment
+			? element
+			: { ...element, props };
+	const box = slideElementBox({ ...element, style: resolved.style, props });
+	return {
+		...box,
+		width: Math.min(box.width, OS_SLIDE_MAX_X - OS_SLIDE_MIN_X),
+		height: Math.min(box.height, OS_SLIDE_MAX_Y - OS_SLIDE_MIN_Y),
+	};
+}
+
 function offsetCopy(element: OsPresentationElement): OsPresentationElement {
 	const copy = structuredClone(element);
 	return slideElementGeometry(copy, {
@@ -39,6 +93,16 @@ function offsetCopy(element: OsPresentationElement): OsPresentationElement {
 			Math.min(PRESENTATION_HEIGHT - copy.height, copy.y + PASTE_OFFSET),
 		),
 	});
+}
+
+function offsetCopies(elements: OsPresentationElement[]) {
+	const copies = elements.map(offsetCopy);
+	const ids = new Map(
+		elements.map((element, index) => [element.id, copies[index]!.id]),
+	);
+	return copies.map((element) =>
+		rebindSlideConnector(element, element, (id) => ids.get(id)),
+	);
 }
 
 /**
@@ -57,7 +121,7 @@ export function applySlideElementAction(
 } | null {
 	if (action === "paste") {
 		if (!clipboard.length) return null;
-		const pasted = clipboard.map(offsetCopy);
+		const pasted = offsetCopies(clipboard);
 		// The next paste lands a step further along, not on top of this one.
 		clipboard = structuredClone(pasted);
 		return {
@@ -71,17 +135,43 @@ export function applySlideElementAction(
 	if (!elements.length) return null;
 	const ids = elements.map((element) => element.id);
 	const without = slide.elements.filter((element) => !chosen.has(element.id));
+	const resolved = () =>
+		new Map(
+			slideConnectorElements(slide.elements).map((element) => [
+				element.id,
+				element,
+			]),
+		);
+	function copyable() {
+		const drawn = resolved();
+		return elements.map((element) =>
+			rebindSlideConnector(element, drawn.get(element.id)!, (id) =>
+				chosen.has(id) ? id : undefined,
+			),
+		);
+	}
+	function remove() {
+		const drawn = resolved();
+		return {
+			...slide,
+			elements: without.map((element) =>
+				rebindSlideConnector(element, drawn.get(element.id)!, (id) =>
+					chosen.has(id) ? undefined : id,
+				),
+			),
+		};
+	}
 	switch (action) {
 		case "copy":
-			clipboard = structuredClone(elements);
+			clipboard = structuredClone(copyable());
 			return { slide: null, selectedIds: ids };
 		case "cut":
-			clipboard = structuredClone(elements);
-			return { slide: { ...slide, elements: without }, selectedIds: [] };
+			clipboard = structuredClone(copyable());
+			return { slide: remove(), selectedIds: [] };
 		case "delete":
-			return { slide: { ...slide, elements: without }, selectedIds: [] };
+			return { slide: remove(), selectedIds: [] };
 		case "duplicate": {
-			const copies = elements.map(offsetCopy);
+			const copies = offsetCopies(copyable());
 			return {
 				slide: { ...slide, elements: [...slide.elements, ...copies] },
 				selectedIds: copies.map((element) => element.id),

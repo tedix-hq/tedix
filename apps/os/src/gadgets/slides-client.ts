@@ -215,8 +215,7 @@ export async function mountSlidesClient(
 		beginText: (id, part) => beginText(id, part),
 		editTable: (id, cell) => editTable(id, cell),
 		commitText: () => commitText(),
-		cssBox: (node, element) => cssBox(node, element),
-		addHandles: (node, element) => addHandles(node, element),
+		renderStage: (elements) => renderStage(elements),
 		beginPointer: (event, id, handle) => beginPointer(event, id, handle),
 		updateElements: (next) => updateElements(next),
 		elementAction: (action) => elementAction(action),
@@ -280,8 +279,7 @@ export async function mountSlidesClient(
 	} = createSlidesSync(shared);
 	const zoom = createSlidesZoom(shared);
 	const { fit, fitScale, setZoom, stepZoom } = zoom;
-	const { logoOf, cssBox, addHandles, paintCanvas, renderStage } =
-		createSlidesStage(shared);
+	const { logoOf, paintCanvas, renderStage } = createSlidesStage(shared);
 	const { partAt, beginText, commitText } = createSlidesTextEdit(shared);
 	const {
 		remember,

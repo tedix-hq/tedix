@@ -59,10 +59,6 @@ export function createSlidesPresent(ctx: SlidesContext) {
 	}
 	const step = (by: number) =>
 		ctx.selectSlide((state.deck?.slides.indexOf(ctx.active()!) ?? 0) + by);
-	const editor = [...ctx.main.children].filter(
-		(child): child is HTMLElement =>
-			child instanceof HTMLElement && child !== presenter,
-	);
 
 	button("slide-previous").onclick = () => step(-1);
 	button("slide-next").onclick = () => step(1);
@@ -73,7 +69,7 @@ export function createSlidesPresent(ctx: SlidesContext) {
 		lastDeck = undefined;
 		speaker = withSpeaker;
 		presenter.hidden = false;
-		for (const child of editor) child.inert = true;
+		ctx.main.dataset.presenting = "";
 		if (speaker) bridge.present?.(true, "open");
 		else bridge.present?.(true);
 		renderPresentation();
@@ -86,7 +82,7 @@ export function createSlidesPresent(ctx: SlidesContext) {
 	button("exit").onclick = () => {
 		if (!presenter.hidden) bridge.present?.(false);
 		presenter.hidden = true;
-		for (const child of editor) child.inert = false;
+		delete ctx.main.dataset.presenting;
 		clearTimeout(idleTimer);
 		ctx.render();
 		button(speaker ? "more" : "present").focus();
@@ -121,7 +117,7 @@ export function createSlidesPresent(ctx: SlidesContext) {
 		dispose() {
 			window.removeEventListener("message", onMessage);
 			if (!presenter.hidden) bridge.present?.(false);
-			for (const child of editor) child.inert = false;
+			delete ctx.main.dataset.presenting;
 			for (const timer of [idleTimer, pillTimer]) clearTimeout(timer);
 		},
 	};
