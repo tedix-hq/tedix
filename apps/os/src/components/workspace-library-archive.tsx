@@ -16,6 +16,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { archivedWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
+import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permissions";
 import { ListSkeleton } from "./list-skeleton";
 import { ListEmpty } from "./list-state";
 import { WorkspaceDeleteDialog } from "./workspace-delete-dialog";
@@ -31,6 +32,7 @@ export function ArchivedWorkspaces({
 }) {
 	const queryClient = useQueryClient();
 	const archived = useQuery(archivedWorkspacesQueryOptions());
+	const { canBuild, canAdminister } = useWorkspaceMenuPermissions();
 	const [restoreRefreshFailed, setRestoreRefreshFailed] = useState(false);
 	const restoreInFlight = useRef(false);
 	const [deleting, setDeleting] = useState<OsWorkspace | null>(null);
@@ -89,34 +91,43 @@ export function ArchivedWorkspaces({
 			</div>
 		);
 
-	const archiveActions = (workspace: OsWorkspace) => (
-		<>
-			<DropdownMenuItem
-				disabled={restore.isPending || restoreRefreshFailed || archived.isError}
-				onClick={() => {
-					if (restoreInFlight.current) return;
-					restoreInFlight.current = true;
-					restore.mutate({ workspaceId: workspace.id });
-				}}
-			>
-				{restore.isPending && restore.variables?.workspaceId === workspace.id
-					? "Restoring…"
-					: "Restore"}
-			</DropdownMenuItem>
-			<DropdownMenuItem
-				variant="danger"
-				disabled={
-					(restore.isPending &&
-						restore.variables?.workspaceId === workspace.id) ||
-					archived.isError
-				}
-				onClick={() => setDeleting(workspace)}
-			>
-				<Trash size={14} aria-hidden="true" />
-				Delete permanently
-			</DropdownMenuItem>
-		</>
-	);
+	// The workspace list already excludes other people's private workspaces.
+	const archiveActions = (workspace: OsWorkspace) =>
+		canBuild || canAdminister ? (
+			<>
+				{canBuild ? (
+					<DropdownMenuItem
+						disabled={
+							restore.isPending || restoreRefreshFailed || archived.isError
+						}
+						onClick={() => {
+							if (restoreInFlight.current) return;
+							restoreInFlight.current = true;
+							restore.mutate({ workspaceId: workspace.id });
+						}}
+					>
+						{restore.isPending &&
+						restore.variables?.workspaceId === workspace.id
+							? "Restoring…"
+							: "Restore"}
+					</DropdownMenuItem>
+				) : null}
+				{canAdminister ? (
+					<DropdownMenuItem
+						variant="danger"
+						disabled={
+							(restore.isPending &&
+								restore.variables?.workspaceId === workspace.id) ||
+							archived.isError
+						}
+						onClick={() => setDeleting(workspace)}
+					>
+						<Trash size={14} aria-hidden="true" />
+						Delete permanently
+					</DropdownMenuItem>
+				) : null}
+			</>
+		) : null;
 
 	return (
 		<div className="grid gap-4">
@@ -211,20 +222,25 @@ export function ArchivedWorkspaces({
 					scrollLabel="Archived workspaces"
 					rowActions={archiveActions}
 					rowActionsLabel={workspaceActionsLabel}
-					collectionItem={(workspace) => (
-						<WorkspaceListRow>
-							<WorkspaceIdentity
-								workspace={workspace}
-								description={`Archived ${archivedDate(workspace)}`}
-							/>
-							<RowActionsMenu label={workspaceActionsLabel(workspace)}>
-								{archiveActions(workspace)}
-							</RowActionsMenu>
-						</WorkspaceListRow>
-					)}
+					collectionItem={(workspace) => {
+						const actions = archiveActions(workspace);
+						return (
+							<WorkspaceListRow>
+								<WorkspaceIdentity
+									workspace={workspace}
+									description={`Archived ${archivedDate(workspace)}`}
+								/>
+								{actions ? (
+									<RowActionsMenu label={workspaceActionsLabel(workspace)}>
+										{actions}
+									</RowActionsMenu>
+								) : null}
+							</WorkspaceListRow>
+						);
+					}}
 				/>
 			) : null}
-			{deleting ? (
+			{deleting && canAdminister ? (
 				<WorkspaceDeleteDialog
 					key={deleting.id}
 					workspace={deleting}

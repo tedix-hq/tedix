@@ -36,6 +36,7 @@ import { ShareButton } from "@/components/share-controls";
 import { useWorkspaceLeave } from "@/components/workspace-leave";
 import type { WorkspaceShareItem } from "@/components/workspace-item-access";
 import { useWorkspaceMute } from "@/lib/use-workspace-mute";
+import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permissions";
 
 export function CanvasWorkspaceControls({
 	workspace,
@@ -68,8 +69,13 @@ export function CanvasWorkspaceControls({
 	const shareInMenu = phone && Boolean(openItem);
 	const [blueprintOpen, setBlueprintOpen] = useState(false);
 	const [updateOpen, setUpdateOpen] = useState(false);
-	const blueprintUpdate = useBlueprintUpdate(workspace);
+	const { canBuild, canAdminister, canPublish } = useWorkspaceMenuPermissions();
+	const blueprintUpdate = useBlueprintUpdate(
+		canPublish ? workspace : undefined,
+	);
 	const leave = useWorkspaceLeave(workspace, onArchived);
+	const canArchive =
+		canBuild && (workspace?.visibility === "org" || leave.isOwner);
 
 	const [muteOpen, setMuteOpen] = useState(false);
 	const mute = useWorkspaceMute(workspace?.id);
@@ -97,12 +103,14 @@ export function CanvasWorkspaceControls({
 			{/* Edit, mute and Archive live in the menu on compact headers. */}
 			{!compactActions ? (
 				<>
-					<Toolbar.Button
-						className="hidden sm:inline-flex"
-						onClick={() => setEditOpen(true)}
-					>
-						<PencilSimple size={14} /> Edit
-					</Toolbar.Button>
+					{canBuild ? (
+						<Toolbar.Button
+							className="hidden sm:inline-flex"
+							onClick={() => setEditOpen(true)}
+						>
+							<PencilSimple size={14} /> Edit
+						</Toolbar.Button>
+					) : null}
 					<Toolbar.Button
 						className="hidden sm:inline-flex"
 						disabled={mute.disabled}
@@ -116,12 +124,14 @@ export function CanvasWorkspaceControls({
 						{mute.muted ? <BellSlash size={14} /> : <Bell size={14} />}
 						{mute.muted ? "Unmute" : "Mute"}
 					</Toolbar.Button>
-					<Toolbar.Button
-						className="hidden sm:inline-flex"
-						onClick={() => setArchiveOpen(true)}
-					>
-						<Archive size={14} /> Archive
-					</Toolbar.Button>
+					{canArchive ? (
+						<Toolbar.Button
+							className="hidden sm:inline-flex"
+							onClick={() => setArchiveOpen(true)}
+						>
+							<Archive size={14} /> Archive
+						</Toolbar.Button>
+					) : null}
 				</>
 			) : null}
 			<DropdownMenu>
@@ -151,12 +161,16 @@ export function CanvasWorkspaceControls({
 							<ArrowCircleUp size={14} /> Update available
 						</DropdownMenuItem>
 					) : null}
-					<DropdownMenuItem onClick={() => setBlueprintOpen(true)}>
-						<Copy size={14} /> Save as template
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => setEditOpen(true)}>
-						<PencilSimple size={14} /> Edit workspace
-					</DropdownMenuItem>
+					{canBuild ? (
+						<>
+							<DropdownMenuItem onClick={() => setBlueprintOpen(true)}>
+								<Copy size={14} /> Save as template
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => setEditOpen(true)}>
+								<PencilSimple size={14} /> Edit workspace
+							</DropdownMenuItem>
+						</>
+					) : null}
 					{mute.muted ? (
 						<>
 							<DropdownMenuItem disabled>
@@ -174,13 +188,15 @@ export function CanvasWorkspaceControls({
 							<BellSlash size={14} /> Mute notifications…
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						variant="destructive"
-						onClick={() => setArchiveOpen(true)}
-					>
-						<Archive size={14} /> Archive workspace
-					</DropdownMenuItem>
+					{canArchive || leave.menuItem ? <DropdownMenuSeparator /> : null}
+					{canArchive ? (
+						<DropdownMenuItem
+							variant="destructive"
+							onClick={() => setArchiveOpen(true)}
+						>
+							<Archive size={14} /> Archive workspace
+						</DropdownMenuItem>
+					) : null}
 					{leave.menuItem}
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -189,7 +205,7 @@ export function CanvasWorkspaceControls({
 
 	return (
 		<>
-			{showCreate ? (
+			{showCreate && canBuild ? (
 				<div
 					className={
 						compactActions
@@ -205,7 +221,7 @@ export function CanvasWorkspaceControls({
 			) : (
 				workspaceToolbar
 			)}
-			{showCreate ? (
+			{showCreate && canBuild ? (
 				<WorkspaceFormDialog
 					mode="create"
 					open={createOpen}
@@ -223,7 +239,7 @@ export function CanvasWorkspaceControls({
 							onOpenChange={setUpdateOpen}
 						/>
 					) : null}
-					{blueprintOpen ? (
+					{canBuild && blueprintOpen ? (
 						<WorkspaceBlueprintDialog
 							workspace={workspace}
 							onOpenChange={setBlueprintOpen}
@@ -248,14 +264,15 @@ export function CanvasWorkspaceControls({
 					/>
 					<WorkspaceFormDialog
 						mode="edit"
-						open={editOpen}
+						open={canBuild && editOpen}
 						workspace={workspace}
 						onOpenChange={setEditOpen}
 						onSaved={(saved) => onSelected(saved.id)}
 					/>
 					<WorkspaceArchiveDialog
 						workspace={workspace}
-						open={archiveOpen}
+						canDelete={canAdminister}
+						open={canArchive && archiveOpen}
 						onOpenChange={setArchiveOpen}
 						onArchived={onArchived}
 					/>

@@ -36,6 +36,7 @@ import {
 	WorkspaceShareDialog,
 } from "@/components/workspace-dialogs-on-open";
 import { useWorkspaceMute } from "@/lib/use-workspace-mute";
+import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permissions";
 import { cn } from "@/lib/utils";
 import {
 	useMarkWorkspaceRead,
@@ -84,15 +85,19 @@ export function WorkspaceRowMenu({
 	const unread = useWorkspaceUnreadCount(workspace.id);
 	const markRead = useMarkWorkspaceRead();
 	const mute = useWorkspaceMute(workspace.id);
+	// The workspace list already excludes other people's private workspaces.
+	const { canBuild, canAdminister } = useWorkspaceMenuPermissions();
 
 	const actions = (
 		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
 		Separator: () => ReactNode,
 	) => (
 		<>
-			<Item onClick={() => setDialog("rename")}>
-				<PencilSimple size={14} /> Rename
-			</Item>
+			{canBuild ? (
+				<Item onClick={() => setDialog("rename")}>
+					<PencilSimple size={14} /> Rename
+				</Item>
+			) : null}
 			<Item disabled={pin.disabled} onClick={pin.onToggle}>
 				{pin.pinned ? <PushPinSlash size={14} /> : <PushPin size={14} />}
 				{pin.pinned ? "Unpin" : "Pin"}
@@ -128,10 +133,14 @@ export function WorkspaceRowMenu({
 			<Item onClick={() => setDialog("info")}>
 				<Info size={14} /> Information
 			</Item>
-			<Separator />
-			<Item variant="danger" onClick={() => setDialog("archive")}>
-				<Archive size={14} /> Archive
-			</Item>
+			{canBuild ? (
+				<>
+					<Separator />
+					<Item variant="danger" onClick={() => setDialog("archive")}>
+						<Archive size={14} /> Archive
+					</Item>
+				</>
+			) : null}
 		</>
 	);
 
@@ -173,7 +182,7 @@ export function WorkspaceRowMenu({
 					))}
 				</ContextMenuContent>
 			</ContextMenu>
-			{dialog === "rename" ? (
+			{canBuild && dialog === "rename" ? (
 				<WorkspaceFormDialog
 					mode="edit"
 					open
@@ -201,9 +210,10 @@ export function WorkspaceRowMenu({
 			{dialog === "info" ? (
 				<WorkspaceInfoDialog workspace={workspace} onOpenChange={close} />
 			) : null}
-			{dialog === "archive" ? (
+			{canBuild && dialog === "archive" ? (
 				<WorkspaceArchiveDialog
 					workspace={workspace}
+					canDelete={canAdminister}
 					open
 					onOpenChange={close}
 					onArchived={() => {

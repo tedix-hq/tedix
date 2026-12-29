@@ -11,11 +11,13 @@ import { OS_COPY } from "@/shared/os-copy";
 /** Asks before archiving a workspace and says what stops and what is kept. */
 export function WorkspaceArchiveDialog({
 	workspace,
+	canDelete,
 	open,
 	onOpenChange,
 	onArchived,
 }: {
 	workspace: Pick<OsWorkspace, "id" | "name">;
+	canDelete: boolean;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onArchived: () => void;
@@ -63,8 +65,9 @@ export function WorkspaceArchiveDialog({
 					items={OS_COPY.workspaceLifecycle.archiveKeeps}
 				/>
 				<Text role="body" tone="secondary" className="m-0">
-					Just a test workspace? After archiving, choose Delete permanently
-					under Workspaces → Archived.
+					{canDelete
+						? "Just a test workspace? After archiving, choose Delete permanently under Workspaces → Archived."
+						: "Only organization admins can delete workspaces for good."}
 				</Text>
 			</div>
 		</ConfirmDialog>

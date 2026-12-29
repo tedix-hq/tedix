@@ -112,14 +112,13 @@ export function LeaveWorkspaceDialog(props: {
 }
 
 /**
- * The "Leave workspace" entry for a workspace's menu, with its dialog. The
- * owner never sees the entry. Render `menuItem` inside the menu and `dialog`
- * outside it, so the dialog outlives the menu closing.
+ * Offer "Leave workspace" when access can be given up. Render `menuItem`
+ * inside the menu and `dialog` outside it, so the dialog outlives the menu.
  */
 export function useWorkspaceLeave(
 	workspace: { id: string; name: string } | undefined,
 	onLeft: () => void,
-): { menuItem: ReactNode; dialog: ReactNode } {
+): { isOwner: boolean; menuItem: ReactNode; dialog: ReactNode } {
 	const [open, setOpen] = useState(false);
 	const access = useQuery({
 		...workspaceAccessOptions(workspace?.id ?? ""),
@@ -127,14 +126,12 @@ export function useWorkspaceLeave(
 		retry: false,
 	});
 	const status = access.data?.leave;
-	if (!workspace || !status || status === "owner")
-		return { menuItem: null, dialog: null };
+	if (!workspace || status !== "allowed")
+		return { isOwner: status === "owner", menuItem: null, dialog: null };
 	return {
+		isOwner: false,
 		menuItem: (
-			<DropdownMenuItem
-				variant={status === "allowed" ? "destructive" : undefined}
-				onClick={() => setOpen(true)}
-			>
+			<DropdownMenuItem variant="destructive" onClick={() => setOpen(true)}>
 				<SignOut size={14} /> Leave workspace
 			</DropdownMenuItem>
 		),

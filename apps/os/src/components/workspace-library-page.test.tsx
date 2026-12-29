@@ -22,11 +22,13 @@ const api = vi.hoisted(() => ({
 	workspacePreferences: { list: vi.fn(), setFavorite: vi.fn() },
 }));
 const navigate = vi.hoisted(() => vi.fn());
+const getContext = vi.hoisted(() => vi.fn());
 
 const shares = vi.hoisted(() => ({ list: vi.fn(), revoke: vi.fn() }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		userSettings: { getContext },
 		osWorkspaces: api,
 		osShares: { shares },
 		webPush: {
@@ -137,6 +139,12 @@ async function renderPage(page: ReactNode = <WorkspaceLibraryTestPage />) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	getContext.mockResolvedValue({
+		authority: {
+			role: "admin",
+			permissions: ["os:read", "os:author", "os:admin", "os:publish"],
+		},
+	});
 	api.workspaces.list.mockResolvedValue({
 		items: [workspace()],
 		truncated: false,
@@ -291,7 +299,7 @@ describe("WorkspaceLibraryPage", () => {
 		}
 	});
 
-	async function openDelete(archivedWorkspace: OsWorkspace) {
+	async function openArchivedMenu(archivedWorkspace: OsWorkspace) {
 		api.workspaces.list.mockImplementation(async (input: { status?: string }) =>
 			input.status === "archived"
 				? { items: [archivedWorkspace], truncated: false }
@@ -310,9 +318,53 @@ describe("WorkspaceLibraryPage", () => {
 		if (!menu) throw new Error("Workspace actions missing");
 		click(menu);
 		await flush();
-		const remove = Array.from(
-			document.querySelectorAll('[role="menuitem"]'),
-		).find((item) => item.textContent?.trim() === "Delete permanently");
+		return rendered;
+	}
+
+	const menuAction = (label: string) =>
+		Array.from(document.querySelectorAll('[role="menuitem"]')).find(
+			(item) => item.textContent?.trim() === label,
+		);
+
+	it("lets a member with build access archive and restore, and reserves deletion for admins", async () => {
+		getContext.mockResolvedValue({
+			authority: { role: "member", permissions: ["os:read", "os:author"] },
+		});
+		const { container, root } = await renderPage();
+		try {
+			const menu = container.querySelector(
+				'button[aria-label="Actions for Revenue Ops"]',
+			);
+			if (!menu) throw new Error("Workspace actions missing");
+			click(menu);
+			await flush();
+			const archive = menuAction("Archive");
+			if (!archive) throw new Error("Archive action missing");
+			click(archive);
+			await vi.waitFor(() =>
+				expect(
+					document.querySelector('[role="alertdialog"]')?.textContent,
+				).toContain("Only organization admins can delete workspaces for good."),
+			);
+		} finally {
+			act(() => root.unmount());
+		}
+
+		const archived = await openArchivedMenu(
+			workspace({ id: SECOND_WORKSPACE_ID, name: "Work", status: "archived" }),
+		);
+		try {
+			expect(menuAction("Restore")).toBeDefined();
+			expect(menuAction("Delete permanently")).toBeUndefined();
+			expect(shares.list).not.toHaveBeenCalled();
+		} finally {
+			act(() => archived.root.unmount());
+		}
+	});
+
+	async function openDelete(archivedWorkspace: OsWorkspace) {
+		const rendered = await openArchivedMenu(archivedWorkspace);
+		const remove = menuAction("Delete permanently");
 		if (!remove) throw new Error("Delete action missing");
 		click(remove);
 		await flush();

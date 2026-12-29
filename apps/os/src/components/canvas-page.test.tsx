@@ -77,6 +77,11 @@ const osComputeApi = vi.hoisted(() => ({
 }));
 
 const appRevisions = vi.hoisted(() => vi.fn());
+const getContext = vi.hoisted(() =>
+	vi.fn(async () => ({
+		authority: { role: "member", permissions: ["os:read", "os:author"] },
+	})),
+);
 
 const osSharesApi = vi.hoisted(() => ({
 	shares: {
@@ -179,12 +184,7 @@ vi.mock("@/lib/api", () => ({
 		},
 		// Connected source cards read app logos from the provider catalog.
 		connections: { listProviders: vi.fn(async () => ({ data: [] })) },
-		// The Review tab asks who is signed in before offering review rounds.
-		userSettings: {
-			getContext: vi.fn(async () => ({
-				authority: { role: "member", permissions: [] },
-			})),
-		},
+		userSettings: { getContext },
 	},
 }));
 
@@ -693,6 +693,12 @@ it("renders the workspace trail and working pane controls in the shell", async (
 });
 
 it("keeps a pending blueprint update open on Escape so a failure stays visible", async () => {
+	getContext.mockResolvedValueOnce({
+		authority: {
+			role: "admin",
+			permissions: ["os:read", "os:author", "os:admin", "os:publish"],
+		},
+	});
 	const { workspaces, blueprints, gadgets } = osWorkspacesApi;
 	gadgets.list.mockResolvedValue(emptyList);
 	workspaces.get.mockResolvedValue({

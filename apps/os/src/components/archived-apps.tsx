@@ -17,6 +17,7 @@ import { WorkspaceListRow } from "@/components/workspace-list-row";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permissions";
 
 type ArchivedApp = {
 	id: string;
@@ -37,6 +38,7 @@ function refusedDependents(error: unknown): { key: string; label: string }[] {
 
 export function ArchivedApps() {
 	const queryClient = useQueryClient();
+	const { canBuild, canAdminister } = useWorkspaceMenuPermissions();
 	const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
 	const [extra, setExtra] = useState<Record<string, ExtraPage>>({});
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -196,29 +198,35 @@ export function ArchivedApps() {
 										: ""}
 								</Text>
 							</div>
-							<RowActionsMenu label={`Actions for ${app.name}`}>
-								<DropdownMenuItem
-									disabled={restore.isPending || failed}
-									onClick={() =>
-										restore.mutate({
-											workspaceId: workspace.id,
-											gadgetId: app.id,
-										})
-									}
-								>
-									Restore
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									variant="danger"
-									disabled={remove.isPending || failed}
-									onClick={() => {
-										remove.reset();
-										setDeleting({ app, workspace });
-									}}
-								>
-									Delete permanently
-								</DropdownMenuItem>
-							</RowActionsMenu>
+							{canBuild || canAdminister ? (
+								<RowActionsMenu label={`Actions for ${app.name}`}>
+									{canBuild ? (
+										<DropdownMenuItem
+											disabled={restore.isPending || failed}
+											onClick={() =>
+												restore.mutate({
+													workspaceId: workspace.id,
+													gadgetId: app.id,
+												})
+											}
+										>
+											Restore
+										</DropdownMenuItem>
+									) : null}
+									{canAdminister ? (
+										<DropdownMenuItem
+											variant="danger"
+											disabled={remove.isPending || failed}
+											onClick={() => {
+												remove.reset();
+												setDeleting({ app, workspace });
+											}}
+										>
+											Delete permanently
+										</DropdownMenuItem>
+									) : null}
+								</RowActionsMenu>
+							) : null}
 						</WorkspaceListRow>
 					))}
 				</Collection>
@@ -239,7 +247,7 @@ export function ArchivedApps() {
 				</Button>
 			) : null}
 			<ConfirmDialog
-				open={deleting !== null}
+				open={canAdminister && deleting !== null}
 				onOpenChange={(open) => {
 					if (!open) {
 						remove.reset();
