@@ -238,6 +238,19 @@ function administratorMayApply(
 	);
 }
 
+/** After a save, check the providers whose key or address changed. */
+export function checkProvidersAfterSave(
+	context: BaseContext,
+	organizationId: string,
+) {
+	context.waitUntil?.(
+		import("../../jobs/provider-connection-checks").then(
+			({ checkChangedProviders }) =>
+				checkChangedProviders(context.env, organizationId),
+		),
+	);
+}
+
 export const refreshAzureCredits = os.refreshAzureCredits
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
@@ -290,6 +303,7 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			updatedBy,
 		});
 		if (!revision) throw conflict();
+		checkProvidersAfterSave(context, organizationId);
 		return readableRevision(context, revision);
 	});
 
@@ -380,5 +394,6 @@ export const restoreRunnerProviders = os.restoreRunnerProviders
 			policy: restored,
 		});
 		if (!saved) throw conflict();
+		checkProvidersAfterSave(context, organizationId);
 		return readableRevision(context, saved);
 	});

@@ -1,10 +1,12 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { listProviderKeyModels as listVendorModels } from "../../services/provider-key-models";
 import { readProviderKeySpendReport } from "../../services/provider-key-spend-report";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import { bedrockKeyTestModel } from "../../services/provider-key-test-models";
+import { providerTestRecorder } from "../../services/provider-test-result";
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { requireOrgId } from "../org-scope";
 import {
@@ -24,12 +26,6 @@ export const testProviderKey = os.testProviderKey
 			throw baseErrorConstructors.FORBIDDEN({
 				message: "Administrators can test newly added key providers.",
 			});
-		const secret = await savedKeySecret(
-			context,
-			organizationId,
-			secretRef,
-			`Save the key first: the organization secret ${secretRef} does not exist`,
-		);
 		const providers = await getOrganizationProviders(
 			context.db,
 			organizationId,
@@ -38,6 +34,19 @@ export const testProviderKey = os.testProviderKey
 			Object.entries(providers).find(
 				([, candidate]) => candidate.apiKey?.secretRef === secretRef,
 			) ?? [];
+		const record = await providerTestRecorder(
+			context.db,
+			organizationId,
+			providerId ?? null,
+			(saved) =>
+				stableStringify(saved.apiKey) === stableStringify(input.apiKey),
+		);
+		const secret = await savedKeySecret(
+			context,
+			organizationId,
+			secretRef,
+			`Save the key first: the organization secret ${secretRef} does not exist`,
+		);
 		// A Bedrock key is tested on a model it has turned on, else the
 		// catalog's first Bedrock model.
 		const model =
@@ -51,7 +60,7 @@ export const testProviderKey = os.testProviderKey
 							?.modelId,
 					)
 				: undefined);
-		const { refused: _refused, ...result } = await runProviderKeyTest({
+		const { refused, ...result } = await runProviderKeyTest({
 			apiKey: input.apiKey,
 			secret,
 			model,
@@ -63,6 +72,7 @@ export const testProviderKey = os.testProviderKey
 				providerId: providerId ?? null,
 			}),
 		});
+		if (!refused) await record(result.ok);
 		return result;
 	});
 

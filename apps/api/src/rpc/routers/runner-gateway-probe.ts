@@ -1,8 +1,10 @@
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { probeGateway } from "../../services/gateway-probe";
 import { resolveGatewayHeaders } from "../../services/provider-key-secrets";
+import { providerTestRecorder } from "../../services/provider-test-result";
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { type BaseContext } from "../orpc";
 import { savedKeySecret } from "./runner-saved-key-secret";
@@ -46,6 +48,19 @@ export async function probeOrganizationGateway(
 			message:
 				"A saved secret can be tested only at the address of a saved gateway that uses it. Enter the key and headers to test a new address.",
 		});
+	const providerId =
+		entered.key === undefined
+			? (savedHere.find((saved) => saved.secretRef === secretRef)?.id ?? null)
+			: null;
+	const record = await providerTestRecorder(
+		context.db,
+		organizationId,
+		entered.headers ? null : providerId,
+		({ gateway }) =>
+			gateway !== undefined &&
+			stableStringify(gatewayEndpoint(gateway).headerSecretRefs) ===
+				stableStringify(headerSecretRefs),
+	);
 	const apiKey =
 		entered.key ??
 		(await savedKeySecret(
@@ -64,11 +79,7 @@ export async function probeOrganizationGateway(
 		throw baseErrorConstructors.NOT_FOUND({
 			message: `The ${extra.missing} header is missing. In Settings > Providers, choose Replace key for this gateway and enter the ${extra.missing} header again.`,
 		});
-	const providerId =
-		entered.key === undefined
-			? (savedHere.find((saved) => saved.secretRef === secretRef)?.id ?? null)
-			: null;
-	const { refused: _refused, ...result } = await probeGateway({
+	const { refused, ...result } = await probeGateway({
 		baseUrl,
 		apiKey,
 		extraHeaders: { ...extra.headers, ...entered.headers },
@@ -82,5 +93,8 @@ export async function probeOrganizationGateway(
 			providerId,
 		}),
 	});
+	// Without a model to call, only a refused key says anything about it.
+	if (!refused && (result.call.model || result.status === "auth_failed"))
+		await record(result.call.ok);
 	return result;
 }

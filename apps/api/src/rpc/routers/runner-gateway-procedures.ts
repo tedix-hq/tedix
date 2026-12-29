@@ -23,7 +23,10 @@ import { requireOrgId } from "../org-scope";
 import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
-import { requireOwner } from "./runner-policy-procedures";
+import {
+	checkProvidersAfterSave,
+	requireOwner,
+} from "./runner-policy-procedures";
 import { probeOrganizationGateway } from "./runner-gateway-probe";
 
 export const importOpenCodeGateways = os.importOpenCodeGateways
@@ -110,6 +113,7 @@ export const importOpenCodeGateways = os.importOpenCodeGateways
 			newSecrets,
 		});
 		if (!saved) throw conflict();
+		checkProvidersAfterSave(context, organizationId);
 		return saved;
 	});
 

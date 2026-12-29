@@ -36,6 +36,9 @@ const membership = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => runnerPolicy);
 // Unrestricted residency: gateway tests are admitted.
+vi.mock("@tedix/db/queries/provider-connection-checks", () => ({
+	listProviderConnections: async () => [],
+}));
 vi.mock("@tedix/db/queries/data-residency", () => ({
 	getOrganizationResidencyPolicy: vi.fn(async () => null),
 	listResidencyProviders: vi.fn(async () => []),

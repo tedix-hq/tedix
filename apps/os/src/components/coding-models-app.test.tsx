@@ -526,12 +526,30 @@ it("refreshes models up to the provider limit and reports what was left out", as
 });
 
 it("reflects a successful gateway test in the provider list without a model catalog", async () => {
+	let reads = 0;
 	await renderApp(runnerPolicy({ [gatewayId]: gateway }), {
 		"dispatcherHealth.testRunnerGateway": {
 			status: "ok",
 			models: [],
 			call: { ok: true, model: "openai/answering" },
 		},
+		// The failed daily check is replaced by the result the test stored.
+		"dispatcherHealth.getProviderKeySpend": () => ({
+			providers: [],
+			checks: [
+				reads++
+					? {
+							providerId: gatewayId,
+							checkedAt: "2026-12-29T09:00:00.000Z",
+							ok: true,
+						}
+					: {
+							providerId: gatewayId,
+							checkedAt: "2026-12-29T00:33:00.000Z",
+							ok: false,
+						},
+			],
+		}),
 	});
 	await providerAction(gateway.name, "Test connection");
 	await vi.waitFor(() =>

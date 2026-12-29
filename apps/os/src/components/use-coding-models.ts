@@ -65,15 +65,17 @@ export function useCodingModels(onSaved: () => void) {
 	const current = policyQuery.data?.current;
 	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
+	// A new key passed its test before its provider was saved, so show that
+	// until the server has checked the saved provider.
 	const [manualChecks, setManualChecks] = useState<
 		Record<string, { checkedAt: string; ok: boolean }>
 	>({});
 	const checkKey = (id: string) => JSON.stringify([organizationId, id]);
-	const recordCheck = (id: string, ok: boolean) => {
+	const recordPassed = (id: string) => {
 		const checkedAt = new Date().toISOString();
 		setManualChecks((previous) => ({
 			...previous,
-			[checkKey(id)]: { checkedAt, ok },
+			[checkKey(id)]: { checkedAt, ok: true },
 		}));
 	};
 	const [test, setTest] = useState<ProviderTestRun | null>(null);
@@ -279,8 +281,9 @@ export function useCodingModels(onSaved: () => void) {
 			throw new Error("Only your own keys and gateways can be tested here.");
 		};
 		call()
-			.then((result) => {
-				recordCheck(id, result.status === "ok");
+			.then(async (result) => {
+				// The server keeps the result; show it from there, with its time.
+				await spendQuery.refetch();
 				setTest({ id, running: false, result });
 			})
 			.catch((error) =>
@@ -335,12 +338,12 @@ export function useCodingModels(onSaved: () => void) {
 			keyFor,
 			saveKey: async (...args: Parameters<typeof saveKey>) => {
 				const saved = await saveKey(...args);
-				if (saved.ok && saved.id) recordCheck(saved.id, true);
+				if (saved.ok && saved.id) recordPassed(saved.id);
 				return saved;
 			},
 			saveGateway: async (...args: Parameters<typeof saveGateway>) => {
 				const saved = await saveGateway(...args);
-				if (saved.test.call.ok) recordCheck(saved.id, true);
+				if (saved.test.call.ok) recordPassed(saved.id);
 				return saved;
 			},
 			remove,

@@ -10,7 +10,7 @@ type ProviderCheck = {
 	ok: boolean;
 };
 
-type DueProvider = {
+export type ProviderConnection = {
 	organizationId: string;
 	providerId: string;
 	provider: RunnerProvider;
@@ -75,7 +75,7 @@ export async function listDueProviderConnectionChecks(
 	dueAt: string,
 	limit: number,
 ) {
-	return db.all<DueProvider>(sql`
+	return db.all<ProviderConnection>(sql`
 		${currentProviders()}
 		SELECT "organizationId", "providerId", provider, "secretId", "secretUpdatedAt", "secretVersion", target
 		FROM current_providers
@@ -84,6 +84,20 @@ export async function listDueProviderConnectionChecks(
 				OR check_result ->> 'checkedAt' <= ${dueAt})
 		ORDER BY check_result ->> 'checkedAt' NULLS FIRST, "organizationId", "providerId"
 		LIMIT ${limit}
+	`);
+}
+
+/** The connection to check, with whether its current key has no result yet. */
+export async function listProviderConnections(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db.all<ProviderConnection & { unchecked: boolean }>(sql`
+		${currentProviders(organizationId)}
+		SELECT "organizationId", "providerId", provider, "secretId", "secretUpdatedAt", "secretVersion", target,
+			check_result ->> 'target' IS DISTINCT FROM target AS unchecked
+		FROM current_providers
+		ORDER BY "providerId"
 	`);
 }
 
@@ -102,7 +116,7 @@ export async function listProviderConnectionChecks(
 
 export async function deferProviderConnectionCheck(
 	db: DbQueryClient,
-	{ organizationId, providerId }: DueProvider,
+	{ organizationId, providerId }: ProviderConnection,
 	deferredAt: string,
 ) {
 	const path = [deferralsKey, providerId];
@@ -126,7 +140,7 @@ export async function deferProviderConnectionCheck(
 
 export async function saveProviderConnectionCheck(
 	db: DbQueryClient,
-	{ organizationId, providerId, target }: DueProvider,
+	{ organizationId, providerId, target }: ProviderConnection,
 	{ checkedAt, ok }: Omit<ProviderCheck, "providerId">,
 ) {
 	const path = [checksKey, providerId];

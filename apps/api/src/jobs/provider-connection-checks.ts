@@ -1,11 +1,14 @@
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { coreDb } from "@tedix/db/core-store/scope";
+import type { DbClient } from "@tedix/db/client";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import {
 	deferProviderConnectionCheck,
 	listDueProviderConnectionChecks,
+	listProviderConnections,
+	type ProviderConnection,
 	saveProviderConnectionCheck,
 } from "@tedix/db/queries/provider-connection-checks";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
@@ -35,6 +38,44 @@ export async function runProviderConnectionChecks(
 		// Look ahead one batch so skipped checks don't consume the tick's budget.
 		2 * BATCH_SIZE,
 	);
+	return checkConnections(env, db, due, checkedAt);
+}
+
+/**
+ * Check providers whose key or address has no result yet, so a new or
+ * replaced key doesn't wait for the scheduled check.
+ */
+export async function checkChangedProviders(
+	env: CloudflareEnv,
+	organizationId: string,
+) {
+	try {
+		const db = coreDb(env);
+		const connections = await listProviderConnections(db, organizationId);
+		await checkConnections(
+			env,
+			db,
+			connections.filter(({ unchecked }) => unchecked),
+			new Date().toISOString(),
+		);
+	} catch (error) {
+		// The scheduled check tries again.
+		console.error(
+			JSON.stringify({
+				event: "provider_connection_check.after_save_failed",
+				organizationId,
+				exception: safeExceptionTopology(error),
+			}),
+		);
+	}
+}
+
+async function checkConnections(
+	env: CloudflareEnv,
+	db: DbClient,
+	due: ProviderConnection[],
+	checkedAt: string,
+) {
 	const masterKey = env.SECRETS_MASTER_KEY;
 	if (due.length && !masterKey)
 		throw new Error("Provider checks require SECRETS_MASTER_KEY");
@@ -48,7 +89,7 @@ export async function runProviderConnectionChecks(
 			)?.modelId
 		: undefined;
 
-	async function check(candidate: (typeof due)[number]) {
+	async function check(candidate: ProviderConnection) {
 		const { organizationId, providerId, provider } = candidate;
 		const gateway = provider.gateway && gatewayEndpoint(provider.gateway);
 		const key = provider.apiKey;

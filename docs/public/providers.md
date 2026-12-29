@@ -68,13 +68,16 @@ The status next to each provider says whether it works:
 - **Error**: the last check or call failed.
 - **Not ready**: the provider is on, but its connection is not set up yet.
 - **Off**: the provider is turned off, so chat and coding skip it.
-- **Check pending**: Tedix is waiting for the provider's scheduled connection check.
+- **Check pending**: the current key or address has no check result yet. Tedix checks it shortly after you save it.
 - **Spend limit reached**: this month's estimated spend has hit the limit, so calls are blocked until the UTC month resets or the limit is raised.
 - **Not checked**: you added this gateway, but have not tested its connection yet.
 - **On**: Tedix runs this provider for you, but no recent call shows whether it works.
 - **Needs a computer**: none of your computers reports this plan or model server right now.
 
-Hover over the status to see what it is based on.
+Hover over the status to see what it is based on. Tedix checks your own keys and
+gateways once a day. **Test connection** checks one right away and replaces the
+earlier result. The status shows when the last check ran, and a new key starts
+without the old key's result.
 
 Chat and coding use only providers that are on and models that are not
 hidden. When more than one provider can serve a call, Tedix tries them in the

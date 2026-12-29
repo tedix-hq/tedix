@@ -8,6 +8,7 @@ import {
 	deferProviderConnectionCheck,
 	listDueProviderConnectionChecks,
 	listProviderConnectionChecks,
+	listProviderConnections,
 	saveProviderConnectionCheck,
 } from "./provider-connection-checks";
 
@@ -77,6 +78,14 @@ it("keeps daily results scoped to the enabled provider and current credential", 
 			10,
 		);
 		expect(rotated?.providerId).toBe("key/openai");
+		expect(
+			(await listProviderConnections(db, "test")).map(
+				({ providerId, target, unchecked }) => [providerId, target, unchecked],
+			),
+		).toEqual([
+			["gateway/acme", gateway!.target, false],
+			["key/openai", rotated!.target, true],
+		]);
 		await saveProviderConnectionCheck(db, rotated!, {
 			checkedAt: next,
 			ok: false,
