@@ -4,6 +4,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
 import {
+	OsSheetChartSnapshotSchema,
+	OsSheetChartSourceSchema,
+} from "../schemas/os-output-presentation";
+import {
 	OsOutputContentInputSchema,
 	OsOutputExportFormatSchema,
 	OsOutputImageInputSchema,
@@ -220,7 +224,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
 			description:
-				"Open and read a document, note, sheet or presentation: an output with its current revision.",
+				"Read the current revision of an output. For a Sheet, pass sheetTabId and sheetChartId to render a saved chart. To insert or refresh it in Slides, patch the destination slide with a contained SVG element using the returned src and text. Keep the source output, tab and chart IDs in props.sheetChart for later refreshes.",
 		})
 		.input(
 			outputIdInput.extend({
@@ -229,12 +233,19 @@ export const outputsContract = oc.router({
 					.uuid()
 					.optional()
 					.describe("Read from this workspace when its ID is known"),
+				sheetTabId: OsSheetChartSourceSchema.shape.sheetId.optional(),
+				sheetChartId: OsSheetChartSourceSchema.shape.chartId.optional(),
 			}),
 		)
 		.output(
 			z.object({
 				output: OsOutputSchema,
 				currentRevision: OsOutputRevisionSchema,
+				sheetChart: OsSheetChartSnapshotSchema.nullable()
+					.optional()
+					.describe(
+						"The requested chart rendered from the current Sheet revision, or null if it has no chart to render.",
+					),
 				authoringHomeRun: z
 					.object({ runId: z.string() })
 					.nullable()

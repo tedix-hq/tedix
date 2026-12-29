@@ -46,12 +46,29 @@ const tableRowsSchema = z
 		message: "Table rows must have the same number of cells",
 	});
 
+export const OsSheetChartSourceSchema = z.object({
+	outputId: z.string().uuid(),
+	sheetId: z.string().min(1).max(80),
+	chartId: z.string().min(1).max(80),
+});
+
+export const OsSheetChartSnapshotSchema = z.object({
+	src: z.string().max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS),
+	text: z.string().max(200),
+});
+
+export type OsSheetChartSource = z.infer<typeof OsSheetChartSourceSchema>;
+export type OsSheetChartSnapshot = z.infer<typeof OsSheetChartSnapshotSchema>;
+
 export const OsPresentationElementPropsSchema = z.object({
 	rows: tableRowsSchema
 		.optional()
 		.describe(
 			"Required for table elements: a rectangular grid of plain-text cells in row and column order, including empty cells",
 		),
+	sheetChart: OsSheetChartSourceSchema.optional().describe(
+		"Source for an explicit refresh of an embedded chart snapshot. Reading or exporting the slide uses its stored image and does not read or share the source sheet.",
+	),
 	eyebrow: z.string().max(300).optional(),
 	title: z.string().max(2_000).optional(),
 	body: z.string().max(OS_SLIDE_MAX_TEXT_CHARS).optional(),

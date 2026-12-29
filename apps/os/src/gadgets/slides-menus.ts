@@ -32,7 +32,8 @@ export function createSlidesMenus(ctx: SlidesContext) {
 				"[role=menuitem]",
 			))
 				item.hidden =
-					!!query && !item.textContent!.toLowerCase().includes(query);
+					item.hasAttribute("data-unavailable") ||
+					(!!query && !item.textContent!.toLowerCase().includes(query));
 			for (const rule of list.querySelectorAll("hr")) rule.hidden = !!query;
 		};
 		if (search) search.oninput = filter;

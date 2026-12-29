@@ -81,7 +81,7 @@ export function slidesShellHtml(mac: boolean) {
 				.join(""),
 	).join(
 		"<hr>",
-	)}</div></span>${tool("upload", "Upload image", icon("image"))}${divider}${tool("duplicate-element", "Duplicate", icon("copy"), keys("D"))}${tool("delete-element", "Delete", icon("trash"), "Delete")}${tool("backward", "Send backward", icon("back"))}${tool("forward", "Bring forward", icon("front"))}<span class="slides-menu-anchor">${tool("align", "Align and distribute", icon("alignLeft"), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="align-menu" role="menu" aria-label="Align and distribute" hidden>${ALIGN_GROUPS.map(
+	)}<button id="insert-sheet-chart" role="menuitem">Sheet chart</button></div></span>${tool("upload", "Upload image", icon("image"))}${divider}${tool("duplicate-element", "Duplicate", icon("copy"), keys("D"))}${tool("delete-element", "Delete", icon("trash"), "Delete")}${tool("backward", "Send backward", icon("back"))}${tool("forward", "Bring forward", icon("front"))}<span class="slides-menu-anchor">${tool("align", "Align and distribute", icon("alignLeft"), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="align-menu" role="menu" aria-label="Align and distribute" hidden>${ALIGN_GROUPS.map(
 		(group) =>
 			group
 				.map(
@@ -108,6 +108,7 @@ export function slidesShellHtml(mac: boolean) {
 <p id="slide-table-error" role="status"></p>
 <div class="slides-table-actions"><button type="button" id="cancel-table">Cancel</button><button type="submit" id="save-table">Insert table</button></div>
 </form></dialog>
+<dialog id="sheet-chart-picker" class="slides-shortcuts-card slides-chart-picker" aria-labelledby="sheet-chart-title"><h2 id="sheet-chart-title">Insert a Sheet chart</h2><p>Anyone who can view this slide can see the chart. Inserting it does not share the Sheet.</p><label>Sheet file<select id="sheet-chart-file" autofocus></select></label><label>Chart<select id="sheet-chart-choice"></select></label><p id="sheet-chart-status" role="status"></p><div class="slides-chart-actions"><button type="button" id="cancel-sheet-chart">Cancel</button><button type="button" id="add-sheet-chart">Insert chart</button></div></dialog>
 <section class="slides-shortcuts" id="shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" tabindex="-1" hidden><div class="slides-shortcuts-card"><h2 id="shortcuts-title">Keyboard shortcuts</h2><dl>${[
 		["Move between slides", "← → Space Page Up Page Down Home End"],
 		["Insert an element", "/"],

@@ -21,6 +21,7 @@ import { createSlidesPointer } from "./slides-pointer";
 import { createSlidesPresent } from "./slides-present";
 import { createSlidesRail } from "./slides-rail";
 import { createSlidesSelbar } from "./slides-selbar";
+import { createSlidesSheetCharts } from "./slides-sheet-charts";
 import { createSlidesStage } from "./slides-stage";
 import { createSlidesSync } from "./slides-sync";
 import { createSlidesTables } from "./slides-tables";
@@ -294,10 +295,15 @@ export async function mountSlidesClient(
 	const { editTable } = createSlidesTables(shared);
 	const {
 		stored,
+		storeImage,
 		chooseImage,
 		dispose: disposeImages,
 	} = createSlidesImages(shared);
-	const { renderSelbar, stepFontSize } = createSlidesSelbar(shared);
+	const charts = createSlidesSheetCharts(shared, storeImage, !visitor);
+	const { renderSelbar, stepFontSize } = createSlidesSelbar(
+		shared,
+		charts.refresh,
+	);
 	const measure = createSlidesMeasure(shared);
 	const present = createSlidesPresent(shared);
 	const { step, wake, renderPresentation } = present;
@@ -454,6 +460,7 @@ export async function mountSlidesClient(
 		disposeMenus();
 		disposeKeyboard();
 		disposeImages();
+		charts.dispose();
 		measure.dispose();
 		present.dispose();
 		disconnectPointer();

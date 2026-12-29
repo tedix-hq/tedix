@@ -8,6 +8,7 @@ import {
 	type OsOutputContent,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { OsSheetChartSourceSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { BindingDeps } from "./bindings";
@@ -46,6 +47,17 @@ export function buildSheetBinding(deps: BindingDeps) {
 	return wrapBinding(
 		{
 			read,
+			readChart: async (input: unknown) => {
+				const source = parseInput(OsSheetChartSourceSchema, input);
+				const { content } = await read(source);
+				const { renderSheetChartSnapshot } =
+					await import("@tedix/api-contract/utils/os-sheet-chart-snapshot");
+				return renderSheetChartSnapshot(
+					content,
+					source.sheetId,
+					source.chartId,
+				);
+			},
 			replace: async (input: {
 				outputId: string;
 				expectedRevision: number;
@@ -115,6 +127,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 			resource: "output",
 			methods: {
 				read: { riskTier: "read", blastRadius: "none" },
+				readChart: { riskTier: "read", blastRadius: "none" },
 				replace: sheetWrite,
 				edit: sheetWrite,
 			},

@@ -65,6 +65,12 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 #slide-table-cells:not([hidden]){display:grid;gap:4px;overflow:auto;max-height:50vh;padding:4px}
 #slide-table-error{color:var(--fg);font-size:13px}
 .slides-table-actions{display:flex;justify-content:flex-end;gap:8px}
+.slides-chart-picker{width:440px;border:1px solid var(--line)}
+.slides-chart-picker::backdrop{background:#0006}
+.slides-chart-picker p{margin:0 0 12px}
+.slides-chart-picker label{display:grid;gap:4px;margin-bottom:12px}
+.slides-chart-picker select,.slides-chart-actions button{min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+.slides-chart-actions{display:flex;justify-content:flex-end;gap:8px}
 .slides-thumb{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:4px}
 .slides-thumb-number{padding-top:3px;font-size:11px;text-align:right;color:var(--muted-fg);font-variant-numeric:tabular-nums}
 .slides-thumb.current .slides-thumb-number{color:var(--fg);font-weight:600}

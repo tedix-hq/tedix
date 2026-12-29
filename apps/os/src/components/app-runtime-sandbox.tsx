@@ -1,4 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { isKnownOfficeEditorClient } from "@tedix/api-contract/assets/office-editor-versions";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	OutputCommentsPanel,
 	useOutputComments,
@@ -465,6 +467,28 @@ export function AppRuntimeSandbox({
 						});
 					}
 					return { ok: true, value: null };
+				}
+				if (
+					typeof method === "string" &&
+					method.startsWith("slides.sheetChart.")
+				) {
+					if (
+						!officeEditor ||
+						boundContent?.kind !== "presentation" ||
+						sourceDenied ||
+						draftScopeId ||
+						(role !== "build" && role !== "owner")
+					)
+						return { ok: false, error: "not_permitted" };
+					const client = files["client.js"];
+					if (
+						!client ||
+						!isKnownOfficeEditorClient("presentation", await sha256Hex(client))
+					)
+						return { ok: false, error: "not_permitted" };
+					const { callSlidesSheetChart } =
+						await import("@/lib/app-runtime-slides-sheet-chart");
+					return callSlidesSheetChart(workspaceId, method, args);
 				}
 				if (method === "sheet.printContent") {
 					if (

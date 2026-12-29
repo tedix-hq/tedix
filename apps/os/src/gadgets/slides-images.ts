@@ -122,6 +122,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 
 	return {
 		stored,
+		storeImage,
 		chooseImage,
 		dispose() {
 			root.removeEventListener("paste", onPaste);

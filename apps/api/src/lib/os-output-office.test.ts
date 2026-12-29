@@ -1,5 +1,8 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { OsWorkbookPivotSchema } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	OsWorkbookChartSchema,
+	OsWorkbookPivotSchema,
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
@@ -13,6 +16,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildOsOutputOfficeExport } from "./os-output-office";
+import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
 
 const parser = new XMLParser({
 	ignoreAttributes: false,
@@ -24,6 +28,93 @@ const parser = new XMLParser({
 
 const PNG =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
+it("exports the refreshed five-label chart using only its saved slide image", async () => {
+	const labels = [
+		"Office & supplies",
+		"Training",
+		"Software",
+		"Travel",
+		"Equipment",
+	];
+	const chart = OsWorkbookChartSchema.parse({
+		id: "expense-chart",
+		range: "A1:B5",
+		type: "pie",
+		title: "Expense totals",
+	});
+	const sheet = (amount: number) =>
+		projectWorkbook({
+			activeSheetId: "expenses",
+			sheets: [
+				{
+					id: "expenses",
+					name: "Expenses",
+					columns: [
+						{ id: "category", label: "Category", width: 120 },
+						{ id: "amount", label: "Amount", width: 120 },
+					],
+					rows: labels.map((label, index) => [
+						{ input: label, value: label },
+						{ input: `=${amount}+${index}`, value: 0 },
+					]),
+					charts: [chart],
+				},
+			],
+		});
+	const original = await renderSheetChartSnapshot(
+		sheet(10),
+		"expenses",
+		chart.id,
+	);
+	const refreshed = await renderSheetChartSnapshot(
+		sheet(25),
+		"expenses",
+		chart.id,
+	);
+	expect(original?.src).not.toBe(refreshed?.src);
+	expect(refreshed).not.toBeNull();
+	const sourceId = "33333333-3333-4333-8333-333333333333";
+	const content = normalizeOsOutputInput({
+		kind: "presentation",
+		slides: [{ title: "December", bullets: [] }],
+	});
+	if (content.kind !== "presentation" || !content.deck)
+		throw new Error("Expected a slide deck");
+	content.deck.slides[0]!.elements.push({
+		id: "chart",
+		type: "svg",
+		x: 120,
+		y: 160,
+		width: 960,
+		height: 480,
+		style: { fit: "contain" },
+		...refreshed!,
+		props: {
+			sheetChart: {
+				outputId: sourceId,
+				sheetId: "expenses",
+				chartId: chart.id,
+			},
+		},
+	});
+	const html = renderOsOutputHtml(
+		{ title: "December", kind: "presentation" },
+		{ revision: 2, createdAt: "2026-01-01T00:00:00Z", content },
+	);
+	expect(html).toContain(refreshed!.src);
+	expect(html).toContain("object-fit: contain");
+	expect(html).not.toContain(sourceId);
+	const parts = unzipSync(
+		await buildOsOutputOfficeExport("pptx", content, "December"),
+	);
+	expectPackageTargetsExist(parts);
+	const svg = new TextDecoder().decode(parts["ppt/media/image1.svg"]);
+	for (const label of labels)
+		expect(svg).toContain(label.replace("&", "&amp;"));
+	expect(svg).toContain('viewBox="0 0 960 500"');
+	expect(svg).not.toContain(sourceId);
+});
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed OOXML is free-form XML.
 type XmlNode = Record<string, any>;

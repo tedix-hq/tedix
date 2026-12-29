@@ -150,6 +150,8 @@
 		"./utils/output-merge-json": "./src/utils/output-merge-json.ts",
 		"./utils/output-merge-preference": "./src/utils/output-merge-preference.ts",
 		"./utils/os-workbook-pivot": "./src/utils/os-workbook-pivot.ts",
+		"./utils/os-workbook-charts": "./src/utils/os-workbook-charts.ts",
+		"./utils/os-sheet-chart-snapshot": "./src/utils/os-sheet-chart-snapshot.ts",
 		"./utils/output-patch": "./src/utils/output-patch.ts",
 		"./utils/os-output-content": "./src/utils/os-output-content.ts",
 		"./utils/os-output-input": "./src/utils/os-output-input.ts",

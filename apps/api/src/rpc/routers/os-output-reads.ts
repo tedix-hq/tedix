@@ -25,6 +25,7 @@ import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
+import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
 import {
 	canReadDerivedRevision,
 	filterReadableListedOutputs,
@@ -260,6 +261,15 @@ export const outputsGet = readOs.outputs.get.handler(
 		return {
 			output: mapOsOutputRow(output),
 			currentRevision,
+			...(input.sheetTabId && input.sheetChartId
+				? {
+						sheetChart: await renderSheetChartSnapshot(
+							currentRevision.content,
+							input.sheetTabId,
+							input.sheetChartId,
+						),
+					}
+				: {}),
 			authoringHomeRun:
 				candidate && access?.allowed ? { runId: candidate.id } : null,
 		};

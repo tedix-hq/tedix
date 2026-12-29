@@ -7,6 +7,8 @@ interface SheetContent {
 interface SheetDetail extends OutputSummary {content:SheetContent}
 interface Sheets {
   read(input:{outputId:string}):Promise<SheetDetail>;
+  /** Render a saved chart as a self-contained SVG, or return null if the chart has no data. Get sheetId and chartId from the workbook. Use src and text in a contained SVG canvas element via presentations.edit; keep the input in props.sheetChart for refreshes. This copies the chart without sharing the Sheet. */
+  readChart(input:{outputId:string;sheetId:string;chartId:string}):Promise<{src:string;text:string}|null>;
   /** Replaces the sheet at its current revision. Applied at once in Auto; staged for the person's review in the asking modes. */
   replace(input:{outputId:string;expectedRevision:number;content:SheetContent}):Promise<SheetDetail>;
   /** Writes a bounded rectangle into the active sheet, preserving other sheets and cell formats. Does not recalculate formula values. Applied at once in Auto; staged for the person's review in the asking modes. */

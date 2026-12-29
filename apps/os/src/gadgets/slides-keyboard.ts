@@ -25,7 +25,7 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 		const target = event.target as HTMLElement;
 		if (
 			target.closest(
-				"input,textarea,select,summary,[contenteditable=true],[role=menu]",
+				"input,textarea,select,summary,dialog,[contenteditable=true],[role=menu]",
 			)
 		)
 			return;

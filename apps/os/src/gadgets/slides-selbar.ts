@@ -10,7 +10,10 @@ const TYPE_SCALE = [
 ];
 
 /** The floating bar above a selection on the slide, with its actions. */
-export function createSlidesSelbar(ctx: SlidesContext) {
+export function createSlidesSelbar(
+	ctx: SlidesContext,
+	refreshChart?: (element: OsPresentationElement) => void,
+) {
 	const { state, selbar } = ctx;
 
 	/** Rebuild the floating bar for the current selection, above it on the slide. */
@@ -146,8 +149,14 @@ export function createSlidesSelbar(ctx: SlidesContext) {
 					!!one.props?.dashed,
 				),
 			);
+		if (one?.props?.sheetChart && refreshChart)
+			parts.push(
+				gap(),
+				tool("Refresh chart", "Refresh chart", () => refreshChart(one)),
+			);
 		if (
 			one &&
+			!one.props?.sheetChart &&
 			(one.type === "image" || one.type === "svg" || one.type === "logo")
 		)
 			parts.push(

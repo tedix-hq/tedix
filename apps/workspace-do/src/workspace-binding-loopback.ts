@@ -388,6 +388,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	read(...args: unknown[]) {
 		return this.#call("read", args);
 	}
+	readChart(...args: unknown[]) {
+		return this.#call("readChart", args);
+	}
 	describe(...args: unknown[]) {
 		return this.#call("describe", args);
 	}

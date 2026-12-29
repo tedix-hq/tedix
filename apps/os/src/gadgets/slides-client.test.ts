@@ -253,6 +253,81 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("saves a contained Sheet chart, refreshes in place, and keeps the last copy on access loss", async () => {
+		const api = fixture();
+		const call = api.call.getMockImplementation()!;
+		const outputId = "33333333-3333-4333-8333-333333333333";
+		const sheetChart = { outputId, sheetId: "expenses", chartId: "totals" };
+		let snapshot = "tedix-asset:" + "1".repeat(64);
+		let denied = false;
+		api.call.mockImplementation(async (method, args) => {
+			if (method === "slides.sheetChart.sheets")
+				return [{ id: outputId, title: "Expenses" }];
+			if (method === "slides.sheetChart.charts")
+				return [{ ...sheetChart, label: "December totals" }];
+			if (method === "slides.sheetChart.snapshot") {
+				expect(args).toEqual(sheetChart);
+				if (denied) throw new Error("Sheet access denied");
+				return { src: snapshot, text: "December totals" };
+			}
+			return call(method, args);
+		});
+		await mount(api);
+		button("mode").click();
+		button("insert").click();
+		button("insert-sheet-chart").click();
+		const choose = (id: string, value: string) => {
+			const select = document.querySelector<HTMLSelectElement>(`#${id}`)!;
+			select.value = value;
+			select.dispatchEvent(new Event("change"));
+		};
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector(`#sheet-chart-file option[value="${outputId}"]`),
+			).not.toBeNull(),
+		);
+		choose("sheet-chart-file", outputId);
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector("#sheet-chart-choice option[value='0']"),
+			).not.toBeNull(),
+		);
+		choose("sheet-chart-choice", "0");
+		button("add-sheet-chart").click();
+		const savedChart = () =>
+			api
+				.content()
+				.deck.slides[0]!.elements.find((element) => element.props?.sheetChart);
+		await vi.waitFor(() =>
+			expect(savedChart()).toMatchObject({
+				src: snapshot,
+				style: { fit: "contain" },
+				props: { sheetChart },
+			}),
+		);
+		const { id, x, y, width, height } = savedChart()!;
+		const refresh = () =>
+			document
+				.querySelector<HTMLButtonElement>('[aria-label="Refresh chart"]')!
+				.click();
+		snapshot = "tedix-asset:" + "2".repeat(64);
+		refresh();
+		await vi.waitFor(() =>
+			expect(savedChart()).toMatchObject({
+				id,
+				x,
+				y,
+				width,
+				height,
+				src: snapshot,
+			}),
+		);
+		denied = true;
+		refresh();
+		await vi.waitFor(() => expect(status()).toContain("Sheet access denied"));
+		expect(savedChart()?.src).toBe(snapshot);
+	});
+
 	it("labels edited and duplicated slides after saving and preserves a custom name", async () => {
 		const api = await mount(fixture(false, "Untitled slide"));
 		button("mode").click();

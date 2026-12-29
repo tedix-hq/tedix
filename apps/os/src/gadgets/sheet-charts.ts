@@ -5,7 +5,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
 import type { Bounds } from "../lib/sheet-grid";
-import { chartData, chartSvg } from "../lib/workbook-visuals";
+import {
+	chartData,
+	chartSvg,
+} from "@tedix/api-contract/utils/os-workbook-charts";
 import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
