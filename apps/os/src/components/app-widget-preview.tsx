@@ -29,6 +29,12 @@ const MAX_EMBEDDABLE_SPEC_CHARS = 8000;
 
 export const DEFAULT_WIDGET_FRAME_HEIGHT = 420;
 
+/** `scripts/lib/local-apps.ts` writes it into the built page at every start. */
+const localMcpPort = () =>
+	(typeof document !== "undefined" &&
+		document.documentElement.dataset.localMcpPort) ||
+	"3000";
+
 /**
  * Local evaluation uses the launcher's MCP port; Cloud apps use the platform
  * domain this OS host runs under, and custom domains keep their own hostname.
@@ -42,7 +48,7 @@ export function mcpEndpointHost(
 	if (
 		resolveSurfaceTenant(osHostname, { expectedSurface: "os" }).kind === "local"
 	) {
-		return `${app.slug}.localhost:${__LOCAL_MCP_PORT__}`;
+		return `${app.slug}.localhost:${localMcpPort()}`;
 	}
 	return `${app.slug}.mcp.${resolveOsPlatformDomain(osHostname)}`;
 }
@@ -52,7 +58,7 @@ export function mcpEndpointUrl(
 	osHostname = typeof window === "undefined" ? "" : window.location.hostname,
 ): string {
 	const host = mcpEndpointHost(app, osHostname);
-	return `${!app.customMcpDomain && host.endsWith(`.localhost:${__LOCAL_MCP_PORT__}`) ? "http" : "https"}://${host}/mcp`;
+	return `${!app.customMcpDomain && host.endsWith(`.localhost:${localMcpPort()}`) ? "http" : "https"}://${host}/mcp`;
 }
 
 export function widgetOrigin(app: App): string {

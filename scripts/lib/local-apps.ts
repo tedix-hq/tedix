@@ -81,8 +81,8 @@ export function configureLocalApps(options: {
 	writeFileSync(
 		page,
 		readFileSync(page, "utf8").replace(
-			/<html(?: data-local-ai="[a-z]*")?/,
-			`<html data-local-ai="${options.aiMode}"`,
+			/<html(?: data-local-[a-z-]+="[a-z0-9]*")*/,
+			`<html data-local-ai="${options.aiMode}" data-local-mcp-port="${new URL(LOCAL_MCP_URL).port}"`,
 		),
 	);
 	setChatViewsUrl(root, LOCAL_MCP_UI_URL);
