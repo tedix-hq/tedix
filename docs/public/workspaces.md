@@ -271,5 +271,5 @@ Workspaces run on the same installation as Tedix OS. For what that needs, see
 [Installation manifests](./installation-manifests.md) and
 [Self-hosting and the managed service boundary](./self-hosted-boundary.md).
 Chat answers also need your own Azure OpenAI deployment and a Cloudflare AI
-Gateway. To
-try workspaces on your own computer, follow [Getting started](./getting-started.md).
+Gateway. To try workspaces on your own computer, follow
+[Getting started](./getting-started.md).

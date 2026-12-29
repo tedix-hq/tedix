@@ -31,56 +31,33 @@ Remote requests have two levels.
 **Reading** is on whenever your Mac accepts remote requests from your
 organization. It lets a tedi:
 
-- read a file (`read_file`) and search code or find files (`search_code`,
-  `find_files`);
-- read commits and history (`list_commits`, `read_commit`);
-- read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
-- check the state of the runners, the background programs that start assigned
-  tasks on the Mac (`read_runner_state`): live and held runs, and how many runs were routed, admitted, settled and
-  failed in the last 30 minutes, with each failure's reason, plus a count of
-  every dispatcher event by type, or of one event you name, such as
-  `disk-low`, over any window up to 2 hours; it also shows the queue of
-  pushes waiting to reach main: how many wait, how long the current
-  train has run and how many changes it carries, and how long the last
-  three trains took;
-- check the Mac's load, free memory, swap and free disk
-  (`read_health`);
-- compare the commit the api, mcp and os services report on `/health`
-  with main (`read_deployed_commits`);
-- count how many commits each Ship surface owes main, from the commit it
-  reports as deployed over that surface's paths, even while a Ship runs,
-  and separately read what the newest readable Ship plan says each surface
-  owes, with the changed file behind each commit (`read_ship_owed`);
-- compare published Desktop Nightly with sampled main. The report gives both
-  full commit SHAs, the UTC cutoff and Git's exact path statuses under
-  `apps/desktop/` (`read_desktop_nightly_diff`). A missing commit or unverified
-  ancestry makes the diff unavailable;
-- see Tedix disk use by area, and run folders by state (running, deferred,
-  settling, settled) with bytes (`read_storage`);
-- wake the Mac's runner to check one Work Item (`dispatch_work_item`).
+- read a file and search code or files;
+- read commits, and test runs with their logs;
+- see which assigned tasks are running, waiting or failed on the Mac, and why;
+- check the Mac's load, free memory and disk space, and how much of it Tedix
+  uses;
+- wake the Mac to check one task.
 
 Repository reads use the Git checkout the runner keeps for your organization.
-`read_file` can also open a file under your home folder, but only when file
-changes and commands are on (see below).
+A file elsewhere under your home folder can be read only when file changes and
+commands are on (see below).
 
 **File changes and commands** are off until you switch them on for that Mac,
 and your organization must allow them too. They let a tedi:
 
-- open and close a work folder for a task (`open_workspace`, `close_workspace`);
-- write or edit a file, or apply a patch (`write_file`, `edit_file`,
-  `apply_patch`);
-- push a branch from its work folder (`push_branch`);
-- run the Tedix storage cleanup pass (`clean_storage`) with approval;
-- run a command, read its output and stop it (`run_command`,
-  `read_command_output`, `stop_command`);
-- ask for a second opinion (`run_review`), on a Mac with Claude Code signed in
-  to a subscription. See [Ask for a second opinion](#ask-for-a-second-opinion);
-- keep a terminal open between messages (`terminal_open`, `terminal_write`,
-  `terminal_read`, `terminal_close`). See
+- open and close a work folder for a task;
+- write or edit a file, and push a branch from its work folder;
+- run a command, read its output and stop it;
+- free disk space that Tedix used, with approval;
+- ask for a second opinion, on a Mac with Claude Code signed in to a
+  subscription. See [Ask for a second opinion](#ask-for-a-second-opinion);
+- keep a terminal open between messages. See
   [Let a tedi keep a terminal open](#let-a-tedi-keep-a-terminal-open).
 
-When file changes and commands are on, a tedi can also list folders (`list_folder`), read
-images (`read_image`) and read files (`read_file`) under your home folder, such
+`tedix machines list` shows the exact tools each Mac accepts.
+
+When file changes and commands are on, a tedi can also list folders and read
+images and other files under your home folder, such
 as `~/Downloads`. It may do this in a chat with a signed-in person, or with a
 permission from you. Paths outside your home folder, such as `/etc`, are refused.
 
@@ -130,11 +107,8 @@ needs permission to upload to the chosen workspace, and the tedi needs access
 to read it. Use a workspace appropriate for what the screenshot contains.
 Sign-in, MFA and consent stay with you.
 
-The tedi uses `start_agent_run` with `desktop` to create a Work Item in the
-project and limit pickup to the linked device. The agent records its answer and
-attaches the screenshot as Work evidence. The tedi uses `read_agent_run` to read
-the answer and then passes the screenshot's evidence ID as `screenshotEvidenceId`
-to the same tool to see the image.
+The agent records its answer on the task and attaches the screenshot, and the
+tedi reports back in the chat.
 
 ## Sign in to a site in a browser tab
 
@@ -215,18 +189,6 @@ or other tabs. Choose **Stop** or switch chats to end the share.
 With computer access on, additional browser tools include dragging, taking
 pictures and recording video. Password, code and card fields and pages
 embedded from elsewhere are blacked out in pictures and videos.
-
-A Desktop browser screenshot can carry up to 192 KB as base64 (about 144 KB
-of JPEG), compared with 20 KB for the older small preview. Older versions
-that support taking pictures still return the small preview. Text answers
-still have a 20,000-character limit.
-
-The model bills for an image input, not for the base64 characters. A
-480 × 900 screenshot is roughly 576 input tokens on Claude models that
-estimate vision tokens as pixel count divided by 750. At an example rate
-of $3 per million input tokens, that is about $0.0017 for the image on one
-call, before any other prompt or reply tokens. Other models count and price
-images differently.
 
 ### What the tedi still asks for
 
@@ -311,8 +273,8 @@ page:
 
 Each one appears as a file in the message box, where you can open it to see
 exactly what it says, or remove it. It stays on your Mac until you write your
-question and press Send; reloading Tedix drops it. A message takes up to five
-files, and a clicked element uses two.
+question and press Send; reloading Tedix drops it. A clicked element counts as two
+files.
 
 What you typed in fields is left out, unless you selected it in an ordinary
 field. Password, code and card fields are always left out and are blacked out in
