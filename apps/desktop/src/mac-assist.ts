@@ -15,6 +15,7 @@ import {
 	screenPlanner,
 	parseAction,
 	repeatsInput,
+	actionPlaces,
 	describeAction,
 } from "./mac-control";
 import { execFile } from "node:child_process";
@@ -719,7 +720,15 @@ export function createMacAssist(
 					describeAction(action, name),
 				automatic: Boolean(grant),
 				app: routine ? name : undefined,
+				places: actionPlaces(next.action),
 			};
+		});
+		// The page saw something else where this action would click.
+		handle("drop", (ticket) => {
+			if (pending?.ticket !== ticket) return;
+			pending = undefined;
+			clearMarkers();
+			resize(68);
 		});
 		handle("approve", async (value) => {
 			const { ticket, allowTask } = value as {

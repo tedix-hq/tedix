@@ -82,6 +82,18 @@ export function repeatsInput(previous: Action, next: Action) {
 	);
 }
 
+/** Where an action clicks or drags. The others do not depend on a place. */
+export function actionPlaces(a: Action) {
+	if (a.action === "drag")
+		return [
+			{ x: a.x, y: a.y },
+			{ x: a.x2, y: a.y2 },
+		];
+	return ["click", "right_click", "double_click"].includes(a.action)
+		? [{ x: a.x, y: a.y }]
+		: [];
+}
+
 export function describeAction(a: Action, front: string) {
 	const at =
 		Math.round(a.x / 10) + "% across, " + Math.round(a.y / 10) + "% down";

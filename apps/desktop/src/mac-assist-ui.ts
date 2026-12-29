@@ -2,6 +2,7 @@ import type { SpeechEvent } from "./mac-listener";
 import { macTurn } from "./mac-turns";
 import { macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
+import { macGuard, type Place } from "./mac-picture";
 declare const macVoice: {
 	desktopName: string;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
@@ -24,12 +25,19 @@ declare const macVoice: {
 		input: unknown,
 		revision: number,
 	) => Promise<
-		| { ticket: string; description: string; automatic: boolean; app?: string }
+		| {
+				ticket: string;
+				description: string;
+				automatic: boolean;
+				app?: string;
+				places?: Place[];
+		  }
 		| { message: string }
 		| { guide: string }
 		| undefined
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
+	drop: (ticket: string) => Promise<void>;
 	options: () => Promise<{
 		task?: string;
 		cloud: boolean;
@@ -414,11 +422,26 @@ async function drive(task: string, version: number) {
 	});
 	return previous;
 }
+/** The shared picture as the model gets it. */
+function capturePicture() {
+	const canvas = document.createElement("canvas");
+	const scale = Math.min(
+		1,
+		1440 / monitor.videoWidth,
+		1200 / monitor.videoHeight,
+	);
+	canvas.width = Math.round(monitor.videoWidth * scale);
+	canvas.height = Math.round(monitor.videoHeight * scale);
+	canvas
+		.getContext("2d")!
+		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
+	return canvas;
+}
 async function execute(task: string, version: number) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
 	const history: string[] = conversation.slice();
-	const canvas = document.createElement("canvas");
+	const guard = macGuard();
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -441,16 +464,7 @@ async function execute(task: string, version: number) {
 					}, 2500);
 				});
 			if (!current()) break;
-			const scale = Math.min(
-				1,
-				1440 / monitor.videoWidth,
-				1200 / monitor.videoHeight,
-			);
-			canvas.width = Math.round(monitor.videoWidth * scale);
-			canvas.height = Math.round(monitor.videoHeight * scale);
-			canvas
-				.getContext("2d")!
-				.drawImage(monitor, 0, 0, canvas.width, canvas.height);
+			const canvas = capturePicture();
 			const request = await macVoice.planStep(
 				{
 					taskId,
@@ -494,9 +508,29 @@ async function execute(task: string, version: number) {
 				? request.description
 				: "Review action · Sharing";
 			if (request.automatic) await new Promise((r) => setTimeout(r, 450));
-			const decision =
+			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
+			if (decision && current()) {
+				const place = guard.check(
+					canvas,
+					capturePicture(),
+					request.places ?? [],
+				);
+				if (place === "changed") {
+					await macVoice.drop(request.ticket);
+					history.push(
+						"Not done, the screen changed first: " + request.description,
+					);
+					continue;
+				}
+				// Like a video. The person decides whether the click still fits.
+				if (place === "moving" && request.automatic) {
+					state("needs-you");
+					label.textContent = "Review action · Sharing";
+					decision = await ask(request.description, task, request.app);
+				}
+			}
 			if (!decision) {
 				if (current()) {
 					label.textContent = "Cancelled · Screen shared";
