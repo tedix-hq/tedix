@@ -98,6 +98,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		openPersonChat: true,
 		openStartedRun: true,
 		runPersonChatTurn: true,
+		startPersonTask: true,
 		reportAgentRun: true,
 		reviewBriefMemory: true,
 		savedTurnCounts: true,

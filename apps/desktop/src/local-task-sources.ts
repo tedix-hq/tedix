@@ -23,7 +23,9 @@ export type TaskSource =
 			provider: LocalModelProvider;
 			port: number;
 			model: string;
-	  };
+	  }
+	/** A chat in the folder's workspace, on the model chosen for chats. */
+	| { executor: "tedi"; label: string; model: string };
 
 export async function findModelServer(
 	preferred: string | undefined,
@@ -54,6 +56,8 @@ export async function findModelServer(
 /** The agents on this Mac that can run the folder's tasks. */
 export async function taskSources(
 	server: Awaited<ReturnType<typeof findModelServer>>,
+	/** The model chats use; without one, Tedi's tasks wait. */
+	chatModel?: string,
 ): Promise<TaskSource[]> {
 	const sources: TaskSource[] = [];
 	const model = server?.ids[0];
@@ -65,6 +69,8 @@ export async function taskSources(
 			port: server.port,
 			model,
 		});
+	if (chatModel)
+		sources.push({ executor: "tedi", label: "Tedi", model: chatModel });
 	sources.push(...installedTaskSources(), ...(await findApiKeySources()));
 	return sources;
 }

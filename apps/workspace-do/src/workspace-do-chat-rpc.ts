@@ -20,6 +20,7 @@ import type {
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
+	PersonTaskTurn,
 } from "@tedix/api-contract/schemas/person-chat-turns";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
@@ -111,6 +112,11 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult> {
 		return this.svc.personChatTurns.runPersonChatTurn(scope, input);
+	}
+
+	/** The Mac app starts a task in a chat of the person who gave it. */
+	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn): Promise<void> {
+		return this.svc.personChatTurns.startPersonTask(scope, input);
 	}
 
 	/** Live replay: events after a cursor, one conversation or the whole object. */

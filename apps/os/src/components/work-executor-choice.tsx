@@ -55,6 +55,7 @@ import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
+import { executorReference, localTediGap } from "@/lib/work-executor-reference";
 import { WorkExecutorSelect } from "./work-executor-select";
 import { WorkWaitReason } from "./work-item-status";
 
@@ -113,6 +114,7 @@ export function WorkExecutorChoice({
 	);
 	const canStart =
 		editable &&
+		!isLocalSession() &&
 		item.disposition === "accepted" &&
 		item.accountableOwnerType === "user" &&
 		viewer.data?.id === item.accountableOwnerId &&
@@ -164,6 +166,13 @@ export function WorkExecutorChoice({
 	const active =
 		latest &&
 		["queued", "running", "waiting", "retrying"].includes(latest.runtimeState);
+	const canRunAgain =
+		isLocalSession() &&
+		editable &&
+		localExecutor &&
+		item.disposition === "accepted" &&
+		latest !== undefined &&
+		!active;
 	const start = useMutation({
 		mutationFn: () =>
 			osApi.workItems.updateSpecification({
@@ -189,7 +198,13 @@ export function WorkExecutorChoice({
 			osApi.workItems.updateSpecification({
 				id: item.id,
 				expectedWorkItemVersion: item.version,
-				executorReference: workExecutorReference(value),
+				executorReference: executorReference(value),
+				// A task that was stopped is on hold until someone starts it again.
+				...(isLocalSession() &&
+				item.disposition === "accepted" &&
+				value !== "human"
+					? { laneDispatch: { state: "ready" as const } }
+					: {}),
 			}),
 		onSuccess: () =>
 			client.invalidateQueries({
@@ -352,6 +367,14 @@ export function WorkExecutorChoice({
 			) : null}
 			{localExecutor || canStart ? (
 				<>
+					{canRunAgain && executor ? (
+						<Button
+							disabled={update.isPending}
+							onClick={() => update.mutate(executor)}
+						>
+							Start again
+						</Button>
+					) : null}
 					{canStart && !starting ? (
 						<Button
 							disabled={
@@ -476,7 +499,10 @@ export function WorkExecutorChoice({
 									<WorkWaitReason check={readiness.data} />
 								)
 							) : starting ? null : (
-								(noComputerNote ?? (
+								((executor === "tedi" && localTediGap() ? (
+									<Text tone="secondary">{localTediGap()}</Text>
+								) : null) ??
+								noComputerNote ?? (
 									<Text tone="secondary">
 										Queued for{" "}
 										{executor === "local-model"

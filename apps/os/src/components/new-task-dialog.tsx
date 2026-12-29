@@ -28,6 +28,11 @@ import { OperationPicker } from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { isLocalSession } from "@/lib/local-inference";
+import {
+	executorReference,
+	localTediGap,
+	tediDoesTasks,
+} from "@/lib/work-executor-reference";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osApi } from "@/lib/api";
@@ -178,7 +183,7 @@ export function NewTaskDialog({
 				...(sourceDocumentId ? { sourceDocumentId } : {}),
 				...(dueDate ? { dueDate } : {}),
 				...(assignedToTedi
-					? { executorReference: workExecutorReference("tedi") }
+					? { executorReference: executorReference("tedi") }
 					: assignee
 						? {
 								accountableOwnerType: "user" as const,
@@ -261,10 +266,9 @@ export function NewTaskDialog({
 									label="Choose a person or agent"
 									options={[
 										{ value: "", label: "Decide later" },
-										// Tedis run only in Tedix Cloud.
-										...(isLocalSession()
-											? []
-											: [{ value: tediAssignee, label: "Tedi" }]),
+										...(tediDoesTasks()
+											? [{ value: tediAssignee, label: "Tedi" }]
+											: []),
 										...people,
 									]}
 									status={
@@ -284,7 +288,10 @@ export function NewTaskDialog({
 								/>
 								<Text role="label" tone="secondary">
 									{assignedToTedi
-										? "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
+										? isLocalSession()
+											? (localTediGap() ??
+												"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
+											: "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
 										: assignee
 											? "This person will own the task and can start once it’s accepted."
 											: isLocalSession()

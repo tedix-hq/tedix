@@ -1,3 +1,4 @@
+import * as z from "zod";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
@@ -211,6 +212,75 @@ const useLocalFolder = authorOs.workspaces.useLocalFolder.handler(
 	},
 );
 
+const LocalTaskStepEvent = z
+	.object({
+		type: z.literal("step.started"),
+		seq: z.number(),
+		turnId: z.string(),
+		label: z.string(),
+	})
+	.nullable()
+	.catch(null);
+
+async function localTaskScope(context: BaseContext, workspaceId: string) {
+	if (!localFolderConfig(env))
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"Only Tedix on this Mac runs a task this way.",
+		);
+	return requireFileActionUndoAccess(context, workspaceId);
+}
+
+const localTask = readOs.workspaces.localTask.handler(
+	async ({ context, input }) => {
+		const { scope, userId } = await localTaskScope(context, input.workspaceId);
+		const runtime = requireWorkspaceRuntime(env);
+		const turn = await runtime.readTurn(scope, input.turnId);
+		if (!turn) throw createError(ErrorCodes.NOT_FOUND, "This chat is gone.");
+		const { conversationId } = turn;
+		const [events, approvals] = await Promise.all([
+			runtime.readEvents(scope, {
+				conversationId,
+				after: input.after ?? 0,
+				limit: 200,
+			}),
+			runtime.personChatApprovals(scope, userId),
+		]);
+		return {
+			status: turn.status,
+			reply: turn.text,
+			error: turn.error,
+			approvals: approvals.filter(
+				(approval) => approval.conversationId === conversationId,
+			).length,
+			steps: z
+				.array(LocalTaskStepEvent)
+				.parse(events)
+				.flatMap((event) =>
+					event?.turnId === input.turnId
+						? [{ seq: event.seq, text: event.label }]
+						: [],
+				),
+		};
+	},
+);
+
+const runLocalTask = authorOs.workspaces.runLocalTask.handler(
+	async ({ context, input }) => {
+		const { scope, userId } = await localTaskScope(context, input.workspaceId);
+		const runtime = requireWorkspaceRuntime(env);
+		if (input.action === "stop") await runtime.cancelTurn(scope, input.turnId);
+		else
+			await runtime.startPersonTask(scope, {
+				chatId: input.chatId,
+				turnId: input.turnId,
+				personId: userId,
+				text: input.text,
+			});
+		return { done: true as const };
+	},
+);
+
 const installWorkDefaults = authorOs.gadgets.installWorkDefaults.handler(
 	async ({ context }) =>
 		installDefaultWorkApps(
@@ -259,6 +329,8 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		undoFileAction,
 		localFolder,
 		useLocalFolder,
+		localTask,
+		runLocalTask,
 		conversationCharges: workspaceConversationCharges,
 		previewBlueprintUpgrade: deferred(async () => {
 			const blueprintPackage = await import("./blueprint-package");

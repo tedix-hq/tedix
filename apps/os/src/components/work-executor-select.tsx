@@ -16,11 +16,13 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { isLocalSession } from "@/lib/local-inference";
+import { tediDoesTasks } from "@/lib/work-executor-reference";
 import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 
-/** What can do a task in Tedix on this Mac: tedis and other apps need Tedix Cloud. */
+/** What can do a task in Tedix on this Mac; other apps need Tedix Cloud. */
 const LOCAL_EXECUTORS: readonly WorkExecutor[] = [
 	"human",
+	"tedi",
 	"codex",
 	"claude-code",
 	"opencode",
@@ -54,6 +56,7 @@ export function WorkExecutorSelect({
 		: BuiltInWorkExecutorSchema.options.filter(
 				(executor) =>
 					(!isLocalSession() || LOCAL_EXECUTORS.includes(executor)) &&
+					(executor !== "tedi" || tediDoesTasks()) &&
 					(!localAppsOptional ||
 						showLocalApps ||
 						workExecutorReference(executor).type !== "external_agent"),

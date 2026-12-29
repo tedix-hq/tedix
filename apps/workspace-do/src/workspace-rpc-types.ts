@@ -73,6 +73,7 @@ import type {
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
+	PersonTaskTurn,
 } from "@tedix/api-contract/schemas/person-chat-turns";
 import type {
 	ManagedChat,
@@ -166,6 +167,7 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult>;
+	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn): Promise<void>;
 	transferOutput(
 		scope: WorkspaceScope,
 		outputId: string,

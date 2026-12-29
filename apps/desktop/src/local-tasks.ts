@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -8,11 +9,14 @@ import { streamLocalModelReply } from "./local-model-client";
 import { call, LocalApiError } from "./local-rpc";
 import { listReadyFolderTasks, type WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
+import type { LocalTaskChat } from "@tedix/api-contract/schemas/local-folder";
+import { unfinishedTaskChat, runTediTask } from "./local-tedi-task";
 import { log } from "./log";
 import { run } from "./shell";
 
 const POLL_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
+const REPORT_MS = 3_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
 const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
@@ -373,6 +377,14 @@ function sessionIdentity(source: TaskSource) {
 				modelId: source.model.slice(0, 200),
 				modelVersion: "api-key",
 			};
+		case "tedi":
+			return {
+				harness: "tedi",
+				harnessVersion: "local",
+				modelProvider: "local",
+				modelId: source.model.slice(0, 200),
+				modelVersion: "local",
+			};
 		case "local-model":
 			return {
 				harness: "local-model",
@@ -382,6 +394,75 @@ function sessionIdentity(source: TaskSource) {
 				modelVersion: "local",
 			};
 	}
+}
+
+function newTaskChat(workspaceId: string): LocalTaskChat {
+	const chatId = randomUUID();
+	return { workspaceId, chatId, turnId: chatId };
+}
+
+/** Sends a run's steps to its task and collects Stop and follow-ups from it. */
+function runReport(
+	id: string,
+	attemptId: string,
+	sessionId: string,
+	onStop: () => void,
+) {
+	const steps: { seq: number; at: number; kind: string; text: string }[] = [];
+	const followUps: { id: string; body: string }[] = [];
+	const seen = new Set<string>();
+	let applied: string[] = [];
+	let seq = 0;
+	let sending: Promise<void> | undefined;
+	const send = async () => {
+		const batch = steps.slice(0, 50);
+		const done = applied;
+		const { pending } = await call<{
+			pending: { id: string; kind: string; body: string }[];
+		}>(
+			"workItems/appendAttemptSteps",
+			{ id, attemptId, steps: batch, appliedMessageIds: done.slice(0, 50) },
+			sessionId,
+		);
+		steps.splice(0, batch.length);
+		applied = applied.filter((message) => !done.includes(message));
+		for (const message of pending) {
+			if (seen.has(message.id)) continue;
+			seen.add(message.id);
+			if (message.kind === "stop") {
+				applied.push(message.id);
+				onStop();
+			} else followUps.push(message);
+		}
+	};
+	const flush = () =>
+		(sending ??= send()
+			// A report that fails is sent again; the heartbeat says when a run is lost.
+			.catch(() => {})
+			.finally(() => {
+				sending = undefined;
+			}));
+	const timer = setInterval(() => void flush(), REPORT_MS);
+	return {
+		step(text: string, kind = "tool") {
+			steps.push({
+				seq: ++seq,
+				at: Date.now(),
+				kind,
+				text: text.slice(0, 500),
+			});
+		},
+		takeFollowUp() {
+			const next = followUps.shift();
+			if (next) applied.push(next.id);
+			return next;
+		},
+		async end() {
+			clearInterval(timer);
+			await sending;
+			if (steps.length || applied.length) await flush();
+		},
+	};
 }
 
 /**
@@ -394,6 +475,7 @@ export function runFolderTasks(
 	target: FolderWorkspace,
 	getSources: () => readonly TaskSource[] | Promise<readonly TaskSource[]>,
 	signal: AbortSignal,
+	needsApproval: (item: WorkItem, chat: LocalTaskChat) => void = () => {},
 ): void {
 	const sessions = new Map<string, string>();
 	const busy = new Set<string>();
@@ -420,14 +502,27 @@ export function runFolderTasks(
 	const work = async (source: TaskSource, item: WorkItem) => {
 		const sessionId = await session(source);
 		if (signal.aborted) return;
+		const chat =
+			source.executor === "tedi"
+				? ((await unfinishedTaskChat(item.id)) ??
+					newTaskChat(target.workspaceId))
+				: undefined;
 		const { attempt } = await call<{ attempt: { id: string } }>(
 			"workItems/startAttempt",
-			{ id: item.id },
+			{ id: item.id, ...(chat ? { metadata: { localChat: chat } } : {}) },
 			sessionId,
 		);
 		log(`local tasks: ${source.executor} started task ${item.id}`);
 		const rejected = new AbortController();
-		const taskSignal = AbortSignal.any([signal, rejected.signal]);
+		const stop = new AbortController();
+		const left = AbortSignal.any([signal, rejected.signal]);
+		const taskSignal = AbortSignal.any([left, stop.signal]);
+		const run = runReport(item.id, attempt.id, sessionId, () => stop.abort());
+		if (source.executor === "tedi")
+			run.step(
+				`Started tedi local on this Mac with model ${source.model}`,
+				"started",
+			);
 		let pending: Promise<void> | undefined;
 		const heartbeat = setInterval(() => {
 			if (pending || taskSignal.aborted) return;
@@ -462,9 +557,19 @@ export function runFolderTasks(
 						? await runCodex(source, folder, item, taskSignal)
 						: source.executor === "opencode"
 							? await runOpenCode(source, folder, item, taskSignal)
-							: source.executor === "local-model"
-								? await runModel(source, folder, item, taskSignal)
-								: await runApiKey(source, folder, item, taskSignal);
+							: source.executor === "tedi"
+								? await runTediTask({
+										chat: chat!,
+										text: brief(item),
+										stop: stop.signal,
+										leave: left,
+										step: run.step,
+										needsApproval: (at) => needsApproval(item, at),
+										takeFollowUp: run.takeFollowUp,
+									})
+								: source.executor === "local-model"
+									? await runModel(source, folder, item, taskSignal)
+									: await runApiKey(source, folder, item, taskSignal);
 		} catch (error) {
 			outcome = {
 				ok: false,
@@ -474,9 +579,9 @@ export function runFolderTasks(
 		} finally {
 			clearInterval(heartbeat);
 		}
-		await pending;
+		await Promise.all([pending, run.end()]);
 		if (rejected.signal.aborted) return;
-		const stopped = signal.aborted;
+		const stopped = signal.aborted || stop.signal.aborted;
 		try {
 			await call(
 				"workItems/settleAttempt",
@@ -485,7 +590,9 @@ export function runFolderTasks(
 					attemptId: attempt.id,
 					outcome: stopped ? "cancelled" : outcome.ok ? "succeeded" : "failed",
 					summary: stopped
-						? "Tedix stopped running tasks in this folder."
+						? stop.signal.aborted
+							? "Stopped from the task."
+							: "Tedix stopped running tasks in this folder."
 						: outcome.text.trim().slice(0, SUMMARY_LIMIT) || "No reply text.",
 				},
 				sessionId,

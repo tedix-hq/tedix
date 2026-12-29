@@ -45,6 +45,7 @@ import type {
 import type {
 	OpenPersonChat,
 	PersonChatTurn,
+	PersonTaskTurn,
 } from "@tedix/api-contract/schemas/person-chat-turns";
 import type { WorkspaceRuntimeRpc } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import type { TurnRequest, WorkspaceScope } from "./env";
@@ -257,6 +258,9 @@ export class InternalEntrypoint
 	}
 	runPersonChatTurn(scope: WorkspaceScope, input: PersonChatTurn) {
 		return workspaceStub(this.env, scope).runPersonChatTurn(scope, input);
+	}
+	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn) {
+		return workspaceStub(this.env, scope).startPersonTask(scope, input);
 	}
 	cancelTurn(scope: WorkspaceScope, turnId: string) {
 		return workspaceStub(this.env, scope).cancelTurn(scope, turnId);

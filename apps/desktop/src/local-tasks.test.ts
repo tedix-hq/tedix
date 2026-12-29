@@ -236,6 +236,79 @@ test.each([
 	},
 );
 
+test("goes on with the chat of a run the app left open, and Stop ends it", async () => {
+	const chat = { workspaceId: "w", chatId: "chat-1", turnId: "turn-1" };
+	const controller = new AbortController();
+	const settled = Promise.withResolvers<unknown>();
+	const chatCalls: unknown[] = [];
+	let stopped = false;
+	const respond = async (
+		url: Parameters<typeof fetch>[0],
+		init?: RequestInit,
+	) => {
+		const path = String(url).replace("http://localhost:8790/rpc/", "");
+		const { json } = JSON.parse(String(init?.body));
+		const reply = (value: unknown) => Response.json({ json: value });
+		switch (path) {
+			case "workItems/list":
+				return reply({ data: [{ ...task, executorId: "tedi" }] });
+			case "externalAgentIdentity/openOwnerHostSession":
+				return reply({ session: { id: "session-1" } });
+			case "workItems/listAttempts":
+				return reply({
+					data: [{ outcome: "expired", metadata: { localChat: chat } }],
+				});
+			case "workItems/startAttempt":
+				expect(json.metadata).toEqual({ localChat: chat });
+				return reply({ attempt: { id: "attempt-2" } });
+			case "osWorkspaces/workspaces/localTask":
+				return reply({
+					status: stopped ? "cancelled" : "running",
+					reply: null,
+					error: null,
+					approvals: 0,
+					steps: [],
+				});
+			case "osWorkspaces/workspaces/runLocalTask":
+				chatCalls.push([json.action, json.turnId]);
+				stopped ||= json.action === "stop";
+				return reply({ ok: true });
+			case "workItems/appendAttemptSteps":
+				return reply({
+					pending: stopped ? [] : [{ id: "m1", kind: "stop", body: "" }],
+				});
+			case "workItems/settleAttempt":
+				settled.resolve(json);
+				controller.abort();
+				return reply({});
+			default:
+				throw new Error(`Unexpected request: ${path}`);
+		}
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(respond, { preconnect: fetch.preconnect }),
+	);
+	try {
+		runFolderTasks(
+			import.meta.dir,
+			{ projectId: "project-1", workspaceId: "w", appId: "app-1" },
+			() => [{ executor: "tedi", label: "Tedi", model: "small" }],
+			controller.signal,
+		);
+		expect(await settled.promise).toMatchObject({
+			outcome: "cancelled",
+			summary: "Stopped from the task.",
+		});
+		expect(chatCalls).toEqual([
+			["start", "turn-1"],
+			["stop", "turn-1"],
+		]);
+	} finally {
+		controller.abort();
+		fetchMock.mockRestore();
+	}
+}, 10_000);
+
 test("a task's result is OpenCode's last message, not the files it opened", () => {
 	const event = (type: string, messageID: string, part: object) =>
 		JSON.stringify({ type, part: { messageID, ...part } });

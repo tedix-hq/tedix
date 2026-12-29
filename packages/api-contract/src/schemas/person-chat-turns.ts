@@ -45,3 +45,12 @@ export type PersonChatTurnResult =
 	| { status: "gone" }
 	/** The person moved the chat; send the turn there. */
 	| { status: "moved"; workspaceId: string; chatId: string };
+
+/** A new message in a chat, sent by the app for the person it belongs to. */
+export type PersonTaskTurn = {
+	chatId: string;
+	/** Chosen by the caller, so a repeat runs nothing twice. */
+	turnId: string;
+	personId: string;
+	text: string;
+};

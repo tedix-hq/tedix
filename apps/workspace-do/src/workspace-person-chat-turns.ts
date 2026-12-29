@@ -2,6 +2,7 @@ import type {
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
+	PersonTaskTurn,
 } from "@tedix/api-contract/schemas/person-chat-turns";
 import { z } from "zod";
 import { unsavableTextError } from "./call-failure";
@@ -185,5 +186,22 @@ export function createWorkspacePersonChatTurns(host: {
 		});
 	}
 
-	return { openPersonChat, runPersonChatTurn };
+	/** Sends a task as the person's own message, in a new chat the first time. */
+	function startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn) {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(scope);
+			const session = personSession(scope, input.personId);
+			if ((await workspaceSessionAccess(host.env, session, true)) !== "allowed")
+				throw new Error("This person cannot chat in this workspace");
+			await host.sendTurn(scope, {
+				newConversationId: input.chatId,
+				actorId: input.personId,
+				actorKind: "user",
+				turnId: input.turnId,
+				text: input.text,
+			});
+		});
+	}
+
+	return { openPersonChat, runPersonChatTurn, startPersonTask };
 }

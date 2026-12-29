@@ -206,6 +206,15 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 			changeId: optionalString(input.changeId),
 		}),
 	},
+	"workspaces.runLocalTask": {
+		action: "os.workspace.local_task_used",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input }) => ({
+			use: input.action,
+			turnId: optionalString(input.turnId),
+		}),
+	},
 	"workspaces.archive": {
 		action: "os.workspace.archived",
 		resourceType: "os_workspace",

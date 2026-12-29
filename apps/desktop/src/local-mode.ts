@@ -328,7 +328,15 @@ async function openWorkspace(cloudflare: DemoCloudflare | null, chat = false) {
 			await startBundledLocal(progress, { port: server.port, ids: server.ids });
 			workspacePath = "/chat";
 		} else if (folder) {
-			workspacePath = await startLocalWorkspace(folder, cloudflare, progress);
+			workspacePath = await startLocalWorkspace(
+				folder,
+				cloudflare,
+				progress,
+				(path) => {
+					window?.show();
+					void workspace?.webContents.loadURL(origin + path).catch(() => {});
+				},
+			);
 		}
 		if (window && bundled) loadWorkspace();
 	} catch (error) {

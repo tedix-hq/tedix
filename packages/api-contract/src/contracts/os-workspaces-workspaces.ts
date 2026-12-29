@@ -5,6 +5,9 @@ import * as z from "zod";
 import {
 	LocalFolderActionSchema,
 	LocalFolderResultSchema,
+	LocalTaskInputSchema,
+	LocalTaskReadInputSchema,
+	LocalTaskResultSchema,
 } from "../schemas/local-folder";
 import { WorkspaceFileUndoInputSchema } from "../schemas/workspace-file-action";
 import { ApprovalModeSchema } from "../schemas/workspace-agent-access";
@@ -64,6 +67,26 @@ export const workspacesContract = oc.router({
 			mcp: { hidden: true },
 		})
 		.input(LocalFolderActionSchema)
+		.output(z.object({ done: z.literal(true) })),
+	localTask: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/local-task",
+			summary: "Read how the chat of a task on this computer is going",
+			// The task page shows an agent the same progress and result.
+			mcp: { hidden: true },
+		})
+		.input(LocalTaskReadInputSchema)
+		.output(LocalTaskResultSchema),
+	runLocalTask: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/local-task",
+			summary: "Start or stop the chat of a task on this computer",
+			// The Mac app runs the task; an agent gives it one with create_work_item.
+			mcp: { hidden: true },
+		})
+		.input(LocalTaskInputSchema)
 		.output(z.object({ done: z.literal(true) })),
 	list: oc
 		.route({

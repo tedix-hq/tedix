@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
+import { useLocalTaskChat } from "@/components/local-task-chat";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -127,7 +128,20 @@ export function WorkItemPage({
 	const item = workDetail?.workItem;
 	const principalNames = useWorkPrincipalNames(item?.orgId);
 	const viewerId = useContext(WorkActorOwnerContext);
-	const latestAttempts = useQuery(workItemAttemptsQueryOptions(itemId));
+	const latestAttempts = useQuery({
+		...workItemAttemptsQueryOptions(itemId),
+		// Asking this computer is quick, so its tasks show progress at once.
+		...(isLocalSession() ? { refetchInterval: 3_000 } : {}),
+	});
+	const localChat = useLocalTaskChat(latestAttempts.data?.data[0]);
+	// A quick run can finish the task before its runs were read again.
+	const resultMissing =
+		item?.disposition === "completed" &&
+		latestAttempts.data?.data.every((attempt) => !attempt.outcome) === true;
+	const { refetch: refetchAttempts } = latestAttempts;
+	useEffect(() => {
+		if (resultMissing) void refetchAttempts();
+	}, [resultMissing, refetchAttempts]);
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
 	useDocumentTitle(item ? `${item.title} · Work` : "Task");
 	useWorkItemWebMcpTools(itemId);
@@ -217,7 +231,9 @@ export function WorkItemPage({
 		(focusCommentId ? "activity" : focusAttemptId ? "runs" : "overview");
 	// With the checklist done, the next step is whatever the run panel says.
 	const runNextStep = hasActiveAttempt
-		? "Wait for the run in progress to finish"
+		? localChat.needsApproval
+			? "Approve or deny what Tedi asks in its chat"
+			: "Wait for the run in progress to finish"
 		: latestAttempt?.outcome === "landed_unverified"
 			? "Check that the change works in the live app"
 			: undefined;

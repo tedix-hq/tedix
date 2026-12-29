@@ -1,10 +1,7 @@
 import { computer } from "@/lib/this-computer";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	workExecutorReference,
-	type WorkExecutor,
-} from "@tedix/api-contract/schemas/work-execution";
+import type { WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { LoadError } from "@/components/kumo/alert";
@@ -18,6 +15,7 @@ import { osApi } from "@/lib/api";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { executorReference, localTediGap } from "@/lib/work-executor-reference";
 import { OS_COPY } from "@/shared/os-copy";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -47,7 +45,7 @@ export function WorkDispatchApp({
 			return osApi.workItems.create({
 				title: title.trim(),
 				description,
-				executorReference: workExecutorReference(executor),
+				executorReference: executorReference(executor),
 				projectId,
 				accountableOwnerType: "user",
 				accountableOwnerId: viewer.data.id,
@@ -109,7 +107,13 @@ export function WorkDispatchApp({
 					configured={choices}
 					localAppsOptional={!choices}
 				/>
-				{executor === "tedi" ? <CreditsLowNotice forTask /> : null}
+				{executor === "tedi" ? (
+					localTediGap() ? (
+						<Text tone="secondary">{localTediGap()}</Text>
+					) : (
+						<CreditsLowNotice forTask />
+					)
+				) : null}
 				<Button
 					type="submit"
 					disabled={!title.trim() || create.isPending || !viewer.data?.id}

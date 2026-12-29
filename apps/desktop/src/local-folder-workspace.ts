@@ -20,7 +20,11 @@ function taskChoices(sources: readonly TaskChoices[number][]): TaskChoices {
 	return [
 		// The first choice is preselected. Let the person choose before sharing a task.
 		{ executor: "human", label: "Me" },
-		...sources.map(({ executor, label }) => ({ executor, label })),
+		// Always a choice: without a model, the task says how to turn one on.
+		{ executor: "tedi", label: "Tedi" },
+		...sources.flatMap(({ executor, label }) =>
+			executor === "tedi" ? [] : [{ executor, label }],
+		),
 	];
 }
 

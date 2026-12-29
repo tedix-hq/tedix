@@ -24,6 +24,12 @@ import {
 } from "@/components/kumo/page";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import {
+	LocalTaskApproval,
+	useLocalTaskChat,
+} from "@/components/local-task-chat";
+import { isLocalSession } from "@/lib/local-inference";
+import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
@@ -139,6 +145,12 @@ export function WorkItemOverview({
 	const failure = skillRunFailureAlert(item);
 	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
+	// On this Mac the app starts the task; there is no other computer to wait for.
+	const localWorker =
+		isLocalSession() && item.executorType === "external_agent"
+			? workExecutorAgents(item.executorId ?? "any-local")
+			: undefined;
+	const localChat = useLocalTaskChat(latestAttempt);
 	const planStop = workPlanStop(latestAttempt);
 	const canRestart =
 		readiness?.ready &&
@@ -214,122 +226,131 @@ export function WorkItemOverview({
 					/>
 				</div>
 			)}
-			<WorkItemStatusSummary
-				humanStepShown={humanStepShown || earlierAnswer}
-				showStatus={false}
-				disposition={item.disposition}
-				readiness={readiness}
-				requirements={item}
-				needsExecutor={
-					item.workKind === "coding" &&
-					!item.executorId &&
-					item.dispatchState !== "held"
-				}
-				assignedPerson={
-					item.executorType === "human"
-						? (workDoerName(item, principalNames) ?? undefined)
-						: undefined
-				}
-				assignedTedi={
-					item.executorType === "tedi"
-						? (principalNames.get(`tedi:${item.executorId}`) ?? "Tedi")
-						: undefined
-				}
-				readyForRunner={
-					item.executorType === "external_agent" &&
-					item.dispatchState === "ready"
-				}
-				laneRetryAction={
-					readiness?.laneRetry ? (
-						<WorkItemLaneRetry
-							key={readiness.laneRetry.attemptId}
-							itemId={item.id}
-							retry={readiness.laneRetry}
-							ownerId={
-								item.accountableOwnerType === "user"
-									? item.accountableOwnerId
-									: undefined
-							}
-						/>
-					) : readiness?.runLimit ? (
-						<WorkItemRunLimit
-							key={readiness.runLimit.limit}
-							itemId={item.id}
-							runLimit={readiness.runLimit}
-							detail={readiness.reasons[0]?.detail}
-							ownerId={
-								item.accountableOwnerType === "user"
-									? item.accountableOwnerId
-									: undefined
-							}
-						/>
-					) : null
-				}
-				approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
-				checkLine={<WorkItemCheckLine item={item} />}
-				escalatedReviewAction={
-					detail.canDecideEscalatedReview ? (
-						<WorkItemEscalatedReviewDecision
-							key={`${item.id}:${item.version}`}
-							itemId={item.id}
-						/>
-					) : null
-				}
-				runsHref={`/work/items/${item.id}?tab=runs`}
-				latestRunOutcome={latestAttempt?.outcome ?? null}
-				latestRunHref={
-					latestAttempt && `/work/items/${item.id}?attempt=${latestAttempt.id}`
-				}
-				restartAction={
-					canRestart ? (
-						<WorkDispatchRetry
-							key={latestAttempt?.id}
-							retryItemId={item.id}
-							retryLabel="Start again"
-						/>
-					) : null
-				}
-				delegationStop={
-					isWorkCreditStop(latestAttempt) ? (
-						<WorkCreditStop
-							key={latestAttempt?.id}
-							retryItemId={readiness?.ready ? item.id : undefined}
-						/>
-					) : planStop ? (
-						<WorkPlanStop
-							key={latestAttempt?.id}
-							code={planStop}
-							retryItemId={readiness?.ready ? item.id : undefined}
-						/>
-					) : isWorkDispatchFailure(latestAttempt) ? (
-						<WorkDispatchRetry
-							key={latestAttempt?.id}
-							dispatchFailed
-							retryItemId={readiness?.ready ? item.id : undefined}
-						/>
-					) : detail.tediStart?.failure ? (
-						<Text as="p" tone="error">
-							{detail.tediStart.failure}
-						</Text>
-					) : unanswered ? (
-						<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-							<Text as="p" tone="secondary" className="wrap-anywhere">
-								{sanitizeUntrustedText(unanswered)}
+			{localChat.href && localChat.needsApproval ? (
+				<LocalTaskApproval href={localChat.href} />
+			) : (
+				<WorkItemStatusSummary
+					humanStepShown={humanStepShown || earlierAnswer}
+					showStatus={false}
+					disposition={item.disposition}
+					readiness={readiness}
+					requirements={item}
+					needsExecutor={
+						item.workKind === "coding" &&
+						!item.executorId &&
+						item.dispatchState !== "held"
+					}
+					assignedPerson={
+						item.executorType === "human"
+							? (workDoerName(item, principalNames) ?? undefined)
+							: undefined
+					}
+					assignedTedi={
+						item.executorType === "tedi"
+							? (principalNames.get(`tedi:${item.executorId}`) ?? "Tedi")
+							: localWorker
+					}
+					readyForRunner={
+						!localWorker &&
+						item.executorType === "external_agent" &&
+						item.dispatchState === "ready"
+					}
+					laneRetryAction={
+						readiness?.laneRetry ? (
+							<WorkItemLaneRetry
+								key={readiness.laneRetry.attemptId}
+								itemId={item.id}
+								retry={readiness.laneRetry}
+								ownerId={
+									item.accountableOwnerType === "user"
+										? item.accountableOwnerId
+										: undefined
+								}
+							/>
+						) : readiness?.runLimit ? (
+							<WorkItemRunLimit
+								key={readiness.runLimit.limit}
+								itemId={item.id}
+								runLimit={readiness.runLimit}
+								detail={readiness.reasons[0]?.detail}
+								ownerId={
+									item.accountableOwnerType === "user"
+										? item.accountableOwnerId
+										: undefined
+								}
+							/>
+						) : null
+					}
+					approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
+					checkLine={<WorkItemCheckLine item={item} />}
+					escalatedReviewAction={
+						detail.canDecideEscalatedReview ? (
+							<WorkItemEscalatedReviewDecision
+								key={`${item.id}:${item.version}`}
+								itemId={item.id}
+							/>
+						) : null
+					}
+					runsHref={`/work/items/${item.id}?tab=runs`}
+					latestRunOutcome={latestAttempt?.outcome ?? null}
+					latestRunHref={
+						latestAttempt &&
+						`/work/items/${item.id}?attempt=${latestAttempt.id}`
+					}
+					restartAction={
+						canRestart ? (
+							<WorkDispatchRetry
+								key={latestAttempt?.id}
+								retryItemId={item.id}
+								retryLabel="Start again"
+							/>
+						) : null
+					}
+					delegationStop={
+						isWorkCreditStop(latestAttempt) ? (
+							<WorkCreditStop
+								key={latestAttempt?.id}
+								retryItemId={readiness?.ready ? item.id : undefined}
+							/>
+						) : planStop ? (
+							<WorkPlanStop
+								key={latestAttempt?.id}
+								code={planStop}
+								retryItemId={readiness?.ready ? item.id : undefined}
+							/>
+						) : isWorkDispatchFailure(latestAttempt) ? (
+							<WorkDispatchRetry
+								key={latestAttempt?.id}
+								dispatchFailed
+								retryItemId={readiness?.ready ? item.id : undefined}
+							/>
+						) : detail.tediStart?.failure ? (
+							<Text as="p" tone="error">
+								{detail.tediStart.failure}
 							</Text>
-							<Link href={`/work/items/${item.id}?tab=activity`}>
-								Open the comments
-							</Link>
-						</div>
-					) : null
-				}
-				attemptState={
-					latestAttempts.data?.data.find(
-						(a) =>
-							isLiveAttempt(a) &&
-							(a.runtimeState === "running" || a.runtimeState === "retrying"),
-					)?.runtimeState
-				}
-			/>
+						) : unanswered ? (
+							<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+								<Text as="p" tone="secondary" className="wrap-anywhere">
+									{sanitizeUntrustedText(unanswered)}
+								</Text>
+								<Link href={`/work/items/${item.id}?tab=activity`}>
+									Open the comments
+								</Link>
+							</div>
+						) : null
+					}
+					attemptState={
+						latestAttempts.data?.data.find(
+							(a) =>
+								isLiveAttempt(a) &&
+								(a.runtimeState === "running" || a.runtimeState === "retrying"),
+						)?.runtimeState
+					}
+				/>
+			)}
+			{localChat.href && !localChat.needsApproval ? (
+				<Link href={localChat.href}>Open Tedi’s chat</Link>
+			) : null}
 			{detail.tediStart?.conversationId ? (
 				<Link
 					href={`/chat?conversation=${encodeURIComponent(detail.tediStart.conversationId)}`}

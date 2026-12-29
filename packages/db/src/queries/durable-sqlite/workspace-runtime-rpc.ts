@@ -40,6 +40,7 @@ import type {
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
+	PersonTaskTurn,
 } from "@tedix/api-contract/schemas/person-chat-turns";
 import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
 import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
@@ -280,6 +281,7 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult>;
+	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn): Promise<void>;
 	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	deliverConversationWorkChanges(
 		link: ConversationWorkLink,

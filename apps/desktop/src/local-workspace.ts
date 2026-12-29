@@ -1,3 +1,4 @@
+import { Notification } from "electron";
 import { basename } from "node:path";
 import {
 	folderWorkspacePath,
@@ -7,6 +8,7 @@ import {
 import {
 	type DemoCloudflare,
 	type DemoProgress,
+	demoInference,
 	startBundledLocal,
 } from "./local-service";
 import {
@@ -15,9 +17,12 @@ import {
 	taskSources,
 } from "./local-task-sources";
 import { runFolderTasks } from "./local-tasks";
+import { canNotify, wantNotifications } from "./mac-notifications";
 import { saveSettings, settings } from "./setup-runtime";
 
 let folderTasks: AbortController | undefined;
+/** Kept so that macOS can still report a click. */
+const notices = new Set<Notification>();
 
 export function stopFolderTasks() {
 	folderTasks?.abort();
@@ -28,6 +33,7 @@ export async function startLocalWorkspace(
 	folder: string,
 	cloudflare: DemoCloudflare | null,
 	progress: DemoProgress,
+	openPage: (path: string) => void,
 ): Promise<string> {
 	const server = await findModelServer(settings().localModels?.modelKey);
 	await startBundledLocal(
@@ -35,7 +41,11 @@ export async function startLocalWorkspace(
 		cloudflare ?? (server && { port: server.port, ids: server.ids }),
 	);
 	progress(`Opening the workspace for ${basename(folder) || folder}`);
-	let sources = await taskSources(server);
+	const chat = demoInference();
+	let sources = await taskSources(
+		server,
+		chat && ("port" in chat ? chat.ids[0] : "Cloudflare Workers AI"),
+	);
 	const saved = settings().localFolders?.[folder];
 	const target = await openFolderWorkspace(folder, sources, saved);
 	saveSettings({
@@ -56,6 +66,23 @@ export async function startLocalWorkspace(
 			return sources;
 		},
 		folderTasks.signal,
+		(item, { workspaceId, chatId }) => {
+			wantNotifications();
+			if (!canNotify()) return;
+			const notice = new Notification({
+				title: "A task needs your approval",
+				body: item.title,
+			});
+			notices.add(notice);
+			notice.once("close", () => notices.delete(notice));
+			notice.once("click", () => {
+				notices.delete(notice);
+				openPage(
+					`/chat?conversation=${encodeURIComponent(`ws:${workspaceId}:${chatId}`)}`,
+				);
+			});
+			notice.show();
+		},
 	);
 	return folderWorkspacePath(target);
 }

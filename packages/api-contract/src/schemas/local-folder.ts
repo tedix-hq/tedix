@@ -152,3 +152,45 @@ export const LocalFolderResultSchema = z.object({
 	/** The folder's name; null when this workspace has none. */
 	folder: z.string().nullable(),
 });
+
+/** A task given to Tedi on this Mac: one chat of the folder's workspace. */
+export const LocalTaskInputSchema = z.discriminatedUnion("action", [
+	z.object({
+		action: z.literal("start"),
+		workspaceId: z.uuid(),
+		/** Chosen by the caller, so a repeat starts nothing twice. */
+		turnId: z.uuid(),
+		chatId: z.uuid(),
+		text: z.string().trim().min(1).max(12_000),
+	}),
+	z.object({
+		action: z.literal("stop"),
+		workspaceId: z.uuid(),
+		turnId: z.uuid(),
+	}),
+]);
+
+export const LocalTaskReadInputSchema = z.object({
+	workspaceId: z.uuid(),
+	turnId: z.uuid(),
+	/** Only steps after this place in the chat. */
+	after: z.coerce.number().int().nonnegative().optional(),
+});
+
+export const LocalTaskResultSchema = z.object({
+	status: z.enum(["running", "finished", "failed", "cancelled", "waiting"]),
+	reply: z.string().nullable(),
+	error: z.string().nullable(),
+	/** What the chat waits for the person to approve. */
+	approvals: z.number().int().nonnegative(),
+	steps: z.array(z.object({ seq: z.number().int(), text: z.string() })),
+});
+export type LocalTaskResult = z.infer<typeof LocalTaskResultSchema>;
+
+/** The chat that does a task, as its Attempt's metadata names it. */
+export const LocalTaskChatSchema = z.object({
+	workspaceId: z.uuid(),
+	chatId: z.uuid(),
+	turnId: z.uuid(),
+});
+export type LocalTaskChat = z.infer<typeof LocalTaskChatSchema>;
