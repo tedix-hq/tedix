@@ -451,7 +451,9 @@ export function OutputsPage() {
 								}}
 							/>
 							{canEdit && displayedOutputs.length > 0 && !selecting ? (
+								// On a phone each file's own menu has Select.
 								<Button
+									className="max-sm:hidden"
 									size="sm"
 									variant="outline"
 									disabled={fileActionsBusy}
