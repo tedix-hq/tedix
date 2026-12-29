@@ -8,7 +8,10 @@ import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspac
 import { listWorkspaceOutputIndexSheets } from "@tedix/db/queries/workspace-feed/read";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
+import {
+	resolveOsWorkspaceContentViewer,
+	resolveOsWorkspaceViewer,
+} from "../../services/os-workspace-visibility";
 import { queryDb } from "./workspace-request-context";
 
 /**
@@ -27,14 +30,17 @@ export async function listVisibleWorkspaceSheets(
 	limit = 200,
 ) {
 	const organizationId = requireOrgId(context);
-	const viewer = await resolveOsWorkspaceContentViewer(context);
-	const visibleIds: string[] = [];
-	for (const workspace of workspaces) {
-		if (workspace.organizationId !== organizationId)
-			throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
-		if (isOsWorkspaceVisibleTo(workspace, viewer))
-			visibleIds.push(workspace.id);
-	}
+	if (workspaces.some((each) => each.organizationId !== organizationId))
+		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+	const own = await resolveOsWorkspaceViewer(context);
+	// Workspaces shared with the person take another read, and the Deck passes
+	// only ones the first check already allows.
+	const viewer = workspaces.every((each) => isOsWorkspaceVisibleTo(each, own))
+		? own
+		: await resolveOsWorkspaceContentViewer(context);
+	const visibleIds = workspaces
+		.filter((each) => isOsWorkspaceVisibleTo(each, viewer))
+		.map((each) => each.id);
 	const indexed = await listWorkspaceOutputIndexSheets(
 		queryDb(context),
 		{ organizationId, workspaceIds: visibleIds },
