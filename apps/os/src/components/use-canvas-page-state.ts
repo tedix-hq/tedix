@@ -292,6 +292,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			outputs: data.outputs,
 			mediaFiles: data.mediaFiles,
 			namedApps: data.namedApps,
+			outputEditors: data.outputEditors,
 			openingOutputId: data.openingOutputId,
 			selectedGadgetDetail: data.selectedGadgetDetail,
 			selectedIsRuntimeApp: data.selectedIsRuntimeApp,

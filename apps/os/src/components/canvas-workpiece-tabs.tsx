@@ -62,6 +62,7 @@ export function CanvasWorkpieceTabs({
 	selectedKey,
 	gadgets,
 	outputs,
+	outputEditors,
 	repositoryTitles,
 	mediaFiles,
 	participants,
@@ -78,7 +79,8 @@ export function CanvasWorkpieceTabs({
 	/** Who is in the workspace; a tab shows the people inside its file. */
 	participants?: readonly CollabParticipant[];
 	gadgets: readonly { id: string; name: string }[];
-	outputs: readonly { id: string; title: string; kind: string }[];
+	outputs: readonly { id: string; title: string; kind: OsOutputKind }[];
+	outputEditors: ReadonlyMap<string, string>;
 	repositoryTitles?: ReadonlyMap<string, string>;
 	mediaFiles?: ReadonlyMap<string, WorkspaceFileMediaKind>;
 	rename?: {
@@ -190,7 +192,12 @@ export function CanvasWorkpieceTabs({
 					const mediaKind =
 						doc.type === "output" ? mediaFiles?.get(doc.id) : undefined;
 					const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
-					const output = outputs.find((candidate) => candidate.id === doc.id);
+					const output =
+						doc.type === "gadget"
+							? outputs.find(
+									(candidate) => outputEditors.get(candidate.id) === doc.id,
+								)
+							: outputs.find((candidate) => candidate.id === doc.id);
 					const gadgetId =
 						doc.type === "gadget"
 							? doc.id
@@ -203,15 +210,14 @@ export function CanvasWorkpieceTabs({
 							? repositoryTitles?.get(doc.id) || "Repository"
 							: (gadget?.name ?? output?.title);
 					const kind =
-						doc.type === "gadget" ? "gadget" : (output?.kind ?? null);
+						output?.kind ?? (doc.type === "gadget" ? "gadget" : null);
 					const kindLabel =
-						doc.type === "gadget"
+						kind === "gadget"
 							? "App"
 							: doc.type === "repository"
 								? "Repository"
-								: outputWorkshopKindLabel(
-										mediaKind ?? (output?.kind as OsOutputKind | undefined),
-									);
+								: outputWorkshopKindLabel(mediaKind ?? output?.kind);
+					const closeLabel = `Close ${kindLabel.toLowerCase()} tab`;
 					const accessibleName =
 						doc.type === "repository"
 							? `${title} (tab ${index + 1})`
@@ -282,7 +288,7 @@ export function CanvasWorkpieceTabs({
 								<WithTooltip
 									label={
 										<span className="flex items-center gap-2">
-											{title ?? "Untitled"}
+											{`${title ?? "Untitled"} (${kindLabel})`}
 											{index < 9 && (
 												<Kbd>{workspaceShortcutLabel(String(index + 1))}</Kbd>
 											)}
@@ -364,10 +370,10 @@ export function CanvasWorkpieceTabs({
 									label={
 										selected ? (
 											<span className="flex items-center gap-2">
-												Close tab <Kbd>{workspaceShortcutLabel("W")}</Kbd>
+												{closeLabel} <Kbd>{workspaceShortcutLabel("W")}</Kbd>
 											</span>
 										) : (
-											"Close tab"
+											closeLabel
 										)
 									}
 								>

@@ -136,6 +136,7 @@ export function CanvasStagePane({
 	outputs,
 	mediaFiles,
 	namedApps,
+	outputEditors,
 	openingOutputId,
 	selectedGadgetDetail,
 	selectedIsRuntimeApp,
@@ -212,6 +213,7 @@ export function CanvasStagePane({
 	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
 	mediaFiles: Map<string, "audio" | "video" | "image" | "pdf">;
 	namedApps: ReturnType<typeof useCanvasWorkspaceData>["namedApps"];
+	outputEditors: ReadonlyMap<string, string>;
 	openingOutputId: string | undefined;
 	selectedGadgetDetail: ReturnType<
 		typeof useCanvasWorkspaceData
@@ -324,6 +326,7 @@ export function CanvasStagePane({
 								onSelect={selectCanvasTab}
 								opened={openedDocs}
 								outputs={outputs.data?.items ?? []}
+								outputEditors={outputEditors}
 								repositoryTitles={repositoryTitles}
 								rename={
 									workspaceId && canAuthorWorkspace

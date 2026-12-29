@@ -920,6 +920,66 @@ it("docks the selected personal browser beside an open workspace file", async ()
 	expect(routing.search.pane).toBe("workpiece");
 });
 
+it("names open document and sheet editors by their file type alongside an app", async () => {
+	const documentEditorId = "11111111-1111-4111-8111-111111111111";
+	const sheetEditorId = "22222222-2222-4222-8222-222222222222";
+	const document = outputFixture({ title: "Budget" });
+	const sheet = outputFixture({
+		id: "33333333-3333-4333-8333-333333333333",
+		title: document.title,
+		kind: "sheet",
+	});
+	osWorkspacesApi.outputs.list.mockResolvedValue({
+		...emptyList,
+		items: [document, sheet],
+	});
+	osWorkspacesApi.gadgets.list.mockResolvedValue({
+		...emptyList,
+		items: [
+			gadgetFixture(),
+			gadgetFixture({ id: documentEditorId }),
+			gadgetFixture({ id: sheetEditorId }),
+		],
+	});
+	osWorkspacesApi.resources.list.mockResolvedValue({
+		...emptyList,
+		items: [
+			{ outputId: document.id, gadgetId: documentEditorId },
+			{ outputId: sheet.id, gadgetId: sheetEditorId },
+		].map(({ outputId, gadgetId }) => ({
+			providerId: "tedix",
+			resourceType: "output",
+			providerResourceId: outputId,
+			status: "active",
+			metadata: { gadgetId },
+		})),
+	});
+	routing.search = {
+		pane: "workpiece",
+		workpiece: `gadget:${GADGET_ID}`,
+		workpieces: [documentEditorId, sheetEditorId, GADGET_ID]
+			.map((id) => `gadget:${id}`)
+			.join(","),
+	};
+
+	const container = renderPage();
+	const names = [
+		`Budget (Document, ${documentEditorId})`,
+		`Budget (Sheet, ${sheetEditorId})`,
+		`Report gadget (App, ${GADGET_ID})`,
+	];
+	await vi.waitFor(() => {
+		for (const name of names) {
+			expect(
+				container.querySelector(`[role="tab"][aria-label="${name}"]`),
+			).not.toBeNull();
+			expect(
+				container.querySelector(`button[aria-label="Close ${name}"]`),
+			).not.toBeNull();
+		}
+	});
+});
+
 it("opens an older output from a shared link after its first detail read fails", async () => {
 	const archivedGadgetId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 	osWorkspacesApi.outputs.list.mockResolvedValue({
