@@ -199,6 +199,7 @@ export function createInvestigationOffers(host: Host) {
 					actorKind: "user",
 					tediId: offer.tediId ?? undefined,
 					modelId: request.requestedModelId,
+					ownModel: request.ownModel,
 					text: [
 						quotedRequest(host, source, request.text),
 						...(later.length

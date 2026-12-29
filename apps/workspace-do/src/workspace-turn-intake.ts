@@ -211,12 +211,16 @@ export function createWorkspaceTurnIntake(host: Host) {
 					if (kept && (await isOffered(kept.modelId)))
 						input = { ...input, ...kept };
 				}
-				// A task or report in a chat runs on that chat's own key or gateway
-				// too. If it is gone, the turn says so instead of using credits. A
-				// model on someone's computer answers only what they send themselves.
-				const automatic =
-					input.scheduledTask || input.runReport || input.commandReport;
-				if (!input.modelId && automatic && input.conversationId) {
+				// A task or report in the chat, or the reply after an approval, runs
+				// on that chat's own key or gateway too. If it is gone, the turn says
+				// so instead of using credits. A model on someone's computer answers
+				// only what they send themselves.
+				const saysItInTheChat =
+					automaticReport(input) ||
+					(!input.modelId &&
+						!input.memberChat &&
+						!input.scheduledTask?.schedule);
+				if (!input.modelId && !input.memberChat && input.conversationId) {
 					const kept = host.conversations.conversationModel(
 						input.conversationId,
 					);
@@ -241,15 +245,15 @@ export function createWorkspaceTurnIntake(host: Host) {
 						: undefined;
 				if (ownDefault)
 					input = { ...input, modelId: ownDefault, ownModel: true };
-				// A task that waits in the chat is paused by its schedule. A report
-				// or a goal's turn starts and fails, so the chat shows why.
+				// A message is refused before it starts, and a task's schedule pauses.
+				// Any other turn starts and fails, so the chat shows why.
 				if (
 					input.modelId &&
-					(!automatic || input.scheduledTask?.schedule) &&
+					!saysItInTheChat &&
 					(input.ownModel || (input.memberChat && runsOnOwnAi(input.modelId)))
 				)
 					await requireOwn(input.modelId);
-				if (input.modelId && !automatic)
+				if (input.modelId && !saysItInTheChat)
 					input = {
 						...input,
 						ownModel: onOwnAi(input.modelId) ? true : undefined,
@@ -265,7 +269,11 @@ export function createWorkspaceTurnIntake(host: Host) {
 						new Error("No model is configured for workspace chat"),
 						{ code: "model_unavailable" },
 					);
-				if (!automatic && !(await isOffered(modelId)))
+				if (
+					!input.scheduledTask &&
+					!(saysItInTheChat && input.modelId) &&
+					!(await isOffered(modelId))
+				)
 					throw Object.assign(
 						new Error("This model is not configured for workspace chat"),
 						{ code: "model_unavailable" },

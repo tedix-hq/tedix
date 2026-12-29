@@ -596,6 +596,24 @@ test("a repeating chat task runs as the workspace service and only its owner can
 				.one().model,
 		).toBe("faux");
 	});
+	// The reply after an approval names no model; it must not use credits.
+	await ws.scriptModel(scope, [{ text: "Continued." }]);
+	const continued = await ws.sendTurn(scope, {
+		turnId: crypto.randomUUID(),
+		conversationId: schedule!.conversationId,
+		actorId: "u1",
+		actorKind: "user",
+		text: "The person approved the action.",
+	});
+	const events = await ws.readEvents(scope, {
+		conversationId: schedule!.conversationId,
+	});
+	expect(
+		ofType(events, "turn.started").find(
+			({ turnId }) => turnId === continued.turnId,
+		),
+	).toMatchObject({ requestedModelId: "faux", ownModel: true });
+	await expectFinished(ws, scope, continued.turnId, "Continued.");
 	expect(await ws.listPersonSchedules(scope, "u2")).toEqual([]);
 	expect(
 		await ws.changePersonSchedule(scope, "u2", id, { action: "pause" }),

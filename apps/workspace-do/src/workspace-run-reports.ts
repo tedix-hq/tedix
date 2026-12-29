@@ -258,6 +258,7 @@ export function createWorkspaceRunReports(host: Host) {
 					actorKind: "user",
 					tediId: source.tedi_id ?? undefined,
 					modelId: request.requestedModelId,
+					ownModel: request.ownModel,
 					memberChat: request.memberChat,
 					commandReport: true,
 					text: [
@@ -304,6 +305,7 @@ export function createWorkspaceRunReports(host: Host) {
 				actorKind: "user",
 				tediId: source.tedi_id ?? undefined,
 				modelId: request.requestedModelId,
+				ownModel: request.ownModel,
 				memberChat: request.memberChat,
 				checkoutContinuation: true,
 				text: [
@@ -449,6 +451,7 @@ export function createWorkspaceRunReports(host: Host) {
 						actorKind: "user",
 						tediId: source.tedi_id ?? undefined,
 						modelId: request.requestedModelId,
+						ownModel: request.ownModel,
 						text: commandSummaryPrompt(
 							quotedRequest(host, source, request.text),
 							jobs,
@@ -654,6 +657,7 @@ export function createWorkspaceRunReports(host: Host) {
 							actorKind: "user",
 							tediId: source.tedi_id ?? undefined,
 							modelId: request.requestedModelId,
+							ownModel: request.ownModel,
 							text: quotedRequest(host, source, request.text),
 							commandReport: true,
 							commandInvestigation: {
@@ -693,6 +697,7 @@ export function createWorkspaceRunReports(host: Host) {
 							actorKind: "user",
 							tediId: source.tedi_id ?? undefined,
 							modelId: request.requestedModelId,
+							ownModel: request.ownModel,
 							text: `Answer the original request from the saved file read below. If the file could not be read, say so.\n\n${quotedRequest(host, source, request.text)}`,
 							commandReport: true,
 							commandFileRead: { machine: call.machine, path, ...location },
