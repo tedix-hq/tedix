@@ -125,8 +125,8 @@ it("lets a private chat read and change app tools only as far as its sender may,
 	const host = "77777777-7777-4777-8777-777777777777";
 	const base = "88888888-8888-4888-8888-888888888888";
 	await engine.exec(`
-		INSERT INTO catalog.app_catalog (id, name, connector_type, auth_types, last_synced_at)
-		VALUES ('docs', 'Documentation', 'MCP', '["NONE"]', '2026-12-01');
+		INSERT INTO catalog.app_catalog (id, slug, name, connector_type, auth_types, last_synced_at)
+		VALUES ('docs', 'public-docs', 'Documentation', 'MCP', '["NONE"]', '2026-12-01');
 		INSERT INTO apps (id, organization_id, name, slug, catalog_app_id, source_app_id, metadata) VALUES
 			('${base}', '${ORG}', 'Docs', 'docs', 'docs', NULL, '{}'),
 			('${proxy}', '${ORG}', 'Docs installed', 'docs-test', 'docs', '${base}', '{"mcpConfig":{"aggregateApps":[{"appId":"${base}","slug":"docs"}]}}'),
@@ -134,6 +134,13 @@ it("lets a private chat read and change app tools only as far as its sender may,
 		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, enabled, write_capability, config)
 		VALUES ('read-docs', 'mcp', 'Search', '${base}', 'search', true, 'read', '{"transport":"mcp","mcpServerId":"docs","mcpToolName":"search","mcpServerUrl":"https://docs.example.test/mcp"}');
 	`);
+	expect(
+		await ask("admin", "ws-admin", { action: "apps", query: "Docs installed" }),
+	).toMatchObject({
+		result: {
+			apps: [{ app: "docs-test", catalogUrl: "/explore/apps/public-docs" }],
+		},
+	});
 	const read = {
 		action: "readTool",
 		app: "docs-test",

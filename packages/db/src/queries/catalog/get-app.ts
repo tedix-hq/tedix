@@ -1,4 +1,5 @@
-import { and, eq, ne, notExists } from "drizzle-orm";
+import { and, eq, ne, notExists, sql } from "drizzle-orm";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp, NewCatalogApp } from "../../schema/catalog";
 import { appCatalog } from "../../schema-pg/tables/access";
 import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
@@ -29,6 +30,18 @@ export async function getCatalogAppById(
 		.where(eq(appCatalog.id, id))
 		.limit(1);
 	return row ?? null;
+}
+
+/** Resolve one page of authorized installations without fetching full catalog entries. */
+export async function getCatalogSlugs(db: Database, ids: string[]) {
+	if (!ids.length) return new Map<string, string>();
+	const rows = await db
+		.select({ id: appCatalog.id, slug: appCatalog.slug })
+		.from(appCatalog)
+		.where(sql`${appCatalog.id} = ANY(${pgTextArray(ids)}::text[])`);
+	const slugs = new Map<string, string>();
+	for (const row of rows) if (row.slug) slugs.set(row.id, row.slug);
+	return slugs;
 }
 
 export async function getCatalogMcpSignIn(db: Database, id: string) {

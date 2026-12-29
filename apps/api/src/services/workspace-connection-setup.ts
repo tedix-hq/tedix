@@ -10,6 +10,7 @@ import {
 	missingCapabilities,
 } from "@tedix/api-contract/utils/connection-capabilities";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
+import { getCatalogSlugs } from "@tedix/db/queries/catalog/get-app";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
@@ -154,6 +155,12 @@ async function run(
 				),
 				call(appsContractRouter.listGatewayMemberships, undefined, rpc),
 			]);
+			const slugs = await getCatalogSlugs(
+				context.db,
+				page.data.flatMap((app) =>
+					app.catalogAppId ? [app.catalogAppId] : [],
+				),
+			);
 			const available = new Set(
 				gateway.memberships.flatMap(({ appId, enabled }) =>
 					enabled ? [appId] : [],
@@ -167,6 +174,10 @@ async function run(
 					description: app.description,
 					visibility: app.visibility,
 					catalogAppId: app.catalogAppId ?? null,
+					catalogUrl:
+						app.catalogAppId && slugs.has(app.catalogAppId)
+							? `/explore/apps/${slugs.get(app.catalogAppId)}`
+							: null,
 					availableToAgents: available.has(app.id),
 				})),
 				total: page.pagination.total,
