@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/model-fallback";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	Select,
 	SelectContent,
@@ -158,6 +159,23 @@ export function NewChatModelSetting({ models }: { models: CodingModels }) {
 								onClick={closeChatDefaultOffer}
 							>
 								Keep as it is
+							</Button>
+						</span>
+					</AlertDescription>
+				</Alert>
+			)}
+			{save.isSuccess && selected && runsOnOwnAi(selected.ref, selected) && (
+				<Alert role="status">
+					<AlertTitle>{`New chats start with ${nameOf(selected)}`}</AlertTitle>
+					<AlertDescription className="grid gap-3">
+						<span>Send a short message to see it answer.</span>
+						<span>
+							<Button
+								size="sm"
+								variant="secondary"
+								render={<OsRouterLink to="/chat" search={{}} />}
+							>
+								Open a new chat
 							</Button>
 						</span>
 					</AlertDescription>

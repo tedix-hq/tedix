@@ -726,11 +726,13 @@ it("a failed key setup saves nothing, and correcting it in the same form adds on
 	const testKey = vi
 		.fn(() => ({
 			ok: true,
+			status: "ok",
 			model: euModel,
 			accountId: bedrock.apiKey.accountId,
 		}))
 		.mockReturnValueOnce({
 			ok: false,
+			status: "auth_failed",
 			model: euModel,
 			accountId: bedrock.apiKey.accountId,
 		});

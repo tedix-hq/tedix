@@ -4,7 +4,7 @@ import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 import type { ResidencyDestination } from "./data-residency";
-import { vendorMessage } from "./provider-key-test";
+import { accountHasNoCredit, vendorMessage } from "./provider-key-test";
 import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
@@ -22,7 +22,8 @@ const tinyChat = (model: string) => ({
 });
 
 /** 401/403 mean the key is refused, 429 a throttled gateway; anything else that fails means no usable answer. */
-const failedStatus = (http: number): Status => {
+const failedStatus = (http: number, detail = ""): Status => {
+	if (accountHasNoCredit(http, detail)) return "no_credit";
 	if (http === 401 || http === 403) return "auth_failed";
 	return http === 429 ? "rate_limited" : "unreachable";
 };
@@ -60,11 +61,13 @@ const notAGateway = (http: number) =>
 	`The address did not answer like a model gateway (HTTP ${http}). Check the gateway address.`;
 
 /** What a failed answer means and what to do next, before the gateway's own words. */
-function gatewayFailure(http: number, model?: string): string {
+function gatewayFailure(http: number, model?: string, detail = ""): string {
+	if (accountHasNoCredit(http, detail))
+		return `The gateway knows this key, but its account has no credit left or has reached its spending limit (HTTP ${http}). Add credit there, then try again.`;
 	if (http === 401 || http === 403)
 		return `The gateway refused the key (HTTP ${http}). Check that you copied all of it and that it is still active.`;
-	if (http === 402 || http === 429)
-		return `The gateway account is out of credit or over its rate limit (HTTP ${http}). Check its balance, then try again.`;
+	if (http === 429)
+		return `The gateway is getting too many requests from this account right now (HTTP 429). Wait a minute, then try again.`;
 	if (http === 404 && model)
 		return `The gateway does not offer ${model} (HTTP 404). Name another model.`;
 	return http >= 500
@@ -287,8 +290,7 @@ export async function probeGateway(input: {
 			modelsError =
 				listFailure ??
 				`The gateway has no model list (HTTP ${response.status})`;
-			if (failed === "auth_failed" || failed === "rate_limited")
-				listStatus = failed;
+			if (failed !== "unreachable") listStatus = failed;
 		}
 	} catch (error) {
 		listFailure = NO_ANSWER;
@@ -335,7 +337,7 @@ export async function probeGateway(input: {
 		const webPage = isWebPage(response, body);
 		if (!response.ok || webPage) {
 			if (!response.bodyUsed) await response.body?.cancel();
-			const status = failedStatus(response.status);
+			const status = failedStatus(response.status, body);
 			return {
 				status,
 				models,
@@ -347,7 +349,7 @@ export async function probeGateway(input: {
 					error: webPage
 						? notAGateway(response.status)
 						: scrub(
-								`${gatewayFailure(response.status, model)} ${vendorMessage(body) ?? body}`.trim(),
+								`${gatewayFailure(response.status, model, body)} ${vendorMessage(body) ?? body}`.trim(),
 								input.apiKey,
 								input.extraHeaders,
 							),

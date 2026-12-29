@@ -13,7 +13,7 @@ import {
 	awsRegionError,
 	azureEndpointError,
 } from "@tedix/api-contract/schemas/runner-providers";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -41,6 +41,7 @@ export type ProviderKeySettings = Omit<RunnerProviderApiKey, "secretRef">;
 
 export type ProviderKeyTest = {
 	ok: boolean;
+	status?: string;
 	model: string | null;
 	error?: string;
 	/** The saved provider, when the key was saved. */
@@ -121,6 +122,29 @@ const KEY_PAGES: Partial<Record<ApiKeyVendor, string>> = {
 	"workers-ai": "https://dash.cloudflare.com/profile/api-tokens",
 };
 
+/** Where each provider lets people add credit; a new key has none. */
+const CREDIT_PAGES: Partial<Record<ApiKeyVendor, string>> = {
+	openai: "https://platform.openai.com/settings/organization/billing",
+	anthropic: "https://platform.claude.com/spending/billing",
+	google: "https://aistudio.google.com/billing",
+};
+
+/** What each provider is for and what a person needs there, to choose between them. */
+const VENDOR_HELP: Record<ApiKeyVendor, string> = {
+	openai:
+		"For GPT models. It needs credit on your OpenAI API account. A ChatGPT plan does not count.",
+	anthropic:
+		"For Claude models. It needs credit on your Claude Console account. A Claude plan does not count.",
+	google:
+		"For Gemini models. You can start without paying, with low limits. Google may use what you send on its free tier to improve its products.",
+	"azure-openai":
+		"For organizations that already run a model in Azure. In the Azure portal, open that resource, then Keys and Endpoint.",
+	"aws-bedrock":
+		"For organizations that already use AWS. Create an access key for a user who may use Bedrock, in the AWS console under IAM.",
+	"workers-ai":
+		"For open models on your own Cloudflare account. Chat uses this key for @cf/ models.",
+};
+
 /** The vendors that need only a key come first. */
 const VENDORS: ApiKeyVendor[] = [
 	"openai",
@@ -130,6 +154,25 @@ const VENDORS: ApiKeyVendor[] = [
 	"aws-bedrock",
 	"workers-ai",
 ];
+
+function KeyPageLink({
+	href,
+	children,
+}: {
+	href: string;
+	children: ReactNode;
+}) {
+	return (
+		<a
+			href={href}
+			target="_blank"
+			rel="noreferrer"
+			className="text-kumo-link underline"
+		>
+			{children}
+		</a>
+	);
+}
 
 /** On a phone the outcome would open below the visible part of the form. */
 const showOutcome = (outcome: HTMLElement | null) =>
@@ -255,7 +298,14 @@ export function ProviderKeyDialog({
 										: undefined,
 							});
 							setResult(test);
-							setValues(test.ok ? {} : { ...values, secret: "" });
+							// Only a refused key needs another one; else the same key is tried again.
+							setValues(
+								test.ok
+									? {}
+									: test.status === "auth_failed"
+										? { ...values, secret: "" }
+										: values,
+							);
 						} catch (failure) {
 							setError(errorText(failure));
 						} finally {
@@ -293,6 +343,9 @@ export function ProviderKeyDialog({
 									))}
 								</SelectContent>
 							</Select>
+							<Text role="caption" tone="secondary">
+								{VENDOR_HELP[activeVendor]}
+							</Text>
 						</label>
 					)}
 					<label className="grid gap-1.5">
@@ -369,23 +422,21 @@ export function ProviderKeyDialog({
 							/>
 						</label>
 					)}
-					{activeVendor === "workers-ai" && (
-						<Text role="caption" tone="secondary">
-							Chat uses this key for @cf/ models.
-						</Text>
-					)}
 					{KEY_PAGES[activeVendor] && !result?.ok && (
 						<Text role="caption" tone="secondary">
 							No key yet?{" "}
-							<a
-								href={KEY_PAGES[activeVendor]}
-								target="_blank"
-								rel="noreferrer"
-								className="text-kumo-link underline"
-							>
+							<KeyPageLink href={KEY_PAGES[activeVendor]!}>
 								Create one at {API_KEY_VENDOR_LABELS[activeVendor]}
-							</a>
-							.
+							</KeyPageLink>
+							{CREDIT_PAGES[activeVendor] && activeVendor !== "google" && (
+								<>
+									{" and "}
+									<KeyPageLink href={CREDIT_PAGES[activeVendor]!}>
+										add credit there
+									</KeyPageLink>
+								</>
+							)}
+							, then paste the key here.
 						</Text>
 					)}
 					{result && (
@@ -410,6 +461,15 @@ export function ProviderKeyDialog({
 									: `${result.error ?? "The provider refused the call."}${
 											replacing ? " Your current key is unchanged." : ""
 										}`}
+								{result.status === "no_credit" &&
+									CREDIT_PAGES[activeVendor] && (
+										<>
+											{" "}
+											<KeyPageLink href={CREDIT_PAGES[activeVendor]!}>
+												Add credit at {API_KEY_VENDOR_LABELS[activeVendor]}
+											</KeyPageLink>
+										</>
+									)}
 							</AlertDescription>
 						</Alert>
 					)}

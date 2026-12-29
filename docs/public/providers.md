@@ -239,8 +239,10 @@ results and rules, and a drafted reply waits for your review.
 ## Add your own key
 
 1. Open **Settings → Providers** and choose **Add provider → Your key**.
-2. Pick the **Provider**, for example **Anthropic**. If you have no key yet,
-   the form links to the page where you create one.
+2. Pick the **Provider**, for example **Anthropic**. The form says what each
+   one is for and links to the page where you create a key. OpenAI and
+   Anthropic also need credit on your API account there; a ChatGPT or Claude
+   plan does not count.
 3. If you like, enter a **Name** your team will recognize, for example
    `Team Anthropic`. If you leave it empty, Tedix uses the provider's name, for
    example `Anthropic (your key)`.
@@ -266,8 +268,14 @@ results and rules, and a drafted reply waits for your review.
 
 If the test call passes, the key is saved and on, and the model that answered
 joins your chat model list. Choose **See its models** to turn models on or
-off. If it fails, nothing is saved. Tedix shows the
-vendor's reason, and you can correct the key in the same form.
+off, or let new chats start with that model.
+
+If it fails, nothing is saved, and the form says what to do next:
+
+- **The key was refused**: copy the whole key again, or create a new one.
+- **The account has no credit left**: add credit with the vendor, then choose
+  **Save and test** again. The key stays in the form.
+- **Too many requests**: wait a minute, then try again.
 
 To check a saved key later, choose **Test connection** from its **⋯** menu.
 **Test connection** never switches a provider on: if the provider is off, turn

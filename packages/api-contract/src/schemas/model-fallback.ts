@@ -112,7 +112,7 @@ export type OwnProviderFailure =
 	| "unavailable";
 
 const BALANCE_EXHAUSTED =
-	/insufficient[_\s-]*(?:quota|credits|balance|funds)|credit balance is too low|credits are depleted|out of credits|billing[_\s-]*hard[_\s-]*limit/i;
+	/insufficient[_\s-]*(?:quota|credits|balance|funds)|credit balance is too low|credits are depleted|out of credits|billing[_\s-]*hard[_\s-]*limit|credit[_\s-]*balance[_\s-]*exhausted|spend[_\s-]*limit[_\s-]*(?:exceeded|reached)|usage[_\s-]*limit[_\s-]*exceeded|reached your api usage limits|\blimit: 0\b/i;
 const KEY_REJECTED =
 	/api[_\s-]*key (?:not valid|expired)|invalid[_\s-]*api[_\s-]*key/i;
 const MODEL_MISSING =

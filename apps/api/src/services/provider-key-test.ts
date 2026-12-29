@@ -1,4 +1,5 @@
 import { AwsV4Signer } from "aws4fetch";
+import { ownProviderFailure } from "@tedix/api-contract/schemas/model-fallback";
 import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import type { testProviderKeyResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
@@ -31,12 +32,21 @@ function scrub(text: string, secrets: string[]) {
 	return clean.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
+/** Whether the key is fine but its account has no credit left to spend. */
+export const accountHasNoCredit = (http: number, detail: string) =>
+	ownProviderFailure({ statusCode: http, responseBody: detail }) ===
+	"balance_exhausted";
+
 /**
  * 401/403: the vendor refused the key. 404: the key is accepted but the test
  * model is not available to it. 429: the key is valid but limited. Anything
  * else means no usable answer.
  */
-function failedStatus(http: number): ProviderKeyTestResult["status"] {
+function failedStatus(
+	http: number,
+	detail: string,
+): ProviderKeyTestResult["status"] {
+	if (accountHasNoCredit(http, detail)) return "no_credit";
 	if (http === 401 || http === 403) return "auth_failed";
 	if (http === 429) return "rate_limited";
 	return http === 404 ? "no_models" : "unreachable";
@@ -62,14 +72,17 @@ function failureSentence(
 	vendor: RunnerProviderApiKey["vendor"],
 	http: number,
 	model: string,
+	detail: string,
 ) {
 	const name = VENDOR_NAMES[vendor];
+	if (accountHasNoCredit(http, detail))
+		return `${name} knows this key, but its account has no credit left or has reached its spending limit. Add credit there, then test again`;
 	if (http === 401 || http === 403)
 		return `${name} refused this key. Check that you copied all of it and that it is still active`;
 	if (http === 404)
 		return `The key works but cannot use ${model || "the test model"}`;
-	if (http === 402 || http === 429)
-		return `The key is valid but rate-limited or out of credit with ${name}. Check the balance there, then test again`;
+	if (http === 429)
+		return `${name} is getting too many requests from this account right now. Wait a minute, then test again`;
 	return http >= 500
 		? `${name} did not answer the test call. It may be down, so try again in a few minutes`
 		: `${name} refused the test call`;
@@ -146,9 +159,9 @@ async function failure(
 			? 401
 			: response.status;
 	return {
-		status: failedStatus(http),
+		status: failedStatus(http, detail),
 		error: describeFailure(
-			failureSentence(vendor, http, model),
+			failureSentence(vendor, http, model, detail),
 			vendorMessage(detail) ??
 				`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
 			secrets,
@@ -446,9 +459,9 @@ export async function testProviderKey(input: {
 		if (error instanceof VendorHttpError)
 			return done({
 				ok: false,
-				status: failedStatus(error.http),
+				status: failedStatus(error.http, error.detail),
 				error: describeFailure(
-					failureSentence(apiKey.vendor, error.http, model),
+					failureSentence(apiKey.vendor, error.http, model, error.detail),
 					error.detail,
 					secrets,
 				),

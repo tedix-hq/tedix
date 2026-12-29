@@ -39,6 +39,7 @@ export const providerTestStatusSchema = z.enum([
 	"ok",
 	"auth_failed",
 	"rate_limited",
+	"no_credit",
 	"unreachable",
 	"no_models",
 ]);

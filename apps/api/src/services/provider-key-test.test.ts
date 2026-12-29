@@ -118,6 +118,22 @@ describe("failed key tests", () => {
 		expect(result.error).toContain("slow down");
 	});
 
+	it.each([
+		[429, { code: "credit_balance_exhausted", message: "No balance." }],
+		[429, { code: "project_spend_limit_exceeded", message: "Limit." }],
+		[400, { message: "Your credit balance is too low to use the API." }],
+	])(
+		"tells an empty account (HTTP %i) from too many requests",
+		async (http, error) => {
+			vi.stubGlobal("fetch", async () =>
+				Response.json({ error }, { status: http }),
+			);
+			const result = await run();
+			expect(result).toMatchObject({ ok: false, status: "no_credit" });
+			expect(result.error).toContain("no credit left");
+		},
+	);
+
 	it("shows the vendor's message, not its JSON", async () => {
 		vi.stubGlobal("fetch", async () =>
 			Response.json(
