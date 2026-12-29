@@ -1553,11 +1553,17 @@ describe("output patch verbs", () => {
 			},
 		});
 		expect(saved).toMatchObject({ revision: { revision: 2 }, catchUp: null });
-		const indexed = await c.env.db
-			.select({ searchText: workspaceOutputIndex.searchText })
+		const search = () =>
+			c.org1.outputs.library({ search: "Edited", status: "active" });
+		expect((await search()).items).toMatchObject([
+			{ output: { id: output.id }, cellLocation: "0:74:0" },
+		]);
+		expect((await search()).items[0]?.cellLocation).toBe("0:74:0");
+		const [indexed] = await c.env.db
+			.select({ cells: workspaceOutputIndex.sheetCells })
 			.from(workspaceOutputIndex)
 			.where(eq(workspaceOutputIndex.revisionId, saved.revision.id));
-		expect(indexed[0]?.searchText).toContain("description");
+		expect(indexed?.cells).toContainEqual(["edited", 0, 74, 0]);
 		const changes = await c.org1.outputs.changes({
 			outputId: output.id,
 			sinceRevision: 1,
@@ -1578,6 +1584,7 @@ describe("output patch verbs", () => {
 			expectedRevision: 2,
 			content,
 		});
+		expect((await search()).items).toEqual([]);
 		expect((await history(2)).revisions).toMatchObject([
 			{
 				content: {
@@ -1595,6 +1602,11 @@ describe("output patch verbs", () => {
 		);
 		expect(csv).toContain(`Row 74,${content.rows[74]![1]}`);
 		expect(csv).not.toContain("Edited");
+		const original = () =>
+			c.org1.outputs.library({ search: "Row 74", status: "active" });
+		expect((await original()).items[0]?.cellLocation).toBe("0:74:0");
+		await c.org1.outputs.archive({ outputId: output.id });
+		expect((await original()).items).toEqual([]);
 	});
 
 	it("extends a sheet rectangle without losing formatting and rejects invalid saves", async () => {

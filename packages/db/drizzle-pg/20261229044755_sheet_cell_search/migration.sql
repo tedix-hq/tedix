@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_output_index" ADD COLUMN "sheet_cells" jsonb;

@@ -95,7 +95,7 @@ export function useCommandPaletteSources({
 			searchingFiles ? lookupText : undefined,
 		),
 		enabled: open && (!currentWorkspaceId || searchingFiles),
-		staleTime: 30_000,
+		staleTime: searchingFiles ? 0 : 30_000,
 	});
 	const apps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),

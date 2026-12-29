@@ -56,6 +56,7 @@ describe("buildOsOutputLibrary", () => {
 			creator: { kind: "user", id: "u-1" },
 			limit: 20,
 			canReadRevision: async () => true,
+			readRevision: mocks.outputQuery,
 		});
 		expect(result.items[0]).toMatchObject({
 			output: { id: "out-1", workspaceId: null, currentRevisionId: "rev-1" },
@@ -80,6 +81,7 @@ describe("buildOsOutputLibrary", () => {
 			creator: { kind: "user", id: "user-1" },
 			limit: 20,
 			canReadRevision: async () => false,
+			readRevision: mocks.outputQuery,
 		});
 		expect(result).toMatchObject({
 			items: [
@@ -106,10 +108,27 @@ describe("buildOsOutputLibrary", () => {
 				search: "lighthouse",
 				limit: 20,
 				canReadRevision: async () => allowed,
+				readRevision: mocks.outputQuery,
 			});
 		expect((await read(true)).items[0]?.match).toEqual(match);
 		const { items } = await read(false);
 		expect(items.map(({ output }) => output.id)).toEqual(["out-2"]);
 		expect(items[0]?.match).toBeUndefined();
+	});
+
+	it("does not reveal a body match or its location without source access", async () => {
+		mocks.list.mockResolvedValue([
+			{ ...indexRow({ outputKind: "sheet" }), cellLocation: "1:2:1" },
+		]);
+		const result = await buildOsOutputLibrary({} as never, {
+			organizationId: "org-1",
+			viewer: { userIds: [] },
+			creator: { kind: "user", id: "u-1" },
+			search: "finch",
+			limit: 1,
+			canReadRevision: async () => false,
+			readRevision: mocks.outputQuery,
+		});
+		expect(result).toEqual({ items: [], truncated: false });
 	});
 });

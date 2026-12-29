@@ -898,6 +898,11 @@ export const workspaceOutputIndex = pgTable(
 			.notNull(),
 		searchText: text("search_text").notNull().default(""),
 		bodySearchText: text("body_search_text"),
+		/** First location of each distinct displayed value in this revision. */
+		sheetCells:
+			jsonb("sheet_cells").$type<
+				[text: string, tab: number, row: number, column: number][]
+			>(),
 		note: text("note"),
 		outputCreatedByKind: text("output_created_by_kind")
 			.$type<WorkspaceChangeActor["kind"]>()

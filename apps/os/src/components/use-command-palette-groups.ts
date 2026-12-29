@@ -182,6 +182,17 @@ export function useCommandPaletteGroups({
 				icon: Stack,
 				serverMatch: filesSearched,
 				run: () => {
+					if (item.cellLocation) {
+						void navigate({
+							to: "/outputs/$outputId",
+							params: { outputId: output.id },
+							search: {
+								view: "read",
+								cell: `${item.currentRevision.revision}:${item.cellLocation}`,
+							},
+						});
+						return;
+					}
 					if (target.kind === "workspace") {
 						void navigate({
 							to: "/workspace/$workspaceId",

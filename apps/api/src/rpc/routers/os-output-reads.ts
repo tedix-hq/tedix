@@ -92,6 +92,8 @@ export const outputsLibrary = readOs.outputs.library.handler(
 			search: input.search,
 			limit: input.limit,
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
+			readRevision: (output, revision) =>
+				readVisibleOutputRevision(context, output, revision),
 		});
 	},
 );

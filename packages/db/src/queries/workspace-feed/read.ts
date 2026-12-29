@@ -128,7 +128,9 @@ export async function listWorkspaceActivity(
 }
 
 export interface WorkspaceOutputLibraryRow {
-	index: Omit<WorkspaceOutputIndexRow, "bodySearchText">;
+	index: Omit<WorkspaceOutputIndexRow, "bodySearchText" | "sheetCells">;
+	cellLocation?: string;
+	needsCellIndex?: boolean;
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
@@ -140,6 +142,7 @@ export interface ListWorkspaceOutputLibraryOptions {
 	status?: WorkspaceOutputIndexRow["status"];
 	/** Every word occurs in the title or searchable body, in any order. */
 	search?: string;
+	before?: { updatedAt: string; outputId: string };
 	/** Exactly this title, ignoring spaces around either one. */
 	title?: string;
 	limit?: number;
@@ -190,17 +193,30 @@ export async function listWorkspaceOutputLibrary(
 	);
 	const passage = sql`search_passage.text`;
 	const body = sql`coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText})`;
-	if (options.search)
+	if (options.before)
 		conditions.push(
-			...containsWords(
-				sql`lower(${workspaceOutputIndex.title} || ' ' || replace(${body}, chr(10), ' '))`,
-				options.search,
-			),
+			sql`(${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.updatedAt}, ${options.before.outputId})`,
 		);
-	const { bodySearchText: _, ...metadata } = prefixedColumns(
-		workspaceOutputIndex,
-		"index",
-	);
+	const location = options.search
+		? sql<string | null>`(select concat_ws(':', value->>1, value->>2, value->>3)
+			from jsonb_array_elements(${workspaceOutputIndex.sheetCells}) as cells(value)
+			where ${and(...containsWords(sql`(value->>0)`, options.search))} limit 1)`
+		: sql<null>`null`;
+	if (options.search) {
+		const text = sql`(lower(${workspaceOutputIndex.title} || ' ' || case when ${workspaceOutputIndex.outputKind} = 'sheet' then '' else replace(${body}, chr(10), ' ') end))`;
+		conditions.push(
+			or(
+				and(...containsWords(text, options.search)),
+				sql`${location} is not null`,
+				sql`(${workspaceOutputIndex.outputKind} = 'sheet' and ${workspaceOutputIndex.sheetCells} is null)`,
+			)!,
+		);
+	}
+	const {
+		bodySearchText: _,
+		sheetCells: _cells,
+		...metadata
+	} = prefixedColumns(workspaceOutputIndex, "index");
 	const rows = await db
 		.select({
 			index: metadata,
@@ -218,6 +234,11 @@ export async function listWorkspaceOutputLibrary(
 				)`
 				: sql<null>`null`
 			).as("search_passage_match"),
+			location: location.as("cell_location"),
+			needsCellIndex:
+				sql<boolean>`${workspaceOutputIndex.outputKind} = 'sheet' and ${workspaceOutputIndex.sheetCells} is null`.as(
+					"needs_cell_index",
+				),
 			fileName: sql<string | null>`${uploadedFile.name}`.as(
 				"uploaded_file_name",
 			),
@@ -258,6 +279,8 @@ export async function listWorkspaceOutputLibrary(
 	return rows.map((row) => ({
 		index: row.index as WorkspaceOutputLibraryRow["index"],
 		...(row.match ? { match: row.match } : {}),
+		cellLocation: row.location ?? undefined,
+		needsCellIndex: row.needsCellIndex,
 		uploadedFile:
 			row.fileName && row.fileMetadata
 				? { name: row.fileName, metadata: row.fileMetadata }
@@ -271,6 +294,25 @@ export async function listWorkspaceOutputLibrary(
 					}
 				: null,
 	}));
+}
+
+export async function indexSheetCells(
+	db: DbQueryClient,
+	organizationId: string,
+	revisionId: string,
+	cells: NonNullable<WorkspaceOutputIndexRow["sheetCells"]>,
+) {
+	await db
+		.update(workspaceOutputIndex)
+		.set({ sheetCells: cells })
+		.where(
+			and(
+				eq(workspaceOutputIndex.organizationId, organizationId),
+				eq(workspaceOutputIndex.revisionId, revisionId),
+				eq(workspaceOutputIndex.isCurrent, 1),
+				sql`${workspaceOutputIndex.sheetCells} is null`,
+			),
+		);
 }
 
 export async function retireWorkspaceOutputIndex(

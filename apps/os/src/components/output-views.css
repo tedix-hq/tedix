@@ -609,7 +609,8 @@
 	overscroll-behavior: contain;
 }
 
-.sheet-read-grid:focus-visible {
+.sheet-read-grid:focus-visible,
+.sheet-cell[aria-current="true"] {
 	outline: 2px solid var(--color-kumo-focus);
 	outline-offset: -2px;
 }

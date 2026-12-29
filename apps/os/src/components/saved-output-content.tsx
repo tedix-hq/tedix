@@ -7,15 +7,18 @@ export function SavedOutputContentView({
 	outputId,
 	content,
 	passageIndex,
+	cellLocation,
 }: {
 	outputId: string;
 	content: OsOutputContent;
 	passageIndex?: number;
+	cellLocation?: string;
 }) {
 	return (
 		<OutputContentView
 			content={useOutputContentWithImages(outputId, content)}
 			passageIndex={passageIndex}
+			cellLocation={cellLocation}
 		/>
 	);
 }

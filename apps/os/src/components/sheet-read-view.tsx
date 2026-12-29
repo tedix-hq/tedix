@@ -3,7 +3,7 @@ import "./output-views.css";
 import { CaretDown, CaretUp, Table } from "@phosphor-icons/react";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -51,22 +51,37 @@ function isEmptySheet(sheet: OsWorkbookSheet) {
 export function WorkbookView({
 	content,
 	changedCells,
+	cellLocation,
 }: {
 	content: Extract<OsOutputContent, { kind: "sheet" }>;
 	changedCells?: ReadonlyMap<string, ReadonlySet<string>>;
+	cellLocation?: string;
 }) {
 	// Evaluate formulas once per content, not on every tab click.
 	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
-	const [activeSheetId, setActiveSheetId] = useState(workbook.activeSheetId);
+	const [tab, matchedRow, matchedColumn] =
+		cellLocation?.split(":").map(Number) ?? [];
+	const matchedSheet = tab === undefined ? undefined : workbook.sheets[tab];
+	const [activeSheetId, setActiveSheetId] = useState(
+		matchedSheet?.id ?? workbook.activeSheetId,
+	);
+	const matchedCell = useRef<HTMLTableCellElement>(null);
+	useEffect(() => {
+		matchedCell.current?.focus();
+	}, [cellLocation]);
 	const [sort, setSort] = useState<ViewSort | null>(null);
 	const [query, setQuery] = useState("");
-	const [rowPage, setRowPage] = useState(0);
-	const [columnPage, setColumnPage] = useState(0);
+	const [rowPage, setRowPage] = useState(
+		Math.floor((matchedRow ?? 0) / READ_VIEW_ROWS),
+	);
+	const [columnPage, setColumnPage] = useState(
+		Math.floor((matchedColumn ?? 0) / READ_VIEW_COLUMNS),
+	);
 	const activeSheet =
 		workbook.sheets.find((candidate) => candidate.id === activeSheetId) ??
 		activeWorkbookSheet(workbook);
 	const sheet =
-		changedCells && (rowPage || columnPage)
+		rowPage || columnPage
 			? {
 					...activeSheet,
 					frozenRows: rowPage ? 0 : activeSheet.frozenRows,
@@ -244,6 +259,10 @@ export function WorkbookView({
 												{drawnColumns.map((column, index) => {
 													const columnIndex = columnStart + index;
 													const cell = row[columnIndex] ?? null;
+													const matched =
+														matchedSheet?.id === sheet.id &&
+														rowIndex === matchedRow &&
+														columnIndex === matchedColumn;
 													const changed = marks?.has(
 														`${rowIndex}:${columnIndex}`,
 													);
@@ -251,6 +270,9 @@ export function WorkbookView({
 														<td
 															key={column.id}
 															className="sheet-cell"
+															ref={matched ? matchedCell : undefined}
+															tabIndex={matched ? -1 : undefined}
+															aria-current={matched || undefined}
 															data-staged-change={changed ? "" : undefined}
 															data-kind={sheetCellKind(cell)}
 															data-wrap={cell?.format?.wrap ? "" : undefined}
@@ -314,12 +336,12 @@ export function WorkbookView({
 								: filtered
 									? `${shownRows} of ${bodyRows} rows`
 									: `${sheet.rows.length} ${sheet.rows.length === 1 ? "row" : "rows"} · ${sheet.columns.length} ${sheet.columns.length === 1 ? "column" : "columns"}`}
-							{clipped && !changedCells
+							{clipped && !changedCells && !cellLocation
 								? ` · showing the first ${drawnOrder.length} rows and ${drawnColumns.length} columns; filter to find the rest`
 								: ""}
 						</span>
 					</div>
-					{changedCells && !empty && clipped ? (
+					{(changedCells || cellLocation) && !empty && clipped ? (
 						<div className="flex flex-wrap gap-2 p-2">
 							{order.length > rowLimit ? (
 								<>

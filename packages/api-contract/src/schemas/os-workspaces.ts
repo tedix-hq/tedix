@@ -337,6 +337,11 @@ export const OsOutputLibraryItemSchema = z.object({
 			snippet: z.string(),
 		})
 		.optional(),
+	/** Zero-based tab:row:column in the named currentRevision. */
+	cellLocation: z
+		.string()
+		.regex(/^\d{1,2}:\d{1,5}:\d{1,3}$/)
+		.optional(),
 	fileMediaKind: WorkspaceFileMediaKindSchema.optional(),
 	fileKind: WorkspaceUploadKindSchema.optional(),
 });

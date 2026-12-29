@@ -118,7 +118,7 @@ export const outputsContract = oc.router({
 					.max(200)
 					.optional()
 					.describe(
-						"Words the title or the indexed excerpt of the current revision contains, in any order",
+						"Words in the title, indexed excerpt, or a displayed sheet cell of the current revision, in any order. A matching cell includes its location.",
 					),
 				limit: listLimitSchema,
 			}),

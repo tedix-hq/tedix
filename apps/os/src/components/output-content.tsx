@@ -25,6 +25,7 @@ export function OutputContentView({
 	allowFileEmbeds = !renderFile,
 	stagedMarks,
 	passageIndex,
+	cellLocation,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -37,6 +38,7 @@ export function OutputContentView({
 	allowFileEmbeds?: boolean;
 	stagedMarks?: StagedOutputMarks;
 	passageIndex?: number;
+	cellLocation?: string;
 }) {
 	switch (content.kind) {
 		case "document":
@@ -63,7 +65,12 @@ export function OutputContentView({
 		case "sheet":
 			return (
 				<Suspense fallback={<LoadingArea label="Opening sheet" />}>
-					<WorkbookView content={content} changedCells={stagedMarks?.cells} />
+					<WorkbookView
+						key={cellLocation}
+						content={content}
+						changedCells={stagedMarks?.cells}
+						cellLocation={cellLocation}
+					/>
 				</Suspense>
 			);
 		case "presentation":

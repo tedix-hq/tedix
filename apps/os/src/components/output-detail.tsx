@@ -58,7 +58,7 @@ export function OutputDetailPage() {
 	const { outputId } = useParams({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
-	const { view, passage } = useSearch({
+	const { view, passage, cell } = useSearch({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
 	return (
@@ -66,6 +66,7 @@ export function OutputDetailPage() {
 			outputId={outputId}
 			readOnly={view === READ_ONLY_OUTPUT_VIEW}
 			passage={passage}
+			cell={cell}
 			key={outputId}
 		/>
 	);
@@ -81,10 +82,12 @@ function OutputDetail({
 	outputId,
 	readOnly,
 	passage,
+	cell,
 }: {
 	outputId: string;
 	readOnly: boolean;
 	passage?: string;
+	cell?: string;
 }) {
 	const detail = useQuery({
 		...outputDetailQueryOptions(outputId),
@@ -194,6 +197,12 @@ function OutputDetail({
 					{error}
 					<SavedOutputContentView
 						outputId={outputId}
+						cellLocation={
+							cell?.startsWith(`${revision.revision}:`) &&
+							data?.output.status === "active"
+								? cell.slice(cell.indexOf(":") + 1)
+								: undefined
+						}
 						content={revision.content}
 						passageIndex={outputPassageIndex(
 							passage,

@@ -33,3 +33,23 @@ it("renders named columns and number styling in the read-only workbook", () => {
 		/<td\b[^>]*data-kind="number"[^>]*text-align:right[^>]*>42<\/td>/,
 	);
 });
+
+it("opens a search hit on a different tab at the matched cell", () => {
+	const content = {
+		kind: "sheet" as const,
+		columns: ["Name"],
+		rows: [["First"]],
+	};
+	const workbook = workbookFromProjection(content);
+	const other = workbookFromProjection({
+		...content,
+		rows: [["Second"], ["Amber whirlpool"]],
+	}).sheets[0]!;
+	workbook.sheets.push({ ...other, id: "other", name: "Other" });
+	const html = renderToStaticMarkup(
+		<WorkbookView content={{ ...content, workbook }} cellLocation="1:1:0" />,
+	);
+	expect(html).toMatch(
+		/<td\b[^>]*aria-current="true"[^>]*>Amber whirlpool<\/td>/,
+	);
+});

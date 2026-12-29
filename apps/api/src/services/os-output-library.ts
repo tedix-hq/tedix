@@ -10,10 +10,12 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	listWorkspaceOutputLibrary,
+	indexSheetCells,
 	type WorkspaceOutputLibraryRow,
 } from "@tedix/db/queries/workspace-feed/read";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
@@ -125,6 +127,33 @@ function uploadedFileKind(file: WorkspaceOutputLibraryRow["uploadedFile"]) {
 	}
 }
 
+/** Fill a revision's index on its first authorized search, including pre-index files. */
+async function indexVisibleCells(
+	db: DbQueryClient,
+	saved: OsOutputRevision,
+	search: string,
+) {
+	const content = saved.content;
+	if (content.kind !== "sheet") throw new Error("Expected a sheet revision");
+	const cells: [string, number, number, number][] = [];
+	const seen = new Set<string>();
+	let location: string | undefined;
+	for (const [tab, sheet] of content.workbook.sheets.entries()) {
+		for (const [row, line] of sheet.rows.entries()) {
+			for (const [column, cell] of line.entries()) {
+				const text = formatWorkbookNumber(cell, content.workbook).toLowerCase();
+				if (!text || seen.has(text)) continue;
+				seen.add(text);
+				cells.push([text, tab, row, column]);
+				if (!location && hasWords(text, search))
+					location = `${tab}:${row}:${column}`;
+			}
+		}
+	}
+	await indexSheetCells(db, saved.organizationId, saved.id, cells);
+	return location;
+}
+
 /** Library cards use the workspace output index and uploaded file metadata. */
 export async function buildOsOutputLibrary(
 	db: DbQueryClient,
@@ -140,72 +169,83 @@ export async function buildOsOutputLibrary(
 		canReadRevision: (
 			revision: OsOutputRevisionMetadataRow,
 		) => Promise<boolean>;
+		readRevision: (
+			output: OsOutputRow,
+			revision: OsOutputRevisionMetadataRow,
+		) => Promise<OsOutputRevision>;
 	},
 ): Promise<{ items: OsOutputLibraryItem[]; truncated: boolean }> {
-	const indexed = await listWorkspaceOutputLibrary(
-		db,
-		{ organizationId: params.organizationId, viewer: params.viewer },
-		{
-			workspaceId: params.workspaceId,
-			kind: params.kind,
-			status: params.status,
-			search: params.search,
-			limit: params.limit + 1,
-		},
-	);
-	const candidates = params.search ? indexed : indexed.slice(0, params.limit);
-	const rows = candidates.map((row) => ({
-		...outputLibraryRowsFromIndex(row),
-		workspace: row.workspace,
-		uploadedFile: row.uploadedFile,
-		match: row.match,
-	}));
-	const matches = (
-		await Promise.all(
-			rows.map(async (row) => {
-				const { output, revision } = row;
-				const canRead = await params.canReadRevision(revision);
-				if (!canRead && params.search && !hasWords(output.title, params.search))
-					return null;
-				const fileKind = canRead
-					? uploadedFileKind(row.uploadedFile)
-					: undefined;
-				return {
-					output: { ...output, currentRevisionId: revision.id },
-					workspace: row.workspace
-						? {
-								id: row.workspace.id,
-								name: row.workspace.name,
-								status: row.workspace.status as "active" | "archived",
-							}
-						: null,
-					currentRevision: {
-						id: revision.id,
-						revision: revision.revision,
-						createdAt: revision.createdAt,
-					},
-					scope:
-						output.createdByKind === params.creator.kind &&
-						output.createdById === params.creator.id
-							? ("mine" as const)
-							: ("organization" as const),
-					...(fileKind ? { fileKind } : {}),
-					...(isWorkspaceFileMediaKind(fileKind)
-						? { fileMediaKind: fileKind }
-						: {}),
-					...(canRead && row.match ? { match: row.match } : {}),
-					preview: !canRead
-						? ({
-								kind: "unavailable",
-								reason: "source_access_unavailable",
-							} as const)
-						: ({ kind: "metadata" } as const),
-				};
-			}),
-		)
-	).filter((item) => item !== null);
-	return {
-		items: matches.slice(0, params.limit),
-		truncated: (params.search ? matches.length : indexed.length) > params.limit,
-	};
+	const items: OsOutputLibraryItem[] = [];
+	const pageSize = params.limit + 1;
+	let before: { updatedAt: string; outputId: string } | undefined;
+	do {
+		const indexed = await listWorkspaceOutputLibrary(
+			db,
+			{ organizationId: params.organizationId, viewer: params.viewer },
+			{
+				workspaceId: params.workspaceId,
+				kind: params.kind,
+				status: params.status,
+				search: params.search,
+				limit: pageSize,
+				before,
+			},
+		);
+		for (const row of indexed) {
+			const { output, revision } = outputLibraryRowsFromIndex(row);
+			const canRead = await params.canReadRevision(revision);
+			let cellLocation = canRead ? row.cellLocation : undefined;
+			if (params.search) {
+				const titleMatch = hasWords(output.title, params.search);
+				if (!canRead && !titleMatch) continue;
+				if (canRead && row.needsCellIndex) {
+					cellLocation = await indexVisibleCells(
+						db,
+						await params.readRevision(output, revision),
+						params.search,
+					);
+					if (!titleMatch && !cellLocation) continue;
+				}
+			}
+			const fileKind = canRead ? uploadedFileKind(row.uploadedFile) : undefined;
+			items.push({
+				...(canRead && row.match ? { match: row.match } : {}),
+				...(cellLocation ? { cellLocation } : {}),
+				output: { ...output, currentRevisionId: revision.id },
+				workspace: row.workspace
+					? {
+							id: row.workspace.id,
+							name: row.workspace.name,
+							status: row.workspace.status as "active" | "archived",
+						}
+					: null,
+				currentRevision: {
+					id: revision.id,
+					revision: revision.revision,
+					createdAt: revision.createdAt,
+				},
+				scope:
+					output.createdByKind === params.creator.kind &&
+					output.createdById === params.creator.id
+						? ("mine" as const)
+						: ("organization" as const),
+				...(fileKind ? { fileKind } : {}),
+				...(isWorkspaceFileMediaKind(fileKind)
+					? { fileMediaKind: fileKind }
+					: {}),
+				preview: !canRead
+					? ({
+							kind: "unavailable",
+							reason: "source_access_unavailable",
+						} as const)
+					: ({ kind: "metadata" } as const),
+			});
+			if (items.length > params.limit)
+				return { items: items.slice(0, params.limit), truncated: true };
+		}
+		if (indexed.length < pageSize) break;
+		const last = indexed[indexed.length - 1]!.index;
+		before = { updatedAt: last.updatedAt, outputId: last.outputId };
+	} while (true);
+	return { items, truncated: false };
 }
