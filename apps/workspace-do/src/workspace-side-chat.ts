@@ -30,8 +30,9 @@ export function personalReadIn(host: Pick<Host, "store">, id: string) {
 	if (privateMemoryReader(host.store, id)) return true;
 	return (
 		host.store.exec(
+			// A tedi's posted part carries the mark of its own chat.
 			// A rewind or fork keeps the mark of a read whose step it left behind.
-			"SELECT 1 FROM events WHERE conversation_id = ? AND type IN ('step.finished', 'conversation.rewound', 'conversation.forked') AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
+			"SELECT 1 FROM events WHERE conversation_id = ? AND type IN ('step.finished', 'agent_run.ended', 'conversation.rewound', 'conversation.forked') AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
 			id,
 		).length > 0
 	);

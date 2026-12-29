@@ -34,6 +34,7 @@ import {
 	ASK_UNAVAILABLE,
 	CHAT_UNAVAILABLE,
 	MOVE_UNAVAILABLE,
+	PART_UNAVAILABLE,
 	READ_UNAVAILABLE,
 } from "../chat";
 import type {
@@ -886,6 +887,10 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.chat) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
 		},
+		handPart: (input: { tedi?: unknown; part?: unknown }) => {
+			if (!deps.chat) throw new CallNotApplied(PART_UNAVAILABLE);
+			return deps.chat.handPart(input);
+		},
 		readChat: (input: { link?: unknown }) => {
 			if (!deps.chat) throw new CallNotApplied(READ_UNAVAILABLE);
 			return deps.chat.readChat(input);
@@ -972,6 +977,8 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 			ask: { riskTier: "read", blastRadius: "none" },
 			handTo: { riskTier: "read", blastRadius: "none" },
+			// The tedi's own calls ask in this chat's approval mode.
+			handPart: { riskTier: "read", blastRadius: "none" },
 			readChat: { riskTier: "read", blastRadius: "none" },
 			destinations: { riskTier: "read", blastRadius: "none" },
 			// Only puts a card in the chat; the person's click is what moves it.

@@ -412,6 +412,9 @@ export function workspaceChatBindingDeps(
 									return handOff;
 								}
 							: undefined,
+						handPart: host.mayHandOff(turn.turnId)
+							? (input) => host.startChatPart(scope, turn, input)
+							: undefined,
 						readChat: (link) =>
 							readReferencedChat(host, scope, {
 								conversationId: turn.conversationId,

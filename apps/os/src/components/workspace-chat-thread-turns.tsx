@@ -108,6 +108,7 @@ type TurnListProps = Pick<
 	| "onRetry"
 	| "onAnswer"
 	| "onOpenChat"
+	| "onStopPart"
 > & {
 	firstDrawn: number;
 	firstUnread?: WorkspaceUnreadAnchor;

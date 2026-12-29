@@ -12,6 +12,7 @@ type TurnCardEvent = Extract<
 			| `work.${string}`
 			| `agent_run.${string}`
 			| `investigation.${string}`
+			| "chat_part.updated"
 			| "reminder.posted"
 			| "question.asked"
 			| "schedule.registered"
@@ -45,6 +46,15 @@ export function reduceTurnCardEvent(
 						...turn.workCards,
 						[id]: { card: event.card, seq: event.seq },
 					},
+				};
+			});
+		case "chat_part.updated":
+			return place(event.turnId)((turn) => {
+				const { part, status, step, seq } = event;
+				if ((turn.parts?.[part.turnId]?.seq ?? -1) >= seq) return turn;
+				return {
+					...turn,
+					parts: { ...turn.parts, [part.turnId]: { part, status, step, seq } },
 				};
 			});
 		case "work.offer":
@@ -125,7 +135,10 @@ export function reduceTurnCardEvent(
 				reply: command ? (answer?.text ?? command[2]!) : event.text,
 				replyMessageId: event.turnId,
 				replyDone: true,
-				plainNotice: true,
+				// A tedi's own answer reads as its reply; Tedix's words stay plain.
+				...(event.tediId
+					? { respondingTediId: event.tediId }
+					: { plainNotice: true }),
 				status: "done",
 				finishedAt: event.at,
 			}));

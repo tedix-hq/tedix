@@ -401,6 +401,7 @@ export function stepLabel(
 			runScheduleNow: "Running a chat schedule now",
 			ask: "Asking a question",
 			handTo: "Handing the conversation to a tedi",
+			handPart: "Handing a part to a tedi",
 			readChat: "Reading a linked chat",
 			destinations: "Checking where this chat could move",
 			proposeMove: "Proposing a workspace for a chat",

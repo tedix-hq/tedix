@@ -1,4 +1,5 @@
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
+import { ChatPartCard } from "@/components/workspace-chat-part-card";
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import { InvestigationBlockCard } from "@/components/workspace-chat-investigation-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
@@ -139,6 +140,7 @@ export function TurnView({
 	onEdit,
 	onFork,
 	onOpenChat,
+	onStopPart,
 }: {
 	latest: boolean;
 	foldedReply?: boolean;
@@ -182,6 +184,8 @@ export function TurnView({
 	onFork: (() => void) | null;
 	/** Opens the chat this one was forked from. */
 	onOpenChat?: (conversationId: string) => void;
+	/** Stops the part a tedi works on; missing for a reader. */
+	onStopPart?: (turnId: string) => void;
 }) {
 	const stopped = isTurnStopped(turn);
 	const settled = turn.status === "done" || stopped;
@@ -469,6 +473,13 @@ export function TurnView({
 					<OwnKeyFallbackNotice fallback={turn.ownKeyFallback} />
 				) : null}
 				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
+				{Object.values(turn.parts ?? {}).map((part) => (
+					<ChatPartCard
+						key={part.part.turnId}
+						part={part}
+						onStop={onStopPart}
+					/>
+				))}
 				{Object.values(turn.workCards ?? {}).map(({ card }) => (
 					<LinkedWorkCard
 						key={card.workItemId}

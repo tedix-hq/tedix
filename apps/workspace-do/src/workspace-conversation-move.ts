@@ -47,6 +47,8 @@ interface Host {
 	): void;
 	announceConversation(event: WireEvent): void;
 	conversationTediId(conversationId: string): string | null;
+	/** A tedi still works on a part this chat handed out, and answers here. */
+	hasWorkingPart(conversationId: string): boolean;
 }
 
 export function createWorkspaceConversationMove(host: Host) {
@@ -108,6 +110,7 @@ export function createWorkspaceConversationMove(host: Host) {
 						id,
 						id,
 					).length ||
+					host.hasWorkingPart(id) ||
 					host.store.get<DecisionNote[]>(`decision-notes:${id}`)?.length ||
 					host.store
 						.exec<{ turn_id: string }>(

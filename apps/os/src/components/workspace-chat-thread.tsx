@@ -90,6 +90,7 @@ export function Thread({
 	onEdit,
 	onFork,
 	onOpenChat,
+	onStopPart,
 	onStarter,
 	onInput,
 	onQuote,
@@ -139,6 +140,7 @@ export function Thread({
 	onFork: ((turn: ChatTurn) => void) | null;
 	/** Opens the chat a fork came from. */
 	onOpenChat?: (conversationId: string) => void;
+	onStopPart?: (turnId: string) => void;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
@@ -365,6 +367,7 @@ export function Thread({
 								onEdit,
 								onFork,
 								onOpenChat,
+								onStopPart,
 							})}
 					{pendingSend ? (
 						<div className="workspace-chat-turn" data-pending="true">

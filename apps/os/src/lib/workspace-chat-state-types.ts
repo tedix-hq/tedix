@@ -1,3 +1,7 @@
+import type {
+	ChatPart,
+	ChatPartStatus,
+} from "@tedix/api-contract/schemas/workspace-chat-part";
 import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type {
@@ -158,6 +162,13 @@ export type ChatQueuedMessage = {
 	conversationId?: string;
 };
 
+export type ChatTurnPart = {
+	part: ChatPart;
+	status: ChatPartStatus;
+	step?: string;
+	seq: number;
+};
+
 export type ChatTurn = {
 	retryOfTurnId?: string;
 	importedFrom?: ChatImportProvider;
@@ -218,6 +229,8 @@ export type ChatTurn = {
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;
+	/** Parts of this message that named tedis work on, by their own turn. */
+	parts?: Record<string, ChatTurnPart>;
 	workOffers?: Record<string, TrackWorkDraft>;
 	/** A background investigation that did not start, and any read-only offer. */
 	investigationBlock?: ChatInvestigationBlock;

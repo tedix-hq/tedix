@@ -10,6 +10,7 @@ import type {
 	TurnPolicy,
 	WorkspaceCodeRun,
 } from "./workspace-binding-call";
+import { createWorkspaceChatParts } from "./workspace-chat-parts";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationHistory } from "./workspace-conversation-history";
@@ -138,6 +139,14 @@ export function wireWorkspaceDo(
 		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
 		announceChatStates: (userIds) => conversations.announceChatStates(userIds),
 		flushActivity: () => activity.flushActivity(),
+		followChatPart: (event) => chatParts.follow(event),
+	});
+	const chatParts = createWorkspaceChatParts({
+		store,
+		events,
+		turn: host.turn,
+		handOffTarget,
+		sendTurn: host.sendTurn,
 	});
 	const productSha = env.GIT_SHA;
 	const ledger = new SqlAccountabilityAdapter(
@@ -465,6 +474,7 @@ export function wireWorkspaceDo(
 		announceConversation: conversations.announceConversation,
 		events,
 		conversationTediId: conversations.conversationTediId,
+		hasWorkingPart: chatParts.hasWorkingPart,
 	});
 
 	const { approvals, stagedCalls, bindingCalls, journal } =
@@ -509,6 +519,7 @@ export function wireWorkspaceDo(
 			browserViewer,
 			mayHandOff,
 			handOffTarget,
+			startChatPart: chatParts.start,
 			chatDestinationService: () => host.chatDestinationService(),
 			workspaceManagementService: () => host.workspaceManagementService(),
 			scheduleAlarm,

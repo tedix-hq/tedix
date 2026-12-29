@@ -97,6 +97,7 @@ test("events that wait for a push go out together, in order, and before later wo
 		markPersonChats: () => {},
 		flushPersonChatsSoon: () => {},
 		flushActivity: async () => {},
+		followChatPart: () => {},
 	});
 	const write = (text: string) =>
 		events.append("chat", {

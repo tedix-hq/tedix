@@ -1,4 +1,8 @@
 import type {
+	ChatPart,
+	ChatPartStatus,
+} from "@tedix/api-contract/schemas/workspace-chat-part";
+import type {
 	ChatImportPartLink,
 	ChatImportProvider,
 } from "@tedix/api-contract/schemas/chat-import";
@@ -125,6 +129,19 @@ export type WireEventBody =
 			details?: string[];
 			workItemId?: string;
 			title?: string;
+			/** The tedi whose part of a message this answers; its words, in Markdown. */
+			tediId?: string;
+			/** The tedi read the sender's own personal account for it. */
+			personalRead?: true;
+	  }
+	/** A tedi's part of this turn's message, as it stands now. */
+	| {
+			type: "chat_part.updated";
+			turnId: string;
+			part: ChatPart;
+			status: ChatPartStatus;
+			/** The step it works on. */
+			step?: string;
 	  }
 	| {
 			type: "reminder.posted";

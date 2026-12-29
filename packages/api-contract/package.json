@@ -47,6 +47,7 @@
 		"./schemas/workspace-available-connections": "./src/schemas/workspace-available-connections.ts",
 		"./schemas/workspace-work-chat": "./src/schemas/workspace-work-chat.ts",
 		"./schemas/workspace-chat-actions": "./src/schemas/workspace-chat-actions.ts",
+		"./schemas/workspace-chat-part": "./src/schemas/workspace-chat-part.ts",
 		"./schemas/workspace-chat-focus": "./src/schemas/workspace-chat-focus.ts",
 		"./schemas/workspace-chat-state": "./src/schemas/workspace-chat-state.ts",
 		"./schemas/workspace-chat-commands": "./src/schemas/workspace-chat-commands.ts",

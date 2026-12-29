@@ -14,6 +14,9 @@ import type { ParentChat } from "./workspace-side-chat";
 export const CHAT_UNAVAILABLE =
 	"Handing the conversation to a tedi works only in a turn a signed-in person sent themself, once per message. It is not available in a turn that was itself handed over, in scheduled turns, or in turns a tedi, an app or a share link started.";
 
+export const PART_UNAVAILABLE =
+	"Handing a part to a tedi works only in a turn a signed-in person sent themself. It is not available in a turn that was itself handed over, in scheduled turns, or in turns a tedi, an app or a share link started.";
+
 export const MOVE_UNAVAILABLE =
 	"Workspace destinations and move proposals work only in a turn a signed-in person sent themself.";
 
@@ -34,6 +37,8 @@ export const READ_UNAVAILABLE =
 
 /** The longest note the handing agent leaves for the next tedi. */
 const NOTE_CHARS = 500;
+/** The longest description of one part handed to a tedi. */
+const PART_CHARS = 8_000;
 /** The longest reason a move proposal shows the person. */
 export const MOVE_REASON_CHARS = 300;
 
@@ -49,6 +54,11 @@ export type OtherChat = { id: string; title: string | null };
 export function workspaceChat(deps: {
 	/** Saves the hand-off for when this turn finishes; throws a refusal. */
 	handTo?: (tedi: string, note: string) => Promise<{ name: string }>;
+	/** Starts the tedi's own run on one part at once; throws a refusal. */
+	handPart?: (input: {
+		tedi: string;
+		part: string;
+	}) => Promise<{ name: string }>;
 	/** The sender's writable workspaces except this one; throws a refusal. */
 	destinations?: () => Promise<WorkspaceChatDestination[]>;
 	/** Puts the proposal card in the answer; one card per target. */
@@ -110,6 +120,25 @@ export function workspaceChat(deps: {
 			return {
 				handedTo: name,
 				message: `${name} answers next, after this reply. End your reply with one short sentence saying so.`,
+			};
+		},
+		async handPart(input: { tedi?: unknown; part?: unknown }) {
+			if (!deps.handPart) throw new CallNotApplied(PART_UNAVAILABLE);
+			if (typeof input?.tedi !== "string" || !input.tedi.trim())
+				throw new CallNotApplied("Name the tedi by its name or id.");
+			if (typeof input.part !== "string" || !input.part.trim())
+				throw new CallNotApplied("Say what the tedi should do.");
+			if (input.part.trim().length > PART_CHARS)
+				throw new CallNotApplied(
+					`Describe the part in at most ${PART_CHARS} characters.`,
+				);
+			const { name } = await deps.handPart({
+				tedi: input.tedi.trim(),
+				part: input.part.trim(),
+			});
+			return {
+				started: name,
+				message: `${name} works on this part now. A card under your reply shows its progress, and its answer is posted in this chat when it ends. Do not wait for it or do its part. Answer the rest now.`,
 			};
 		},
 		async destinations(input?: { name?: unknown }) {

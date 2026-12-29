@@ -1800,6 +1800,54 @@ describe("WorkspaceChat", () => {
 		);
 	});
 
+	it("shows a tedi's part with a working Stop, then its answer as that tedi's reply", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const update = (seq: number, status: "working" | "done") => ({
+			seq,
+			at,
+			conversationId: "c1",
+			type: "chat_part.updated" as const,
+			turnId: "t1",
+			part: {
+				workspaceId: "w1",
+				conversationId: "c2",
+				turnId: "part-1",
+				tediId: "writer",
+				name: "Writer",
+				request: "Draft an intro",
+			},
+			status,
+			...(status === "working" ? { step: "Reading Trip budget" } : {}),
+		});
+		act(() => fake.feed([update(1, "working")]));
+		const card = () => host.querySelector('[data-slot="chat-part-card"]')!;
+		expect(card().textContent).toContain("Working · Reading Trip budget");
+		const stop = [...card().querySelectorAll("button")].find(
+			(button) => button.textContent === "Stop",
+		)!;
+		act(() => stop.click());
+		expect(fake.calls).toContainEqual(["cancelTurn", "part-1"]);
+		act(() =>
+			fake.feed([
+				update(2, "done"),
+				{
+					seq: 3,
+					at,
+					conversationId: "c1",
+					type: "agent_run.ended",
+					turnId: "chat-part-ended:part-1",
+					tediId: "writer",
+					text: "**Welcome** aboard.",
+				},
+			]),
+		);
+		expect(card().querySelector("button")).toBeNull();
+		expect(
+			host.querySelector(".workspace-chat-prose strong")?.textContent,
+		).toBe("Welcome");
+	});
+
 	it("links a Work notice to its item and leaves other reminders as written", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

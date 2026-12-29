@@ -19,6 +19,8 @@ interface EventDependencies {
 	/** Tells these people their snooze or settle ended. */
 	announceChatStates(userIds: string[]): void;
 	flushActivity(): Promise<void>;
+	/** Shows a tedi's part of a message in the chat that handed it out. */
+	followChatPart(event: WireEvent): void;
 }
 
 export function createWorkspaceEvents(deps: EventDependencies) {
@@ -100,6 +102,7 @@ export function createWorkspaceEvents(deps: EventDependencies) {
 		)
 			trackWorkspaceWaitUntil(ctx, deps.flushActivity());
 		else if (listed) deps.flushPersonChatsSoon();
+		deps.followChatPart(event);
 	});
 
 	return { events, afterPushes };

@@ -188,6 +188,107 @@ describe("handing the conversation to a tedi", () => {
 		expect(JSON.stringify(handedSteps)).toContain("once per message");
 		expect(ofType(events, "turn.started")).toHaveLength(2);
 	});
+
+	test("two tedis do a part each while the chat answers the rest", async () => {
+		const { own, ws } = await setupHandOff();
+		const newConversationId = crypto.randomUUID();
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.kv.put(
+				`approval-mode:${newConversationId}:u1`,
+				"read_only",
+			);
+		});
+		// Each part replays this script, so a part tries to hand one out too.
+		const first = await runCode(
+			ws,
+			own,
+			"Have Builder check the sheet and Writer draft an intro. You name it.",
+			`export default async ({chat}) => {
+				const tries = [];
+				for (const tedi of ["Builder", "Writer", "Writer"])
+					tries.push(await chat.handPart({ tedi, part: "The part of " + tedi })
+						.then((r) => r.started, (e) => e.message));
+				return tries;
+			}`,
+			{ newConversationId },
+		);
+		const read = () => conversationEvents(ws, own, first.conversationId);
+		const ended = await vi.waitFor(
+			async () => {
+				const notices = ofType(await read(), "agent_run.ended");
+				expect(notices).toHaveLength(2);
+				return notices;
+			},
+			{ timeout: 20_000, interval: 100 },
+		);
+		expect(ended.map(({ tediId, text }) => [tediId, text]).sort()).toEqual([
+			["builder", "Done."],
+			["writer", "Done."],
+		]);
+		const events = await read();
+		expect(ofType(events, "turn.started")).toHaveLength(1);
+		expect(JSON.stringify(events)).toContain(
+			"Writer already has a part of this message",
+		);
+		const updates = ofType(events, "chat_part.updated").filter(
+			(event) => event.part.tediId === "writer",
+		);
+		expect(updates[0]).toMatchObject({
+			turnId: first.turnId,
+			status: "working",
+			part: { name: "Writer", request: "The part of Writer" },
+		});
+		expect(updates.at(-1)).toMatchObject({ status: "done" });
+
+		const { conversationId } = updates[0]!.part;
+		const partEvents = await conversationEvents(ws, own, conversationId);
+		expect(firstOfType(partEvents, "turn.started")).toMatchObject({
+			authorId: "u1",
+			respondingTediId: "writer",
+			sideChatParentId: `ws:${own.workspaceId}:${first.conversationId}`,
+		});
+		expect(JSON.stringify(partEvents)).toContain("itself handed over");
+		await runInDurableObject(ws, (_instance, state) => {
+			expect(state.storage.kv.get(`approval-mode:${conversationId}:u1`)).toBe(
+				"read_only",
+			);
+		});
+
+		// The next message tells whoever answers what the tedis found.
+		await runFinishedTurn(ws, own, "Sum it up", [{ text: "Summary." }], {
+			conversationId: first.conversationId,
+		});
+		const messages = await ws.readMessages(own, first.conversationId);
+		const asked = messages.filter((message) => message.role === "user").at(-1);
+		expect(JSON.stringify(asked).split("result of its part")).toHaveLength(3);
+	});
+
+	test("a stopped part says so in the chat that handed it out", async () => {
+		const { own, ws } = await setupHandOff();
+		await ws.scriptModel(own, [
+			{
+				code: `export default async ({chat}) => {
+					await chat.handPart({ tedi: "Writer", part: "Draft an intro" });
+				}`,
+			},
+			{ text: "A slow answer. ".repeat(50), tokensPerSecond: 5 },
+		]);
+		const first = await sendUserTurn(ws, own, "Have Writer draft an intro");
+		const read = () => conversationEvents(ws, own, first.conversationId);
+		const part = await vi.waitFor(
+			async () => firstOfType(await read(), "chat_part.updated")!.part,
+			{ timeout: 20_000, interval: 50 },
+		);
+		await vi.waitFor(
+			async () => expect(await ws.cancelTurn(own, part.turnId)).toBe(true),
+			{ timeout: 5_000, interval: 50 },
+		);
+		const events = await read();
+		expect(ofType(events, "chat_part.updated").at(-1)?.status).toBe("stopped");
+		expect(firstOfType(events, "agent_run.ended")?.text).toBe(
+			"Writer's part was stopped.",
+		);
+	});
 });
 
 test("a retried socket send keeps one turn and conversation", async () => {

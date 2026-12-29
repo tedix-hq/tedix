@@ -35,6 +35,7 @@ import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
+import { newPartResults } from "./workspace-chat-parts";
 import {
 	canReadPrivateMemoryChat,
 	PRIVATE_MEMORY_CHAT,
@@ -442,7 +443,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					: host.queue
 							.takeDecisionNotes(conversationId)
 							.map((note) => `${note.text}\n\n`)
-							.join("");
+							.join("") + newPartResults(host.store, conversationId, turnId);
 			const controller = new AbortController();
 			host.running.set(turnId, controller);
 			await host.scheduleAlarm(Date.now() + PI_WAKE_RETRY_MS);

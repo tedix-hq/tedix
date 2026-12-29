@@ -116,6 +116,7 @@ function reduceSelectedConversationEvent(
 		case "investigation.offer_selected":
 		case "reminder.posted":
 		case "agent_run.ended":
+		case "chat_part.updated":
 		case "agent_run.question":
 		case "question.asked":
 		case "schedule.registered":

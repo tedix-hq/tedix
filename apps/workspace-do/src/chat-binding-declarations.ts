@@ -29,6 +29,13 @@ interface Tedi {
  * Example:
  *   return env.chat.handTo({ tedi: "Builder", message: "They want a budget app; the sheet is Trip budget." });
  *
+ * handPart: when a named tedi should do one part of the message while you answer the rest. That tedi starts at once
+ * in a chat of its own, for the same person and with their rights. A card here shows its progress and a Stop button,
+ * and its answer is posted here. part: everything it needs, since it may not see this chat. Two tedis: call it twice;
+ * one part per tedi. It cannot use what another part finds. Same limits as handTo; never start a part nobody asked for.
+ * Example:
+ *   return env.chat.handPart({ tedi: "Writer", part: "Draft a two-sentence intro for the budget sheet Trip budget." });
+ *
  * ask: put a question card under your reply when you need the person to pick between a few options. text is the
  * question; choices are 2 to 5 short answers; recommended is the choice you would pick, word for word, if you have one.
  * They can also answer in their own words or with files. Their next message is the answer. One card per reply.
@@ -94,6 +101,7 @@ interface Chat {
   runScheduleNow(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
   ask(input: { text: string; choices: string[]; recommended?: string }): Promise<{ asked: true; message: string }>;
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;
+  handPart(input: { tedi: string; part: string }): Promise<{ started: string; message: string }>;
   readChat(input: { link: string }): Promise<{ title: string | null; summary: string | null; messages: Array<{ role: "user" | "assistant"; text: string }> }>;
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string; chatId?: string }): Promise<{ proposed: true; message: string }>;

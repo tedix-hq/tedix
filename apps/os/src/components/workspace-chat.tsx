@@ -615,6 +615,11 @@ export function WorkspaceChat({
 				}
 				onFork={!client || viewOnly ? null : history.fork}
 				onOpenChat={onSelectConversation}
+				onStopPart={
+					client && !viewOnly
+						? (turnId) => client.cancelTurn(turnId)
+						: undefined
+				}
 				onStarter={
 					viewOnly || connection.phase === "unavailable"
 						? null

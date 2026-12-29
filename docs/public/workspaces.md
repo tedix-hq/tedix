@@ -77,6 +77,14 @@ details** lists the chat's side chats and its automations: the reminders and
 repeating tasks you or a tedi set there. You can edit, pause, run or remove
 each one.
 
+You can ask for parts of one message to go to different tedis. For example,
+"Have Amelia check the contract and Sam draft the invitation, and suggest a date
+yourself." Each named tedi starts on its part at once, in a side chat of this
+chat, with your access and the approval mode of this chat. A card shows what it
+is doing and lets you stop it or open its chat. Its answer appears in this chat
+when it is done, or a line saying that it did not finish. One tedi's part cannot
+use what another one finds; ask for that in your next message.
+
 On a wide screen, the agent runs a chat started and the files it made or changed
 open in tabs in the side panel, so you stay in the chat. Choose **Open task** on
 a run card, **Changes** on a coding run, or a file link in a reply, or pick any

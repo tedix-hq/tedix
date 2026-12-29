@@ -183,6 +183,11 @@ export interface WorkspaceBindingHost {
 		fromTediId: string | null,
 		tedi: string,
 	): Promise<Omit<HandOff, "note">>;
+	startChatPart(
+		scope: WorkspaceScope,
+		turn: { turnId: string; conversationId: string },
+		input: { tedi: string; part: string },
+	): Promise<{ name: string }>;
 	chatDestinationService(): ChatDestinationService;
 	workspaceManagementService(): WorkspaceManagementService;
 	chatManagement: Pick<

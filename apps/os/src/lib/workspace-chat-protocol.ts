@@ -15,6 +15,10 @@
  * ends together.
  */
 
+import type {
+	ChatPart,
+	ChatPartStatus,
+} from "@tedix/api-contract/schemas/workspace-chat-part";
 import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type {
 	WorkspaceChatPersonState,
@@ -373,6 +377,16 @@ export type WorkspaceChatLedgerEvent =
 			text: string;
 			/** Release and run facts, shown in a closed section. */
 			details?: string[];
+			/** The tedi whose part of a message this answers, in Markdown. */
+			tediId?: string;
+	  })
+	/** A tedi's part of this turn's message, as it stands now. */
+	| (Stamped & {
+			type: "chat_part.updated";
+			turnId: string;
+			part: ChatPart;
+			status: ChatPartStatus;
+			step?: string;
 	  })
 	| (Stamped & {
 			type: "reminder.posted";
