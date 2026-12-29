@@ -1,11 +1,13 @@
-import { act } from "react";
+import { act, type ContextType } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import { decisionAnswerCopy } from "@tedix/api-contract/utils/decision-answer-copy";
 import { osQuery } from "@/lib/os-query-options";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
+import { CardFaceContext } from "./deck-presentation-context";
 
 const { get, respond, routeOwnershipRequest } = vi.hoisted(() => ({
 	get: vi.fn(() => new Promise<never>(() => {})),
@@ -88,6 +90,7 @@ const detail = <T,>(request: T, overrides = {}) => ({
 const mount = async (
 	props: { requestId: string; preview?: typeof preview },
 	seed?: (client: QueryClient) => void,
+	face: ContextType<typeof CardFaceContext> = null,
 ) => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -99,7 +102,9 @@ const mount = async (
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard {...props} />
+				<CardFaceContext.Provider value={face}>
+					<WorkInteractionDecisionCard {...props} />
+				</CardFaceContext.Provider>
 			</QueryClientProvider>,
 		),
 	);
@@ -156,6 +161,59 @@ it.each([
 				responseKind,
 				resolvesRequest,
 				body,
+			}),
+		);
+	},
+);
+
+it.each(["question", "input"] as const)(
+	"shows the reason and Decline effect on the summarized %s card in compact mode",
+	async (kind) => {
+		const request = {
+			...preview.request,
+			kind,
+			subject: "When can the supplier deliver?",
+			metadata: { reason: "You keep the delivery calendar." },
+		};
+		const presentation = decisionAnswerCopy(
+			{
+				version: 2,
+				title: request.subject,
+				body: "Your answer goes to the requester. It grants no access.",
+				recommendation: "Review the request before you reply.",
+			},
+			request,
+		);
+		respond.mockResolvedValueOnce({ status: "recorded" });
+		await mount(
+			{ requestId: request.id },
+			(client) =>
+				client.setQueryData(
+					workInteractionDetailQueryOptions(request.id).queryKey,
+					detail(request),
+				),
+			{ presentation, confidence: null, preferences: { density: "compact" } },
+		);
+
+		expect(host.querySelector(".fd-face [data-why-me]")?.textContent).toContain(
+			request.metadata.reason,
+		);
+		const effects = host.querySelector(".fd-face > .fd-outcomes-section");
+		expect(effects?.textContent).toContain("Answer");
+		expect(effects?.textContent).toContain(
+			"DeclineCloses this request and records that you declined.",
+		);
+		expect(host.textContent).not.toMatch(/\baccess\b/i);
+		expect(respond).not.toHaveBeenCalled();
+		const decline = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Decline",
+		)!;
+		await act(async () => decline.click());
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				requestId: request.id,
+				resolvesRequest: true,
+				metadata: expect.objectContaining({ decisionChoice: "reject" }),
 			}),
 		);
 	},
@@ -334,7 +392,8 @@ it.each(["handoff", "question"] as const)(
 			),
 		);
 		expect(host.textContent).toContain(request.prompt);
-		expect(host.textContent).toContain("grants no access");
+		expect(host.textContent).toContain("Your answer goes to the waiting task.");
+		expect(host.textContent).not.toContain("grants no access");
 		expect(host.textContent).toContain("unknown");
 		expect(
 			host.querySelector("[data-highlighted],[data-suggested]"),

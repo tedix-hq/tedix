@@ -81,6 +81,7 @@ export interface DecisionCardView {
 	due: string;
 	stakes?: string;
 	outcomes: [string, string, string?][];
+	showReplyEffects: boolean;
 	displayRecommended?: DecisionCardAction;
 	autoAction?: DecisionCardAction;
 	autoId: string | null;

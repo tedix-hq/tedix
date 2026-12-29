@@ -9,16 +9,18 @@ type RequestSource = {
 
 /** A proposed change in the text is not an executable option. */
 export function replyOnly({ kind, metadata }: RequestSource) {
-	if (kind !== "question" && kind !== "handoff") return false;
+	if (kind !== "question" && kind !== "input" && kind !== "handoff")
+		return false;
 	if (
 		metadata.laneNudge ||
+		(kind === "input" && metadata.decisionCard) ||
 		metadata.schema === "tedix.work-proposal.v1" ||
 		metadata.localImport ||
 		metadata.schema === "tedix.outbound.v1"
 	)
 		return false;
 	if (
-		kind === "question" &&
+		kind !== "handoff" &&
 		typeof metadata.approvalOperation === "string" &&
 		metadata.approvalOperation.trim() &&
 		typeof metadata.approvalTarget === "string" &&
@@ -37,7 +39,7 @@ export function replyEffect(request: RequestSource, unknown = false) {
 	return (
 		"Your answer goes to " +
 		recipient +
-		". It grants no access." +
+		"." +
 		(unknown ? " What happens next is unknown." : "")
 	);
 }

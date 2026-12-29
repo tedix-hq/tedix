@@ -37,6 +37,7 @@ import {
 import {
 	DecisionCardQuestion,
 	DecisionCardWhy,
+	DecisionRequestReason,
 } from "@/components/decision-card-question";
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { Button } from "@/components/kumo/button";
@@ -234,6 +235,8 @@ export function WorkInteractionDecisionContent({
 					lane,
 					proposal,
 					replyHandoff: proposal && !plan,
+					explainDecline:
+						request.kind === "question" || request.kind === "input",
 					choices,
 					draft,
 					decision,
@@ -304,6 +307,7 @@ export function WorkInteractionDecisionContent({
 					/>
 				}
 				at={request.requestedAt}
+				faceContent={<DecisionRequestReason request={request} />}
 				content={
 					<DecisionCardQuestion
 						request={request}

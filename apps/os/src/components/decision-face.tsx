@@ -33,6 +33,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 		title,
 		originalQuestion,
 		outcomes,
+		showReplyEffects,
 		displayRecommended,
 		autoAction,
 		autoId,
@@ -66,7 +67,15 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 			</dl>
 		</DecisionOutcomes>
 	);
-	const outcomesOnFace = !face || view.multiOption;
+	const outcomesOnFace = !face || view.multiOption || showReplyEffects;
+	const recommendation = face &&
+		!/^review scope before allowing[.!]?$/i.test(face.recommendation.trim()) &&
+		!face.recommendation.startsWith("Read the task before allowing") && (
+			<Text className="fd-recommendation">
+				<strong>{decisionText("Recommended:")}</strong>{" "}
+				<InlineMarkdown text={face.recommendation} />
+			</Text>
+		);
 	const question = originalQuestion && (
 		<Text weight="medium" data-original-question>
 			{originalQuestion}
@@ -106,6 +115,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 					)}
 					{outcomesOnFace && outcomeList}
 					{faceContent}
+					{showReplyEffects && recommendation}
 					{autoAction && autoId && (
 						<p role="status" className="fd-auto-decide">
 							<span>
@@ -149,18 +159,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 										<InlineMarkdown text={plainWhyMe(face.whyMe)} />
 									</Text>
 								)}
-								{face &&
-									!/^review scope before allowing[.!]?$/i.test(
-										face.recommendation.trim(),
-									) &&
-									!face.recommendation.startsWith(
-										"Read the task before allowing",
-									) && (
-										<Text className="fd-recommendation">
-											<strong>{decisionText("Recommended:")}</strong>{" "}
-											<InlineMarkdown text={face.recommendation} />
-										</Text>
-									)}
+								{!showReplyEffects && recommendation}
 								{!outcomesOnFace && outcomeList}
 								{faceState.lastRelatedDecision && (
 									<Text>

@@ -8,6 +8,7 @@ import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";
 import { SendOwnershipRequest } from "@/components/send-ownership-request";
 import type {
@@ -35,6 +36,25 @@ import type * as z from "zod";
 type InteractionRequest = z.infer<
 	typeof WorkInteractionInboxRowSchema
 >["request"];
+
+export function DecisionRequestReason({
+	request,
+}: {
+	request: InteractionRequest;
+}) {
+	const reason = request.metadata?.reason;
+	if (
+		(request.kind !== "question" && request.kind !== "input") ||
+		typeof reason !== "string" ||
+		!reason.trim()
+	)
+		return null;
+	return (
+		<Text data-why-me>
+			<strong>{decisionText("Why you:")}</strong> {plainDecisionText(reason)}
+		</Text>
+	);
+}
 
 export function DecisionCardQuestion({
 	request,
@@ -165,7 +185,15 @@ export function DecisionCardQuestion({
 				</>
 			) : reply ? (
 				<>
-					<DecisionProposalBody key={request.id} body={request.prompt} />
+					<DecisionProposalBody
+						key={request.id}
+						body={
+							request.kind === "input" &&
+							typeof request.metadata.cardContent === "string"
+								? request.metadata.cardContent
+								: request.prompt
+						}
+					/>
 					<p>{presentation?.body ?? replyEffect(request)}</p>
 				</>
 			) : sourceCopy ||
@@ -185,7 +213,9 @@ export function DecisionCardQuestion({
 			) : (
 				// Without a summary, keep the asker's words intact.
 				<>
-					{typeof request.metadata.reason === "string" &&
+					{request.kind !== "question" &&
+					request.kind !== "input" &&
+					typeof request.metadata.reason === "string" &&
 					request.metadata.reason.trim() ? (
 						<p className="fd-card-summary">
 							{plainDecisionText(request.metadata.reason)}

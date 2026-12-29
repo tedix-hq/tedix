@@ -93,6 +93,7 @@ export function decisionCardActions({
 	lane,
 	proposal,
 	replyHandoff,
+	explainDecline,
 	choices,
 	draft,
 	decision,
@@ -101,6 +102,7 @@ export function decisionCardActions({
 	lane: boolean;
 	proposal: boolean;
 	replyHandoff?: boolean;
+	explainDecline: boolean;
 	choices: z.infer<typeof offeredChoices>;
 	draft: InteractionReplyDraft | null;
 	decision: ReturnType<typeof decisionEnvelope>;
@@ -158,6 +160,9 @@ export function decisionCardActions({
 							},
 						];
 	if (!approval && !lane && !proposal && !choices.decisionCard) {
+		const description = explainDecline
+			? decisionText("Closes this request and records that you declined.")
+			: undefined;
 		const decline = decision?.options.find(
 			(option) => option.intent === "reject",
 		);
@@ -166,10 +171,16 @@ export function decisionCardActions({
 		if (existing) {
 			existing.intent = "reject";
 			existing.label = "No / Not needed";
+			existing.description = description;
 		} else {
 			let id = "not-needed";
 			while (actions.some((action) => action.id === id)) id += "-no";
-			actions.push({ id, label: "No / Not needed", intent: "reject" });
+			actions.push({
+				id,
+				label: "No / Not needed",
+				intent: "reject",
+				description,
+			});
 		}
 	}
 	return actions;

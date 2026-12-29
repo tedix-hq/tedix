@@ -18,6 +18,7 @@ import { decisionText } from "@/shared/os-copy-decisions";
 import { createElement, type ContextType, type ReactNode } from "react";
 import { manualStep } from "@/components/decision-card-choices";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
+import { DecisionRequestReason } from "@/components/decision-card-question";
 import { DecisionAttentionContext } from "@/components/decision-attention-context";
 import { Skeleton } from "@/components/kumo/skeleton";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";
@@ -92,6 +93,7 @@ export function DecisionCardPreview({
 					/>
 				}
 				at={preview.request.requestedAt}
+				faceContent={<DecisionRequestReason request={preview.request} />}
 				content={
 					<>
 						{connectorApproval(preview.request.metadata) ? (

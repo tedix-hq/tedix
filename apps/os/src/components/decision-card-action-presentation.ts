@@ -139,11 +139,14 @@ export function decisionCardActionPresentation({
 				: action.intent === "approve" && face
 					? plainDecisionText(withoutIfYes(face.body))
 					: undefined;
+	const showReplyEffects =
+		kind === "question" &&
+		actions.some((action) => action.intent === "reject" && action.description);
 	const outcomes: [string, string, string?][] =
 		(face ||
 			actions.some((action) => action.description) ||
 			(!faceState && kind === "question")) &&
-		!compact &&
+		(!compact || showReplyEffects) &&
 		!saved
 			? actions.flatMap((action): [string, string, string][] => {
 					const effect =
@@ -173,5 +176,6 @@ export function decisionCardActionPresentation({
 		actionLabel,
 		buttonLabel,
 		outcomes,
+		showReplyEffects,
 	};
 }
