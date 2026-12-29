@@ -554,11 +554,100 @@ it.each(["owner", "member"])(
 			const dialog = document.querySelector('[role="dialog"]');
 			expect(dialog?.textContent).toContain("What needs doing?");
 			expect(dialog?.textContent).not.toContain("A reply may not start.");
+			expect(dialog?.querySelector("[data-credits-low]")).toBeNull();
+			expect(mutations("billing.getMyCredits")).toEqual([]);
 		} finally {
 			await view.unmount();
 		}
 	},
 );
+
+it("shows low-credit task guidance only while the proposal is assigned to a cloud tedi", async () => {
+	const itemId = "44444444-4444-4444-8444-444444444444";
+	let item = {
+		id: itemId,
+		orgId: "org",
+		title: "Review the draft",
+		disposition: "proposed",
+		workKind: "other",
+		priority: "normal",
+		version: 1,
+		executorType: "human",
+		executorId: "human",
+		createdAt: "2026-12-01T00:00:00Z",
+		requiredCapabilities: [],
+		requiredAuthorities: [],
+	};
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: {
+			authType: "user",
+			role: "owner",
+			permissions: ["billing:manage"],
+		},
+		panelAccess: { myCredits: true },
+	};
+	api.reads["billing.getMyCredits"] = { organizationTooLow: true };
+	api.reads["workItems.getById"] = () => ({ workItem: item, comments: [] });
+	api.reads["workItems.getReadiness"] = { reasons: [] };
+	api.reads["workItems.getProposalVerdict"] = null;
+	api.reads["workItems.matchRules"] = { rules: [] };
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["workItems.updateSpecification"] = ({
+		executorReference,
+	}: {
+		executorReference: { type: string; id: string };
+	}) => {
+		item = {
+			...item,
+			version: item.version + 1,
+			executorType: executorReference.type,
+			executorId: executorReference.id,
+		};
+		return item;
+	};
+
+	const view = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
+	const notice = () => view.host.querySelector("[data-credits-low]");
+	const choose = async (label: string) => {
+		await act(async () =>
+			view.host
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Who should do this task?"]',
+				)!
+				.click(),
+		);
+		const option = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		].find((candidate) => candidate.textContent === label);
+		expect(option).toBeDefined();
+		await act(async () => option!.click());
+		await settle();
+	};
+	try {
+		expect(notice()).toBeNull();
+		await choose("Tedi");
+		expect(mutations("workItems.updateSpecification")).toEqual([
+			{
+				id: itemId,
+				expectedWorkItemVersion: 1,
+				executorReference: { type: "tedi", id: "tedi" },
+			},
+		]);
+		expect(notice()?.textContent).toContain(
+			"The tedi may not be able to start this task.",
+		);
+		expect(notice()?.textContent).toContain("Buy credits");
+		expect(notice()?.textContent).not.toContain(
+			"Use Claude Code on your computer",
+		);
+		await choose("Claude Code");
+		expect(notice()).toBeNull();
+		expect(item.executorType).toBe("external_agent");
+	} finally {
+		await view.unmount();
+	}
+});
 
 it("prefills a Doc task and files it in the linked project only on confirmation", async () => {
 	api.reads["userSettings.getContext"] = {

@@ -5,11 +5,13 @@ export function outOfCreditsLinks({
 	trial,
 	canManage,
 	hasOwnPlan = false,
+	forTask = false,
 }: {
 	trial: boolean | undefined;
 	canManage: boolean;
 	/** The person can use their own computer for this chat, beside these links. */
 	hasOwnPlan?: boolean;
+	forTask?: boolean;
 }): Array<{ label: string; href: string }> {
 	if (!canManage)
 		return [
@@ -28,7 +30,7 @@ export function outOfCreditsLinks({
 				]),
 		{ label: "Use your own API key", href: `${providers}?add=key` },
 		// Changes how chat works for the whole organization.
-		...(hasOwnPlan
+		...(hasOwnPlan || forTask
 			? []
 			: [
 					{

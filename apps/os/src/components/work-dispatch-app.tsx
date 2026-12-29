@@ -18,6 +18,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { OS_COPY } from "@/shared/os-copy";
+import { CreditsLowNotice } from "./credits-low-notice";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkExecutorSelect } from "./work-executor-select";
 
@@ -105,6 +106,7 @@ export function WorkDispatchApp({
 					onChange={setExecutor}
 					configured={choices}
 				/>
+				{executor === "tedi" ? <CreditsLowNotice forTask /> : null}
 				<Button
 					type="submit"
 					disabled={!title.trim() || create.isPending || !viewer.data?.id}

@@ -21,15 +21,15 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { whenIdle } from "@/lib/when-idle";
 
 /**
- * Says before a message is sent that the organization has too few credits for
- * a reply. It gives no figures and stops nothing: a short new chat may still
- * fit. Shows nothing until the read has answered.
+ * Warns when the organization is low on credits. It gives no figures and
+ * stops nothing. Shows nothing until the read has answered.
  */
 export function CreditsLowNotice({
 	ownPlans = [],
 	missedFiles,
 	onUseOwnPlan,
 	afterMessages,
+	forTask = false,
 }: {
 	/** The person's own plans that can answer this chat on their computer. */
 	ownPlans?: readonly OwnPlanModelId[];
@@ -38,6 +38,8 @@ export function CreditsLowNotice({
 	onUseOwnPlan?: (plan: OwnPlanModelId) => void;
 	/** Existing chats use the compact notice, once their transcript is shown. */
 	afterMessages?: boolean;
+	/** Show guidance for a task assigned to a cloud tedi. */
+	forTask?: boolean;
 }) {
 	const context = useOsOperationalContext();
 	const authority = context.data?.authority;
@@ -87,7 +89,9 @@ export function CreditsLowNotice({
 			}
 			description={
 				<>
-					A reply may not start.{" "}
+					{forTask
+						? "The tedi may not be able to start this task."
+						: "A reply may not start."}{" "}
 					{ownPlans.length > 0
 						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_PLAN_LIMITS} ${missedFiles ? `${missedFiles} ` : ""}`
 						: null}
@@ -97,6 +101,7 @@ export function CreditsLowNotice({
 							trial: credits.data?.accountStatus === "trial",
 							canManage,
 							hasOwnPlan: ownPlans.length > 0,
+							forTask,
 						}).map(({ label, href }) => (
 							<Link key={href} href={href} variant="prose">
 								{label}

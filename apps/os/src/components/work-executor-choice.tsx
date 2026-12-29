@@ -48,6 +48,7 @@ import {
 	workExecutorLabel,
 } from "@tedix/api-contract/utils/work-executor-label";
 import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
+import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
 import { WorkExecutorSelect } from "./work-executor-select";
@@ -275,6 +276,11 @@ export function WorkExecutorChoice({
 				describedBy={assignmentHelp ? assignmentHelpId : undefined}
 				configured={choices}
 			/>
+			{item.disposition === "proposed" &&
+			item.executorType === "tedi" &&
+			executor === "tedi" ? (
+				<CreditsLowNotice forTask />
+			) : null}
 			{assignmentHelp ? (
 				<Text id={assignmentHelpId} tone="secondary">
 					{assignmentHelp}
