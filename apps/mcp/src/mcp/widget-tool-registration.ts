@@ -214,6 +214,7 @@ export async function registerDynamicTool(
 							verifiedOwnerToolUserId,
 							skillConsentCredential,
 							verifiedHomeConnection,
+							verifiedOwnerToolAgent,
 						) => {
 							signal?.throwIfAborted();
 							return projectNativeOutputEvidence(
@@ -228,6 +229,7 @@ export async function registerDynamicTool(
 										verifiedHomeAgentPrincipalId,
 										verifiedOwnerToolUserId,
 										verifiedHomeConnection,
+										verifiedOwnerToolAgent,
 										expectedPolicyCredential: skillConsentCredential,
 										toolGateway,
 										resultStrategy:

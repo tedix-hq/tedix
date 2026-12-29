@@ -277,6 +277,7 @@ export async function registerTextOnlyTool(
 					verifiedOwnerToolUserId,
 					skillConsentCredential,
 					verifiedHomeConnection,
+					verifiedOwnerToolAgent,
 				) => {
 					signal?.throwIfAborted();
 					const payment = await checkToolPayment({
@@ -305,6 +306,7 @@ export async function registerTextOnlyTool(
 							verifiedHomeAgentPrincipalId,
 							verifiedOwnerToolUserId,
 							verifiedHomeConnection,
+							verifiedOwnerToolAgent,
 							expectedPolicyCredential: skillConsentCredential,
 							secretEgressDecision: secretEgress.decision,
 							toolGateway,

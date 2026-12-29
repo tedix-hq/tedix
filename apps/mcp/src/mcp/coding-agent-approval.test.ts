@@ -89,6 +89,7 @@ it.each([
 	["work", "report_work_agent_session_status", "workAgentSessions/report"],
 	["work", "settle_work_attempt", "workItems/settleAttempt"],
 	["work", "add_work_item_comment", "workItems/addComment"],
+	["work", "delete_comment", "workItems/deleteComment"],
 	["os", "revise_os_output", "osWorkspaces/outputs/revise"],
 ])("read-only scopes cannot authorize %s.%s", (namespace, toolId, endpoint) => {
 	const ctx = context();
@@ -96,6 +97,27 @@ it.each([
 	expect(() =>
 		assertCodeModeInnerToolAuthorized(ctx, tool(toolId, endpoint), namespace),
 	).toThrow(CodeModeAuthorizationError);
+});
+
+it("sends author-only comment deletion to Work without parking an approval", async () => {
+	const agent = context();
+	const requestOwnerToolApproval = vi.fn();
+	Object.assign(agent.apiClient!.mcpGovernance!, { requestOwnerToolApproval });
+	const remove = {
+		...tool("delete_comment", "workItems/deleteComment"),
+		writeCapability: "destructive" as const,
+		toolTypeId: "rpc",
+		annotations: { destructiveHint: true },
+	};
+	expect(() =>
+		assertCodeModeInnerToolAuthorized(agent, remove, "work"),
+	).not.toThrow();
+	expect(
+		await requireDestructiveToolApproval(agent, remove, {
+			destructiveHint: true,
+		}),
+	).toBeNull();
+	expect(requestOwnerToolApproval).not.toHaveBeenCalled();
 });
 
 it("allows a tedi with Work write scope to request the exact Gmail approval", async () => {

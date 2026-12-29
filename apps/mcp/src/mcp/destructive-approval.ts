@@ -271,6 +271,20 @@ async function decideDestructiveToolApproval(
 		offerSkillCallApproval,
 	);
 	if (skillConsent !== undefined) return skillConsent;
+	// This RPC is author-only, even for owners. The API checks Work access and
+	// includes the verified author in the delete itself, so a card cannot
+	// authorize removing another author's comment.
+	if (
+		!classification.configuredApproval &&
+		tool.config?.transport === "rpc" &&
+		tool.config.endpoint === "workItems/deleteComment" &&
+		tool.publicEgress !== true &&
+		agent.callerIdentity?.authType !== "service" &&
+		(agent.callerIdentity?.authType === "external_agent" ||
+			agent.callerIdentity?.authType === "tedi" ||
+			agent.callerIdentity?.ownerHostSessionId)
+	)
+		return null;
 	const platformDecision = await checkPlatformAuthorization(
 		agent,
 		tool,

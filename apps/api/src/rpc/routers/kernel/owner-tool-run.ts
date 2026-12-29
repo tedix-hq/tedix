@@ -319,13 +319,20 @@ export async function runOwnerToolCall(
 					error: errorMessage(error),
 				});
 			});
+		const requestingPrincipal = payload.requestingAgent?.principalId;
+		const replayAgentId =
+			payload.target.transport === "rpc" &&
+			typeof requestingPrincipal === "string"
+				? requestingPrincipal
+				: undefined;
 		await insertAuditEvent(context.db, {
 			organizationId,
 			actorId:
+				replayAgentId ??
 				payload.initiatedByUserId ??
 				approvingUserId(approval.resolvedBy) ??
 				"approvals",
-			actorType: "user",
+			actorType: replayAgentId ? "external_agent" : "user",
 			action:
 				observed.outcome === "succeeded"
 					? "approval.executed"

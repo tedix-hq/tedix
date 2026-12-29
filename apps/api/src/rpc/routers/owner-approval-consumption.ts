@@ -1,7 +1,9 @@
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
+import { OwnerToolRequestingAgentSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { TenantToolPolicyBoundDescriptorSchema } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
+import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
@@ -93,13 +95,45 @@ export async function consumeApprovedOwnerCall(
 	const approver = approverId
 		? await getMemberByUserId(context.db, input.organizationId, approverId)
 		: undefined;
+	let replayAgent: OwnerApprovalResponse["replayAgent"];
+	if (
+		stored.requestingAgent &&
+		input.target.transport === "rpc" &&
+		approval.status === "approved" &&
+		approval.expiresAt > now &&
+		typeof stored.consumedAt !== "string" &&
+		input.replayUserId === stored.initiatedByUserId
+	) {
+		const agent = OwnerToolRequestingAgentSchema.safeParse(
+			stored.requestingAgent,
+		);
+		const active = agent.success
+			? await resolveAuthorizedExternalAgentMcpSession(context.db, {
+					organizationId: input.organizationId,
+					...agent.data,
+					now,
+				})
+			: null;
+		if (agent.success && active) {
+			const clientId = agent.data.clientRecordId.startsWith("session:")
+				? `external-agent:${agent.data.principalId}`
+				: active.credential.clientId;
+			if (clientId)
+				replayAgent = {
+					...agent.data,
+					clientId,
+					mcpServerId: active.credential.mcpServerId,
+				};
+		}
+	}
 	const approved =
 		approval.status === "approved" &&
 		(!stored.requestingAgent ||
 			(typeof stored.requestingAttemptId === "string" &&
 				approverId === stored.approverUserId &&
-				(input.target.transport !== "mcp" ||
-					input.replayUserId === approverId))) &&
+				(input.target.transport === "rpc"
+					? Boolean(replayAgent)
+					: input.replayUserId === approverId))) &&
 		approver?.status === "active" &&
 		(workspaceConnection
 			? await mayDecideWorkspaceConnection(
@@ -131,6 +165,7 @@ export async function consumeApprovedOwnerCall(
 		...(approved
 			? {
 					approvedUserId: approverId!,
+					...(replayAgent ? { replayAgent } : {}),
 					evidence: await consumedApprovalEvidence(
 						approval,
 						{

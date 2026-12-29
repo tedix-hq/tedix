@@ -933,6 +933,7 @@ describe("agent exact native approvals", () => {
 				credentialBindingId: "machine-client",
 			},
 			session: { externalSessionKey: "codex:example" },
+			credential: { mcpServerId: "resource-1" },
 		});
 		mocks.agentWork.mockResolvedValue(admittedWork);
 		mocks.work.mockResolvedValue({
@@ -978,6 +979,40 @@ describe("agent exact native approvals", () => {
 			expect(await consumedAt()).toBeUndefined();
 		},
 	);
+	it("returns the stored runner identity only on a valid, single-use native replay", async () => {
+		await seedWork(4);
+		const runner = {
+			...call,
+			requestingAgent: { ...requestingAgent, clientRecordId: "session:runner" },
+		};
+		const first = await client().requestOwnerToolApproval(runner);
+		await decide(first.approvalRequestId, "approved", "user:owner-1");
+		const retry = { ...runner, approvalRequestId: first.approvalRequestId };
+		const replay = { ...retry, requestingAgent: undefined, userId: "owner-1" };
+		expect(await client().requestOwnerToolApproval(retry)).not.toHaveProperty(
+			"replayAgent",
+		);
+		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
+			approved: false,
+		});
+		const dispatch = { ...replay, replayUserId: "owner-1" };
+		mocks.agent.mockResolvedValueOnce(null);
+		expect(await client().requestOwnerToolApproval(dispatch)).toMatchObject({
+			approved: false,
+		});
+		expect(await consumedAt()).toBeUndefined();
+		expect(await client().requestOwnerToolApproval(dispatch)).toMatchObject({
+			approved: true,
+			replayAgent: {
+				...runner.requestingAgent,
+				clientId: `external-agent:${requestingAgent.principalId}`,
+				mcpServerId: "resource-1",
+			},
+		});
+		expect(
+			await client().requestOwnerToolApproval(dispatch),
+		).not.toHaveProperty("replayAgent");
+	});
 	it("parks one exact MCP call, allows polling only, and fences human replay to its approver and Work revision", async () => {
 		const connected = {
 			...call,

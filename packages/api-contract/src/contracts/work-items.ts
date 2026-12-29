@@ -524,7 +524,7 @@ export const workItemsContract = oc
 				method: "DELETE",
 				path: "/{id}/comments/{commentId}",
 				summary: "Delete your Work Item comment",
-				mcp: { scope: "mcp:work.write" },
+				mcp: { scope: "mcp:work.write", fixedScope: "mcp:work.write" },
 			})
 			.input(z.object({ id: z.uuid(), commentId: WorkItemCommentIdSchema }))
 			.output(z.object({ deleted: z.literal(true) })),

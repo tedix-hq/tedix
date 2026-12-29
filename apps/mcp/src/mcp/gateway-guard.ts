@@ -97,6 +97,7 @@ export async function guardGatewayCall(
 		verifiedOwnerToolUserId?: string,
 		skillConsentCredential?: SkillConsentCredential,
 		verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"],
+		verifiedOwnerToolAgent?: CallerIdentity,
 	) => Promise<CallToolResult>,
 ): Promise<GuardedGatewayCall> {
 	const compliance = new GatewayComplianceAdapter(gates);
@@ -116,6 +117,7 @@ export async function guardGatewayCall(
 					compliance.verifiedOwnerToolUserId,
 					compliance.skillConsentCredential,
 					compliance.verifiedHomeConnection,
+					compliance.verifiedOwnerToolAgent,
 				),
 			{
 				compliance,
@@ -146,6 +148,7 @@ export interface AdmittedGatewayCall {
 	verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"];
 	verifiedHomeAgentPrincipalId?: string;
 	verifiedOwnerToolUserId?: string;
+	verifiedOwnerToolAgent?: CallerIdentity;
 	skillConsentCredential?: SkillConsentCredential;
 	failure: CallToolResult | null;
 	decision: ComplianceDecision;
@@ -202,6 +205,7 @@ export async function admitGatewayCall(
 		verifiedHomeAgentPrincipalId: compliance.verifiedHomeAgentPrincipalId,
 		verifiedHomeConnection: compliance.verifiedHomeConnection,
 		verifiedOwnerToolUserId: compliance.verifiedOwnerToolUserId,
+		verifiedOwnerToolAgent: compliance.verifiedOwnerToolAgent,
 		skillConsentCredential: compliance.skillConsentCredential,
 		settle: async (outcome) => {
 			if (settled) return null;

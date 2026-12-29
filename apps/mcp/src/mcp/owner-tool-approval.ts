@@ -14,6 +14,10 @@ import {
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveFreshExternalAgentAihAuthority } from "../external-agent-aih-authority";
+import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
+import type { CallerIdentity } from "./caller-identity";
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import {
 	type ApprovalContext,
@@ -290,7 +294,60 @@ export async function ownerToolApproval(
 				...(declaredClass ? { declaredClass } : {}),
 			});
 		if (approval.approved) {
-			if (replay && approval.approvedUserId)
+			if (approval.replayAgent) {
+				if (
+					!replay ||
+					tool.config?.transport !== "rpc" ||
+					!agent.env ||
+					!options?.onOwnerToolAgentVerified
+				)
+					return approvalFailure("The requesting agent could not be restored.");
+				const {
+					principalId,
+					sessionId,
+					clientRecordId,
+					clientId,
+					mcpServerId,
+				} = approval.replayAgent;
+				const organizationId = agent.app.organizationId;
+				const authority = await resolveFreshExternalAgentAihAuthority(
+					agent.env,
+					{
+						...approval.replayAgent,
+						organizationId,
+					},
+				);
+				if (!authority)
+					return approvalFailure(
+						"The requesting agent's credential is no longer active.",
+					);
+				const caller: CallerIdentity = {
+					authType: "external_agent",
+					organizationId,
+					scopes: authority.scopes,
+					clientId,
+					externalAgentPrincipalId: principalId,
+					externalAgentSessionId: sessionId,
+					externalAgentClientRecordId: clientRecordId,
+					externalAgentMcpServerId: mcpServerId,
+				};
+				const namespace = resolveMcpToolNamespace(
+					tool,
+					agent.appMetadata?.mcpConfig?.codeModeNamespaces,
+				);
+				if (
+					!evaluateMcpToolScopeAuthorization(
+						{ appMetadata: agent.appMetadata ?? {}, callerIdentity: caller },
+						tool,
+						namespace,
+						{ toolCall: { arguments: options.args } },
+					).authorized
+				)
+					return approvalFailure(
+						"The requesting agent no longer has the scope for this tool.",
+					);
+				options.onOwnerToolAgentVerified(caller);
+			} else if (replay && approval.approvedUserId)
 				options?.onOwnerToolVerified?.(approval.approvedUserId);
 			const candidate = options?.tenantPolicyCandidate;
 			const policy = {
@@ -349,15 +406,23 @@ export async function ownerToolApproval(
 				"owner_tool_approval",
 				{
 					approvalRequestId: approval.approvalRequestId,
-					...(replay
+					...(approval.replayAgent
 						? {
-								actor: `kernel on behalf of user:${agent.callerIdentity.userId}`,
-								delegationMode: "kernel",
-								subjectUserId: agent.callerIdentity.userId,
+								actor: `external_agent:${approval.replayAgent.principalId}`,
+								externalAgentPrincipalId: approval.replayAgent.principalId,
+								externalAgentSessionId: approval.replayAgent.sessionId,
 							}
-						: {}),
+						: replay
+							? {
+									actor: `kernel on behalf of user:${agent.callerIdentity.userId}`,
+									delegationMode: "kernel",
+									subjectUserId: agent.callerIdentity.userId,
+								}
+							: {}),
 				},
-				replay ? agent.callerIdentity.userId : undefined,
+				replay && !approval.replayAgent
+					? agent.callerIdentity.userId
+					: undefined,
 			);
 			return null;
 		}

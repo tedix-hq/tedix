@@ -7,6 +7,7 @@ import {
 	deleteWorkItemComment,
 } from "@tedix/db/queries/work-items/comments";
 import { declineProcedure } from "./triage";
+import { deleteCommentProcedure } from "./lifecycle-marketing";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { cmsSites } from "@tedix/db/schema-pg/tables/cms";
 import { externalAgentPrincipals } from "@tedix/db/schema-pg/tables/external-agents";
@@ -1651,6 +1652,17 @@ describe("creator proposal withdrawal", () => {
 				});
 		},
 	);
+
+	it("deletes a runner's own comment and refuses another author's comment", async () => {
+		const f = await proposal();
+		const other = await f.comment("user", "owner");
+		const own = await f.comment("external_agent", "bot");
+		const remove = (commentId: string) =>
+			call(deleteCommentProcedure, f.context, { id: f.item.id, commentId });
+		await expect(remove(other.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(remove(own.id)).resolves.toEqual({ deleted: true });
+		await expect(remove(own.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
 
 	it("withdraws the creator's proposal with its own comments and system notes, preserving who, when and why", async () => {
 		const f = await proposal();

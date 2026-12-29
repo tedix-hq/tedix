@@ -6,6 +6,7 @@ import type { SensitiveDataEgressApproval } from "@tedix/api-contract/schemas/se
 import { hashValue } from "@tedix/agent-governance/hash";
 import type { ApprovalEvidence } from "@tedix/agent-governance/types";
 import type { AppTool, ServerContext } from "./server-context";
+import type { CallerIdentity } from "./caller-identity";
 import type { SkillConsentCredential } from "./approval-skill-consent";
 import type { PersonalAgentOperationCall } from "./personal-agent-operations";
 import { toolRiskAuditMetadata } from "./tool-risk-policy";
@@ -55,6 +56,7 @@ export interface DestructiveApprovalOptions {
 		startedByPerson?: true;
 	}) => void;
 	onOwnerToolVerified?: (userId: string) => void;
+	onOwnerToolAgentVerified?: (caller: CallerIdentity) => void;
 	onSkillConsentVerified?: (credential: SkillConsentCredential) => void;
 	/** Set on a direct tool call, where an approved operation can be claimed. */
 	personalAgentOperation?: PersonalAgentOperationCall;

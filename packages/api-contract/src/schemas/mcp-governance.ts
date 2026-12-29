@@ -504,6 +504,12 @@ export const ResolveAgentLifecycleAuthorizationResponseSchema = z.object({
 	approved: z.boolean(),
 });
 
+export const OwnerToolRequestingAgentSchema = z.object({
+	principalId: z.uuid(),
+	sessionId: z.uuid(),
+	clientRecordId: z.string().min(1),
+});
+
 /** Gateway-attested caller and resolved target; never a public tool input. */
 export const RequestOwnerToolApprovalInputSchema = z.object({
 	/** Gateway attestation of the acting human on a kernel approval replay. */
@@ -512,13 +518,7 @@ export const RequestOwnerToolApprovalInputSchema = z.object({
 	directUserCall: z.boolean().optional(),
 	organizationId: z.string().min(1),
 	userId: z.string().min(1).optional(),
-	requestingAgent: z
-		.object({
-			principalId: z.uuid(),
-			sessionId: z.uuid(),
-			clientRecordId: z.string().min(1),
-		})
-		.optional(),
+	requestingAgent: OwnerToolRequestingAgentSchema.optional(),
 	workItemId: z.uuid().optional(),
 	appSlug: z.string().min(1),
 	toolId: z.string().min(1),
@@ -533,6 +533,11 @@ export const RequestOwnerToolApprovalResponseSchema = z.object({
 	/** Absent when the human authorized their own call inline. */
 	approvalRequestId: z.uuid().optional(),
 	approvedUserId: z.string().min(1).optional(),
+	/** Stored and revalidated requester of a consumed native RPC approval. */
+	replayAgent: OwnerToolRequestingAgentSchema.extend({
+		clientId: z.string().min(1),
+		mcpServerId: z.string().min(1),
+	}).optional(),
 	status: z.string(),
 	url: z.string().url(),
 	/** Present when a parked request was consumed by this call. */

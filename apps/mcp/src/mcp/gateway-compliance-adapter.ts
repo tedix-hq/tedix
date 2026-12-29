@@ -23,6 +23,7 @@ import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { asksForOperationApproval } from "./personal-agent-operations";
 import { requestPhaseTimings, timedStep } from "./phase-timings";
 import type { AppTool, ServerContext } from "./server-context";
+import type { CallerIdentity } from "./caller-identity";
 import {
 	enforceToolRiskRateLimit,
 	resolveToolRiskPolicy,
@@ -87,6 +88,7 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 		GatewayCallGates["agent"]["callerIdentity"]
 	>["verifiedHomeConnection"];
 	verifiedOwnerToolUserId?: string;
+	verifiedOwnerToolAgent?: CallerIdentity;
 	skillConsentCredential?: SkillConsentCredential;
 	/**
 	 * Evidence from the approval path that let the call through. A path that
@@ -114,6 +116,7 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 		this.verifiedHomeAgentPrincipalId = undefined;
 		this.verifiedHomeConnection = undefined;
 		this.verifiedOwnerToolUserId = undefined;
+		this.verifiedOwnerToolAgent = undefined;
 		this.skillConsentCredential = undefined;
 		this.approvalEvidence = undefined;
 		const base = {
@@ -173,6 +176,9 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 				},
 				onOwnerToolVerified: (userId) => {
 					this.verifiedOwnerToolUserId = userId;
+				},
+				onOwnerToolAgentVerified: (caller) => {
+					this.verifiedOwnerToolAgent = caller;
 				},
 				onHomeConnectionVerified: (connection) => {
 					this.verifiedHomeConnection = connection;

@@ -203,6 +203,7 @@ export async function executeCodeModeInnerTool(
 				verifiedHomeAgentPrincipalId: admission.verifiedHomeAgentPrincipalId,
 				verifiedHomeConnection: admission.verifiedHomeConnection,
 				verifiedOwnerToolUserId: admission.verifiedOwnerToolUserId,
+				verifiedOwnerToolAgent: admission.verifiedOwnerToolAgent,
 				expectedPolicyCredential: admission.skillConsentCredential,
 				...(nativeCandidate
 					? { expectedNativePolicyRevalidate: nativeCandidate.revalidate }

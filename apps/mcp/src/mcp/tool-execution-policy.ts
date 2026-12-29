@@ -33,6 +33,7 @@ export function prepareToolExecution(
 		verifiedHomeAgentPrincipalId?: string;
 		verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"];
 		verifiedOwnerToolUserId?: string;
+		verifiedOwnerToolAgent?: CallerIdentity;
 	},
 ) {
 	if (options.ownerHostSession && agent.callerIdentity) {
@@ -48,7 +49,15 @@ export function prepareToolExecution(
 			},
 		};
 	}
-	if (options.homeApprovedCall && agent.callerIdentity) {
+	if (options.verifiedOwnerToolAgent) {
+		// The exact receipt authorizes dispatch; the RPC still runs with the
+		// requesting agent's own scopes, never with the kernel's user or tedi.
+		agent = {
+			...agent,
+			callerIdentity: options.verifiedOwnerToolAgent,
+			bearerToken: undefined,
+		};
+	} else if (options.homeApprovedCall && agent.callerIdentity) {
 		agent = {
 			...agent,
 			callerIdentity: {

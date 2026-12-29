@@ -4412,7 +4412,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:work.write",
 	},
 	"workItems/editComment": { scope: "mcp:work.write" },
-	"workItems/deleteComment": { scope: "mcp:work.write" },
+	"workItems/deleteComment": {
+		scope: "mcp:work.write",
+		fixedScope: "mcp:work.write",
+	},
 	"workItems/setParent": { tool: "set_work_item_parent", kind: "write" },
 	"workItems/removeRelation": {
 		tool: "remove_work_relation",

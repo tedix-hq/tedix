@@ -37,6 +37,7 @@ export async function executeTool(
 		verifiedHomeAgentPrincipalId?: string;
 		verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"];
 		verifiedOwnerToolUserId?: string;
+		verifiedOwnerToolAgent?: CallerIdentity;
 		/** Only from a verified server-side policy decision. */
 		expectedPolicyCredential?: ExpectedPolicyCredential;
 		expectedPolicyProbe?: ToolExecutionContext<ToolConfig>["expectedPolicyProbe"];
@@ -68,7 +69,7 @@ export async function executeTool(
 				(prepared.toolConfig ?? {}) as unknown as ToolConfig,
 				args,
 				executionId,
-				options.clientSupportsTasks,
+				options.clientSupportsTasks && !options.verifiedOwnerToolAgent,
 				options.expectedPolicyCredential,
 				options.expectedPolicyProbe,
 				options.expectedNativePolicyRevalidate,

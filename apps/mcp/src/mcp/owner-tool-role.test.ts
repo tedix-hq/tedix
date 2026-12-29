@@ -1,8 +1,17 @@
 import type { ChangeRecordInput as LedgerInput } from "@tedix/agent-governance/types";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { expect, it, vi } from "vite-plus/test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { admitGatewayCall } from "./gateway-guard";
+import { buildRpcToolHeaders } from "./handler-rpc-headers";
+import type { ToolExecutionContext } from "./handler-types";
+import { prepareToolExecution } from "./tool-execution-policy";
 import type { AppTool, ServerContext } from "./server-context";
+
+const { authority } = vi.hoisted(() => ({ authority: vi.fn() }));
+vi.mock("../external-agent-aih-authority", () => ({
+	resolveFreshExternalAgentAihAuthority: authority,
+}));
 
 const tool = {
 	toolId: "update_settings",
@@ -149,4 +158,100 @@ it("isolates verified approvers across concurrent exact-call admissions", async 
 			policy: { configHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
 		});
 	}
+});
+
+it("dispatches the consumed native approval as its runner, with current scopes only", async () => {
+	const replayAgent = {
+		principalId: "runner",
+		sessionId: "runner-session",
+		clientRecordId: "session:runner",
+		clientId: "external-agent:runner",
+		mcpServerId: "resource",
+	};
+	const agent = {
+		env: {},
+		appId: "example-app",
+		appSlug: "example",
+		app: { organizationId: "org-1" },
+		callerIdentity: {
+			authType: "service",
+			kernel: true,
+			userId: "owner",
+			tediId: "owner-tedi",
+			organizationId: "org-1",
+			scopes: ["platform:admin"],
+		},
+		apiClient: {
+			audit: {
+				appendChangeRecord: (input: LedgerInput) =>
+					createInMemoryAdapters().accountability.append(input),
+			},
+			mcpGovernance: {
+				requestOwnerToolApproval: vi.fn(async () => ({
+					approved: true,
+					approvedUserId: "owner",
+					status: "consumed",
+					replayAgent,
+				})),
+			},
+		},
+	} as unknown as ServerContext;
+	const write = {
+		...tool,
+		toolId: "add_work_item_comment",
+		toolTypeId: "rpc",
+		meta: null,
+		writeCapability: "write",
+		config: { transport: "rpc", endpoint: "workItems/addComment" },
+	} as const;
+	const args = { id: "work", body: "Approved comment" };
+	const admit = () =>
+		admitGatewayCall({
+			agent,
+			tool: write,
+			args,
+			annotations: { destructiveHint: true },
+			approval: {
+				args,
+				extra: { _meta: { "com.tedix/approvalRequestId": "approval" } },
+			},
+		});
+	authority.mockResolvedValueOnce({ scopes: ["mcp:work.write"] });
+	const admission = await admit();
+	expect(admission.failure).toBeNull();
+	const prepared = prepareToolExecution(
+		agent,
+		write as unknown as AppTool,
+		args,
+		{
+			homeApprovedCall: true,
+			verifiedOwnerToolAgent: admission.verifiedOwnerToolAgent,
+		},
+	);
+	const context = {
+		app: agent.app,
+		callerIdentity: prepared.agent.callerIdentity,
+	} as ToolExecutionContext<ToolConfig>;
+	const { headers } = await buildRpcToolHeaders(
+		args,
+		context,
+		write.config!,
+		"workItems/addComment",
+		"rpc",
+		null,
+	);
+	expect(headers).toMatchObject({
+		"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+		"X-Tedix-External-Agent-Principal-Id": replayAgent.principalId,
+		"X-Tedix-External-Agent-Session-Id": replayAgent.sessionId,
+		"X-Tedix-External-Agent-Client-Record-Id": replayAgent.clientRecordId,
+		"X-Tedix-Tedi-Scopes": expect.stringContaining("mcp:work.write"),
+	});
+	expect(headers["X-Tedix-Tedi-Scopes"]).not.toContain("platform:admin");
+	expect(headers["X-Tedix-Tedi-Id"]).toBeUndefined();
+	expect(headers["X-Tedix-Acting-User"]).toBeUndefined();
+	expect(headers["X-Tedix-Approved-Tool-User"]).toBeUndefined();
+	expect(agent.callerIdentity?.authType).toBe("service");
+	authority.mockResolvedValueOnce({ scopes: ["mcp:work.read"] });
+	expect((await admit()).failure?.isError).toBe(true);
 });
