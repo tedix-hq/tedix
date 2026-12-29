@@ -26,7 +26,6 @@ import {
 	creditPeriodIsOpen,
 } from "@tedix/db/queries/billing/credit-pool";
 import { postWalletFlush } from "@tedix/db/queries/billing/wallet-flush";
-import { deliverCreditBudgetAlert } from "@tedix/db/queries/work-items/credit-budget-alerts";
 import {
 	claimWalletFlush,
 	countWalletEventAgainst,
@@ -686,6 +685,9 @@ export class BillingWallet {
 	async #deliverAlerts(organizationId: string, nowMs: number) {
 		const alerts = listUndeliveredWalletBudgetAlerts(this.#db, 20);
 		if (alerts.length === 0) return false;
+		// Alerts are rare; their queries would slow every new gateway instance.
+		const { deliverCreditBudgetAlert } =
+			await import("@tedix/db/queries/work-items/credit-budget-alerts");
 		const db = coreDb(this.#env);
 		let left = false;
 		for (const alert of alerts) {

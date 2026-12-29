@@ -1,6 +1,5 @@
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { SAVED_GATEWAY_VERIFICATION_TOOL } from "@tedix/api-contract/schemas/dispatcher-health";
-import { isGeneratedHomeTool } from "./home-surface-tools";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
@@ -406,7 +405,11 @@ export async function checkPlatformAuthorization(
 	// That class must not turn recording intent or answering into a second ask.
 	// Wire annotations mark that class destructive too, so a Home tool counts
 	// as destructive only when its own definition says so.
-	const homeSurfaceTool = isGeneratedHomeTool(tool);
+	// Only ids Tedix generates start with "home:". Loading every Home tool to
+	// rule out the others would slow the first call on a new gateway instance.
+	const homeSurfaceTool =
+		tool.id?.startsWith("home:") === true &&
+		(await import("./home-surface-tools")).isGeneratedHomeTool(tool);
 	const controlBoundary =
 		(homeSurfaceTool
 			? tool.annotations?.destructiveHint === true
@@ -443,7 +446,7 @@ export async function checkPlatformAuthorization(
 	// every call. Chat cleanup is confined to this session's disposable chat.
 	if (
 		!configuredApproval &&
-		isGeneratedHomeTool(tool) &&
+		homeSurfaceTool &&
 		tool.config?.transport === "rpc" &&
 		workflowCaller?.authType === "external_agent" &&
 		workflowCaller.externalAgentSessionId &&
