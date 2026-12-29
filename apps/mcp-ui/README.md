@@ -25,17 +25,17 @@ Core routes:
 ## Version previews
 
 For an operator-owned installation, configure the Worker and its API/MCP
-bindings before uploading a version. The installation-manifest overlay
-materializes the resolved `wrangler.json` beside `cloudflare.config.ts`; set
-the asset origin explicitly:
+bindings before uploading a version. The installation-manifest overlay supplies
+the values that `cloudflare.config.ts` reads; set the asset origin explicitly:
 
 ```bash
 MCP_UI_URL=https://widgets.example.com GIT_SHA=<full-commit-sha> bun run build:production
-GIT_SHA=<full-commit-sha> bunx wrangler versions upload \
-  --var GIT_SHA:<full-commit-sha> --preview-alias <agent-alias> --strict
+bunx cf workers versions create --mode production --prebuilt \
+  --tag <full-commit-sha> --preview-alias <agent-alias>
 ```
 
-Run those commands from `apps/mcp-ui`. The upload returns a public preview URL
+Run those commands from `apps/mcp-ui`. The build carries the commit SHA, and the
+upload sends that build as it is. The upload returns a public preview URL
 without promoting it to the installation's active version. Check its `/health`
 for the uploaded SHA and `/preview` with a synthetic widget spec. Previews use
 the configured API/MCP bindings; do not put customer data in their URLs.

@@ -19,7 +19,7 @@ const BUILDS = [
 	"apps/api/.wrangler/local-build/entry.js",
 	"apps/workspace-do/.wrangler/local-build/entry.js",
 	"apps/tedi-runtime/.wrangler/local-build/entry.js",
-	"apps/mcp-ui/dist/server/entry.mjs",
+	"apps/mcp-ui/.cloudflare/output/v1/workers/default/bundle/entry.mjs",
 	MCP_CONFIG,
 	OS_PAGE,
 ];

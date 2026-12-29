@@ -14,7 +14,7 @@
 		"build:production": "CLOUDFLARE_ENV=production astro build",
 		"preview": "astro preview",
 		"build:local": "MCP_UI_INSPECTOR_PORT=0 bun ../../scripts/dev-local.ts -- astro build",
-		"dev:local-launcher": "WRANGLER_REGISTRY_PATH=../../.wrangler/registry wrangler dev --config dist/server/wrangler.json --port 3001 --inspector-port 0",
+		"dev:local-launcher": "vp preview --config ../../scripts/local-preview.config.mts --port 3001 --strictPort",
 		"deploy:production": "bun run types && CLOUDFLARE_ENV=production cf deploy --mode production --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
 		"types": "cf workers types --mode production",
 		"test": "bun run test:run",
@@ -24,7 +24,7 @@
 		"type-check": "MCP_UI_INSPECTOR_PORT=0 MCP_UI_TYPE_SYNC=1 astro sync && bun run types && python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^14.4.11",
+		"@astrojs/cloudflare": "^15.0.1",
 		"@astrojs/react": "^7.1.11",
 		"@fontsource-variable/comfortaa": "^6.0.1",
 		"@fontsource-variable/raleway": "^6.0.1",

@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
 				? live.worker("mcp-ui", "public-installation-mcp-ui-production")
 				: "public-installation-mcp-ui",
 			// The Astro adapter's vite plugin turns this package entrypoint into
-			// dist/server/entry.mjs during `astro build`; Ship deploys the built
+			// the Worker under .cloudflare/output during `astro build`; Ship deploys the built
 			// Worker with these resolved bindings.
 			entrypoint: "@astrojs/cloudflare/entrypoints/server",
 			compatibilityDate: "2026-05-14",
