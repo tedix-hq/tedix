@@ -487,6 +487,53 @@ describe("Portable Sheet grid", () => {
 		},
 	);
 
+	it("displays clean conditional totals and small decimals after reopening", async () => {
+		const app = await editor({ blank: true });
+		const categories = ["Travel", "Meals", "Supplies", "Lodging", "Events"];
+		const expenses = Array.from({ length: 500 }, (_, index) => {
+			const i = index + 1;
+			return [i, categories[index % 5], (1000 + ((i * 137) % 28000)) / 100];
+		});
+		const sumif = "=SUMIF(B15:B514,A515,C15:C514)";
+		const sumifs = "=SUMIFS(C15:C514,B15:B514,A515)";
+		range("A15");
+		clipboard(
+			"paste",
+			[
+				...expenses,
+				[
+					"Travel",
+					sumif,
+					"=0.000000000123456789012345",
+					"0.1234567890123456",
+					"=123456789012345.5",
+				],
+				["", sumifs],
+			]
+				.map((row) => row.join("\t"))
+				.join("\n"),
+		);
+		await saved();
+
+		const rows = app.saved().workbook.sheets[0]!.rows;
+		expect(rows[514]?.[1]).toMatchObject({
+			input: sumif,
+			value: 13484.500000000004,
+		});
+		expect(rows[515]?.[1]).toMatchObject({
+			input: sumifs,
+			value: 13484.500000000004,
+		});
+
+		await app.reopen();
+		range("A515");
+		expect(display("B515")).toBe("13484.5");
+		expect(display("B516")).toBe("13484.5");
+		expect(display("C515")).toBe("1.23456789012345e-10");
+		expect(display("D515")).toBe("0.1234567890123456");
+		expect(display("E515")).toBe("123456789012345.5");
+	});
+
 	it("pastes one formula per line without overwriting neighboring cells", async () => {
 		const app = await editor();
 		const formulas = Array.from(

@@ -163,7 +163,15 @@ export function formatWorkbookNumber(
 		}).format(date);
 	}
 	if (format === "scientific") return value.toExponential(decimals ?? 4);
-	if (format === "automatic" && decimals === undefined) return String(value);
+	if (format === "automatic" && decimals === undefined) {
+		if (cell?.input.startsWith("=") && !Number.isInteger(value)) {
+			const rounded = Number(value.toPrecision(15));
+			// Strip a noisy tail only when rounding stays within a few floating-point steps.
+			if (Math.abs(value - rounded) <= Math.abs(value) * (2 * Number.EPSILON))
+				return String(rounded);
+		}
+		return String(value);
+	}
 	return new Intl.NumberFormat(context.locale, {
 		...(format === "currency"
 			? ({
