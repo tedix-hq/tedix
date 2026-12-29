@@ -265,7 +265,37 @@
 			body[data-state] #signal {
 				-webkit-app-region: drag;
 			}
+			@keyframes idleWave {
+				from {
+					max-width: 24em;
+					opacity: 1;
+				}
+				to {
+					max-width: 0;
+					opacity: 0;
+					padding-inline: 0;
+					margin-left: -6px;
+				}
+			}
+			@keyframes dismissCaption {
+				to {
+					opacity: 0;
+					visibility: hidden;
+				}
+			}
+			body:not([data-state="needs-you"])
+				#caption[data-finished="true"]:not(:empty, :hover, :focus-within) {
+				animation: dismissCaption 180ms 6s forwards;
+			}
 			@media (hover: hover) {
+				body[data-state="listening"]:not(:has(#mute[aria-pressed="true"]))
+					header:not(:hover, :focus-within)
+					#label {
+					animation: idleWave 200ms 2s forwards;
+				}
+				body[data-state="listening"] header:not(:hover, :focus-within) {
+					padding-inline: 10px;
+				}
 				body[data-state]:not([data-state="needs-you"])
 					header:not(:hover, :focus-within)
 					button {
@@ -293,6 +323,10 @@
 				box-shadow: 0 3px 8px #0002;
 			}
 			@media (prefers-reduced-motion: reduce) {
+				#label,
+				#caption {
+					animation-duration: 1ms !important;
+				}
 				#signal i,
 				#signal::before {
 					animation: none !important;
