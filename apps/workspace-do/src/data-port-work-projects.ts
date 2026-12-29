@@ -132,6 +132,36 @@ export async function workProject(
 }
 
 /**
+ * The project a new item goes to. A shared workspace files only in its linked
+ * projects. In a workspace only the sender can open, any project they see may
+ * be named, as in the New task form. A task they do themselves then needs no
+ * name: it takes the linked project, else the form's own first choice.
+ */
+export async function newWorkProject(
+	host: Parameters<typeof workReadScope>[0] & Parameters<typeof workProject>[0],
+	input: { projectId?: string; forMe?: boolean },
+) {
+	if (!host.deps.personScope) return workProject(host, input.projectId);
+	const [{ projectIds }, { excludeProjectId }, active] = await Promise.all([
+		host.workspace(),
+		workReadScope(host),
+		listActiveProjectsForOrganization(host.deps.core, host.deps.organizationId),
+	]);
+	const projects = active.filter(({ id }) => id !== excludeProjectId);
+	if (input.projectId) {
+		const named = projects.find(({ id }) => id === input.projectId);
+		if (!named) throw new CallNotApplied("Project not found");
+		return named;
+	}
+	const linked = projects.filter(({ id }) => projectIds.includes(id));
+	const candidates = linked.length ? linked : projects;
+	const project = candidates[0];
+	if (!project || (candidates.length > 1 && !input.forMe))
+		throw new CallNotApplied(whichProject(candidates));
+	return project;
+}
+
+/**
  * Whether this person may take a Work action in the organization's
  * projects: the rule the API applies to a person who accepts a task, or
  * who completes one or steers its run. An owner or admin may in every

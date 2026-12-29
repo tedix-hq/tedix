@@ -491,6 +491,30 @@ test("a reminder at a named time runs at that time, and a passed one-time is ref
 	).toContain("That time has passed");
 });
 
+test("a person's own task needs no project in their own chat", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		own,
+		"Add a task for me: oil the hinges.",
+		`export default async env => env.work.create({title:"Oil the hinges",forMe:true,dueDate:"2027-01-05"})`,
+	);
+	expect(
+		JSON.stringify(await ws.readEvents(own, { conversationId })),
+	).not.toContain("not linked to a project");
+	const row = await fixtureSql(
+		"SELECT id, project_id, executor_type FROM work_items WHERE title = 'Oil the hinges'",
+	).first();
+	expect(row).toMatchObject({
+		project_id: expect.any(String),
+		executor_type: "human",
+	});
+	await fixtureSql("DELETE FROM work_items WHERE id = ?", row?.id).run();
+});
+
 test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

@@ -269,7 +269,7 @@ interface Work {
   /**
    * File a proposed Work Item when the user asks for one. Runs in Auto, stages for review in the asking modes on a person’s turn and is blocked in Read only.
    * Include screenshotIds for the relevant attached images, using their outputId from Selected workspace files.
-   * projectId is required only when the workspace links more than one project.
+   * projectId is required only when the workspace links more than one project. A forMe task in the sender’s own chat never needs one; other items there do when no project is linked.
    * workKind: ${oneOf(WORK_ITEM_KIND_VALUES)}; default "other".
    * priority: ${oneOf(WORK_ITEM_PRIORITY_VALUES)}; default "normal".
    * forMe: true when the sender does it themselves ("add a task for me", "remind me to pay rent every month" as a task).

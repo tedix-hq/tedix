@@ -68,7 +68,7 @@ import {
 	ledProjects,
 	operatesIn,
 	OPERATOR_REFUSAL,
-	workProject,
+	newWorkProject,
 	workReadScope,
 } from "./data-port-work-projects";
 
@@ -636,7 +636,7 @@ export async function newWork(host: WorkHost, input: CreateWorkInput) {
 		repeats,
 		workKind: workKind as WorkItemKind,
 		priority: priority as WorkItemPriority,
-		project: await workProject(host, input.projectId),
+		project: await newWorkProject(host, input),
 	};
 }
 
