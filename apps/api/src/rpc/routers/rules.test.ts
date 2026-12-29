@@ -188,10 +188,21 @@ it("shows an attributed team rule to approvers only until it is approved or reti
 		text: "Include the source date.",
 	});
 	await f.sqlite.engine.exec(
+		"UPDATE organization_members SET name = NULL WHERE id = 'm2'",
+	);
+	expect((await owner.listPendingApprovals({})).rules).toMatchObject([
+		{ id: another.id, authorName: "member@example.test" },
+	]);
+	expect(
+		(await owner.list({ scope: "organization", state: "pending" })).rules,
+	).toContainEqual(
+		expect.objectContaining({ id: another.id, authorUserId: "member-sub" }),
+	);
+	await f.sqlite.engine.exec(
 		"UPDATE organization_members SET role = 'admin' WHERE id = 'm2'",
 	);
 	expect((await member.listPendingApprovals({})).rules).toMatchObject([
-		{ id: another.id, authorName: "Casey Reed" },
+		{ id: another.id, authorName: "member@example.test" },
 	]);
 	await member.retire({
 		ruleId: another.id,

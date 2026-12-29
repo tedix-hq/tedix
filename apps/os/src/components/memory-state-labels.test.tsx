@@ -9,9 +9,10 @@ import { MemoryBrowser } from "./memory-browser";
 import { decisionRow } from "./memory-browser-rows";
 import { MemoryRuleActions } from "./memory-rule-editor";
 
-const { listRules, listLessons } = vi.hoisted(() => ({
+const { listRules, listLessons, listMembers } = vi.hoisted(() => ({
 	listRules: vi.fn(),
 	listLessons: vi.fn(),
+	listMembers: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -24,6 +25,7 @@ vi.mock("@/lib/api", () => ({
 			approve: vi.fn(),
 		},
 		agentTurnTriage: { listLessons },
+		members: { listMembers },
 		memoryGraph: {
 			browse: vi.fn(),
 			listDomains: vi.fn(),
@@ -32,6 +34,10 @@ vi.mock("@/lib/api", () => ({
 		knowledge: { list: vi.fn() },
 		rationaleRecords: { list: vi.fn(), getById: vi.fn() },
 	},
+}));
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({ data: { organization: { id: "org-1" } } }),
 }));
 vi.mock("./lesson-effectiveness", () => ({ LessonEffectiveness: () => null }));
 vi.mock("./memory-causal-chain", () => ({ MemoryCausalChain: () => null }));
@@ -66,17 +72,29 @@ it("keeps decision evidence JSON closed and hides raw run ids", () => {
 	expect(html).not.toContain("kernel-run-123");
 });
 
-it("retries a failed evidence lookup from the open rule details", async () => {
+it("shows a waiting rule's unnamed author by email, even if the evidence lookup fails", async () => {
 	const rule = {
 		id: "rule-1",
 		text: "Keep decision records",
-		state: "active",
+		state: "pending",
 		origin: "written",
-		scope: "personal",
+		scope: "organization",
+		authorUserId: "member-sub",
 		revision: 1,
 		createdAt: "2026-01-01T00:00:00Z",
 	};
 	listRules.mockResolvedValue({ rules: [rule], nextOffset: null });
+	listMembers.mockResolvedValue({
+		data: [
+			{
+				userId: "member",
+				descopeUserId: "member-sub",
+				name: null,
+				email: "member@example.test",
+			},
+		],
+		pagination: { hasMore: false },
+	});
 	listLessons
 		.mockRejectedValueOnce(new Error("Evidence lookup failed"))
 		.mockResolvedValueOnce({
@@ -108,6 +126,9 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 			return dialog!;
 		});
 		expect(dialog.textContent).toContain(rule.text);
+		await vi.waitFor(() => {
+			expect(dialog.textContent).toContain("written by member@example.test");
+		});
 		expect(dialog.textContent).not.toContain("No source quotes recorded.");
 		expect(dialog.textContent).not.toContain("No decision history recorded.");
 

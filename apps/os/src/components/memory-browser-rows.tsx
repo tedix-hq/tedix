@@ -172,6 +172,8 @@ function MemoryRuleDetails({
 	rule: Rule;
 	evidenceStatus: ReactNode;
 }) {
+	const people = usePersonNames(Boolean(rule.authorUserId));
+	const author = rule.authorUserId ? people.get(rule.authorUserId) : undefined;
 	// The evidence read covers only the newest approved rules.
 	const lessonListed = listedLesson !== undefined;
 	const lesson = listedLesson ?? {
@@ -188,7 +190,7 @@ function MemoryRuleDetails({
 				{rule.scope === "personal" ? "Personal" : "Team"} rule ·{" "}
 				{rule.held && rule.state === "active" ? "held" : rule.state} ·{" "}
 				{rule.origin === "written"
-					? "written by a person"
+					? `written by ${author ?? "a person"}`
 					: "learned from work"}
 			</Text>
 			<RuleApproval rule={rule} />

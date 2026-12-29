@@ -14,6 +14,8 @@ export const RuleSchema = z.object({
 	scope: RuleScopeSchema,
 	ownerUserId: z.string().nullable(),
 	origin: z.enum(["mined", "written"]),
+	/** The original human author, when recorded. Resolve through the member directory. */
+	authorUserId: z.string().nullable().optional(),
 	state: RuleStateSchema,
 	reviewStatus: z.string().nullable(),
 	revision: z.number().int().positive(),

@@ -214,7 +214,7 @@ function revisionsOf(
 	});
 }
 
-export function ruleAuthorUserId(fact: MemoryFact): string | null {
+function ruleAuthorUserId(fact: MemoryFact): string | null {
 	const revisions = fact.metadata?.memoryAdapterRevisions;
 	const initial = ruleMetadataRecord(
 		Array.isArray(revisions) ? revisions[0] : undefined,
@@ -265,6 +265,7 @@ export function toRule(fact: MemoryFact): Rule {
 				? feed.ownerUserId
 				: null,
 		origin: managed.origin === "written" ? "written" : "mined",
+		authorUserId: managed.origin === "written" ? ruleAuthorUserId(fact) : null,
 		state: ruleState(fact),
 		reviewStatus: fact.reviewStatus,
 		revision: history.at(-1)!.revision,

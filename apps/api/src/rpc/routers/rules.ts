@@ -19,7 +19,6 @@ import {
 	loadRule,
 	resolveRuleCaller,
 	ruleApproval,
-	ruleAuthorUserId,
 	ruleMetadataRecord,
 	ruleProvenance,
 	toRule,
@@ -141,24 +140,22 @@ const listPendingApprovals = os.listPendingApprovals
 			state: "pending",
 			excludeProposedChanges: true,
 		});
-		const page = rows.slice(0, input.limit).map((fact) => ({
-			rule: toRule(fact),
-			authorId: ruleAuthorUserId(fact),
-		}));
+		const page = rows.slice(0, input.limit).map(toRule);
 		const people = await getMembersByAnyUserId(
 			context.db,
 			organizationId,
-			page.flatMap(({ authorId }) => (authorId ? [authorId] : [])),
+			page.flatMap(({ authorUserId }) => (authorUserId ? [authorUserId] : [])),
 		);
 		return {
-			rules: page.map(({ rule, authorId }) => ({
-				id: rule.id,
-				text: rule.text,
-				revision: rule.revision,
-				authorName: authorId
-					? people.get(authorId)?.name?.trim() || null
-					: null,
-			})),
+			rules: page.map(({ id, text, revision, authorUserId }) => {
+				const author = authorUserId ? people.get(authorUserId) : undefined;
+				return {
+					id,
+					text,
+					revision,
+					authorName: author?.name?.trim() || author?.email || null,
+				};
+			}),
 			nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
 		};
 	});

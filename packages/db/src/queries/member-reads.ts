@@ -216,6 +216,7 @@ export async function getMembersByAnyUserId(
 			status: organizationMembers.status,
 			userId: organizationMembers.userId,
 			name: organizationMembers.name,
+			email: organizationMembers.email,
 			descopeUserId: memberSubject(organizationMembers.userId).as(
 				"member_subject",
 			),
