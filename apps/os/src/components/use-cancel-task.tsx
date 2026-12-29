@@ -42,7 +42,7 @@ export function useCancelTask() {
 				description={
 					task
 						? withdraw
-							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. An owner or admin can restore it.`
+							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. You can propose it again later.`
 							: `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.`
 						: ""
 				}
