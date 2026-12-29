@@ -33,7 +33,13 @@ export interface MacLive {
 /** `current` throws when the person signed out or switched organization. */
 export function openMacLive(
 	current: () => { session: Session; origin: string },
-	on: { usage?(seconds: number): void; ended(message: string): void },
+	on: {
+		usage?(seconds: number): void;
+		/** "idle": nobody spoke for a while; open a new one at the next words. */
+		ended(reason: string, message: string): void;
+		/** True while a task runs, which keeps a quiet session open. */
+		acting(): boolean;
+	},
 	signal: AbortSignal,
 ): MacLive {
 	let socket: WebSocket | undefined;
@@ -47,7 +53,7 @@ export function openMacLive(
 		if (socket?.readyState === WebSocket.OPEN)
 			socket.send(JSON.stringify(message));
 	};
-	const finish = (message: string) => {
+	const finish = (message: string, reason = "stopped") => {
 		if (over) return;
 		over = true;
 		timers.forEach(clearInterval);
@@ -56,7 +62,7 @@ export function openMacLive(
 		// Closing alone ends the session as well.
 		socket?.close(1000);
 		if (settle) settle({ error: message });
-		else on.ended(message);
+		else on.ended(reason, message);
 		settle = undefined;
 	};
 	const stop = () => finish("The live session ended.");
@@ -87,7 +93,10 @@ export function openMacLive(
 			settle = undefined;
 		} else if (message.type === "usage") on.usage?.(message.seconds);
 		else if (message.type === "refused" || message.type === "ended")
-			finish(message.message);
+			finish(
+				message.message,
+				message.type === "ended" ? message.reason : message.code,
+			);
 	};
 
 	return {
@@ -123,11 +132,11 @@ export function openMacLive(
 				});
 				live.addEventListener("close", () => {
 					clearTimeout(slow);
-					finish(settle ? FAILED : OFFLINE);
+					finish(settle ? FAILED : OFFLINE, "connection_lost");
 				});
 				timers.push(
 					setInterval(() => {
-						if (signedIn()) send({ type: "ping" });
+						if (signedIn()) send({ type: "ping", acting: on.acting() });
 						else finish("Sign in to Tedix again to use live voice.");
 					}, PING_MS),
 					setInterval(() => {

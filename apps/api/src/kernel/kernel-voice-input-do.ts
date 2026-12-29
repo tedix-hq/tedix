@@ -3,8 +3,8 @@
  * Control Mac. The Mac holds a WebSocket here for as long as the session runs;
  * losing it, or the person's access, ends the session at the provider.
  *
- * Messages from the Mac: `{type:"start", sdp, teach?}`, `{type:"ping"}` every
- * 15 seconds, `{type:"token", token}` with a fresh voice token before the last
+ * Messages from the Mac: `{type:"start", sdp, teach?}`, `{type:"ping", acting?}`
+ * every 15 seconds, with `acting` while a task runs on the Mac, `{type:"token", token}` with a fresh voice token before the last
  * one expires, and `{type:"stop"}`. Messages to it: `ready` with the answer,
  * `usage`, `pong`, `refused` and `ended`.
  */
@@ -40,7 +40,7 @@ const clientMessage = z.discriminatedUnion("type", [
 		sdp: z.string().startsWith("v=0").max(64_000),
 		teach: z.boolean().optional(),
 	}),
-	z.object({ type: z.literal("ping") }),
+	z.object({ type: z.literal("ping"), acting: z.boolean().optional() }),
 	z.object({ type: z.literal("token"), token: z.string().max(4_000) }),
 	z.object({ type: z.literal("stop") }),
 ]);
@@ -192,7 +192,10 @@ export class KernelVoiceInputDO extends DurableObject<CloudflareEnv> {
 			}
 			const message = clientMessage.safeParse(parsed).data;
 			if (!message || finished) return;
-			if (message.type === "ping") return tell({ type: "pong" });
+			if (message.type === "ping") {
+				if (message.acting) live.acting();
+				return tell({ type: "pong" });
+			}
 			if (message.type === "stop") return void stop("stopped");
 			if (message.type === "token")
 				return void verifyKernelWsToken(

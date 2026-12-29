@@ -8,6 +8,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import {
+	LIVE_IDLE_LIMIT_MS,
 	LIVE_SILENCE_LIMIT_MS,
 	LiveSession,
 	type LiveSessionState,
@@ -117,19 +118,37 @@ describe("live session", () => {
 		expect(ended).toEqual([{ reason: "credits", seconds: 240 }]);
 	});
 
-	it("ends after 30 minutes without speech, counted from the last words", async () => {
+	it("closes a quiet session, but not while a task runs on the Mac", async () => {
 		const { live, provider, ended } = setup();
+		const pass = async (ms: number) => {
+			await vi.advanceTimersByTimeAsync(ms);
+			live.tick();
+			await vi.advanceTimersByTimeAsync(0);
+		};
 		await live.start(receipt(1), "v=0");
-		await vi.advanceTimersByTimeAsync(LIVE_SILENCE_LIMIT_MS - 1_000);
+		await pass(LIVE_IDLE_LIMIT_MS - 1_000);
 		provider.event({ type: "session.input_transcript.delta", delta: "hallo" });
-		await vi.advanceTimersByTimeAsync(LIVE_SILENCE_LIMIT_MS - 1_000);
-		live.tick();
-		await vi.advanceTimersByTimeAsync(0);
+		await pass(LIVE_IDLE_LIMIT_MS - 1_000);
+		live.acting();
+		await pass(LIVE_IDLE_LIMIT_MS - 1_000);
 		expect(ended).toEqual([]);
-		await vi.advanceTimersByTimeAsync(1_000);
+		await pass(1_000);
+		expect(ended[0]?.reason).toBe("idle");
+	});
+
+	it("does not let a task keep a session open forever", async () => {
+		const { live, ended } = setup();
+		await live.start(receipt(1), "v=0");
+		for (let passed = 0; passed < LIVE_SILENCE_LIMIT_MS; passed += 60_000) {
+			live.acting();
+			live.tick();
+			await vi.advanceTimersByTimeAsync(60_000);
+		}
+		expect(ended).toEqual([]);
+		live.acting();
 		live.tick();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(ended[0]?.reason).toBe("silence");
+		expect(ended[0]?.reason).toBe("idle");
 	});
 
 	it("gives the Mac nothing when the session cannot be watched", async () => {

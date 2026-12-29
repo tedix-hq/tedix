@@ -19,6 +19,9 @@ const LIVE_PART_MARGIN_SECONDS = 75;
 const LIVE_PART_MAX_AGE_MS = 8 * 60_000;
 /** Without a working hold for this long, the session ends. */
 const LIVE_PART_LIMIT_MS = 10 * 60_000;
+/** An open session costs the same in silence, so a quiet one closes soon. */
+export const LIVE_IDLE_LIMIT_MS = 75_000;
+/** A running action keeps it open, but never longer than this without speech. */
 export const LIVE_SILENCE_LIMIT_MS = 30 * 60_000;
 /** The Mac sends a sign of life every 15 seconds. */
 export const LIVE_CLIENT_TIMEOUT_MS = 45_000;
@@ -35,7 +38,7 @@ export const LIVE_END_MESSAGES = {
 	access_changed: "Your access to this organization changed.",
 	credits:
 		"The live session ended because no more Tedix credits can be used for it.",
-	silence: "The live session ended after 30 minutes without speech.",
+	idle: "Nobody spoke for a while, so the live session closed.",
 	provider_ended: "The live session ended.",
 } as const;
 export type LiveEndReason = keyof typeof LIVE_END_MESSAGES;
@@ -98,6 +101,7 @@ export class LiveSession {
 	#state: LiveSessionState | null = null;
 	#control: LiveControl | null = null;
 	#lastSpeechAt = 0;
+	#lastActionAt = 0;
 	#ending: Promise<void> | null = null;
 	/** Set by the first end: from here on the session is only closed. */
 	#over: LiveEndReason | null = null;
@@ -146,12 +150,25 @@ export class LiveSession {
 		await this.end("connection_lost");
 	}
 
+	/** The Mac is still carrying out a task. */
+	acting(): void {
+		this.#lastActionAt = this.ports.now();
+	}
+
+	#idle(): boolean {
+		const now = this.ports.now();
+		const quietSince = Math.max(this.#lastSpeechAt, this.#lastActionAt);
+		return (
+			now - quietSince >= LIVE_IDLE_LIMIT_MS ||
+			now - this.#lastSpeechAt >= LIVE_SILENCE_LIMIT_MS
+		);
+	}
+
 	/** Runs every few seconds: an unfinished end, silence, and old holds. */
 	tick(): void {
 		if (!this.#state) return;
 		if (this.#over) this.#endSoon(this.#over);
-		else if (this.ports.now() - this.#lastSpeechAt >= LIVE_SILENCE_LIMIT_MS)
-			this.#endSoon("silence");
+		else if (this.#idle()) this.#endSoon("idle");
 		else this.#renewCredits();
 	}
 
@@ -256,7 +273,10 @@ export class LiveSession {
 	#receive(event: ProviderEvent): void {
 		const state = this.#state;
 		if (!state) return;
-		if (event.type === "session.input_transcript.delta") {
+		if (
+			event.type === "session.input_transcript.delta" ||
+			event.type === "session.output_transcript.delta"
+		) {
 			this.#lastSpeechAt = this.ports.now();
 			return;
 		}
