@@ -14,3 +14,19 @@ export function isWorkCreditStop(attempt?: {
 		attempt.summary?.includes(CREDIT_STOP_MARKER) === true
 	);
 }
+
+/** Stored as the Attempt's metadata.failureReason when a recovery dispatch fails. */
+export const WORK_DISPATCH_FAILURE_REASON =
+	"Delegation recovery dispatch failed";
+
+export function isWorkDispatchFailure(attempt?: {
+	executorType: string;
+	runtimeState?: string;
+	metadata?: Record<string, unknown> | null;
+}) {
+	return (
+		attempt?.executorType === "tedi" &&
+		attempt.runtimeState === "failed" &&
+		attempt.metadata?.failureReason === WORK_DISPATCH_FAILURE_REASON
+	);
+}

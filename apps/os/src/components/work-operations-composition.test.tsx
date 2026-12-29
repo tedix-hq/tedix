@@ -535,7 +535,7 @@ it.each(["member", "admin"])(
 				expect(status.textContent).toContain("Restart not confirmed");
 				expect(status.textContent).not.toContain("Task restarted");
 
-				// The next refresh replaces the credit stop with a failed recovery attempt.
+				// The next refresh replaces the credit stop with the saved failed recovery attempt.
 				api.reads["workItems.listAttempts"] = {
 					data: [
 						{
@@ -544,7 +544,12 @@ it.each(["member", "admin"])(
 							executorType: "tedi",
 							runtimeState: "failed",
 							outcome: "failed",
-							summary: "Delegation recovery dispatch failed",
+							// The shape settlement stores and listAttempts returns.
+							summary:
+								"Failed: Delegation recovery dispatch failed\n\nDelegation recovery dispatch failed",
+							metadata: {
+								failureReason: "Delegation recovery dispatch failed",
+							},
 						},
 					],
 					nextCursor: null,

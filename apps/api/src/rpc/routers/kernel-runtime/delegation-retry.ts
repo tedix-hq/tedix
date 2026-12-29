@@ -13,6 +13,7 @@ import {
 	predictAgentRunId,
 } from "../kernel/runtime-shared";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
+import { WORK_DISPATCH_FAILURE_REASON } from "@tedix/api-contract/utils/work-credit-stop";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
@@ -429,10 +430,11 @@ async function retryDelegationWorkItem(
 			attemptId: attemptAdmission.attempt.id,
 			executor: { type: "tedi", id: delegatedTediId },
 			outcome: "failed",
-			summary: "Delegation recovery dispatch failed",
+			summary: WORK_DISPATCH_FAILURE_REASON,
 			settledAt: dispatchedAt,
 			metadata: {
 				...metadata,
+				failureReason: WORK_DISPATCH_FAILURE_REASON,
 				retryCount: nextRetryCount,
 			},
 		});
