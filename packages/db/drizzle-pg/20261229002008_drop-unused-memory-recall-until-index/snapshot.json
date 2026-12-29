@@ -1,0 +1,36 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "004a09e3-cd25-4245-8489-fac6269ffe0b",
+	"prevIds": ["38b18efd-1d9d-448b-9571-1173fcf83ccd"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_recall_until"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_recall_until",
+				"n|idx|public.idx_memory_facts_org_recall_until",
+				"e|idx|public.idx_memory_facts_org_recall_until",
+				"n|rel|public.idx_memory_facts_org_recall_until"
+			],
+			"reads": [
+				"e|tbl|public.memory_facts",
+				"n|sch|public",
+				"e|col|public.memory_facts.organization_id"
+			],
+			"sharedWrites": []
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_memory_facts_org_recall_until\"]"
+		}
+	]
+}

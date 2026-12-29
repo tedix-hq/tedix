@@ -672,9 +672,6 @@ export const memoryFacts = pgTable(
 				sql`(coalesce(${t.validFrom}, ${t.createdAt}) COLLATE "C")`,
 			)
 			.where(sql`${t.archivedAt} IS NULL`),
-		index("idx_memory_facts_org_recall_until")
-			.on(t.organizationId, sql`(${t.validTo} COLLATE "C")`)
-			.where(sql`${t.archivedAt} IS NULL AND ${t.validTo} IS NOT NULL`),
 		// Date search seeks one audience at a time (recallAudience() and
 		// liveColumns() in queries/memory-graph/recall-query.ts).
 		index("idx_memory_facts_org_audience_time")
