@@ -763,6 +763,7 @@
 		"./utils/os-document": "./src/utils/os-document.ts",
 		"./utils/os-document-colors": "./src/utils/os-document-colors.ts",
 		"./utils/os-document-html": "./src/utils/os-document-html.ts",
+		"./utils/os-document-page": "./src/utils/os-document-page.ts",
 		"./utils/os-output-markdown": "./src/utils/os-output-markdown.ts",
 		"./utils/workbook-formulas": "./src/utils/workbook-formulas.ts",
 		"./utils/workbook-literals": "./src/utils/workbook-literals.ts",

@@ -1391,6 +1391,51 @@ describe("document rich formatting and images", () => {
 		});
 	});
 
+	it("keeps every Word table row complete below a cell merged downwards, with a footer and page number", async () => {
+		const cell = (text: string, attrs = {}) => ({
+			type: "tableCell",
+			attrs,
+			content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+		});
+		const word = unzipSync(
+			await buildOsOutputOfficeExport(
+				"docx",
+				{
+					kind: "document",
+					blocks: [],
+					appearance: {
+						typeface: "sans",
+						wide: false,
+						footer: "Offer & terms",
+						pageNumbers: true,
+					},
+					richText: {
+						type: "doc",
+						content: [
+							{
+								type: "table",
+								content: [
+									{
+										type: "tableRow",
+										content: [cell("Dock", { rowspan: 2 }), cell("Rope")],
+									},
+									{ type: "tableRow", content: [cell("Lamp")] },
+								],
+							},
+						],
+					},
+				},
+				"Harbor",
+			),
+		);
+		const text = (name: string) => new TextDecoder().decode(word[name]);
+		const rows = text("word/document.xml").match(/<w:tr>.*?<\/w:tr>/g)!;
+		expect(rows.map((row) => row.match(/<w:tc>/g)!.length)).toEqual([2, 2]);
+		expect(rows[1]).toContain("<w:vMerge/>");
+		expect(text("word/footer1.xml")).toContain("Offer &amp; terms");
+		expect(text("word/footer2.xml")).toContain(" PAGE ");
+	});
+
 	it("reads back an editable Word picture inside its paragraph, mixed emphasis and a page break", async () => {
 		const word = await buildOsOutputOfficeExport(
 			"docx",

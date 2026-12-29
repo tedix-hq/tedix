@@ -5,6 +5,7 @@ import {
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
+import { insertPageBreak } from "./doc-insert";
 import type { DocPopovers } from "./doc-popovers";
 
 const PALETTE = [{ label: "Default", name: "" }, ...DOCUMENT_COLOR_OPTIONS];
@@ -30,10 +31,27 @@ export type DocToolbarCommandsContext = {
 	}[];
 	openLink: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
+	openFind: (replace: boolean) => void;
 	docExport: ReturnType<typeof createDocExport>;
 	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
 };
+
+/** "1240 words", or "35 of 1240 words" while text is selected. */
+function wordCount(editor: Editor | undefined): string {
+	if (!editor) return "";
+	const { doc, selection } = editor.state;
+	const count = (from: number, to: number) =>
+		doc
+			.textBetween(from, to, " ", " ")
+			.split(/\s+/)
+			.filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+	const all = count(0, doc.content.size);
+	const label = `${all} ${all === 1 ? "word" : "words"}`;
+	return selection.empty
+		? label
+		: `${count(selection.from, selection.to)} of ${label}`;
+}
 
 export function buildDocToolbarCommands(
 	context: DocToolbarCommandsContext,
@@ -55,6 +73,7 @@ export function buildDocToolbarCommands(
 		buttons,
 		openLink,
 		openTablePicker,
+		openFind,
 		docExport: { exportAs, exports },
 		toggleHeadings,
 		taskDraft,
@@ -289,7 +308,13 @@ export function buildDocToolbarCommands(
 		button(menu, "Note", undefined, addNote);
 		button(menu, "Collapsible section", undefined, addSection);
 		button(menu, "Divider", undefined, () => run().setHorizontalRule().run());
+		button(menu, "Page break" + keys("↵"), undefined, () =>
+			insertPageBreak(context.editor!),
+		);
 		divider(menu);
+		button(menu, "Find and replace" + keys("H", true), undefined, () =>
+			openFind(true),
+		);
 		if (taskDraft)
 			button(
 				menu,
@@ -315,6 +340,9 @@ export function buildDocToolbarCommands(
 	buttons.splice(-exports.length);
 	for (const node of menu.querySelectorAll("button"))
 		node.setAttribute("role", "menuitem");
+	const words = document.createElement("span");
+	words.className = "doc-words";
+	menu.append(words);
 	// These stay in view however narrow the window is.
 	const pinned = document.createElement("span");
 	pinned.className = "doc-pinned";
@@ -327,6 +355,7 @@ export function buildDocToolbarCommands(
 	const more = button(pinned, "More", "more", () => {
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
+		words.textContent = wordCount(context.editor);
 		showPop(
 			{
 				pop: menu,

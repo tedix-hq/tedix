@@ -443,6 +443,7 @@ describe("app runtime host", () => {
 		it.each([
 			"https://os.example.test:8443/s/share",
 			"https://os.example.test/s",
+			"http://harbour.example.test/map",
 		])("opens %s in an isolated tab, including for viewers", async (url) => {
 			expect(
 				await handleAppRuntimeCall(deps("viewer"), "app.openLink", { url }),

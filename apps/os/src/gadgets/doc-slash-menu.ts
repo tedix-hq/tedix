@@ -1,4 +1,5 @@
 import { applyDocumentStyle, type Editor } from "./doc-engine";
+import { insertPageBreak } from "./doc-insert";
 import type { DocPopovers } from "./doc-popovers";
 
 export function createDocSlashMenu(context: {
@@ -101,6 +102,12 @@ export function createDocSlashMenu(context: {
 			hint: "---",
 			words: "hr line rule separator",
 			add: () => run().setHorizontalRule().run(),
+		},
+		{
+			label: "Page break",
+			tile: "⤓",
+			words: "new page print pdf",
+			add: () => insertPageBreak(context.editor!),
 		},
 		...(visitor
 			? []

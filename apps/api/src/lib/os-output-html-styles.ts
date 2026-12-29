@@ -1,5 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { documentPageCss } from "@tedix/api-contract/utils/os-document-page";
 import { parseSlideText } from "@tedix/api-contract/utils/presentation-style";
 
 const INLINE_CSS = `
@@ -63,6 +64,9 @@ const DOCUMENT_CSS = `
 	article hr { border: 0; border-top: 1px solid rgba(26,26,26,.15); margin: 1.6em 0; }
 	article ul, article ol { margin: 0 0 .8em; padding-left: 1.5em; }
 	article li p { margin: 0 0 .2em; }
+	article ol ol { list-style: lower-alpha; }
+	article ol ol ol { list-style: lower-roman; }
+	article ol ol ol ol { list-style: decimal; }
 	article ul[data-type=taskList], article ul.task-list { list-style: none; padding-left: 0; }
 	article table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; font-size: inherit; margin: 0 0 1em; border: 1px solid rgba(26,26,26,.15); border-radius: 8px; overflow: hidden; }
 	article th, article td { border: solid rgba(26,26,26,.08); border-width: 0 1px 1px 0; min-width: 60px; padding: 7px 10px; vertical-align: top; text-align: left; }
@@ -78,14 +82,6 @@ const DOCUMENT_CSS = `
 	article tr:first-child { break-after: avoid; }
 	article h1, article h2, article h3, article h4 { break-after: avoid; }
 `;
-
-/** Text as the inside of a double-quoted CSS string. */
-function cssString(value: string): string {
-	return value.replace(
-		/[^A-Za-z0-9 .,;:|·()@/+\-–—äöüÄÖÜßáéíóúñÁÉÍÓÚÑ]/gu,
-		(character) => `\\${character.codePointAt(0)?.toString(16)} `,
-	);
-}
 
 /**
  * The editor shows each reader's own system font, and the server that prints
@@ -114,9 +110,7 @@ function documentAppearanceCss(content: OsOutputContent): string {
 	// at five sixths (16px becomes 10pt), across the page, inside its margins.
 	const printSize = Math.round((Number(size) * 500) / 6) / 100;
 	const printLineHeight = Math.round((Number(lineHeight) - 0.2) * 100) / 100;
-	const footer = content.appearance?.footer
-		? `@page{@bottom-center{content:"${cssString(content.appearance.footer)}";font:8pt ${family};color:#787774}}@page:first{@bottom-center{content:none}}`
-		: "";
+	const footer = documentPageCss(content.appearance, String(family));
 	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
 	return `${DOCUMENT_CSS}body{font-family:${family};font-size:${size}px;line-height:${lineHeight}}article{line-height:${lineHeight}}article,header.export-header{max-width:${width}px;margin-left:auto;margin-right:auto}${print}`;
 }

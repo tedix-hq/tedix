@@ -104,11 +104,12 @@ export function openAppLink(
 		return { ok: false, error: "bad_arguments" };
 	}
 	const { location, navigator } = window;
-	const localHttp =
+	// A page on the web may not send people to services on their own computer.
+	const http =
 		url.protocol === "http:" &&
-		isLoopbackHostname(location.hostname) &&
-		isLoopbackHostname(url.hostname);
-	if ((url.protocol !== "https:" && !localHttp) || url.username || url.password)
+		(!isLoopbackHostname(url.hostname) ||
+			isLoopbackHostname(location.hostname));
+	if ((url.protocol !== "https:" && !http) || url.username || url.password)
 		return { ok: false, error: "bad_arguments" };
 	// The click activates ancestor frames. Check before either navigation,
 	// while the browser can still open a tab from that interaction.

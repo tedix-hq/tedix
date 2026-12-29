@@ -4,8 +4,9 @@ import type { DocPopovers } from "./doc-popovers";
 export const sameAppearance = (a?: DocumentContent, b?: DocumentContent) =>
 	(a?.appearance?.typeface ?? "sans") === (b?.appearance?.typeface ?? "sans") &&
 	(a?.appearance?.wide ?? false) === (b?.appearance?.wide ?? false) &&
-	JSON.stringify(a?.appearance?.footer ?? null) ===
-		JSON.stringify(b?.appearance?.footer ?? null);
+	(a?.appearance?.footer ?? "") === (b?.appearance?.footer ?? "") &&
+	(a?.appearance?.pageNumbers ?? false) ===
+		(b?.appearance?.pageNumbers ?? false);
 
 export function mountDocAppearance(options: {
 	toolbar: HTMLElement;
@@ -31,7 +32,11 @@ export function mountDocAppearance(options: {
 	const appearance = () => ({
 		typeface: options.draft?.appearance?.typeface ?? ("sans" as const),
 		wide: options.draft?.appearance?.wide ?? false,
+		footer: options.draft?.appearance?.footer,
+		pageNumbers: options.draft?.appearance?.pageNumbers,
 	});
+	const numbersButton = document.createElement("button"),
+		footerInput = document.createElement("input");
 	function showAppearance() {
 		const value = appearance();
 		page.dataset.typeface = value.typeface;
@@ -46,14 +51,20 @@ export function mountDocAppearance(options: {
 		appearanceMenu
 			.querySelector<HTMLButtonElement>(".doc-wide")
 			?.setAttribute("aria-pressed", String(value.wide));
+		numbersButton.setAttribute("aria-pressed", String(!!value.pageNumbers));
+		if (document.activeElement !== footerInput)
+			footerInput.value = value.footer ?? "";
 	}
 
 	const appearanceButton = document.createElement("button");
 	appearanceButton.type = "button";
 	appearanceButton.className = "doc-appearance-button";
 	appearanceButton.textContent = "Aa";
-	appearanceButton.title = "Typeface & width";
-	appearanceButton.setAttribute("aria-label", "Typeface & width");
+	appearanceButton.title = "Typeface, width and page footer";
+	appearanceButton.setAttribute(
+		"aria-label",
+		"Typeface, width and page footer",
+	);
 	appearanceButton.setAttribute("aria-haspopup", "dialog");
 	appearanceButton.onmousedown = (event) => event.preventDefault();
 	appearanceButton.onclick = () => {
@@ -67,7 +78,7 @@ export function mountDocAppearance(options: {
 				kind: "dialog",
 				onClose: focusEditorOnClose,
 			},
-			{ left: box.right - 250, top: box.bottom + 4 },
+			{ left: box.right - 280, top: box.bottom + 4 },
 		);
 	};
 	const pinned = toolbar.querySelector(".doc-pinned");
@@ -76,19 +87,26 @@ export function mountDocAppearance(options: {
 	else toolbar.insertBefore(appearanceButton, pinned);
 	const appearanceGrid = document.createElement("div");
 	appearanceGrid.className = "doc-appearance-grid";
-	const setAppearance = (
-		typeface: "sans" | "serif" | "mono",
-		wide: boolean,
-	) => {
+	const setAppearance = (change: Partial<ReturnType<typeof appearance>>) => {
 		const draft = options.draft;
 		if (!draft || !editable) return;
-		const { appearance: old, ...rest } = draft;
-		// The page footer has no control here; a typeface change must keep it.
-		const footer = old?.footer ? { footer: old.footer } : {};
+		const { appearance: _old, ...rest } = draft;
+		const { typeface, wide, footer, pageNumbers } = {
+			...appearance(),
+			...change,
+		};
 		setDraft(
-			typeface === "sans" && !wide && !old?.footer
+			typeface === "sans" && !wide && !footer && !pageNumbers
 				? rest
-				: { ...rest, appearance: { typeface, wide, ...footer } },
+				: {
+						...rest,
+						appearance: {
+							typeface,
+							wide,
+							...(footer ? { footer } : {}),
+							...(pageNumbers ? { pageNumbers } : {}),
+						},
+					},
 		);
 		showAppearance();
 		changed();
@@ -105,7 +123,7 @@ export function mountDocAppearance(options: {
 		tile.innerHTML = "<span></span><small></small>";
 		tile.children[0]!.textContent = label;
 		tile.children[1]!.textContent = sample;
-		tile.onclick = () => setAppearance(typeface, appearance().wide);
+		tile.onclick = () => setAppearance({ typeface });
 		appearanceGrid.append(tile);
 	}
 	const wideButton = document.createElement("button");
@@ -113,11 +131,25 @@ export function mountDocAppearance(options: {
 	wideButton.className = "doc-wide";
 	wideButton.disabled = !editable;
 	wideButton.innerHTML = "<span>Full width</span><i aria-hidden=true></i>";
-	wideButton.onclick = () => {
-		const value = appearance();
-		setAppearance(value.typeface, !value.wide);
-	};
-	appearanceMenu.append(appearanceGrid, wideButton);
+	wideButton.onclick = () => setAppearance({ wide: !appearance().wide });
+	numbersButton.type = "button";
+	numbersButton.className = "doc-wide";
+	numbersButton.disabled = !editable;
+	numbersButton.innerHTML =
+		"<span>Page numbers in print and PDF</span><i aria-hidden=true></i>";
+	numbersButton.onclick = () =>
+		setAppearance({ pageNumbers: !appearance().pageNumbers });
+	const footerLabel = document.createElement("label");
+	footerLabel.className = "doc-footer";
+	footerLabel.textContent = "Page footer, from the second page";
+	footerInput.type = "text";
+	footerInput.maxLength = 200;
+	footerInput.disabled = !editable;
+	footerInput.placeholder = "Company, address or offer number";
+	footerInput.oninput = () =>
+		setAppearance({ footer: footerInput.value.trim() || undefined });
+	footerLabel.append(footerInput);
+	appearanceMenu.append(appearanceGrid, wideButton, numbersButton, footerLabel);
 
 	return { showAppearance };
 }

@@ -278,8 +278,17 @@
 	list-style: disc;
 }
 
-.document-prose ol {
+.document-prose ol,
+.document-prose ol ol ol ol {
 	list-style: decimal;
+}
+
+.document-prose ol ol {
+	list-style: lower-alpha;
+}
+
+.document-prose ol ol ol {
+	list-style: lower-roman;
 }
 
 .document-prose li::marker {

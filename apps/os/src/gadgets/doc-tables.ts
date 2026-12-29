@@ -1,3 +1,4 @@
+import { CellSelection } from "@tiptap/pm/tables";
 import type { Editor } from "./doc-engine";
 import type { DocPopovers } from "./doc-popovers";
 
@@ -129,7 +130,11 @@ export function createDocTables(context: {
 		for (const node of tablePills) node.hidden = false;
 	});
 	/** A pill's menu: insert or delete the column or row under the pointer. */
-	function openTableMenu(kind: "column" | "row", anchor: HTMLElement) {
+	function openTableMenu(
+		kind: "column" | "row" | "cells",
+		at: { left: number; top: number },
+		anchor?: HTMLElement,
+	) {
 		if (!context.editor?.isEditable || !tableCell?.isConnected) {
 			hideTableControls();
 			return;
@@ -137,7 +142,15 @@ export function createDocTables(context: {
 		const cell = tableCell,
 			row = cell.parentElement as HTMLTableRowElement,
 			header = row.rowIndex === 0 && cell.tagName === "TH";
-		context.editor.chain().focus().setTextSelection(cellPos(cell)).run();
+		// Cells the person dragged across stay chosen: the menu acts on all of them.
+		const chosen =
+			context.editor.state.selection instanceof CellSelection &&
+			cell.classList.contains("selectedCell");
+		const chain = () =>
+			chosen
+				? context.editor!.chain().focus()
+				: context.editor!.chain().focus().setTextSelection(cellPos(cell));
+		if (!chosen) chain().run();
 		const item = (label: string, run: () => unknown, danger = false) => {
 			const node = document.createElement("button");
 			node.type = "button";
@@ -152,50 +165,79 @@ export function createDocTables(context: {
 			};
 			return node;
 		};
-		const chain = () =>
-			context.editor!.chain().focus().setTextSelection(cellPos(cell));
+		const can = context.editor.can();
+		const merging = [
+			...(can.mergeCells()
+				? [item("Merge cells", () => chain().mergeCells().run())]
+				: []),
+			...(can.splitCell()
+				? [item("Split cell", () => chain().splitCell().run())]
+				: []),
+		];
+		if (merging.length && kind !== "cells")
+			merging.push(document.createElement("hr") as never);
 		const items =
-			kind === "column"
-				? [
-						item("Insert left", () => chain().addColumnBefore().run()),
-						item("Insert right", () => chain().addColumnAfter().run()),
-						document.createElement("hr"),
-						item("Delete column", () => chain().deleteColumn().run(), true),
-					]
-				: [
-						...(header
-							? []
-							: [item("Insert above", () => chain().addRowBefore().run())]),
-						item("Insert below", () => chain().addRowAfter().run()),
-						...(row.rowIndex === 0
-							? [
-									item(`${header ? "✓ " : ""}Header row`, () =>
-										chain().toggleHeaderRow().run(),
-									),
-								]
-							: []),
-						document.createElement("hr"),
-						item(
-							header ? "Delete header row" : "Delete row",
-							() =>
-								row.closest("table")?.rows.length === 1
-									? chain().deleteTable().run()
-									: chain().deleteRow().run(),
-							true,
-						),
-					];
+			kind === "cells"
+				? merging
+				: kind === "column"
+					? [
+							...merging,
+							item("Insert left", () => chain().addColumnBefore().run()),
+							item("Insert right", () => chain().addColumnAfter().run()),
+							document.createElement("hr"),
+							item("Delete column", () => chain().deleteColumn().run(), true),
+						]
+					: [
+							...merging,
+							...(header
+								? []
+								: [item("Insert above", () => chain().addRowBefore().run())]),
+							item("Insert below", () => chain().addRowAfter().run()),
+							...(row.rowIndex === 0
+								? [
+										item(`${header ? "✓ " : ""}Header row`, () =>
+											chain().toggleHeaderRow().run(),
+										),
+									]
+								: []),
+							document.createElement("hr"),
+							item(
+								header ? "Delete header row" : "Delete row",
+								() =>
+									row.closest("table")?.rows.length === 1
+										? chain().deleteTable().run()
+										: chain().deleteRow().run(),
+								true,
+							),
+						];
 		tableMenu.replaceChildren(...items);
-		const box = anchor.getBoundingClientRect();
-		showPop(
-			{ pop: tableMenu, owner: anchor, kind: "menu" },
-			{ left: box.left, top: box.bottom + 4 },
-		);
+		showPop({ pop: tableMenu, owner: anchor, kind: "menu" }, at);
 	}
+	/** Right-click on cells chosen by dragging, or on a merged cell. */
+	page.addEventListener("contextmenu", (event) => {
+		const cell = (event.target as HTMLElement).closest?.<HTMLTableCellElement>(
+			".tiptap td, .tiptap th",
+		);
+		if (!cell || !context.editor?.isEditable) return;
+		const several =
+			cell.classList.contains("selectedCell") &&
+			context.editor.can().mergeCells();
+		if (!several && cell.colSpan === 1 && cell.rowSpan === 1) return;
+		event.preventDefault();
+		tableCell = cell;
+		openTableMenu("cells", { left: event.clientX, top: event.clientY });
+	});
 	const [columnPill, rowPill, addRowBar, addColumnBar] = tablePills;
 	for (const node of tablePills)
 		node.onmousedown = (event) => event.preventDefault();
-	columnPill!.onclick = () => openTableMenu("column", columnPill!);
-	rowPill!.onclick = () => openTableMenu("row", rowPill!);
+	const pillMenu = (kind: "column" | "row", pill: HTMLButtonElement) => {
+		pill.onclick = () => {
+			const box = pill.getBoundingClientRect();
+			openTableMenu(kind, { left: box.left, top: box.bottom + 4 }, pill);
+		};
+	};
+	pillMenu("column", columnPill!);
+	pillMenu("row", rowPill!);
 	/** Put the caret in the table's last cell, so a row or column is added at the end. */
 	const toLastCell = () => {
 		const editor = context.editor;

@@ -1,7 +1,11 @@
 import "./output-views.css";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
+import type {
+	OsDocumentAppearance,
+	OsRichTextDocument,
+} from "@tedix/api-contract/schemas/os-output-document";
+import { documentPageCss } from "@tedix/api-contract/utils/os-document-page";
 import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
 import { DocumentReadImages, RichNode } from "@/components/document-read-node";
 import { outputImageQueryOptions } from "@/lib/query-options/workspaces";
@@ -10,12 +14,12 @@ export function DocumentPrint({
 	workspaceId,
 	outputId,
 	richText,
-	typeface,
+	appearance,
 }: {
 	workspaceId: string;
 	outputId: string;
 	richText: OsRichTextDocument;
-	typeface?: "sans" | "serif" | "mono";
+	appearance?: OsDocumentAppearance;
 }) {
 	const urls = useMemo(
 		() =>
@@ -37,8 +41,9 @@ export function DocumentPrint({
 	return (
 		<article
 			className="output-print document-print document-prose"
-			data-typeface={typeface}
+			data-typeface={appearance?.typeface}
 		>
+			<style>{documentPageCss(appearance, "system-ui, sans-serif")}</style>
 			<DocumentReadImages.Provider value={sources}>
 				{richText.content.map((node, index) => (
 					<RichNode

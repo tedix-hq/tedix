@@ -118,7 +118,13 @@ export const OsDocumentAppearanceSchema = z
 			.regex(/^[^\n\r]*$/, "The page footer is one line")
 			.optional()
 			.describe(
-				"One line printed small at the bottom of every page after the first in a PDF export; omitted for no page footer",
+				"One line printed small at the bottom of every page after the first in print, PDF and Word; omitted for no page footer",
+			),
+		pageNumbers: z
+			.boolean()
+			.optional()
+			.describe(
+				"Print the page number at the bottom right of every page in print, PDF and Word",
 			),
 	})
 	.strict();
@@ -146,4 +152,5 @@ export const OsDocumentPatchOpSchema = z.discriminatedUnion("op", [
 ]);
 
 export type OsDocumentBlock = z.infer<typeof OsDocumentBlockSchema>;
+export type OsDocumentAppearance = z.infer<typeof OsDocumentAppearanceSchema>;
 export type OsRichTextDocument = z.infer<typeof OsRichTextDocumentSchema>;

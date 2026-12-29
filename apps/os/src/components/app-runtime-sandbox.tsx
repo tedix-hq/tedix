@@ -17,7 +17,10 @@ import {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { z } from "zod";
-import { OsRichTextDocumentSchema } from "@tedix/api-contract/schemas/os-output-document";
+import {
+	OsDocumentAppearanceSchema,
+	OsRichTextDocumentSchema,
+} from "@tedix/api-contract/schemas/os-output-document";
 import { OsPresentationDeckSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -79,7 +82,7 @@ import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 
 const docPrintContent = z.object({
 	richText: OsRichTextDocumentSchema,
-	typeface: z.enum(["sans", "serif", "mono"]).optional(),
+	appearance: OsDocumentAppearanceSchema.optional(),
 });
 const DocTaskDialog = lazy(() =>
 	import("./new-task-dialog").then(({ DocTaskDialog }) => ({

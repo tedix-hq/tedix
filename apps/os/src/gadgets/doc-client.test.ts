@@ -1,5 +1,10 @@
 import { blocks } from "./doc-blocks";
-import { wordListsToHtml } from "./doc-paste";
+import { cleanPastedHtml, pastedPictures } from "./doc-paste";
+import {
+	indentBlocks,
+	insertPageBreak,
+	tableFromTypedLine,
+} from "./doc-insert";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -338,12 +343,81 @@ describe("portable rich Doc client", () => {
 		const line = (level: number, marker: string, text: string) =>
 			`<p style='margin-left:36pt;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='mso-list:Ignore'>${marker}<span>&nbsp; </span></span><![endif]>${text}</p>`;
 		expect(
-			wordListsToHtml(
+			cleanPastedHtml(
 				`<p>Before</p>${line(1, "·", "One")}\n${line(2, "o", "Under one")}${line(1, "·", "<b>Two</b>")}${line(1, "1.", "First")}<p>After</p>`,
 			).replace(/<!--.*?-->/g, ""),
 		).toBe(
 			"<p>Before</p><ul><li>One<ul><li>Under one</li></ul></li><li><b>Two</b></li></ul>\n<ol><li>First</li></ol><p>After</p>",
 		);
+	});
+
+	it("keeps the words when Word also puts a picture on the clipboard", () => {
+		const picture = new File(["x"], "image.png", { type: "image/png" });
+		const clipboard = (html: string) =>
+			({
+				files: [picture],
+				getData: (type: string) => (type === "text/html" ? html : ""),
+			}) as unknown as DataTransfer;
+		expect(pastedPictures(clipboard("<p>Offer</p>"))).toEqual([]);
+		expect(
+			pastedPictures(clipboard('<img src="https://a.example/x">')),
+		).toEqual([picture]);
+	});
+
+	it("starts a page, makes a typed table and replaces every match in one step to undo", async () => {
+		const { editor, root } = await fixture({
+			nodes: [
+				paragraph("harbour and Harbour"),
+				paragraph("| Item | Cost |"),
+				paragraph("Last"),
+			],
+		}).mount();
+		editor.commands.setTextSelection(8);
+		insertPageBreak(editor);
+		const names = () =>
+			editor.state.doc.content.content.map((n) => n.type.name);
+		expect(names().slice(0, 3)).toEqual([
+			"paragraph",
+			"pageBreak",
+			"paragraph",
+		]);
+		expect(editor.state.doc.child(0).textContent).toBe("harbour");
+		const line = editor.state.doc.resolve(
+			[0, 1, 2, 3].reduce(
+				(at, i) => at + editor.state.doc.child(i).nodeSize,
+				0,
+			) - 1,
+		);
+		editor.commands.setTextSelection(line.pos);
+		expect(tableFromTypedLine(editor)).toBe(true);
+		expect(names()[3]).toBe("table");
+		editor.commands.insertContent("Rope");
+		expect(editor.state.doc.child(3).textContent).toBe("ItemCostRope");
+		editor.commands.setTextSelection(2);
+		indentBlocks(editor, 1);
+		expect(editor.state.doc.child(0).attrs.indent).toBe(1);
+
+		const before = editor.getText();
+		editor.view.dom.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "h",
+				metaKey: true,
+				shiftKey: true,
+				bubbles: true,
+			}),
+		);
+		const [find, replacement] =
+			root.querySelectorAll<HTMLInputElement>(".doc-find input");
+		find!.value = "harbour";
+		find!.dispatchEvent(new Event("input"));
+		expect(root.querySelector(".doc-find span")?.textContent).toBe("1 of 2");
+		replacement!.value = "port";
+		[...root.querySelectorAll<HTMLButtonElement>(".doc-find button")]
+			.find((node) => node.textContent === "Replace all")!
+			.click();
+		expect(editor.getText()).toBe(before.replace(/harbour/gi, "port"));
+		editor.commands.undo();
+		expect(editor.getText()).toBe(before);
 	});
 
 	it("shares one popup between the block grip and More, and dismisses it on pointerdown or Escape", async () => {

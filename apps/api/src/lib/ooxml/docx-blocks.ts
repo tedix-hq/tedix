@@ -53,9 +53,22 @@ export function richTextParagraphs(
 	switch (node.type) {
 		case "table": {
 			let columns = 0;
+			// A cell merged downwards repeats as an empty continued cell below.
+			const below = new Map<number, { rows: number; span: number }>();
 			const rows = (node.content ?? [])
 				.map((row) => {
 					let rowColumns = 0;
+					const continued = () => {
+						let xml = "";
+						for (;;) {
+							const merged = below.get(rowColumns);
+							if (!merged) return xml;
+							xml += `<w:tc><w:tcPr>${merged.span > 1 ? `<w:gridSpan w:val="${merged.span}"/>` : ""}<w:vMerge/></w:tcPr><w:p/></w:tc>`;
+							if (--merged.rows < 1) below.delete(rowColumns);
+							rowColumns += merged.span;
+						}
+					};
+					const starts: [number, { rows: number; span: number }][] = [];
 					const cells = (row.content ?? [])
 						.map((cell) => {
 							const width = Array.isArray(cell.attrs?.colwidth)
@@ -65,13 +78,22 @@ export function richTextParagraphs(
 								1,
 								Math.min(64, Number(cell.attrs?.colspan) || 1),
 							);
+							const before = continued();
+							const rowspan = Math.max(
+								1,
+								Math.min(1000, Number(cell.attrs?.rowspan) || 1),
+							);
+							if (rowspan > 1)
+								starts.push([rowColumns, { rows: rowspan - 1, span }]);
 							rowColumns += span;
 							const body = (cell.content ?? []).flatMap((child) =>
 								richTextParagraphs(child, assets),
 							);
-							return `<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
+							return `${before}<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
 						})
-						.join("");
+						.join("")
+						.concat(continued());
+					for (const [column, merged] of starts) below.set(column, merged);
 					columns = Math.max(columns, rowColumns);
 					const header = row.content?.some(
 						(cell) => cell.type === "tableHeader",

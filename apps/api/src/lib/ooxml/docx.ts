@@ -48,12 +48,17 @@ export async function buildDocx(
 			? ""
 			: paragraphXml(runXml(title), { style: "Heading1" });
 	const wide = content.appearance?.wide === true;
+	const { footer, pageNumbers } = content.appearance ?? {};
+	const hasFooter = Boolean(footer || pageNumbers);
+	const footerXml = (text = "") =>
+		`<w:ftr xmlns:w="${WORD_NS}"><w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="${wide ? 7380 : 5310}"/><w:tab w:val="right" w:pos="${wide ? 14760 : 10620}"/></w:tabs></w:pPr>` +
+		`<w:r><w:tab/></w:r>${text ? runXml(text) : ""}${pageNumbers ? '<w:r><w:tab/></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>' : ""}</w:p></w:ftr>`;
 	const document =
 		`<w:document xmlns:w="${WORD_NS}" xmlns:r="${REL_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
 		heading +
 		(body.length > 0 ? body.join("") : paragraphXml("")) +
-		`<w:sectPr><w:pgSz w:w="${wide ? 15840 : 12240}" w:h="${wide ? 12240 : 15840}"${wide ? ' w:orient="landscape"' : ""}/>` +
-		`<w:pgMar w:top="810" w:right="${wide ? 540 : 810}" w:bottom="810" w:left="${wide ? 540 : 810}" w:header="720" w:footer="720" w:gutter="0"/>` +
+		`<w:sectPr>${hasFooter ? '<w:footerReference w:type="default" r:id="rId4"/><w:footerReference w:type="first" r:id="rId5"/>' : ""}<w:pgSz w:w="${wide ? 15840 : 12240}" w:h="${wide ? 12240 : 15840}"${wide ? ' w:orient="landscape"' : ""}/>` +
+		`<w:pgMar w:top="810" w:right="${wide ? 540 : 810}" w:bottom="810" w:left="${wide ? 540 : 810}" w:header="720" w:footer="${hasFooter ? 360 : 720}" w:gutter="0"/>${hasFooter ? "<w:titlePg/>" : ""}` +
 		"</w:sectPr></w:body></w:document>";
 
 	const footnotes = assets.footnotes.length
@@ -88,6 +93,14 @@ export async function buildDocx(
 				(footnotes
 					? '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>'
 					: "") +
+				(hasFooter
+					? ["footer1", "footer2"]
+							.map(
+								(name) =>
+									`<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`,
+							)
+							.join("")
+					: "") +
 				"</Types>",
 		),
 		xmlPart(
@@ -115,12 +128,25 @@ export async function buildDocx(
 							},
 						]
 					: []),
+				...(hasFooter
+					? [
+							{ id: "rId4", type: `${REL_NS}/footer`, target: "footer1.xml" },
+							{ id: "rId5", type: `${REL_NS}/footer`, target: "footer2.xml" },
+						]
+					: []),
 				...assets.links,
 			]),
 		),
 		xmlPart("word/styles.xml", stylesXml(content)),
 		xmlPart("word/numbering.xml", numberingXml(assets.orderedLists)),
 		...(footnotes ? [footnotes] : []),
+		// The footer text starts on the second page; the number is on every page.
+		...(hasFooter
+			? [
+					xmlPart("word/footer1.xml", footerXml(footer)),
+					xmlPart("word/footer2.xml", footerXml()),
+				]
+			: []),
 		...assets.images,
 	]);
 }

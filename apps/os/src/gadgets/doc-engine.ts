@@ -1,6 +1,8 @@
 import { Editor } from "@tiptap/core";
+import type { Slice } from "@tiptap/pm/model";
 import { Landed, Placeholder } from "./doc-engine-extensions";
-import { wordListsToHtml } from "./doc-paste";
+import { DocFind } from "./doc-find";
+import { cleanPastedHtml, markdownSlice } from "./doc-paste";
 import { documentExtensions } from "./doc-schema";
 
 export {
@@ -28,7 +30,10 @@ export function createDocEngine(options: {
 		content: { type: "doc", content: [{ type: "paragraph" }] },
 		editorProps: {
 			scrollMargin: 64,
-			transformPastedHTML: wordListsToHtml,
+			transformPastedHTML: cleanPastedHtml,
+			// "Paste without formatting" keeps the characters as they are.
+			clipboardTextParser: (text, _context, plain, view) =>
+				(plain ? null : markdownSlice(text, view.state.schema)) as Slice,
 			attributes: {
 				role: "textbox",
 				"aria-label": "Document writing area",
@@ -39,6 +44,7 @@ export function createDocEngine(options: {
 			...documentExtensions(options.element, readImage),
 			Placeholder,
 			Landed,
+			DocFind,
 		],
 	});
 }

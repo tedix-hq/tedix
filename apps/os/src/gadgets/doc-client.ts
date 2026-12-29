@@ -15,8 +15,15 @@ import {
 } from "./doc-engine";
 import { mountDocComments } from "./doc-comments";
 import { createDocExport } from "./doc-export";
+import { mountDocFind } from "./doc-find";
+import {
+	indentBlocks,
+	insertPageBreak,
+	tableFromTypedLine,
+} from "./doc-insert";
 import { DEFAULT_HIGHLIGHT, mountDocLayout } from "./doc-layout";
 import { createDocOutline } from "./doc-outline";
+import { pastedPictures } from "./doc-paste";
 import { createDocPopovers } from "./doc-popovers";
 import { createDocSession } from "./doc-session";
 import { createDocSlashMenu } from "./doc-slash-menu";
@@ -63,6 +70,8 @@ export async function mountDocClient(
 		shortcuts,
 		linkForm,
 		linkInput,
+		linkActions,
+		findBar,
 		imageInput,
 	} = mountDocLayout(root);
 	const context = await bridge.call<Context>("context");
@@ -133,7 +142,7 @@ export async function mountDocClient(
 	let comments: ReturnType<typeof mountDocComments> | undefined;
 	let commentedEditor: Editor | undefined;
 	let printedDoc: Editor["state"]["doc"] | undefined;
-	let printedTypeface: string | undefined;
+	let printedAppearance: string | undefined;
 	// Coalesce document and toolbar updates to once per frame.
 	function paint() {
 		frame = 0;
@@ -154,17 +163,19 @@ export async function mountDocClient(
 		// Native browser print cannot paginate the sandboxed editor iframe.
 		// Keep the host ready to print, including changes still awaiting a save.
 		const doc = available ? editor?.state.doc : undefined;
-		const typeface = doc ? session.draft?.appearance?.typeface : undefined;
-		if (doc !== printedDoc || typeface !== printedTypeface) {
+		const appearance = doc ? session.draft?.appearance : undefined;
+		const printed = JSON.stringify(appearance);
+		if (doc !== printedDoc || printed !== printedAppearance) {
 			printedDoc = doc;
-			printedTypeface = typeface;
+			printedAppearance = printed;
 			void bridge
 				.call(
 					"doc.printContent",
-					doc ? { richText: doc.toJSON(), typeface } : null,
+					doc ? { richText: doc.toJSON(), appearance } : null,
 				)
 				.catch(() => undefined);
 		}
+		if (find.open) find.refresh();
 		const on = !!editor && editable && available;
 		if (editor && editor.isEditable !== on) editor.setEditable(on, false);
 		for (const { node, active, can } of buttons) {
@@ -208,10 +219,19 @@ export async function mountDocClient(
 	const focusEditorOnClose = (restoreFocus: boolean) => {
 		if (restoreFocus) session.editor?.commands.focus();
 	};
-	function openLink(owner?: HTMLElement) {
+	const find = mountDocFind({
+		bar: findBar,
+		get editor() {
+			return session.editor;
+		},
+	});
+	/** The link's card: its address, and what can be done with it. */
+	function openLink(owner?: HTMLElement, clicked?: string) {
 		const { editor } = session;
 		if (!editor?.isEditable) return;
-		linkInput.value = String(editor.getAttributes("link").href ?? "");
+		linkInput.value =
+			clicked ?? String(editor.getAttributes("link").href ?? "");
+		linkActions.hidden = !linkInput.value;
 		let left = 16,
 			top = 52;
 		try {
@@ -225,7 +245,24 @@ export async function mountDocClient(
 			{ pop: linkForm, owner, kind: "dialog", onClose: focusEditorOnClose },
 			{ left, top },
 		);
-		linkInput.select();
+		// After a click on the link the caret stays in the text.
+		if (!clicked) linkInput.select();
+	}
+	function followLink(url: string) {
+		// The editor runs apart from the page and cannot start a mail app.
+		if (/^mailto:/i.test(url)) {
+			const address = url.slice(7).split("?")[0]!;
+			void navigator.clipboard.writeText(address).then(
+				() => say(`${address} copied.`, false, [], true),
+				() => say(`Write to ${address}`),
+			);
+			return;
+		}
+		void bridge
+			.call("app.openLink", { url })
+			.catch(() =>
+				say("This link can't be opened here. Copy it instead.", true),
+			);
 	}
 	async function addImage(file: File) {
 		if (!session.editor?.isEditable) return;
@@ -340,6 +377,7 @@ export async function mountDocClient(
 		buttons,
 		openLink,
 		openTablePicker: (anchor) => openTablePicker(anchor),
+		openFind: find.show,
 		docExport,
 		toggleHeadings,
 		taskDraft: visitor
@@ -410,24 +448,58 @@ export async function mountDocClient(
 		closePop(linkForm);
 	};
 	// Pressing Apply must not take focus from the field and close the card.
-	get(".doc-link button").onmousedown = (event) => event.preventDefault();
+	for (const node of linkForm.querySelectorAll("button"))
+		node.onmousedown = (event) => event.preventDefault();
+	linkActions.onclick = (event) => {
+		const action = (event.target as HTMLElement).closest("button")?.name;
+		const href = linkInput.value.trim();
+		if (action === "open") followLink(href);
+		else if (action === "copy")
+			void navigator.clipboard.writeText(href).then(
+				() => say("Link copied.", false, [], true),
+				() => say("Could not copy the link.", true),
+			);
+		else if (action === "remove")
+			run().extendMarkRange("link").unsetLink().run();
+		else return;
+		closePop(linkForm);
+	};
+	page.addEventListener("click", (event) => {
+		const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(
+			".tiptap a[href]",
+		);
+		if (!link) return;
+		event.preventDefault();
+		const { editor } = session;
+		const href = link.getAttribute("href")!;
+		if (event.metaKey || event.ctrlKey || !editor?.isEditable)
+			return followLink(href);
+		if (getSelection()?.isCollapsed === false) return;
+		// The editor reads the new caret after the click; the card needs it now.
+		const at = editor.view.posAtCoords({
+			left: event.clientX,
+			top: event.clientY,
+		});
+		if (at) editor.commands.setTextSelection(at.pos);
+		openLink(undefined, href);
+	});
 	linkForm.addEventListener("focusout", (event) => {
 		if (!linkForm.contains(event.relatedTarget as Node | null))
 			closePop(linkForm);
 	});
 	imageInput.onchange = () => {
-		const file = imageInput.files?.[0];
+		const pictures = [...(imageInput.files ?? [])];
 		imageInput.value = "";
-		if (file) void addImage(file);
+		void (async () => {
+			for (const picture of pictures) await addImage(picture);
+		})();
 	};
 	const dropped = (event: ClipboardEvent | DragEvent) => {
 		const data =
 			"clipboardData" in event ? event.clipboardData : event.dataTransfer;
-		const file = [...(data?.files ?? [])].find((item) =>
-			item.type.startsWith("image/"),
-		);
+		const pictures = pastedPictures(data);
 		const { editor } = session;
-		if (!file || !editor?.isEditable) return;
+		if (!pictures.length || !editor?.isEditable) return;
 		event.preventDefault();
 		event.stopPropagation();
 		if ("clientX" in event) {
@@ -437,7 +509,9 @@ export async function mountDocClient(
 			});
 			if (at) editor.commands.setTextSelection(at.pos);
 		}
-		void addImage(file);
+		void (async () => {
+			for (const picture of pictures) await addImage(picture);
+		})();
 	};
 	page.addEventListener("paste", dropped, true);
 	page.addEventListener("drop", dropped, true);
@@ -523,13 +597,12 @@ export async function mountDocClient(
 			mod = event.metaKey || event.ctrlKey;
 		const target = event.target as Node;
 		if (!root.contains(target) && !(key === "escape" && openPop)) return;
+		const writing = !!editor?.isEditable && editor.view.dom.contains(target);
+		// Typing on after a click on a link puts its card away.
+		if (writing && isPopOpen(linkForm) && !mod && key !== "escape")
+			closePop(linkForm);
 		// Whole blocks: Esc selects them, then arrows, Backspace, Cmd+D and Enter.
-		if (
-			editor?.isEditable &&
-			!openPop &&
-			editor.view.dom.contains(target) &&
-			blockSelectionKey(editor, event)
-		) {
+		if (writing && !openPop && blockSelectionKey(editor!, event)) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;
@@ -547,7 +620,21 @@ export async function mountDocClient(
 			if (!openPop) return;
 			closePop(openPop.pop, true);
 		} else if (mod && key === "s") void save();
-		else if (mod && key === "/") {
+		else if (mod && key === "f" && !event.shiftKey && !event.altKey)
+			find.show(false);
+		else if (mod && event.shiftKey && key === "h") find.show(true);
+		else if (mod && key === "g" && find.open)
+			find.step(event.shiftKey ? -1 : 1);
+		else if (
+			writing &&
+			key === "enter" &&
+			!mod &&
+			!event.shiftKey &&
+			!event.isComposing &&
+			tableFromTypedLine(editor!)
+		) {
+			// The typed line is a table now; Enter has done its work.
+		} else if (mod && key === "/") {
 			event.preventDefault();
 			event.stopPropagation();
 			if (isPopOpen(shortcuts)) closePop(shortcuts);
@@ -562,7 +649,7 @@ export async function mountDocClient(
 			comments.start();
 		else if (editor?.isEditable && mod && event.shiftKey && key === "x")
 			run().toggleStrike().run();
-		else if (editor?.isEditable && mod && event.shiftKey && key === "h")
+		else if (editor?.isEditable && mod && event.shiftKey && key === "u")
 			editor.isActive("highlight")
 				? run().unsetHighlight().run()
 				: run().setHighlight({ color: DEFAULT_HIGHLIGHT }).run();
@@ -580,17 +667,15 @@ export async function mountDocClient(
 					? "paragraph"
 					: (event.code.slice(5) as "1" | "2" | "3"),
 			);
-		else if (
-			editor?.isEditable &&
-			mod &&
-			key === "enter" &&
-			editor.isActive("taskItem")
-		)
+		else if (writing && mod && key === "enter" && editor!.isActive("taskItem"))
 			run()
 				.updateAttributes("taskItem", {
-					checked: !editor.getAttributes("taskItem").checked,
+					checked: !editor!.getAttributes("taskItem").checked,
 				})
 				.run();
+		else if (writing && mod && key === "enter") insertPageBreak(editor!);
+		else if (writing && mod && !event.altKey && (key === "]" || key === "["))
+			indentBlocks(editor!, key === "]" ? 1 : -1);
 		else if (mod && key === "d" && editor?.isEditable && !event.shiftKey)
 			duplicateDocumentBlock(editor, editor.state.selection.$from.index(0));
 		else if (
