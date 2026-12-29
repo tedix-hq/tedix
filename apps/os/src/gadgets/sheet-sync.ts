@@ -89,6 +89,7 @@ export function createSheetSync(ctx: SyncContext) {
 			dirty: state.dirty,
 			saving: !!s.saving,
 			error: s.saveError,
+			unsaved: s.unsaved() || !!s.saving,
 		});
 	}
 
@@ -250,7 +251,7 @@ export function createSheetSync(ctx: SyncContext) {
 	async function connect(): Promise<string> {
 		window.addEventListener("message", s.onMessage);
 		document.addEventListener("visibilitychange", s.onVisibility);
-		window.addEventListener("pagehide", s.leaving);
+		window.addEventListener("pagehide", s.left);
 		window.addEventListener("online", s.onOnline);
 		window.addEventListener("offline", markSave);
 		window.addEventListener("beforeunload", s.beforeUnload);
@@ -316,7 +317,7 @@ export function createSheetSync(ctx: SyncContext) {
 		document.removeEventListener("mouseup", mouseup);
 		document.removeEventListener("visibilitychange", s.onVisibility);
 		window.removeEventListener("message", s.onMessage);
-		window.removeEventListener("pagehide", s.leaving);
+		window.removeEventListener("pagehide", s.left);
 		window.removeEventListener("online", s.onOnline);
 		window.removeEventListener("offline", markSave);
 		window.removeEventListener("beforeunload", s.beforeUnload);

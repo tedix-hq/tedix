@@ -13,6 +13,8 @@ import type { DocSessionState, Draft, Saved } from "./doc-session";
  * live is never left only in the room.
  */
 const LIVE_UNSAVED_MS = 5000;
+/** Just joined: the tab they were typed in may be long gone. */
+const LIVE_LEFT_UNSAVED_MS = 1500;
 /** How soon a lost room is tried again, at first and at most. */
 const LIVE_RETRY_MS = 1000,
 	LIVE_RETRY_MAX_MS = 15_000;
@@ -40,6 +42,7 @@ export function createDocSessionPresence({
 	controls,
 	scheduleOutline,
 	olderCopy,
+	mark,
 	saveRemoteChanges,
 	queueReconnect,
 }: {
@@ -52,6 +55,8 @@ export function createDocSessionPresence({
 	controls: () => void;
 	scheduleOutline: () => void;
 	olderCopy: (revision: number) => Promise<DocumentContent | undefined>;
+	/** Show again whether the file is saved. */
+	mark: () => void;
 	saveRemoteChanges: () => void;
 	queueReconnect: (reconnect: () => Promise<void>) => void;
 }) {
@@ -145,6 +150,7 @@ export function createDocSessionPresence({
 			failures = 0;
 			live = room;
 			onRemote();
+			watchUnsaved(LIVE_LEFT_UNSAVED_MS);
 		} catch {
 			// No room: saving and change notices carry on as before.
 			const since = waiting()?.since ?? Date.now();
@@ -201,12 +207,14 @@ export function createDocSessionPresence({
 		scheduleOutline();
 		watchUnsaved();
 	}
-	function watchUnsaved() {
+	/** The room has text the saved file does not have yet. */
+	const ahead = () => !!live && live.savedVersion < live.confirmed.version;
+	function watchUnsaved(wait = LIVE_UNSAVED_MS) {
+		mark();
 		clearTimeout(unsavedTimer);
 		unsavedTimer = setTimeout(() => {
-			if (live && !session.dirty && live.savedVersion < live.confirmed.version)
-				saveRemoteChanges();
-		}, LIVE_UNSAVED_MS);
+			if (!session.dirty && ahead()) saveRemoteChanges();
+		}, wait);
 	}
 	function onFailure() {
 		if (!live) return;
@@ -262,9 +270,10 @@ export function createDocSessionPresence({
 			return;
 		if (params.t === "live.steps")
 			room.receive(params as unknown as Parameters<LiveDocSync["receive"]>[0]);
-		else if (params.t === "live.stamp")
+		else if (params.t === "live.stamp") {
 			room.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
-		else if (params.t === "live.outside")
+			mark();
+		} else if (params.t === "live.outside")
 			room.outside(params as Parameters<LiveDocSync["outside"]>[0]);
 		// Access to follow this file changed: stop sharing; saving decides the rest.
 		else if (params.t === "live.closed") leave();
@@ -275,6 +284,9 @@ export function createDocSessionPresence({
 	return {
 		get live() {
 			return live;
+		},
+		get ahead() {
+			return ahead();
 		},
 		get connected() {
 			return downSince ? undefined : live;

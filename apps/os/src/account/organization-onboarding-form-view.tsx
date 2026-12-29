@@ -10,7 +10,7 @@ import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { signOut } from "@/lib/sign-out-cleanup";
 import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { AccountFocusPanel } from "./account-frame";
@@ -165,7 +165,10 @@ export function OrganizationOnboardingFormView({
 						{localEvaluation ? null : (
 							<>
 								{" · "}
-								<Link href={OS_LOGOUT_PATH} onClick={forgetSignedInDeviceData}>
+								<Link
+									href={OS_LOGOUT_PATH}
+									onClick={(event) => void signOut(event)}
+								>
 									Sign out
 								</Link>
 							</>

@@ -36,6 +36,7 @@ export interface SheetSave {
 		revisionHeader?: boolean,
 	): Promise<void>;
 	leaving(): void;
+	left(): void;
 	onVisibility(): void;
 	onOnline(): void;
 	beforeUnload(event: BeforeUnloadEvent): void;
@@ -139,10 +140,12 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		}
 	}
 	function retainSoon() {
+		s.markSave();
 		if (s.retainTimer) return;
 		s.retainTimer = setTimeout(() => void retainDraft(), RETAIN_PAUSE);
 	}
 	function syncRetainedDraft() {
+		s.markSave();
 		if (!state.available || !state.loaded || !s.canEdit || s.retainedConflict)
 			return;
 		if (s.unsaved()) void retainDraft();
@@ -516,6 +519,14 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			void save();
 		}
 	};
+	/** The person left the sheet: what is still in a cell counts as entered. */
+	const left = () => {
+		if (s.canSave()) {
+			s.ctx.commitCell();
+			s.ctx.commitFormula();
+		}
+		leaving();
+	};
 	const onVisibility = () => {
 		if (document.visibilityState === "hidden") leaving();
 	};
@@ -549,6 +560,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		save,
 		download,
 		leaving,
+		left,
 		onVisibility,
 		onOnline,
 		beforeUnload,

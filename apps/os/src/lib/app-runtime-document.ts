@@ -19,6 +19,7 @@ import {
 	APP_RUNTIME_MAX_ERROR_BYTES,
 	APP_RUNTIME_MAX_ERROR_REPORTS,
 	APP_RUNTIME_LANGUAGE_METHOD,
+	APP_RUNTIME_LEAVING_METHOD,
 	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_STATE_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
@@ -254,6 +255,9 @@ ${importMapTag}</head>
 			return;
 		}
 		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_STATE_CHANGED_METHOD)}){stateChanged();return;}
+		// The app is out of sight and about to go: the same moment as a closed page,
+		// but its calls are still answered for a while.
+		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_LEAVING_METHOD)}){window.dispatchEvent(new Event("pagehide"));return;}
 		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_EXPORT_METHOD)}&&data.params){
 			var request=data.params;
 			var reply=function(text){

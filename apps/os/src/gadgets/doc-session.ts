@@ -98,6 +98,7 @@ export function createDocSession({
 		controls,
 		scheduleOutline,
 		olderCopy: (revision) => sync.olderCopy(revision),
+		mark: () => sync.mark(),
 		saveRemoteChanges: () => sync.saveRemoteChanges(),
 		queueReconnect: (reconnect) => void sync.queue(reconnect),
 	});

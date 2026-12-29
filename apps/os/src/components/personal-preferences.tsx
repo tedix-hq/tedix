@@ -24,7 +24,7 @@ import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { isRevisionConflict, useOsPreferences } from "@/lib/use-os-preferences";
-import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { signOut } from "@/lib/sign-out-cleanup";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 
 export function PersonalPreferences({
@@ -151,7 +151,7 @@ export function PersonalPreferences({
 					>
 						<Button
 							render={<a href={OS_LOGOUT_PATH} />}
-							onClick={forgetSignedInDeviceData}
+							onClick={(event) => void signOut(event)}
 							size="sm"
 							variant="outline"
 						>

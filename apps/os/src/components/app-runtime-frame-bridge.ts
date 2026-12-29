@@ -3,12 +3,13 @@ import {
 	APP_RUNTIME_FORMATTING_METHOD,
 	appRuntimeFormattingPreferences,
 } from "@/lib/app-runtime-formatting";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	APP_RUNTIME_CALL_METHOD,
 	APP_RUNTIME_ERROR_METHOD,
 	APP_RUNTIME_FOCUS_METHOD,
 	APP_RUNTIME_LANGUAGE_METHOD,
+	APP_RUNTIME_LEAVING_METHOD,
 	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
 	APP_RUNTIME_COMMENTS_METHOD,
@@ -16,6 +17,7 @@ import {
 	APP_RUNTIME_STATE_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
+	APP_RUNTIME_UNSAVED_METHOD,
 	readAppRuntimeError,
 	readAppRuntimeFocus,
 	type AppRuntimeError,
@@ -24,7 +26,16 @@ import {
 	type AppRuntimeOutputRevision,
 } from "@/lib/app-runtime-protocol";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
-import { subscribeOutputLive } from "@/lib/output-live-channel";
+import {
+	finishedFiles,
+	finishFrame,
+	openFrame,
+	type OpenFrame,
+} from "@/lib/open-frames";
+import {
+	outputLiveChannel,
+	subscribeOutputLive,
+} from "@/lib/output-live-channel";
 import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
 import {
 	APP_RUNTIME_THEME_METHOD,
@@ -79,6 +90,35 @@ const AUTO_RETRIES = 2;
 /** The last height each app asked for, so reopening it does not jump. */
 const lastHeights = new Map<string, number>();
 
+type Movable = HTMLElement & {
+	moveBefore?: (node: Node, child: Node | null) => void;
+};
+
+/** Move a frame that keeps running; false where the browser would reload it. */
+function moveFrame(iframe: HTMLIFrameElement, to: Movable): boolean {
+	if (!to.moveBefore || !to.isConnected || !iframe.isConnected) return false;
+	to.moveBefore(iframe, null);
+	return true;
+}
+
+/**
+ * Where an app that was left finishes saving. Laid out but out of view: text
+ * in a frame that is not drawn at all reads back without its line breaks.
+ */
+function leftFrames(): HTMLElement {
+	const id = "app-frames-left";
+	const known = document.getElementById(id);
+	if (known) return known;
+	const place = document.createElement("div");
+	place.id = id;
+	place.inert = true;
+	place.ariaHidden = "true";
+	place.style.cssText =
+		"position:fixed;top:0;left:-200vw;width:100vw;height:100vh;overflow:hidden;pointer-events:none";
+	document.body.append(place);
+	return place;
+}
+
 function appRuntimeResourceReady(html: string, colorMode?: "light" | "dark") {
 	return buildAppRuntimeResourceReady(
 		html,
@@ -129,12 +169,32 @@ export function useAppRuntimeFrameBridge({
 	const [attempt, setAttempt] = useState(0);
 	const [presenting, setPresenting] = useState(false);
 	const frameRoot = useRef<HTMLDivElement>(null);
+	/** The running app, with the calls and files of the page that shows it. */
+	const running = useRef<
+		| (OpenFrame & {
+				iframe: HTMLIFrameElement;
+				onCall: AppRuntimeBridgeOptions["onCall"];
+				liveWorkspaceId?: string;
+		  })
+		| null
+	>(null);
 	const autoRetries = useRef(0);
 	const sentHtml = useRef<string | null>(null);
 	const [contentReady, setContentReady] = useState(false);
 	/** The app reported a page with nothing on it. */
 	const [contentEmpty, setContentEmpty] = useState<boolean | undefined>();
 	const contentHeight = lastHeights.get(title) ?? 240;
+
+	// Runs before the page takes its elements away, which would stop the app
+	// with what was typed last still in it.
+	useLayoutEffect(() => {
+		const host = container.current;
+		// Hidden for a moment, not closed: back into view.
+		if (running.current && host) moveFrame(running.current.iframe, host);
+		return () => {
+			if (running.current) moveFrame(running.current.iframe, leftFrames());
+		};
+	}, []);
 
 	useEffect(() => {
 		const host = container.current;
@@ -163,6 +223,44 @@ export function useAppRuntimeFrameBridge({
 		iframe.style.minHeight = layout === "fill" ? "320px" : "0";
 		iframe.style.flex = layout === "fill" ? "1 1 0px" : "0 0 auto";
 		let alive = true;
+		let ready = false;
+		/** Out of sight, but its calls are still answered. */
+		let left = false;
+		const own = {
+			iframe,
+			onCall: latest.current.onCall,
+			liveWorkspaceId,
+			unsaved: false,
+			calls: 0,
+			files: new Set<string>(),
+			handOver() {
+				// Without the workspace's connection the app must not count on it.
+				if (
+					left &&
+					own.liveWorkspaceId &&
+					!outputLiveChannel(own.liveWorkspaceId)?.connected
+				)
+					post({
+						jsonrpc: "2.0",
+						method: APP_RUNTIME_OUTPUT_LIVE_METHOD,
+						params: { t: "live.connection", connected: false },
+					});
+				post({ jsonrpc: "2.0", method: APP_RUNTIME_LEAVING_METHOD });
+			},
+		};
+		running.current = own;
+		const closeFrame = openFrame(own);
+		const close = () => {
+			closeFrame();
+			window.removeEventListener("message", onMessage);
+			iframe.remove();
+		};
+		// A browser that cannot move a running frame loses it with the page, so
+		// save as soon as the person turns to anything else.
+		const onTurnAway = () => {
+			if (own.unsaved && !("moveBefore" in host)) own.handOver();
+		};
+		window.addEventListener("focus", onTurnAway);
 		setState("loading");
 		const timer = setTimeout(() => {
 			if (!alive) return;
@@ -190,6 +288,7 @@ export function useAppRuntimeFrameBridge({
 				latest.current.translation?.attach(post);
 				clearTimeout(timer);
 				autoRetries.current = 0;
+				ready = true;
 				if (alive) setState("ready");
 				return;
 			}
@@ -251,12 +350,18 @@ export function useAppRuntimeFrameBridge({
 				if (alive) setPresenting(active);
 				return;
 			}
+			if (data.method === APP_RUNTIME_UNSAVED_METHOD) {
+				own.unsaved =
+					(data.params as { unsaved?: unknown } | null)?.unsaved === true;
+				return;
+			}
 			if (data.method === "tedix/resize") {
 				const { height, empty } = (data.params ?? {}) as {
 					height?: unknown;
 					empty?: unknown;
 				};
-				if (alive && typeof empty === "boolean") setContentEmpty(empty);
+				if (!alive) return;
+				if (typeof empty === "boolean") setContentEmpty(empty);
 				if (layout === "fill") return;
 				if (
 					typeof height === "number" &&
@@ -284,34 +389,48 @@ export function useAppRuntimeFrameBridge({
 				post({ jsonrpc: "2.0", id: data.id, result: null });
 				return;
 			}
-			void latest.current
-				.onCall(params.method, params.args)
-				.then((result) => {
-					if (!alive) return;
-					if (result.ok)
-						post({ jsonrpc: "2.0", id: data.id, result: result.value });
-					else
+			const args = params.args as Record<string, unknown> | null | undefined;
+			// Nobody is in the file here any more.
+			if (left && params.method === "outputs.live" && args?.action === "place")
+				return post({ jsonrpc: "2.0", id: data.id, result: [] });
+			if (typeof args?.outputId === "string") own.files.add(args.outputId);
+			own.calls += 1;
+			void answer(params.method, params.args)
+				.then(
+					(result) =>
+						post(
+							result.ok
+								? { jsonrpc: "2.0", id: data.id, result: result.value }
+								: {
+										jsonrpc: "2.0",
+										id: data.id,
+										error: {
+											code: result.error,
+											message: result.detail ?? result.error,
+											data: result.detail,
+										},
+									},
+						),
+					(error: unknown) =>
 						post({
 							jsonrpc: "2.0",
 							id: data.id,
 							error: {
-								code: result.error,
-								message: result.detail ?? result.error,
-								data: result.detail,
+								code: "host_error",
+								message: error instanceof Error ? error.message : String(error),
 							},
-						});
-				})
-				.catch((error: unknown) => {
-					if (!alive) return;
-					post({
-						jsonrpc: "2.0",
-						id: data.id,
-						error: {
-							code: "host_error",
-							message: error instanceof Error ? error.message : String(error),
-						},
-					});
+						}),
+				)
+				.finally(() => {
+					own.calls -= 1;
 				});
+		};
+		const answer = async (method: unknown, args: unknown) => {
+			if (!left) {
+				const before = finishedFiles(own.files);
+				if (before) await before;
+			}
+			return (left ? own : latest.current).onCall(method, args);
 		};
 		window.addEventListener("message", onMessage);
 		host.appendChild(iframe);
@@ -325,12 +444,30 @@ export function useAppRuntimeFrameBridge({
 			setPresenting(false);
 			latest.current.translation?.attach(null);
 			clearTimeout(timer);
-			window.removeEventListener("message", onMessage);
-			iframe.remove();
+			window.removeEventListener("focus", onTurnAway);
+			if (running.current === own) running.current = null;
+			// Someone else's page may already be here: the app is left on its own.
+			left = true;
+			if (
+				ready &&
+				(iframe.parentElement?.id === leftFrames().id ||
+					moveFrame(iframe, leftFrames()))
+			)
+				finishFrame(own, close);
+			else close();
 		};
 		// The document is re-sent through the ref when it changes; the iframe is
 		// re-created only when the app identity (title) or layout changes.
 	}, [title, layout, preview, attempt]);
+
+	// What the running app is given if the person leaves it now.
+	useEffect(() => {
+		const own = running.current;
+		if (!own) return;
+		own.onCall = onCall;
+		own.liveWorkspaceId = liveWorkspaceId;
+		for (const { outputId } of outputRevisions) own.files.add(outputId);
+	});
 
 	useAppRuntimePresentation(frameRoot, container, presenting, setPresenting);
 
@@ -438,6 +575,7 @@ export function useAppRuntimeFrameBridge({
 		const iframe = container.current?.querySelector("iframe");
 		if (!iframe || state !== "ready" || sentHtml.current === html) return;
 		sentHtml.current = html;
+		if (running.current) running.current.unsaved = false;
 		postToAppRuntimeProxy(
 			iframe,
 			appRuntimeResourceReady(html, latest.current.colorMode),

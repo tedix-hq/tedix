@@ -172,6 +172,71 @@ describe("runtime app frame", () => {
 		await act(async () => root.unmount());
 		node.remove();
 	});
+	it("saves an app the person left with unsaved changes before it is closed", async () => {
+		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
+			() => {},
+		);
+		// The test browser has no way to move a running frame.
+		const move = vi.fn(function (this: HTMLElement, frame: Node) {
+			this.append(frame);
+		});
+		Object.assign(Element.prototype, { moveBefore: move });
+		vi.useFakeTimers();
+		const onCall = vi.fn(async () => ({ ok: true, value: "saved" }) as never);
+		const node = document.createElement("div");
+		document.body.append(node);
+		const root = createRoot(node);
+		try {
+			await act(async () =>
+				root.render(
+					<AppRuntimeFrame html="<p>app</p>" title="Doc" onCall={onCall} />,
+				),
+			);
+			const frame = node.querySelector("iframe")!;
+			const proxy = { postMessage: vi.fn() } as unknown as Window;
+			vi.spyOn(frame, "contentWindow", "get").mockReturnValue(proxy);
+			const send = (data: object) =>
+				act(async () => {
+					window.dispatchEvent(
+						new MessageEvent("message", {
+							source: proxy,
+							origin: window.location.origin,
+							data: { jsonrpc: "2.0", ...data },
+						}),
+					);
+				});
+			await send({ method: "ui/notifications/sandbox-proxy-ready" });
+			await send({ method: "tedix/unsaved", params: { unsaved: true } });
+			const closing = new Event("beforeunload", { cancelable: true });
+			window.dispatchEvent(closing);
+			expect(closing.defaultPrevented).toBe(true);
+
+			await act(async () => root.unmount());
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(proxy.postMessage).toHaveBeenCalledWith(
+				{ jsonrpc: "2.0", method: "tedix/leaving" },
+				window.location.origin,
+			);
+			expect(frame.isConnected).toBe(true);
+			await send({
+				id: 7,
+				method: "tedix/call",
+				params: { method: "outputs.patch", args: {} },
+			});
+			expect(onCall).toHaveBeenCalledWith("outputs.patch", {});
+			expect(proxy.postMessage).toHaveBeenCalledWith(
+				{ jsonrpc: "2.0", id: 7, result: "saved" },
+				window.location.origin,
+			);
+			await send({ method: "tedix/unsaved", params: { unsaved: false } });
+			await vi.advanceTimersByTimeAsync(100);
+			expect(frame.isConnected).toBe(false);
+		} finally {
+			vi.useRealTimers();
+			Reflect.deleteProperty(Element.prototype, "moveBefore");
+			node.remove();
+		}
+	});
 	it("shows a load failure for an empty Updates app until Tedix or the app draws the view", async () => {
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
 			() => {},

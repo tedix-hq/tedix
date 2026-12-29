@@ -38,14 +38,13 @@ import type {
 } from "@/components/os-command-palette-search";
 import type { useCommandPaletteSources } from "@/components/use-command-palette-sources";
 import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
-import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { signOut } from "@/lib/sign-out-cleanup";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_COPY } from "@/shared/os-copy";
-import { OS_LOGOUT_PATH } from "@/shared/session-status";
 
 const FILE_KINDS = {
 	document: "Doc",
@@ -540,10 +539,7 @@ export function useCommandPaletteGroups({
 				description: "Sign out of Tedix",
 				target: "Account",
 				icon: SignOut,
-				run: () => {
-					forgetSignedInDeviceData();
-					window.location.assign(OS_LOGOUT_PATH);
-				},
+				run: () => void signOut(),
 			},
 		];
 		const listShortcuts: PaletteCommand = {

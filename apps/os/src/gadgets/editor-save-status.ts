@@ -11,6 +11,17 @@ export const EDITOR_SAVE_STATUS_CSS = `
 .editor-save-status[data-state=error]{color:var(--tedix-danger,light-dark(#c0262d,#ffacaa))}
 `;
 
+let told = false;
+/** The page around the file keeps it until its last changes are saved. */
+function tellUnsaved(unsaved: boolean) {
+	if (unsaved === told) return;
+	told = unsaved;
+	window.parent.postMessage(
+		{ jsonrpc: "2.0", method: "tedix/unsaved", params: { unsaved } },
+		"*",
+	);
+}
+
 export function showEditorSaveStatus(
 	element: HTMLElement,
 	{
@@ -18,13 +29,17 @@ export function showEditorSaveStatus(
 		dirty,
 		saving,
 		error,
+		unsaved = dirty || saving,
 	}: {
 		active: boolean;
 		dirty: boolean;
 		saving: boolean;
 		error?: string;
+		/** This person's own changes, when that is not the same as `dirty`. */
+		unsaved?: boolean;
 	},
 ) {
+	tellUnsaved(active && unsaved);
 	element.hidden = !active;
 	if (!active) return;
 	const offline = !navigator.onLine;

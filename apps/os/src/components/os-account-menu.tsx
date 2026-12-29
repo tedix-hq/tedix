@@ -35,7 +35,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
-import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { signOut } from "@/lib/sign-out-cleanup";
 import { useSmallImage } from "@/shared/hosted-image";
 
 /** The room the desktop app keeps free above the account row, in pixels. */
@@ -234,7 +234,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 							closeOnClick
 							href={OS_LOGOUT_PATH}
 							icon={SignOut}
-							onClick={forgetSignedInDeviceData}
+							onClick={(event) => void signOut(event)}
 						>
 							{OS_COPY.navigation.signOut}
 						</DropdownMenuLinkItem>

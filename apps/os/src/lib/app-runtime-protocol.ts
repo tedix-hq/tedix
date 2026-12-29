@@ -37,6 +37,11 @@ export type AppRuntimeTranslationStatus =
 	| { state: "original" }
 	| { state: "unavailable"; detail?: string };
 
+/** App to host: it holds changes that are not saved yet, or no longer does. */
+export const APP_RUNTIME_UNSAVED_METHOD = "tedix/unsaved";
+/** Host to app: the person left; save now what is not saved. */
+export const APP_RUNTIME_LEAVING_METHOD = "tedix/leaving";
+
 export const APP_RUNTIME_FOCUS_METHOD = "tedix/focus";
 export const APP_RUNTIME_NAVIGATE_METHOD = "tedix/navigate";
 

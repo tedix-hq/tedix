@@ -3,6 +3,7 @@ import {
 	canReloadUnseen,
 	installBackgroundReload,
 } from "@/lib/background-reload";
+import { saveOpenFiles } from "@/lib/open-frames";
 import { installOsVersionChecks } from "@/lib/os-version";
 import {
 	hasUnsavedOsInput,
@@ -10,6 +11,13 @@ import {
 	trackOsDeparture,
 	trackOsInput,
 } from "@/lib/reload-safety";
+
+/** What was typed last into an open file is saved first. */
+const reload = () => {
+	const saving = saveOpenFiles();
+	if (saving) void saving.then(() => window.location.reload());
+	else window.location.reload();
+};
 
 export function installOsVersionNotice(
 	isSaving: () => boolean = () => false,
@@ -29,7 +37,7 @@ export function installOsVersionNotice(
 			actions: [
 				{
 					children: "Reload anyway",
-					onClick: () => window.location.reload(),
+					onClick: reload,
 				},
 				{
 					children: "Cancel",
@@ -53,7 +61,7 @@ export function installOsVersionNotice(
 					children: "Reload",
 					onClick: () => {
 						if (hasUnsavedOsInput(document)) confirmReload();
-						else window.location.reload();
+						else reload();
 					},
 				},
 			],

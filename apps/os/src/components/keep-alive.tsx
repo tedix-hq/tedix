@@ -86,7 +86,8 @@ export function KeepAliveProvider({ children }: { children: ReactNode }) {
 					.sort(([, a], [, b]) => b.usedAt - a.usedAt);
 				for (const [key, item] of parked.slice(MAX_PARKED)) {
 					entries.current.delete(key);
-					item.host.remove();
+					// The content leaves first, so an app can still save.
+					setTimeout(() => item.host.remove());
 				}
 				render((n) => n + 1);
 			},
@@ -96,11 +97,13 @@ export function KeepAliveProvider({ children }: { children: ReactNode }) {
 
 	return (
 		<KeepAliveContext.Provider value={store}>
-			{children}
-			<div ref={parking} hidden data-keep-alive-parking />
+			{/* First, so they are closed while the elements around them are still
+			    in the page: an app cut off from it cannot save any more. */}
 			{[...entries.current].map(([id, entry]) =>
 				createPortal(entry.node, entry.host, id),
 			)}
+			{children}
+			<div ref={parking} hidden data-keep-alive-parking />
 		</KeepAliveContext.Provider>
 	);
 }

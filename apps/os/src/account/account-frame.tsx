@@ -25,7 +25,7 @@ import {
 } from "@/components/kumo/sidebar";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
+import { signOut as leaveTedix } from "@/lib/sign-out-cleanup";
 import { useBackInApp } from "@/lib/use-back-in-app";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
@@ -119,7 +119,7 @@ export function AccountFrame({
 						{signOut ? (
 							<Button
 								render={<a href={OS_LOGOUT_PATH} />}
-								onClick={forgetSignedInDeviceData}
+								onClick={(event) => void leaveTedix(event)}
 								size="sm"
 								variant="ghost"
 								className="justify-start"

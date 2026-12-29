@@ -111,9 +111,10 @@ export function createDocSessionSync({
 	function mark() {
 		showEditorSaveStatus(saveStatus, {
 			active: !!session.loaded && editable && session.available,
-			dirty: session.dirty,
+			dirty: session.dirty || presence.ahead,
 			saving: busy,
 			error: failedWhy,
+			unsaved: session.dirty || busy,
 		});
 	}
 	const call = <T>(method: string, input: unknown = {}) =>
