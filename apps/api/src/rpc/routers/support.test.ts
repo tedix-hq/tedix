@@ -1,3 +1,4 @@
+import { clearExpiredSupportDiagnostics } from "@tedix/db/queries/support/tickets";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { createRouterClient } from "@orpc/server";
@@ -108,7 +109,7 @@ async function request() {
 }
 describe("Support intake authorization and human publication", () => {
 	it("limits diagnostics to consented, unexpired staff reads and keeps both Work copies clean", async () => {
-		const { client, engine } = await fixture();
+		const { client, engine, context } = await fixture();
 		const input = await request();
 		const diagnostics = {
 			expiresAt: new Date(Date.now() + 73 * 3600000).toISOString(),
@@ -126,6 +127,9 @@ describe("Support intake authorization and human publication", () => {
 		input.consent.payloadDigest = await supportPayloadDigest(input.report);
 		const { ticketId } = await client().file(input);
 		const staff = client(asWorker);
+		expect(await clearExpiredSupportDiagnostics(context().db, platform)).toBe(
+			0,
+		);
 		expect((await staff.get({ ticketId })).report.diagnostics).toEqual(
 			diagnostics,
 		);
@@ -141,6 +145,14 @@ describe("Support intake authorization and human publication", () => {
 			"UPDATE support_tickets SET report=jsonb_set(report,'{diagnostics,expiresAt}',to_jsonb('2000-01-01T00:00:00Z'::text))",
 		);
 		expect((await staff.get({ ticketId })).report.diagnostics).toBeUndefined();
+		expect(await clearExpiredSupportDiagnostics(context().db, tenant)).toBe(0);
+		expect(await clearExpiredSupportDiagnostics(context().db, platform)).toBe(
+			1,
+		);
+		const { diagnostics: _expired, ...permanent } = input.report;
+		expect(
+			(await engine.query("SELECT report FROM support_tickets")).rows[0],
+		).toEqual({ report: permanent });
 	});
 
 	it("returns a safe client error when redaction expands a report past its limits", async () => {

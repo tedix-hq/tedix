@@ -224,7 +224,9 @@ it("shows Retry instead of a partial access list when the collaborators read fai
 			).not.toBeNull(),
 		);
 		expect(access()?.textContent).not.toContain("Nobody outside");
-		await act(async () => retryButton(access())?.click());
+		// The error can appear while a second access read still disables Retry.
+		await vi.waitFor(() => expect(retryButton(access())?.disabled).toBe(false));
+		await act(async () => retryButton(access())!.click());
 		await vi.waitFor(() =>
 			expect(access()?.textContent).toContain("Nobody outside"),
 		);

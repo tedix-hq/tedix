@@ -330,3 +330,22 @@ export async function updateSupportTicket(
 	announceSupportChange(old);
 	return changed[0] ?? null;
 }
+
+// Staff reads enforce expiry immediately. Strip only the expired snapshot,
+// even when the ticket has changed since the preceding maintenance run.
+export async function clearExpiredSupportDiagnostics(
+	db: DbQueryClient,
+	platformOrgId: string,
+) {
+	const rows = await db
+		.update(supportTickets)
+		.set({ report: sql`${supportTickets.report} - 'diagnostics'` })
+		.where(
+			and(
+				eq(supportTickets.platformOrgId, platformOrgId),
+				sql`(${supportTickets.report} #>> '{diagnostics,expiresAt}')::timestamptz <= now()`,
+			),
+		)
+		.returning({ id: supportTickets.id });
+	return rows.length;
+}

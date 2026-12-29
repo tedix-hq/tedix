@@ -121,6 +121,7 @@ it("shows why a personal connection without an account ID cannot attach a resour
 			].find((option) => option.textContent === label)!;
 			await act(async () => option.click());
 		}
+		expect(dialog.textContent).toContain("This account stays private");
 		await act(async () => {
 			for (const [placeholder, value] of [
 				["ID from the app", "document-1"],

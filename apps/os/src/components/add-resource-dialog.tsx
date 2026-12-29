@@ -34,6 +34,10 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { StoredAccount } from "@/lib/stored-accounts";
 import { resourceReferenceSchema } from "./add-resource-dialog-form";
 
+function connectionKey(connection: StoredAccount) {
+	return `${connection.appId}:${connection.tokenScope}:${connection.connectionInstanceId ?? ""}`;
+}
+
 export function AddResourceDialog({
 	workspaceId,
 	open,
@@ -53,9 +57,7 @@ export function AddResourceDialog({
 	const create = useMutation({
 		mutationFn: (value: z.output<typeof resourceReferenceSchema>) => {
 			const selectedConnection = connections.find(
-				(connection) =>
-					`${connection.appId}:${connection.tokenScope}:${connection.connectionInstanceId ?? ""}` ===
-					value.providerKey,
+				(connection) => connectionKey(connection) === value.providerKey,
 			);
 			if (!selectedConnection) throw new Error("Choose a connected app.");
 			if (
@@ -122,7 +124,7 @@ export function AddResourceDialog({
 				<DialogHeader>
 					<DialogTitle>Attach resource</DialogTitle>
 					<DialogDescription>
-						Choose an app and add the resource you want to use. Workers still
+						Choose an app and add the resource you want to use. Agents still
 						need permission and approval before using it.
 					</DialogDescription>
 				</DialogHeader>
@@ -140,14 +142,14 @@ export function AddResourceDialog({
 								{...meta}
 								placeholder="Choose a connected app"
 								items={connections.map((connection) => ({
-									value: `${connection.appId}:${connection.tokenScope}:${connection.connectionInstanceId ?? ""}`,
+									value: connectionKey(connection),
 									label: `${connection.providerName} · ${connection.instanceLabel ?? (connection.tokenScope === "tenant" ? "Shared account" : "Your account")}`,
 								}))}
 							>
 								{connections.map((connection) => (
 									<SelectItem
-										key={`${connection.appId}:${connection.tokenScope}:${connection.connectionInstanceId ?? ""}`}
-										value={`${connection.appId}:${connection.tokenScope}:${connection.connectionInstanceId ?? ""}`}
+										key={connectionKey(connection)}
+										value={connectionKey(connection)}
 									>
 										{connection.providerName} ·{" "}
 										{connection.instanceLabel ??
@@ -159,6 +161,22 @@ export function AddResourceDialog({
 							</FormSelect>
 						)}
 					</FormField>
+					<form.Subscribe selector={(state) => state.values.providerKey}>
+						{(key) =>
+							connections.some(
+								(connection) =>
+									connection.tokenScope === "user" &&
+									connectionKey(connection) === key,
+							) ? (
+								<Text as="p" role="body" className="m-0" aria-live="polite">
+									<strong>This account stays private.</strong> Other workspace
+									members can’t use your sign-in or open files made from this
+									account. Choose a shared account if the team needs those
+									files.
+								</Text>
+							) : null
+						}
+					</form.Subscribe>
 					{connectionsLoaded && connections.length === 0 ? (
 						<Text as="p" role="label" tone="secondary" className="m-0">
 							No connected apps are available. Connect one in{" "}
