@@ -84,6 +84,62 @@ function stop(child: ChildProcess) {
 	}
 }
 
+/** Stops the local server without waiting, for an app that must exit now. */
+export function stopBundledLocal(): void {
+	if (processOwner) stop(processOwner);
+}
+
+/**
+ * The launchers in a `ps -axo pid=,pgid=,command=` list that run from this
+ * app's own data folder. Each leads its own process group.
+ */
+export function leftoverLaunchers(list: string, state: string): number[] {
+	return list.split("\n").flatMap((line) => {
+		const [, pid, group, command] =
+			/^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+		return pid &&
+			pid === group &&
+			command?.startsWith(`${state}/runtime-`) &&
+			command.includes("/bin/bun scripts/run-local.ts ")
+			? [Number(pid)]
+			: [];
+	});
+}
+
+/**
+ * An app that crashed or was forced to quit leaves its server running, and
+ * that server keeps the ports the next one needs.
+ */
+async function stopLeftovers(): Promise<void> {
+	const find = async () =>
+		leftoverLaunchers(
+			(
+				await run("/bin/ps", ["-axwwo", "pid=,pgid=,command="], {
+					maxBuffer: 16 * 1024 * 1024,
+				})
+			).stdout,
+			localData(),
+		);
+	const signal = (pids: number[], name: NodeJS.Signals) => {
+		for (const pid of pids)
+			try {
+				process.kill(-pid, name);
+			} catch {
+				// It ended in the meantime.
+			}
+	};
+	let left = await find();
+	if (left.length === 0) return;
+	log("local: stopping the server an earlier run of the app left behind");
+	signal(left, "SIGTERM");
+	const until = Date.now() + 20_000;
+	while (left.length > 0 && Date.now() < until) {
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		left = await find();
+	}
+	signal(left, "SIGKILL");
+}
+
 export function bundledLocalAvailable(): boolean {
 	return app.isPackaged && existsSync(payload());
 }
@@ -632,6 +688,9 @@ export function startBundledLocal(
 			stop(processOwner);
 			await exited;
 		}
+		await stopLeftovers().catch((error) =>
+			log(`local: could not look for an earlier server (${String(error)})`),
+		);
 		await start(progress, inference);
 		void removeOldRuntimes().catch((error) =>
 			log(`local: could not remove old files (${String(error)})`),

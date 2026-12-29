@@ -54,8 +54,12 @@ mock.module("node:fs", () => ({
 		(log = openLog(...args)),
 }));
 
-const { cloudflareSignedOut, stageDetail, startBundledLocal } =
-	await import("./local-service");
+const {
+	cloudflareSignedOut,
+	leftoverLaunchers,
+	stageDetail,
+	startBundledLocal,
+} = await import("./local-service");
 
 test("local startup logs end at readiness and quit waits for the launcher to close", async () => {
 	const state = join(folder, "Local Workspace");
@@ -99,4 +103,22 @@ test("slow first-start stages say which step they are on and how far along", () 
 	expect(stageDetail("services", true)).toStartWith("Step 3 of 3.");
 	// Files already unpacked: no unpacking step to count.
 	expect(stageDetail("database", false)).toStartWith("Step 1 of 2.");
+});
+
+test("only this app's own leftover launcher is stopped", () => {
+	const state = "/Users/a/Library/Application Support/Tedix/Local Workspace";
+	const other = state.replace("/Tedix/", "/Tedix Nightly/");
+	const launcher = "bin/bun scripts/run-local.ts --demo --no-install";
+	expect(
+		leftoverLaunchers(
+			[
+				`  501   501 ${state}/runtime-0.1.1/${launcher}`,
+				`  502   501 ${state}/runtime-0.1.1/bin/bun ../../scripts/dev-local.ts`,
+				`  503   503 ${other}/runtime-0.1.1/${launcher}`,
+				`  504   504 vim ${state}/runtime-0.1.1/${launcher}`,
+				"  505   505 bun scripts/run-local.ts --demo",
+			].join("\n"),
+			state,
+		),
+	).toEqual([501]);
 });
