@@ -328,17 +328,6 @@ function unreadWorkMention(db: DbQueryClient, reader: WorkMentionReader) {
 	);
 }
 
-export async function countUnreadWorkMentions(
-	db: DbQueryClient,
-	reader: WorkMentionReader,
-) {
-	const [row] = await db
-		.select({ count: count() })
-		.from(workCommentMentions)
-		.where(unreadWorkMention(db, reader));
-	return row?.count ?? 0;
-}
-
 export function listUnreadWorkMentions(
 	db: DbQueryClient,
 	reader: WorkMentionReader,

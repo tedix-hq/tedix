@@ -6,7 +6,7 @@ import { ActivityHistory } from "@/components/activity-history";
 import { WorkspaceActivity } from "@/components/workspace-activity";
 import { UnreadBadge } from "@/components/unread-badge";
 import { UnreadList } from "@/components/unread-list";
-import { useUnreadTotal } from "@/lib/workspace-unread";
+import { useUnreadNoticeCount } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { useApprovalInbox } from "@/components/approval-inbox";
 import {
@@ -72,7 +72,7 @@ export function ActivityPanel({
 	});
 	const { count } = inbox;
 	const { count: waiting, more, handIns } = useNeedsYou();
-	const unread = useUnreadTotal();
+	const unread = useUnreadNoticeCount();
 	const shown = inbox.workspace ?? {
 		items: inbox.items,
 		count,
@@ -142,7 +142,7 @@ export function ActivityPanel({
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="unread">
 							Unread
-							<UnreadBadge className="ml-1.5" count={unread} label="unread" />
+							<UnreadBadge className="ml-1.5" {...unread} label="unread" />
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="auto">
 							Automatic rules

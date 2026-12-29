@@ -29,7 +29,7 @@ import {
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import type { OsIdentity } from "@/lib/use-os-identity";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { useUnreadTotal } from "@/lib/workspace-unread";
+import { useUnreadNoticeCount } from "@/lib/workspace-unread";
 import {
 	GearSix,
 	House,
@@ -104,12 +104,13 @@ function NavigationCount({ item }: { item: OsShellNavigationItem }) {
 }
 
 function InboxUnreadCount() {
-	const unread = useUnreadTotal();
+	const { count, partial } = useUnreadNoticeCount();
 	return (
 		<UnreadBadge
 			className="ml-auto group-data-[state=collapsed]/sidebar:hidden"
-			count={unread}
+			count={count}
 			label="unread"
+			partial={partial}
 		/>
 	);
 }

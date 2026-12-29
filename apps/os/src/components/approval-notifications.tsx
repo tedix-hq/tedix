@@ -2,7 +2,7 @@ import { ShieldCheck } from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { lazy, type RefObject, Suspense, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
-import { useUnreadTotal } from "@/lib/workspace-unread";
+import { useUnreadNoticeCount } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { ListSkeleton } from "@/components/list-skeleton";
 import type { ActivityTab } from "@/components/approval-notifications-scope";
@@ -41,10 +41,11 @@ export function ApprovalNotifications({
 	const needsYou = useNeedsYou();
 	const { count } = needsYou;
 	const [tab, setTab] = useState<ActivityTab>();
-	const unread = useUnreadTotal();
+	const { count: unread, partial } = useUnreadNoticeCount();
+	const hasUnread = unread > 0 || partial;
 	// Nothing to decide but something new: open on what is new.
 	const openPanel = (next: boolean) => {
-		if (next) setTab(count === 0 && unread > 0 ? "unread" : "review");
+		if (next) setTab(count === 0 && hasUnread ? "unread" : "review");
 		if (overflow) overflow.onOpenChange(next);
 		else setOpen(next);
 	};
@@ -58,7 +59,7 @@ export function ApprovalNotifications({
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${unread > 0 ? `, ${unread} unread ${unread === 1 ? "notice" : "notices"}` : ""}`}
+								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${hasUnread ? `, ${unread} unread ${unread === 1 ? "notice" : "notices"}${partial ? " (partial count)" : ""}` : ""}`}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}
@@ -73,7 +74,7 @@ export function ApprovalNotifications({
 									<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
 										{needsYouLabel(count, needsYou.more)}
 									</Badge>
-								) : unread > 0 ? (
+								) : hasUnread ? (
 									// Notices ask nothing of the person: a quiet dot, never a count.
 									<span className="absolute -right-0.5 -top-0.5">
 										<UnreadDot label="Unread notices" />
@@ -107,7 +108,7 @@ export function ApprovalNotifications({
 						)}
 						onClose={() => openPanel(false)}
 						onTabChange={setTab}
-						tab={tab ?? (count === 0 && unread > 0 ? "unread" : "review")}
+						tab={tab ?? (count === 0 && hasUnread ? "unread" : "review")}
 						workspaceId={workspaceId}
 					/>
 				</Suspense>

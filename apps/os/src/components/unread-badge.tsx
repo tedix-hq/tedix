@@ -2,28 +2,32 @@ import { createContext, useContext } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { cn } from "@/lib/utils";
 
-/** A count of new items; renders nothing at zero. */
+/** A count of new items; hides a complete zero. */
 export function UnreadBadge({
 	count,
 	label,
+	partial = false,
 	className,
 }: {
 	count: number;
 	/** What is being counted, for screen readers: "unread in Launch". */
 	label: string;
+	partial?: boolean;
 	className?: string;
 }) {
-	if (count <= 0) return null;
+	if (count <= 0 && !partial) return null;
+	const description = `${count} ${label}${partial ? " (partial count)" : ""}`;
 	return (
 		<Badge
-			aria-label={`${count} ${label}`}
+			aria-label={description}
+			title={partial || count > 99 ? description : undefined}
 			className={cn(
 				"h-4 min-w-4 shrink-0 justify-center rounded-full px-1 tabular-nums",
 				className,
 			)}
 			variant="info"
 		>
-			{count > 99 ? "99+" : count}
+			{count > 99 ? "99+" : partial ? `${count}+` : count}
 		</Badge>
 	);
 }

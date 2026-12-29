@@ -5,15 +5,20 @@ import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { approvalRulesQueryOptions } from "@/lib/query-options/approvals";
 import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
+import {
+	unreadListQueryOptions,
+	unreadSummaryQueryOptions,
+} from "@/lib/workspace-unread";
 import { WORK_ITEMS } from "../../dev/local-fixtures/work";
 import { runtimeApprovalItem } from "./approval-inbox-items";
 import { ApprovalNotifications } from "./approval-notifications";
 import { TooltipProvider } from "./kumo/tooltip";
+import { UnreadNotices } from "./unread-notices";
 import { WorkApprovalsPage } from "./work-approvals";
 
 const decide = vi.hoisted(() => vi.fn(async () => null));
 const retryReads = vi.hoisted(() => vi.fn());
-const readState = vi.hoisted(() => ({ failed: false, unread: 0 }));
+const readState = vi.hoisted(() => ({ failed: false }));
 
 vi.mock("./approval-inbox", () => ({
 	useApprovalInbox: () => ({
@@ -32,10 +37,6 @@ vi.mock("./approval-inbox", () => ({
 }));
 vi.mock("@/lib/use-work-apps", () => ({ useWorkApps: () => ({ apps: [] }) }));
 vi.mock("@/lib/use-deck-count", () => ({ useDeckCount: () => ({ count: 0 }) }));
-vi.mock("@/lib/workspace-unread", async (original) => ({
-	...(await original<typeof import("@/lib/workspace-unread")>()),
-	useUnreadTotal: () => readState.unread,
-}));
 vi.mock("@/components/kumo/toast", () => ({ toast: { error: vi.fn() } }));
 
 const sourceWork = "9267ea73-c374-4c50-8418-38cf342a4e9f";
@@ -173,6 +174,69 @@ function enabledButton(scope: Element, label: string) {
 	)!;
 }
 
+it("labels a partial unread count in Activity and Inbox without including decisions", async () => {
+	const host = await renderApprovalSurface(
+		<>
+			<ApprovalNotifications />
+			<UnreadNotices />
+		</>,
+		(client) => {
+			client.setQueryData(workItemsAwaitingMyApprovalQueryOptions().queryKey, {
+				data: [],
+				pagination: { total: 2, limit: 0, offset: 0, hasMore: true },
+			});
+			client.setQueryData(unreadSummaryQueryOptions().queryKey, {
+				total: 0,
+				partial: true,
+				workspaces: [{ workspaceId: "ws", chat: 1, files: 0, total: 1 }],
+			});
+			client.setQueryData(unreadListQueryOptions().queryKey, {
+				total: 0,
+				partial: true,
+				groups: [
+					{
+						workspaceId: "ws",
+						workspaceName: "Launch",
+						latestAt: "2026-12-15T10:00:00Z",
+						items: [
+							{
+								id: "1",
+								kind: "needs_decision",
+								actorId: "agent",
+								byAgent: true,
+								occurredAt: "2026-12-15T10:00:00Z",
+							},
+						],
+					},
+				],
+			});
+		},
+	);
+	const trigger = host.querySelector<HTMLButtonElement>(
+		'button[aria-label^="Activity and approvals:"]',
+	)!;
+	expect(trigger.getAttribute("aria-label")).toContain("2 need you");
+	expect(trigger.getAttribute("aria-label")).toContain(
+		"0 unread notices (partial count)",
+	);
+	const inbox = host.querySelector('[aria-label="Unread notices"]')!;
+	expect(inbox.textContent).toContain("0 unread (partial count)");
+	expect(inbox.textContent).not.toMatch(/Launch|No unread notices/);
+
+	await act(async () => trigger.click());
+	const panel = document.querySelector("[data-approvals-popover]")!;
+	const unreadTab = await vi.waitFor(() => {
+		const badge = panel.querySelector(
+			'[aria-label="0 unread (partial count)"]',
+		);
+		expect(badge?.textContent).toBe("0+");
+		return badge!.closest<HTMLButtonElement>('button[role="tab"]')!;
+	});
+	await act(async () => unreadTab.click());
+	expect(panel.textContent).toContain("0 unread (partial count)");
+	expect(panel.textContent).not.toMatch(/Launch|all caught up/);
+});
+
 it("offers accessible renewal for an expired saved approval in the Auto tab", async () => {
 	const host = await renderApprovalSurface(
 		<WorkApprovalsPage view="auto" />,
@@ -232,22 +296,22 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 		data: [item],
 		pagination: { total: 1, limit: 50, offset: 0, hasMore: false },
 	};
-	readState.unread = 2;
-	onTestFinished(() => {
-		readState.unread = 0;
-	});
 	const host = await renderApprovalSurface(
 		<ApprovalNotifications />,
 		(cache) => {
 			client = cache;
 			cache.setQueryData(queryKey, pending);
+			cache.setQueryData(unreadSummaryQueryOptions().queryKey, {
+				total: 2,
+				workspaces: [],
+			});
 		},
 	);
 	const trigger = host.querySelector<HTMLButtonElement>(
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
 	expect(trigger.getAttribute("aria-label")).toBe(
-		"Activity and approvals: 1 need you, 2 unread notices",
+		"Activity and approvals: 1 needs you, 2 unread notices",
 	);
 	await act(async () => trigger.click());
 	const panel = document.querySelector("[data-approvals-popover]")!;

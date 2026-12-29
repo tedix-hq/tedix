@@ -75,7 +75,3 @@ export function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
 	];
 	return { rows, agentFiles };
 }
-
-export function groupAsksCount(items: readonly WorkspaceUnreadItem[]): number {
-	return items.filter((i) => i.kind === "needs_decision").length;
-}

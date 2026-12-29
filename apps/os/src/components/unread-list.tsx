@@ -14,7 +14,6 @@ import {
 	UnreadRefreshWarning,
 } from "@/components/unread-notice-parts";
 import {
-	groupAsksCount,
 	orderUnreadItems,
 	unreadItemLabel,
 	unreadRowPreview,
@@ -24,6 +23,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
 	unreadListQueryOptions,
+	unreadNoticeCountLabel,
 	unreadNoticeGroups,
 	useMarkAllRead,
 } from "@/lib/workspace-unread";
@@ -59,7 +59,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		/>
 	) : null;
 	const groups = unreadNoticeGroups(list.data);
-	if (groups.length === 0)
+	if (groups.length === 0 && !list.data.partial)
 		return (
 			refreshWarning ?? (
 				<Empty
@@ -76,10 +76,10 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 			{refreshWarning}
 			<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3">
 				<Text as="p" className="m-0" role="label" tone="secondary">
-					{list.data.total} unread
+					{unreadNoticeCountLabel(list.data.total, list.data.partial)}
 				</Text>
 				<Button
-					disabled={markAll.isPending}
+					disabled={markAll.isPending || groups.length === 0}
 					onClick={() =>
 						markAll.mutate(
 							{},
@@ -94,101 +94,96 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					Mark all as read
 				</Button>
 			</div>
-			{[...groups]
-				.sort((a, b) => groupAsksCount(b.items) - groupAsksCount(a.items))
-				.map((group) => {
-					const { rows, agentFiles } = orderUnreadItems(group.items);
-					return (
-						<section
-							aria-label={`${group.workspaceName}: ${group.items.length} unread`}
-							className="border-b border-kumo-hairline last:border-b-0"
-							key={group.workspaceId}
-						>
-							<div className="flex min-w-0 items-center gap-2 px-4 pb-1 pt-3">
-								<h3 className="m-0 flex min-w-0 items-center gap-2 text-kumo-subtle type-tedix-caption font-semibold">
-									<span className="min-w-0 wrap-anywhere">
-										{sanitizeUntrustedText(group.workspaceName)}
-									</span>
-									<span className="shrink-0 tabular-nums font-normal">
-										{group.items.length}
-									</span>
-								</h3>
-							</div>
-							<ul className="m-0 grid grid-cols-[minmax(0,1fr)] list-none p-0 pb-1">
-								{rows.map(({ item, count }) => (
-									<li key={`${item.kind}:${item.id}`}>
-										<Link
-											className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
-											href={unreadItemHref(group.workspaceId, item)}
-											onClick={onNavigate}
-											variant="collection"
-										>
-											<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
-												<span
-													className="truncate"
-													title={unreadItemLabel(item)}
-												>
-													{unreadItemLabel(item)}
-												</span>
-												<span className="truncate text-kumo-subtle type-tedix-label">
-													{unreadRowPreview({ item, count })}
-												</span>
+			{groups.map((group) => {
+				const { rows, agentFiles } = orderUnreadItems(group.items);
+				return (
+					<section
+						aria-label={`${group.workspaceName}: ${group.items.length} unread`}
+						className="border-b border-kumo-hairline last:border-b-0"
+						key={group.workspaceId}
+					>
+						<div className="flex min-w-0 items-center gap-2 px-4 pb-1 pt-3">
+							<h3 className="m-0 flex min-w-0 items-center gap-2 text-kumo-subtle type-tedix-caption font-semibold">
+								<span className="min-w-0 wrap-anywhere">
+									{sanitizeUntrustedText(group.workspaceName)}
+								</span>
+								<span className="shrink-0 tabular-nums font-normal">
+									{group.items.length}
+								</span>
+							</h3>
+						</div>
+						<ul className="m-0 grid grid-cols-[minmax(0,1fr)] list-none p-0 pb-1">
+							{rows.map(({ item, count }) => (
+								<li key={`${item.kind}:${item.id}`}>
+									<Link
+										className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
+										href={unreadItemHref(group.workspaceId, item)}
+										onClick={onNavigate}
+										variant="collection"
+									>
+										<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
+											<span className="truncate" title={unreadItemLabel(item)}>
+												{unreadItemLabel(item)}
 											</span>
-											{item.byAgent ? (
-												<Badge className="shrink-0" variant="secondary">
-													Agent
-												</Badge>
-											) : null}
-											<time
-												className="shrink-0 text-kumo-subtle type-tedix-label"
-												dateTime={item.occurredAt}
-												title={absoluteTime(item.occurredAt)}
-											>
-												{relativeTime(item.occurredAt)}
-											</time>
-										</Link>
-									</li>
-								))}
-								{agentFiles.length > 0 ? (
-									<li>
-										<AgentFileChanges
-											count={agentFiles.length}
-											example={
-												agentFiles[0]?.title
-													? unreadItemLabel(agentFiles[0])
-													: undefined
-											}
+											<span className="truncate text-kumo-subtle type-tedix-label">
+												{unreadRowPreview({ item, count })}
+											</span>
+										</span>
+										{item.byAgent ? (
+											<Badge className="shrink-0" variant="secondary">
+												Agent
+											</Badge>
+										) : null}
+										<time
+											className="shrink-0 text-kumo-subtle type-tedix-label"
+											dateTime={item.occurredAt}
+											title={absoluteTime(item.occurredAt)}
 										>
-											<ul className="m-0 grid list-none p-0">
-												{unreadRows(agentFiles).map(({ item }) => (
-													<li key={`${item.kind}:${item.id}`}>
-														<Link
-															className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
-															href={unreadItemHref(group.workspaceId, item)}
-															onClick={onNavigate}
-															variant="collection"
+											{relativeTime(item.occurredAt)}
+										</time>
+									</Link>
+								</li>
+							))}
+							{agentFiles.length > 0 ? (
+								<li>
+									<AgentFileChanges
+										count={agentFiles.length}
+										example={
+											agentFiles[0]?.title
+												? unreadItemLabel(agentFiles[0])
+												: undefined
+										}
+									>
+										<ul className="m-0 grid list-none p-0">
+											{unreadRows(agentFiles).map(({ item }) => (
+												<li key={`${item.kind}:${item.id}`}>
+													<Link
+														className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
+														href={unreadItemHref(group.workspaceId, item)}
+														onClick={onNavigate}
+														variant="collection"
+													>
+														<span className="min-w-0 flex-1 wrap-anywhere">
+															{unreadItemLabel(item)}
+														</span>
+														<time
+															className="shrink-0 text-kumo-subtle type-tedix-label"
+															dateTime={item.occurredAt}
+															title={absoluteTime(item.occurredAt)}
 														>
-															<span className="min-w-0 flex-1 wrap-anywhere">
-																{unreadItemLabel(item)}
-															</span>
-															<time
-																className="shrink-0 text-kumo-subtle type-tedix-label"
-																dateTime={item.occurredAt}
-																title={absoluteTime(item.occurredAt)}
-															>
-																{relativeTime(item.occurredAt)}
-															</time>
-														</Link>
-													</li>
-												))}
-											</ul>
-										</AgentFileChanges>
-									</li>
-								) : null}
-							</ul>
-						</section>
-					);
-				})}
+															{relativeTime(item.occurredAt)}
+														</time>
+													</Link>
+												</li>
+											))}
+										</ul>
+									</AgentFileChanges>
+								</li>
+							) : null}
+						</ul>
+					</section>
+				);
+			})}
 		</div>
 	);
 }

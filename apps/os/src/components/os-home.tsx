@@ -42,7 +42,10 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { groupWorkspaceLibrary } from "@/lib/workspace-library";
-import { useUnreadTotal } from "@/lib/workspace-unread";
+import {
+	unreadNoticeCountLabel,
+	useUnreadNoticeCount,
+} from "@/lib/workspace-unread";
 
 const RECENT_LIMIT = 8;
 const PER_KIND_LIMIT = 6;
@@ -228,8 +231,8 @@ function RecentCard() {
 }
 
 function InboxSummary() {
-	const unread = useUnreadTotal();
-	if (unread === 0) return null;
+	const { count, partial } = useUnreadNoticeCount();
+	if (count === 0 && !partial) return null;
 	return (
 		<LayerCard>
 			<LayerCardPrimary className="p-0">
@@ -243,7 +246,7 @@ function InboxSummary() {
 						Inbox
 					</span>
 					<Badge variant="info" className="tabular-nums">
-						{unread > 99 ? "99+" : unread} unread
+						{unreadNoticeCountLabel(count, partial)}
 					</Badge>
 				</Link>
 			</LayerCardPrimary>

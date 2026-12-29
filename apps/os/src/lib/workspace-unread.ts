@@ -52,7 +52,10 @@ export const unreadListQueryOptions = () => ({
 });
 
 export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
-	const groups = list?.groups ?? [];
+	const groups = (list?.groups ?? []).flatMap((group) => {
+		const items = group.items.filter((item) => item.kind !== "needs_decision");
+		return items.length ? [{ ...group, items }] : [];
+	});
 	const items = list?.workMentions ?? [];
 	return items.length
 		? [
@@ -90,12 +93,14 @@ export function refreshUnread(queryClient: QueryClient) {
 	);
 }
 
-/**
- * The total number of unread items across the person's workspaces, or 0
- * while it is loading or unavailable. Use this for an app icon badge.
- */
-export function useUnreadTotal(): number {
-	return useQuery(unreadSummaryQueryOptions()).data?.total ?? 0;
+/** The same bounded notice count used by Inbox and Activity. */
+export function useUnreadNoticeCount() {
+	const { data } = useQuery(unreadSummaryQueryOptions());
+	return { count: data?.total ?? 0, partial: data?.partial ?? false };
+}
+
+export function unreadNoticeCountLabel(count: number, partial = false) {
+	return `${count} unread${partial ? " (partial count)" : ""}`;
 }
 
 /** Unread counts for one workspace, from the shared summary. */

@@ -27,7 +27,6 @@ import {
 import { advanceReadMarker } from "../../services/workspace-unread";
 import { AUTHZ, userHoldsPermission } from "../orpc-authorization";
 import {
-	countUnreadWorkMentions,
 	listUnreadWorkMentions,
 	markWorkMentionsRead,
 } from "@tedix/db/queries/work-items/comments";
@@ -57,20 +56,38 @@ function canReadWorkMentions(context: BaseContext) {
 	);
 }
 
+async function readUnreadNotices(context: BaseContext) {
+	const { scope } = reader(context);
+	const [{ entries, partial }, mentions] = await Promise.all([
+		unreadByWorkspace(context),
+		canReadWorkMentions(context)
+			? listUnreadWorkMentions(queryDb(context), scope, WORK_MENTION_LIMIT + 1)
+			: [],
+	]);
+	const workMentions = mentions.slice(0, WORK_MENTION_LIMIT);
+	const total = entries.reduce(
+		(sum, { unread }) =>
+			sum +
+			unread.files.length +
+			unread.chat.filter((item) => item.kind !== "needs_decision").length,
+		workMentions.length,
+	);
+	return {
+		entries,
+		total,
+		workMentions,
+		partial: partial || mentions.length > WORK_MENTION_LIMIT,
+	};
+}
+
 export const workspaceUnreadRouter = os.router({
 	summary: os.summary.handler(async ({ context }) => {
-		const { scope } = reader(context);
-		const [{ entries, partial }, mentions] = await Promise.all([
-			unreadByWorkspace(context, "summary"),
-			canReadWorkMentions(context)
-				? countUnreadWorkMentions(queryDb(context), scope)
-				: 0,
-		]);
+		const { entries, partial, total } = await readUnreadNotices(context);
 		const workspaces = entries.map((entry) =>
 			counts(entry.workspace.id, entry.unread),
 		);
 		return {
-			total: workspaces.reduce((sum, entry) => sum + entry.total, mentions),
+			total,
 			workspaces,
 			...(partial && { partial: true as const }),
 		};
@@ -86,25 +103,8 @@ export const workspaceUnreadRouter = os.router({
 		return workspaceState(context, input.workspaceId, marker);
 	}),
 	list: os.list.handler(async ({ context }) => {
-		const { scope } = reader(context);
-		const [{ entries, partial }, mentions] = await Promise.all([
-			unreadByWorkspace(context, "list"),
-			canReadWorkMentions(context)
-				? listUnreadWorkMentions(
-						queryDb(context),
-						scope,
-						WORK_MENTION_LIMIT + 1,
-					)
-				: [],
-		]);
-		const workMentions = mentions
-			.slice(0, WORK_MENTION_LIMIT)
-			.map((mention) => ({
-				...mention,
-				actorId: mention.actorId ?? "",
-				kind: "work_mention" as const,
-				byAgent: false,
-			}));
+		const { entries, partial, total, workMentions } =
+			await readUnreadNotices(context);
 		const groups = [];
 		for (const entry of entries) {
 			const items = [...entry.unread.chat, ...entry.unread.files].sort(
@@ -121,15 +121,17 @@ export const workspaceUnreadRouter = os.router({
 		}
 		groups.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
 		return {
-			total: groups.reduce(
-				(sum, group) => sum + group.items.length,
-				workMentions.length,
-			),
+			total,
 			groups,
-			...(workMentions.length && { workMentions }),
-			...((partial || mentions.length > WORK_MENTION_LIMIT) && {
-				partial: true as const,
+			...(workMentions.length && {
+				workMentions: workMentions.map((mention) => ({
+					...mention,
+					actorId: mention.actorId ?? "",
+					kind: "work_mention" as const,
+					byAgent: false,
+				})),
 			}),
+			...(partial && { partial: true as const }),
 		};
 	}),
 	markRead: os.markRead.handler(async ({ context, input }) => {

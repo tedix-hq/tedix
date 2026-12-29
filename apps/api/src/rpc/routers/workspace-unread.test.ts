@@ -60,6 +60,27 @@ async function setup(onQuery?: (sql: string) => void) {
 			updatedAt: "2026-11-12T09:00:00.000Z",
 		});
 	await addWorkspace(WS, "Launch");
+	const addFile = (workspaceId: string, outputId: string) =>
+		db.insert(workspaceOutputIndex).values({
+			id: `${outputId}:1`,
+			organizationId: "org-a",
+			workspaceId,
+			outputId,
+			revision: 1,
+			revisionId: `rev-${outputId}`,
+			isCurrent: 1,
+			outputKind: "document",
+			title: "Launch plan",
+			status: "active",
+			outputCreatedByKind: "user",
+			outputCreatedById: "person-b",
+			outputCreatedAt: "t",
+			revisionCreatedByKind: "user",
+			revisionCreatedById: "person-b",
+			revisionCreatedAt: "t",
+			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+			updatedAt: "t",
+		});
 	const client = (
 		userId = reader.userId,
 		organizationId = reader.organizationId,
@@ -153,6 +174,7 @@ async function setup(onQuery?: (sql: string) => void) {
 			on: true,
 		});
 	return {
+		addFile,
 		addWorkspace,
 		bindings,
 		client,
@@ -166,13 +188,14 @@ async function setup(onQuery?: (sql: string) => void) {
 describe("workspace unread API", () => {
 	it("marks all moved workspace read markers in one batch and skips a no-op retry", async () => {
 		// Observe batching on the same real Postgres client used by the request.
-		const { addWorkspace, client, db, event, seedMarker } = await setup(
-			() => {},
-		);
+		const { addFile, addWorkspace, client, db, event, seedMarker } =
+			await setup(() => {});
 		await addWorkspace(SECOND, "Second workspace");
 		for (const id of [WS, SECOND, "no-activity"]) await seedMarker(id);
-		for (const id of [WS, SECOND])
-			await event(id, { kind: "output", actorId: "person-b" });
+		for (const id of [WS, SECOND]) {
+			await addFile(id, id);
+			await event(id, { kind: "output", actorId: "person-b", entityId: id });
+		}
 		const caller = client();
 		expect((await caller.summary({})).total).toBe(2);
 		const batch = vi.spyOn(db, "batch");
@@ -356,13 +379,14 @@ describe("workspace unread API", () => {
 		]);
 	});
 
-	it("counts only requests for a decision while a workspace is muted, and everything again once the mute ends", async () => {
-		const { client, db, event, follow, seedMarker } = await setup();
+	it("keeps decision events for toasts while muting unread notices until the mute ends", async () => {
+		const { addFile, client, db, event, follow, seedMarker } = await setup();
 		await seedMarker();
 		const colleague = client("person-c");
 		await colleague.markRead({ workspaceId: WS, target: { type: "visit" } });
 		await follow();
 		await event(WS, { kind: "run", actorId: "person-b" });
+		await addFile(WS, FILE);
 		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
 
 		const mute = (until?: string) =>
@@ -381,11 +405,14 @@ describe("workspace unread API", () => {
 			actorKind: "tedi",
 			operation: "approval.requested",
 		});
-		expect((await caller.summary({})).total).toBe(1);
+		expect(await caller.summary({})).toMatchObject({
+			total: 0,
+			workspaces: [{ chat: 1, files: 0 }],
+		});
 		expect((await caller.list({})).groups[0]?.items).toMatchObject([
 			{ kind: "needs_decision", conversationId: "chat-1" },
 		]);
-		expect((await colleague.summary({})).total).toBe(2);
+		expect((await colleague.summary({})).total).toBe(1);
 		// The workspace itself still shows what is unread inside it.
 		expect(await caller.workspace({ workspaceId: WS })).toMatchObject({
 			chat: 2,
@@ -393,52 +420,81 @@ describe("workspace unread API", () => {
 		});
 
 		await mute(new Date(Date.now() - 1_000).toISOString());
-		expect((await caller.summary({})).total).toBe(3);
+		expect((await caller.summary({})).total).toBe(2);
 		await mute();
-		expect((await caller.summary({})).total).toBe(1);
+		expect((await caller.summary({})).total).toBe(0);
 	});
 
-	it("lists unread newest first by workspace and names only files the person may open", async () => {
-		const { client, db, event, follow, seedMarker } = await setup();
+	it("keeps unread totals aligned as a file is edited, hidden, archived and deleted", async () => {
+		const { addFile, client, db, event, follow, seedMarker } = await setup();
 		await seedMarker();
 		await follow();
 		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
 		await event(WS, { kind: "run", actorId: "person-b" });
+		await event(WS, {
+			kind: "run",
+			actorId: "tedi-1",
+			actorKind: "tedi",
+			operation: "approval.requested",
+		});
+		const expectTotals = async (total: number) => {
+			const caller = client();
+			expect(await caller.summary({})).toMatchObject({ total });
+			const list = await caller.list({});
+			expect(list.total).toBe(total);
+			return list;
+		};
 		// No current index row: the file cannot be verified, so it is left out.
-		const caller = client();
-		expect((await caller.list({})).groups[0]?.items).toMatchObject([
+		expect((await expectTotals(1)).groups[0]?.items).toMatchObject([
+			{ kind: "needs_decision" },
 			{ kind: "message" },
 		]);
-		await db.insert(workspaceOutputIndex).values({
-			id: `${FILE}:1`,
-			organizationId: "org-a",
-			workspaceId: WS,
-			outputId: FILE,
-			revision: 1,
-			revisionId: "rev-1",
-			isCurrent: 1,
-			outputKind: "document",
-			title: "Launch plan",
-			status: "active",
-			outputCreatedByKind: "user",
-			outputCreatedById: "person-b",
-			outputCreatedAt: "t",
-			revisionCreatedByKind: "user",
-			revisionCreatedById: "person-b",
-			revisionCreatedAt: "t",
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			updatedAt: "t",
-		});
-		expect((await caller.list({})).groups).toMatchObject([
+		await addFile(WS, FILE);
+		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
+		expect((await expectTotals(2)).groups).toMatchObject([
 			{
 				workspaceId: WS,
 				workspaceName: "Launch",
 				items: [
-					{ kind: "message", conversationId: "chat-1" },
 					{ kind: "file", outputId: FILE, title: "Launch plan" },
+					{ kind: "needs_decision", conversationId: "chat-1" },
+					{ kind: "message", conversationId: "chat-1" },
 				],
 			},
 		]);
+		const disposableFile = eq(workspaceOutputIndex.outputId, FILE);
+		await db
+			.update(workspaceOutputIndex)
+			.set({ accessEnvelope: null })
+			.where(disposableFile);
+		expect(JSON.stringify(await expectTotals(1))).not.toContain(FILE);
+		await db
+			.update(workspaceOutputIndex)
+			.set({
+				status: "archived",
+				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+			})
+			.where(disposableFile);
+		expect(JSON.stringify(await expectTotals(1))).not.toContain(FILE);
+		await db.delete(workspaceOutputIndex).where(disposableFile);
+		expect(JSON.stringify(await expectTotals(1))).not.toContain(FILE);
+	});
+
+	it("labels both reads partial when the file scan is capped, even with no readable notices", async () => {
+		const { client, event, seedMarker } = await setup();
+		await seedMarker();
+		for (let i = 0; i < 31; i++)
+			await event(WS, { kind: "output", actorId: "person-b" });
+		expect(await client().summary({})).toEqual({
+			total: 0,
+			partial: true,
+			workspaces: [],
+		});
+		expect(await client().list({})).toEqual({
+			total: 0,
+			partial: true,
+			groups: [],
+		});
 	});
 
 	it("starts chat notifications when a person takes part", async () => {
@@ -519,14 +575,16 @@ describe("workspace unread API", () => {
 	});
 
 	it("hides inaccessible unread state and refuses machine callers", async () => {
-		const { addWorkspace, client, db, event, seedMarker } = await setup();
+		const { addFile, addWorkspace, client, db, event, seedMarker } =
+			await setup();
 		await addWorkspace(PRIVATE, "Private notes", "person-b");
 		await expect(
 			client().markRead({ workspaceId: PRIVATE, target: { type: "all" } }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		for (const id of [WS, PRIVATE]) {
 			await seedMarker(id);
-			await event(id, { kind: "output", actorId: "person-b" });
+			await addFile(id, id);
+			await event(id, { kind: "output", actorId: "person-b", entityId: id });
 		}
 		expect((await client().summary({})).workspaces).toMatchObject([
 			{ workspaceId: WS },
@@ -574,9 +632,9 @@ describe("workspace unread API", () => {
 				),
 			);
 
-		await expect(call({ type: "settings" }, { workspaceId: WS })).rejects.toThrow(
-			"private workspace",
-		);
+		await expect(
+			call({ type: "settings" }, { workspaceId: WS }),
+		).rejects.toThrow("private workspace");
 		await expect(
 			call({ type: "settings" }, { senderSubject: "person-b" }),
 		).rejects.toThrow("private workspace");

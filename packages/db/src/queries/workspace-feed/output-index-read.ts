@@ -132,6 +132,8 @@ export async function listWorkspaceOutputIndexCurrentAccess(
 			id: workspaceOutputIndex.revisionId,
 			workspaceId: workspaceOutputIndex.workspaceId,
 			outputId: workspaceOutputIndex.outputId,
+			status: workspaceOutputIndex.status,
+			title: workspaceOutputIndex.title,
 			accessEnvelope: workspaceOutputIndex.accessEnvelope,
 		})
 		.from(workspaceOutputIndex)

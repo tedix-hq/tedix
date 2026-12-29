@@ -11,7 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/web-push";
 import { listPushConfigs } from "@tedix/db/queries/web-push";
 import { createLogger } from "@tedix/worker-kit/logger";
-import { getWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
+import { listWorkspaceOutputIndexCurrentAccess } from "@tedix/db/queries/workspace-feed/read";
 import {
 	listWorkspaceFeedPositions,
 	listWorkspaceReadMarkers,
@@ -46,8 +46,8 @@ const log = createLogger<{ workspaceId: string }>({
 const UNREAD_BATCH_SIZE = 10;
 /** Most nonempty groups returned by either cross-workspace read. */
 const UNREAD_GROUP_LIMIT = 20;
-/** Most file titles one Unread list checks access for. */
-const LIST_FILE_LIMIT = 30;
+/** Most file candidates checked in one cross-workspace read. */
+const UNREAD_FILE_LIMIT = 30;
 
 /**
  * A chat that was deleted, or moved away, leaves its activity in the feed,
@@ -169,10 +169,7 @@ async function visibleWorkspace(
 	}
 }
 
-export async function unreadByWorkspace(
-	context: BaseContext,
-	view: "summary" | "list",
-) {
+export async function unreadByWorkspace(context: BaseContext) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
 	const [markers, [saved]] = await Promise.all([
@@ -197,7 +194,7 @@ export async function unreadByWorkspace(
 			? activeWorkspaceMutes(preferences.data, Date.now()).mutedWorkspaceIds
 			: [],
 	);
-	let fileBudget = LIST_FILE_LIMIT;
+	let fileBudget = UNREAD_FILE_LIMIT;
 	for (let offset = 0; offset < moved.length; offset += UNREAD_BATCH_SIZE) {
 		const batch = moved.slice(offset, offset + UNREAD_BATCH_SIZE);
 		const [results, follows] = await Promise.all([
@@ -249,18 +246,11 @@ export async function unreadByWorkspace(
 			const workspace = workspaces[index];
 			if (workspace?.status !== "active") continue;
 			partial ||= reachedRowLimit[index] ?? false;
-			if (view === "list") {
-				const files: WorkspaceUnreadItem[] = [];
-				for (const item of found.files) {
-					if (fileBudget === 0) {
-						partial = true;
-						break;
-					}
-					fileBudget--;
-					const file = await readableFile(context, workspaceId, item);
-					if (file) files.push(file);
-				}
-				found.files = files;
+			if (found.files.length) {
+				const candidates = found.files.slice(0, fileBudget);
+				partial ||= candidates.length < found.files.length;
+				fileBudget -= candidates.length;
+				found.files = await readableFiles(context, workspaceId, candidates);
 			}
 			if (found.chat.length + found.files.length === 0) continue;
 			entries.push({ workspace, unread: found });
@@ -304,32 +294,32 @@ export async function workspaceState(
 	);
 }
 
-/** A file's title is shown only to someone who may open the file. */
-async function readableFile(
+/** Both the count and the list may only use files the reader can open now. */
+async function readableFiles(
 	context: BaseContext,
 	workspaceId: string,
-	item: WorkspaceUnreadItem,
-): Promise<WorkspaceUnreadItem | null> {
-	if (!item.outputId) return null;
+	items: WorkspaceUnreadItem[],
+): Promise<WorkspaceUnreadItem[]> {
 	const organizationId = requireOrgId(context);
-	const current = await getWorkspaceOutputIndexCurrent(queryDb(context), {
+	const rows = await listWorkspaceOutputIndexCurrentAccess(queryDb(context), {
 		organizationId,
-		outputId: item.outputId,
+		outputIds: items.flatMap((item) => item.outputId ?? []),
 	});
-	if (
-		!current ||
-		current.workspaceId !== workspaceId ||
-		current.status !== "active"
-	)
-		return null;
-	const envelope = parseDerivedAccessEnvelope(current.accessEnvelope);
-	if (
-		!envelope ||
-		!(await authorizeDerivedOutputSources(context, {
-			organizationId,
-			accessEnvelope: envelope,
-		}))
-	)
-		return null;
-	return { ...item, title: current.title };
+	const outputs = new Map(rows.map((row) => [row.outputId, row]));
+	const readable: WorkspaceUnreadItem[] = [];
+	for (const item of items) {
+		const current = outputs.get(item.outputId ?? "");
+		if (current?.workspaceId !== workspaceId || current.status !== "active")
+			continue;
+		const accessEnvelope = parseDerivedAccessEnvelope(current.accessEnvelope);
+		if (
+			accessEnvelope &&
+			(await authorizeDerivedOutputSources(context, {
+				organizationId,
+				accessEnvelope,
+			}))
+		)
+			readable.push({ ...item, title: current.title });
+	}
+	return readable;
 }

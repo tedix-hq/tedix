@@ -31,6 +31,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
 	unreadListQueryOptions,
+	unreadNoticeCountLabel,
 	unreadNoticeGroups,
 	useMarkAllRead,
 	useMarkWorkspaceRead,
@@ -181,12 +182,7 @@ function NoticeTable({
 export function UnreadNotices() {
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
-	// Pending approvals have their own row above, independent of unread state.
-	const groups = unreadNoticeGroups(list.data).flatMap((group) => {
-		const items = group.items.filter((item) => item.kind !== "needs_decision");
-		return items.length ? [{ ...group, items }] : [];
-	});
-	const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+	const groups = unreadNoticeGroups(list.data);
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
 			retrying={list.isFetching}
@@ -195,18 +191,18 @@ export function UnreadNotices() {
 	) : null;
 	return (
 		<LayerCard render={<section aria-label="Unread notices" />}>
-			<LayerCardSecondary className="flex items-center justify-between gap-2">
+			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					Unread notices
 				</Text>
-				{groups.length > 0 ? (
+				{list.data && (groups.length > 0 || list.data.partial) ? (
 					<div className="flex shrink-0 items-center gap-2">
 						<Text as="span" role="label" tone="secondary">
-							{total} unread
+							{unreadNoticeCountLabel(list.data.total, list.data.partial)}
 						</Text>
 						<RowActionsMenu label="Unread notice actions">
 							<DropdownMenuItem
-								disabled={markAll.isPending}
+								disabled={markAll.isPending || groups.length === 0}
 								onClick={() =>
 									markAll.mutate(
 										{},
@@ -241,7 +237,8 @@ export function UnreadNotices() {
 						<ListSkeleton rows={2} rowClassName="h-10" />
 					</div>
 				) : groups.length === 0 ? (
-					!refreshWarning && (
+					!refreshWarning &&
+					!list.data.partial && (
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"

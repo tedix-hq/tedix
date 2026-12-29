@@ -63,6 +63,7 @@ export const WorkspaceUnreadCountsSchema = z.object({
 export const WorkspaceUnreadSummarySchema = z.object({
 	/** A scan limit was reached; more unread items may exist. */
 	partial: z.literal(true).optional(),
+	/** Readable unread notices, excluding requests for a decision. */
 	total: z.number().int().nonnegative(),
 	workspaces: z.array(WorkspaceUnreadCountsSchema),
 });
@@ -108,7 +109,9 @@ export const WorkspaceUnreadGroupSchema = z.object({
 export const WorkspaceUnreadListSchema = z.object({
 	/** A scan limit was reached; more unread items may exist. */
 	partial: z.literal(true).optional(),
+	/** Readable unread notices, excluding requests for a decision. */
 	total: z.number().int().nonnegative(),
+	/** Includes decision events for chat approval toasts. */
 	groups: z.array(WorkspaceUnreadGroupSchema),
 	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
 });
