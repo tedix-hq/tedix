@@ -9,6 +9,8 @@ import {
 	type AppRuntimeFiles,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import { z } from "zod";
+import { OsRichTextDocumentSchema } from "@tedix/api-contract/schemas/os-output-document";
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -18,8 +20,8 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
-import type { z } from "zod";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
+import { DocumentPrint } from "@/components/document-print";
 import { AppRuntimeExportActions } from "@/components/app-runtime-export-actions";
 import {
 	docFileLayout,
@@ -57,6 +59,11 @@ import {
 } from "@/lib/workspace-chat-draft-handoff";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
 import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+
+const docPrintContent = z.object({
+	richText: OsRichTextDocumentSchema,
+	typeface: z.enum(["sans", "serif", "mono"]).optional(),
+});
 
 /**
  * Runs one set of app files in the sandbox. The live app passes a server call
@@ -130,6 +137,10 @@ export function AppRuntimeSandbox({
 	const html = useMemo(() => buildAppRuntimeDocument(files), [files]);
 	// What the running app reported. New files are a new page: start over.
 	const [fileLayout, setFileLayout] = useState<z.infer<typeof docFileLayout>>();
+	const [printContent, setPrintContent] = useState<{
+		outputId: string;
+		content: z.infer<typeof docPrintContent>;
+	}>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
 	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
 	const finishFilePick = (resourceId: string | null) => {
@@ -139,6 +150,7 @@ export function AppRuntimeSandbox({
 	};
 	useEffect(() => {
 		setFileLayout(undefined);
+		setPrintContent(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		return () => {
@@ -339,6 +351,25 @@ export function AppRuntimeSandbox({
 					: undefined
 			}
 			onCall={async (method, args) => {
+				if (method === "doc.printContent") {
+					if (
+						!portableDoc ||
+						!legacyResource ||
+						boundContent?.kind !== "document"
+					)
+						return { ok: false, error: "not_permitted" };
+					if (args === null) {
+						setPrintContent(undefined);
+					} else {
+						const parsed = docPrintContent.safeParse(args);
+						if (!parsed.success) return { ok: false, error: "bad_arguments" };
+						setPrintContent({
+							outputId: legacyResource.providerResourceId,
+							content: parsed.data,
+						});
+					}
+					return { ok: true, value: null };
+				}
 				if (method === "doc.pickWorkspaceFile" || method === "doc.fileSlots") {
 					if (
 						!portableDoc ||
@@ -412,6 +443,15 @@ export function AppRuntimeSandbox({
 				surfaces={surfaces}
 			/>
 			{attachedFile && <RuntimeFilePreview {...attachedFile} />}
+			{portableDoc &&
+				printContent &&
+				printContent.outputId === legacyResource?.providerResourceId && (
+					<DocumentPrint
+						workspaceId={workspaceId}
+						outputId={printContent.outputId}
+						{...printContent.content}
+					/>
+				)}
 			{/* The Doc, Sheet and Slides editors are not apps the agent fixes. */}
 			{!officeEditor && (
 				<AppRuntimeErrorBar

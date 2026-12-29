@@ -40,7 +40,11 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function setup(read = "readDocument", truncated = false) {
+function setup(
+	read = "readDocument",
+	truncated = false,
+	editor: string | null = null,
+) {
 	const workspaceId = "11111111-1111-4111-8111-111111111111",
 		gadgetId = "22222222-2222-4222-8222-222222222222",
 		outputId = "33333333-3333-4333-8333-333333333333";
@@ -103,7 +107,7 @@ function setup(read = "readDocument", truncated = false) {
 						manifest={{
 							entry: "tedix:runtime/v1",
 							capabilities: [],
-							config: { version: 1, settings: { slot: "file" } },
+							config: { version: 1, settings: { slot: "file", editor } },
 							resourceGrants: [
 								{ slot: "file", operations: ["outputs.read", "outputs.write"] },
 							],
@@ -156,6 +160,36 @@ async function settle(change: () => void) {
 it("opens a sheet whose binding is outside the workspace resource list", () => {
 	const view = setup("readSheet", true);
 	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+});
+
+it("uses the open Doc's live text for print and removes it when the bound source is denied", async () => {
+	const view = setup("readDocument", false, "document-v3");
+	await act(async () => {
+		await lifecycle.onCall!("doc.printContent", {
+			richText: {
+				type: "doc",
+				content: [
+					{
+						type: "paragraph",
+						content: [{ type: "text", text: "Not yet saved" }],
+					},
+				],
+			},
+		});
+	});
+	expect(view.host.querySelector(".document-print")?.textContent).toBe(
+		"Not yet saved",
+	);
+	await settle(() =>
+		view.client
+			.getQueryCache()
+			.find({ queryKey: view.outputKey })!
+			.setState({
+				status: "error",
+				error: Object.assign(new Error("Denied"), { code: "FORBIDDEN" }),
+			}),
+	);
+	expect(view.host.querySelector(".document-print")).toBeNull();
 });
 
 it("suspends a temporary source failure while retaining the scoped draft for an authorized retry", async () => {

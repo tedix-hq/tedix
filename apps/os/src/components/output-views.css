@@ -446,16 +446,59 @@
 	height: 0;
 }
 
-/*
- * Printing an open document prints the page alone: every element that is
- * neither the paper, inside it, nor one of its ancestors is removed, and the
- * ancestors lose the scroll boxes and grid tracks that would clip it.
- */
+.document-print {
+	display: none;
+}
+
 @page {
 	margin: 0.65in;
 }
 
 @media print {
+	/* Leave only the active Doc in normal page flow. Kept-alive tabs and
+	 * closed workspace panes can also contain a Doc but must stay hidden. */
+	body:has(.document-print:not([hidden] *, [inert] *, .hidden *)) {
+		display: block !important;
+		margin: 0;
+	}
+	body:has(.document-print:not([hidden] *, [inert] *, .hidden *))
+		:has(.document-print:not([hidden] *, [inert] *, .hidden *)) {
+		display: contents !important;
+	}
+	body:has(.document-print:not([hidden] *, [inert] *, .hidden *))
+		:not(
+			.document-print:not([hidden] *, [inert] *, .hidden *),
+			.document-print:not([hidden] *, [inert] *, .hidden *) *,
+			:has(.document-print:not([hidden] *, [inert] *, .hidden *))
+		) {
+		display: none !important;
+	}
+	.document-print:not([hidden] *, [inert] *, .hidden *) {
+		display: block;
+		color-scheme: light;
+		color: #171717;
+		--tedix-document-paper: #fff;
+		--tedix-document-ink: #171717;
+	}
+	.document-print[data-typeface="serif"] {
+		font-family: Georgia, serif;
+	}
+	.document-print[data-typeface="mono"] {
+		font-family: ui-monospace, monospace;
+	}
+	.document-print .document-table-scroll {
+		overflow: visible;
+	}
+	.document-print table,
+	.document-print :is(th, td) {
+		min-width: 0;
+	}
+	.document-print col {
+		width: auto !important;
+	}
+	.document-print pre {
+		white-space: pre-wrap;
+	}
 	html,
 	body {
 		height: auto !important;

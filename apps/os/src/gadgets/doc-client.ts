@@ -9,6 +9,7 @@ import {
 	applyDocumentStyle,
 	currentDocumentStyle,
 	moveDocumentBlock,
+	type Editor,
 } from "./doc-engine";
 import { createDocExport } from "./doc-export";
 import { DEFAULT_HIGHLIGHT, mountDocLayout } from "./doc-layout";
@@ -118,11 +119,27 @@ export async function mountDocClient(
 		stop: stopOutline,
 	} = createDocOutline({ outline, toolbar, page }, () => session.editor);
 
-	// Toolbar state is read at most once per frame, however fast someone types.
+	let printedDoc: Editor["state"]["doc"] | undefined;
+	let printedTypeface: string | undefined;
+	// Coalesce document and toolbar updates to once per frame.
 	function paint() {
 		frame = 0;
 		const { editor, available, destroyed } = session;
 		if (destroyed) return;
+		// Native browser print cannot paginate the sandboxed editor iframe.
+		// Keep the host ready to print, including changes still awaiting a save.
+		const doc = available ? editor?.state.doc : undefined;
+		const typeface = doc ? session.draft?.appearance?.typeface : undefined;
+		if (doc !== printedDoc || typeface !== printedTypeface) {
+			printedDoc = doc;
+			printedTypeface = typeface;
+			void bridge
+				.call(
+					"doc.printContent",
+					doc ? { richText: doc.toJSON(), typeface } : null,
+				)
+				.catch(() => undefined);
+		}
 		const on = !!editor && editable && available;
 		if (editor && editor.isEditable !== on) editor.setEditable(on, false);
 		for (const { node, active, can } of buttons) {

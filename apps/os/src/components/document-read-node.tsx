@@ -1,13 +1,18 @@
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
-import { useEffect, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import {
 	INDENT_STEP_PX,
 	MAX_INDENT,
 	safeImageSource,
 } from "@/lib/output-models";
 import { FileOutputView } from "@/components/file-output-view";
+
+export const DocumentReadImages = createContext<ReadonlyMap<
+	string,
+	string
+> | null>(null);
 
 export function RichNode({
 	node,
@@ -19,6 +24,7 @@ export function RichNode({
 	allowFileEmbeds: boolean;
 }) {
 	const taskLabelId = useId();
+	const images = useContext(DocumentReadImages);
 	if (node.type === "text") {
 		let child: React.ReactNode = node.text ?? "";
 		for (const [index, mark] of (node.marks ?? []).entries()) {
@@ -243,7 +249,12 @@ export function RichNode({
 		case "horizontalRule":
 			return <hr />;
 		case "image": {
-			const src = safeImageSource(node.attrs?.src);
+			const source = node.attrs?.src;
+			const src = safeImageSource(
+				typeof source === "string" && images?.has(source)
+					? images.get(source)
+					: source,
+			);
 			return src ? (
 				<img
 					src={src}
