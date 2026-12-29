@@ -22,8 +22,12 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
 
 export type OutputCommentRow = typeof outputComments.$inferSelect;
+export type NewOutputCommentRow = typeof outputComments.$inferInsert;
 type OutputScope = { organizationId: string; outputId: string };
-type Actor = Pick<OutputCommentRow, "authorType" | "authorId">;
+type Actor = {
+	authorType: NonNullable<OutputCommentRow["resolvedByType"]>;
+	authorId: string;
+};
 
 const inOutput = (scope: OutputScope) =>
 	and(
@@ -86,6 +90,14 @@ export async function addOutputComment(
 	]);
 	for (const { userId } of notices)
 		announceUnreadChange(comment.organizationId, { userId });
+}
+
+/** First-revision imports are recorded together, without creating any notices. */
+export async function addImportedOutputComments(
+	db: DbQueryClient,
+	comments: NewOutputCommentRow[],
+): Promise<void> {
+	if (comments.length) await db.insert(outputComments).values(comments);
 }
 
 /** Resolves or reopens a thread; false when it is gone. */

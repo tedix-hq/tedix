@@ -73,8 +73,12 @@ async function unreadFileComments(context: BaseContext) {
 		scope,
 		FILE_COMMENT_LIMIT + 1,
 	);
-	const byWorkspace = Map.groupBy(rows.slice(0, FILE_COMMENT_LIMIT), (row) =>
-		workspaceIdOfFeedScope(row.workspaceId),
+	const commentsWithNotices = rows.flatMap(({ actorType, ...notice }) =>
+		actorType === "imported_word" ? [] : [{ ...notice, actorType }],
+	);
+	const byWorkspace = Map.groupBy(
+		commentsWithNotices.slice(0, FILE_COMMENT_LIMIT),
+		(row) => workspaceIdOfFeedScope(row.workspaceId),
 	);
 	// The reader may have lost the workspace since they wrote there.
 	const groups = await Promise.all(
@@ -91,7 +95,7 @@ async function unreadFileComments(context: BaseContext) {
 	);
 	return {
 		groups: groups.filter((group) => group !== null),
-		partial: rows.length > FILE_COMMENT_LIMIT,
+		partial: commentsWithNotices.length > FILE_COMMENT_LIMIT,
 	};
 }
 

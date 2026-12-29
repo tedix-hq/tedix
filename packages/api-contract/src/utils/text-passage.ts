@@ -20,6 +20,10 @@ const TEXTBLOCKS = new Set([
  * text the same way, so a place in one is the same place in the other.
  */
 export function passageTextOf(node: OsRichTextNode): string {
+	return passageLinesOf(node).join("\n");
+}
+
+export function passageLinesOf(node: OsRichTextNode): string[] {
 	const lines: string[] = [];
 	const visit = (item: OsRichTextNode) => {
 		if (TEXTBLOCKS.has(item.type))
@@ -29,14 +33,16 @@ export function passageTextOf(node: OsRichTextNode): string {
 		else item.content?.forEach(visit);
 	};
 	visit(node);
-	return lines.join("\n");
+	return lines;
 }
 
 export function passageAt(text: string, from: number, to: number): TextPassage {
 	return {
 		text: text.slice(from, to),
-		before: text.slice(Math.max(0, from - PASSAGE_CONTEXT), from),
-		after: text.slice(to, to + PASSAGE_CONTEXT),
+		before: text
+			.slice(Math.max(0, from - PASSAGE_CONTEXT), from)
+			.replace(/^[\uDC00-\uDFFF]/, ""),
+		after: text.slice(to, to + PASSAGE_CONTEXT).replace(/[\uD800-\uDBFF]$/, ""),
 		start: from,
 	};
 }
@@ -255,6 +261,13 @@ export function findPassage(
 	passage: TextPassage,
 	quick = false,
 ): Range | null {
+	const { start, before, after, text: quoted } = passage;
+	if (
+		quoted &&
+		start >= before.length &&
+		text.startsWith(before + quoted + after, start - before.length)
+	)
+		return { from: start, to: start + quoted.length };
 	const same = unchanged(text, passage);
 	if (same) return same;
 	const between = betweenNeighbours(text, passage);

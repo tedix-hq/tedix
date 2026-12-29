@@ -51,7 +51,8 @@ export type OsOutputCommentAnchor = z.infer<typeof OsOutputCommentAnchorSchema>;
 
 export const OsOutputCommentSchema = z.object({
 	id: z.string(),
-	authorType: WorkItemCommentAuthorTypeSchema,
+	/** Word provided the name for imported_word; it is not a Tedix identity. */
+	authorType: WorkItemCommentAuthorTypeSchema.or(z.literal("imported_word")),
 	authorId: z.string(),
 	authorName: z.string(),
 	/** Set when an agent wrote it for this person in a workspace chat. */
@@ -89,6 +90,14 @@ export const OS_OUTPUT_COMMENTS_PER_THREAD_MAX = 200;
 
 const outputId = z.uuid();
 const body = z.string().trim().min(1).max(10_000);
+
+export const ImportedWordCommentSchema = z.strictObject({
+	authorName: z.string().trim().min(1).max(200),
+	body,
+	start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+	text: TextPassageSchema.shape.text,
+});
+export type ImportedWordComment = z.infer<typeof ImportedWordCommentSchema>;
 
 export const ListOsOutputCommentsInputSchema = z.strictObject({
 	outputId,

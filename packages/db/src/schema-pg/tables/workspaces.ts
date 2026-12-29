@@ -994,8 +994,9 @@ export const outputComments = pgTable(
 		outputId: text("output_id").notNull(),
 		threadId: text("thread_id").notNull(),
 		authorType: text("author_type")
-			.$type<WorkItemCommentAuthorType>()
+			.$type<WorkItemCommentAuthorType | "imported_word">()
 			.notNull(),
+		// For imported_word this is Word's display name, never a principal ID.
 		authorId: text("author_id").notNull(),
 		throughAgent: boolean("through_agent").notNull().default(false),
 		body: text("body").notNull(),
@@ -1036,12 +1037,7 @@ export const outputCommentNotices = pgTable(
 	(t) => [
 		primaryKey({ columns: [t.commentId, t.userId] }),
 		index("output_comment_notices_unread_idx")
-			.on(
-				t.organizationId,
-				t.userId,
-				t.createdAt.desc(),
-				t.commentId.desc(),
-			)
+			.on(t.organizationId, t.userId, t.createdAt.desc(), t.commentId.desc())
 			.where(sql`${t.readAt} is null`),
 	],
 );

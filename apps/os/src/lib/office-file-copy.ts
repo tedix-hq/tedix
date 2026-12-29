@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
 import type {
 	OsDocumentBlock,
 	OsRichTextNode,
@@ -10,6 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	blocksFromRichText,
+	normalizeOsDocumentInput,
 	richTextFromBlocks,
 } from "@tedix/api-contract/utils/os-document";
 import {
@@ -30,6 +32,10 @@ import {
 } from "@tedix/api-contract/utils/os-output-content";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { columnLabel } from "./workbook-references";
+import {
+	PASSAGE_MAX,
+	passageLinesOf,
+} from "@tedix/api-contract/utils/text-passage";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
 
@@ -162,6 +168,7 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 /** Convert an Office upload into the native Output content accepted by create. */
 export function editableCopyContent(
 	content: OfficeFileContent,
+	importedWordComments?: ImportedWordComment[],
 ): OsOutputContent {
 	if (content.kind === "sheet") {
 		const used = new Set<string>();
@@ -219,12 +226,55 @@ export function editableCopyContent(
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });
 	}
 	if (content.kind === "document") {
+		const collectComments =
+			importedWordComments &&
+			content.blocks.some(
+				(block) => block.type !== "table" && block.comments?.length,
+			);
 		const richText = {
 			type: "doc" as const,
-			content: content.blocks
-				.flatMap(documentNodes)
-				.slice(0, OS_DOCUMENT_MAX_BLOCKS),
+			content: [] as OsRichTextNode[],
 		};
+		let offset = 0;
+		let hasLines = false;
+		for (const block of content.blocks) {
+			const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
+			if (remaining <= 0) break;
+			const nodes = documentNodes(block).slice(0, remaining);
+			richText.content.push(...nodes);
+			if (!collectComments || !importedWordComments) continue;
+			// The create route expands Markdown-like paragraphs. Measure
+			// offsets against that same text, including preceding blocks.
+			const lines = passageLinesOf(
+				normalizeOsDocumentInput({
+					kind: "document",
+					blocks: [],
+					richText: { type: "doc", content: nodes },
+				}).richText,
+			);
+			if (!lines.length) continue;
+			if (hasLines) offset++;
+			const text = lines.join("\n");
+			if (block.type !== "table" && lines.length === 1)
+				for (const review of block.comments ?? []) {
+					const { authorName, body, from, to, sourceText } = review;
+					const quote = text.slice(from, to);
+					if (
+						to <= text.length &&
+						sourceText.startsWith(text) &&
+						quote.trim() &&
+						quote.length <= PASSAGE_MAX
+					)
+						importedWordComments.push({
+							authorName,
+							body,
+							start: offset + from,
+							text: quote,
+						});
+				}
+			offset += text.length;
+			hasLines = true;
+		}
 		return {
 			kind: "document",
 			includeTitleInWordExport: false,

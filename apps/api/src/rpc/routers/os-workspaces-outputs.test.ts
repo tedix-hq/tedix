@@ -22,7 +22,8 @@ import {
 	workspaceFeedLedger,
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
-import { unzipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
 	osOutputRevisions,
@@ -1421,6 +1422,121 @@ describe("outputs", () => {
 			resolved: false,
 		});
 		expect(await list()).toMatchObject([{ resolvedAt: null }]);
+	});
+
+	it("reopens an imported Word review on its original occurrence without impersonation or notices", async () => {
+		const passage = "Inspect the moorings before launch.";
+		const question = "Can Mia verify the north dock?";
+		const word = zipSync({
+			"word/document.xml": strToU8(`<w:document><w:body>
+				<w:p><w:r><w:t>${passage}</w:t></w:r></w:p>
+				<w:p><w:commentRangeStart w:id="2"/><w:r><w:t>Inspect the </w:t></w:r><w:r><w:t>moorings before launch.</w:t></w:r><w:commentRangeEnd w:id="2"/>
+				<w:r><w:commentReference w:id="2"/></w:r></w:p>
+				<w:p><w:commentRangeStart w:id="3"/><w:r><w:t>Resolved</w:t></w:r><w:commentRangeEnd w:id="3"/></w:p>
+			</w:body></w:document>`),
+			"word/_rels/document.xml.rels": strToU8(`<Relationships>
+				<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="review.xml"/>
+				<Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>
+			</Relationships>`),
+			"word/review.xml": strToU8(`<w:comments>
+				<w:comment w:id="2" w:author="Alex Reed"><w:p><w:r><w:t>${question}</w:t></w:r></w:p></w:comment>
+				<w:comment w:id="3" w:author="Alex Reed"><w:p w14:paraId="000000AA"><w:r><w:t>Finished</w:t></w:r></w:p></w:comment>
+			</w:comments>`),
+			"word/commentsExtended.xml": strToU8(
+				'<w15:commentsEx><w15:commentEx w15:paraId="000000AA" w15:done="1"/></w15:commentsEx>',
+			),
+		});
+		const imported = await readOfficeFile(word, "docx", {
+			forEditableCopy: true,
+		});
+		if (imported.kind !== "document") throw new Error("Expected a document");
+		const [first, second, third] = imported.blocks;
+		expect(first).not.toHaveProperty("comments");
+		expect(third).not.toHaveProperty("comments");
+		expect(second).toHaveProperty("comments", [
+			{
+				authorName: "Alex Reed",
+				body: question,
+				from: 0,
+				to: passage.length,
+				sourceText: passage,
+			},
+		]);
+
+		const { db, engine } = c.env;
+		await engine.exec(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status, kind) VALUES ('member-mia','org-1','mia','mia@example.com','Mia','member','active','human')",
+		);
+		const { output } = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "document",
+			title: "Harbor",
+			content: `${passage}\n\n${passage}\n\nResolved`,
+			importedWordComments: [
+				{
+					authorName: "Alex Reed",
+					body: question,
+					start: passage.length + 1,
+					text: passage,
+				},
+				{
+					authorName: "mia",
+					body: "@Mia and @Harbor, another import",
+					start: 0,
+					text: passage,
+				},
+			],
+		});
+		const outputId = output.id;
+		const reader = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "mia",
+		});
+		const mia = workspaceClient({
+			context: {
+				...reader,
+				user: { ...reader.user!, permissions: ["os:read"] },
+			},
+		});
+		await expect(mia.outputs.get({ outputId })).resolves.toMatchObject({
+			output: { id: outputId },
+		});
+		const { threads } = await mia.outputs.listComments({
+			outputId,
+			resolved: false,
+		});
+		const thread = threads.find(
+			({ comments }) => comments[0]?.body === question,
+		);
+		expect(thread).toMatchObject({
+			present: true,
+			revision: 1,
+			anchor: {
+				kind: "text",
+				passage: { text: passage, start: passage.length + 1 },
+			},
+			comments: [
+				{
+					authorType: "imported_word",
+					authorName: "Alex Reed",
+					body: question,
+				},
+			],
+		});
+		await expect(
+			c.org1.outputs.deleteComment({ outputId, commentId: thread!.id }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			c.org2.outputs.listComments({ outputId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(
+			await listUnreadOutputCommentNotices(
+				db,
+				{ organizationId: "org-1", userId: "mia" },
+				10,
+			),
+		).toEqual([]);
 	});
 
 	it("keeps comments on cells through a sort until they are deleted, and on slides", async () => {

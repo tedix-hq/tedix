@@ -67,11 +67,20 @@ export type OfficeWordPart =
 	| { type: "picture"; picture: OfficePicture };
 
 export type OfficeDocumentBlock =
-	| ({ parts?: OfficeWordPart[] } & (
+	| ({ parts?: OfficeWordPart[]; comments?: OfficeWordComment[] } & (
 			| { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
 			| { type: "paragraph"; text: string }
 	  ))
 	| { type: "table"; rows: string[][] };
+
+export interface OfficeWordComment {
+	authorName: string;
+	body: string;
+	from: number;
+	to: number;
+	/** Paragraph text in which the range was read. */
+	sourceText: string;
+}
 
 export interface OfficeSlide {
 	title: string;

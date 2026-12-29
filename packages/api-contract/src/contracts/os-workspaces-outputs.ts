@@ -45,8 +45,10 @@ import {
 import {
 	AddOsOutputCommentInputSchema,
 	DeleteOsOutputCommentInputSchema,
+	ImportedWordCommentSchema,
 	ListOsOutputCommentsInputSchema,
 	ListOsOutputCommentsResultSchema,
+	OS_OUTPUT_COMMENT_THREADS_MAX,
 	ResolveOsOutputCommentInputSchema,
 } from "../schemas/os-output-comments";
 import {
@@ -192,6 +194,13 @@ export const outputsContract = oc.router({
 						"Required for video. Otherwise omit for an empty body. Define sheet columns before writing cells.",
 					),
 				note: z.string().max(2_000).optional().describe("Revision note"),
+				importedWordComments: z
+					.array(ImportedWordCommentSchema)
+					.max(OS_OUTPUT_COMMENT_THREADS_MAX)
+					.optional()
+					.describe(
+						"Review comments from a Word copy, with exact document text and UTF-16 offsets. Attributed as imported without mentions.",
+					),
 			}),
 		)
 		.output(

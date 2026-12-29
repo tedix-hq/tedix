@@ -1,6 +1,7 @@
 import { errorMessage } from "../lib/orpc-error";
 import { formatCount, formatNameList } from "../lib/format";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	readOfficeFile,
@@ -34,7 +35,7 @@ const KIND_LABEL = {
 	presentation: "presentation",
 } as const;
 
-function copyNotice(content: OfficeFileContent) {
+function copyNotice(content: OfficeFileContent, importedComments: number) {
 	const loss = content.copyLosses ?? {};
 	const messages: string[] = [];
 	const count = (n: number | undefined, label: string) =>
@@ -49,7 +50,7 @@ function copyNotice(content: OfficeFileContent) {
 			`Review tracked changes in Word first. The copy applies ${edits} without marking them.`,
 		);
 	const omitted = list(
-		count(loss.comments, "comment"),
+		count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment"),
 		count(loss.footnotes, "footnote"),
 		count(loss.endnotes, "endnote"),
 		count(loss.headers, "header"),
@@ -73,8 +74,15 @@ function copyNotice(content: OfficeFileContent) {
 		messages.push(`The copy turns ${count(loss.tables, "table")} into text.`);
 	if (loss.animations)
 		messages.push(`Animations are lost on ${count(loss.animations, "slide")}.`);
-	if (content.format === "docx")
-		messages.push("Layout, fonts and table styles may change.");
+	if (content.format === "docx") {
+		if (importedComments)
+			messages.push(
+				`The copy imports ${count(importedComments, "open comment")}.`,
+			);
+		messages.push(
+			"Comments aren’t included in Word exports. Layout, fonts and table styles may change.",
+		);
+	}
 	if (content.format === "pptx")
 		messages.push(
 			"Theme colors, the original slide layout and text formatting may change.",
@@ -196,14 +204,22 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
-	const notice = copyNotice(content);
+	const wordCopy = useMemo(() => {
+		if (content.format !== "docx") return undefined;
+		const comments: ImportedWordComment[] = [];
+		const body = editableCopyContent(content, comments);
+		return { body, comments };
+	}, [content]);
+	const notice = copyNotice(content, wordCopy?.comments.length ?? 0);
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
+		const importedWordComments = wordCopy?.comments;
 		const { output } = await create.mutateAsync({
 			kind,
 			title: editableCopyTitle(filename),
 			workspaceId,
-			content: editableCopyContent(content),
+			content: wordCopy?.body ?? editableCopyContent(content),
+			...(importedWordComments?.length ? { importedWordComments } : {}),
 		});
 		setCreatedId(output.id);
 		const { gadget } = await install.mutateAsync({

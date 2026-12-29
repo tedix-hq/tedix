@@ -123,6 +123,19 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 				],
 			},
 			{ type: "table", rows: [["Topic"], ["Budget"]] },
+			{
+				type: "paragraph",
+				text: "Meeting notes",
+				comments: [
+					{
+						authorName: "Alex Reed",
+						body: "Can Mia verify the north dock?",
+						from: 0,
+						to: 13,
+						sourceText: "Meeting notes",
+					},
+				],
+			},
 		],
 	};
 	vi.mocked(readOfficeFile).mockResolvedValueOnce(content);
@@ -148,9 +161,13 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		const button = host.querySelector("button")!;
 		const notice = host.querySelector("p[id]");
 		expect(button.getAttribute("aria-describedby")).toBe(notice?.id);
-		expect(notice?.textContent).toContain("2 comments and 1 footnote");
+		expect(notice?.textContent).toContain("1 comment and 1 footnote");
+		expect(notice?.textContent).toContain("imports 1 open comment");
 		expect(notice?.textContent).toContain("1 deletion");
 		expect(notice?.textContent).toContain("fonts and table styles");
+		expect(notice?.textContent).toContain(
+			"Comments aren’t included in Word exports.",
+		);
 		expect(notice?.textContent).not.toMatch(/pictures|page breaks|bold/i);
 		expect(createCopy).not.toHaveBeenCalled();
 
@@ -159,6 +176,14 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			kind: "document",
 			title: "Original",
 			workspaceId: "workspace",
+			importedWordComments: [
+				{
+					authorName: "Alex Reed",
+					body: "Can Mia verify the north dock?",
+					start: "Meeting notes\uFFFC\nTopic\nBudget\n".length,
+					text: "Meeting notes",
+				},
+			],
 			content: {
 				includeTitleInWordExport: false,
 				richText: {
@@ -177,6 +202,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 						},
 						{ type: "pageBreak" },
 						{ type: "table" },
+						{ type: "paragraph" },
 					],
 				},
 			},

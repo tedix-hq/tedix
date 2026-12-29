@@ -2,6 +2,11 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { requireSavableText } from "../../lib/savable-text";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
+import {
+	passageAt,
+	passageTextOf,
+} from "@tedix/api-contract/utils/text-passage";
 import {
 	type OsOutputContent,
 	type OsOutputContentInput,
@@ -19,6 +24,7 @@ import {
 } from "../../services/workspace-output-revisions";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
 import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
+import type { NewOutputCommentRow } from "@tedix/db/queries/output-comments";
 import {
 	mapOsOutputRevisionRow,
 	mapOsOutputRow,
@@ -109,6 +115,36 @@ function normalizeOutputBody(
 	return parsed.data;
 }
 
+function initialWordComments(
+	content: OsOutputContent,
+	imports: ImportedWordComment[] | undefined,
+	scope: { organizationId: string; outputId: string; createdAt: string },
+): NewOutputCommentRow[] | undefined {
+	if (!imports?.length) return;
+	if (content.kind !== "document")
+		throw createError(ErrorCodes.BAD_REQUEST, "Word comments need a document.");
+	const text = passageTextOf(content.richText);
+	return imports.map((review) => {
+		const end = review.start + review.text.length;
+		if (!text.startsWith(review.text, review.start))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A Word comment does not match the text at its imported position.",
+			);
+		const id = crypto.randomUUID();
+		return {
+			...scope,
+			id,
+			threadId: id,
+			authorType: "imported_word",
+			authorId: review.authorName,
+			body: review.body,
+			anchor: { kind: "text", passage: passageAt(text, review.start, end) },
+			anchorRevision: 1,
+		};
+	});
+}
+
 export const outputsCreate = authorOs.outputs.create.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
@@ -144,6 +180,11 @@ export const outputsCreate = authorOs.outputs.create.handler(
 		const now = new Date().toISOString();
 		const outputId = crypto.randomUUID();
 		const revisionId = crypto.randomUUID();
+		const comments = initialWordComments(content, input.importedWordComments, {
+			organizationId,
+			outputId,
+			createdAt: now,
+		});
 		const accountability = {
 			organizationId,
 			createdByKind: creator.kind,
@@ -172,6 +213,8 @@ export const outputsCreate = authorOs.outputs.create.handler(
 				...resolveProducer(context),
 				accessEnvelope,
 			},
+			undefined,
+			comments,
 		);
 		// Every creator (people, agents, tedis, skills) lands here; the output
 		// opens in its reusable editor gadget from the first read.

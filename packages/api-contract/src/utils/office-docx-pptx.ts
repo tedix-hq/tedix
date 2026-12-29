@@ -3,8 +3,10 @@ import type {
 	OfficeDocumentBlock,
 	OfficeFileContent,
 	OfficeSlide,
+	OfficeWordComment,
 	OfficeWordPart,
 } from "./office-file-read";
+import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { OS_SLIDE_MAX_ELEMENTS } from "./os-output-limits";
 import {
@@ -24,7 +26,10 @@ import {
 } from "./office-xml";
 import type { ZipReader } from "./office-zip";
 
-function paragraphText(paragraph: XmlElement): string {
+function paragraphText(
+	paragraph: XmlElement,
+	marker?: (id: string, start: boolean, offset: number) => void,
+): string {
 	let text = "";
 	const walk = (element: XmlElement) => {
 		for (const child of element.children) {
@@ -33,13 +38,64 @@ function paragraphText(paragraph: XmlElement): string {
 			if (local === "t") text += xmlText(child);
 			else if (local === "tab") text += "\t";
 			else if (local === "br" || local === "cr") text += "\n";
-			else if (local === "del" || local === "instrText" || local === "pPr")
+			else if (local === "commentRangeStart" || local === "commentRangeEnd") {
+				const id = attr(child, "id");
+				if (id) marker?.(id, local === "commentRangeStart", text.length);
+			} else if (local === "del" || local === "instrText" || local === "pPr")
 				continue;
 			else walk(child);
 		}
 	};
 	walk(paragraph);
 	return text;
+}
+
+async function readWordComments(
+	zip: ZipReader,
+	rels: ReturnType<typeof relationships>,
+) {
+	const part = (type: string) =>
+		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target;
+	const target = part("comments");
+	const xml = target && (await zip.text(target));
+	const comments = new Map<
+		string,
+		Pick<OfficeWordComment, "authorName" | "body">
+	>();
+	if (!xml) return comments;
+
+	const extendedPart = part("commentsExtended");
+	const extendedXml = extendedPart && (await zip.text(extendedPart));
+	const closedOrReply = new Set<string>();
+	if (extendedXml)
+		for (const entry of descendants(parseXml(extendedXml), "commentEx")) {
+			const id = attr(entry, "paraId");
+			if (
+				id &&
+				(attr(entry, "paraIdParent") ||
+					/^(1|true|on)$/i.test(attr(entry, "done") ?? ""))
+			)
+				closedOrReply.add(id.toLowerCase());
+		}
+	for (const comment of descendants(parseXml(xml), "comment")) {
+		const id = attr(comment, "id");
+		if (!id || comments.has(id)) continue;
+		const paragraphs = [...descendants(comment, "p")];
+		if (
+			paragraphs.some((p) =>
+				closedOrReply.has(attr(p, "paraId")?.toLowerCase() ?? ""),
+			)
+		)
+			continue;
+		const body = paragraphs
+			.map((p) => paragraphText(p))
+			.join("\n")
+			.trim();
+		const authorName = attr(comment, "author")?.trim() || "Unknown Word author";
+		if (body && body.length <= 10_000 && authorName.length <= 200)
+			comments.set(id, { authorName, body });
+	}
+	return comments;
 }
 
 function enabled(element: XmlElement | undefined) {
@@ -168,9 +224,14 @@ function headingLevel(
 }
 
 function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
-	const ids = (tag: string) =>
-		new Set(Array.from(descendants(body, tag), (node) => attr(node, "id")))
-			.size;
+	const ids = (...tags: string[]) =>
+		new Set(
+			tags
+				.flatMap((tag) =>
+					Array.from(descendants(body, tag), (node) => attr(node, "id")),
+				)
+				.filter(Boolean),
+		).size;
 	const count = (tag: string) => Array.from(descendants(body, tag)).length;
 	let listItems = 0;
 	for (const properties of descendants(body, "pPr")) {
@@ -193,7 +254,7 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 			mergedRanges++;
 	}
 	return {
-		comments: ids("commentReference"),
+		comments: ids("commentReference", "commentRangeStart"),
 		footnotes: ids("footnoteReference"),
 		endnotes: ids("endnoteReference"),
 		headers: ids("headerReference"),
@@ -219,6 +280,8 @@ export async function readDocx(
 		pictures ? await zip.text("word/_rels/document.xml.rels") : null,
 		"word/",
 	);
+	const wordComments = pictures ? await readWordComments(zip, rels) : undefined;
+	let commentCount = 0;
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
 	const walk = async (element: XmlElement) => {
@@ -229,7 +292,24 @@ export async function readDocx(
 			}
 			const local = localName(child.name);
 			if (local === "p") {
-				const text = paragraphText(child).trim();
+				const starts = new Map<string, number>();
+				const ranges: { id: string; from: number; to: number }[] = [];
+				const raw = paragraphText(
+					child,
+					wordComments?.size
+						? (id, start, offset) => {
+								if (!wordComments.has(id)) return;
+								if (start) starts.set(id, offset);
+								else {
+									const from = starts.get(id);
+									if (from !== undefined && from < offset)
+										ranges.push({ id, from, to: offset });
+									starts.delete(id);
+								}
+							}
+						: undefined,
+				);
+				const text = raw.trim();
 				const parts = pictures && (await wordParts(child, pictures, rels));
 				const rich = parts?.some((part) => part.type !== "text" || part.bold);
 				if (!text && !rich) continue;
@@ -245,6 +325,31 @@ export async function readDocx(
 					if (firstText >= 0)
 						parts.splice(firstText, 0, { type: "text", text: "• " });
 				}
+				const comments: OfficeWordComment[] = [];
+				const prefix = list && !level ? "• " : "";
+				// Unformatted paragraphs are trimmed by the converter. Rich
+				// text keeps its spacing; pictures and page breaks change positions.
+				const sourceText = rich
+					? parts?.every((part) => part.type === "text")
+						? prefix + raw.replaceAll("\n", "\uFFFC")
+						: undefined
+					: prefix + text;
+				if (sourceText !== undefined) {
+					const trim = rich ? 0 : raw.length - raw.trimStart().length;
+					for (const range of ranges) {
+						if (commentCount >= OS_OUTPUT_COMMENT_THREADS_MAX) break;
+						const review = wordComments?.get(range.id);
+						const from = Math.max(0, range.from - trim) + prefix.length;
+						const to = Math.min(
+							sourceText.length,
+							range.to - trim + prefix.length,
+						);
+						if (!review || from >= to) continue;
+						comments.push({ ...review, from, to, sourceText });
+						wordComments?.delete(range.id);
+						commentCount++;
+					}
+				}
 				blocks.push({
 					...(level
 						? {
@@ -254,6 +359,7 @@ export async function readDocx(
 							}
 						: { type: "paragraph" as const, text: list ? `• ${text}` : text }),
 					...(rich ? { parts } : {}),
+					...(comments.length ? { comments } : {}),
 				});
 			} else if (local === "tbl") {
 				if (

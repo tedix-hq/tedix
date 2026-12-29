@@ -2,6 +2,10 @@ import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/coll
 import { mergeOsCollaborationProposal as mergeProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
+import {
+	addImportedOutputComments,
+	type NewOutputCommentRow,
+} from "@tedix/db/queries/output-comments";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
@@ -84,6 +88,7 @@ export async function saveNewOutput(
 	output: Parameters<typeof writes.createOutputRow>[2],
 	revision: Parameters<typeof writes.createOutputRow>[3],
 	bucket: OutputStorageBucket = env.R2_BUCKET,
+	importedComments?: NewOutputCommentRow[],
 ) {
 	if (
 		output.organizationId !== revision.organizationId ||
@@ -94,6 +99,10 @@ export async function saveNewOutput(
 		bucket,
 		revision,
 	);
+	// Record comments before the workspace publishes the new file. An import
+	// whose comments could not be saved must never publish a comment-free copy.
+	if (importedComments?.length)
+		await addImportedOutputComments(db, importedComments);
 	const created = await writes.createOutputRow(
 		db,
 		{

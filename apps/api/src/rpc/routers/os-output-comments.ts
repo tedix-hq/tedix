@@ -79,7 +79,10 @@ async function requireReadableOutput(context: BaseContext, outputId: string) {
 	return { output, revision: revision?.revision ?? 0 };
 }
 
-type Author = Pick<OutputCommentRow, "authorType" | "authorId">;
+type Author = {
+	authorType: NonNullable<OutputCommentRow["resolvedByType"]>;
+	authorId: string;
+};
 
 async function author(
 	context: BaseContext,
@@ -110,10 +113,10 @@ async function author(
 	};
 }
 
-const wrote = (row: Author, by: Author) =>
+const wrote = (row: OutputCommentRow, by: Author) =>
 	row.authorType === by.authorType && row.authorId === by.authorId;
 
-const UNNAMED: Record<OutputCommentRow["authorType"], string> = {
+const UNNAMED: Record<Author["authorType"], string> = {
 	user: "Former member",
 	tedi: "A tedi",
 	external_agent: "An agent",
@@ -164,7 +167,13 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 				rows = await listOutputComments(db, scope);
 			}
 		}
-		const names = await authorNames(context, output.organizationId, rows);
+		const names = await authorNames(
+			context,
+			output.organizationId,
+			rows.flatMap(({ authorType, authorId }) =>
+				authorType === "imported_word" ? [] : [{ authorType, authorId }],
+			),
+		);
 		const threads = new Map<string, OsOutputCommentThread>();
 		for (const row of rows) {
 			if (
@@ -182,11 +191,15 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 					resolvedById: row.resolvedById,
 					comments: [],
 				});
+			const { authorType } = row;
+			const imported = authorType === "imported_word";
 			threads.get(row.threadId)?.comments.push({
 				id: row.id,
-				authorType: row.authorType,
-				authorId: row.authorId,
-				authorName: names.get(row.authorId) || UNNAMED[row.authorType],
+				authorType,
+				authorId: imported ? row.id : row.authorId,
+				authorName: imported
+					? row.authorId
+					: names.get(row.authorId) || UNNAMED[authorType],
 				...(row.throughAgent ? { throughAgent: true as const } : {}),
 				body: row.body,
 				createdAt: row.createdAt,
