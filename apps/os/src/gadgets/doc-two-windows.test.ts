@@ -368,7 +368,11 @@ it("accepts live edits in two windows on an imported Word document", async () =>
 					type: "paragraph",
 					text: "Page one",
 					parts: [
-						{ type: "text", text: "Page one", bold: true },
+						{
+							type: "text",
+							text: "Page one",
+							marks: ["bold", "italic", "underline", "strike"],
+						},
 						{ type: "picture", picture },
 						{ type: "pageBreak" },
 					],
@@ -388,7 +392,8 @@ it("accepts live edits in two windows on an imported Word document", async () =>
 	const b = await file.open("right");
 	try {
 		for (const tab of [a, b]) {
-			expect(tab.root.querySelector("strong")?.textContent).toBe("Page one");
+			for (const tag of ["strong", "em", "u", "s"])
+				expect(tab.root.querySelector(tag)?.textContent).toBe("Page one");
 			expect(
 				tab.root
 					.querySelector("p img[data-doc-inline-image]")
