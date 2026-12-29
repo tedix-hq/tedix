@@ -104,7 +104,7 @@ export function SkillsEmpty({ canCreate }: { canCreate: boolean }) {
 				<EmptyTitle>No skills yet</EmptyTitle>
 				<EmptyDescription>
 					{canCreate
-						? "Choose New skill to describe a task you want a tedi to repeat."
+						? "In Chat, describe the task you want a tedi to repeat."
 						: "Saved skills will appear here."}
 				</EmptyDescription>
 			</EmptyHeader>

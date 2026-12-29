@@ -180,7 +180,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 								</span>
 								<Text as="span" role="label" tone="secondary">
 									{!schedule.enabled
-										? "Off · no runs planned"
+										? "No runs planned"
 										: hasNext
 											? `Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
 											: "Next run unavailable"}

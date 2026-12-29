@@ -130,9 +130,7 @@ it("keeps a paused schedule until deletion is confirmed, then refetches Settings
 		await act(async () => button.click());
 	}
 	await click("Turn off");
-	await vi.waitFor(() =>
-		expect(host.textContent).toContain("Off · no runs planned"),
-	);
+	await vi.waitFor(() => expect(host.textContent).toContain("No runs planned"));
 	expect(removeSchedule).not.toHaveBeenCalled();
 
 	await click("Delete schedule");

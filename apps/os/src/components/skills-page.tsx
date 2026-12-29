@@ -293,7 +293,7 @@ export function SkillsPage({
 														/>
 													}
 												>
-													<Plus size={14} /> New skill
+													<Plus size={14} /> New skill in Chat
 												</Button>
 											</>
 										) : null}
