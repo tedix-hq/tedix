@@ -472,7 +472,8 @@ You can also put chats into your own groups:
 
 - Choose **Add to group…** in a chat's menu, then pick a group or name a new
   one. With a mouse you can drag a chat onto a group, and out of it again.
-- **Chat list options** has **New group…** for an empty one.
+- Until you have a group, **New group** is above your chats. After that, it is
+  under **Chat list options**.
 - Select a group's name to fold it. Its menu has **Rename**, **Move up**,
   **Move down** and **Remove group**. You can also drag the name, or press
   Alt+Up or Alt+Down on it.

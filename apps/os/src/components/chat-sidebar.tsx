@@ -169,6 +169,7 @@ export function ChatSidebar({
 				control: chatGroups,
 				fullId: (id) => id,
 				showEmpty: true,
+				onFirstGroup: () => setNamingGroup(true),
 			}}
 			chatShortcuts={!isPoppedOutWindow()}
 			className="gap-2"

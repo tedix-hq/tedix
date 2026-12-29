@@ -1,4 +1,4 @@
-import { DotsThree, X } from "@phosphor-icons/react";
+import { DotsThree, FolderPlus, X } from "@phosphor-icons/react";
 import {
 	type ReactNode,
 	useDeferredValue,
@@ -162,6 +162,8 @@ export function ConversationListView({
 		fullId: (conversationId: string) => string;
 		/** A list of only some chats leaves out groups that have none here. */
 		showEmpty: boolean;
+		/** Offers the first group where it will appear, until there is one. */
+		onFirstGroup?: () => void;
 	};
 	/** The Chat directory owns the window-level chat navigation keys. */
 	chatShortcuts?: boolean;
@@ -455,6 +457,24 @@ export function ConversationListView({
 						variant="ghost"
 					/>
 				</div>
+			) : null}
+			{own?.onFirstGroup &&
+			own.control.none &&
+			rows.length > 0 &&
+			!searched &&
+			!bulkActions ? (
+				<Button
+					className="w-full min-w-0 justify-start gap-2 px-3 font-normal!"
+					icon={<FolderPlus aria-hidden className="shrink-0" size={16} />}
+					onClick={own.onFirstGroup}
+					size="sm"
+					variant="ghost"
+				>
+					<span>New group</span>
+					<span className="min-w-0 truncate text-kumo-subtle">
+						Only you see it
+					</span>
+				</Button>
 			) : null}
 			{rows.length === 0 && placeholder ? (
 				placeholder

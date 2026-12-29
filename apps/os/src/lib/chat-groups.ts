@@ -35,7 +35,8 @@ const isLastChange = (queryClient: QueryClient) =>
 export function useChatGroups() {
 	const queryClient = useQueryClient();
 	const { queryKey } = groupsQueryOptions();
-	const groups = useQuery(groupsQueryOptions()).data?.groups ?? NONE;
+	const saved = useQuery(groupsQueryOptions()).data?.groups;
+	const groups = saved ?? NONE;
 	const { mutate } = useMutation({
 		mutationKey: CHANGE_KEY,
 		// One after another, so the last thing done is the last thing kept.
@@ -64,6 +65,8 @@ export function useChatGroups() {
 	});
 	return {
 		groups,
+		/** Known to have none, not just still loading. */
+		none: saved?.length === 0,
 		change: (change: ChatGroupsChange) => mutate(change),
 		remove: (group: ChatGroup) => {
 			mutate({ action: "remove", groupId: group.id });
