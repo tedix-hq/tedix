@@ -46,6 +46,8 @@ export interface ChatTurnParams {
 	traceId?: string;
 	/** Isolate the direct request's MCP binding; API consent is checked independently. */
 	personalRequest?: boolean;
+	/** Set when a person caused this turn outside chat; see `WAKE_QUEUE_LANES`. */
+	queueLane?: "direct" | "person";
 	/** Disable adaptive after-turn learning for read-only validation/cleanup turns. */
 	learningMode?: "normal" | "disabled";
 	/** Work Item supervising this delegated turn, when dispatched by Home. */

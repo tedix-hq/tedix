@@ -11,6 +11,7 @@ import { personChatConversationForInject } from "./person-chat-conversation-for-
 import { repositoryModeForMetadata } from "./runtime-tool-guidance";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { capabilityPlanForMetadata } from "./delegation-capabilities";
+import { WAKE_QUEUE_LANES } from "@tedix/api-contract/utils/runtime-identity";
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";
 
 export function prepareAsyncInjectContext(
@@ -106,6 +107,11 @@ export function prepareAsyncInjectContext(
 		repositoryMode,
 		trustedInstructionOrigin,
 		turnModel,
+		queueLane:
+			typeof metadata?.source === "string" &&
+			Object.hasOwn(WAKE_QUEUE_LANES, metadata.source)
+				? WAKE_QUEUE_LANES[metadata.source]
+				: undefined,
 	};
 }
 

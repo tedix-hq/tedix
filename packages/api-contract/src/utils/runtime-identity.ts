@@ -1,8 +1,25 @@
 export const DEFAULT_TEDI_SESSION_KEY = "agent:main:main";
 export const RUNTIME_CONTROL_ID_RE = /^[a-zA-Z0-9:._-]+$/;
 
-/** Client request id of the turn a person starts by mentioning a tedi on Work. */
-export const WORK_MENTION_REQUEST_PREFIX = "work-comment-mention:";
+/**
+ * How a wake that a person caused queues in a busy tedi, by its
+ * `metadata.source`. "direct": the person waits for this answer, so it may use
+ * the reserve slot like a chat message. "person": work they handed over; it
+ * goes before the tedi's own background runs. Other wakes are background.
+ */
+export const WAKE_QUEUE_LANES: Readonly<
+	Record<string, "direct" | "person" | undefined>
+> = {
+	approval_workflow: "direct",
+	browser_takeover_approval: "direct",
+	decision_steward: "direct",
+	output_comment_mention: "direct",
+	work_comment_mention: "direct",
+	delegated_approval: "person",
+	interaction_review: "person",
+	work_approval_redrive: "person",
+	work_routing: "person",
+};
 
 /** Starts the error of a run that ended before its model was called. */
 export const TURN_START_FAILED_PREFIX = "The run could not start: ";

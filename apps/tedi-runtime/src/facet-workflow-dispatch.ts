@@ -2,7 +2,6 @@ import {
 	isBlindVerificationSession,
 	isEphemeralSessionKey,
 	isWorkflowSynthesisSession,
-	WORK_MENTION_REQUEST_PREFIX,
 } from "@tedix/api-contract/utils/runtime-identity";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { billingPolicyDeniedWorkflowResult } from "./billing-policy-denial";
@@ -36,6 +35,7 @@ import {
 	withWorkflowTurnLiveness,
 } from "./workflow-run-liveness";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { isMemoryReflectionSession } from "./tedi-memory-tools";
 import { markTurnStartFailure } from "./turn-start-failure";
 
 /**
@@ -268,19 +268,16 @@ export const facetWorkflowDispatch = {
 								// keep a chat message out of the overflow slot for an hour.
 								{
 									direct:
-										origin.trigger === "person" &&
-										!input.delegationBudget?.closing,
+										input.queueLane === "direct" ||
+										(origin.trigger === "person" &&
+											!input.delegationBudget?.closing),
 									person:
 										Boolean(input.delegationBudget?.closing) ||
 										input.personalRequest === true ||
-										// Someone mentioned the tedi on a task and waits there.
-										Boolean(
-											input.clientRequestId?.startsWith(
-												WORK_MENTION_REQUEST_PREFIX,
-											),
-										) ||
+										input.queueLane === "person" ||
 										Boolean(input.personChatConversationId) ||
 										Boolean(input.workItemId && input.homeRunId),
+									memory: isMemoryReflectionSession(input.sessionKey),
 								},
 							),
 					);

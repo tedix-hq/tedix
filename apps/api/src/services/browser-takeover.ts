@@ -114,7 +114,7 @@ export function browserTakeoverWakeRequest(
 			metadata: {
 				source: "browser_takeover_approval",
 				approvalRequestId: approval.id,
-				workItemId: payload.workItemId,
+				// No `workItemId`: the runtime refuses one without its Home run.
 			},
 			text: `The operator approved browser takeover ${approval.id}. Call get_browser_takeover_status with this approvalRequestId; continue the original task only if continuationReady is true, using the same browser session.`,
 		}),

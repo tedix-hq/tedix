@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
 	FacetTurnAdmission,
+	MEMORY_TURN_PATIENCE_MS,
 	turnRetryDelaySeconds,
 } from "./facet-turn-admission";
 
@@ -151,4 +152,34 @@ assert.ok(
 	);
 	for (const release of finish) release();
 	await Promise.all(held);
+}
+
+// A memory run holds nobody up, waits for a quiet moment, and is never lost.
+{
+	let nowMs = 0;
+	const gate = new FacetTurnAdmission(2, () => nowMs);
+	const finish: Array<() => void> = [];
+	const hold = (id: string, options?: Parameters<typeof gate.run>[2]) =>
+		gate.run(
+			id,
+			() => new Promise<void>((resolve) => finish.push(resolve)),
+			options,
+		);
+	const held = [
+		hold("memory-1", { memory: true }),
+		hold("schedule"),
+		hold("mention", { person: true }),
+	];
+	assert.equal(finish.length, 3, "all start beside the memory run");
+	finish[0]!();
+	await held[0];
+	finish[1]!();
+	await held[1];
+	const ask = async () =>
+		gate.run("memory-2", async () => "ran", { memory: true });
+	assert.notEqual(await ask(), "ran", "it waits while another turn runs");
+	nowMs += MEMORY_TURN_PATIENCE_MS;
+	assert.equal(await ask(), "ran", "a busy tedi still gets to it");
+	finish[2]!();
+	await held[2];
 }

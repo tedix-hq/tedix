@@ -1,9 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
-import {
-	buildRuntimeRunId,
-	WORK_MENTION_REQUEST_PREFIX,
-} from "@tedix/api-contract/utils/runtime-identity";
+import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import type { DbClient } from "@tedix/db/client";
 import { hasTediRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { assertWorkApprovalWakeAccepted } from "./work-approval-redrive";
@@ -37,7 +34,7 @@ export function buildTediContextWakeRequest(
 }
 
 export const workMentionRequestId = (commentId: string, tediId: string) =>
-	`${WORK_MENTION_REQUEST_PREFIX}${commentId}:${tediId}`;
+	`work-comment-mention:${commentId}:${tediId}`;
 
 export function buildWorkMentionRequest(
 	workItem: { id: string; title: string },

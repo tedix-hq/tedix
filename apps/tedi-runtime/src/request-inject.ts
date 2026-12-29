@@ -261,6 +261,7 @@ export async function injectTurn(
 					repositoryMode,
 					trustedInstructionOrigin,
 					turnModel,
+					queueLane,
 				} = context;
 				// Operator-consent attestation: read from request
 				// HEADERS only — the edge strips/stamps them, so payload metadata (a
@@ -444,6 +445,7 @@ export async function injectTurn(
 							...(isHomeWorkOrderTurn(metadata) ? { homeWorkOrder: true } : {}),
 							...(taskReference ? { taskReference } : {}),
 							personalRequest: metadata?.personalRequest === true,
+							...(queueLane ? { queueLane } : {}),
 							executionSurface,
 							repositoryMode,
 							delegationBudget,
