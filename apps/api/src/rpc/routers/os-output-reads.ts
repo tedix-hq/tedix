@@ -16,7 +16,12 @@ import {
 } from "../../services/os-output-library";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
-import { skipOutputValidation, type BaseContext } from "../orpc";
+import {
+	createError,
+	ErrorCodes,
+	skipOutputValidation,
+	type BaseContext,
+} from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
@@ -31,6 +36,7 @@ import {
 	requireWorkspace,
 } from "./workspace-guards";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
+import { describePresentationLook } from "@tedix/api-contract/utils/presentation-patch";
 import {
 	canReadDerivedRevision,
 	filterReadableListedOutputs,
@@ -54,17 +60,25 @@ export const outputsList = readOs.outputs.list.handler(
 		const workspace = input.workspaceId
 			? await requireWorkspace(context, input.workspaceId)
 			: undefined;
+		if (input.presentationLooks && !workspace)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"workspaceId is required to find saved presentation looks",
+			);
 		lap("workspace");
 		const viewer = await resolveOsWorkspaceContentViewer(context);
 		lap("viewer");
+		const limit = input.presentationLooks
+			? Math.min(input.limit, 20)
+			: input.limit;
 		const rows = await listOsOutputs(
 			queryDb(context),
 			{ workspaceId: input.workspaceId, organizationId: organizationId },
 			viewer,
 			{
-				kind: input.kind,
-				status: input.status,
-				limit: input.limit + 1,
+				kind: input.presentationLooks ? "presentation" : input.kind,
+				status: input.presentationLooks ? "active" : input.status,
+				limit: limit + 1,
 				offset: input.offset,
 			},
 			workspace,
@@ -73,14 +87,28 @@ export const outputsList = readOs.outputs.list.handler(
 		const readable = await filterReadableListedOutputs(
 			context,
 			organizationId,
-			rows.slice(0, input.limit),
+			rows.slice(0, limit),
 		);
 		lap("source-access");
-		const truncated = rows.length > input.limit;
+		const truncated = rows.length > limit;
+		const matches = input.presentationLooks
+			? (
+					await Promise.all(
+						readable.map(async (row) => ({
+							row,
+							looks: describePresentationLook(
+								row,
+								(await readVisibleOutputRevision(context, row)).content,
+							),
+						})),
+					)
+				).filter(({ looks }) => looks.length)
+			: undefined;
 		return {
-			items: readable.map(mapOsOutputRow),
+			items: (matches?.map(({ row }) => row) ?? readable).map(mapOsOutputRow),
+			...(matches && { looks: matches.flatMap(({ looks }) => looks) }),
 			truncated,
-			nextOffset: truncated ? input.offset + input.limit : null,
+			nextOffset: truncated ? input.offset + limit : null,
 		};
 	},
 );

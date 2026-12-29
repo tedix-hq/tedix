@@ -226,8 +226,11 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		return listOutputVersions(this.host, outputId, beforeRevision);
 	}
 
-	async getOutput(outputId: string): Promise<OutputDetail | null> {
-		return getOutput(this.host, outputId);
+	async getOutput(
+		outputId: string,
+		options?: { embedLookLogo?: boolean },
+	): Promise<OutputDetail | null> {
+		return getOutput(this.host, outputId, options);
 	}
 
 	async outputTitle(outputId: string): Promise<string | null> {

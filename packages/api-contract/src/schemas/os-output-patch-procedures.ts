@@ -8,7 +8,10 @@ import {
 } from "./os-output-content";
 import { OsDocumentPatchOpSchema } from "./os-output-document";
 import { OsOutputContentPatchSchema } from "./os-output-patch";
-import { OsPresentationPatchOpSchema } from "./os-output-presentation";
+import {
+	OsPresentationLayoutWarningSchema,
+	OsPresentationPatchOpSchema,
+} from "./os-output-presentation";
 import { OsSheetCellSchema } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
 
@@ -139,6 +142,12 @@ export const patchDocumentInput = outputIdInput.extend({
 
 export const patchSlidesInput = outputIdInput.extend({
 	ops: z.array(OsPresentationPatchOpSchema).min(1).max(100),
+	lookOutputId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Saved look from list_os_outputs with presentationLooks=true in this workspace. Use on the first edit to the empty destination; omit on later edits or when there is no saved look.",
+		),
 	...editOutputFields,
 });
 
@@ -155,4 +164,12 @@ export const setSheetRangeInput = outputIdInput.extend({
 export const editOutputResult = z.object({
 	output: OsOutputSchema,
 	revision: OsOutputRevisionSchema,
+});
+
+export const patchSlidesResult = editOutputResult.extend({
+	layoutWarnings: z
+		.array(OsPresentationLayoutWarningSchema)
+		.describe(
+			"Estimated text overflow and overlap after these edits, up to 40. Fix flagged slides and check the next result before calling the deck ready.",
+		),
 });

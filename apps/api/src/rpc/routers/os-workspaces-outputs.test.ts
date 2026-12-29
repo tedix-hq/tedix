@@ -1878,6 +1878,294 @@ describe("outputs", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
+
+	it("lets a connected agent build five branded slides, revise overflow, and keep a real Sheet chart", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const logoSrc = `data:image/svg+xml;base64,${Buffer.from(
+			`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="16"><desc>${"Studio ".repeat(280)}</desc><rect width="40" height="16"/></svg>`,
+		).toString("base64")}`;
+		const { output: look } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "presentation",
+			title: "Studio look",
+			content: {
+				kind: "presentation",
+				slides: [],
+				deck: {
+					activeSlideId: "empty",
+					slides: [],
+					theme: { background: "#edf4fa", footer: "Studio" },
+					logo: { src: logoSrc },
+					layouts: [
+						{
+							id: "headline-evidence",
+							name: "Headline and evidence",
+							placeholders: [
+								{
+									id: "headline",
+									type: "title",
+									x: 80,
+									y: 50,
+									width: 960,
+									height: 56,
+									text: "State the conclusion",
+									style: { fontSize: 32 },
+								},
+								{
+									id: "evidence",
+									type: "text",
+									x: 80,
+									y: 160,
+									width: 290,
+									height: 42,
+									text: "Explain the evidence",
+									style: { fontSize: 20 },
+								},
+							],
+						},
+					],
+				},
+			},
+		});
+		const agent = c.machineAgent.outputs;
+		const deck = await agent.create({
+			workspaceId,
+			kind: "presentation",
+			title: "Quarterly review",
+		});
+		const listed = await agent.list({ workspaceId, presentationLooks: true });
+		expect(listed.looks).toEqual([
+			{
+				id: look.id,
+				title: "Studio look",
+				layouts: [
+					{
+						id: "headline-evidence",
+						name: "Headline and evidence",
+						placeholders: [
+							{
+								id: "headline",
+								type: "title",
+								prompt: "State the conclusion",
+								width: 960,
+								height: 56,
+							},
+							{
+								id: "evidence",
+								type: "text",
+								prompt: "Explain the evidence",
+								width: 290,
+								height: 42,
+							},
+						],
+					},
+				],
+			},
+		]);
+
+		const sheet = workbookFromProjection({
+			kind: "sheet",
+			columns: ["Quarter", "Sales"],
+			rows: [
+				["Q1", 12],
+				["Q2", 18],
+			],
+		});
+		const tab = sheet.sheets[0]!;
+		const { output: source } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Sales",
+			content: {
+				kind: "sheet",
+				columns: [],
+				rows: [],
+				workbook: {
+					...sheet,
+					sheets: [
+						{
+							...tab,
+							charts: [
+								{
+									id: "sales",
+									type: "column",
+									range: "A1:B2",
+									seriesNames: ["Sales"],
+									title: "Quarterly sales",
+								},
+							],
+						},
+					],
+				},
+			},
+		});
+		const { sheetChart } = await agent.get({
+			outputId: source.id,
+			sheetTabId: tab.id,
+			sheetChartId: "sales",
+		});
+		if (!sheetChart) throw new Error("Expected the saved Sheet chart");
+
+		const makeSlide = (title: string, evidence: string) => ({
+			layoutId: "headline-evidence",
+			title,
+			notes: `Discuss ${title.toLowerCase()} with the team.`,
+			placeholderText: [{ id: "evidence", text: evidence }],
+		});
+		const slides = [
+			makeSlide("Sales grew", "Two quarters of growth."),
+			{
+				...makeSlide("Q2 led", "Sales reached 18."),
+				canvas: {
+					elements: [
+						{
+							id: "sales-chart",
+							type: "svg" as const,
+							x: 360,
+							y: 180,
+							width: 680,
+							height: 330,
+							...sheetChart,
+							props: {
+								sheetChart: {
+									outputId: source.id,
+									sheetId: tab.id,
+									chartId: "sales",
+								},
+							},
+						},
+					],
+				},
+			},
+			makeSlide(
+				"Demand held up",
+				"Demand stayed steady through the quarter. ".repeat(10),
+			),
+			makeSlide("Retention improved", "More customers renewed."),
+			makeSlide("Focus on renewals", "Follow up next month."),
+		];
+		const { workspace: another } = await c.org1.workspaces.create({
+			name: "Another workspace",
+		});
+		const outside = await agent.create({
+			workspaceId: another.id,
+			kind: "presentation",
+			title: "Outside the brand workspace",
+		});
+		await expect(
+			agent.patchSlides({
+				outputId: outside.output.id,
+				lookOutputId: look.id,
+				ops: [{ op: "insert", index: 0, slide: slides[0]! }],
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const saved = await agent.patchSlides({
+			outputId: deck.output.id,
+			expectedRevision: deck.revision.revision,
+			lookOutputId: look.id,
+			ops: slides.map((slide, index) => ({ op: "insert", index, slide })),
+		});
+		expect(saved.layoutWarnings).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					slide: 2,
+					placeholderId: "evidence",
+					kind: "overlap",
+					overlapsWith: "sales-chart",
+				}),
+				expect.objectContaining({
+					slide: 3,
+					placeholderId: "evidence",
+					kind: "text_overflow",
+				}),
+			]),
+		);
+		await expect(
+			agent.patchSlides({
+				outputId: deck.output.id,
+				expectedRevision: saved.revision.revision,
+				ops: [
+					{
+						op: "replace",
+						index: 2,
+						slide: {
+							...slides[2]!,
+							placeholderText: [{ id: "typo", text: "Lost text" }],
+						},
+					},
+				],
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const corrected = await agent.patchSlides({
+			outputId: deck.output.id,
+			expectedRevision: saved.revision.revision,
+			ops: [
+				{
+					op: "replace",
+					index: 1,
+					slide: {
+						...slides[1]!,
+						canvas: {
+							elements: [{ ...slides[1]!.canvas!.elements[0]!, x: 410 }],
+						},
+					},
+				},
+				{
+					op: "replace",
+					index: 2,
+					slide: makeSlide("Demand held up", "Demand stayed steady."),
+				},
+			],
+		});
+		expect(corrected.layoutWarnings).toEqual([]);
+		const { currentRevision } = await agent.get({ outputId: deck.output.id });
+		const content = currentRevision.content;
+		if (content.kind !== "presentation" || !content.deck)
+			throw new Error("Expected the saved deck");
+		expect(content.deck.theme).toMatchObject({
+			background: "#edf4fa",
+			footer: "Studio",
+		});
+		const logo = content.deck.logo?.src;
+		expect(logo).toMatch(/^tedix-asset:/);
+		await expect(
+			c.org1.outputs.image({
+				workspaceId,
+				outputId: deck.output.id,
+				url: logo!,
+			}),
+		).resolves.toMatchObject({ dataUrl: logoSrc });
+		expect(content.deck.slides).toHaveLength(5);
+		for (const [index, slide] of content.deck.slides.entries())
+			expect(slide).toMatchObject({
+				background: "#edf4fa",
+				layoutId: "headline-evidence",
+				notes: slides[index]!.notes,
+				elements: expect.arrayContaining([
+					expect.objectContaining({
+						placeholderId: "headline",
+						x: 80,
+						type: "title",
+						text: slides[index]!.title,
+					}),
+					expect.objectContaining({
+						placeholderId: "evidence",
+						x: 80,
+						y: 160,
+						type: "text",
+					}),
+				]),
+			});
+		expect(
+			content.deck.slides[1]?.elements.find(({ id }) => id === "sales-chart"),
+		).toMatchObject({
+			type: "svg",
+			text: "Quarterly sales",
+			props: {
+				sheetChart: { outputId: source.id, sheetId: tab.id, chartId: "sales" },
+			},
+		});
+	});
 });
 
 describe("collaboration proposals", () => {
@@ -2902,7 +3190,8 @@ describe("output linked images", () => {
 	it("rejects new image uploads at the file cap without writing and accepts repeats", async () => {
 		const { OS_OUTPUT_MAX_IMAGES } =
 			await import("@tedix/api-contract/utils/os-output-assets");
-		const { outputAssetKey } = await import("../../services/os-output-assets");
+		const { outputAssetKey } =
+			await import("@tedix/api-contract/utils/os-output-assets");
 		const target = await deck({ type: "text", text: "Nearly full" });
 		const scope = { organizationId: "org-1", outputId: target.outputId };
 		const bucket = workerEnv.R2_BUCKET;

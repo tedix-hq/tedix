@@ -1,6 +1,10 @@
 import { requireSavableText } from "../../lib/savable-text";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
-import { applyPresentationPatch } from "@tedix/api-contract/utils/presentation-patch";
+import {
+	applyPresentationPatch,
+	savedPresentationLook,
+} from "@tedix/api-contract/utils/presentation-patch";
+import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { implement } from "@orpc/server";
@@ -10,6 +14,7 @@ import {
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { readFullOutputRevision } from "../../services/workspace-output-revisions";
+import { readOutputAsset } from "../../services/os-output-assets";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { saveSheetCellPatch } from "../../services/os-sheet-cell-patch";
 import {
@@ -31,7 +36,11 @@ import {
 	resolveCreator,
 	resolveProducer,
 } from "./workspace-request-context";
-import { requireOutput, requireSharedOutput } from "./workspace-guards";
+import {
+	OS_OUTPUT_NOT_FOUND_MESSAGE,
+	requireOutput,
+	requireSharedOutput,
+} from "./workspace-guards";
 import { revisionConflict } from "./workspace-errors";
 import {
 	resolveAccessEnvelope,
@@ -161,16 +170,67 @@ export const outputsPatchSlides = authorOs.outputs.patchSlides.handler(
 				"Presentation output carries a non-presentation current revision body",
 			);
 		}
-		let next: Extract<OsOutputContent, { kind: "presentation" }>;
+		let look: ReturnType<typeof savedPresentationLook>;
+		let sourceAccessEnvelope: string | null | undefined;
+		if (input.lookOutputId) {
+			if (!output.workspaceId || input.lookOutputId === output.id)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Use a saved look from the destination workspace",
+				);
+			const source = await requireOutput(
+				context,
+				input.lookOutputId,
+				"outputs.read",
+			);
+			if (source.workspaceId !== output.workspaceId)
+				throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
+			if (source.kind === "presentation" && source.status === "active") {
+				const revision = await requireCurrentOutputRevision(context, source);
+				look = savedPresentationLook(JSON.parse(revision.content));
+				sourceAccessEnvelope = revision.accessEnvelope;
+			}
+			if (!look)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Saved presentation look is unavailable",
+				);
+			if (look.logo && outputAssetDigest(look.logo.src)) {
+				const src = await readOutputAsset(
+					{
+						organizationId: source.organizationId,
+						outputId: source.id,
+					},
+					look.logo.src,
+					context.env.R2_BUCKET,
+				);
+				if (!src)
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"The saved look's logo is unavailable",
+					);
+				look.logo.src = src;
+			}
+		}
+		let next: ReturnType<typeof applyPresentationPatch>;
 		try {
-			next = applyPresentationPatch(content, input.ops);
+			next = applyPresentationPatch(content, input.ops, look);
 		} catch (error) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				error instanceof Error ? error.message : "Invalid slide edits",
 			);
 		}
-		return persistEditedOutputRevision(context, output, base, next, input.note);
+		const saved = await persistEditedOutputRevision(
+			context,
+			output,
+			base,
+			next.content,
+			input.note,
+			undefined,
+			sourceAccessEnvelope,
+		);
+		return { ...saved, layoutWarnings: next.layoutWarnings };
 	},
 );
 

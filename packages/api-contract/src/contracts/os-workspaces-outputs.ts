@@ -4,6 +4,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
 import {
+	OsPresentationLookSummarySchema,
 	OsSheetChartSnapshotSchema,
 	OsSheetChartSourceSchema,
 } from "../schemas/os-output-presentation";
@@ -29,6 +30,7 @@ import {
 	patchOutputInput,
 	patchOutputResult,
 	patchSlidesInput,
+	patchSlidesResult,
 	setSheetRangeInput,
 } from "../schemas/os-output-patch-procedures";
 import {
@@ -77,7 +79,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "List outputs",
 			description:
-				"Find documents, notes, sheets and presentations in a workspace. Lists outputs whose current revision you can read. A page may be short or empty after access checks; continue with nextOffset until it is null.",
+				"Find documents, notes, sheets and presentations in a workspace. Before making a presentation, use workspaceId and presentationLooks=true to find saved looks and their layout names, placeholder IDs and prompts. A page may be short or empty after access checks; continue with nextOffset until it is null.",
 		})
 		.input(
 			z.strictObject({
@@ -90,6 +92,12 @@ export const outputsContract = oc.router({
 				status: OsOutputStatusSchema.optional().describe(
 					"Omit for all statuses",
 				),
+				presentationLooks: z
+					.boolean()
+					.optional()
+					.describe(
+						"With workspaceId, return only saved looks from active presentations. Overrides kind and status and scans at most 20 presentations per page.",
+					),
 				limit: listLimitSchema,
 				offset: z.coerce
 					.number()
@@ -102,6 +110,7 @@ export const outputsContract = oc.router({
 		.output(
 			z.object({
 				items: z.array(OsOutputSchema),
+				looks: z.array(OsPresentationLookSummarySchema).optional(),
 				/** True when another page may contain readable outputs. */
 				truncated: z.boolean(),
 				nextOffset: z.number().int().nonnegative().nullable(),
@@ -173,7 +182,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "Create a Tedix OS output",
 			description:
-				"Write and save a document, note, sheet or presentation in a workspace. Creates an Output and its first revision. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
+				"Write and save a document, note, sheet or presentation in a workspace. Creates an Output and its first revision. For a new presentation, first find a look with list_os_outputs (presentationLooks=true), then create an empty presentation and fill it with patch_os_slides. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
 		})
 		.input(
 			z.object({
@@ -519,10 +528,10 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/slides/patch",
 			summary: "Patch a Tedix OS presentation output slide-by-slide",
 			description:
-				"Patch ordered slides using outlines. Indices follow earlier operations. Updates the deck and stores embedded images.",
+				"Fill a new empty presentation or edit ordered slides; indices follow earlier operations. First use list_os_outputs with workspaceId and presentationLooks=true. Choose a saved look unless a different look is requested. Pass lookOutputId on the first edit, then use layoutId and placeholderText for each slide when the look has layouts. Without a look, title and bullets keep the default layout. Use one message per slide and write speaker notes. Use the real Sheet chart via get_os_output (sheetTabId and sheetChartId) and place the returned SVG in canvas.elements. If no chart is saved, use the actual Sheet cells for a chart element with props.chart. Check layoutWarnings and revise overflow or overlap before reporting the deck ready.",
 		})
 		.input(patchSlidesInput)
-		.output(editOutputResult),
+		.output(patchSlidesResult),
 	setSheetRange: oc
 		.errors(revisionConflictErrors)
 		.route({

@@ -30,8 +30,8 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	folder: ["list", "search", "read"],
 	outputs: ["list", "get", "viewImage", "readFileText", "searchFileText"],
 	documents: ["read"],
-	sheets: ["read"],
-	presentations: ["read"],
+	sheets: ["read", "readChart"],
+	presentations: ["read", "listLooks"],
 	apps: [
 		"list",
 		"access",

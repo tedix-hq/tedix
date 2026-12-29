@@ -85,10 +85,14 @@ export function mountSlidesBrand(
 					(brand) => {
 						if (!dialog.open || !ctx.canWrite()) return;
 						ctx.mutate(() => {
-							state.deck = updateSlideBrand(state.deck!, {
-								...brand,
-								layouts: brand.layouts ?? slideLayouts(),
-							});
+							state.deck = updateSlideBrand(
+								state.deck!,
+								{
+									...brand,
+									layouts: brand.layouts ?? slideLayouts(),
+								},
+								true,
+							);
 						});
 						paint();
 					},

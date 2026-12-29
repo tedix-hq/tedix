@@ -4,6 +4,7 @@ import * as slideImageUpload from "@/lib/slide-image-upload";
 import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
+import { updateSlideBrand } from "./slides-brand";
 import type { SlidesClientBridge } from "./slides-context";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import {
@@ -263,6 +264,83 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("rebinds an authored slide when the person loads another saved look", () => {
+		const slot = {
+			id: "headline",
+			type: "title" as const,
+			x: 60,
+			y: 70,
+			width: 800,
+			height: 80,
+			style: { fontSize: 36 },
+		};
+		const deck = projectDeck({
+			width: 1200,
+			height: 675,
+			activeSlideId: "slide-1",
+			theme: { background: "#edf4fa" },
+			layouts: [{ id: "first-cover", name: "Cover", placeholders: [slot] }],
+			slides: [
+				{
+					id: "slide-1",
+					name: "Launch is ready",
+					layout: "blank",
+					layoutId: "first-cover",
+					background: "#edf4fa",
+					notes: "Thank the team.",
+					elements: [
+						{
+							...slot,
+							id: "title-1",
+							placeholderId: slot.id,
+							text: "Launch is ready",
+							y: 100,
+							layoutOverrides: ["y"],
+						},
+					],
+				},
+			],
+		}).deck!;
+		const switched = updateSlideBrand(
+			deck,
+			{
+				theme: { background: "#fff5e8" },
+				layouts: [
+					{
+						id: "second-cover",
+						name: "Cover",
+						placeholders: [
+							{
+								...slot,
+								id: "hero",
+								x: 140,
+								width: 720,
+								style: { fontSize: 48 },
+							},
+						],
+					},
+				],
+			},
+			true,
+		);
+		expect(switched.slides[0]).toMatchObject({
+			layoutId: "second-cover",
+			background: "#fff5e8",
+			notes: "Thank the team.",
+			elements: [
+				{
+					id: "title-1",
+					placeholderId: "hero",
+					x: 140,
+					y: 100,
+					width: 720,
+					text: "Launch is ready",
+					style: { fontSize: 48 },
+				},
+			],
+		});
+	});
+
 	it("saves layout edits across slides without replacing a slide's own position or text", async () => {
 		const api = await edit();
 		button("add-slide").click();

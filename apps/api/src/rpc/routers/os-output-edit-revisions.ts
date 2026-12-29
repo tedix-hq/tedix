@@ -7,6 +7,7 @@ import {
 import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { projectPresentationDeck } from "@tedix/api-contract/utils/presentation-patch";
+import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
@@ -125,9 +126,14 @@ export async function persistEditedOutputRevision(
 	content: OsOutputContent,
 	note: string | undefined,
 	timing?: Parameters<typeof saveOutputRevision>[4],
+	sourceAccessEnvelope?: string | null,
 ): Promise<{ output: OsOutput; revision: OsOutputRevision }> {
 	const creator = resolveCreator(context);
-	const accessEnvelope = await resolveAccessEnvelope(context);
+	const authorAccess = await resolveAccessEnvelope(context);
+	const accessEnvelope =
+		sourceAccessEnvelope === undefined
+			? authorAccess
+			: mergeOsOutputAccessEnvelopes(authorAccess, sourceAccessEnvelope);
 	timing?.lap("writeAccessMs");
 	const db = queryDb(context);
 	const result = await saveOutputRevision(

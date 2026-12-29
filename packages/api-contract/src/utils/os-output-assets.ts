@@ -63,6 +63,25 @@ export function outputAssetReference(sha256: string): string {
 	return `${OS_OUTPUT_ASSET_SCHEME}${sha256}`;
 }
 
+export function outputAssetPrefix(scope: {
+	organizationId: string;
+	outputId: string;
+}) {
+	for (const part of [scope.organizationId, scope.outputId])
+		if (!part || /[/\\\u0000-\u001f]/.test(part))
+			throw new Error("Invalid output asset scope");
+	return `os-output-assets/v1/${scope.organizationId}/${scope.outputId}/`;
+}
+
+export function outputAssetKey(
+	scope: Parameters<typeof outputAssetPrefix>[0],
+	sha256: string,
+) {
+	if (!/^[a-f0-9]{64}$/.test(sha256))
+		throw new Error("Invalid output asset digest");
+	return `${outputAssetPrefix(scope)}${sha256}`;
+}
+
 /** The digest a reference names, or null when the string is not a reference. */
 export function outputAssetDigest(
 	source: string | null | undefined,

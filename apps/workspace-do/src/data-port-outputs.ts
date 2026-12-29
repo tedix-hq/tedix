@@ -10,6 +10,11 @@ import {
 	listOsOutputRevisions,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { CallNotApplied, parseInput } from "./call-failure";
+import { Buffer } from "node:buffer";
+import {
+	outputAssetDigest,
+	outputAssetKey,
+} from "@tedix/api-contract/utils/os-output-assets";
 import { keepSuggestions } from "@tedix/api-contract/utils/os-output-input";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
@@ -254,6 +259,7 @@ export async function listOutputs(
 export async function getOutput(
 	host: OutputHost,
 	outputId: string,
+	options?: { embedLookLogo?: boolean },
 ): Promise<OutputDetail | null> {
 	const started = performance.now();
 	const located = await locateOutput(host, outputId);
@@ -267,6 +273,20 @@ export async function getOutput(
 		...summary,
 		content: OsOutputContentSchema.parse(JSON.parse(body)),
 	};
+	if (options?.embedLookLogo && result.content.kind === "presentation") {
+		const deck = result.content.deck;
+		const logo = deck?.logo;
+		const digest = outputAssetDigest(logo?.src);
+		if (logo && digest && !deck?.slides.length) {
+			const asset = await host.deps.bucket.get(
+				outputAssetKey({ ...host.scope, outputId }, digest),
+			);
+			const type = asset?.httpMetadata?.contentType;
+			if (!asset || !type)
+				throw new CallNotApplied("The saved look's logo is unavailable");
+			logo.src = `data:${type};base64,${Buffer.from(await asset.arrayBuffer()).toString("base64")}`;
+		}
+	}
 	if (row.kind === "sheet")
 		console.info({
 			event: "os_output_sheet_app_read",

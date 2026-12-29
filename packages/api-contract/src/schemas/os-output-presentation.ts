@@ -509,6 +509,26 @@ export const OsPresentationDeckSchema = z.object({
 export const OsPresentationSlideOutlineSchema = z.object({
 	title: z.string().min(1).max(300),
 	bullets: z.array(z.string().max(2_000)).max(30).default([]),
+	layoutId: z
+		.string()
+		.min(1)
+		.max(80)
+		.optional()
+		.describe(
+			"A saved layout ID from the deck or selected look. Use it to fill the layout's placeholders rather than positioning text on the canvas.",
+		),
+	placeholderText: z
+		.array(
+			z.object({
+				id: z.string().min(1).max(80),
+				text: z.string().max(OS_SLIDE_MAX_TEXT_CHARS),
+			}),
+		)
+		.max(16)
+		.optional()
+		.describe(
+			"Text keyed by placeholder ID from layoutId. Empty text leaves a slot blank. If omitted, title fills the first title slot and bullets fill the first bullet or body slot.",
+		),
 	canvas: z
 		.object({
 			layout: OsPresentationCanvasSlideSchema.shape.layout.unwrap().optional(),
@@ -525,7 +545,7 @@ export const OsPresentationSlideOutlineSchema = z.object({
 		})
 		.optional()
 		.describe(
-			"Optional visual slide overrides, including elements and backgrounds; omitted for automatic outline layout",
+			"Optional visual overrides. With layoutId, elements are additional visuals; without it, a supplied list replaces the generated canvas elements.",
 		),
 	notes: z
 		.string()
@@ -534,6 +554,34 @@ export const OsPresentationSlideOutlineSchema = z.object({
 		.describe(
 			"Speaker notes; omitted when the caller has none to set, matching OsPresentationSlideSchema. A replace that omits it clears the slide notes.",
 		),
+});
+
+export const OsPresentationLookSummarySchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	layouts: z.array(
+		z.object({
+			id: z.string(),
+			name: z.string(),
+			placeholders: z.array(
+				z.object({
+					id: z.string(),
+					type: z.string(),
+					prompt: z.string().optional(),
+					width: z.number(),
+					height: z.number(),
+				}),
+			),
+		}),
+	),
+});
+
+export const OsPresentationLayoutWarningSchema = z.object({
+	slide: z.number().int().positive().describe("One-based slide number"),
+	elementId: z.string(),
+	placeholderId: z.string().optional(),
+	kind: z.enum(["text_overflow", "overlap"]),
+	overlapsWith: z.string().optional(),
 });
 
 /**

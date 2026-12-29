@@ -18,7 +18,7 @@ import {
 	workspaceClient,
 	userContext,
 } from "../rpc/routers/__tests__/os-workspaces-clients";
-import { outputAssetKey } from "./os-output-assets";
+import { outputAssetKey } from "@tedix/api-contract/utils/os-output-assets";
 
 async function fixture() {
 	const env = await createEnv({ uninitialized: true });

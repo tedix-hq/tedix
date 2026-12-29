@@ -112,7 +112,10 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 		id.startsWith(STAGED_OUTPUT_PREFIX) || id.startsWith(STAGED_WORK_PREFIX)
 			? (staged.creating(conversationId, id)?.result_id ?? id)
 			: id;
-	const getOutput = async (outputId: string): Promise<OutputDetail | null> => {
+	const getOutput: WorkspaceDataPort["getOutput"] = async (
+		outputId,
+		options,
+	) => {
 		const id = realId(outputId);
 		const row = pendingOutput(id);
 		const by = suggestedBy(row);
@@ -129,7 +132,7 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 		if (row)
 			return { ...stagedOutput(row), staged: STAGED_NOTE } as OutputDetail;
 		if (id.startsWith(STAGED_OUTPUT_PREFIX)) return null;
-		return port.getOutput(id);
+		return port.getOutput(id, options);
 	};
 	const overrides: Partial<WorkspaceDataPort & WorkspaceRunPort> = {
 		getOutput,

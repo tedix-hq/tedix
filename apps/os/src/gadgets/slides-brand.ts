@@ -99,6 +99,7 @@ export function applySlideLayout(
 export function updateSlideBrand(
 	deck: OsPresentationDeck,
 	brand: Pick<OsPresentationDeck, "theme" | "logo" | "layouts">,
+	switchingLook = false,
 ): OsPresentationDeck {
 	const before = slideLayouts(deck);
 	const after = brand.layouts ?? before;
@@ -109,7 +110,24 @@ export function updateSlideBrand(
 			const previous = before.find(
 				(row) => row.id === (slide.layoutId ?? slide.layout),
 			);
-			const current = after.find((row) => row.id === previous?.id);
+			const current =
+				after.find((row) => row.id === previous?.id) ??
+				(switchingLook && previous
+					? (after.find(
+							(row) => row.name.toLowerCase() === previous.name.toLowerCase(),
+						) ??
+						after.find(
+							(row) =>
+								row.placeholders.length === previous.placeholders.length &&
+								row.placeholders.every(
+									(slot, index) =>
+										slot.type === previous.placeholders[index]?.type,
+								),
+						) ??
+						after.find((row) =>
+							row.placeholders.some((slot) => slot.type === "title"),
+						))
+					: undefined);
 			const background =
 				slide.backgroundOverride ||
 				(slide.backgroundOverride === undefined &&
@@ -125,20 +143,35 @@ export function updateSlideBrand(
 					placeholderId ? [placeholderId] : [],
 				),
 			);
+			const reserved = new Set(used);
+			const assigned = new Set<string>();
 			const elements = slide.elements.map((element) => {
+				const defaultOutline =
+					switchingLook &&
+					!deck.layouts &&
+					!slide.layoutId &&
+					(element.type === "title" || element.type === "bullet") &&
+					(slide.layout === "title" || slide.layout === "title-content");
 				// Older slides have no slot IDs. Match the closest unused box of the
 				// same type, without adopting arbitrary added elements.
 				const legacy =
 					!deck.layouts && !slide.layoutId && !element.placeholderId
 						? previous.placeholders
-								.filter((row) => row.type === element.type && !used.has(row.id))
+								.filter(
+									(row) =>
+										(row.type === element.type ||
+											(defaultOutline &&
+												element.type === "bullet" &&
+												row.type === "text")) &&
+										!used.has(row.id),
+								)
 								.map((row) => ({
 									row,
 									matches: LAYOUT_GEOMETRY.filter(
 										(key) => row[key] === element[key],
 									).length,
 								}))
-								.filter(({ matches }) => matches >= 2)
+								.filter(({ matches }) => matches >= 2 || defaultOutline)
 								.sort((a, b) => b.matches - a.matches)[0]?.row
 						: undefined;
 				const old = element.placeholderId
@@ -148,7 +181,19 @@ export function updateSlideBrand(
 					: legacy;
 				if (!old) return element;
 				used.add(old.id);
-				const next = current?.placeholders.find((row) => row.id === old.id);
+				const next =
+					current?.placeholders.find(
+						(row) =>
+							row.id === old.id && (!switchingLook || row.type === old.type),
+					) ??
+					(switchingLook
+						? current?.placeholders.find(
+								(row) =>
+									row.type === old.type &&
+									!reserved.has(row.id) &&
+									!assigned.has(row.id),
+							)
+						: undefined);
 				if (!next) {
 					const {
 						placeholderId: _,
@@ -159,13 +204,28 @@ export function updateSlideBrand(
 				}
 				const overrides = LAYOUT_GEOMETRY.filter(
 					(key) =>
-						element.layoutOverrides?.includes(key) || element[key] !== old[key],
+						element.layoutOverrides?.includes(key) ||
+						(!defaultOutline && element[key] !== old[key]),
 				);
 				const inherited = {
 					...element,
 					placeholderId: next.id,
 					layoutOverrides: overrides.length ? overrides : undefined,
 				};
+				assigned.add(next.id);
+				if (switchingLook) {
+					const style = { ...next.style };
+					if (!defaultOutline) {
+						for (const key of new Set([
+							...Object.keys(old.style),
+							...Object.keys(element.style),
+						]) as Set<keyof typeof style>) {
+							if (element.style[key] === old.style[key]) continue;
+							Object.assign(style, { [key]: element.style[key] });
+						}
+					}
+					inherited.style = style;
+				}
 				for (const key of LAYOUT_GEOMETRY)
 					if (!overrides.includes(key)) inherited[key] = next[key];
 				return inherited;
@@ -175,7 +235,8 @@ export function updateSlideBrand(
 				background,
 				elements,
 				layoutId: current?.id,
-				layout: current ? slide.layout : "blank",
+				layout:
+					NEW_SLIDE_LAYOUTS.find(([id]) => id === current?.id)?.[0] ?? "blank",
 			};
 		}),
 	};

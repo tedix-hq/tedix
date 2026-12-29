@@ -6,6 +6,8 @@ import {
 	isLargeEmbeddedImage,
 	listOutputImageSources,
 	outputAssetDigest,
+	outputAssetKey,
+	outputAssetPrefix,
 	outputAssetReference,
 	visitOutputImageSources,
 } from "@tedix/api-contract/utils/os-output-assets";
@@ -48,19 +50,6 @@ export interface OutputAssetBucket {
 export interface OutputAssetScope {
 	organizationId: string;
 	outputId: string;
-}
-
-function outputAssetPrefix(scope: OutputAssetScope) {
-	for (const part of [scope.organizationId, scope.outputId])
-		if (!part || /[/\\\u0000-\u001f]/.test(part))
-			throw new Error("Invalid output asset scope");
-	return `os-output-assets/v1/${scope.organizationId}/${scope.outputId}/`;
-}
-
-export function outputAssetKey(scope: OutputAssetScope, sha256: string) {
-	if (!/^[a-f0-9]{64}$/.test(sha256))
-		throw new Error("Invalid output asset digest");
-	return `${outputAssetPrefix(scope)}${sha256}`;
 }
 
 /** Keys this isolate has written or seen; an asset is never removed while its file exists. */

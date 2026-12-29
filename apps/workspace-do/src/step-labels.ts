@@ -239,6 +239,7 @@ export function stepLabel(
 		},
 		presentations: {
 			read: "Reading slides",
+			listLooks: "Finding saved presentation looks",
 			replace: "Saving a presentation revision",
 			edit: "Editing slides",
 		},

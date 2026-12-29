@@ -440,7 +440,10 @@ export interface WorkspaceDataPort {
 		kind?: OutputSummary["kind"];
 		status?: OutputSummary["status"];
 	}): Promise<OutputSummary[]>;
-	getOutput(outputId: string): Promise<OutputDetail | null>;
+	getOutput(
+		outputId: string,
+		options?: { embedLookLogo?: boolean },
+	): Promise<OutputDetail | null>;
 	/** The content of one saved version; null when it cannot be read. */
 	readStagedOutputBase(
 		outputId: string,

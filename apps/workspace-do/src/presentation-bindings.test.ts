@@ -3,7 +3,7 @@ import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { buildPresentationBinding } from "./presentation-bindings";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
 
-function fixture(ask = false) {
+function fixture(ask = false, look?: OutputDetail) {
 	let current: OutputDetail = {
 		id: "presentation",
 		kind: "presentation",
@@ -25,9 +25,13 @@ function fixture(ask = false) {
 			organizationId: "org",
 			projectIds: [],
 		}),
-		listOutputs: async () => [current],
+		listOutputs: async () => (look ? [current, look] : [current]),
 		getOutput: async (id) =>
-			id === current.id ? structuredClone(current) : null,
+			id === current.id
+				? structuredClone(current)
+				: id === look?.id
+					? structuredClone(look)
+					: null,
 		outputTitle: async () => null,
 		createOutput: async () => {
 			throw new Error("Unexpected create");
@@ -101,6 +105,97 @@ function fixture(ask = false) {
 }
 
 describe("presentation binding", () => {
+	test("uses discovered placeholders and returns warnings from the tedi's saved edit", async () => {
+		const app = fixture(false, {
+			id: "studio-look",
+			kind: "presentation",
+			title: "Studio look",
+			status: "active",
+			revision: 1,
+			revisionId: "l1",
+			updatedAt: "time",
+			content: {
+				kind: "presentation",
+				slides: [],
+				deck: {
+					width: 1200,
+					height: 675,
+					activeSlideId: "empty",
+					slides: [],
+					layouts: [
+						{
+							id: "cover",
+							name: "Cover",
+							placeholders: [
+								{
+									id: "heading",
+									type: "title",
+									x: 90,
+									y: 280,
+									width: 300,
+									height: 60,
+									style: { fontSize: 44 },
+									text: "Short headline",
+								},
+							],
+						},
+					],
+				},
+			},
+		});
+		const { looks, nextOffset } = await app.binding.listLooks();
+		expect(nextOffset).toBeNull();
+		expect(looks).toHaveLength(1);
+		const look = looks[0]!;
+		const layout = look.layouts[0]!;
+		expect(layout.placeholders[0]?.prompt).toBe("Short headline");
+		const empty = await app.binding.replace({
+			outputId: "presentation",
+			expectedRevision: 3,
+			content: { kind: "presentation", slides: [] },
+		});
+		const saved = await app.binding.edit({
+			outputId: "presentation",
+			expectedRevision: empty.revision,
+			lookOutputId: look.id,
+			ops: [
+				{
+					op: "insert",
+					index: 0,
+					slide: {
+						title: "We are ready to launch",
+						layoutId: layout.id,
+						placeholderText: [
+							{
+								id: layout.placeholders[0]!.id,
+								text: "We are ready to launch after a long test with many customers.",
+							},
+						],
+						notes: "Thank the pilot group.",
+					},
+				},
+			],
+		});
+		expect(saved.layoutWarnings).toMatchObject([
+			{ slide: 1, placeholderId: "heading", kind: "text_overflow" },
+		]);
+		expect(saved.content).toMatchObject({
+			kind: "presentation",
+			deck: {
+				slides: [
+					{
+						layoutId: "cover",
+						notes: "Thank the pilot group.",
+						elements: [{ placeholderId: "heading", x: 90, y: 280 }],
+					},
+				],
+			},
+		});
+		expect(
+			(await app.binding.read({ outputId: saved.id })).layoutWarnings,
+		).toEqual(saved.layoutWarnings);
+	});
+
 	test("holds writes for approval before touching canonical content", async () => {
 		const app = fixture(true);
 		await expect(

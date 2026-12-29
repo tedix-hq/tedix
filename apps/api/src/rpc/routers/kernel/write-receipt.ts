@@ -4,6 +4,7 @@ import {
 	OsOutputSchema,
 	OsOutputRevisionSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { OsPresentationLayoutWarningSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { boundedArgsJson, nonNullRecord } from "./runtime-shared";
 
 const savedOutputReceiptSchema = OsOutputSchema.pick({ id: true, kind: true });
@@ -160,7 +161,16 @@ export function renderKernelWriteReceipt(input: {
 		if (parsed.success) {
 			const { id, kind, title } = parsed.data;
 			const name = plainReceiptTitle(title);
-			return `${verb} ${name ? `“${name}”` : `your ${kind}`}. [Open ${kind}](/outputs/${id}).`;
+			const result = `${verb} ${name ? `“${name}”` : `your ${kind}`}. [Open ${kind}](/outputs/${id}).`;
+			const warnings =
+				bareOsTool === "patch_os_slides"
+					? OsPresentationLayoutWarningSchema.array()
+							.max(40)
+							.safeParse(nonNullRecord(input.data)?.layoutWarnings)
+					: undefined;
+			if (!warnings?.success || !warnings.data.length) return result;
+			const slides = [...new Set(warnings.data.map(({ slide }) => slide))];
+			return `${result} Layout check flagged possible overflow or overlap on ${slides.length === 1 ? "slide" : "slides"} ${slides.join(", ")}.`;
 		}
 	}
 	const preview = boundedArgsJson({ result: input.data }, 300);
