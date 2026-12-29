@@ -348,11 +348,19 @@ export async function withTestEmailSession<T>(
 	// Descope's error code (e.g. E062115 for an unverified address) is safe to
 	// report and names the cause; its messages and URLs stay out of the error.
 	let descopeError = "";
+	let opened: BrowserContext | undefined;
+	// A stopped check must not leave its pages working in a kept browser.
+	const stop = async () => {
+		await opened?.close().catch(() => {});
+		process.exit(1);
+	};
 	try {
 		const browser = kept ?? (await chromium.launch());
+		if (kept) process.once("SIGTERM", stop).once("SIGINT", stop);
 		try {
 			const holder = kept?.contexts()[0];
 			const context = await newOrdinaryContext(browser);
+			opened = context;
 			await prepare?.(context);
 			context.on("response", (response) => {
 				if (!response.url().endsWith("/v1/flow/next")) return;
@@ -455,7 +463,9 @@ export async function withTestEmailSession<T>(
 			}
 			throw new Error("The session never became authenticated.");
 		} finally {
-			// For a kept browser this closes only what this check opened.
+			process.off("SIGTERM", stop).off("SIGINT", stop);
+			// Leaving a kept browser does not close what this check opened there.
+			await opened?.close().catch(() => {});
 			await browser.close();
 		}
 	} catch {

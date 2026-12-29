@@ -15,6 +15,8 @@ import { newOrdinaryContext } from "../../dev/test-email-sign-in";
  */
 const idleLimit = 5 * 60_000;
 const startLimit = 20_000;
+/** Longer than a look in use stays silent; see the timer in `joinOpen`. */
+const quietLimit = 90_000;
 const addressFile = "address";
 
 /** The agent app this look runs under. Without one, only the idle limit ends it. */
@@ -120,7 +122,12 @@ async function holdBrowser(folder: string, agent: number) {
 			await delay(5_000);
 			// A look that could not join starts another browser in our place.
 			if (!(await isOurs())) break;
-			if (Date.now() - (await stat(file)).mtimeMs > idleLimit) break;
+			const quiet = Date.now() - (await stat(file)).mtimeMs;
+			if (quiet > idleLimit) break;
+			// A look that was killed could not close its pages, and they keep
+			// working. The first context holds the sign-in and has no pages.
+			if (quiet > quietLimit)
+				for (const left of browser.contexts().slice(1)) await left.close();
 			if (agent && !isRunning(agent)) break;
 		}
 	} finally {
