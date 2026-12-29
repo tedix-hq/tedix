@@ -18,11 +18,10 @@ export async function connectionAccessPrompts(
 			row.metadata?.connectionAccess,
 		).data;
 		if (!access) return [];
-		// Older cards saved the effects as separate sentences, without a recommendation.
+		// The card marks the recommended choice; some saved prompts repeat it.
 		const prompt = row.prompt.replace(
-			/\. Approve to allow (this tedi|this skill revision, and later ones that need no more access)\. Decline to keep access blocked\.$/,
-			(_, allowed: string) =>
-				`; approve to allow ${allowed.replace(", and", " and")}, or decline to keep access blocked (recommended unless you expect this request).`,
+			" (recommended unless you expect this request)",
+			"",
 		);
 		if (prompt !== row.prompt) prompts.set(row.id, prompt);
 		const scope =

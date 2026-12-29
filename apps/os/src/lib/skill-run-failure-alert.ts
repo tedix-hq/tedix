@@ -5,8 +5,10 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 const FAILURE_SOURCE = "skills.reconcile.skillRunFailed";
 const FAILURE_INTENT_PREFIX = "skill-run-failed:";
 
-export const SKILL_FAILURE_DECISION =
-	"Accept adds the task to Accepted work; Decline closes the alert. Neither reruns the skill.";
+export const SKILL_FAILURE_EFFECTS = {
+	accept: "Adds the task to Accepted work. The skill does not run again.",
+	decline: "Closes the alert. The skill does not run again.",
+};
 export const SKILL_FAILURE_RECOMMENDATION =
 	"Review the failed run before deciding.";
 

@@ -61,7 +61,6 @@ export const taskHandoffActions: readonly DecisionCardAction[] = [
 		intent: "approve",
 		description:
 			"You agree to finish the task; Tedix sends your yes without changing the task's assignee.",
-		recommended: true,
 		acts: true,
 	},
 	{

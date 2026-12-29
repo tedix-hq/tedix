@@ -150,9 +150,8 @@ it.each([
 			"Leave with current owner",
 			"Decide later",
 		]);
-		expect(host.querySelector("[data-recommended]")?.textContent).toBe(
-			"Take over · Recommended",
-		);
+		expect(host.querySelector("[data-recommended]")).toBeNull();
+		expect(host.textContent).toContain("No recommendation given.");
 		expect(host.textContent).toContain("without changing the task's assignee");
 		expect(host.textContent).toContain("the requester gets your decline");
 		expect(host.textContent).toContain(
@@ -342,6 +341,9 @@ it("explains the scope of a pending personal access approval and sends the exist
 	expect(actionLabels()).toContain("Approve access");
 	expect(actionLabels()).toContain("Decline access");
 	expect(host.textContent).toContain("if their own restrictions allow it");
+	expect(host.querySelector("[data-recommended]")?.textContent).toBe(
+		"Decline access · Recommended",
+	);
 	expect(host.textContent).not.toContain("It grants no access");
 	const approve = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
 		(button) => button.textContent === "Approve access",

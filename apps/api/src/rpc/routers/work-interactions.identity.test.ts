@@ -234,7 +234,7 @@ describe("Work interaction canonical actor projections", () => {
 				id,
 				ORG_ID,
 				WORK_ITEM_ID,
-				`Ada needs your permission to use your personal ${providerId} connection. Approve to allow this tedi. Decline to keep access blocked.`,
+				`Ada needs your permission to use your personal ${providerId} connection; approve to allow this tedi, or decline to keep access blocked (recommended unless you expect this request).`,
 				new Date().toISOString(),
 				JSON.stringify({
 					connectionAccess: {
@@ -248,7 +248,7 @@ describe("Work interaction canonical actor projections", () => {
 			],
 		);
 		const prompt = expect.stringContaining(
-			"your personal Example Mail connection; approve to allow this tedi, or decline to keep access blocked (recommended unless you expect this request).",
+			"your personal Example Mail connection; approve to allow this tedi, or decline to keep access blocked.",
 		);
 		await expect(other.listInbox({ states: ["open"] })).resolves.toMatchObject({
 			data: [{ request: { id, prompt, requestedFromId: "other-id" } }],

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
+import { ChoiceEffects } from "@/components/choice-effects";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -209,11 +210,20 @@ export function NeedsYouCard({
 										? `Written by ${sanitizeUntrustedText(rule.authorName)}`
 										: "Author name unavailable"}
 								</Text>
-								<Text as="p" role="body">
-									Approve this rule if every tedi in your organization should
-									follow it; otherwise, decline it to keep it from taking
-									effect.
-								</Text>
+								<ChoiceEffects
+									choices={[
+										{
+											label: "Approve",
+											effect:
+												"Every tedi in your organization follows this rule.",
+										},
+										{
+											label: "Decline",
+											effect: "The rule does not take effect.",
+										},
+									]}
+									advice=""
+								/>
 								<PendingRuleActions key={rule.revision} rule={rule} />
 							</li>
 						))}

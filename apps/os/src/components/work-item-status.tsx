@@ -12,10 +12,8 @@ import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { plainWorkText } from "@/lib/work-detail";
-import {
-	NO_PROPOSAL_RECOMMENDATION,
-	workProposalPresentation,
-} from "@/lib/work-proposal-copy";
+import { ChoiceEffects } from "@/components/choice-effects";
+import { workProposalPresentation } from "@/lib/work-proposal-copy";
 import { Link } from "@/components/kumo/link";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -300,19 +298,15 @@ export function WorkItemAcceptance({
 		presentation.recommendation ??
 		sanitizeUntrustedText(recommendation ?? "").trim();
 	return (
-		<div className="grid gap-1">
-			<Text as="p" role="caption" tone="secondary">
-				{presentation.decision}
-			</Text>
-			<Text as="p" role="caption" tone="secondary">
-				{advice ? (
-					<>
-						<strong>Recommended:</strong> {advice}
-					</>
-				) : (
-					NO_PROPOSAL_RECOMMENDATION
-				)}
-			</Text>
+		<div className="grid gap-3">
+			<Text as="p">{presentation.question}</Text>
+			<ChoiceEffects
+				choices={[
+					{ label: OS_COPY.work.accept, effect: presentation.effects.accept },
+					{ label: EXIT_LABELS.decline, effect: presentation.effects.decline },
+				]}
+				advice={advice}
+			/>
 			{mayDecide && (
 				<div className="flex flex-wrap gap-2">
 					<Button disabled={accept.isPending} onClick={() => accept.mutate()}>

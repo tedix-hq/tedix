@@ -4,6 +4,7 @@ import { CardFaceContext } from "@/components/deck-presentation-context";
 import { interactionActorReference } from "@/lib/work-actor";
 import {
 	connectionAccessDecision,
+	connectionGrantEffect,
 	connectorApproval,
 } from "@/lib/interaction-card-kind";
 import { decisionEnvelope, decisionDeadlinePassed } from "@/lib/decision-deck";
@@ -240,8 +241,20 @@ export function WorkInteractionDecisionContent({
 				effectiveState === "resolved"));
 	const offeredActions = access
 		? [
-				{ id: "start", label: "Approve access", intent: "approve" as const },
-				{ id: "never", label: "Decline access", intent: "reject" as const },
+				{
+					id: "start",
+					label: "Approve access",
+					intent: "approve" as const,
+					description: connectionGrantEffect(access),
+				},
+				{
+					id: "never",
+					label: "Decline access",
+					intent: "reject" as const,
+					description:
+						"Keeps access blocked. Choose this unless you expect this request.",
+					recommended: true,
+				},
 			]
 		: taskHandoff && !plan
 			? taskHandoffActions

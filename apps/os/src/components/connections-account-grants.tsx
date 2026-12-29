@@ -17,7 +17,7 @@ import { ConnectionResourceLimitsEditor } from "@/components/connection-resource
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import {
 	connectionAccessDecision,
-	personalConnectionGrantEffect,
+	connectionGrantEffect,
 } from "@/lib/interaction-card-kind";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
@@ -96,9 +96,7 @@ function PersonalAccountAccess({
 											: "Allowed by the saved lists."}
 									</Text>
 								)}
-								<Text tone="secondary">
-									{personalConnectionGrantEffect(access)}
-								</Text>
+								<Text tone="secondary">{connectionGrantEffect(access)}</Text>
 							</li>
 						);
 					})}

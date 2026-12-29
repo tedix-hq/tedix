@@ -20,7 +20,6 @@ import {
 	connectionAccessDecision,
 	type connectorApproval,
 	connectorApprovalSummary,
-	personalConnectionGrantEffect,
 } from "@/lib/interaction-card-kind";
 import type { decisionCaptureSummary } from "@/lib/work-interaction-display";
 import { errorMessage } from "@/lib/orpc-error";
@@ -210,9 +209,6 @@ export function DecisionCardQuestion({
 						<DecisionProposalBody key={request.id} body={request.prompt} />
 					) : null}
 				</>
-			)}
-			{access?.scope === "user" && effectiveState === "open" && (
-				<p>{personalConnectionGrantEffect(access)}</p>
 			)}
 			{presentation && !reply && !approval && (
 				<p className="fd-recommendation">{presentation.recommendation}</p>

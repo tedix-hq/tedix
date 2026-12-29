@@ -325,7 +325,7 @@ it.each([
 	{
 		reason: "There is no active project.",
 		recommendation: "File this proposal under an active project.",
-		expected: "No recommendation to accept or decline.",
+		expected: "No recommendation given.",
 	},
 	{
 		reason: "Declared risk is high.",
@@ -371,9 +371,11 @@ it.each([
 				(button) => button.textContent === "Accept",
 			);
 			const copy = accept?.parentElement?.previousElementSibling;
-			expect(copy?.textContent).toBe(expected);
+			expect(copy?.textContent).toBe(
+				`What each choice doesAcceptAdds it to Accepted work and may send it to an agent.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
+			);
 			expect(copy?.previousElementSibling?.textContent).toBe(
-				"You can decide whether to take on this task: Accept adds it to Accepted work and may send it to an agent; Decline cancels it and shares any reason you give with the proposer.",
+				"You can decide whether to take on this task.",
 			);
 			expect(accept?.parentElement?.textContent).toContain("Decline");
 			expect(host.textContent).not.toMatch(
@@ -427,7 +429,7 @@ it("explains a saved skill failure proposal without exposing the error until det
 			"Access to a tool it needs was refused.",
 		);
 		expect(host.textContent).toContain(
-			"Accept adds the task to Accepted work; Decline closes the alert. Neither reruns the skill.",
+			"Adds the task to Accepted work. The skill does not run again.",
 		);
 		expect(host.textContent).toContain(
 			"Recommended: Review the failed run before deciding.",

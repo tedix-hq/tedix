@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { ChoiceEffects } from "@/components/choice-effects";
 import type { DecisionCardView } from "@/components/decision-card-sections";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { Button } from "@/components/kumo/button";
@@ -47,25 +47,21 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 	// The original question, or several answers, cannot be judged without what
 	// each answer does; a summary of one yes already says it.
 	const outcomeList = outcomes.length > 0 && (
-		<DecisionOutcomes>
-			<dl className="fd-outcomes" aria-label={decisionText("What happens")}>
-				{outcomes.map(([label, effect, actionId]) => {
-					const isRecommended =
-						Boolean(displayRecommended) && actionId === displayRecommended?.id;
-					return (
-						<div key={actionId ?? label}>
-							<dt data-recommended={isRecommended || undefined}>
-								{label}
-								{isRecommended && <span> · {decisionText("Recommended")}</span>}
-							</dt>
-							<dd>
-								<InlineMarkdown text={effect} />
-							</dd>
-						</div>
-					);
-				})}
-			</dl>
-		</DecisionOutcomes>
+		<ChoiceEffects
+			choices={outcomes.map(([label, effect, id]) => ({
+				id,
+				label,
+				effect: <InlineMarkdown text={effect} />,
+				recommended:
+					Boolean(displayRecommended) && id === displayRecommended?.id,
+			}))}
+			// A handoff offers fixed choices, so nobody has advised on this one.
+			advice={
+				view.kind === "proposal" && !face && !displayRecommended
+					? ""
+					: undefined
+			}
+		/>
 	);
 	const outcomesOnFace = !face || view.multiOption || showReplyEffects;
 	const recommendation = face &&
@@ -188,15 +184,5 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 				</div>
 			)}
 		</>
-	);
-}
-
-/** What each choice does stays on the card, before the buttons that do it. */
-function DecisionOutcomes({ children }: { children: ReactNode }) {
-	return (
-		<div className="fd-outcomes-section grid gap-1.5">
-			<Text role="label">{decisionText("What each choice does")}</Text>
-			{children}
-		</div>
 	);
 }

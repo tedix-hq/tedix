@@ -222,7 +222,7 @@ it("keeps four same-title Home failures linked to their own time and run", async
 		"Access to a tool it needs was refused.",
 	);
 	expect(links[0]?.textContent).toContain(
-		"Accept adds the task to Accepted work; Decline closes the alert.",
+		"Accept: Adds the task to Accepted work. The skill does not run again. Decline: Closes the alert.",
 	);
 	expect(links[0]?.textContent).toContain(
 		"Recommended: Review the failed run before deciding.",

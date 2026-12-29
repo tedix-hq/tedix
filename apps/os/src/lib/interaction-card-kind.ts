@@ -32,12 +32,11 @@ export function connectionAccessDecision(request: {
 		return data;
 }
 
-export function personalConnectionGrantEffect(
-	request: ConnectionAccessRequest,
-) {
+export function connectionGrantEffect(request: ConnectionAccessRequest) {
 	const recipient = request.skill
 		? "the requested skill revision"
 		: "the requesting tedi";
+	if (request.scope !== "user") return `Lets ${recipient} use this connection.`;
 	return `Approval gives ${recipient} permission on the app-wide list for your accounts in this organization${request.connectionInstanceId ? " and on the list for the requested account" : ""}. It can also allow use of your other accounts in the same app if their own restrictions allow it. Those restrictions stay in place.`;
 }
 
