@@ -12,7 +12,7 @@ import {
 } from "./harness-target";
 import { log } from "./log";
 import { readRunEventAddress, type RunEventAddress } from "./run-events";
-import { cancelled, steps, stops, tedix } from "./setup-runtime";
+import { steps, stops, tedix } from "./setup-runtime";
 import {
 	grantIdentity,
 	localSignIns,
@@ -42,19 +42,13 @@ export async function checkOpenCode(
 	command: string,
 	key: string,
 ): Promise<Connection> {
-	for (let attempt = 0; attempt < 4 && !cancelled.has(key); attempt++) {
-		const result = await listOpenCodeConnections(command, {
-			onStart: (stop) => {
-				stops[key] = stop;
-			},
-			timeoutMs: 30_000,
-		});
-		if (!result.ok) return "unknown";
-		if (result.output.trim() !== "No MCP servers configured")
-			return opencodeConnection(result.output);
-		if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1000));
-	}
-	return "unknown";
+	const result = await listOpenCodeConnections(command, {
+		onStart: (stop) => {
+			stops[key] = stop;
+		},
+		timeoutMs: 30_000,
+	});
+	return result.ok ? opencodeConnection(result.output) : "unknown";
 }
 
 export type AgentStatus =

@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { CONNECT_URL } from "./cli-profiles";
 import { codexConnection } from "./codex-account";
 import { checkDevinConnection } from "./devin-connection";
 import type { Harness } from "./harness-target";
 import type { RunEventSource } from "./run-events";
-import { run, type RunOptions } from "./shell";
+import { run, type RunOptions, type RunResult } from "./shell";
 import { T3_DESKTOP_SPEC } from "./t3-target";
 import {
 	antigravityConnection,
@@ -15,19 +17,55 @@ import {
 	opencodeConnection,
 } from "./tool-connection";
 
+/** How long OpenCode 2 gets to load its plugins and reach their servers. */
+const OPENCODE_LOAD_MS = 8_000;
+
+/**
+ * What `opencode mcp list` says. OpenCode 2 answers before it has loaded the
+ * Tedix plugin, so this asks one private server until the plugin is there.
+ * The server ends with this call, and also when the app quits.
+ */
 export async function listOpenCodeConnections(
 	command: string,
-	options: RunOptions,
-) {
+	options: Pick<RunOptions, "onStart" | "timeoutMs">,
+): Promise<RunResult> {
 	const version = await run(command, ["--version"], options);
 	if (!version.ok) return version;
-	// OpenCode 1 has no background service and rejects the standalone flag.
-	const isV1 = /^(?:opencode\s+)?v?1\.\d+\.\d+\b/i.test(version.output.trim());
-	return run(
-		command,
-		isV1 ? ["mcp", "list"] : ["mcp", "list", "--standalone"],
-		options,
-	);
+	if (/^(?:opencode\s+)?v?1\.\d+\.\d+\b/i.test(version.output.trim()))
+		return run(command, ["mcp", "list"], options);
+	const closed = new AbortController();
+	const env = { OPENCODE_PASSWORD: randomUUID() };
+	const address = Promise.withResolvers<string | undefined>();
+	const server = run(command, ["serve", "--stdio", "--port", "0"], {
+		env,
+		keepStdin: true,
+		signal: closed.signal,
+		onLine: (line) => {
+			const url = /"url":"(http:[^"]+)"/.exec(line)?.[1];
+			if (url) address.resolve(url);
+		},
+	});
+	void server.then(() => address.resolve(undefined));
+	options.onStart?.(() => closed.abort());
+	const timer = setTimeout(() => closed.abort(), OPENCODE_LOAD_MS);
+	try {
+		const url = await address.promise;
+		if (!url) return { ...(await server), ok: false };
+		let list: RunResult;
+		do {
+			list = await run(command, ["mcp", "list", "--server", url], {
+				env,
+				timeoutMs: OPENCODE_LOAD_MS,
+			});
+			if (!list.ok || !/^No MCP servers|\btedix\s+pending/m.test(list.output))
+				break;
+			await delay(300);
+		} while (!closed.signal.aborted);
+		return list;
+	} finally {
+		clearTimeout(timer);
+		closed.abort();
+	}
 }
 
 /**

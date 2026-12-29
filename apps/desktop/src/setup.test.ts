@@ -43,6 +43,8 @@ let tedixMissing = false;
 let codexAccountState = "unknown";
 let openCodeVersion = "opencode v2.6.7";
 const openCodeLists: string[][] = [];
+let openCodeServers = 0;
+let openCodeLoads = false;
 const enrollOutputs: string[] = [];
 let failingGitCommand: "init" | "commit" | undefined;
 const shell = await import("./shell");
@@ -59,7 +61,23 @@ mock.module("./shell", () => ({
 			args[1] === "list"
 		) {
 			openCodeLists.push(args);
-			return { ok: true, output: "✓ tedix  connected (OAuth)" };
+			// OpenCode 2 answers before it has loaded the Tedix plugin.
+			const loading = openCodeLoads && openCodeLists.length % 2;
+			return {
+				ok: true,
+				output: loading
+					? "No MCP servers configured\n"
+					: "✓ tedix  connected (OAuth)",
+			};
+		}
+		if (file === "/fixture/opencode" && args[0] === "serve") {
+			options.onLine?.('{"url":"http://127.0.0.1:4100"}');
+			openCodeServers++;
+			await new Promise((resolve) =>
+				options.signal?.addEventListener("abort", resolve),
+			);
+			openCodeServers--;
+			return { ok: false, output: "" };
 		}
 		if (file === "/fixture/devin" && args[0] === "mcp" && args[1] === "list") {
 			return {
@@ -341,22 +359,30 @@ test("OpenCode Desktop setup explains what to do when monthly credits are used u
 	expect(starts).toBe(0);
 });
 
-test("OpenCode status and pre-sign-in reads use a private server on V2 and still support V1", async () => {
+test("OpenCode 2 reads wait for the Tedix plugin on one private server that then ends", async () => {
 	try {
-		for (const [version, args] of [
-			["opencode v2.6.7", ["mcp", "list", "--standalone"]],
-			["1.18.29", ["mcp", "list"]],
+		for (const [version, args, reads] of [
+			[
+				"opencode v2.6.7",
+				["mcp", "list", "--server", "http://127.0.0.1:4100"],
+				4,
+			],
+			["1.18.29", ["mcp", "list"], 2],
 		] as const) {
 			openCodeVersion = version;
+			openCodeLoads = reads === 4;
 			openCodeLists.length = 0;
 			await setupTools.readToolFacts();
 			expect(setupTools.toolFacts.opencode?.connection).toBe("signed-in");
 			expect(await setupTools.checkOpenCode("/fixture/opencode", "test")).toBe(
 				"signed-in",
 			);
-			expect(openCodeLists).toEqual([[...args], [...args]]);
+			expect(openCodeLists).toEqual(Array(reads).fill([...args]));
+			await Bun.sleep(0);
+			expect(openCodeServers).toBe(0);
 		}
 	} finally {
+		openCodeLoads = false;
 		openCodeVersion = "opencode v2.6.7";
 	}
 });

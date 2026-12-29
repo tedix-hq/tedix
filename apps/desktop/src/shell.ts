@@ -120,13 +120,15 @@ export interface RunOptions {
 	stdoutOnly?: boolean;
 	/** Called with each new line of output while the command runs. */
 	onLine?: (line: string) => void;
+	/** Keep stdin open, for a command that ends when this app does. */
+	keepStdin?: boolean;
 	/** Receives a function that stops the command. */
 	onStart?: (stop: () => void) => void;
 	signal?: AbortSignal;
 	timeoutMs?: number;
 }
 
-/** Runs a command to its end with stdin closed; by default, combines stdout and stderr. */
+/** Runs a command to its end, normally with stdin closed; by default, combines stdout and stderr. */
 export function run(
 	command: string,
 	args: string[],
@@ -146,7 +148,7 @@ export function run(
 		const child = spawn(command, args, {
 			cwd: options.cwd,
 			env: { ...personEnv(), PATH: toolPath(), ...options.env },
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: [options.keepStdin ? "pipe" : "ignore", "pipe", "pipe"],
 		});
 		// A process the command left behind can hold its output open, so the
 		// end never comes: a timeout ends the wait whatever happens.
@@ -171,8 +173,8 @@ export function run(
 			for (const line of text.split(/\r?\n/))
 				if (line.trim()) options.onLine(line.trim());
 		};
-		child.stdout.on("data", read);
-		child.stderr.on("data", options.stdoutOnly ? () => {} : read);
+		child.stdout!.on("data", read);
+		child.stderr!.on("data", options.stdoutOnly ? () => {} : read);
 		child.on("error", (error) => {
 			clearTimeout(timer);
 			finish(false, error.message);
