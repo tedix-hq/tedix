@@ -1,5 +1,7 @@
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
+import { ORPCError } from "@orpc/server";
+import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { createContext } from "./context";
 import { authenticateUserJwt } from "./orpc-authentication";
 import { userHoldsPermission } from "./orpc-authorization";
@@ -80,14 +82,14 @@ export async function identifyOsShareRecipient(
 /**
  * Whether the person opening a governed OS share may manage its links on the
  * shared page (the Share dialog): an `os:author` or `os:admin`
- * member of the link's organization. Identity and
- * membership only — it authorizes nothing by itself; the dialog's own calls
- * stay guarded by their procedures.
+ * member of the link's organization who can open the shared item where it
+ * lives. It authorizes nothing by itself; the dialog's own calls stay guarded
+ * by their procedures.
  */
 export async function osShareCallerMayManage(
 	request: Request,
 	env: CloudflareEnv,
-	organizationId: string,
+	link: Pick<OsShareLinkRow, "organizationId" | "resourceType" | "resourceId">,
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
@@ -97,10 +99,27 @@ export async function osShareCallerMayManage(
 	} catch {
 		return false;
 	}
-	if (context.authType !== "user" || context.organizationId !== organizationId)
+	if (
+		context.authType !== "user" ||
+		context.organizationId !== link.organizationId
+	)
 		return false;
-	return (["os:author", "os:admin"] as const).some((permission) =>
-		userHoldsPermission(context, permission),
+	if (
+		!(["os:author", "os:admin"] as const).some((permission) =>
+			userHoldsPermission(context, permission),
+		)
+	)
+		return false;
+	if (link.resourceType === "chat") return true;
+	// A recipient outside the item's private workspace would only see the
+	// dialog fail.
+	const { requireResource } = await import("./routers/share-link-guards");
+	return requireResource(context, link.resourceType, link.resourceId).then(
+		() => true,
+		(error: unknown) => {
+			if (error instanceof ORPCError) return false;
+			throw error;
+		},
 	);
 }
 

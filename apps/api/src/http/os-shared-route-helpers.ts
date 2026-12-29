@@ -30,7 +30,7 @@ export async function shareRecipient(request: Request, env: CloudflareEnv) {
 				accessEnvelope,
 			}),
 		identify: () => identifyOsShareRecipient(request, env),
-		mayManage: (link: { organizationId: string }) =>
-			osShareCallerMayManage(request, env, link.organizationId),
+		mayManage: (link: Parameters<typeof osShareCallerMayManage>[2]) =>
+			osShareCallerMayManage(request, env, link),
 	};
 }
