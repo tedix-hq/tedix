@@ -122,7 +122,7 @@ export function ScopeSelect(props: {
 								onClick={() => props.onChange(scope)}
 							>
 								<span className="min-w-32 flex-1">{SCOPE_LABELS[scope]}</span>
-								<span className="tabular-nums text-kumo-inactive">
+								<span className="tabular-nums text-kumo-subtle">
 									{props.counts[scope]}
 								</span>
 							</DropdownMenuItem>

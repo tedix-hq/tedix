@@ -1199,7 +1199,7 @@ it.each([
 		const container = renderPage();
 		await flush();
 		expect(container.textContent).toContain(
-			"This output is not in this workspace",
+			"This file is not in this workspace",
 		);
 		expect(
 			container.querySelector('[aria-label="Saved version (read-only)"]'),

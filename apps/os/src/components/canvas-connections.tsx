@@ -112,9 +112,10 @@ export function missingWorkpieceCopy(doc: CanvasWorkpieceSelection): {
 			? "app"
 			: doc.type === "repository"
 				? "repository session"
-				: "output";
+				: "file";
 	return {
 		title: `This ${noun} is not in this workspace`,
-		description: `Nothing here matches ${noun} ${doc.id}. It was deleted or archived, or it belongs to a different workspace than the link you followed.`,
+		description:
+			"It may have been deleted, archived or moved to another workspace. Pick another one from Files, or ask the person who sent the link for a new one.",
 	};
 }

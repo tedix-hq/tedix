@@ -478,10 +478,10 @@ export function OutputsPage() {
 											kindCounts[filter] !== 0 ||
 											!UPLOAD_ONLY_FILTERS.includes(filter),
 									).map((filter) => (
-										<TabsTrigger key={filter} value={filter} className="group">
+										<TabsTrigger key={filter} value={filter}>
 											<span className="flex items-center gap-1.5">
 												<span>{kindLabel(filter)} </span>
-												<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
+												<span className="tabular-nums text-kumo-subtle">
 													{kindCounts[filter]}
 													{moreThanCounted(filter) ? "+" : null}
 												</span>

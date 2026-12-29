@@ -34,6 +34,14 @@ function words(identifier: string): string {
 		.toLowerCase();
 }
 
+/** Tool names say "os output" and "os gadget"; people see files and apps. */
+function plainNouns(value: string): string {
+	return value
+		.replace(/\bos output(s?)\b/g, "file$1")
+		.replace(/\bos gadget(s?)\b/g, "app$1")
+		.replace(/\bos (?=[a-z])/g, "");
+}
+
 function sentence(value: string): string {
 	return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
@@ -55,7 +63,7 @@ const UUID_WITH_WRAPPERS =
 	/(?:\s*[:—–-]\s*)?(?:\(\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\s*\))?/gi;
 const OWNER_ROLE_NOTE =
 	/\.?\s*Only an owner(?: or admin)? can run this tool\.?\s*$/i;
-const GATEWAY_CONTEXT_TAIL = /\.?\s+In\s+[^.]+\s+for\s+[^.]+\([^)]+\)\.?\s*$/i;
+const GATEWAY_CONTEXT_TAIL = /\.?\s+In\s+[^.]+\s+for\s+[^()]+\([^)]+\)\.?\s*$/i;
 const GATEWAY_CONTEXT_FULL = /^In\s+(.+?)\s+for\s+(.+?)\s*\([^)]+\)\.?$/i;
 const TOOL_UNAVAILABLE =
 	/^Tool(?:\s+(?:"([^"]+)"|(\S+)))?\s+is no longer available on\s+(\S+)\.?$/i;
@@ -145,7 +153,7 @@ export function plainToolTitle(
 		]);
 		return skill ? `Run skill: ${sentence(words(skill))}` : "Run a skill";
 	}
-	return sentence(words(bare)) || toolName;
+	return sentence(plainNouns(words(bare))) || toolName;
 }
 
 const SLUG_TOKEN = /^[\w-]+(?:[.:][\w-]+)+$|^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
@@ -214,11 +222,11 @@ export function plainApprovalTitle(
 	}
 	if (UUID_PATTERN.test(raw)) {
 		const cleaned = stripRawUuids(raw);
-		if (cleaned) return cleaned;
+		if (cleaned) return plainNouns(cleaned);
 		if (fallbackTool) {
 			const { app, tool } = splitSlug(fallbackTool);
 			if (tool) return withApp(tool, app ?? fallbackApp);
 		}
 	}
-	return raw;
+	return plainNouns(raw);
 }
