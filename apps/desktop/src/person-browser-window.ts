@@ -1411,6 +1411,14 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			updateChrome(`document.querySelector("#address").addEventListener("input", (event) => {
 				if (event.inputType === "insertReplacementText") event.target.form.requestSubmit();
 			});
+			// The first click selects the whole address, unless it dragged over a part.
+			document.querySelector("#address").addEventListener("pointerdown", ({ target }) => {
+				if (document.activeElement === target) return;
+				getSelection().removeAllRanges();
+				target.addEventListener("click", () => {
+					if (target.selectionStart === target.selectionEnd) target.select();
+				}, { once: true });
+			});
 			document.querySelector("#screenshot").addEventListener("click", (event) => {
 				if (!event.isTrusted || !event.shiftKey) return;
 				event.preventDefault();
