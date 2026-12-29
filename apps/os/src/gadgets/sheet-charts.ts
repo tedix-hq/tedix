@@ -30,6 +30,12 @@ export function createSheetCharts(ctx: ChartsContext) {
 	// Read sync callbacks when invoked; they are created after this module.
 	const workbook: ChartsContext["workbook"] = (change) => ctx.workbook(change);
 	function renderCharts() {
+		const active = document.activeElement;
+		const focusedHeaderChart = active?.matches(
+			'.sheet-chart input[type="checkbox"]',
+		)
+			? active.closest<HTMLElement>(".sheet-chart")?.dataset.chart
+			: undefined;
 		chartLayer.replaceChildren();
 		if (!state.draft) return;
 		const current = sheet();
@@ -65,7 +71,9 @@ export function createSheetCharts(ctx: ChartsContext) {
 				option.selected = value === chart.type;
 				type.append(option);
 			}
-			type.onchange = () =>
+			const updateChart = (
+				changes: Partial<Pick<OsWorkbookChart, "type" | "firstRowHeaders">>,
+			) =>
 				workbook((value) => ({
 					...value,
 					sheets: value.sheets.map((item) =>
@@ -73,17 +81,22 @@ export function createSheetCharts(ctx: ChartsContext) {
 							? {
 									...item,
 									charts: (item.charts ?? []).map((saved) =>
-										saved.id === chart.id
-											? {
-													...saved,
-													type: type.value as OsWorkbookChart["type"],
-												}
-											: saved,
+										saved.id === chart.id ? { ...saved, ...changes } : saved,
 									),
 								}
 							: item,
 					),
 				}));
+			type.onchange = () =>
+				updateChart({ type: type.value as OsWorkbookChart["type"] });
+			const headerLabel = document.createElement("label");
+			const firstRowHeaders = document.createElement("input");
+			firstRowHeaders.type = "checkbox";
+			firstRowHeaders.checked = chart.firstRowHeaders;
+			firstRowHeaders.disabled = !editable;
+			firstRowHeaders.onchange = () =>
+				updateChart({ firstRowHeaders: firstRowHeaders.checked });
+			headerLabel.append(firstRowHeaders, "Use first row as headers");
 			const remove = document.createElement("button");
 			remove.type = "button";
 			remove.disabled = !editable;
@@ -103,11 +116,13 @@ export function createSheetCharts(ctx: ChartsContext) {
 							: item,
 					),
 				}));
-			header.append(type, remove);
+			header.append(type, headerLabel, remove);
 			const graphic = document.createElement("div");
 			graphic.innerHTML = chartSvg(chart, chartData(current, chart));
 			card.append(header, graphic);
 			chartLayer.append(card);
+			if (chart.id === focusedHeaderChart)
+				firstRowHeaders.focus({ preventScroll: true });
 		}
 	}
 	q("#add-chart").onclick = () => {

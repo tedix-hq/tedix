@@ -754,11 +754,66 @@ describe("Portable Sheet grid", () => {
 			expect(q<HTMLSelectElement>('[aria-label="Chart type"]').disabled).toBe(
 				readOnly,
 			);
+			expect(
+				q<HTMLInputElement>('.sheet-chart input[type="checkbox"]').disabled,
+			).toBe(readOnly);
 			expect(q<HTMLButtonElement>('[aria-label="Remove chart"]').disabled).toBe(
 				readOnly,
 			);
 		},
 	);
+
+	it("keeps the first point in a new chart and saves the first-row header setting", async () => {
+		const categories = ["Travel", "Meals", "Software", "Training", "Equipment"];
+		const app = await editor({
+			rows: [
+				["Category", "Total", null, "Expense", "Amount"],
+				...categories.map((category, index) => [
+					category,
+					`=SUMIF(D2:D6,A${index + 2},E2:E6)`,
+					null,
+					category,
+					(index + 1) * 10,
+				]),
+			],
+		});
+		const headerSetting = () =>
+			q<HTMLInputElement>('.sheet-chart input[type="checkbox"]');
+		const svg = () => document.querySelector(".sheet-chart svg")!;
+		const points = () =>
+			svg().querySelector("polyline")!.getAttribute("points")!.split(" ");
+		range("A1:B6");
+		click("#add-chart");
+		expect(headerSetting().checked).toBe(false);
+		expect(svg().textContent).toContain("Category");
+		expect(points()).toHaveLength(6);
+
+		headerSetting().focus();
+		headerSetting().click();
+		expect(document.activeElement).toBe(headerSetting());
+		await vi.waitFor(() =>
+			expect(
+				app.saved().workbook!.sheets[0]!.charts?.[0]?.firstRowHeaders,
+			).toBe(true),
+		);
+		await app.reopen();
+		expect(headerSetting().checked).toBe(true);
+		expect(svg().textContent).not.toContain("Category");
+		expect(svg().textContent).toContain("Total");
+		for (const category of categories)
+			expect(svg().textContent).toContain(category);
+		expect(points()).toHaveLength(5);
+
+		headerSetting().click();
+		expect(points()).toHaveLength(6);
+
+		click('[aria-label="Remove chart"]');
+		range("A2:B6");
+		click("#add-chart");
+		expect(headerSetting().checked).toBe(false);
+		expect(svg().textContent).toContain("Travel");
+		expect(points()).toHaveLength(5);
+	});
 
 	it("shows another person's save in place, and keeps the person's value when both changed one cell", async () => {
 		const app = await editor();
