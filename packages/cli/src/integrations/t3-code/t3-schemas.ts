@@ -135,6 +135,7 @@ export const threadSchema = z.object({
 			"rolled_back",
 		]),
 		latestRunId: runIdSchema.nullable(),
+		latestRunStatus: z.string().optional(),
 		activeRunId: runIdSchema.nullable(),
 		providerInstanceId: providerId,
 		model: z.string(),
@@ -157,6 +158,7 @@ export const threadSchema = z.object({
 export type T3ThreadState = z.infer<typeof threadSchema>;
 
 export const projectionSchema = z.object({
+	runs: z.array(z.object({ id: runIdSchema, status: z.string() })).optional(),
 	messages: z.array(
 		z.object({
 			role: z.string(),

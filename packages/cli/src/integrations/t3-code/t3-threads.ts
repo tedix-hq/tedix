@@ -59,7 +59,7 @@ export async function showT3Thread(sessionKey: string, messages = 4) {
 			const { thread } = state;
 			// A finished run whose answer is outside the bounded window needs the full read.
 			const answered =
-				thread.status !== "completed" ||
+				(thread.latestRunStatus ?? thread.status) !== "completed" ||
 				messages === 0 ||
 				state.messages.some(
 					(row) => row.role === "assistant" && row.runId === thread.latestRunId,
@@ -76,6 +76,8 @@ export async function showT3Thread(sessionKey: string, messages = 4) {
 	if (!projected) return state;
 	// The CLI reports no run telemetry, so the projection's counts are kept.
 	const { attempts, providerTurns, turnItems } = projected;
+	if (state.thread.latestRunId === projected.thread.latestRunId)
+		state.thread.latestRunStatus ??= projected.thread.latestRunStatus;
 	return { ...state, attempts, providerTurns, turnItems };
 }
 

@@ -7,6 +7,7 @@ import { T3Unavailable } from "./t3-connection-types";
 import { connection } from "./t3-endpoint";
 import { t3Idle } from "./t3-quota";
 import type { T3ThreadState } from "./t3-schemas";
+import { t3ReadHealth } from "./t3-silence";
 import { readT3Thread, showT3Thread } from "./t3-threads";
 
 const readInterval = 5_000;
@@ -31,6 +32,8 @@ const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
  * Attempt forever.
  */
 const backgroundTaskLimit = 150 * 60_000;
+/** An agent that has already handed in a result gets a short drain window. */
+const answeredBackgroundGrace = 15_000;
 
 export function extractT3RunTelemetry(
 	state: T3ThreadState,
@@ -185,36 +188,38 @@ function runFollows(later: string, runId: string) {
 	return latest !== undefined && sent !== undefined && latest > sent;
 }
 
-/**
- * The thread's last run completed while a task it started in the background,
- * such as a queued push, still runs. T3 starts a new run on the thread when
- * the task ends, so the agent has not given its answer yet.
- *
- * Once the answer declares the lane result, only work the agent waits on
- * holds it: a task marked awaited by t3_background_wait, a subagent, or a
- * kind T3 does not name. T3 itself does not hold a run for a command or
- * monitor nobody awaits, and such a command can sit until its time limit,
- * like an abandoned lookup stuck waiting for input.
- */
-export function t3AwaitsBackground(
-	state: Pick<T3ThreadState, "thread" | "messages">,
-	runId?: string,
-) {
-	const { thread } = state;
-	const tasks = thread.pendingBackgroundTasks ?? [];
-	if (thread.status !== "completed" || thread.activeRunId || !tasks.length)
-		return false;
-	const declared =
-		runId !== undefined &&
-		runAnswers(state, runId).some((row) => declaresResult(row.text));
+function latestRunCompleted(thread: T3ThreadState["thread"]) {
 	return (
-		!declared ||
-		tasks.some(
-			(task) =>
-				task.awaited === true ||
-				(task.kind !== "command" && task.kind !== "monitor"),
-		)
+		(thread.latestRunStatus ?? thread.status) === "completed" &&
+		thread.activeRunId === null &&
+		thread.pendingRequestCount === 0
 	);
+}
+
+/** T3 can start a continuation when the work a completed run left behind ends. */
+export function t3AwaitsBackground(thread: T3ThreadState["thread"]) {
+	return latestRunCompleted(thread) && !!thread.pendingBackgroundTasks?.length;
+}
+
+function answeredRun(state: T3ThreadState, runId: string) {
+	const { thread } = state;
+	const latest = thread.latestRunId;
+	const answer = state.messages.at(-1);
+	if (
+		!latest ||
+		(latest !== runId && !t3LaterRun(thread, runId)) ||
+		!latestRunCompleted(thread) ||
+		answer?.runId !== latest ||
+		answer.role !== "assistant"
+	)
+		return;
+	try {
+		// Settlement separately checks the declaration against the admitted Work.
+		if (parseLaneResult(answer.text, () => {}))
+			return { runId: latest, message: answer.text };
+	} catch {
+		// A partial or invalid declaration should not stop pending work.
+	}
 }
 
 const declaresResult = (text: string) => /^TEDIX_LANE_RESULT/m.test(text);
@@ -337,7 +342,7 @@ export function t3TurnResult(
 ): { exit: number; message: string; failure?: AgentFailure } | undefined {
 	const { thread } = state;
 	if (t3RunNotRecorded(thread, runId)) return undefined;
-	if (awaitBackground && t3AwaitsBackground(state, runId)) return undefined;
+	if (awaitBackground && t3AwaitsBackground(thread)) return undefined;
 	if (t3LaterRun(thread, runId)) {
 		// Runs on a thread are sequential: once a later run has started, this
 		// one has ended. The turn settles after the later run stops changing
@@ -345,6 +350,7 @@ export function t3TurnResult(
 		if (thread.activeRunId === runId) return undefined;
 		if (
 			t3Idle(thread) ||
+			latestRunCompleted(thread) ||
 			(thread.status === "waiting" && thread.pendingRequestCount > 0)
 		)
 			return runResult(state, runId);
@@ -386,8 +392,7 @@ export function t3TurnResult(
 		);
 		return { exit: 1, message: failure.message, failure };
 	}
-	if (thread.status === "completed" && thread.activeRunId === null)
-		return runResult(state, runId);
+	if (latestRunCompleted(thread)) return runResult(state, runId);
 	if (failedRunStatuses.includes(thread.status)) return failedRun(state, runId);
 	if (thread.status === "waiting" && thread.pendingRequestCount > 0)
 		return {
@@ -419,6 +424,9 @@ export function watchT3Turn(
 			let backgroundSince: number | undefined;
 			let backgroundEndedAt: number | undefined;
 			let finishedSince: number | undefined;
+			let draining:
+				| { runId: string; message: string; deadline: number }
+				| undefined;
 			const release = connection.hold();
 			void connection.connect().catch(() => {
 				// Reads fall back to the CLI while the connection backs off.
@@ -439,6 +447,27 @@ export function watchT3Turn(
 				stop();
 				reject(new Error("Thread observation closed"));
 			};
+			const finishAnswered = async (
+				answer: NonNullable<typeof draining>,
+				hasBackground: boolean,
+			) => {
+				if (hasBackground) {
+					try {
+						// T3 checks the run ID before stopping runtime work. A
+						// newer run that started during the grace period is safe.
+						await connection.request("orchestration.forceStopThread", {
+							threadId,
+							runId: answer.runId,
+						});
+					} catch (error) {
+						console.error(
+							`[t3] could not stop background work on ${threadId}: ${String(error)}`,
+						);
+					}
+				}
+				stop();
+				resolve({ exit: 0, message: answer.message });
+			};
 			const read = () => {
 				if (stopped || reading || Date.now() < nextReadAt) return;
 				// The pushed status shows the run still working: nothing to read yet.
@@ -452,7 +481,8 @@ export function watchT3Turn(
 						shell.activeRunId === runId &&
 						activeStatuses.has(shell.status) &&
 						!shell.pendingRuntimeRequest) ||
-						(backgroundSince !== undefined &&
+						(draining === undefined &&
+							backgroundSince !== undefined &&
 							shell.status === "completed" &&
 							!shell.activeRunId &&
 							!!shell.pendingBackgroundTasks?.length))
@@ -464,15 +494,14 @@ export function watchT3Turn(
 				void showT3Thread(threadId)
 					.then((state) =>
 						t3LaterRun(state.thread, runId) ||
-						// A declaration may be outside the short window.
-						t3AwaitsBackground(state) ||
 						t3ReconnectFailure(state, runId) ||
 						t3AppServerExited(state, runId)
 							? showT3Thread(threadId, resultMessages)
 							: state,
 					)
-					.then((state) => {
+					.then(async (state) => {
 						if (stopped) return;
+						t3ReadHealth.answered();
 						lastAnswer = Date.now();
 						backoff = readInterval;
 						nextFullReadAt = Date.now() + fullReadInterval;
@@ -484,7 +513,21 @@ export function watchT3Turn(
 							throw new Error(
 								`T3 has not recorded run ${runId} on its thread after ${runRecordGrace / 1000} seconds`,
 							);
-						if (t3AwaitsBackground(state, runId)) {
+						const hasBackground = t3AwaitsBackground(state.thread);
+						const answer =
+							(hasBackground || draining) && answeredRun(state, runId);
+						if (answer) {
+							const deadline =
+								draining?.runId === answer.runId
+									? draining.deadline
+									: Date.now() + answeredBackgroundGrace;
+							draining = { ...answer, deadline };
+							if (!hasBackground || Date.now() >= deadline)
+								await finishAnswered(draining, hasBackground);
+							return;
+						}
+						draining = undefined;
+						if (hasBackground) {
 							backgroundEndedAt = undefined;
 							if (backgroundSince === undefined) {
 								backgroundSince = Date.now();
@@ -521,13 +564,20 @@ export function watchT3Turn(
 							resolve(result);
 						}
 					})
-					.catch((error) => {
+					.catch(async (error) => {
 						if (stopped) return;
 						const silent = Date.now() - lastAnswer;
-						if (error instanceof T3Unavailable && silent < t3SilenceLimit) {
-							nextReadAt = Date.now() + backoff;
-							backoff = Math.min(backoff * 2, maxReadBackoff);
-							return;
+						if (error instanceof T3Unavailable) {
+							t3ReadHealth.unavailable();
+							if (draining && Date.now() >= draining.deadline) {
+								await finishAnswered(draining, true);
+								return;
+							}
+							if (silent < t3SilenceLimit) {
+								nextReadAt = Date.now() + backoff;
+								backoff = Math.min(backoff * 2, maxReadBackoff);
+								return;
+							}
 						}
 						stop();
 						reject(

@@ -16,8 +16,7 @@ import {
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
 import { unavailableBackoff } from "./scheduler-backoff";
-import { T3Unavailable } from "./integrations/t3-code/t3-connection-types";
-import { t3Silence } from "./integrations/t3-code/t3-silence";
+import { t3ReadHealth } from "./integrations/t3-code/t3-silence";
 import { isDevinSessionBusy } from "./devin-lane-thread";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";
@@ -149,13 +148,9 @@ export async function launchRunAgent(
 									? new RestartResumeFallback(reason)
 									: new RestartSessionLost(reason);
 							})
-					: Promise.resolve().then(() => {
-							// A new task would only join the silent ones.
-							if (hosted && t3Silence.outage())
-								throw new T3Unavailable(
-									"The thread host is not responding: its running turns are all silent",
-								);
-							// A fresh session would start beside the turn that still works.
+					: Promise.resolve().then(async () => {
+							if (hosted)
+								await t3ReadHealth.confirmBeforeLaunch(runner.deps.t3Probe);
 							if (rejoined) return prepareThread(previousSession);
 							return previousSession
 								? resumeThenFresh(async () => {

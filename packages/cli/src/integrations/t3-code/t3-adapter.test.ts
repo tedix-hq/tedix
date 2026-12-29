@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentRuntime } from "../../agent-runtime";
+import { AgentRuntime, AGENT_STALL_WARNING_MS } from "../../agent-runtime";
 import { runSessionTurn, type LaneSessionDelivery } from "../../lane-session";
 import t3Adapter, { t3AgentIdentity } from "./t3-adapter";
 import { answerDeadline } from "../../answer-deadline";
@@ -39,6 +39,7 @@ import {
 } from "./t3-run-result";
 import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
 import { configSchema, type T3ThreadState } from "./t3-schemas";
+import { createT3ReadHealth, t3ReadHealth } from "./t3-silence";
 import { normalizeT3ThreadId } from "./t3-threads";
 
 const dirs: string[] = [];
@@ -431,38 +432,118 @@ it("recovers a later declaration after the watched T3 run was cancelled", () => 
 	expect(t3TurnResult(state, sent)).toEqual({ exit: 0, message: declared });
 });
 
-it("settles a declared answer past a command nobody awaits, but not past an awaited push", () => {
-	const sent = "run:thread:thread-1:ordinal:1";
-	const declared = "Done.\nTEDIX_LANE_RESULT {}";
-	const lookup = threadState(
-		{
-			latestRunId: sent,
-			pendingBackgroundTasks: [{ taskId: "b84h0ly98", kind: "command" }],
-		},
-		[{ role: "assistant", runId: sent, text: declared }],
+it("settles the saved answer after a short drain and keeps launching beside a stuck run", async () => {
+	const message = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify({
+		workItemId: "11111111-2222-4333-8444-555555555555",
+		workVersion: 1,
+		contractVersion: 1,
+		outcomeText: "Deliver the runner fix",
+		outcome: "landed_unverified",
+		commitSha: "a".repeat(40),
+		unverified: "Release pending",
+	})}`;
+	const background = [
+		{ taskId: "stuck-shell", kind: "command", awaited: true },
+	];
+	const shell = {
+		providerInstanceId: "opencode",
+		modelSelection: { model: "azure/test" },
+		worktreePath: null,
+		pendingRuntimeRequest: null,
+	};
+	const stopped: unknown[] = [];
+	let now = Date.now();
+	const spies = [
+		spyOn(Date, "now").mockImplementation(() => now),
+		spyOn(connection, "hold").mockReturnValue(() => {}),
+		spyOn(connection, "connect").mockRejectedValue(new Error("mocked")),
+		spyOn(connection, "thread").mockImplementation((id) =>
+			id === "thread-1"
+				? {
+						...shell,
+						id,
+						status: "waiting",
+						latestRunId: "run-1",
+						activeRunId: null,
+						pendingBackgroundTasks: background,
+					}
+				: {
+						...shell,
+						id,
+						status: "running",
+						latestRunId: "run-2",
+						activeRunId: "run-2",
+					},
+		),
+		spyOn(connection, "request").mockImplementation(async (tag, payload) => {
+			if (tag === "orchestration.forceStopThread") {
+				stopped.push(payload);
+				return { outcome: "killed", sharedWithThreadIds: [] };
+			}
+			return (payload as { threadId: string }).threadId === "thread-1"
+				? {
+						runs: [{ id: "run-1", status: "completed" }],
+						messages: [{ role: "assistant", runId: "run-1", text: message }],
+					}
+				: { runs: [{ id: "run-2", status: "running" }], messages: [] };
+		}),
+	];
+	const quiet = new AbortController();
+	const quietRead = Promise.withResolvers<void>();
+	const quietRun = watchT3Turn(
+		"thread-2",
+		"run-2",
+		() => quietRead.resolve(),
+		quiet.signal,
 	);
-	expect(t3TurnResult(lookup, sent)).toEqual({ exit: 0, message: declared });
+	const quietEnd = quietRun.catch(() => {});
+	const runtime = new AgentRuntime({
+		...t3Adapter,
+		openSession: () => t3Adapter.attachSession!("thread-1"),
+	});
+	let session: Awaited<ReturnType<typeof runtime.openSession>> | undefined;
+	try {
+		await quietRead.promise;
+		session = await runtime.openSession({ cwd: "/test", settings: {} });
+		const readAnswer = Promise.withResolvers<void>();
+		const result = runSessionTurn(
+			{ runtime, session },
+			"brief",
+			{ pending: { marker: "marker", turnId: "run-1" } },
+			{ onAgentEvent: () => readAnswer.resolve() },
+		);
+		void result.catch(readAnswer.reject);
+		await readAnswer.promise;
+		expect(stopped).toHaveLength(0);
+		now += 2 * AGENT_STALL_WARNING_MS;
+		const unavailable = async () => {
+			throw new T3Unavailable("no reply");
+		};
+		await t3ReadHealth.confirmBeforeLaunch(unavailable);
+		expect(await result).toMatchObject({ exit: 0, message });
+		expect(stopped).toEqual([{ threadId: "thread-1", runId: "run-1" }]);
+		await t3ReadHealth.confirmBeforeLaunch(unavailable);
+	} finally {
+		await session?.close();
+		quiet.abort();
+		await quietEnd;
+		for (const spy of spies) spy.mockRestore();
+	}
+}, 20_000);
 
-	const push = threadState(
-		{
-			latestRunId: sent,
-			pendingBackgroundTasks: [
-				{ taskId: "b84h0ly98", kind: "command" },
-				{ taskId: "push", kind: "command", awaited: true },
-			],
-		},
-		[{ role: "assistant", runId: sent, text: declared }],
-	);
-	expect(t3TurnResult(push, sent)).toBeUndefined();
-
-	const undeclared = threadState(
-		{
-			latestRunId: sent,
-			pendingBackgroundTasks: [{ taskId: "push", kind: "command" }],
-		},
-		[{ role: "assistant", runId: sent, text: "The push is still queued." }],
-	);
-	expect(t3TurnResult(undeclared, sent)).toBeUndefined();
+it("defers new T3 tasks when the host read fails, then allows them after a successful read", async () => {
+	const health = createT3ReadHealth();
+	health.unavailable();
+	const noReply = new T3Unavailable("T3 read timed out");
+	await expect(
+		health.confirmBeforeLaunch(async () => {
+			throw noReply;
+		}),
+	).rejects.toBe(noReply);
+	await health.confirmBeforeLaunch(async () => {});
+	await health.confirmBeforeLaunch(async () => {
+		throw noReply;
+	});
 });
 
 it("requires a supported T3 version", () => {

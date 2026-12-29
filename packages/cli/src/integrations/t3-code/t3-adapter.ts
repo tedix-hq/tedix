@@ -10,7 +10,6 @@ import { AgentEvents } from "../../agent-runtime";
 import type { T3Adapter } from "../../t3";
 import { stopRetainedT3Turn } from "./t3-retained-turn";
 import { T3Unavailable } from "./t3-connection-types";
-import { t3Silence } from "./t3-silence";
 import {
 	endpointCache,
 	minimumT3Version,
@@ -289,8 +288,6 @@ function t3Session(
 	let requestPending = false;
 	let liveness: ReturnType<typeof t3Liveness> | undefined;
 	const seen = new Set<string>();
-	let silence: ReturnType<typeof t3Silence.watch> | undefined;
-	let outage = false;
 	events.push({ type: "session_status", status: "ready" });
 	const observe = (turnId: string, marker: string) => {
 		if (watching === turnId) return;
@@ -299,9 +296,6 @@ function t3Session(
 		requestPending = false;
 		busy = true;
 		events.push({ type: "turn_started", turnId, marker });
-		silence?.close();
-		const watched = (silence = t3Silence.watch());
-		outage = false;
 		let terminal: T3ThreadState["thread"]["status"] | undefined;
 		watchDone = watchT3Turn(
 			snapshot.sessionId,
@@ -317,7 +311,6 @@ function t3Session(
 					? undefined
 					: state.thread.status;
 				liveness = t3Liveness(state, turnId);
-				watched.read(liveness.progress);
 				events.push({
 					type: "turn_snapshot",
 					turnId,
@@ -357,7 +350,6 @@ function t3Session(
 			},
 			controller.signal,
 		)
-			.finally(() => watched.close())
 			.then((result) => {
 				if (controller.signal.aborted) return;
 				if (result.exit === 0) {
@@ -384,7 +376,20 @@ function t3Session(
 					});
 			})
 			.catch((error) => {
-				if (!controller.signal.aborted)
+				if (controller.signal.aborted) return;
+				if (error instanceof T3Unavailable)
+					events.push({
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: {
+							kind: "transport_interrupted",
+							message: error.message,
+							phase: "turn",
+							retryable: true,
+						},
+					});
+				else
 					events.push({
 						type: "turn_observation_lost",
 						turnId,
@@ -450,7 +455,7 @@ function t3Session(
 				// turn. A run waiting on its background tasks has none yet.
 				if (
 					watching &&
-					!t3AwaitsBackground(state, watching) &&
+					!t3AwaitsBackground(current) &&
 					((current.latestRunId === watching && current.status !== "idle") ||
 						t3LaterRun(current, watching))
 				)
@@ -475,12 +480,8 @@ function t3Session(
 				await showT3Thread(snapshot.sessionId),
 				watching,
 			);
-			if (latest.busy || latest.progress !== progress) return false;
-			const verdict = silence?.stall();
-			outage = verdict === "outage";
-			return verdict !== "wait";
+			return !latest.busy && latest.progress === progress;
 		},
-		stalledByOutage: () => outage,
 		async startTurn({ text, marker }) {
 			if (controller.signal.aborted) throw new Error("Agent session is closed");
 			if (!marker.trim()) throw new Error("A turn needs a delivery marker");

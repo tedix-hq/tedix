@@ -32,6 +32,9 @@ export async function projectT3Thread(threadId: string, messages: number) {
 			threadId: shell.id,
 			status: shell.status,
 			latestRunId: shell.latestRunId,
+			latestRunStatus: projection.runs?.find(
+				(run) => run.id === shell.latestRunId,
+			)?.status,
 			activeRunId: shell.activeRunId,
 			providerInstanceId: shell.providerInstanceId,
 			model: shell.modelSelection.model,

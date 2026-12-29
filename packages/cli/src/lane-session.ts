@@ -96,7 +96,6 @@ export async function runSessionTurn(
 	let telemetry: AgentTurnTelemetry | undefined;
 	let stopped = false;
 	let stalled = false;
-	let outage = false;
 	let waiting = false;
 	let retried = pending?.marker.startsWith(retryMarkerPrefix) ?? false;
 	let message = "";
@@ -156,7 +155,6 @@ export async function runSessionTurn(
 		onProgress: () => activity("provider_progress"),
 		onStall: () => {
 			stalled = true;
-			outage = session.stalledByOutage?.() ?? false;
 			activity("provider_stall_stopped");
 			startStopTimer();
 		},
@@ -247,19 +245,6 @@ export async function runSessionTurn(
 			return {
 				...telemetry,
 				...(!reason && !waiting && !stopped && failure && { failure }),
-				// The runner records this as an environment failure, so it does
-				// not count towards the Work's failure limit.
-				...(!reason &&
-					!waiting &&
-					outage &&
-					!succeeded && {
-						failure: {
-							kind: "transport_interrupted" as const,
-							message: "The thread host did not respond",
-							phase: "turn" as const,
-							retryable: true,
-						},
-					}),
 				exit: reason ? 1 : waiting ? 2 : succeeded ? 0 : 1,
 				message:
 					reason ??

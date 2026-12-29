@@ -249,9 +249,6 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 			...(session.confirmStallSafe && {
 				confirmStallSafe: session.confirmStallSafe.bind(session),
 			}),
-			...(session.stalledByOutage && {
-				stalledByOutage: session.stalledByOutage.bind(session),
-			}),
 			...(session.interrupt && { interrupt: session.interrupt.bind(session) }),
 			recover: session.recover.bind(session),
 			snapshot: session.snapshot.bind(session),
