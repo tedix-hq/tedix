@@ -1,10 +1,13 @@
 import {
 	isStaleAccount,
+	type OrganizationAccountAccessRow,
 	STALE_ACCOUNT_DAYS,
 } from "@tedix/api-contract/schemas/connection-account-access";
+import { buildConnectionCheckUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { friendlyProviderName } from "@/components/account-list-model";
+import { Link } from "@/components/kumo/link";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Switch } from "@/components/kumo/switch";
 import {
@@ -22,6 +25,28 @@ import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { relativeTime } from "@/lib/time";
 
 const DIRECTORY_LIMIT = 100;
+
+function AccountName({ row }: { row: OrganizationAccountAccessRow }) {
+	const service = friendlyProviderName({
+		appId: row.providerId,
+		name: row.providerName ?? row.providerId,
+	});
+	const name = row.label ? `${service} · ${row.label}` : service;
+	if (row.ownerClass !== "organization")
+		return (
+			<>
+				{name}
+				{row.ownerClass === "personal" ? " (personal)" : ""}
+			</>
+		);
+	return (
+		<Link
+			href={buildConnectionCheckUrl(row.providerId, "tenant", row.accountId)}
+		>
+			{name}
+		</Link>
+	);
+}
 
 type Policy =
 	| { mode: "all" }
@@ -132,6 +157,11 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 						shown with their IDs.
 					</p>
 				) : null}
+				<p className="text-kumo-subtle type-tedix-body">
+					Follow a shared account’s link, then select its name under Connected
+					accounts and go to Access. For a personal account, its owner can open
+					it from Only you.
+				</p>
 				<Table aria-label="Account access" scrollLabel="Account access table">
 					<TableHeader>
 						<TableRow>
@@ -143,16 +173,15 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 					<TableBody>
 						{rows.map((row) => (
 							<TableRow
-								key={`${row.providerId}:${row.accountId ?? "default"}`}
+								key={JSON.stringify([
+									row.providerId,
+									row.accountId,
+									row.ownerUserId,
+								])}
 								data-account-row={row.accountId ?? row.providerId}
 							>
 								<TableCell className="whitespace-normal">
-									{friendlyProviderName({
-										appId: row.providerId,
-										// An API not yet updated sends no name.
-										name: row.providerName ?? row.providerId,
-									})}
-									{row.label ? ` · ${row.label}` : ""}
+									<AccountName row={row} />
 								</TableCell>
 								<TableCell className="whitespace-normal">
 									{row.providerGrants

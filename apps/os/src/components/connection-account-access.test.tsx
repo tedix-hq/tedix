@@ -48,6 +48,7 @@ it.each([
 					providerId: "mail",
 					providerName: "Mail",
 					accountId: "mail-account",
+					ownerClass: "personal",
 					accountGrants: {
 						mode: "selected",
 						tediIds: ["agent-id"],
@@ -83,6 +84,7 @@ it.each([
 				);
 				expect(row?.textContent).toContain(id);
 				expect(row?.textContent).not.toContain(name);
+				expect(row?.querySelector("a")).toBeNull();
 				expect(container.textContent).toContain(
 					"Some agent or skill names could not be loaded.",
 				);
@@ -102,6 +104,7 @@ it("names each server, filters stale accounts and says when none are stale", asy
 		providerId: id,
 		providerName: name,
 		accountId: null,
+		ownerClass: "organization",
 		label: null,
 		providerGrants: { mode: "all" },
 		accountGrants: null,
@@ -113,7 +116,10 @@ it("names each server, filters stale accounts and says when none are stale", asy
 		"2026-12-26T00:00:00.000Z",
 	);
 	accountAccess.mockResolvedValue({
-		accounts: [recent, account("old", "Old mail OAuth", null)],
+		accounts: [
+			recent,
+			{ ...account("old", "Old mail OAuth", null), accountId: "old-mail" },
+		],
 	});
 
 	const container = document.createElement("div");
@@ -136,6 +142,14 @@ it("names each server, filters stale accounts and says when none are stale", asy
 			);
 		});
 		await vi.waitFor(() => expect(rows()).toHaveLength(2));
+		expect(
+			[...container.querySelectorAll("td a")].map((link) =>
+				link.getAttribute("href"),
+			),
+		).toEqual([
+			`/admin/connections?check=${recent.providerId}`,
+			"/admin/connections?check=old&connectionInstanceId=old-mail",
+		]);
 		expect(rows()).toEqual([
 			[
 				"Home approval test target",

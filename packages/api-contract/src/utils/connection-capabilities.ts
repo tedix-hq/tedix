@@ -24,6 +24,18 @@ export function buildConnectionSetupUrl(input: {
 	return `${input.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
 }
 
+/** Show the exact account without opening connection setup. */
+export function buildConnectionCheckUrl(
+	providerId: string,
+	scope: ConnectionInventoryRow["scope"],
+	connectionInstanceId?: string | null,
+) {
+	const params = new URLSearchParams({ check: providerId });
+	if (connectionInstanceId)
+		params.set("connectionInstanceId", connectionInstanceId);
+	return `${scope === "user" ? "/account" : "/admin"}/connections?${params}`;
+}
+
 /** Reply text for an inconclusive check, linking to the account without opening setup. */
 export function connectionCheckGuidance(
 	row: Pick<
@@ -33,10 +45,11 @@ export function connectionCheckGuidance(
 ) {
 	if (row.accountState !== "restricted" && row.accountState !== "unknown")
 		return { statusNote: null, checkUrl: null };
-	const params = new URLSearchParams({ check: row.provider.appId });
-	if (row.connectionInstanceId)
-		params.set("connectionInstanceId", row.connectionInstanceId);
-	const checkUrl = `${row.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
+	const checkUrl = buildConnectionCheckUrl(
+		row.provider.appId,
+		row.scope,
+		row.connectionInstanceId,
+	);
 	const reason =
 		row.accountState === "restricted"
 			? "The provider refused the status check."
