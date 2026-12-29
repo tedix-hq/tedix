@@ -19,12 +19,14 @@ export function WorkExecutorSelect({
 	value,
 	onChange,
 	disabled,
+	describedBy,
 	id: providedId,
 	configured,
 }: {
 	value: WorkExecutor | null;
 	onChange: (value: WorkExecutor) => void;
 	disabled?: boolean;
+	describedBy?: string;
 	id?: string;
 	configured?: WorkDispatchConfig["choices"];
 }) {
@@ -52,7 +54,11 @@ export function WorkExecutorSelect({
 				onValueChange={(next) => onChange(WorkExecutorSchema.parse(next))}
 				disabled={disabled}
 			>
-				<SelectTrigger id={id} aria-label="Who should do this task?">
+				<SelectTrigger
+					id={id}
+					aria-label="Who should do this task?"
+					aria-describedby={describedBy}
+				>
 					<SelectValue placeholder="Choose a person or agent" />
 				</SelectTrigger>
 				<SelectContent>

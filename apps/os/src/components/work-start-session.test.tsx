@@ -6,7 +6,10 @@ import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-r
 import type * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import {
+	operationalContextQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -60,6 +63,14 @@ async function render({
 	seedStatus = true,
 	noComputers = false,
 	locked = false,
+	role = "owner",
+	work: overrides = {},
+}: {
+	seedStatus?: boolean;
+	noComputers?: boolean;
+	locked?: boolean;
+	role?: "owner" | "member" | "admin";
+	work?: Partial<WorkItem>;
 } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
@@ -69,6 +80,9 @@ async function render({
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: "owner",
 	} as never);
+	client.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+		authority: { authType: "user", role },
+	});
 	if (noComputers)
 		client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
 			data: [],
@@ -96,6 +110,7 @@ async function render({
 			onlyExecutor: locked,
 			laneDispatch: { state: "ready" },
 		},
+		...overrides,
 	} as unknown as WorkItem;
 	const container = document.createElement("div");
 	document.body.append(container);
@@ -129,6 +144,55 @@ const button = (container: HTMLElement, label: string) =>
 	[...container.querySelectorAll("button")].find(
 		(row) => row.textContent === label,
 	);
+
+const assignment = (container: HTMLElement) =>
+	container.querySelector<HTMLButtonElement>(
+		'[aria-label="Who should do this task?"]',
+	)!;
+
+it("explains why a member cannot save Human on a posted task with automatic routing", async () => {
+	const container = await render({
+		role: "member",
+		work: { disposition: "proposed", executorType: null, executorId: null },
+	});
+	const picker = assignment(container);
+	expect(picker.disabled).toBe(true);
+	expect(
+		document.getElementById(picker.getAttribute("aria-describedby")!)
+			?.textContent,
+	).toContain("Only an organization owner or admin");
+	expect(container.textContent).toContain(
+		"can route this task to a local agent",
+	);
+	expect(picker.textContent).not.toContain("Human");
+	expect(mocks.updateSpecification).not.toHaveBeenCalled();
+});
+
+it("shows an admin why Human could not be saved and keeps showing the saved assignment", async () => {
+	mocks.updateSpecification.mockRejectedValue(
+		new Error("Work changed. Reload the task."),
+	);
+	const container = await render({
+		role: "admin",
+		work: { accountableOwnerId: "member", executorId: "any-local" },
+	});
+	await act(async () => assignment(container).click());
+	const human = [
+		...document.querySelectorAll<HTMLElement>('[role="option"]'),
+	].find((option) => option.textContent === "Human");
+	expect(human).toBeDefined();
+	await act(async () => human!.click());
+	await vi.waitFor(() =>
+		expect(container.textContent).toContain("Couldn’t save the assignment"),
+	);
+	expect(mocks.updateSpecification).toHaveBeenCalledWith({
+		id,
+		expectedWorkItemVersion: 3,
+		executorReference: { type: "human", id: "human" },
+	});
+	expect(container.textContent).toContain("Work changed. Reload the task.");
+	expect(assignment(container).textContent).toContain("Any local agent");
+});
 
 describe("Set up task", () => {
 	it("shows the current hold without carrying over the previous assignment’s limit", async () => {

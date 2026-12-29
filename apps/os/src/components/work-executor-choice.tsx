@@ -32,7 +32,11 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { errorMessage } from "@/lib/orpc-error";
+import {
+	operationalContextQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { thisComputer, computer } from "@/lib/this-computer";
@@ -64,26 +68,47 @@ export function WorkExecutorChoice({
 }) {
 	const client = useQueryClient();
 	const viewer = useQuery(userProfileQueryOptions());
+	const context = useQuery(operationalContextQueryOptions());
+	const authority = context.data?.authority;
+	const unassigned = !item.executorType || !item.executorId;
 	const parsed = WorkExecutorSchema.safeParse(
-		item.executorType === "external_agent"
-			? item.executorId
-			: (item.executorType ?? item.executorId),
+		unassigned
+			? null
+			: item.executorType === "external_agent"
+				? item.executorId
+				: item.executorType,
 	);
-	const unassigned = item.executorType === null && item.executorId === null;
-	const executor = parsed.success ? parsed.data : unassigned ? null : "human";
-	const localExecutor = item.executorType
-		? item.executorType === "external_agent"
-		: executor !== null && !["human", "tedi"].includes(executor);
+	const executor =
+		parsed.success && (parsed.data !== "human" || item.executorType === "human")
+			? parsed.data
+			: null;
+	const localExecutor = item.executorType === "external_agent";
+	const open =
+		item.disposition === "proposed" || item.disposition === "accepted";
 	const editable =
-		item.accountableOwnerType === "user" &&
-		viewer.data?.id === item.accountableOwnerId &&
-		["proposed", "accepted"].includes(item.disposition);
+		open &&
+		authority?.authType === "user" &&
+		(authority.role === "owner" || authority.role === "admin");
+	const assignmentHelpId = useId();
+	const assignmentHelp =
+		open && !editable
+			? context.isPending
+				? "Checking who can change this assignment…"
+				: context.isError
+					? "Tedix couldn’t check who can change this assignment. Reload to try again."
+					: "Only an organization owner or admin can change who does a posted task."
+			: null;
 	// An app that lists its own choices offers only the hosts among them.
 	const hosts = sessionHosts.filter(
 		(value) => !choices || choices.some((choice) => choice.executor === value),
 	);
 	const canStart =
-		editable && item.disposition === "accepted" && hosts.length > 0;
+		editable &&
+		item.disposition === "accepted" &&
+		item.accountableOwnerType === "user" &&
+		viewer.data?.id === item.accountableOwnerId &&
+		executor !== "human" &&
+		hosts.length > 0;
 	const [starting, setStarting] = useState(false);
 	const [host, setHost] = useState<SessionHost>("codex");
 	const [brief, setBrief] = useState("");
@@ -246,12 +271,27 @@ export function WorkExecutorChoice({
 			<WorkExecutorSelect
 				value={executor}
 				onChange={(value) => update.mutate(value)}
-				disabled={!editable || update.isPending}
+				disabled={!editable || update.isPending || start.isPending}
+				describedBy={assignmentHelp ? assignmentHelpId : undefined}
 				configured={choices}
 			/>
-			{item.disposition === "accepted" && unassigned ? (
+			{assignmentHelp ? (
+				<Text id={assignmentHelpId} tone="secondary">
+					{assignmentHelp}
+				</Text>
+			) : null}
+			{update.isError ? (
+				<Alert variant="destructive" role="alert">
+					<AlertTitle>Couldn’t save the assignment</AlertTitle>
+					<AlertDescription>
+						{errorMessage(update.error, "Reload the task and try again.")}
+					</AlertDescription>
+				</Alert>
+			) : null}
+			{open && unassigned && item.dispatchState !== "held" ? (
 				<Text tone="secondary">
-					Choose who should do this task before it can start.
+					Without a saved assignment, Tedix can route this task to a local
+					agent.
 				</Text>
 			) : null}
 			{localExecutor || canStart ? (

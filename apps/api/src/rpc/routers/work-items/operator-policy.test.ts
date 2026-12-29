@@ -21,6 +21,7 @@ import {
 import { verifiedWorkFactoryMutator } from "./access-guards";
 import { acceptProcedure } from "./work-item-accept";
 import { completeProcedure } from "./work-item-complete";
+import { updateSpecificationProcedure } from "./work-item-update-specification";
 import {
 	cancelFactoryWorkItemProcedure,
 	handInHumanTaskProcedure,
@@ -254,28 +255,51 @@ describe("project member Work operators", () => {
 			).rows,
 		).toHaveLength(0);
 	});
-	it("routes a member's hand-in to the operator without giving the member completion rights", async () => {
-		const { context, sql } = await fixture();
+	it("keeps the admin's Human assignment through acceptance and routes the member's hand-in", async () => {
+		const { context, sql, item } = await fixture();
 		await sql.exec(`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('a','org','admin','admin@example.test','admin','active');
-			${signInIdentities({ admin: "admin-subject" })}
-			UPDATE work_items SET disposition='accepted', executor_type='human', executor_id='human', review_policy='none';`);
+			${signInIdentities({ admin: "admin-subject" })}`);
 		const operator = {
 			...context,
 			user: { ...context.user!, sub: "admin-subject" },
 		};
+		const human = { type: "human", id: "human" } as const;
+		const selectHuman = (caller: BaseContext, version: number) =>
+			call(updateSpecificationProcedure, caller, {
+				id,
+				expectedWorkItemVersion: version,
+				executorReference: human,
+			});
+		await expect(selectHuman(context, item.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await selectHuman(operator, item.version);
+		const accepted = await call(acceptProcedure, operator, {
+			id,
+			acceptanceContract: { version: 1, doneLooksLike: "Task result recorded" },
+		});
+		await expect(selectHuman(context, accepted.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		for (const caller of [context, operator]) {
+			await expect(
+				call(getByIdProcedure, caller, { id }),
+			).resolves.toMatchObject({
+				workItem: { executorType: "human", executorId: "human" },
+				canHandIn: caller === context,
+				...(caller === context ? { canComplete: false } : {}),
+			});
+		}
 		const submit = (caller: BaseContext, expectedVersion: number) =>
 			call(handInHumanTaskProcedure, caller, {
 				id,
 				expectedVersion,
 				note: "Ready",
 			});
-		await expect(submit(operator, 1)).rejects.toMatchObject({
+		await expect(submit(operator, accepted.version)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		await expect(
-			call(getByIdProcedure, context, { id }),
-		).resolves.toMatchObject({ canHandIn: true, canComplete: false });
-		const first = await submit(context, 1);
+		const first = await submit(context, accepted.version);
 		expect(first).toMatchObject({
 			disposition: "accepted",
 			reviewPolicy: "none",
