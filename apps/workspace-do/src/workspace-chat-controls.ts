@@ -45,6 +45,7 @@ export async function runChatControl(
 		conversationId: string;
 		turnId: string;
 		command: WorkspaceChatCommand;
+		goalClearedAtIntake?: true;
 		signal: AbortSignal;
 		stillRunning: () => boolean;
 		/** The turn's plan and model, prepared only for a command that needs them. */
@@ -75,12 +76,15 @@ export async function runChatControl(
 	}
 
 	if (command.name === "goal") {
-		if (command.argument === "clear")
-			return reply(
+		if (command.argument === "clear") {
+			// The goal event already carries the confirmation for the transcript.
+			if (
+				turn.goalClearedAtIntake ||
 				host.goals.end(conversationId, turnId, "cleared")
-					? "Goal cleared."
-					: "No goal is set.",
-			);
+			)
+				return reply("");
+			return reply("No goal is set.");
+		}
 		const goal = host.goals.read(conversationId);
 		return reply(
 			goal

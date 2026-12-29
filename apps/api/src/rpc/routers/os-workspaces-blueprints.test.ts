@@ -1022,19 +1022,39 @@ describe("blueprint gallery", () => {
 			await make("Elsewhere"),
 		];
 		await c.org1.outputs.setFolder({ outputId, folderPath: "Shared" });
-		const chat = (action: string, input: Record<string, unknown>) =>
+		const chat = (
+			action: string,
+			input: Record<string, unknown>,
+			phase: "run" | "describe" = "run",
+		) =>
 			withCoreStore(c.env, () =>
 				workspaceChatAction(c.env, {
 					organizationId: "org-1",
 					workspaceId,
 					turnId: crypto.randomUUID(),
 					userId: "user-1",
-					phase: "run",
+					phase,
 					action,
 					input,
 				}),
 			);
 		const person = "Kai";
+		expect(
+			await chat(
+				"sharing.addPerson",
+				{ outputId, person: "Nobody Here" },
+				"describe",
+			),
+		).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining('"Nobody Here"'),
+		});
+		expect(
+			await chat("sharing.addPerson", { outputId, person }, "describe"),
+		).toEqual({ status: "ok", value: "Orders: share with Kai" });
+		expect(await chat("sharing.people", { outputId })).toMatchObject({
+			value: { people: [], links: [] },
+		});
 		expect(
 			await chat("sharing.addPerson", {
 				outputId: elsewhere.outputId,

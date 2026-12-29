@@ -760,6 +760,19 @@ test("publishing, removing and automatic runs always wait for the person, and or
 	expect(calls).toEqual([]);
 
 	// What the product would refuse never becomes a card.
+	const sharing = setup(
+		{
+			chatAction: chatAction({
+				describe: async () => {
+					throw new CallNotApplied('Nobody matches "Nobody Here".');
+				},
+			}),
+		},
+		"share",
+	).env.sharing;
+	await expect(
+		sharing.addPerson({ outputId: "file", person: "Nobody Here" }),
+	).rejects.toBeInstanceOf(CallNotApplied);
 	const refused = async () => {
 		throw new CallNotApplied("Site not found");
 	};

@@ -382,6 +382,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 				await host.cancelTurn(scope, working.turn_id);
 				working = host.runningTurnIn(input.conversationId!);
 				if (working) throw new Error("The reply is still stopping. Try again.");
+				input = { ...input, goalClearedAtIntake: true };
 			}
 			const retried = input.retryOfTurnId
 				? host.events.ofTurn(input.retryOfTurnId, "turn.started")[0]

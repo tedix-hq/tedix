@@ -6,7 +6,10 @@ const api = vi.hoisted(() => ({
 	getBrowserTakeoverStatus: vi.fn(),
 	resolve: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
+const getOutput = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({
+	osApi: { tediApprovals: api, osWorkspaces: { outputs: { get: getOutput } } },
+}));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { ChatSurfacePicker } from "./chat-surface-picker";
@@ -35,6 +38,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	api.getBrowserTakeoverStatus.mockReset();
 	api.resolve.mockReset();
+	getOutput.mockReset();
 	listPending.mockReset();
 	localStorage.removeItem("tedix-chat-rail-open");
 	localStorage.removeItem("tedix-chat-browser-docked");
@@ -311,6 +315,31 @@ it("opens the selected subagent from the current chat with the panel shortcut", 
 		title: "Research",
 		executor: "codex",
 	});
+});
+
+it("shows the saved title of a file linked in chat before opening it", async () => {
+	getOutput.mockResolvedValue({ output: { title: "Launch notes" } });
+	const open = vi.fn();
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<ChatSurfacePicker
+					personal={false}
+					panel={{ open, publish: vi.fn() }}
+					items={{ runs: [], files: [{ id: "output", title: "File" }] }}
+				/>
+			</QueryClientProvider>,
+		),
+	);
+	await act(async () =>
+		host.querySelector<HTMLButtonElement>('[aria-label="Files"]')!.click(),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+	expect(host.textContent).toContain("Launch notes");
+	expect(open).not.toHaveBeenCalled();
 });
 
 it("explains missing connections and opens only a selected linked device, terminal or pull request", async () => {

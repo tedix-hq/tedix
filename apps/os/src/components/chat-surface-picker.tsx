@@ -21,6 +21,11 @@ import type {
 	ChatPanelItems,
 	ChatPanelTab,
 } from "./chat-panel-context";
+import { useChatFileTitle } from "./use-chat-file-title";
+
+function FileLabel({ tab }: { tab: Extract<ChatPanelTab, { kind: "file" }> }) {
+	return <span className="truncate">{useChatFileTitle(tab) || "File"}</span>;
+}
 
 export function ChatSurfacePicker({
 	visible = false,
@@ -279,9 +284,12 @@ export function ChatSurfacePicker({
 							{expanded === key && available
 								? targets.map((tab) => {
 										const open = () => panel?.open(tab);
-										const name = (
-											<span className="truncate">{tab.title || "File"}</span>
-										);
+										const name =
+											tab.kind === "file" ? (
+												<FileLabel tab={tab} />
+											) : (
+												<span className="truncate">{tab.title}</span>
+											);
 										return menu ? (
 											<DropdownMenuItem key={tab.kind + tab.id} onClick={open}>
 												{name}

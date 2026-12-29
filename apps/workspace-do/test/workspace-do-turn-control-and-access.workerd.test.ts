@@ -2268,6 +2268,31 @@ describe("chat controls", () => {
 			expect(ofType(await at.events(id), "turn.started")).toHaveLength(1);
 	});
 
+	test.each([false, true])(
+		"clearing a goal emits one confirmation (working: %s)",
+		async (working) => {
+			const { own, ws, send, finished, events } = await chat();
+			await ws.scriptModel(own, [
+				working
+					? { text: "one two three four five", tokensPerSecond: 1 }
+					: { text: "Goal paused." },
+			]);
+			const { conversationId, turnId } = await send("/goal count to a hundred");
+			if (!working) await finished(turnId);
+			const cleared = await send("/goal clear", { conversationId });
+			await finished(cleared.turnId);
+			const log = await events(conversationId);
+			expect(
+				ofType(log, "goal.updated").filter((event) => event.ended),
+			).toEqual([expect.objectContaining({ goal: null, ended: "cleared" })]);
+			expect(
+				ofType(log, "assistant.done").find(
+					(event) => event.turnId === cleared.turnId,
+				)?.text,
+			).toBe("");
+		},
+	);
+
 	test("a refused message that is sent again reaches the agent once", async () => {
 		const { own, ws, send, answered } = await chat();
 		const first = await answered("Remember apples", [{ text: "Apples." }]);

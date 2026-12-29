@@ -39,6 +39,8 @@ export interface TurnRequest {
 	text: string;
 	/** Internal: this message is a chat control the workspace carries out itself. */
 	control?: WorkspaceChatCommand;
+	/** Internal: intake already cleared the goal on the interrupted turn. */
+	goalClearedAtIntake?: true;
 	/** Internal reply to a decision that denied all the actions it resolved. */
 	denialAcknowledgment?: true;
 	/**

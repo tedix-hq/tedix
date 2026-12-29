@@ -44,7 +44,9 @@ it("confirms and stops only the selected delegated run", async () => {
 		await act(async () => buttons[1]!.click());
 		expect(stopRun).not.toHaveBeenCalled();
 		const confirm = Array.from(
-			document.querySelectorAll('[role="alertdialog"] button'),
+			document.querySelectorAll<HTMLButtonElement>(
+				'[role="alertdialog"] button',
+			),
 		).find((b) => b.textContent === "Stop task");
 		await act(async () => confirm!.click());
 		expect(stopRun).toHaveBeenCalledExactlyOnceWith(

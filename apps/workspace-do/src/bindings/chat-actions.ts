@@ -30,9 +30,13 @@ export function approvalTargetOf(error: unknown): ApprovalTarget | undefined {
 }
 
 function targetId(input: Record<string, unknown>): string | undefined {
-	return [input.appId, input.blueprintId, input.changeId, input.siteId].find(
-		(id): id is string => typeof id === "string",
-	);
+	return [
+		input.appId,
+		input.blueprintId,
+		input.changeId,
+		input.siteId,
+		input.outputId,
+	].find((id): id is string => typeof id === "string");
 }
 
 type Method = (input?: unknown) => Promise<unknown>;
@@ -75,7 +79,10 @@ export function buildChatActions(
 					throw new CallNotApplied("Give the arguments as one object");
 				const name = nameOf(method);
 				await deps.chatAction.check(name);
-				if (chatActionGate(binding, method) !== "ask")
+				if (
+					chatActionGate(binding, method) !== "ask" &&
+					name !== "sharing.addPerson"
+				)
 					return gated[method]!(input);
 				const title = await deps.chatAction.describe(name, input);
 				try {

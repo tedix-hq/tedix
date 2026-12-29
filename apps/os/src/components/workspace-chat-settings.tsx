@@ -184,7 +184,7 @@ export function WorkspaceChatSettings({
 					<Text role="caption" tone="secondary">
 						Send now reaches the running reply; Queue waits for it to finish.
 						<span className="coarse:hidden">
-							Ctrl or ⌘+Enter does the other.
+							{" Ctrl or ⌘+Enter does the other."}
 						</span>
 					</Text>
 				</>

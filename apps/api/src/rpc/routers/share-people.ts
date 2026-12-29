@@ -112,25 +112,30 @@ async function requireShared(context: BaseContext, input: Target) {
 	return { resource, workspaceId, links, linksOf };
 }
 
+/** Look up a recipient after the caller's sharing authority has been checked. */
+export async function findShareRecipient(context: BaseContext, person: string) {
+	const found = (
+		await searchOrganizationPeople(queryDb(context), {
+			organizationId: requireOrgId(context),
+			query: person,
+			limit: PEOPLE_LIMIT,
+		})
+	).filter((row) => row.principalKind === "user");
+	const match = matchPerson(found, person);
+	if ("many" in match && !match.many.length)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			`Nobody in your organization matches "${person}". To invite someone from outside, a person adds their email in the Share dialog.`,
+		);
+	return match;
+}
+
 export const sharePeopleAdd = audienceOs.shares.people.add.handler(
 	async ({ input, context }) => {
 		const { person, fileRole, ...target } = input;
 		const { links } = await requireShared(context, target);
-		const found = (
-			await searchOrganizationPeople(queryDb(context), {
-				organizationId: requireOrgId(context),
-				query: person,
-				limit: PEOPLE_LIMIT,
-			})
-		).filter((row) => row.principalKind === "user");
-		const match = matchPerson(found, person);
-		if ("many" in match) {
-			if (match.many.length) return whichPerson(match.many);
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				`Nobody in your organization matches "${person}". To invite someone from outside, a person adds their email in the Share dialog.`,
-			);
-		}
+		const match = await findShareRecipient(context, person);
+		if ("many" in match) return whichPerson(match.many);
 		// The newest link for invited people that follows later saves, as the
 		// Share dialog makes it.
 		const known = links.find(

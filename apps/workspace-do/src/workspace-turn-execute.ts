@@ -449,6 +449,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							conversationId,
 							turnId,
 							command: input.control,
+							goalClearedAtIntake: input.goalClearedAtIntake,
 							signal: controller.signal,
 							stillRunning,
 							planTurn: async () => {

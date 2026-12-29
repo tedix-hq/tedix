@@ -33,6 +33,7 @@ import {
 	openInPanel,
 } from "./chat-panel-context";
 import { PanelTab } from "./side-panel-tabs";
+import { useChatFileTitle } from "./use-chat-file-title";
 
 // The code editor and the file views are large. A chat opens without them.
 const SavedOutputContentView = lazy(() =>
@@ -161,15 +162,6 @@ export function useChatPanelTabs(chat: string | null) {
 	};
 }
 
-/** A file's own title, which a reply that only links it does not carry. */
-function useFileTitle(tab: ChatPanelTab) {
-	const detail = useQuery({
-		...outputDetailQueryOptions(tab.id),
-		enabled: tab.kind === "file",
-	});
-	return (tab.kind === "file" && detail.data?.output.title) || tab.title;
-}
-
 const TAB_ICON = {
 	run: Robot,
 	changes: GitDiff,
@@ -195,7 +187,7 @@ export function ChatPanelTabButton({
 	onSelect: () => void;
 	onClose: () => void;
 }) {
-	const label = tabLabel(tab, useFileTitle(tab));
+	const label = tabLabel(tab, useChatFileTitle(tab));
 	const Icon = TAB_ICON[tab.kind];
 	return (
 		<PanelTab
@@ -242,7 +234,7 @@ function MenuLink({
 	panel: ChatPanel;
 	tab: SavedChatPanelTab;
 }) {
-	const title = useFileTitle(tab);
+	const title = useChatFileTitle(tab);
 	const Icon = TAB_ICON[tab.kind];
 	return (
 		<DropdownMenuLinkItem

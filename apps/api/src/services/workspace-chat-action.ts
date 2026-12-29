@@ -360,29 +360,26 @@ async function sharedThing({ context, workspaceId, input }: ActionCall) {
 			"Give exactly one of outputId, appId and folderPath",
 		)
 		.parse(input);
-	if (folderPath)
-		return {
-			target: {
-				resourceType: "folder" as const,
-				resourceId: workspaceId,
-				folderPath,
-			},
-			title: folderPath,
-		};
-	const target = {
-		resourceType: outputId ? ("output" as const) : ("gadget" as const),
-		resourceId: (outputId ?? appId)!,
-	};
+	const target = folderPath
+		? { resourceType: "folder" as const, resourceId: workspaceId, folderPath }
+		: {
+				resourceType: outputId ? ("output" as const) : ("gadget" as const),
+				resourceId: (outputId ?? appId)!,
+			};
 	const { requireResource } = await import("../rpc/routers/share-link-guards");
-	const { resource, title } = await requireResource(
+	const { resource, title, isPrivate } = await requireResource(
 		context,
 		target.resourceType,
 		target.resourceId,
+		folderPath,
 	);
 	// People who can open this chat may not hold the sender's other files.
-	if (!("workspaceId" in resource) || resource.workspaceId !== workspaceId)
+	if (
+		("workspaceId" in resource ? resource.workspaceId : resource.id) !==
+		workspaceId
+	)
 		throw createError(ErrorCodes.NOT_FOUND, "This is not in this workspace");
-	return { target, title };
+	return { target, title: folderPath ?? title, isPrivate };
 }
 
 async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
@@ -456,7 +453,7 @@ async function describeAction(
 	name: WorkspaceChatActionName,
 	request: ActionCall,
 ): Promise<string | null> {
-	const { input, workspaceId, run } = request;
+	const { context, input, workspaceId, run } = request;
 	if (name === "sites.publishPage") {
 		const { workspaceWebsitePage } = await import("./workspace-website-page");
 		return String(
@@ -467,8 +464,20 @@ async function describeAction(
 			),
 		);
 	}
-	if (name.startsWith("sharing."))
-		return `${(await sharedThing(request)).title}: remove ${String(input.person)}`;
+	if (name.startsWith("sharing.")) {
+		const { title, isPrivate } = await sharedThing(request);
+		if (name === "sharing.addPerson") {
+			const person = z.string().trim().min(1).max(320).parse(input.person);
+			const { requireAudience } =
+				await import("../rpc/routers/share-link-guards");
+			await requireAudience(context, isPrivate, async () => workspaceId);
+			const { findShareRecipient } =
+				await import("../rpc/routers/share-people");
+			await findShareRecipient(context, person);
+			return `${title}: share with ${person}`;
+		}
+		return `${title}: remove ${String(input.person)}`;
+	}
 	if (name.startsWith("apps.") && typeof input.appId === "string") {
 		const { osWorkspacesContractRouter } =
 			await import("../rpc/routers/os-workspaces");
