@@ -218,7 +218,9 @@ export function createSheetSync(ctx: SyncContext) {
 		restStatus();
 		controls();
 		if (args && s.canEdit)
-			await s.draftOperation("app.draft.clear", args).catch(() => undefined);
+			await s
+				.draftOperation("app.draft.clear", { ...args, lost: true })
+				.catch(() => undefined);
 	}
 
 	Object.assign(s, {

@@ -1,3 +1,4 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { createNumberFormatters } from "@/lib/format";
 import { createDateFormatter } from "@/lib/time";
 import {
@@ -250,8 +251,10 @@ async function editor({
 		outputsWrite,
 		saved: () => structuredClone(saved),
 		revision: () => revision,
-		changeExternal(value: number) {
-			saved.workbook!.sheets[0]!.rows[0]![0]!.input = String(value);
+		changeExternal(value: number | ((rows: OsWorkbookSheet["rows"]) => void)) {
+			const { rows } = saved.workbook!.sheets[0]!;
+			if (typeof value === "function") value(rows);
+			else rows[0]![0]!.input = String(value);
 			saved = calculate(saved);
 			revision++;
 			window.dispatchEvent(
@@ -854,6 +857,34 @@ describe("Portable Sheet grid", () => {
 			.click();
 		await vi.waitFor(() => expect(display("C1")).toBe("10"));
 		expect(q("#updates").textContent).toBe("");
+	});
+
+	it("puts a row back that someone else deleted right after text was saved in it", async () => {
+		const app = await editor({
+			rows: [
+				["Ada", "Pier"],
+				["Ben", "Deck"],
+				["Cleo", "Bow"],
+			],
+		});
+		edit("B2", "Engine");
+		await vi.waitFor(() =>
+			expect(q(".editor-save-status").dataset.state).toBe("saved"),
+		);
+		app.changeExternal((rows) => void rows.splice(1, 1));
+		await vi.waitFor(() =>
+			expect(q("#updates").textContent).toContain("deleted the row"),
+		);
+		expect(display("A2")).toBe("Cleo");
+		[...q("#updates").querySelectorAll("button")]
+			.find((button) => button.textContent === "Put mine back")!
+			.click();
+		await vi.waitFor(() => expect(display("B2")).toBe("Engine"));
+		expect([display("A2"), display("A3"), display("B3")]).toEqual([
+			"Ben",
+			"Cleo",
+			"Bow",
+		]);
 	});
 
 	it("keeps undo working after someone else's save, without undoing their change", async () => {

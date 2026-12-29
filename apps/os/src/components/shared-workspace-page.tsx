@@ -1,4 +1,5 @@
 import { formatDateTime } from "@/lib/time";
+import { showUnsavedWords } from "@/lib/unsaved-words-notice";
 import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -420,6 +421,11 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 			alive = false;
 		};
 	}, [workspaceId, queryClient, openingAttempt]);
+
+	const closed = ["archived", "missing", "denied"].includes(state.status);
+	useEffect(() => {
+		if (closed) showUnsavedWords();
+	}, [closed]);
 
 	if (state.status === "loading") {
 		return (

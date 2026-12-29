@@ -22,6 +22,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { showUnsavedWords } from "@/lib/unsaved-words-notice";
 
 export type WorkspaceArchiveTarget = { title: string } & (
 	| { outputId: string; workspaceId: string | null; gadgetId?: string }
@@ -242,6 +243,7 @@ export async function reportUnavailableWorkspaceItem(
 				? `${item.title} was moved to another workspace`
 				: `${item.title} is no longer available`,
 		);
+	if (item.outputId) showUnsavedWords(item.outputId);
 }
 
 export function reportWorkspaceArchive(

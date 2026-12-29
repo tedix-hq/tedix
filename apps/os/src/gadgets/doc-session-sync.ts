@@ -23,6 +23,7 @@ import {
 } from "./doc-session-reconcile";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 import { showEditorSaveStatus } from "./editor-save-status";
+import { unsavedWords } from "./unsaved-words";
 
 /**
  * A save sends only the changed blocks, so it follows a short pause in typing
@@ -128,11 +129,13 @@ export function createDocSessionSync({
 		documentBlocks: blocksFromRichText,
 	});
 	const draftArgs = () => ({ slot, outputId: session.loaded!.output.id });
-	const clearDraft = () => {
+	const clearDraft = (lost = false) => {
 		clearTimeout(draftTimer);
 		draftTimer = undefined;
 		if (session.loaded && editable)
-			void bridge.call("app.draft.clear", draftArgs()).catch(() => undefined);
+			void bridge
+				.call("app.draft.clear", { ...draftArgs(), lost })
+				.catch(() => undefined);
 	};
 	/** One save or refresh at a time, in the order they were asked for. */
 	const queue = <T>(work: () => Promise<T>): Promise<T> => {
@@ -162,6 +165,10 @@ export function createDocSessionSync({
 				},
 				unsent: presence.unsent,
 				sent: sentAlone,
+				words: unsavedWords(
+					session.loaded.revision.content.richText,
+					session.editor.getJSON(),
+				),
 			})
 			.catch(() => undefined);
 	}
@@ -256,7 +263,7 @@ export function createDocSessionSync({
 		say(reason(error, "Document access is unavailable"), true, [
 			["Try again", () => void queue(load)],
 		]);
-		clearDraft();
+		clearDraft(true);
 		controls();
 	}
 	/** The saved copy at `revision`, or undefined when it is no longer stored. */

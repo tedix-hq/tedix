@@ -3,6 +3,8 @@ import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { SlidesContext } from "./slides-context";
 
+import { unsavedWords } from "./unsaved-words";
+
 type DraftTarget = { slot: string; outputId: string };
 type RetainedDraft = { revision: number; content: PresentationContent };
 
@@ -17,7 +19,13 @@ export function createSlidesRecoveryDraft(
 		onWriteFailure,
 	}: {
 		target: () => DraftTarget;
-		snapshot: () => { deck: OsPresentationDeck; revision: number } | undefined;
+		snapshot: () =>
+			| {
+					deck: OsPresentationDeck;
+					revision: number;
+					saved: PresentationContent;
+			  }
+			| undefined;
 		onWriteFailure: () => void;
 	},
 ) {
@@ -37,6 +45,7 @@ export function createSlidesRecoveryDraft(
 				...target(),
 				revision: draft.revision,
 				content: projectDeck(draft.deck),
+				words: unsavedWords(draft.saved.deck, draft.deck),
 			})
 			.then(() => undefined, onWriteFailure);
 		// The host applies messages in order; clearing waits for every receipt.
@@ -71,10 +80,11 @@ export function createSlidesRecoveryDraft(
 		flush() {
 			if (timer) void write();
 		},
-		async clear(shouldClear: () => boolean) {
+		async clear(shouldClear: () => boolean, lost = false) {
 			await writes;
 			// An edit made while waiting has already posted a newer draft; keep it.
-			if (shouldClear()) await bridge.call("app.draft.clear", target());
+			if (shouldClear())
+				await bridge.call("app.draft.clear", { ...target(), lost });
 		},
 		disconnect() {
 			clearTimeout(timer);

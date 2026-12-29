@@ -90,7 +90,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 		target: () => ({ slot, outputId: loaded!.output.id }),
 		snapshot: () =>
 			dirty && state.deck && loaded && editable && !state.destroyed
-				? { deck: state.deck, revision: basis }
+				? {
+						deck: state.deck,
+						revision: basis,
+						saved: loaded.revision.content,
+					}
 				: undefined,
 		onWriteFailure: () => {
 			if (!state.destroyed && !saveError)
@@ -326,7 +330,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		clearTimeout(saveTimer);
 		if (loaded && editable && isSlidesAccessDenied(error)) {
 			dirty = false;
-			await draft.clear(() => true).catch(() => undefined);
+			await draft.clear(() => true, true).catch(() => undefined);
 		}
 		state.deck = undefined;
 		selectOnly();

@@ -4,6 +4,7 @@ import {
 	mergeOutputContent,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
+import { insertRows } from "../lib/workbook-rows-columns";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content } from "./sheet-state";
 import type { SheetSync } from "./sheet-sync-types";
@@ -153,6 +154,8 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		| {
 				text: string;
 				cells: { sheet: string; row: number; column: number; input: string }[];
+				/** The cells were in a row that is gone: it is put back first. */
+				gone?: { sheet: string; row: number };
 		  }
 		| undefined;
 	let replacedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -162,8 +165,15 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		if (!state.destroyed) external();
 	}
 	function putBack() {
-		const cells = replaced?.cells ?? [];
+		const { cells = [], gone } = replaced ?? {};
 		s.edit(() => {
+			if (gone)
+				state.draft!.workbook = insertRows(
+					state.draft!.workbook!,
+					gone.sheet,
+					gone.row,
+					1,
+				);
 			for (const { sheet: id, row, column, input } of cells) {
 				const target = state.draft!.workbook!.sheets.find(
 					(item) => item.id === id,
@@ -179,6 +189,8 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		});
 		forgetReplaced();
 	}
+	const short = (value: string) =>
+		value.length > 40 ? `${value.slice(0, 39)}…` : value;
 	/**
 	 * Whether a row is still the one saved, by its other cells: rows added or
 	 * removed above it put another row in its place.
@@ -193,6 +205,28 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		);
 		return !others.length || others.includes(true);
 	};
+	/** A row someone else removed right after this tab saved text into it. */
+	function noticeRemoved(incoming: Content, now: number): typeof replaced {
+		for (const [key, { input, at: savedAt, line }] of recentSaves) {
+			const [id, place] = key.split("!") as [string, string];
+			const [row, column] = place.split(":").map(Number) as [number, number];
+			const item = incoming.workbook?.sheets.find((one) => one.id === id);
+			if (!input || !item || now - savedAt > RACE_WINDOW_MS) continue;
+			// Rows are told apart by their other cells.
+			if (!line.some((other, index) => other && index !== column)) continue;
+			if (item.rows.some((other) => sameRow(line, other, column))) continue;
+			recentSaves.clear();
+			const at = Math.min(row, item.rows.length);
+			return {
+				text: `Someone else deleted the row with your “${short(input)}”.`,
+				gone: { sheet: id, row: at },
+				cells: line.flatMap((other, index) =>
+					other ? [{ sheet: id, row: at, column: index, input: other }] : [],
+				),
+			};
+		}
+		return undefined;
+	}
 	function rememberSaved(before: Content | undefined, after: Content) {
 		const now = Date.now();
 		for (const [key, entry] of recentSaves)
@@ -220,6 +254,13 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	function noticeReplaced(incoming: Content, agent: boolean) {
 		if (agent || !recentSaves.size) return;
 		const now = Date.now();
+		const removed = noticeRemoved(incoming, now);
+		if (removed) {
+			clearTimeout(replacedTimer);
+			replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
+			replaced = removed;
+			return;
+		}
 		const cells: {
 			sheet: OsWorkbookSheet;
 			row: number;
@@ -252,8 +293,6 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		const first = cells[0]!,
 			ref = cellLabel({ row: first.row, column: first.column }),
 			name = first.sheet.id === sheet().id ? ref : `${first.sheet.name}!${ref}`;
-		const short = (value: string) =>
-			value.length > 40 ? `${value.slice(0, 39)}…` : value;
 		clearTimeout(replacedTimer);
 		replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
 		replaced = {

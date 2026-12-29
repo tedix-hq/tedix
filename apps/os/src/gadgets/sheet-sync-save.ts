@@ -1,3 +1,4 @@
+import { unsavedWords } from "./unsaved-words";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
 	evaluateLiteralWorkbook,
@@ -123,10 +124,15 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		)
 			return;
 		try {
+			const content = snapshotDraft();
 			await draftOperation("app.draft.write", {
 				...draftArgs(),
 				revision: s.basis,
-				content: snapshotDraft(),
+				content,
+				words: unsavedWords(
+					state.loaded.revision.content.workbook?.sheets,
+					content.workbook?.sheets,
+				),
 			});
 		} catch {
 			// Autosave is the main path; a missed safety copy needs no alarm.

@@ -6,6 +6,7 @@ import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { outputPayloadTooLarge } from "./app-runtime-output-size";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
 import { boundOutputId } from "./app-runtime-slots";
+import { forgetUnsavedWords, keepUnsavedWords } from "./unsaved-words-notice";
 
 export async function handleDraftCall(
 	deps: AppRuntimeHostDeps,
@@ -49,6 +50,7 @@ export async function handleDraftCall(
 	}
 	if (!deps.drafts) return { ok: false, error: "host_unavailable" };
 	if (method === "app.draft.clear") {
+		if (args.lost !== true) forgetUnsavedWords(outputId);
 		deps.drafts.delete(key);
 		return { ok: true, value: null };
 	}
@@ -77,6 +79,8 @@ export async function handleDraftCall(
 		return { ok: false, error: "too_large" };
 	const content = OsOutputContentInputSchema.safeParse(args.content);
 	if (!content.success) return { ok: false, error: "bad_arguments" };
+	if (typeof args.words === "string")
+		keepUnsavedWords(outputId, args.words.slice(0, 4_000));
 	deps.drafts.set(key, {
 		revision: Number(args.revision),
 		content: canonicalizeOutputContent(content.data),
