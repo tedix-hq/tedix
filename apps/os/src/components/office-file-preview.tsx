@@ -30,8 +30,15 @@ type Loaded =
 const KIND_LABEL = {
 	sheet: "sheet",
 	document: "doc",
-	presentation: "slides",
+	presentation: "presentation",
 } as const;
+
+const COPY_NOTICE: Record<OfficeFileFormat, string | null> = {
+	csv: null,
+	docx: "Review tracked changes in Word first. The copy shows insertions and hides deletions without marking them. It leaves out comments, footnotes, headers and footers. Layout, list numbering, merged cells, fonts and table styles may change.",
+	xlsx: "The copy may turn dates into text, separate merged cells and leave out charts. Check dates before using them in formulas.",
+	pptx: "The copy turns tables into text and leaves out charts and animations. It may change the original slide layout, backgrounds and text formatting.",
+};
 
 /**
  * A read-only look at an uploaded spreadsheet, Word document or slide deck,
@@ -145,8 +152,7 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
-	const isWord = content.kind === "document";
-	const isPowerPoint = content.kind === "slides";
+	const notice = COPY_NOTICE[content.format];
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
 		const { output } = await create.mutateAsync({
@@ -174,7 +180,7 @@ function EditableCopy({
 	const error = create.error ?? install.error;
 	return (
 		<div className="flex flex-wrap items-center gap-2">
-			{(isWord || isPowerPoint) && (
+			{notice && (
 				<Text
 					as="p"
 					id={copyNoticeId}
@@ -182,9 +188,7 @@ function EditableCopy({
 					role="body"
 					tone="warning"
 				>
-					{isWord
-						? "The copy does not keep the original layout, headers and footers, or formatting such as fonts and table styles."
-						: "The copy does not keep the original slide layout, text formatting, charts, or animations."}
+					{notice}
 					{content.omittedPictures && " Some pictures could not be copied."}
 					{content.truncated && " Only the start of this file can be copied."}
 				</Text>
@@ -193,7 +197,7 @@ function EditableCopy({
 				size="sm"
 				variant="secondary"
 				disabled={pending}
-				aria-describedby={isWord || isPowerPoint ? copyNoticeId : undefined}
+				aria-describedby={notice ? copyNoticeId : undefined}
 				onClick={() => void makeCopy().catch(() => undefined)}
 			>
 				{pending ? "Making a copy…" : "Make an editable copy"}
