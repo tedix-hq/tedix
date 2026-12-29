@@ -38,10 +38,24 @@ import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
 import { useSmallImage } from "@/shared/hosted-image";
 
+/** The room the desktop app keeps free above the account row, in pixels. */
+function roomAboveAccountRow(): number {
+	const footer = document.querySelector(
+		'[data-sidebar="sidebar"]:not([data-mobile]) [data-sidebar="footer"]',
+	);
+	if (!footer) return 0;
+	const room = Number.parseFloat(getComputedStyle(footer).paddingTop) || 0;
+	// The footer's own 8px padding is not room for a button.
+	return room >= 24 ? room : 0;
+}
+
 export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const { isMobile, state } = useSidebar();
 	// The desktop update button is a native view above the rail.
 	const opensBesideRail = !isMobile && state === "collapsed";
+	// With the wide sidebar the menu opens upwards, so it has to end above
+	// the room the app keeps over the account row for that button.
+	const [roomAbove, setRoomAbove] = useState(0);
 	const context = useOsOperationalContext();
 	const canManageSettings = context.data?.authority
 		? canAccessAdminSection(context.data.authority)
@@ -87,6 +101,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 					onOpenChange={(open) => {
 						if (!open) return;
 						setReached(true);
+						setRoomAbove(roomAboveAccountRow());
 						// A chat a minute ago already used credits: show them now. A read
 						// started on the way to the menu is recent enough.
 						if (canManageBilling)
@@ -122,6 +137,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 					<DropdownMenuContent
 						side={opensBesideRail ? "right" : "top"}
 						align={opensBesideRail ? "end" : "start"}
+						sideOffset={opensBesideRail ? undefined : 8 + roomAbove}
 						collisionPadding={8}
 						className="w-(--anchor-width) min-w-60 max-w-[calc(100vw-1rem)] p-0 outline-none! [&_[role=menuitem]]:px-3 [&_[role=menuitem]>svg]:mr-0 [&_[role=menuitem]>svg]:size-4"
 					>
