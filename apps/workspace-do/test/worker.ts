@@ -468,6 +468,24 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	protected override async workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult> {
+		if (
+			input.phase !== "undo" &&
+			input.action.kind === "folder" &&
+			input.action.method === "rename"
+		) {
+			const { from, to } = input.action;
+			if (input.phase === "apply")
+				await this.outputQuery(input, { op: "renameFolder", from, to });
+			const name = input.phase === "prepare" ? from : to;
+			return {
+				item: {
+					id: name,
+					name,
+					status: "active",
+					workspaceId: input.workspaceId,
+				},
+			};
+		}
 		if (input.phase === "undo" || input.action.kind !== "output")
 			throw new Error("Unsupported fixture action");
 		const { id, method } = input.action;

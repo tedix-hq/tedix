@@ -707,6 +707,37 @@ test.each([
 	},
 );
 
+test("a folder rename consumes its file approval once", async () => {
+	const { own, ws, run } = await newWorkspace("private");
+	await seedOutputs(ws, own);
+	await ws.outputQuery(own, {
+		op: "setFolders",
+		outputIds: ["out-doc"],
+		folderPath: "Reports",
+	});
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const turn = await run(
+		"Rename Reports to Letters",
+		'export default async env => env.outputs.renameFolder({from:"Reports",to:"Letters"})',
+	);
+	const events = async () =>
+		ofType(
+			await conversationEvents(ws, own, turn.conversationId),
+			"approval.requested",
+		);
+	const [card] = await events();
+	expect(await ws.outputQuery(own, { op: "folders" })).toEqual(["Reports"]);
+	expect(
+		await ws.decideApprovals(own, {
+			approvalIds: [card!.approvalId],
+			decision: "approve",
+			by: "u1",
+		}),
+	).toEqual([{ applied: true }]);
+	expect(await ws.outputQuery(own, { op: "folders" })).toEqual(["Letters"]);
+	expect(await events()).toHaveLength(1);
+});
+
 test("staged Doc edits stand in the Doc as suggestions and apply together", async () => {
 	await fixtureSql(
 		"INSERT INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor') ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug",

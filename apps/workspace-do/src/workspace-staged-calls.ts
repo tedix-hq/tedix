@@ -92,7 +92,13 @@ export function createWorkspaceStagedCalls(host: Host) {
 		scope: WorkspaceScope,
 		turn: BindingTurn,
 		policy: TurnPolicy,
-		call: { binding: string; method: string; args: unknown[]; stepId: string },
+		call: {
+			binding: string;
+			method: string;
+			args: unknown[];
+			stepId: string;
+			resource: string;
+		},
 		approvalId: string,
 	): Promise<{ ok: true; value: unknown }> {
 		const now = new Date();
@@ -160,7 +166,8 @@ export function createWorkspaceStagedCalls(host: Host) {
 				binding: call.binding,
 				method: call.method,
 				args: call.args,
-				resource: action.kind,
+				// Replay matches the binding resource (e.g. output), not the file subtype (folder).
+				resource: call.resource,
 				argsHash,
 			});
 			host.staged.insert({

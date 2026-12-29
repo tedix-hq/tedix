@@ -169,7 +169,7 @@ export async function handleBindingFailure(
 					scope,
 					turn,
 					policy,
-					{ binding, method, args, stepId },
+					{ binding, method, args, stepId, resource: error.record.resource },
 					error.record.id,
 				)
 				.catch((failure: unknown) => ({
