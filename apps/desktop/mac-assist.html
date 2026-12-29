@@ -95,6 +95,9 @@
 			}
 			section {
 				padding: 16px 19px;
+				max-height: calc(100vh - 92px);
+				box-sizing: border-box;
+				overflow: auto;
 				margin-top: 8px;
 			}
 			h1 {
@@ -104,6 +107,7 @@
 			p {
 				margin: 6px 0 12px;
 			}
+			input[type="text"],
 			textarea,
 			select {
 				width: 100%;
@@ -210,8 +214,8 @@
 		<section id="setup">
 			<h1>Control Mac</h1>
 			<p id="info">
-				Voice shares the main display and microphone with Azure. Text shares
-				screenshots with the selected model. Review actions here.
+				Voice shares your microphone and screen with Azure. Text sends
+				screenshots only.
 			</p>
 			<textarea
 				id="prompt"
@@ -220,9 +224,34 @@
 				aria-label="Mac task"
 				placeholder="Type a task, like “Open Calculator”"
 			></textarea>
-			<select id="model" aria-label="Screen model for text tasks">
+			<select id="model" aria-label="Model">
 				<option value="">Azure · GPT-6.3 Astra</option>
 			</select>
+			<div id="settings">
+				<input
+					type="text"
+					id="resource"
+					placeholder="Azure resource name"
+					aria-label="Azure resource name"
+				/>
+				<select id="capture" aria-label="Share">
+					<option value="">Share main display</option>
+					<option value="pick">Choose a window…</option>
+				</select>
+				<label
+					><input type="checkbox" id="teach" /> Teach me · Point without
+					clicking</label
+				>
+			</div>
+			<div hidden id="transfer">
+				<textarea
+					rows="7"
+					maxlength="4000"
+					aria-label="Handoff draft"
+					id="handoff"
+				></textarea
+				><button id="draft">Open draft in Tedi chat</button>
+			</div>
 			<label id="scopeChoice" hidden
 				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
 			></label>
@@ -230,6 +259,12 @@
 			<footer>
 				<button id="start" disabled>Start voice</button
 				><button id="run" disabled>Run text</button>
+			</footer>
+		</section>
+		<section id="lesson" hidden>
+			<p id="guide"></p>
+			<footer>
+				<button id="draw">Draw</button><button id="next">Next step</button>
 			</footer>
 		</section>
 		<section id="review" hidden>

@@ -131,7 +131,10 @@ export function createDesktopInputBar({
 	 * cannot send yet, the text stays in the field for the person to send.
 	 * Any outcome but `sent` or `filled` leaves the text with the bar.
 	 */
-	async function newChat(text: string): Promise<NewChatOutcome> {
+	async function newChat(
+		text: string,
+		draftOnly = false,
+	): Promise<NewChatOutcome> {
 		inputBar?.hide();
 		showMain();
 		const view = windowState.os;
@@ -156,10 +159,12 @@ export function createDesktopInputBar({
 						// The chat with a picked tedi and the workspace chat name their field differently.
 						const field = document.querySelector('textarea[aria-label^="Message"]');
 						if (field && !field.readOnly) {
+							if (${draftOnly} && field.value) return "no message field";
 							const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
 							set.call(field, text);
 							field.dispatchEvent(new Event("input", { bubbles: true }));
 							field.focus();
+							if (${draftOnly}) return "filled";
 							for (let waited = 0; waited < 25; waited++) {
 								await wait();
 								const send = field.closest("form")?.querySelector('button[type="submit"]');

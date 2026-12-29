@@ -207,7 +207,9 @@ const getHelp = createGetHelp({
 	closeSettings,
 });
 
-const macAssist = createMacAssist(root);
+const macAssist = createMacAssist(root, (draft) =>
+	inputBar.newChat(draft, true),
+);
 const macVoice = createMacVoice(root);
 const desktopMenu = createDesktopMenu({
 	root,

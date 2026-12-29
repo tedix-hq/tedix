@@ -8,6 +8,7 @@ import { log } from "./log";
 
 export interface MacJob {
 	task: string;
+	progress: (phase: string) => void;
 	signal: AbortSignal;
 	finish: (message: string) => void;
 }
@@ -54,9 +55,12 @@ export function listenForMacTasks(run: (job: MacJob) => void) {
 			buffer += chunk;
 			if (buffer.length > 16384) return socket.destroy();
 			if (!buffer.includes("\n")) return;
-			let task;
+			let task,
+				stream = false;
 			try {
-				task = JSON.parse(buffer)?.task;
+				const request = JSON.parse(buffer);
+				task = request?.task;
+				stream = request?.stream === true;
 			} catch {
 				return socket.destroy();
 			}
@@ -68,7 +72,12 @@ export function listenForMacTasks(run: (job: MacJob) => void) {
 			)
 				return finish("Invalid request.");
 			submitted = true;
-			run({ task, signal: controller.signal, finish });
+			const progress = (phase: string) => {
+				if (stream && !finished && !socket.destroyed)
+					socket.write(JSON.stringify({ id, phase }) + "\n");
+			};
+			progress("waiting");
+			run({ task, signal: controller.signal, finish, progress });
 		});
 	});
 	server.maxConnections = 8;

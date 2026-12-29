@@ -1,7 +1,15 @@
-export {};
+import { listenLocally } from "./mac-audio";
 declare const macVoice: {
 	access: (request: boolean) => Promise<boolean>;
-	share: () => Promise<boolean>;
+	share: (config: object) => Promise<boolean>;
+	windows: () => Promise<[string, string][]>;
+	ink: (enabled: boolean) => Promise<void>;
+	done: () => Promise<void>;
+	draft: (text: string) => Promise<boolean>;
+	takeover: (cb: (revision: number) => void) => void;
+	notice: (cb: (text: string) => void) => void;
+	listen: (wav: Uint8Array) => Promise<string>;
+	speak: (text: string) => Promise<void>;
 	compact: () => Promise<void>;
 	planStep: (
 		input: unknown,
@@ -9,10 +17,16 @@ declare const macVoice: {
 	) => Promise<
 		| { ticket: string; description: string; automatic: boolean; app?: string }
 		| { message: string }
+		| { guide: string }
 		| undefined
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
-	options: () => Promise<{ task?: string; models: string[]; app?: string }>;
+	options: () => Promise<{
+		task?: string;
+		models: string[];
+		resource: string;
+		app?: string;
+	}>;
 	connect: (
 		sdp: string | null,
 		model?: string,
@@ -68,7 +82,54 @@ mute.onclick = () => {
 const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
-let agent = false;
+const capture = document.querySelector<HTMLSelectElement>("#capture")!;
+const resource = document.querySelector<HTMLInputElement>("#resource")!;
+const teach = document.querySelector<HTMLInputElement>("#teach")!;
+const lesson = document.getElementById("lesson")!;
+const draw = document.getElementById("draw")!;
+const handoff = document.querySelector<HTMLTextAreaElement>("#handoff")!;
+let agent = false,
+	inking = false,
+	goal = "",
+	answer = "";
+let cleanup: (() => void) | undefined, nextStep: (() => void) | undefined;
+draw.onclick = () => {
+	inking = !inking;
+	draw.textContent = inking ? "Clear drawing" : "Draw";
+	void macVoice.ink(inking);
+};
+document.getElementById("next")!.onclick = () => nextStep?.();
+document.getElementById("draft")!.onclick = async () => {
+	if (!(await macVoice.draft(handoff.value)))
+		statusMessage.textContent =
+			"Could not fill chat. Copy this draft into a new conversation.";
+};
+capture.onchange = async () => {
+	if (capture.value !== "pick") return;
+	capture.disabled = true;
+	try {
+		const options = await macVoice.windows();
+		capture.length = 1;
+		for (const [id, title] of options) capture.add(new Option(title, id));
+		capture.add(new Option("Refresh window list…", "pick"));
+		capture.value = "";
+		statusMessage.textContent = options.length
+			? "Choose a window from the list. Keep it in front."
+			: "No windows available. Check Screen Recording permission.";
+	} finally {
+		capture.disabled = false;
+	}
+};
+macVoice.takeover((v) => {
+	revision = Math.max(v, revision);
+	heardRequest = false;
+	decide?.(false);
+	label.textContent = "You took control · Paused";
+});
+macVoice.notice((text) => {
+	label.textContent = text;
+	label.title = text;
+});
 const start = document.querySelector<HTMLButtonElement>("#start")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
@@ -88,7 +149,25 @@ function send(event: object) {
 }
 
 function finish(message?: string) {
+	if (stopped) {
+		macVoice.stop();
+		return;
+	}
 	stopped = true;
+	cleanup?.();
+	nextStep?.();
+	document.getElementById("settings")!.hidden = true;
+	if (!agent && goal) {
+		message ??= "Session stopped.";
+		handoff.value = (
+			"Task: " +
+			goal +
+			"\nResult: " +
+			(answer || message) +
+			"\nNext step: "
+		).slice(0, 4000);
+		document.getElementById("transfer")!.hidden = false;
+	}
 	for (const stream of streams)
 		for (const track of stream.getTracks()) track.stop();
 	send({ type: "session.close" });
@@ -112,6 +191,7 @@ function finish(message?: string) {
 function interrupt() {
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
+	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
 	advancing = advancing.then(async () => {
@@ -191,9 +271,10 @@ async function receive(event: LiveEvent) {
 			// One delegation may drive many steps. A retry needs fresh speech.
 			heardRequest = false;
 			const input = JSON.parse(item.arguments);
-			if (item.name === "use_finder")
-				result = await macVoice.finder(input.action, task.revision);
-			else result = await drive(input.task, task.revision);
+			if (item.name === "use_finder") {
+				goal = input.action;
+				answer = result = await macVoice.finder(input.action, task.revision);
+			} else result = await drive(input.task, task.revision);
 		} catch {
 			result = "Could not perform the Mac action.";
 		}
@@ -221,17 +302,40 @@ async function receive(event: LiveEvent) {
 const monitor = document.createElement("video");
 monitor.muted = true;
 let driving = false;
+const conversation: string[] = [];
 async function drive(task: string, version: number) {
 	if (driving) return "A task is already running.";
+	goal = task;
+	answer = "";
+	answer = await execute(task, version);
+	return answer;
+}
+async function execute(task: string, version: number) {
 	driving = true;
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
-	const history: string[] = [];
+	const history: string[] = conversation.slice();
 	const canvas = document.createElement("canvas");
 	try {
-		for (let i = 0; i < 24 && current(); i++) {
+		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			label.textContent = "Checking screen · Step " + (i + 1);
-			if (i) await new Promise((r) => setTimeout(r, 500));
+			if (i)
+				await new Promise<void>((resolve, reject) => {
+					const after = performance.now();
+					const frame: VideoFrameRequestCallback = (_, meta) => {
+						if (meta.presentationTime < after) {
+							id = monitor.requestVideoFrameCallback(frame);
+							return;
+						}
+						clearTimeout(timer);
+						resolve();
+					};
+					let id = monitor.requestVideoFrameCallback(frame);
+					const timer = setTimeout(() => {
+						monitor.cancelVideoFrameCallback(id);
+						reject(Error("No fresh frame"));
+					}, 2500);
+				});
 			if (!current()) break;
 			const scale = Math.min(
 				1,
@@ -256,6 +360,26 @@ async function drive(task: string, version: number) {
 			);
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
+			if ("guide" in request) {
+				label.textContent = "Teach me · Your turn";
+				document.getElementById("guide")!.textContent = request.guide;
+				lesson.hidden = false;
+				inking = false;
+				draw.textContent = "Draw";
+				if (model.value && !mute.hidden)
+					void macVoice.speak(request.guide).catch(() => {});
+				await new Promise<void>((resolve) => {
+					nextStep = () => {
+						nextStep = undefined;
+						lesson.hidden = true;
+						resolve();
+					};
+				});
+				if (!current()) break;
+				await macVoice.compact();
+				history.push("Guided user: " + request.guide);
+				continue;
+			}
 			if ("message" in request) {
 				if (!request.message.startsWith("wait:")) return request.message;
 				history.push("waited");
@@ -291,6 +415,7 @@ async function drive(task: string, version: number) {
 			? "Could not check the screen. Try again."
 			: "Task cancelled.";
 	} finally {
+		await macVoice.done().catch(() => {});
 		driving = false;
 	}
 }
@@ -311,14 +436,27 @@ function waitForIce(peer: RTCPeerConnection) {
 }
 
 async function share(task?: string) {
-	run.disabled = prompt.disabled = model.disabled = true;
+	if (capture.disabled || capture.value === "pick") return;
+	capture.disabled =
+		teach.disabled =
+		resource.disabled =
+		run.disabled =
+		prompt.disabled =
+		model.disabled =
+			true;
 	statusMessage.textContent = task
-		? "Connecting main display…"
-		: "Connecting microphone and main display…";
+		? "Connecting screen…"
+		: "Connecting microphone and screen…";
 	start.disabled = true;
 
 	try {
-		if (!(await macVoice.share()))
+		if (
+			!(await macVoice.share({
+				windowId: capture.value,
+				teach: teach.checked,
+				resource: resource.value.trim(),
+			}))
+		)
 			throw new Error(
 				"Allow Screen Recording for Tedix in System Settings, then reopen.",
 			);
@@ -358,6 +496,48 @@ async function share(task?: string) {
 				track.addEventListener("ended", () =>
 					finish("Sharing ended. Reopen Talk to your Mac to start again."),
 				);
+		if (model.value) {
+			const result = await macVoice.connect(null, model.value);
+			if (result.error) throw Error(result.error);
+			setup.hidden = true;
+			revise.disabled = revise.hidden = mute.hidden = false;
+			await macVoice.compact();
+			label.textContent = "Listening locally";
+			cleanup = await listenLocally(
+				microphone,
+				() => stopped || muted,
+				async (wav) => {
+					const v = revision;
+					try {
+						label.textContent = "Transcribing locally…";
+						const words = await macVoice.listen(wav);
+						if (stopped || muted || revision !== v) return;
+						if (/^(stop|cancel)[.!?]?$/i.test(words)) {
+							finish();
+							return;
+						}
+						if (words) {
+							const response = await drive(words, v);
+							if (stopped || muted || revision !== v) return;
+							conversation.push(
+								JSON.stringify({ priorQuestion: words, priorAnswer: response }),
+							);
+							if (conversation.length > 4) conversation.shift();
+							label.textContent = response;
+							label.title = response;
+							await macVoice.speak(response.replace(/^done:/, ""));
+						}
+						if (!stopped && !muted && revision === v)
+							label.textContent = "Listening locally";
+					} catch {
+						if (!stopped && !muted && revision === v)
+							finish("Check local speech on port 8081 and your Mac voice.");
+					}
+				},
+			);
+			if (stopped) cleanup();
+			return;
+		}
 		const peer = new RTCPeerConnection();
 		connection = peer;
 		peer.addEventListener("track", ({ track }) => {
@@ -413,30 +593,40 @@ revise.onclick = () => {
 		: "Interrupted · Screen shared";
 };
 async function access(request: boolean) {
-	const allowed = await macVoice.access(request);
-	if (stopped) return;
+	const allowed = teach.checked || (await macVoice.access(request));
+	if (stopped || capture.disabled) return;
 	start.disabled = false;
-	start.hidden = allowed && (agent || !!model.value);
+	start.hidden = allowed && agent;
+	resource.hidden = !!model.value;
 	run.disabled = !allowed || !prompt.value.trim();
 	prompt.oninput = () => {
 		run.disabled = !allowed || !prompt.value.trim();
 	};
-	model.onchange = () => {
-		start.hidden = allowed && (agent || !!model.value);
-	};
+	model.onchange = teach.onchange = () => void access(false);
 	run.onclick = () => void share(prompt.value.trim());
-	start.textContent = allowed ? "Start voice" : "Enable Accessibility";
-	statusMessage.textContent = allowed
-		? agent
+	start.textContent = allowed
+		? model.value
+			? "Local voice"
+			: "Start voice"
+		: "Enable Accessibility";
+	if (!agent)
+		document.getElementById("info")!.textContent = model.value
+			? "Screenshots go to your local model. Local voice uses whisper.cpp on port 8081 and your Mac voice."
+			: "Voice shares your microphone and screen with Azure. Text sends screenshots only.";
+	statusMessage.textContent = !allowed
+		? "Allow Tedix in System Settings → Privacy & Security → Accessibility."
+		: agent
 			? "Only run requests you trust. The caller receives the result."
-			: "Text keeps the mic off. Mute keeps sharing. Voice opens Downloads without review."
-		: "Allow Tedix in System Settings → Privacy & Security → Accessibility.";
+			: teach.checked
+				? "Follow the highlights, then choose Next step."
+				: "Review actions here. Mute keeps sharing. Stop ends sharing.";
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	resource.value = options.resource;
 	for (const id of options.models) model.add(new Option(id, id));
 	if (options.task) {
 		agent = true;
@@ -451,7 +641,7 @@ void macVoice.options().then((options) => {
 		prompt.readOnly = true;
 		document.querySelector("h1")!.textContent = "Agent request";
 		document.getElementById("info")!.textContent =
-			"A program on this Mac requested control. Run shares the main display with the selected model. Stop declines.";
+			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";
 		run.textContent = "Run request";
 	}
 	return access(false);

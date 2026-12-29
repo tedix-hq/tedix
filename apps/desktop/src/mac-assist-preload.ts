@@ -15,7 +15,19 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		approve: (ticket: string, allowTask: boolean) =>
 			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask }),
-		share: () => ipcRenderer.invoke("mac-assist:share"),
+		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
+		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
+		windows: () => ipcRenderer.invoke("mac-assist:windows"),
+		done: () => ipcRenderer.invoke("mac-assist:done"),
+		listen: (wav: Uint8Array) => ipcRenderer.invoke("mac-assist:listen", wav),
+		speak: (text: string) => ipcRenderer.invoke("mac-assist:speak", text),
+		draft: (text: string) => ipcRenderer.invoke("mac-assist:draft", text),
+		takeover: (callback: (revision: number) => void) =>
+			ipcRenderer.on("mac-assist:takeover", (_, revision) =>
+				callback(revision),
+			),
+		notice: (callback: (message: string) => void) =>
+			ipcRenderer.on("mac-assist:notice", (_, message) => callback(message)),
 		options: () => ipcRenderer.invoke("mac-assist:options"),
 		connect: (sdp: string | null, model?: string, automatic?: boolean) =>
 			ipcRenderer.invoke("mac-assist:connect", { sdp, model, automatic }),

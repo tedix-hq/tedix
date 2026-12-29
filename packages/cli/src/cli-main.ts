@@ -146,10 +146,10 @@ export async function dispatchParsedCommand(
 		return;
 	}
 	if (command === "control-mac") {
-		const { controlMac } = await import("./machine-mac");
-		const result = await controlMac(
-			options.prompt?.trim() || options.positionals?.join(" ") || "",
-		);
+		const { controlMac, macSession } = await import("./machine-mac");
+		const task = options.prompt?.trim() || options.positionals?.join(" ") || "";
+		if (task === "session") return macSession();
+		const result = await controlMac(task);
 		console.log(options.json ? JSON.stringify(result) : result.message);
 		if (!result.message.startsWith("done:")) process.exitCode = 1;
 		return;

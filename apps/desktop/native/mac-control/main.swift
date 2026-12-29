@@ -2,6 +2,7 @@
 // https://github.com/MiG-NJU/MiniSkydive/blob/3c226bec170be70a6e536a2414df216b1cb6598c/app/Sources/MiniSkydiveKit/Input/QuartzActionExecutor.swift
 // Tedix changes: replace the daemon protocol with a single reviewed action, use
 // normalized coordinates and validate the foreground process before key input.
+import CryptoKit
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
@@ -97,6 +98,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             let p2 = Self.mapToDisplayPoint(x: x2, y: y2, frameSize: frameSize, displayBounds: bounds)
             postMouse(.mouseMoved, at: p1, button: .left)
             usleep(15_000)
+            if cancelled != 0 { return "Interrupted" }
             postMouse(.leftMouseDown, at: p1, button: .left)
             usleep(25_000)
             let steps = 16
@@ -198,6 +200,7 @@ struct Request: Decodable {
     let display: UInt32
     let pid: Int32
     let window: UInt32?
+    let target: String?
 }
 
 func fail(_ reason: String) -> Never {
@@ -213,12 +216,77 @@ func windows() -> [[String:Any]] {
 func frontWindow(_ pid: Int32) -> UInt32? {
     windows().first { $0[kCGWindowOwnerPID as String] as? Int32 == pid }?[kCGWindowNumber as String] as? UInt32
 }
+// Listen-only takeover adapted from Freefall. Never transmit key values.
+if CommandLine.arguments.last == "monitor" {
+    let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged]
+    let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, kind, event, _ in
+        if kind == .tapDisabledByTimeout || kind == .tapDisabledByUserInput { exit(2) }
+        if event.getIntegerValueField(.eventSourceUserData) != 0x5445444958 {
+            print(kind == .mouseMoved ? "move" : "input")
+            fflush(stdout)
+        }
+        return Unmanaged.passUnretained(event)
+    }, userInfo: nil) else { exit(2) }
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+    print("ready")
+    fflush(stdout)
+    CFRunLoopRun()
+    exit(2)
+}
+func rect(_ window: UInt32) -> CGRect? {
+    guard let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == window }),
+          let box = entry[kCGWindowBounds as String] as? [String:Any] else { return nil }
+    return CGRect(dictionaryRepresentation: box as CFDictionary)
+}
+// Bind approval to the destination and its container. Never read field values.
+func identity(_ request: Request) -> String {
+    let keyboard = request.action == "press" || request.action == "type"
+    let root = AXUIElementCreateApplication(request.pid)
+    AXUIElementSetMessagingTimeout(root, 0.3)
+    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
+    }
+    var element: AXUIElement?
+    if keyboard {
+        if let obj = read(root, kAXFocusedUIElementAttribute), CFGetTypeID(obj) == AXUIElementGetTypeID() { element = (obj as! AXUIElement) }
+    } else {
+        let bounds = CGDisplayBounds(request.display)
+        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + request.x * bounds.width/1000), Float(bounds.minY + request.y * bounds.height/1000), &element)
+    }
+    guard let hit = element else { if keyboard { fail("No focus") }; return "unknown" }
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
+    if keyboard && pid != request.pid { fail("Focus changed") }
+    var parts = [String(pid)]
+    var current = hit
+    for _ in 0..<5 {
+        for key in [kAXRoleAttribute,kAXSubroleAttribute,kAXIdentifierAttribute,kAXTitleAttribute,kAXPositionAttribute,kAXSizeAttribute] {
+            let attr = read(current,key)
+            if let value = attr as? String, value == "AXSecureTextField" { fail("Secure input") }
+            if let attr = attr, CFGetTypeID(attr) == AXValueGetTypeID() {
+                let v = attr as! AXValue
+                var point = CGPoint.zero
+                var size = CGSize.zero
+                if AXValueGetType(v) == .cgPoint && AXValueGetValue(v,.cgPoint,&point) { parts.append(String(describing:point)) }
+                if AXValueGetType(v) == .cgSize && AXValueGetValue(v,.cgSize,&size) { parts.append(String(describing:size)) }
+            } else { parts.append(attr as? String ?? "") }
+        }
+        guard let parent = read(current,kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+        current = parent as! AXUIElement
+    }
+    return Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
+}
 guard let app = NSWorkspace.shared.frontmostApplication else { fail("No active application") }
 if CommandLine.arguments.last == "front" {
     print(app.processIdentifier)
     print(app.localizedName ?? "Active app")
     print(frontWindow(app.processIdentifier) ?? 0)
     print(app.bundleIdentifier ?? "-")
+    if let frame = rect(frontWindow(app.processIdentifier) ?? 0) {
+        print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
+    }
     exit(0)
 }
 guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
@@ -254,6 +322,9 @@ if let window = r.window {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
+let fingerprint = identity(r)
+if CommandLine.arguments.last == "inspect" { print(fingerprint);exit(0) }
+guard let target = r.target, target == fingerprint else { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().performQuartz(action: action, frameSize: CGSize(width: 1000, height: 1000), bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)

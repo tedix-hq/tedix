@@ -97,18 +97,27 @@ it again from the Desktop app on that Mac.
 ## Control Mac in Tedix Desktop
 
 Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
-Choose **Start voice** to share your microphone and main display with Azure.
-Mute keeps sharing the screen. Stop ends the session. Voice can open Downloads
-or reveal the newest PDF there immediately. For other tasks, review the proposed
-actions. macOS must allow Accessibility and Screen Recording, plus Microphone
-for voice.
+Choose your main display or **Choose a window**. Select the window from the
+updated list and keep it in front. Stop ends sharing. Mute leaves video on.
+Allow Screen Recording, Microphone for voice, and Accessibility for control.
+With Input Monitoring available, moving the mouse or typing during a task
+interrupts it. You can always stop with **Option + Shift + Space**.
 
-For a silent task, type what you want and choose **Run text**. The selected
-model receives screenshots of your entire main display. Close private windows
-first. Azure uses the Azure CLI sign-in and the resource name in
-`TEDIX_AZURE_VOICE_RESOURCE` at Desktop launch. For local text tasks choose a
-trusted local vision model that accepts images and structured JSON through
-the OpenAI-compatible chat endpoint. Tedix does not switch to Azure if it fails.
+Choose **Start voice** to share audio and video with Azure. **Run text**
+sends screenshots only. Azure uses your Azure CLI sign-in and the resource
+name you enter or set in `TEDIX_AZURE_VOICE_RESOURCE` at launch. Voice can
+open Downloads or reveal the newest PDF there immediately on the full display.
+
+For offline use, start a trusted local OpenAI-compatible vision server with
+image and JSON support. For voice, also run whisper.cpp's `whisper-server`
+with a downloaded speech model on 127.0.0.1 port 8081. Choose the local
+model and **Local voice**. Wait for the Mac to finish speaking before your
+next request. Tedix does not switch to Azure if a local service fails.
+
+Select **Teach me** to follow hints without giving control. Choose **Draw**
+to sketch on the display, clear the drawing to interact, then choose **Next
+step**. After a personal task, edit the summary and choose **Open draft in
+Tedi chat**. Choose the recipient and send it yourself.
 
 A local agent can run `tedix -w connect control-mac "Open Calculator" --json`.
 A tedi with machine writes enabled can request a task through
@@ -121,6 +130,12 @@ Direct voice and text sessions do not add a chat to your tedi.
 routine edits in that window for up to two minutes. It can misjudge an
 action, so watch the screen. Stop if anything looks wrong. Agent requests
 expire after two minutes. Check the result before retrying.
+
+For repeated requests keep `tedix -w connect control-mac session` open.
+Write one JSON object per line, such as `{"id":"a","task":"Open Calculator"}`.
+Read progress lines and a final result or error. Send `{"id":"a","cancel":true}`
+to interrupt. Closing input also cancels the current request. Use a new ID
+for each task. Each request still needs approval on the Mac.
 
 ## Ask a tedi to use the browser or screen on your Mac
 
