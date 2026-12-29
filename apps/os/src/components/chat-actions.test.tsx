@@ -58,6 +58,10 @@ it("deletes the selected chats, but never one whose reply is running", async () 
 		),
 	);
 	await act(async () => host.querySelector("button")!.click());
+	const preview = document.querySelector('[role="alertdialog"]')?.textContent;
+	expect(preview).toContain("parent");
+	expect(preview).toContain("side");
+	expect(preview).not.toContain("busy");
 	const confirm = [...document.querySelectorAll("button")].find(
 		(button) => button.textContent === "Delete",
 	)!;

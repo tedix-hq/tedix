@@ -48,6 +48,17 @@ export type ChatChange =
 
 const chats = (count: number) => (count === 1 ? "1 chat" : `${count} chats`);
 
+function deletionSummary(targets: ActionChat[], shared: boolean) {
+	const names = targets
+		.slice(0, 3)
+		.map((chat) => `“${chat.title || "Untitled chat"}”`);
+	if (targets.length > names.length)
+		names.push(`${targets.length - names.length} more`);
+	const list = new Intl.ListFormat("en").format(names);
+	const scope = shared ? "for everyone in this workspace" : "permanently";
+	return `This will delete ${list} and ${targets.length === 1 ? "its" : "their"} messages ${scope}.`;
+}
+
 /** The change that puts snooze and settle back as they are in `state`. */
 function restoredChatState(state: ChatStateFields): WorkspaceChatStateChange {
 	return {
@@ -348,10 +359,17 @@ export function useChatActions({
 				description={
 					deleting
 						? [
-								`${only ? `“${only.title}” and its` : "These chats and their"} messages are ${shared ? "deleted for everyone in this workspace" : "permanently deleted"}.`,
-								only && !parseTediChatConversationId(only.fullId)
-									? "Anything still working is stopped first. Accepted Work stays on the board."
-									: "Files saved in a workspace stay there.",
+								deletionSummary(removable, shared),
+								removable.some(
+									(chat) => !parseTediChatConversationId(chat.fullId),
+								)
+									? "Anything still working in the deleted chats is stopped first. Accepted Work stays on the board."
+									: "",
+								removable.some((chat) =>
+									parseTediChatConversationId(chat.fullId),
+								)
+									? "Files saved in a workspace stay there."
+									: "",
 								`You can’t undo this.${sideChats.note}`,
 								kept
 									? `${chats(kept)} still replying ${kept === 1 ? "is" : "are"} left out.`

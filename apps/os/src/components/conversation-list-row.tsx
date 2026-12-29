@@ -342,6 +342,27 @@ function ConversationRow({
 									else commands.select(row.id);
 								}}
 								onKeyDown={(event) => {
+									if (
+										hasMenu &&
+										!disabled &&
+										(event.key === "ContextMenu" ||
+											(event.shiftKey && event.key === "F10"))
+									) {
+										event.preventDefault();
+										if (event.repeat) return;
+										const button = event.currentTarget;
+										const { left, bottom } = button.getBoundingClientRect();
+										button.dispatchEvent(
+											new MouseEvent("contextmenu", {
+												bubbles: true,
+												cancelable: true,
+												clientX: left,
+												clientY: bottom,
+												button: 2,
+											}),
+										);
+										return;
+									}
 									if (event.key !== "Enter" && event.key !== " ") return;
 									const mode = selectMode(event);
 									if (!mode || !selectable) return;
