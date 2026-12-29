@@ -27,6 +27,9 @@ export const RuntimeEntitlementSummarySchema = z.object({
 		.min(1)
 		.describe("Provider-neutral runtime profile key (e.g. `growth`)"),
 	planName: z.string().min(1).describe("Human-readable plan profile name"),
+	maxTedis: RuntimeEntitlementSchema.shape.limits.shape.maxTedis
+		.optional()
+		.describe("Maximum number of non-retired tedis on the effective plan"),
 	status: RuntimeEntitlementStatusSchema,
 	periodStart: z.string().describe("Effective period start (ISO timestamp)"),
 	periodEnd: z.string().describe("Effective period end (ISO timestamp)"),

@@ -39,6 +39,7 @@ import {
 	CreateTediModelField,
 	useCreateTediModels,
 } from "@/components/create-tedi-model";
+import { TediLimitNotice, useTediLimit } from "@/components/tedi-limit-notice";
 import { osApi } from "@/lib/api";
 import { tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -75,6 +76,8 @@ export function CreateTediPage({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const canCreateTedis = useCanCreateTedis();
+	const { pending, limit } = useTediLimit(canCreateTedis);
+	const showForm = !pending && !limit;
 	const form = useZodForm({
 		schema: createTediSchema,
 		defaultValues: { ...INITIAL_STATE, channel },
@@ -133,6 +136,7 @@ export function CreateTediPage({
 
 	const canLaunch =
 		canCreateTedis &&
+		showForm &&
 		state.name.trim().length > 0 &&
 		channelPresenceReady &&
 		channelValidationReady &&
@@ -280,7 +284,11 @@ export function CreateTediPage({
 		<PageShell
 			width="md"
 			title="Add a tedi"
-			description="Choose a name and instructions for your new assistant."
+			description={
+				showForm
+					? "Choose a name and instructions for your new assistant."
+					: undefined
+			}
 			above={
 				<PageBack
 					render={<Link to="/team" search={{ tab: "tedis", page: 1 }} />}
@@ -289,82 +297,89 @@ export function CreateTediPage({
 				</PageBack>
 			}
 			actions={
-				<Button
-					type="submit"
-					form="create-tedi-form"
-					disabled={!canLaunch || createMutation.isPending}
-					title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
-				>
-					<RocketLaunch aria-hidden size={14} />
-					{createMutation.isPending ? "Adding…" : "Add a tedi"}
-				</Button>
+				showForm && (
+					<Button
+						type="submit"
+						form="create-tedi-form"
+						disabled={!canLaunch || createMutation.isPending}
+						title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
+					>
+						<RocketLaunch aria-hidden size={14} />
+						{createMutation.isPending ? "Adding…" : "Add a tedi"}
+					</Button>
+				)
 			}
 		>
-			<form
-				id="create-tedi-form"
-				onSubmit={(event) => {
-					event.preventDefault();
-					event.stopPropagation();
-					if (canLaunch && !createMutation.isPending) void form.handleSubmit();
-				}}
-				className="grid min-w-0 gap-6"
-			>
-				{error ? (
-					<Alert variant="destructive">
-						<AlertTitle>{error}</AlertTitle>
-					</Alert>
-				) : null}
-				{!canCreateTedis ? (
-					<Text role="body" tone="secondary">
-						{TEDIS_CREATE_DENIED_REASON}
-					</Text>
-				) : null}
-				<PageSection aria-labelledby="tedi-settings-title" className="gap-4">
-					<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
-					<CreateTediNameFields form={form} />
+			{limit && <TediLimitNotice {...limit} />}
+			{pending && <Text aria-live="polite">Checking your plan…</Text>}
+			{showForm && (
+				<form
+					id="create-tedi-form"
+					onSubmit={(event) => {
+						event.preventDefault();
+						event.stopPropagation();
+						if (canLaunch && !createMutation.isPending)
+							void form.handleSubmit();
+					}}
+					className="grid min-w-0 gap-6"
+				>
+					{error ? (
+						<Alert variant="destructive">
+							<AlertTitle>{error}</AlertTitle>
+						</Alert>
+					) : null}
+					{!canCreateTedis ? (
+						<Text role="body" tone="secondary">
+							{TEDIS_CREATE_DENIED_REASON}
+						</Text>
+					) : null}
+					<PageSection aria-labelledby="tedi-settings-title" className="gap-4">
+						<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
+						<CreateTediNameFields form={form} />
 
-					<div className="grid items-start gap-4 md:grid-cols-2">
-						<CreateTediModelField form={form} {...models} />
-						<CreateTediChannelSelect
+						<div className="grid items-start gap-4 md:grid-cols-2">
+							<CreateTediModelField form={form} {...models} />
+							<CreateTediChannelSelect
+								form={form}
+								onChannelChange={onChannelChange}
+							/>
+						</div>
+
+						<CreateTediChannelFields
 							form={form}
-							onChannelChange={onChannelChange}
+							state={state}
+							validation={validationResults.telegram}
+							isTesting={
+								validateTokenMutation.isPending &&
+								validateTokenMutation.variables?.channel === "telegram"
+							}
+							parsedTelegramAllowlist={parsedTelegramAllowlist}
+							invalidTelegramAllowlist={invalidTelegramAllowlist}
+							onTest={runValidation}
+							onTokenChange={() =>
+								setValidationResults((prev) => ({
+									...prev,
+									telegram: undefined,
+								}))
+							}
 						/>
-					</div>
 
-					<CreateTediChannelFields
-						form={form}
+						<CreateTediAdvancedOptions
+							form={form}
+							advanced={advanced}
+							onAdvancedChange={onAdvancedChange}
+						/>
+					</PageSection>
+
+					<CreateTediReadiness
 						state={state}
-						validation={validationResults.telegram}
-						isTesting={
-							validateTokenMutation.isPending &&
-							validateTokenMutation.variables?.channel === "telegram"
-						}
-						parsedTelegramAllowlist={parsedTelegramAllowlist}
-						invalidTelegramAllowlist={invalidTelegramAllowlist}
-						onTest={runValidation}
-						onTokenChange={() =>
-							setValidationResults((prev) => ({
-								...prev,
-								telegram: undefined,
-							}))
-						}
+						selectedModelLabel={selectedModel?.label}
+						channelPresenceReady={channelPresenceReady}
+						validation={selectedValidation}
+						secretCount={secretCount}
 					/>
-
-					<CreateTediAdvancedOptions
-						form={form}
-						advanced={advanced}
-						onAdvancedChange={onAdvancedChange}
-					/>
-				</PageSection>
-
-				<CreateTediReadiness
-					state={state}
-					selectedModelLabel={selectedModel?.label}
-					channelPresenceReady={channelPresenceReady}
-					validation={selectedValidation}
-					secretCount={secretCount}
-				/>
-			</form>
+				</form>
+			)}
 		</PageShell>
 	);
 }

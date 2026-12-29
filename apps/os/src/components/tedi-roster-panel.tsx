@@ -20,6 +20,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { TediLimitNotice, useTediLimit } from "@/components/tedi-limit-notice";
 import {
 	ROSTER_COLUMNS,
 	RuntimeGateNotice,
@@ -81,6 +82,8 @@ export function TediRosterPanel({
 }) {
 	useOsFormattingPreferences();
 	const canCreate = useCanCreateTedis();
+	const { pending, limit } = useTediLimit(canCreate);
+	const showAddTedi = canCreate && !pending && !limit;
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [status, setStatus] = useState<TediStatusFilter>("all");
@@ -118,6 +121,7 @@ export function TediRosterPanel({
 	return (
 		<div className="grid min-w-0 gap-8">
 			<RuntimeGateNotice />
+			{limit && <TediLimitNotice {...limit} />}
 
 			<ListLayout
 				toolbarProps={{
@@ -167,7 +171,7 @@ export function TediRosterPanel({
 								</Select>
 							</>
 						) : null}
-						{canCreate ? (
+						{showAddTedi && (
 							<Button
 								className="justify-self-start max-sm:justify-self-stretch sm:col-span-2 lg:ms-auto"
 								render={
@@ -179,7 +183,8 @@ export function TediRosterPanel({
 							>
 								Add a tedi
 							</Button>
-						) : (
+						)}
+						{!canCreate && (
 							<Text className="col-span-2" tone="secondary">
 								Anyone with the Create tedis permission can add a tedi.
 							</Text>
@@ -213,7 +218,7 @@ export function TediRosterPanel({
 								}
 							/>
 						) : (
-							<TeamEmpty canCreate={canCreate} />
+							<TeamEmpty canCreate={showAddTedi} />
 						)
 					}
 				>

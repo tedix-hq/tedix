@@ -486,6 +486,7 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 		entitlement: {
 			planKey: "growth",
 			planName: "Growth",
+			maxTedis: 5,
 			status: "active" as const,
 			periodStart: "2026-08-01T00:00:00.000Z",
 			periodEnd: "2026-09-01T00:00:00.000Z",

@@ -6,16 +6,28 @@ import { tediDuplicateDefaults } from "@/components/create-tedi-form";
 import { CreateTediPage } from "@/components/create-tedi-page";
 import {
 	modelCatalogQueryOptions,
+	runtimeEntitlementsQueryOptions,
 	tediDetailQueryOptions,
 } from "@/lib/query-options/tedis";
 
-const { createTedi } = vi.hoisted(() => ({
+const { createTedi, listTedis } = vi.hoisted(() => ({
 	createTedi: vi.fn((_input: unknown) => new Promise<never>(() => {})),
+	listTedis: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		tedis: { create: createTedi, get: vi.fn() },
-		modelCatalog: { list: vi.fn() },
+		tedis: { create: createTedi, get: vi.fn(), list: listTedis },
+		modelCatalog: { list: async () => ({ models: [] }) },
+		runtimeEntitlements: {
+			get: async () => ({
+				entitlement: { active: true, planName: "Starter", maxTedis: 1 },
+			}),
+		},
+		userSettings: {
+			getContext: async () => ({
+				authority: { permissions: ["tedis:create"] },
+			}),
+		},
 	},
 }));
 vi.mock("@/lib/tedi-permissions", () => ({
@@ -31,10 +43,67 @@ vi.mock("@tanstack/react-router", () => ({
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+async function mountCreatePage(
+	client: QueryClient,
+	check: (container: HTMLElement) => Promise<void>,
+	duplicateFrom?: string,
+) {
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CreateTediPage
+						duplicateFrom={duplicateFrom}
+						channel="none"
+						advanced={false}
+						onChannelChange={() => {}}
+						onAdvancedChange={() => {}}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await check(container);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
+}
+
+it("checks the plan before showing fields and guides a creator who cannot change plans", async () => {
+	const roster = Promise.withResolvers<{ pagination: { total: number } }>();
+	listTedis.mockReturnValueOnce(roster.promise);
+	const client = new QueryClient();
+	await mountCreatePage(client, async (container) => {
+		expect(container.textContent).toContain("Checking your plan");
+		expect(container.querySelector("form")).toBeNull();
+		await act(async () => roster.resolve({ pagination: { total: 1 } }));
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(container.textContent).toContain(
+				"Your Starter plan includes 1 tedi.",
+			);
+		});
+		expect(container.querySelector("form")).toBeNull();
+		expect(
+			container.querySelector('a[href="/admin/billing?tab=plan"]'),
+		).toBeNull();
+		expect(container.textContent).toContain(
+			"Ask an owner about changing the plan.",
+		);
+	});
+});
+
 it("creates the copy on the source's model when the tedi and catalog are already loaded", async () => {
+	listTedis.mockResolvedValueOnce({ pagination: { total: 1 } });
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
+	client.setQueryData(runtimeEntitlementsQueryOptions().queryKey, {
+		entitlement: { active: true, planName: "Growth", maxTedis: 5 },
+	} as never);
 	client.setQueryData(tediDetailQueryOptions("t1").queryKey, {
 		id: "t1",
 		name: "Scout",
@@ -52,36 +121,30 @@ it("creates the copy on the source's model when the tedi and catalog are already
 		})),
 		routing: { modelRef: "m/default" },
 	} as never);
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<CreateTediPage
-					duplicateFrom="t1"
-					channel="none"
-					advanced={false}
-					onChannelChange={() => {}}
-					onAdvancedChange={() => {}}
-				/>
-			</QueryClientProvider>,
-		),
+	await mountCreatePage(
+		client,
+		async (container) => {
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(container.querySelector("form")).not.toBeNull();
+			});
+			await act(async () => {
+				container
+					.querySelector("form")!
+					.dispatchEvent(
+						new Event("submit", { bubbles: true, cancelable: true }),
+					);
+				await vi.waitFor(() => expect(createTedi).toHaveBeenCalledOnce());
+			});
+		},
+		"t1",
 	);
-	await act(async () => {
-		container
-			.querySelector("form")!
-			.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-		await vi.waitFor(() => expect(createTedi).toHaveBeenCalledOnce());
-	});
 	expect(createTedi.mock.calls[0]![0]).toMatchObject({
 		name: "Scout copy",
 		runtimeOverrides: {
 			agents: { defaults: { model: { primary: "m/source" } } },
 		},
 	});
-	await act(async () => root.unmount());
-	container.remove();
 });
 
 it("duplicates role, model and tool policy but nothing sensitive", () => {

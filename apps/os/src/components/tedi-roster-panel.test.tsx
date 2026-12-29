@@ -3,6 +3,10 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/kumo/tooltip";
+import {
+	TEDI_ROSTER_LIMIT,
+	tediRosterQueryOptions,
+} from "@/lib/query-options/tedis";
 import { TediRosterPanel } from "./tedi-roster-panel";
 
 const { listTedis, getEntitlement } = vi.hoisted(() => ({
@@ -113,7 +117,9 @@ it("shows owners where to choose a plan when it has ended", async () => {
 });
 
 it("keeps the search box when no tedi matches, and hides it when there are none", async () => {
-	getEntitlement.mockResolvedValue({ entitlement: { active: true } });
+	getEntitlement.mockResolvedValue({
+		entitlement: { active: true, planName: "Starter", maxTedis: 1 },
+	});
 	const searchBox = (host: HTMLElement) =>
 		host.querySelector<HTMLInputElement>('input[aria-label="Search tedis"]');
 
@@ -141,6 +147,11 @@ it("keeps the search box when no tedi matches, and hides it when there are none"
 		await vi.waitFor(async () => {
 			await act(async () => {});
 			expect(host.textContent).toContain("No tedis match");
+			expect(host.textContent).toContain("Your Starter plan includes 1 tedi.");
+			expect(
+				host.querySelector('a[href="/admin/billing?tab=plan"]')?.textContent,
+			).toBe("Compare plans in Billing");
+			expect(host.querySelector('a[href="/team/new"]')).toBeNull();
 		});
 		expect(searchBox(host)).toBe(input);
 	});
@@ -176,7 +187,10 @@ it("hides previously loaded agents after access is denied and can recheck access
 		await vi.waitFor(() => expect(host.textContent).toContain("Scout"));
 		listTedis.mockRejectedValueOnce({ code: "FORBIDDEN", message: "Denied" });
 		await act(async () => {
-			await client.invalidateQueries();
+			await client.invalidateQueries({
+				queryKey: tediRosterQueryOptions(TEDI_ROSTER_LIMIT).queryKey,
+				exact: true,
+			});
 		});
 		await vi.waitFor(() => expect(host.textContent).not.toContain("Scout"));
 		const check = [...host.querySelectorAll("button")].find(

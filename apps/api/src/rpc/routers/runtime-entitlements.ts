@@ -44,6 +44,7 @@ const get = os.get
 					: {
 							planKey: entitlement.profile.key,
 							planName: entitlement.profile.name,
+							maxTedis: entitlement.limits.maxTedis,
 							status: entitlement.status,
 							periodStart: entitlement.effectivePeriod.startsAt,
 							periodEnd: entitlement.effectivePeriod.endsAt,

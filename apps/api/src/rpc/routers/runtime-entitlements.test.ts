@@ -126,6 +126,7 @@ describe("runtimeEntitlements.get", () => {
 		await expect(client("org-1").get({})).resolves.toMatchObject({
 			entitlement: {
 				planName: "Growth",
+				maxTedis: 5,
 				active: true,
 			},
 			modelPolicy: {
