@@ -128,7 +128,7 @@ is waiting. As with triage, only owners and admins can move work from here.
 - **Accepted:** the Work Item is no longer proposed. It leaves triage and
   appears in the project's work, with its **Done when** and owner. A tedi or
   runner can pick it up once its readiness check passes. Follow it from
-  **In progress**, then **Done**.
+  **Accepted**, then **Done**.
 - **Declined or marked duplicate:** it is cancelled, and the reason or link
   stays on the Work Item.
 - **Snoozed:** it comes back to the queue on the date you chose.

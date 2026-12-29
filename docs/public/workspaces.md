@@ -4,70 +4,47 @@ sidebar:
 title: "Workspaces"
 topic: "Platform"
 resource_type: guide
-description: "What a workspace is now, what happens when you ask it something, what it records, how approvals appear, and what running workspaces yourself needs."
-summary: "An operator's guide to the workspace object: the data it owns, the agent it runs, its records and approvals, and self-hosting needs"
+description: "What a workspace is, what happens when you ask it something, what it records and how approvals appear."
+summary: "A guide to workspaces: what they hold, the agent that works in them, their records and approvals"
 read_when:
   - Operating workspaces for an organization
   - Understanding what a workspace records and where its approvals appear
-  - Checking what a self-hosted installation needs for workspaces
 visibility: public
 ---
 
 # Workspaces
 
-A workspace is the place in Tedix OS where one line of work keeps its
-things: its documents, sheets and presentations with their revision
-history, its conversations, and its memory. Each workspace is one object —
-it holds its own data and runs its own agent in the same place. A question
-asked in a workspace is answered next to its data, not relayed to a shared
-service and back.
+A workspace keeps one line of work together: its chats, documents, sheets,
+slides, apps and memory. Agents that work in it can use what is there.
 
-The documents, sheets and slides in a workspace appear in
-[Files](./files.md), where you can open, version, share and export them.
+Its documents, sheets and slides also appear in [Files](./files.md), where you
+can open, version, share and export them.
 
-Workspaces belong to the organization. A workspace still links to Work
-projects, carries installed apps and connected resources, and a tedi can
-work inside one as a guest under its own name and permissions. The things a
-workspace does not own — the organization's Home conversation, its Work
-board, the directory of workspaces — stay in the organization's shared
-store.
+To make one, open **Workspaces**, choose **New workspace**, give it a name and
+decide who can open it. You can change its name, icon and default agent later
+under **Workspace actions → Edit workspace**.
 
 ## Ask a workspace something
 
 Open a workspace in Tedix OS and use its chat. An agent connected to your
 organization can ask the same workspace through its workspace tools.
 
-Click **Add files** (+) beside the message box to open **Add to your message**.
-Select a file from the list, choose **Browse all files** to see more, or choose
-**Upload files** to add files from your device. You can add up to five files
-and remove a selection before sending. The workspace checks access again when
-you send and includes the saved contents of the selected files, up to 8,000
-bytes in total. A file that does not fit in that limit is sent as a reference
-instead, and the agent reads its current contents with `env.outputs.get`. The
-message records the selected file names and revision numbers; opening a file
-shows its current version. The conversation retains the contents used for that
-turn.
+To give the agent a file, select **Add files** below the text. Pick a file of
+this workspace, choose **Browse all files** to see more, or choose **Upload
+files** to add some from your device. A message can carry up to 100 files.
+Uploads are saved in this workspace chat.
 
-Uploading a file saves it to the workspace chat. An uploaded plain-text file
-(such as .txt, .md, .csv or .json) attaches its text to your message the same
-way a native file does, under its file name and revision. Word, PowerPoint,
-spreadsheet and PDF uploads attach their text too. A long file gives its first
-lines and says how to read the rest, and the message stays within the turn's
-64 KB limit. Images, videos and connected-source content are not read as text
-through this selector. Selecting an unsupported or unavailable file shows an
-error and does not start a turn. Your message and file selections remain
-editable so you can remove the file and try again.
+The agent gets the text of a document, sheet, PDF, Word, PowerPoint or plain-text
+file. Of a long file it gets the first lines and reads the rest when it needs
+it. If a file cannot be used, Tedix says so and keeps your message, so you can
+remove the file and send again.
 
-The workspace agent can create apps and propose edits to their files for
-review. In a conversation you start, it can read linked accounts through
-their configured read tools and propose changes through configured write
-tools. Connected-account changes wait for your approval, including in Auto.
-The review names the source, tool and arguments; accepting runs that exact
-call once. Rejecting sends nothing. A personal account needs its own person's
-approval; a shared account needs someone with build or owner access.
-The linked source must allow writes, and the connected account must already
-have the service's required permissions. Read only refuses changes. Apps
-themselves still use read-only connection tools.
+The workspace agent can also create apps and suggest changes to them for your
+review. In a conversation you start, it can read your linked accounts and
+suggest changes there. Those changes always wait for approval, including in
+Auto. The card shows the account and exactly what will be sent; **Deny** sends
+nothing. For a personal account only its owner can approve. For a shared account
+it takes someone with build or owner access.
 
 To ask something without interrupting a chat, open a side chat: select text in
 a reply and choose **Ask in side chat**, or choose **Side chat** from the **+**
@@ -101,19 +78,9 @@ organization's audit log. If anyone else can open the workspace, or the tedi
 runs on a schedule, it cannot read your personal account. A tedi does not add
 anything from such a chat to what it remembers.
 
-When you send a message, the workspace's agent answers in steps:
-
-1. It reads your message and decides what it needs: the workspace's
-   documents, its apps, its connected resources, or the Work items of the
-   projects the workspace is linked to.
-2. For each step it writes a small program that runs inside the workspace.
-   The program cannot reach the network; the only things it can call are
-   this workspace's own data and tools.
-3. Every call is checked before it runs. Routine reads run immediately.
-   Changes are recorded. The [approval mode](#workspace-chat-approval-modes)
-   determines which steps wait for a decision.
-4. You watch the steps as they happen, then read the answer. The exchange
-   is saved as a turn you can read back later.
+You can watch each step while the agent works, then read the answer. Reading
+usually happens at once. Whether a change waits for you depends on the
+[approval mode](#workspace-chat-approval-modes).
 
 ## Manage your team from a chat
 
@@ -197,41 +164,20 @@ workspace.
 
 ## Connect a Drive file or folder
 
-In the workspace's connected resources, choose your Google Drive account,
-select **Drive file** or **Drive folder**, and enter its ID from Drive.
-Choose **Read-only** (the default) or **Read and write**. The saved choice
-uses `providerAccess.canWrite`; it does not expand the connected account's
-Google permissions. A read-only resource refuses changes. Selecting read
-and write does not bypass approval or enable an unsupported write action.
+1. In the workspace's **Files** panel, choose **Overview**, then **Add source**.
+2. Choose your Google Drive account and enter the file's or folder's ID from
+   Drive. See [Attach a resource](./workspace-resources.md#attach-a-resource).
+3. Choose **Read-only** (the default) or **Read and write**. This cannot give
+   Tedix more access than your Google account allows, and changes still wait for
+   approval.
 
-Ask workspace chat to list a connected Drive folder or read a file from it.
-It can list direct children and continue through additional pages. Attach a
-subfolder separately to list its contents. Shortcuts do not give the agent
-access to their targets. To read a personal Drive resource, start the chat
-as the owner of the linked account. Shared Drive accounts use the
-organization's access settings.
+Then ask in the workspace chat, for example "What is in the Suppliers folder?"
+The agent sees the folder's own files. Attach a subfolder separately to include
+it, and attach a file directly instead of a shortcut to it.
 
-Workspace chat uses `env.resources.listDriveFiles` and
-`env.resources.readDriveFile`. Connected agents can use
-`list_os_workspace_drive_files` and `read_os_workspace_drive_file`.
-Both take the folder resource ID and, for a read, a listed `fileId`.
-For an individually attached file, omit `fileId`.
-
-Reads return up to 8,192 bytes as base64, including binary files. Decode
-text files using their encoding. Continue at `nextByteOffset`, passing the
-returned file `version` as `expectedVersion` when available to detect changes
-between ranges. A null next offset means the read reached the end. Reading
-a PDF's raw bytes uses the same tool. The separate PDF text tool retains its
-2 MB conversion limit.
-
-Google Docs, Sheets and Slides are exported before reading. The result
-names the export's MIME type. Pass it as `exportMimeType` on later ranges.
-Google's synchronous export limit is 10 MB. See Google's
-[download and export guide](https://developers.google.com/workspace/drive/api/guides/manage-downloads).
-
-Every read checks the current workspace resource, account access and folder
-membership. The attachment selector does not attach connected Drive files.
-Content the agent reads may appear in the saved conversation.
+Only you can have your personal Drive read, in a chat you start. A shared Drive
+account follows the organization's access settings. What the agent reads may
+appear in the saved conversation.
 
 ## What the workspace records
 
@@ -268,14 +214,12 @@ members may give the agent**. The initial limit is Auto in a private
 workspace and Ask for changes in a shared one. Computer access has its own
 switch in the same workspace settings.
 
-The organization can supply a starting mode through its
-`defaultApprovalMode` metadata. Without that setting, a person starts in
-Ask for changes in a private workspace and Ask every time in a shared
-workspace. Scheduled and app-started turns start from Ask every time.
-The workspace limit applies in all cases. Your role, the workspace's
-links and access to each resource still apply.
+Unless your organization sets another starting mode, you start in Ask for
+changes in a private workspace and Ask every time in a shared one. Scheduled and
+app-started runs start from Ask every time. The workspace limit applies in all
+cases. Your role, the workspace's links and access to each resource still apply.
 
-| Built-in Workspace Chat action                                                                                                                                                                                                     | Read only | Ask every time | Ask for changes | Auto                          |
+| What the agent wants to do                                                                                                                                                                                                         | Read only | Ask every time | Ask for changes | Auto                          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------- | --------------- | ----------------------------- |
 | Read or look up workspace files, documents, sheets, slides, app code, revisions, app steps or access, Work and runs, memory, or linked sources                                                                                     | Run       | Run            | Run             | Run                           |
 | Show a view, link to or follow Work in chat, offer a Work Item, hand the chat to a tedi, suggest moving a chat, or show a connection card                                                                                          | Run       | Run            | Run             | Run                           |
@@ -293,7 +237,7 @@ links and access to each resource still apply.
 | Run a recognized read-only command on your own computer in a private workspace                                                                                                                                                     | Run       | Ask            | Run             | Run                           |
 | Make a regular computer change, open a checkout or run another non-destructive computer command                                                                                                                                    | Block     | Ask            | Ask             | Run if machine policy permits |
 | Close a checkout or run a destructive computer command                                                                                                                                                                             | Block     | Ask            | Ask             | Ask                           |
-| Write to a connected account through `accounts.write`                                                                                                                                                                              | Block     | Ask            | Ask             | Ask                           |
+| Change something in a connected account                                                                                                                                                                                            | Block     | Ask            | Ask             | Ask                           |
 | Call a tedi tool that sends, replies, forwards, posts publicly or moves money                                                                                                                                                      | Block     | Ask            | Ask             | Ask                           |
 
 Opening a live terminal counts as a regular computer change. A tedi that has a
@@ -308,40 +252,7 @@ the same conversation can run in Auto and can be undone through version
 history. A person still confirms a chat move, enables an app schedule and
 completes sign-in or consent.
 
-The built-in tool groups and methods are:
-
-- `outputs` lists, gets, reads or searches text, creates and revises files,
-  renames, archives, restores, moves, duplicates, pins and files them in
-  folders, lists and reads earlier versions, exports, and deletes an archived
-  file for good. `documents`,
-  `sheets` and `presentations` each read, replace and edit their content.
-- `apps` lists apps, exposes code, file search, versions, access and
-  available operations, runs read and write operations, creates apps and
-  grants file reads, writes or restores draft source, publishes drafts,
-  registers schedules, and renames, archives and restores apps.
-- `resources` lists and proposes connections, lists and reads Drive files,
-  saves a chat attachment to Files, and renames or unlinks sources. `accounts` lists and describes linked
-  accounts and runs the available read and write tools. Account access rules
-  can also hold a read.
-- `work` lists items, projects, runs and requests, reads item and run
-  details, reports runner and factory health, links and offers items,
-  creates, comments on and accepts items, responds to requests, and starts,
-  messages and stops runs.
-- `memory` reads, lists, shows history, writes, reviews and rolls back
-  workspace memory. `person.memory` looks up the sender's memory.
-  `views.show` displays a view. `chat` hands off to a tedi, lists move
-  destinations and proposes a move. `web.fetch` reads a public page.
-- `tedi.list` and `tedi.describe` show the answering tedi's current tool
-  catalog. `tedi.call` runs one of those tools. Read only permits tools
-  marked read-only. In the asking modes, its browser and reminder tools
-  ask. Other tools use the tedi's own access and approval rules.
-- `machine.list` lists available computers and their tools. `machine.call`
-  runs a listed tool. `machine.read` reads a previous call. Reading the
-  output of or stopping an existing command checks who started it.
-
-Tedix defines the action classes and decisions in product code. The chat
-selection, workspace limit, organization default, and connected-account and
-computer permissions are configuration. See
+For the permissions behind these modes, see
 [What an agent may do and who approves](./workers-and-governance.md).
 
 ## Stopping a reply
@@ -354,21 +265,11 @@ cut off by a restart. Choose **Continue** under a stopped or cut-off reply
 to let the agent pick up from there; it checks what already happened before
 repeating a change.
 
-## What self-hosting needs
+## If you run Tedix yourself
 
-Your organization's workspaces run on the same installation as Tedix OS.
-A self-hosted installation needs:
-
-- the Cloudflare products its installation manifest declares — the paid
-  Workers plan covers what workspaces use; see
-  [Self-hosting and the managed service boundary](./self-hosted-boundary.md);
-- a region for workspace objects, set by the installation
-  (`DO_JURISDICTION`; Tedix Cloud uses `eu`);
-- a configured Azure OpenAI deployment and an authenticated AI Gateway for
-  workspace chat. The model selector offers only the configured deployment;
-  reliable cost estimates are not available.
-
-Locally, `bun run-local` gives you workspaces with their data on your own
-machine and no account. Answers need model calls; add
-`--inference --workers-ai-account=<account-id>` as in
-[Getting started](./getting-started.md).
+Workspaces run on the same installation as Tedix OS. For what that needs, see
+[Installation manifests](./installation-manifests.md) and
+[Self-hosting and the managed service boundary](./self-hosted-boundary.md).
+Chat answers also need your own Azure OpenAI deployment and a Cloudflare AI
+Gateway. To
+try workspaces on your own computer, follow [Getting started](./getting-started.md).

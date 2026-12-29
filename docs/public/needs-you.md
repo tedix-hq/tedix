@@ -29,13 +29,13 @@ Tedix OS. **Everything** lists what is waiting for you. Open a title under
   starts them. They can accept a proposal and say what done looks like,
   decline it, mark it as a duplicate or snooze it.
 
-If you see **Nothing needs you**, open **In progress** to see work that's
+If you see **Nothing needs you**, open **Accepted** to see work that's
 already moving.
 
 ## See what is running and stuck
 
-**Right now**, above the tabs in **Overview**, **Needs you** and **In
-progress**, counts what is **Running**, **Stuck** and what **Needs you**.
+**Right now**, above the tabs in **Overview**, **Needs you** and
+**Accepted**, counts what is **Running**, **Stuck** and what **Needs you**.
 Select a count to open the matching tasks. The bar shows all accepted tasks by
 state. Choose a project to narrow the counts and the lists together, or
 refresh them at any time.

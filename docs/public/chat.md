@@ -1,26 +1,25 @@
 ---
 sidebar:
   order: 33
-title: "Chat with Home and tedis"
+title: "Chat with agents"
 topic: "Platform"
 resource_type: guide
 description: "Start a chat in Tedix OS, pick who answers, attach files, answer approval cards, steer or stop a run, and find past conversations."
-summary: "How an organization member starts and runs a chat with Home or a tedi, and how to find it again"
+summary: "How an organization member starts and runs a chat with an agent, and how to find it again"
 read_when:
-  - Starting a chat with Home or a tedi in Tedix OS
+  - Starting a chat with an agent in Tedix OS
   - Attaching files, choosing a model, or answering an approval card in chat
   - Stopping, steering or finding an earlier conversation
 visibility: public
 ---
 
-# Chat with Home and tedis
+# Chat with agents
 
-Chat is where you ask your organization's agents for help. **Home** is the
-default agent for your organization. It picks the right help for your request.
-A **tedi** is a named agent your organization has set up for a specific job,
-such as checking orders or drafting replies. You can send a message to Home or
-choose a tedi yourself. An agent is an AI assistant that can use tools to carry
-out tasks under your organization's access rules.
+Chat is where you ask your organization's agents for help. An agent is an AI
+assistant that can use tools to carry out tasks under your organization's
+access rules. The **Workspace agent** answers unless you choose someone else. A
+**tedi** is a named agent your organization has set up for a specific job, such
+as checking orders or drafting replies.
 
 Open **Chat** in your organization's Tedix OS, or go to `/chat`. Chat needs an
 account in an organization you belong to. Your role decides which tools and
@@ -29,10 +28,10 @@ approvals you can use.
 ## Start a chat
 
 1. Open **Chat**. Opening `/chat` starts a new conversation.
-2. Type your request in the **Message** box. Press **Enter** to send, or
-   **Shift+Enter** for a new line. See [Format a message](#format-a-message).
-3. Check the name on the send-target button at the right of the box, such as
-   **Home (picks for you)** or a tedi's name. Your message goes to that agent.
+2. Type your request in the message box. For another agent, select **Agent**
+   below the text and pick a tedi. The button then shows its name.
+3. Press **Enter** to send, or **Shift+Enter** for a new line. See
+   [Format a message](#format-a-message).
 
 To start again without losing older chats, choose **New** above the
 conversation list.
@@ -52,8 +51,9 @@ to use it or **Escape** to dismiss it. Nothing is sent until you send it. To
 turn suggestions off, open your account preferences and set **Suggest next
 message** to **Off**.
 
-Each new chat is saved in your private workspace, so only you can see it
-unless you move it. You can also start a chat from a workspace; see
+Each new chat is saved in **Chats**, your private workspace, so only you can see
+it unless you move it. To start it somewhere else, select **Chats** below the
+text and choose a workspace. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
 ## Edit an earlier message
@@ -72,7 +72,7 @@ earlier reply instead.
 
 ## Fork a chat from a reply
 
-Choose **Fork from here** above any reply. Tedix opens a new chat that holds
+Choose **Fork from here** under any reply. Tedix opens a new chat that holds
 the conversation up to that reply, with a link back to the chat it came from.
 The original chat stays as it is.
 
@@ -96,7 +96,7 @@ browser.
 ## Carry an answer into a new chat
 
 To act on a decision without typing it again, choose **Continue in new
-chat** above the answer. Tedix opens a new chat in your private workspace. The
+chat** under the answer. Tedix opens a new chat in your private workspace. The
 message box holds the quoted answer and a link to the chat it came from, and
 the agent that gave the answer stays selected if it is available to you.
 
@@ -213,10 +213,9 @@ replies and your pins don't change.
 
 ## Pick a tedi or model
 
-- **Who answers:** Select the send-target button and choose **Workspace
-  agent** or one of the tedis listed. Choose a tedi when you know which one
-  should handle the job. Wait for the button to show a name before you send;
-  it reads **Loading recipient…** until your organization's list is ready.
+- **Who answers:** Select **Agent** (or the name shown there) below the text
+  and choose **Workspace agent** or one of the tedis listed. Choose a tedi when
+  you know which one should handle the job.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
   choose under **Model**. Starred models are your favorites. Models that are
   unavailable are listed separately. Hold **Shift** while you select to ask
@@ -225,6 +224,9 @@ replies and your pins don't change.
   opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)
   opens the approval modes. Your organization's plan and limits still
   apply; see [Check credits, plans and usage](./credits-and-billing.md).
+- **How hard it thinks:** Under **Effort** in **Chat settings**, choose a level
+  from **None** to **Maximum**, or leave it on **Default**. Higher effort uses
+  more credits.
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
 
@@ -335,17 +337,19 @@ out.
 ## Answer an approval card
 
 When an agent needs permission for an action, a yellow card appears in the
-conversation. It names the action, the tedi or Home that asked, and when the
+conversation. It names the action, the agent that asked, and when the
 request expires. Open **Details** to see the exact arguments before you decide.
 
 - **Approve** allows this one action. The agent continues.
-- **Reject** stops the action. The agent is told you declined.
-- **Decide for me** appears on some requests. Use it only when you are happy
-  for the decision to be handled for you; the decision is still recorded with
-  the request.
-- **Always allow this session** appears for some actions. It allows the same
-  kind of action for the rest of this browser session only. It is not kept
-  after you sign out.
+- **Deny** stops the action. The agent is told you declined.
+- **Approve all like this in this turn** also allows the same kind of action
+  until the reply ends. It appears for some actions only.
+- **Always allow** appears for some commands on your own computer. You can
+  remove such a rule in **Chat settings**.
+
+On a suggested change to an app, the choices are **Accept** and **Reject**.
+Older Home conversations show **Reject** instead of **Deny**, and may offer
+**Decide for me** or **Always allow this session**.
 
 If a card says **Your account cannot decide this approval**, ask an owner or
 admin in your organization to review it. Sign-in and consent requests are
@@ -445,9 +449,12 @@ While an agent is working, the send button becomes a **Stop** button. Select it
 to stop the run. It shows **Stopping** while the stop is in progress.
 
 To change direction, type a new message while the run is still going and send
-it. The empty box reads **Queue a follow-up in this chat…** during a run. Your
-text is delivered to the agent as an update to the run. Use this to correct a detail, not to
+it. The agent reads it at its next step. Use this to correct a detail, not to
 start a new topic; for a new topic, wait for the run to end or stop it first.
+
+To have the agent finish its reply first, press **Cmd+Enter** (**Ctrl+Enter**)
+instead. To swap the two keys, open **Chat settings** and set **Enter while the
+agent works** to **Queue**.
 
 In workspace chats, follow-ups the agent has not read yet stay above the
 message box, with the next one and the number waiting. Select **Show all** to
@@ -456,7 +463,10 @@ see the rest. On your own follow-ups you can choose **Send next**, **Edit** or
 files stay. If you lose the connection, the list says so, and messages you
 send meanwhile go out when chat reconnects.
 
-If a run fails, a **Retry** control appears on that run.
+If a run fails, choose **Try again** on it.
+
+To keep long chats short, turn on **Hide steps of finished replies** in **Chat
+settings**. You then see the answers without the steps that led to them.
 
 ## Hear a reply read aloud
 
@@ -473,6 +483,12 @@ marked.
 Your device's own voices do the reading, so the reply's text is not sent to a
 speech service. If your device has no voice of its own, Tedix says so instead
 of reading.
+
+## Catch up
+
+Choose **Catch up** at the top of a chat. **What's new** shows what changed in
+the workspace, **Waiting for you** what needs your answer, and **Memory** what
+tedis remember about the workspace.
 
 ## Find past conversations
 

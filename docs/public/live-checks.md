@@ -58,7 +58,7 @@ that a Work write is refused, and prints the agent session ID and the gateway
 execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to that app lookup, the Work reads and the session
 check, plus the explicit write-refusal check. Other parts of the Work page,
-such as the **In progress** count, are not loaded in this mode.
+such as the **Accepted** count, are not loaded in this mode.
 
 ### Check Work as the signed-in test account
 

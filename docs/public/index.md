@@ -43,7 +43,7 @@ If your organization requires approval for an action, Tedix records the
 decision with the work.
 
 - [Give an agent a task and find its result](./learning-paths/first-worker.md)
-- [Chat with Home and tedis, attach files and answer approvals](./chat.md)
+- [Chat with agents, attach files and answer approvals](./chat.md)
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
 - [Start and share workspaces with templates](./workspace-templates.md)
 - [Attach repositories, files and accounts to a workspace](./workspace-resources.md)
