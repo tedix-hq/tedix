@@ -18,10 +18,6 @@ import {
 	removeOsWorkspaceProject,
 } from "@tedix/db/queries/os-workspaces/projects";
 import {
-	getOsWorkspaceSummary,
-	parseOsWorkspaceSummaryPayload,
-} from "@tedix/db/queries/os-workspaces/summaries";
-import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects/crud";
@@ -100,28 +96,8 @@ const listProjects = readWork.work.listProjects.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		const db = coreQueryDb(context.env);
-		// The Work board reads the workspace's published summary row for active
-		// links; it lags the link write by the queue lag (bounded seconds).
-		// Anything the summary does not model — no row yet, or a `removed`
-		// listing — reads the source table, and a miss queues the first
-		// snapshot so the next read lands on the summary path.
-		const summary = await getOsWorkspaceSummary(db, {
-			organizationId: workspace.organizationId,
-			workspaceId: workspace.id,
-		});
-		if (summary && (!input.status || input.status === "active")) {
-			const links = parseOsWorkspaceSummaryPayload(summary).workLinks;
-			return {
-				items: links.slice(0, input.limit).map(mapLink),
-				truncated: links.length > input.limit,
-			};
-		}
-		if (!summary) {
-			scheduleOsWorkspaceSummaryPublish(context, {
-				organizationId: workspace.organizationId,
-				workspaceId: workspace.id,
-			});
-		}
+		// Not the published summary: it is seconds behind, so a project linked just
+		// now would be missing from the list.
 		const rows = await listOsWorkspaceProjects(db, {
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
