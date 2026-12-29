@@ -337,6 +337,7 @@ export function TurnView({
 			data-chat-search-match={searchMatch || undefined}
 			data-chat-turn-id={turn.turnId}
 			data-chat-find-id={turn.turnId}
+			data-latest={latest || undefined}
 			data-status={turn.status}
 			data-testid="workspace-chat-turn"
 		>
@@ -370,23 +371,25 @@ export function TurnView({
 			/>
 			<div className="workspace-chat-reply" key={turn.replyKey}>
 				{unreadPart === "reply" ? unreadDivider : null}
-				{turn.respondingTediId ? (
-					<WorkspaceChatAuthor
-						id={turn.respondingTediId}
-						kind="tedi"
-						tediNames={tediNames}
-					/>
-				) : turn.respondingTediId === null ? (
-					<Text as="span" role="caption" tone="secondary">
-						Workspace agent
-					</Text>
-				) : null}
+				<div className="workspace-chat-reply-head">
+					{turn.respondingTediId ? (
+						<WorkspaceChatAuthor
+							id={turn.respondingTediId}
+							kind="tedi"
+							tediNames={tediNames}
+						/>
+					) : turn.respondingTediId === null ? (
+						<Text as="span" role="caption" tone="secondary">
+							Workspace agent
+						</Text>
+					) : null}
+					<TurnReplyTime turn={turn} />
+				</div>
 				{turn.answererNote ? (
 					<Text role="caption" tone="secondary">
 						{turn.answererNote}
 					</Text>
 				) : null}
-				<TurnReplyTime turn={turn} />
 				{turn.steps.length > 0 ? (
 					<Activity
 						steps={turn.steps}

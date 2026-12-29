@@ -175,6 +175,7 @@
 	display: flex;
 	min-height: 0;
 	flex: 1 1 auto;
+	position: relative;
 	container: chat-transcript / inline-size;
 }
 
@@ -183,14 +184,24 @@
 }
 
 @media (min-width: 768px) {
-	@container chat-transcript (min-width: 48rem) {
+	/* Beside the messages, so they stay in line with the message box. */
+	@container chat-transcript (min-width: 54rem) {
 		.workspace-chat-message-rail {
+			position: absolute;
+			inset-block: 0;
+			inset-inline-end: 12px;
 			display: grid;
-			flex: 0 0 8rem;
+			width: 18rem;
 			grid-template-columns: minmax(0, 1fr) 2rem;
 			grid-template-rows: minmax(0, 1fr);
 			gap: 4px;
-			padding: 16px 8px 16px 4px;
+			padding-block: 16px;
+			pointer-events: none;
+		}
+
+		.workspace-chat-message-rail-controls {
+			grid-column: 2;
+			pointer-events: auto;
 		}
 	}
 }
@@ -201,6 +212,15 @@
 	max-height: 100%;
 	overflow: hidden;
 	overflow-wrap: anywhere;
+	padding: 8px 12px;
+	border: 1px solid var(--color-kumo-hairline);
+	border-radius: 8px;
+	background: var(--color-kumo-base);
+	box-shadow: var(--shadow-tedix-floating, none);
+}
+
+.workspace-chat-message-rail-preview:empty {
+	display: none;
 }
 
 .workspace-chat-message-rail-controls {
@@ -336,8 +356,24 @@
 }
 
 /* The tedi answering sits on the reply's left edge, not with the person's bubble. */
-.workspace-chat-reply > .workspace-chat-author {
+.workspace-chat-reply-head .workspace-chat-author {
 	justify-content: flex-start;
+}
+
+/* Who answered and how long it took share one line above the reply. */
+.workspace-chat-reply-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 4px;
+}
+
+.workspace-chat-reply-head:empty {
+	display: none;
+}
+
+.workspace-chat-reply-head > * + *::before {
+	content: "· ";
 }
 
 .workspace-chat-ran-on {
@@ -524,6 +560,7 @@
 }
 
 .workspace-chat-reply-hover:has([aria-expanded="false"]),
+.workspace-chat-turn[data-latest] .workspace-chat-reply-hover,
 .workspace-chat-turn:hover .workspace-chat-reply-hover,
 .workspace-chat-user:hover .workspace-chat-message-actions,
 .workspace-chat-user-actions[data-status],
@@ -670,6 +707,8 @@
 
 .workspace-chat-approval-preview pre {
 	font-family: inherit;
+	font-size: var(--text-tedix-control);
+	line-height: var(--text-tedix-control--line-height);
 }
 
 .workspace-chat-turn-footer {

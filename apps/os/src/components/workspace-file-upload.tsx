@@ -251,7 +251,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 										as="p"
 										role="label"
 										tone={item.failure ? "error" : "secondary"}
-										className="m-0"
+										className="m-0 wrap-anywhere"
 										aria-live="polite"
 									>
 										{item.failure ?? item.status}

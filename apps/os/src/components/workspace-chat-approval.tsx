@@ -114,7 +114,14 @@ export function ApprovalCard({
 		enabled: destinationId !== null,
 		staleTime: 60_000,
 	});
-	const action = approvalAction(approval);
+	const plainTitle = approvalTitle(approval);
+	const found = approvalAction(approval);
+	// "Send an email to Ana" says all that "Send an email" does.
+	const fullTitle =
+		found && !found.code && found.text.startsWith(plainTitle)
+			? found.text
+			: null;
+	const action = fullTitle ? null : found;
 	const appEdit = appEditRequestFrom(approval.input);
 	const preview = appEdit || newApp ? "" : approvalPreview(input);
 	const failed = approval.execution?.status === "failed";
@@ -122,6 +129,11 @@ export function ApprovalCard({
 	const page = webPageRequest(approval);
 	const open = !approval.decision && !approval.execution;
 	const applied = approval.execution?.status === "applied";
+	const showsReason =
+		open &&
+		!newApp &&
+		!approval.automatic &&
+		Boolean(approval.reviewExplanation || approval.reason.includes(" "));
 	return (
 		<ChatCard
 			attention={open && !sent}
@@ -135,7 +147,7 @@ export function ApprovalCard({
 					? target
 						? `Create ${target}`
 						: "Create a new app"
-					: approvalTitle(approval)
+					: (fullTitle ?? plainTitle)
 			}
 			status={
 				<Badge
@@ -250,7 +262,10 @@ export function ApprovalCard({
 						</>
 					) : null}
 				</Text>
-			) : !newApp && target ? (
+			) : !newApp &&
+			  target &&
+			  !fullTitle &&
+			  (target !== plainTitle || newTitle || destinationId) ? (
 				<Text
 					as="strong"
 					role="body"
@@ -323,21 +338,18 @@ export function ApprovalCard({
 												? "Your approval was recorded. The action's result has not been recorded."
 												: page
 													? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this chat.`
-													: action
+													: found
 														? "This happens only if you approve it."
 														: readsFile
 															? "The agent wants to read this file."
 															: "Review the proposed change, then approve or deny it."}
 				</Text>
 			)}
-			{open &&
-				!newApp &&
-				!approval.automatic &&
-				(approval.reviewExplanation || approval.reason.includes(" ")) && (
-					<Text role="body" tone="secondary">
-						{approval.reviewExplanation ?? approval.reason}
-					</Text>
-				)}
+			{showsReason && (
+				<Text role="body" tone="secondary">
+					{approval.reviewExplanation ?? approval.reason}
+				</Text>
+			)}
 			{appEdit ? (
 				<div className="workspace-chat-approval-preview">
 					<Suspense
@@ -374,9 +386,11 @@ export function ApprovalCard({
 			<Collapsible className="workspace-chat-approval-details">
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
-					<Text role="caption" tone="secondary">
-						Reason: {approval.reason}
-					</Text>
+					{showsReason && !approval.reviewExplanation ? null : (
+						<Text role="caption" tone="secondary">
+							Reason: {approval.reason}
+						</Text>
+					)}
 					{approval.policy ? (
 						<Text role="caption" tone="mono-secondary">
 							Policy: {approval.policy}

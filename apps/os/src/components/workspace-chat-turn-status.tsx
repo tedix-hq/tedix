@@ -81,7 +81,7 @@ export function TurnReplyTime({ turn }: { turn: ChatTurn }) {
 		return null;
 	const elapsed = Date.parse(completedAt) - Date.parse(turn.startedAt);
 	return elapsed >= 1_000 ? (
-		<Text role="control" tone="secondary">
+		<Text as="span" role="caption" tone="secondary">
 			{`Replied in ${elapsedLabel(elapsed)}${turn.runner ? ` · ${runnerLabel(turn, turn.runner.machine)}` : ""}`}
 		</Text>
 	) : null;
