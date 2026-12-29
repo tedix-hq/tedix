@@ -35,7 +35,7 @@ export interface HealthCheckOptions {
 	resourceUri?: string;
 	missingResourceUri?: string;
 	tasksExtension?: "absent" | "present" | "ignore";
-	includeTools?: boolean;
+	inventoryPrefix?: string;
 }
 
 export interface CheckResult {
@@ -183,11 +183,16 @@ export async function runProtocolChecks(
 				const page = result as { tools?: McpTool[]; nextCursor?: string };
 				return { items: page.tools ?? [], nextCursor: page.nextCursor };
 			};
-			const listed = options.includeTools
+			const listed = options.inventoryPrefix
 				? await collectBoundedMcpList(listPage)
 				: { items: (await listPage()).items, truncated: false };
-			tools = listed.items;
-			const inventory = options.includeTools
+			// tools/list also includes Tedix host tools. Only the installed
+			// source namespace belongs in the app inventory and its count.
+			const prefix = options.inventoryPrefix;
+			tools = prefix
+				? listed.items.filter(({ name }) => name.startsWith(prefix))
+				: listed.items;
+			const inventory = prefix
 				? {
 						tools: tools.map(({ name, description, annotations }) => ({
 							name,

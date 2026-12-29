@@ -149,7 +149,7 @@ export function AppLiveTools({
 											<RouterLink
 												to="/chat"
 												search={{
-													prompt: `Try the read-only tool ${tool.name}. Use it to retrieve a small example with safe inputs, or ask me for any required input you can't infer. Do not run write actions.`,
+													prompt: `Try the read-only tool ${tool.name} from the installed app ${app.slug}. Use it to retrieve a small example with safe inputs, or ask me for any required input you can't infer. Do not run write actions.`,
 												}}
 											/>
 										}

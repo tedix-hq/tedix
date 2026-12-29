@@ -139,13 +139,17 @@ describe("runHealthChecks", () => {
 		const checks = await runHealthChecks(
 			"https://mcp.tedix.dev/mcp",
 			"example.mcp.tedix.dev",
-			{ includeTools: true },
+			{ inventoryPrefix: "docs__" },
 			fakeMcp(seen, {
 				"tools/list": ({ cursor }: Seen["params"]) => ({
 					...hint,
 					tools: [
 						{
-							name: cursor ? "publish" : "search",
+							name: cursor ? "home__list" : "docs_extra__search",
+							inputSchema: { type: "object" },
+						},
+						{
+							name: cursor ? "docs__publish" : "docs__search",
 							inputSchema: { type: "object" },
 							annotations: { readOnlyHint: !cursor },
 						},
@@ -161,8 +165,8 @@ describe("runHealthChecks", () => {
 			toolCount: 2,
 			inventory: {
 				tools: [
-					{ name: "search", readOnly: true },
-					{ name: "publish", readOnly: false },
+					{ name: "docs__search", readOnly: true },
+					{ name: "docs__publish", readOnly: false },
 				],
 				truncated: false,
 			},

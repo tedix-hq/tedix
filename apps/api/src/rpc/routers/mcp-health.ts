@@ -58,12 +58,16 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 			(app as { organizationId?: string | null } | null)?.organizationId ??
 				null,
 		);
+		let inventoryPrefix: string | undefined;
 		if (includeTools) {
 			// A protocol probe can use privileged service credentials. Return
 			// names/descriptions only for the caller's installed, authless source.
 			const config = app && readAppMcpConfig(app);
 			const source = asRecord(config?.aggregateApps?.[0]);
+			const prefix = source?.prefix ?? source?.slug;
 			if (
+				typeof prefix !== "string" ||
+				!prefix ||
 				!app?.sourceAppId ||
 				!app.catalogAppId ||
 				app.organizationId !== context.organizationId ||
@@ -87,6 +91,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 					"Live inventory is available only for installed catalog apps that need no provider sign-in",
 				);
 			}
+			inventoryPrefix = `${prefix}__`;
 		}
 		const probeAuth = await resolveProbeAuth(
 			context,
@@ -118,7 +123,7 @@ export const mcpHealthContractRouter = mcpHealthOs.router({
 				resourceUri,
 				missingResourceUri,
 				tasksExtension,
-				includeTools,
+				inventoryPrefix,
 			},
 			mcpService,
 			authHeaders,
