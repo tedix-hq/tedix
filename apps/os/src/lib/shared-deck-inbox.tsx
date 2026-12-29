@@ -1,9 +1,10 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
+import { followHiddenApprovals } from "@/lib/live-changes";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { usePollingVisible } from "@/lib/use-polling-visible";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import {
 	DecisionDeckConfigSchema,
 	type DecisionDeckConfig,
@@ -29,11 +30,17 @@ function DesktopMachineApprovalNotices() {
 			},
 		}),
 		meta: LIVE_QUERY_META,
-		// The change stream closes while the window is hidden, which is when the
-		// desktop app has to notify about a request.
-		refetchInterval: visible ? false : 15_000,
+		// Only in case a notice is lost while the window is hidden.
+		refetchInterval: visible ? false : 5 * 60_000,
 		refetchIntervalInBackground: true,
 	});
+	const { refetch } = approvals;
+	// The shared change stream closes while the window is hidden, which is when
+	// the desktop app has to notify about a request.
+	useEffect(
+		() => (visible ? undefined : followHiddenApprovals(() => void refetch())),
+		[visible, refetch],
+	);
 	return approvals.data?.data.map((approval) => (
 		<data
 			hidden

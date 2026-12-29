@@ -5,6 +5,7 @@ import { baseErrors } from "../errors";
 import {
 	DispatcherHealthReportSchema,
 	LiveChangeEventSchema,
+	WatchLiveChangesInputSchema,
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
 	SupervisorActivityResultSchema,
@@ -78,6 +79,7 @@ export const dispatcherHealthContract = oc
 				// A live event stream for open Tedix OS screens; a tool call cannot hold it open. Agents read the same state with get_supervisor_activity.
 				mcp: { hidden: true },
 			})
+			.input(WatchLiveChangesInputSchema)
 			.output(eventIterator(LiveChangeEventSchema)),
 		getSupervisorActivity: oc
 			.route({

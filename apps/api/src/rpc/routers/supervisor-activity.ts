@@ -119,7 +119,7 @@ async function recentNotices(
 
 export const watchSupervisor = os.watchSupervisor
 	.use(withAuthorization("tedis:read", "work:read"))
-	.handler(async function* ({ context, signal }) {
+	.handler(async function* ({ context, input, signal }) {
 		if (context.authType !== "user")
 			throw baseErrorConstructors.FORBIDDEN({
 				message: "Live updates are for signed-in people",
@@ -142,7 +142,8 @@ export const watchSupervisor = os.watchSupervisor
 			if (memberId)
 				membership = { ...(await createCoreStore(context.env)), memberId };
 			if (!(await mayStillFollow(context, organizationId, membership))) return;
-			if (subscription.recent)
+			const only = input?.only;
+			if (subscription.recent && !only)
 				yield await recentNotices(
 					context,
 					organizationId,
@@ -152,6 +153,7 @@ export const watchSupervisor = os.watchSupervisor
 			yield "connected" as const;
 			const deadline = Date.now() + (membership ? MEMBER_STREAM_MS : STREAM_MS);
 			let sentAt = 0;
+			let heardAt = Date.now();
 			while (Date.now() < deadline) {
 				const wake = await subscription.next(
 					Math.min(HEARTBEAT_MS, deadline - Date.now()),
@@ -160,6 +162,7 @@ export const watchSupervisor = os.watchSupervisor
 				if (wake === "closed") return;
 				if (wake === "timeout") {
 					yield "heartbeat" as const;
+					heardAt = Date.now();
 					continue;
 				}
 				const wait = sentAt + NOTICE_GAP_MS - Date.now();
@@ -168,8 +171,21 @@ export const watchSupervisor = os.watchSupervisor
 				const { topics, ...unread } = splitUnreadSignals(
 					subscription.takeTopics(),
 				);
+				if (only && !topics.includes(only)) {
+					// Changes left out must not make the stream look dead.
+					if (Date.now() - heardAt >= HEARTBEAT_MS) {
+						yield "heartbeat" as const;
+						heardAt = Date.now();
+					}
+					continue;
+				}
 				if (!(await mayStillFollow(context, organizationId, membership)))
 					return;
+				heardAt = Date.now();
+				if (only) {
+					yield only;
+					continue;
+				}
 				for (const topic of topics) {
 					const notice = LiveChangeNoticeSchema.safeParse(topic).data;
 					yield notice ?? ("changed" as const);

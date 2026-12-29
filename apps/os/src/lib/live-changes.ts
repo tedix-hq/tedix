@@ -31,6 +31,8 @@ type Listener = {
 };
 
 const MAX_RETRY_MS = 20_000;
+/** Nobody is looking at a hidden window, and each reconnect reads again. */
+const HIDDEN_MAX_RETRY_MS = 5 * 60_000;
 /** A stream that ends sooner than this is failing: keep backing off. */
 const SETTLED_STREAM_MS = 30_000;
 
@@ -103,6 +105,39 @@ async function follow(signal: AbortSignal) {
 		await waitToReconnect(signal, retry);
 		retry = Math.min(MAX_RETRY_MS, retry * 2);
 	}
+}
+
+/**
+ * Follow approval requests in a window that is hidden, where the shared stream
+ * is closed. The server leaves out every other change. `onChange` also runs on
+ * each connection, which covers what happened before it.
+ */
+export function followHiddenApprovals(onChange: () => void): () => void {
+	const stop = new AbortController();
+	const { signal } = stop;
+	void (async () => {
+		let retry = 1_000;
+		while (!signal.aborted) {
+			const openedAt = Date.now();
+			let delay: number | undefined;
+			try {
+				for await (const notice of readEventStream(
+					(streamSignal) =>
+						osSupervisorStream({ only: "approvals" }, { signal: streamSignal }),
+					signal,
+				))
+					if (notice === "connected" || notice === "approvals") onChange();
+			} catch (error) {
+				delay = rateLimitRetryDelay(error);
+			}
+			if (Date.now() - openedAt >= SETTLED_STREAM_MS) retry = 1_000;
+			await waitToReconnect(signal, delay ?? retry, {
+				wakeOnline: delay === undefined,
+			});
+			retry = Math.min(HIDDEN_MAX_RETRY_MS, retry * 2);
+		}
+	})();
+	return () => stop.abort();
 }
 
 /** Hold the stream only while someone listens and the tab is on screen. */

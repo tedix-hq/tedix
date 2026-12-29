@@ -519,6 +519,31 @@ describe("dispatcher health router", () => {
 			}
 			await vi.advanceTimersByTimeAsync(25_000);
 			expect(await otherNext).toBe("heartbeat");
+			// A hidden window hears about approvals and nothing else, and a busy
+			// organization does not starve its heartbeat.
+			const approvals = await client("org-3", {
+				env,
+				user: signedIn,
+			}).watchSupervisor({ only: "approvals" });
+			expect((await approvals.next()).value).toBe("connected");
+			const heard = approvals.next();
+			for (let second = 0; second < 27; second++) {
+				announceCoreChanges(env, [{ supervisorOrgId: "org-3" }], () => {});
+				await vi.advanceTimersByTimeAsync(1_000);
+			}
+			expect((await heard).value).toBe("heartbeat");
+			const approval = approvals.next();
+			announceCoreChanges(
+				env,
+				[
+					{ supervisorOrgId: "org-3", topic: "runs" },
+					{ supervisorOrgId: "org-3", topic: "approvals" },
+				],
+				() => {},
+			);
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect((await approval).value).toBe("approvals");
+			await approvals.return?.();
 			// A member deactivated while the stream is open gets no further notice.
 			member.status = "deactivated";
 			announceCoreChanges(

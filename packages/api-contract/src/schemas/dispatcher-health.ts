@@ -520,6 +520,11 @@ export const LiveChangeNoticeSchema = z.enum([
 ]);
 export type LiveChangeNotice = z.infer<typeof LiveChangeNoticeSchema>;
 
+/** A hidden window that only has to hear about approvals asks for just those. */
+export const WatchLiveChangesInputSchema = z
+	.object({ only: z.literal("approvals").optional() })
+	.optional();
+
 /**
  * Sent once before "connected": what changed in the last `coveredMs`, and how
  * long ago. A screen that read a moment before it connected reads again only
