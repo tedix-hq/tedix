@@ -1,6 +1,11 @@
 import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
+import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
+import {
+	buildRuntimeRunId,
+	buildTediConversationId,
+} from "@tedix/api-contract/utils/runtime-identity";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 import {
 	isSameCanonicalParty,
@@ -9,6 +14,10 @@ import {
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/check-statements";
+import {
+	addWorkItemCommentIfAbsent,
+	getWorkItemCommentById,
+} from "@tedix/db/queries/work-items/comments";
 import { recordWorkConfirmation } from "@tedix/db/queries/work-items/observation-ledger";
 import {
 	buildTediContextWakeRequest,
@@ -124,6 +133,9 @@ export async function mentionedTedisIn(
 	return [...pickedIds, ...typedIds].slice(0, 3).map((id) => byId.get(id)!);
 }
 
+const workMentionRequestId = (commentId: string, tediId: string) =>
+	`work-comment-mention:${commentId}:${tediId}`;
+
 /** Best effort: the comment is saved either way and the tedi finds it on the item. */
 export function wakeMentionedTedi(
 	context: BaseContext,
@@ -137,7 +149,7 @@ export function wakeMentionedTedi(
 		tediId: tedi.id,
 		request: buildTediContextWakeRequest(tedi.slug, context.env, {
 			session_key: `work:${workItem.id}`,
-			client_request_id: `work-comment-mention:${comment.id}:${tedi.id}`,
+			client_request_id: workMentionRequestId(comment.id, tedi.id),
 			metadata: {
 				source: "work_comment_mention",
 				workItemId: workItem.id,
@@ -160,6 +172,102 @@ export function wakeMentionedTedi(
 		});
 	});
 	if (context.waitUntil) context.waitUntil(wake);
+}
+
+function mentionFailureExplanation(payload: TediRuntimeEvent["payload"]) {
+	// Runtime diagnostics can include provider data or billing figures. Only
+	// publish known explanations on Work, where a wider audience can read them.
+	const error = typeof payload?.error === "string" ? payload.error : "";
+	if (/\bmonthly_credit_limit_reached\b/.test(error))
+		return "the organization doesn’t have enough Tedix credits. Ask an owner to add credits in Billing, then mention the tedi again.";
+	if (/\btedi_monthly_credit_cap_reached\b/.test(error))
+		return "it reached its monthly credit cap. Ask an owner or admin to raise the cap in Billing, then mention the tedi again.";
+	if (payload?.reason === "empty_message")
+		return "the model returned no answer. Mention the tedi again to retry.";
+	if (payload?.reason === "llm_error")
+		return "the model request failed. Mention the tedi again to retry.";
+	if (
+		payload?.reason === "dispatch_failed" ||
+		payload?.reason === "runtime_unavailable"
+	)
+		return "its run couldn’t start. Mention the tedi again to retry.";
+	return "its run stopped early. Mention the tedi again to retry.";
+}
+
+/** Project a trusted runtime failure onto the human comment that woke the tedi. */
+export async function recordWorkMentionFailure(
+	context: BaseContext,
+	tedi: {
+		id: string;
+		organizationId: string;
+		slug: string | null;
+		name: string;
+		displayName?: string | null;
+	},
+	event: TediRuntimeEvent,
+) {
+	const { runId, conversationId } = event;
+	const commentId = runId
+		?.split(":")[2]
+		?.match(/^work-comment-mention_([a-z0-9-]+)_/i)?.[1];
+	if (
+		!runId ||
+		!commentId ||
+		runId !==
+			buildRuntimeRunId({
+				tediId: tedi.id,
+				surface: "mcp",
+				turnKey: workMentionRequestId(commentId, tedi.id),
+			})
+	)
+		return;
+
+	const workItemId = conversationId?.match(/(?:^|:)work:([^:]+)$/)?.[1];
+	if (!workItemId) return;
+	const sessionKey = `work:${workItemId}`;
+	if (
+		conversationId !== sessionKey &&
+		conversationId !==
+			buildTediConversationId({
+				tediRef: tedi.slug || tedi.id,
+				sessionKey,
+			})
+	)
+		return;
+
+	const comment = await getWorkItemCommentById(context.db, commentId, {
+		orgId: tedi.organizationId,
+		workItemId,
+	});
+	const mentioned = comment?.metadata?.mentionedTediIds;
+	if (
+		comment?.authorType !== "user" ||
+		!Array.isArray(mentioned) ||
+		!mentioned.includes(tedi.id)
+	)
+		return;
+
+	const name = (tedi.displayName || tedi.name).replace(/\s+/g, " ").trim();
+	await addWorkItemCommentIfAbsent(context.db, {
+		id: await keyedCommentId(
+			comment.orgId,
+			comment.workItemId,
+			`mention-failure:${comment.id}`,
+		),
+		orgId: comment.orgId,
+		workItemId: comment.workItemId,
+		authorType: "system",
+		authorId: "work-comment-mention",
+		recordActivity: true,
+		body: `${name} couldn’t answer because ${mentionFailureExplanation(event.payload)}`,
+		metadata: {
+			source: "work_comment_mention_failure",
+			commentId,
+			tediId: tedi.id,
+			runId,
+		},
+		createdAt: event.createdAt,
+	});
 }
 
 /** A key names one comment slot on one Work Item; the primary key enforces it. */

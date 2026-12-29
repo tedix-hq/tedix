@@ -72,7 +72,7 @@ export function requireTediAccess(context: BaseContext, tediId: string) {
 	);
 }
 
-export function isTrustedRuntimeArtifactCaller(
+export function isTrustedRuntimeBridgeCaller(
 	context: BaseContext,
 	tediId: string,
 ): boolean {

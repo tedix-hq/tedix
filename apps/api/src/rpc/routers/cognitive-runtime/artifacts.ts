@@ -25,7 +25,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	authed,
 	insertRuntimeEvent,
-	isTrustedRuntimeArtifactCaller,
+	isTrustedRuntimeBridgeCaller,
 	nowIso,
 	requireTediAccess,
 } from "./events-policy";
@@ -58,7 +58,7 @@ export const listArtifactsRoute = authed.listArtifacts
 		return {
 			artifacts: rows.map((row) =>
 				normalizeArtifact(row, {
-					exposePrivateRuntimeLocation: isTrustedRuntimeArtifactCaller(
+					exposePrivateRuntimeLocation: isTrustedRuntimeBridgeCaller(
 						context,
 						input.tediId,
 					),
@@ -476,7 +476,7 @@ export const recordArtifactRoute = authed.recordArtifact
 			artifact: normalizeArtifact(artifact, {
 				exposePrivateRuntimeLocation:
 					artifact.tediId === input.tediId &&
-					isTrustedRuntimeArtifactCaller(context, artifact.tediId),
+					isTrustedRuntimeBridgeCaller(context, artifact.tediId),
 			}),
 		};
 	});
@@ -500,7 +500,7 @@ export const getArtifactRoute = authed.getArtifact
 			artifact: normalizeArtifact(artifact, {
 				exposePrivateRuntimeLocation:
 					artifact.tediId === input.tediId &&
-					isTrustedRuntimeArtifactCaller(context, artifact.tediId),
+					isTrustedRuntimeBridgeCaller(context, artifact.tediId),
 			}),
 		};
 	});

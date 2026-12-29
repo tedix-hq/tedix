@@ -27,12 +27,13 @@ import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-r
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditActor } from "../../audit-helpers";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
+import { recordWorkMentionFailure } from "../work-items/comment-helpers";
 import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
 import { isWorkstationEgressEventKind } from "./event-kinds";
 import {
 	DEFAULT_RUNTIME_BACKEND,
 	insertRuntimeEvent,
-	isTrustedRuntimeArtifactCaller,
+	isTrustedRuntimeBridgeCaller,
 	nowIso,
 	requireTediAccess,
 } from "./events-policy";
@@ -145,10 +146,7 @@ export async function recordRuntimeEvent({
 		Awaited<ReturnType<typeof getTediArtifactClaim>>
 	>();
 	if (incomingContribution) {
-		const trustedRuntime = isTrustedRuntimeArtifactCaller(
-			context,
-			input.tediId,
-		);
+		const trustedRuntime = isTrustedRuntimeBridgeCaller(context, input.tediId);
 		const rawIds = incomingContribution.artifactIds;
 		const validIds =
 			Array.isArray(rawIds) &&
@@ -310,13 +308,18 @@ export async function recordRuntimeEvent({
 				},
 				timings,
 			);
+	if (
+		event.kind === "run.failed" &&
+		isTrustedRuntimeBridgeCaller(context, input.tediId)
+	) {
+		// An outbox retry must finish the comment write even if this event
+		// already reached the runtime ledger on an earlier delivery.
+		await recordWorkMentionFailure(context, tedi, event);
+	}
 	const eventPayload = nonNullRecord(event.payload);
 	const contribution = nonNullRecord(eventPayload?.artifactContributionReceipt);
 	if (contribution) {
-		const trustedRuntime = isTrustedRuntimeArtifactCaller(
-			context,
-			input.tediId,
-		);
+		const trustedRuntime = isTrustedRuntimeBridgeCaller(context, input.tediId);
 		if (
 			!trustedRuntime ||
 			!event.conversationId ||
