@@ -84,8 +84,8 @@ name. Requests for your consent or sign-in still need you.
 
 If you asked for an approval, or an agent asked while working for you, and
 it is no longer needed, open the request and choose **Withdraw request**. It
-leaves everyone's list, and nobody can approve it afterwards. **Activity**
-shows who withdrew it. An agent can withdraw what it asked for itself. You
+leaves everyone's list, and nobody can approve it afterwards. **Activity
+log** in Settings shows who withdrew it. An agent can withdraw what it asked for itself. You
 cannot withdraw someone else's request; if you decide on it, decline it.
 
 Tedix also withdraws requests on its own when a task is completed or

@@ -114,9 +114,16 @@ function inferStatus(
 		(operation === "get_catalog_app" &&
 			["ENABLED", "DISABLED"].includes(String(record.status)) &&
 			CatalogAppDetailSchema.safeParse(record).success);
-	const status = entityLookup
-		? null
-		: stringValue(record, "status")?.toLowerCase();
+	// Answering or withdrawing an approval returns the request in its new state.
+	const approvalAnswer =
+		z.uuid().safeParse(record.id).success &&
+		((operation === "cancel_tedi_approvals" && record.status === "cancelled") ||
+			(operation === "resolve_tedi_approvals" &&
+				["approved", "rejected"].includes(String(record.status))));
+	const status =
+		entityLookup || approvalAnswer
+			? null
+			: stringValue(record, "status")?.toLowerCase();
 	// Interaction mutations return the request's lifecycle in `state`. A
 	// cancelled request is the successful result of cancellation, not a
 	// cancelled tool call. Explicit operation failure flags still apply below.
