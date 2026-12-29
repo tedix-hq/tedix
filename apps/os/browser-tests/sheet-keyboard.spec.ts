@@ -54,6 +54,15 @@ try {
 	await press("Shift+Tab");
 	await expectFocus(formula);
 	assert.equal(await range.inputValue(), "A1");
+	await range.fill("C4");
+	await range.press("Enter");
+	await expectFocus(grid);
+	await press("Meta+a");
+	assert.match(await range.inputValue(), /^A1:[A-Z]+[0-9]+$/);
+	await press("Escape");
+	assert.equal(await range.inputValue(), "C4");
+	await press("ArrowRight");
+	assert.equal(await range.inputValue(), "D4");
 	console.log(
 		"PASS 1024px Sheet: Tab exits in both directions and still commits and moves between cells while editing",
 	);

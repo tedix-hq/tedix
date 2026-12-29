@@ -196,6 +196,13 @@ export function createSheetCommands(ctx: CommandsContext) {
 			return;
 		const mod = event.ctrlKey || event.metaKey,
 			key = event.key.toLowerCase();
+		if (event.key === "Escape" && state.tabBounds && ctx.findBar.hidden) {
+			event.preventDefault();
+			event.stopPropagation();
+			choose(state.selection.focus.row, state.selection.focus.column);
+			reveal();
+			return;
+		}
 		if (mod && key === "f") {
 			event.preventDefault();
 			ctx.openFind();

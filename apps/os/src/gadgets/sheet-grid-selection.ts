@@ -64,10 +64,16 @@ export function createSheetGridSelection({
 
 	function selectAll() {
 		const d = dimensions();
-		state.tabBounds = undefined;
+		// Keep the active cell independent of the full selection, as when tabbing within a range.
+		state.tabBounds = {
+			rowStart: 0,
+			columnStart: 0,
+			rowEnd: d.rows - 1,
+			columnEnd: d.columns - 1,
+		};
 		state.selection = {
-			anchor: { row: 0, column: 0 },
-			focus: { row: d.rows - 1, column: d.columns - 1 },
+			anchor: state.selection.focus,
+			focus: state.selection.focus,
 		};
 		selectionChanged();
 	}
