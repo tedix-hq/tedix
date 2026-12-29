@@ -10,7 +10,10 @@ const log = createMcpLogger("mcp.router");
 
 /** One rebuild call per isolate at a time; one per shard key in flight. */
 let shardRefreshes: Promise<unknown> = Promise.resolve();
-const discoveryShardRefreshInFlight = new Map<string, { expiresAt: number }>();
+const discoveryShardRefreshInFlight = new Map<
+	string,
+	{ expiresAt: number; run: Promise<unknown> }
+>();
 const REFRESH_WEDGE_MS = 60_000;
 
 function isRefreshPending(key: string): boolean {
@@ -77,13 +80,24 @@ export function refreshDiscoveryShards(
 	ctx: Pick<ExecutionContext, "waitUntil"> & { exports?: unknown },
 	hydrateInProcess: (entry: AggregateAppEntry) => Promise<unknown>,
 	foregroundReady?: Promise<void>,
-): void {
+): Promise<unknown> | undefined {
 	const keys = new Map<AggregateAppEntry, string>();
-	const reservation = { expiresAt: Date.now() + REFRESH_WEDGE_MS };
 	for (const entry of input.entries) {
 		const key = discoveryShardR2Key(entry, input.activationEpoch);
-		if (isRefreshPending(key)) continue;
-		discoveryShardRefreshInFlight.set(key, reservation);
+		if (isRefreshPending(key)) {
+			if (input.entries.length === 1 && !foregroundReady) {
+				const pending = discoveryShardRefreshInFlight.get(key)!;
+				return retryAbandonedLoad(
+					() => pending.run,
+					async () => {
+						if (discoveryShardRefreshInFlight.get(key) === pending)
+							discoveryShardRefreshInFlight.delete(key);
+						return refreshDiscoveryShards(input, ctx, hydrateInProcess);
+					},
+				);
+			}
+			continue;
+		}
 		keys.set(entry, key);
 	}
 	if (keys.size === 0) return;
@@ -102,7 +116,7 @@ export function refreshDiscoveryShards(
 		}),
 	);
 	// Even a separate invocation needs a binding call from this request.
-	// Join the rebuild queue only after discovery's foreground work ends.
+	// A cold request with no readable index starts one mount immediately.
 	const run = Promise.resolve(foregroundReady)
 		.then(() => {
 			const previous = shardRefreshes;
@@ -130,5 +144,9 @@ export function refreshDiscoveryShards(
 					discoveryShardRefreshInFlight.delete(key);
 			}
 		});
+	const reservation = { expiresAt: Date.now() + REFRESH_WEDGE_MS, run };
+	for (const key of keys.values())
+		discoveryShardRefreshInFlight.set(key, reservation);
 	ctx.waitUntil(run);
+	return run;
 }

@@ -35,9 +35,11 @@ Shard-backed servers release full-schema L1 caches from earlier gateway calls
 before copying their compact catalog and importing Code Mode. Durable snapshots
 remain available to later gateway requests.
 Calls and schema-bearing discovery pages fetch individual source definitions;
-schema pages contain at most five tools. Missing indexes rebuild serially in
-`waitUntil` from schema-free database projections; requests return a retryable error
-until the index exists. Program syntax never enables full catalog hydration.
+schema pages contain at most five tools. Connect serves readable current or
+previous shards while missing indexes rebuild serially from schema-free database
+projections. If none is readable, the request waits for one mount under the cold
+catalog deadline and retries the read once. The remaining mounts rebuild after
+the response. Program syntax never enables full catalog hydration.
 Pure tool descriptors are reused by
 `src/mcp/catalog-projection.ts`, keyed by the source row object from the current
 app/aggregate snapshot plus namespace and skill-enriched description. A refreshed

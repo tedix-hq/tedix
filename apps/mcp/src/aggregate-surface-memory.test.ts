@@ -882,7 +882,19 @@ describe("aggregate snapshot memory", () => {
 			);
 			await new Promise<void>((resolve) => setTimeout(resolve, 0));
 			expect(rebuild).not.toHaveBeenCalled();
+			// A cold caller on the same isolate must wait for the reserved mount.
+			const joined = refreshDiscoveryShards(
+				{
+					entries: [acme],
+					activationEpoch: activation.value,
+					rootSlug: "connect",
+				},
+				ctx,
+				hydrateInProcess,
+			);
 			foreground.resolve();
+			await joined;
+			expect(r2.objects.has(discoveryShardLastR2Key(acme))).toBe(true);
 			await Promise.all(servingWork);
 
 			// The serving request only waits on the call; shard writes belong to
@@ -1016,11 +1028,58 @@ describe("aggregate snapshot memory", () => {
 			expect(warn).toHaveBeenCalledTimes(1);
 		});
 
+		it("answers cold Code Mode discovery with the first rebuilt shard", async () => {
+			mockMountedSources();
+			await deferRefreshUntilResponse(ctx, async () => {
+				const result = await hydrateRequestAggregateApps({
+					cachedData: {
+						tools: [],
+						metadata: { mcpConfig: { codeMode: true } },
+					},
+					resolvedApp: { app: { slug: "connect" } },
+					env,
+					ctx,
+					multiOrgResource: true,
+					multiOrgSelection: {
+						organizations: mounts.map(({ slug, organizationId }) => ({
+							gatewaySlug: slug,
+							organizationId,
+						})),
+					},
+					requestedToolName: "code",
+					readBody: async () => ({
+						params: {
+							arguments: { code: 'async () => discover.search("items")' },
+						},
+					}),
+					requestedCodeModeNamespaces: null,
+					aggregateNamespaces: null,
+				} as unknown as Parameters<typeof hydrateRequestAggregateApps>[0]);
+				if (result instanceof Response)
+					throw new Error(`Discovery returned ${result.status}`);
+				expect(result.cachedData.tools.map((tool) => tool.toolId)).toContain(
+					"acme_unified_source__list_items",
+				);
+				expect(result.codeModeCatalogComplete).toBe(false);
+				expect(r2.objects.has(discoveryShardLastR2Key(globex))).toBe(false);
+				return new Response();
+			});
+			await settleBackground();
+			expect(r2.objects.has(discoveryShardLastR2Key(globex))).toBe(true);
+		});
+
 		it("serves readable previous shards when one mount has none after an epoch roll", async () => {
 			for (const mount of mounts)
 				storeShard(discoveryShardR2Key(mount, activation.value), [mount.slug]);
 			expect((await loadShards())?.tools).toHaveLength(2);
-			storeShard(discoveryShardLastR2Key(acme), ["previous-acme"]);
+			// Written before the deploy: deriving this with today's key would hide key drift.
+			storeShard("aggregate-discovery-last/v1/092b1eda745904", [
+				"previous-acme",
+			]);
+			expect(
+				(await loadShards([{ ...acme, readOnly: true }], "epoch-after-sync"))
+					?.tools,
+			).toEqual([]);
 
 			const shards = await loadShards(mounts, "epoch-after-sync");
 			expect(shards?.rebuild).toEqual([acme]);

@@ -90,10 +90,37 @@ export function discoveryShardR2Key(
 
 /** The mount's most recently written shard, kept across epochs and purges. */
 export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
-	const { projection: _projection, ...mount } = entry;
-	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
-		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, "last"),
-	)}`;
+	const { projection: _projection, slug, ...mount } = entry;
+	// Preserve the deployed v5 key byte for byte. Adding or dropping even a
+	// null field in aggregateSurfaceCacheKey used to orphan every last shard.
+	// Include actual mount overrides so restricted selections stay distinct.
+	const fingerprint = JSON.stringify({
+		formatFingerprint: DISCOVERY_SHARD_FORMAT,
+		activationEpoch: "last",
+		entries: [
+			{
+				slug,
+				appId: null,
+				hostOrganizationId: null,
+				organizationId: null,
+				prefix: null,
+				organizationMount: false,
+				cmsSite: null,
+				tenantMcpBinding: null,
+				connectionProviderId: null,
+				connectionInstanceId: null,
+				inheritedAccountDefault: false,
+				connectionScope: null,
+				connectionScopes: null,
+				endpointPrefixes: null,
+				toolIds: null,
+				readOnly: null,
+				forwardedQueryParams: null,
+				...mount,
+			},
+		],
+	});
+	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(fingerprint)}`;
 }
 
 /** Organization graphs this isolate already compiled, per shard key. */

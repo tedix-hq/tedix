@@ -25,6 +25,10 @@ import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CachedAppData } from "./mcp/app-context-cache";
 import { isNativeCatalogTool } from "./mcp/native-catalog-tools";
+import {
+	PRE_TOOL_COLD_CATALOG_DEADLINE_MS,
+	requestPhaseTimings,
+} from "./mcp/phase-timings";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import { withRetiredToolAliases } from "./mcp/with-retired-tool-aliases";
 import { withoutPlatformToolCopies } from "./mcp/without-platform-tool-copies";
@@ -203,7 +207,7 @@ export async function hydrateRequestAggregateApps({
 			}),
 		);
 	}
-	const shardDiscovery =
+	let shardDiscovery =
 		useDiscoveryIndex && activation?.cacheable
 			? await loadDiscoveryShards(
 					env,
@@ -225,26 +229,47 @@ export async function hydrateRequestAggregateApps({
 				...(shardDiscovery.refresh ? [shardDiscovery.refresh] : []),
 			]
 		: discoveryMounts;
-	if (activation?.cacheable && refreshEntries.length)
-		refreshDiscoveryShards(
-			{
-				entries: refreshEntries,
-				activationEpoch: activation.value,
-				rootSlug: resolvedApp.app.slug,
-			},
-			ctx,
-			(refresh) =>
-				aggregateAndPrefixTools(
-					[{ ...refresh, projection: "contract" }],
-					env,
-					new Set(),
-					ctx,
-					resolvedApp.app.slug,
-					activation,
-					false,
-				),
-			foregroundResponseReady(ctx),
-		);
+	if (activation?.cacheable && refreshEntries.length) {
+		const refreshMounts = (
+			entries: AggregateAppEntry[],
+			ready?: Promise<void>,
+		) =>
+			refreshDiscoveryShards(
+				{
+					entries,
+					activationEpoch: activation.value,
+					rootSlug: resolvedApp.app.slug,
+				},
+				ctx,
+				(refresh) =>
+					aggregateAndPrefixTools(
+						[{ ...refresh, projection: "contract" }],
+						env,
+						new Set(),
+						ctx,
+						resolvedApp.app.slug,
+						activation,
+						false,
+					),
+				ready,
+			);
+		// With no previous copy, wait for one compact shard, never a serial
+		// rebuild of every organization. Re-read only the authorized selection.
+		if (shardDiscovery?.hydrate.length && !shardDiscovery.tools.length) {
+			requestPhaseTimings(ctx).extendDeadline(
+				PRE_TOOL_COLD_CATALOG_DEADLINE_MS,
+			);
+			await refreshMounts([refreshEntries.shift()!]);
+			shardDiscovery = await loadDiscoveryShards(
+				env,
+				discoveryMounts,
+				new Set(),
+				activation.value,
+			);
+		}
+		if (refreshEntries.length)
+			void refreshMounts(refreshEntries, foregroundResponseReady(ctx));
+	}
 	if (
 		useDiscoveryIndex &&
 		(!shardDiscovery ||
