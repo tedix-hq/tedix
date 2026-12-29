@@ -7,10 +7,11 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
+import { approvalRequester } from "../../services/approval-withdrawal";
 import { auditActor } from "../audit-helpers";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { AUTHZ } from "../orpc-authorization";
-import { withAuth, withTediAuth } from "../orpc-forwarded-identity";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import {
 	settleHomeToolWriteApproval,
@@ -20,49 +21,46 @@ import { normalizeApprovalRequest } from "./tedi-approval-payload";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
-const tediOs = approvalsOs.use(withTediAuth);
 
-export function canCancelOwnApproval(
-	contextTediId: string | undefined,
-	requestTediId: string,
-): boolean {
-	return Boolean(contextTediId && contextTediId === requestTediId);
-}
-
-/**
- * Cancel a pending approval request (tedi withdraws its own request)
- */
-export const cancelProcedure = tediOs.cancel.handler(
-	async ({ input, context }) => {
-		const orgId = requireOrgId(context, "cancelling an approval request");
+/** Withdraw a pending approval request; only its requester can. */
+export const cancelProcedure = authedOs.cancel
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the person, agent or tedi that asked for the approval can withdraw it.",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context, "withdrawing an approval request");
 
 		// Another organization's request reads as missing, so its id is not confirmed.
 		const existing = await getApprovalRequestById(context.db, input.id, orgId);
 		if (!existing) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
-		if (!canCancelOwnApproval(context.tediId, existing.tediId)) {
+		const requester = await approvalRequester(context, existing);
+		if (!requester) {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only the requesting tedi can cancel this approval request",
+				"Only the person or agent that asked for this approval can withdraw it",
 			);
 		}
 		if (existing.status !== "pending") {
 			throw createError(
 				ErrorCodes.CONFLICT,
-				`Cannot cancel request with status "${existing.status}"`,
+				`This request is no longer waiting: it is ${existing.status}`,
 			);
 		}
 
-		// The ownership check above proves context.tediId equals the requester.
-		const cancelledBy = existing.tediId;
-
 		const cancelled = await resolveApprovalRequest(context.db, existing.id, {
 			status: "cancelled",
-			resolvedBy: cancelledBy,
+			resolvedBy: `${requester.type}:${requester.id}`,
 			resolution: input.reason
-				? `Cancelled: ${input.reason}`
-				: "Cancelled by requester",
+				? `Withdrawn: ${input.reason}`
+				: "Withdrawn by whoever asked for it",
 		});
 		if (cancelled) {
 			await recordObservedLearningInteraction(context, {
@@ -85,13 +83,16 @@ export const cancelProcedure = tediOs.cancel.handler(
 		}
 
 		if (!cancelled) {
-			throw createError(ErrorCodes.CONFLICT, "Failed to cancel request");
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This request was answered before it could be withdrawn",
+			);
 		}
 
 		await insertAuditEvent(context.db, {
 			organizationId: existing.orgId,
-			actorId: cancelledBy,
-			actorType: "tedi",
+			actorId: requester.id,
+			actorType: requester.type,
 			action: runtimeApprovalAuditAction({ status: "cancelled" }),
 			resourceType: "approval_request",
 			resourceId: existing.id,
@@ -111,8 +112,7 @@ export const cancelProcedure = tediOs.cancel.handler(
 		});
 
 		return normalizeApprovalRequest(cancelled, context);
-	},
-);
+	});
 
 /** An expired request was never approved; this only takes it off the list. */
 export const clearExpiredProcedure = authedOs.clearExpired

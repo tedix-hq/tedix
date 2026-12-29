@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import { WorkDecisionCard } from "@/components/work-decision-card";
+import { WithdrawApproval } from "@/components/withdraw-approval";
 import { ApprovalFieldEdits } from "@/components/approval-field-edits";
 import { appLabel } from "@/lib/approval-titles";
 import { osApi } from "@/lib/api";
@@ -189,6 +190,7 @@ export function ApprovalDecisionCard({
 				onPrevious={onPrevious}
 			/>
 			<ApprovalFieldEdits approval={approval} active={active} />
+			{approval.canWithdraw ? <WithdrawApproval id={id} /> : null}
 		</>
 	);
 }

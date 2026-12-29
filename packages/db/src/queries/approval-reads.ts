@@ -177,29 +177,6 @@ export async function getApprovalRequestsByIds(
 		);
 }
 
-/**
- * Pending approvals bound to a Home kernel run through `payload.homeRunId` —
- * e.g. the workstation-attach request minted beside a requires_approval run.
- * Read when the parent run cancels so its still-actionable rows can close.
- */
-export async function listPendingApprovalRequestsForHomeRun(
-	db: DbClient,
-	input: { orgId: string; homeRunId: string },
-): Promise<TediApprovalRequest[]> {
-	return db
-		.select(
-			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
-		)
-		.from(tediApprovalRequests)
-		.where(
-			and(
-				eq(tediApprovalRequests.orgId, input.orgId),
-				eq(tediApprovalRequests.status, "pending"),
-				sql`${jsonRead(tediApprovalRequests.payload, ["homeRunId"])} = ${input.homeRunId}`,
-			),
-		);
-}
-
 /** A standing machine decision applies only to its original owner and grant. */
 export async function findHomeMachineWriteGrant(
 	db: DbClient,

@@ -2,7 +2,6 @@ import { createRouterClient } from "@orpc/server";
 import { approverEditedPayload } from "../../services/approval-edits";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { canCancelOwnApproval } from "./tedi-approval-cancel";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 import { resolveApprovalPrincipal } from "./tedi-approval-decision";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
@@ -84,14 +83,6 @@ describe("tediApprovals.resolve stale requests", () => {
 	it("returns CONFLICT when a concurrent decision wins the update", async () => {
 		await expect(resolve()).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.resolveApprovalRequest).toHaveBeenCalledOnce();
-	});
-});
-
-describe("tedi approval cancellation ownership", () => {
-	it("allows only the requesting tedi identity", () => {
-		expect(canCancelOwnApproval("tedi-1", "tedi-1")).toBe(true);
-		expect(canCancelOwnApproval("tedi-2", "tedi-1")).toBe(false);
-		expect(canCancelOwnApproval(undefined, "tedi-1")).toBe(false);
 	});
 });
 

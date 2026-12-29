@@ -2,6 +2,7 @@ import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-wr
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
+	auditDeliveryOutbox,
 	auditEvents,
 	organizationMembers,
 	organizations,
@@ -1380,10 +1381,10 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		expect(await status(staleId)).toEqual({ status: "cancelled" });
 
 		// The stale row survives as a cancelled audit record with its provenance.
-		const [audit] = await store.read(auditEvents, {
+		const [audit] = await store.read(auditDeliveryOutbox, {
 			where: and(
-				eq(auditEvents.resourceId, staleId),
-				eq(auditEvents.action, "approval.cancelled"),
+				eq(auditDeliveryOutbox.resourceId, staleId),
+				eq(auditDeliveryOutbox.action, "approval.cancelled"),
 			),
 		});
 		expect(audit!.metadata).toMatchObject({

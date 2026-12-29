@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { creatorWithdrawalGuard } from "./creator-withdrawal";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
@@ -300,5 +301,7 @@ export async function cancelWorkItem(
 			at: cancelledAt,
 			workItemId: prior.reviewOfWorkItemId,
 		});
+	// The database withdraws the open approval requests of an ended task.
+	announceApprovalChange(params.orgId);
 	return normalizeWorkItemRow(item);
 }

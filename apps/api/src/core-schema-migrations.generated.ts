@@ -239,4 +239,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229104107_one-chat-default",
 	"20261229104903_share_file_roles",
 	"20261229105325_share_folder_links",
+	"20261229151048_withdraw_ended_approval_requests",
 ];

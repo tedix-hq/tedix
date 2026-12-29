@@ -59,7 +59,11 @@ import {
 	auditEvents,
 	auditDeliveryOutbox,
 } from "../../schema-pg/tables/access";
+import { kernelRuntimeRuns } from "../../schema-pg/tables/kernel";
 import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
+import { resolveApprovalRequest } from "../approvals/resolve";
+import { recordKernelConversationArchived } from "../kernel-conversations/writes";
+import { withdrawEndedChatApprovals } from "../owner-tool-approvals/pending";
 import {
 	projects,
 	workAdmissions,
@@ -2539,6 +2543,105 @@ describe("Run blocker routing", () => {
 			[mine, attemptId],
 			[late, attemptId],
 		]);
+	});
+
+	it("withdraws only the open requests of the task, run or chat that ended", async () => {
+		const { db, engine } = await fixture("tedi");
+		await addTedi(engine, "gardener");
+		const request = async (payload: Record<string, JsonValue>, fields = {}) => {
+			const id = crypto.randomUUID();
+			await db.insert(tediApprovalRequests).values({
+				id,
+				orgId: "org",
+				tediId: "gardener",
+				actionType: "mcp.tool_call",
+				description: "Send a note",
+				payload,
+				createdAt: start,
+				expiresAt: expiry,
+				...fields,
+			});
+			return id;
+		};
+		const status = async (id: string) =>
+			(
+				await db
+					.select()
+					.from(tediApprovalRequests)
+					.where(eq(tediApprovalRequests.id, id))
+			)[0]?.status;
+		const task = await request({ workItemId: "work" });
+		const answered = await request(
+			{ workItemId: "work" },
+			{ status: "approved", resolvedAt: at },
+		);
+		const otherTask = await request({ workItemId: "another" });
+		const chat = { organizationId: "org", conversationId: "chat-1" };
+		const stopped = await request({ homeRunId: "run-stopped" });
+		const done = await request({ homeRunId: "run-done" });
+		await db.insert(kernelRuntimeRuns).values([
+			{ ...chat, id: "run-stopped", status: "requires_approval" },
+			{ ...chat, id: "run-done", status: "running" },
+		]);
+		const inChat = await request({ conversationId: "chat-1" });
+		const inOtherChat = await request({ conversationId: "chat-2" });
+		const direct = await request({});
+		const viaChat = { ...chat, createdAt: at, archived: true };
+		await recordKernelConversationArchived(db, { ...viaChat, archived: false });
+
+		// A run that ends while its task goes on keeps the task's requests.
+		await unguarded(engine, () =>
+			db.update(workAttempts).set({
+				finishedAt: at,
+				outcome: "failed",
+				runtimeState: "failed",
+			}),
+		);
+		expect(await status(task)).toBe("pending");
+		await db.update(workItems).set({ disposition: "cancelled" });
+		for (const [id, next] of [
+			["run-stopped", "canceled"],
+			["run-done", "completed"],
+		] as const)
+			await db
+				.update(kernelRuntimeRuns)
+				.set({ status: next })
+				.where(eq(kernelRuntimeRuns.id, id));
+		await recordKernelConversationArchived(db, viaChat);
+		await withdrawEndedChatApprovals(db, { ...chat, ids: [direct, answered] });
+
+		expect({
+			task: await status(task),
+			stopped: await status(stopped),
+			inChat: await status(inChat),
+			direct: await status(direct),
+		}).toEqual({
+			task: "cancelled",
+			stopped: "cancelled",
+			inChat: "cancelled",
+			direct: "cancelled",
+		});
+		for (const id of [otherTask, done, inOtherChat])
+			expect(await status(id)).toBe("pending");
+		expect(await status(answered)).toBe("approved");
+		const audits = await db.select().from(auditDeliveryOutbox);
+		expect(
+			audits
+				.filter((row) => row.action === "approval.cancelled")
+				.map((row) => [row.resourceId, row.metadata?.reason]),
+		).toEqual([
+			[task, "task_ended"],
+			[stopped, "parent_run_canceled"],
+			[inChat, "chat_ended"],
+			[direct, "chat_ended"],
+		]);
+		// A withdrawn request stays withdrawn.
+		expect(
+			await resolveApprovalRequest(db, task, {
+				status: "approved",
+				resolvedBy: "user:owner",
+			}),
+		).toBeUndefined();
 	});
 
 	it.each([

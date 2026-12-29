@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { isMemberSubject } from "../member-subject";
 import { awaitsHumanTaskOperator } from "@tedix/api-contract/schemas/work-item-detail";
 import {
@@ -340,5 +341,7 @@ export async function completeWorkItem(
 		workItemId: completed.id,
 		now: completedAt,
 	});
+	// The database withdraws the open approval requests of an ended task.
+	announceApprovalChange(params.orgId);
 	return normalizeWorkItemRow(completed);
 }

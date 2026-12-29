@@ -189,9 +189,10 @@ export async function settleHomeToolWriteApproval(
 		}) => closeWriteRunWithoutExecuting(context, scope, close);
 
 		if (input.status !== "approved") {
+			const outcome = input.status === "cancelled" ? "withdrawn" : "rejected";
 			return closeWithoutExecuting({
-				preview: "Kernel write rejected — nothing was executed.",
-				content: `The proposed write \`${payload.toolName}\` on ${payload.appSlug} was rejected — nothing was executed.`,
+				preview: `Kernel write ${outcome} — nothing was executed.`,
+				content: `The proposed write \`${payload.toolName}\` on ${payload.appSlug} was ${outcome} — nothing was executed.`,
 				approvalStatus: input.status,
 			});
 		}

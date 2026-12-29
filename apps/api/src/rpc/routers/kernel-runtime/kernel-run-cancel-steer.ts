@@ -21,7 +21,6 @@ import {
 } from "../kernel/run-store-normalization";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
-import { cancelPendingHomeRunApprovals } from "../kernel/write-approval-cancel";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
@@ -179,28 +178,6 @@ async function cancelKernelRunCore(
 		createdAt: canceledAt,
 		row: existingRun,
 	});
-
-	// The run is terminal, so its still-pending approval rows (e.g. the
-	// workstation-attach request minted beside it) must close too: left pending
-	// they stay actionable in OS approval groups ("Approve all") and can latch
-	// a decision on a run that can never dispatch. The rows stay as cancelled
-	// audit records. Fail-soft — a close failure must never block a cancel
-	// that is already durable.
-	try {
-		const actor = auditActor(context);
-		await cancelPendingHomeRunApprovals(context, {
-			organizationId,
-			homeRunId: input.homeRunId,
-			actorId: actor.actorId,
-			actorType: actor.actorType,
-			reason: input.reason ?? null,
-		});
-	} catch (error) {
-		console.warn(
-			"[kernelRuntime] closing pending approvals for canceled Home run failed (cancel is already durable)",
-			errorMessage(error),
-		);
-	}
 
 	// Best-effort DO-side abort of an in-flight kernel turn's LLM pass
 	// (docs/engineering/cognition/kernel-execution-model.md "Operator cancel") — AFTER the

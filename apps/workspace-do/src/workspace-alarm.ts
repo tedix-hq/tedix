@@ -13,6 +13,7 @@ import {
 	piCheckpointKey,
 	UnreadablePiCheckpointError,
 } from "./workspace-pi-checkpoint";
+import { withdrawChatApprovals } from "./workspace-conversations";
 import { withWorkspaceCoreStore } from "./core-store";
 import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -41,7 +42,10 @@ interface Host {
 	readonly ctx: DurableObjectState;
 	readonly goals: Pick<WorkspaceGoals, "read" | "end">;
 	readonly store: WorkspaceStorage;
-	readonly events: Pick<SqlEventLedger, "append" | "latestSeq" | "trim">;
+	readonly events: Pick<
+		SqlEventLedger,
+		"append" | "latestSeq" | "tediApprovalIds" | "trim"
+	>;
 	readonly running: Map<string, AbortController>;
 	readonly codeRuns: Map<string, WorkspaceCodeRun>;
 	readonly turnPolicies: Map<string, TurnPolicy>;
@@ -277,6 +281,12 @@ export function createWorkspaceAlarm(host: Host) {
 			turn = next;
 		}
 		stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
+		withdrawChatApprovals(
+			host,
+			scope.organizationId,
+			turn.conversation_id,
+			turn.turn_id,
+		);
 		return true;
 	}
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/kumo/button";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { WithdrawApproval } from "@/components/withdraw-approval";
 import { osQuery } from "@/lib/os-query-options";
 import type { ChatTediApproval } from "@/lib/workspace-chat-state";
 
@@ -35,12 +36,12 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 		...osQuery.tediApprovals.getById.queryOptions({
 			input: { id: request.approvalId },
 		}),
-		enabled: isGmailDraft,
 		meta: LIVE_QUERY_META,
 		refetchOnMount: "always",
 		refetchOnWindowFocus: "always",
 		refetchInterval: (query) => {
 			const approval = query.state.data;
+			if (!isGmailDraft) return false;
 			const execution = approval?.payload.execution;
 			const status = isRecord(execution) ? execution.status : undefined;
 			if (query.state.status === "error" || !approval) return false;
@@ -51,7 +52,7 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 				: false;
 		},
 	});
-	const detail = isGmailDraft ? approval.data : undefined;
+	const detail = approval.data;
 	const execution = detail?.payload.execution;
 	const target = detail?.payload.target;
 	const confirmedDraft =
@@ -117,25 +118,38 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 					? "Gmail draft saved"
 					: waiting
 						? "Waiting for approval"
-						: "Gmail draft approval"
+						: detail.status === "cancelled"
+							? "Request withdrawn"
+							: isGmailDraft
+								? "Gmail draft approval"
+								: detail.status === "approved"
+									? "Request approved"
+									: detail.status === "rejected"
+										? "Request declined"
+										: "Request expired"
 			}
 			status={<Badge variant="secondary">{request.tool}</Badge>}
 			actions={
-				<Button
-					size="sm"
-					render={
-						draftUrl ? (
-							<a href={draftUrl} target="_blank" rel="noreferrer" />
-						) : (
-							<a
-								href={tediApprovalHref(request.url)}
-								data-testid="workspace-chat-tedi-approval-link"
-							/>
-						)
-					}
-				>
-					{draftUrl ? "Open Gmail draft" : "Open approval"}
-				</Button>
+				<>
+					{detail?.canWithdraw ? (
+						<WithdrawApproval id={request.approvalId} />
+					) : null}
+					<Button
+						size="sm"
+						render={
+							draftUrl ? (
+								<a href={draftUrl} target="_blank" rel="noreferrer" />
+							) : (
+								<a
+									href={tediApprovalHref(request.url)}
+									data-testid="workspace-chat-tedi-approval-link"
+								/>
+							)
+						}
+					>
+						{draftUrl ? "Open Gmail draft" : "Open approval"}
+					</Button>
+				</>
 			}
 		>
 			<Text role="body">{request.description}</Text>

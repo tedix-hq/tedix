@@ -3809,7 +3809,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"tediApprovals/retryExecution": { scope: "mcp:tedis.write" },
 	"tediApprovals/dismissExecution": { scope: "mcp:tedis.write" },
 	"tediApprovals/clearExpired": { scope: "mcp:tedis.write" },
-	"tediApprovals/cancel": { audience: "platform" },
+	"tediApprovals/cancel": { scope: "mcp:work.write" },
 	"tediEmail/inboundEmail": {
 		retired: true,
 		audience: "service",

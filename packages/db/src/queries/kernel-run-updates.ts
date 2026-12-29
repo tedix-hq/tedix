@@ -1,4 +1,7 @@
-import { announceRunChange } from "../core-store/work-change";
+import {
+	announceApprovalChange,
+	announceRunChange,
+} from "../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
@@ -46,6 +49,9 @@ export async function updateKernelRuntimeRunForOrg(
 			),
 		);
 	announceRunChange(input.organizationId);
+	// The database withdraws the open approval requests of an ended run.
+	if (input.patch.status === "canceled" || input.patch.status === "failed")
+		announceApprovalChange(input.organizationId);
 }
 
 export async function recordKernelRunWakeNotification(

@@ -27,7 +27,7 @@ const APPROVAL_STATUS: Record<
 	approved: { label: "Approved", tone: "success" },
 	rejected: { label: "Rejected", tone: "error" },
 	expired: { label: "Expired", tone: "warning" },
-	cancelled: { label: "Cancelled", tone: "secondary" },
+	cancelled: { label: "Withdrawn", tone: "secondary" },
 };
 
 const DISMISSIBLE: ReadonlySet<OwnerToolExecutionNextStep> = new Set([
@@ -147,7 +147,10 @@ export function approvalHistoryEntries(
 							: "Approved. Completion has not been recorded here."
 						: approval.status === "rejected"
 							? "Rejected. Ask the requester to change the request before sending it again."
-							: "Cancelled. A new request is needed to continue.";
+							: stripRawUuids(
+									approval.resolution ??
+										"Withdrawn. A new request is needed to continue.",
+								);
 		return [
 			{
 				key: `approval:${approval.id}`,

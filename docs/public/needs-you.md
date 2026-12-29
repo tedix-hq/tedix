@@ -80,6 +80,17 @@ choose **Let the CTO tedi decide** on an eligible question (look under
 **More actions**). That agent receives the question and answers in its own
 name. Requests for your consent or sign-in still need you.
 
+## Take back a request you no longer need
+
+If you asked for an approval, or an agent asked while working for you, and
+it is no longer needed, open the request and choose **Withdraw request**. It
+leaves everyone's list, and nobody can approve it afterwards. **Activity**
+shows who withdrew it. An agent can withdraw what it asked for itself. You
+cannot withdraw someone else's request; if you decide on it, decline it.
+
+Tedix also withdraws requests on its own when a task is completed or
+cancelled, a reply or run is stopped, or a chat is archived or deleted.
+
 ## Check what happened after your answer
 
 Tedix saves your answer with the request and routes it back to the agent

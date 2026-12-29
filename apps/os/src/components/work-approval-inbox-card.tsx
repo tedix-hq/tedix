@@ -22,6 +22,7 @@ import { McpApprovalReview } from "@/components/mcp-approval-review";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { EntityAvatar } from "@/shared/entity-avatar";
+import { WithdrawApproval } from "./withdraw-approval";
 import { expiryLabel } from "./approval-expiry";
 
 export function ApprovalCard({
@@ -170,6 +171,11 @@ export function ApprovalCard({
 						repeats={repeats}
 					/>
 				)}
+				{item.canWithdraw &&
+				repeats === 1 &&
+				item.target.plane === "runtime" ? (
+					<WithdrawApproval id={item.target.approvalId} disabled={busy} />
+				) : null}
 				{item.conversationId ? (
 					<Link
 						className="inline-flex min-h-9 items-center gap-1.5 px-2 type-tedix-control"

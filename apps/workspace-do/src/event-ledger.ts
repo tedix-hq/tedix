@@ -232,6 +232,20 @@ export class SqlEventLedger {
 			.map(rowToEvent);
 	}
 
+	/** Requests a chat, or one of its replies, left in Tedix's approvals. */
+	tediApprovalIds(conversationId: string, turnId?: string): string[] {
+		return this.storage
+			.exec<{ id: string }>(
+				`SELECT DISTINCT json_extract(body, '$.approvalId') AS id FROM events
+				 WHERE conversation_id = ? AND type = 'tedi_approval.requested'
+					AND (? IS NULL OR turn_id = ?)`,
+				conversationId,
+				turnId ?? null,
+				turnId ?? null,
+			)
+			.map((row) => row.id);
+	}
+
 	/** The first message of a conversation still in the ledger. */
 	firstTurnText(conversationId: string): string | undefined {
 		const [row] = this.storage.exec<{ text: string | null }>(

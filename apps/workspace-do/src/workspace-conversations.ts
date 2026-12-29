@@ -1,9 +1,13 @@
 import { nextMessageKey } from "./workspace-next-message";
 import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { listChatStates, setChatState } from "./chat-states";
+import { withWorkspaceCoreStore } from "./core-store";
+import { turnFailureReason } from "./turn-failure";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { withdrawEndedChatApprovals } from "@tedix/db/queries/owner-tool-approvals/pending";
 import type { ConversationAddress } from "./conversation-transfer";
 import type { WorkspaceScope } from "./env";
-import { sumUsageTotals } from "./event-ledger";
+import { type SqlEventLedger, sumUsageTotals } from "./event-ledger";
 import { workspaceLog } from "./log";
 import { conversationParticipants } from "./person-chats";
 import {
@@ -25,6 +29,36 @@ import {
 	privateMemoryKey,
 	privateMemoryViewer,
 } from "./workspace-private-memory";
+
+/**
+ * Withdraw the approval requests this chat, or one of its stopped replies,
+ * left in Tedix's approvals, so nobody is asked for them any more.
+ */
+export function withdrawChatApprovals(
+	host: Pick<WorkspaceConversationHelperHost, "ctx" | "env"> & {
+		readonly events: Pick<SqlEventLedger, "tediApprovalIds">;
+	},
+	organizationId: string,
+	conversationId: string,
+	turnId?: string,
+): void {
+	const ids = host.events.tediApprovalIds(conversationId, turnId);
+	if (ids.length === 0) return;
+	host.ctx.waitUntil(
+		withWorkspaceCoreStore(host.env, host.ctx, () =>
+			withdrawEndedChatApprovals(coreDb(host.env), {
+				organizationId,
+				ids,
+				conversationId,
+			}),
+		).catch((error: unknown) =>
+			workspaceLog.warn("Could not withdraw a chat's approval requests", {
+				event: "workspace.approval_withdrawal_failed",
+				reason: turnFailureReason(error),
+			}),
+		),
+	);
+}
 
 interface Host extends WorkspaceConversationHelperHost {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
@@ -166,6 +200,8 @@ export function createWorkspaceConversations(host: Host) {
 		host.bindScope(scope);
 		const row = conversationRow(input.conversationId);
 		if (input.archived === (row.archived_at !== null)) return;
+		if (input.archived)
+			withdrawChatApprovals(host, scope.organizationId, input.conversationId);
 		const now = new Date().toISOString();
 		const archivedAt = input.archived ? now : null;
 		host.store.run(
@@ -277,6 +313,7 @@ export function createWorkspaceConversations(host: Host) {
 		conversationRow(conversationId);
 		if (host.runningTurnIn(conversationId))
 			throw new Error("Stop the reply before you delete this conversation");
+		withdrawChatApprovals(host, scope.organizationId, conversationId);
 		removeConversation(conversationId);
 	}
 

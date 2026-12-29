@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 /**
- * A tedi can cancel only its own pending request. Losing to a resolve — before
- * or during the cancel — is a conflict with current state, not a bad request.
+ * Only the requester can withdraw a pending request. Losing to a resolve —
+ * before or during it — is a conflict with current state, not a bad request.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +41,7 @@ import { tediApprovalsContractRouter } from "./tedi-approvals";
 
 const APPROVAL_ID = "11111111-1111-4111-8111-111111111111";
 
-function client() {
+function client(caller: Partial<BaseContext> = { tediId: "tedi-1" }) {
 	return createRouterClient(tediApprovalsContractRouter, {
 		context: {
 			authType: "service-binding",
@@ -49,14 +49,22 @@ function client() {
 			env: { ENVIRONMENT: "test" } as CloudflareEnv,
 			headers: new Headers({ "X-Service-Binding": "true" }),
 			organizationId: "org-1",
-			tediId: "tedi-1",
+			tediScopes: ["mcp:work.write"],
+			...caller,
 			url: new URL("https://api.tedix.test/rpc/tediApprovals/cancel"),
 		} as BaseContext,
 	});
 }
 
 function approval(status: string) {
-	return { id: APPROVAL_ID, orgId: "org-1", tediId: "tedi-1", status };
+	return {
+		id: APPROVAL_ID,
+		orgId: "org-1",
+		tediId: "tedi-1",
+		actionType: "send_email",
+		payload: {},
+		status,
+	};
 }
 
 beforeEach(() => {
@@ -98,6 +106,52 @@ describe("tediApprovals.cancel", () => {
 		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
 
+	const agentCall = {
+		...approval("pending"),
+		actionType: "mcp.tool_call",
+		payload: {
+			initiatedByUserId: "person-1",
+			requestingAgent: { principalId: "agent-1", sessionId: "session-1" },
+		},
+	};
+	const person = (sub: string) =>
+		({
+			authType: "user",
+			headers: new Headers(),
+			user: { sub },
+		}) as Partial<BaseContext>;
+	const agent = (principalId: string, sessionId: string) => ({
+		externalAgentPrincipalId: principalId,
+		externalAgentSessionId: sessionId,
+	});
+
+	it.each([
+		["the person it was asked for", person("person-1"), "user:person-1"],
+		[
+			"the session that asked",
+			agent("agent-1", "session-1"),
+			"external_agent:agent-1",
+		],
+		["another person", person("person-2"), null],
+		["another session of that agent", agent("agent-1", "session-2"), null],
+		["another agent", agent("agent-2", "session-1"), null],
+		["the tedi that only lists it", { tediId: "tedi-1" }, null],
+	])("lets only the requester withdraw: %s", async (_name, caller, by) => {
+		mocks.getApprovalRequestById.mockResolvedValue(agentCall);
+		mocks.resolveApprovalRequest.mockResolvedValue(undefined);
+		// Past the requester check the write is attempted and answers CONFLICT.
+		await expect(
+			client(caller).cancel({ id: APPROVAL_ID }),
+		).rejects.toMatchObject({ code: by ? "CONFLICT" : "FORBIDDEN" });
+		if (by)
+			expect(mocks.resolveApprovalRequest).toHaveBeenCalledWith(
+				expect.anything(),
+				APPROVAL_ID,
+				expect.objectContaining({ status: "cancelled", resolvedBy: by }),
+			);
+		else expect(mocks.resolveApprovalRequest).not.toHaveBeenCalled();
+	});
+
 	it("records the cancelling tedi as resolver and audit actor", async () => {
 		mocks.getApprovalRequestById.mockResolvedValue(approval("pending"));
 		mocks.resolveApprovalRequest.mockImplementation(
@@ -116,11 +170,14 @@ describe("tediApprovals.cancel", () => {
 			}),
 		);
 		const result = await client().cancel({ id: APPROVAL_ID });
-		expect(result.resolvedBy).toBe("tedi-1");
+		expect(result.resolvedBy).toBe("tedi:tedi-1");
 		expect(mocks.resolveApprovalRequest).toHaveBeenCalledWith(
 			expect.anything(),
 			APPROVAL_ID,
-			expect.objectContaining({ status: "cancelled", resolvedBy: "tedi-1" }),
+			expect.objectContaining({
+				status: "cancelled",
+				resolvedBy: "tedi:tedi-1",
+			}),
 		);
 		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
 			expect.anything(),

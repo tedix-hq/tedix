@@ -1,7 +1,12 @@
 import { announceApprovalChange } from "../../core-store/work-change";
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import {
+	jsonParameter,
+	jsonRead,
+	jsonWrite,
+	pgTextArray,
+} from "../../core-store/pg-sql";
 import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 
 /** Cancel one still-pending request that can no longer run. */
@@ -26,6 +31,20 @@ export async function cancelPendingApprovalRequest(
 		.returning({ id: tediApprovalRequests.id });
 	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
+}
+
+/** Withdraw the still-pending requests of a chat or reply that ended. */
+export async function withdrawEndedChatApprovals(
+	db: DbClient,
+	input: { organizationId: string; ids: string[]; conversationId: string },
+): Promise<void> {
+	if (input.ids.length === 0) return;
+	await db
+		.select({
+			closed: sql`close_approval_requests(${input.organizationId}, ${pgTextArray(input.ids)}::text[], 'Withdrawn: the chat that asked for this has ended.', ${jsonParameter({ reason: "chat_ended", conversationId: input.conversationId })})`,
+		})
+		.from(sql`(SELECT 1) AS once`);
+	announceApprovalChange(input.organizationId);
 }
 
 /**

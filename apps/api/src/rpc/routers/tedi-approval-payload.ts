@@ -1,6 +1,7 @@
 import { matchingApprovalWork } from "./owner-tool-call-identity";
 import { parseOwnerToolCallPayload } from "./kernel/owner-tool-continuations";
 import { hasVerifiedRequesterGrant } from "./kernel/owner-tool-run";
+import { approvalRequester } from "../../services/approval-withdrawal";
 import { approvalPayloadForViewer } from "../../services/approval-result-privacy";
 import {
 	type ApprovalReviewManifest,
@@ -203,8 +204,15 @@ export async function reviewableApproval(
 	request = normalizeApprovalRequest(row, context),
 ) {
 	if (request.status !== "pending") return request;
-	const blocker = await approvalBlocker(row, context);
-	return blocker ? { ...request, approvalBlocker: blocker } : request;
+	const [blocker, requester] = await Promise.all([
+		approvalBlocker(row, context),
+		approvalRequester(context, row),
+	]);
+	return {
+		...request,
+		...(blocker ? { approvalBlocker: blocker } : {}),
+		...(requester ? { canWithdraw: true as const } : {}),
+	};
 }
 
 export async function assertApprovalCanRun(

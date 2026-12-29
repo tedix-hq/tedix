@@ -100,6 +100,8 @@ export const ApprovalRequestSchema = z.object({
 	workflowId: z.string().nullable(),
 	review: ApprovalReviewSchema,
 	approvalBlocker: z.string().optional(),
+	/** The caller asked for this and may still take it back. */
+	canWithdraw: z.literal(true).optional(),
 });
 
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
@@ -616,17 +618,17 @@ export const tediApprovalsContract = oc
 			.output(z.object({ cleared: z.number().int().nonnegative() })),
 
 		/**
-		 * Cancel a pending approval request (tedi withdraws its own request)
+		 * Withdraw a pending approval request; only its requester can
 		 * POST /tedi-approvals/{id}/cancel
 		 */
 		cancel: oc
 			.route({
 				method: "POST",
 				path: "/{id}/cancel",
-				summary: "Cancel approval request",
+				summary: "Withdraw your own approval request",
 				description:
-					"Cancel a pending approval request. Only the requesting tedi or an org member can cancel.",
-				mcp: { audience: "platform" },
+					"Withdraw a pending approval request that is no longer needed. Only the person or agent that asked for it can; everyone else declines it instead. Nothing runs, and a withdrawn request cannot be approved later. The requests of a finished or cancelled task, a stopped run and an archived chat are withdrawn by themselves.",
+				mcp: { scope: "mcp:work.write" },
 			})
 			.input(
 				z.object({

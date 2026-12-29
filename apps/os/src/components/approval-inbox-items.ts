@@ -38,6 +38,8 @@ export type ApprovalListItem = {
 	expiresAt: string | null;
 	urgent?: boolean;
 	approvalBlocker?: string;
+	/** The reader asked for this and may take it back. */
+	canWithdraw?: boolean;
 	chip: { label: string; tone: ChipTone };
 	/** The exact inputs that matter, as short "Label: value" parts. */
 	details: string[];
@@ -198,6 +200,7 @@ export function runtimeApprovalItem(
 		),
 		what: cleanedWhat ? `${cleanedWhat}.` : decision.what,
 		approvalBlocker: approval.approvalBlocker,
+		canWithdraw: approval.canWithdraw,
 		ifApproved: approval.approvalBlocker ?? decision.ifApproved,
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,
