@@ -15,6 +15,7 @@ import {
 import { OsAccountMenu } from "@/components/os-account-menu";
 import { OsOrganizationIdentity } from "@/components/os-organization-identity";
 import { SearchShortcut } from "@/components/os-shell-search-shortcut";
+import { SidebarPins } from "./sidebar-pins";
 import { OsSidebarWorkspaces } from "@/components/os-sidebar-workspaces";
 import { OsWorkspaceSwitcher } from "@/components/os-workspace-switcher";
 import { UnreadBadge } from "@/components/unread-badge";
@@ -240,6 +241,7 @@ export function OsSidebar({
 				<GetStartedEntry onOpen={onOpenGetStarted} />
 			</SidebarGroup>
 			<SidebarContent>
+				<SidebarPins />
 				{sections.slice(0, -1).map((section) => (
 					<SidebarGroup key={section.label}>
 						<SidebarGroupLabel>{section.label}</SidebarGroupLabel>

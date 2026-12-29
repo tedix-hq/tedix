@@ -154,6 +154,12 @@ describe("preferences", () => {
 		const initial = await owner.getPreferences({});
 		const preferences: OsUserPreferences = {
 			...initial.preferences,
+			sidebarPins: [
+				{ kind: "file", id: crypto.randomUUID(), title: "Plan" },
+				{ kind: "chat", id: "home:example" },
+				{ kind: "tedi", id: crypto.randomUUID(), title: "Editor" },
+				{ kind: "app", id: crypto.randomUUID(), title: "Calendar" },
+			],
 			conversationReasoningEffort: "high",
 			autonomy: {
 				routineChat: true,

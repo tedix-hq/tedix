@@ -252,6 +252,26 @@ export const OsUserPreferencesSchema = z.object({
 		.describe(
 			"Personal feed filters and reactions, scoped by the existing per-user, per-organization preference row; never authorization",
 		),
+	// Chat membership comes from the chat index. Only its position lives here.
+	sidebarPins: z
+		.array(
+			z.discriminatedUnion("kind", [
+				z.object({ kind: z.literal("chat"), id: z.string().min(1).max(240) }),
+				z.object({
+					kind: z.literal("workspaceApp"),
+					workspaceId: z.uuid(),
+					id: z.uuid(),
+					title: z.string().min(1).max(256),
+				}),
+				z.object({
+					kind: z.enum(["file", "app", "tedi"]),
+					id: z.uuid(),
+					title: z.string().min(1).max(256),
+				}),
+			]),
+		)
+		.max(200)
+		.optional(),
 	workViews: z
 		.array(
 			z.object({
