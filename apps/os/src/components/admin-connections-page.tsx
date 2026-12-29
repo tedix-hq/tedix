@@ -21,7 +21,11 @@ import { OS_COPY } from "@/shared/os-copy";
 
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Info, Plugs } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import {
@@ -77,6 +81,7 @@ import {
 	connectionsOverviewQueryOptions,
 	connectionsPageInput,
 } from "@/lib/query-options/connections";
+import { storedAccountsQueryOptions } from "@/lib/stored-accounts";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { NetworkBoundarySection } from "@/components/network-boundary-section";
@@ -156,11 +161,8 @@ export function AdminConnectionsPage({
 	);
 	// Checking every sign-in takes seconds, so the accounts are listed first. A
 	// setup link acts on one account's state, so it waits for the check.
-	const uncheckedQuery = useQuery({
-		...connectionsOverviewQueryOptions({
-			...connectionsPageInput(scope),
-			accountChecks: "later",
-		}),
+	const uncheckedQuery = useInfiniteQuery({
+		...storedAccountsQueryOptions(scope),
 		enabled: providersQuery.isPending && !providerId,
 	});
 	const firstCheck =

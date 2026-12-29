@@ -43,6 +43,7 @@ import {
 import {
 	connectionsOverviewQueryOptions,
 	connectionsPageInput,
+	installedAppConnectionsQueryOptions,
 } from "@/lib/query-options/connections";
 import {
 	SKILL_CATALOG_LIMIT,
@@ -122,8 +123,8 @@ export async function prefetchAdminConnectionsRoute(
 	// The page opens on whichever answers first and fills in the rest.
 	await Promise.any([
 		checked,
-		queryClient.ensureQueryData(
-			connectionsOverviewQueryOptions({ ...input, accountChecks: "later" }),
+		queryClient.ensureInfiniteQueryData(
+			installedAppConnectionsQueryOptions(scope),
 		),
 	]).catch(() => undefined);
 }

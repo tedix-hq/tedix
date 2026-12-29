@@ -47,11 +47,11 @@ export function useGetStartedSteps(): GetStartedStep[] | null {
 		meta: LIVE_QUERY_META,
 		enabled: (query) => enabled && !query.state.data?.hasChats,
 	});
-	const personalAccounts = useQuery({
+	const personalAccounts = useInfiniteQuery({
 		...storedAccountsQueryOptions("personal"),
 		...read,
 	});
-	const sharedAccounts = useQuery({
+	const sharedAccounts = useInfiniteQuery({
 		...storedAccountsQueryOptions("organization"),
 		...read,
 	});

@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import {
-	connectionsOverviewQueryOptions,
-	connectionsPageInput,
-} from "@/lib/query-options/connections";
+import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
+import type { ConnectionInventory } from "@tedix/api-contract/schemas/connection-inventory";
+import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
 
 export type StoredAccount = {
 	appId: string;
@@ -12,14 +10,13 @@ export type StoredAccount = {
 	instanceLabel?: string;
 };
 
-/** One owner's accounts as recorded, for pages that must not check them. */
+/** Share Apps' recorded inventory without starting further pages in the picker. */
 export const storedAccountsQueryOptions = (
 	scope: "organization" | "personal",
-) =>
-	connectionsOverviewQueryOptions({
-		...connectionsPageInput(scope),
-		accountChecks: "later",
-	});
+) => ({
+	...installedAppConnectionsQueryOptions(scope),
+	select: (data: InfiniteData<ConnectionInventory>) => data.pages[0]!,
+});
 
 /**
  * The accounts Tedix has recorded as connected. Reading them asks no sign-in
@@ -27,8 +24,8 @@ export const storedAccountsQueryOptions = (
  * uses a picked account checks it.
  */
 export function useStoredAccounts() {
-	const personal = useQuery(storedAccountsQueryOptions("personal"));
-	const shared = useQuery(storedAccountsQueryOptions("organization"));
+	const personal = useInfiniteQuery(storedAccountsQueryOptions("personal"));
+	const shared = useInfiniteQuery(storedAccountsQueryOptions("organization"));
 	const rows = [...(personal.data?.rows ?? []), ...(shared.data?.rows ?? [])];
 	const accounts = rows
 		.filter((row) =>

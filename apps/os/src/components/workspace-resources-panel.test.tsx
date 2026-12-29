@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
 
 const {
 	createResource,
@@ -329,9 +330,17 @@ it("lists recorded shared accounts and never checks accounts, even in the opened
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
-	const client = new QueryClient();
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: 30_000 } },
+	});
 
 	try {
+		// Apps has just loaded the same recorded accounts for its setup badges.
+		await Promise.all(
+			(["personal", "organization"] as const).map((scope) =>
+				client.fetchInfiniteQuery(installedAppConnectionsQueryOptions(scope)),
+			),
+		);
 		await act(async () => {
 			root.render(
 				<QueryClientProvider client={client}>
@@ -353,10 +362,8 @@ it("lists recorded shared accounts and never checks accounts, even in the opened
 		});
 		expect(getUserConnections).not.toHaveBeenCalled();
 		expect(
-			new Set(
-				getConnectionsOverview.mock.calls.map(([input]) => input.accountChecks),
-			),
-		).toEqual(new Set(["later"]));
+			getConnectionsOverview.mock.calls.map(([input]) => input.accountChecks),
+		).toEqual(["later", "later"]);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
