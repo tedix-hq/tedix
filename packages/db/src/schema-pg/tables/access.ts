@@ -230,7 +230,7 @@ export const organizationMembers = pgTable(
 		customPermissions:
 			jsonb("custom_permissions").$type<OrganizationPermission[]>(),
 		status: text("status", {
-			enum: ["active", "invited", "deactivated"],
+			enum: ["active", "invited", "deactivated", "left"],
 		}).default("active"),
 		invitedAt: text("invited_at"),
 		inviteAcceptedAt: text("invite_accepted_at"),

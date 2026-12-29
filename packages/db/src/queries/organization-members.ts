@@ -6,7 +6,7 @@
  * invited person signs in. Sign-in subjects live in principal_identities.
  */
 import { memberWithSubject } from "./member-subject";
-import { organizationMembers } from "../schema-pg/tables/access";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
@@ -93,7 +93,7 @@ export async function inviteMember(
 		if (existing.status === "active") {
 			throw new AlreadyActiveMemberError(email);
 		}
-		// Re-send invite for deactivated/invited users
+		// A former member can return only after a new invitation.
 		return updateMember(db, existing.id, {
 			status: "invited",
 			role,
@@ -292,31 +292,84 @@ export async function updateMemberRole(
 	id: string,
 	role: MemberRole,
 ): Promise<OrganizationMember | undefined> {
-	const activeOwners = db
-		.select({ count: sql<number>`count(*)` })
-		.from(organizationMembers)
-		.where(
-			and(
-				eq(organizationMembers.organizationId, organizationId),
-				eq(organizationMembers.role, "owner"),
-				eq(organizationMembers.status, "active"),
-			),
-		);
-
-	const [updated] = await db
+	const update = db
 		.update(organizationMembers)
 		.set({ role, updatedAt: new Date().toISOString() })
 		.where(
 			and(
 				eq(organizationMembers.id, id),
 				eq(organizationMembers.organizationId, organizationId),
-				role === "owner"
-					? undefined
-					: sql`(${organizationMembers.role} <> 'owner' OR (${activeOwners}) > 1)`,
+				role === "owner" ? undefined : canReduceOwners(db, organizationId),
 			),
 		)
 		.returning(memberWithSubject);
-	return updated;
+	if (role === "owner") return (await update)[0];
+	const [, updated] = await db.batch([
+		lockOwnerChanges(db, organizationId),
+		update,
+	]);
+	return updated[0];
+}
+
+function activeOwnersCondition(organizationId: string) {
+	return and(
+		eq(organizationMembers.organizationId, organizationId),
+		eq(organizationMembers.role, "owner"),
+		eq(organizationMembers.status, "active"),
+	);
+}
+
+export function countActiveOrganizationOwners(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db.$count(organizationMembers, activeOwnersCondition(organizationId));
+}
+
+function canReduceOwners(db: DbQueryClient, organizationId: string) {
+	const activeOwners = countActiveOrganizationOwners(db, organizationId);
+	return sql`(${organizationMembers.role} <> 'owner' OR (${activeOwners}) > 1)`;
+}
+
+// Serialize departures with each other and with owner demotions. The second
+// statement in the batch counts owners after acquiring the organization lock.
+function lockOwnerChanges(db: DbQueryClient, organizationId: string) {
+	const lock = db
+		.select({ id: organizations.id })
+		.from(organizations)
+		.where(eq(organizations.id, organizationId));
+	return (
+		lock as typeof lock & { for(strength: "no key update"): typeof lock }
+	).for("no key update");
+}
+
+export async function leaveOrganizationMembership(
+	db: DbQueryClient,
+	input: { organizationId: string; memberId: string; userId: string },
+) {
+	const { organizationId, memberId, userId } = input;
+	const [, updated] = await db.batch([
+		lockOwnerChanges(db, organizationId),
+		db
+			.update(organizationMembers)
+			.set({
+				status: "left",
+				customPermissions: null,
+				updatedAt: new Date().toISOString(),
+			})
+			.where(
+				and(
+					eq(organizationMembers.id, memberId),
+					eq(organizationMembers.organizationId, organizationId),
+					eq(organizationMembers.userId, userId),
+					eq(organizationMembers.kind, "human"),
+					eq(organizationMembers.status, "active"),
+					canReduceOwners(db, organizationId),
+				),
+			)
+			.returning({ id: organizationMembers.id }),
+	]);
+	return updated.length > 0;
 }
 
 /**

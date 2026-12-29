@@ -1,5 +1,6 @@
 import { implement } from "@orpc/server";
 import { membersContract } from "@tedix/api-contract/contracts/members";
+import type { MemberStatus } from "@tedix/api-contract/schemas/organization";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
@@ -81,7 +82,7 @@ export function formatMemberResponse(m: {
 						typeof entry === "string" && isTenantGrantablePermission(entry),
 				) as OrganizationPermission[])
 			: null,
-		status: m.status as "active" | "invited" | "deactivated" | null,
+		status: m.status as MemberStatus | null,
 		invitedAt: m.invitedAt,
 		invitedBy: m.invitedBy,
 		inviteAcceptedAt: m.inviteAcceptedAt,

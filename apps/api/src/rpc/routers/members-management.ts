@@ -214,6 +214,12 @@ export const removeMemberContract = authedMembersOs.removeMember
 		// Cannot act on a member who outranks you; and cannot remove an owner
 		// (transfer ownership first — preserves the last-owner invariant).
 		assertCanManageTarget(context, member.role);
+		if (member.status === "left") {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This member has already left the organization.",
+			);
+		}
 		if (member.role === "owner") {
 			throw createError(
 				ErrorCodes.FORBIDDEN,

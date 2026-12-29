@@ -24,6 +24,7 @@ const STATUS_FILTER_LABELS: Record<MemberStatus, string> = {
 	active: "Active",
 	invited: "Invited",
 	deactivated: "Deactivated",
+	left: "Left",
 };
 const ALL = "all";
 

@@ -57,7 +57,7 @@ export const organizationMembers = sqliteTable(
 
 		// Status
 		status: text("status", {
-			enum: ["active", "invited", "deactivated"],
+			enum: ["active", "invited", "deactivated", "left"],
 		}).default("active"),
 
 		// Invitation tracking
@@ -100,4 +100,4 @@ export type NewOrganizationMember = typeof organizationMembers.$inferInsert;
 
 export type MemberRole = "owner" | "admin" | "member" | "viewer";
 
-export type MemberStatus = "active" | "invited" | "deactivated";
+export type MemberStatus = NonNullable<OrganizationMember["status"]>;

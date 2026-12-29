@@ -27,7 +27,12 @@ export type MemberRole = z.infer<typeof MemberRoleSchema>;
 /**
  * Member status
  */
-export const MemberStatusSchema = z.enum(["active", "invited", "deactivated"]);
+export const MemberStatusSchema = z.enum([
+	"active",
+	"invited",
+	"deactivated",
+	"left",
+]);
 export type MemberStatus = z.infer<typeof MemberStatusSchema>;
 
 // =============================================================================

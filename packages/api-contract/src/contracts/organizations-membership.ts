@@ -10,6 +10,27 @@ import {
 import { MemberSchema, OrganizationTypeSchema } from "../schemas/organization";
 
 export const organizationMembershipProcedures = {
+	leaveMembership: oc
+		.route({
+			method: "POST",
+			summary: "Preview or confirm leaving an organization",
+			mcp: { hidden: true, retired: true },
+		})
+		.input(
+			z.object({ organizationId: z.string().min(1), confirmed: z.boolean() }),
+		)
+		.output(
+			z.object({
+				status: z.enum([
+					"ready",
+					"last_owner",
+					"personal",
+					"left",
+					"provider_pending",
+				]),
+			}),
+		),
+
 	/**
 	 * List all organizations for the current user
 	 * GET /organizations/mine

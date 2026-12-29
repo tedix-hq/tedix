@@ -43,10 +43,12 @@ export function OrganizationLauncherContent({
 	workspaces,
 	blockedReturnTarget = false,
 	localEvaluation = false,
+	onLeft,
 }: {
 	workspaces: readonly LauncherWorkspace[];
 	blockedReturnTarget?: boolean;
 	localEvaluation?: boolean;
+	onLeft?: () => void;
 }) {
 	const [query, setQuery] = useState("");
 	const [recentWorkspaceIds, setRecentWorkspaceIds] = useState(
@@ -202,6 +204,7 @@ export function OrganizationLauncherContent({
 							<OrganizationLauncherRow
 								workspace={workspace}
 								onOpen={recordWorkspaceOpen}
+								onLeft={onLeft}
 							/>
 						</li>
 					))}

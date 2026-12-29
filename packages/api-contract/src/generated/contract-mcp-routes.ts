@@ -1725,6 +1725,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:apps.write",
 	},
 	"organizations/syncFromDescope": { hidden: true, retired: true },
+	"organizations/leaveMembership": { hidden: true, retired: true },
 	"organizations/listMine": { audience: "platform" },
 	"organizations/listOsMine": {
 		hidden: true,

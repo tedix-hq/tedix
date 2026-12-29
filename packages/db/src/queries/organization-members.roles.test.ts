@@ -5,7 +5,11 @@ import { onTestFinished, describe, expect, it } from "vite-plus/test";
 
 import { countActiveBuilderSeats } from "./member-seats";
 import { getMemberById } from "./member-reads";
-import { updateMemberRole } from "./organization-members";
+import {
+	countActiveOrganizationOwners,
+	leaveOrganizationMembership,
+	updateMemberRole,
+} from "./organization-members";
 
 const ORG = "org-roles";
 
@@ -103,5 +107,56 @@ describe("updateMemberRole", () => {
 		expect((await updateMemberRole(db, ORG, "member", "owner"))?.role).toBe(
 			"owner",
 		);
+	});
+});
+
+describe("leaving an organization", () => {
+	it.each(["leave", "demote"])(
+		"preserves an active owner when the other owner tries to %s concurrently",
+		async (otherAction) => {
+			const db = await setup();
+			const results = await Promise.all([
+				leaveOrganizationMembership(db, {
+					organizationId: ORG,
+					memberId: "first",
+					userId: "first",
+				}),
+				otherAction === "leave"
+					? leaveOrganizationMembership(db, {
+							organizationId: ORG,
+							memberId: "second",
+							userId: "second",
+						})
+					: updateMemberRole(db, ORG, "second", "admin"),
+			]);
+			expect(results.filter(Boolean)).toHaveLength(1);
+			expect(await countActiveOrganizationOwners(db, ORG)).toBe(1);
+		},
+	);
+
+	it("revokes only the confirmed member's access and retains a departure record", async () => {
+		const db = await setup();
+		await db.insert(organizationMembers).values({
+			id: "member",
+			organizationId: ORG,
+			userId: "member",
+			email: "member@example.com",
+			customPermissions: ["team:manage"],
+		});
+		const target = {
+			organizationId: ORG,
+			memberId: "member",
+			userId: "member",
+		};
+		expect(
+			await leaveOrganizationMembership(db, { ...target, userId: "first" }),
+		).toBe(false);
+		expect(await leaveOrganizationMembership(db, target)).toBe(true);
+		expect(await leaveOrganizationMembership(db, target)).toBe(false);
+		expect(await getMemberById(db, "member")).toMatchObject({
+			status: "left",
+			customPermissions: null,
+		});
+		expect(await countActiveOrganizationOwners(db, ORG)).toBe(2);
 	});
 });

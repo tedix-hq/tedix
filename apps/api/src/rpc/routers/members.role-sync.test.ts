@@ -14,11 +14,15 @@ const mocks = vi.hoisted(() => ({
 	setTenantRoles: vi.fn(),
 	removeTenant: vi.fn(),
 	removeMember: vi.fn(),
+	getOwnMember: vi.fn(),
+	leaveOrganizationMembership: vi.fn(),
+	countActiveOrganizationOwners: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByIdForOrganization: mocks.getMemberById,
+	getMemberByUserId: mocks.getOwnMember,
 }));
 vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 	...(await importOriginal<
@@ -26,6 +30,8 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 	>()),
 	removeMember: mocks.removeMember,
 	updateMemberRole: mocks.updateMemberRole,
+	leaveOrganizationMembership: mocks.leaveOrganizationMembership,
+	countActiveOrganizationOwners: mocks.countActiveOrganizationOwners,
 }));
 
 vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
@@ -46,6 +52,7 @@ vi.mock("../audit-helpers", async (importOriginal) => ({
 }));
 
 import { membersContractRouter } from "./members";
+import { leaveMembershipContract } from "./organizations-leave-membership";
 
 const member = {
 	id: MEMBER_ID,
@@ -196,5 +203,80 @@ describe("members.updateMemberRole Descope synchronization", () => {
 			}).updateMemberRole(input),
 		).rejects.toThrow(/member role was not changed/);
 		expect(mocks.updateMemberRole).not.toHaveBeenCalled();
+	});
+});
+
+describe("organizations.leaveMembership", () => {
+	function client(overrides?: Partial<BaseContext>) {
+		return createRouterClient(
+			{ leaveMembership: leaveMembershipContract },
+			{ context: () => ({ ...context(), ...overrides }) },
+		);
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.getOwnMember.mockResolvedValue({
+			...member,
+			userId: "self",
+			kind: "human",
+		});
+		mocks.getOrganizationById.mockResolvedValue({
+			type: "organization",
+			descopeTenantId: "org_test",
+		});
+		mocks.getManagementClient.mockReturnValue({
+			management: { user: { removeTenant: mocks.removeTenant } },
+		});
+		mocks.removeTenant.mockResolvedValue({ ok: true });
+		mocks.leaveOrganizationMembership.mockResolvedValue(true);
+		mocks.countActiveOrganizationOwners.mockResolvedValue(1);
+	});
+
+	it("previews without changing membership and only leaves the signed-in person's membership after confirmation", async () => {
+		const api = client();
+		const request = { organizationId: ORG_ID };
+		await expect(
+			api.leaveMembership({ ...request, confirmed: false }),
+		).resolves.toEqual({ status: "ready" });
+		expect(mocks.leaveOrganizationMembership).not.toHaveBeenCalled();
+		expect(mocks.removeTenant).not.toHaveBeenCalled();
+		await expect(
+			api.leaveMembership({ ...request, confirmed: true }),
+		).resolves.toEqual({ status: "left" });
+		expect(mocks.getOwnMember).toHaveBeenCalledWith(
+			expect.anything(),
+			ORG_ID,
+			"owner-user",
+			{ direct: true },
+		);
+		expect(mocks.leaveOrganizationMembership).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				organizationId: ORG_ID,
+				memberId: MEMBER_ID,
+				userId: "self",
+			},
+		);
+		expect(mocks.removeTenant).toHaveBeenCalledWith("owner-user", "org_test");
+	});
+
+	it("rejects agent sessions and explains a last-owner block without touching Descope", async () => {
+		const request = { organizationId: ORG_ID, confirmed: true };
+		await expect(
+			client({ workspaceAgentTurnId: "agent-turn" }).leaveMembership(request),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getOwnMember).not.toHaveBeenCalled();
+		mocks.getOwnMember.mockResolvedValue({
+			...member,
+			userId: "self",
+			kind: "human",
+			role: "owner",
+		});
+		await expect(client().leaveMembership(request)).resolves.toEqual({
+			status: "last_owner",
+		});
+		expect(mocks.leaveOrganizationMembership).not.toHaveBeenCalled();
+		expect(mocks.removeTenant).not.toHaveBeenCalled();
 	});
 });

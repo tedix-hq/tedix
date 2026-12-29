@@ -169,6 +169,14 @@ function AccountOrganizationsRoute() {
 					workspaces={workspaces}
 					blockedReturnTarget={Boolean(returnTarget && !returnAuthorized)}
 					localEvaluation={localEvaluation}
+					onLeft={
+						localEvaluation
+							? undefined
+							: () => {
+									void directory.refetch();
+									void organizations.refetch();
+								}
+					}
 				/>
 			)}
 		</AccountFrame>

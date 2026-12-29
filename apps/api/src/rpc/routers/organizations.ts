@@ -62,6 +62,7 @@ import {
 	listOsMineContract,
 } from "./organizations-mine";
 import { getMyOrganizationContract } from "./organizations-bootstrap";
+import { leaveMembershipContract } from "./organizations-leave-membership";
 import { completeOsOnboardingContract } from "./organizations-os-onboarding";
 import {
 	cancelOrganizationContract,
@@ -235,6 +236,7 @@ export const organizationsContractRouter = organizationsOs.router({
 	listMine: listMineContract,
 	listAllMine: listAllMineContract,
 	listOsMine: listOsMineContract,
+	leaveMembership: leaveMembershipContract,
 	getMyOrganization: getMyOrganizationContract,
 	completeOsOnboarding: completeOsOnboardingContract,
 	list: listOrganizations,

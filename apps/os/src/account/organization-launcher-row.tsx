@@ -20,6 +20,7 @@ import {
 	displayHost,
 	type LauncherWorkspace,
 } from "./launcher-routing";
+import { LeaveOrganizationAction } from "./leave-organization-action";
 
 /** Divided-collection row rhythm, shared by the enabled and provisioning rows. */
 const WORKSPACE_ROW =
@@ -132,9 +133,11 @@ function EnableOrganizationOs({ workspace }: { workspace: LauncherWorkspace }) {
 export function OrganizationLauncherRow({
 	workspace,
 	onOpen,
+	onLeft,
 }: {
 	workspace: LauncherWorkspace;
 	onOpen: (organizationId: string) => void;
+	onLeft?: () => void;
 }) {
 	const disabled = !workspace.provisioned;
 	const osSurface = workspace.surfaces.find(
@@ -167,9 +170,8 @@ export function OrganizationLauncherRow({
 			className={`${WORKSPACE_ROW} ${
 				disabled
 					? "bg-kumo-tint opacity-70 max-[460px]:flex-wrap"
-					: "bg-kumo-base focus-within:bg-kumo-tint hover:bg-kumo-tint"
+					: "bg-kumo-base focus-within:bg-kumo-tint hover:bg-kumo-tint max-[460px]:flex-wrap"
 			}`}
-			aria-disabled={disabled || undefined}
 		>
 			{osSurface?.href ? (
 				<Button
@@ -224,6 +226,14 @@ export function OrganizationLauncherRow({
 				<Text role="label" tone="secondary" className="max-w-65 px-2">
 					Nothing to open yet.
 				</Text>
+			) : null}
+			{onLeft ? (
+				<LeaveOrganizationAction
+					organizationId={workspace.organizationId}
+					organizationName={workspace.name}
+					organizationSlug={workspace.slug}
+					onLeft={onLeft}
+				/>
 			) : null}
 		</div>
 	);

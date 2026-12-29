@@ -32,6 +32,7 @@ export const MEMBER_STATUS_FILTERS = [
 	"active",
 	"invited",
 	"deactivated",
+	"left",
 ] as const;
 
 /** Roster columns the Tedis tab sorts by; absent keeps the API's name order. */

@@ -82,6 +82,7 @@ function memberActivityLabel(
 export function MemberStatusBadge({ status }: { status: Member["status"] }) {
 	if (status === "active") return <Badge variant="success">Active</Badge>;
 	if (status === "invited") return <Badge variant="secondary">Invited</Badge>;
+	if (status === "left") return <Badge variant="secondary">Left</Badge>;
 	if (status === "deactivated") {
 		return <Badge variant="error">Deactivated</Badge>;
 	}
@@ -134,7 +135,7 @@ export function MemberActionsMenu({
 						Edit identity
 					</DropdownMenuItem>
 				) : null}
-				{canEditMember ? (
+				{canEditMember && member.status !== "left" ? (
 					<DropdownMenuItem
 						onClick={() => onRemove(member)}
 						variant="destructive"

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { LeaveOrganizationAction } from "@/account/leave-organization-action";
 import { OrganizationLogoUpload } from "@/components/organization-logo-upload";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Button } from "@/components/kumo/button";
@@ -40,8 +41,8 @@ export function AccountOrganizationsApp() {
 				<SectionHeading>
 					<SectionTitle>Your organizations</SectionTitle>
 					<SectionDescription>
-						Set a logo for any organization you own or administer, even if it
-						has no Tedix OS.
+						Manage your memberships and set a logo for any organization you own
+						or administer.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -59,7 +60,10 @@ export function AccountOrganizationsApp() {
 				{data && data.data.length > 0 && (
 					<SettingsRows>
 						{data.data.map((organization) => (
-							<div key={organization.organizationId} className="px-4 py-3">
+							<div
+								key={organization.organizationId}
+								className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+							>
 								{organization.member.status === "active" &&
 								["owner", "admin"].includes(organization.member.role) ? (
 									<OrganizationLogoUpload
@@ -87,6 +91,16 @@ export function AccountOrganizationsApp() {
 										</div>
 									</div>
 								)}
+								<LeaveOrganizationAction
+									organizationId={organization.organizationId}
+									organizationName={organization.organizationName}
+									organizationSlug={organization.organizationSlug}
+									onLeft={() => {
+										if (data.data.length === 1 && offset > 0)
+											setOffset(offset - 50);
+										refresh();
+									}}
+								/>
 							</div>
 						))}
 					</SettingsRows>

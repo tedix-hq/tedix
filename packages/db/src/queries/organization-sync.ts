@@ -227,7 +227,8 @@ export async function ensureOrgAndMember(
 		)[0];
 
 	if (member) {
-		// Reactivate if deactivated
+		// Reactivate a deactivated membership. A person who left must be
+		// invited again; a provider claim alone cannot bring them back.
 		if (member.status === "deactivated") {
 			member = await updateMember(db, member.id, { status: "active" });
 		}
