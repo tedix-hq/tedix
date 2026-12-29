@@ -202,6 +202,40 @@ describe("OsSidebarWorkspaces", () => {
 });
 
 describe("WorkspaceLibraryPage", () => {
+	it("shows the same access label for each workspace in the list and phone cards", async () => {
+		api.workspaces.list.mockResolvedValue({
+			items: [
+				workspace(),
+				workspace({
+					id: SECOND_WORKSPACE_ID,
+					name: "Personal notes",
+					visibility: "private",
+					ownerUserId: "user-1",
+				}),
+			],
+			truncated: false,
+		});
+		const { container, root } = await renderPage();
+		try {
+			for (const [id, label] of [
+				[WORKSPACE_ID, "Organization"],
+				[SECOND_WORKSPACE_ID, "Only you"],
+			]) {
+				const link = `a[href="/workspace/${id}"]`;
+				const row = container.querySelector(`table ${link}`)?.closest("tr");
+				const card = container
+					.querySelector(
+						`[data-slot="collection"][aria-label="Workspaces"] ${link}`,
+					)
+					?.closest("li");
+				expect(row?.querySelectorAll("td")[1]?.textContent).toBe(label);
+				expect(card?.textContent).toContain(label);
+			}
+		} finally {
+			act(() => root.unmount());
+		}
+	});
+
 	it("shows more loaded workspaces and waits for server search before declaring no match", async () => {
 		const loaded = Array.from({ length: 16 }, (_, index) =>
 			workspace({

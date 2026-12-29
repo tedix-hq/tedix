@@ -7,7 +7,11 @@ import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
 import { EntityAvatar } from "@/shared/entity-avatar";
 
-export function WorkspaceAccess({ workspace }: { workspace: OsWorkspace }) {
+export function WorkspaceAccess({
+	workspace,
+}: {
+	workspace: Pick<OsWorkspace, "visibility">;
+}) {
 	return workspace.visibility === "private" ? (
 		<PrivateWorkspaceBadge />
 	) : (
@@ -86,11 +90,9 @@ export function WorkspaceIdentity({
 						workspaceId={workspace.id}
 						name={workspace.name}
 					/>
-					{workspace.visibility === "private" ? (
-						<span className="md:hidden">
-							<PrivateWorkspaceBadge />
-						</span>
-					) : null}
+					<span className="md:hidden">
+						<WorkspaceAccess workspace={workspace} />
+					</span>
 				</span>
 				{description ? (
 					<Text
