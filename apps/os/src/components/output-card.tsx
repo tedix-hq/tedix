@@ -207,12 +207,12 @@ export function OutputCard(
 				href={href}
 				variant="record"
 				aria-label={cardLabel}
-				className="output-card-record w-fit max-w-full wrap-anywhere type-tedix-body aria-[current=page]:font-medium"
+				className="output-card-record w-fit max-w-full type-tedix-body aria-[current=page]:font-medium"
 			>
-				{item.output.title}
+				<span className="line-clamp-2 wrap-anywhere">{item.output.title}</span>
 			</Link>
 		) : (
-			<Text as="span" role="body" className="wrap-anywhere">
+			<Text as="span" role="body" className="line-clamp-2 wrap-anywhere">
 				{item.output.title}
 			</Text>
 		);
@@ -291,7 +291,7 @@ export function OutputCard(
 						as="span"
 						tone="secondary"
 						role="label"
-						className="wrap-anywhere"
+						className="line-clamp-2 wrap-anywhere"
 					>
 						{provenance} · {creatorLabel(item)}
 						<PublicLinkNote item={item} /> ·{" "}

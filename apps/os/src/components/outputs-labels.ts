@@ -81,7 +81,7 @@ export function fileType(item: OsOutputLibraryItem) {
 }
 
 export function fileTypeOfKind(kind: OsOutputKind) {
-	if (kind === "document") return { label: "Document", icon: FileText };
+	if (kind === "document") return { label: "Doc", icon: FileText };
 	if (kind === "sheet") return { label: "Sheet", icon: TableIcon };
 	return kind === "video"
 		? { label: "Video", icon: VideoCamera }

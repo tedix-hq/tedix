@@ -36,7 +36,7 @@ const KIND: Record<
 	SharedWorkspaceFile["kind"],
 	{ label: string; Icon: typeof FileText }
 > = {
-	document: { label: "Document", Icon: FileText },
+	document: { label: "Doc", Icon: FileText },
 	sheet: { label: "Sheet", Icon: Table },
 	presentation: { label: "Slides", Icon: PresentationChart },
 	video: { label: "Video", Icon: VideoCamera },

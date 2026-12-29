@@ -35,6 +35,7 @@ export function WorkspaceLibraryTable({
 				columns={[
 					{
 						header: "Workspace",
+						cellClassName: "whitespace-normal",
 						accessor: (entry) => (
 							<WorkspaceLibraryLink
 								entry={entry}

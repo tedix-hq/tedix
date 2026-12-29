@@ -68,7 +68,7 @@ export function fileIcon(title: string, kind: OsOutputKind) {
 function outputWorkshopKindLabel(
 	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,
 ) {
-	if (kind === "document") return "Document";
+	if (kind === "document") return "Doc";
 	if (kind === "sheet") return "Sheet";
 	if (kind === "presentation") return "Slides";
 	return (kind && WORKSPACE_MEDIA_TYPES[kind]?.label) || "Workpiece";

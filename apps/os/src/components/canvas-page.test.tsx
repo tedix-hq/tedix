@@ -988,7 +988,7 @@ it("names open document and sheet editors by their file type alongside an app", 
 
 	const container = renderPage();
 	const names = [
-		`Budget (Document, ${documentEditorId})`,
+		`Budget (Doc, ${documentEditorId})`,
 		`Budget (Sheet, ${sheetEditorId})`,
 		`Report gadget (App, ${GADGET_ID})`,
 	];

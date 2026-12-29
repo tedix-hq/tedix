@@ -36,14 +36,14 @@ export function canvasFileLabel(
 		.replace(/^reject/, "Rejected")
 		.replace(/^candidate/, "Draft")
 		.replace(/^approved/, "Approved")
-		.replace(/^document$/, "Document")
+		.replace(/^document$/, "Doc")
 		.replace(/^sheet$/, "Spreadsheet")
 		.replace(/^presentation$/, "Slides")
 		.replace(/^video$/, "Video");
 }
 
 const OUTPUT_KIND_LABELS: Record<OsOutputKind, string> = {
-	document: "Document",
+	document: "Doc",
 	sheet: "Spreadsheet",
 	presentation: "Slides",
 	video: "Video",

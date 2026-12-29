@@ -199,6 +199,7 @@ export function ArchivedWorkspaces({
 					columns={[
 						{
 							header: "Workspace",
+							cellClassName: "whitespace-normal",
 							accessor: (workspace) => (
 								<div className="flex min-w-0 items-center gap-3">
 									<WorkspaceIdentity workspace={workspace} />

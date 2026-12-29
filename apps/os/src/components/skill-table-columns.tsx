@@ -134,9 +134,11 @@ export function skillColumns(
 							variant="record"
 							href={`/skills/${skill.id}`}
 							title={skillDetailLabel(skill)}
-							className="min-w-0 truncate"
+							className="min-w-0 max-w-full"
 						>
-							{skillCatalogTitle(skill.title, handlers.catalogView)}
+							<span className="truncate">
+								{skillCatalogTitle(skill.title, handlers.catalogView)}
+							</span>
 						</Link>
 						{blurb ? (
 							<Text

@@ -49,10 +49,10 @@ export function RenameDialog(props: {
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>Rename output</DialogTitle>
+						<DialogTitle>Rename file</DialogTitle>
 						<DialogDescription>
-							The title changes for every authorized organization member.
-							Immutable revisions are unchanged.
+							Everyone who can open this file sees the new name. Earlier
+							versions keep theirs.
 						</DialogDescription>
 					</DialogHeader>
 					<FormField form={form} name="title" label="File title">
