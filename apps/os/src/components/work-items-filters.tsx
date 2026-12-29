@@ -116,7 +116,7 @@ export function MoreFilters({
 							? undefined
 							: filters.due
 								? "Any open status"
-								: "Exclude proposed"
+								: OS_COPY.work.dispositions.accepted
 					}
 					value={filters.status}
 					options={

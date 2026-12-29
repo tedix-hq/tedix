@@ -13,7 +13,7 @@ export function WorkItemBack() {
 		return <PageBack render={<OsRouterLink href="/inbox" />}>Inbox</PageBack>;
 	return (
 		<PageBack render={<OsRouterLink href="/work?tab=planned" />}>
-			All work
+			Planned
 		</PageBack>
 	);
 }

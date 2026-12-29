@@ -70,7 +70,7 @@ export const workDashboardReadyQueryOptions = (
 		}),
 	});
 
-/** All work: 100 newest items per page under the same server-side filters.
+/** Planned: 100 newest items per page under the same server-side filters.
  * Same cache keys as `osQuery.workItems.list`, with the longer Work list
  * timeout so a readiness first page is not cut off and retried. */
 export const workItemPagesQueryOptions = (

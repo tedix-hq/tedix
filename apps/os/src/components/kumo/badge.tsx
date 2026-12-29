@@ -25,6 +25,13 @@ type BadgeVariant = Exclude<KumoBadgeVariant, "destructive">;
 type BadgeProps = Omit<ComponentProps<"span">, "children"> &
 	ComponentProps<typeof KumoBadge> & { variant?: BadgeVariant };
 
+/** The states Kumo has a dot colour for; it warns about any other. */
+const DOT_VARIANTS: Partial<Record<BadgeVariant, BadgeVariant>> = {
+	success: "success",
+	warning: "warning",
+	error: "error",
+};
+
 function Badge({
 	children,
 	className,
@@ -41,7 +48,11 @@ function Badge({
 	return (
 		<span data-slot="badge" className="contents" {...props}>
 			{appearance === "dot" ? (
-				<KumoBadge appearance="dot" variant={variant} className={pillClass}>
+				<KumoBadge
+					appearance="dot"
+					variant={DOT_VARIANTS[variant] ?? "neutral"}
+					className={pillClass}
+				>
 					{children}
 				</KumoBadge>
 			) : (

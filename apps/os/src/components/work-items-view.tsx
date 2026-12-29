@@ -1,5 +1,4 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { WorkItemDispositionSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { type ReactNode, useMemo, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/kumo/button";
@@ -89,10 +88,9 @@ export function PlannedWorkApp({
 }
 
 /**
- * The Work list as an operational table: accepted, completed and cancelled
- * Work Items with title, status, owner and executor, project, last update and
- * run cost, filtered in the URL. Proposed ones wait in Needs you unless the
- * status filter asks for them. With `done` it keeps finished Work Items,
+ * The Work list as an operational table: accepted Work Items with title,
+ * status, owner and executor, project, last update and run cost, filtered in
+ * the URL. Proposed and finished ones show only when the status filter asks. With `done` it keeps finished Work Items,
  * completed unless the filter asks for cancelled ones.
  */
 export function WorkItemsView({
@@ -123,7 +121,14 @@ export function WorkItemsView({
 						? ("cancelled" as const)
 						: ("completed" as const),
 			}
-		: requested;
+		: {
+				...requested,
+				// Accepted is what Planned lists without a status.
+				status:
+					requested.status === "accepted" && !requested.due
+						? undefined
+						: requested.status,
+			};
 	const pages = useInfiniteQuery(
 		workItemPagesQueryOptions({
 			...(done
@@ -224,7 +229,7 @@ export function WorkItemsView({
 		? DONE_STATUSES
 		: filters.due
 			? (["proposed", "accepted"] as const)
-			: WorkItemDispositionSchema.options;
+			: (["proposed", "completed", "cancelled"] as const);
 	const filtered = Boolean(
 		(done ? filters.status === "cancelled" : filters.status) ||
 		workTitleFilter(filters.q) ||

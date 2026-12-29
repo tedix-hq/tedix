@@ -54,8 +54,8 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	},
 	{
 		id: "planned",
-		label: "All work",
-		description: "Every task with status, owner and priority.",
+		label: "Planned tasks",
+		description: "Every accepted task with status, owner and priority.",
 		search: { tab: "planned" },
 	},
 	{

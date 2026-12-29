@@ -88,7 +88,7 @@ export async function checkWorkView(
 				.waitFor({ timeout });
 			await page
 				.locator("table")
-				.or(page.getByText("No Work Items yet", { exact: true }))
+				.or(page.getByText("No tasks yet", { exact: true }))
 				.first()
 				.waitFor({ timeout });
 		} else {
@@ -156,7 +156,7 @@ export async function checkSignedInWork(
 		.waitFor({ timeout });
 	await page
 		.locator("table")
-		.or(page.getByText("No Work Items yet", { exact: true }))
+		.or(page.getByText("No tasks yet", { exact: true }))
 		.first()
 		.waitFor({ timeout });
 	const workScreenshot = join(screenshotDir, "work.png");

@@ -88,7 +88,7 @@ const TAB_LABELS: Record<WorkTab, string> = {
 	done: "Done",
 };
 const PLANNED_LABELS: Record<PlannedView | "work", string> = {
-	work: "All work",
+	work: "Tasks",
 	projects: "Projects",
 	get goals() {
 		return OS_COPY.work.objectives;

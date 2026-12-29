@@ -87,17 +87,17 @@ export type WorkHomeSearch = {
 	project?: string;
 	/** Planned and Done: keep one kind of Work, such as software changes. */
 	kind?: WorkItem["workKind"];
-	/** All work and Done: keep one status or one executor. */
+	/** Planned and Done: keep one status or one executor. */
 	status?: WorkItem["disposition"] | "open";
 	group?: string;
 	goal?: string;
 	executor?: WorkExecutor;
-	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
+	/** Planned: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
 	waitingFor?: WorkWaitKind;
 	/** Open Work that is late, or late or due within seven days. */
 	due?: "overdue" | "week";
-	/** All work and Done: title text (2+ characters filter), one priority, one owner. */
+	/** Planned and Done: title text (2+ characters filter), one priority, one owner. */
 	q?: string;
 	priority?: WorkItem["priority"];
 	owner?: string;
@@ -239,7 +239,11 @@ export function workListFilters(filters: Omit<WorkHomeSearch, "tab">) {
 	};
 }
 
-/** What Planned's list reads, so the page can start it before the list draws. */
+/**
+ * What Planned's list reads, so the page can start it before the list draws.
+ * Without a status it lists accepted Work: finished Work has its own tab, and
+ * proposals wait in Needs you.
+ */
 export function plannedWorkListInput(
 	filters: Omit<WorkHomeSearch, "tab">,
 	now = new Date(),
@@ -248,9 +252,10 @@ export function plannedWorkListInput(
 	const until = new Date(now);
 	if (filters.due === "week") until.setDate(until.getDate() + 8);
 	return {
-		...workListFilters(
-			filters.due ? { ...filters, status: filters.status ?? "open" } : filters,
-		),
+		...workListFilters({
+			...filters,
+			status: filters.status ?? (filters.due ? "open" : "accepted"),
+		}),
 		...(filters.due
 			? {
 					overdueBefore: {

@@ -20,7 +20,7 @@ const statusOutput = z.object({
 
 export function isAgentWorkDocument(url: URL): boolean {
 	if (url.pathname === "/work" || url.pathname === "/work/") {
-		// Only Planned → All work. An agent may read its installed-app lookup and
+		// Only Planned → Tasks. An agent may read its installed-app lookup and
 		// the Work Item list; the page's other reads stay refused.
 		const tabs = url.searchParams.getAll("tab");
 		return (

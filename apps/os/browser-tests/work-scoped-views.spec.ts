@@ -211,7 +211,8 @@ try {
 			throw error;
 		}
 		await page.getByRole("option", { name: "Launch delivery" }).click();
-		await visible("7 tasks");
+		await visible("3 tasks");
+		await absent("Launch — billing moved");
 		await visible("Launch — booking moved");
 		await absent("Private moved work");
 		await absent("Maintenance moved");
@@ -309,7 +310,7 @@ try {
 			.click();
 		await savedView.waitFor({ state: "hidden" });
 		console.log(
-			"PASS desktop Chromium: 15 items across two projects, 7 visible grouped items in Planned, 3 in progress, 1 proposal, 3 done reduced to 2 by title, private rows omitted, blocker and evidence shown, saved view restored/removed, copied link reopened",
+			"PASS desktop Chromium: 15 items across two projects, 3 accepted grouped items in Planned, 3 in progress, 1 proposal, 3 done reduced to 2 by title, private rows omitted, blocker and evidence shown, saved view restored/removed, copied link reopened",
 		);
 
 		const owner = TEAM_MEMBERS[0]!;
