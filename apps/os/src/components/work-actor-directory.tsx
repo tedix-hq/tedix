@@ -13,6 +13,7 @@ import {
 	workExternalPrincipalsQueryOptions,
 } from "@/lib/query-options/admin";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { workExternalAgentName } from "@/lib/work-display";
 
 export function WorkActorDirectory({ children }: { children: ReactNode }) {
 	const context = useQuery(operationalContextQueryOptions());
@@ -85,7 +86,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				principal.metadata?.personalAgent,
 			);
 			rows.set(`external_agent:${principal.id}`, {
-				name: principal.displayName,
+				name: workExternalAgentName(principal),
 				image: identity.success ? identity.data.imageUrl : undefined,
 				personalAgent: identity.success,
 				for: identity.success

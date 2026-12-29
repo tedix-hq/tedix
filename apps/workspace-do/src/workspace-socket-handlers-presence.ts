@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { CommandRules } from "./command-rules";
 import { sumUsageTotals } from "./event-ledger";
-import type { WorkspaceScope } from "./env";
+import { isLocalWorkspaceHost, type WorkspaceScope } from "./env";
 import {
 	type WorkspaceAccess,
 	type WorkspaceSession,
@@ -244,7 +244,9 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		// The chat asks again from that page's end; its last page reads these.
 		if (replayMore) return;
 		const [approvalDefaults, localModels] = await Promise.all([
-			viewerId && conversationId
+			viewerId &&
+			(conversationId ||
+				(session.scopes === null && isLocalWorkspaceHost(host.env)))
 				? host
 						.approvalDefaults(scope, viewerId, conversationId)
 						.catch(() => null)
@@ -259,7 +261,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		if (current?.conversationId === conversationId)
 			sendHello({
 				models: [...host.configuredModels(), ...localModels],
-				...(approvalDefaults && conversationId
+				...(approvalDefaults
 					? { approvalMode: { conversationId, ...approvalDefaults } }
 					: {}),
 			});

@@ -130,7 +130,7 @@ export interface WorkspaceSocketHost {
 	readonly approvalDefaults: (
 		scope: WorkspaceScope,
 		userId: string,
-		conversationId: string,
+		conversationId: string | null,
 	) => Promise<{
 		mode: ApprovalMode;
 		highest: ApprovalMode;

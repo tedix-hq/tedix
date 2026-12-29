@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { KumoSelect } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import type { ConnectionStatusFilter } from "@/lib/admin-connections-search";
+import { isLocalSession } from "@/lib/local-inference";
 
 export type ConnectionsTab = "organization" | "personal" | "access";
 
@@ -38,7 +39,12 @@ export function ConnectionsTabs({
 					});
 			}}
 			aria-label="Connections sections"
-			tabs={CONNECTIONS_TABS.filter((tab) => tabs.includes(tab.value))}
+			tabs={CONNECTIONS_TABS.filter((tab) => tabs.includes(tab.value)).map(
+				(tab) =>
+					tab.value === "organization" && isLocalSession()
+						? { ...tab, label: "On this Mac" }
+						: tab,
+			)}
 		/>
 	);
 }

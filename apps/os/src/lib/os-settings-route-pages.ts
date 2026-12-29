@@ -14,7 +14,7 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 		settings: true,
 		get description() {
 			return isLocalSession()
-				? "Manage your organization and access."
+				? "Manage Tedix and access on this Mac."
 				: "Manage your organization, access and billing.";
 		},
 	},

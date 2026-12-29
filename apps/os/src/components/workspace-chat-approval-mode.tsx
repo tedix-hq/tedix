@@ -11,6 +11,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import type { ApprovalModeState } from "@/lib/workspace-chat-protocol";
+import { isLocalSession } from "@/lib/local-inference";
 
 /**
  * How often the agent asks this person before acting in this workspace.
@@ -65,7 +66,9 @@ export function ApprovalModePicker({
 								{capped ? (
 									<span className="text-kumo-subtle type-tedix-caption">
 										{onRaise
-											? "Also allows it for everyone in this workspace"
+											? isLocalSession()
+												? "Also raises the approval limit for this workspace"
+												: "Also allows it for everyone in this workspace"
 											: `This workspace allows up to ${APPROVAL_MODE_TEXT[state.highest].label}`}
 									</span>
 								) : null}

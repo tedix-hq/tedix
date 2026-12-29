@@ -101,6 +101,7 @@ function settingsGroups({
 	isDesktop: boolean;
 }): SettingsGroup[] {
 	const admin = (...items: SettingsItem[]) => (isAdmin ? items : []);
+	const local = isLocalSession();
 	const personal: SettingsGroup[] = [
 		{
 			label: isDesktop ? "Account" : "Personal",
@@ -108,7 +109,7 @@ function settingsGroups({
 				pageItem("/account/profile", UserCircle),
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
-				settingsItem("organizations", Buildings),
+				...(local ? [] : [settingsItem("organizations", Buildings)]),
 			],
 		},
 		{
@@ -123,10 +124,8 @@ function settingsGroups({
 	];
 	// Permission checks insert links throughout the remaining groups.
 	if (pending) return personal;
-	const usage = isLocalSession()
-		? []
-		: [pageItem("/usage", SURFACE_ICONS.compute)];
-	const billing = isLocalSession()
+	const usage = local ? [] : [pageItem("/usage", SURFACE_ICONS.compute)];
+	const billing = local
 		? []
 		: [
 				...(canManageBilling ? [pageItem("/admin/billing", CreditCard)] : []),
@@ -137,13 +136,13 @@ function settingsGroups({
 	return [
 		...personal,
 		{
-			label: "Organization",
+			label: local ? "Tedix settings" : "Organization",
 			items: [
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
 				settingsItem("models", Path),
 				...admin(
-					pageItem("/admin/organization", Buildings),
+					...(local ? [] : [pageItem("/admin/organization", Buildings)]),
 					pageItem("/admin/workspaces", Eye),
 					pageItem("/admin/runtime-profiles", Path),
 					pageItem("/admin/policy-packs", ShieldCheck),
@@ -307,7 +306,11 @@ function SettingsNavigation({
 					)}
 					{pending && (
 						<ListSkeleton
-							label="Loading organization settings"
+							label={
+								isLocalSession()
+									? "Loading settings"
+									: "Loading organization settings"
+							}
 							rows={6}
 							rowClassName="h-7"
 						/>

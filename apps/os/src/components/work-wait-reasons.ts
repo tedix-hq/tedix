@@ -2,6 +2,8 @@ import type { WorkMapSignal } from "@tedix/api-contract/schemas/work-map";
 import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type * as z from "zod";
 import { plainWorkText, workDate } from "@/lib/work-detail";
+import { workStatusDetail } from "@/lib/work-display";
+import { isLocalSession } from "@/lib/local-inference";
 
 type Readiness = z.infer<typeof WorkItemReadinessSchema>;
 
@@ -153,6 +155,11 @@ export function notReadyReason(
 	if (check.attemptLimitReached) return FAILED_TOO_OFTEN;
 	if (check.runLimit)
 		return "It used all its runs, so its owner must allow another.";
+	if (
+		isLocalSession() &&
+		detail.includes("Choose a runner to start the task again.")
+	)
+		return workStatusDetail(detail);
 	switch (check.state) {
 		case "landed_verifying":
 		case "evaluation_required": {

@@ -24,6 +24,7 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { isAgentLane } from "@/lib/computer-agent-rows";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	dispatcherHealthQueryOptions,
 	workRunnerAttemptsQueryOptions,
@@ -131,7 +132,11 @@ export function ComputersPage() {
 				<LinkedMacsSection now={now} />
 				<Empty
 					title="No computers yet"
-					description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
+					description={
+						isLocalSession()
+							? "Set up an agent in the Tedix app to run your tasks on this Mac."
+							: "Set up the Tedix app on a computer so agents there can pick up Work for your organization."
+					}
 					contents={<Link href="/install">Set up this computer</Link>}
 				/>
 			</>

@@ -133,6 +133,8 @@ export function authoritySummary(
 	local = false,
 ): string {
 	const role = authority.role?.toLowerCase();
+	if (local && role === "owner")
+		return "You can manage Tedix, its agents and its connections on this Mac.";
 	if (!local && role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
 	if (authority.permissions.length > 0) {
 		const phrases = capabilityPhrases(authority.permissions);
@@ -144,5 +146,7 @@ export function authoritySummary(
 	if (authority.machineScopes.length > 0) {
 		return "This is a machine sign-in; its access is set by the permissions listed under Advanced.";
 	}
-	return "This sign-in has no permissions in this organization.";
+	return local
+		? "This sign-in has no permissions on this Mac."
+		: "This sign-in has no permissions in this organization.";
 }

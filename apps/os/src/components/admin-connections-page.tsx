@@ -66,6 +66,7 @@ import {
 	startNamedOauthConnect,
 } from "@/lib/connections-actions";
 import { osApi } from "@/lib/api";
+import { isLocalSession } from "@/lib/local-inference";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	effectiveConnectionScope,
@@ -121,6 +122,7 @@ export function AdminConnectionsPage({
 	search: AdminConnectionsSearch;
 	onSearchChange: (next: Partial<AdminConnectionsSearch>) => void;
 }) {
+	const local = isLocalSession();
 	const canManageConnections = useCanManageConnections();
 	const canAuditProviderSettings = useCanAuditProviderSettings();
 	const canBindPersonalAccounts = useCanBindPersonalAccounts();
@@ -407,9 +409,13 @@ export function AdminConnectionsPage({
 			announceDescription
 			description={
 				showAccess
-					? "Choose who can use each account your organization shares."
+					? local
+						? "Choose which agents can use each connected account."
+						: "Choose who can use each account your organization shares."
 					: scope === "organization"
-						? "Manage accounts shared by your organization."
+						? local
+							? "Manage accounts connected to Tedix on this Mac."
+							: "Manage accounts shared by your organization."
 						: "Manage accounts connected just for you."
 			}
 			tabs={<ConnectionsTabs value={activeTab} tabs={connectionTabs} />}
@@ -435,7 +441,9 @@ export function AdminConnectionsPage({
 							: "You can view these accounts but not change them"}
 					</AlertTitle>
 					<AlertDescription>
-						Ask an organization admin to make the change, or to give you access.
+						{local
+							? "Check how these accounts are connected before changing them."
+							: "Ask an organization admin to make the change, or to give you access."}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -541,7 +549,9 @@ export function AdminConnectionsPage({
 								title="No accounts yet"
 								description={
 									scope === "organization"
-										? "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
+										? local
+											? "When an app on this Mac needs an account, it appears here to connect. Browse apps to add one."
+											: "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
 										: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
 								}
 								action={

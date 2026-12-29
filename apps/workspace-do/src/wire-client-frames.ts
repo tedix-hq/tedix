@@ -20,6 +20,7 @@ export type ClientFrame =
 			continueOfTurnId?: string;
 			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 			newConversationId?: string;
+			initialApprovalMode?: ApprovalMode;
 			resumeWorkItemId?: string;
 			resumeReadOfTurnId?: string;
 			conversationId: string | null;

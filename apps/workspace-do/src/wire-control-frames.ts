@@ -61,7 +61,7 @@ export type WireControlFrame =
 			/** The whole workspace, archived conversations included, up to `cursor`. */
 			usage?: UsageTotals;
 			/** The person's approval mode in the subscribed conversation. */
-			approvalMode?: ApprovalModeState & { conversationId: string };
+			approvalMode?: ApprovalModeState & { conversationId: string | null };
 			/** The model last asked for in the subscribed conversation. */
 			conversationModel?: {
 				conversationId: string;

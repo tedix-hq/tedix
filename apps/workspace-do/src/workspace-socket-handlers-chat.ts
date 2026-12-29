@@ -8,7 +8,8 @@ import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-t
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import type { WireEvent } from "./wire-events";
 import { CommandRules } from "./command-rules";
-import type { WorkspaceScope } from "./env";
+import { isLocalWorkspaceHost, type WorkspaceScope } from "./env";
+import { ApprovalModeSchema } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { ModelReasoningEffortSchema } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	assertWorkspaceGuestTedi,
@@ -304,6 +305,15 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		const reasoningEffort = ModelReasoningEffortSchema.optional().parse(
 			frame.reasoningEffort,
 		);
+		const initialApprovalMode =
+			attachment.actorKind === "user" &&
+			attachment.scopes === null &&
+			isLocalWorkspaceHost(host.env) &&
+			!frame.conversationId &&
+			!frame.fromAppId &&
+			!resumeWork
+				? ApprovalModeSchema.optional().parse(frame.initialApprovalMode)
+				: undefined;
 		if (
 			resumeWork &&
 			(attachment.actorKind !== "user" ||
@@ -364,6 +374,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				? { continueOfTurnId: frame.continueOfTurnId }
 				: {}),
 			conversationId: frame.conversationId,
+			...(initialApprovalMode ? { initialApprovalMode } : {}),
 			...(!frame.conversationId &&
 			typeof frame.newConversationId === "string" &&
 			/^[0-9a-f-]{36}$/i.test(frame.newConversationId)

@@ -1,4 +1,5 @@
 import { computer } from "@/lib/this-computer";
+import { isLocalSession } from "@/lib/local-inference";
 export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 
 export const SETTINGS_PAGES = {
@@ -12,13 +13,24 @@ export const SETTINGS_PAGES = {
 		description: "Choose how Tedix notifies you in this browser or app.",
 	},
 	organizations: {
-		label: "Organizations",
-		description:
-			"Manage your organization memberships and personal agent contributions.",
+		get label() {
+			return isLocalSession() ? "Cloud memberships" : "Organizations";
+		},
+		get description() {
+			return isLocalSession()
+				? "Manage memberships in Tedix Cloud."
+				: "Manage your organization memberships and personal agent contributions.";
+		},
 	},
 	workspace: {
-		label: "Organization overview",
-		description: "Review access and services for the current organization.",
+		get label() {
+			return isLocalSession() ? "Overview" : "Organization overview";
+		},
+		get description() {
+			return isLocalSession()
+				? `Review access and services for Tedix on this ${computer}.`
+				: "Review access and services for the current organization.";
+		},
 	},
 	routing: {
 		label: "Routing",
@@ -27,13 +39,19 @@ export const SETTINGS_PAGES = {
 	},
 	models: {
 		label: "Providers",
-		description:
-			"Choose models for your organization, manage agent access, and set monthly spending limits.",
+		get description() {
+			return isLocalSession()
+				? `Choose the model Tedix uses on this ${computer}.`
+				: "Choose models for your organization, manage agent access, and set monthly spending limits.";
+		},
 	},
 	"connected-agents": {
 		label: "Connected agents",
-		description:
-			"Review the agents and tools that connect to this organization.",
+		get description() {
+			return isLocalSession()
+				? `Review the agents and tools connected to Tedix on this ${computer}.`
+				: "Review the agents and tools that connect to this organization.";
+		},
 	},
 	"this-mac": {
 		label: `This ${computer}`,

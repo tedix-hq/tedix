@@ -32,6 +32,15 @@ import { createWorkspaceGuestProfile } from "./workspace-guest-profile";
 /** How long an object reuses the workspace's chat settings before rereading them. */
 const SETTINGS_TTL_MS = 60_000;
 
+export function rememberApprovalMode(
+	store: WorkspaceStorage,
+	conversationId: string,
+	userId: string,
+	mode: ApprovalMode,
+) {
+	store.put(`approval-mode:${conversationId}:${userId}`, mode);
+}
+
 /** The workspace row's chat settings, defaults applied. */
 interface WorkspaceChatSettings {
 	defaultTediId: string | null;
@@ -138,19 +147,21 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		return (await readSettings(scope)).defaultTediId;
 	}
 
-	function pickedApprovalMode(conversationId: string, userId: string) {
+	function pickedApprovalMode(conversationId: string | null, userId: string) {
 		// Keep the person's old workspace-wide pick as the default for unconfigured chats.
 		return (
-			host.store.get<ApprovalMode>(
-				`approval-mode:${conversationId}:${userId}`,
-			) ?? host.store.get<ApprovalMode>(`approval-mode:${userId}`)
+			(conversationId
+				? host.store.get<ApprovalMode>(
+						`approval-mode:${conversationId}:${userId}`,
+					)
+				: undefined) ?? host.store.get<ApprovalMode>(`approval-mode:${userId}`)
 		);
 	}
 
 	async function approvalDefaults(
 		scope: WorkspaceScope,
 		userId: string,
-		conversationId: string,
+		conversationId: string | null,
 	) {
 		const settings = await readSettings(scope, true);
 		const privateChat = await onlyOpenableBy(scope, userId).catch(() => false);
@@ -160,7 +171,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 	async function personalModes(
 		scope: WorkspaceScope,
 		userId: string,
-		conversationId: string,
+		conversationId: string | null,
 		privateChat: boolean,
 		settings: WorkspaceChatSettings,
 		newPick?: ApprovalMode,
@@ -199,6 +210,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		userId: string,
 		conversationId: string,
 		memberChat: boolean,
+		initialApprovalMode?: ApprovalMode,
 	) {
 		const settings = await readSettings(scope, true);
 		const privateChat = await onlyOpenableBy(scope, userId);
@@ -209,6 +221,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 					conversationId,
 					privateChat,
 					settings,
+					initialApprovalMode,
 				)
 			: undefined;
 		const picked = pickedApprovalMode(conversationId, userId);
@@ -253,7 +266,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 				mode,
 			);
 			host.conversationRow(conversationId);
-			host.store.put(`approval-mode:${conversationId}:${userId}`, mode);
+			rememberApprovalMode(host.store, conversationId, userId, mode);
 			const running = host.runningTurnIn(conversationId);
 			if (running?.actor_id === userId)
 				host.turnPolicies.delete(running.turn_id);

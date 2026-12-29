@@ -44,7 +44,10 @@ import { PI_WAKE_RETRY_MS } from "./workspace-pi-alarm";
 import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
-import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
+import {
+	rememberApprovalMode,
+	type createWorkspaceTurnPolicy,
+} from "./workspace-turn-policy";
 import { OwnModelGoneError } from "./own-model-gone";
 import { newPartResults } from "./workspace-chat-parts";
 import {
@@ -138,7 +141,11 @@ export function createWorkspaceTurnIntake(host: Host) {
 				input.newConversationId &&
 				host.conversations.hasConversation(scope, input.newConversationId)
 			)
-				input = { ...input, conversationId: input.newConversationId };
+				input = {
+					...input,
+					conversationId: input.newConversationId,
+					initialApprovalMode: undefined,
+				};
 			if (
 				!canReadPrivateMemoryChat(
 					host.store,
@@ -468,6 +475,17 @@ export function createWorkspaceTurnIntake(host: Host) {
 				input.newConversationId,
 				input.sideChatParentId,
 			);
+			if (
+				!input.conversationId &&
+				input.memberChat &&
+				input.initialApprovalMode
+			)
+				rememberApprovalMode(
+					host.store,
+					conversationId,
+					input.actorId,
+					input.initialApprovalMode,
+				);
 			host.store.run(
 				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind, tedi_id) VALUES (?, ?, ?, 'running', ?, ?, ?)",
 				turnId,

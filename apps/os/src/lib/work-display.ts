@@ -2,6 +2,7 @@ import type { FactoryScoreboardEntry } from "@tedix/api-contract/contracts/proje
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { OS_COPY } from "@/shared/os-copy";
+import { isLocalSession } from "./local-inference";
 
 export type PrincipalNames = ReadonlyMap<string, string>;
 
@@ -37,6 +38,11 @@ const workStatusWords: Record<string, string> = {
 
 /** Translate terms in system-generated Work status messages for display. */
 export function workStatusDetail(detail: string): string {
+	if (isLocalSession())
+		detail = detail.replace(
+			"Someone asked to stop this run. Choose a runner to start the task again.",
+			"The run was stopped. To try again, choose Start again or assign an agent.",
+		);
 	return detail
 		.replace(/\b([Aa])n (?=attempt\b)/gi, "$1 ")
 		.replace(/\s+with (?:tedix )?work attempt-grant [\w-]+(?=\.|$)/g, "")
@@ -52,6 +58,15 @@ export function workStatusDetail(detail: string): string {
 					: plain;
 			},
 		);
+}
+
+export function workExternalAgentName(principal: {
+	key: string;
+	displayName: string;
+}): string {
+	return isLocalSession() && principal.key.startsWith("owner-host-")
+		? "Agents on this Mac"
+		: principal.displayName;
 }
 
 /**

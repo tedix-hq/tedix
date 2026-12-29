@@ -174,6 +174,9 @@ export function sendTurn(
 		...(!core.conversationId && input.newConversationId
 			? { newConversationId: input.newConversationId }
 			: {}),
+		...(!core.conversationId && input.initialApprovalMode
+			? { initialApprovalMode: input.initialApprovalMode }
+			: {}),
 		text: input.text,
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),
@@ -328,7 +331,11 @@ export function handleTurnAccepted(
 	) {
 		core.conversationId = message.conversationId;
 		core.state = applyWorkspaceChatEvents(
-			{ ...core.state, conversationId: core.conversationId },
+			{
+				...core.state,
+				conversationId: core.conversationId,
+				approvalMode: null,
+			},
 			core.draftEvents,
 		);
 		notifyOutputChanges(core, core.draftEvents);

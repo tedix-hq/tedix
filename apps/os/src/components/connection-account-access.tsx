@@ -19,6 +19,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
@@ -61,7 +62,10 @@ function policyLabel(
 	tediName: (id: string) => string | undefined,
 	skillName: (id: string) => string | undefined,
 ) {
-	if (policy.mode === "all") return "Everyone in the organization";
+	if (policy.mode === "all")
+		return isLocalSession()
+			? "Available on this Mac"
+			: "Everyone in the organization";
 	const consumers = [
 		...policy.tediIds.map((id) => ({
 			id,

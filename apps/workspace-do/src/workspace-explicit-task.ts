@@ -4,6 +4,7 @@ import {
 	type StartWorkspaceRun,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StartedAgentRun } from "@tedix/api-contract/schemas/agent-run-report";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { z } from "zod";
 import { withWorkspaceCoreStore } from "./core-store";
 import { workspaceSessionAccess } from "./session-access";
@@ -16,7 +17,10 @@ import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceDataPort } from "./data-port";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
+import {
+	rememberApprovalMode,
+	type createWorkspaceTurnPolicy,
+} from "./workspace-turn-policy";
 import type { createWorkspaceConversations } from "./workspace-conversations";
 import type { createWorkspaceConversationWork } from "./workspace-conversation-work";
 
@@ -64,6 +68,7 @@ export function createWorkspaceExplicitTask(host: {
 			turnId: string;
 			conversationId: string;
 			newChat: boolean;
+			initialApprovalMode?: ApprovalMode;
 			actorId: string;
 			title: string;
 			text: string;
@@ -85,6 +90,13 @@ export function createWorkspaceExplicitTask(host: {
 				);
 			else
 				host.conversations.ensureConversation(conversationId, input.title, now);
+			if (input.newChat && input.initialApprovalMode)
+				rememberApprovalMode(
+					host.store,
+					conversationId,
+					actorId,
+					input.initialApprovalMode,
+				);
 			host.store.put("activity-scope", scope);
 			const started = host.events.append(conversationId, {
 				type: "turn.started",
@@ -192,11 +204,16 @@ export function createWorkspaceExplicitTask(host: {
 		if (existing) return { turnId, conversationId, seq: existing.seq };
 		if (input.conversationId)
 			host.conversations.conversationRow(conversationId);
+		const initialApprovalMode =
+			!input.conversationId && input.memberChat
+				? input.initialApprovalMode
+				: undefined;
 		const policy = await host.policy(
 			scope,
 			input.actorId,
 			conversationId,
 			input.memberChat === true,
+			initialApprovalMode,
 		);
 		if (policy.mode === "read_only")
 			throw new Error("This chat is in Read only mode");
@@ -223,6 +240,7 @@ export function createWorkspaceExplicitTask(host: {
 			turnId,
 			conversationId,
 			newChat: !input.conversationId,
+			initialApprovalMode,
 			actorId: input.actorId,
 			title: draft.title,
 			text: draft.brief,

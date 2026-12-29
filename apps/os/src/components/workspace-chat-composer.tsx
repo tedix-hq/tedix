@@ -69,6 +69,7 @@ import {
 } from "./workspace-chat-settings";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import {
@@ -163,6 +164,7 @@ export function Composer({
 		focus?: WorkspaceChatFocus,
 		backgroundTask?: StartWorkspaceRun,
 		delivery?: "queue",
+		initialApprovalMode?: ApprovalMode,
 	) => string | undefined;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
@@ -190,6 +192,18 @@ export function Composer({
 	const appSelection = useWorkspaceChatFocus();
 	const formatting = composerFormattingSetting.use() === "on";
 	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
+	const [draftApproval, setDraftApproval] = useState<{
+		scope: string;
+		mode: ApprovalMode;
+	}>();
+	const approvalScope = `${workspaceId}:${newDraftScope ?? ""}`;
+	const draftMode =
+		draftConversationId === null && draftApproval?.scope === approvalScope
+			? draftApproval.mode
+			: undefined;
+	useEffect(() => {
+		if (draftConversationId !== null) setDraftApproval(undefined);
+	}, [draftConversationId]);
 	type Submission = {
 		text: string;
 		/** The part of `text` the person typed, without quotes. */
@@ -373,6 +387,7 @@ export function Composer({
 			submission.focus,
 			submission.backgroundTask,
 			submission.delivery,
+			draftMode,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);
@@ -785,6 +800,10 @@ export function Composer({
 						effort={effort}
 						client={client}
 						state={state}
+						draftMode={draftMode}
+						onDraftMode={(mode) =>
+							setDraftApproval({ scope: approvalScope, mode })
+						}
 						disabledReason={disabledReason}
 						unsentMessage={expandedMessage}
 						onStash={
@@ -825,12 +844,14 @@ export function Composer({
 						!selected.length &&
 						!appSelection.focus &&
 						dictation.phase === "idle" &&
-						state.approvalMode?.mode !== "read_only" ? (
+						(draftMode ?? state.approvalMode?.mode) !== "read_only" ? (
 							<BackgroundTask
 								key={attachmentKey}
 								draft={message}
 								mode={
-									state.approvalMode?.backgroundMode ?? state.approvalMode?.mode
+									draftMode ??
+									state.approvalMode?.backgroundMode ??
+									state.approvalMode?.mode
 								}
 								workspaceId={workspaceId}
 								onStart={(backgroundTask) => {

@@ -901,6 +901,7 @@ export function WorkspaceChat({
 					focus,
 					backgroundTask,
 					delivery,
+					initialApprovalMode,
 				) => {
 					const id = send(
 						text,
@@ -911,6 +912,8 @@ export function WorkspaceChat({
 						focus,
 						backgroundTask,
 						delivery,
+						undefined,
+						initialApprovalMode,
 					);
 					return id;
 				}}

@@ -5,7 +5,10 @@ import {
 	workExternalPrincipalsQueryOptions,
 } from "@/lib/query-options/admin";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import {
+	workExternalAgentName,
+	workPrincipalTooltip,
+} from "@/lib/work-display";
 
 export function namedWorkPrincipal(
 	type: string | undefined,
@@ -51,7 +54,10 @@ export function useWorkPrincipalDirectory(organizationId?: string) {
 				);
 		}
 		for (const principal of external.data ?? [])
-			names.set(`external_agent:${principal.id}`, principal.displayName);
+			names.set(
+				`external_agent:${principal.id}`,
+				workExternalAgentName(principal),
+			);
 		return names;
 	}, [tedis.data, members.data, external.data]);
 	return { names, tedis, members, external };

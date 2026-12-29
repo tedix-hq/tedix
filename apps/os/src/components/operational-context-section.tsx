@@ -114,9 +114,11 @@ export function OperationalContextSection({
 
 	const organizationId = context.data?.organization.id ?? "";
 	const canOpenAdmin =
-		localEvaluation ||
-		(context.data && canAccessAdminSection(context.data.authority));
+		!localEvaluation &&
+		context.data &&
+		canAccessAdminSection(context.data.authority);
 	const canReadMembers =
+		!localEvaluation &&
 		context.data?.authority.permissions.includes("team:read") === true;
 	const activeMembers = useQuery({
 		...membersListQueryOptions({ organizationId, limit: 1, status: "active" }),
@@ -143,10 +145,12 @@ export function OperationalContextSection({
 		<SettingsSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Organization details</SectionTitle>
+					<SectionTitle>
+						{localEvaluation ? "Tedix on this Mac" : "Organization details"}
+					</SectionTitle>
 					<SectionDescription>
 						{localEvaluation
-							? "A sample organization kept on this computer. It gives no access to real data."
+							? "Your local Tedix settings and services."
 							: "Your organization, permissions and usage."}
 					</SectionDescription>
 				</SectionHeading>
@@ -155,7 +159,11 @@ export function OperationalContextSection({
 			{context.isPending && <ListSkeleton rows={2} rowClassName="h-20" />}
 			{context.isError && (
 				<LoadError
-					title="Organization details are unavailable"
+					title={
+						localEvaluation
+							? "Local settings are unavailable"
+							: "Organization details are unavailable"
+					}
 					error={context.error}
 					onRetry={() => {
 						void context.refetch();
@@ -167,12 +175,18 @@ export function OperationalContextSection({
 			{context.data && (
 				<SettingsRows>
 					<SettingsRow
-						title={context.data.organization.name}
-						description={`${context.data.organization.slug} · ${
-							context.data.organization.type === "personal"
-								? "Personal organization"
-								: "Organization"
-						}`}
+						title={
+							localEvaluation ? "Local access" : context.data.organization.name
+						}
+						description={
+							localEvaluation
+								? "Saved on this Mac"
+								: `${context.data.organization.slug} · ${
+										context.data.organization.type === "personal"
+											? "Personal organization"
+											: "Organization"
+									}`
+						}
 					>
 						<Badge variant={context.data.authority.role ? "info" : "outline"}>
 							{context.data.authority.role
@@ -184,7 +198,7 @@ export function OperationalContextSection({
 					<SettingsRow
 						title={
 							localEvaluation
-								? "What you can do in this sample"
+								? "What you can do on this Mac"
 								: "What you can do"
 						}
 						description={
@@ -199,28 +213,30 @@ export function OperationalContextSection({
 						)}
 					</SettingsRow>
 
-					<SettingsRow
-						title="Purpose"
-						description={
-							context.data.purpose.access === "restricted"
-								? "Only owners and admins can read this organization's purpose."
-								: context.data.purpose.charter
-									? `${context.data.purpose.charter.status === "superseded" ? "Replaced by a newer version · " : ""}Review due ${absoluteTime(
-											context.data.purpose.charter.reviewDueAt,
-										)}`
-									: "No purpose has been written for this organization yet."
-						}
-					>
-						{canOpenAdmin && (
-							<Button
-								render={<MembersLinkComponent to="/admin/organization" />}
-								size="sm"
-								variant="outline"
-							>
-								Manage
-							</Button>
-						)}
-					</SettingsRow>
+					{!localEvaluation && (
+						<SettingsRow
+							title="Purpose"
+							description={
+								context.data.purpose.access === "restricted"
+									? "Only owners and admins can read this organization's purpose."
+									: context.data.purpose.charter
+										? `${context.data.purpose.charter.status === "superseded" ? "Replaced by a newer version · " : ""}Review due ${absoluteTime(
+												context.data.purpose.charter.reviewDueAt,
+											)}`
+										: "No purpose has been written for this organization yet."
+							}
+						>
+							{canOpenAdmin && (
+								<Button
+									render={<MembersLinkComponent to="/admin/organization" />}
+									size="sm"
+									variant="outline"
+								>
+									Manage
+								</Button>
+							)}
+						</SettingsRow>
+					)}
 
 					<SettingsRow
 						title={localEvaluation ? "AI replies" : "AI usage and limits"}
@@ -268,7 +284,7 @@ export function OperationalContextSection({
 						title="Connections"
 						description={
 							localEvaluation
-								? "Real connections are not copied into this sample organization."
+								? "Manage accounts you connect to Tedix on this Mac."
 								: "Check and manage your personal accounts."
 						}
 					>

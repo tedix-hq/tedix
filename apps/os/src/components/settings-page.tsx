@@ -61,7 +61,11 @@ export function SettingsPage({
 	const organization = operationalContext.data;
 	const operationalContextError = (
 		<LoadError
-			title="Organization settings couldn't be loaded"
+			title={
+				localEvaluation
+					? "Settings couldn't be loaded"
+					: "Organization settings couldn't be loaded"
+			}
 			error={operationalContext.error}
 			onRetry={() => operationalContext.refetch()}
 			retrying={operationalContext.isRefetching}
@@ -87,16 +91,14 @@ export function SettingsPage({
 			{section === "notifications" &&
 				(localEvaluation ? (
 					<Text tone="secondary">
-						Push notifications are unavailable in the sample organization.
+						Push notifications are unavailable on this Mac.
 					</Text>
 				) : (
 					<WebPushSettings />
 				))}
 			{section === "organizations" &&
 				(localEvaluation ? (
-					<Text tone="secondary">
-						Organization memberships are unavailable in the sample organization.
-					</Text>
+					<Text tone="secondary">Manage your memberships in Tedix Cloud.</Text>
 				) : (
 					<>
 						<SettingsSection>
@@ -120,7 +122,7 @@ export function SettingsPage({
 						localInferenceEnabled={localAiMode() !== ""}
 						MembersLinkComponent={MembersLinkComponent}
 					/>
-					{organization && (
+					{!localEvaluation && organization && (
 						<WorkspaceAppRenderer
 							manifest={{
 								entry: CREDIT_ALLOWANCE_ENTRY,
@@ -148,8 +150,9 @@ export function SettingsPage({
 				<SettingsSection>
 					{localEvaluation ? (
 						<Text tone="secondary">
-							{section === "routing" ? "Routing" : "Models"} is unavailable in
-							the sample organization.
+							{section === "routing"
+								? "Routing settings are available in Tedix Cloud."
+								: "Choose a model in Options at the top of the Tedix window."}
 						</Text>
 					) : organization ? (
 						<WorkspaceAppRenderer
@@ -194,18 +197,21 @@ export function SettingsPage({
 			{section === "connected-agents" && (
 				<SettingsSection
 					heading="Command line"
-					description="Check which organization your command-line tool is connected to."
+					description={
+						localEvaluation
+							? "Check what your command-line tool is connected to."
+							: "Check which organization your command-line tool is connected to."
+					}
 				>
 					<SettingsRows>
 						<SettingsRow
 							title="Gateway connection"
 							description={
 								<>
-									Run <CodeInline>tedix auth status</CodeInline> to see your CLI
-									organization and gateway.
+									Run <CodeInline>tedix auth status</CodeInline>{" "}
 									{localEvaluation
-										? " This preview uses separate credentials."
-										: null}
+										? "to see your CLI connection. Tedix on this Mac uses separate credentials."
+										: "to see your CLI organization and gateway."}
 								</>
 							}
 						/>

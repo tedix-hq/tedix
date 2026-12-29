@@ -48,14 +48,17 @@ export function WorkExecutorSelect({
 	const generatedId = useId();
 	const [showLocalApps, setShowLocalApps] = useState(false);
 	const id = providedId ?? generatedId;
+	const local = isLocalSession();
 	const labels = new Map<string, string>(
 		configured?.map(({ executor, label }) => [executor, label]),
 	);
 	const choices: WorkExecutor[] = configured
-		? configured.map(({ executor }) => executor)
+		? configured
+				.map(({ executor }) => executor)
+				.filter((executor) => !local || executor !== "local-model")
 		: BuiltInWorkExecutorSchema.options.filter(
 				(executor) =>
-					(!isLocalSession() || LOCAL_EXECUTORS.includes(executor)) &&
+					(!local || LOCAL_EXECUTORS.includes(executor)) &&
 					(executor !== "tedi" || tediDoesTasks()) &&
 					(!localAppsOptional ||
 						showLocalApps ||

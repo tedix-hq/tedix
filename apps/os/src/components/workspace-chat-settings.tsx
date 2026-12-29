@@ -60,6 +60,8 @@ export function WorkspaceChatSettings({
 	effort,
 	client,
 	state,
+	draftMode,
+	onDraftMode,
 	disabledReason,
 	unsentMessage,
 	onStash,
@@ -69,6 +71,8 @@ export function WorkspaceChatSettings({
 	effort?: ChatEffortSetting;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
+	draftMode?: ApprovalMode;
+	onDraftMode: (mode: ApprovalMode) => void;
 	disabledReason: string | null;
 	/** What Send would send now. */
 	unsentMessage?: () => string;
@@ -79,15 +83,21 @@ export function WorkspaceChatSettings({
 	const followUp = followUpSetting.use();
 	const [raisingMode, setRaisingMode] = useState(false);
 	const conversationId = state.conversationId;
+	const approval = state.approvalMode;
+	const draft = conversationId === null && isLocalSession();
+	const changeApprovalMode = (mode: ApprovalMode) => {
+		if (draft) onDraftMode(mode);
+		else if (conversationId) client?.setApprovalMode(conversationId, mode);
+	};
 	// Picking a mode above the workspace's limit raises the limit first; the
 	// server refuses it for someone who may not change the workspace.
 	const raiseApprovalMode = (mode: ApprovalMode) => {
-		if (!client || !conversationId) return;
+		if (!client) return;
 		setRaisingMode(true);
 		void osApi.osWorkspaces.workspaces
 			.setAgentAccess({ workspaceId, highestApprovalMode: mode })
 			.then(() => {
-				client.setApprovalMode(conversationId, mode);
+				changeApprovalMode(mode);
 				void composerQueryClient.invalidateQueries({
 					queryKey: osQueryKeys.workspaces(),
 				});
@@ -101,11 +111,13 @@ export function WorkspaceChatSettings({
 	};
 	return (
 		<ChatSettingsPopover effortAvailable={Boolean(effort)}>
-			{conversationId && state.approvalMode && disabledReason === null ? (
+			{(conversationId || draft) && approval && disabledReason === null ? (
 				<ChatSetting label="Approval mode">
 					<ApprovalModePicker
-						state={state.approvalMode}
-						onChange={(mode) => client?.setApprovalMode(conversationId, mode)}
+						state={
+							draft && draftMode ? { ...approval, mode: draftMode } : approval
+						}
+						onChange={changeApprovalMode}
 						onRaise={raiseApprovalMode}
 						disabled={client === null || raisingMode}
 					/>

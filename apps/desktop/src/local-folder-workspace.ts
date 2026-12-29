@@ -23,7 +23,9 @@ function taskChoices(sources: readonly TaskChoices[number][]): TaskChoices {
 		// Always a choice: without a model, the task says how to turn one on.
 		{ executor: "tedi", label: "Tedi" },
 		...sources.flatMap(({ executor, label }) =>
-			executor === "tedi" ? [] : [{ executor, label }],
+			executor === "tedi" || executor === "local-model"
+				? []
+				: [{ executor, label }],
 		),
 	];
 }

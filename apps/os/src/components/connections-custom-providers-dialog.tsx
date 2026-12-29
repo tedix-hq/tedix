@@ -21,6 +21,7 @@ import { Input } from "@/components/kumo/input";
 import { Empty } from "@/components/kumo/empty";
 import { LoadError } from "@/components/kumo/alert";
 import { osApi } from "@/lib/api";
+import { isLocalSession } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
@@ -37,6 +38,7 @@ type CustomProvider = {
  * account must still be editable and removable.
  */
 export function ManageCustomServers() {
+	const local = isLocalSession();
 	const [open, setOpen] = useState(false);
 	const providers = useQuery(connectionProvidersQueryOptions());
 	const custom =
@@ -54,9 +56,9 @@ export function ManageCustomServers() {
 					<DialogHeader>
 						<DialogTitle>Servers you added</DialogTitle>
 						<DialogDescription>
-							MCP servers your organization added to connect a service Tedix
-							does not include. Rename or delete them here. Built-in services
-							are managed by Tedix and are not listed.
+							{local
+								? "MCP servers you added on this Mac. You can rename or delete them here. Built-in services aren’t listed."
+								: "MCP servers your organization added to connect a service Tedix does not include. Rename or delete them here. Built-in services are managed by Tedix and are not listed."}
 						</DialogDescription>
 					</DialogHeader>
 					{failed ? (
@@ -69,7 +71,11 @@ export function ManageCustomServers() {
 					) : custom.length === 0 ? (
 						<Empty
 							appearance="quiet"
-							title="Your organization has not added a server yet"
+							title={
+								local
+									? "You haven’t added a server yet"
+									: "Your organization has not added a server yet"
+							}
 							description="To add one, choose Add MCP server on the Connections page."
 						/>
 					) : (

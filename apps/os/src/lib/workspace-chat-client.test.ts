@@ -40,14 +40,17 @@ class FakeSocket implements SocketLike {
 
 type Timer = { callback: () => void; at: number; id: number };
 
-function harness(newId = () => "client-turn") {
+function harness(
+	newId = () => "client-turn",
+	conversationId: string | null = "c1",
+) {
 	const sockets: FakeSocket[] = [];
 	let now = 1_000_000;
 	let timers: Timer[] = [];
 	let nextId = 1;
 	const client = createWorkspaceChatClient({
 		workspaceId: "ws-1",
-		conversationId: "c1",
+		conversationId,
 		origin: "http://localhost",
 		createSocket: () => {
 			const socket = new FakeSocket();
@@ -164,12 +167,32 @@ describe("createWorkspaceChatClient", () => {
 	});
 
 	it("resends the same turn id after a lost acceptance without losing its first prompt", () => {
-		const { client, sockets, hello, advance } = harness();
+		const { client, sockets, hello, advance } = harness(undefined, null);
 		const first = sockets[0]!;
 		first.open();
-		hello(first);
-		client.sendTurn({ text: "First prompt", newConversation: true });
+		first.receive({
+			type: "hello",
+			waiting: [],
+			cursor: 0,
+			serverTime: "2026-11-07T12:00:00.000Z",
+			conversations: [],
+			approvalMode: {
+				conversationId: null,
+				mode: "ask_every_time",
+				highest: "auto",
+			},
+		});
+		advance(16);
+		expect(client.getSnapshot().state.approvalMode?.mode).toBe(
+			"ask_every_time",
+		);
+		client.sendTurn({ text: "First prompt", initialApprovalMode: "read_only" });
 		const original = first.sent.at(-1);
+		expect(original).toMatchObject({
+			type: "send_turn",
+			conversationId: null,
+			initialApprovalMode: "read_only",
+		});
 		first.receive({
 			type: "turn.started",
 			seq: 1,

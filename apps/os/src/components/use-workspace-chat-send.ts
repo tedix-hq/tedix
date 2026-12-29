@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { useQuery } from "@tanstack/react-query";
 import { chatPlanBlockReason } from "@/lib/chat-plan-gate";
 import { planHasEnded } from "@/lib/plan-ended";
@@ -135,18 +136,20 @@ export function useWorkspaceChatSend({
 			delivery?: "queue",
 			/** This message only: another model than the one the chat shows. */
 			modelId = sentModelId,
+			initialApprovalMode?: ApprovalMode,
 		) => {
 			const trimmed =
 				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
 			if (!trimmed || !client || viewOnly || chatOff) return;
 			notePost(trimmed);
-			const asSeveral =
+			const newChat =
 				conversationId === null &&
 				!retryOfTurnId &&
-				!backgroundTask &&
 				!client.getConversationId();
+			const asSeveral = newChat && !backgroundTask;
 			const message = {
 				text: trimmed,
+				...(newChat && initialApprovalMode ? { initialApprovalMode } : {}),
 				...(sideChatParentId ? { sideChatParentId } : {}),
 				...(backgroundTask
 					? { backgroundTask }
@@ -235,6 +238,7 @@ export function useWorkspaceChatSend({
 		focus?: WorkspaceChatFocus,
 		backgroundTask?: StartWorkspaceRun,
 		delivery?: "queue",
+		initialApprovalMode?: ApprovalMode,
 	) => {
 		if (viewOnly || chatOff || !client) return undefined;
 		onSelectConversation(null);
@@ -242,6 +246,7 @@ export function useWorkspaceChatSend({
 		return sendToEachModel({
 			text,
 			newConversation: true,
+			...(initialApprovalMode ? { initialApprovalMode } : {}),
 			...(sideChatParentId ? { sideChatParentId } : {}),
 			...(backgroundTask
 				? { backgroundTask }

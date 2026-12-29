@@ -4,6 +4,7 @@ import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-cat
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { WorkspaceModelEnv } from "./model-support";
 import type { CommandLocation } from "./workspace-command-summary";
 
@@ -16,6 +17,12 @@ export type WorkspaceEnv = Cloudflare.Env &
 	};
 
 export type ActorKind = "user" | "tedi" | "external_agent" | "service";
+
+export function isLocalWorkspaceHost(env: WorkspaceEnv): boolean {
+	return (
+		env.ENVIRONMENT === "development" && env.TEDIX_LOCAL_DEMO_ENABLED === "true"
+	);
+}
 
 export interface WorkspaceScope {
 	organizationId: string;
@@ -36,6 +43,8 @@ export interface TurnRequest {
 	conversationId?: string | null;
 	/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 	newConversationId?: string;
+	/** A signed-in person's pick for the first message on a local installation. */
+	initialApprovalMode?: ApprovalMode;
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;
