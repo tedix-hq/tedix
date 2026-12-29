@@ -73,6 +73,12 @@ your changes in the browser, and saves them when you are back online. They are
 still there if you close the tab and open the file again in the same browser.
 Signing out removes changes that were not saved.
 
+Several people can edit the same document, sheet or presentation at once. You
+see each person's name at their place in the file, and **Undo** only takes back
+your own changes. If someone replaces your cell or deletes the row you were
+typing in, a notice offers **Put mine back**. If a file is moved to a workspace
+you can't open while you type, a notice lets you copy your last words.
+
 In a long document, select **Headings** in the toolbar to see its headings and
 jump to one. To move a whole section, point at its heading, select the handle
 beside it and choose **Move section up** or **Move section down**. Everything

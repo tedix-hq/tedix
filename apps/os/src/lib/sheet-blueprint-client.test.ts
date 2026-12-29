@@ -887,6 +887,29 @@ describe("Portable Sheet grid", () => {
 		]);
 	});
 
+	it("does not claim a cell that only moved up when this person deleted a row", async () => {
+		const app = await editor({
+			rows: [
+				["Ada", "Pier"],
+				["Ben", "Deck"],
+				["Cleo", "Bow"],
+			],
+		});
+		cell("A1").dispatchEvent(
+			new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+		);
+		[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+			.find((item) => item.textContent!.includes("Delete selected rows"))!
+			.click();
+		await vi.waitFor(() => expect(app.saved().rows[0]![0]).toBe("Ben"));
+		await vi.waitFor(() =>
+			expect(q(".editor-save-status").dataset.state).toBe("saved"),
+		);
+		app.changeExternal((rows) => void (rows[1]![1]!.input = "Engine"));
+		await vi.waitFor(() => expect(display("B2")).toBe("Engine"));
+		expect(q("#updates").textContent).toBe("");
+	});
+
 	it("keeps undo working after someone else's save, without undoing their change", async () => {
 		const app = await editor();
 		edit("B1", "5");

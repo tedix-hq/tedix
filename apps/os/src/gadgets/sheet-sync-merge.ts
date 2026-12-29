@@ -234,7 +234,12 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		const changed: Array<[string, string, string[]]> = [];
 		for (const item of after.workbook?.sheets ?? []) {
 			const old = before?.workbook?.sheets.find((row) => row.id === item.id);
-			item.rows.forEach((line, row) =>
+			const text = (line: (typeof item.rows)[number]) =>
+				JSON.stringify(line.map((cell) => cell?.input ?? ""));
+			const known = new Set(old?.rows.map(text));
+			item.rows.forEach((line, row) => {
+				// Moved by a row added or removed above it, or by sorting.
+				if (known.has(text(line))) return;
 				line.forEach((cell, column) => {
 					const input = cell?.input ?? "";
 					if ((old?.rows[row]?.[column]?.input ?? "") !== input)
@@ -243,8 +248,8 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 							input,
 							line.map((other) => other?.input ?? ""),
 						]);
-				}),
-			);
+				});
+			});
 			if (changed.length > RACE_NOTICE_CELLS) return;
 		}
 		for (const [key, input, line] of changed)
