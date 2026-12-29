@@ -520,6 +520,7 @@ export async function buildPptx(
 		),
 	}));
 	const images = await collectPptxImages(slides, rasterizeSvg);
+	const themeContent = themeXml(theme);
 	const parts: ZipEntry[] = [
 		...Array.from(images.values()).flatMap((image) => [
 			{ name: `ppt/media/${image.name}`, data: image.data },
@@ -542,7 +543,9 @@ export async function buildPptx(
 				},
 			]),
 		),
-		xmlPart("ppt/theme/theme1.xml", themeXml(theme)),
+		// PowerPoint repairs decks when slide and notes masters share a theme part.
+		xmlPart("ppt/theme/theme1.xml", themeContent),
+		xmlPart("ppt/theme/theme2.xml", themeContent),
 		xmlPart("ppt/slideMasters/slideMaster1.xml", SLIDE_MASTER_XML),
 		xmlPart(
 			"ppt/slideMasters/_rels/slideMaster1.xml.rels",
@@ -570,7 +573,7 @@ export async function buildPptx(
 		xmlPart(
 			"ppt/notesMasters/_rels/notesMaster1.xml.rels",
 			relationships([
-				{ id: "rId1", type: `${REL_NS}/theme`, target: "../theme/theme1.xml" },
+				{ id: "rId1", type: `${REL_NS}/theme`, target: "../theme/theme2.xml" },
 			]),
 		),
 	];
@@ -722,6 +725,7 @@ export async function buildPptx(
 		'<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
 		'<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>' +
 		'<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
+		'<Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
 		slides
 			.map(
 				(_slide, index) =>

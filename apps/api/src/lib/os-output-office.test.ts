@@ -284,6 +284,14 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 	const bytes = await buildOsOutputOfficeExport("pptx", content, "Brief");
 	const parts = unzipSync(bytes);
 	expectPackageTargetsExist(parts);
+	const masterThemes = ["slideMaster", "notesMaster"].map((master) => {
+		const rels = new TextDecoder().decode(
+			parts[`ppt/${master}s/_rels/${master}1.xml.rels`],
+		);
+		return rels.match(/Type="[^"]+\/theme" Target="([^"]+)"/)?.[1];
+	});
+	expect(masterThemes).not.toContain(undefined);
+	expect(new Set(masterThemes).size).toBe(2);
 	const embedded = await readOfficeFile(
 		parts["ppt/embeddings/chart1-0.xlsx"]!,
 		"xlsx",
