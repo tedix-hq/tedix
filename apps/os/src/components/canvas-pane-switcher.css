@@ -20,4 +20,9 @@
 	.canvas-pane-switcher {
 		display: flex;
 	}
+
+	/* What is being typed needs the room more than the tabs do. */
+	:root[data-touch-keyboard] .canvas-pane-switcher {
+		display: none;
+	}
 }

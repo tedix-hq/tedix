@@ -8,6 +8,7 @@ import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
+import { EditsContext, useKeepEdits, useRememberFields } from "./keep-edits";
 
 type SheetSide = "top" | "right" | "bottom" | "left";
 type SheetSize = "sm" | "md" | "lg" | "xl" | "2xl";
@@ -56,12 +57,16 @@ function Sheet({
 }) {
 	const isDesktop = useIsDesktop();
 	const resolvedSide = side ?? (isDesktop ? "right" : "bottom");
+	const { edits, onOpenChange } = useKeepEdits(props.onOpenChange);
 	return (
 		<SheetSideContext.Provider value={resolvedSide}>
-			<SheetPrimitive.Root
-				swipeDirection={swipeDirection ?? swipeDirectionBySide[resolvedSide]}
-				{...props}
-			/>
+			<EditsContext value={edits}>
+				<SheetPrimitive.Root
+					swipeDirection={swipeDirection ?? swipeDirectionBySide[resolvedSide]}
+					{...props}
+					onOpenChange={onOpenChange}
+				/>
+			</EditsContext>
 		</SheetSideContext.Provider>
 	);
 }
@@ -104,6 +109,7 @@ function SheetContent({
 }) {
 	const isDesktop = useIsDesktop();
 	const contextSide = useContext(SheetSideContext);
+	const rememberFields = useRememberFields();
 	const resolvedSide = side ?? contextSide ?? (isDesktop ? "right" : "bottom");
 	return (
 		<SheetPortal keepMounted={keepMounted}>
@@ -115,6 +121,7 @@ function SheetContent({
 				<SheetPrimitive.Popup
 					data-kumo-component="Sheet"
 					data-side={resolvedSide}
+					onFocusCapture={rememberFields}
 					className={cn(
 						"os-sheet fixed z-(--tedix-layer-overlay) flex min-h-0 max-h-(--viewport-tedix-height) flex-col overflow-y-auto overscroll-contain bg-kumo-base text-kumo-default outline-none ring ring-kumo-line will-change-transform max-sm:pr-[env(safe-area-inset-right)] max-sm:pl-[env(safe-area-inset-left)]",
 						"transition-[transform,opacity] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-[swiping]:duration-0 data-[swiping]:select-none motion-reduce:transition-none sm:duration-tedix-structural sm:ease-tedix-standard sm:data-[ending-style]:duration-tedix-structural",

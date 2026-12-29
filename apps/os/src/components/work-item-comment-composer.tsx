@@ -13,6 +13,7 @@ import {
 import { usePickableTedis } from "@/lib/use-tedi-names";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { osApi } from "@/lib/api";
+import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
@@ -51,6 +52,24 @@ function moveMentions(
 	});
 }
 
+interface CommentDraft {
+	body: string;
+	mentions: WorkItemCommentMention[];
+}
+
+const draftKey = (itemId: string) => `tedix.work-comment.draft.${itemId}`;
+
+/** The comment left unsent on this task, so leaving the page keeps it. */
+function readDraft(itemId: string): CommentDraft {
+	try {
+		const saved = getChatDraftItem(draftKey(itemId));
+		if (saved) return JSON.parse(saved) as CommentDraft;
+	} catch {
+		// Without storage the draft lives on this page only.
+	}
+	return { body: "", mentions: [] };
+}
+
 export function WorkItemCommentComposer({
 	itemId,
 	onPosted,
@@ -60,8 +79,16 @@ export function WorkItemCommentComposer({
 	onPosted?: () => void;
 	reply?: boolean;
 }) {
-	const [body, setBody] = useState("");
-	const [mentions, setMentions] = useState<WorkItemCommentMention[]>([]);
+	const [draft, setDraft] = useState(() => readDraft(itemId));
+	const { body, mentions } = draft;
+	const changeDraft = (next: CommentDraft) => {
+		setDraft(next);
+		try {
+			setChatDraftItem(draftKey(itemId), next.body ? JSON.stringify(next) : "");
+		} catch {
+			// Without storage the draft lives on this page only.
+		}
+	};
 	const [caret, setCaret] = useState<number | null>(null);
 	const [dismissed, setDismissed] = useState(false);
 	const [index, setIndex] = useState(0);
@@ -80,17 +107,20 @@ export function WorkItemCommentComposer({
 		const recipient = matches[at];
 		if (!trigger || !recipient) return;
 		const next = insertChatMention(body, trigger, recipient.name);
-		setMentions([
-			...moveMentions(mentions, body, next.draft).filter(
-				(mention) => mention.end <= trigger.start || mention.start >= next.end,
-			),
-			{
-				start: trigger.start,
-				end: next.end,
-				tediId: recipient.kind === "tedi" ? recipient.id : undefined,
-			},
-		]);
-		setBody(next.draft);
+		changeDraft({
+			body: next.draft,
+			mentions: [
+				...moveMentions(mentions, body, next.draft).filter(
+					(mention) =>
+						mention.end <= trigger.start || mention.start >= next.end,
+				),
+				{
+					start: trigger.start,
+					end: next.end,
+					tediId: recipient.kind === "tedi" ? recipient.id : undefined,
+				},
+			],
+		});
 		setCaret(next.caret);
 		setDismissed(true);
 		setIndex(0);
@@ -140,8 +170,7 @@ export function WorkItemCommentComposer({
 				...(reply ? { metadata: { activityKind: "reply" } } : {}),
 			}),
 		onSuccess: async () => {
-			setBody("");
-			setMentions([]);
+			changeDraft({ body: "", mentions: [] });
 			setCaret(null);
 			await Promise.all([
 				client.invalidateQueries({
@@ -224,8 +253,10 @@ export function WorkItemCommentComposer({
 					setIndex(0);
 				}}
 				onChange={(event) => {
-					setMentions(moveMentions(mentions, body, event.target.value));
-					setBody(event.target.value);
+					changeDraft({
+						body: event.target.value,
+						mentions: moveMentions(mentions, body, event.target.value),
+					});
 					setCaret(event.target.selectionStart);
 					setDismissed(false);
 					setIndex(0);

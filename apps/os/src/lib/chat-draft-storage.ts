@@ -1,7 +1,7 @@
 import { isPoppedOutWindow, popOutOpener } from "./desktop-pop-out";
 
 /**
- * Where a chat's unsent text and attached files are kept. Every window has its
+ * Where unsent text and files of a chat or a task comment are kept. Every window has its
  * own copy in session storage, so two windows never change each other's text.
  * A chat popped out into its own window also writes to the window it left.
  * Session storage ends when the Mac app quits, so the app also saves a copy in
@@ -11,6 +11,7 @@ const DRAFTS = [
 	"tedix.workspace-chat.draft.",
 	"tedix.workspace-chat.attachments.",
 	"tedix.workspace-chat.quotes.",
+	"tedix.work-comment.draft.",
 ];
 /** The account whose drafts this window holds. */
 const OWNER = "tedix.workspace-chat.owner";

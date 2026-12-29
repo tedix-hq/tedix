@@ -62,7 +62,9 @@ export function ShareButton(props: {
 				onClick={props.onClick}
 				data-share-button
 			>
-				<ShareNetwork size={14} /> {label}
+				<ShareNetwork size={14} />
+				{/* A phone has room for the icon only; the name stays readable aloud. */}
+				<span className="max-sm:sr-only">{label}</span>
 			</Toolbar.Button>
 		);
 	}
@@ -97,7 +99,9 @@ export function ShareButton(props: {
 			onClick={props.onClick}
 			data-share-button
 		>
-			<ShareNetwork size={14} /> {label}
+			<ShareNetwork size={14} />
+			{/* A phone has room for the icon only; the name stays readable aloud. */}
+			<span className="max-sm:sr-only">{label}</span>
 		</Button>
 	);
 }

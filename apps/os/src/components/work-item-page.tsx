@@ -196,7 +196,8 @@ export function WorkItemPage({
 		<DetailLayout
 			ref={visibilityRef}
 			className={
-				item.disposition === "completed" && tab === "overview"
+				// Below the wide layout a chosen tab shows its own content first.
+				item.disposition === "completed" || tab !== "overview"
 					? "max-lg:[&_[data-slot=detail-summary]]:order-last!"
 					: undefined
 			}

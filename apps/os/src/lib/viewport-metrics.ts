@@ -16,6 +16,10 @@
 const HEIGHT_PROPERTY = "--viewport-tedix-height";
 const TOP_PROPERTY = "--viewport-tedix-top";
 const BOTTOM_PROPERTY = "--viewport-tedix-bottom";
+/** On `<html>` while a touch keyboard is up, so bottom tabs can step aside. */
+const KEYBOARD_ATTRIBUTE = "data-touch-keyboard";
+/** Taller than any browser bar that slides in, shorter than any keyboard. */
+const KEYBOARD_MIN_HEIGHT = 150;
 
 /**
  * Publishes `--viewport-tedix-{height,top,bottom}` on `<html>` and keeps them
@@ -32,6 +36,7 @@ export function installViewportMetrics(): () => void {
 	const root = document.documentElement;
 	let frame = 0;
 	let previousHeight = viewport.height;
+	let tallest = { width: window.innerWidth, height: viewport.height };
 
 	const publish = () => {
 		frame = 0;
@@ -42,6 +47,7 @@ export function installViewportMetrics(): () => void {
 		// Following it would size the shell to that region and cut the page off
 		// part-way down, so a pinched page keeps the full layout viewport.
 		if ((viewport.scale ?? 1) > 1.01) {
+			root.removeAttribute(KEYBOARD_ATTRIBUTE);
 			root.style.setProperty(HEIGHT_PROPERTY, `${window.innerHeight}px`);
 			root.style.setProperty(TOP_PROPERTY, "0px");
 			root.style.setProperty(BOTTOM_PROPERTY, "0px");
@@ -54,6 +60,16 @@ export function installViewportMetrics(): () => void {
 		// edge: the layout viewport minus the visible rectangle above it.
 		const inset = Math.max(0, window.innerHeight - offsetTop - height);
 		root.style.setProperty(BOTTOM_PROPERTY, `${inset}px`);
+
+		// iOS covers the page with the keyboard; Android shrinks the page. Both
+		// leave less height than this width had before.
+		if (window.innerWidth !== tallest.width || height > tallest.height)
+			tallest = { width: window.innerWidth, height };
+		root.toggleAttribute(
+			KEYBOARD_ATTRIBUTE,
+			window.matchMedia("(pointer: coarse)").matches &&
+				tallest.height - height > KEYBOARD_MIN_HEIGHT,
+		);
 
 		// Work keeps its layout height. Use its extra bottom padding when
 		// the keyboard covers a field, without fighting subsequent scrolling.
@@ -92,5 +108,6 @@ export function installViewportMetrics(): () => void {
 		root.style.removeProperty(HEIGHT_PROPERTY);
 		root.style.removeProperty(TOP_PROPERTY);
 		root.style.removeProperty(BOTTOM_PROPERTY);
+		root.removeAttribute(KEYBOARD_ATTRIBUTE);
 	};
 }

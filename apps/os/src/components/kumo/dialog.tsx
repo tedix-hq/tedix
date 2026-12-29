@@ -13,6 +13,7 @@ import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
+import { EditsContext, useKeepEdits, useRememberFields } from "./keep-edits";
 
 /*
  * Every Tedix dialog runs on Kumo's LayerDialog: `LayerDialog.Root` /
@@ -62,6 +63,7 @@ function DialogSurface({
 	...props
 }: DialogSurfaceProps) {
 	const isDesktop = useIsDesktop();
+	const rememberFields = useRememberFields();
 	return (
 		<Drawer.Portal container={container}>
 			<Drawer.Backdrop
@@ -88,7 +90,10 @@ function DialogSurface({
 					)}
 					{...props}
 				>
-					<LayerCard className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 shadow-tedix-overlay sm:p-0 max-sm:border-t max-sm:border-kumo-hairline max-sm:pr-[max(0.375rem,env(safe-area-inset-right))] max-sm:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] max-sm:pl-[max(0.375rem,env(safe-area-inset-left))] sm:rounded-xl">
+					<LayerCard
+						onFocusCapture={rememberFields}
+						className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 shadow-tedix-overlay sm:p-0 max-sm:border-t max-sm:border-kumo-hairline max-sm:pr-[max(0.375rem,env(safe-area-inset-right))] max-sm:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] max-sm:pl-[max(0.375rem,env(safe-area-inset-left))] sm:rounded-xl"
+					>
 						{!isDesktop && !alert && (
 							<div
 								aria-hidden
@@ -169,7 +174,12 @@ function DialogStage({
 }
 
 function Dialog(props: LayerDialogRootProps) {
-	return <LayerDialog.Root {...props} />;
+	const { edits, onOpenChange } = useKeepEdits(props.onOpenChange);
+	return (
+		<EditsContext value={edits}>
+			<LayerDialog.Root {...props} onOpenChange={onOpenChange} />
+		</EditsContext>
+	);
 }
 
 function DialogTrigger({

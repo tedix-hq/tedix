@@ -23,7 +23,44 @@ vi.mock("@/lib/api", async (original) => ({
 		tedis: { list: vi.fn().mockResolvedValue({ data: [] }) },
 	},
 }));
-afterEach(() => add.mockReset());
+afterEach(() => {
+	add.mockReset();
+	sessionStorage.clear();
+});
+
+it("keeps an unsent comment for its own task when the page is left", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const open = async (itemId: string) => {
+		const root = createRoot(host);
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemCommentComposer itemId={itemId} />
+				</QueryClientProvider>,
+			),
+		);
+		return root;
+	};
+	const text = () => host.querySelector("textarea")!;
+	let root = await open("one");
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(text(), "Half a thought");
+		text().dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => root.unmount());
+	root = await open("two");
+	expect(text().value).toBe("");
+	await act(async () => root.unmount());
+	root = await open("one");
+	expect(text().value).toBe("Half a thought");
+	await act(async () => root.unmount());
+	host.remove();
+});
 
 it("preserves a denied draft and focuses the empty composer after posting with Enter", async () => {
 	const client = new QueryClient({
