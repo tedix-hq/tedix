@@ -33,7 +33,7 @@ function allowedProvidersText({
 	if (allowedProviders.length === 0)
 		return mode === "eu"
 			? "No verified EU providers are currently available."
-			: "No active providers in the residency catalog.";
+			: "Tedix has no active providers listed for residency.";
 	return allowedProviders
 		.map(
 			(provider) =>
@@ -76,13 +76,18 @@ export function DataResidencyApp() {
 							</dt>
 							<dd className="type-tedix-body">
 								{policy.data.mode === "eu" ? "EU only" : "Unrestricted"}
+								<SectionDescription>
+									{policy.data.mode === "eu"
+										? "Tedix only uses providers verified to process model data in the EU."
+										: "This setting does not limit where providers can process model data."}
+								</SectionDescription>
 							</dd>
 						</div>
 						<div>
 							<dt className="type-tedix-label font-medium">
 								{policy.data.mode === "eu"
 									? "Allowed providers"
-									: "Allowed providers in the residency catalog"}
+									: "Providers listed for residency"}
 							</dt>
 							<dd className="type-tedix-body">
 								{allowedProvidersText(policy.data)}
@@ -90,8 +95,10 @@ export function DataResidencyApp() {
 						</div>
 					</dl>
 					<SectionDescription>
-						Organization owners and admins can change this setting through the
-						Tedix API using <code>organizations.setDataResidency</code>.
+						Only organization owners and admins can change this setting. For
+						help making a change, contact Tedix through your organization’s
+						support channel and tell them where your model data needs to be
+						processed.
 					</SectionDescription>
 				</>
 			) : (
