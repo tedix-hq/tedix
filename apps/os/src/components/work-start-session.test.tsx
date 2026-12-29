@@ -162,7 +162,7 @@ it("explains why a member cannot save Human on a posted task with automatic rout
 			?.textContent,
 	).toContain("Only an organization owner or admin");
 	expect(container.textContent).toContain(
-		"can route this task to a local agent",
+		"an agent on a connected computer may take this task",
 	);
 	expect(picker.textContent).not.toContain("Human");
 	expect(mocks.updateSpecification).not.toHaveBeenCalled();

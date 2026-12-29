@@ -38,6 +38,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { isLiveAttempt } from "@/lib/work-check-state";
 import { plainWorkText, workChecklist } from "@/lib/work-detail";
+import { workDoerName } from "@/lib/work-display";
 import { WORK_ITEM_TABS, type WorkItemTab } from "@/lib/work-route-search";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
@@ -67,7 +68,7 @@ const WORK_ITEM_TAB_LABELS: Record<WorkItemTab, string> = {
 	runs: "Runs",
 	activity: "Activity",
 	evidence: "Evidence",
-	children: "Children",
+	children: "Related tasks",
 };
 
 /** Copies the Work item's link or ID from its '⋯' menu. */
@@ -212,15 +213,47 @@ export function WorkItemPage({
 			metadata: { workChecklist },
 		})) ?? workDetail.comments;
 	const humanStep = humanHandInStep(item);
+	const handedInBy = item.metadata?.humanHandInBy;
+	const handInNote = item.metadata?.humanHandInNote;
+	const handIn =
+		item.handedInAt && typeof handedInBy === "string"
+			? {
+					by:
+						(workDetail.handedInByMe ?? viewerId === handedInBy)
+							? "you"
+							: (principalNames.get(`user:${handedInBy}`) ??
+								"the assigned person"),
+					note:
+						typeof handInNote === "string" && handInNote.trim()
+							? handInNote
+							: undefined,
+				}
+			: undefined;
+	const feedback = item.metadata?.handInFeedback;
+	const changes =
+		!item.handedInAt &&
+		item.disposition === "accepted" &&
+		isRecord(feedback) &&
+		typeof feedback.reason === "string"
+			? feedback.reason
+			: undefined;
 	const nextStep = humanStep
 		? humanStep.reviewers
-			? "Review the handed-in result"
+			? workDetail.handedInByMe
+				? `${humanStep.reviewers.charAt(0).toUpperCase()}${humanStep.reviewers.slice(1)} reviews your result`
+				: "Review the handed-in result"
 			: "Make the requested changes and hand in the task again"
 		: (workChecklist(item.description ?? "", checklistUpdates).find(
 				(task) => !task.checked,
 			)?.text ??
 			runNextStep ??
-			OS_COPY.work.noNextStep);
+			(item.disposition === "proposed"
+				? "An organization owner or admin accepts or declines it"
+				: item.disposition !== "accepted" || item.executorType !== "human"
+					? undefined
+					: workDetail.canHandIn
+						? "Do the task, then choose Hand in"
+						: `${workDoerName(item, principalNames) ?? "A person"} does it and hands in the result`));
 	const verdict =
 		proposalVerdict.data?.status === "current"
 			? proposalVerdict.data.verdict
@@ -284,30 +317,14 @@ export function WorkItemPage({
 			meta={
 				<>
 					<li>{sentenceCase(item.priority)} priority</li>
-					{item.handedInAt &&
-						typeof item.metadata?.humanHandInBy === "string" && (
-							<li>
-								Handed in by{" "}
-								{(workDetail.handedInByMe ??
-								viewerId === item.metadata.humanHandInBy)
-									? "you"
-									: (principalNames.get(
-											`user:${item.metadata.humanHandInBy}`,
-										) ?? "the assigned person")}
-								{humanStep?.reviewers &&
-									` · ${humanStep.label}: ${humanStep.reviewers}`}
-								{typeof item.metadata.humanHandInNote === "string" &&
-									` · ${item.metadata.humanHandInNote}`}
-							</li>
-						)}
-					{!item.handedInAt &&
-						item.disposition === "accepted" &&
-						isRecord(item.metadata?.handInFeedback) &&
-						typeof item.metadata.handInFeedback.reason === "string" && (
-							<li>
-								Sent back for changes: {item.metadata.handInFeedback.reason}
-							</li>
-						)}
+					{handIn && (
+						<li>
+							Handed in by {handIn.by}
+							{humanStep?.reviewers &&
+								` · ${humanStep.label}: ${humanStep.reviewers}`}
+						</li>
+					)}
+					{changes && <li>Sent back for changes</li>}
 					<li>
 						Updated{" "}
 						<time dateTime={updated} title={absoluteTime(updated)}>
@@ -401,6 +418,8 @@ export function WorkItemPage({
 			{tab === "overview" ? (
 				<WorkItemOverview
 					humanStepShown={!!humanStep}
+					changes={changes}
+					handIn={handIn}
 					detail={workDetail}
 					principalNames={principalNames}
 					readiness={readiness.data}

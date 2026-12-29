@@ -52,6 +52,7 @@ import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
 import { WorkExecutorSelect } from "./work-executor-select";
+import { WorkWaitReason } from "./work-item-status";
 
 const sessionHosts = ["codex", "claude-code", "devin"] as const;
 type SessionHost = (typeof sessionHosts)[number];
@@ -62,8 +63,11 @@ export function WorkExecutorChoice({
 	item,
 	choices,
 	comments,
+	waitShown = false,
 }: {
 	item: WorkItem;
+	/** The page already says why this task has not started. */
+	waitShown?: boolean;
 	comments?: readonly WorkItemComment[];
 	choices?: WorkDispatchConfig["choices"];
 }) {
@@ -301,8 +305,8 @@ export function WorkExecutorChoice({
 			) : null}
 			{open && unassigned && item.dispatchState !== "held" ? (
 				<Text tone="secondary">
-					Without a saved assignment, Tedix can route this task to a local
-					agent.
+					Nobody is chosen yet. If it stays like this, an agent on a connected
+					computer may take this task.
 				</Text>
 			) : null}
 			{localExecutor || canStart ? (
@@ -423,21 +427,24 @@ export function WorkExecutorChoice({
 						</>
 					) : queued && executor ? (
 						<div className="grid gap-2">
-							<Text tone="secondary">
-								Queued for{" "}
-								{executor === "local-model"
-									? "the local model"
-									: workExecutorLabel(executor)}
-								.
-							</Text>
-							{starting ? null : noComputerNote}
-							{!starting && readiness.data && !readiness.isError
-								? readiness.data.reasons.map((reason, index) => (
-										<Text key={`${reason.code}:${index}`} tone="secondary">
-											{workStatusDetail(reason.detail)}
-										</Text>
-									))
-								: null}
+							{/* A computer cannot help while something else holds the task. */}
+							{blocked ? (
+								starting || waitShown ? null : (
+									<WorkWaitReason check={readiness.data} />
+								)
+							) : starting ? null : (
+								(noComputerNote ?? (
+									<Text tone="secondary">
+										Queued for{" "}
+										{executor === "local-model"
+											? "the local model"
+											: executor === "any-local"
+												? "any local agent"
+												: workExecutorLabel(executor)}
+										.
+									</Text>
+								))
+							)}
 							{!starting && readiness.isPending ? (
 								<Skeleton
 									role="status"

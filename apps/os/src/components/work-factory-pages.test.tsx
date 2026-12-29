@@ -12,7 +12,12 @@ it("explains the executor wait alongside the required capabilities and authoriti
 			readiness={{
 				state: "capability_blocked",
 				ready: false,
-				reasons: [{ detail: "Waiting for an executor with browser.read" }],
+				reasons: [
+					{
+						code: "capability_blocked",
+						detail: "Waiting for an executor with browser.read",
+					},
+				],
 			}}
 			requirements={{
 				requiredCapabilities: ["browser.read", "repo.read"],
@@ -20,10 +25,12 @@ it("explains the executor wait alongside the required capabilities and authoriti
 			}}
 		/>,
 	);
-	expect(html).toContain("Waiting for an executor with browser.read");
-	expect(html).toContain("Required capabilities");
+	expect(html).toContain(
+		"Waiting for an agent with this access: browser.read.",
+	);
+	expect(html).toContain("Tools");
 	expect(html).toContain("browser.read, repo.read");
-	expect(html).toContain("Required authorities");
+	expect(html).toContain("Permissions");
 	expect(html).toContain("release:approve");
 });
 
@@ -49,7 +56,9 @@ it("uses the returned task revision while readiness still describes its hand-in"
 			readiness={{
 				state: "evaluation_required",
 				ready: false,
-				reasons: [{ detail: "Waiting for review" }],
+				reasons: [
+					{ code: "evaluation_required", detail: "Waiting for review" },
+				],
 			}}
 			requirements={{ requiredCapabilities: [], requiredAuthorities: [] }}
 		/>,

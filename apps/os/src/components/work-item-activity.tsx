@@ -8,6 +8,7 @@ import { Button } from "@/components/kumo/button";
 import { osQuery } from "@/lib/os-query-options";
 import type { WorkItemCommentPageSchema } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import type * as z from "zod";
 import { LoadError } from "@/components/kumo/alert";
 import {
@@ -34,6 +35,12 @@ import { WorkItemDescription } from "./work-item-description";
 import { WorkHistory } from "./work-item-history";
 import type { PrincipalNames } from "./work-item-status";
 import { PageControls, type useCursorPaging } from "./work-operations-shared";
+
+/** The dispatcher's own note, without its executor key and exact time. */
+function plainDispatchNote(body: string): string {
+	const executor = /^Dispatched to (\S+) at \S+$/.exec(body)?.[1];
+	return executor ? `Sent to ${workExecutorAgents(executor)}.` : body;
+}
 
 type WorkCommentPage = z.infer<typeof WorkItemCommentPageSchema>;
 
@@ -167,7 +174,7 @@ export function WorkItemActivity({
 												<WorkItemDescription
 													item={item}
 													comments={[]}
-													content={comment.body}
+													content={plainDispatchNote(comment.body)}
 													interactive={false}
 												/>
 											</WorkItemCommentBody>

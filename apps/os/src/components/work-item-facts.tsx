@@ -2,11 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { Link } from "@/components/kumo/link";
-import {
-	CopyableId,
-	DetailFact,
-	DetailFacts,
-} from "@/components/kumo/page-shell";
+import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
@@ -15,7 +11,7 @@ import {
 	workDue,
 	workReminders,
 } from "@/lib/work-detail";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import { workDoerName } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
 import { useTediModelLine } from "./tedi-model-line";
 import { attemptOutcomeLabel } from "./work-item-attempts";
@@ -33,9 +29,8 @@ export function WorkItemFacts({
 	item: WorkItem;
 	detail: GetWorkItemResult;
 	principalNames: PrincipalNames;
-	nextStep: string;
+	nextStep?: string;
 	latestAttempt?: {
-		id: string;
 		attemptNumber: number;
 		outcome: string | null;
 		runtimeState: string;
@@ -48,13 +43,7 @@ export function WorkItemFacts({
 	const doneWhen = item.acceptanceContract?.doneLooksLike;
 	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
-	const executor = item.executorId
-		? workPrincipalTooltip(
-				item.executorType ?? "",
-				item.executorId,
-				principalNames,
-			)
-		: null;
+	const executor = workDoerName(item, principalNames);
 	const modelLine = useTediModelLine(
 		item.executorType === "tedi" &&
 			item.disposition !== "completed" &&
@@ -83,7 +72,7 @@ export function WorkItemFacts({
 				)}
 				<WorkItemOwnerEditor key={`${item.id}:${item.version}`} item={item} />
 			</DetailFact>
-			<DetailFact label="Runs on">
+			<DetailFact label="Who does it">
 				{executor ?? (
 					<Text as="span" tone="secondary">
 						{OS_COPY.work.unassigned}
@@ -110,21 +99,17 @@ export function WorkItemFacts({
 					</Text>
 				)}
 			</DetailFact>
-			<DetailFact label="Parent">
-				{item.parentWorkItemId ? (
+			{item.parentWorkItemId ? (
+				<DetailFact label={OS_COPY.work.relations.parent}>
 					<Link
 						variant="record"
 						className="tap-target-y"
 						href={`/work/items/${item.parentWorkItemId}`}
 					>
-						{parent ? plainWorkText(parent.title) : "Parent item"}
+						{parent ? plainWorkText(parent.title) : "Open the larger task"}
 					</Link>
-				) : (
-					<Text as="span" tone="secondary">
-						No parent item
-					</Text>
-				)}
-			</DetailFact>
+				</DetailFact>
+			) : null}
 			{detail.epics?.length ? (
 				<DetailFact label="Work groups">
 					<span className="flex flex-wrap gap-x-3 gap-y-1">
@@ -159,8 +144,7 @@ export function WorkItemFacts({
 					</time>
 				</DetailFact>
 			) : null}
-			{item.disposition !== "completed" ||
-			nextStep !== OS_COPY.work.noNextStep ? (
+			{nextStep ? (
 				<DetailFact label={OS_COPY.work.nextStep}>
 					<span className="line-clamp-4">{plainWorkText(nextStep)}</span>
 				</DetailFact>
@@ -170,24 +154,12 @@ export function WorkItemFacts({
 					{reminders.join(" · ")}
 				</DetailFact>
 			) : null}
-			<DetailFact label="Task ID">
-				<CopyableId value={item.id} label="Task ID" />
-			</DetailFact>
-			<DetailFact label="Latest run">
-				{latestAttempt ? (
-					<span className="grid min-w-0">
-						<span>
-							Run {latestAttempt.attemptNumber} ·{" "}
-							{attemptOutcomeLabel(latestAttempt)}
-						</span>
-						<CopyableId value={latestAttempt.id} label="Run ID" />
-					</span>
-				) : (
-					<Text as="span" tone="secondary">
-						No run recorded yet
-					</Text>
-				)}
-			</DetailFact>
+			{latestAttempt ? (
+				<DetailFact label="Latest run">
+					Run {latestAttempt.attemptNumber} ·{" "}
+					{attemptOutcomeLabel(latestAttempt)}
+				</DetailFact>
+			) : null}
 		</DetailFacts>
 	);
 }

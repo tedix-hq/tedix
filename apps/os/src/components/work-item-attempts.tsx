@@ -138,9 +138,12 @@ export function WorkRecordedOutcome({
 	onRetry,
 	retrying,
 	attempt,
+	handIn,
 	pending = false,
 	error,
 }: {
+	/** What a person handed in, when a person did this task. */
+	handIn?: { by: string; note?: string };
 	attempt?: {
 		runtimeState: string;
 		outcome: string | null;
@@ -155,11 +158,25 @@ export function WorkRecordedOutcome({
 	return (
 		<SectionCollection
 			title="Result"
-			description="Reported by the latest run."
-			empty="No run result recorded."
+			description={
+				handIn
+					? `Handed in by ${handIn.by}.`
+					: attempt
+						? "What the agent reported."
+						: "How this task ended."
+			}
+			empty="No result was written down."
 		>
 			<li className="grid gap-2">
-				{error ? (
+				{handIn ? (
+					<Text
+						as="p"
+						tone={handIn.note ? undefined : "secondary"}
+						className="m-0 whitespace-pre-wrap wrap-anywhere"
+					>
+						{handIn.note ?? "They did not add a note."}
+					</Text>
+				) : error ? (
 					<WorkReadFailure
 						fallback={PROJECTION_FAILURE_FALLBACK}
 						title="Recorded outcome unavailable"
@@ -186,7 +203,7 @@ export function WorkRecordedOutcome({
 									["Next step", result.next],
 								] as const
 							)
-								.filter(([label, value]) => label !== "Next step" || value)
+								.filter(([, value]) => value)
 								.map(([label, value]) => (
 									<div
 										key={label}
@@ -195,12 +212,15 @@ export function WorkRecordedOutcome({
 										<dt className="text-kumo-subtle type-tedix-label">
 											{label}
 										</dt>
-										<dd className="m-0 break-words type-tedix-body">
-											{value || "Not reported"}
-										</dd>
+										<dd className="m-0 break-words type-tedix-body">{value}</dd>
 									</div>
 								))}
 						</dl>
+						{result.live || result.checks ? null : (
+							<Text as="p" role="label" tone="secondary">
+								The agent did not say whether the result was checked.
+							</Text>
+						)}
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
 								Run details and commits
@@ -265,7 +285,7 @@ export function WorkRecordedOutcome({
 					</>
 				) : (
 					<Text as="p" role="body" tone="secondary">
-						The task is closed. No run result or deployment is recorded here.
+						The task was marked complete. Nobody wrote down a result.
 					</Text>
 				)}
 			</li>

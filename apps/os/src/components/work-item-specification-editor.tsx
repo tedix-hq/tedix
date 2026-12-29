@@ -43,6 +43,7 @@ export function WorkItemSpecificationEditor({
 	// so a refetch after someone else's edit cannot make stale values pass the
 	// server's compare-and-swap.
 	const [baseVersion, setBaseVersion] = useState(item.version);
+	const [edited, setEdited] = useState(false);
 	const client = useQueryClient();
 	const save = useMutation({
 		mutationFn: () =>
@@ -58,19 +59,26 @@ export function WorkItemSpecificationEditor({
 			setBaseVersion(updated.version);
 			setSavedDueDate(updated.dueDate);
 			setDueDate(undefined);
+			setEdited(false);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});
 	const changedElsewhere = item.version > baseVersion && !save.isPending;
-	const loadLatest = () => {
+	const showLatest = () => {
 		setTitle(item.title);
 		setDescription(item.description ?? "");
 		setPriority(item.priority);
 		setSavedDueDate(item.dueDate);
 		setDueDate(undefined);
 		setBaseVersion(item.version);
+		setEdited(false);
+	};
+	// Nothing typed yet, so there is nothing to lose by following the task.
+	if (changedElsewhere && !edited && !save.isError) showLatest();
+	const loadLatest = () => {
+		showLatest();
 		save.reset();
 	};
 	return (
@@ -79,6 +87,7 @@ export function WorkItemSpecificationEditor({
 			<CollapsibleDefaultContent>
 				<form
 					className="grid gap-3 py-3"
+					onChange={() => setEdited(true)}
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (title.trim() && !save.isPending) save.mutate();
@@ -119,7 +128,9 @@ export function WorkItemSpecificationEditor({
 							urgent: "Urgent",
 						}}
 						onValueChange={(value) => {
-							if (value) setPriority(value);
+							if (!value) return;
+							setPriority(value);
+							setEdited(true);
 						}}
 						disabled={save.isPending}
 					>
@@ -145,7 +156,10 @@ export function WorkItemSpecificationEditor({
 								aria-label="Due date"
 								placeholder="No due date"
 								value={dueDate ?? workCalendarDay(savedDueDate)}
-								onChange={setDueDate}
+								onChange={(value) => {
+									setDueDate(value);
+									setEdited(true);
+								}}
 								disabled={save.isPending}
 							/>
 						</>

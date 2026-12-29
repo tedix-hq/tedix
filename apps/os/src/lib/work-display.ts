@@ -1,4 +1,6 @@
 import type { FactoryScoreboardEntry } from "@tedix/api-contract/contracts/projects";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { OS_COPY } from "@/shared/os-copy";
 
 export type PrincipalNames = ReadonlyMap<string, string>;
@@ -66,6 +68,39 @@ export function workPrincipalTooltip(
 	if (!type) return "Unknown";
 	const kind = type === "external_agent" ? "agent" : type;
 	return `${kind.charAt(0).toUpperCase()}${kind.slice(1).replaceAll("_", " ")}`;
+}
+
+/** Who does the task: the person, tedi or app by name, or null while nobody is chosen. */
+export function workDoerName(
+	item: Pick<
+		WorkItem,
+		| "executorType"
+		| "executorId"
+		| "accountableOwnerType"
+		| "accountableOwnerId"
+	>,
+	names: PrincipalNames,
+): string | null {
+	const { executorType, executorId } = item;
+	if (!executorType || !executorId) return null;
+	if (executorType === "human") {
+		// A task for "a person" belongs to the person who owns it.
+		const person =
+			executorId !== "human"
+				? executorId
+				: item.accountableOwnerType === "user"
+					? item.accountableOwnerId
+					: null;
+		return person
+			? (names.get(`user:${person}`) ?? "The assigned person")
+			: null;
+	}
+	const known = names.get(`${executorType}:${executorId}`);
+	if (known) return known;
+	const app = Object.entries(WORK_EXECUTOR_LABELS).find(
+		([key]) => key === executorId,
+	);
+	return app?.[1] ?? workPrincipalTooltip(executorType, executorId, names);
 }
 
 export function factoryHref(

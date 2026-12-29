@@ -311,7 +311,7 @@ export async function createDelegationWorkItem(
 		acceptanceContract: {
 			version: 1,
 			doneLooksLike:
-				"The delegated tedi completed the requested work and settled its Attempt with the result.",
+				"The tedi did what was asked, and its answer is on this task.",
 		},
 		actor: { type: "system", id: "home" },
 		acceptedAt: input.createdAt,

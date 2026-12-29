@@ -307,7 +307,7 @@ it("shows the member's hand-in and send-back without a directory or stale Check 
 		try {
 			expect(host.textContent).toContain(
 				returned
-					? "Sent back for changes: Add the receipt"
+					? "What needs to changeAdd the receipt"
 					: state === "completed"
 						? "Handed in by you"
 						: "Handed in by you · Waiting for review: the organization owner",
@@ -372,7 +372,7 @@ it.each([
 			);
 			const copy = accept?.parentElement?.previousElementSibling;
 			expect(copy?.textContent).toBe(
-				`What each choice doesAcceptAdds it to Accepted work and may send it to an agent.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
+				`What each choice doesAcceptAdds it to Accepted work. Nobody is chosen yet, so an agent on a connected computer may start it. To give it to a person or a tedi, choose them first.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
 			);
 			expect(copy?.previousElementSibling?.textContent).toBe(
 				"You can decide whether to take on this task.",

@@ -21,7 +21,7 @@ import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import type { WorkChecklistUpdate } from "@/lib/work-detail";
-import type { PrincipalNames } from "@/lib/work-display";
+import { type PrincipalNames, workDoerName } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
@@ -46,6 +46,8 @@ import { WorkRequestCheck } from "./work-request-check";
 
 export function WorkItemOverview({
 	humanStepShown,
+	changes,
+	handIn,
 	detail,
 	principalNames,
 	readiness,
@@ -54,6 +56,10 @@ export function WorkItemOverview({
 	checklistUpdates,
 }: {
 	humanStepShown: boolean;
+	/** The remark a reviewer left when sending the task back. */
+	changes?: string;
+	/** What a person handed in. */
+	handIn?: { by: string; note?: string };
 	detail: GetWorkItemResult;
 	principalNames: PrincipalNames;
 	readiness:
@@ -84,8 +90,21 @@ export function WorkItemOverview({
 					<Link href={`/outputs/${resultOutputId}`}>Open result document</Link>
 				</PageSection>
 			)}
-			{item.disposition === "completed" ? (
+			{changes ? (
+				<PageSection aria-label="What needs to change">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>What needs to change</SectionTitle>
+						</SectionHeading>
+					</SectionHeader>
+					<Text as="p" className="whitespace-pre-wrap wrap-anywhere">
+						{changes}
+					</Text>
+				</PageSection>
+			) : null}
+			{item.disposition === "completed" || handIn ? (
 				<WorkRecordedOutcome
+					handIn={handIn}
 					attempt={latestAttempt}
 					pending={latestAttempts.isPending}
 					error={latestAttempts.error}
@@ -103,6 +122,11 @@ export function WorkItemOverview({
 					item.workKind === "coding" &&
 					!item.executorId &&
 					item.dispatchState !== "held"
+				}
+				assignedPerson={
+					item.executorType === "human"
+						? (workDoerName(item, principalNames) ?? undefined)
+						: undefined
 				}
 				assignedTedi={
 					item.executorType === "tedi"
@@ -254,7 +278,11 @@ export function WorkItemOverview({
 			) : null}
 			{item.disposition !== "completed" &&
 				!(resultOutputId && item.handedInAt) && (
-					<WorkExecutorChoice item={item} comments={detail.comments} />
+					<WorkExecutorChoice
+						item={item}
+						comments={detail.comments}
+						waitShown
+					/>
 				)}
 			{detail.canEditDetails !== false && (
 				<WorkItemSpecificationEditor

@@ -49,8 +49,8 @@ export function WorkHandInSendBack({
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title="Send this Work back?"
-				description="Your reason will be saved in task activity so the assignee can see what needs to change."
+				title="Send this task back?"
+				description="Whoever did it sees your remark on the task and can hand it in again."
 				confirmLabel="Send back"
 				pendingLabel="Sending back…"
 				isPending={sendBack.isPending}

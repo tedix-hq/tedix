@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import { useContext } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import {
@@ -56,6 +57,11 @@ export function YourTasksCard() {
 									>
 										{item.title}
 									</Text>
+									{humanHandInStep(item)?.changes ? (
+										<Text as="span" role="label" tone="secondary">
+											Sent back for changes
+										</Text>
+									) : null}
 								</Link>
 							</li>
 						))}

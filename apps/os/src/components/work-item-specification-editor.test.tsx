@@ -178,6 +178,19 @@ it("preserves the draft on access denial and refreshes Work only after a success
 	).toBeTruthy();
 });
 
+it("follows a change made elsewhere while nothing has been typed", async () => {
+	updateSpecification.mockResolvedValueOnce({ ...item, version: 39 });
+	const view = await mount();
+	await view.rerender({ ...item, title: "Their title", version: 38 });
+	expect(view.title.value).toBe("Their title");
+	expect(view.host.querySelector('[data-variant="warning"]')).toBeNull();
+	await submit(view.host);
+	expect(updateSpecification.mock.calls[0]![0]).toMatchObject({
+		title: "Their title",
+		expectedWorkItemVersion: 38,
+	});
+});
+
 it("keeps the loaded version when another edit refetches the Work, then loads the latest on request", async () => {
 	updateSpecification.mockRejectedValueOnce(
 		new Error("Conflict: Work Item version changed"),

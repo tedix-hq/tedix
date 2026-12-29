@@ -68,7 +68,13 @@ export function WorkTriageView({
 	const mayDecide = role === "owner" || role === "admin";
 	return (
 		<>
-			<WorkSectionIntro description="Work someone proposed. Accept it, decline it, mark it as a duplicate or snooze it." />
+			<WorkSectionIntro
+				description={
+					mayDecide
+						? "Tasks that people and agents suggest. Accept or decline each one, mark it as a duplicate, or snooze it."
+						: "Tasks that people and agents suggest. An organization owner or admin accepts or declines each one. Until then, open a task to read it or add a comment. You can also change or withdraw your own."
+				}
+			/>
 			<PageToolbar className="grid gap-1 sm:max-w-sm">
 				<Label htmlFor={queueId}>Queue</Label>
 				<Select
@@ -124,9 +130,6 @@ export function WorkTriageView({
 					? `Showing the first ${items.length} of ${total} waiting. `
 					: `${total} waiting. `}
 				{snoozed ? `${snoozed} snoozed.` : null}
-				{mayDecide
-					? null
-					: " An organization owner or admin decides what happens to proposed work."}
 			</Text>
 			<NeedsProjectSection projectNames={projectNames} mayMove={mayDecide} />
 			{deciding ? (

@@ -1,4 +1,5 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import { NO_RECOMMENDATION } from "@/components/choice-effects";
 import {
 	SKILL_FAILURE_EFFECTS,
@@ -24,13 +25,17 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 	return {
 		question: mayDecide
 			? "You can decide whether to take on this task."
-			: "Waiting for an organization owner or admin to accept or decline this task.",
+			: "An organization owner or admin accepts or declines this task.",
 		effects: {
 			accept: !canQueueAgent
 				? "Adds it to Accepted work."
 				: cloudTedi
 					? "Adds it to Accepted work and starts Tedi in the cloud."
-					: "Adds it to Accepted work and may send it to an agent.",
+					: item.executorType === "tedi"
+						? "Adds it to Accepted work, and the chosen tedi can start."
+						: item.executorType === "external_agent" && item.executorId
+							? `Adds it to Accepted work. A connected computer with ${workExecutorAgents(item.executorId)} can then start it.`
+							: "Adds it to Accepted work. Nobody is chosen yet, so an agent on a connected computer may start it. To give it to a person or a tedi, choose them first.",
 			decline: "Cancels it and shares any reason you give with the proposer.",
 		},
 	};

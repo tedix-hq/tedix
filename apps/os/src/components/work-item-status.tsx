@@ -37,6 +37,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workStatusDetail } from "@/lib/work-display";
+import { notReadyReason, type QueuedCheck } from "./work-wait-reasons";
 
 export { type PrincipalNames, workOwnerName } from "@/lib/work-display";
 
@@ -61,6 +62,7 @@ export function WorkItemStatusSummary({
 	needsExecutor,
 	readyForRunner,
 	assignedTedi,
+	assignedPerson,
 	laneRetryAction,
 	approvalAction,
 	completeAction,
@@ -81,15 +83,13 @@ export function WorkItemStatusSummary({
 	latestRunOutcome?: string | null;
 	delegationStop?: ReactNode;
 	disposition: WorkItem["disposition"];
-	readiness?: {
-		state: string;
-		ready: boolean;
-		reasons: Array<{ detail: string }>;
-	};
+	readiness?: QueuedCheck;
 	requirements: Pick<WorkItem, "requiredCapabilities" | "requiredAuthorities">;
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
 	assignedTedi?: string;
+	/** The person who does this task, when a person does it. */
+	assignedPerson?: string;
 	laneRetryAction?: ReactNode;
 	/** The item's open approval request; defaults to a link to the queue. */
 	approvalAction?: ReactNode;
@@ -97,14 +97,8 @@ export function WorkItemStatusSummary({
 	escalatedReviewAction?: ReactNode;
 	checkLine?: ReactNode;
 }) {
-	// Say what is still needed, such as a second person's approval, unless the
-	// reason only names the missing authority.
-	const readinessDetail =
-		readiness?.reasons[0] && formatCardTextDates(readiness.reasons[0].detail);
-	const approvalDetail =
-		readinessDetail && !/^Missing approval \S+$/.test(readinessDetail)
-			? readinessDetail
-			: null;
+	const wait =
+		readiness && !readiness.ready && readiness.reasons[0] ? readiness : null;
 	return (
 		<Surface
 			render={<section />}
@@ -127,14 +121,13 @@ export function WorkItemStatusSummary({
 			) : disposition === "accepted" &&
 			  readiness?.state === "approval_blocked" ? (
 				<div className="flex flex-wrap items-center gap-3">
-					<Text as="p" tone="secondary">
-						{OS_COPY.work.needsApproval}
-					</Text>
-					{approvalDetail ? (
-						<Text as="p" className="m-0 basis-full break-words" role="label">
-							{approvalDetail}
+					{wait ? (
+						<WorkWaitReason check={wait} />
+					) : (
+						<Text as="p" tone="secondary">
+							{OS_COPY.work.needsApproval}
 						</Text>
-					) : null}
+					)}
 					{approvalAction ?? (
 						<Link href="/work?tab=needs-you&type=approvals">
 							{OS_COPY.work.openApprovals}
@@ -161,46 +154,85 @@ export function WorkItemStatusSummary({
 				</div>
 			) : disposition === "accepted" && delegationStop ? (
 				delegationStop
+			) : disposition === "accepted" && wait ? (
+				<WorkWaitReason check={wait} />
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
-					{needsExecutor && !readinessDetail
+					{needsExecutor
 						? OS_COPY.work.needsExecutor
 						: readyForRunner && readiness?.ready
 							? OS_COPY.work.queuedForRunner
 							: readiness?.ready
-								? assignedTedi
-									? `Waiting for ${sanitizeUntrustedText(assignedTedi)} to start.`
-									: OS_COPY.work.ready
-								: (readinessDetail ?? OS_COPY.work.waitingNextStep)}
+								? assignedPerson
+									? `Waiting for ${sanitizeUntrustedText(assignedPerson)} to do it and hand in the result.`
+									: assignedTedi
+										? `Waiting for ${sanitizeUntrustedText(assignedTedi)} to start.`
+										: OS_COPY.work.ready
+								: OS_COPY.work.waitingNextStep}
 				</Text>
 			) : null}
 			{requiredCapabilities.length || requiredAuthorities.length ? (
-				<dl className="m-0 grid gap-2">
-					{requiredCapabilities.length > 0 && (
-						<div>
-							<Text as="dt" role="label" tone="secondary">
-								Required capabilities
-							</Text>
-							<Text as="dd" className="m-0 wrap-anywhere">
-								{requiredCapabilities.join(", ")}
-							</Text>
-						</div>
-					)}
-					{requiredAuthorities.length > 0 && (
-						<div>
-							<Text as="dt" role="label" tone="secondary">
-								Required authorities
-							</Text>
-							<Text as="dd" className="m-0 wrap-anywhere">
-								{requiredAuthorities.join(", ")}
-							</Text>
-						</div>
-					)}
-				</dl>
+				<details>
+					<summary className="type-tedix-control cursor-pointer">
+						Access this task needs
+					</summary>
+					<dl className="mx-0 mt-2 mb-0 grid gap-2">
+						{requiredCapabilities.length > 0 && (
+							<div>
+								<Text as="dt" role="label" tone="secondary">
+									Tools
+								</Text>
+								<Text as="dd" className="m-0 wrap-anywhere">
+									{requiredCapabilities.join(", ")}
+								</Text>
+							</div>
+						)}
+						{requiredAuthorities.length > 0 && (
+							<div>
+								<Text as="dt" role="label" tone="secondary">
+									Permissions
+								</Text>
+								<Text as="dd" className="m-0 wrap-anywhere">
+									{requiredAuthorities.join(", ")}
+								</Text>
+							</div>
+						)}
+					</dl>
+				</details>
 			) : null}
 			{completeAction}
 			{escalatedReviewAction}
 		</Surface>
+	);
+}
+
+/** Why a task has not started: one plain sentence, with the recorded text one click away. */
+export function WorkWaitReason({ check }: { check: QueuedCheck }) {
+	const reason = notReadyReason(check, undefined);
+	const recorded = check.reasons
+		.map((entry) => workStatusDetail(formatCardTextDates(entry.detail)))
+		.join("\n");
+	return (
+		<div className="grid min-w-0 basis-full gap-1">
+			<Text as="p" tone="secondary" className="break-words">
+				{reason}
+			</Text>
+			{recorded && recorded !== reason ? (
+				<details>
+					<summary className="type-tedix-control cursor-pointer">
+						Full reason
+					</summary>
+					<Text
+						as="p"
+						role="label"
+						tone="secondary"
+						className="mt-1 whitespace-pre-wrap wrap-anywhere"
+					>
+						{sanitizeUntrustedText(recorded)}
+					</Text>
+				</details>
+			) : null}
+		</div>
 	);
 }
 
@@ -322,7 +354,12 @@ export function WorkItemAcceptance({
 	if (!mayDecide)
 		return (
 			<div className="grid justify-items-start gap-3">
-				<Text as="p">{presentation.question}</Text>
+				<Text as="p">
+					{presentation.question}{" "}
+					{onWithdraw
+						? "Until then, you can change its details, add a comment or withdraw it."
+						: "Until then, you can read it and add a comment."}
+				</Text>
 				{onWithdraw && (
 					<Button variant="secondary" onClick={onWithdraw}>
 						Withdraw proposal
@@ -392,7 +429,7 @@ export function WorkItemLaneRetry({
 	return (
 		<div className="grid gap-2">
 			<Text as="p" tone="secondary">
-				Held after reaching the run failure limit.
+				It failed too often, so someone must decide whether to try again.
 			</Text>
 			<Text as="p" className="whitespace-pre-wrap break-words">
 				Last failure:{" "}
@@ -630,12 +667,12 @@ export function WorkItemCompletion({
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title={approval ? "Approve this Work?" : OS_COPY.work.completeTitle}
+				title={approval ? "Approve this result?" : OS_COPY.work.completeTitle}
 				description={
 					approval
-						? "Approval completes this Work and releases dependent items."
+						? "This finishes the task. Tasks that wait for it can then start."
 						: requiresNote
-							? "Complete the Work and any linked pending Check. Your note will be recorded in Work history."
+							? "This finishes the task and its open check. Your note stays with the task."
 							: OS_COPY.work.completeDescription
 				}
 				confirmLabel={label}
@@ -648,7 +685,7 @@ export function WorkItemCompletion({
 				{requiresNote ? (
 					<Textarea
 						aria-label="Completion note"
-						placeholder="Why are you completing this Work?"
+						placeholder="Why are you finishing this task?"
 						value={note}
 						maxLength={4000}
 						disabled={complete.isPending}

@@ -20,6 +20,40 @@ type WorkEventRow = {
 	occurredAt: string;
 };
 
+const EVENT_LABELS: Record<string, string> = {
+	"admission.task_contract": "Instructions saved for the next run",
+	"attempt.started": "Run started",
+	"attempt.settled": "Run ended",
+	"attempt.expired": "Run stopped responding",
+	"attempt.paused": "Run paused",
+	"attempt.resumed": "Run resumed",
+	"work.created": "Created",
+	"work.accepted": "Accepted",
+	"work.assigned": "Assignment changed",
+	"work.specification_updated": "Details changed",
+	"work.completed": "Completed",
+	"work.cancelled": "Cancelled",
+	"work.reopened": "Reopened",
+	"work.handed_in": "Result handed in",
+	"work.hand_in_sent_back": "Sent back for changes",
+	"work.went_live": "The change went live",
+	"work.check_observed": "Check result recorded",
+	"work.parent_changed": "Larger task changed",
+	"work.case_detached": "Removed from a work group",
+	"work.filing_restored": "Project change undone",
+	"work.proposal_held": "Proposal put on hold",
+	"work.proposal_restored": "Proposal opened again",
+	"work.proposal_reversed": "Decision on the proposal undone",
+};
+
+/** An event in the words the task page uses; unknown ones keep their name. */
+export function workEventLabel(eventType: string): string {
+	return (
+		EVENT_LABELS[eventType] ??
+		sentenceCase(eventType.replace(/^work\./, "").replaceAll(".", "_"))
+	);
+}
+
 /** Lifecycle events, newest first; the newest move is undoable while it still applies. */
 export function WorkHistory({
 	events,
@@ -53,8 +87,8 @@ export function WorkHistory({
 	return (
 		<SectionCollection
 			title="History"
-			description="Lifecycle changes recorded for this task, newest first."
-			empty="No lifecycle events recorded."
+			description="What changed on this task, newest first."
+			empty="Nothing has changed yet."
 		>
 			{events.length
 				? events.map((event) => (
@@ -64,9 +98,7 @@ export function WorkHistory({
 								name={eventActorName(event.actorType, event.actorId)}
 							/>
 							<div className="grid min-w-0 flex-1 gap-0.5">
-								<Text>
-									{sentenceCase(event.eventType.replaceAll(".", "_"))}
-								</Text>
+								<Text>{workEventLabel(event.eventType)}</Text>
 								<WorkProposalVerdictEventDetails payload={event.payload} />
 								{filingUndoItem && move && event.id === undoEventId ? (
 									<WorkItemFilingUndo
@@ -76,9 +108,10 @@ export function WorkHistory({
 								) : null}
 								{event.payload &&
 								isRecord(event.payload.priority) &&
+								typeof event.payload.priority.from === "string" &&
 								typeof event.payload.priority.to === "string" ? (
 									<Text>
-										Priority: {String(event.payload.priority.from ?? "unset")} →{" "}
+										Priority changed from {event.payload.priority.from} to{" "}
 										{event.payload.priority.to}
 									</Text>
 								) : null}

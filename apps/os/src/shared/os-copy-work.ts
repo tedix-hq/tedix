@@ -113,7 +113,6 @@ export const WORK_COPY = {
 		due: "Due",
 		noDue: "No due date",
 		nextStep: "Next step",
-		noNextStep: "No steps left on the checklist",
 		reminders: "Reminders",
 		noReminders: "No reminders",
 		reminder: "Reminder",

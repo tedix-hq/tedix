@@ -161,7 +161,7 @@ who owns the task:
    **Save owner**. The page shows "Owner saved."
 
 Only an organization owner or admin sees **Change owner**. The page also shows
-**Runs on**, which names who runs the task now. Change the owner when the
+**Who does it**, which names the person, tedi or agent doing the task. Change the owner when the
 task needs a different person or tedi to be accountable for it. To end a run
 that is going wrong, stop it as described above.
 
