@@ -87,6 +87,7 @@ export type ConversationListRow = {
 	workspaceId?: string | null;
 	/** When someone last wrote in it; it files the row under a day. */
 	at: string;
+	activityLabel?: string;
 	pinned?: boolean;
 	importedSideChat?: true;
 	archived?: boolean;
@@ -301,6 +302,10 @@ function ConversationRow({
 			);
 		},
 	);
+	const label = row.activityLabel
+		? `${row.title} · ${row.activityLabel}`
+		: row.title;
+	const multiline = Boolean(row.match || row.activityLabel);
 	const detail = row.working && row.step ? row.step : row.answeredBy;
 	const content = (
 		<>
@@ -322,9 +327,9 @@ function ConversationRow({
 								className={cn(
 									"min-h-9 w-full min-w-0 justify-start gap-2 rounded-lg bg-transparent px-3 text-left font-normal! max-sm:min-h-11 coarse:min-h-11 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-kumo-focus focus-visible:ring-inset",
 									hasMenu && "pr-10",
-									row.match && "flex-col items-stretch gap-1 py-2",
+									multiline && "flex-col items-stretch gap-1 py-2",
 								)}
-								multiline={!!row.match}
+								multiline={multiline}
 								aria-pressed={selecting ? selected : undefined}
 								onClick={(event) => {
 									const touch =
@@ -431,6 +436,11 @@ function ConversationRow({
 							) : null}
 							<UnreadBadge count={row.unread ?? 0} label="unread" />
 						</span>
+						{row.activityLabel ? (
+							<Text as="span" className="pl-7" role="label" tone="secondary">
+								{row.activityLabel}
+							</Text>
+						) : null}
 						{row.match ? (
 							<Text
 								as="span"
@@ -444,17 +454,17 @@ function ConversationRow({
 						) : null}
 					</TooltipTrigger>
 					<TooltipContent role="tooltip" side="right">
-						{row.working ? `${row.title} · Working` : row.title}
+						{row.working ? `${label} · Working` : label}
 					</TooltipContent>
 				</Tooltip>
 			)}
 			{hasMenu && !renaming ? (
 				<DropdownMenu>
-					<WithTooltip label={`Actions for ${row.title}`}>
+					<WithTooltip label={`Actions for ${label}`}>
 						<DropdownMenuTrigger
 							render={
 								<Button
-									aria-label={`Actions for ${row.title}`}
+									aria-label={`Actions for ${label}`}
 									className="absolute top-1/2 right-1 -translate-y-1/2 bg-transparent text-kumo-subtle opacity-0 transition-opacity hover:bg-kumo-tint group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[popup-open]:opacity-100 max-sm:opacity-100 coarse:opacity-100"
 									disabled={disabled}
 									size="icon"

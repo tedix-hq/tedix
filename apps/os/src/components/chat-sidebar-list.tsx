@@ -196,7 +196,7 @@ export function useConversationList({
 					!isAutomated(conversation) ||
 					conversation.id === activeConversationId),
 		);
-		return visibleRows.map((conversation): ConversationListRow => {
+		const rows = visibleRows.map((conversation): ConversationListRow => {
 			const extra = merged.extras.get(conversation.id);
 			const workspace = conversation.workspaceId
 				? workspaceById.get(conversation.workspaceId)
@@ -264,6 +264,24 @@ export function useConversationList({
 				actions: menuActions(conversation),
 			};
 		});
+		// Only duplicate titles need a second line. Keep the actual title intact
+		// for rename, search and grouping, even when two chats share a minute.
+		for (const chats of Map.groupBy(rows, (row) =>
+			row.title.toLowerCase(),
+		).values()) {
+			if (chats.length < 2) continue;
+			for (const [time, ties] of Map.groupBy(chats, (row) =>
+				shortDeadline(row.at),
+			)) {
+				ties.forEach((row, index) => {
+					row.activityLabel =
+						ties.length === 1
+							? time
+							: `${time} · ${index + 1} of ${ties.length}`;
+				});
+			}
+		}
+		return rows;
 	};
 	return {
 		search,
