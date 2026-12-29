@@ -16,6 +16,7 @@ import {
 	AlertDescription,
 	AlertTitle,
 } from "@/components/kumo/alert";
+import { AskForAccess } from "@/components/ask-for-access";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -456,8 +457,13 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 					<AlertDescription>
 						{state.status === "missing"
 							? "It may have been deleted."
-							: "Ask the person who shared it to add you again."}
+							: "Ask the owner to let you in."}
 					</AlertDescription>
+					{state.status === "denied" ? (
+						<div className="mt-3">
+							<AskForAccess target={{ workspaceId, role: "use" }} />
+						</div>
+					) : null}
 				</Alert>
 			</main>
 		);
@@ -521,11 +527,22 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 				/>
 			) : null}
 			{opened.role === "use" ? (
-				<Text role="label" tone="secondary" className="m-0">
-					You can use the apps and read the files here. To edit, comment or
-					chat, ask {opened.workspace.ownerName ?? "the person who shared it"}{" "}
-					for “Can build”.
-				</Text>
+				<div className="grid justify-items-start gap-2">
+					<Text role="label" tone="secondary" className="m-0">
+						You can use the apps and read the files here. To edit, comment or
+						chat, you need “Can build”
+						{opened.workspace.ownerName
+							? ` from ${opened.workspace.ownerName}`
+							: ""}
+						.
+					</Text>
+					{opened.mayAskForMore ? (
+						<AskForAccess
+							target={{ workspaceId, role: "build" }}
+							label="Ask for “Can build”"
+						/>
+					) : null}
+				</div>
 			) : null}
 			{opened.apps.length === 0 ? (
 				<Text role="body" tone="secondary" className="m-0">

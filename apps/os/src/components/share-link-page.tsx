@@ -37,7 +37,7 @@ const SharedResourceView = lazy(() =>
 
 type PageState =
 	| { status: "loading" }
-	| { status: "email" }
+	| { status: "email"; mayAsk: boolean }
 	| { status: "not-invited" }
 	| { status: "unavailable"; signedIn: boolean }
 	| {
@@ -73,7 +73,7 @@ export function ShareLinkPage({
 	// Share redemption and app opening must run together through effect replay.
 	const opening = useRef<{
 		id: string;
-		promise: Promise<OpenedPage | "sign-in" | "email">;
+		promise: Promise<OpenedPage | "sign-in" | "email" | "ask">;
 	} | null>(null);
 	// The latest opened share, so an app opened from a workspace can go back.
 	const lastReady = useRef<Opened | null>(null);
@@ -140,9 +140,13 @@ export function ShareLinkPage({
 		opening.current.promise
 			.then((result) => {
 				if (!alive) return;
-				if (result === "email") {
+				if (result === "email" || result === "ask") {
 					opening.current = null;
-					setState({ status: preview ? "not-invited" : "email" });
+					setState(
+						preview
+							? { status: "not-invited" }
+							: { status: "email", mayAsk: result === "ask" },
+					);
 					return;
 				}
 				if (result === "sign-in") {
@@ -211,7 +215,9 @@ export function ShareLinkPage({
 	};
 
 	if (state.status === "email")
-		return <ShareEmailForm id={id} onVerified={openAgain} />;
+		return (
+			<ShareEmailForm id={id} mayAsk={state.mayAsk} onVerified={openAgain} />
+		);
 
 	if (preview && state.status === "loading")
 		return <LoadingArea label="Loading preview" />;

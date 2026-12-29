@@ -7,6 +7,7 @@ import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { AccessRequests } from "@/components/access-requests";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { unreadItemHref } from "@/components/unread-item-href";
 import {
@@ -59,7 +60,8 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		/>
 	) : null;
 	const groups = unreadNoticeGroups(list.data);
-	if (groups.length === 0)
+	const requests = list.data.accessRequests ?? [];
+	if (groups.length === 0 && requests.length === 0)
 		return (
 			refreshWarning ?? (
 				<Empty
@@ -74,9 +76,16 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	return (
 		<div className="grid grid-cols-[minmax(0,1fr)]">
 			{refreshWarning}
-			<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3">
+			<AccessRequests requests={requests} />
+			<div
+				hidden={groups.length === 0}
+				className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3"
+			>
 				<Text as="p" className="m-0" role="label" tone="secondary">
-					{unreadNoticeCountLabel(list.data.total, list.data.partial)}
+					{unreadNoticeCountLabel(
+						list.data.total - requests.length,
+						list.data.partial,
+					)}
 				</Text>
 				<Button
 					disabled={markAll.isPending || groups.length === 0}

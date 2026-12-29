@@ -34,6 +34,10 @@ says what happened and who did it. Notices are grouped by workspace, newest
 first. A chat row can stand for several new messages. Agent-made file changes
 are grouped under **file changes by agents**; expand that group to see them.
 
+**Asking you for access** lists people who want to open something only you can
+share. Choose **Give access** or **Decline**; they are told either way. A
+request stays until you answer it, also after you mark everything as read.
+
 **Shared with you** lists files, apps and workspaces that someone shared with
 you by name. A row goes away when you open what was shared, or when you mark
 it as read. You can still find files and apps in **Files → Shared with you**.

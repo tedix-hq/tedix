@@ -15,6 +15,7 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Text } from "@/components/kumo/text";
+import { AccessRequests } from "@/components/access-requests";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { toast } from "@/components/kumo/toast";
 import { unreadItemHref } from "@/components/unread-item-href";
@@ -162,6 +163,7 @@ export function UnreadNotices() {
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
 	const groups = unreadNoticeGroups(list.data);
+	const requests = list.data?.accessRequests ?? [];
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
 			retrying={list.isFetching}
@@ -178,7 +180,10 @@ export function UnreadNotices() {
 					<div className="flex shrink-0 items-center gap-2">
 						{groups.length > 0 ? (
 							<Text as="span" role="label" tone="secondary">
-								{unreadNoticeCountLabel(list.data.total, list.data.partial)}
+								{unreadNoticeCountLabel(
+									list.data.total - requests.length,
+									list.data.partial,
+								)}
 							</Text>
 						) : null}
 						<RowActionsMenu label="Unread notice actions">
@@ -205,6 +210,7 @@ export function UnreadNotices() {
 			</LayerCardSecondary>
 			<LayerCardPrimary className="gap-0 p-0">
 				{refreshWarning}
+				<AccessRequests requests={requests} />
 				{list.isLoadingError ? (
 					<LoadError
 						title="Unread notices could not be loaded"
@@ -221,7 +227,8 @@ export function UnreadNotices() {
 						<ListSkeleton rows={2} rowClassName="h-10" />
 					</div>
 				) : groups.length === 0 ? (
-					!refreshWarning && (
+					!refreshWarning &&
+					requests.length === 0 && (
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"

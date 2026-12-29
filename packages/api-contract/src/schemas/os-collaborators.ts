@@ -214,3 +214,18 @@ export const OsWorkspaceEventKindSchema = z.enum([
 	"drafts",
 ]);
 export type OsWorkspaceEventKind = z.infer<typeof OsWorkspaceEventKindSchema>;
+
+/** Someone who asks for a workspace, for more access to it, or for a link. */
+export const OsAccessRequestSchema = z.object({
+	id: z.string().uuid(),
+	from: z.object({ name: z.string().nullable(), email: z.string().nullable() }),
+	kind: z.enum(["workspace", "file", "app"]),
+	title: z.string(),
+	/** Opens what they ask for. */
+	path: z.string().startsWith("/"),
+	role: OsCollaboratorRoleSchema.nullable().describe(
+		"The workspace access they ask for; null for a file or app link, which gives its own",
+	),
+	askedAt: z.string(),
+});
+export type OsAccessRequest = z.infer<typeof OsAccessRequestSchema>;

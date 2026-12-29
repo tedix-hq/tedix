@@ -27,6 +27,7 @@ import {
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
+import { shareAccessDecider } from "./access-decider";
 import { markShareLinkOpened } from "@tedix/db/queries/shares-received";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
@@ -381,6 +382,11 @@ export async function handleOsShareOpen(
 		const body: OsShareOpenResult = {
 			needsSignIn: link.access !== "invited",
 			...(link.access === "invited" ? { needsEmailCode: true } : {}),
+			...(identity &&
+			(await getOsShareMemberEmail(db, link.organizationId, identity)) &&
+			(await shareAccessDecider(db, link))
+				? { mayAskForAccess: true }
+				: {}),
 			access: link.access,
 			organization: await guestOrganization(db, link.organizationId),
 		};

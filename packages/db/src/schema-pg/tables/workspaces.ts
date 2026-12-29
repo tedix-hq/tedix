@@ -1046,6 +1046,44 @@ export const outputCommentNotices = pgTable(
 			.where(sql`${t.readAt} is null`),
 	],
 );
+/** One person asking the one who decides for access, or for more access. */
+export const osAccessRequests = pgTable(
+	"os_access_requests",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		/** `share` is an invited-only link; it is asked for by a person not invited. */
+		resourceType: text("resource_type", {
+			enum: ["workspace", "share"],
+		}).notNull(),
+		resourceId: text("resource_id").notNull(),
+		/** The workspace role asked for; a link gives its own. */
+		role: text("role", { enum: ["use", "build"] }),
+		/** Both people by the id they sign in with. */
+		requesterUserId: text("requester_user_id").notNull(),
+		deciderUserId: text("decider_user_id").notNull(),
+		status: text("status", { enum: ["open", "given", "declined"] })
+			.notNull()
+			.default("open"),
+		createdAt: text("created_at").notNull(),
+		answeredAt: text("answered_at"),
+		/** The person who asked has not seen the answer yet. */
+		unread: boolean("unread").notNull().default(false),
+	},
+	(t) => [
+		uniqueIndex("os_access_requests_open_unique")
+			.on(t.organizationId, t.resourceType, t.resourceId, t.requesterUserId)
+			.where(sql`${t.status} = 'open'`),
+		index("os_access_requests_open_idx")
+			.on(t.organizationId, t.createdAt.desc())
+			.where(sql`${t.status} = 'open'`),
+		index("os_access_requests_unread_idx")
+			.on(t.organizationId, t.requesterUserId)
+			.where(sql`${t.unread}`),
+	],
+);
 export const workspaceDeletionReceipts = pgTable(
 	"workspace_deletion_receipts",
 	{

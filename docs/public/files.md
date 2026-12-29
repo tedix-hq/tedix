@@ -165,6 +165,12 @@ name, it appears in your **Inbox** until you open it. Files and apps stay in
 **Shared with you** at the top of **Files**, and in search, for as long as the
 link is on and you are invited. You do not need to keep the link.
 
+If a colleague's invited-only link or private workspace does not open for you,
+select **Ask for access**. The request goes to the one person who can decide:
+the workspace's owner, or the admin who made the link. In a workspace where you
+have "Can use", select **Ask for "Can build"** to ask for more. The answer comes
+to your **Inbox**.
+
 Copy the link after you create it. To stop sharing, **turn off** the link.
 Its address is kept, so you can turn it back on. **Delete link** removes it
 for good, and that cannot be undone.

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { OsAccessRequestSchema } from "./os-collaborators";
 import { WorkspaceChatStateFields } from "./workspace-chat-state";
 
 /**
@@ -38,6 +39,9 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"task_cancelled",
 	/** Someone shared a file, an app or a workspace with the reader. */
 	"shared",
+	/** The owner answered the reader's request for access. */
+	"access_given",
+	"access_declined",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -130,6 +134,8 @@ export const WorkspaceUnreadListSchema = z.object({
 	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
 	taskNews: z.array(WorkspaceUnreadItemSchema).optional(),
 	shares: z.array(WorkspaceUnreadItemSchema).optional(),
+	/** People asking the reader for access; each waits for an answer. */
+	accessRequests: z.array(OsAccessRequestSchema).optional(),
 });
 export type WorkspaceUnreadList = z.infer<typeof WorkspaceUnreadListSchema>;
 

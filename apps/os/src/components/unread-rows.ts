@@ -15,6 +15,8 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	needs_decision: "An agent is waiting for your decision",
 	file: "A file was changed",
 	shared: "Something was shared with you",
+	access_given: "You have the access you asked for",
+	access_declined: "Your request for access was declined",
 };
 
 /** The first line of a row: the chat, file or task it is about. */
@@ -74,6 +76,10 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return `${who} changed this file`;
 		case "shared":
 			return item.actorName ? `${who} shared this with you` : "Shared with you";
+		case "access_given":
+			return "You have the access you asked for";
+		case "access_declined":
+			return "Ask the owner directly if you still need it";
 		case "file_mention":
 		case "work_mention":
 			return `${who} mentioned you in a comment`;

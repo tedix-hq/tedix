@@ -10,7 +10,11 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		osCollaborators: { open: api.open, access: api.access },
+		osCollaborators: {
+			open: api.open,
+			access: api.access,
+			askAccess: vi.fn(),
+		},
 		osWorkspaces: { workspaces: {} },
 		osAppRuntime: { client: api.client },
 	},

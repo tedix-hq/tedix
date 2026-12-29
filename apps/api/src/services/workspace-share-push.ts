@@ -56,3 +56,28 @@ export async function notifyWorkspaceShared(
 	}
 	return { notified };
 }
+
+/** Tells the person who decides that someone asks for access. */
+export async function notifyAccessRequested(
+	context: BaseContext,
+	db: DbQueryClient,
+	input: {
+		organizationId: string;
+		deciderUserId: string;
+		requesterName: string | null;
+		title: string;
+		tag: string;
+	},
+): Promise<void> {
+	const keys = webPushKeys(context.env);
+	if (!keys) return;
+	for (const scope of await listTedixPersonMemberships(db, input.deciderUserId))
+		if (scope.organizationId === input.organizationId)
+			await sendPushToDevices(context, scope, keys, {
+				title: `${input.requesterName ?? "Someone"} asks for access`,
+				body: `To ${input.title}. Answer in your Inbox.`,
+				url: "/inbox",
+				conversationId: `access:${input.tag}`,
+				tag: `access:${input.tag}`,
+			});
+}

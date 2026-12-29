@@ -6,6 +6,7 @@ export function unreadItemHref(
 	item: WorkspaceUnreadItem,
 ): string {
 	if (item.path) return item.path;
+	if (item.kind === "access_declined") return "/inbox";
 	if (item.workItemId) {
 		const search = new URLSearchParams();
 		if (item.kind === "task_comment" || item.kind === "work_mention") {

@@ -7,6 +7,7 @@
 	"type": "module",
 	"exports": {
 		"./queries/output-comments": "./src/queries/output-comments.ts",
+		"./queries/access-requests": "./src/queries/access-requests.ts",
 		"./queries/shares-received": "./src/queries/shares-received.ts",
 		"./queries/resource-news": "./src/queries/resource-news.ts",
 		"./queries/work-items/agent-scorecard": "./src/queries/work-items/agent-scorecard.ts",

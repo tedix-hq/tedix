@@ -55,30 +55,38 @@ export const inviteesList = audienceOs.shares.invitees.list.handler(
 	},
 );
 
+/** Adds the person and tells them. The caller must be allowed to; see `requireAudienceLink`. */
+export async function inviteToShareLink(
+	context: BaseContext,
+	input: { shareId: string; email: string },
+) {
+	const link = await requireActiveShareLink(context, input.shareId);
+	const db = queryDb(context);
+	const person = await findTedixPersonByEmail(db, input.email);
+	const creator = resolveCreator(context);
+	const row = await addOsShareLinkInvitee(db, {
+		id: crypto.randomUUID(),
+		organizationId: link.organizationId,
+		shareLinkId: link.id,
+		email: input.email.trim().toLowerCase(),
+		userId: person?.userId ?? null,
+		name: person?.name ?? null,
+		addedByKind: creator.kind,
+		addedById: creator.id,
+		addedAt: new Date().toISOString(),
+		unread: true,
+	});
+	await announceShareRecipient(db, link.organizationId, {
+		subject: row.userId,
+		email: row.email,
+	});
+	return row;
+}
+
 export const inviteesAdd = audienceOs.shares.invitees.add.handler(
-	async ({ input, context }) => {
-		const link = await requireActiveShareLink(context, input.shareId);
-		const db = queryDb(context);
-		const person = await findTedixPersonByEmail(db, input.email);
-		const creator = resolveCreator(context);
-		const row = await addOsShareLinkInvitee(db, {
-			id: crypto.randomUUID(),
-			organizationId: link.organizationId,
-			shareLinkId: link.id,
-			email: input.email,
-			userId: person?.userId ?? null,
-			name: person?.name ?? null,
-			addedByKind: creator.kind,
-			addedById: creator.id,
-			addedAt: new Date().toISOString(),
-			unread: true,
-		});
-		await announceShareRecipient(db, link.organizationId, {
-			subject: row.userId,
-			email: row.email,
-		});
-		return { invitee: mapInvitee(row) };
-	},
+	async ({ input, context }) => ({
+		invitee: mapInvitee(await inviteToShareLink(context, input)),
+	}),
 );
 
 export const inviteesRemove = audienceOs.shares.invitees.remove.handler(

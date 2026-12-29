@@ -23,6 +23,8 @@ export type OsShareGuestRefusal = z.infer<typeof OsShareGuestRefusalSchema>;
 
 export const OsShareOpenResultSchema = z.object({
 	needsEmailCode: z.boolean().optional(),
+	/** The signed-in person is not invited, and someone can invite them. */
+	mayAskForAccess: z.boolean().optional(),
 	needsSignIn: z
 		.boolean()
 		.describe(

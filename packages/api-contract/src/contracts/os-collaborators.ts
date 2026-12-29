@@ -3,7 +3,9 @@ import "../utils/mcp-route-meta";
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { OS_SHARE_PUBLIC_ID_PATTERN } from "../schemas/os-share-links";
 import {
+	OsAccessRequestSchema,
 	OsAffectedCollaboratorSchema,
 	OsCollaboratorLinkSchema,
 	OsCollaboratorRoleSchema,
@@ -155,6 +157,9 @@ export const osCollaboratorsContract = oc
 					role: OsCollaboratorRoleSchema,
 					isOwner: z.boolean(),
 					capability: OsWorkspaceCapabilitySchema,
+					mayAskForMore: z
+						.boolean()
+						.describe("The workspace has one owner who can give more access"),
 					apps: z.array(OpenedAppSchema),
 				}),
 			),
@@ -386,4 +391,54 @@ export const osCollaboratorsContract = oc
 			})
 			.input(z.object({ workspaceId }).strict())
 			.output(z.object({ dismissed: z.literal(true) })),
+		askAccess: oc
+			.route({
+				method: "POST",
+				path: "/access-requests",
+				summary: "Ask for access, or for more access",
+				description:
+					"Sends one request to the person who decides: the owner of a private workspace, or the admin who made an invited-only link. Asking again while it is open sends nothing new. Give either workspaceId, with the access wanted, or the publicId in a /s/ link.",
+				mcp: { tool: "ask_for_access", scope: "mcp:apps.write" },
+			})
+			.input(
+				z
+					.object({
+						workspaceId: workspaceId.optional(),
+						role: OsCollaboratorRoleSchema.default("use"),
+						publicId: z.string().regex(OS_SHARE_PUBLIC_ID_PATTERN).optional(),
+					})
+					.strict()
+					.refine(
+						(input) => Boolean(input.workspaceId) !== Boolean(input.publicId),
+						"Give a workspace or a link",
+					),
+			)
+			.output(
+				z.object({
+					askedAt: z.string(),
+					isNew: z.boolean().describe("False when this was asked before"),
+				}),
+			),
+		accessRequests: oc
+			.route({
+				method: "GET",
+				path: "/access-requests",
+				summary: "List the access requests you decide",
+				mcp: { tool: "list_access_requests", scope: "mcp:apps.read" },
+			})
+			.input(z.object({}).strict())
+			.output(z.object({ items: z.array(OsAccessRequestSchema) })),
+		answerAccess: oc
+			.route({
+				method: "POST",
+				path: "/access-requests/{requestId}/answer",
+				summary: "Give or decline access someone asked for",
+				description:
+					"Only the person the request went to can answer. Giving access does the same as adding the person in Share. The person who asked is told either way.",
+				mcp: { tool: "answer_access_request", scope: "mcp:apps.write" },
+			})
+			.input(
+				z.object({ requestId: z.string().uuid(), give: z.boolean() }).strict(),
+			)
+			.output(z.object({ status: z.enum(["given", "declined"]) })),
 	});

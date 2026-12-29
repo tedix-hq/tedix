@@ -9,6 +9,10 @@ import {
 	markOutputCommentNoticesRead,
 } from "@tedix/db/queries/output-comments";
 import {
+	listUnreadAccessAnswers,
+	markAccessAnswersRead,
+} from "@tedix/db/queries/access-requests";
+import {
 	listSharesReceived,
 	listUnreadSharedWorkspaces,
 	markSharesReceivedRead,
@@ -38,6 +42,11 @@ import {
 	listRecentWorkspaceChats,
 	listWorkspaceChatApprovals,
 } from "../../services/workspace-recent-chats";
+import {
+	accessRequestTarget,
+	listAccessRequests,
+} from "../../services/access-requests";
+import { sharedWorkspaceOpens } from "../../services/workspace-sharing";
 import { shareLinkPath } from "../../services/share-senders";
 import { authorNames } from "../../services/author-names";
 import { advanceReadMarker } from "../../services/workspace-unread";
@@ -114,26 +123,32 @@ async function unreadShares(context: BaseContext) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
 	const person = { ...scope, readerIds };
-	const [links, workspaces] = await Promise.all([
+	const [links, workspaces, answers] = await Promise.all([
 		listSharesReceived(db, person, {
 			limit: SHARE_LIMIT + 1,
 			unreadOnly: true,
 		}),
 		listUnreadSharedWorkspaces(db, person, SHARE_LIMIT),
+		listUnreadAccessAnswers(db, person, SHARE_LIMIT),
 	]);
 	// A workspace taken back before the person looked leaves no name behind.
 	const open = await Promise.all(
-		workspaces.map(({ workspaceId }) =>
-			requireWorkspace(context, workspaceId).then(
-				() => true,
-				(error: unknown) => {
-					if (error instanceof ORPCError) return false;
-					throw error;
-				},
-			),
-		),
+		workspaces.map((shared) => sharedWorkspaceOpens(db, shared)),
 	);
 	const items: WorkspaceUnreadItem[] = [
+		...answers.map((answer) => {
+			const { title, path } = accessRequestTarget(answer);
+			const given = answer.status === "given";
+			return {
+				id: answer.id,
+				kind: given ? ("access_given" as const) : ("access_declined" as const),
+				byAgent: false,
+				actorId: "",
+				occurredAt: answer.answeredAt ?? answer.askedAt,
+				// Declined may mean no access at all, so it names nothing.
+				...(given ? { title, path } : {}),
+			};
+		}),
 		...links.slice(0, SHARE_LIMIT).map((share) => ({
 			id: share.id,
 			kind: "shared" as const,
@@ -166,21 +181,27 @@ async function unreadShares(context: BaseContext) {
 }
 
 async function readUnreadNotices(context: BaseContext) {
-	const { scope } = reader(context);
-	const [{ entries, partial }, mentions, news, comments, shares] =
-		await Promise.all([
-			unreadByWorkspace(context),
-			canReadTaskNews(context)
-				? listUnreadWorkMentions(
-						queryDb(context),
-						scope,
-						WORK_MENTION_LIMIT + 1,
-					)
-				: [],
-			taskNews(context),
-			unreadFileComments(context),
-			unreadShares(context),
-		]);
+	const { scope, readerIds } = reader(context);
+	const [
+		{ entries, partial },
+		mentions,
+		news,
+		comments,
+		shares,
+		accessRequests,
+	] = await Promise.all([
+		unreadByWorkspace(context),
+		canReadTaskNews(context)
+			? listUnreadWorkMentions(queryDb(context), scope, WORK_MENTION_LIMIT + 1)
+			: [],
+		taskNews(context),
+		unreadFileComments(context),
+		unreadShares(context),
+		listAccessRequests(context, {
+			organizationId: scope.organizationId,
+			readerIds,
+		}),
+	]);
 	const workMentions = mentions.slice(0, WORK_MENTION_LIMIT);
 	const taskUpdates = news.slice(0, TASK_NEWS_LIMIT);
 	const total = entries.reduce(
@@ -191,6 +212,7 @@ async function readUnreadNotices(context: BaseContext) {
 		workMentions.length +
 			taskUpdates.length +
 			shares.items.length +
+			accessRequests.length +
 			comments.groups.reduce((sum, group) => sum + group.comments.length, 0),
 	);
 	return {
@@ -200,6 +222,7 @@ async function readUnreadNotices(context: BaseContext) {
 		taskUpdates,
 		fileComments: comments.groups,
 		shares: shares.items,
+		accessRequests,
 		partial:
 			partial ||
 			comments.partial ||
@@ -240,6 +263,7 @@ export const workspaceUnreadRouter = os.router({
 			taskUpdates,
 			fileComments,
 			shares,
+			accessRequests,
 		} = await readUnreadNotices(context);
 		const groups: WorkspaceUnreadList["groups"] = [];
 		for (const entry of entries) {
@@ -313,6 +337,7 @@ export const workspaceUnreadRouter = os.router({
 			...(mentions.length && { workMentions: mentions.map(named) }),
 			...(taskUpdates.length && { taskNews: taskUpdates.map(named) }),
 			...(shares.length && { shares: shares.map(named) }),
+			...(accessRequests.length && { accessRequests }),
 			...(partial && { partial: true as const }),
 		};
 	}),
@@ -509,7 +534,11 @@ export const workspaceUnreadRouter = os.router({
 	markAllRead: os.markAllRead.handler(async ({ context, input }) => {
 		const { scope, readerIds } = reader(context);
 		const db = queryDb(context);
-		const shares = () => markSharesReceivedRead(db, { ...scope, readerIds });
+		const shares = () =>
+			Promise.all([
+				markSharesReceivedRead(db, { ...scope, readerIds }),
+				markAccessAnswersRead(db, { ...scope, readerIds }),
+			]);
 		const tasks = () =>
 			canReadTaskNews(context)
 				? Promise.all([

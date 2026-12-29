@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { announceUnreadChange } from "../../core-store/work-change";
+import { announceShareRecipient } from "../shares-received";
 import type { DbQueryClient } from "../../query-client";
 import { osWorkspaceCollaborators } from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceCollaboratorRow } from "../../schema/os-collaborators";
@@ -63,7 +63,10 @@ export async function recordOsWorkspaceShareNotice(
 				eq(osWorkspaceCollaborators.userId, params.userId),
 			),
 		);
-	announceUnreadChange(params.organizationId, { userId: params.userId });
+	await announceShareRecipient(db, params.organizationId, {
+		subject: params.userId,
+		email: null,
+	});
 }
 
 /**

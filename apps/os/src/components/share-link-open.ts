@@ -86,7 +86,7 @@ export function subtitle(access: OsShareAccess | undefined): string {
  */
 async function openShareLink(
 	id: string,
-): Promise<Opened | "sign-in" | "email"> {
+): Promise<Opened | "sign-in" | "email" | "ask"> {
 	const stored = readShareLinkSession(id);
 	if (stored) {
 		try {
@@ -101,7 +101,7 @@ async function openShareLink(
 	const payload = await shareRequest("/api/os-shared/open", { id });
 	// A link that needs a person first answers without its content.
 	const gate = asRecord(payload);
-	if (gate?.needsEmailCode) return "email";
+	if (gate?.needsEmailCode) return gate.mayAskForAccess ? "ask" : "email";
 	if (gate?.needsSignIn) return "sign-in";
 	if (!isSharePayload(payload) || !payload.sessionToken)
 		throw new Error("Share unavailable");
@@ -112,7 +112,7 @@ async function openShareLink(
 export async function openSharePage(
 	id: string,
 	preview: boolean,
-): Promise<OpenedPage | "sign-in" | "email"> {
+): Promise<OpenedPage | "sign-in" | "email" | "ask"> {
 	const opened = await openShareLink(id);
 	if (typeof opened === "string") return opened;
 	if (preview) opened.payload.canManage = false;

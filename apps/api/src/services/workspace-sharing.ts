@@ -302,6 +302,25 @@ async function tellPersonAboutShare(
 /** Most never-opened entries one list read rechecks access for. */
 const NEW_SHARED_WORKSPACE_LIMIT = 10;
 
+/** Whether a workspace shared with a person still opens for them, at any level. */
+export async function sharedWorkspaceOpens(
+	database: DbQueryClient,
+	{ workspaceId, userId }: { workspaceId: string; userId: string },
+): Promise<boolean> {
+	const workspace = await getOsWorkspaceForCollaboration(database, {
+		workspaceId,
+	});
+	if (workspace?.status !== "active") return false;
+	const { role } = await loadWorkspaceAccess(
+		database,
+		workspace,
+		userId,
+		"user",
+		{ collaborators: false },
+	);
+	return role !== null;
+}
+
 /**
  * The caller's "Shared with you" list. A workspace they were told about and
  * have not opened is listed as new only while they still have access, so a
@@ -321,19 +340,7 @@ export async function listSharedWorkspaces(context: BaseContext) {
 		if (isNew) {
 			if (checks <= 0) continue;
 			checks -= 1;
-			const workspace = await getOsWorkspaceForCollaboration(database, {
-				workspaceId: row.workspaceId,
-			});
-			if (
-				!workspace ||
-				workspace.status !== "active" ||
-				!(
-					await loadWorkspaceAccess(database, workspace, userId, "user", {
-						collaborators: false,
-					})
-				).role
-			)
-				continue;
+			if (!(await sharedWorkspaceOpens(database, row))) continue;
 		}
 		items.push({
 			workspaceId: row.workspaceId,

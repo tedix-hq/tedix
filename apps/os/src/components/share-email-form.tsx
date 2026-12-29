@@ -5,13 +5,22 @@ import { Text } from "@/components/kumo/text";
 import type { OpenedShare } from "@/components/share-link-open";
 import { storeShareLinkSession } from "@/lib/share-link-session";
 import { shareRequest } from "@/lib/share-session-refresh";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+
+// Only a signed-in member of the organization can ask.
+const AskForAccess = lazy(() =>
+	import("@/components/ask-for-access").then((module) => ({
+		default: module.AskForAccess,
+	})),
+);
 
 export function ShareEmailForm({
 	id,
+	mayAsk,
 	onVerified,
 }: {
 	id: string;
+	mayAsk: boolean;
 	onVerified: () => void;
 }) {
 	const [email, setEmail] = useState("");
@@ -33,8 +42,21 @@ export function ShareEmailForm({
 	};
 	return (
 		<main className="mx-auto grid min-h-dvh w-full max-w-sm content-center gap-4 p-4">
-			<Text as="h1" role="title">
-				Enter your email
+			{mayAsk ? (
+				<section className="grid gap-3" aria-label="Ask for access">
+					<Text as="h1" role="title">
+						You are not invited yet
+					</Text>
+					<Text as="p" tone="secondary">
+						Only invited people can open this. Ask the owner to add you.
+					</Text>
+					<Suspense fallback={null}>
+						<AskForAccess target={{ publicId: id }} />
+					</Suspense>
+				</section>
+			) : null}
+			<Text as={mayAsk ? "h2" : "h1"} role={mayAsk ? "section" : "title"}>
+				{mayAsk ? "Invited with another email?" : "Enter your email"}
 			</Text>
 			<Text as="p" tone="secondary">
 				Open this invitation with an email code. You need no Tedix account.

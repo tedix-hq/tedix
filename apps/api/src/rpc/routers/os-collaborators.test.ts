@@ -911,6 +911,48 @@ describe("workspace collaborators", () => {
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
 	});
 
+	it("lets a member ask for access that only the owner can give, once", async () => {
+		const { env, workspaceId } = await seed();
+		await expect(
+			as(env, STRANGER).askAccess({ workspaceId, role: "use" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(
+			await as(env, KAI).askAccess({ workspaceId, role: "use" }),
+		).toMatchObject({ isNew: true });
+		expect(
+			await as(env, KAI).askAccess({ workspaceId, role: "use" }),
+		).toMatchObject({ isNew: false });
+		// Asking gives nothing, and the person who asked cannot answer.
+		await expect(as(env, KAI).open({ workspaceId })).rejects.toMatchObject(
+			DENIED,
+		);
+		expect((await as(env, KAI).accessRequests({})).items).toEqual([]);
+		const { items } = await as(env, ROBIN).accessRequests({});
+		expect(items).toMatchObject([
+			{ from: { email: "kai@example.test" }, title: "Reddit research" },
+		]);
+		const answer = { requestId: items[0]!.id, give: true };
+		await expect(as(env, KAI).answerAccess(answer)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await as(env, ROBIN).answerAccess(answer);
+		expect(await as(env, KAI).open({ workspaceId })).toMatchObject({
+			role: "use",
+			mayAskForMore: true,
+		});
+		await expect(
+			as(env, ROBIN).answerAccess({ ...answer, give: false }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		// More access on top of what they have, and a request turned down.
+		await as(env, KAI).askAccess({ workspaceId, role: "build" });
+		const [more] = (await as(env, ROBIN).accessRequests({})).items;
+		await as(env, ROBIN).answerAccess({ requestId: more!.id, give: false });
+		expect((await as(env, KAI).open({ workspaceId })).role).toBe("use");
+		await expect(
+			as(env, KAI).askAccess({ workspaceId, role: "use" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
 	it("lets same-organization build collaborators in, but only the owner archives", async () => {
 		const { env, workspaceId } = await seed();
 		const kai = workspacesAs(env, KAI);

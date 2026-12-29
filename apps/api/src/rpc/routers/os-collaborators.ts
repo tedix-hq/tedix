@@ -29,6 +29,11 @@ import {
 	openWorkspaceAsCollaborator,
 } from "../../services/workspace-collaborator-open";
 import {
+	answerAccessRequest,
+	askForAccess,
+	listMyAccessRequests,
+} from "../../services/access-requests";
+import {
 	addWorkspaceCollaborator,
 	copyWorkspaceShareLink,
 	createWorkspaceShareLink,
@@ -445,7 +450,48 @@ const dismissShared = collaborator.dismissShared
 		return { dismissed: true as const };
 	});
 
+const askAccess = collaborator.askAccess
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires an active member of the organization and only sends a request; it gives no access.",
+			},
+			"apps:write",
+		),
+	)
+	.handler(({ input, context }) => askForAccess(context, input));
+
+const accessRequests = collaborator.accessRequests
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler lists only requests the signed-in person decides.",
+			},
+			"apps:read",
+		),
+	)
+	.handler(async ({ context }) => ({
+		items: await listMyAccessRequests(context),
+	}));
+
+const answerAccess = collaborator.answerAccess
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler finds a request only for the person who decides it, and giving access runs the same checked operation as Share.",
+			},
+			"apps:write",
+		),
+	)
+	.handler(({ input, context }) => answerAccessRequest(context, input));
+
 export const osCollaboratorsContractRouter = os.router({
+	askAccess,
+	accessRequests,
+	answerAccess,
 	access,
 	events,
 	watchEvents,

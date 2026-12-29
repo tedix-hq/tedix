@@ -154,6 +154,7 @@ export function listUnreadSharedWorkspaces(
 	return db
 		.select({
 			workspaceId: osWorkspaceCollaborators.workspaceId,
+			userId: osWorkspaceCollaborators.userId,
 			title: osWorkspaceCollaborators.cachedTitle,
 			sharedAt: osWorkspaceCollaborators.createdAt,
 		})

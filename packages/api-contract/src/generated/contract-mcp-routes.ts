@@ -2002,6 +2002,18 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		retired: true,
 		scope: "mcp:apps.write",
 	},
+	"osCollaborators/askAccess": {
+		tool: "ask_for_access",
+		scope: "mcp:apps.write",
+	},
+	"osCollaborators/accessRequests": {
+		tool: "list_access_requests",
+		scope: "mcp:apps.read",
+	},
+	"osCollaborators/answerAccess": {
+		tool: "answer_access_request",
+		scope: "mcp:apps.write",
+	},
 	"osWorkspaces/workspaces/rehearseStorageRecovery": {
 		tool: "rehearse_workspace_storage_recovery",
 		kind: "write",

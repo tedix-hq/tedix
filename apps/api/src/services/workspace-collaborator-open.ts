@@ -16,6 +16,7 @@ import {
 import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
+import { workspaceAccessDecider } from "../lib/access-decider";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { listBoundOutputEditorFiles } from "./os-output-editor-binding";
 import { inspectedWorkspaceId } from "./os-workspace-inspection";
@@ -201,6 +202,8 @@ export async function openWorkspaceAsCollaborator(
 		workspace: { id: workspace.id, title: workspace.name, ownerName: owner },
 		role: access.role,
 		isOwner: access.isRoot,
+		mayAskForMore:
+			access.role !== "build" && workspaceAccessDecider(workspace) !== null,
 		capability,
 		apps,
 	};
