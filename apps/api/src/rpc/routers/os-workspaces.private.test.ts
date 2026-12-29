@@ -229,6 +229,18 @@ describe("private OS workspaces", () => {
 			]);
 			const workspaceId = workspace.id;
 			const outputId = output.id;
+			const link = {
+				workspaceId,
+				itemType: "output",
+				itemId: outputId,
+				limit: 50,
+			} as const;
+			await expect(other.workspaces.openItem(link)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(
+				member(env, OWNER).workspaces.openItem(link),
+			).resolves.toMatchObject({ output: { output: { id: outputId } } });
 			await expectEachRejects(notFound, [
 				() => other.workspaces.get({ workspaceId }),
 				() => other.outputs.list({ workspaceId, limit: 50 }),

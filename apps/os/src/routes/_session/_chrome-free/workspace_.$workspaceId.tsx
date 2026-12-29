@@ -26,7 +26,7 @@ import {
 	canvasDocFromSearch,
 	validateWorkspaceSearch,
 } from "@/lib/canvas-search";
-import { prefetchWorkspaceDoc } from "@/lib/workspace-route-loaders";
+import { prefetchWorkspaceItem } from "@/lib/workspace-route-loaders";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import { isUuidRouteParam, requireUuidRouteParam } from "@/lib/route-params";
 import { CanvasPending } from "@/routes/-pending";
@@ -82,7 +82,7 @@ export const Route = createFileRoute(
 				retry: false,
 			}),
 		);
-		void prefetchWorkspaceDoc(
+		prefetchWorkspaceItem(
 			context.queryClient,
 			workspaceId,
 			canvasDocFromSearch(search.workpiece),

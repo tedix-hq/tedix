@@ -24,11 +24,13 @@ import {
 import { workspaceBlueprintUpgradeContract } from "./os-workspaces-blueprint-upgrade";
 import { workspaceLifecycleContract } from "./os-workspaces-lifecycle";
 import { workspaceMemoryContract } from "./os-workspaces-memory";
+import { workspaceOpenItemContract } from "./os-workspaces-open-item";
 import { workspaceOperationsContract } from "./os-workspaces-operations";
 
 export const workspacesContract = oc.router({
 	...workspaceOperationsContract,
 	...workspaceMemoryContract,
+	...workspaceOpenItemContract,
 	undoFileAction: oc
 		.route({
 			method: "POST",

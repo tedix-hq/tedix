@@ -123,6 +123,44 @@ describe("workspace editor blueprints", () => {
 		});
 	});
 
+	it("answers a file link and its editor link in one read", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
+		const { output } = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Budget",
+		});
+		const { gadget } = await c.org1.gadgets.installOutputEditor({
+			workspaceId: workspace.id,
+			outputId: output.id,
+			kind: "sheet",
+		});
+		const app = { workspaceId: workspace.id, gadgetId: gadget.id };
+		const page = { workspaceId: workspace.id, limit: 100 };
+		const separate = {
+			workspace: await c.org1.workspaces.get({ workspaceId: workspace.id }),
+			gadgets: await c.org1.gadgets.list({ ...page, status: "active" }),
+			outputs: await c.org1.outputs.list(page),
+			resources: { truncated: false },
+			output: await c.org1.outputs.get({ outputId: output.id }),
+			gadget: await c.org1.gadgets.get(app),
+			code: await c.org1.gadgets.getCode(app),
+		};
+		for (const [itemType, itemId] of [
+			["output", output.id],
+			["gadget", gadget.id],
+		] as const) {
+			const reply = await c.org1.workspaces.openItem({
+				...page,
+				itemType,
+				itemId,
+			});
+			expect(reply).toMatchObject(separate);
+			expect(reply.opened?.capability.role).toBe(reply.access.role);
+		}
+	});
+
 	it("rejects reopening a gadget retargeted to another slot without overwriting its custom revision", async () => {
 		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });

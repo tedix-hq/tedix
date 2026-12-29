@@ -2018,6 +2018,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/workspaces/saveMemoryPolicy": { hidden: true },
 	"osWorkspaces/workspaces/rollbackMemoryPolicy": { hidden: true },
 	"osWorkspaces/workspaces/reviewBriefMemory": { hidden: true },
+	"osWorkspaces/workspaces/openItem": { hidden: true },
 	"osWorkspaces/workspaces/undoFileAction": { hidden: true },
 	"osWorkspaces/workspaces/list": {
 		tool: "list_os_workspaces",

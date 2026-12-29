@@ -1,9 +1,20 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type {
+	QueryClient,
+	QueryFunction,
+	QueryFunctionContext,
+	QueryKey,
+} from "@tanstack/react-query";
+import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
+import { loadAppRuntimeCode } from "@/lib/app-runtime-code-store";
 import {
 	activeOutputLibraryQueryOptions,
 	activeWorkspacesQueryOptions,
+	CANVAS_RESOURCE_LIST_LIMIT,
 	canvasGadgetsQueryOptions,
+	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
+	workspaceDetailQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
@@ -13,7 +24,6 @@ import {
 	workspaceOpenQueryOptions,
 } from "@/lib/query-options/workspace-apps";
 import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
-import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import {
 	homeRunQueryOptions,
 	homeRunTraceQueryOptions,
@@ -114,46 +124,93 @@ export async function prefetchOutputsRoute(queryClient: QueryClient) {
 	);
 }
 
+type OpenedItem = Awaited<
+	ReturnType<typeof osApi.osWorkspaces.workspaces.openItem>
+>;
+
 /**
- * A link to a file or an app: its details, code and session load beside the
- * workspace's lists. The page would only ask once every list is in. These
- * reads only fill the cache; the page still decides what may open.
+ * A link to a file or an app: one reply carries what its page needs, so one
+ * slow server cannot hold it up eight times. Every read keeps its own cache
+ * entry. A part the reply lacks is read on its own, which also shows its real
+ * error. The server checks access before it answers.
  */
-export async function prefetchWorkspaceDoc(
+export function prefetchWorkspaceItem(
 	queryClient: QueryClient,
 	workspaceId: string,
 	doc: CanvasWorkpieceSelection | null,
 ) {
 	if (!doc || doc.type === "repository") return;
-	if (doc.type === "output")
-		void queryClient.prefetchQuery(outputDetailQueryOptions(doc.id));
-	const lists = Promise.all([
-		queryClient.ensureQueryData(canvasGadgetsQueryOptions(workspaceId)),
-		queryClient.ensureQueryData(workspaceResourcesQueryOptions(workspaceId)),
-	]).catch(() => null);
-	const openApp = (appId: string) => {
-		void queryClient.prefetchQuery(
-			canvasGadgetDetailQueryOptions(workspaceId, appId),
-		);
-		void queryClient.prefetchQuery(
-			workspaceOpenQueryOptions(workspaceId, appId),
-		);
+	const startedAt = Date.now();
+	/** Keep what another read or a live change brought in the meantime. */
+	const fill = (queryKey: QueryKey, data: unknown) => {
+		const state = queryClient.getQueryState(queryKey);
+		if (data && !(state?.data && state.dataUpdatedAt > startedAt))
+			queryClient.setQueryData(queryKey, data);
 	};
-	if (doc.type === "gadget") openApp(doc.id);
-	const loaded = await lists;
-	if (!loaded) return;
-	const [gadgets, resources] = loaded;
-	const appId =
-		doc.type === "gadget"
-			? doc.id
-			: workspaceOutputEditors(resources.items, gadgets.items).get(doc.id);
-	if (!appId) return;
-	if (doc.type === "output") openApp(appId);
-	const revisionId = gadgets.items.find(
-		(item) => item.id === appId,
-	)?.currentRevisionId;
-	if (revisionId)
-		void queryClient.prefetchQuery(
-			appRuntimeCodeQueryOptions(workspaceId, appId, revisionId),
+	const read = async () => {
+		let item: OpenedItem | undefined;
+		const code = await loadAppRuntimeCode(async (knownFilesSha256) => {
+			item = await osApi.osWorkspaces.workspaces.openItem({
+				workspaceId,
+				itemType: doc.type,
+				itemId: doc.id,
+				limit: CANVAS_RESOURCE_LIST_LIMIT,
+				knownFilesSha256,
+			});
+			return item.code ?? { code: null };
+		});
+		if (!item) return null;
+		const { access, workspace, output, gadget, opened } = item;
+		// The page asks for these two itself as well; the first answer counts.
+		fill(
+			osQuery.osCollaborators.access.queryOptions({ input: { workspaceId } })
+				.queryKey,
+			access,
 		);
+		fill(workspaceDetailQueryOptions(workspaceId).queryKey, workspace);
+		if (output)
+			fill(outputDetailQueryOptions(output.output.id).queryKey, output);
+		const appId = gadget?.gadget.id;
+		if (appId) {
+			fill(canvasGadgetDetailQueryOptions(workspaceId, appId).queryKey, gadget);
+			fill(workspaceOpenQueryOptions(workspaceId, appId).queryKey, opened);
+			if (code.code)
+				fill(
+					appRuntimeCodeQueryOptions(workspaceId, appId, code.code.revisionId)
+						.queryKey,
+					code,
+				);
+		}
+		return item;
+	};
+	const reply = read().catch(() => null);
+	const wait = <Data, Key extends QueryKey>(
+		options: {
+			queryKey: Key;
+			queryFn?: unknown;
+		},
+		pick: (item: OpenedItem) => Data | null,
+	) =>
+		void queryClient.prefetchQuery({
+			...options,
+			queryFn: async (context: QueryFunctionContext) => {
+				const item = await reply;
+				return (
+					(item && pick(item)) ??
+					(options.queryFn as QueryFunction<Data>)(context)
+				);
+			},
+		});
+	wait(canvasGadgetsQueryOptions(workspaceId), (item) => item.gadgets);
+	wait(canvasOutputsQueryOptions(workspaceId), (item) => item.outputs);
+	wait(workspaceResourcesQueryOptions(workspaceId), (item) => item.resources);
+	if (doc.type === "output")
+		wait(outputDetailQueryOptions(doc.id), (item) => item.output);
+	else {
+		wait(
+			canvasGadgetDetailQueryOptions(workspaceId, doc.id),
+			(item) => item.gadget,
+		);
+		wait(workspaceOpenQueryOptions(workspaceId, doc.id), (item) => item.opened);
+	}
 }

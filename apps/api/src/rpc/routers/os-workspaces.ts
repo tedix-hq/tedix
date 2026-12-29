@@ -201,6 +201,9 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...workspaceActivity.osWorkspaceActivityProcedures,
 		changeRecords: workspacesChangeRecords,
 		exportMemory: workspacesExportMemory,
+		openItem: deferred(
+			async () => (await import("./os-workspace-open-item")).openItem,
+		),
 		readBrief,
 		setMemoryMode,
 		...osWorkspaceMemoryPolicyProcedures,
