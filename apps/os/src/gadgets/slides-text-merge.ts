@@ -70,8 +70,11 @@ function textsOf(deck: OsPresentationDeck): Map<string, string> {
 	return texts;
 }
 
-/** The smallest steps from one text to another. */
-function textSteps(before: Node, text: string): readonly Step[] {
+/**
+ * The smallest steps from one text to another. Typing is always one change,
+ * also when the new words share a space with the ones they replace.
+ */
+function textSteps(before: Node, text: string, typed = false): readonly Step[] {
 	const old = before.textContent;
 	let start = 0;
 	while (start < old.length && old[start] === text[start]) start++;
@@ -82,7 +85,7 @@ function textSteps(before: Node, text: string): readonly Step[] {
 	)
 		end++;
 	// Changes in several places: each stays apart, word by word.
-	if (old.length - end > start && text.length - end > start)
+	if (!typed && old.length - end > start && text.length - end > start)
 		return stepsBetween(before, docOf(text));
 	const added = text.slice(start, text.length - end);
 	return new Transform(before).replaceWith(
@@ -93,10 +96,10 @@ function textSteps(before: Node, text: string): readonly Step[] {
 }
 
 /** The text after these edits, with the caret behind the last one. */
-function written(state: EditorState, text: string): EditorState {
+function written(state: EditorState, text: string, typed = false): EditorState {
 	if (state.doc.textContent === text) return state;
 	const { tr } = state;
-	for (const step of textSteps(state.doc, text)) tr.step(step);
+	for (const step of textSteps(state.doc, text, typed)) tr.step(step);
 	let end = 0;
 	tr.steps
 		.at(-1)!
@@ -156,12 +159,16 @@ export function createSlideTexts() {
 	};
 
 	/** Take note of what was written here since the `saved` copy. */
-	function note(saved: OsPresentationDeck, deck: OsPresentationDeck) {
+	function note(
+		saved: OsPresentationDeck,
+		deck: OsPresentationDeck,
+		typed = false,
+	) {
 		const before = textsOf(saved);
 		for (const [key, text] of textsOf(deck)) {
 			const known = before.get(key);
 			if (known === undefined || (!states.has(key) && known === text)) continue;
-			states.set(key, written(stateOf(key, known), text));
+			states.set(key, written(stateOf(key, known), text, typed));
 		}
 	}
 

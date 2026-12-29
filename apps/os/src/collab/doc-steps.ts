@@ -1,6 +1,6 @@
 import { hunks } from "@tedix/api-contract/utils/output-merge-diff";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { Node as DocNode } from "@tiptap/pm/model";
+import { type Node as DocNode, Slice } from "@tiptap/pm/model";
 import {
 	type EditorState,
 	Plugin,
@@ -123,10 +123,8 @@ export function sharedEditing(): Plugin[] {
 						return tr.selectionSet && tr.selection.head !== end ? null : end;
 					let inserted = false;
 					for (const step of tr.steps) {
-						inserted =
-							step instanceof ReplaceStep &&
-							step.from === step.to &&
-							step.slice.size > 0;
+						// Typing over a selection starts this person's text as well.
+						inserted = step instanceof ReplaceStep && step.slice.size > 0;
 						if (!info.has(step))
 							nameStep(step, {
 								key: `${prefix}:${count++}`,
@@ -152,9 +150,9 @@ export function restoreSteps(
 ): Transaction {
 	let end = -1;
 	for (const { step, key } of steps) {
-		const at = step instanceof ReplaceStep && step.from === step.to;
-		nameStep(step, { key, own: at && step.from === end });
-		end = at ? step.from + step.slice.size : -1;
+		const text = step instanceof ReplaceStep && step.slice.size > 0;
+		nameStep(step, { key, own: text && step.from === end });
+		end = text ? step.from + step.slice.size : -1;
 		tr.step(step);
 	}
 	return tr;
@@ -370,8 +368,20 @@ function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
 			),
 		};
 	});
-	for (const { from, to, slice } of edits.reverse())
-		tr.replace(at + from, at + to, slice);
+	for (const { from, to, slice } of edits.reverse()) {
+		// Only the letters that differ: text added to a word is an addition, so
+		// a caret at the end of that word stays there.
+		const old = node.content.cut(from, to);
+		const start = old.findDiffStart(slice.content);
+		const ends = old.findDiffEnd(slice.content);
+		if (start === null || !ends) continue;
+		const overlap = Math.max(0, start - Math.min(ends.a, ends.b));
+		tr.replace(
+			at + from + start,
+			at + from + ends.a + overlap,
+			new Slice(slice.content.cut(start, ends.b + overlap), 0, 0),
+		);
+	}
 }
 
 /**

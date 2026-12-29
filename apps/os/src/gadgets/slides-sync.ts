@@ -157,7 +157,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		edits++;
 		// What was written stays apart from what others write at the same place.
 		if (loaded && basis === loaded.revision.revision && !stale)
-			texts.note(loaded.revision.content.deck, state.deck!);
+			texts.note(loaded.revision.content.deck, state.deck!, typing);
 		// Text that grows with its content records its new height once drawn.
 		state.measureAuto = true;
 		markSave();

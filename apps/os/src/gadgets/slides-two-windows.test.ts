@@ -1,3 +1,4 @@
+import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
@@ -10,6 +11,7 @@ import { projectPresentationDeck } from "@tedix/api-contract/utils/presentation-
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
 import type { SlidesClientBridge } from "./slides-context";
+import { createSlideTexts, slideTextKey } from "./slides-text-merge";
 
 const projections = { presentationSlides: projectPresentationDeck };
 const workspaceId = "11111111-1111-4111-8111-111111111111";
@@ -158,11 +160,14 @@ function workspace(text: string) {
 			get question() {
 				return root.querySelector(".slides-updates")?.textContent;
 			},
-			/** Open the box for writing, with the caret at its end. */
-			write() {
+			/** Open the box for writing, with the caret at its end or all text selected. */
+			write(select?: "all") {
 				box().dispatchEvent(new Event("dblclick"));
 				const input = box().querySelector("textarea")!;
-				input.setSelectionRange(input.value.length, input.value.length);
+				input.setSelectionRange(
+					select ? 0 : input.value.length,
+					input.value.length,
+				);
 			},
 			/** Type at the caret, letter by letter. */
 			async type(
@@ -230,6 +235,42 @@ describe.concurrent("two people in one presentation", () => {
 		},
 		15_000,
 	);
+
+	it("keeps two sentences whole when one is typed over the selected text", async () => {
+		const file = workspace("Untitled slide");
+		const a = await file.open("left");
+		const b = await file.open("right");
+		a.write();
+		b.write("all");
+		await Promise.all([a.type(sentences[0]!, 40), b.type(sentences[1]!, 45)]);
+		await vi.waitFor(
+			() => {
+				const { text } = file.deck().slides[0]!.elements[0]!;
+				for (const sentence of sentences) expect(text).toContain(sentence);
+				expect([a.text, b.text]).toEqual([text, text]);
+			},
+			{ timeout: 5_000 },
+		);
+	}, 15_000);
+
+	it("leaves the caret behind a word that someone else's text now touches", () => {
+		const deck = (text: string) =>
+			({
+				slides: [{ id: "s", elements: [{ id: "e", text }] }],
+			}) as unknown as OsPresentationDeck;
+		const mine = "  Alpha in Sep";
+		// They also changed another place, so this is no single addition.
+		const latest = deck(" Alpha in SepBravo");
+		const { open } = createSlideTexts().merge(deck(mine), latest, latest, {
+			key: slideTextKey("s", "e", "text"),
+			start: mine.length,
+			end: mine.length,
+		});
+		expect(open).toMatchObject({
+			start: mine.length - 1,
+			end: mine.length - 1,
+		});
+	});
 
 	it("lets the last color and position count, and keeps both people's notes", async () => {
 		const file = workspace("Plan");
