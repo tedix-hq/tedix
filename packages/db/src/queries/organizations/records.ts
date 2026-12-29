@@ -10,7 +10,10 @@ import {
 } from "../../schema-pg/tables/access";
 import { apiKeys } from "../../schema-pg/tables/connections";
 import { tedis } from "../../schema-pg/tables/tedis";
-import { readIdentityRoutingValue } from "../../identity-routing-cache";
+import {
+	readIdentityRoutingValue,
+	type IdentityReadOptions,
+} from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
@@ -222,6 +225,7 @@ export async function getOrganizationBySlug(
 export async function getOrganizationByDescopeId(
 	db: DbClient,
 	descopeTenantId: string,
+	options?: IdentityReadOptions,
 ): Promise<Organization | undefined> {
 	return readIdentityRoutingValue(
 		db,
@@ -239,6 +243,7 @@ export async function getOrganizationByDescopeId(
 				.limit(1);
 			return row;
 		},
+		options,
 	);
 }
 
@@ -261,6 +266,7 @@ export async function getOrganizationHoldingTenantId(
 export async function getOrganizationByExternalIdentity(
 	db: DbClient,
 	identity: ExternalIdentity,
+	options?: IdentityReadOptions,
 ): Promise<Organization | undefined> {
 	return readIdentityRoutingValue(
 		db,
@@ -268,9 +274,11 @@ export async function getOrganizationByExternalIdentity(
 		async () => {
 			const mapping = await resolvePrincipalIdentity(db, identity, {
 				principalType: "organization",
+				...options,
 			});
 			return mapping ? getOrganizationById(db, mapping.principalId) : undefined;
 		},
+		options,
 	);
 }
 

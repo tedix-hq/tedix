@@ -4,7 +4,10 @@ import {
 	memberSubject,
 	memberSubjectExtra,
 } from "./member-subject";
-import { readIdentityRoutingValue } from "../identity-routing-cache";
+import {
+	readIdentityRoutingValue,
+	type IdentityReadOptions,
+} from "../identity-routing-cache";
 import { organizationMembers } from "../schema-pg/tables/access";
 import { principalIdentities } from "../schema-pg/tables/organizations";
 import { tedis } from "../schema-pg/tables/tedis";
@@ -56,6 +59,7 @@ export async function getMemberByUserId(
 	db: DbClient,
 	organizationId: string,
 	descopeUserId: string,
+	options?: IdentityReadOptions,
 ): Promise<OrganizationMember | undefined> {
 	return readIdentityRoutingValue(
 		db,
@@ -69,6 +73,7 @@ export async function getMemberByUserId(
 				extras: memberSubjectExtra,
 			});
 		},
+		options,
 	);
 }
 
@@ -180,6 +185,7 @@ export async function getMemberByCanonicalUserId(
 	db: DbClient,
 	organizationId: string,
 	userId: string,
+	options?: IdentityReadOptions,
 ): Promise<OrganizationMember | undefined> {
 	return readIdentityRoutingValue(
 		db,
@@ -190,6 +196,7 @@ export async function getMemberByCanonicalUserId(
 				extras: memberSubjectExtra,
 			});
 		},
+		options,
 	);
 }
 

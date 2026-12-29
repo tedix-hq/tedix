@@ -143,6 +143,7 @@ export async function upsertUserForExternalIdentity(
 ): Promise<User> {
 	const mapping = await resolvePrincipalIdentity(db, input.identity, {
 		principalType: "user",
+		direct: true,
 	});
 	const userId = mapping?.principalId ?? crypto.randomUUID();
 	const existing = mapping ? await getUserById(db, userId) : undefined;

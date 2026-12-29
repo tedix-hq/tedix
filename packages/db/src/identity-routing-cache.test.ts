@@ -16,6 +16,7 @@ import {
 	identityRoutingCacheKeys,
 	organizationStorageWrites,
 } from "./schema-pg/tables/access";
+import { billingPlanVersions } from "./schema-pg/tables/billing";
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
@@ -24,6 +25,7 @@ import { recordApiKeyUsageBatch } from "./queries/api-keys/usage";
 import { getOrganizationById } from "./queries/organizations/records";
 import { getMemberByUserId } from "./queries/member-reads";
 import { getAppBySlugForOrg } from "./queries/apps";
+import { ensurePersonalOrg } from "./queries/organization-sync";
 import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
@@ -559,6 +561,38 @@ describe("Postgres identity routing", () => {
 			"UPDATE principal_identities SET status = 'revoked' WHERE id = 'identity-one'",
 		);
 		expect(await resolvePrincipalIdentity(db, identity, {})).toBeUndefined();
+	});
+
+	it("signs a new person in and a returning one without waiting for the cache", async () => {
+		const { db, kv, ledger } = setup;
+		await db.insert(billingPlanVersions).values({
+			id: "parity-starter",
+			planKey: "starter",
+			version: 1000,
+			status: "active",
+			name: "Starter",
+			maxTedis: 1,
+			maxCronJobsPerTedi: 1,
+			maxIterationsPerTask: 1,
+			effectiveAt: "2026-01-01T00:00:00.000Z",
+		});
+		configureIdentityRoutingCache(db, kv, ledger);
+		const signIn = () =>
+			ensurePersonalOrg(
+				db,
+				"new-person",
+				"Person",
+				"person@example.test",
+				"https://identity.example.test",
+				{ settlementMode: "external" },
+			);
+		const first = await signIn();
+		kv.get.mockClear();
+		const second = await signIn();
+		expect([first.created, second.created]).toEqual([true, false]);
+		expect(second.member.id).toBe(first.member.id);
+		expect(second.member.role).toBe("owner");
+		expect(kv.get).not.toHaveBeenCalled();
 	});
 
 	it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {

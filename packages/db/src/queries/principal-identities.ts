@@ -5,6 +5,7 @@ import { projects } from "../schema-pg/tables/work";
 import {
 	identityRoutingCacheConfigured,
 	readIdentityRoutingValue,
+	type IdentityReadOptions,
 } from "../identity-routing-cache";
 import { PrincipalIdentityConflictError as IdentityConflictError } from "../utils/principal-identities";
 
@@ -233,7 +234,7 @@ export async function resolvePrincipalIdentity(
 		principalType?: PrincipalType;
 		organizationId?: string | null;
 		includeRevoked?: boolean;
-	},
+	} & IdentityReadOptions,
 ): Promise<PrincipalIdentity | undefined> {
 	return readIdentityRoutingValue(
 		db,
@@ -276,6 +277,7 @@ export async function resolvePrincipalIdentity(
 				.limit(1);
 			return row;
 		},
+		options,
 	);
 }
 
@@ -291,6 +293,7 @@ export async function bindPrincipalIdentity(
 	const external = normalizeExternalIdentity(input);
 	const existing = await resolvePrincipalIdentity(db, external, {
 		includeRevoked: true,
+		direct: true,
 	});
 	if (existing) {
 		if (
@@ -339,6 +342,7 @@ export async function bindPrincipalIdentity(
 
 	const bound = await resolvePrincipalIdentity(db, external, {
 		includeRevoked: true,
+		direct: true,
 	});
 	if (!bound) throw new Error("Failed to bind principal identity mapping");
 	if (

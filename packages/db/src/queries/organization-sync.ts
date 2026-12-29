@@ -166,8 +166,10 @@ export async function ensureOrgAndMember(
 		subject: descopeTenantId,
 	};
 	let organization =
-		(await getOrganizationByExternalIdentity(db, tenantIdentity)) ??
-		(await getOrganizationByDescopeId(db, descopeTenantId));
+		(await getOrganizationByExternalIdentity(db, tenantIdentity, {
+			direct: true,
+		})) ??
+		(await getOrganizationByDescopeId(db, descopeTenantId, { direct: true }));
 
 	if (!organization) {
 		// Name the org for who it actually is. Prefer the real org/tenant name
@@ -199,7 +201,9 @@ export async function ensureOrgAndMember(
 			created.organization = true;
 		} catch (error) {
 			if (!isUniqueConstraintError(error)) throw error;
-			organization = await getOrganizationByDescopeId(db, descopeTenantId);
+			organization = await getOrganizationByDescopeId(db, descopeTenantId, {
+				direct: true,
+			});
 			if (!organization) throw error;
 		}
 	}
@@ -207,8 +211,12 @@ export async function ensureOrgAndMember(
 
 	// 3. Find or create member
 	let member =
-		(await getMemberByCanonicalUserId(db, organization.id, user.id)) ??
-		(await getMemberByUserId(db, organization.id, descopeUserId)) ??
+		(await getMemberByCanonicalUserId(db, organization.id, user.id, {
+			direct: true,
+		})) ??
+		(await getMemberByUserId(db, organization.id, descopeUserId, {
+			direct: true,
+		})) ??
 		(
 			await acceptPendingInvitations(db, {
 				organizationId: organization.id,
@@ -250,7 +258,9 @@ export async function ensureOrgAndMember(
 			created.member = true;
 		} catch (error) {
 			if (!isUniqueConstraintError(error)) throw error;
-			member = await getMemberByUserId(db, organization.id, descopeUserId);
+			member = await getMemberByUserId(db, organization.id, descopeUserId, {
+				direct: true,
+			});
 			if (!member) throw error;
 		}
 	}

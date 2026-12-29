@@ -67,8 +67,12 @@ export async function getApiKeyByPreviousHash(
 				.limit(1);
 			return result;
 		},
-		(value) =>
-			value?.previousKeyExpiresAt ? Date.parse(value.previousKeyExpiresAt) : 0,
+		{
+			valueExpiresAt: (value) =>
+				value?.previousKeyExpiresAt
+					? Date.parse(value.previousKeyExpiresAt)
+					: 0,
+		},
 	);
 }
 

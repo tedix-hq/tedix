@@ -104,13 +104,24 @@ export function identityRoutingCacheConfigured(db: DbQueryClient) {
 	return bindings.has(db);
 }
 
+export interface IdentityReadOptions {
+	/**
+	 * Read the database only. Use it next to identity writes: each write changes
+	 * the version in the cache key, so a cached read there always misses.
+	 */
+	direct?: boolean;
+}
+
 export async function readIdentityRoutingValue<T>(
 	db: DbQueryClient,
 	scope: unknown[],
 	load: () => Promise<T>,
-	valueExpiresAt?: (value: T) => number,
+	{
+		direct,
+		valueExpiresAt,
+	}: IdentityReadOptions & { valueExpiresAt?: (value: T) => number } = {},
 ): Promise<T> {
-	const binding = bindings.get(db);
+	const binding = direct ? undefined : bindings.get(db);
 	if (!binding) return load();
 	const { kv, ledger, waitUntil, registerKeys, requestStorageReads, filling } =
 		binding;

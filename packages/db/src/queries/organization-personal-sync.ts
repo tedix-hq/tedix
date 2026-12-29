@@ -48,8 +48,12 @@ export async function syncPersonalOrg(
 		});
 		// Personal org exists — find the member record
 		let member =
-			(await getMemberByCanonicalUserId(db, existing.id, userId)) ??
-			(await getMemberByUserId(db, existing.id, descopeUserId));
+			(await getMemberByCanonicalUserId(db, existing.id, userId, {
+				direct: true,
+			})) ??
+			(await getMemberByUserId(db, existing.id, descopeUserId, {
+				direct: true,
+			}));
 		if (!member) {
 			// Edge case: org exists but member was removed — re-add as owner
 			const newMember = await addMember(db, {
@@ -102,6 +106,7 @@ export async function syncPersonalOrg(
 			db,
 			racedOrganization.id,
 			descopeUserId,
+			{ direct: true },
 		);
 		if (racedMember) {
 			const canonicalMember =
@@ -144,6 +149,7 @@ export async function syncPersonalOrg(
 			db,
 			organization.id,
 			descopeUserId,
+			{ direct: true },
 		);
 		if (!racedMember) throw error;
 		member = racedMember;
