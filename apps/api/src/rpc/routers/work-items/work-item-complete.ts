@@ -13,6 +13,7 @@ import {
 } from "./access-guards";
 import { workItemStewardActor } from "./steward-policy";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { continueAfterCompletion } from "./repeating-task";
 import { factoryOs } from "./work-authorization";
 import { requireHandInReviewer } from "./work-item-review";
 
@@ -65,6 +66,7 @@ export const completeProcedure = factoryOs.complete.handler(
 					requirePendingHandIn: true,
 				});
 				await recordWorkCompletedLearning(context, completed);
+				await continueAfterCompletion(context, completed);
 				return completed;
 			} catch (error) {
 				rethrowWorkItemWriteError(error);
@@ -108,6 +110,7 @@ export const completeProcedure = factoryOs.complete.handler(
 						}),
 					);
 				await recordWorkCompletedLearning(context, completed);
+				await continueAfterCompletion(context, completed);
 				return completed;
 			} catch (error) {
 				rethrowWorkItemWriteError(error);
@@ -158,6 +161,7 @@ export const completeProcedure = factoryOs.complete.handler(
 				completedAt: new Date().toISOString(),
 			});
 			await recordWorkCompletedLearning(context, completed);
+			await continueAfterCompletion(context, completed);
 			return completed;
 		} catch (error) {
 			rethrowWorkItemWriteError(error);

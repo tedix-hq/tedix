@@ -1,4 +1,5 @@
 import { TaskDatesMovedSchema } from "@tedix/api-contract/schemas/workspace-unread";
+import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ComponentProps } from "react";
 import { SectionCollection } from "@/components/kumo/page";
@@ -9,6 +10,7 @@ import { WorkProposalVerdictEventDetails } from "@/components/work-proposal-verd
 import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
+import { repeatText } from "@/lib/task-repeat-words";
 import { workDatesMoved } from "@/lib/work-detail";
 import { workPrincipalTooltip } from "@/lib/work-display";
 import type { PrincipalNames } from "./work-item-status";
@@ -51,6 +53,13 @@ const EVENT_LABELS: Record<string, string> = {
 function movedDates(payload: WorkEventRow["payload"]): string[] {
 	const dates = TaskDatesMovedSchema.safeParse(payload?.dates);
 	return dates.success ? workDatesMoved(dates.data).map(sentenceCase) : [];
+}
+
+function repeatChange(payload: WorkEventRow["payload"]): string | null {
+	const change = isRecord(payload?.planning) && payload.planning.repeats;
+	if (!isRecord(change)) return null;
+	const repeat = taskRepeat({ repeats: change.to });
+	return repeat ? `Repeats: ${repeatText(repeat)}` : "Stopped repeating";
 }
 
 /** An event in the words the task page uses; unknown ones keep their name. */
@@ -116,6 +125,9 @@ export function WorkHistory({
 								{movedDates(event.payload).map((line) => (
 									<Text key={line}>{line}</Text>
 								))}
+								{repeatChange(event.payload) ? (
+									<Text>{repeatChange(event.payload)}</Text>
+								) : null}
 								{event.payload &&
 								isRecord(event.payload.priority) &&
 								typeof event.payload.priority.from === "string" &&

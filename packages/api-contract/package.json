@@ -820,6 +820,7 @@
 		"./utils/skill-schedule": "./src/utils/skill-schedule.ts",
 		"./utils/skill-tool-policy": "./src/utils/skill-tool-policy.ts",
 		"./utils/cron-schedule": "./src/utils/cron-schedule.ts",
+		"./utils/task-repeat": "./src/utils/task-repeat.ts",
 		"./utils/normalize-tool-schema": "./src/utils/normalize-tool-schema.ts",
 		"./utils/tool-json-schema": "./src/utils/tool-json-schema.ts",
 		"./utils/tool-field-selection-schema": "./src/utils/tool-field-selection-schema.ts",

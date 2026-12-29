@@ -32,6 +32,7 @@ import {
 } from "../../../services/factory-cycle";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
+import { requireRepeatableTask } from "./repeating-task";
 import { workspaceTaskIntentPrefix } from "../workspace-guards";
 import { resolveOsWorkspacePrincipal } from "../../../services/os-workspace-visibility";
 import {
@@ -122,6 +123,11 @@ export const createProcedure = authOs.create.handler(
 			callerInput.metadata,
 			callerInput,
 		);
+		if (input.repeats)
+			requireRepeatableTask(input.repeats, {
+				executorType: input.executorReference?.type,
+				dueDate: input.dueDate,
+			});
 		let attemptedCreate = false;
 		try {
 			const project = input.projectId
@@ -180,6 +186,8 @@ export const createProcedure = authOs.create.handler(
 			const metadata = { ...input.metadata };
 			delete metadata.executor;
 			delete metadata.laneDispatch;
+			delete metadata.repeats;
+			delete metadata.repeatsSetBy;
 			if (laneExecution) {
 				const {
 					delegationDepth: _depth,
@@ -366,6 +374,12 @@ export const createProcedure = authOs.create.handler(
 						: toJsonRecord(input.provenance),
 				metadata: toJsonRecord({
 					...metadata,
+					...(input.repeats
+						? {
+								repeats: input.repeats,
+								repeatsSetBy: createdBy?.type === "user" ? createdBy.id : null,
+							}
+						: {}),
 					// A person who names the tool keeps the task on it.
 					...(executor !== undefined &&
 					executor !== "any-local" &&

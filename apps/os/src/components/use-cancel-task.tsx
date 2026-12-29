@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
@@ -7,7 +8,8 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { plainWorkText } from "@/lib/work-detail";
 
-type Task = Pick<WorkItem, "id" | "title">;
+type Task = Pick<WorkItem, "id" | "title"> &
+	Partial<Pick<WorkItem, "metadata">>;
 
 /** Cancelling one task, after asking: from a list row or the task's page. */
 export function useCancelTask() {
@@ -43,7 +45,7 @@ export function useCancelTask() {
 					task
 						? withdraw
 							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. You can propose it again later.`
-							: `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.`
+							: `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.${taskRepeat(task.metadata) ? " It also stops repeating. To leave out only this one, skip it instead." : ""}`
 						: ""
 				}
 				confirmLabel={withdraw ? "Withdraw proposal" : "Cancel task"}

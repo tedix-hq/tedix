@@ -141,7 +141,7 @@ function clockLabel(minutes: number, locale: string): string {
 	);
 }
 
-function ordinal(day: number): string {
+export function ordinal(day: number): string {
 	const tail = day % 100;
 	if (tail >= 11 && tail <= 13) return `${day}th`;
 	return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;

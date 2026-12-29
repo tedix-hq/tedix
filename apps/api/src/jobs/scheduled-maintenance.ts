@@ -296,6 +296,17 @@ export async function dispatchStaggeredMaintenance(
 		);
 	}
 
+	// Repeating tasks for people: within ten minutes of midnight in every time
+	// zone, which starts on a full, half or quarter hour.
+	if (maintenanceIsDue("repeating-tasks", event)) {
+		await trackPlatformCronPath(env, event, "repeating-tasks", async () => {
+			const { continueRepeatingTasks } =
+				await import("@tedix/db/queries/work-items/repeating-tasks");
+			const { coreDb } = await import("@tedix/db/core-store/scope");
+			return continueRepeatingTasks(coreDb(env), new Date(event.scheduledTime));
+		});
+	}
+
 	// Project recurring Work: one item per template and month, idempotent.
 	if (maintenanceIsDue("recurring-work", event)) {
 		await trackPlatformCronPath(env, event, "recurring-work", async () => {

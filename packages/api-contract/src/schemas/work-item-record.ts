@@ -1,3 +1,4 @@
+import { TaskRepeatSchema } from "../utils/task-repeat";
 import * as z from "zod";
 import { TaskContractTermsSchema } from "./task-contract-terms";
 import { runnerCapabilitySchema } from "./runner-routing";
@@ -85,6 +86,11 @@ export const WorkPlanningLabelsSchema = z.strictObject({
 		.optional()
 		.describe(
 			"The runner capability this Work will provide. Checks that miss it share one question on this Work instead of asking one each.",
+		),
+	repeats: TaskRepeatSchema.nullable()
+		.optional()
+		.describe(
+			"Makes a person's task repeat from its due date; null ends it after the open copy. To skip one, move dueDate to the next day.",
 		),
 });
 export type WorkPlanningLabels = z.infer<typeof WorkPlanningLabelsSchema>;

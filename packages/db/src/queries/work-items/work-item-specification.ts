@@ -403,6 +403,12 @@ export async function updateWorkItemSpecification(
 					? { reviewSkippedByUser: params.reviewPolicy === "none" }
 					: {}),
 				...planningLabels,
+				...(params.planning?.repeats
+					? {
+							repeatsSetBy:
+								params.actor.type === "user" ? params.actor.id : null,
+						}
+					: {}),
 				...(params.runtimeAppProof
 					? {
 							artifactKind: "runtime_app_revision",

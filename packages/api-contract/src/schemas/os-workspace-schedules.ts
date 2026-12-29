@@ -119,6 +119,13 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		workspaceId: z.uuid(),
 		gadgetId: z.uuid(),
 	}),
+	// A person's task that repeats: `id` is the open copy, `nextRunAt` its due
+	// day. `cron` is null when it follows some days after it was done.
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("task"),
+		afterDoneDays: z.number().int().optional(),
+	}),
 ]);
 export type OsScheduleRow = z.infer<typeof OsScheduleRowSchema>;
 

@@ -1,6 +1,11 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
+import {
+	continueRepeatingTasks,
+	listRepeatingTasks,
+} from "@tedix/db/queries/work-items/repeating-tasks";
+import { dayIn, moveDay } from "@tedix/api-contract/utils/task-repeat";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
@@ -1195,7 +1200,14 @@ describe("Work Item router collaboration ledgers", () => {
 		await expect(
 			as("recipient").updateSpecification({ ...move, deadline: "2031-06-01" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const moved = await as("recipient").updateSpecification(move);
+		const first = await as("recipient").updateSpecification({
+			...move,
+			dueDate: "2031-05-11",
+		});
+		const moved = await as("recipient").updateSpecification({
+			...move,
+			expectedWorkItemVersion: first.version,
+		});
 		const giver = inbox("owner-1");
 		const news = (await giver.list({})).taskNews;
 		expect(news).toMatchObject([
@@ -1216,6 +1228,88 @@ describe("Work Item router collaboration ledgers", () => {
 			dueDate: "2031-05-13",
 		});
 		expect((await giver.summary({})).total).toBe(0);
+	});
+
+	it("keeps one open copy of a repeating task and stops when told", async () => {
+		const author = clientFor(context("owner"));
+		const file = await fileable();
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active')`);
+		const day = (offset: number) => moveDay(dayIn("UTC", new Date()), offset);
+		const openCopies = async () =>
+			(
+				await listRepeatingTasks(context("owner").db, {
+					orgId: ORG_ID,
+					limit: 10,
+					offset: 0,
+				})
+			).map((item) => ({
+				id: item.id,
+				title: item.title,
+				dueDate: item.dueDate,
+				owner: item.accountableOwnerId,
+				projectId: item.projectId,
+				version: item.version,
+				startAt: item.startAt,
+			}));
+		const { id } = await author.create({
+			...file,
+			title: "Water the plants",
+			description: "All of them.",
+			dueDate: day(-3),
+			startAt: `${day(-4)}T00:00:00.000Z`,
+			accountableOwnerId: "recipient",
+			executorReference: { type: "human", id: "human" },
+			repeats: { cron: "0 0 * * *", timeZone: "UTC" },
+		});
+		await author.accept({ id, acceptanceContract: ACCEPTANCE });
+		const today = { day: day(0), instant: new Date().toISOString() };
+		const tick = () => continueRepeatingTasks(context("owner").db, new Date());
+		// Three missed days: the same copy is due today, not three copies.
+		expect(await tick()).toEqual({ moved: 1, filed: 0, failed: 0 });
+		expect(await tick()).toEqual({ moved: 0, filed: 0, failed: 0 });
+		expect(await openCopies()).toMatchObject([
+			{ id, dueDate: day(0), startAt: `${day(-1)}T00:00:00.000Z` },
+		]);
+		// The move itself is no reason to leave out today's reminder.
+		expect((await inbox("recipient").list({ today })).taskNews).toMatchObject(
+			expect.arrayContaining([
+				expect.objectContaining({ kind: "task_due", workItemId: id }),
+			]),
+		);
+		await author.complete({ id });
+		expect(await tick()).toEqual({ moved: 0, filed: 0, failed: 0 });
+		const [next, ...others] = await openCopies();
+		expect(others).toEqual([]);
+		expect(next).toMatchObject({
+			title: "Water the plants",
+			dueDate: day(1),
+			startAt: `${day(0)}T00:00:00.000Z`,
+			owner: "recipient",
+			projectId: file.projectId,
+		});
+		expect(next!.id).not.toBe(id);
+		// The new copy is not told as a task somebody just gave.
+		expect(
+			((await inbox("recipient").list({})).taskNews ?? []).filter(
+				(row) => row.workItemId === next!.id,
+			),
+		).toEqual([]);
+		await author.updateSpecification({
+			id: next!.id,
+			planning: { repeats: null },
+		});
+		await author.complete({ id: next!.id });
+		expect(await openCopies()).toEqual([]);
+		await expect(
+			author.create({
+				...file,
+				title: "For a tedi",
+				dueDate: day(1),
+				executorReference: { type: "tedi", id: "tedi-nova" },
+				repeats: { cron: "0 0 * * *", timeZone: "UTC" },
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {

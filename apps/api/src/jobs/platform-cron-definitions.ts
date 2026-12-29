@@ -61,6 +61,7 @@ export const PLATFORM_CRON_IDS = [
 	"provider-connection-checks",
 	"external-agent-mcp-client-reaper",
 	"recurring-work",
+	"repeating-tasks",
 	"tedi-access-key-rotation",
 	"site-reconciliation",
 	"site-versions",
@@ -347,6 +348,11 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		id: "recurring-work",
 		cron: MAINTENANCE_CRONS["recurring-work"],
 		intervalMinutes: 60,
+	},
+	{
+		id: "repeating-tasks",
+		cron: MAINTENANCE_CRONS["repeating-tasks"],
+		intervalMinutes: 18,
 	},
 	{
 		id: "site-reconciliation",

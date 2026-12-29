@@ -8,6 +8,7 @@ export const MAINTENANCE_CRONS = {
 	"site-reconciliation": "3 * * * *",
 	"external-agent-mcp-client-reaper": "5 * * * *",
 	"recurring-work": "7 * * * *",
+	"repeating-tasks": "9,21,39,51 * * * *",
 	"site-versions": "13 2 * * *",
 	"cms-template-upstream": "41 3 * * 1",
 	"daily-billing-and-catalog-maintenance": "17 2 * * *",

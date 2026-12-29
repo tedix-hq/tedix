@@ -35,6 +35,8 @@ import {
 } from "@/lib/work-executor-reference";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { TaskRepeatField } from "@/components/task-repeat-field";
+import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -124,6 +126,8 @@ export function NewTaskDialog({
 	const [title, setTitle] = useState(initialTitle);
 	const [description, setDescription] = useState(initialDescription);
 	const [dueDate, setDueDate] = useState("");
+	const [repeat, setRepeat] = useState(NO_REPEAT);
+	const repeats = assignedToTedi ? null : chosenRepeat(repeat, dueDate);
 	const [projectName, setProjectName] = useState("");
 	// Fixed when the form opens: linking a first project must not change it.
 	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
@@ -151,6 +155,7 @@ export function NewTaskDialog({
 	const ready =
 		title.trim() !== "" &&
 		!unavailable &&
+		repeats !== undefined &&
 		(first
 			? canCreateProject && projectName.trim() !== ""
 			: !!projectId || canFileInWorkspace);
@@ -182,6 +187,7 @@ export function NewTaskDialog({
 				...(description.trim() ? { description: description.trim() } : {}),
 				...(sourceDocumentId ? { sourceDocumentId } : {}),
 				...(dueDate ? { dueDate } : {}),
+				...(repeats ? { repeats } : {}),
 				...(assignedToTedi
 					? { executorReference: executorReference("tedi") }
 					: assignee
@@ -311,6 +317,14 @@ export function NewTaskDialog({
 							disabled={create.isPending}
 						/>
 					</div>
+					{assignedToTedi ? null : (
+						<TaskRepeatField
+							choice={repeat}
+							dueDate={dueDate}
+							disabled={create.isPending}
+							onChange={setRepeat}
+						/>
+					)}
 					{linked?.length === 1 ? (
 						<Text role="label" tone="secondary">
 							Project: {linked[0]!.name}

@@ -11615,6 +11615,44 @@
 							}
 						]
 					},
+					"repeats": {
+						"description": "Only for a task a person does. dueDate is its first due day.",
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"cron": {
+										"type": "string",
+										"pattern": "^0 0 (?:\\* \\* (?:\\*|[0-6](?:,[0-6])*)|(?:[1-9]|[12]\\d|3[01]) \\* \\*)$"
+									},
+									"timeZone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": ["cron", "timeZone"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"afterDoneDays": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 365
+									},
+									"timeZone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": ["afterDoneDays", "timeZone"],
+								"additionalProperties": false
+							}
+						]
+					},
 					"startAt": {
 						"description": "Optional start date. Runners are not handed the Work before it, and readiness reports not_before until then.",
 						"type": "string",
@@ -14394,6 +14432,44 @@
 							}
 						]
 					},
+					"repeats": {
+						"description": "Only for a task a person does. dueDate is its first due day.",
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"cron": {
+										"type": "string",
+										"pattern": "^0 0 (?:\\* \\* (?:\\*|[0-6](?:,[0-6])*)|(?:[1-9]|[12]\\d|3[01]) \\* \\*)$"
+									},
+									"timeZone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": ["cron", "timeZone"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"afterDoneDays": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 365
+									},
+									"timeZone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"required": ["afterDoneDays", "timeZone"],
+								"additionalProperties": false
+							}
+						]
+					},
 					"startAt": {
 						"description": "Optional start date. Runners are not handed the Work before it, and readiness reports not_before until then.",
 						"type": "string",
@@ -14777,6 +14853,52 @@
 											"interrupt",
 											"secrets"
 										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"repeats": {
+								"description": "Makes a person's task repeat from its due date; null ends it after the open copy. To skip one, move dueDate to the next day.",
+								"anyOf": [
+									{
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"cron": {
+														"type": "string",
+														"pattern": "^0 0 (?:\\* \\* (?:\\*|[0-6](?:,[0-6])*)|(?:[1-9]|[12]\\d|3[01]) \\* \\*)$"
+													},
+													"timeZone": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 64
+													}
+												},
+												"required": ["cron", "timeZone"],
+												"additionalProperties": false
+											},
+											{
+												"type": "object",
+												"properties": {
+													"afterDoneDays": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 365
+													},
+													"timeZone": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 64
+													}
+												},
+												"required": ["afterDoneDays", "timeZone"],
+												"additionalProperties": false
+											}
+										],
+										"description": "How a person's task repeats. cron: \"0 0 * * *\" every day, \"0 0 * * 1,3\" chosen weekdays (Sunday is 0), \"0 0 31 * *\" monthly, on the last day in shorter months. afterDoneDays: that many days after it was done. One copy is open at a time; the next appears when this one is completed. A missed cron day moves the open copy to the newest due day."
 									},
 									{
 										"type": "null"
@@ -26289,6 +26411,95 @@
 									"kind",
 									"workspaceId",
 									"gadgetId"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"source": {
+										"type": "string"
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"pausedTediName": {
+										"type": "string"
+									},
+									"cron": {
+										"type": ["string", "null"]
+									},
+									"nextRunAt": {
+										"type": ["string", "null"]
+									},
+									"canManage": {
+										"type": "boolean"
+									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"skipped",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													},
+													"reason": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"kind": {
+										"type": "string",
+										"const": "task"
+									},
+									"afterDoneDays": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"id",
+									"name",
+									"source",
+									"enabled",
+									"cron",
+									"nextRunAt",
+									"canManage",
+									"kind"
 								],
 								"additionalProperties": false
 							}

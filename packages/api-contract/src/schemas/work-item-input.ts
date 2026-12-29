@@ -1,3 +1,4 @@
+import { TaskRepeatSchema } from "../utils/task-repeat";
 import * as z from "zod";
 import { TaskContractTermsSchema } from "./task-contract-terms";
 import {
@@ -162,6 +163,9 @@ export const CreateWorkItemInputSchema = z
 		sourceIntentId: z.string().max(500).optional(),
 		dueDate: WorkItemTimestampSchema.optional(),
 		deadline: WorkItemTimestampSchema.optional(),
+		repeats: TaskRepeatSchema.optional().describe(
+			"Only for a task a person does. dueDate is its first due day.",
+		),
 		startAt: z.iso
 			.datetime()
 			.optional()

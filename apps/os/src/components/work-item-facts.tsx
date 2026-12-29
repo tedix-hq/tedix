@@ -13,10 +13,12 @@ import {
 	workStartDay,
 } from "@/lib/work-detail";
 import { workDoerName } from "@/lib/work-display";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
 import { useTediModelLine } from "./tedi-model-line";
 import { attemptOutcomeLabel } from "./work-item-attempts";
 import { WorkItemOwnerEditor } from "./work-item-owner-editor";
+import { WorkItemRepeat } from "./work-item-repeat";
 import { type PrincipalNames, workOwnerName } from "./work-item-status";
 
 /** Key facts beside every tab: what a person checks before acting. */
@@ -41,6 +43,7 @@ export function WorkItemFacts({
 		...workItemDetailQueryOptions(item.parentWorkItemId ?? ""),
 		enabled: Boolean(item.parentWorkItemId),
 	}).data?.workItem;
+	const role = useOsOperationalContext().data?.authority?.role;
 	const doneWhen = item.acceptanceContract?.doneLooksLike;
 	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
@@ -138,6 +141,11 @@ export function WorkItemFacts({
 					</Text>
 				)}
 			</DetailFact>
+			<WorkItemRepeat
+				item={item}
+				maySkip={detail.canMoveDates === true}
+				mayEnd={role === "owner" || role === "admin"}
+			/>
 			{item.startAt ? (
 				<DetailFact label="Starts">
 					<time dateTime={item.startAt}>

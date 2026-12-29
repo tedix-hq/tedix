@@ -170,6 +170,24 @@ page tells you so when you save. When its answer arrives, the task stays open
 and says **This answer is for the earlier task text.** Choose **Start again**
 to have the new text done.
 
+### Make a task repeat
+
+A task that a person does can come back by itself. Choose **Repeat** when you
+create it, or later under **Edit task details**, which takes an owner or admin.
+It can repeat every day, on chosen days of the week, once a month, or some days
+after it is done. The due date is the day of the first one.
+
+- Only one is open at a time. When it is completed, the next one appears with
+  the same text, person and project.
+- If nobody did it by the next due day, the open task moves to that day. Missed
+  ones do not pile up.
+- A monthly task on the 29th, 30th or 31st uses the last day of a shorter month.
+
+The task's page says how it repeats. **Skip to…** leaves out one and moves the
+task to the next day. **Stop repeating** ends it and keeps the open task.
+Cancelling the open task also stops it. You can ask for all of this in chat.
+Repeating tasks are also listed under **Skills**, **Schedules**.
+
 ### Start again after a problem
 
 If a run stopped early, the page says **The last run did not finish.** Choose

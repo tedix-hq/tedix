@@ -11,6 +11,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { jsonRead } from "../core-store/pg-sql";
 import { announceUnreadChange } from "../core-store/work-change";
@@ -27,6 +28,7 @@ import {
 	getUserConfig,
 	listUserConfigsByKeys,
 } from "./user-configs";
+import { REPEATING_TASK_ACTOR } from "./work-items/repeating-task-actor";
 import type { TaskDatesMoved } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
 
@@ -353,6 +355,8 @@ export async function listUnreadTaskHandoffs(
 					(${jsonRead(read.value, ["after"])})::bigint,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
+				// The next copy of a repeating task is told on its due day.
+				sql`${event.actorId} is distinct from ${REPEATING_TASK_ACTOR.id}`,
 			),
 		)
 		.orderBy(sql`${event.sequence} desc`)
@@ -407,8 +411,8 @@ export async function listUnreadTaskHandoffs(
 }
 
 /**
- * Tasks the reader gave to somebody who then moved the dates: the newest move of
- * each open task, with the old and the new date.
+ * Tasks the reader gave to somebody who then moved the dates: one row
+ * for each open task, with the date before and after all unread moves.
  */
 export async function listMovedTaskDates(
 	db: DbQueryClient,
@@ -424,14 +428,19 @@ export async function listMovedTaskDates(
 	const since = new Date(Date.now() - HANDOFF_DAYS * 86_400_000).toISOString();
 	const mine = (table: typeof read, namespace: string) =>
 		and(eq(table.userId, scope.userId), eq(table.namespace, namespace));
+	const newest = (column: PgColumn) =>
+		sql<string>`(array_agg(${column} order by ${event.sequence} desc))[1]`;
 	const move = pg
 		.select({
-			id: event.id,
-			workItemId: event.workItemId,
-			actorId: event.actorId,
-			occurredAt: event.occurredAt,
-			sequence: event.sequence,
-			dates: sql<TaskDatesMoved>`${event.payload}->'dates'`.as("moved_dates"),
+			moveId: newest(event.id).as("move_id"),
+			actorId: newest(event.actorId).as("actor_id"),
+			occurredAt: newest(event.occurredAt).as("occurred_at"),
+			sequence: sql<number>`max(${event.sequence})`.as("sequence"),
+			moves: sql<
+				TaskDatesMoved[]
+			>`jsonb_agg(${event.payload}->'dates' order by ${event.sequence})`.as(
+				"moves",
+			),
 		})
 		.from(event)
 		.where(
@@ -446,16 +455,15 @@ export async function listMovedTaskDates(
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 			),
 		)
-		.orderBy(sql`${event.sequence} desc`)
-		.limit(1)
-		.as("latest_move");
-	return await pg
+		.having(sql`count(*) > 0`)
+		.as("unread_moves");
+	const rows = await pg
 		.select({
-			id: move.id,
-			workItemId: move.workItemId,
+			id: move.moveId,
+			workItemId: workItems.id,
 			actorId: move.actorId,
 			occurredAt: move.occurredAt,
-			dates: move.dates,
+			moves: move.moves,
 			title: workItems.title,
 		})
 		.from(workItems)
@@ -481,6 +489,17 @@ export async function listMovedTaskDates(
 		)
 		.orderBy(sql`${move.sequence} desc`)
 		.limit(limit);
+	return rows.flatMap(({ moves, ...row }) => {
+		const dates: TaskDatesMoved = {};
+		for (const field of ["dueDate", "startAt"] as const) {
+			const changes = moves.flatMap((each) => each[field] ?? []);
+			const from = changes[0]?.from ?? null;
+			const to = changes.at(-1)?.to ?? null;
+			if (from !== to) dates[field] = { from, to };
+		}
+		// Moved and moved back is no news.
+		return Object.keys(dates).length ? [{ ...row, dates }] : [];
+	});
 }
 
 /** A task this many days late stays in the lists; it is no longer news. */
@@ -580,6 +599,7 @@ export async function listDueTasks(
 									),
 								),
 								sql`${event.occurredAt}::timestamptz >= ${tasks.dueAt}`,
+								sql`${event.actorId} is distinct from ${REPEATING_TASK_ACTOR.id}`,
 							),
 						),
 				),

@@ -1,6 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import { appTriggerEnabled } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
+import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
+import { listRepeatingTasks } from "@tedix/db/queries/work-items/repeating-tasks";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
@@ -37,7 +41,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		organizationId,
 	);
 	const tediId = context.tediId;
-	const [tedis, skills, apps, workspaces] = await Promise.all([
+	const [tedis, skills, apps, workspaces, tasks] = await Promise.all([
 		tediId
 			? page === 0
 				? getTediByIdForOrganization(context.db, tediId, organizationId).then(
@@ -71,6 +75,12 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 					}),
 				)
 			: [],
+		listRepeatingTasks(context.db, {
+			orgId: organizationId,
+			excludeProjectId: excludedProject ?? undefined,
+			offset,
+			limit: PAGE_SIZE + 1,
+		}),
 	]);
 	const runs = await listScheduledSkillRunResults(
 		context.db,
@@ -110,6 +120,31 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
 		};
 	});
+	const mayEndTasks =
+		actor !== null &&
+		(context.userRole === "owner" || context.userRole === "admin");
+	const doers = await getMembersByAnyUserId(
+		context.db,
+		organizationId,
+		tasks.flatMap((task) => humanHandInAssignee(task) ?? []),
+	);
+	for (const task of tasks.slice(0, PAGE_SIZE)) {
+		const repeat = taskRepeat(task.metadata);
+		if (!repeat) continue;
+		items.push({
+			kind: "task",
+			id: task.id,
+			name: task.title,
+			source: doers.get(humanHandInAssignee(task) ?? "")?.name ?? "A person",
+			enabled: true,
+			cron: "cron" in repeat ? repeat.cron : null,
+			...("afterDoneDays" in repeat
+				? { afterDoneDays: repeat.afterDoneDays }
+				: {}),
+			nextRunAt: task.dueDate,
+			canManage: mayEndTasks,
+		});
+	}
 	const access = new Map<string, Promise<boolean>>();
 	for (const { gadget, revision } of apps.slice(0, PAGE_SIZE)) {
 		if (!gadget.workspaceId) continue;
@@ -197,6 +232,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 	const more =
 		offset + PAGE_SIZE < Math.max(tedis.total, skills.total) ||
 		apps.length > PAGE_SIZE ||
+		tasks.length > PAGE_SIZE ||
 		workspaces.length > PAGE_SIZE;
 	const warnings: string[] = [];
 	if (tediSchedules.some((result) => result.unavailable))

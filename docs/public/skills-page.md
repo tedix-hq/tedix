@@ -78,6 +78,11 @@ a row has the rest. What you see depends on what the row is and on your role:
 **Resume**, and **Delete**. To start a tedi when something
 arrives, choose **Add event trigger**.
 
+Tasks for people that repeat are in the same list, as **Task for a person**.
+Choose the name to open the task. An owner or admin can choose **Stop
+repeating**; the open task stays. To set one up, see
+[Make a task repeat](work-triage.md#make-a-task-repeat).
+
 ## Read a skill
 
 A skill's page has a name, a short description, a status and five tabs. The

@@ -84,6 +84,12 @@ export function SchedulesApp() {
 						throw new Error("This schedule is no longer active.");
 					break;
 				}
+				case "task":
+					await osApi.workItems.updateSpecification({
+						id: row.id,
+						planning: { repeats: null },
+					});
+					break;
 				case "skill":
 					await osApi.skills.updateSchedule({
 						id: row.id,
@@ -113,6 +119,7 @@ export function SchedulesApp() {
 				queryClient.invalidateQueries({
 					queryKey: osQueryKeys.skillSchedules(),
 				}),
+				queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() }),
 				queryClient.invalidateQueries({
 					queryKey: osQuery.osAppRuntime.listTriggers.key(),
 				}),
@@ -141,7 +148,7 @@ export function SchedulesApp() {
 						Schedules
 					</Text>
 					<Text as="p" tone="secondary">
-						Reminders and automatic runs you can access.
+						Reminders, automatic runs and repeating tasks you can access.
 					</Text>
 				</div>
 				<div className="flex flex-wrap gap-2">
@@ -233,6 +240,8 @@ export function SchedulesApp() {
 					onToggle={(row) => change.mutate({ row })}
 					onRequestDelete={(row) => {
 						change.reset();
+						// Ending a task's repeat keeps the open task, so nothing to confirm.
+						if (row.kind === "task") return change.mutate({ row });
 						setConfirm(row);
 					}}
 				/>

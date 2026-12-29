@@ -46,7 +46,13 @@ export async function isWorkItemCreator(
 /** The person who last gave this task to somebody, unless that was `exceptUserId`. */
 export async function taskGiver(
 	db: DbQueryClient,
-	input: { orgId: string; workItemId: string; exceptUserId: string },
+	input: {
+		orgId: string;
+		workItemId: string;
+		exceptUserId: string;
+		/** Who made it repeat: nobody hands over the later copies. */
+		repeatsSetBy?: unknown;
+	},
 ): Promise<string | null> {
 	const [given] = await db
 		.select({ actorId: workEvents.actorId })
@@ -71,5 +77,8 @@ export async function taskGiver(
 		)
 		.orderBy(desc(workEvents.sequence))
 		.limit(1);
-	return given && given.actorId !== input.exceptUserId ? given.actorId : null;
+	const giver =
+		given?.actorId ??
+		(typeof input.repeatsSetBy === "string" ? input.repeatsSetBy : null);
+	return giver !== input.exceptUserId ? giver : null;
 }

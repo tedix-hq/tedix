@@ -41,7 +41,7 @@ describe("platform cron health", () => {
 			const definition = PLATFORM_CRON_DEFINITIONS.find((d) => d.id === id)!;
 			expect(definition.cron).toBe(cron);
 			expect(count).toBe(
-				id === "d1-retention"
+				id === "d1-retention" || id === "repeating-tasks"
 					? 96
 					: Math.round(1440 / definition.intervalMinutes),
 			);

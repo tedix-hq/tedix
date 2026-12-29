@@ -16,7 +16,9 @@ import {
 import { Text } from "@/components/kumo/text";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { scheduleText } from "@/lib/skill-schedule-words";
+import { repeatText } from "@/lib/task-repeat-words";
 import { formatDateTime } from "@/lib/time";
+import { plainWorkText, workDate } from "@/lib/work-detail";
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 
 export const scheduleKinds = {
@@ -25,6 +27,7 @@ export const scheduleKinds = {
 	app: "App",
 	chat: "Workspace chat",
 	event: "Event trigger",
+	task: "Task for a person",
 };
 
 export const scheduleStatuses = {
@@ -109,6 +112,14 @@ function LastResult({ row }: { row: OsScheduleRow }) {
 	);
 }
 
+function taskRepeatText(row: Extract<OsScheduleRow, { kind: "task" }>) {
+	return repeatText(
+		row.cron
+			? { cron: row.cron, timeZone: "UTC" }
+			: { afterDoneDays: row.afterDoneDays ?? 1, timeZone: "UTC" },
+	);
+}
+
 function rowKey(row: OsScheduleRow) {
 	if (row.kind === "app") return `${row.kind}:${row.gadgetId}:${row.id}`;
 	if (row.kind === "tedi") return `${row.kind}:${row.tediId}:${row.id}`;
@@ -153,9 +164,16 @@ export function SchedulesTable({
 									className="max-w-prose break-words"
 									weight="medium"
 								>
-									{row.kind === "skill" ? (
-										<Link variant="record" href={`/skills/${row.id}`}>
-											{row.name}
+									{row.kind === "skill" || row.kind === "task" ? (
+										<Link
+											variant="record"
+											href={
+												row.kind === "skill"
+													? `/skills/${row.id}`
+													: `/work/items/${row.id}`
+											}
+										>
+											{plainWorkText(row.name)}
 										</Link>
 									) : (
 										row.name
@@ -173,23 +191,33 @@ export function SchedulesTable({
 							</div>
 						</TableCell>
 						<TableCell label="Runs" className="whitespace-normal">
-							{eventDriven(row)
-								? "When an event arrives"
-								: row.cron?.trim()
-									? scheduleText(
-											row.cron,
-											row.nextRunAt,
-											timeZone,
-											row.kind === "skill" ? row.runsAt : undefined,
-										)
-									: "—"}
+							{row.kind === "task"
+								? taskRepeatText(row)
+								: eventDriven(row)
+									? "When an event arrives"
+									: row.cron?.trim()
+										? scheduleText(
+												row.cron,
+												row.nextRunAt,
+												timeZone,
+												row.kind === "skill" ? row.runsAt : undefined,
+											)
+										: "—"}
 						</TableCell>
 						<TableCell label="Last result">
-							<LastResult row={row} />
+							{row.kind === "task" ? "—" : <LastResult row={row} />}
 						</TableCell>
 						<TableCell label="Next run">
 							{!row.enabled || row.pausedTediName ? (
 								"—"
+							) : row.kind === "task" ? (
+								row.nextRunAt ? (
+									<time dateTime={row.nextRunAt}>
+										Due {workDate(row.nextRunAt)}
+									</time>
+								) : (
+									"No due date"
+								)
 							) : row.nextRunAt ? (
 								<ScheduleTime at={row.nextRunAt} />
 							) : eventDriven(row) ? (
@@ -225,7 +253,9 @@ export function SchedulesTable({
 												</DropdownMenuLinkItem>
 											</>
 										) : null}
-										{row.kind === "tedi" || row.kind === "chat" ? null : (
+										{row.kind === "tedi" ||
+										row.kind === "chat" ||
+										row.kind === "task" ? null : (
 											<DropdownMenuItem
 												disabled={changing}
 												onClick={() => onToggle(row)}
@@ -238,7 +268,7 @@ export function SchedulesTable({
 												disabled={changing}
 												onClick={() => onRequestDelete(row)}
 											>
-												Delete
+												{row.kind === "task" ? "Stop repeating" : "Delete"}
 											</DropdownMenuItem>
 										)}
 									</RowActionsMenu>

@@ -1,4 +1,5 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -20,10 +21,16 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { TaskRepeatField } from "@/components/task-repeat-field";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import {
+	chosenRepeat,
+	type RepeatChoice,
+	repeatChoice,
+} from "@/lib/task-repeat-words";
 import { workCalendarDay, workStartDay } from "@/lib/work-detail";
 
 export function WorkItemSpecificationEditor({
@@ -52,7 +59,16 @@ export function WorkItemSpecificationEditor({
 	// so a refetch after someone else's edit cannot make stale values pass the
 	// server's compare-and-swap.
 	const [baseVersion, setBaseVersion] = useState(item.version);
+	const saved = repeatChoice(taskRepeat(item.metadata));
+	const [repeat, setRepeat] = useState<RepeatChoice>();
 	const [edited, setEdited] = useState(false);
+	const mayRepeat =
+		mayChangeDoneWhen &&
+		(!item.executorType || item.executorType === "human") &&
+		!item.handedInAt;
+	const chosen =
+		repeat && chosenRepeat(repeat, dueDate ?? workCalendarDay(savedDueDate));
+	const repeatMissing = repeat !== undefined && chosen === undefined;
 	const client = useQueryClient();
 	const showDoneWhen =
 		mayChangeDoneWhen &&
@@ -74,6 +90,7 @@ export function WorkItemSpecificationEditor({
 				...(start !== undefined
 					? { startAt: start ? `${start}T00:00:00.000Z` : null }
 					: {}),
+				...(chosen !== undefined ? { planning: { repeats: chosen } } : {}),
 				expectedWorkItemVersion: baseVersion,
 			});
 			const agentUsesEarlierText =
@@ -91,6 +108,7 @@ export function WorkItemSpecificationEditor({
 			setDueDate(undefined);
 			setSavedStart(updated.startAt);
 			setStart(undefined);
+			setRepeat(undefined);
 			setEdited(false);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
@@ -107,6 +125,7 @@ export function WorkItemSpecificationEditor({
 		setDueDate(undefined);
 		setSavedStart(item.startAt);
 		setStart(undefined);
+		setRepeat(undefined);
 		setBaseVersion(item.version);
 		setEdited(false);
 	};
@@ -125,7 +144,8 @@ export function WorkItemSpecificationEditor({
 					onChange={() => setEdited(true)}
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (title.trim() && !save.isPending) save.mutate();
+						if (title.trim() && !repeatMissing && !save.isPending)
+							save.mutate();
 					}}
 				>
 					<Label htmlFor={`work-title-${item.id}`}>
@@ -224,6 +244,17 @@ export function WorkItemSpecificationEditor({
 							/>
 						</>
 					)}
+					{mayRepeat && (
+						<TaskRepeatField
+							choice={repeat ?? saved}
+							dueDate={dueDate ?? workCalendarDay(savedDueDate)}
+							disabled={save.isPending}
+							onChange={(next) => {
+								setRepeat(next);
+								setEdited(true);
+							}}
+						/>
+					)}
 					{changedElsewhere ? (
 						<Alert variant="warning">
 							<AlertDescription>
@@ -253,7 +284,10 @@ export function WorkItemSpecificationEditor({
 								: null}
 						</Text>
 					) : null}
-					<Button type="submit" disabled={!title.trim() || save.isPending}>
+					<Button
+						type="submit"
+						disabled={!title.trim() || repeatMissing || save.isPending}
+					>
 						{save.isPending ? "Saving…" : "Save task details"}
 					</Button>
 				</form>

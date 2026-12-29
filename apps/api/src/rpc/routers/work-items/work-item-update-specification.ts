@@ -14,6 +14,7 @@ import {
 	updateIdleReassignment,
 } from "./specification-routing-updates";
 import { updateRuntimeAppProof } from "./specification-runtime-app-proof";
+import { requireRepeatableTask } from "./repeating-task";
 import { factoryOs } from "./work-authorization";
 import {
 	rethrowWorkItemPurposeError,
@@ -99,6 +100,14 @@ export const updateSpecificationProcedure =
 				rethrowWorkItemWriteError(error);
 			}
 		}
+		if (input.planning?.repeats)
+			requireRepeatableTask(input.planning.repeats, {
+				executorType:
+					input.executorReference === undefined
+						? workItem.executorType
+						: (input.executorReference?.type ?? null),
+				dueDate: input.dueDate === undefined ? workItem.dueDate : input.dueDate,
+			});
 		const adoptChildDelegation = await validateSpecificationGovernance(
 			context,
 			workItem,
@@ -148,6 +157,7 @@ export const updateSpecificationProcedure =
 						orgId: workItem.orgId,
 						workItemId: workItem.id,
 						exceptUserId: actor.id,
+						repeatsSetBy: workItem.metadata?.repeatsSetBy,
 					})
 				: null;
 			const update = (async () => {
