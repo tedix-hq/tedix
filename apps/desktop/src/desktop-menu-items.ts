@@ -1,6 +1,7 @@
 import { computer } from "./computer";
 import {
 	app,
+	type BaseWindow,
 	clipboard,
 	type Menu,
 	type MenuItemConstructorOptions,
@@ -81,11 +82,18 @@ export function appMenu({
 	};
 }
 
-function navigate(action: "back" | "forward" | "reload"): void {
+function navigate(action: "back" | "forward"): void {
 	const contents = windowState.os?.webContents;
 	if (action === "back") contents?.navigationHistory.goBack();
-	else if (action === "forward") contents?.navigationHistory.goForward();
-	else contents?.reload();
+	else contents?.navigationHistory.goForward();
+}
+
+/** The page of the window in front: a chat's own window, else the main one. */
+function pageInFront(focused: BaseWindow | undefined) {
+	const chat = [...windowState.chatWindows].find(
+		(window) => window === focused && !window.isDestroyed(),
+	);
+	return (chat ?? windowState.os)?.webContents;
 }
 
 function currentPageUrl(): string | undefined {
@@ -119,7 +127,7 @@ export function viewMenu(
 				label: "Reload",
 				accelerator: "CmdOrCtrl+R",
 				click: (_item, focused) => {
-					if (!reloadLocalTedix(focused)) navigate("reload");
+					if (!reloadLocalTedix(focused)) pageInFront(focused)?.reload();
 				},
 			},
 			{
@@ -127,7 +135,7 @@ export function viewMenu(
 				accelerator: "CmdOrCtrl+Shift+R",
 				click: (_item, focused) => {
 					if (!reloadLocalTedix(focused))
-						windowState.os?.webContents.reloadIgnoringCache();
+						pageInFront(focused)?.reloadIgnoringCache();
 				},
 			},
 			{ type: "separator" },
