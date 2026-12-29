@@ -224,6 +224,12 @@ export function ThisMacBody({
 					].filter(Boolean) as PanelActionDesc[],
 				};
 
+	// Check for Updates… opens this page at its answer, once the rows exist.
+	useEffect(() => {
+		if (location.hash === "#updates")
+			document.getElementById("updates")?.scrollIntoView();
+	}, []);
+
 	return (
 		<>
 			<SignInLeftOut api={api} state={state} />
@@ -382,7 +388,7 @@ export function ThisMacBody({
 				</PanelGroup>
 			) : null}
 			<BrowserPermissions api={api} />
-			<PanelGroup title="Updates and setup">
+			<PanelGroup id="updates" title="Updates and setup">
 				<PanelItem
 					api={api}
 					controls={version.controls}

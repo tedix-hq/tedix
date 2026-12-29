@@ -1249,15 +1249,6 @@
 }
 
 /*
- * Kumo keeps toasts in the bottom-right corner, where the message box and
- * its Send button are. While a chat's message box is on screen, the toast
- * stack sits above it instead of covering it.
- */
-body:has(.workspace-chat-composer-input) [data-os-toast-outlet] > div {
-	bottom: 10rem;
-}
-
-/*
  * Phones give the thread the room: a one-line box that grows as you type,
  * a tighter edge around it, and message actions only on the latest exchange.
  * An older message shows its actions when tapped.

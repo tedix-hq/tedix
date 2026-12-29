@@ -27,6 +27,9 @@ const OPEN_OVERLAY = `[...document.querySelectorAll(
 )].some((overlay) => !overlay.closest('[inert], [aria-hidden="true"]') &&
 	overlay.checkVisibility({ visibilityProperty: true }))`;
 
+/** A Settings page; `updates` is the part of This Mac that shows them. */
+export type SettingsSection = "this-mac" | "updates" | "coding-tools";
+
 export function createDesktopWindows({
 	root,
 	openMacVoice,
@@ -181,7 +184,7 @@ export function createDesktopWindows({
 	 * setup or another app window, the page would need Tedix Cloud or hide the
 	 * screen in front: the app's own Settings window opens instead.
 	 */
-	function openSettings(section?: "this-mac" | "coding-tools"): void {
+	function openSettings(section?: SettingsSection): void {
 		const main = windowState.mainWindow;
 		const focused =
 			BaseWindow.getFocusedWindow() ?? BrowserWindow.getFocusedWindow();
@@ -237,7 +240,8 @@ export function createDesktopWindows({
 			});
 			main.contentView.addChildView(view, 1);
 		}
-		const path = section ? `/account/settings/${section}` : "/account/settings";
+		const page = section === "updates" ? "this-mac#updates" : section;
+		const path = page ? `/account/settings/${page}` : "/account/settings";
 		void view.webContents.loadURL(osPageUrl(path));
 		view.setVisible(true);
 		windowState.layoutMain();
@@ -253,9 +257,13 @@ export function createDesktopWindows({
 	 * opening another window from it does not.
 	 */
 	let returnTo: BaseWindow | undefined;
-	function openLocalSettings(section?: "this-mac" | "coding-tools"): void {
+	function openLocalSettings(section?: SettingsSection): void {
 		const page =
-			section === "coding-tools" ? "account" : (section ?? "general");
+			section === "coding-tools"
+				? "account"
+				: section === "updates"
+					? "this-mac"
+					: (section ?? "general");
 		const open = windowState.localSettings;
 		const focused =
 			BaseWindow.getFocusedWindow() ?? BrowserWindow.getFocusedWindow();

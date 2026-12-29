@@ -112,7 +112,7 @@ function PinPicker({
 		staleTime: 30000,
 	});
 	const source = { app: apps, file: files, tedi: tedis, chat: null }[kind];
-	const candidates: Pin[] =
+	const candidates: (Pin & { detail?: string })[] =
 		kind === "chat"
 			? chats.filter((p) => p.title.toLowerCase().includes(term.toLowerCase()))
 			: kind === "app"
@@ -130,10 +130,11 @@ function PinPicker({
 						})),
 					]
 				: kind === "file"
-					? (files.data?.items ?? []).map(({ output }) => ({
+					? (files.data?.items ?? []).map(({ output, workspace }) => ({
 							kind,
 							id: output.id,
 							title: output.title,
+							detail: workspace?.name,
 						}))
 					: (tedis.data?.data ?? []).map((t) => ({
 							kind,
@@ -176,14 +177,19 @@ function PinPicker({
 				  term !== input.trim() ? (
 					"Loading…"
 				) : choices.length ? (
-					choices.map((pin) => (
+					choices.map(({ detail, ...pin }) => (
 						<Button
 							key={keyOf(pin)}
 							variant="ghost"
-							className="min-w-0 justify-start"
+							className="w-full min-w-0 justify-start gap-2"
 							onClick={() => add(pin)}
 						>
 							<span className="truncate">{pin.title}</span>
+							{detail && (
+								<span className="ms-auto max-w-1/2 truncate text-kumo-subtle">
+									{detail}
+								</span>
+							)}
 						</Button>
 					))
 				) : kind === "chat" ? (

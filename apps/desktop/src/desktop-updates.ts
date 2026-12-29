@@ -74,7 +74,7 @@ export function createDesktopUpdates({
 	showLocalUpdate: (view: UpdateView) => void;
 	publish: () => Promise<void>;
 	refresh: () => Promise<void>;
-	openSettings: (section: "this-mac") => void;
+	openSettings: (section: "updates") => void;
 	showRestarting: (dark: boolean) => Promise<void>;
 	hideRestarting: () => void;
 	waitForPage: () => Promise<void>;
@@ -521,7 +521,7 @@ export function createDesktopUpdates({
 			return applyUpdate();
 		}
 		if (failed && (readyVersion() || cliOffer()) && !fetchFailure) {
-			openSettings("this-mac");
+			openSettings("updates");
 			return void publish();
 		}
 		// Setup and local workspaces have no Tedix OS sidebar to show the result.
@@ -545,7 +545,7 @@ export function createDesktopUpdates({
 			return;
 		}
 		if (failed) return void publish();
-		openSettings("this-mac");
+		openSettings("updates");
 		void publish();
 	}
 	/** How old the last look may be before coming back to the window looks again. */

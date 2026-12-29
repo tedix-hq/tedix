@@ -337,9 +337,45 @@ a {
 	}
 }
 
-/* Keep review notices clear of the quick chat message box. */
-:root[data-quick-chat-open] [data-os-toast-outlet] > div {
-	bottom: 10rem;
+/*
+ * Kumo stacks toasts up from the bottom-right corner, over message boxes and
+ * their Send button. Here they hang from the top right, below the page header,
+ * and stack down. Kumo has no position prop, so its transforms are mirrored.
+ */
+[data-os-toast-outlet] [role="region"] {
+	top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+	bottom: auto;
+}
+
+[data-os-toast-outlet] [data-kumo-swipe-direction] {
+	--offset-y: calc(
+		var(--toast-offset-y) + var(--toast-index) * var(--gap) +
+			var(--toast-swipe-movement-y)
+	);
+	top: 0;
+	bottom: auto;
+	transform-origin: top;
+
+	&::after {
+		top: auto;
+		bottom: 100%;
+	}
+
+	&:not([data-expanded], [data-starting-style], [data-ending-style]) {
+		transform: translateX(var(--toast-swipe-movement-x))
+			translateY(
+				calc(
+					var(--toast-swipe-movement-y) + var(--toast-index) * var(--peek) +
+						var(--shrink) * var(--height)
+				)
+			)
+			scale(var(--scale));
+	}
+
+	&[data-starting-style],
+	&[data-ending-style]:not([data-swipe-direction], [data-limited]) {
+		transform: translateY(-150%);
+	}
 }
 
 /* Kumo's toast surface has no class prop. Keep the variant glyph as the cue. */

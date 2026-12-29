@@ -178,16 +178,23 @@ export function PanelItem({
 }
 
 export function PanelGroup({
+	id,
 	title,
 	description,
 	children,
 }: {
+	id?: string;
 	title?: string;
 	description?: string;
 	children: React.ReactNode;
 }) {
 	return (
-		<SettingsSection heading={title} description={description}>
+		<SettingsSection
+			id={id}
+			className="scroll-mt-28"
+			heading={title}
+			description={description}
+		>
 			<SettingsRows>{children}</SettingsRows>
 		</SettingsSection>
 	);

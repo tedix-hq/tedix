@@ -56,7 +56,7 @@ export function createSlidesSheetLinks(ctx: SlidesContext, canLink: boolean) {
 	let pending: (SheetClipboard & { slideId: string }) | undefined;
 	let preference: PasteMode = "linked";
 	let chosePreference = false;
-	const known = new Map<string, string>();
+	const known = new Map<string, { label: string; at?: number }>();
 	let refreshing = false;
 
 	if (canLink && ctx.editable)
@@ -104,7 +104,10 @@ export function createSlidesSheetLinks(ctx: SlidesContext, canLink: boolean) {
 							"Source Sheet is missing or you don’t have access. Showing last values.",
 						error: "Could not check the source Sheet. Showing last values.",
 					}[result.status];
-		known.set(sourceKey(source, proof), label);
+		known.set(sourceKey(source, proof), {
+			label,
+			at: result.status === "ready" ? Date.now() : undefined,
+		});
 	}
 
 	function render() {
@@ -114,11 +117,16 @@ export function createSlidesSheetLinks(ctx: SlidesContext, canLink: boolean) {
 			slide?.elements.filter(({ props }) => props?.sheetSource) ?? [];
 		const selected = ctx.selected();
 		const visible = selected?.props?.sheetSource ? [selected] : links;
-		const labels = visible.map(
-			({ props }) =>
-				known.get(sourceKey(props!.sheetSource!, props!.sheetLinkProof!)) ??
-				"Checking source Sheet…",
+		const reads = visible.map(({ props }) =>
+			known.get(sourceKey(props!.sheetSource!, props!.sheetLinkProof!)),
 		);
+		const labels = reads.map((read) => read?.label ?? "Checking source Sheet…");
+		// Values follow the Sheet on open and on Refresh links only, so say of when.
+		const oldest = Math.min(...reads.map((read) => read?.at ?? Infinity));
+		if (Number.isFinite(oldest))
+			labels.push(
+				`Read at ${bridge.format.date(oldest, { timeStyle: "short" })}`,
+			);
 		const text = [...new Set(labels)].join(" • ");
 		if (details.textContent !== text) details.textContent = text;
 		panel.hidden = links.length === 0;

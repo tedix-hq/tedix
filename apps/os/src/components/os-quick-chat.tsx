@@ -329,13 +329,11 @@ function OsQuickChatWidget() {
 						applyLauncherSuppression(window.location.pathname);
 					}),
 					window.Tedix.on("opened", () => {
-						document.documentElement.setAttribute("data-quick-chat-open", "");
 						recordLifecycle({ event: "opened" });
 						preloadQuickChatHome();
 						void getQuickChatTediCandidates().catch(() => {});
 					}),
 					window.Tedix.on("closed", () => {
-						document.documentElement.removeAttribute("data-quick-chat-open");
 						recordLifecycle({ event: "closed" });
 					}),
 					...(
@@ -492,7 +490,6 @@ function OsQuickChatWidget() {
 			window.Tedix?.shutdown();
 			script.remove();
 			document.documentElement.removeAttribute("data-quick-chat-launcher");
-			document.documentElement.removeAttribute("data-quick-chat-open");
 		};
 	}, [queryClient, wanted]);
 

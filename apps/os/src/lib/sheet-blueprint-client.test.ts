@@ -861,7 +861,10 @@ describe("Portable Sheet grid", () => {
 			svg().querySelector("polyline")!.getAttribute("points")!.split(" ");
 		range("A1:B6");
 		click("#add-chart");
-		expect(headerSetting().checked).toBe(false);
+		// Text above numbers starts as headers, not as a first value.
+		expect(headerSetting().checked).toBe(true);
+		expect(points()).toHaveLength(5);
+		headerSetting().click();
 		expect(svg().textContent).toContain("Category");
 		expect(points()).toHaveLength(6);
 

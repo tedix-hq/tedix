@@ -20,6 +20,7 @@ import {
 } from "./desktop-menu-items";
 import type { DesktopRunners } from "./desktop-runners";
 import { type createDesktopUpdates, noTasksRun } from "./desktop-updates";
+import type { SettingsSection } from "./desktop-windows";
 import { windowState } from "./desktop-window-state";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
@@ -68,7 +69,7 @@ export function createDesktopMenu({
 	getAppSignIn: () => AppSignIn;
 	openInputBar: (prepare?: boolean) => void;
 	openMacVoice: (() => void) | undefined;
-	openSettings: (section?: "this-mac" | "coding-tools") => void;
+	openSettings: (section?: SettingsSection) => void;
 	openSetup: () => void;
 	reopenTedix: () => void;
 	openOsPage: (path: string) => Promise<void>;
@@ -476,7 +477,7 @@ export function createDesktopMenu({
 	 */
 	function checkThisMac(): void {
 		log("check: Check this Mac chosen");
-		openSettings("this-mac");
+		openSettings("updates");
 		void refreshSetup(true);
 	}
 

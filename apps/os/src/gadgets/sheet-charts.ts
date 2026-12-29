@@ -30,6 +30,20 @@ interface ChartsContext {
 	workbook: (change: (workbook: OsWorkbook) => OsWorkbook) => void;
 }
 
+/** Text above numbers in the selection reads as headings, not as a first value. */
+function hasHeaderRow(sheet: OsWorkbookSheet, range: Bounds): boolean {
+	const first = sheet.rows[range.rowStart] ?? [];
+	const below = sheet.rows.slice(range.rowStart + 1, range.rowEnd + 1);
+	let headings = false;
+	for (let column = range.columnStart; column <= range.columnEnd; column++) {
+		if (!below.some((row) => typeof row[column]?.value === "number")) continue;
+		const value = first[column]?.value;
+		if (typeof value === "number") return false;
+		headings ||= typeof value === "string" && value !== "";
+	}
+	return headings;
+}
+
 export function createSheetCharts(ctx: ChartsContext) {
 	const { state, chartLayer, q, sheet, bounds } = ctx;
 	// Read sync callbacks when invoked; they are created after this module.
@@ -185,7 +199,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 			xAxisTitle: "",
 			yAxisTitle: "",
 			legend: true,
-			firstRowHeaders: false,
+			firstRowHeaders: hasHeaderRow(sheet(), selected),
 			firstColLabels: selected.columnStart < selected.columnEnd,
 			smooth: false,
 			x:
