@@ -5,9 +5,50 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { CaretDown, ShareNetwork, User } from "@phosphor-icons/react";
+import type { FileSort } from "@/components/outputs-labels";
+import {
+	ArrowsDownUp,
+	CaretDown,
+	ShareNetwork,
+	User,
+} from "@phosphor-icons/react";
 
 export type ScopeFilter = "all" | "mine" | "organization";
+
+const SORT_LABELS: Record<FileSort, string> = {
+	updated: "Last changed",
+	title: "Name",
+};
+
+export function SortSelect(props: {
+	value: FileSort;
+	onChange: (value: FileSort) => void;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="secondary"
+						className="shrink-0 justify-between"
+						aria-label={`Sort by: ${SORT_LABELS[props.value]}`}
+					/>
+				}
+			>
+				<ArrowsDownUp aria-hidden size={14} />
+				<span className="hidden sm:inline">{SORT_LABELS[props.value]}</span>
+				<CaretDown aria-hidden size={12} className="hidden sm:inline" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				{(["updated", "title"] as const).map((sort) => (
+					<DropdownMenuItem key={sort} onClick={() => props.onChange(sort)}>
+						{SORT_LABELS[sort]}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
 
 export function ScopeSelect(props: {
 	value: ScopeFilter;

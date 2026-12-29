@@ -14,16 +14,21 @@ import { OutputCard } from "@/components/output-card";
 import { DeleteOutputDialog, RenameDialog } from "@/components/output-dialogs";
 import {
 	creatorLabel,
+	type FileSort,
+	fileTab,
+	fileType,
 	initialLayout,
 	KIND_FILTERS,
 	type KindFilter,
 	kindLabel,
 	type Layout,
 	persistLayout,
+	UPLOAD_ONLY_FILTERS,
 } from "@/components/outputs-labels";
 import {
 	type ScopeFilter,
 	ScopeSelect,
+	SortSelect,
 } from "@/components/outputs-scope-select";
 import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { ShareDialog } from "@/components/share-controls";
@@ -50,7 +55,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { type ReactNode, useEffect, useState } from "react";
 
-const OUTPUT_LIBRARY_PAGE_SIZE = 20;
+const OUTPUT_LIBRARY_PAGE_SIZE = 60;
 const GRID_CLASSES =
 	"output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
 // Bounded on phones like every collection, flat hairline rows from `md`.
@@ -71,6 +76,7 @@ export function OutputsPage() {
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<KindFilter>("all");
 	const [scope, setScope] = useState<ScopeFilter>("all");
+	const [sort, setSort] = useState<FileSort>("updated");
 	const [layout, setLayout] = useState(initialLayout);
 	const [visibleLimit, setVisibleLimit] = useState(OUTPUT_LIBRARY_PAGE_SIZE);
 	const [shareTarget, setShareTarget] = useState<{
@@ -139,6 +145,7 @@ export function OutputsPage() {
 			item.workspace?.name ?? "",
 			creatorLabel(item),
 			item.output.kind,
+			fileType(item).label,
 		]
 			.join(" ")
 			.toLocaleLowerCase()
@@ -146,7 +153,7 @@ export function OutputsPage() {
 	const matchesScope = (item: OsOutputLibraryItem) =>
 		scope === "all" || item.scope === scope;
 	const matchesKind = (item: OsOutputLibraryItem) =>
-		kind === "all" || kind === "archived" || item.output.kind === kind;
+		kind === "all" || kind === "archived" || fileTab(item) === kind;
 	const matchingApps = apps.items.filter(({ gadget, workspace }) =>
 		`${gadget.name} ${gadget.description ?? ""} ${workspace.name} app`
 			.toLocaleLowerCase()
@@ -177,9 +184,15 @@ export function OutputsPage() {
 			: archivedOutputs.data?.items.filter(matchesSearch);
 	const inKind = searchResults.filter(matchesKind);
 	const visibleOutputs = inKind.filter(matchesScope);
+	if (sort === "title")
+		visibleOutputs.sort((a, b) =>
+			a.output.title.localeCompare(b.output.title, undefined, {
+				numeric: true,
+			}),
+		);
 	useEffect(() => {
 		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
-	}, [kind, normalizedQuery, scope]);
+	}, [kind, normalizedQuery, scope, sort]);
 	const displayedOutputs = visibleOutputs.slice(0, visibleLimit);
 	const displayedApps = visibleApps.slice(
 		0,
@@ -200,8 +213,7 @@ export function OutputsPage() {
 					? activeInScope.length + appsInScope.length
 					: filter === "app"
 						? appsInScope.length
-						: activeInScope.filter((item) => item.output.kind === filter)
-								.length,
+						: activeInScope.filter((item) => fileTab(item) === filter).length,
 		]),
 	) as Record<KindFilter, number | undefined>;
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
@@ -325,6 +337,7 @@ export function OutputsPage() {
 								counts={scopeCounts}
 								onChange={setScope}
 							/>
+							<SortSelect value={sort} onChange={setSort} />
 						</div>
 						<div className="flex w-full min-w-0 items-center gap-2">
 							<Tabs
@@ -333,7 +346,12 @@ export function OutputsPage() {
 								onValueChange={(value) => setKind(value as KindFilter)}
 							>
 								<TabsList aria-label="Filter by type" variant="filter">
-									{KIND_FILTERS.map((filter) => (
+									{KIND_FILTERS.filter(
+										(filter) =>
+											filter === kind ||
+											kindCounts[filter] !== 0 ||
+											!UPLOAD_ONLY_FILTERS.includes(filter),
+									).map((filter) => (
 										<TabsTrigger key={filter} value={filter} className="group">
 											<span className="flex items-center gap-1.5">
 												<span>{kindLabel(filter)} </span>

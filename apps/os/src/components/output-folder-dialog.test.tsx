@@ -7,6 +7,7 @@ import {
 	normalizeFolderInput,
 } from "./output-folder-dialog";
 import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
+import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 import type { WorkspaceOutputsPanelItem } from "./workspace-outputs-model";
 
 const outputs = vi.hoisted(() => ({
@@ -19,6 +20,23 @@ vi.mock("@/lib/api", () => ({ osApi: { osWorkspaces: { outputs } } }));
 it("drops a trailing slash when a folder path is cut at the length limit", () => {
 	const parent = "a".repeat(199);
 	expect(normalizeFolderInput(`${parent}/child`)).toBe(parent);
+});
+
+it("lists the files of a workspace that has more than one page", async () => {
+	const rows = Array.from({ length: 230 }, (_, id) => ({ id: `file-${id}` }));
+	outputs.list.mockImplementation(async ({ limit, offset = 0 }) => {
+		const more = offset + limit < rows.length;
+		return {
+			items: rows.slice(offset, offset + limit),
+			truncated: more,
+			nextOffset: more ? offset + limit : null,
+		};
+	});
+	const files = await new QueryClient().fetchQuery(
+		canvasOutputsQueryOptions("workspace-1"),
+	);
+	expect(files.items).toHaveLength(230);
+	expect(files.truncated).toBe(false);
 });
 
 it("shows the refusal in the open dialog when every file is refused", async () => {

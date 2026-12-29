@@ -202,11 +202,20 @@ export function prefetchWorkspaceItem(
 		options: { queryKey: QueryKey },
 		pick: (item: OpenedItem) => Data,
 	) =>
-		void queryClient.prefetchQuery({
-			queryKey: options.queryKey,
-			queryFn: async () => pick(await reply),
-			retry: false,
-		});
+		void queryClient
+			.prefetchQuery({
+				queryKey: options.queryKey,
+				queryFn: async () => pick(await reply),
+				retry: false,
+			})
+			.then(() => {
+				// The reply holds the first page; the file opens without the rest.
+				const page = queryClient.getQueryData<{ nextOffset?: number | null }>(
+					options.queryKey,
+				);
+				if (page?.nextOffset)
+					return queryClient.prefetchQuery({ ...options, staleTime: 0 });
+			});
 	wait(canvasGadgetsQueryOptions(workspaceId), (item) => item.gadgets);
 	wait(canvasOutputsQueryOptions(workspaceId), (item) => item.outputs);
 	wait(workspaceResourcesQueryOptions(workspaceId), (item) => item.resources);

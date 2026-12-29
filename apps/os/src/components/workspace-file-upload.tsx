@@ -1,7 +1,7 @@
 import { formatPercentPoints } from "@/lib/format";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { UploadSimple } from "@phosphor-icons/react";
+import { UploadSimple, X } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -42,23 +42,70 @@ export async function refreshWorkspaceFileLists(
 type FileUpload = {
 	id: number;
 	workspaceId: string;
-	name: string;
+	file: File;
 	status: "Queued" | "Saving…" | `Uploading ${string}`;
+	/** Why it was not uploaded. The row stays until someone retries or removes it. */
+	failure?: string;
 	cancel: () => void;
 };
+
+/** Each small file takes a few seconds, nearly all of it waiting. */
+const PARALLEL_UPLOADS = 4;
 
 /** One queue and one picker for the Files pane, its New menu, or Overview. */
 export function useWorkspaceFileUploads(workspaceId: string | null) {
 	const queryClient = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
 	const nextId = useRef(0);
-	const queue = useRef(Promise.resolve());
+	const queue = useRef<(() => Promise<void>)[]>([]);
+	const running = useRef(0);
+	const finished = useRef({
+		uploaded: [] as string[],
+		failed: [] as { name: string; reason: string }[],
+	});
 	const [uploads, setUploads] = useState<FileUpload[]>([]);
 	const [dragging, setDragging] = useState(false);
 	const depth = useRef(0);
 	const resetDrag = () => {
 		depth.current = 0;
 		setDragging(false);
+	};
+	const remove = (id: number) =>
+		setUploads((items) => items.filter((item) => item.id !== id));
+	/** One message for everything that was uploading together. */
+	const report = () => {
+		const { uploaded, failed } = finished.current;
+		finished.current = { uploaded: [], failed: [] };
+		if (uploaded.length > 0)
+			toast.success(
+				uploaded.length === 1
+					? `Uploaded ${uploaded[0]}`
+					: `Uploaded ${uploaded.length} files`,
+			);
+		if (failed.length > 0)
+			toast.error(
+				failed.length === 1
+					? `Could not upload ${failed[0]!.name}`
+					: `Could not upload ${failed.length} files`,
+				{
+					description:
+						failed.length === 1
+							? failed[0]!.reason
+							: "They stay listed, so you can try them again.",
+				},
+			);
+	};
+	const startNext = () => {
+		while (running.current < PARALLEL_UPLOADS) {
+			const next = queue.current.shift();
+			if (!next) break;
+			running.current += 1;
+			void next().finally(() => {
+				running.current -= 1;
+				startNext();
+				if (running.current === 0) report();
+			});
+		}
 	};
 	const addFiles = (files: File[]) => {
 		if (!workspaceId) return;
@@ -67,40 +114,38 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			const controller = new AbortController();
 			const { signal } = controller;
 			let saving = false;
-			const remove = () =>
-				setUploads((items) => items.filter((item) => item.id !== id));
 			const cancel = () => {
 				if (saving) return;
 				controller.abort();
-				remove();
+				remove(id);
 			};
 			setUploads((items) => [
 				...items,
-				{ id, workspaceId, name: file.name, cancel, status: "Queued" },
+				{ id, workspaceId, file, cancel, status: "Queued" },
 			]);
-			const update = (status: FileUpload["status"]) => {
+			const update = (change: Partial<FileUpload>) =>
 				setUploads((items) =>
-					items.map((item) => (item.id === id ? { ...item, status } : item)),
+					items.map((item) => (item.id === id ? { ...item, ...change } : item)),
 				);
-			};
-			queue.current = queue.current.then(async () => {
+			queue.current.push(async () => {
 				if (signal.aborted) return;
-				update(`Uploading ${formatPercentPoints(0)}`);
+				update({ status: `Uploading ${formatPercentPoints(0)}` });
 				try {
 					const result = await uploadWorkspaceFile(
 						workspaceId,
 						file,
-						(percent) => update(`Uploading ${formatPercentPoints(percent)}`),
+						(percent) =>
+							update({ status: `Uploading ${formatPercentPoints(percent)}` }),
 						{
 							document: true,
 							signal,
 							onSaving: () => {
 								saving = true;
-								update("Saving…");
+								update({ status: "Saving…" });
 							},
 						},
 					);
-					toast.success(`Uploaded ${result.resource.name}`);
+					finished.current.uploaded.push(result.resource.name);
 					const refresh = () =>
 						refreshWorkspaceFileLists(queryClient, workspaceId);
 					// Keep the pending row until the file list has caught up.
@@ -111,23 +156,28 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 								RECONCILIATION_RETRY_MS,
 							);
 						})
-						.finally(remove);
+						.finally(() => remove(id));
 				} catch (error) {
-					if (!signal.aborted) {
-						toast.error(`Could not upload ${file.name}`, {
-							description: errorMessage(error, "File upload failed."),
-						});
-					}
-					remove();
+					if (signal.aborted) return;
+					const reason = errorMessage(error, "File upload failed.");
+					finished.current.failed.push({ name: file.name, reason });
+					update({ failure: reason });
 				}
 			});
 		}
+		startNext();
+	};
+	const retry = (items: FileUpload[]) => {
+		for (const item of items) remove(item.id);
+		addFiles(items.map((item) => item.file));
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");
 	const activeUploads = uploads.filter(
 		(item) => item.workspaceId === workspaceId,
 	);
+	const failedUploads = activeUploads.filter((item) => item.failure);
+	const openUploads = activeUploads.length - failedUploads.length;
 	return {
 		pick: () => input.current?.click(),
 		picker: (
@@ -143,45 +193,104 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 				}}
 			/>
 		),
+		/** Files still on their way; a failed one is not. */
+		uploading: openUploads > 0,
 		progress: activeUploads.length > 0 && (
-			<ul
-				aria-label="File uploads"
-				className="m-0 max-h-40 list-none space-y-1 overflow-y-auto px-2 py-1"
-			>
-				{activeUploads.map((item) => (
-					<li key={item.id} className="flex items-center justify-between gap-1">
-						<div className="min-w-0">
-							<Text
-								as="p"
-								role="label"
-								className="m-0 truncate"
-								title={item.name}
-							>
-								{item.name}
-							</Text>
-							<Text
-								as="p"
-								role="label"
-								tone="secondary"
-								className="m-0"
-								aria-live="polite"
-							>
-								{item.status}
-							</Text>
-						</div>
-						{item.status !== "Saving…" && (
+			<section aria-label="File uploads">
+				{activeUploads.length > 1 ? (
+					<div className="flex min-h-9 items-center justify-between gap-1 px-2">
+						<Text as="p" role="label" className="m-0" aria-live="polite">
+							{[
+								openUploads > 0 && `${openUploads} uploading`,
+								failedUploads.length > 0 &&
+									`${failedUploads.length} not uploaded`,
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</Text>
+						{openUploads > 0 ? (
 							<Button
 								size="sm"
 								variant="ghost"
-								aria-label={`Cancel upload of ${item.name}`}
-								onClick={item.cancel}
+								onClick={() => {
+									for (const item of activeUploads)
+										if (!item.failure) item.cancel();
+								}}
 							>
-								Cancel
+								Cancel all
+							</Button>
+						) : (
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => retry(failedUploads)}
+							>
+								Try all again
 							</Button>
 						)}
-					</li>
-				))}
-			</ul>
+					</div>
+				) : null}
+				<ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto px-2 py-1">
+					{/* Failures lead, so a long list never hides one. */}
+					{[...failedUploads, ...activeUploads.filter((i) => !i.failure)].map(
+						(item) => (
+							<li
+								key={item.id}
+								className="flex items-center justify-between gap-1"
+							>
+								<div className="min-w-0">
+									<Text
+										as="p"
+										role="label"
+										className="m-0 truncate"
+										title={item.file.name}
+									>
+										{item.file.name}
+									</Text>
+									<Text
+										as="p"
+										role="label"
+										tone={item.failure ? "error" : "secondary"}
+										className="m-0"
+										aria-live="polite"
+									>
+										{item.failure ?? item.status}
+									</Text>
+								</div>
+								{item.failure ? (
+									<div className="flex shrink-0">
+										<Button
+											size="sm"
+											variant="ghost"
+											aria-label={`Upload ${item.file.name} again`}
+											onClick={() => retry([item])}
+										>
+											Retry
+										</Button>
+										<Button
+											size="icon-sm"
+											variant="ghost"
+											aria-label={`Remove ${item.file.name} from this list`}
+											onClick={() => remove(item.id)}
+										>
+											<X size={14} aria-hidden="true" />
+										</Button>
+									</div>
+								) : item.status !== "Saving…" ? (
+									<Button
+										size="sm"
+										variant="ghost"
+										aria-label={`Cancel upload of ${item.file.name}`}
+										onClick={item.cancel}
+									>
+										Cancel
+									</Button>
+								) : null}
+							</li>
+						),
+					)}
+				</ul>
+			</section>
 		),
 		dropHandlers: {
 			onDragEnter: (event: DragEvent) => {

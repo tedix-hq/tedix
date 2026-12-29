@@ -1,4 +1,4 @@
-import type { osApi } from "@/lib/api";
+import { osApi } from "@/lib/api";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
@@ -18,7 +18,39 @@ export const ACTIVE_OUTPUT_LIBRARY_INPUT = {
 	limit: 200,
 };
 
+/** One page of a workspace's files, apps or sources; `everyPage` reads on. */
 export const CANVAS_RESOURCE_LIST_LIMIT = 100;
+
+/** Far more than a workspace holds; a list this long stays marked truncated. */
+const MOST_PAGES = 20;
+
+/**
+ * Adds the pages after `first`. A workspace shows and counts all its files,
+ * and most have one page, so this usually asks for nothing more.
+ */
+export async function everyPage<
+	Page extends {
+		items: { id: string }[];
+		truncated: boolean;
+		nextOffset?: number | null;
+	},
+>(first: Page, next: (offset: number) => Promise<Page>): Promise<Page> {
+	let last = first;
+	// By id: a file added in between moves the ones after it to a later page.
+	const items = new Map(first.items.map((item) => [item.id, item]));
+	for (let page = 1; page < MOST_PAGES && last.nextOffset; page++) {
+		last = await next(last.nextOffset);
+		for (const item of last.items) items.set(item.id, item);
+	}
+	return last === first
+		? first
+		: {
+				...first,
+				items: [...items.values()],
+				truncated: last.truncated,
+				nextOffset: last.nextOffset,
+			};
+}
 
 /**
  * List limits that are part of a generated key's INPUT, so a route loader and
@@ -91,23 +123,34 @@ export const outputImageQueryOptions = (input: {
 export const canvasGadgetsQueryOptions = (
 	workspaceId: string,
 	options?: { excludeOutputEditors: true },
-) =>
-	osQuery.osWorkspaces.gadgets.list.queryOptions({
-		input: {
-			workspaceId,
-			status: "active",
-			limit: CANVAS_RESOURCE_LIST_LIMIT,
-			...options,
-		},
+) => {
+	const input = {
+		workspaceId,
+		status: "active" as const,
+		limit: CANVAS_RESOURCE_LIST_LIMIT,
+		...options,
+	};
+	const { list } = osApi.osWorkspaces.gadgets;
+	return osQuery.osWorkspaces.gadgets.list.queryOptions({
+		input,
+		queryFn: async ({ signal }) =>
+			everyPage(await list(input, { signal }), (offset) =>
+				list({ ...input, offset }, { signal }),
+			),
 	});
+};
 
-export const canvasOutputsQueryOptions = (workspaceId: string) =>
-	osQuery.osWorkspaces.outputs.list.queryOptions({
-		input: {
-			workspaceId,
-			limit: CANVAS_RESOURCE_LIST_LIMIT,
-		},
+export const canvasOutputsQueryOptions = (workspaceId: string) => {
+	const input = { workspaceId, limit: CANVAS_RESOURCE_LIST_LIMIT };
+	const { list } = osApi.osWorkspaces.outputs;
+	return osQuery.osWorkspaces.outputs.list.queryOptions({
+		input,
+		queryFn: async ({ signal }) =>
+			everyPage(await list(input, { signal }), (offset) =>
+				list({ ...input, offset }, { signal }),
+			),
 	});
+};
 
 /** Folder paths in use in a workspace's file list, for the folder picker. */
 export const workspaceOutputFoldersQueryOptions = (workspaceId: string) =>
@@ -118,15 +161,22 @@ export const workspaceOutputFoldersQueryOptions = (workspaceId: string) =>
 export const workspaceResourcesQueryOptions = (
 	workspaceId: string,
 	slots?: string[],
-) =>
-	osQuery.osWorkspaces.resources.list.queryOptions({
-		input: {
-			workspaceId,
-			status: "active",
-			limit: 100,
-			...(slots ? { slots } : {}),
-		},
+) => {
+	const input = {
+		workspaceId,
+		status: "active" as const,
+		limit: CANVAS_RESOURCE_LIST_LIMIT,
+		...(slots ? { slots } : {}),
+	};
+	const { list } = osApi.osWorkspaces.resources;
+	return osQuery.osWorkspaces.resources.list.queryOptions({
+		input,
+		queryFn: async ({ signal }) =>
+			everyPage(await list(input, { signal }), (offset) =>
+				list({ ...input, offset }, { signal }),
+			),
 	});
+};
 
 export const workspaceSchedulesQueryOptions = (workspaceId: string) =>
 	osQuery.osWorkspaces.schedules.list.queryOptions({

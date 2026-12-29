@@ -1,5 +1,12 @@
 import type { OsOutputLibraryPreview } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	FileText,
+	PresentationChart,
+	Table as TableIcon,
+	VideoCamera,
+} from "@phosphor-icons/react";
+import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 
 /** The type tabs, then Archived: every archived output, whatever its type. */
 export const KIND_FILTERS = [
@@ -7,11 +14,24 @@ export const KIND_FILTERS = [
 	"document",
 	"sheet",
 	"presentation",
+	"pdf",
+	"image",
 	"video",
+	"audio",
 	"app",
 	"archived",
 ] as const;
 export type KindFilter = (typeof KIND_FILTERS)[number];
+
+/** Types only uploads have. Their tabs appear once there is such a file. */
+export const UPLOAD_ONLY_FILTERS: readonly KindFilter[] = [
+	"pdf",
+	"image",
+	"video",
+	"audio",
+];
+
+export type FileSort = "updated" | "title";
 
 export type Layout = "grid" | "list";
 const LAYOUT_STORAGE_KEY = "tedix:outputs:layout:v1";
@@ -22,14 +42,44 @@ export function kindLabel(kind: KindFilter): string {
 	if (kind === "archived") return "Archived";
 	if (kind === "presentation") return "Slides";
 	if (kind === "video") return "Videos";
+	if (kind === "pdf") return "PDFs";
+	if (kind === "image") return "Images";
+	if (kind === "audio") return "Audio";
 	return kind === "document" ? "Documents" : "Sheets";
 }
 
-/** One file's type, for its row; the tabs use the plural `kindLabel`. */
-export function kindName(kind: OsOutputLibraryItem["output"]["kind"]): string {
-	if (kind === "document") return "Document";
-	if (kind === "sheet") return "Sheet";
-	return kind === "video" ? "Video" : "Slides";
+/** The tab a file belongs to. An upload is saved as a document, whatever it is. */
+export function fileTab(
+	item: Pick<OsOutputLibraryItem, "fileKind"> & {
+		output: Pick<OsOutputLibraryItem["output"], "kind">;
+	},
+): KindFilter {
+	switch (item.fileKind) {
+		case "pdf":
+		case "image":
+		case "video":
+		case "audio":
+			return item.fileKind;
+		case "csv":
+		case "tsv":
+		case "xlsx":
+			return "sheet";
+		case "pptx":
+			return "presentation";
+		default:
+			return item.output.kind;
+	}
+}
+
+/** One file's own type; the tabs use the plural `kindLabel`. */
+export function fileType(item: OsOutputLibraryItem) {
+	if (item.fileKind) return WORKSPACE_UPLOAD_TYPES[item.fileKind];
+	const { kind } = item.output;
+	if (kind === "document") return { label: "Document", icon: FileText };
+	if (kind === "sheet") return { label: "Sheet", icon: TableIcon };
+	return kind === "video"
+		? { label: "Video", icon: VideoCamera }
+		: { label: "Slides", icon: PresentationChart };
 }
 
 export function initialLayout(): Layout {

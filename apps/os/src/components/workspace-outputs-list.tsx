@@ -12,8 +12,12 @@ import {
 	type WorkspaceOutputsPanelItem,
 } from "@/components/workspace-outputs-model";
 import {
+	Archive,
+	ArrowsLeftRight,
 	Books,
+	Checks,
 	FileText,
+	FolderSimplePlus,
 	Kanban,
 	PushPin,
 	Robot,
@@ -21,6 +25,7 @@ import {
 	SquaresFour,
 	Table as TableIcon,
 	Tray,
+	X,
 } from "@phosphor-icons/react";
 import {
 	type CSSProperties,
@@ -34,10 +39,12 @@ import {
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
+	WithTooltip,
 } from "@/components/kumo/tooltip";
 import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
@@ -50,6 +57,9 @@ import {
 import { canvasDocKey, type CanvasDocSelection } from "@/lib/canvas-search";
 import { relativeTime } from "@/lib/time";
 import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
+
+/** A list longer than a screen gets a search field. */
+const SEARCHABLE_FILES = 20;
 
 const WORKSPACE_OUTPUTS_EMPTY_COPY =
 	"Apps and files made in this workspace will show up here.";
@@ -205,6 +215,8 @@ export function WorkspaceOutputsList({
 		() => presenceByDocKey(participants ?? []),
 		[participants],
 	);
+	/** After "Select" in a file's menu, a plain press adds or removes files. */
+	const [selecting, setSelecting] = useState(false);
 	const anchor = useRef<string | null>(null);
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
 		workspaceId
@@ -220,12 +232,26 @@ export function WorkspaceOutputsList({
 				persistCollapsedFolders(browserStorage(), workspaceId, next);
 			return next;
 		});
-	// The rail is too narrow for folders; the icon list stays flat.
-	const tree = useMemo(
-		() =>
-			railed ? { items: [...items], folders: [] } : workspaceOutputsTree(items),
-		[items, railed],
-	);
+	const [query, setQuery] = useState("");
+	const searchable = !railed && items.length > SEARCHABLE_FILES;
+	const words = searchable
+		? query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
+		: [];
+	const search = words.join(" ");
+	const tree = useMemo(() => {
+		// The rail is too narrow for folders; the icon list stays flat.
+		if (railed) return { items: [...items], folders: [] };
+		if (!search) return workspaceOutputsTree(items);
+		// Found files stand together, whatever folder is closed.
+		return {
+			items: items.filter((item) => {
+				const text =
+					`${item.title} ${item.kindLabel} ${item.folderPath ?? ""}`.toLocaleLowerCase();
+				return search.split(" ").every((word) => text.includes(word));
+			}),
+			folders: [],
+		};
+	}, [items, railed, search]);
 	const orderedItems = useMemo(
 		() => visibleWorkspaceOutputs(tree, collapsed),
 		[tree, collapsed],
@@ -235,10 +261,18 @@ export function WorkspaceOutputsList({
 			folder.path,
 			...folder.folders.flatMap(walk),
 		];
-		return tree.folders.flatMap(walk);
-	}, [tree]);
+		return workspaceOutputsTree(items).folders.flatMap(walk);
+	}, [items]);
 	const selectedItems = items.filter((item) => selection.has(item.key));
 	const hasSelection = selectedItems.length > 0;
+	const clearSelection = () => {
+		anchor.current = null;
+		setSelecting(false);
+		setSelection(new Set());
+	};
+	useEffect(() => {
+		if (!hasSelection) setSelecting(false);
+	}, [hasSelection]);
 	const openRow = (item: WorkspaceOutputsPanelItem) => {
 		setSelection(new Set());
 		anchor.current = item.key;
@@ -258,8 +292,7 @@ export function WorkspaceOutputsList({
 			)
 				return;
 			event.preventDefault();
-			anchor.current = null;
-			setSelection(new Set());
+			clearSelection();
 		};
 		document.addEventListener("keydown", escape);
 		return () => document.removeEventListener("keydown", escape);
@@ -281,7 +314,7 @@ export function WorkspaceOutputsList({
 			onMoved,
 		});
 	const clickRow = (event: MouseEvent, item: WorkspaceOutputsPanelItem) => {
-		if (event.metaKey || event.ctrlKey) {
+		if (event.metaKey || event.ctrlKey || (selecting && !event.shiftKey)) {
 			event.preventDefault();
 			if (!workspaceId || railed) return;
 			anchor.current = item.key;
@@ -405,6 +438,11 @@ export function WorkspaceOutputsList({
 							item.outputId ? () => moveToFolder(item) : undefined
 						}
 						bulkActions={checked ? bulkActions : undefined}
+						onSelectMore={() => {
+							anchor.current = item.key;
+							setSelecting(true);
+							setSelection(new Set([item.key]));
+						}}
 						onOpen={() => openRow(item)}
 						onDraftCreated={onOpenAppDraft}
 						onMoved={() => onMoved?.([item])}
@@ -441,6 +479,84 @@ export function WorkspaceOutputsList({
 	);
 	return (
 		<div className="workspace-outputs-body">
+			{searchable && !loading && !error ? (
+				<SearchInput
+					aria-label="Search this workspace’s files"
+					containerClassName="workspace-outputs-search"
+					placeholder="Search files"
+					value={query}
+					onChange={(event) => {
+						setQuery(event.target.value);
+						// Nothing out of sight stays selected.
+						clearSelection();
+					}}
+				/>
+			) : null}
+			{hasSelection && !railed ? (
+				<div
+					role="toolbar"
+					aria-label="Selected files"
+					className="workspace-outputs-selection"
+				>
+					<span className="workspace-outputs-selection-count" role="status">
+						{selectedItems.length} selected
+					</span>
+					<WithTooltip label="Select all">
+						<Button
+							aria-label="Select all"
+							size="icon-sm"
+							variant="ghost"
+							onClick={() =>
+								setSelection(new Set(orderedItems.map((item) => item.key)))
+							}
+						>
+							<Checks aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+					<WithTooltip label="Move to folder">
+						<Button
+							aria-label="Move to folder"
+							size="icon-sm"
+							variant="ghost"
+							disabled={!bulkActions.moveFolder}
+							onClick={bulkActions.moveFolder}
+						>
+							<FolderSimplePlus aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+					<WithTooltip label="Move to workspace">
+						<Button
+							aria-label="Move to workspace"
+							size="icon-sm"
+							variant="ghost"
+							disabled={!bulkActions.move}
+							onClick={bulkActions.move}
+						>
+							<ArrowsLeftRight aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+					<WithTooltip label="Archive">
+						<Button
+							aria-label="Archive"
+							size="icon-sm"
+							variant="ghost"
+							onClick={bulkActions.archive}
+						>
+							<Archive aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+					<WithTooltip label="Clear selection">
+						<Button
+							aria-label="Clear selection"
+							size="icon-sm"
+							variant="ghost"
+							onClick={clearSelection}
+						>
+							<X aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+				</div>
+			) : null}
 			{loading ? (
 				<div className="workspace-outputs-skeleton" aria-hidden>
 					<ListSkeleton rows={3} rowClassName="h-7" />
@@ -464,6 +580,12 @@ export function WorkspaceOutputsList({
 						contents={emptyActions}
 					/>
 				)
+			) : searchable && search && tree.items.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					className="workspace-outputs-empty"
+					title="No matching files"
+				/>
 			) : (
 				<ul
 					className="workspace-outputs-list"

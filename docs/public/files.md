@@ -42,11 +42,25 @@ named agent that belongs to your organization.
 On the Files page:
 
 - Use the type filters across the top: **All**, **Documents**, **Sheets**,
-  **Slides**, **Videos**, **Apps** and **Archived**. Each shows a count.
+  **Slides**, **Apps** and **Archived**. **PDFs**, **Images**, **Videos** and
+  **Audio** appear once you have such a file. Each shows a count. An uploaded
+  CSV or Excel file is under **Sheets**, a Word file under **Documents**.
 - Use the scope menu to choose **Yours and shared**, **Created by you**
   or **Shared in team**.
+- Use the sort menu to order files by **Last changed** or by **Name**.
 - Type in **Search files** to find a file by its title.
 - Switch between **List view** and **Grid view** with the icons at the top right.
+
+The **Files** panel of a workspace lists all its files. With more than 20 it
+has its own search field.
+
+## Move or archive several files
+
+In a workspace's **Files** panel, open a file's menu and choose **Select**,
+then choose the other files. **Select all** takes every file in the list, so
+you can search first and select what was found. The bar above the list moves the
+files to a folder or another workspace, or archives them. On a computer you can
+also select with ⌘-click, Ctrl-click or Shift-click.
 
 ## Open and edit a file
 
@@ -62,7 +76,8 @@ outside a workspace always opens there.
 To make a new file, select **New** on the Files page and choose **Doc**,
 **Sheet**, **Slides**, **Browse templates** or **Document from a template**. To
 upload a file, open the workspace it belongs to and choose **New → Upload** in
-its **Files** panel.
+its **Files** panel. You can choose or drop several files at once. A file that
+could not be uploaded stays listed with the reason, and **Retry** tries it again.
 
 To rename a file, open its **More actions** menu and choose **Rename**.
 Titles can be up to 120 characters. A new title shows to every member who

@@ -39,7 +39,8 @@ export function WorkspaceOutputsPanel({
 		canAuthorWorkspace ? (workspaceId ?? null) : null,
 	);
 	const uploadProgress = expanded && upload.progress;
-	const showEmptyActions = count === 0 && !uploadProgress;
+	const uploading = expanded && upload.uploading;
+	const showEmptyActions = count === 0 && !uploading;
 	const [newFolderRequest, setNewFolderRequest] = useState(0);
 	const newMenu = canAuthorWorkspace && workspaceId && (
 		<NewResourceMenu
@@ -82,7 +83,7 @@ export function WorkspaceOutputsPanel({
 				railed={!expanded}
 				workspaceId={workspaceId}
 				newFolderRequest={newFolderRequest}
-				uploadInProgress={Boolean(uploadProgress)}
+				uploadInProgress={uploading}
 				emptyActions={
 					expanded && newMenu ? (
 						<div className="flex flex-wrap justify-center gap-2">

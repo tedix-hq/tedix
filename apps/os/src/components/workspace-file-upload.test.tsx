@@ -137,13 +137,23 @@ describe("WorkspaceFileUpload", () => {
 		expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
 			description: "The file could not be saved.",
 		});
+		// What failed stays listed with its reason until someone acts on it.
+		expect(container.textContent).toContain(
+			"sample.txtThe file could not be saved.Retry",
+		);
 		const uploadButton = Array.from(empty()!.querySelectorAll("button")).find(
 			(button) => button.textContent === "Upload",
 		);
 		const openPicker = vi.spyOn(picker, "click");
 		act(() => uploadButton!.click());
 		expect(openPicker).toHaveBeenCalledOnce();
-		chooseFile();
+		act(() =>
+			container
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Upload sample.txt again"]',
+				)!
+				.click(),
+		);
 		await flush();
 		expect(toasts.success).toHaveBeenCalledWith("Uploaded sample.txt");
 		expect(empty()).toBeNull();
@@ -174,16 +184,14 @@ describe("WorkspaceFileUpload", () => {
 			parts: [part],
 		}));
 		const put = vi.mocked(fetch);
-		put
-			.mockImplementationOnce((_url, options) => {
+		// Four upload at a time; the fifth waits for a free place.
+		for (let place = 0; place < 4; place++)
+			put.mockImplementationOnce((_url, options) => {
 				const signal = options!.signal!;
 				return new Promise<Response>((_resolve, reject) => {
 					signal.addEventListener("abort", () => reject(signal.reason));
 				});
-			})
-			.mockImplementation(async () =>
-				Response.json({ partNumber: 1, etag: "part-etag" }),
-			);
+			});
 		function DropTarget() {
 			const upload = useWorkspaceFileUploads(WORKSPACE_ID);
 			return <div {...upload.dropHandlers}>{upload.progress}</div>;
@@ -199,7 +207,7 @@ describe("WorkspaceFileUpload", () => {
 		Object.defineProperty(drop, "dataTransfer", {
 			value: {
 				types: ["Files"],
-				files: ["first.txt", "second.txt", "third.txt"].map(
+				files: ["first.txt", "second.txt", "third.txt", "4.txt", "5.txt"].map(
 					(name) => new File(["demo"], name),
 				),
 			},
@@ -210,7 +218,7 @@ describe("WorkspaceFileUpload", () => {
 		await flush();
 		expect(drop.defaultPrevented).toBe(true);
 		expect(container.textContent).toContain("first.txtUploading 0%");
-		expect(container.textContent).toContain("second.txtQueued");
+		expect(container.textContent).toContain("5.txtQueued");
 		act(() => {
 			container
 				.querySelector<HTMLButtonElement>(
@@ -222,7 +230,7 @@ describe("WorkspaceFileUpload", () => {
 		expect(put.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
 		expect(
 			resources.confirmFileUpload.mock.calls.map(([input]) => input.resourceId),
-		).toEqual(["second.txt", "third.txt"]);
+		).toEqual(["5.txt"]);
 		expect(toasts.error).not.toHaveBeenCalled();
 	});
 });

@@ -89,6 +89,37 @@
 	scrollbar-width: thin;
 }
 
+.workspace-outputs-selection {
+	position: sticky;
+	z-index: 2;
+	top: 0;
+	display: flex;
+	flex: none;
+	align-items: center;
+	margin-bottom: 8px;
+	padding-inline-start: 8px;
+	border-radius: 8px;
+	background: var(--color-kumo-tint, var(--muted));
+}
+
+.workspace-outputs-selection-count {
+	overflow: hidden;
+	min-width: 0;
+	flex: 1 1 auto;
+	font-size: var(--text-tedix-label);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-outputs-search.workspace-outputs-search {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	flex: none;
+	margin: 0 0 8px;
+	background: var(--color-kumo-base, var(--background));
+}
+
 .workspace-outputs-list {
 	display: grid;
 	margin: 0;
@@ -178,8 +209,25 @@
 .workspace-outputs-footer {
 	display: grid;
 	gap: 2px;
+	/* Stays in reach under a long list of files. */
+	position: sticky;
+	z-index: 1;
+	bottom: -12px;
 	margin-top: auto;
-	padding-top: 12px;
+	margin-bottom: -12px;
+	padding: 12px 0;
+	background: var(--background-lighter);
+}
+
+/* On a phone the three links share one row, so the list keeps its height. */
+@media (max-width: 819px) {
+	.workspace-outputs-footer {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.workspace-outputs-footer::before {
+		grid-column: 1 / -1;
+	}
 }
 
 /* The divider runs edge to edge, like the header's, not inset like a row. */

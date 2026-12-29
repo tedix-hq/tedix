@@ -111,17 +111,8 @@ function PresentationPreview({
 export function OutputPreview({
 	preview,
 }: {
-	preview: OsOutputLibraryPreview;
+	preview: Exclude<OsOutputLibraryPreview, { kind: "metadata" }>;
 }) {
-	if (preview.kind === "metadata") {
-		return (
-			<div className="flex h-full items-center justify-center bg-kumo-tint">
-				<Text as="span" role="label" tone="secondary">
-					Open to view content
-				</Text>
-			</div>
-		);
-	}
 	if (preview.kind === "unavailable") {
 		return (
 			<div className="flex h-full items-center justify-center bg-kumo-tint">

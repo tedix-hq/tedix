@@ -1,6 +1,7 @@
 import {
 	Archive,
 	ArrowsLeftRight,
+	CheckSquare,
 	ArrowSquareOut,
 	DotsThree,
 	FolderSimplePlus,
@@ -73,6 +74,7 @@ export function WorkspaceItemMenu({
 	onDraftCreated,
 	bulkActions,
 	onMoveToFolder,
+	onSelectMore,
 	children,
 }: {
 	workspaceId: string;
@@ -88,6 +90,8 @@ export function WorkspaceItemMenu({
 		moveFolder?: () => void;
 	};
 	onMoveToFolder?: () => void;
+	/** Starts choosing several files with this one. */
+	onSelectMore?: () => void;
 	children: ReactElement;
 }) {
 	const { rename, archive } = useWorkspaceItemActions(workspaceId, item);
@@ -213,6 +217,11 @@ export function WorkspaceItemMenu({
 						Update from template <Badge variant="info">Update available</Badge>
 					</Item>
 				)}
+				{onSelectMore ? (
+					<Item onClick={onSelectMore}>
+						<CheckSquare size={14} /> Select
+					</Item>
+				) : null}
 				{canRename && (
 					<Item onClick={startRename}>
 						<PencilSimple size={14} /> Rename

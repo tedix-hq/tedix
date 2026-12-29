@@ -129,7 +129,8 @@ function FileThumbnail({
 	);
 }
 
-function FileSummaryPreview({
+/** What a file is, with a small picture of an image or a video. */
+export function FileSummaryPreview({
 	item,
 	uploadKind,
 }: {

@@ -9,10 +9,11 @@ import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import { FileSummaryPreview } from "@/components/canvas-resource-file-card";
 import { OutputPreview } from "@/components/output-preview";
 import {
 	creatorLabel,
-	kindName,
+	fileType,
 	type Layout,
 	outputMetric,
 	workspaceLabel,
@@ -29,29 +30,15 @@ import {
 	ArrowSquareOut,
 	DotsThree,
 	Eye,
-	FileText,
 	FolderOpen,
 	LockKey,
 	PencilSimple,
-	PresentationChart,
 	ShareNetwork,
-	Table as TableIcon,
 	Trash,
-	VideoCamera,
 } from "@phosphor-icons/react";
 import { useRouter } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
-import { type ComponentType, useRef } from "react";
-
-const KIND_ICONS: Record<
-	"document" | "sheet" | "presentation" | "video",
-	ComponentType<{ size?: number }>
-> = {
-	document: FileText,
-	sheet: TableIcon,
-	presentation: PresentationChart,
-	video: VideoCamera,
-};
+import { useRef } from "react";
 
 type OutputActions = {
 	affordance: OutputOpenAffordance;
@@ -148,7 +135,8 @@ export function OutputCard(
 ) {
 	const { item, layout, ...actions } = props;
 	const router = useRouter();
-	const Icon = KIND_ICONS[item.output.kind];
+	const type = fileType(item);
+	const Icon = type.icon;
 	const provenance = workspaceLabel(item);
 	const contentAvailable = item.preview.kind !== "unavailable";
 	const cardLabel = contentAvailable
@@ -203,7 +191,11 @@ export function OutputCard(
 						tone="secondary"
 						className="wrap-anywhere"
 					>
-						{kindName(item.output.kind)} · {provenance}
+						{type.label} · {provenance}
+						<span className="md:hidden">
+							{" "}
+							· {relativeTime(item.output.updatedAt)}
+						</span>
 					</Text>
 					{!contentAvailable ? (
 						<Text
@@ -233,7 +225,13 @@ export function OutputCard(
 			bodyClassName="grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3"
 			label={cardLabel}
 			disabled={!contentAvailable}
-			preview={<OutputPreview preview={item.preview} />}
+			preview={
+				item.preview.kind === "metadata" ? (
+					<FileSummaryPreview item={item} uploadKind={item.fileKind} />
+				) : (
+					<OutputPreview preview={item.preview} />
+				)
+			}
 			actions={menu}
 		>
 			<>
