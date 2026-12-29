@@ -85,7 +85,11 @@ export function WorkspaceAccessBoundary({
 			refetchInterval: (query) =>
 				isWorkspaceAccessDenied(query.state.error)
 					? false
-					: workspacePollMs(streamOpen, WORKSPACE_ACCESS_CHECK_MS),
+					: // The stream reports changes, not that a failing server is back.
+						workspacePollMs(
+							streamOpen && query.state.status !== "error",
+							WORKSPACE_ACCESS_CHECK_MS,
+						),
 			refetchOnWindowFocus: true,
 			refetchOnReconnect: true,
 			retry: (failures, error) =>
@@ -117,6 +121,21 @@ export function WorkspaceAccessBoundary({
 	useEffect(() => {
 		if (askAgain) void refetch();
 	}, [askAgain, refetch]);
+	// What failed along with the check is read again once the check passes, so
+	// the page's error notices clear without a click.
+	const interrupted = access.isError && !denied;
+	const wasInterrupted = useRef(false);
+	useEffect(() => {
+		if (interrupted) wasInterrupted.current = true;
+		else if (verified && wasInterrupted.current) {
+			wasInterrupted.current = false;
+			void queryClient.refetchQueries({
+				type: "active",
+				predicate: ({ state }) =>
+					state.status === "error" && !isWorkspaceAccessDenied(state.error),
+			});
+		}
+	}, [interrupted, verified, queryClient]);
 	// A refused check with nothing loaded goes back to "pending" on every
 	// recheck. The refused page stays up through those rechecks, or it would
 	// blink and reopen every few seconds; only a verified check replaces it.

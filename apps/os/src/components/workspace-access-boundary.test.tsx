@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQuery,
+} from "@tanstack/react-query";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -209,4 +213,62 @@ describe("open workspace permission changes", () => {
 			}
 		},
 	);
+
+	it("recovers by itself from a server failure while the event stream stays open", async () => {
+		vi.useFakeTimers();
+		mocks.access.mockResolvedValue({ role: "build" });
+		mocks.events.mockResolvedValue(
+			(async function* () {
+				yield { cursor: 1, kinds: [] };
+				await new Promise(() => {});
+			})(),
+		);
+		const files = vi.fn().mockResolvedValue("Files");
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		function Files() {
+			const read = useQuery({ queryKey: ["files"], queryFn: files });
+			return <div>{read.isError ? "Files are unavailable" : read.data}</div>;
+		}
+		const wait = (ms: number) =>
+			act(async () => {
+				await vi.advanceTimersByTimeAsync(ms);
+			});
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkspaceAccessBoundary workspaceId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa">
+							<Files />
+						</WorkspaceAccessBoundary>
+					</QueryClientProvider>,
+				);
+			});
+			await wait(100);
+			const checks = mocks.access.mock.calls.length;
+			await wait(WORKSPACE_ACCESS_CHECK_MS * 3);
+			// The stream is open: nothing polls.
+			expect(mocks.access).toHaveBeenCalledTimes(checks);
+
+			mocks.access.mockRejectedValue({ status: 503 });
+			files.mockRejectedValue({ status: 503 });
+			await act(async () => {
+				void client.refetchQueries();
+			});
+			await wait(20_000);
+			expect(container.textContent).toContain("Files are unavailable");
+			expect(container.textContent).toMatch(/Connection lost|Reconnecting/);
+
+			mocks.access.mockResolvedValue({ role: "build" });
+			files.mockResolvedValue("Files");
+			await wait(12_000);
+			expect(container.textContent).toBe("Files");
+		} finally {
+			act(() => root.unmount());
+			client.clear();
+		}
+	});
 });
