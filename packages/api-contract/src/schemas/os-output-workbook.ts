@@ -84,6 +84,15 @@ export const OsWorkbookCellSchema = z.object({
 	format: OsWorkbookCellFormatSchema.optional().describe(
 		"Cell-local visual formatting; omitted when the workbook defaults apply",
 	),
+	exportColumnSpan: z
+		.number()
+		.int()
+		.min(2)
+		.max(OS_SHEET_MAX_COLUMNS)
+		.optional()
+		.describe(
+			"Imported horizontal Excel merge, restored on export if the covered cells are empty",
+		),
 });
 
 export const OsWorkbookColumnSchema = z.object({

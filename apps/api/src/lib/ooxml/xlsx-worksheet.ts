@@ -136,6 +136,7 @@ export function worksheetXml(
 		1,
 	);
 	const rowsXml: string[] = [];
+	const merges: string[] = [];
 	const headerCount = sheet.headers.length > 0 ? 1 : 0;
 	if (headerCount) {
 		const header = sheet.headers
@@ -150,6 +151,23 @@ export function worksheetXml(
 	const firstDataRow = 1 + headerCount;
 	for (const [rowIndex, row] of sheet.rows.entries()) {
 		const reference = firstDataRow + rowIndex;
+		// Keep covered cells visible if someone supplies a value or formula
+		// after import. Other anchors also block a merge to avoid overlaps.
+		let nextOccupied = width;
+		for (let column = row.length - 1; column >= 0; column--) {
+			const cell = row[column];
+			if (!cell) continue;
+			const span = cell.exportColumnSpan;
+			if (span !== undefined) {
+				const last = column + span - 1;
+				if (last < nextOccupied)
+					merges.push(
+						`<mergeCell ref="${columnName(column)}${reference}:${columnName(last)}${reference}"/>`,
+					);
+			}
+			if (span !== undefined || cell.input || cell.value != null)
+				nextOccupied = column;
+		}
 		const cells = row
 			.map((cell, columnIndex) =>
 				cellXml(
@@ -193,6 +211,9 @@ export function worksheetXml(
 		'<sheetFormatPr defaultRowHeight="15"/>' +
 		cols +
 		`<sheetData>${rowsXml.join("")}</sheetData>` +
+		(merges.length
+			? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
+			: "") +
 		(hasDrawing ? '<drawing r:id="rId1"/>' : "") +
 		"</worksheet>"
 	);

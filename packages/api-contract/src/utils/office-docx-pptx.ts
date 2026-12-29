@@ -277,11 +277,14 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 	let mergedRanges = 0;
 	for (const cell of descendants(body, "tcPr")) {
 		const vertical = firstChild(cell, "vMerge");
+		const horizontal = firstChild(cell, "hMerge");
 		const span = firstChild(cell, "gridSpan");
 		if (
 			vertical
 				? attr(vertical, "val") === "restart"
-				: span && Number(attr(span, "val")) > 1
+				: horizontal
+					? attr(horizontal, "val") === "restart"
+					: span && Number(attr(span, "val")) > 1
 		)
 			mergedRanges++;
 	}
@@ -511,12 +514,18 @@ async function wordBlocks(
 							.length,
 					);
 				const rows: string[][] = [];
+				const columnSpans: number[][] = [];
 				const footnoteCells: NonNullable<
 					Extract<OfficeDocumentBlock, { type: "table" }>["footnoteCells"]
 				> = [];
 				for (const row of childElements(child, "tr")) {
 					const cells: string[] = [];
+					const spans: number[] = [];
 					for (const cell of childElements(row, "tc")) {
+						const properties = firstChild(cell, "tcPr");
+						const gridSpan = properties && firstChild(properties, "gridSpan");
+						const span = gridSpan ? Number(attr(gridSpan, "val")) : 1;
+						spans.push(Number.isSafeInteger(span) && span > 1 ? span : 1);
 						const paragraphs = [...descendants(cell, "p")];
 						const labels = paragraphs.map((paragraph) => {
 							const label = numbering(paragraph)?.label;
@@ -558,12 +567,16 @@ async function wordBlocks(
 						);
 					}
 					rows.push(cells);
+					columnSpans.push(spans);
 				}
 				if (footnoteCells.length || rows.some((row) => row.some(Boolean)))
 					blocks.push({
 						type: "table",
 						rows,
 						...(footnoteCells.length ? { footnoteCells } : {}),
+						...(columnSpans.some((row) => row.some((span) => span > 1))
+							? { columnSpans }
+							: {}),
 					});
 			} else if (local !== "sectPr") await walk(child);
 		}

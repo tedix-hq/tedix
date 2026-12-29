@@ -95,9 +95,13 @@ function copyNotice(
 		messages.push(
 			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
-	if (loss.mergedRanges)
+	if (loss.mergedRanges && content.format === "xlsx")
 		messages.push(
-			`The copy separates cells in ${count(loss.mergedRanges, "merged range")}.`,
+			`Cells in ${count(loss.mergedRanges, "merged range")} appear separate in Tedix. Excel export restores supported horizontal merges when the cells they cover are still empty. Vertical and other unsupported merges stay separate.`,
+		);
+	if (loss.mergedRanges && content.format === "docx")
+		messages.push(
+			`This file has ${count(loss.mergedRanges, "merged range")}. Horizontal table merges can carry over; vertical and other unsupported merges may separate.`,
 		);
 	if (loss.listItems)
 		messages.push(

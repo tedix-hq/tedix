@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { editableCopyContent } from "@/lib/office-file-copy";
 import { OfficeFilePreview } from "./office-file-preview";
 
 vi.mock("@tedix/api-contract/utils/office-file-read", () => ({
@@ -244,7 +245,12 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		kind: "document",
 		format: "docx",
 		truncated: false,
-		copyLosses: { comments: 2, endnotes: 1, pictures: 0 },
+		copyLosses: {
+			comments: 2,
+			endnotes: 1,
+			pictures: 0,
+			mergedRanges: 1,
+		},
 		blocks: [
 			{
 				type: "paragraph",
@@ -256,7 +262,17 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 					{ type: "pageBreak" },
 				],
 			},
-			{ type: "table", rows: [["Topic"], ["Budget"]] },
+			{
+				type: "table",
+				rows: [
+					["Dock roster", "Notes"],
+					["Dock 1", "Dock 2", "Open"],
+				],
+				columnSpans: [
+					[2, 1],
+					[1, 1, 1],
+				],
+			},
 			{
 				type: "paragraph",
 				text: "Meeting notes",
@@ -307,6 +323,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(notice?.textContent).toContain(
 			"Comments aren’t included in Word exports.",
 		);
+		expect(notice?.textContent).toContain(
+			"vertical and other unsupported merges",
+		);
 		expect(notice?.textContent).not.toMatch(/pictures|page breaks|bold/i);
 		expect(createCopy).not.toHaveBeenCalled();
 
@@ -319,7 +338,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 				{
 					authorName: "Alex Reed",
 					body: "Can Mia verify the north dock?",
-					start: "Meeting notes\uFFFC\uFFFC\nTopic\nBudget\n".length,
+					start:
+						"Meeting notes\uFFFC\uFFFC\nDock roster\nNotes\nDock 1\nDock 2\nOpen\n"
+							.length,
 					text: "Meeting notes",
 				},
 			],
@@ -344,7 +365,30 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 							],
 						},
 						{ type: "pageBreak" },
-						{ type: "table" },
+						{
+							type: "table",
+							content: [
+								{
+									content: [
+										{
+											type: "tableHeader",
+											attrs: { colspan: 2 },
+											content: [{ content: [{ text: "Dock roster" }] }],
+										},
+										{
+											type: "tableHeader",
+											content: [{ content: [{ text: "Notes" }] }],
+										},
+									],
+								},
+								{
+									content: ["Dock 1", "Dock 2", "Open"].map((text) => ({
+										type: "tableCell",
+										content: [{ content: [{ text }] }],
+									})),
+								},
+							],
+						},
 						{ type: "paragraph" },
 					],
 				},
@@ -356,6 +400,38 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		client.clear();
 		vi.unstubAllGlobals();
 	}
+});
+
+it("keeps a trailing Excel header span in the editable copy's workbook", () => {
+	const copied = editableCopyContent({
+		kind: "sheet",
+		format: "xlsx",
+		truncated: false,
+		sheets: [
+			{
+				name: "Summary",
+				rows: [["Quarterly review"]],
+				formulas: [],
+				columnSpans: [{ row: 0, column: 0, span: 3 }],
+			},
+		],
+	});
+	expect(copied).toMatchObject({
+		workbook: {
+			sheets: [
+				{
+					columns: [{ label: "A" }, { label: "B" }, { label: "C" }],
+					rows: [
+						[
+							{ value: "Quarterly review", exportColumnSpan: 3 },
+							{ value: null },
+							{ value: null },
+						],
+					],
+				},
+			],
+		},
+	});
 });
 
 it("previews and copies PowerPoint charts and tables alongside pictures, backgrounds and notes", async () => {

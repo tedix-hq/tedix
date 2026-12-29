@@ -787,6 +787,73 @@ describe("xlsx export", () => {
 			.sheetData.row;
 		expect(data.c[0].is.t["#text"]).toBe(note);
 	});
+
+	it("round-trips a horizontal Excel merge without hiding neighboring values or formulas", async () => {
+		const summary = normalizeOsOutputInput({
+			kind: "sheet",
+			columns: [],
+			rows: [],
+			workbook: {
+				activeSheetId: "summary",
+				sheets: [
+					{
+						id: "summary",
+						name: "Summary",
+						columns: ["A", "B", "C", "D"].map((label) => ({
+							id: label,
+							label,
+							gridLabel: true,
+						})),
+						rows: [
+							[
+								{
+									input: "Quarterly review",
+									value: "Quarterly review",
+									exportColumnSpan: 3,
+								},
+								null,
+								null,
+								{ input: "Notes", value: "Notes" },
+							],
+							[
+								{ input: "Status", value: "Status", exportColumnSpan: 3 },
+								{ input: "FALSE", value: false },
+							],
+							[
+								{ input: "Totals", value: "Totals", exportColumnSpan: 3 },
+								null,
+								{ input: "=1+1", value: null },
+							],
+						],
+					},
+				],
+			},
+		});
+		const excel = await buildOsOutputOfficeExport("xlsx", summary, "Ledger");
+		const parts = unzipSync(excel);
+		const { mergeCells } = readPart(
+			parts,
+			"xl/worksheets/sheet1.xml",
+		).worksheet;
+		expect(mergeCells).toEqual({
+			"@count": "1",
+			mergeCell: { "@ref": "A1:C1" },
+		});
+		expect(await readOfficeFile(excel, "xlsx")).toMatchObject({
+			sheets: [
+				{
+					name: "Summary",
+					columnSpans: [{ row: 0, column: 0, span: 3 }],
+					rows: [
+						["Quarterly review", null, null, "Notes"],
+						["Status", false],
+						["Totals", null, null],
+					],
+					formulas: [{ row: 2, column: 2, formula: "1+1" }],
+				},
+			],
+		});
+	});
 });
 
 describe("document rich formatting and images", () => {
@@ -1169,6 +1236,55 @@ describe("document rich formatting and images", () => {
 		expect(await readOfficeFile(settings, "docx", options)).not.toHaveProperty(
 			"wordRevisions",
 		);
+	});
+
+	it("round-trips a Word gridSpan with a neighboring header and the row below", async () => {
+		const row = (cells: string[], header = false) => ({
+			type: "tableRow",
+			content: cells.map((text, index) => ({
+				type: header ? "tableHeader" : "tableCell",
+				...(header && index === 0 ? { attrs: { colspan: 2 } } : {}),
+				content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+			})),
+		});
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				blocks: [],
+				includeTitleInWordExport: false,
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "table",
+							content: [
+								row(["Dock roster", "Notes"], true),
+								row(["Dock 1", "Dock 2", "Open"]),
+							],
+						},
+					],
+				},
+			},
+			"Harbor",
+		);
+		expect(
+			await readOfficeFile(word, "docx", { forEditableCopy: true }),
+		).toMatchObject({
+			blocks: [
+				{
+					type: "table",
+					rows: [
+						["Dock roster", "Notes"],
+						["Dock 1", "Dock 2", "Open"],
+					],
+					columnSpans: [
+						[2, 1],
+						[1, 1, 1],
+					],
+				},
+			],
+		});
 	});
 
 	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {

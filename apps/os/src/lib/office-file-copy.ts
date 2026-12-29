@@ -100,9 +100,23 @@ function uniqueSheetName(name: string, used: Set<string>, index: number) {
 function documentTable(
 	block: Extract<OfficeDocumentBlock, { type: "table" }>,
 ): OsRichTextNode[] {
+	const gridWidth =
+		block.columnSpans?.reduce(
+			(max, row) =>
+				Math.max(
+					max,
+					row.reduce((sum, span) => sum + span, 0),
+				),
+			0,
+		) ?? 0;
+	// Fall back to separate cells when the merged grid exceeds the table limit.
+	const spans = gridWidth <= 64 ? block.columnSpans : undefined;
 	const width = Math.min(
 		64,
-		block.rows.reduce((max, row) => Math.max(max, row.length), 1),
+		block.rows.reduce(
+			(max, row) => Math.max(max, row.length),
+			spans ? gridWidth : 1,
+		),
 	);
 	const pad = (row: string[]) =>
 		Array.from({ length: width }, (_, index) => clip(row[index] ?? "", 4_000));
@@ -122,6 +136,23 @@ function documentTable(
 		const cell = table?.content?.[rowIndex]?.content?.[column];
 		if (cell)
 			cell.content = wordParagraphNodes(parts, 4_000, { type: "paragraph" });
+	}
+	if (spans) {
+		for (const [tableIndex, table] of nodes.entries()) {
+			for (const [index, row] of (table.content ?? []).entries()) {
+				const rowSpans = spans[index === 0 ? 0 : tableIndex * 1_000 + index];
+				if (!rowSpans || !row.content) continue;
+				let covered = 0;
+				for (const [column, span] of rowSpans.entries()) {
+					const cell = row.content[column];
+					if (!cell || span <= 1) continue;
+					cell.attrs = { ...cell.attrs, colspan: span };
+					covered += span - 1;
+				}
+				// Remove only padding, keeping the next actual cell.
+				row.content.length -= covered;
+			}
+		}
 	}
 	return nodes;
 }
@@ -212,10 +243,19 @@ export function editableCopyContent(
 		const used = new Set<string>();
 		const sheets: OsWorkbookSheet[] = content.sheets.map((sheet, index) => {
 			const rows = sheet.rows.slice(0, OS_SHEET_MAX_ROWS);
+			const spans = new Map<string, number>();
+			let spanWidth = 0;
+			for (const { row, column, span } of sheet.columnSpans ?? []) {
+				if (row >= rows.length || column + span > OS_SHEET_MAX_COLUMNS)
+					continue;
+				spans.set(`${row}:${column}`, span);
+				spanWidth = Math.max(spanWidth, column + span);
+			}
 			const width = Math.min(
 				OS_SHEET_MAX_COLUMNS,
 				Math.max(
 					1,
+					spanWidth,
 					rows.reduce((max, row) => Math.max(max, row.length), 0),
 				),
 			);
@@ -241,13 +281,17 @@ export function editableCopyContent(
 					width: 120,
 				})),
 				rows: rows.map((row, rowIndex) =>
-					Array.from({ length: width }, (_, column) =>
-						workbookCell(
+					Array.from({ length: width }, (_, column) => {
+						const address = `${rowIndex}:${column}`;
+						const cell = workbookCell(
 							row[column] ?? null,
-							formulas.get(`${rowIndex}:${column}`),
-							formats.get(`${rowIndex}:${column}`),
-						),
-					),
+							formulas.get(address),
+							formats.get(address),
+						);
+						const span = spans.get(address);
+						if (span !== undefined) cell.exportColumnSpan = span;
+						return cell;
+					}),
 				),
 				...(sheet.charts?.length
 					? {

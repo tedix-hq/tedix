@@ -490,6 +490,7 @@ function readWorksheet(
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
+	const columnSpans: NonNullable<OfficeSheet["columnSpans"]> = [];
 	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
 	let frozenRows = 0;
 	let frozenColumns = 0;
@@ -510,8 +511,23 @@ function readWorksheet(
 	let stopped = false;
 	scanXml(xml, {
 		open(name, attrs) {
-			if (stopped) return;
 			const local = localName(name);
+			if (local === "mergeCell" && attrs.ref?.includes(":")) {
+				const range = chartCellRange(attrs.ref, "");
+				if (
+					range &&
+					range.firstRow === range.lastRow &&
+					range.lastRow <= limits.rows &&
+					range.lastColumn < limits.columns &&
+					range.lastColumn > range.firstColumn
+				)
+					columnSpans.push({
+						row: range.firstRow - 1,
+						column: range.firstColumn,
+						span: range.lastColumn - range.firstColumn + 1,
+					});
+			}
+			if (stopped) return;
 			if (local === "sheetView") inSheetView = attrs.workbookViewId === "0";
 			if (
 				inSheetView &&
@@ -599,6 +615,7 @@ function readWorksheet(
 	return {
 		rows: dense,
 		formulas,
+		...(columnSpans.length ? { columnSpans } : {}),
 		cellFormats,
 		frozenRows,
 		frozenColumns,

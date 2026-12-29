@@ -32,6 +32,8 @@ export interface OfficeSheet {
 	rows: OfficeCell[][];
 	/** Formulas as written in the file, without the leading `=`. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
+	/** Horizontal merges, addressed by their top-left cell. */
+	columnSpans?: Array<{ row: number; column: number; span: number }>;
 	cellFormats?: Array<{
 		row: number;
 		column: number;
@@ -68,6 +70,7 @@ export type OfficeDocumentBlock =
 	| {
 			type: "table";
 			rows: string[][];
+			columnSpans?: number[][];
 			footnoteCells?: Array<{
 				row: number;
 				column: number;
