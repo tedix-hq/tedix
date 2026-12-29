@@ -598,6 +598,14 @@ const gates = [
 		precondition: () => (hasRealNode() ? null : NODE_REQUIRED_HINT),
 	},
 	{
+		// Existing workspaces skip the upgrade when only the tables changed, and
+		// then cannot open their chats.
+		name: "workspace tables match their schema version",
+		when: touched((f) => f.startsWith("apps/workspace-do/src/")),
+		cmd: ["bun", "test", "apps/workspace-do/src/workspace-schema.test.ts"],
+		fix: "raise WORKSPACE_SCHEMA_VERSION in apps/workspace-do/src/workspace-schema.ts, then update both values in workspace-schema.test.ts",
+	},
+	{
 		name: "widget build",
 		when: widgetBundleTouched,
 		cmd: ["bun", "run", "--cwd", "apps/widget", "build"],
