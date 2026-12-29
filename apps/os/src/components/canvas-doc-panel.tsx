@@ -39,6 +39,7 @@ import { EditorOpening } from "@/components/app-loading";
 import { CanvasCodeWorkbench } from "@/components/canvas-code-workbench";
 import { CanvasDocStatusActions } from "@/components/canvas-doc-toolbar";
 import { GADGET_VIEW_OPTIONS } from "@/components/canvas-doc-options";
+import type { OutputFile } from "@/components/output-file-actions";
 import { useCanvasDoc } from "@/components/use-canvas-doc";
 
 export function CanvasDocPanel({
@@ -52,7 +53,7 @@ export function CanvasDocPanel({
 	focusMode,
 	onFocusModeChange,
 	onShare,
-	sharesFile = false,
+	file,
 	onShowResources,
 	onWidgetFollowUp,
 	actionsSlot,
@@ -80,11 +81,12 @@ export function CanvasDocPanel({
 	onFocusModeChange: (focused: boolean) => void;
 	/** Opens the Share dialog on this app or file. */
 	onShare?: () => void;
-	/** The app is open as a file's editor, so Share shares that file. */
-	sharesFile?: boolean;
+	/** The file this app is open to edit. */
+	file?: Pick<OutputFile, "outputId" | "title">;
 	onShowResources: () => void;
 	onWidgetFollowUp?: (message: string) => void;
 }) {
+	const sharesFile = Boolean(file);
 	const d = useCanvasDoc({
 		active,
 		workspaceId,
@@ -177,7 +179,7 @@ export function CanvasDocPanel({
 			focusMode={focusMode}
 			onFocusModeChange={onFocusModeChange}
 			onShare={onShare}
-			sharesFile={sharesFile}
+			file={file}
 		/>
 	);
 

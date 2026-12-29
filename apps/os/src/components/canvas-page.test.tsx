@@ -1,5 +1,6 @@
 import { workspacePreferencesQueryOptions } from "@/lib/query-options/workspaces";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
 import type {
 	OsGadget,
 	OsGadgetRevision,
@@ -48,6 +49,7 @@ const osWorkspacesApi = vi.hoisted(() => ({
 		list: vi.fn(),
 		library: vi.fn(),
 		get: vi.fn(),
+		history: vi.fn(),
 		revise: vi.fn(),
 		rename: vi.fn(),
 		archive: vi.fn(),
@@ -73,6 +75,8 @@ const osWorkspacesApi = vi.hoisted(() => ({
 const osComputeApi = vi.hoisted(() => ({
 	posture: vi.fn(),
 }));
+
+const appRevisions = vi.hoisted(() => vi.fn());
 
 const osSharesApi = vi.hoisted(() => ({
 	shares: {
@@ -126,6 +130,7 @@ vi.mock("@/lib/api", () => ({
 	osAppRuntimeCall: vi.fn(),
 	osApi: {
 		osAppRuntime: {
+			revisions: appRevisions,
 			listTriggers: vi.fn(async () => ({ items: [] })),
 			// App cards ask whether the app's browser code has failed.
 			clientErrorStatus: vi.fn(async () => ({
@@ -590,6 +595,7 @@ beforeEach(() => {
 		currentRevision: gadgetRevisionFixture(),
 	});
 	gadgets.getCode.mockResolvedValue({ code: null });
+	appRevisions.mockReset();
 	outputs.list.mockResolvedValue({ ...emptyList, items: [outputFixture()] });
 	outputs.library.mockResolvedValue(emptyList);
 	resources.list.mockResolvedValue(emptyList);
@@ -979,6 +985,80 @@ it("names open document and sheet editors by their file type alongside an app", 
 		}
 	});
 });
+
+it.each(["document", "sheet", "app"] as const)(
+	"opens the saved %s versions from the workspace toolbar",
+	async (kind) => {
+		const { gadgets, outputs, resources } = osWorkspacesApi;
+		const gadget = gadgetFixture();
+		const currentRevision = gadgetRevisionFixture({
+			revision: 1,
+			manifest: {
+				...gadgetRevisionFixture().manifest,
+				entry: APP_RUNTIME_ENTRY,
+			},
+		});
+		gadgets.get.mockResolvedValue({ gadget, currentRevision });
+		appRevisions.mockResolvedValue({ revisions: [currentRevision] });
+
+		if (kind !== "app") {
+			const file = outputFixture({ kind });
+			outputs.list.mockResolvedValue({ ...emptyList, items: [file] });
+			resources.list.mockResolvedValue({
+				...emptyList,
+				items: [
+					{
+						providerId: "tedix",
+						resourceType: "output",
+						providerResourceId: file.id,
+						status: "active",
+						metadata: { gadgetId: gadget.id },
+					},
+				],
+			});
+			outputs.history.mockResolvedValue({
+				revisions: [3, 2, 1].map((revision) => ({
+					...currentRevision,
+					id: `file-revision-${revision}`,
+					outputId: file.id,
+					revision,
+				})),
+				nextBeforeRevision: null,
+				pending: [],
+			});
+		}
+
+		routing.search = { pane: "workpiece", workpiece: `gadget:${gadget.id}` };
+		const container = renderPage();
+		const clock = await vi.waitFor(() => {
+			const button = container.querySelector(
+				'button[aria-label="Version history"]',
+			);
+			expect(button).not.toBeNull();
+			return button!;
+		});
+		click(clock);
+		await vi.waitFor(() => {
+			const versions = [...document.querySelectorAll("[data-version]")].map(
+				(row) => row.getAttribute("data-version"),
+			);
+			expect(versions).toEqual(kind === "app" ? ["1"] : ["3", "2", "1"]);
+		});
+		if (kind === "app") {
+			expect(appRevisions).toHaveBeenCalledWith(
+				{ workspaceId: WORKSPACE_ID, gadgetId: gadget.id, limit: 20 },
+				expect.anything(),
+			);
+			expect(outputs.history).not.toHaveBeenCalled();
+		} else {
+			expect(outputs.history).toHaveBeenCalledWith(
+				expect.objectContaining({ outputId: OUTPUT_ID }),
+				expect.anything(),
+			);
+			expect(appRevisions).not.toHaveBeenCalled();
+		}
+	},
+);
 
 it("opens an older output from a shared link after its first detail read fails", async () => {
 	const archivedGadgetId = "ffffffff-ffff-4fff-8fff-ffffffffffff";

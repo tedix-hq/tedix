@@ -368,7 +368,7 @@ export function useCanvasDocuments({
 		selectedShareItem,
 		selectedFileEditorKind,
 		shownWorkpieceMode,
-		fileEditorIds,
+		editedOutputIds,
 		gadgetTabs,
 		workpieceViewControls,
 	} = useCanvasWorkpieceEditor({
@@ -441,7 +441,7 @@ export function useCanvasDocuments({
 		selectedShareItem,
 		selectedFileEditorKind,
 		shownWorkpieceMode,
-		fileEditorIds,
+		editedOutputIds,
 		gadgetTabs,
 		showSelectedGadget,
 		workpieceViewControls,

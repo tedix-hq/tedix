@@ -202,12 +202,17 @@ export function useCanvasWorkpieceEditor({
 	}, [attachOutputId, workspaceId]);
 
 	/* The file a selected app edits, when it is a Doc, Sheet or Slides editor. */
-	const selectedEditedOutputId = useMemo(() => {
-		if (selectedDoc?.type !== "gadget") return null;
-		for (const [outputId, gadgetId] of outputEditors)
-			if (gadgetId === selectedDoc.id) return outputId;
-		return null;
-	}, [outputEditors, selectedDoc]);
+	const editedOutputIds = useMemo(() => {
+		const ids = new Map<string, string>();
+		for (const [outputId, gadgetId] of outputEditors) {
+			if (!ids.has(gadgetId)) ids.set(gadgetId, outputId);
+		}
+		return ids;
+	}, [outputEditors]);
+	const selectedEditedOutputId =
+		selectedDoc?.type === "gadget"
+			? (editedOutputIds.get(selectedDoc.id) ?? null)
+			: null;
 	const selectedShareItem = selectedEditedOutputId
 		? { type: "output" as const, id: selectedEditedOutputId }
 		: selectedDoc && selectedDoc.type !== "repository"
@@ -229,7 +234,6 @@ export function useCanvasWorkpieceEditor({
 		(workpieceMode === "operations" && !selectedIsRuntimeApp)
 			? "workpiece"
 			: workpieceMode;
-	const fileEditorIds = new Set(outputEditors.values());
 	// Use a stable DOM order even when the user reorders the tab strip:
 	// a normal DOM move would reload the editor's iframe.
 	const gadgetTabs = openedDocs
@@ -285,7 +289,7 @@ export function useCanvasWorkpieceEditor({
 		selectedShareItem,
 		selectedFileEditorKind,
 		shownWorkpieceMode,
-		fileEditorIds,
+		editedOutputIds,
 		gadgetTabs,
 		workpieceViewControls,
 	};

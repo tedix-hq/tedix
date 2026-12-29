@@ -323,7 +323,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			opensInEditor: docs.opensInEditor,
 			selectedFileEditorKind: docs.selectedFileEditorKind,
 			shownWorkpieceMode: docs.shownWorkpieceMode,
-			fileEditorIds: docs.fileEditorIds,
+			editedOutputIds: docs.editedOutputIds,
 			gadgetTabs: docs.gadgetTabs,
 			showSelectedGadget: docs.showSelectedGadget,
 			workpieceViewControls: docs.workpieceViewControls,

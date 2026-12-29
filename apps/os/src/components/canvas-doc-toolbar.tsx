@@ -6,6 +6,8 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { AppVersionHistoryDialog } from "@/components/app-version-history";
+import type { OutputFile } from "@/components/output-file-actions";
+import { OutputVersionHistoryDialog } from "@/components/output-version-history";
 import { ShareButton } from "@/components/share-controls";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -57,7 +59,7 @@ export function CanvasDocStatusActions({
 	focusMode,
 	onFocusModeChange,
 	onShare,
-	sharesFile,
+	file,
 }: {
 	d: CanvasDocState;
 	workspaceId: string;
@@ -65,7 +67,7 @@ export function CanvasDocStatusActions({
 	focusMode: boolean;
 	onFocusModeChange: (focused: boolean) => void;
 	onShare?: () => void;
-	sharesFile: boolean;
+	file?: Pick<OutputFile, "outputId" | "title">;
 }) {
 	const {
 		status,
@@ -142,7 +144,7 @@ export function CanvasDocStatusActions({
 					effectiveGadgetView === "preview" && (
 						<WorkspaceThemeButton workspaceId={workspaceId} compact />
 					)}
-				{isRuntimeApp && gadgetDetail.data?.currentRevision && (
+				{(file || (isRuntimeApp && gadgetDetail.data?.currentRevision)) && (
 					<WithTooltip label="Version history">
 						<Button
 							variant="ghost"
@@ -154,19 +156,27 @@ export function CanvasDocStatusActions({
 						</Button>
 					</WithTooltip>
 				)}
-				{versionsOpen && (
-					<AppVersionHistoryDialog
-						workspaceId={workspaceId}
-						gadgetId={docId}
-						title={title ?? "This app"}
-						onClose={() => setVersionsOpen(false)}
-					/>
-				)}
+				{versionsOpen &&
+					(file ? (
+						<OutputVersionHistoryDialog
+							key={file.outputId}
+							outputId={file.outputId}
+							title={file.title}
+							onClose={() => setVersionsOpen(false)}
+						/>
+					) : (
+						<AppVersionHistoryDialog
+							workspaceId={workspaceId}
+							gadgetId={docId}
+							title={title ?? "This app"}
+							onClose={() => setVersionsOpen(false)}
+						/>
+					))}
 				{/* Entering focus is a workspace top-bar control; leaving it has
 			    to live here, where the top bar is hidden. */}
 				{onShare && (
 					<ShareButton
-						label={sharesFile ? "Share this file" : "Share this app"}
+						label={file ? "Share this file" : "Share this app"}
 						onClick={onShare}
 					/>
 				)}

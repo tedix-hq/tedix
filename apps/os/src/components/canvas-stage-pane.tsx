@@ -70,12 +70,12 @@ function CanvasGadgetTab(props: ComponentProps<typeof CanvasDocPanel>) {
 	if (props.active && !opened) setOpened(true);
 	// Background tabs load only on first use. File editors then stay in place
 	// until their tabs close so hiding one never moves its iframe.
-	if (!props.active && !(opened && props.sharesFile)) return null;
+	if (!props.active && !(opened && props.file)) return null;
 	return (
 		<div className={props.active ? "contents" : "hidden"}>
 			<Suspense
 				fallback={
-					props.sharesFile && props.gadgetViewOverride === "preview" ? (
+					props.file && props.gadgetViewOverride === "preview" ? (
 						<EditorOpening workspaceId={props.workspaceId} />
 					) : (
 						<CanvasStagePending />
@@ -167,7 +167,7 @@ export function CanvasStagePane({
 	opensInEditor,
 	selectedFileEditorKind,
 	shownWorkpieceMode,
-	fileEditorIds,
+	editedOutputIds,
 	gadgetTabs,
 	showSelectedGadget,
 	workpieceViewControls,
@@ -255,7 +255,7 @@ export function CanvasStagePane({
 		| "sheet"
 		| null;
 	shownWorkpieceMode: CanvasWorkpieceMode;
-	fileEditorIds: Set<string>;
+	editedOutputIds: ReadonlyMap<string, string>;
 	gadgetTabs: { type: "gadget"; id: string }[];
 	showSelectedGadget: boolean;
 	workpieceViewControls: ReactNode;
@@ -497,6 +497,7 @@ export function CanvasStagePane({
 					{workspaceId !== null &&
 						gadgetTabs.map((doc) => {
 							const active = showSelectedGadget && doc.id === selectedDoc?.id;
+							const outputId = editedOutputIds.get(doc.id);
 							return (
 								<CanvasGadgetTab
 									key={`${workspaceId}:${doc.id}`}
@@ -528,7 +529,17 @@ export function CanvasStagePane({
 										});
 									}}
 									onShare={shareItem}
-									sharesFile={fileEditorIds.has(doc.id)}
+									file={
+										outputId
+											? {
+													outputId,
+													title:
+														outputs.data?.items.find(
+															({ id }) => id === outputId,
+														)?.title ?? "This file",
+												}
+											: undefined
+									}
 									onShowResources={showCanvasResources}
 									onWidgetFollowUp={sendWidgetFollowUp}
 								/>
