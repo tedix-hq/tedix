@@ -181,6 +181,28 @@ export function copyBounds(
 	return { tsv: boundsToTsv(sheet, bounds), cells };
 }
 
+/** Find the next CSV separator outside formula arguments and quoted text. */
+function formulaFieldEnd(text: string, start: number): number {
+	let depth = 0;
+	let quote = "";
+	for (let index = start + 1; index < text.length; index++) {
+		const character = text[index]!;
+		if (character === "\n") return index;
+		if (quote) {
+			if (character === quote) quote = "";
+		} else if (character === '"' || character === "'") {
+			quote = character;
+		} else if ("({[".includes(character)) {
+			depth++;
+		} else if (depth > 0 && ")}]".includes(character)) {
+			depth--;
+		} else if (character === "," && depth === 0) {
+			return index;
+		}
+	}
+	return text.length;
+}
+
 function parseDelimited(text: string, delimiter: string): string[][] {
 	const rows: string[][] = [];
 	let row: string[] = [];
@@ -200,6 +222,11 @@ function parseDelimited(text: string, delimiter: string): string[][] {
 		if (character === '"' && atFieldStart) {
 			quoted = true;
 			atFieldStart = false;
+		} else if (character === "=" && atFieldStart && delimiter === ",") {
+			const end = formulaFieldEnd(text, index);
+			field = text.slice(index, end);
+			atFieldStart = false;
+			index = end - 1;
 		} else if (character === delimiter) {
 			row.push(field);
 			field = "";
@@ -225,8 +252,8 @@ function parseDelimited(text: string, delimiter: string): string[][] {
 /**
  * Clipboard text to a table. Excel and Google Sheets write TSV (quoting fields
  * that hold tabs, newlines or quotes); a CSV paste is recognised only when
- * every line splits into the same number of comma fields, so ordinary prose
- * with a comma still lands in one cell.
+ * every line splits into the same number of comma fields. Commas inside an
+ * unquoted formula's arguments or quoted text do not separate cells.
  */
 export function parseClipboardTable(text: string): string[][] {
 	const normalized = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");

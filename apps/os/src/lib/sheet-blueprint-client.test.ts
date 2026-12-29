@@ -481,6 +481,59 @@ describe("Portable Sheet grid", () => {
 		},
 	);
 
+	it("pastes one formula per line without overwriting neighboring cells", async () => {
+		const app = await editor();
+		const formulas = Array.from(
+			{ length: 5 },
+			(_, index) => `=SUMIF(C2:C501,A${504 + index},E2:E501)`,
+		);
+		select("B1");
+		clipboard("paste", formulas.join("\r\n") + "\r\n");
+		await saved();
+
+		const rows = app.saved().workbook.sheets[0]!.rows;
+		expect(rows.slice(0, 5).map((row) => row[1]?.input)).toEqual(formulas);
+		expect(rows[0]?.[2]?.input).toBe("=SUM(A1:B1)");
+		expect(
+			rows.slice(1, 5).flatMap((row) => row.slice(2).filter(Boolean)),
+		).toEqual([]);
+	});
+
+	it.each([
+		[
+			"CSV",
+			'"Books, used",12\nMusic,8',
+			[
+				["Books, used", "12"],
+				["Music", "8"],
+			],
+		],
+		[
+			"CSV with formulas",
+			'=IF(A2="x,y",1,0),12\n=SUM(1,2),8',
+			[
+				['=IF(A2="x,y",1,0)', "12"],
+				["=SUM(1,2)", "8"],
+			],
+		],
+		[
+			"TSV with formulas",
+			"Books\t=SUM(1,2)\nMusic\t=SUM(3,4)",
+			[
+				["Books", "=SUM(1,2)"],
+				["Music", "=SUM(3,4)"],
+			],
+		],
+	])("pastes %s into separate columns", async (_format, text, expected) => {
+		const app = await editor({ blank: true });
+		select("A1");
+		clipboard("paste", text);
+		await saved();
+
+		const rows = app.saved().workbook.sheets[0]!.rows;
+		expect(rows.map((row) => row.map((cell) => cell?.input))).toEqual(expected);
+	});
+
 	it("saves and reloads a blank Sheet's cells without turning grid letters into export headers", async () => {
 		const app = await editor({ blank: true });
 		edit("A1", "Lanterns");
