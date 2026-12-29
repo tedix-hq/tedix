@@ -51,7 +51,7 @@ async function fixture() {
 			}),
 		),
 	);
-	const request = new Request("https://api.example.test/kernel/voice/input", {
+	const request = new Request("https://api.example.test/kernel/voice/live", {
 		headers: {
 			"X-Kernel-Organization-Id": "org",
 			"X-Kernel-Descope-User-Id": "juniper-provider",

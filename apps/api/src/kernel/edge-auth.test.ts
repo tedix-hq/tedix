@@ -36,7 +36,7 @@ const env = {
 } as unknown as CloudflareEnv;
 const request = (token?: string, organization?: string) =>
 	new Request(
-		`https://api.tedix.dev/kernel/voice/input${organization ? `?organization=${organization}` : ""}`,
+		`https://api.tedix.dev/kernel/voice/live${organization ? `?organization=${organization}` : ""}`,
 		{ headers: token ? { Authorization: `Bearer ${token}` } : {} },
 	);
 beforeEach(() => {
@@ -74,7 +74,7 @@ describe("kernel token extraction", () => {
 			expect(
 				extractKernelEdgeToken(
 					new Request(
-						"https://api.tedix.dev/kernel/voice/input?jwt=query&token=query",
+						"https://api.tedix.dev/kernel/voice/live?jwt=query&token=query",
 						{ headers: headers as Record<string, string> },
 					),
 				),

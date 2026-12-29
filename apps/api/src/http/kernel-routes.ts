@@ -33,10 +33,10 @@ export function registerKernelRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	});
 
 	// authz: public plain GET is a capability probe; WebSocket upgrades authenticate in the handler
-	app.get("/kernel/voice/input", async (c) => {
-		const { handleKernelVoiceInput } =
-			await import("../kernel/voice-input-route");
-		return handleKernelVoiceInput(c.req.raw, c.env);
+	app.get("/kernel/voice/live", async (c) => {
+		const { handleKernelVoiceLive } =
+			await import("../kernel/voice-live-route");
+		return handleKernelVoiceLive(c.req.raw, c.env);
 	});
 
 	app.post("/kernel/voice/transcribe", async (c) => {

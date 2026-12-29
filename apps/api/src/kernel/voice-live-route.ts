@@ -1,17 +1,17 @@
-/** Authenticated STT-only WebSocket upgrade for the OS composer. */
+/** Authenticated WebSocket upgrade for a live Control Mac session. */
 import type { KernelVoiceInputDO } from "./kernel-voice-input-do";
 import { pickEchoableSubprotocol } from "@tedix/worker-kit/request-auth";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { authenticateKernelEdge } from "./edge-auth";
 
-export async function handleKernelVoiceInput(
+export async function handleKernelVoiceLive(
 	request: Request,
 	env: CloudflareEnv,
 ): Promise<Response> {
 	if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 		return Response.json({
 			status: "ok",
-			service: "kernel-voice-input",
+			service: "kernel-voice-live",
 			transport: "websocket",
 		});
 	}
@@ -24,7 +24,7 @@ export async function handleKernelVoiceInput(
 		return Response.json(
 			{
 				error: "Service Unavailable",
-				message: "Voice input is not configured",
+				message: "Live sessions are not configured",
 			},
 			{ status: 503 },
 		);
@@ -38,7 +38,7 @@ export async function handleKernelVoiceInput(
 	const stub = durableObjectStubByName(
 		namespace,
 		env,
-		`${auth.identity.organizationId}:dictation`,
+		`${auth.identity.organizationId}:live:${auth.identity.descopeUserId}`,
 	);
 	const response = await stub.fetch(
 		new Request(url.toString(), { ...request, headers }),

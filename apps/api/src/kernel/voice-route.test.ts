@@ -3,7 +3,7 @@ import { kernelConversationGrants } from "@tedix/db/schema-pg/tables/kernel";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { handleKernelVoiceInput } from "./voice-input-route";
+import { handleKernelVoiceLive } from "./voice-live-route";
 import { handleKernelVoiceCall } from "./voice-route";
 import { mintKernelWsToken } from "./ws-token";
 const membership = vi.hoisted(() =>
@@ -59,10 +59,10 @@ describe.each([
 		target: ":home:main",
 	},
 	{
-		path: "input",
-		handle: handleKernelVoiceInput,
+		path: "live",
+		handle: handleKernelVoiceLive,
 		binding: "KERNEL_VOICE_INPUT",
-		target: ":dictation",
+		target: ":live:user",
 	},
 ])("voice/$path", ({ path, handle: route, binding, target }) => {
 	const handle = scoped(route);

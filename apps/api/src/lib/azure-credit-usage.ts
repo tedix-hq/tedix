@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { azureToken, azureTokenRequest } from "./azure-identity";
 
 const segment = z.string().regex(/^[a-zA-Z0-9:_-]+$/);
 const profile = z.strictObject({
@@ -94,24 +95,10 @@ async function read(
 
 /** Profile-wide charges are a conservative spend estimate, not credited transactions. */
 export async function readAzureCredits(p: Profile, from: string, to: string) {
-	const token = z.object({ access_token: z.string().min(1) }).parse(
+	const token = azureToken.parse(
 		await read(
 			"exchange",
-			`https://login.microsoftonline.com/${p.tenantId}/oauth2/v2.0/token`,
-			{
-				method: "POST",
-				body: new URLSearchParams({
-					grant_type: "client_credentials",
-					scope: "https://management.azure.com/.default",
-					client_id: p.clientId,
-					client_assertion_type:
-						"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-					client_assertion: z
-						.string()
-						.min(1)
-						.parse(await p.oidc.getToken()),
-				}),
-			},
+			...(await azureTokenRequest(p, "https://management.azure.com/.default")),
 		),
 	);
 	const root = `https://management.azure.com/providers/Microsoft.Billing/billingAccounts/${p.billingAccountId}/billingProfiles/${p.billingProfileId}/providers`;
