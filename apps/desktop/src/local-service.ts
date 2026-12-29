@@ -108,7 +108,7 @@ async function unpack(
 	try {
 		const size = statSync(source).size;
 		await new Promise<void>((resolve, reject) => {
-			const child = spawn("/usr/bin/tar", ["-xf", "-", "-C", temporary], {
+			const child = spawn("/usr/bin/tar", ["-xzf", "-", "-C", temporary], {
 				stdio: ["pipe", "ignore", "ignore"],
 				signal,
 			});

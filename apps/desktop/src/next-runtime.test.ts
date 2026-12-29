@@ -65,7 +65,7 @@ test("an interrupted unpack or a full disk leaves only the version in use", asyn
 	writeFileSync(archive, "cut off");
 	await prepareNextRuntime(bundle, "2.0.0", running);
 	// More than this disk has room for.
-	truncateSync(archive, 2 ** 46);
+	truncateSync(archive, 2 ** 42);
 	await prepareNextRuntime(bundle, "2.0.0", running);
 	expect(readdirSync(state)).toEqual(["runtime-1.0.0"]);
 });
