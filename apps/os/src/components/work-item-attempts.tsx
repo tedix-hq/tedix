@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	PROJECTION_FAILURE_FALLBACK,
@@ -138,6 +139,7 @@ export function WorkRecordedOutcome({
 	onRetry,
 	retrying,
 	attempt,
+	answer,
 	handIn,
 	pending = false,
 	error,
@@ -148,6 +150,8 @@ export function WorkRecordedOutcome({
 		runtimeState: string;
 		outcome: string | null;
 	} & WorkAttemptActivityFields;
+	/** The whole answer, when the run's text is one. */
+	answer?: ReactNode;
 	pending?: boolean;
 	error?: unknown;
 	onRetry?: () => unknown;
@@ -191,35 +195,41 @@ export function WorkRecordedOutcome({
 						{attempt.outcome !== "succeeded" ? (
 							<Text weight="medium">{attemptOutcomeLabel(attempt)}</Text>
 						) : null}
-						<Text as="p" weight="medium" className="m-0 break-words">
-							{result.change ?? "See run details for the full result."}
-						</Text>
-						<dl className="m-0 grid gap-2">
-							{(
-								[
-									["Live status", result.live],
-									["Not checked", result.checks],
-									["Action needed", result.action],
-									["Next step", result.next],
-								] as const
-							)
-								.filter(([, value]) => value)
-								.map(([label, value]) => (
-									<div
-										key={label}
-										className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2"
-									>
-										<dt className="text-kumo-subtle type-tedix-label">
-											{label}
-										</dt>
-										<dd className="m-0 break-words type-tedix-body">{value}</dd>
-									</div>
-								))}
-						</dl>
-						{result.live || result.checks ? null : (
-							<Text as="p" role="label" tone="secondary">
-								The agent did not say whether the result was checked.
-							</Text>
+						{answer ?? (
+							<>
+								<Text as="p" weight="medium" className="m-0 break-words">
+									{result.change ?? "See run details for the full result."}
+								</Text>
+								<dl className="m-0 grid gap-2">
+									{(
+										[
+											["Live status", result.live],
+											["Not checked", result.checks],
+											["Action needed", result.action],
+											["Next step", result.next],
+										] as const
+									)
+										.filter(([, value]) => value)
+										.map(([label, value]) => (
+											<div
+												key={label}
+												className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2"
+											>
+												<dt className="text-kumo-subtle type-tedix-label">
+													{label}
+												</dt>
+												<dd className="m-0 break-words type-tedix-body">
+													{value}
+												</dd>
+											</div>
+										))}
+								</dl>
+								{result.live || result.checks ? null : (
+									<Text as="p" role="label" tone="secondary">
+										The agent did not say whether the result was checked.
+									</Text>
+								)}
+							</>
 						)}
 						<Collapsible>
 							<CollapsibleDefaultTrigger>

@@ -38,6 +38,7 @@ import { HOME_DELEGATION_REVIEW_SOURCE } from "./delegation-approver";
 import { wakeRunnerForHandedOverWork } from "./delegation-runner-wake";
 import {
 	classifyTerminalDelegation,
+	delegatedAnswer,
 	type DelegationAttemptResult,
 } from "./delegation-disposition";
 import {
@@ -98,6 +99,8 @@ export async function disposeDelegationWorkItem(
 		childStop?: DelegatedStopClassification | null;
 		/** Decoded only from the latest final assistant, never synthesized evidence. */
 		declaredOutcome?: DeclaredDelegationOutcome | null;
+		/** The child's own final message. */
+		answer?: string | null;
 		organizationId: string;
 		proof: DelegationProofRefs;
 		steeringProof?: DelegationSteeringProofRefs | null;
@@ -188,11 +191,18 @@ export async function disposeDelegationWorkItem(
 		source: "kernelRuntime.directDelegation",
 	};
 
+	// A person gave this Work to the tedi, so its answer belongs on the Work.
+	// A wrapper made for a chat may be private: the chat itself gets the answer.
+	const answer =
+		item && !homeCreatedDelegationWrapper
+			? delegatedAnswer(input.answer)
+			: null;
 	const disposition = classifyTerminalDelegation({
 		...input,
 		canonicalWorkItemReuse,
 		tediName,
 		taskTitle,
+		answer,
 	});
 	if (!disposition) return null;
 	const { blocker } = disposition;
@@ -407,6 +417,7 @@ export async function disposeDelegationWorkItem(
 							taskTitle,
 						),
 						proof: canonicalProofRef,
+						showsAnswer: outcome === "succeeded" && answer !== null,
 						failureReason,
 						retryable,
 						recoveryHints,

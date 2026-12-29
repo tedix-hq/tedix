@@ -107,6 +107,7 @@ export async function disposeTerminalDirectDelegationWorkItem(
 				})
 			: {
 					transcript: null,
+					answer: null,
 					liveness: null,
 					stopReason: null,
 					stop: null,
@@ -143,6 +144,7 @@ export async function disposeTerminalDirectDelegationWorkItem(
 	const disposition = await disposeDelegationWorkItem(context, {
 		childRunId: input.row.childRunId,
 		childRunStatus: input.run.status,
+		answer: result.answer,
 		childStop: result.stop,
 		declaredOutcome: result.declaredOutcome,
 		createdAt: input.createdAt,

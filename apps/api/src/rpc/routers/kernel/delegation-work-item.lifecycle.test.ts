@@ -623,6 +623,25 @@ describe("Home delegation evidence lifecycle", () => {
 		);
 	});
 
+	it("shows the answer on Work a person gave a tedi, and not on a chat's wrapper", async () => {
+		const answer = "Start at the lake.\nWalk to the mill.";
+		const saved = () =>
+			mocks.settleWorkItemAttempt.mock.calls.at(-1)?.[1].summary;
+		withWorkItem({ metadata: { source: "user.created" } });
+		await dispose({ answer: `Outcome: succeeded\n${answer}` });
+		expect(saved()).toBe(answer);
+		expect(mocks.addWorkItemCommentIfAbsent).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ body: answer }),
+		);
+		await dispose({ answer: "x".repeat(9_000) });
+		expect(saved()).toHaveLength(4_000);
+		expect(saved()).toContain("Only its start is shown here.");
+		withWorkItem({});
+		await dispose({ answer });
+		expect(saved()).not.toContain("lake");
+	});
+
 	it("does not auto-complete a reused canonical Work Item", async () => {
 		withWorkItem({ metadata: { source: "user.created" } });
 		await expect(disposeSucceeded()).resolves.toMatchObject({

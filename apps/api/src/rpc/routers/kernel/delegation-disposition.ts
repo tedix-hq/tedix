@@ -2,7 +2,10 @@ import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtim
 import type { PendingWorkReview } from "@tedix/api-contract/schemas/work-item-verification";
 import type { DelegatedStopClassification } from "./delegated-stop";
 import type { DelegationBlocker } from "./delegation-blocker";
-import type { DeclaredDelegationOutcome } from "./delegation-outcome";
+import {
+	type DeclaredDelegationOutcome,
+	stripDelegationOutcome,
+} from "./delegation-outcome";
 import { VERIFICATION_MISSING_STOP_REASON } from "./delegation-verification";
 import {
 	delegationCompletionProofBody,
@@ -96,6 +99,22 @@ type TerminalDisposition = Omit<
 /** The tedi's own `Outcome: <code>` first line; the headline already says it. */
 const DECLARED_OUTCOME_LINE = /^\s*Outcome:\s*[a-z_]+\s*/i;
 
+/** Readers of a run's text keep at most this much of it. */
+const ANSWER_LIMIT = 4_000;
+const ANSWER_CUT = "\n\nThis answer was longer. Only its start is shown here.";
+
+/** The tedi's final message as people read it, or null when it left none. */
+export function delegatedAnswer(
+	message: string | null | undefined,
+): string | null {
+	const answer = message && stripDelegationOutcome(message).trim();
+	if (!answer || answer.toLowerCase() === "empty_assistant_message")
+		return null;
+	return answer.length > ANSWER_LIMIT
+		? `${answer.slice(0, ANSWER_LIMIT - ANSWER_CUT.length)}${ANSWER_CUT}`
+		: answer;
+}
+
 function readFailedChildDisposition(input: {
 	childStop: DelegatedStopClassification | null;
 	delegationError: string | null;
@@ -170,6 +189,8 @@ export function classifyTerminalDelegation(input: {
 	canonicalWorkItemReuse: boolean;
 	tediName: string;
 	taskTitle: string;
+	/** The answer to save on the Work; null leaves it with the chat that asked. */
+	answer: string | null;
 }): TerminalDisposition | null {
 	const { blocker = null } = input.childStop ?? {};
 	const { tediName, taskTitle, canonicalWorkItemReuse } = input;
@@ -287,10 +308,12 @@ export function classifyTerminalDelegation(input: {
 		retryable: false,
 		recoveryHints: [],
 		feedOutcome: "succeeded",
-		body: delegationCompletionProofBody({
-			childRunId: input.childRunId,
-			proof: input.proof,
-		}),
+		body:
+			input.answer ??
+			delegationCompletionProofBody({
+				childRunId: input.childRunId,
+				proof: input.proof,
+			}),
 		blocker,
 	};
 }

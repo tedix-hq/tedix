@@ -175,6 +175,17 @@ export function WorkItemOverview({
 				<WorkRecordedOutcome
 					handIn={handIn}
 					attempt={latestAttempt}
+					answer={
+						latestAttempt?.metadata?.showsAnswer === true &&
+						latestAttempt.summary ? (
+							<WorkItemDescription
+								item={item}
+								comments={[]}
+								content={latestAttempt.summary}
+								interactive={false}
+							/>
+						) : undefined
+					}
 					pending={latestAttempts.isPending}
 					error={latestAttempts.error}
 					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}

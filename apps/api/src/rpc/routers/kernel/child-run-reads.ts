@@ -83,6 +83,8 @@ export async function readChildRunResultAndLiveness(
 	},
 ): Promise<{
 	transcript: string | null;
+	/** The child's own final message, without tool results. */
+	answer: string | null;
 	liveness: ChildRunLiveness | null;
 	/** Structured runtime stop reason from `run.completed`, or null. */
 	stopReason: string | null;
@@ -211,6 +213,7 @@ export async function readChildRunResultAndLiveness(
 		}
 		return {
 			transcript: selected.length > 0 ? selected.join("\n\n") : null,
+			answer: finalAssistantContent,
 			liveness,
 			stopReason,
 			stop,
@@ -226,6 +229,7 @@ export async function readChildRunResultAndLiveness(
 		// Failed observation supplies neither a task declaration nor execution telemetry.
 		return {
 			transcript: null,
+			answer: null,
 			liveness: null,
 			stopReason: null,
 			stop: null,
