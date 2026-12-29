@@ -96,6 +96,9 @@ it again from the Desktop app on that Mac.
 
 ## Control Mac in Tedix Desktop
 
+Control Mac is in testing. It is part of Tedix Nightly, not of the regular Tedix
+app.
+
 Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
 Choose your main display or **Choose a window**. Select the window from the
 updated list and keep it in front. Stop ends sharing. Mute leaves video on.
