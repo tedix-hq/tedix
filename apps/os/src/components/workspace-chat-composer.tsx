@@ -471,6 +471,9 @@ export function Composer({
 		next.conversationId === state.conversationId &&
 		next.turnId === lastTurn?.turnId &&
 		lastTurn.status === "done" &&
+		!lastTurn.approvals.some(
+			(approval) => !approval.automatic && approval.decision !== null,
+		) &&
 		!busy &&
 		!selected.length &&
 		!quotes.quotes.length &&

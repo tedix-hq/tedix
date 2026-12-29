@@ -583,6 +583,33 @@ it("saves the selected namesake as owner using their membership user ID", async 
 	}
 });
 
+it("shows the owner how to accept a first task and requires its project name", async () => {
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: {
+			authType: "user",
+			role: "owner",
+			permissions: ["tedis:update"],
+		},
+	};
+	api.reads["members.listMembers"] = {
+		data: [],
+		pagination: { hasMore: false },
+	};
+	api.reads["projects.list"] = { data: [], pagination: { hasMore: false } };
+	const view = await mount(<NewTaskDialog onClose={() => {}} />);
+	try {
+		const dialog = document.querySelector('[role="dialog"]')!;
+		expect(dialog.textContent).toContain("accept this task on the next page");
+		expect(
+			dialog.querySelector<HTMLInputElement>('input[maxlength="200"]')
+				?.required,
+		).toBe(true);
+	} finally {
+		await view.unmount();
+	}
+});
+
 it.each(["admin", "member"])(
 	"proposes a dated workspace task with the assignment allowed for a %s",
 	async (role) => {

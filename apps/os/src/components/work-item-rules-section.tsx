@@ -8,10 +8,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import {
-	WorkListSkeleton,
-	WorkReadFailure,
-} from "@/components/work-surface-primitives";
+import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osQuery } from "@/lib/os-query-options";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
@@ -19,6 +16,8 @@ export function WorkItemRulesSection({ itemId }: { itemId: string }) {
 	const matches = useQuery(
 		osQuery.workItems.matchRules.queryOptions({ input: { id: itemId } }),
 	);
+	if (matches.isPending || (matches.isSuccess && !matches.data.rules.length))
+		return null;
 	return (
 		<PageSection aria-label="Incident rules">
 			<SectionHeader>
@@ -29,19 +28,13 @@ export function WorkItemRulesSection({ itemId }: { itemId: string }) {
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			{matches.isPending ? (
-				<WorkListSkeleton rows={1} label="Loading incident rules" />
-			) : matches.isError ? (
+			{matches.isError ? (
 				<WorkReadFailure
 					title="Could not load incident rules"
 					error={matches.error}
 					onRetry={() => matches.refetch()}
 					retrying={matches.isFetching}
 				/>
-			) : matches.data.rules.length === 0 ? (
-				<Text as="p" tone="secondary">
-					No incident rules match this task.
-				</Text>
 			) : (
 				<Collection
 					aria-label="Incident rules"

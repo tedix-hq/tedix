@@ -210,8 +210,11 @@ export function NewTaskDialog({
 					<DialogHeader>
 						<DialogTitle>New task</DialogTitle>
 						<DialogDescription>
-							It starts as proposed. Work on it begins once an owner or admin
-							accepts it.
+							{canAssign
+								? workspace
+									? "After creating the task, open it to accept it and start work."
+									: "You can accept this task on the next page so work can begin."
+								: "An owner or admin needs to accept this task before work can begin."}
 						</DialogDescription>
 					</DialogHeader>
 					<Input
@@ -309,7 +312,8 @@ export function NewTaskDialog({
 					) : first ? (
 						<Input
 							description="A project keeps related tasks together. This is your first one."
-							label="Project name"
+							label="Project name (required)"
+							required
 							maxLength={200}
 							onChange={(event) => setProjectName(event.target.value)}
 							value={projectName}

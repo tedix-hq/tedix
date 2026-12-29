@@ -45,6 +45,11 @@ it("shows only the checks returned by the matcher for this Work Item", async () 
 		);
 		expect(host.textContent).toContain("Work text contains spreadsheet");
 		expect(host.textContent).toContain("Import dropped totals · incident-1");
+		matchRules.mockResolvedValue({ workItemId, checked: 4, rules: [] });
+		await act(async () => {
+			await client.refetchQueries();
+		});
+		await vi.waitFor(() => expect(host.childElementCount).toBe(0));
 	} finally {
 		act(() => root.unmount());
 		client.clear();

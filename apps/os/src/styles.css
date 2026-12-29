@@ -337,6 +337,11 @@ a {
 	}
 }
 
+/* Keep review notices clear of the quick chat message box. */
+:root[data-quick-chat-open] [data-os-toast-outlet] > div {
+	bottom: 10rem;
+}
+
 /* Kumo's toast surface has no class prop. Keep the variant glyph as the cue. */
 [data-os-toast-outlet] [data-kumo-part="surface"] {
 	@apply rounded-xl bg-kumo-control p-3 shadow-tedix-floating ring ring-kumo-hairline;

@@ -88,10 +88,27 @@ it("links to Chat when the reply waits for an approval, and stops the reply on S
 	const waiting = setup();
 	const answer = waiting.home.turn({ conversationId: THREAD, text: "Send it" });
 	await vi.waitFor(() => expect(waiting.fake.calls).toHaveLength(1));
-	waiting.turns({ status: "waiting" });
-	expect((await answer).text).toContain(
-		encodeURIComponent(`ws:${WORKSPACE}:${THREAD}`),
-	);
+	waiting.turns({
+		status: "waiting",
+		approvals: [
+			{
+				approvalId: "a1",
+				stepId: "s1",
+				title: "Creating a new output",
+				input: {
+					title: "Budget",
+					content: { kind: "document", body: "private draft" },
+				},
+				reason: "Review required",
+				requestedAt: "2026-12-29T08:45:00Z",
+				decision: null,
+			},
+		],
+	});
+	const { text } = await answer;
+	expect(text).toContain("Creating a new document: Budget");
+	expect(text).not.toContain("private draft");
+	expect(text).toContain(encodeURIComponent(`ws:${WORKSPACE}:${THREAD}`));
 
 	const stopped = setup();
 	const controller = new AbortController();

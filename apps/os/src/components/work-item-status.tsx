@@ -54,6 +54,7 @@ export function WorkItemStatusSummary({
 	requirements: { requiredCapabilities, requiredAuthorities },
 	needsExecutor,
 	readyForRunner,
+	assignedTedi,
 	laneRetryAction,
 	approvalAction,
 	completeAction,
@@ -82,6 +83,7 @@ export function WorkItemStatusSummary({
 	requirements: Pick<WorkItem, "requiredCapabilities" | "requiredAuthorities">;
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
+	assignedTedi?: string;
 	laneRetryAction?: ReactNode;
 	/** The item's open approval request; defaults to a link to the queue. */
 	approvalAction?: ReactNode;
@@ -159,7 +161,9 @@ export function WorkItemStatusSummary({
 						: readyForRunner && readiness?.ready
 							? OS_COPY.work.queuedForRunner
 							: readiness?.ready
-								? OS_COPY.work.ready
+								? assignedTedi
+									? `Waiting for ${sanitizeUntrustedText(assignedTedi)} to start.`
+									: OS_COPY.work.ready
 								: (readinessDetail ?? OS_COPY.work.waitingNextStep)}
 				</Text>
 			) : null}

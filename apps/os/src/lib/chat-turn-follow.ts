@@ -1,6 +1,10 @@
 /** Waits for one turn of a workspace chat and reads its answer as text. */
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { tediChatConversationId } from "./chat-tedi-conversations";
+import { approvalLine } from "./workspace-chat-approval-groups";
 import { refusedForCredits } from "./credit-stop-guidance";
+import { sanitizeUntrustedText } from "./untrusted-text";
+import { pendingApproval } from "./workspace-chat-selectors";
 import type {
 	WorkspaceChatClient,
 	WorkspaceChatSnapshot,
@@ -30,10 +34,7 @@ export function isWorking(turn: ChatTurn): boolean {
 
 /** Waits for a person: the quick chat has no cards, so Chat shows them. */
 export function isWaiting(turn: ChatTurn): boolean {
-	return (
-		turn.status === "waiting" ||
-		turn.approvals.some((approval) => approval.decision === null)
-	);
+	return turn.status === "waiting" || pendingApproval(turn) !== null;
 }
 
 export function hasCards(turn: ChatTurn): boolean {
@@ -53,8 +54,21 @@ export function turnAnswer(turn: ChatTurn, chatId: string): string | null {
 	if (refusedForCredits(turn))
 		return `There aren’t enough Tedix credits left for this reply. ${chatLink("Open it in Chat", chatId)} to see what you can do.`;
 	const reply = turn.reply.trim();
+	const approval = pendingApproval(turn);
+	let title = turn.tediApprovals?.[0]?.description;
+	if (approval) {
+		title = approval.staged ? approval.title : approvalLine(approval);
+		if (approval.title === "Creating a new output") {
+			const kind = asRecord(asRecord(approval.input)?.content)?.kind;
+			if (kind === "document" || kind === "sheet" || kind === "presentation")
+				title = title.replace("new output", `new ${kind}`);
+		}
+	}
+	const subject =
+		title &&
+		sanitizeUntrustedText(title).replace(/\s+/g, " ").trim().replace(/`/g, "’");
 	const link = isWaiting(turn)
-		? `This is waiting for your approval. ${chatLink("Open it in Chat", chatId)} to review it.`
+		? `Waiting for your approval${subject ? `: \`${subject}\`` : ""}. ${chatLink("Open it in Chat", chatId)} to review it.`
 		: hasCards(turn)
 			? chatLink("Open this in Chat", chatId)
 			: null;

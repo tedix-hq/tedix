@@ -20,6 +20,7 @@ import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import type { WorkChecklistUpdate } from "@/lib/work-detail";
+import type { PrincipalNames } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
@@ -44,6 +45,7 @@ import { WorkRequestCheck } from "./work-request-check";
 export function WorkItemOverview({
 	humanStepShown,
 	detail,
+	principalNames,
 	readiness,
 	proposalVerdict,
 	latestAttempts,
@@ -51,6 +53,7 @@ export function WorkItemOverview({
 }: {
 	humanStepShown: boolean;
 	detail: GetWorkItemResult;
+	principalNames: PrincipalNames;
 	readiness:
 		| Awaited<ReturnType<typeof osApi.workItems.getReadiness>>
 		| undefined;
@@ -86,6 +89,11 @@ export function WorkItemOverview({
 					item.workKind === "coding" &&
 					!item.executorId &&
 					item.dispatchState !== "held"
+				}
+				assignedTedi={
+					item.executorType === "tedi"
+						? (principalNames.get(`tedi:${item.executorId}`) ?? "Tedi")
+						: undefined
 				}
 				readyForRunner={
 					item.executorType === "external_agent" &&

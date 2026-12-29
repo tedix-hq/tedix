@@ -394,6 +394,7 @@ export function WorkItemPage({
 				<WorkItemOverview
 					humanStepShown={!!humanStep}
 					detail={workDetail}
+					principalNames={principalNames}
 					readiness={readiness.data}
 					proposalVerdict={proposalVerdict.data}
 					latestAttempts={latestAttempts}
