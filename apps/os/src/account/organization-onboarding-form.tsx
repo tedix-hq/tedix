@@ -1,11 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { useRef, useState } from "react";
 import type * as z from "zod";
 import { osApi } from "@/lib/api";
 import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 import { buildLocalOsUrl, buildTenantOsUrl } from "./launcher-routing";
 import {
-	isSlugConflictError,
 	OrganizationOnboardingFormView,
 	type organizationOnboardingSchema,
 } from "./organization-onboarding-form-view";
@@ -90,8 +90,11 @@ export function OrganizationOnboardingForm({
 			}, ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS);
 		},
 	});
-	const slugConflict =
-		complete.error !== null && isSlugConflictError(complete.error);
+	const errorCode = isRecord(complete.error) ? complete.error.code : undefined;
+	const slugConflict = errorCode === "CONFLICT";
+	// A denial during setup of an existing organization is a different failure.
+	const creationUnavailable =
+		createdOrganization.current === null && errorCode === "FORBIDDEN";
 
 	return (
 		<OrganizationOnboardingFormView
@@ -105,7 +108,10 @@ export function OrganizationOnboardingForm({
 					? `${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`
 					: undefined
 			}
-			provisioningError={complete.error !== null && !slugConflict}
+			creationUnavailable={creationUnavailable}
+			provisioningError={
+				complete.error !== null && !slugConflict && !creationUnavailable
+			}
 			onRetry={() => complete.variables && complete.mutate(complete.variables)}
 			successUrl={successUrl}
 			localEvaluation={localEvaluation}

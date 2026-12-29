@@ -39,21 +39,6 @@ export const organizationOnboardingSchema = z.object({
 		.regex(WELL_FORMED_SLUG, "Enter a valid organization URL."),
 });
 
-/**
- * Matches the typed oRPC CONFLICT error the API throws when the requested
- * organization URL is already taken. Every other failure — most importantly the
- * non-atomic provisioning SERVICE_UNAVAILABLE — is a retry-the-same-submit
- * case, because the server reuses whatever it already provisioned.
- */
-export function isSlugConflictError(error: unknown): boolean {
-	return (
-		typeof error === "object" &&
-		error !== null &&
-		"code" in error &&
-		(error as { code?: unknown }).code === "CONFLICT"
-	);
-}
-
 export function OrganizationOnboardingFormView({
 	email,
 	initialName,
@@ -62,6 +47,7 @@ export function OrganizationOnboardingFormView({
 	onEdit,
 	onRetry,
 	onSubmit,
+	creationUnavailable = false,
 	provisioningError = false,
 	slugConflictMessage,
 	submitting,
@@ -79,7 +65,8 @@ export function OrganizationOnboardingFormView({
 	/** Re-runs the same mutation after a provisioning failure. */
 	onRetry?: () => void;
 	onSubmit: (value: z.output<typeof organizationOnboardingSchema>) => void;
-	/** Non-conflict failure: provisioning/SERVICE_UNAVAILABLE and everything else. */
+	/** The signed-in account was denied when creating a new organization. */
+	creationUnavailable?: boolean;
 	provisioningError?: boolean;
 	/** CONFLICT: the requested organization URL is taken; keep the form enabled. */
 	slugConflictMessage?: string;
@@ -185,11 +172,25 @@ export function OrganizationOnboardingFormView({
 						)}
 					</Text>
 				) : null}
+				{creationUnavailable ? (
+					<Alert variant="destructive">
+						<AlertTitle>This account can’t create an organization.</AlertTitle>
+						<AlertDescription>
+							<p>
+								Only a verified person can create an organization for
+								themselves. Sign out and sign in with your personal account, or
+								ask an organization admin to invite you to an existing
+								organization.
+							</p>
+						</AlertDescription>
+					</Alert>
+				) : null}
 				<form
 					className="mt-1 grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (!slugUnavailable) void form.handleSubmit();
+						if (!slugUnavailable && !creationUnavailable)
+							void form.handleSubmit();
 					}}
 				>
 					<FormField form={form} name="name" label="Organization name">
@@ -206,7 +207,7 @@ export function OrganizationOnboardingFormView({
 								placeholder="Acme Studio"
 								autoComplete="organization"
 								autoFocus
-								disabled={submitting}
+								disabled={submitting || creationUnavailable}
 								onChange={(event) => {
 									onEdit?.();
 									field.handleChange(event.target.value);
@@ -236,7 +237,7 @@ export function OrganizationOnboardingFormView({
 								autoCapitalize="none"
 								autoComplete="off"
 								spellCheck={false}
-								disabled={submitting}
+								disabled={submitting || creationUnavailable}
 								aria-invalid={
 									slugConflictMessage || slugUnavailable ? true : meta.invalid
 								}
@@ -309,7 +310,7 @@ export function OrganizationOnboardingFormView({
 						type="submit"
 						size="lg"
 						loading={submitting}
-						disabled={!valid || submitting}
+						disabled={!valid || submitting || creationUnavailable}
 						// While provisioning runs, the button is disabled only to block a
 						// double submit — keep it visually strong instead of ghosted so
 						// the screen still reads as actively working.
