@@ -82,6 +82,7 @@ export function createWorkspacePersonChatTurns(host: {
 						type: "reminder.posted",
 						turnId: chatId,
 						text: input.notice,
+						...(input.links?.length ? { links: input.links } : {}),
 					});
 					return;
 				}

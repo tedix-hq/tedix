@@ -18,7 +18,12 @@ export type OpenPersonChat = {
 			reply: string;
 	  }
 	/** Something Tedix tells the person; nobody asked and nobody replies. */
-	| { notice: string }
+	| {
+			/** Shown as plain words, never as Markdown. */
+			notice: string;
+			/** Pages in Tedix the person can open from it. */
+			links?: { label: string; href: string }[];
+	  }
 );
 
 export type PersonChatTurn = {

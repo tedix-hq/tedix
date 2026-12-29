@@ -39,10 +39,6 @@ export async function tellStoppedTediOwners(
 		const byOwner = Map.groupBy(stopped, (tedi) => tedi.ownerUserId);
 		for (const [personId, tedis] of byOwner) {
 			if (!personId) continue;
-			const lines = tedis.map(
-				(tedi) =>
-					`- [${tedi.name.replaceAll(/[[\]]/g, "")}](/team/tedis/${tedi.id}) used ${ownModelName(tedi.modelRef)}`,
-			);
 			const one = tedis.length === 1;
 			await openPersonChat(env, {
 				organizationId,
@@ -58,7 +54,13 @@ export async function tellStoppedTediOwners(
 				title: one
 					? `${tedis[0]!.name} needs another model`
 					: `${tedis.length} tedis need another model`,
-				notice: `Your organization's own AI provider for ${one ? "this tedi" : "these tedis"} was turned off or removed. ${one ? "It has" : "They have"} stopped, together with ${one ? "its" : "their"} schedules, and did not switch to Tedix credits. Choose another model in the tedi's settings to continue.\n\n${lines.join("\n")}`,
+				notice: one
+					? `${tedis[0]!.name} has stopped, together with its schedules. It used ${ownModelName(tedis[0]!.modelRef)} from your organization's own AI provider, which was turned off or removed. It did not switch to Tedix credits. Choose another model for it to continue.`
+					: `These tedis have stopped, together with their schedules: ${tedis.map((tedi) => `${tedi.name} (${ownModelName(tedi.modelRef)})`).join(", ")}. They used your organization's own AI provider, which was turned off or removed. They did not switch to Tedix credits. Choose another model for each to continue.`,
+				links: tedis.map((tedi) => ({
+					label: one ? "Open its settings" : `Open ${tedi.name}`,
+					href: `/team/${tedi.id}/settings`,
+				})),
 			});
 		}
 	} catch (error) {
