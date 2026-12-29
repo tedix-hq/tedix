@@ -10,6 +10,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	creditAllowancePercent,
@@ -102,6 +103,7 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 					retrying={query.isFetching}
 				/>
 			)}
+			{tediId === undefined && <CreditsLowNotice />}
 			{!unavailable && !query.isError && query.data && (
 				<CreditAllowanceMeter allowance={query.data} />
 			)}

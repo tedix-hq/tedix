@@ -179,6 +179,11 @@ You can chat until almost all your credits are used. When fewer credits are
 left than the longest answer could cost, Tedix sets aside what is left and
 limits the length of the answer to that. A long answer can then stop early.
 
+When credits may be too low for a reply, the message box and **Usage** say so
+before you send. You can still send: a short new chat may fit. Owners and
+admins get the ways to continue; members see who can help, without the
+organization's figures. Add credits and the notice goes away.
+
 A reply starts only when the credits left cover your message and a short
 answer. When they do not, chat says so under your message, which stays in the
 chat so you can choose **Try again** later. Owners and admins get a link to each

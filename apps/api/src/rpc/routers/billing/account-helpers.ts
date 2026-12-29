@@ -11,13 +11,20 @@ import {
 } from "@tedix/db/queries/billing/credit-pool";
 import { getCreditSubjectUsedCredits } from "@tedix/db/queries/billing/credit-limits";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
+import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import { getStripe } from "../../../lib/stripe";
 import {
 	getStripeEnvironmentConfig,
 	resolveStripeEnvironment,
 } from "../../../lib/stripe-environment";
 import { type BaseContext } from "../../orpc";
-import { billingOrganization } from "./shared";
+import {
+	billingOrganization,
+	readPendingCredits,
+	withPendingUse,
+} from "./shared";
 
 export function unblockAction(
 	reason: CreditRefusalCode | null,
@@ -52,8 +59,81 @@ export async function getStripeBillingCustomer(context: BaseContext) {
 export async function readCreditAllowance(
 	context: BaseContext,
 	organizationId: string,
-	subject: { kind: "tedi" | "member"; key: string },
+	subject: CreditSubject,
 ): Promise<CreditAllowance> {
+	return allowanceFrom(
+		context,
+		await readSubjectPool(context, organizationId, subject),
+		subject,
+	);
+}
+
+/**
+ * A member's own cap, and whether the organization has too few credits left to
+ * start a chat reply. That is a yes or no: the pool's figures stay private.
+ */
+export async function readMyCredits(
+	context: BaseContext,
+	organizationId: string,
+	userId: string,
+): Promise<CreditAllowance> {
+	const subject = { kind: "member" as const, key: userId };
+	const snapshot = await readSubjectPool(context, organizationId, subject);
+	const [allowance, organizationTooLow] = await Promise.all([
+		allowanceFrom(context, snapshot, subject),
+		tooLowForReply(context, organizationId, snapshot),
+	]);
+	return { ...allowance, organizationTooLow };
+}
+
+async function tooLowForReply(
+	context: BaseContext,
+	organizationId: string,
+	snapshot: CreditPoolSnapshot,
+): Promise<boolean> {
+	// Without a running plan, more credits would not help.
+	if (snapshot.status === "cancelled" || snapshot.status === "suspended")
+		return false;
+	const [pending, policy] = await Promise.all([
+		readPendingCredits(context, organizationId, snapshot.periodStart),
+		getOrganizationRunnerPolicy(context.db, organizationId).catch(
+			() => undefined,
+		),
+	]);
+	// Replies on the organization's own key or computers need no Tedix credits.
+	if (
+		tedixCreditsOff(policy) ||
+		Object.values(policy?.providers ?? {}).some(
+			(provider) =>
+				provider.enabled &&
+				(provider.kind === "api_key" || provider.kind === "gateway"),
+		)
+	)
+		return false;
+	const { payAsYouGo } = snapshot;
+	const now = withPendingUse(snapshot, pending);
+	const left =
+		now.remainingIncludedCredits +
+		now.topUpCredits +
+		(payAsYouGo.enabled && payAsYouGo.monthlyCapMicros !== null
+			? Math.max(
+					0,
+					Math.floor(
+						(payAsYouGo.monthlyCapMicros - now.spentMicros) /
+							CREDIT_VALUE_EUR_MICROS,
+					),
+				)
+			: 0);
+	return left <= 0 || (pending.replyCredits ?? 0) > left;
+}
+
+type CreditSubject = { kind: "tedi" | "member"; key: string };
+
+async function readSubjectPool(
+	context: BaseContext,
+	organizationId: string,
+	subject: CreditSubject,
+): Promise<CreditPoolSnapshot> {
 	const snapshot = await getCreditPoolSnapshot(context.db, {
 		organizationId,
 		now: new Date().toISOString(),
@@ -67,6 +147,15 @@ export async function readCreditAllowance(
 			message: "Billing account is not configured",
 		});
 	}
+	return snapshot;
+}
+
+async function allowanceFrom(
+	context: BaseContext,
+	snapshot: CreditPoolSnapshot,
+	subject: CreditSubject,
+): Promise<CreditAllowance> {
+	const { organizationId } = snapshot;
 	const cap = subject.kind === "tedi" ? snapshot.tediCap : snapshot.memberCap;
 	// The snapshot counts use (with held credits) only for a capped subject.
 	const usedCredits =

@@ -34,6 +34,7 @@ import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
 import {
 	getStripeBillingCustomer,
 	readCreditAllowance,
+	readMyCredits,
 	unblockAction,
 } from "./account-helpers";
 import { requireManagedSettlement } from "./authority";
@@ -248,10 +249,7 @@ export const getMyCreditsContract = os.getMyCredits
 				message: "Only a signed-in member has a member credit cap",
 			});
 		}
-		return readCreditAllowance(context, organizationId, {
-			kind: "member",
-			key: userId,
-		});
+		return readMyCredits(context, organizationId, userId);
 	});
 
 export const getTediCreditsContract = os.getTediCredits

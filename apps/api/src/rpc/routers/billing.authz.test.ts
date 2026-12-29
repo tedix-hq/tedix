@@ -50,6 +50,7 @@ const creditStorage = vi.hoisted(() => ({
 	resetOrganizationCreditUsage: vi.fn(),
 	resetCreditSubjectUsage: vi.fn(),
 	listCreditSubjectUsage: vi.fn(),
+	getOrganizationRunnerPolicy: vi.fn(),
 	getCreditPoolSnapshot: vi.fn(),
 }));
 vi.mock(
@@ -62,6 +63,10 @@ vi.mock(
 			creditStorage.setBillingServiceCreditControls,
 	}),
 );
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: creditStorage.getOrganizationRunnerPolicy,
+}));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/billing/credit-pool")
@@ -665,10 +670,24 @@ describe("own-organization billing authorization", () => {
 			memberUsedCredits: 120,
 			tediCap: null,
 			tediUsedCredits: 0,
-			availableCredits: 90_000,
+			remainingIncludedCredits: 0,
+			topUpCredits: 1,
+			usedCredits: 98_765,
+			breakdown: { ai: 98_765, toolRuns: 0, services: 0 },
+			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		});
+		const wallet = vi.fn(async () => ({
+			aiCredits: 0,
+			toolRunCredits: 0,
+			setAsideCredits: 0,
+			replyCredits: 6,
+		}));
+		creditStorage.getOrganizationRunnerPolicy.mockResolvedValue(undefined);
 		const ctx = context(["os:read"], true);
+		ctx.env = { ...ctx.env, MCP_SERVICE: { wallet } } as never;
+		// Exactly these: whether the organization is too low, never its figures.
 		await expect(client(ctx).getMyCredits()).resolves.toEqual({
+			organizationTooLow: true,
 			accountStatus: "trial",
 			periodStart: "2026-12-01T00:00:00.000Z",
 			periodEnd: "2027-01-01T00:00:00.000Z",
@@ -680,6 +699,12 @@ describe("own-organization billing authorization", () => {
 			ctx.db,
 			expect.objectContaining({ organizationId, subject: { userId: "owner" } }),
 		);
+		creditStorage.getOrganizationRunnerPolicy.mockResolvedValue({
+			providers: { own: { kind: "api_key", enabled: true } },
+		});
+		await expect(client(ctx).getMyCredits()).resolves.toMatchObject({
+			organizationTooLow: false,
+		});
 		await expect(
 			client(context(["billing:read"])).getMyCredits(),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });

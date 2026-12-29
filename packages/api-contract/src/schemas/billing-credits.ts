@@ -159,6 +159,13 @@ export const CreditAllowanceSchema = z.object({
 	capCredits: CreditCountSchema.nullable(),
 	/** Credits left under the cap; null when uncapped. */
 	remainingCredits: CreditCountSchema.nullable(),
+	/** Only on a member's own allowance: a yes or no, never the pool's figures. */
+	organizationTooLow: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when the organization's Tedix credits are used up or fewer than the latest chat reply needed to start, so a new reply may not start. False when it has its own API key or Tedix credits are off.",
+		),
 });
 export type CreditAllowance = z.infer<typeof CreditAllowanceSchema>;
 

@@ -34,7 +34,7 @@ export const os = implement(billingContract).$context<BaseContext>();
  * yet. Read it after the pool: credits posted in between are then missing for
  * a moment instead of counted twice. Billing still opens without the wallet.
  */
-async function readPendingCredits(
+export async function readPendingCredits(
 	context: BaseContext,
 	organizationId: string,
 	periodStart: string,

@@ -6,6 +6,8 @@ import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
+import { CreditsLowNotice } from "./credits-low-notice";
+import { refusedForCredits } from "./workspace-chat-turn-status";
 import { isLocalSession } from "@/lib/local-inference";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
@@ -769,6 +771,13 @@ export function WorkspaceChat({
 					running && client && !viewOnly
 						? () => client.cancelTurn(running.turnId)
 						: null
+				}
+				notice={
+					// A local model uses no credits, and a refused reply says it itself.
+					isLocalChatModelId(sentModelId ?? shownModelId) ||
+					refusedForCredits(state.turns.at(-1)) ? null : (
+						<CreditsLowNotice />
+					)
 				}
 				usage={
 					!isLocalSession() &&

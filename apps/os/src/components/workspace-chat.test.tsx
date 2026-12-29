@@ -75,6 +75,7 @@ import {
 	userPreferencesQueryOptions,
 } from "@/lib/query-options/admin";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
+import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -2323,6 +2324,44 @@ describe("WorkspaceChat", () => {
 			"/account/settings/models?add=key",
 			"/account/settings/models#tedix-credits",
 		]);
+	});
+
+	it("warns a member of low organization credits and keeps the message box open", async () => {
+		queryClient.setQueryData<unknown>(
+			operationalContextQueryOptions().queryKey,
+			{
+				authority: { role: "member", permissions: [] },
+				panelAccess: { myCredits: true },
+			},
+		);
+		const credits = {
+			accountStatus: "trial" as const,
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
+			usedCredits: 51,
+			capCredits: null,
+			remainingCredits: null,
+		};
+		const { queryKey } = myCreditsQueryOptions();
+		queryClient.setQueryData(queryKey, {
+			...credits,
+			organizationTooLow: true,
+		});
+		const fake = fakeClient("c1");
+		mount(fake);
+		const notice = () => host.querySelector("[data-credits-low]");
+		expect(
+			[...notice()!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+		).toEqual(["/team?tab=members&role=owner"]);
+		expect(notice()!.textContent).not.toMatch(/\d/);
+		expect(host.querySelector("textarea")!.disabled).toBe(false);
+		await act(async () => {
+			queryClient.setQueryData(queryKey, {
+				...credits,
+				organizationTooLow: false,
+			});
+		});
+		expect(notice()).toBeNull();
 	});
 
 	it("restores the selected conversation draft before the socket connects", () => {

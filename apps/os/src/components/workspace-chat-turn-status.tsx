@@ -17,6 +17,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
+import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
@@ -170,6 +171,17 @@ function withoutRetryAdvice(line: string): string {
 	return kept.join(" ") || "This reply stopped.";
 }
 
+/** Whether a reply was refused because the organization has too few credits. */
+export function refusedForCredits(turn: ChatTurn | undefined): boolean {
+	return (
+		turn?.status === "error" &&
+		!!turn.errorKind &&
+		!!turn.error &&
+		readRuntimeInferenceDenial(turn.error)?.code ===
+			"monthly_credit_limit_reached"
+	);
+}
+
 /**
  * A reply refused for lack of credits, for the person reading it. The links
  * below it are the ways on, so advice in the saved text is left out. Someone
@@ -205,29 +217,10 @@ function refusalLinks(
 	const billing = { label: "Open Billing", href: "/admin/billing" };
 	switch (code) {
 		case "monthly_credit_limit_reached":
-			return canManage
-				? [
-						{
-							label: "Buy credits",
-							href: "/admin/billing?tab=credit-packs",
-						},
-						// A trial cannot turn on pay-as-you-go; it chooses a plan first.
-						/\bTrial credits\b/.test(detail)
-							? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
-							: {
-									label: "Pay-as-you-go",
-									href: "/admin/billing?tab=limits",
-								},
-						{
-							label: "Use your own API key",
-							href: `${providers.href}?add=key`,
-						},
-						{
-							label: "Use Claude Code on your computer",
-							href: `${providers.href}#tedix-credits`,
-						},
-					]
-				: [{ label: "See who can help", href: "/team?tab=members&role=owner" }];
+			return outOfCreditsLinks({
+				trial: /\bTrial credits\b/.test(detail),
+				canManage,
+			});
 		case "tedix_credits_off":
 			return [providers];
 		case "provider_key_unavailable":

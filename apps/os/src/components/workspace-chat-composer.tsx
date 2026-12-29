@@ -118,6 +118,7 @@ export function Composer({
 	modelControl,
 	effort,
 	usage,
+	notice,
 	fillRef,
 	restoreRef,
 	quoteRef,
@@ -149,6 +150,8 @@ export function Composer({
 	label?: string;
 	/** This conversation's usage ring, beside the model control. */
 	usage?: ReactNode;
+	/** Something to know before sending; it does not stop a message. */
+	notice?: ReactNode;
 	workspaceId: string;
 	onBrowseResources?: () => void;
 	/** `answerer` is a tedi id, the workspace agent, or absent for the default. */
@@ -836,6 +839,7 @@ export function Composer({
 					</>
 				}
 			>
+				{disabledReason === null ? notice : null}
 				{waitingFor ? (
 					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
 						{waitingFor === "recipient"

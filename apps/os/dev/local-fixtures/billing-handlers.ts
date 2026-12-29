@@ -509,6 +509,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		usedCredits: 1_240,
 		capCredits: 5_000,
 		remainingCredits: 3_760,
+		organizationTooLow: false,
 	}),
 	"billing/getTediCredits": () => ({
 		accountStatus: "active" as const,
