@@ -154,6 +154,7 @@ export function OsShellHeader({
 						variant: "ghost",
 						className: "shrink-0 sm:hidden",
 					})}
+					data-workspaces-back-link=""
 					to="/workspaces"
 				>
 					<ArrowLeft size={16} />

@@ -3,6 +3,7 @@ import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 const appName = "Revenue Dashboard";
+const workspaceName = "Revenue Operations";
 const server = await startFixtureServer();
 try {
 	const browser = await chromium.launch();
@@ -23,7 +24,7 @@ try {
 		}
 		const { workspace } = await rpc<{ workspace: { id: string } }>(
 			"workspaces/create",
-			{ name: "Revenue Operations", visibility: "private" },
+			{ name: workspaceName, visibility: "private" },
 		);
 		const { gadget } = await rpc<{ gadget: { id: string } }>("gadgets/create", {
 			workspaceId: workspace.id,
@@ -38,10 +39,32 @@ try {
 				"server.js": "export class App {}",
 			},
 		});
-		await page.goto(
-			`${server.origin}/workspace/${workspace.id}?workpiece=gadget%3A${gadget.id}&pane=workpiece`,
-		);
+		const workspacePath = `/workspace/${workspace.id}`;
+		const workspaceUrl = `${server.origin}${workspacePath}`;
+		await page.goto(workspaceUrl);
+		const openFromFiles = async () => {
+			await page
+				.getByLabel("Workspace pane")
+				.getByText("Files", { exact: true })
+				.tap();
+			await page
+				.locator("#workspace-outputs-panel")
+				.getByText(appName, { exact: true })
+				.tap();
+		};
+		await openFromFiles();
 		const header = page.locator("header[data-workspace-header]");
+		const back = header.getByRole("link", { name: `Back to ${workspaceName}` });
+		await back.getByText(workspaceName, { exact: true }).waitFor();
+		assert.equal(await back.getAttribute("href"), workspacePath);
+		assert.equal(
+			await header.getByRole("link", { name: "All workspaces" }).count(),
+			0,
+		);
+		await back.tap();
+		await page.waitForURL(workspaceUrl);
+		await back.waitFor({ state: "hidden" });
+		await openFromFiles();
 		const title = header
 			.getByText(appName, { exact: true })
 			.filter({ visible: true });
@@ -80,7 +103,15 @@ try {
 
 		const actions = header.getByRole("button", { name: "Workspace actions" });
 		await actions.tap();
-		await page.getByRole("menuitem", { name: "Activity and approvals" }).tap();
+		const approvals = page.getByRole("menuitem", {
+			name: "Activity and approvals",
+		});
+		await approvals.waitFor();
+		assert.equal(
+			await page.getByRole("menuitem", { name: "Open workspace" }).count(),
+			0,
+		);
+		await approvals.tap();
 		await page
 			.getByRole("heading", { name: "Activity and approvals" })
 			.waitFor();
@@ -89,7 +120,23 @@ try {
 		await page.getByRole("menuitem", { name: "Search", exact: true }).tap();
 		await page.getByRole("dialog", { name: "Quick search" }).waitFor();
 		console.log(
-			"PASS at 390 px: full app title, one Share with both scopes, and workspace actions in the menu",
+			"PASS at 390 px: opened from Files, returned to the named workspace, and checked title, Share and workspace actions",
+		);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(
+			`${workspaceUrl}?workpiece=gadget%3A${gadget.id}&pane=workpiece`,
+		);
+		await title.waitFor();
+		const parent = header.getByRole("link", {
+			name: workspaceName,
+			exact: true,
+		});
+		await parent.waitFor();
+		assert.equal(await parent.getAttribute("href"), workspacePath);
+		await parent.click();
+		await page.waitForURL(workspaceUrl);
+		console.log(
+			"PASS at 1440 px: the workspace breadcrumb returns to the same workspace",
 		);
 	} finally {
 		await browser.close();

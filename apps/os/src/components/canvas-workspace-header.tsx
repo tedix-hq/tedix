@@ -1,5 +1,6 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
+	ArrowLeft,
 	ArrowsOut,
 	ChatCircle,
 	FolderOpen,
@@ -15,6 +16,7 @@ import { CanvasPresence } from "@/components/canvas-presence";
 import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
 import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls";
 import { ApprovalNotifications } from "@/components/approval-notifications";
+import { buttonVariants } from "@/components/kumo/button";
 import { ShellPageChrome } from "@/components/kumo/page-shell";
 import {
 	DropdownMenuItem,
@@ -240,6 +242,8 @@ export function CanvasHeader({
 	const itemCrumb = breadcrumbTitle
 		? { label: breadcrumbTitle, content: itemTitle }
 		: undefined;
+	const appParent =
+		compact && selectedApp && itemCrumb ? selectedWorkspace : undefined;
 	const chrome = (
 		<ShellPageChrome
 			breadcrumbs={
@@ -252,7 +256,26 @@ export function CanvasHeader({
 						]
 			}
 			leading={
-				selectedWorkspace ? (
+				appParent ? (
+					<Link
+						activeOptions={{ exact: true, includeSearch: true }}
+						aria-label={`Back to ${appParent.name}`}
+						className={buttonVariants({
+							size: "sm",
+							variant: "ghost",
+							className:
+								"h-11 min-w-0 max-w-1/2 shrink-0 gap-1 px-1 text-kumo-subtle",
+						})}
+						data-app-parent-link=""
+						params={{ workspaceId: appParent.id }}
+						search={{}}
+						title={appParent.name}
+						to="/workspace/$workspaceId"
+					>
+						<ArrowLeft aria-hidden="true" className="shrink-0" size={16} />
+						<span className="truncate">{appParent.name}</span>
+					</Link>
+				) : selectedWorkspace ? (
 					<EntityAvatar
 						id={selectedWorkspace.id}
 						name={selectedWorkspace.name}
@@ -376,7 +399,7 @@ export function CanvasHeader({
 						menuItems={
 							compact ? (
 								<>
-									{selectedWorkspace && itemCrumb && (
+									{selectedWorkspace && itemCrumb && !appParent && (
 										<DropdownMenuLinkItem
 											render={
 												<Link

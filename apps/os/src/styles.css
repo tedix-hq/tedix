@@ -553,6 +553,10 @@ html:has(.canvas-route-shell) {
 	background: var(--background);
 }
 
+.topbar:has([data-app-parent-link]) > [data-workspaces-back-link] {
+	display: none;
+}
+
 .topbar-context {
 	display: flex;
 	min-width: 0;
