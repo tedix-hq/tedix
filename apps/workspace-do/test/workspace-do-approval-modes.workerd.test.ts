@@ -11,6 +11,10 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
+import { withWorkspaceCoreStore } from "../src/core-store";
 import { apps } from "@tedix/db/schema-pg/tables/access";
 import {
 	MACHINE_REQUEST_BUSY,
@@ -48,6 +52,7 @@ import {
 	seedOutputs,
 	seedCore,
 	coreSql,
+	testEnv,
 } from "./storage-fence-setup";
 import { newWorkspace, toolResults } from "./workspace-do-suite";
 
@@ -178,6 +183,101 @@ describe("approval modes and computer access", () => {
 		await connect(first, "read_only");
 		await connect(second, "ask_for_changes");
 	});
+
+	test.each([null, "tedi1"])(
+		"accepting the document card from a task page hands it in for review (tedi: %s)",
+		async (tediId) => {
+			const { own, ws } = await setup("private");
+			const workId = crypto.randomUUID();
+			await coreSql.batch([
+				fixtureSql(
+					"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND user_id = 'u1'",
+					own.organizationId,
+				),
+				fixtureSql(
+					"UPDATE tedis SET status = 'active' WHERE organization_id = ? AND id = 'tedi1'",
+					own.organizationId,
+				),
+				fixtureSql(
+					`INSERT INTO work_items (id, org_id, title, project_id, disposition, work_kind, review_policy, admission_spec_revision, created_at, updated_at)
+				 VALUES (?, ?, 'Packing list', 'proj1', 'accepted', 'other', 'none', 'test', ?, ?)`,
+					workId,
+					own.organizationId,
+					new Date().toISOString(),
+					new Date().toISOString(),
+				),
+			]);
+			const readTask = () =>
+				runInDurableObject(ws, (_instance, ctx) =>
+					withWorkspaceCoreStore(testEnv, ctx, () =>
+						getWorkItemById(coreQueryDb(testEnv), workId, own.organizationId),
+					),
+				);
+			const stage = async () => {
+				const sent = await runCode(
+					ws,
+					own,
+					"Please do this task now and save the result as a document.",
+					`export default async env => {
+						const created = await env.outputs.create({
+							title: "Packing list", asTaskResult: true,
+							content: { kind: "document", blocks: [{ type: "paragraph", text: "Pack a coat." }] },
+						});
+						return env.outputs.revise({
+							outputId: created.id, expectedRevision: created.revision,
+							content: { kind: "document", blocks: [{ type: "paragraph", text: "Pack a raincoat." }] },
+						});
+					}`,
+					{
+						focus: { anchor: `/work/items/${workId}`, label: "Packing list" },
+						...(tediId ? { tediId } : {}),
+					},
+				);
+				const events = await conversationEvents(ws, own, sent.conversationId);
+				const card = firstOfType(events, "approval.requested");
+				expect(
+					card,
+					JSON.stringify(ofType(events, "step.finished")),
+				).toMatchObject({
+					title: expect.stringContaining("Hand in as task result"),
+				});
+				expect(firstOfType(events, "approval.restaged")).toMatchObject({
+					approvalId: card!.approvalId,
+					staged: { diff: { added: ["Pack a raincoat."] } },
+				});
+				return { ...sent, approvalId: card!.approvalId };
+			};
+			const rejected = await stage();
+			expect((await readTask())?.handedInAt).toBeNull();
+			await decideAsSender(ws, own, rejected.approvalId, "deny");
+			expect((await readTask())?.handedInAt).toBeNull();
+
+			const accepted = await stage();
+			expect(await decideAsSender(ws, own, accepted.approvalId)).toMatchObject({
+				applied: true,
+			});
+			const receipt = firstOfType(
+				await conversationEvents(ws, own, accepted.conversationId),
+				"approval.executed",
+			);
+			expect(receipt?.output).toEqual({
+				outputId: expect.any(String),
+				revision: 1,
+			});
+			const item = await readTask();
+			expect(item).toMatchObject({
+				disposition: "accepted",
+				dispatchState: "held",
+				handedInAt: expect.any(String),
+				handedInAttemptId: null,
+				metadata: { chatTaskResultOutputId: receipt!.output!.outputId },
+			});
+			expect(humanHandInStep(item!)?.label).toBe("Waiting for review");
+			expect(
+				(await readOutput(ws, own, receipt!.output!.outputId))?.title,
+			).toBe("Packing list");
+		},
+	);
 
 	test("a staged edit is not force-applied once its file moved, and a later Auto write cannot overwrite it", async () => {
 		const { own, ws } = await setup("private");

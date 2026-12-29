@@ -4,6 +4,7 @@ import {
 	isWorkDispatchFailure,
 } from "@tedix/api-contract/utils/work-credit-stop";
 import { WorkCreditStop, WorkDispatchRetry } from "./work-credit-stop";
+import { chatTaskResultOutputId } from "@tedix/api-contract/schemas/work-item-detail";
 import type {
 	GetWorkItemResult,
 	ListWorkItemAttemptsResult,
@@ -62,6 +63,7 @@ export function WorkItemOverview({
 	checklistUpdates: readonly WorkChecklistUpdate[];
 }) {
 	const item = detail.workItem;
+	const resultOutputId = chatTaskResultOutputId(item);
 	const failure = skillRunFailureAlert(item);
 	const latestAttempt = latestAttempts.data?.data[0];
 	const descriptionTitle =
@@ -70,6 +72,16 @@ export function WorkItemOverview({
 			: OS_COPY.work.description;
 	return (
 		<>
+			{resultOutputId && (
+				<PageSection aria-label="Task result">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Task result</SectionTitle>
+						</SectionHeading>
+					</SectionHeader>
+					<Link href={`/outputs/${resultOutputId}`}>Open result document</Link>
+				</PageSection>
+			)}
 			{item.disposition === "completed" ? (
 				<WorkRecordedOutcome
 					attempt={latestAttempt}
@@ -235,9 +247,10 @@ export function WorkItemOverview({
 					<WorkItemDescription item={item} comments={checklistUpdates} />
 				</PageSection>
 			) : null}
-			{item.disposition !== "completed" && (
-				<WorkExecutorChoice item={item} comments={detail.comments} />
-			)}
+			{item.disposition !== "completed" &&
+				!(resultOutputId && item.handedInAt) && (
+					<WorkExecutorChoice item={item} comments={detail.comments} />
+				)}
 			<WorkItemSpecificationEditor key={item.id} item={item} />
 			<WorkItemRulesSection itemId={item.id} />
 			{detail.canRequestCheck ? (

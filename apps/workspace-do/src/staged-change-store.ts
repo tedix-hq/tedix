@@ -25,6 +25,7 @@ export interface StagedRow {
 /** What a staged file shows to the conversation that staged it. */
 export interface StagedOutputState {
 	output: OutputDetail;
+	taskResultVersion?: number;
 }
 
 /** A staged Work call: the input as the agent asked. */

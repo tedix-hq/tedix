@@ -75,6 +75,10 @@ import { buildWorkAndRunsBindings } from "./bindings/work-and-runs";
 
 export interface BindingDeps {
 	data: WorkspaceDataPort;
+	createTaskResult?: (
+		input: Parameters<WorkspaceDataPort["createOutput"]>[0],
+		expectedVersion?: number,
+	) => ReturnType<WorkspaceDataPort["createOutput"]>;
 	/** Named template, app run, file comment and website actions. Absent unless a person sent the turn. */
 	chatAction?: {
 		/** Refuses an action this workspace's chat may not use at all. */

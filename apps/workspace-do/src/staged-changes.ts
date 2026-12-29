@@ -61,6 +61,7 @@ type StagedWrite =
 /** Collects the writes of one binding call run against the pending layer. */
 export interface StagedCapture {
 	writes: StagedWrite[];
+	taskResultVersion?: number;
 }
 
 function stagedOutput(row: StagedRow): OutputDetail {

@@ -255,7 +255,10 @@ export function buildWorkItemBoardClauses(
 						),
 						and(
 							eq(items.reviewPolicy, "none"),
-							eq(items.executorType, "human"),
+							or(
+								eq(items.executorType, "human"),
+								sql`${jsonRead(items.metadata, ["chatTaskResultOutputId"])} IS NOT NULL`,
+							),
 							isNull(items.handedInAttemptId),
 							sql`${jsonRead(items.metadata, ["humanHandInRecipients"], "json")} ? ${options.awaitingApprovalBy}`,
 						),

@@ -294,8 +294,24 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				...searchTextLines(file.lines, input),
 			};
 		},
-		create: (input: { title: string; content: OsOutputContentInput }) =>
-			data.createOutput({ ...input, actorId: deps.actor.id }),
+		create: (input: {
+			title: string;
+			content: OsOutputContentInput;
+			asTaskResult?: boolean;
+			taskResultVersion?: number;
+		}) => {
+			const file = {
+				title: input.title,
+				content: input.content,
+				actorId: deps.actor.id,
+			};
+			if (input.asTaskResult !== true) return data.createOutput(file);
+			if (file.content?.kind !== "document" || !deps.createTaskResult)
+				throw new CallNotApplied(
+					"Only a document created from a person's task-page chat can be handed in here.",
+				);
+			return deps.createTaskResult(file, input.taskResultVersion);
+		},
 		revise: (input: {
 			outputId: string;
 			content: OsOutputContentInput;

@@ -94,6 +94,7 @@ import {
 	searchWorkContent,
 	workInsights,
 	workForChat,
+	prepareChatTaskResult,
 	getWork,
 	checkWorkAction,
 	commentOnWork,
@@ -353,6 +354,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async workForChat(workItemId: string) {
 		return workForChat(this.host, workItemId);
+	}
+
+	async prepareChatTaskResult(workItemId: string, expectedVersion?: number) {
+		return prepareChatTaskResult(this.host, workItemId, expectedVersion);
 	}
 
 	async workInsights(input: unknown) {

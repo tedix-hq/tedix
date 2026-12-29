@@ -568,6 +568,19 @@ export function createWorkspaceApprovals(host: Host) {
 				refusal:
 					"Only the person who asked can approve a change to their workspaces.",
 			};
+		if (
+			approval.binding === "outputs" &&
+			approval.method === "create" &&
+			(JSON.parse(approval.args) as [{ asTaskResult?: boolean }?])[0]
+				?.asTaskResult === true &&
+			host.turn(approval.turn_id)?.actor_id !== input.by
+		)
+			return {
+				applied: false,
+				summary: "",
+				refusal:
+					"Only the person who asked for the task result can approve this hand-in.",
+			};
 		while (host.deciding.has(approvalId)) await host.deciding.get(approvalId);
 		if (approvals.status(approvalId) !== "pending") return null;
 		const now = new Date().toISOString();
@@ -794,12 +807,20 @@ export function createWorkspaceApprovals(host: Host) {
 				outcome.ok && isWorkspaceFileAction(approval.binding, approval.method)
 					? (outcome.value as WorkspaceFileActionResult).undo
 					: undefined;
+			const resultWarning =
+				outcome.ok &&
+				(outcome.value as { taskResultWarning?: string } | null)
+					?.taskResultWarning;
 			if (fileUndo) approvals.saveFileUndo(approvalId, fileUndo);
 			host.events.append(approval.conversation_id, {
 				type: "approval.executed",
 				approvalId,
 				status,
-				...(!outcome.ok ? { error: outcome.error } : {}),
+				...(!outcome.ok
+					? { error: outcome.error }
+					: resultWarning
+						? { error: resultWarning }
+						: {}),
 				...(output ? { output } : {}),
 				...(app ? { app } : {}),
 				...(fileUndo ? { undoFileAction: true as const } : {}),

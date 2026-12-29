@@ -114,21 +114,7 @@ type HumanTask = Pick<
 >;
 
 export function humanHandInAssignee(item: HumanTask) {
-	if (
-		item.executorType !== "human" ||
-		item.disposition !== "accepted" ||
-		item.reviewOfWorkItemId ||
-		item.metadata?.reviewStep ||
-		item.handedInAt
-	)
-		return null;
-	if (item.reviewPolicy === "approval") {
-		if (item.reviewerType !== "user" || !item.reviewerId) return null;
-	} else if (
-		item.reviewPolicy !== "none" ||
-		item.riskLevel === "critical" ||
-		item.metadata?.destructive === true
-	)
+	if (item.executorType !== "human" || !canHandInForHumanReview(item))
 		return null;
 	return item.executorId && item.executorId !== "human"
 		? item.executorId
@@ -137,9 +123,24 @@ export function humanHandInAssignee(item: HumanTask) {
 			: null;
 }
 
+export function canHandInForHumanReview(item: HumanTask) {
+	if (
+		item.disposition !== "accepted" ||
+		item.reviewOfWorkItemId ||
+		item.metadata?.reviewStep ||
+		item.handedInAt
+	)
+		return false;
+	return item.reviewPolicy === "approval"
+		? item.reviewerType === "user" && !!item.reviewerId
+		: item.reviewPolicy === "none" &&
+				item.riskLevel !== "critical" &&
+				item.metadata?.destructive !== true;
+}
+
 export function awaitsHumanTaskOperator(item: HumanTask) {
 	return (
-		item.executorType === "human" &&
+		(item.executorType === "human" || !!chatTaskResultOutputId(item)) &&
 		!!item.handedInAt &&
 		!item.handedInAttemptId &&
 		item.reviewPolicy === "none" &&
@@ -150,11 +151,17 @@ export function awaitsHumanTaskOperator(item: HumanTask) {
 	);
 }
 
+export function chatTaskResultOutputId(item: {
+	metadata?: HumanTask["metadata"];
+}) {
+	return z.uuid().safeParse(item.metadata?.chatTaskResultOutputId).data;
+}
+
 /** The current human step comes from one Work revision, including after send-back. */
 export function humanHandInStep(item: Partial<HumanTask>) {
 	if (
 		item.disposition !== "accepted" ||
-		item.executorType !== "human" ||
+		(item.executorType !== "human" && !chatTaskResultOutputId(item)) ||
 		typeof item.metadata?.humanHandInBy !== "string" ||
 		item.reviewOfWorkItemId ||
 		item.metadata.reviewStep ||

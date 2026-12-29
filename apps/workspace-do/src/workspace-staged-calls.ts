@@ -189,16 +189,17 @@ export function createWorkspaceStagedCalls(host: Host) {
 			"output",
 		);
 		const creates = write.op === "create";
-		if (creates) {
+		if (creates && !existing) {
 			// An approval continuation answers the original request, not a new
 			// request for another copy. Keep the existing proposal and its content.
 			const origins = host.queue.createOrigins(turn.turnId);
 			const repeated = host.store
 				.exec<{ approval_id: string; turn_id: string }>(
-					"SELECT s.approval_id AS approval_id, a.turn_id AS turn_id FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND s.kind = 'output' AND s.creates = 1 AND json_extract(s.state, '$.output.title') = ? AND json_extract(s.state, '$.output.kind') = ? ORDER BY s.rowid DESC",
+					"SELECT s.approval_id AS approval_id, a.turn_id AS turn_id FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND s.kind = 'output' AND s.creates = 1 AND json_extract(s.state, '$.output.title') = ? AND json_extract(s.state, '$.output.kind') = ? AND (json_extract(s.state, '$.taskResultVersion') IS NOT NULL) = ? ORDER BY s.rowid DESC",
 					turn.conversationId,
 					write.output.title,
 					write.output.kind,
+					Number(capture.taskResultVersion !== undefined),
 				)
 				.find((row) =>
 					host.queue
@@ -229,8 +230,19 @@ export function createWorkspaceStagedCalls(host: Host) {
 				);
 			}
 		}
+		const taskResultVersion = existing
+			? (JSON.parse(existing.state) as StagedOutputState).taskResultVersion
+			: capture.taskResultVersion;
 		const applyArgs = creates
-			? [{ title: write.output.title, content: write.output.content }]
+			? [
+					{
+						title: write.output.title,
+						content: write.output.content,
+						...(taskResultVersion === undefined
+							? {}
+							: { asTaskResult: true, taskResultVersion }),
+					},
+				]
 			: [
 					{
 						outputId: write.outputId,
@@ -239,13 +251,17 @@ export function createWorkspaceStagedCalls(host: Host) {
 					},
 				];
 		const argsHash = await hashArguments(applyArgs);
-		const state: StagedOutputState = { output: write.output };
-		const title = stagedTitle({
-			kind: "output",
-			creates,
+		const state: StagedOutputState = {
 			output: write.output,
-			edits: (existing?.edits ?? 0) + 1,
-		});
+			taskResultVersion,
+		};
+		const title =
+			stagedTitle({
+				kind: "output",
+				creates,
+				output: write.output,
+				edits: (existing?.edits ?? 0) + 1,
+			}) + (taskResultVersion === undefined ? "" : " · Hand in as task result");
 		const real = creates
 			? null
 			: await host

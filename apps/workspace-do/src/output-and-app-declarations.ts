@@ -97,8 +97,8 @@ interface Outputs {
   searchFileText(input: { outputId: string; query: string; startLine?: number }): Promise<
     | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string }>; nextStartLine: number | null }
     | { readable: false; outputId: string; title: string; reason: string }>;
-  /** Create a new output. Writes revision 1 at once; recorded, and the person can undo it. */
-  create(input: { title: string; content: OutputContent }): Promise<OutputDetail>;
+  /** Create a new output. Set asTaskResult only when the person asks to do the task on the focused Work page and deliver this document as its result. Accepting the card then hands it in for human review. */
+  create(input: { title: string; content: OutputContent; asTaskResult?: boolean }): Promise<OutputDetail & { taskResult?: { workItemId: string }; taskResultWarning?: string }>;
   /** Replace the body. expectedRevision must equal the current revision (a staged file shows its staged revision). Applied at once in Auto, staged in the asking modes. */
   revise(input: { outputId: string; content: OutputContent; expectedRevision: number; note?: string }): Promise<OutputDetail>;
 ${OUTPUT_COMMENT_DECLARATIONS}

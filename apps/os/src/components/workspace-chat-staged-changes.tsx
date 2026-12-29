@@ -30,7 +30,13 @@ export function stagedStatus(approval: ChatApproval): {
 			note: "Nobody decided it in time. Nothing was applied.",
 		};
 	if (approval.execution?.status === "applied")
-		return { label: "Applied", variant: "success" };
+		return approval.execution.error
+			? {
+					label: "Partly applied",
+					variant: "warning",
+					note: approval.execution.error,
+				}
+			: { label: "Applied", variant: "success" };
 	if (approval.execution?.status === "unknown")
 		return {
 			label: "Unknown",

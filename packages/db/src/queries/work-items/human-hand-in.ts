@@ -1,5 +1,11 @@
-import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
-import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
+import {
+	canHandInForHumanReview,
+	humanHandInAssignee,
+} from "@tedix/api-contract/schemas/work-item-detail";
+import {
+	canOperateProjectWork,
+	WorkOperatorsSchema,
+} from "@tedix/api-contract/schemas/work-specification-policy";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
@@ -12,6 +18,7 @@ import { organizationMembers } from "../../schema-pg/tables/access";
 import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import type { WorkItem } from "../../schema/work-items";
 import { getProjectByIdForOrganization } from "../projects/crud";
+import { getMemberAccessByUserId } from "../member-reads";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	getScopedWorkItem,
@@ -33,6 +40,61 @@ export async function handInHumanTask(
 		);
 	if (note && containsCardSecret(note))
 		throw new WorkFactoryError("ACCEPTANCE_REQUIRED", CARD_SECRET_MESSAGE);
+	return saveHandIn(db, item, userId, { note });
+}
+
+export async function checkChatTaskHandIn(
+	db: DbQueryClient,
+	item: WorkItem,
+	actorId: string,
+) {
+	if (
+		(item.executorType && item.executorType !== "human") ||
+		item.reviewWorkItemId ||
+		!canHandInForHumanReview(item) ||
+		!item.projectId
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This task needs its assigned run or review.",
+		);
+	const [member, project] = await Promise.all([
+		getMemberAccessByUserId(db, item.orgId, actorId),
+		getProjectByIdForOrganization(db, item.orgId, item.projectId),
+	]);
+	const assignee = humanHandInAssignee({ ...item, executorType: "human" });
+	if (
+		member?.status !== "active" ||
+		member.kind !== "human" ||
+		!member.userId ||
+		!project ||
+		project.status !== "active" ||
+		(assignee !== member.userId &&
+			!canOperateProjectWork(member, project, "completion"))
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This task cannot be handed in from this chat.",
+		);
+	return member.userId;
+}
+
+export async function handInChatTask(
+	db: DbQueryClient,
+	item: WorkItem,
+	actorId: string,
+	outputId: string,
+) {
+	const userId = await checkChatTaskHandIn(db, item, actorId);
+	return saveHandIn(db, item, userId, { outputId });
+}
+
+async function saveHandIn(
+	db: DbQueryClient,
+	item: WorkItem,
+	userId: string,
+	{ note, outputId }: { note?: string; outputId?: string },
+) {
 	const project = item.projectId
 		? await getProjectByIdForOrganization(db, item.orgId, item.projectId)
 		: null;
@@ -76,7 +138,7 @@ export async function handInHumanTask(
 			.set({
 				handedInAt: at,
 				dispatchState: "held",
-				version: expectedVersion + 1,
+				version: item.version + 1,
 				updatedAt: at,
 				metadata: {
 					...item.metadata,
@@ -93,13 +155,14 @@ export async function handInHumanTask(
 									: `an organization ${row.role}`),
 					),
 					humanHandInNote: note ?? null,
+					...(outputId ? { chatTaskResultOutputId: outputId } : {}),
 				},
 			})
 			.where(
 				and(
 					eq(workItems.id, item.id),
 					eq(workItems.orgId, item.orgId),
-					eq(workItems.version, expectedVersion),
+					eq(workItems.version, item.version),
 					eq(workItems.disposition, "accepted"),
 					isNull(workItems.handedInAt),
 					notExists(
@@ -122,7 +185,7 @@ export async function handInHumanTask(
 			at,
 			actorId: userId,
 			event: "work.handed_in",
-			payload: { note: note ?? null },
+			payload: { note: note ?? null, ...(outputId ? { outputId } : {}) },
 			after: sql`${jsonRead(workItems.metadata, ["humanHandInReceipt"])} = ${receipt}`,
 		}),
 	]);

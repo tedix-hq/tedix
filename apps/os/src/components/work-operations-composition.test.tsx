@@ -387,6 +387,56 @@ it.each([
 	},
 );
 
+it("shows a document handed in from chat as a task result awaiting review", async () => {
+	const id = "44444444-4444-4444-8444-444444444444";
+	const outputId = "55555555-5555-4555-8555-555555555555";
+	const at = "2026-12-29T08:46:00Z";
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: { role: "owner" },
+	};
+	api.reads["workItems.getReadiness"] = {
+		ready: false,
+		reasons: [{ code: "evaluation_required", detail: "Waiting for review" }],
+	};
+	api.reads["workItems.getProposalVerdict"] = null;
+	api.reads["workItems.matchRules"] = { rules: [] };
+	api.reads["workItems.listAttempts"] = { data: [], nextCursor: null };
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["workItems.getById"] = {
+		comments: [],
+		canComplete: true,
+		workItem: {
+			id,
+			title: "Write a packing list",
+			disposition: "accepted",
+			workKind: "other",
+			priority: "normal",
+			createdAt: at,
+			version: 2,
+			requiredCapabilities: [],
+			requiredAuthorities: [],
+			reviewPolicy: "none",
+			handedInAt: at,
+			metadata: {
+				chatTaskResultOutputId: outputId,
+				humanHandInBy: "user",
+				humanHandInReviewerNames: ["Alex"],
+			},
+		},
+	};
+	const { host, unmount } = await mount(<WorkItemPage itemId={id} />);
+	try {
+		expect(
+			host.querySelector(`[aria-label="Task result"] a`)?.getAttribute("href"),
+		).toBe(`/outputs/${outputId}`);
+		expect(host.textContent).toContain("Waiting for review: Alex");
+		expect(host.textContent).not.toContain("Ready for someone to pick up");
+	} finally {
+		await unmount();
+	}
+});
+
 it("explains a saved skill failure proposal without exposing the error until details are opened", async () => {
 	const id = "44444444-4444-4444-8444-444444444444";
 	const diagnostic =

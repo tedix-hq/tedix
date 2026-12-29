@@ -31,6 +31,8 @@ import {
 	workspaceResourceBindingDeps,
 } from "./workspace-bindings-resources";
 import { createWorkspaceBindingInvoker } from "./workspace-bindings-invoke";
+import { taskPageWorkId } from "./workspace-turn-input";
+import { workspaceLog } from "./log";
 
 export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 	const generatingImages = new Set<string>();
@@ -107,9 +109,46 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 			approvalRequestId,
 		};
 		const machine = workspaceMachineBinding(host, context, onCommandPreflight);
+		const [opening] = host.events.ofTurn(turn.turnId, "turn.started");
+		const taskId =
+			policy.personSent &&
+			accountActor &&
+			((turn.actor.kind === "user" && accountActor.id === turn.actor.id) ||
+				(turn.actor.kind === "tedi" && started?.tedi_id === turn.actor.id)) &&
+			opening?.type === "turn.started"
+				? taskPageWorkId(opening.focus)
+				: undefined;
 		return buildWorkspaceBindings({
 			memory: host.memory,
 			data,
+			createTaskResult: taskId
+				? async (input, expectedVersion) => {
+						const task = await data.prepareChatTaskResult(
+							taskId,
+							expectedVersion,
+						);
+						const output = await data.createOutput(input);
+						if (staging) {
+							staging.taskResultVersion = task.version;
+							return output;
+						}
+						try {
+							await task.handIn(output.id);
+							return { ...output, taskResult: { workItemId: taskId } };
+						} catch (error) {
+							workspaceLog.warn("Saved document could not be handed in", {
+								event: "workspace.task_result_hand_in_failed",
+								traceId: turn.turnId,
+								error,
+							});
+							return {
+								...output,
+								taskResultWarning:
+									"The document was saved in Files, but the task result could not be recorded.",
+							};
+						}
+					}
+				: undefined,
 			...workspaceOutputBindingDeps(
 				host,
 				context,

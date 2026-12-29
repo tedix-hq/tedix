@@ -142,6 +142,7 @@ export async function createWorkItem(
 	const storedMetadata = { ...params.metadata };
 	delete storedMetadata.reviewSkippedByUser;
 	delete storedMetadata.ownerAdoptedDelegation;
+	delete storedMetadata.chatTaskResultOutputId;
 	if (createdBy?.type === "user" && params.reviewPolicy === "none")
 		storedMetadata.reviewSkippedByUser = true;
 	const insert = db

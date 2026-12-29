@@ -30,6 +30,10 @@ import {
 } from "@tedix/db/queries/projects/crud";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import {
+	checkChatTaskHandIn,
+	handInChatTask,
+} from "@tedix/db/queries/work-items/human-hand-in";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
@@ -316,6 +320,31 @@ async function reachableWork(host: WorkHost, workItemId: string) {
 			"No Work Item with this id is reachable from this chat",
 		);
 	return item;
+}
+
+export async function prepareChatTaskResult(
+	host: WorkHost,
+	workItemId: string,
+	expectedVersion?: number,
+) {
+	const { actor } = await runActor(host);
+	const item = await reachableWork(host, workItemId);
+	if (expectedVersion !== undefined && item.version !== expectedVersion)
+		throw new CallNotApplied(
+			"The task changed since this result was prepared. Nothing was saved.",
+		);
+	await checkChatTaskHandIn(host.deps.core, item, actor.id).catch(
+		(error: unknown) => {
+			if (error instanceof Error && error.name === "WorkFactoryError")
+				throw new CallNotApplied(error.message);
+			throw error;
+		},
+	);
+	return {
+		version: item.version,
+		handIn: (outputId: string) =>
+			handInChatTask(host.deps.core, item, actor.id, outputId),
+	};
 }
 
 export async function getWork(
