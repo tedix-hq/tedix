@@ -358,7 +358,8 @@ export function mountDocSuggestions({
 		shown = item;
 		card.style.setProperty("--who", personColor(item.by));
 		const head = document.createElement("header");
-		head.append(item.name || "Someone");
+		const mine = item.by === suggesting.me?.by;
+		head.append(mine ? "You" : item.name || "Someone");
 		const time = document.createElement("small");
 		time.textContent = ago(item.at);
 		head.append(time);
@@ -372,7 +373,6 @@ export function mountDocSuggestions({
 			}
 		}
 		const actions = document.createElement("div");
-		const mine = item.by === suggesting.me?.by;
 		if (only && editor.isEditable && mine)
 			actions.append(button("Take back", () => decide(false, item)));
 		else if (!only && editor.isEditable)

@@ -137,6 +137,7 @@ export function ApprovalTrayRow({
 			) : null}
 			{alone && !here ? (
 				<Text as="span" role="caption" tone="secondary">
+					{request.requester ? " · " : null}
 					Asked in another chat
 				</Text>
 			) : null}
