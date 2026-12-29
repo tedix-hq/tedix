@@ -39,6 +39,13 @@ import {
 	OsOutputMakerSchema,
 } from "../schemas/os-workspaces";
 import {
+	AddOsOutputCommentInputSchema,
+	DeleteOsOutputCommentInputSchema,
+	ListOsOutputCommentsInputSchema,
+	ListOsOutputCommentsResultSchema,
+	ResolveOsOutputCommentInputSchema,
+} from "../schemas/os-output-comments";
+import {
 	outputBatchResult,
 	OutputMoveSchema,
 	OutputMutationSchema,
@@ -563,6 +570,69 @@ export const outputsContract = oc.router({
 				url: z.string().describe("Download with an organization bearer token"),
 			}),
 		),
+	listComments: oc
+		.route({
+			mcp: {
+				tool: "list_os_output_comments",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
+			method: "GET",
+			path: "/outputs/{outputId}/comments",
+			summary: "Read the comments on a file",
+			description:
+				"Read the comments people and agents left on passages of a document, with their answers and whether each one is resolved. A comment whose passage was deleted keeps the old text and has present false.",
+		})
+		.input(ListOsOutputCommentsInputSchema)
+		.output(ListOsOutputCommentsResultSchema),
+	addComment: oc
+		.route({
+			mcp: {
+				tool: "add_os_output_comment",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
+			method: "POST",
+			path: "/outputs/{outputId}/comments",
+			summary: "Comment on a passage of a file, or answer a comment",
+			description:
+				"Start a comment on a passage of a document, or answer one with its threadId. The text of the document does not change, and comments are not part of exports or public links.",
+		})
+		.input(AddOsOutputCommentInputSchema)
+		.output(
+			z.object({
+				threadId: z.string(),
+				commentId: z.string(),
+				/** Mentioned people who cannot open the file and were not told. */
+				cannotOpen: z.array(z.string()).optional(),
+			}),
+		),
+	resolveComment: oc
+		.route({
+			mcp: {
+				tool: "resolve_os_output_comment",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
+			method: "POST",
+			path: "/outputs/{outputId}/comments/resolve",
+			summary: "Resolve or reopen a comment on a file",
+			description:
+				"Mark a comment on a document as resolved, or open it again. Its answers stay readable.",
+		})
+		.input(ResolveOsOutputCommentInputSchema)
+		.output(z.object({ threadId: z.string(), resolved: z.boolean() })),
+	deleteComment: oc
+		.route({
+			mcp: { hidden: true },
+			method: "DELETE",
+			path: "/outputs/{outputId}/comments/{commentId}",
+			summary: "Delete your own comment on a file",
+			description:
+				"Delete a comment you wrote. The first comment of a thread can be deleted while nobody else has answered it.",
+		})
+		.input(DeleteOsOutputCommentInputSchema)
+		.output(z.object({ deleted: z.literal(true) })),
 	archive: oc
 		.route({
 			method: "POST",

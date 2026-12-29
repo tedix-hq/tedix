@@ -9,6 +9,10 @@ import {
 } from "@tedix/db/schema-pg/tables/kernel";
 import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
 import { skillRuns } from "@tedix/db/schema-pg/tables/skills";
+import {
+	listUnreadOutputCommentNotices,
+	markOutputCommentNoticesRead,
+} from "@tedix/db/queries/output-comments";
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
@@ -1304,6 +1308,121 @@ describe("outputs", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
+	it("keeps a comment on its passage through edits and restores, tells the people it names, and refuses readers", async () => {
+		const { db, engine } = c.env;
+		await engine.exec(signInIdentities({ "user-1": "user-1" }));
+		await engine.exec(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status, kind) VALUES ('member-ada','org-1','ada','ada@example.com','Ada','member','active','human')",
+		);
+		const workspaceId = await homeWorkspaceId(c.env);
+		const text = (...lines: string[]) => lines.join("\n\n");
+		const { output, revision } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Launch brief",
+			content: text(
+				"We open in Berlin in March.",
+				"The budget is forty thousand euros.",
+			),
+		});
+		const outputId = output.id;
+		const list = async (client = c.org1) =>
+			(await client.outputs.listComments({ outputId })).threads;
+		const added = await c.org1.outputs.addComment({
+			outputId,
+			passage: "forty thousand euros",
+			body: "@Ada is this approved?",
+			pickedMentions: [{ start: 0, end: 4, userId: "ada" }],
+		});
+		expect(added).not.toHaveProperty("cannotOpen");
+		const threadId = added.threadId;
+
+		// Somebody writes above it and moves it; then the words themselves go.
+		const save = async (content: string, base: string) =>
+			(
+				await c.org1.outputs.revise({
+					outputId,
+					content,
+					expectedRevisionId: base,
+				})
+			).revision.id;
+		const moved = await save(
+			text(
+				"The budget is forty thousand euros.",
+				"A new first plan.",
+				"We open in Berlin in March.",
+			),
+			revision.id,
+		);
+		await vi.waitFor(async () =>
+			expect(await list()).toMatchObject([
+				{
+					present: true,
+					anchor: { passage: { text: "forty thousand euros", start: 14 } },
+				},
+			]),
+		);
+		const cut = await save("We open in Berlin in March.", moved);
+		await vi.waitFor(async () =>
+			expect(await list()).toMatchObject([
+				{
+					present: false,
+					anchor: { passage: { text: "forty thousand euros" } },
+				},
+			]),
+		);
+		await save(
+			text(
+				"We open in Berlin in March.",
+				"The budget is forty thousand euros.",
+			),
+			cut,
+		);
+		await vi.waitFor(async () =>
+			expect(await list()).toMatchObject([{ present: true }]),
+		);
+
+		const reader = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "ada",
+		});
+		const ada = workspaceClient({
+			context: {
+				...reader,
+				user: { ...reader.user!, permissions: ["os:read"] },
+			},
+		});
+		expect(await ada.outputs.listComments({ outputId })).toMatchObject({
+			canComment: false,
+			threads: [{ comments: [{ body: "@Ada is this approved?" }] }],
+		});
+		for (const refused of [
+			ada.outputs.addComment({ outputId, threadId, body: "Yes" }),
+			ada.outputs.resolveComment({ outputId, threadId, resolved: true }),
+		])
+			await expect(refused).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(list(c.org2)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const adaReads = { organizationId: "org-1", userId: "ada" };
+		const unread = () => listUnreadOutputCommentNotices(db, adaReads, 10);
+		// An answer reaches those already in the thread, never its writer.
+		await c.org1.outputs.addComment({ outputId, threadId, body: "Ping" });
+		expect(await unread()).toMatchObject([
+			{ mentioned: true, outputId, title: "Launch brief" },
+		]);
+		await markOutputCommentNoticesRead(db, adaReads, { threadOf: threadId });
+		expect(await unread()).toEqual([]);
+
+		await c.org1.outputs.resolveComment({ outputId, threadId, resolved: true });
+		expect(await list()).toMatchObject([{ resolvedAt: expect.any(String) }]);
+		await c.org1.outputs.resolveComment({
+			outputId,
+			threadId,
+			resolved: false,
+		});
+		expect(await list()).toMatchObject([{ resolvedAt: null }]);
+	});
+
 	it("keeps a copy behind the source access of the version it was made from", async () => {
 		const runId = "7c1e2d3c-4b5a-4697-8899-aabbccddeeff";
 		const accessEnvelope = {

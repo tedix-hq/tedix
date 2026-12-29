@@ -2,7 +2,7 @@ import { z } from "zod";
 import { JsonRecordSchema } from "./work-item-fields";
 
 /**
- * The template, app run and website actions workspace chat can take as the
+ * The template, app run, file comment and website actions workspace chat can take as the
  * person who sent the message. Each one is a named product action; the API
  * runs it through the same procedure the matching screen calls.
  */
@@ -31,6 +31,9 @@ export const WORKSPACE_CHAT_ACTIONS = [
 	"blueprints.deleteArchived",
 	"blueprints.exportFile",
 	"blueprints.importFile",
+	"outputs.comments",
+	"outputs.comment",
+	"outputs.resolveComment",
 	"sites.list",
 	"sites.createWebsite",
 	"sites.pages",
@@ -70,6 +73,8 @@ export const WorkspaceChatActionRequestSchema = z.strictObject({
 	workspaceId: z.uuid(),
 	turnId: z.uuid(),
 	userId: z.string().min(1),
+	/** The tedi the person asked, when it was not the workspace agent. */
+	tediId: z.string().min(1).optional(),
 	/** `describe` names what the action would change, for its approval card. */
 	phase: z.enum(["describe", "run"]),
 	action: z.enum(WORKSPACE_CHAT_ACTIONS),

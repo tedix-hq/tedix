@@ -200,6 +200,30 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 		resourceId: outputRecordId,
 		metadata: outputPatchOpsMetadata,
 	},
+	"outputs.addComment": {
+		action: "os.output.commented",
+		resourceType: "os_output",
+		resourceId: ({ input }) => optionalString(input.outputId),
+		metadata: ({ output }) => ({
+			threadId: output.threadId,
+			commentId: output.commentId,
+		}),
+	},
+	"outputs.resolveComment": {
+		action: "os.output.comment_resolved",
+		resourceType: "os_output",
+		resourceId: ({ input }) => optionalString(input.outputId),
+		metadata: ({ input }) => ({
+			threadId: input.threadId,
+			resolved: input.resolved,
+		}),
+	},
+	"outputs.deleteComment": {
+		action: "os.output.comment_deleted",
+		resourceType: "os_output",
+		resourceId: ({ input }) => optionalString(input.outputId),
+		metadata: ({ input }) => ({ commentId: input.commentId }),
+	},
 	"outputs.patchSlides": {
 		action: "os.output.slides_patched",
 		resourceType: "os_output",

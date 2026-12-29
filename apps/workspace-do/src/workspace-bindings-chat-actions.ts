@@ -13,7 +13,7 @@ import type {
 /** Runs named product actions as the person who sent this message. */
 export function workspaceChatActionDeps(
 	host: WorkspaceBindingHost,
-	{ scope, turn, policy, accountActor }: WorkspaceBindingContext,
+	{ scope, turn, started, policy, accountActor }: WorkspaceBindingContext,
 ): Pick<BindingDeps, "chatAction"> {
 	if (!accountActor || !policy.personSent) return {};
 	const send = async (
@@ -26,6 +26,7 @@ export function workspaceChatActionDeps(
 			workspaceId: scope.workspaceId,
 			turnId: turn.turnId,
 			userId: accountActor.id,
+			...(started?.tedi_id ? { tediId: started.tedi_id } : {}),
 			phase,
 			action,
 			// Script values such as undefined are not JSON.

@@ -88,6 +88,30 @@ To rename a file, open its **More actions** menu and choose **Rename**.
 Titles can be up to 120 characters. A new title shows to every member who
 can see the file.
 
+## Comment on a document
+
+Select some text in a document, then choose **Comment**. You can also press
+⌘⌥M on a Mac, or Ctrl+Alt+M. Write your comment and type **@** to name a
+teammate or a tedi. A person you name finds the comment in their
+[Inbox](./notifications.md). They must be able to open the workspace; if they
+cannot, Tedix tells you so.
+
+The text you commented on is marked. Select it, or select **Comments** in the
+toolbar, to read the comments beside the document. On a phone they open over
+the lower part of the page. You can answer a comment, and everyone who wrote in
+it hears about your answer. When it is settled, choose **Resolve**. Find it
+again under **Resolved**, where you can **Reopen** it. You can delete your own
+comments, but the first comment only while nobody else has answered it.
+
+A comment stays with its text while people type, when you move the section and
+after you restore an earlier version. If the text is deleted, the comment stays
+in the list and shows the text as it was.
+
+Everyone who can open the document in its workspace sees its comments. People
+with an organization role that can only read cannot write or resolve them.
+Comments are not part of the document: they never appear in share links,
+exports or print. Sheets and presentations do not have comments yet.
+
 ## Versions
 
 Every save of a document, sheet or slide is a version. Older versions stay
@@ -206,6 +230,7 @@ file actions on this page. Both act within your organization's access rules.
 | Rename, duplicate, move, archive and restore          | Yes                                   | Yes                                                      |
 | Put files in folders, rename or remove a folder, pin  | Yes; removing a folder asks you first | Yes, except removing a folder, which needs your approval |
 | Read earlier versions and restore one                 | Yes                                   | Yes                                                      |
+| Read, answer and resolve comments on a document       | Yes, under your name                  | Yes, under its own name                                  |
 | Export                                                | Yes, and gives you a download link    | Makes the export; you download it in OS                  |
 | Save a file you attached to a workspace chat to Files | Yes                                   | No: ask in the workspace chat                            |
 | Delete permanently                                    | Asks you first; needs an admin        | No                                                       |

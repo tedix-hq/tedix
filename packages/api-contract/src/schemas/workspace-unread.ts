@@ -29,6 +29,10 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file",
 	/** A person mentioned the reader in a Work Item comment. */
 	"work_mention",
+	/** Someone mentioned the reader in a comment on a file. */
+	"file_mention",
+	/** Someone answered in a file comment thread the reader wrote in. */
+	"file_comment",
 	"task_comment",
 	"task_completed",
 	"task_cancelled",
@@ -43,7 +47,7 @@ export const WorkspaceUnreadItemSchema = z.object({
 	byAgent: z.boolean(),
 	actorId: z.string(),
 	occurredAt: z.string(),
-	/** Set for a file. */
+	/** Set for a file and for comments on it. */
 	outputId: z.string().optional(),
 	/** Set for task news and mentions. */
 	workItemId: z.string().optional(),

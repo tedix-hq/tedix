@@ -189,6 +189,9 @@ export function stepLabel(
 			searchFileText: "Searching an uploaded file",
 			create: "Creating a new output",
 			revise: "Saving a new revision",
+			comments: "Reading comments on a document",
+			comment: "Commenting on a document",
+			resolveComment: "Resolving or reopening a comment",
 		},
 		documents: {
 			read: "Reading a document",

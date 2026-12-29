@@ -12,6 +12,7 @@ import {
 	moveDocumentBlock,
 	type Editor,
 } from "./doc-engine";
+import { mountDocComments } from "./doc-comments";
 import { createDocExport } from "./doc-export";
 import { DEFAULT_HIGHLIGHT, mountDocLayout } from "./doc-layout";
 import { createDocOutline } from "./doc-outline";
@@ -127,6 +128,8 @@ export async function mountDocClient(
 		() => session.editor,
 	);
 
+	let comments: ReturnType<typeof mountDocComments> | undefined;
+	let commentedEditor: Editor | undefined;
 	let printedDoc: Editor["state"]["doc"] | undefined;
 	let printedTypeface: string | undefined;
 	// Coalesce document and toolbar updates to once per frame.
@@ -134,6 +137,18 @@ export async function mountDocClient(
 		frame = 0;
 		const { editor, available, destroyed } = session;
 		if (destroyed) return;
+		if (editor && available && !visitor && commentedEditor !== editor) {
+			comments?.stop();
+			commentedEditor = editor;
+			comments = mountDocComments({
+				bridge,
+				editor,
+				page,
+				toolbar,
+				say,
+				reason,
+			});
+		}
 		// Native browser print cannot paginate the sandboxed editor iframe.
 		// Keep the host ready to print, including changes still awaiting a save.
 		const doc = available ? editor?.state.doc : undefined;
@@ -536,6 +551,13 @@ export async function mountDocClient(
 			if (isPopOpen(shortcuts)) closePop(shortcuts);
 			else showShortcuts();
 		} else if (mod && key === "k") openLink();
+		else if (
+			comments?.available &&
+			mod &&
+			event.altKey &&
+			event.code === "KeyM"
+		)
+			comments.start();
 		else if (editor?.isEditable && mod && event.shiftKey && key === "x")
 			run().toggleStrike().run();
 		else if (editor?.isEditable && mod && event.shiftKey && key === "h")
@@ -647,6 +669,7 @@ export async function mountDocClient(
 		save,
 		destroy() {
 			session.stop();
+			comments?.stop();
 			const { openPop } = popovers;
 			stopOutline();
 			cancelAnimationFrame(frame);

@@ -75,7 +75,7 @@ import { buildWorkAndRunsBindings } from "./bindings/work-and-runs";
 
 export interface BindingDeps {
 	data: WorkspaceDataPort;
-	/** Named template, app run and website actions. Absent unless a person sent the turn. */
+	/** Named template, app run, file comment and website actions. Absent unless a person sent the turn. */
 	chatAction?: {
 		/** Refuses an action this workspace's chat may not use at all. */
 		check(action: WorkspaceChatActionName): Promise<void>;
@@ -273,6 +273,7 @@ export function buildWorkspaceBindings(
 		},
 	};
 
+	const outputs = buildOutputsBindings(deps);
 	return {
 		memory: buildMemoryBinding(deps),
 		views: wrapBinding(views, {
@@ -282,7 +283,11 @@ export function buildWorkspaceBindings(
 		}),
 		sheets: buildSheetBinding(deps),
 		presentations: buildPresentationBinding(deps),
-		...buildOutputsBindings(deps),
+		...outputs,
+		outputs: {
+			...outputs.outputs,
+			...buildChatActions(deps, "outputs", "output"),
+		},
 		apps: {
 			...buildAppsBinding(deps),
 			...buildChatActions(deps, "apps", "app"),

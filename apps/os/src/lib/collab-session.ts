@@ -616,6 +616,7 @@ export class CollabSession implements OtEditSession {
 				this.handlers.onOutputRevision?.(frame);
 				return;
 			case "app":
+			case "comments":
 			case "live.steps":
 			case "live.stamp":
 			case "live.outside":

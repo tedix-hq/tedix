@@ -27,6 +27,7 @@
 
 import type {
 	WorkspaceAppStateNotice,
+	WorkspaceOutputCommentsNotice,
 	WorkspaceOutputRevisionNotice,
 } from "@tedix/api-contract/utils/workspace-room";
 import {
@@ -255,6 +256,7 @@ export type CollabServerFrame =
 	| { t: "presence"; peers: [number, unknown][] }
 	| ({ t: "output" } & WorkspaceOutputRevisionNotice)
 	| ({ t: "app" } & WorkspaceAppStateNotice)
+	| ({ t: "comments" } & WorkspaceOutputCommentsNotice)
 	| { t: "error"; id: number | null; message: string }
 	| CollabLiveServerFrame;
 
@@ -441,6 +443,10 @@ export function parseServerFrame(data: string): CollabServerFrame | null {
 			const notice = parseAppStateNotice(input);
 			return notice ? { t: "app", ...notice } : null;
 		}
+		case "comments": {
+			const notice = parseOutputCommentsNotice(input);
+			return notice ? { t: "comments", ...notice } : null;
+		}
 		case "error": {
 			const id = input.id === null ? null : requestId(input.id);
 			return typeof input.message === "string"
@@ -615,6 +621,15 @@ export function parseAppStateNotice(
 	const appId = asRecord(input)?.appId;
 	return typeof appId === "string" && /^[0-9a-f-]{36}$/i.test(appId)
 		? { appId }
+		: null;
+}
+
+export function parseOutputCommentsNotice(
+	input: unknown,
+): WorkspaceOutputCommentsNotice | null {
+	const outputId = asRecord(input)?.outputId;
+	return typeof outputId === "string" && /^[0-9a-f-]{36}$/i.test(outputId)
+		? { outputId }
 		: null;
 }
 

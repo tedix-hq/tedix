@@ -1,3 +1,12 @@
+/** A link to one comment on a file: `comment:<id>`. */
+export function parseCommentPassage(value: unknown): string | undefined {
+	return typeof value === "string"
+		? /^comment:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(
+				value,
+			)?.[1]
+		: undefined;
+}
+
 /** A location in a saved file, independent of its editor or workspace. */
 export function parseOutputPassage(value: unknown) {
 	if (typeof value !== "string" || value.length > 62) return;

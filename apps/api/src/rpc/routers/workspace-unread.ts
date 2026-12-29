@@ -1,4 +1,10 @@
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
+import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
+import type { WorkspaceUnreadList } from "@tedix/api-contract/schemas/workspace-unread";
+import {
+	listUnreadOutputCommentNotices,
+	markOutputCommentNoticesRead,
+} from "@tedix/db/queries/output-comments";
 import { env } from "cloudflare:workers";
 import { workspaceUnreadContract } from "@tedix/api-contract/contracts/workspace-unread";
 import {
@@ -56,15 +62,47 @@ const os = implement(workspaceUnreadContract)
 	.use(AUTHZ.osRead);
 
 const WORK_MENTION_LIMIT = 50;
+const FILE_COMMENT_LIMIT = 50;
+
+/** Comments on files that name the reader or answer them, by workspace. */
+async function unreadFileComments(context: BaseContext) {
+	const { scope } = reader(context);
+	const rows = await listUnreadOutputCommentNotices(
+		queryDb(context),
+		scope,
+		FILE_COMMENT_LIMIT + 1,
+	);
+	const byWorkspace = Map.groupBy(rows.slice(0, FILE_COMMENT_LIMIT), (row) =>
+		workspaceIdOfFeedScope(row.workspaceId),
+	);
+	// The reader may have lost the workspace since they wrote there.
+	const groups = await Promise.all(
+		[...byWorkspace].map(async ([workspaceId, comments]) => {
+			if (!workspaceId) return null;
+			const workspace = await requireWorkspace(context, workspaceId).catch(
+				(error: unknown) => {
+					if (error instanceof ORPCError) return null;
+					throw error;
+				},
+			);
+			return workspace && { workspace, comments };
+		}),
+	);
+	return {
+		groups: groups.filter((group) => group !== null),
+		partial: rows.length > FILE_COMMENT_LIMIT,
+	};
+}
 
 async function readUnreadNotices(context: BaseContext) {
 	const { scope } = reader(context);
-	const [{ entries, partial }, mentions, news] = await Promise.all([
+	const [{ entries, partial }, mentions, news, comments] = await Promise.all([
 		unreadByWorkspace(context),
 		canReadTaskNews(context)
 			? listUnreadWorkMentions(queryDb(context), scope, WORK_MENTION_LIMIT + 1)
 			: [],
 		taskNews(context),
+		unreadFileComments(context),
 	]);
 	const workMentions = mentions.slice(0, WORK_MENTION_LIMIT);
 	const taskUpdates = news.slice(0, TASK_NEWS_LIMIT);
@@ -73,15 +111,19 @@ async function readUnreadNotices(context: BaseContext) {
 			sum +
 			unread.files.length +
 			unread.chat.filter((item) => item.kind !== "needs_decision").length,
-		workMentions.length + taskUpdates.length,
+		workMentions.length +
+			taskUpdates.length +
+			comments.groups.reduce((sum, group) => sum + group.comments.length, 0),
 	);
 	return {
 		entries,
 		total,
 		workMentions,
 		taskUpdates,
+		fileComments: comments.groups,
 		partial:
 			partial ||
+			comments.partial ||
 			mentions.length > WORK_MENTION_LIMIT ||
 			news.length > TASK_NEWS_LIMIT,
 	};
@@ -110,9 +152,9 @@ export const workspaceUnreadRouter = os.router({
 		return workspaceState(context, input.workspaceId, marker);
 	}),
 	list: os.list.handler(async ({ context }) => {
-		const { entries, partial, total, workMentions, taskUpdates } =
+		const { entries, partial, total, workMentions, taskUpdates, fileComments } =
 			await readUnreadNotices(context);
-		const groups = [];
+		const groups: WorkspaceUnreadList["groups"] = [];
 		for (const entry of entries) {
 			const items = [...entry.unread.chat, ...entry.unread.files].sort(
 				(a, b) => Number(b.id) - Number(a.id),
@@ -125,6 +167,31 @@ export const workspaceUnreadRouter = os.router({
 				latestAt: newest.occurredAt,
 				items,
 			});
+		}
+		for (const { workspace, comments } of fileComments) {
+			const items = comments.map((comment) => ({
+				id: comment.id,
+				kind: comment.mentioned
+					? ("file_mention" as const)
+					: ("file_comment" as const),
+				byAgent: comment.actorType !== "user",
+				actorId: comment.actorId,
+				occurredAt: comment.occurredAt,
+				outputId: comment.outputId,
+				title: comment.title,
+			}));
+			const group = groups.find((row) => row.workspaceId === workspace.id);
+			const latestAt = items[0]!.occurredAt;
+			if (group) {
+				group.items.unshift(...items);
+				if (latestAt > group.latestAt) group.latestAt = latestAt;
+			} else
+				groups.push({
+					workspaceId: workspace.id,
+					workspaceName: osWorkspaceDisplayName(workspace.name),
+					latestAt,
+					items,
+				});
 		}
 		groups.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
 		return {
@@ -157,6 +224,14 @@ export const workspaceUnreadRouter = os.router({
 		);
 		if (marker !== current)
 			await saveWorkspaceReadMarker(db, scope, input.workspaceId, marker);
+		if (input.target.type === "all") {
+			const { groups } = await unreadFileComments(context);
+			await markOutputCommentNoticesRead(db, scope, {
+				commentIds: groups
+					.filter(({ workspace }) => workspace.id === input.workspaceId)
+					.flatMap(({ comments }) => comments.map(({ id }) => id)),
+			});
+		}
 		// Opening the workspace picks up the chats the person posted in since
 		// the last time, so those notify them from here on.
 		if (input.target.type === "visit") {
@@ -302,8 +377,13 @@ export const workspaceUnreadRouter = os.router({
 	markWorkMentionRead: os.markWorkMentionRead.handler(
 		async ({ context, input }) => {
 			const { scope } = reader(context);
-			if (canReadTaskNews(context))
-				await markWorkMentionsRead(queryDb(context), scope, input.commentId);
+			await Promise.all([
+				canReadTaskNews(context) &&
+					markWorkMentionsRead(queryDb(context), scope, input.commentId),
+				markOutputCommentNoticesRead(queryDb(context), scope, {
+					threadOf: input.commentId,
+				}),
+			]);
 			return { ok: true as const };
 		},
 	),
@@ -341,6 +421,7 @@ export const workspaceUnreadRouter = os.router({
 			saveWorkspaceReadMarkers(db, scope, movedMarkers),
 			canReadTaskNews(context) && markWorkMentionsRead(db, scope),
 			canReadTaskNews(context) && markTaskNewsRead(db, scope),
+			markOutputCommentNoticesRead(db, scope),
 		]);
 		return { ok: true as const };
 	}),

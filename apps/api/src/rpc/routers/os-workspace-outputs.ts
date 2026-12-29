@@ -22,6 +22,12 @@ import {
 	outputsPatchDocument,
 	outputsSetSheetRange,
 } from "./os-output-edits";
+import {
+	outputsAddComment,
+	outputsDeleteComment,
+	outputsListComments,
+	outputsResolveComment,
+} from "./os-output-comments";
 import { outputsExport } from "./os-output-export";
 import { outputsImage, outputsUploadImage } from "./os-output-images";
 import {
@@ -55,6 +61,10 @@ export const osOutputProcedures = {
 	patchSlides: outputsPatchSlides,
 	setSheetRange: outputsSetSheetRange,
 	export: outputsExport,
+	listComments: outputsListComments,
+	addComment: outputsAddComment,
+	resolveComment: outputsResolveComment,
+	deleteComment: outputsDeleteComment,
 	archive: outputsArchive,
 	restore: outputsRestore,
 };

@@ -43,6 +43,21 @@ export const OUTPUT_TOOLS = [
 		kind: "write",
 	},
 	{
+		toolId: "list_os_output_comments",
+		endpoint: "osWorkspaces/outputs/listComments",
+		kind: "read",
+	},
+	{
+		toolId: "add_os_output_comment",
+		endpoint: "osWorkspaces/outputs/addComment",
+		kind: "write",
+	},
+	{
+		toolId: "resolve_os_output_comment",
+		endpoint: "osWorkspaces/outputs/resolveComment",
+		kind: "write",
+	},
+	{
 		toolId: "patch_os_document",
 		endpoint: "osWorkspaces/outputs/patchDocument",
 		kind: "write",

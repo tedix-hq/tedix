@@ -8,6 +8,7 @@ import { parseCollabVerifiedIdentity } from "./presence";
 import {
 	isOversizedMessage,
 	parseAppStateNotice,
+	parseOutputCommentsNotice,
 	parseClientFrame,
 	parseOutputRevisionNotice,
 	type CollabServerFrame,
@@ -41,6 +42,17 @@ export function appStateRequest(
 	return noticeRequest(room, request, async (body) => {
 		const notice = parseAppStateNotice(body);
 		return notice && { t: "app", ...notice };
+	});
+}
+
+/** The API tells a workspace's room that the comments on a file changed. */
+export function outputCommentsRequest(
+	room: CollabRoomContext,
+	request: Request,
+): Promise<Response> {
+	return noticeRequest(room, request, async (body) => {
+		const notice = parseOutputCommentsNotice(body);
+		return notice && { t: "comments", ...notice };
 	});
 }
 

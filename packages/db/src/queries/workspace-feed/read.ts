@@ -42,6 +42,7 @@ import {
 import * as outputIndexRead from "./output-index-read";
 import { lockWorkspaceOutputProjection } from "./output-deletion-lock";
 import { osWorkspaceDisplayName } from "../os-workspaces/display-name";
+import { deleteOutputCommentsStatement } from "../output-comments";
 
 // Keep the existing read.ts exports while the sibling owns the queries.
 export const getWorkspaceOutputIndexCurrent: typeof outputIndexRead.getWorkspaceOutputIndexCurrent =
@@ -501,6 +502,7 @@ export async function retireWorkspaceOutputIndex(
 	await db.batch([
 		lockWorkspaceOutputProjection(db, params.organizationId, [params.outputId]),
 		db.insert(workspaceOutputDeletions).values(params).onConflictDoNothing(),
+		deleteOutputCommentsStatement(db, params),
 		db
 			.update(workspaceOutputIndex)
 			.set({ isCurrent: 0, bodySearchText: null })

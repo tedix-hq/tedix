@@ -24,6 +24,8 @@ import type {
 	WorkspaceChangeKind,
 	WorkspaceChangeSummary,
 } from "@tedix/api-contract/schemas/workspace-feed";
+import type { OsOutputCommentAnchor } from "@tedix/api-contract/schemas/os-output-comments";
+import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
 import { sql } from "drizzle-orm";
 import {
 	bigint,
@@ -976,6 +978,72 @@ export const workspaceOutputDeletions = pgTable(
 		outputId: text("output_id").notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.organizationId, t.outputId] })],
+);
+/**
+ * Comments on a passage of a file, for every kind of file. The first comment
+ * of a thread carries what it is about (`anchor`) and whether it is resolved;
+ * its answers name it in `threadId`.
+ */
+export const outputComments = pgTable(
+	"output_comments",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		outputId: text("output_id").notNull(),
+		threadId: text("thread_id").notNull(),
+		authorType: text("author_type")
+			.$type<WorkItemCommentAuthorType>()
+			.notNull(),
+		authorId: text("author_id").notNull(),
+		throughAgent: boolean("through_agent").notNull().default(false),
+		body: text("body").notNull(),
+		createdAt: text("created_at").notNull(),
+		anchor: jsonb("anchor").$type<OsOutputCommentAnchor>(),
+		/** The saved revision `anchor` was last matched with. */
+		anchorRevision: bigint("anchor_revision", { mode: "number" })
+			.notNull()
+			.default(0),
+		/** False once the passage was deleted; `anchor` keeps its last text. */
+		present: boolean("present").notNull().default(true),
+		resolvedAt: text("resolved_at"),
+		resolvedByType: text("resolved_by_type").$type<WorkItemCommentAuthorType>(),
+		resolvedById: text("resolved_by_id"),
+	},
+	(t) => [
+		index("output_comments_output_idx").on(
+			t.organizationId,
+			t.outputId,
+			t.createdAt,
+			t.id,
+		),
+	],
+);
+/** Who is told about a comment: people it mentions or whose thread it answers. */
+export const outputCommentNotices = pgTable(
+	"output_comment_notices",
+	{
+		commentId: text("comment_id")
+			.notNull()
+			.references(() => outputComments.id, { onDelete: "cascade" }),
+		organizationId: text("organization_id").notNull(),
+		userId: text("user_id").notNull(),
+		mentioned: boolean("mentioned").notNull(),
+		createdAt: text("created_at").notNull(),
+		readAt: text("read_at"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.commentId, t.userId] }),
+		index("output_comment_notices_unread_idx")
+			.on(
+				t.organizationId,
+				t.userId,
+				t.createdAt.desc(),
+				t.commentId.desc(),
+			)
+			.where(sql`${t.readAt} is null`),
+	],
 );
 export const workspaceDeletionReceipts = pgTable(
 	"workspace_deletion_receipts",

@@ -1,5 +1,9 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { parseOutputPassage } from "@/lib/output-passage";
+import {
+	OutputCommentsPanel,
+	useOutputComments,
+} from "@/components/output-comments";
+import { parseCommentPassage, parseOutputPassage } from "@/lib/output-passage";
 import type {
 	OsGadget,
 	OsGadgetManifest,
@@ -305,6 +309,26 @@ export function AppRuntimeSandbox({
 		sourceDenied,
 		gadget.id,
 	]);
+	const commentedFile = boundOutputs.find(
+		(row) => row.slot === context.settings.slot,
+	);
+	const commentedContent =
+		commentedFile &&
+		outputReads[boundOutputs.indexOf(commentedFile)]?.data?.currentRevision
+			.content;
+	const comments = useOutputComments({
+		workspaceId,
+		outputId:
+			portableDoc &&
+			!draftScopeId &&
+			!sourceDenied &&
+			role !== "viewer" &&
+			commentedContent?.kind === "document" &&
+			!commentedContent.file
+				? commentedFile?.providerResourceId
+				: undefined,
+		linkedCommentId: parseCommentPassage(passage),
+	});
 	const editorOpening =
 		context.settings.readySignal === true ? (
 			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
@@ -460,6 +484,7 @@ export function AppRuntimeSandbox({
 					setSheetPrint(parsed.data ?? undefined);
 					return { ok: true, value: null };
 				}
+				if (method === "doc.comments") return comments.onCall(args);
 				if (method === "doc.printContent") {
 					if (
 						!portableDoc ||
@@ -561,6 +586,7 @@ export function AppRuntimeSandbox({
 			translation={translation}
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
+			comments={comments.message}
 			liveWorkspaceId={workspaceId}
 			liveAppId={draftScopeId ? undefined : gadget.id}
 			onError={officeEditor ? undefined : onAppError}
@@ -644,6 +670,11 @@ export function AppRuntimeSandbox({
 				>
 					{frame}
 				</AppRuntimeExportActions>
+			) : portableDoc ? (
+				<div className="@container relative flex min-h-0 min-w-0 flex-1">
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col">{frame}</div>
+					{comments.panel && <OutputCommentsPanel {...comments.panel} />}
+				</div>
 			) : (
 				frame
 			)}

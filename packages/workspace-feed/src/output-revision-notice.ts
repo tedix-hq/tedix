@@ -2,7 +2,9 @@ import {
 	WORKSPACE_ROOM_APP_STATE_PATH,
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 	workspaceRoomName,
+	WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH,
 	type WorkspaceAppStateNotice,
+	type WorkspaceOutputCommentsNotice,
 	type WorkspaceOutputRevisionNotice,
 } from "@tedix/api-contract/utils/workspace-room";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
@@ -110,11 +112,28 @@ export function notifyAppState(
 	return notifyWorkspaceRoom(deps, app, WORKSPACE_ROOM_APP_STATE_PATH, notice);
 }
 
+/** Tell open screens of a file that its comments changed. */
+export function notifyOutputComments(
+	deps: NoticeDeps,
+	output: { organizationId: string; workspaceId: string | null },
+	notice: WorkspaceOutputCommentsNotice,
+): Promise<void> {
+	return notifyWorkspaceRoom(
+		deps,
+		output,
+		WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH,
+		notice,
+	);
+}
+
 async function notifyWorkspaceRoom(
 	deps: NoticeDeps,
 	scope: { organizationId: string; workspaceId: string | null },
 	path: string,
-	notice: WorkspaceOutputRevisionNotice | WorkspaceAppStateNotice,
+	notice:
+		| WorkspaceOutputRevisionNotice
+		| WorkspaceAppStateNotice
+		| WorkspaceOutputCommentsNotice,
 ): Promise<void> {
 	// A file outside a workspace has no room: nobody edits it live.
 	const { rooms } = deps;

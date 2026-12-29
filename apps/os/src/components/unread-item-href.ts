@@ -15,9 +15,10 @@ export function unreadItemHref(
 		return `/work/items/${encodeURIComponent(item.workItemId)}?${search}`;
 	}
 	const search = new URLSearchParams();
-	if (item.kind === "file" && item.outputId) {
+	if (item.outputId) {
 		search.set("workpiece", `output:${item.outputId}`);
 		search.set("pane", "workpiece");
+		if (item.kind !== "file") search.set("passage", `comment:${item.id}`);
 	} else {
 		if (item.conversationId) search.set("conversation", item.conversationId);
 		search.set("pane", "chat");

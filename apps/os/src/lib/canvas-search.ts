@@ -1,5 +1,5 @@
 import { optionalUuidSearchParam } from "@/lib/route-params";
-import { parseOutputPassage } from "./output-passage";
+import { parseCommentPassage, parseOutputPassage } from "./output-passage";
 import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
 import { promptFromLink } from "./chat-links";
@@ -298,7 +298,7 @@ export function validateWorkspaceSearch(
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
 		...(workpiece &&
 		typeof search.passage === "string" &&
-		parseOutputPassage(search.passage)
+		(parseOutputPassage(search.passage) || parseCommentPassage(search.passage))
 			? { passage: search.passage }
 			: {}),
 		workpieces: canvasDocsSearchValue(workpieces),

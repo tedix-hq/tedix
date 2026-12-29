@@ -78,6 +78,8 @@ export interface BaseContext {
 	user?: JWTPayload;
 	/** Trusted workspace-store source for an automatic app draft decision. */
 	workspaceAgentTurnId?: string;
+	/** The tedi a person asked in that chat, when it was not the workspace agent. */
+	workspaceAgentTediId?: string;
 	/** A reviewed chat request can propose a team rule but cannot sign it off. */
 	workspaceRuleApprovalId?: string;
 	/** Source workspace pinned by the internal workspace file action. */

@@ -5,7 +5,9 @@ import { markRowsRead } from "@tedix/db/queries/read-marks";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
-import { env } from "cloudflare:workers";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { env, waitUntil } from "cloudflare:workers";
+import { followCommentedPassages } from "./os-output-comments";
 import {
 	hydrateOutputRevision,
 	readOutputRevisionStorage,
@@ -161,6 +163,18 @@ export async function saveOutputRevision(
 		);
 		if (timing?.waitUntil) timing.waitUntil(notice);
 		else await notice;
+		if (parsedContent)
+			waitUntil(
+				followCommentedPassages(
+					db,
+					{
+						organizationId: params.organizationId,
+						outputId: output.id,
+						revision: result.revision.revision,
+					},
+					parsedContent as OsOutputContent,
+				),
+			);
 	}
 	timing?.lap("finishMs");
 	// A no-op save returns the existing revision with the same body bytes.

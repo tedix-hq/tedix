@@ -11,6 +11,7 @@ import {
 	APP_RUNTIME_LANGUAGE_METHOD,
 	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
+	APP_RUNTIME_COMMENTS_METHOD,
 	APP_RUNTIME_OUTPUT_LIVE_METHOD,
 	APP_RUNTIME_STATE_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
@@ -62,6 +63,8 @@ export interface AppRuntimeBridgeOptions {
 	liveWorkspaceId?: string;
 	/** The app whose published state this frame shows; a draft has its own state. */
 	liveAppId?: string;
+	/** What the file editor is told about comments; sent again when it changes. */
+	comments?: unknown;
 	/** An uncaught error, unhandled rejection or `console.error` in the app. */
 	onError?: (error: AppRuntimeError) => void;
 	/** Active spot inside the app reported via `tedix.reportFocus`. */
@@ -96,6 +99,7 @@ export function useAppRuntimeFrameBridge({
 	outputRevisions = [],
 	liveWorkspaceId,
 	liveAppId,
+	comments,
 	onError,
 	onFocusChange,
 }: AppRuntimeBridgeOptions) {
@@ -354,7 +358,7 @@ export function useAppRuntimeFrameBridge({
 					jsonrpc: "2.0",
 					method: APP_RUNTIME_STATE_CHANGED_METHOD,
 				});
-			if (notice.t === "app") return;
+			if (notice.t === "app" || notice.t === "comments") return;
 			const row =
 				notice.t === "live.connection"
 					? undefined
@@ -378,6 +382,15 @@ export function useAppRuntimeFrameBridge({
 			params: { outputs: latest.current.outputRevisions },
 		});
 	}, [outputRevisionKey, state]);
+
+	useEffect(() => {
+		if (state !== "ready" || comments === undefined) return;
+		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+			jsonrpc: "2.0",
+			method: APP_RUNTIME_COMMENTS_METHOD,
+			params: comments,
+		});
+	}, [comments, state]);
 
 	useEffect(() => {
 		if (state !== "ready") return;

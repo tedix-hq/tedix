@@ -643,6 +643,118 @@ describe("portable rich Doc client", () => {
 		expect(reopened.root.querySelector("strong")?.textContent).toBe("Before");
 		expect(reopened.editor.getText()).toContain("Page two edited");
 	});
+	it("keeps a commented passage marked while it is typed in, moved and replaced from elsewhere", async () => {
+		const heading = (text: string) => ({
+			type: "heading",
+			attrs: { level: 1 },
+			content: [{ type: "text", text }],
+		});
+		const test = fixture({
+			nodes: [
+				heading("Budget"),
+				paragraph("The budget is forty thousand euros."),
+				heading("Dates"),
+				paragraph("We open in March."),
+			],
+		});
+		const answer = test.calls.getMockImplementation()!;
+		const asked: Record<string, unknown>[] = [];
+		test.calls.mockImplementation(async (method, args) => {
+			if (method !== "doc.comments") return answer(method, args);
+			asked.push(args as Record<string, unknown>);
+			return null;
+		});
+		const { root, editor } = await test.mount();
+		await vi.waitFor(() => expect(asked).toContainEqual({ action: "ready" }));
+		const id = "44444444-4444-4444-8444-444444444444";
+		const tell = (more: object = {}) =>
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: window.parent,
+					data: {
+						jsonrpc: "2.0",
+						method: "tedix/comments",
+						params: {
+							canComment: true,
+							threads: [
+								{
+									id,
+									resolved: false,
+									passage: {
+										text: "forty thousand euros",
+										before: "Budget\nThe budget is ",
+										after: ".\nDates\nWe open in March.",
+										start: 21,
+									},
+								},
+							],
+							active: null,
+							reveal: 0,
+							writing: false,
+							open: false,
+							...more,
+						},
+					},
+				}),
+			);
+		tell();
+		const marked = () =>
+			[...root.querySelectorAll(".doc-comment")]
+				.map((node) => node.textContent)
+				.join("");
+		expect(marked()).toBe("forty thousand euros");
+		expect(
+			root.querySelector('[aria-label="Comments, 1 open"]'),
+		).not.toBeNull();
+		const at = (text: string) => {
+			let found = -1;
+			editor.state.doc.descendants((node, pos) => {
+				const index = node.isText ? node.text!.indexOf(text) : -1;
+				if (index >= 0) found = pos + index;
+			});
+			return found;
+		};
+		editor.commands.insertContentAt(at("thousand"), "five ");
+		expect(marked()).toBe("forty five thousand euros");
+		// A list sent again must not put it back to where it was saved.
+		tell({ open: true });
+		expect(marked()).toBe("forty five thousand euros");
+		expect(blocks.moveSection(editor, 0, 1)).toBe(true);
+		await vi.waitFor(() => expect(marked()).toBe("forty five thousand euros"));
+		// Gone, then back: only the words themselves bring it back.
+		const line = at("The budget");
+		editor.commands.deleteRange({
+			from: line,
+			to: line + "The budget is forty five thousand euros.".length,
+		});
+		await vi.waitFor(() =>
+			expect(asked.at(-1)).toEqual({ action: "placed", order: [] }),
+		);
+		expect(marked()).toBe("");
+		// Undo takes back the edits as one step, so the first words return.
+		editor.commands.undo();
+		await vi.waitFor(() => expect(marked()).toBe("forty thousand euros"));
+
+		// Comments are never part of the file that is saved or exported.
+		expect(JSON.stringify(editor.getJSON())).not.toContain(id);
+		editor.commands.setTextSelection({
+			from: at("We open"),
+			to: at("We open") + 7,
+		});
+		press(editor.view.dom, {
+			key: "m",
+			code: "KeyM",
+			ctrlKey: true,
+			altKey: true,
+		});
+		expect(asked.at(-1)).toMatchObject({
+			action: "new",
+			passage: {
+				text: "We open",
+				after: expect.stringContaining(" in March."),
+			},
+		});
+	});
 	it("lets read-only users export without opening their tab draft", async () => {
 		const test = fixture({ role: "use" }),
 			{ root, editor } = await test.mount();

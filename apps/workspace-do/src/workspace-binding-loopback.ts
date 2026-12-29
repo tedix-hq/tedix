@@ -693,6 +693,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	prepareTemplateUpdate(...args: unknown[]) {
 		return this.#call("prepareTemplateUpdate", args);
 	}
+	comments(...args: unknown[]) {
+		return this.#call("comments", args);
+	}
+	resolveComment(...args: unknown[]) {
+		return this.#call("resolveComment", args);
+	}
 	runHistory(...args: unknown[]) {
 		return this.#call("runHistory", args);
 	}

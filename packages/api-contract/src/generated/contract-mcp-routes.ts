@@ -2564,6 +2564,22 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osWorkspaces/outputs/listComments": {
+		tool: "list_os_output_comments",
+		kind: "read",
+		endpointScope: "mcp:apps.read",
+	},
+	"osWorkspaces/outputs/addComment": {
+		tool: "add_os_output_comment",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
+	"osWorkspaces/outputs/resolveComment": {
+		tool: "resolve_os_output_comment",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
+	"osWorkspaces/outputs/deleteComment": { hidden: true },
 	"osWorkspaces/outputs/archive": {
 		tool: "archive_os_output",
 		kind: "write",

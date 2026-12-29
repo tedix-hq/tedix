@@ -9,6 +9,7 @@ import type { BindingDeps } from "../bindings";
 import { CallNotApplied } from "../call-failure";
 import {
 	CHAT_ACTION_POLICY,
+	type ChatActionBinding,
 	chatActionGate,
 	chatActionMethods,
 } from "../chat-actions";
@@ -37,15 +38,15 @@ function targetId(input: Record<string, unknown>): string | undefined {
 type Method = (input?: unknown) => Promise<unknown>;
 
 /**
- * The template, app run and website actions of one binding. Each call is
+ * The template, app run, file comment and website actions of one binding. Each call is
  * checked and recorded by the same gate as every other binding. An action
  * that waits for the person first asks the product what it would change, so
  * one that cannot run is refused before anyone sees a card.
  */
 export function buildChatActions(
 	deps: BindingDeps,
-	binding: "apps" | "blueprints" | "sites",
-	resource: "app" | "blueprint" | "site",
+	binding: ChatActionBinding,
+	resource: "app" | "blueprint" | "output" | "site",
 ): Record<string, Method> {
 	const methods = chatActionMethods(binding);
 	const nameOf = (method: string) =>
@@ -68,7 +69,7 @@ export function buildChatActions(
 			async (input = {}) => {
 				if (!deps.chatAction)
 					throw new CallNotApplied(
-						"Templates, app runs and websites need a message a person sent themself",
+						"Templates, app runs, file comments and websites need a message a person sent themself",
 					);
 				if (!isRecord(input))
 					throw new CallNotApplied("Give the arguments as one object");

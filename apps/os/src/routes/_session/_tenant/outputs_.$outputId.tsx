@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { OutputDetailPage } from "@/components/output-detail";
 import { OutputDetailPending } from "@/components/output-detail-pending";
 import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
-import { parseOutputPassage } from "@/lib/output-passage";
+import { parseCommentPassage, parseOutputPassage } from "@/lib/output-passage";
 
 export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 	// `?view=read` keeps the saved file here instead of opening its editor.
@@ -31,7 +31,8 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 							: undefined,
 				}
 			: {}),
-		...(typeof search.passage === "string" && parseOutputPassage(search.passage)
+		...(typeof search.passage === "string" &&
+		(parseOutputPassage(search.passage) || parseCommentPassage(search.passage))
 			? { passage: search.passage }
 			: {}),
 	}),

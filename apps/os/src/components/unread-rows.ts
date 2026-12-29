@@ -7,6 +7,8 @@ const CHAT_LABELS: Record<
 > = {
 	message: "New chat message",
 	work_mention: "You were mentioned in a task comment",
+	file_mention: "You were mentioned in a comment on a file",
+	file_comment: "New answer to a comment on a file",
 	task_comment: "New task comment",
 	task_completed: "Task completed",
 	task_cancelled: "Task cancelled",
@@ -18,6 +20,10 @@ const CHAT_LABELS: Record<
 export function unreadItemLabel(item: WorkspaceUnreadItem): string {
 	if (item.kind === "work_mention" && item.title)
 		return `Mention in ${sanitizeUntrustedText(item.title)}`;
+	if (item.kind === "file_mention" && item.title)
+		return `Mention in ${sanitizeUntrustedText(item.title)}`;
+	if (item.kind === "file_comment" && item.title)
+		return `New answer in ${sanitizeUntrustedText(item.title)}`;
 	if (item.workItemId && item.title && item.kind !== "file")
 		return `${sanitizeUntrustedText(item.title)} · ${CHAT_LABELS[item.kind]}`;
 	if (item.kind !== "file") return CHAT_LABELS[item.kind];
@@ -63,6 +69,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 	if (item.kind === "file")
 		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
 	if (item.kind === "work_mention") return "Work · Comment";
+	if (item.kind === "file_mention" || item.kind === "file_comment")
+		return "File · Comment";
 	if (item.workItemId) return `Task · ${count} new`;
 	return `Chat · ${count} new`;
 }

@@ -2,7 +2,7 @@ import type { WorkspaceChatActionName } from "@tedix/api-contract/schemas/worksp
 import type { MethodPolicy } from "@tedix/agent-governance/wrap-binding";
 
 /**
- * How each template, app run and website action is decided:
+ * How each template, app run, file comment and website action is decided:
  * - `read` runs.
  * - `change` follows the chat's approval mode, like any workspace change.
  * - `ask` waits for the person in every mode: it publishes, removes, reaches
@@ -44,6 +44,9 @@ const CHAT_ACTIONS: Record<
 	"blueprints.deleteArchived": { gate: "ask", privateOnly: true },
 	"blueprints.exportFile": { gate: "read", privateOnly: true },
 	"blueprints.importFile": { gate: "change", privateOnly: true },
+	"outputs.comments": { gate: "read" },
+	"outputs.comment": { gate: "change" },
+	"outputs.resolveComment": { gate: "change" },
 	"sites.list": { gate: "read", privateOnly: true },
 	"sites.createWebsite": { gate: "ask", privateOnly: true },
 	"sites.pages": { gate: "read", privateOnly: true },
@@ -99,8 +102,10 @@ export function chatActionNeedsPrivateWorkspace(name: WorkspaceChatActionName) {
 	return CHAT_ACTIONS[name].privateOnly === true;
 }
 
+export type ChatActionBinding = "apps" | "blueprints" | "outputs" | "sites";
+
 /** The method names one binding offers, in declared order. */
-export function chatActionMethods(binding: "apps" | "blueprints" | "sites") {
+export function chatActionMethods(binding: ChatActionBinding) {
 	return (Object.keys(CHAT_ACTIONS) as WorkspaceChatActionName[])
 		.filter((name) => name.startsWith(`${binding}.`))
 		.map((name) => name.slice(binding.length + 1));

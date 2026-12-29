@@ -14,7 +14,9 @@ import {
 	createError,
 	ErrorCodes,
 } from "../rpc/orpc";
-import { ZodError } from "zod";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import type { OsOutputCommentList } from "@tedix/api-contract/schemas/os-output-comments";
+import { z, ZodError } from "zod";
 import { workspaceSenderContext } from "./workspace-sender";
 
 type Input = Record<string, unknown>;
@@ -297,9 +299,48 @@ async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 	throw new Error(`Unknown website action ${name}`);
 }
 
+async function outputCommentAction(
+	name: WorkspaceChatActionName,
+	{ context, workspaceId, input, run }: ActionCall,
+) {
+	const { osWorkspacesContractRouter } =
+		await import("../rpc/routers/os-workspaces");
+	const { outputs } = osWorkspacesContractRouter;
+	const { requireOutput } = await import("../rpc/routers/workspace-guards");
+	const output = await requireOutput(context, z.uuid().parse(input.outputId));
+	// People who can open this chat may not hold the sender's other files.
+	if (output.workspaceId !== workspaceId)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"This file is not in this workspace",
+		);
+	if (name === "outputs.comment") return run(outputs.addComment, input);
+	if (name === "outputs.resolveComment")
+		return run(outputs.resolveComment, input);
+	const { threads, canComment }: OsOutputCommentList = await run(
+		outputs.listComments,
+		input,
+	);
+	return {
+		canComment,
+		threads: threads.map((thread) => ({
+			threadId: thread.id,
+			passage: thread.anchor.passage.text,
+			present: thread.present,
+			resolvedAt: thread.resolvedAt,
+			comments: thread.comments.map((row) => ({
+				author: row.authorName,
+				body: wrapUntrustedInput(row.body, "file_comment"),
+				createdAt: row.createdAt,
+			})),
+		})),
+	};
+}
+
 function runAction(name: WorkspaceChatActionName, request: ActionCall) {
 	if (name.startsWith("apps.")) return appAction(name, request);
 	if (name.startsWith("blueprints.")) return blueprintAction(name, request);
+	if (name.startsWith("outputs.")) return outputCommentAction(name, request);
 	return websiteAction(name, request);
 }
 
@@ -375,13 +416,14 @@ export async function workspaceChatAction(
 	env: CloudflareEnv,
 	raw: unknown,
 ): Promise<WorkspaceChatActionResult> {
-	const { phase, action, input, ...sender } =
+	const { phase, action, input, tediId, ...sender } =
 		WorkspaceChatActionRequestSchema.parse(raw);
 	const { context } = await workspaceSenderContext(
 		env,
 		sender,
 		"workspace-chat-action",
 	);
+	context.workspaceAgentTediId = tediId;
 	const request: ActionCall = {
 		context,
 		workspaceId: sender.workspaceId,

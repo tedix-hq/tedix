@@ -128,6 +128,7 @@ export function mountDocToolbar(
 				row("Add line inside cell", combo("shift", "↵")),
 				heading("Other"),
 				md("Open block menu", "/"),
+				row("Comment on selected text", combo("mod", "alt", "M")),
 				row("Save now", combo("mod", "S")),
 				row(
 					"Undo · redo",

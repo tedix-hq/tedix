@@ -22,6 +22,15 @@ export const WORKSPACE_ROOM_OUTPUT_REVISION_PATH =
 /** Internal route on the room that tells its members an app's own state changed. */
 export const WORKSPACE_ROOM_APP_STATE_PATH = "/__internal/app-state";
 
+/** Internal route on the room that tells its members a file's comments changed. */
+export const WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH =
+	"/__internal/output-comments";
+
+/** Whose comments changed. Nothing else is sent: a screen reads them as its own caller. */
+export interface WorkspaceOutputCommentsNotice {
+	outputId: string;
+}
+
 /** Internal route on every room that counts its rows naming a billing read. */
 export const ROOM_BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
 

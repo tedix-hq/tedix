@@ -62,6 +62,7 @@ import {
 import {
 	ROOM_BILLING_READ_COUNTS_PATH,
 	WORKSPACE_ROOM_APP_STATE_PATH,
+	WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH,
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 } from "@tedix/api-contract/utils/workspace-room";
 import { RepositoryCandidateRoom } from "./repository-candidate-room";
@@ -90,6 +91,7 @@ import {
 	liveFrame,
 	outputRevisionRequest,
 } from "./collab-room-sync";
+import { outputCommentsRequest } from "./collab-room-requests";
 import {
 	broadcastRow,
 	type CollabRoomContext,
@@ -169,6 +171,8 @@ export class CollabRoom {
 			return outputRevisionRequest(room, request);
 		if (new URL(request.url).pathname === WORKSPACE_ROOM_APP_STATE_PATH)
 			return appStateRequest(room, request);
+		if (new URL(request.url).pathname === WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH)
+			return outputCommentsRequest(room, request);
 		// Operator count over every room, from the API's namespace binding.
 		if (new URL(request.url).pathname === ROOM_BILLING_READ_COUNTS_PATH)
 			return billingReadCounts(room.state.storage, await request.json());

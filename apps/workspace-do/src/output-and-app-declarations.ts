@@ -1,5 +1,8 @@
 import { PRESENTATION_BINDING_DECLARATION } from "./presentation-declarations";
-import { APP_ACTION_DECLARATIONS } from "./chat-action-declarations";
+import {
+	APP_ACTION_DECLARATIONS,
+	OUTPUT_COMMENT_DECLARATIONS,
+} from "./chat-action-declarations";
 import { SHEETS_DECLARATION } from "./sheet-declarations";
 
 export const OUTPUT_AND_APP_DECLARATIONS = {
@@ -98,6 +101,7 @@ interface Outputs {
   create(input: { title: string; content: OutputContent }): Promise<OutputDetail>;
   /** Replace the body. expectedRevision must equal the current revision (a staged file shows its staged revision). Applied at once in Auto, staged in the asking modes. */
   revise(input: { outputId: string; content: OutputContent; expectedRevision: number; note?: string }): Promise<OutputDetail>;
+${OUTPUT_COMMENT_DECLARATIONS}
 }`.trim(),
 	apps: `
 /** Apps installed in this workspace. Code edits preserve the manifest and resource grants. */
