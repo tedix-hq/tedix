@@ -24,14 +24,14 @@ export type DecisionReader = OsWorkspaceViewer;
 export const EVERYONE_READER: DecisionReader = { userIds: [] };
 
 /** Origins the whole organization can open: tasks, projects, mail, factories, schedules. */
-const ORGANIZATION_ORIGIN =
+export const ORGANIZATION_ORIGIN =
 	"^(work|commitments|interaction-review|continuity|email|factory|factory-lane|agent-run-supervision):|^agent:main:(delegation-|repository-observer:|cron:)|^core-memory-reflection:.*:run$";
 
 /**
  * The sessions behind Home chats these people were given. A session is named
  * after the hash of its chat, as `delegationSessionKeyForDispatch` makes it.
  */
-function openChatSessions(reader: DecisionReader): SQL {
+export function openChatSessions(reader: DecisionReader): SQL {
 	return chatSessions(grantedTo(reader));
 }
 

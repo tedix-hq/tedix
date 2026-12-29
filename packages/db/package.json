@@ -120,6 +120,7 @@
 		"./queries/memory-graph/memory-revisions": "./src/queries/memory-graph/memory-revisions.ts",
 		"./queries/memory-graph/fact-change-recorder": "./src/queries/memory-graph/fact-change-recorder.ts",
 		"./queries/memory-graph/browse": "./src/queries/memory-graph/browse.ts",
+		"./queries/memory-graph/readable-by": "./src/queries/memory-graph/readable-by.ts",
 		"./queries/today-project": "./src/queries/today-project.ts",
 		"./queries/os-workspaces/provisioning": "./src/queries/os-workspaces/provisioning.ts",
 		"./queries/os-workspaces/output-revision-thinning": "./src/queries/os-workspaces/output-revision-thinning.ts",

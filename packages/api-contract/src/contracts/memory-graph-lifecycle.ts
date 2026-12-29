@@ -13,6 +13,10 @@ import {
 	RecentMemoryRevisionsOutputSchema,
 	VisibilitySchema,
 } from "../schemas/memory-graph";
+import {
+	CorrectMemoryInputSchema,
+	ForgetMemoryInputSchema,
+} from "../schemas/memory-browser";
 import { MemoryGraphReviewInputSchema } from "../schemas/memory-graph-review";
 import {
 	MemoryImportInputSchema,
@@ -24,6 +28,32 @@ import {
 } from "../schemas/memory-revision";
 
 export const memoryGraphLifecycle = {
+	correct: oc
+		.route({
+			summary: "Correct something Tedix remembers",
+			description:
+				"Replace the words of one fact with what the person says is right. A fact from a chat can be corrected by the people who can open that chat; one the whole organization uses needs permission to manage tedis. The earlier words are not learned again.",
+			method: "POST",
+			path: "/memory/facts/correct",
+			tags: ["memory-graph"],
+			mcp: { tool: "correct_memory", scope: "mcp:memory.write" },
+		})
+		.input(CorrectMemoryInputSchema)
+		.output(z.object({ fact: FactSchema })),
+
+	forget: oc
+		.route({
+			summary: "Delete something Tedix remembers",
+			description:
+				"Erase the words of one fact and its earlier versions, so that no tedi uses it. The chat or task it came from stays. This cannot be undone. The same rules as for correcting a fact decide who can do it.",
+			method: "POST",
+			path: "/memory/facts/forget",
+			tags: ["memory-graph"],
+			mcp: { tool: "forget_memory", scope: "mcp:memory.write" },
+		})
+		.input(ForgetMemoryInputSchema)
+		.output(z.object({ factId: z.string() })),
+
 	promote: oc
 		.route({
 			description:

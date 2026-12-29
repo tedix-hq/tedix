@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
 import {
 	PageSection,
 	SectionDescription,
@@ -11,14 +12,10 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import {
-	formatCount,
-	formatPercent,
-	humanize,
-	sentenceCase,
-} from "@/lib/format";
+import { formatCount, humanize, sentenceCase } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import { tediRationaleQueryOptions } from "@/lib/query-options/runs";
+import { plainDecisionText } from "@/lib/decision-text";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 /** `rationaleRecords.list` uses the shared pagination cap of 100. */
@@ -43,7 +40,8 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Decisions</SectionTitle>
 					<SectionDescription>
-						Why this tedi made recent decisions, and what happened next.
+						Why this tedi made recent decisions, and what happened next. You see
+						decisions from tasks and from chats you can open.
 					</SectionDescription>
 				</SectionHeading>
 				{rationale.data ? (
@@ -96,8 +94,7 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 										</Badge>
 									)}
 									<Text as="span" role="label" tone="secondary">
-										{humanize(record.category)} ·{" "}
-										{formatPercent(record.confidence)} confident
+										{sentenceCase(humanize(record.category))}
 									</Text>
 								</span>
 								<Text
@@ -110,17 +107,24 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 									{record.action}
 								</Text>
 								<Text as="span" role="label" tone="secondary">
-									{record.rationale}
+									{plainDecisionText(record.rationale)}
 								</Text>
 								<Text as="span" role="label" tone="secondary">
-									decided{" "}
+									Decided{" "}
 									<time
 										dateTime={record.createdAt}
 										title={absoluteTime(record.createdAt)}
 									>
 										{relativeTime(record.createdAt)}
 									</time>
-									{record.runId ? ` · run ${record.runId.slice(0, 8)}` : ""}
+									{record.workItemId && (
+										<>
+											{" · "}
+											<Link href={`/work/items/${record.workItemId}`}>
+												Open the task
+											</Link>
+										</>
+									)}
 								</Text>
 							</Surface>
 						))}

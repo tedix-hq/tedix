@@ -46,12 +46,40 @@ kept, looked up and used in decisions.
 ## Where the facts come from
 
 Facts come from agent work. As a tedi works, it can keep a fact it learned.
-Open a fact to see its full text and these sections:
+Open a fact to see its full text and:
 
-- **Supporting records and history**: when the fact was created and last
-  verified, related facts, and its revisions. A fact with no earlier versions
-  shows **No history for this fact**.
-- **Additional source data**: the raw record the agent saved with the fact.
+- **Where it came from**: a chat, a task, an email, a schedule or a workflow
+  run, with its date. If you can open that chat or task, there is a link to it.
+- **Who can read it**: the whole organization, only people who can open the
+  chat it came from, or only you.
+- Related facts and **Earlier versions**. A fact without any shows **No history
+  for this fact**.
+
+The numbers at the top of the page count every fact in the organization,
+including facts from chats you cannot open. The list shows only what you can
+read, so it can be shorter.
+
+## Correct or delete a fact
+
+You can change what was learned in a chat you can open and what your personal
+tedi learned. Only an owner or admin can change a fact the whole organization
+uses.
+
+- **Correct** replaces the words. Tedis use yours from then on, and a tedi
+  does not go back to the earlier ones by itself.
+- **Delete** erases the words and their earlier versions. No tedi uses them
+  again, and this cannot be undone. The chat or task the fact came from stays,
+  and so do decisions and notes that mention it: delete those separately. The
+  same sentence is not learned again, but if somebody says it in other words,
+  Tedix can learn it again.
+
+A summary of several facts changes when its facts change, so correct or delete
+those.
+
+In a workspace only you can open, you can stop its chats from being learned
+from: open **Catch up**, then **Memory**, and set **How this workspace learns** to **Off**. The setting
+covers the workspace's notes and what a tedi that answers there would keep for
+itself. What was already kept stays until you delete it.
 
 Your organization's **Rules** tab holds rules you write in plain words. A rule's
 details list the source quotes an agent cited for it. If none were recorded,

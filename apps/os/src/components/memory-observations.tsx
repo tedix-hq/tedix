@@ -25,9 +25,7 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 		<article className="space-y-2 border-b border-kumo-hairline pb-4">
 			<div className="flex flex-wrap items-center gap-2">
 				<Badge>
-					{meta.kind === "standing_summary"
-						? "Standing summary"
-						: "Observation"}
+					{meta.kind === "standing_summary" ? "Summary" : "Observation"}
 				</Badge>
 				<Badge>{sentenceCase(meta.state)}</Badge>
 				<Text role="caption">
@@ -38,7 +36,7 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 			<Text className="whitespace-pre-wrap wrap-anywhere">{fact.content}</Text>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>
-					Sources and refresh trace
+					Where this comes from
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent keepMounted>
 					<div className="grid gap-2 py-2 wrap-anywhere">
@@ -54,7 +52,6 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 								className="m-0 border-l border-kumo-line pl-4"
 							>
 								<Text>{source.quote}</Text>
-								<code className="break-all">{source.id}</code>
 							</blockquote>
 						))}
 						<Text>
@@ -66,17 +63,12 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 						)}
 						{meta.refresh.sourceFactIds.length > 0 && (
 							<Text className="wrap-anywhere">
-								Changed sources: {meta.refresh.sourceFactIds.join(", ")}
+								{meta.refresh.sourceFactIds.length} sources changed
 							</Text>
 						)}
 						{meta.refresh.removedSourceFactIds.length > 0 && (
 							<Text className="wrap-anywhere">
-								Removed sources: {meta.refresh.removedSourceFactIds.join(", ")}
-							</Text>
-						)}
-						{meta.previousVersionId && (
-							<Text className="wrap-anywhere">
-								Previous version: {meta.previousVersionId}
+								{meta.refresh.removedSourceFactIds.length} sources removed
 							</Text>
 						)}
 					</div>

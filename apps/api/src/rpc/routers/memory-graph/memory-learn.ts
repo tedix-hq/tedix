@@ -191,6 +191,18 @@ export const learn = authed.learn
 					)
 				: [],
 		]);
+		// A person's correction stands: a tedi does not replace it by itself.
+		const corrected = supersessionTargets.find(
+			(fact) => fact.metadata?.corrected,
+		);
+		if (corrected && context.authType !== "user")
+			return {
+				fact: withoutRuleDrafts(corrected),
+				domain: { id: corrected.domainId },
+				edges: [],
+				invalidated: [],
+				deduplicated: true,
+			};
 		const relatedFactCount = input.relatedTo?.length ?? 0;
 		const similarSameDomainCount =
 			relatedFactCount === 0 && !topicKey

@@ -115,7 +115,10 @@ interface WorkspacePlanHost {
 		actorKind: ActorKind,
 		personaOnly: boolean,
 	) => Promise<GuestProfile>;
-	readonly memory: Pick<SqlMemoryAdapter, "list" | "read" | "curatedRecall">;
+	readonly memory: Pick<
+		SqlMemoryAdapter,
+		"list" | "read" | "curatedRecall" | "memoryMode"
+	>;
 	readonly onlyOpenableBy: (
 		scope: WorkspaceScope,
 		userId: string,
@@ -148,6 +151,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 	) {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			try {
+				// "Off" covers the tedi's own memory too, not only the workspace's notes.
+				if (host.memory.memoryMode() === "off") return;
 				const guest = await host.guestTurn(scope, turnId);
 				if (!guest?.scope.senderUserId) return;
 				const [started] = host.events.ofTurn(turnId, "turn.started");

@@ -74,7 +74,7 @@ assert.equal(fallbackEpisode[0]?.type, "episode");
 assert.equal(fallbackEpisode[0]?.outcomeStatus, "partial");
 assert.match(
 	fallbackEpisode[0]?.details.join(" ") ?? "",
-	/2 total, 1 succeeded, 1 failed/,
+	/Tools used: 2. 1 worked, 1 did not./,
 );
 
 const authoredEpisode = {

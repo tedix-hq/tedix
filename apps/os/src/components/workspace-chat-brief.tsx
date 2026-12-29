@@ -17,7 +17,10 @@ import {
 import { Link } from "./kumo/link";
 import { Text } from "./kumo/text";
 import { WorkspaceChatBriefActivity } from "./workspace-chat-brief-activity";
-import { WorkspaceChatBriefLearning } from "./workspace-chat-brief-learning";
+import {
+	TediKeepsNote,
+	WorkspaceChatBriefLearning,
+} from "./workspace-chat-brief-learning";
 import { WorkspaceChatBriefRevisions } from "./workspace-chat-brief-revisions";
 import {
 	BriefChanges,
@@ -242,7 +245,7 @@ export function WorkspaceChatBrief({
 												: undefined
 										}
 									/>
-									{brief.data.canManageMemory && (
+									{brief.data.canManageMemory ? (
 										<WorkspaceChatBriefLearning
 											brief={brief.data}
 											pendingMode={
@@ -254,6 +257,8 @@ export function WorkspaceChatBrief({
 											onModeChange={setMemoryMode.mutate}
 											send={ask ? send : undefined}
 										/>
+									) : (
+										<TediKeepsNote />
 									)}
 									<details
 										onToggle={(event) =>

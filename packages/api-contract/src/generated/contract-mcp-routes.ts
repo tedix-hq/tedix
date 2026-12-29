@@ -1420,6 +1420,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 		approvedMachineScopes: ["tedis:read"],
 	},
+	"memoryGraph/correct": { tool: "correct_memory", scope: "mcp:memory.write" },
+	"memoryGraph/forget": { tool: "forget_memory", scope: "mcp:memory.write" },
 	"memoryGraph/promote": { scope: "mcp:memory.write" },
 	"memoryGraph/review": { scope: "mcp:memory.write" },
 	"memoryGraph/listRevisions": {

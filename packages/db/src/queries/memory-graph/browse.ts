@@ -4,10 +4,14 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import type { DecisionReader } from "../rationale-records/readable-by";
+import { factReadableBy, ownFact } from "./readable-by";
 import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
+	/** The signed-in person: adds what was learned where they can look. */
+	reader?: DecisionReader;
 	view: "observations" | "stale" | "contradictions" | "gaps";
 	factId?: string;
 	search?: string;
@@ -25,12 +29,16 @@ export async function browseMemory(
 	input = { ...input, ...normalizeTenantScope(input) };
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${input.tediId}))`
-		: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
+		: input.reader
+			? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${factReadableBy(input.reader)})`
+			: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
 		visible,
 		// Unapproved rules are read on the Rules page only.
 		notWaitingRule(),
+		// A fact somebody deleted keeps its row without its words.
+		sql`${memoryFacts.content} <> ''`,
 	];
 	if (input.factId) {
 		filters.push(
@@ -76,8 +84,13 @@ export async function browseMemory(
 	if (input.minConfidence !== undefined)
 		filters.push(sql`${memoryFacts.confidence} >= ${input.minConfidence}`);
 	const limit = Math.min(25, Math.max(1, input.limit));
-	const facts = await db
-		.select()
+	const rows = await db
+		.select({
+			fact: memoryFacts,
+			own: (input.reader ? ownFact(input.reader) : sql<boolean>`false`).as(
+				"own",
+			),
+		})
 		.from(memoryFacts)
 		.where(and(...filters))
 		.orderBy(
@@ -87,6 +100,7 @@ export async function browseMemory(
 		)
 		.limit(limit + 1)
 		.offset(input.offset);
+	const facts = rows.map(({ fact, own }) => ({ ...fact, own }));
 	return {
 		facts: facts.slice(0, limit),
 		nextOffset: facts.length > limit ? input.offset + limit : null,

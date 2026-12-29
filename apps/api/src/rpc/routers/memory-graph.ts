@@ -8,6 +8,12 @@ import { deferred } from "../deferred";
 import { memoryGraphOs } from "./memory-graph/policy-operations";
 
 export const memoryGraphContractRouter = memoryGraphOs.router({
+	correct: deferred(
+		async () => (await import("./memory-graph/person-edit")).correct,
+	),
+	forget: deferred(
+		async () => (await import("./memory-graph/person-edit")).forget,
+	),
 	browse: deferred(
 		async () => (await import("./memory-graph/observations")).browse,
 	),

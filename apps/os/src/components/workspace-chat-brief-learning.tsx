@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
 	WorkspaceBrief,
 	WorkspaceMemoryChange,
@@ -5,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/memory-revision";
 import { formatDateTime } from "@/lib/time";
 import { Button } from "./kumo/button";
+import { Link } from "./kumo/link";
 import { Text } from "./kumo/text";
 import {
 	Select,
@@ -13,6 +15,17 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "./kumo/select";
+
+/** What a tedi keeps for itself, beside the workspace's own notes. */
+export function TediKeepsNote({ children }: { children?: ReactNode }) {
+	return (
+		<p className="text-kumo-subtle">
+			A tedi that answers here also keeps facts and decisions of its own. Only
+			people who can open this workspace can read them, in{" "}
+			<Link href="/brain">Brain</Link>. {children}
+		</p>
+	);
+}
 
 export function WorkspaceChatBriefLearning({
 	brief,
@@ -52,12 +65,15 @@ export function WorkspaceChatBriefLearning({
 				{
 					{
 						manual:
-							"Tedis suggest notes. Nothing is remembered until you approve it.",
+							"Tedis suggest notes for this workspace. A note is used only after you approve it.",
 						automatic: `Tedis save what they learn from finished tasks and the decisions you state. A note saved this way stops being used after ${brief.memoryPolicy?.retentionDays ?? 90} days.`,
-						off: "Nothing new is remembered. Notes already saved are still used.",
+						off: "Nothing new is remembered from this workspace’s chats. Notes already saved are still used.",
 					}[brief.memoryMode]
 				}
 			</p>
+			{brief.memoryMode !== "off" && (
+				<TediKeepsNote>Choose Off to stop that too.</TediKeepsNote>
+			)}
 			{brief.memoryPolicy && (
 				<p className="text-kumo-subtle">
 					{brief.activeLessonCount} of {brief.memoryPolicy.activeNoteLimit}{" "}

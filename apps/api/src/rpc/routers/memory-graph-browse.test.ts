@@ -6,6 +6,9 @@ import { browse } from "./memory-graph/observations";
 
 const mocks = vi.hoisted(() => ({ browseMemory: vi.fn() }));
 vi.mock("@tedix/db/queries/memory-graph/browse", () => mocks);
+vi.mock("../../services/decision-reader", () => ({
+	resolveDecisionReader: async () => ({ userIds: ["user-orchard"] }),
+}));
 
 function client(
 	authType: "user" | "tedi" | "apikey" = "user",
@@ -97,6 +100,7 @@ describe("Memory browser authorization and projection", () => {
 					confidence: 0.9,
 					accessCount: 1,
 					usageCount: 0,
+					own: true,
 				},
 			],
 			nextOffset: null,
@@ -105,6 +109,11 @@ describe("Memory browser authorization and projection", () => {
 		expect(result.facts[0]).toMatchObject({
 			summary: null,
 			content: "Discover the namespace first.",
+			own: true,
 		});
+		expect(mocks.browseMemory).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({ reader: { userIds: ["user-orchard"] } }),
+		);
 	});
 });

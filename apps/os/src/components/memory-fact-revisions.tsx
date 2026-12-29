@@ -23,7 +23,7 @@ type Revision = Awaited<
 
 /**
  * Revision history of an organization fact. A person who may update tedis can
- * restore an earlier revision; the restored revision starts unreviewed.
+ * restore an earlier version; the restored revision starts unreviewed.
  */
 export function MemoryFactRevisions({ factId }: { factId: string }) {
 	const canEdit = useCanManageTedis();
@@ -82,7 +82,7 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 							>
 								<span className="flex flex-wrap items-center gap-1.5">
 									<Text as="span" weight="medium">
-										Revision {revision.revision}
+										Version {revision.revision}
 									</Text>
 									{revision.revisionId === latest && (
 										<Badge variant="secondary">Current</Badge>
@@ -103,8 +103,8 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 									<Text as="p" role="label" tone="secondary" className="m-0">
 										Restored from{" "}
 										{source
-											? `revision ${source.revision}`
-											: "an earlier revision"}
+											? `version ${source.revision}`
+											: "an earlier version"}
 									</Text>
 								)}
 								{canEdit && revision.revisionId !== latest && (
@@ -119,7 +119,7 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 												setTarget(revision);
 											}}
 										>
-											Restore revision {revision.revision}
+											Restore version {revision.revision}
 										</Button>
 									</div>
 								)}
@@ -133,8 +133,8 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 				onOpenChange={(open) => {
 					if (!open) setTarget(null);
 				}}
-				title={`Restore revision ${target?.revision ?? ""}?`}
-				description="This fact goes back to the earlier text as a new revision. It does not keep the earlier approval, so it needs review again."
+				title={`Restore version ${target?.revision ?? ""}?`}
+				description="This fact goes back to the earlier text as a new version. It does not keep the earlier approval, so it needs review again."
 				confirmLabel="Restore"
 				pendingLabel="Restoring…"
 				retryLabel="Try again"

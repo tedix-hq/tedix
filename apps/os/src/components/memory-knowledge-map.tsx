@@ -247,9 +247,8 @@ function KnowledgeMapEmpty() {
 				</EmptyMedia>
 				<EmptyTitle>Nothing to map yet</EmptyTitle>
 				<EmptyDescription>
-					The knowledge map draws this tedi&apos;s domains, consolidated
-					knowledge, and the facts beneath them. It fills in as the tedi
-					observes, learns, and links what it knows.
+					The map shows the topics this tedi knows about, what it concluded, and
+					the facts behind it. It fills in as the tedi works and learns.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>

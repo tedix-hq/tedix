@@ -124,9 +124,12 @@ export function MemoryBrowser({
 		setWalked(fact);
 		onSearch({ detail: fact.id });
 	};
+	const closeDetail = () => onSearch({ detail: "" });
 	let rows: MemoryBrowserRow[] = [];
 	if (factView)
-		rows = (facts.data?.facts ?? []).map((fact) => factRow(fact, walkToFact));
+		rows = (facts.data?.facts ?? []).map((fact) =>
+			factRow(fact, walkToFact, closeDetail),
+		);
 	if (search.tab === "rules") {
 		const evidence = new Map(
 			(lessons.data?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
@@ -195,7 +198,9 @@ export function MemoryBrowser({
 		: undefined;
 	const selected =
 		listed ??
-		(linkedFactRecord ? factRow(linkedFactRecord, walkToFact) : null) ??
+		(linkedFactRecord
+			? factRow(linkedFactRecord, walkToFact, closeDetail)
+			: null) ??
 		(linkedDecisionRecord ? decisionRow(linkedDecisionRecord) : null);
 	const linkedDetail = openLinkedFact
 		? linkedFact
@@ -282,7 +287,7 @@ export function MemoryBrowser({
 				: search.tab === "gaps"
 					? "Questions Tedix could not answer yet because supporting records are missing. Only memories you can access are listed."
 					: factView
-						? "Facts you can access. The counts below include every fact in the organization."
+						? "What Tedix remembers and you can read: what the whole organization shares, and what was learned in chats you can open. Open a memory to see where it came from, or to correct or delete it."
 						: search.tab === "rules"
 							? "Team and personal rules. Those waiting for approval come first. Open a rule to see who approved it, or to edit, approve or retire it."
 							: search.tab === "decisions"

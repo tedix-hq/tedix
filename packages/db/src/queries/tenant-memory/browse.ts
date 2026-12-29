@@ -1,11 +1,14 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema/memory-facts";
+import type { DecisionReader } from "../rationale-records/readable-by";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
+	/** Unused here: this store holds one owner's memory. */
+	reader?: DecisionReader;
 	view: "observations" | "stale" | "contradictions" | "gaps";
 	factId?: string;
 	search?: string;
@@ -85,7 +88,7 @@ export async function browseMemory(
 		.limit(limit + 1)
 		.offset(input.offset);
 	return {
-		facts: facts.slice(0, limit),
+		facts: facts.slice(0, limit).map((fact) => ({ ...fact, own: false })),
 		nextOffset: facts.length > limit ? input.offset + limit : null,
 	};
 }

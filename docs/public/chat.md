@@ -510,7 +510,8 @@ of reading.
 
 Choose **Catch up** at the top of a chat. **What's new** shows what changed in
 the workspace, **Waiting for you** what needs your answer, and **Memory** what
-tedis remember about the workspace.
+tedis remember about the workspace and whether they learn from its chats. See
+[Correct or delete a fact](./brain.md#correct-or-delete-a-fact).
 
 ## Find past conversations
 

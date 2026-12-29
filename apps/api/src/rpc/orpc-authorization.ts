@@ -620,6 +620,8 @@ export const AUTHZ = {
 	integrationAppsWrite: withAuthorization("integrations:manage", "apps:write"),
 	memoryRead: withAuthorization("tedis:read", "mcp:memory.read"),
 	memoryWrite: withAuthorization("tedis:update", "mcp:memory.write"),
+	/** The handler decides which memory a member may change. */
+	memoryReadersWrite: withAuthorization("tedis:read", "mcp:memory.write"),
 	messagingRead: withAuthorization("tedis:read", "mcp:messaging.read"),
 	objectiveRead: withAuthorization("tedis:read", "mcp:memory.read"),
 	objectiveWrite: withAuthorization("tedis:update", "mcp:memory.write"),

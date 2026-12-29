@@ -5,8 +5,8 @@ import type {
 	CuriosityItem,
 	CuriositySource,
 	CuriosityStatus,
-	Fact,
 } from "@tedix/api-contract/schemas/memory-graph";
+import type { BrowsedFact } from "@tedix/api-contract/schemas/memory-browser";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
@@ -21,6 +21,8 @@ import {
 } from "./kumo/collapsible";
 import { Text } from "./kumo/text";
 import { MemoryCausalChain } from "./memory-causal-chain";
+import { plainDecisionText } from "@/lib/decision-text";
+import { FactOrigin, factSource } from "./memory-fact-origin";
 import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { collapseWhitespace } from "./memory-health-findings";
 import { ObservationEvidence } from "./memory-observations";
@@ -39,12 +41,12 @@ const CURIOSITY_STATUS_LABELS: Record<CuriosityStatus, string> = {
 };
 
 const CURIOSITY_SOURCE_LABELS: Record<CuriositySource, string> = {
-	gap_detection: "Gap detection",
+	gap_detection: "A question without an answer",
 	adjacent_domain: "Adjacent topic",
 	cross_tedi: "Another tedi",
 	human_request: "Requested by a person",
-	self_test: "Self test",
-	reflection: "Reflection",
+	self_test: "Tedix checking its own answers",
+	reflection: "Looking back on past work",
 };
 
 export function curiosityStatusText(value: string) {
@@ -56,9 +58,11 @@ export function curiosityStatusText(value: string) {
 function FactDetails({
 	fact,
 	onWalk,
+	onDeleted,
 }: {
-	fact: Fact;
+	fact: BrowsedFact;
 	onWalk: (fact: RelatedFact) => void;
+	onDeleted: () => void;
 }) {
 	useOsFormattingPreferences();
 	const consolidated = MemoryConsolidationSchema.safeParse(
@@ -73,23 +77,18 @@ function FactDetails({
 					{fact.content}
 				</Text>
 			)}
-			<Text weight="medium">Supporting records and history</Text>
-			<Text tone="secondary">
-				Created:{" "}
-				{fact.createdAt ? absoluteTime(fact.createdAt) : "Not recorded"}
-			</Text>
-			<Text tone="secondary">
-				Last checked:{" "}
-				{fact.lastVerifiedAt
-					? absoluteTime(fact.lastVerifiedAt)
-					: "Not recorded"}
-			</Text>
+			<FactOrigin fact={fact} onDeleted={onDeleted} />
+			{fact.lastVerifiedAt && (
+				<Text tone="secondary">
+					Last checked: {absoluteTime(fact.lastVerifiedAt)}
+				</Text>
+			)}
 			<MemoryRelatedFacts factId={fact.id} onOpen={onWalk} />
 			<MemoryFactRevisions factId={fact.id} />
 			{fact.metadata && !consolidated && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Additional source data
+						Advanced: stored details
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
@@ -103,18 +102,19 @@ function FactDetails({
 }
 
 export function factRow(
-	fact: Fact,
+	fact: BrowsedFact,
 	onWalk: (fact: RelatedFact) => void,
+	onDeleted: () => void,
 ): MemoryBrowserRow {
 	return {
 		id: fact.id,
 		title: fact.summary,
 		body: fact.content,
-		source: fact.source ?? "Not recorded",
+		source: factSource(fact),
 		updated: fact.updatedAt ?? fact.createdAt ?? null,
 		confidence: fact.confidence,
 		domain: fact.domainId,
-		details: <FactDetails fact={fact} onWalk={onWalk} />,
+		details: <FactDetails fact={fact} onWalk={onWalk} onDeleted={onDeleted} />,
 	};
 }
 
@@ -273,13 +273,15 @@ export function decisionRow(record: RationaleRecord): MemoryBrowserRow {
 	return {
 		id: record.id,
 		title: record.action,
-		body: record.rationale ?? "",
+		body: plainDecisionText(record.rationale ?? ""),
 		source: outcomeStatus,
 		updated: record.completedAt ?? record.createdAt,
 		confidence: record.confidence,
 		details: (
 			<div className="grid gap-4">
-				<Text className="wrap-anywhere">{record.rationale}</Text>
+				<Text className="wrap-anywhere">
+					{plainDecisionText(record.rationale ?? "")}
+				</Text>
 				<Text>Outcome: {outcomeStatus}</Text>
 				{record.outcome && <Text>{record.outcome}</Text>}
 				<MemoryCausalChain key={record.id} decisionId={record.id} />
@@ -321,7 +323,6 @@ export function knowledgeRow(entry: KnowledgeEntry): MemoryBrowserRow {
 				<Text className="whitespace-pre-wrap wrap-anywhere">
 					{entry.content}
 				</Text>
-				<Text weight="medium">Supporting records and history</Text>
 				<Text>
 					Based on {entry.sourceCount}{" "}
 					{entry.sourceCount === 1 ? "fact" : "facts"}

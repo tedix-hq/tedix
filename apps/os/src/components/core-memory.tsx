@@ -56,7 +56,8 @@ export function CoreMemory({ tediId }: { tediId: string }) {
 						<SectionTitle>Core memory</SectionTitle>
 						<SectionDescription>
 							What this tedi keeps in mind on every task: how the team works,
-							the project, lessons and open threads.
+							the project, lessons and open threads. Everyone who can open this
+							tedi can read it.
 						</SectionDescription>
 					</SectionHeading>
 					{core.data ? (

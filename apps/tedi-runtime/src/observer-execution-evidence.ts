@@ -69,9 +69,9 @@ export function ensureTerminalEpisodeObservation(
 			content:
 				response || "The turn completed without a visible assistant response.",
 			details: [
-				...(request ? [`User request: ${request}`] : []),
-				`Canonical tool receipts: ${executionEvidence.length} total, ${succeeded} succeeded, ${failed} failed or unavailable.`,
-				"Mechanical runtime fallback: task success was not independently established.",
+				...(request ? [`Asked: ${request}`] : []),
+				`Tools used: ${executionEvidence.length}. ${succeeded} worked, ${failed} did not.`,
+				"Nobody checked whether the task itself succeeded.",
 			],
 			outcomeStatus: "partial",
 		},

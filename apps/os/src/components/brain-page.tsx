@@ -93,7 +93,8 @@ function MemoryVitals({ health }: { health: MemoryHealth }) {
 				className="m-0"
 				data-slot="metric-provenance"
 			>
-				Right now, across the organization
+				Right now, across the organization, including memories from chats you
+				cannot open
 			</Text>
 			<MetricGrid appearance="bounded" aria-label="Memory overview" columns={4}>
 				{vitals.map((vital) => (

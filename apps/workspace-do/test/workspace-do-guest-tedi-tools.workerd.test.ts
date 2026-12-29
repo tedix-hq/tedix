@@ -160,6 +160,20 @@ describe("a guest tedi's own skills and tools", () => {
 		);
 		expect(await learned(read.conversationId)).toBe(0);
 
+		// Learning turned off for the workspace covers the tedi's own memory.
+		await ws.setMemoryMode(own, "u1", "off");
+		const off = await runSettledTurn(ws, own, "Hello", [{ text: "Hi." }], {
+			tediId: "tedi1",
+		});
+		await ws.setMemoryMode(own, "u1", "automatic");
+		const on = await runSettledTurn(ws, own, "Hello", [{ text: "Hi." }], {
+			tediId: "tedi1",
+		});
+		await vi.waitFor(async () =>
+			expect(await learned(on.conversationId)).toBe(1),
+		);
+		expect(await learned(off.conversationId)).toBe(0);
+
 		// A side chat knows its parent, and so repeats what was read there.
 		const side = await runSettledTurn(
 			ws,
