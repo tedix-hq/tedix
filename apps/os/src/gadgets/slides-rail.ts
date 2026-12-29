@@ -6,6 +6,7 @@ import type {
 import { slideNavigationLabel } from "@tedix/api-contract/utils/presentation-label";
 import { editorIcon } from "./editor-icons";
 import { type SlidesContext } from "./slides-context";
+import { slideContainsText } from "./slides-find";
 
 /** Thumbnails drawn at once when a deck opens; the rest wait until seen. */
 const EAGER_THUMBNAILS = 40;
@@ -88,7 +89,6 @@ export function createSlidesRail(ctx: SlidesContext) {
 	}
 	slideSearch.oninput = () => filterRail();
 	slideSearch.onkeydown = (event) => {
-		event.stopPropagation();
 		if (event.key === "Escape" && slideSearch.value) {
 			event.preventDefault();
 			slideSearch.value = "";
@@ -100,7 +100,8 @@ export function createSlidesRail(ctx: SlidesContext) {
 				(slide) => !thumbs.get(slide.id)?.item.hidden,
 			);
 			if (first >= 0) selectSlide(first, true);
-		}
+		} else return;
+		event.stopPropagation();
 	};
 	// Quick actions that float above the selection.
 	function thumb(id: string) {
@@ -317,21 +318,6 @@ export function createSlidesRail(ctx: SlidesContext) {
 		}
 		filterRail();
 	}
-	/** All the words a slide shows or holds, for searching the slide list. */
-	function slideWords(slide: OsPresentationCanvasSlide) {
-		return [
-			slideNavigationLabel(slide),
-			slide.notes ?? "",
-			...slide.elements.flatMap((element) => [
-				element.text ?? "",
-				element.props?.eyebrow ?? "",
-				element.props?.title ?? "",
-				element.props?.body ?? "",
-			]),
-		]
-			.join("\n")
-			.toLowerCase();
-	}
 	/** Show only the slides that match the search; reordering waits until it is cleared. */
 	function filterRail() {
 		const query = slideSearch.value.trim().toLowerCase();
@@ -339,7 +325,7 @@ export function createSlidesRail(ctx: SlidesContext) {
 		for (const slide of state.deck?.slides ?? []) {
 			const entry = thumbs.get(slide.id);
 			if (!entry) continue;
-			const match = !query || slideWords(slide).includes(query);
+			const match = !query || slideContainsText(slide, query);
 			if (match) found++;
 			entry.item.hidden = !match;
 			entry.item.draggable = canWrite() && !query;

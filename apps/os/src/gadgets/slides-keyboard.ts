@@ -7,7 +7,7 @@ import { updateElementGeometry } from "./slides-engine";
 import { groupShift } from "./slides-pointer";
 
 /** Every keyboard shortcut of the editor, routed to the action it names. */
-export function createSlidesKeyboard(ctx: SlidesContext) {
+export function createSlidesKeyboard(ctx: SlidesContext, showFind: () => void) {
 	const { state, root, presenter, button, editable } = ctx;
 	const shortcuts = ctx.find("#shortcuts");
 
@@ -27,6 +27,18 @@ export function createSlidesKeyboard(ctx: SlidesContext) {
 		}
 		const target = event.target as HTMLElement;
 		if (event.isComposing || event.getModifierState("AltGraph")) return;
+		if (
+			command &&
+			event.shiftKey &&
+			!event.altKey &&
+			event.key.toLowerCase() === "h" &&
+			presenter.hidden &&
+			!target.closest("dialog")
+		) {
+			event.preventDefault();
+			showFind();
+			return;
+		}
 		if (
 			target.closest(
 				"input,textarea,select,summary,dialog,[contenteditable=true],[role=menu]",

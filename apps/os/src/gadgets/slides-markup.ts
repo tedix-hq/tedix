@@ -95,7 +95,11 @@ export function slidesShellHtml(mac: boolean) {
 			`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
 	).join(
 		"",
-	)}<hr><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
+	)}<hr><button role="menuitem" id="show-find">Find and replace</button><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
+<section class="slides-find" id="slides-find" role="search" aria-label="Find and replace" hidden>
+<div><input id="find-text" aria-label="Find in presentation" placeholder="Find in presentation" autocomplete="off"><button type="button" id="find-previous" aria-label="Previous match">↑</button><button type="button" id="find-next" aria-label="Next match">↓</button><button type="button" id="close-find" aria-label="Close find and replace">×</button></div>
+<div id="replace-row"><input id="replace-text" aria-label="Replace with" placeholder="Replace with" autocomplete="off"><button type="button" id="replace-one">Replace</button><button type="button" id="replace-all">Replace all</button></div>
+<span id="find-count" role="status"></span></section>
 <div class="slides-updates" role="status" aria-live="polite"></div>
 <div class="slides-layout"><aside class="slides-rail"><div class="slides-rail-search"><input type="search" id="slide-search" placeholder="Search slides" aria-label="Search slides" autocomplete="off"><span id="slide-matches" class="slides-sr" role="status" aria-live="polite"></span></div><nav aria-label="Slides"><div class="slides-skeleton"></div><div class="slides-skeleton"></div><div class="slides-skeleton"></div></nav></aside>
 <section class="slides-workspace"><div class="slides-status" role="status" aria-live="polite"></div><div class="slides-canvas"><div class="slides-stage" tabindex="0" aria-label="Slide canvas" aria-describedby="slides-help"></div></div><p class="slides-sr" id="slides-help">Select an element to move or resize it. Double-click text to write. Arrow keys move the selected element; Shift moves by 10 pixels. Press Enter to format the selected element. Drop or paste an image onto the canvas.</p><label class="slides-notes"><span class="slides-sr">Speaker notes</span><textarea id="notes" maxlength="${OS_SLIDE_MAX_TEXT_CHARS}" placeholder="Speaker notes"></textarea></label></section>
@@ -126,6 +130,7 @@ export function slidesShellHtml(mac: boolean) {
 		],
 		["Delete the selected element", "Delete"],
 		["Undo, redo", `${keys("Z")} ${keys("Z", true)}`],
+		["Find and replace", keys("H", true)],
 		[
 			"Comment on the selected element or the slide",
 			mac ? "⌥⌘M" : "Ctrl+Alt+M",

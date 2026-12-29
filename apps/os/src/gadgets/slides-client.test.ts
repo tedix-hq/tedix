@@ -202,6 +202,11 @@ function fixture(withLateSlide = false, slideName = "One") {
 		call,
 		navigate: (anchor: string) => navigate?.(anchor),
 		content: () => content,
+		seed(deck: NonNullable<PresentationContent["deck"]>) {
+			save(
+				OsOutputContentSchema.parse(projectDeck(deck)) as PresentationContent,
+			);
+		},
 		draft: () => draft,
 		holdDraftWrites() {
 			const gate = Promise.withResolvers<void>();
@@ -254,6 +259,83 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("replaces literal matches across a deck and saves one undo step", async () => {
+		const api = fixture();
+		const original = api.content().deck!;
+		const first = original.slides[0]!;
+		const title = { ...first.elements[0]!, text: "Q. q." };
+		const name = "Q. slide";
+		api.seed({
+			...original,
+			slides: [
+				{ ...first, name, notes: "Q. notes", elements: [title] },
+				{
+					...first,
+					id: "slide-2",
+					elements: [
+						{ ...title, id: "shape-1", type: "shape", text: "Q." },
+						{
+							...title,
+							id: "arrow-1",
+							type: "arrow",
+							text: undefined,
+							props: { label: "Q." },
+						},
+						{
+							...title,
+							id: "table-1",
+							type: "table",
+							text: undefined,
+							props: { rows: [["q.", "Q!"]] },
+						},
+					],
+				},
+			],
+		});
+		const before = api.content().deck;
+		const { app } = await mount(api);
+		document.querySelector(".slides-stage")!.dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "H",
+				metaKey: true,
+				shiftKey: true,
+				bubbles: true,
+			}),
+		);
+		const search = field("Find in presentation");
+		expect(document.activeElement).toBe(search);
+		search.value = "q.";
+		search.dispatchEvent(new Event("input"));
+		expect(document.querySelector("#find-count")?.textContent).toBe("1 of 7");
+		field("Replace with").value = "$&";
+		button("replace-one").click();
+		expect(document.querySelector("#find-count")?.textContent).toContain(
+			"1 match replaced",
+		);
+		button("replace-all").click();
+		expect(document.querySelector("#find-count")?.textContent).toContain(
+			"6 matches replaced",
+		);
+		await app.save();
+		const [changedFirst, changedSecond] = api.content().deck!.slides;
+		expect(changedFirst).toMatchObject({
+			name: "$& slide",
+			notes: "$& notes",
+			elements: [{ text: "$& $&" }],
+		});
+		expect(changedSecond!.elements).toMatchObject([
+			{ text: "$&" },
+			{ props: { label: "$&" } },
+			{ props: { rows: [["$&", "Q!"]] } },
+		]);
+		button("undo").click();
+		await app.save();
+		expect(api.content().deck?.slides[0]?.name).toBe("$& slide");
+		button("undo").click();
+		await app.save();
+		expect(api.content().deck).toEqual(before);
+	});
+
 	it.each([
 		["#cdebe4", "#000000"],
 		["#182230", "#FFFFFF"],

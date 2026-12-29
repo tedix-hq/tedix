@@ -14,6 +14,7 @@ import {
 import { mountPeoplePlaces } from "./people-places";
 import { createSlidesComments } from "./slides-comments";
 import { createSlidesEdit } from "./slides-edit";
+import { createSlidesFind } from "./slides-find";
 import { createSlidesImages } from "./slides-images";
 import { createSlidesInspector } from "./slides-inspector";
 import { createSlidesKeyboard } from "./slides-keyboard";
@@ -318,7 +319,11 @@ export async function mountSlidesClient(
 		toggleRail,
 		dispose: disposeMenus,
 	} = createSlidesMenus(shared);
-	const { dispose: disposeKeyboard } = createSlidesKeyboard(shared);
+	const slideFind = createSlidesFind(shared);
+	const { dispose: disposeKeyboard } = createSlidesKeyboard(
+		shared,
+		slideFind.show,
+	);
 
 	// ---- Controls and rendering ----
 
@@ -372,6 +377,7 @@ export async function mountSlidesClient(
 		}
 		const write = canWrite(),
 			slide = active();
+		slideFind.refresh();
 		markSave();
 		const count = state.deck?.slides.length ?? 0,
 			at = slide ? state.deck!.slides.indexOf(slide) : -1;

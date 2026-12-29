@@ -32,6 +32,11 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-menu.end{left:auto;right:0;transform-origin:top right}
 .slides-menu[hidden],.slides-notes[hidden]{display:none}
 .slides-app .slides-bar [hidden]{display:none}
+.slides-find{z-index:7;align-self:flex-end;width:min(390px,100%);padding:8px;display:grid;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.slides-find div{display:flex;gap:4px}
+.slides-find input{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.slides-find [role=status]{font-size:12px;color:var(--muted-fg)}
+.slides-find[hidden],.slides-find [hidden],.slides-find [role=status]:empty{display:none}
 .slides-app .slides-menu button{display:block;width:100%;border:0;border-radius:6px;background:transparent;padding:6px 10px;text-align:left;white-space:nowrap}
 .slides-app .slides-menu button:hover:not(:disabled),.slides-app .slides-menu button:focus-visible{background:var(--tint);outline:none}
 .slides-app .slides-menu button:active:not(:disabled){transform:none;background:var(--tint-strong)}
