@@ -16,9 +16,9 @@ const OS_PAGE =
 
 /** Files that only exist once everything local Tedix runs is built. */
 const BUILDS = [
-	"apps/api/.wrangler/local-build/index.js",
-	"apps/workspace-do/.wrangler/local-build/index.js",
-	"apps/tedi-runtime/.wrangler/local-build/index.js",
+	"apps/api/.wrangler/local-build/entry.js",
+	"apps/workspace-do/.wrangler/local-build/entry.js",
+	"apps/tedi-runtime/.wrangler/local-build/entry.js",
 	"apps/mcp-ui/dist/server/entry.mjs",
 	MCP_CONFIG,
 	OS_PAGE,

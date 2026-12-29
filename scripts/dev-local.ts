@@ -574,6 +574,7 @@ export function resolveLocalPersistPath(
 		: resolve(cwd, "../../.wrangler/state");
 }
 
+const WORKER_ENTRY = "entry.js";
 const workerBuild = (directory: string) =>
 	join(directory, ".wrangler/local-build");
 
@@ -607,6 +608,15 @@ function buildWorker(configPath: string): void {
 	);
 	if (built.status !== 0)
 		throw new Error(`Building ${basename(directory)} failed`);
+	// Every start of Wrangler parses the whole entry file to see what it
+	// exports, for the API 19 MB. This one only names it.
+	const { exports } = new Bun.Transpiler({ loader: "js" }).scan(
+		readFileSync(join(output, "index.js"), "utf8"),
+	);
+	writeFileSync(
+		join(output, WORKER_ENTRY),
+		`export { ${exports.join(", ")} } from "./index.js";\n`,
+	);
 }
 
 /**
@@ -617,9 +627,10 @@ function buildWorker(configPath: string): void {
  */
 function useWorkerBuild(configPath: string): void {
 	const config = JSON.parse(readFileSync(configPath, "utf8")) as JsonObject;
-	config.main = join(workerBuild(dirname(configPath)), "index.js");
+	config.main = join(workerBuild(dirname(configPath)), WORKER_ENTRY);
 	config.no_bundle = true;
-	config.find_additional_modules = false;
+	config.find_additional_modules = true;
+	config.rules = [{ type: "ESModule", globs: ["index.js"] }];
 	delete config.minify;
 	delete config.keep_names;
 	writeFileSync(configPath, `${JSON.stringify(config, null, "\t")}\n`);
@@ -768,11 +779,6 @@ async function run(): Promise<void> {
 				: {}),
 			...(configPath ? { TEDIX_WRANGLER_CONFIG: configPath } : {}),
 			CLOUDFLARE_ENV: "",
-			// Wrangler still reads a finished Worker with esbuild once, and esbuild
-			// then keeps what it no longer needs unless it is told to be frugal.
-			...(process.env.TEDIX_LOCAL_BUILT_WORKERS === "1"
-				? { GOMEMLIMIT: "400MiB" }
-				: {}),
 			WRANGLER_REGISTRY_PATH: resolveLocalRegistryPath(),
 			CLOUDFLARE_DEV_REGISTRY_PATH: resolveLocalRegistryPath(),
 		},
