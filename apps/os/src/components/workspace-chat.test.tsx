@@ -551,6 +551,42 @@ describe("LinkedWorkCard", () => {
 		);
 		expect(host.textContent).toContain("Check · Passed");
 		expect(host.textContent).not.toContain("waiting for verification");
+
+		const finished = (delivery: "failed" | null) =>
+			act(() =>
+				root.render(
+					<LinkedWorkCard
+						card={{
+							...card,
+							disposition: "completed",
+							landed: false,
+							check: null,
+							waiting: null,
+							status: {
+								workItemId: card.workItemId,
+								attemptId: card.attempt.id,
+								state: "terminal",
+								outcome: "succeeded",
+								reason: null,
+								progress: "The run recorded its outcome",
+								progressAt: "2026-12-23T11:00:00.000Z",
+								observedAt: "2026-12-23T11:05:00.000Z",
+								explanation: "Status explanation",
+								nextAction: "Open Work",
+								delivery,
+								availableSlots: null,
+							},
+						}}
+					>
+						The whole answer
+					</LinkedWorkCard>,
+				),
+			);
+		finished(null);
+		expect(host.textContent).toBe(`${card.title}DoneThe whole answer`);
+		finished("failed");
+		expect(host.textContent).toContain("Status explanation");
+		expect(host.textContent).toContain("Chat delivery failed.");
 	});
 
 	it("marks Work updates written before a lease expired as earlier", () => {

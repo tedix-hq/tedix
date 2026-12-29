@@ -104,9 +104,15 @@ export function LinkedWorkCard({
 	// Stored cards can still describe the original landing after its check passed.
 	const verifiedLanding =
 		card.disposition === "completed" && landedUnverified && checkPassed;
+	// The card already says Done and holds the result, so status lines add nothing.
+	const succeeded =
+		card.disposition === "completed" &&
+		outcome === "succeeded" &&
+		!card.waiting &&
+		status?.delivery !== "failed";
 	const reason =
 		card.waiting?.prompt ||
-		(verifiedLanding && status?.delivery !== "failed"
+		(succeeded || (verifiedLanding && status?.delivery !== "failed")
 			? undefined
 			: status?.explanation);
 	const showWaitReason =
@@ -147,13 +153,12 @@ export function LinkedWorkCard({
 			aria-label="Linked task"
 		>
 			<div className="grid gap-1">
-				{status || attemptId ? (
+				{!succeeded && (status || attemptId) ? (
 					<Text role="caption" tone="secondary">
 						<span role="status">{runLabel}</span>
-						{attemptId ? ` · Run ${attemptId.slice(0, 8)}` : null}
 					</Text>
 				) : null}
-				{status?.progress && status.progressAt ? (
+				{!succeeded && status?.progress && status.progressAt ? (
 					<Text role="caption" className="[overflow-wrap:anywhere]">
 						{sanitizeUntrustedText(status.progress)} ·{" "}
 						<time dateTime={status.progressAt}>
@@ -186,7 +191,7 @@ export function LinkedWorkCard({
 				{status?.delivery === "failed" ? (
 					<Text role="caption">Chat delivery failed.</Text>
 				) : null}
-				{status?.nextAction ? (
+				{!succeeded && status?.nextAction ? (
 					<Text role="caption">{sanitizeUntrustedText(status.nextAction)}</Text>
 				) : null}
 				{!terminal && !canOpenRun && (

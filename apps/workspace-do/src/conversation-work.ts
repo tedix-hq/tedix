@@ -207,7 +207,7 @@ export async function readConversationWorkCard(
 				typeof item.metadata.reviewLastVerdict.checkWorkItemId === "string"
 					? item.metadata.reviewLastVerdict.checkWorkItemId
 					: null,
-			attemptSummary: attempt?.summary?.slice(0, 2_500) || null,
+			attemptSummary: attempt?.summary?.slice(0, 4_000) || null,
 			checkFindings:
 				Array.isArray(findings) && findings.length
 					? JSON.stringify(findings.slice(0, 3)).slice(0, 2_500)
