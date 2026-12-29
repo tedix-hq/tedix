@@ -147,29 +147,6 @@ function assertFailedFire(stamps: Stamp[], error: RegExp) {
 	assert.equal(cleanups, 1);
 }
 
-// A credit-limited reply never builds the paid tool or skill-ranking surface.
-{
-	const probe = facetWorkflowTurnProbe();
-	const ownModel = "gateway/own-ai/model";
-	const result = await probe.agent.runFacetWorkflowTurnImpl(
-		{
-			sessionKey: "work:work-1",
-			runId: "tedi-1:mcp:req-own",
-			conversationId: "acme:work:work-1",
-			userTs: 1,
-			userText: "Can you answer from this comment?",
-		},
-		undefined,
-		ownModel,
-	);
-	assert.deepEqual(probe.prepared, []);
-	assert.deepEqual(probe.facetInputs[0]?.tools, {});
-	assert.equal(probe.facetInputs[0]?.ownModelRef, ownModel);
-	assert.equal(probe.commits[0]?.suppressMemoryEffects, true);
-	assert.equal(result.stopReason, "own_model_only");
-	assert.match(result.text, /^done\n\nTedix credits are unavailable/);
-}
-
 // --- the workflow turn: cron-origin classification, ceilings, tool failure ---
 async function workflowTurn(input: {
 	trustedInstructionOrigin?: string;

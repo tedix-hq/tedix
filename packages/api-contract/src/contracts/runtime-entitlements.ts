@@ -121,7 +121,7 @@ export const runtimeEntitlementsContract = oc
 
 				summary: "Check a background tedi turn's credits before it starts",
 				description:
-					"Service-authenticated. When a monthly credit limit is reached, only an organization-paid model can answer, without Tedix-paid steps. Reserves nothing.",
+					"Service-authenticated. When a monthly credit limit is reached, only an organization-paid model can answer. Reserves nothing; each paid step is still admitted on its own.",
 				mcp: { retired: true, audience: "service", hidden: true },
 			})
 			.input(CheckTurnCreditsInputSchema)

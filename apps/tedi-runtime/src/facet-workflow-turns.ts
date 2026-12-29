@@ -2,7 +2,6 @@ import {
 	isBlindVerificationSession,
 	isWorkflowSynthesisSession,
 } from "@tedix/api-contract/utils/runtime-identity";
-import { OWN_MODEL_ONLY_STOP_REASON } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
@@ -27,10 +26,7 @@ import {
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
 import { facetToolCallOutcomes, type FacetTurnUsage } from "./step-telemetry";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
-import {
-	trustedTurnMemoryEffects,
-	untrustedTurnSystemAddendum,
-} from "./turn-trust";
+import { trustedTurnMemoryEffects } from "./turn-trust";
 
 /**
  * Effective ceiling for a wake turn: the smaller of the governed ceiling and
@@ -84,9 +80,6 @@ function withPreviousRecovery(
 
 // Leave time for admission and settlement within the 10-minute Workflow step.
 const WORKFLOW_FACET_TIMEOUT_MS = 9 * 60_000;
-
-const OWN_MODEL_ONLY_NOTICE =
-	"Tedix credits are unavailable for this turn, so I skipped skill ranking, tools, and code execution.";
 
 export const facetWorkflowTurns = {
 	async runFacetWorkflowTurnImpl(
@@ -199,58 +192,42 @@ export const facetWorkflowTurns = {
 		// Notifications rebuild from canonical state. A command continuation
 		// still needs the transcript of its current run.
 		const freshHistory =
-			Boolean(ownModelRef) ||
 			isCronTurn ||
 			(isStateChangeSession(input.sessionKey) && !input.computerContinuation);
 		const userText = completionText
 			? `${input.userText}\n\n${completionText}`
 			: input.userText;
 		const modelUserText =
-			!ownModelRef && freshHistory && isStallRecoverySession(input.sessionKey)
+			freshHistory && isStallRecoverySession(input.sessionKey)
 				? withPreviousRecovery(this, input, userText)
 				: userText;
-		// The credit-limited reply uses only the supplied message. Even turn
-		// preparation can run metered work (for example skill ranking).
-		const setup = ownModelRef
-			? {
-					tools: {},
-					turnBinding: null,
-					stableSystemPrefix: undefined,
-					system: [
-						this.state.systemPrompt,
-						"Tedix credits are unavailable. Answer in plain text using the supplied message. Tools and additional context are unavailable; do not claim to have read records or taken actions. For a mention in a Work comment, write the answer here; Tedix will post it back to the task.",
-						trust === "untrusted" ? untrustedTurnSystemAddendum("mcp") : "",
-					]
-						.filter(Boolean)
-						.join("\n\n"),
-				}
-			: await this.prepareMcpFacetTurn({
-					freshHistory,
-					noFunds: input.noFunds,
-					executionRestriction: input.executionRestriction,
-					sessionKey: input.sessionKey,
-					userMessage: modelUserText,
-					trust,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					traceId: input.traceId,
-					workItemId: input.workItemId,
-					homeRunId: input.homeRunId,
-					personChatConversationId: input.personChatConversationId,
-					homeConversationId: input.homeConversationId,
-					actingUserId: input.actingUserId,
-					scheduledBy: input.scheduledBy,
-					homeWorkOrder: input.homeWorkOrder,
-					taskReference: input.taskReference,
-					trustedInstructionOrigin: input.trustedInstructionOrigin,
-					personalRequest: input.personalRequest,
-					executionSurface: input.executionSurface,
-					repositoryMode: input.repositoryMode,
-					authorityEnvelope: input.authorityEnvelope,
-					capabilityPlan: input.capabilityPlan,
-					authorityMode: input.authorityMode,
-					operatorConsent: input.operatorConsent,
-				});
+		const setup = await this.prepareMcpFacetTurn({
+			freshHistory,
+			noFunds: input.noFunds,
+			executionRestriction: input.executionRestriction,
+			sessionKey: input.sessionKey,
+			userMessage: modelUserText,
+			trust,
+			conversationId: input.conversationId,
+			runId: input.runId,
+			traceId: input.traceId,
+			workItemId: input.workItemId,
+			homeRunId: input.homeRunId,
+			personChatConversationId: input.personChatConversationId,
+			homeConversationId: input.homeConversationId,
+			actingUserId: input.actingUserId,
+			scheduledBy: input.scheduledBy,
+			homeWorkOrder: input.homeWorkOrder,
+			taskReference: input.taskReference,
+			trustedInstructionOrigin: input.trustedInstructionOrigin,
+			personalRequest: input.personalRequest,
+			executionSurface: input.executionSurface,
+			repositoryMode: input.repositoryMode,
+			authorityEnvelope: input.authorityEnvelope,
+			capabilityPlan: input.capabilityPlan,
+			authorityMode: input.authorityMode,
+			operatorConsent: input.operatorConsent,
+		});
 		const budgetClass = facetTurnBudgetClass(input);
 		const isWakeTurn = budgetClass === "wake";
 		const isMaintenanceCycle = budgetClass === "maintenance_cycle";
@@ -378,7 +355,7 @@ export const facetWorkflowTurns = {
 				})
 					? "Waiting for the existing native command."
 					: ""),
-			isCronTurn: isMaintenanceCycle && !ownModelRef,
+			isCronTurn: isMaintenanceCycle,
 			workItemId: input.workItemId,
 			hadToolError: isMaintenanceCycle
 				? this.runHadFacetToolError(input.runId)
@@ -399,21 +376,18 @@ export const facetWorkflowTurns = {
 		// suppress the memory/brain/daily-log/learning fan-out — otherwise
 		// the identical string accumulates in the very stores these crons curate.
 		const isSyntheticTerminalNote = !assistantText;
-		const committedAssistantText = ownModelRef
-			? `${assistantText}\n\n${OWN_MODEL_ONLY_NOTICE}`
-			: assistantText ||
-				(pendingComputer
-					? "Waiting for the existing native command."
-					: "Cron maintenance cycle completed (tool work only, no assistant reply).");
+		const committedAssistantText =
+			assistantText ||
+			(pendingComputer
+				? "Waiting for the existing native command."
+				: "Cron maintenance cycle completed (tool work only, no assistant reply).");
 
 		// A budget-gated turn settles NORMALLY (partial output + notice text)
 		// under a distinct stopReason — a durable record that the loop was cut
 		// by the mid-turn budget gate, not a model stop. Deliberately NOT a
 		// throw: re-driving an over-budget turn would burn admission on every
 		// Workflow retry while the budget stays exhausted.
-		const settledStopReason = ownModelRef
-			? OWN_MODEL_ONLY_STOP_REASON
-			: (facetTurn.stopReason ?? "stop");
+		const settledStopReason = facetTurn.stopReason ?? "stop";
 		const toolCalls = facetToolCallOutcomes(
 			this.peekPendingToolSteps(input.runId),
 		);
@@ -424,7 +398,7 @@ export const facetWorkflowTurns = {
 				text: committedAssistantText,
 				stopReason: settledStopReason,
 				toolCalls,
-				suppressMemoryEffects: isSyntheticTerminalNote || Boolean(ownModelRef),
+				suppressMemoryEffects: isSyntheticTerminalNote,
 				...(input.workItemId &&
 				input.homeRunId &&
 				!isSyntheticTerminalNote &&

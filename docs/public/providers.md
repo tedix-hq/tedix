@@ -125,6 +125,10 @@ With your own key or gateway, the vendor or gateway bills you directly. Tedix
 adds no fee and no credits move. Tedix still estimates what each call costs,
 so it can show your spend and enforce your spend limit.
 
+This also holds when your Tedix credits are used up: a chat, a tedi or a
+repeating task whose model is your own keeps working. Only a step that needs
+Tedix credits is refused, and it says why.
+
 You can use both: keep Tedix credits on and add your own keys, and Tedix
 tries them in the order explained above.
 

@@ -71,7 +71,7 @@ export interface ConversationFacetTurnInput {
 	modelSurface?: Exclude<ModelPolicySurface, "synthesis">;
 	/** Replaces the surface's model and generation for this turn only. */
 	turnModel?: ChatTurnParams["turnModel"];
-	/** Model approved for a reply with Tedix-paid steps disabled. */
+	/** The organization's own model this turn must stay on, with no Tedix credits left. */
 	ownModelRef?: string;
 }
 

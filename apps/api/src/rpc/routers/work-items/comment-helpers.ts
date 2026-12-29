@@ -194,8 +194,8 @@ function mentionFailureExplanation(payload: TediRuntimeEvent["payload"]) {
 	return "its run stopped early. Mention the tedi again to retry.";
 }
 
-/** Deliver a credit-limited reply or failure to the human comment that woke this tedi. */
-export async function recordWorkMentionOutcome(
+/** Project a trusted runtime failure onto the human comment that woke the tedi. */
+export async function recordWorkMentionFailure(
 	context: BaseContext,
 	tedi: {
 		id: string;
@@ -206,17 +206,6 @@ export async function recordWorkMentionOutcome(
 	},
 	event: TediRuntimeEvent,
 ) {
-	const reply = event.kind === "message.completed";
-	const body = event.payload?.content;
-	if (
-		reply &&
-		(event.payload?.ownModelOnly !== true ||
-			event.payload.role !== "assistant" ||
-			typeof body !== "string" ||
-			!body.trim())
-	)
-		return;
-	if (!reply && event.kind !== "run.failed") return;
 	const { runId, conversationId } = event;
 	const commentId = runId
 		?.split(":")[2]
@@ -263,20 +252,16 @@ export async function recordWorkMentionOutcome(
 		id: await keyedCommentId(
 			comment.orgId,
 			comment.workItemId,
-			reply ? `mention-reply:${runId}` : `mention-failure:${comment.id}`,
+			`mention-failure:${comment.id}`,
 		),
 		orgId: comment.orgId,
 		workItemId: comment.workItemId,
-		authorType: reply ? "tedi" : "system",
-		authorId: reply ? tedi.id : "work-comment-mention",
+		authorType: "system",
+		authorId: "work-comment-mention",
 		recordActivity: true,
-		body: reply
-			? String(body).slice(0, 10000)
-			: `${name} couldn’t answer because ${mentionFailureExplanation(event.payload)}`,
+		body: `${name} couldn’t answer because ${mentionFailureExplanation(event.payload)}`,
 		metadata: {
-			source: reply
-				? "work_comment_mention_reply"
-				: "work_comment_mention_failure",
+			source: "work_comment_mention_failure",
 			commentId,
 			tediId: tedi.id,
 			runId,

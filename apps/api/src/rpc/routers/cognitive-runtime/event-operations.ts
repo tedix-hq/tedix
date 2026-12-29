@@ -27,7 +27,7 @@ import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-r
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditActor } from "../../audit-helpers";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
-import { recordWorkMentionOutcome } from "../work-items/comment-helpers";
+import { recordWorkMentionFailure } from "../work-items/comment-helpers";
 import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
 import { isWorkstationEgressEventKind } from "./event-kinds";
 import {
@@ -119,19 +119,7 @@ export async function recordRuntimeEvent({
 	const tedi = await requireTediAccess(context, input.tediId);
 	const accessMs = Date.now() - startedAt;
 	const timings = { idempotencyReadMs: 0, insertMs: 0 };
-	const ownModelReply =
-		input.kind === "message.completed" && input.payload?.ownModelOnly === true;
-	const trustedRuntime = isTrustedRuntimeBridgeCaller(context, input.tediId);
-	if (ownModelReply && !trustedRuntime)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Credit-limited replies require the trusted runtime bridge",
-		);
-	const finish = async (event: ReturnType<typeof normalizeRuntimeEvent>) => {
-		if (ownModelReply) {
-			// Retry the comment write even when the event is already in the ledger.
-			await recordWorkMentionOutcome(context, tedi, event);
-		}
+	const finish = (event: ReturnType<typeof normalizeRuntimeEvent>) => {
 		const handlerMs = Date.now() - startedAt;
 		if (handlerMs >= 150) {
 			console.info({
@@ -274,8 +262,6 @@ export async function recordRuntimeEvent({
 		});
 		timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 		if (existingCompleted) {
-			if (existingCompleted.payload?.ownModelOnly === true)
-				return finish(existingCompleted);
 			const incomingPayload = nonNullRecord(input.payload) ?? {};
 			const incomingContent =
 				bestRuntimeText(
@@ -322,8 +308,13 @@ export async function recordRuntimeEvent({
 				},
 				timings,
 			);
-	if (event.kind === "run.failed" && trustedRuntime) {
-		await recordWorkMentionOutcome(context, tedi, event);
+	if (
+		event.kind === "run.failed" &&
+		isTrustedRuntimeBridgeCaller(context, input.tediId)
+	) {
+		// An outbox retry must finish the comment write even if this event
+		// already reached the runtime ledger on an earlier delivery.
+		await recordWorkMentionFailure(context, tedi, event);
 	}
 	const eventPayload = nonNullRecord(event.payload);
 	const contribution = nonNullRecord(eventPayload?.artifactContributionReceipt);

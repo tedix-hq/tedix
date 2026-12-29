@@ -22,8 +22,8 @@ import { walletRpc } from "../lib/wallet-rpc";
  * call: it refuses when the monthly credits, or this tedi's monthly cap, have
  * none left, and when the credits left do not cover the last such call it
  * refused. At that limit only a model paid for by the organization can answer.
- * The runtime skips Tedix-paid steps and inference admission still checks
- * the live credential before each call.
+ * The runtime keeps the turn on that model, and admission still checks each
+ * model call and paid step.
  */
 export async function checkTurnCredits(input: {
 	db: DbClient;

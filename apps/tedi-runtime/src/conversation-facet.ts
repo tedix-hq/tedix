@@ -389,10 +389,7 @@ export class ConversationFacet extends PiAgent<
 						...conversationCompactionSettings(
 							this.selectedPiModel().contextWindow,
 						),
-						...(this.state.executionRestriction ||
-						this.state.aigMetadata?.requireOwn
-							? { enabled: false }
-							: {}),
+						...(this.state.executionRestriction ? { enabled: false } : {}),
 					}
 				: { enabled: false },
 		};
