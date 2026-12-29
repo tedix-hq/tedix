@@ -7,6 +7,10 @@ import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { isLocalSession } from "@/lib/local-inference";
+import {
+	OWN_COMPUTER_LIMITS,
+	OWN_COMPUTER_NEEDS,
+} from "@/lib/own-computer-chat";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -63,6 +67,9 @@ export function CreditsLowNotice({
 			description={
 				<>
 					A reply may not start.{" "}
+					{ownPlans.length > 0
+						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS} `
+						: null}
 					{canManage ? null : "Ask an owner or admin to add credits. "}
 					<span className="inline-flex flex-wrap gap-x-3 gap-y-1">
 						{outOfCreditsLinks({

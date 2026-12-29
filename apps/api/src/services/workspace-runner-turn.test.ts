@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	listMachines: vi.fn(),
 	listDispatcherHealthReports: vi.fn(),
 	createQueuedMachineCall: vi.fn(),
+	stopQueuedMachineCommand: vi.fn(),
 	readQueuedMachineCall: vi.fn(),
 	insertCallCosts: vi.fn(),
 	authorizeRouteResidency: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("./organization-machine-list", () => ({
 vi.mock("./organization-machine", () => ({
 	createQueuedMachineCall: mocks.createQueuedMachineCall,
 	readQueuedMachineCall: mocks.readQueuedMachineCall,
+	stopQueuedMachineCommand: mocks.stopQueuedMachineCommand,
 }));
 
 const { DataResidencyError } = await import("./data-residency");
@@ -287,6 +289,31 @@ describe("useRunnerChatTurn", () => {
 			});
 		}
 		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
+	});
+	it("takes back a waiting reply for the person who sent it and nobody else", async () => {
+		const callId = "22222222-2222-4222-8222-222222222222";
+		const stop = (requestedById: string, tool = "run_codex_chat_turn") => {
+			mocks.readQueuedMachineCall.mockResolvedValue({
+				id: callId,
+				tool,
+				status: "pending",
+				requestedByType: "user",
+				requestedById,
+				result: null,
+				error: null,
+			});
+			return useRunnerChatTurn(ENV, { ...scope, op: "stop", callId });
+		};
+		expect(await stop("user-2")).toMatchObject({ status: "refused" });
+		expect(await stop(scope.userId, "run_command")).toMatchObject({
+			status: "refused",
+		});
+		expect(mocks.stopQueuedMachineCommand).not.toHaveBeenCalled();
+		expect(await stop(scope.userId)).toMatchObject({ status: "call" });
+		expect(mocks.stopQueuedMachineCommand).toHaveBeenCalledWith(
+			expect.anything(),
+			{ orgId: scope.organizationId, id: callId },
+		);
 	});
 	it("dispatches the selected local model to the reporting computer", async () => {
 		mocks.getOrganizationProviders.mockResolvedValue({

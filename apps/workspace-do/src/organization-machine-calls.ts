@@ -154,6 +154,7 @@ export function listTediCalls(
 		}));
 }
 
+/** Takes back a command or a chat reply that no computer has started. */
 export function stopPendingCommand(
 	sql: SqlStorage,
 	id: string,
@@ -165,7 +166,7 @@ export function stopPendingCommand(
 			.exec(
 				`UPDATE machine_tool_calls SET status = 'done',
 				result = 'Stopped before it started', finished_at = ?
-			WHERE id = ? AND tool = 'run_command' AND (
+			WHERE id = ? AND tool IN ('run_command', 'run_chat_turn', 'run_codex_chat_turn', 'run_local_chat_turn') AND (
 				status = 'pending' OR (status = 'expired' AND expires_at = ?)
 			)
 			RETURNING id`,

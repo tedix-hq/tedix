@@ -29,6 +29,7 @@ import { pushMachineToolCalls } from "./machine-connections";
 import {
 	createQueuedMachineCall,
 	readQueuedMachineCall,
+	stopQueuedMachineCommand,
 } from "./organization-machine";
 import { listOrganizationMachines } from "./organization-machine-list";
 import {
@@ -80,7 +81,7 @@ export async function useRunnerChatTurn(
 				"An active organization membership is required.",
 				"FORBIDDEN",
 			);
-		if (request.op === "read") {
+		if (request.op === "read" || request.op === "stop") {
 			const call = await readQueuedMachineCall(deps, {
 				orgId,
 				id: request.callId,
@@ -93,6 +94,11 @@ export async function useRunnerChatTurn(
 				call.requestedById !== member.userId
 			)
 				return refused("This chat turn was not found.");
+			// Takes the turn back while no computer has started it.
+			if (request.op === "stop") {
+				await stopQueuedMachineCommand(deps, { orgId, id: call.id });
+				return { status: "call", callStatus: call.status };
+			}
 			if (call.status === "done") {
 				try {
 					await recordWorkspaceChatUsage(deps.db, orgId, call);

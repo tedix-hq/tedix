@@ -50,6 +50,11 @@ export const RunnerChatTurnInputSchema = z.discriminatedUnion("op", [
 		op: z.literal("read"),
 		callId: z.uuid(),
 	}),
+	z.strictObject({
+		...RunnerChatTurnBase,
+		op: z.literal("stop"),
+		callId: z.uuid(),
+	}),
 ]);
 export type RunnerChatTurnInput = z.input<typeof RunnerChatTurnInputSchema>;
 

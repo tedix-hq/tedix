@@ -30,6 +30,7 @@ import {
 	catalogWorkspaceModels,
 	type WorkspaceModelChoice,
 } from "./model-catalog";
+import type { WorkspaceStorage } from "./runtime";
 import { type RunnerTurnPort, runnerTurnModel } from "./runner-model";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { TurnPlan } from "./workspace-plan-types";
@@ -101,7 +102,17 @@ export function admittedBackgroundModel(
 	});
 }
 
+/** A reply queued for the sender's computer that no computer has started yet. */
+export interface WaitingRunnerCall {
+	organizationId: string;
+	workspaceId: string;
+	userId: string;
+	callId: string;
+}
+export const waitingRunnerCallKey = (turnId: string) => `runner-call:${turnId}`;
+
 interface WorkspaceTurnModelsHost {
+	readonly store: Pick<WorkspaceStorage, "get" | "delete">;
 	readonly events: Pick<SqlEventLedger, "append">;
 	readonly ctx: DurableObjectState;
 	readonly turn: (turnId: string) => TurnRow | undefined;
@@ -290,6 +301,19 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		};
 	}
 
+	/** Takes back a stopped reply that is still waiting for the sender's computer. */
+	function stopWaitingRunnerCall(turnId: string) {
+		const key = waitingRunnerCallKey(turnId);
+		const waiting = host.store.get<WaitingRunnerCall>(key);
+		if (!waiting) return;
+		host.store.delete(key);
+		const stopped = runnerChatApi()?.useRunnerChatTurn({
+			...waiting,
+			op: "stop",
+		});
+		if (stopped) host.ctx.waitUntil(stopped.catch(() => undefined));
+	}
+
 	/** The selected local model or Claude Code answers on the sender's computer. */
 	function runnerModelFor(plan: TurnPlan, conversationId: string): ModelPort {
 		return runnerTurnModel({
@@ -317,6 +341,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		creditsOff,
 		localChatModels,
 		runnerTurnPort,
+		stopWaitingRunnerCall,
 		runnerModelFor,
 		modelCatalogEntries: () => modelCatalog?.entries,
 	};

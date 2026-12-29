@@ -213,6 +213,14 @@ Claude Code** or **Answer with Codex**. The chat shows which one answered. To go
 back, pick another model in **Chat settings**, where you can also choose either
 plan before you send a message.
 
+Before you choose it, know what such a reply needs and leaves out:
+
+- Tedix must be open and online on that computer. If it is offline, the message
+  waits up to 30 minutes; press Stop to take it back.
+- It reads the chat and the text of attached documents, though only the start of
+  a long one. It can't see pictures.
+- It can't use your connected apps or change anything in Tedix.
+
 Codex needs a ChatGPT sign-in; it does not answer a chat when it is set up with
 an API key. If you wrote your own standing instructions for Codex on that
 computer, they apply to these replies too.
@@ -240,7 +248,7 @@ While Tedix credits are off:
   That computer needs the Tedix runner running (`tedix host-agent`) and
   Claude Code installed and signed in with a Claude subscription. Tedix never
   uses an API key there.
-- If that computer is offline, the chat shows **Waiting for your Mac** and
+- If that computer is offline, the chat shows **Waiting for your computer** and
   answers when the computer comes back online. If it stays offline for 30
   minutes, the message gets no answer, and Tedix does not answer it either.
 - Every other AI call, such as a tedi run, Home and background features,

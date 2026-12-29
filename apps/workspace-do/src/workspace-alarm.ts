@@ -87,6 +87,7 @@ interface Host {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
+	stopWaitingRunnerCall(turnId: string): void;
 	turn(turnId: string): TurnRow | undefined;
 }
 
@@ -311,6 +312,7 @@ export function createWorkspaceAlarm(host: Host) {
 		failure: unknown = reason,
 	) {
 		host.running.get(turn.turn_id)?.abort(new Error(reason));
+		host.stopWaitingRunnerCall(turn.turn_id);
 		if (hasSavedTurn(turn.turn_id)) {
 			deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turn.turn_id));
 			host.store.delete(piApprovalKey(turn.turn_id));

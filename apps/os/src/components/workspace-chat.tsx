@@ -9,6 +9,12 @@ import {
 	isOwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
+import {
+	OWN_COMPUTER_LIMITS,
+	OWN_COMPUTER_NEEDS,
+	ownComputerAnswers,
+} from "@/lib/own-computer-chat";
+import { Text } from "@/components/kumo/text";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { refusedForCredits } from "./workspace-chat-turn-status";
 import { isLocalSession } from "@/lib/local-inference";
@@ -288,14 +294,21 @@ export function WorkspaceChat({
 		onSelectConversation,
 	});
 	const modelControl = state.models.length ? (
-		<WorkspaceModelPicker
-			offered={state.models}
-			selectedId={shownModelId}
-			onSelect={selectModel}
-			extraIds={extraModelIds}
-			onToggle={toggleModel}
-			disabled={connection.phase !== "open"}
-		/>
+		<>
+			<WorkspaceModelPicker
+				offered={state.models}
+				selectedId={shownModelId}
+				onSelect={selectModel}
+				extraIds={extraModelIds}
+				onToggle={toggleModel}
+				disabled={connection.phase !== "open"}
+			/>
+			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
+				<Text role="caption" tone="secondary" className="max-w-64">
+					{`For a model on your computer: ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS}`}
+				</Text>
+			)}
+		</>
 	) : null;
 	const unreadElsewhere = [...(unreadByConversation ?? [])].reduce(
 		(sum, [id, count]) => (id === conversationId ? sum : sum + count),
@@ -786,8 +799,11 @@ export function WorkspaceChat({
 						: null
 				}
 				notice={
-					// A reply on the person's computer uses no credits, and a refused reply says it itself.
-					isOwnComputerModelId(sentModelId ?? shownModelId) ||
+					isOwnComputerModelId(sentModelId ?? shownModelId) ? (
+						<Text role="caption" tone="secondary" data-own-computer>
+							{`${ownComputerAnswers(sentModelId ?? shownModelId)} ${OWN_COMPUTER_LIMITS} Change this in Chat settings.`}
+						</Text>
+					) : // A refused reply says it itself.
 					refusedForCredits(state.turns.at(-1)) ? null : (
 						<CreditsLowNotice
 							ownPlans={state.models

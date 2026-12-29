@@ -184,7 +184,7 @@ export function runnerTurnModel(deps: {
 			}
 			if (read.callStatus === "expired")
 				throw new Error(
-					`Your Mac (${machine}) did not come online in time to answer. Start the Tedix runner on it and send the message again.`,
+					`Your computer (${machine}) was not online in time to answer. Open Tedix on it, check that it is online, and send the message again.`,
 				);
 			if (read.callStatus === "failed")
 				throw new Error(

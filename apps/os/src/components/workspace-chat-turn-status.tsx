@@ -3,7 +3,10 @@ import {
 	OWN_PLAN_MODELS,
 	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
-import { computer } from "@/lib/this-computer";
+import {
+	OWN_COMPUTER_LIMITS,
+	OWN_COMPUTER_NEEDS,
+} from "@/lib/own-computer-chat";
 import {
 	monthlyCreditCapPath,
 	readRuntimeInferenceDenial,
@@ -134,7 +137,7 @@ export function TurnFooter({
 				<div role="status" data-testid="workspace-chat-runner">
 					<Text role="control" tone="secondary">
 						{turn.runner.state === "waiting"
-							? `Waiting for your ${computer} (${turn.runner.machine})`
+							? `Waiting for your computer (${turn.runner.machine}). Tedix must be open and online there.`
 							: isOwnPlanModelId(turn.requestedModelId)
 								? `${OWN_PLAN_MODELS[turn.requestedModelId].agent} on ${turn.runner.machine} is answering…`
 								: `${turn.runner.machine} is answering…`}
@@ -317,7 +320,7 @@ function TurnStopped({
 							</Button>
 						))}
 						<Text as="span" role="caption" tone="secondary">
-							{`Uses your own ${ownPlans.map((plan) => OWN_PLAN_MODELS[plan].plan).join(" or ")} plan, for this chat only.`}
+							{`Uses your own ${ownPlans.map((plan) => OWN_PLAN_MODELS[plan].plan).join(" or ")} plan, for this chat only. ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS}`}
 						</Text>
 					</>
 				) : null}

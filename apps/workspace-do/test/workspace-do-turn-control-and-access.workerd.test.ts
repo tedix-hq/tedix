@@ -1997,6 +1997,51 @@ describe("managing conversations", () => {
 		},
 	);
 
+	test("stopping a reply that still waits for the sender's computer takes it back", async () => {
+		const { ws, privateScope } = await fixture();
+		const turnId = crypto.randomUUID();
+		const callId = crypto.randomUUID();
+		const stops: unknown[] = [];
+		const reads: string[] = [];
+		await runInDurableObject(ws, async (instance: WorkspaceDO) => {
+			const { env } = instance as unknown as { env: Record<string, unknown> };
+			const before = env.API_SERVICE;
+			onTestFinished(() => {
+				env.API_SERVICE = before;
+			});
+			env.API_SERVICE = {
+				useRunnerChatTurn: async (input: { op: string; callId?: string }) => {
+					if (input.op === "stop") stops.push(input);
+					if (input.op === "read") reads.push(input.callId!);
+					return input.op === "list"
+						? { status: "models", models: [{ id: "codex", label: "Codex" }] }
+						: input.op === "queue"
+							? {
+									status: "queued",
+									callId,
+									machine: "test-mac",
+									online: false,
+								}
+							: { status: "call", callStatus: "pending" };
+				},
+			};
+		});
+		await ws.sendTurn(privateScope, {
+			turnId,
+			text: "Carry on here",
+			modelId: "codex",
+			actorId: "fictional-builder",
+			actorKind: "user",
+		});
+		await vi.waitFor(() => expect(reads).toContain(callId), 10_000);
+		expect(await ws.cancelTurn(privateScope, turnId)).toBe(true);
+		await vi.waitFor(() =>
+			expect(stops).toMatchObject([
+				{ op: "stop", callId, userId: "fictional-builder" },
+			]),
+		);
+	});
+
 	test("snooze, settle and unread stay with one person, and new activity brings the chat back", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const target = await say("Plan the launch");
