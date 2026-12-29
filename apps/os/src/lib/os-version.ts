@@ -18,6 +18,7 @@ export function installOsVersionChecks({
 	let disposed = false;
 	let pending = false;
 	let notifiedSha = "";
+	let notifiedAt = -Infinity;
 	const newerVersion = async () => {
 		try {
 			const response = await fetchVersion("/version.json", {
@@ -50,16 +51,22 @@ export function installOsVersionChecks({
 		pending = false;
 		if (disposed || !sha || sha === notifiedSha) return;
 		notifiedSha = sha;
+		notifiedAt = Date.now();
 		notify(sha);
 	};
-	window.addEventListener("focus", check);
+	// Several versions can go live in an hour. Someone who closed the notice
+	// should not have it over their message box again on every return.
+	const onFocus = () => {
+		if (Date.now() - notifiedAt >= OS_VERSION_POLL_MS) void check();
+	};
+	window.addEventListener("focus", onFocus);
 	const interval = window.setInterval(check, OS_VERSION_POLL_MS);
 	return {
 		check,
 		newerVersion,
 		stop: () => {
 			disposed = true;
-			window.removeEventListener("focus", check);
+			window.removeEventListener("focus", onFocus);
 			window.clearInterval(interval);
 		},
 	};
