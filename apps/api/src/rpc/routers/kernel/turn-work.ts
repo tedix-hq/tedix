@@ -377,9 +377,11 @@ export async function runKernelTurnWork(
 	const routeRetryScheduled =
 		modelUnavailable &&
 		!billingDenialCode &&
-		// The same key fails again until someone replaces it or adds credit.
+		// The same call fails again until someone replaces the key, adds credit
+		// or picks another model.
 		ownProvider.error?.failure !== "key_rejected" &&
 		ownProvider.error?.failure !== "balance_exhausted" &&
+		ownProvider.error?.failure !== "model_missing" &&
 		!observeOnly &&
 		!deps.plannerAbortSignal?.aborted &&
 		routeRetryCount === 0 &&

@@ -110,6 +110,7 @@ export async function runChatControl(
 	if (!text)
 		throw new Error(
 			model.admissionRefusal?.() ??
+				model.ownProviderFailed?.() ??
 				"The model couldn't summarize the earlier messages, so nothing was changed. Try again.",
 		);
 	host.records.saveProgress(conversationId, turnId, {

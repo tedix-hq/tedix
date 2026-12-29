@@ -13,6 +13,7 @@ import {
 	readRuntimeInferenceDenial,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
 import type { ReactNode } from "react";
 import { CaretRight } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
@@ -267,6 +268,7 @@ function TurnStopped({
 	// Only the workspace's own sorting makes the text safe to show as it is.
 	const reason = failed && turn.errorKind ? turn.error : undefined;
 	const denial = reason ? readRuntimeInferenceDenial(reason) : null;
+	const ownProvider = reason ? ownProviderFailedText(reason) : null;
 	const cap = denial && monthlyCreditCapPath(denial.code);
 	const canManage = canManageCredits(useOsOperationalContext().data?.authority);
 	// Saved errors may contain old instructions or amounts from a different viewer.
@@ -286,9 +288,16 @@ function TurnStopped({
 				? outOfCreditsText(denial.detail, canManage === true)
 				: denial
 					? `${denial.reason} ${denial.detail}`.trim()
-					: reason
-						? reason
-						: "Something went wrong, so this reply stopped. Try again.";
+					: ownProvider
+						? canManage
+							? ownProvider.replace(
+									/Ask an organization owner to (\w)/,
+									(_, first: string) => first.toUpperCase(),
+								)
+							: ownProvider
+						: reason
+							? reason
+							: "Something went wrong, so this reply stopped. Try again.";
 	const line = onRetry || onContinue ? said : withoutRetryAdvice(said);
 	const lastStep = turn.steps.at(-1);
 	const failedStep = !cap && lastStep?.status === "error" ? lastStep : null;
@@ -349,7 +358,11 @@ function TurnStopped({
 									<Link href={href}>{label}</Link>
 								</Text>
 							))
-						: null}
+						: ownProvider && (
+								<Text as="span" role="caption">
+									<Link href={settingsPagePath("models")}>Open Providers</Link>
+								</Text>
+							)}
 			</div>
 			{failed ? (
 				<Collapsible>

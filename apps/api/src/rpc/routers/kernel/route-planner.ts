@@ -200,7 +200,11 @@ async function planKernelRouteWithRecovery(
 				const ownProvider = args.abortSignal?.aborted
 					? null
 					: (model?.ownProviderError?.(error) ?? null);
-				if (ownProvider?.failure === "key_rejected") throw ownProvider;
+				if (
+					ownProvider?.failure === "key_rejected" ||
+					ownProvider?.failure === "model_missing"
+				)
+					throw ownProvider;
 				if (
 					!model ||
 					args.abortSignal?.aborted ||

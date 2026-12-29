@@ -52,6 +52,7 @@ export function admittedTurnModel(
 			"Workspace chat cannot reserve credits: the API service binding is missing",
 		);
 	let ownKeyFallback: OwnKeyFallback | null = null;
+	let ownProviderFailed: string | null = null;
 	const model = createWorkspaceModel(
 		env,
 		{
@@ -62,6 +63,9 @@ export function admittedTurnModel(
 			userId: plan.memberId ?? null,
 			onOwnKeyFallback: (fallback) => {
 				ownKeyFallback = fallback;
+			},
+			onOwnProviderAnswer: (failed) => {
+				ownProviderFailed = failed?.message ?? null;
 			},
 		},
 		apiInferenceAdmission(env.API_SERVICE, ctx),
@@ -74,6 +78,7 @@ export function admittedTurnModel(
 	return {
 		...model,
 		ownKeyFallback: () => ownKeyFallback,
+		ownProviderFailed: () => ownProviderFailed,
 		stream: reasoningEffort
 			? (context, options) =>
 					model.stream(context, { ...options, reasoningEffort })

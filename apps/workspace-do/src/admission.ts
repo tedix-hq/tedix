@@ -8,7 +8,11 @@
  * of the hold at once. A call that never reached the provider, or that the
  * provider refused, releases its hold at once.
  */
-import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	type OwnKeyFallback,
+	OwnProviderFailedError,
+	ownProviderFailure,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
@@ -65,6 +69,11 @@ export interface WorkspaceModelCall {
 	userId?: string | null;
 	/** Called before a call that moved from an own key to Tedix credits is sent. */
 	onOwnKeyFallback?(fallback: OwnKeyFallback): void;
+	/**
+	 * Called after each call on the organization's own key or gateway: with what
+	 * went wrong, in words for the person, or null when it answered.
+	 */
+	onOwnProviderAnswer?(failed: OwnProviderFailedError | null): void;
 }
 
 /** Gateway work id for workspace chat calls, which belong to no Work Item. */
@@ -394,6 +403,42 @@ export async function admittedProviderFetch(input: {
 		input.onRefused(refused);
 		throw refused;
 	}
+	// The provider SDK turns an answer into its own error text, so read why the
+	// organization's own provider failed here, where its answer is still whole.
+	const ref =
+		decision.providerExecution?.requestModel ?? input.execution.requestModel;
+	const provider = (decision.providerExecution ?? input.execution).provider;
+	const ownRef = !decision.providerKeyId
+		? null
+		: provider === "tenant" || ref.startsWith(`${provider}/`)
+			? ref
+			: `${provider}/${ref}`;
+	const ownFailed = (cause: unknown) => {
+		const failure = ownRef && ownProviderFailure(cause);
+		input.call.onOwnProviderAnswer?.(
+			failure ? new OwnProviderFailedError(ownRef, failure, cause) : null,
+		);
+	};
+	const ownAnswer = async (sent: Promise<Response>): Promise<Response> => {
+		let response: Response;
+		try {
+			response = await sent;
+		} catch (error) {
+			if (!input.request.signal.aborted) ownFailed(error);
+			throw error;
+		}
+		if (!ownRef || response.ok) {
+			ownFailed(null);
+			return response;
+		}
+		const responseBody = await response.text().catch(() => "");
+		ownFailed({ statusCode: response.status, responseBody });
+		return new Response(responseBody, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
+		});
+	};
 	let released = false;
 	const release = (reason: ReleaseInferenceReservationInput["reason"]) => {
 		if (released || !decision.reservationId) return Promise.resolve();
@@ -429,17 +474,18 @@ export async function admittedProviderFetch(input: {
 		decision.providerExecution.transportKind === "direct-https"
 	) {
 		try {
-			const response = await ownKeyWorkersAiResponse({
-				admission: input.admission,
-				organizationId: input.call.organizationId,
-				executionId: decision.executionId,
-				execution: decision.providerExecution,
-				apiKey: decision.providerApiKey,
-				body,
-				signal: input.request.signal,
-				release,
-			});
-			return response;
+			return await ownAnswer(
+				ownKeyWorkersAiResponse({
+					admission: input.admission,
+					organizationId: input.call.organizationId,
+					executionId: decision.executionId,
+					execution: decision.providerExecution,
+					apiKey: decision.providerApiKey,
+					body,
+					signal: input.request.signal,
+					release,
+				}),
+			);
 		} catch (error) {
 			if (!input.request.signal.aborted)
 				await release("provider_request_not_sent");
@@ -448,18 +494,22 @@ export async function admittedProviderFetch(input: {
 	}
 
 	if (isDirectAzure(decision.providerExecution ?? input.execution)) {
-		return fetchDirectAzure({
-			execution: decision.providerExecution ?? input.execution,
-			apiKey: decision.providerKeyId ? (decision.providerApiKey ?? null) : null,
-			body,
-			signal: input.request.signal,
-			usage: {
-				organizationId: input.call.organizationId,
-				executionId: decision.executionId,
-			},
-			recordUsage: async (usage) =>
-				input.admission.recordProviderKeyUsage?.(usage),
-		});
+		return ownAnswer(
+			fetchDirectAzure({
+				execution: decision.providerExecution ?? input.execution,
+				apiKey: decision.providerKeyId
+					? (decision.providerApiKey ?? null)
+					: null,
+				body,
+				signal: input.request.signal,
+				usage: {
+					organizationId: input.call.organizationId,
+					executionId: decision.executionId,
+				},
+				recordUsage: async (usage) =>
+					input.admission.recordProviderKeyUsage?.(usage),
+			}),
+		);
 	}
 
 	// Amazon Bedrock chat runs only on the organization's own AWS key.
@@ -540,25 +590,27 @@ export async function admittedProviderFetch(input: {
 		input.call.onOwnKeyFallback?.(decision.ownKeyFallback);
 	let response: Response;
 	try {
-		response = await input.send(
-			new Request(url, {
-				method: input.request.method,
-				headers,
-				body,
-				signal: input.request.signal,
-				redirect: decision.providerApiKey ? "manual" : "follow",
-			}),
-			{
-				executionId: decision.executionId,
-				...(decision.providerAwsCredentials && decision.providerExecution
-					? {
-							aws: {
-								credentials: decision.providerAwsCredentials,
-								execution: decision.providerExecution,
-							},
-						}
-					: {}),
-			},
+		response = await ownAnswer(
+			input.send(
+				new Request(url, {
+					method: input.request.method,
+					headers,
+					body,
+					signal: input.request.signal,
+					redirect: decision.providerApiKey ? "manual" : "follow",
+				}),
+				{
+					executionId: decision.executionId,
+					...(decision.providerAwsCredentials && decision.providerExecution
+						? {
+								aws: {
+									credentials: decision.providerAwsCredentials,
+									execution: decision.providerExecution,
+								},
+							}
+						: {}),
+				},
+			),
 		);
 	} catch (error) {
 		// A stopped turn may already have reached the provider; settle it then.

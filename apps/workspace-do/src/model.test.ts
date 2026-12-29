@@ -1511,6 +1511,43 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 	expect(refused.admissionRefusal?.()).toContain("(provider_key_unavailable)");
 });
 
+test("a reply names the organization's own provider and why it failed", async () => {
+	const said = async (status: number, message: string) => {
+		captureRequests(() => Response.json({ error: { message } }, { status }));
+		let failed: string | undefined;
+		const model = createWorkspaceModel(
+			workersEnv,
+			{
+				...attribution,
+				onOwnProviderAnswer: (error) => (failed = error?.message),
+			},
+			admission((input) =>
+				allowed({
+					tenantPaid: true,
+					providerKeyId: "key/gateway",
+					providerApiKey: "fixture-gateway-key",
+					providerExecution: input.execution,
+				}),
+			).port,
+			"gateway/fixture/vendor/model",
+			false,
+			"https://models.example/v1",
+		);
+		const reply = await model.stream(context).result();
+		expect(reply.stopReason).toBe("error");
+		return turnFailure(failed ?? "").error;
+	};
+	expect(await said(401, "Incorrect API key provided")).toContain(
+		"refused your organization's key",
+	);
+	expect(
+		await said(429, "You exceeded your current quota: insufficient_quota"),
+	).toContain("no credit or quota left");
+	expect(await said(404, "The model `vendor/model` does not exist")).toContain(
+		'does not offer the model "vendor/model" any more',
+	);
+});
+
 test("a Gemini gateway turn returns the tool call signature it was given", async () => {
 	const call = {
 		index: 0,

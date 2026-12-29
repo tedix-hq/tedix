@@ -100,6 +100,9 @@ export function workspacePiModels(
 				// the person sees why the call was refused instead.
 				message.errorMessage =
 					port.admissionRefusal?.() ??
+					(message.stopReason === "error"
+						? port.ownProviderFailed?.()
+						: null) ??
 					message.errorMessage ??
 					`model stopped with ${message.stopReason}`;
 				return message;

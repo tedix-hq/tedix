@@ -38,6 +38,8 @@ export interface ModelPort {
 	admissionRefusal?(): string | null;
 	/** Set once a call moved from the organization's own key to Tedix credits. */
 	ownKeyFallback?(): OwnKeyFallback | null;
+	/** Why the organization's own provider did not answer the last call, or null. */
+	ownProviderFailed?(): string | null;
 	/** Structured gate preserved separately from the person's refusal text. */
 	admissionRefusalCode?(): string | null;
 	stream(

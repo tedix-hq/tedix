@@ -103,12 +103,15 @@ export type OwnProviderFailure =
 	| "key_rejected"
 	| "balance_exhausted"
 	| "rate_limited"
+	| "model_missing"
 	| "unavailable";
 
 const BALANCE_EXHAUSTED =
 	/insufficient[_\s-]*(?:quota|credits|balance|funds)|credit balance is too low|credits are depleted|out of credits|billing[_\s-]*hard[_\s-]*limit/i;
 const KEY_REJECTED =
 	/api[_\s-]*key (?:not valid|expired)|invalid[_\s-]*api[_\s-]*key/i;
+const MODEL_MISSING =
+	/model[_\s-]*not[_\s-]*found|no such model|unknown model|model[^.]{0,200}(?:does not exist|not found|not available|decommissioned|no longer)/i;
 const NO_CONNECTION =
 	/^(?:fetch failed|failed to fetch|cannot connect to api\b|network connection lost)/i;
 
@@ -135,6 +138,8 @@ export function ownProviderFailure(error: unknown): OwnProviderFailure | null {
 		return "balance_exhausted";
 	if (statusCode === 401 || statusCode === 403) return "key_rejected";
 	if (statusCode === 400 && KEY_REJECTED.test(text)) return "key_rejected";
+	if ([400, 404, 410].includes(statusCode) && MODEL_MISSING.test(text))
+		return "model_missing";
 	if (statusCode === 429) return "rate_limited";
 	return statusCode >= 500 || statusCode === 408 ? "unavailable" : null;
 }
@@ -143,6 +148,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 	anthropic: "Anthropic",
 	openai: "OpenAI",
 	google: "Google",
+	"google-ai-studio": "Google",
 	"aws-bedrock": "Amazon Bedrock",
 	"azure-openai": "Azure OpenAI",
 	"workers-ai": "Cloudflare Workers AI",
@@ -154,6 +160,12 @@ function ownProviderName(ref: string): string {
 	return provider === "gateway"
 		? `your gateway "${gateway}"`
 		: (PROVIDER_NAMES[provider] ?? provider);
+}
+
+/** The model as the provider names it: the ref without its provider or gateway. */
+function ownModelName(ref: string): string {
+	const parts = ref.split("/");
+	return parts.slice(parts[0] === "gateway" ? 2 : 1).join("/") || ref;
 }
 
 /**
@@ -237,6 +249,10 @@ export class OwnProviderFailedError extends Error {
 			rate_limited: [
 				`${provider} reached the rate limit on your organization's key.`,
 				"Wait a minute, then send your message again. If it keeps happening, ask an organization owner to raise the limit with the provider.",
+			],
+			model_missing: [
+				`${provider} does not offer the model "${ownModelName(ref)}" any more, or your key may not use it.`,
+				"Choose another model, then send your message again. An organization owner can turn off the missing model in Settings > Providers.",
 			],
 			unavailable: [
 				`${provider} did not answer. The service is temporarily unavailable or could not be reached.`,
