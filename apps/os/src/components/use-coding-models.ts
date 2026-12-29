@@ -105,12 +105,7 @@ export function useCodingModels(onSaved: () => void) {
 			Object.values(effectiveProviders(value)).some(
 				(provider) => provider.apiKey || provider.gateway,
 			);
-		if (
-			saved.policy.newChatModelRef === undefined &&
-			!saved.policy.newChatModelOfferDismissed &&
-			!hasOwnProvider(policy) &&
-			hasOwnProvider(saved.policy)
-		)
+		if (!hasOwnProvider(policy) && hasOwnProvider(saved.policy))
 			setOfferChatDefault(true);
 		setMessage(null);
 		queryClient.setQueryData(
@@ -352,11 +347,10 @@ export function useCodingModels(onSaved: () => void) {
 			catalogQuery,
 			catalogModels,
 			canEdit,
+			organizationId,
 			canImport,
-			offerChatDefault:
-				offerChatDefault &&
-				policy.newChatModelRef === undefined &&
-				!policy.newChatModelOfferDismissed,
+			offerChatDefault,
+			closeChatDefaultOffer: () => setOfferChatDefault(false),
 			message,
 			setMessage,
 			test,

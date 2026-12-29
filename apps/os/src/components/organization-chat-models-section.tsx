@@ -110,6 +110,7 @@ export function OrganizationChatModelsSection({
 						organizationId={organizationId}
 						models={models}
 						defaultRef={initialPreferences?.defaultRef ?? null}
+						defaultOwnRef={initialPreferences?.defaultOwnRef}
 						savedPresentations={initialPreferences?.presentationByRef}
 					/>
 				)}
@@ -122,11 +123,13 @@ function ChatModelsEditor({
 	organizationId,
 	models,
 	defaultRef,
+	defaultOwnRef,
 	savedPresentations,
 }: {
 	organizationId: string;
 	models: readonly ModelCatalogModel[];
 	defaultRef: string | null;
+	defaultOwnRef?: string;
 	savedPresentations?: ModelPresentations;
 }) {
 	const id = useId();
@@ -172,6 +175,11 @@ function ChatModelsEditor({
 		order,
 		defaultRef:
 			chosenDefault && !hidden.has(chosenDefault) ? chosenDefault : null,
+		...(chosenDefault &&
+		(chosenDefault === defaultOwnRef ||
+			byRef.get(chosenDefault)?.payer === "tenant")
+			? { defaultOwnRef: chosenDefault }
+			: {}),
 		presentationByRef: Object.fromEntries(
 			Object.entries(presentations).flatMap(([ref, draft]) => {
 				const displayName = draft.displayName?.trim() || undefined;
@@ -262,8 +270,8 @@ function ChatModelsEditor({
 					</SelectContent>
 				</Select>
 				<Text role="label" tone="secondary">
-					New chats start on this model unless Providers sets a different
-					default or the person picks another.
+					New chats start on this model unless the person picks another. It is
+					the same setting as New chats start with on Providers.
 				</Text>
 				{chosenDefault && retired(byRef.get(chosenDefault)) && (
 					<Alert variant="destructive" role="status">

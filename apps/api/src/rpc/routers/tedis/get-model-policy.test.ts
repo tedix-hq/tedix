@@ -11,14 +11,17 @@ const records = vi.hoisted(() => ({
 	overrides: {} as Record<string, unknown>,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogWithRunnerPolicy: async () => ({
-		policy: { newChatModelRef: records.organizationDefault },
-		catalog: modelCatalogConfig([
+	getOrganizationChatModelPreferences: async () => ({
+		hiddenRefs: [],
+		order: [],
+		defaultRef: records.organizationDefault,
+	}),
+	getModelCatalogConfig: async () =>
+		modelCatalogConfig([
 			modelCatalogEntry("cloudflare/auto"),
 			modelCatalogEntry("azure-openai/sample-model"),
 			modelCatalogEntry("azure-openai/gpt-6.1-terra"),
 		]),
-	}),
 }));
 vi.mock("@tedix/db/queries/control-plane/definitions", async (original) => ({
 	...(await original<Record<string, unknown>>()),

@@ -36,7 +36,13 @@ async function readPrimaryModels(db: DbClient, tedis: Tedi[]) {
 			? profiles.get(tedi.runtimeProfileId)
 			: null;
 		const model = tediPrimaryModel(tedi, profile ?? null, catalog.entries);
-		return model ? { ref: model.ref, label: model.label } : null;
+		return model
+			? {
+					ref: model.ref,
+					label: model.label,
+					...("gone" in model && model.gone ? { gone: true } : {}),
+				}
+			: null;
 	});
 }
 

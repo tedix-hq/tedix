@@ -21,6 +21,7 @@ export function homeChatModelRef(input: {
 	pickedHere: string | null;
 	remembered: string | null;
 	chatDefault?: string | null;
+	/** The organization's default, when it is on its own AI. */
 	ownChatDefault?: string;
 	routedDefault?: string | null;
 }): { ref: string | null; gone?: string } {
@@ -43,7 +44,7 @@ export function homeChatModelRef(input: {
 		input.ownChatDefault,
 	]) {
 		if (typeof ref !== "string") continue;
-		const ownDefault = ref === input.ownChatDefault;
+		const ownDefault = ref === input.ownChatDefault && ref !== input.pickedHere;
 		if (
 			input.models.some(
 				(model) =>

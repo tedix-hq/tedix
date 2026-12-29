@@ -69,7 +69,16 @@ export const TediSchema = z
 		tags: z.array(z.string()).nullable(),
 		personality: z.string().nullable(),
 		primaryModel: z
-			.object({ ref: z.string(), label: z.string() })
+			.object({
+				ref: z.string(),
+				label: z.string(),
+				gone: z
+					.boolean()
+					.optional()
+					.describe(
+						"The model ran on the organization's own provider and is gone. The tedi stops until someone chooses another.",
+					),
+			})
 			.nullable()
 			.optional(),
 		avatar: z.string().nullable(),

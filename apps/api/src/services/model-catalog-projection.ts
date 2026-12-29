@@ -1,4 +1,7 @@
-import { applyChatModelPreferences } from "@tedix/api-contract/schemas/model-catalog-preferences";
+import {
+	applyChatModelPreferences,
+	ownChatDefaultRef,
+} from "@tedix/api-contract/schemas/model-catalog-preferences";
 import {
 	evaluateModelCatalog,
 	type ModelCatalogEntitlementInput,
@@ -8,7 +11,6 @@ import {
 import { enabledChatProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
-import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbClient } from "@tedix/db/client";
 import { getEffectiveInferencePolicies } from "@tedix/db/queries/billing/inference-policies";
 import {
@@ -94,7 +96,6 @@ interface ModelCatalogProjectionInput {
 	tedi: Tedi | null;
 	includeDenied: boolean;
 	nowMs?: number;
-	runnerPolicy?: OrganizationRunnerPolicy;
 }
 
 /**
@@ -110,8 +111,7 @@ export async function buildModelCatalogProjection(
 	const [published, runnerPolicy, entitlement, policySources, preferences] =
 		await Promise.all([
 			getPublishedModelCatalogRelease(input.db),
-			input.runnerPolicy ??
-				getOrganizationRunnerPolicy(input.db, input.organizationId),
+			getOrganizationRunnerPolicy(input.db, input.organizationId),
 			getRuntimeEntitlement(input.db, input.organizationId),
 			getEffectiveInferencePolicies(
 				input.db,
@@ -182,6 +182,8 @@ export async function buildModelCatalogProjection(
 		catalog: catalog.entries,
 	});
 
+	const ownDefault = ownChatDefaultRef(preferences);
+
 	return {
 		catalogVersion: published.version,
 		models: input.includeDenied
@@ -194,13 +196,13 @@ export async function buildModelCatalogProjection(
 			input.env.AZURE_CHAT_DEPLOYMENT,
 		),
 		personChatModelRef:
-			runnerPolicy?.newChatModelRef ??
+			ownDefault ??
 			personChatDefaultModelRef(
 				evaluated,
 				catalog.defaults?.personChatModelRef,
-				runnerPolicy?.newChatModelRef === null ? null : preferences?.defaultRef,
+				preferences?.defaultRef,
 			),
-		newChatModelRef: runnerPolicy?.newChatModelRef,
+		ownChatDefaultRef: ownDefault,
 		wiredProviders: [...wired].sort(),
 	};
 }

@@ -1,3 +1,5 @@
+import { modelCatalogConfig } from "@tedix/api-contract/test/model-catalog";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
 import { SupportConfigurationSchema } from "@tedix/api-contract/schemas/support";
 import type {
 	WorkspaceSettingsAction,
@@ -10,7 +12,6 @@ import {
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createMachineDevice } from "@tedix/db/queries/machine-devices";
 import { putSupportConfiguration } from "@tedix/db/queries/support/configuration";
-import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -234,11 +235,23 @@ it("changes routing only for an owner who approved the card", async () => {
 	});
 });
 
-it("changes the new-chat default only with an owner or admin's approval at the reviewed revision", async () => {
+it("changes what new chats start with only on an owner's or admin's approval", async () => {
 	const { db, engine, run } = await fixture();
+	await db.insert(policyPacks).values({
+		id: "registry",
+		name: "Registry",
+		slug: "model-catalog",
+		scope: "system",
+		target: "shared",
+		status: "active",
+		version: 1,
+		publishedAt: "2026-01-01T00:00:00Z",
+		publishedBy: "operator",
+		definition: { modelCatalog: modelCatalogConfig([]) },
+	});
 	const change = {
 		operation: "setNewChatModel",
-		input: { modelRef: null, expectedRevision: 0 },
+		input: { modelRef: null },
 	} as const;
 	const approvalId = "approval-1";
 	expect(await run("owner", change)).toMatchObject({ status: "refused" });
@@ -250,15 +263,15 @@ it("changes the new-chat default only with an owner or admin's approval at the r
 	);
 	expect(await run("robin", change, { approvalId })).toEqual({
 		status: "ok",
-		value: { revision: 1, modelRef: null },
+		value: { modelRef: null },
 	});
-	expect(await run("owner", change, { approvalId })).toMatchObject({
-		status: "refused",
-		message: expect.stringContaining("Runner policy changed"),
-	});
-	expect(await listRunnerPolicyRevisions(db, ORG, 2)).toMatchObject([
-		{ revision: 1, policy: { newChatModelRef: null } },
-	]);
+	expect(
+		await run(
+			"owner",
+			{ ...change, input: { modelRef: "gateway/gone/example" } },
+			{ approvalId },
+		),
+	).toMatchObject({ status: "refused" });
 });
 
 it("sends a support request once per approved card, without addresses or tokens", async () => {

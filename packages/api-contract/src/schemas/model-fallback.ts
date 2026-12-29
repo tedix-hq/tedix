@@ -189,6 +189,21 @@ export function runsOnOwnAi(
 	);
 }
 
+/**
+ * Whether a saved choice of the organization's own provider can no longer run
+ * there. `ownRef` is the mark left on the choice when that provider went. Such
+ * a choice stops; it never moves to Tedix credits by itself.
+ */
+export function ownModelChoiceGone(
+	ref: string,
+	ownRef: unknown,
+	offer: { payer?: ModelPayer } | undefined,
+): boolean {
+	return (
+		(ownRef === ref || ref.startsWith("gateway/")) && offer?.payer !== "tenant"
+	);
+}
+
 /** Said when a chat's own model can no longer answer, before anything else may. */
 export function ownModelGoneText(id: string): string {
 	const name = isOwnPlanModelId(id)
@@ -309,6 +324,19 @@ export function findOwnProviderFailedError(
 		current = current.cause;
 	}
 	return null;
+}
+
+/**
+ * Whether an own-provider failure lasts until a person changes something: a
+ * refused key, an empty account or a missing model. The next try fails too.
+ */
+export function ownProviderNeedsPerson(text: string): boolean {
+	return (
+		ownProviderFailedText(text) !== null &&
+		/ refused your organization's key\.| has no credit or quota left\.| does not offer the model /.test(
+			text,
+		)
+	);
 }
 
 /** The own-provider message inside a stored or relayed error text. */

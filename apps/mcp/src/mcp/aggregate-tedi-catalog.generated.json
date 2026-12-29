@@ -9231,7 +9231,7 @@
 		{
 			"name": "set_runner_policy",
 			"remoteName": "set_runner_policy",
-			"description": "Save the organization's runner policy as an owner. Set policy.newChatModelRef to an available own model for new chats and unpinned schedules, or null for Tedix's default.",
+			"description": "Save the organization's runner policy as an owner.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -10399,13 +10399,6 @@
 							},
 							"backgroundModelRef": {
 								"type": "string"
-							},
-							"newChatModelRef": {
-								"type": ["string", "null"]
-							},
-							"newChatModelOfferDismissed": {
-								"type": "boolean",
-								"const": true
 							},
 							"judge": {
 								"type": "object",

@@ -201,18 +201,10 @@ export async function resolveRuntimeInferenceProvider(
 	const ownKey = providerKey?.kind === "key" ? providerKey : null;
 	if (!ownKey && !gatewayCall) {
 		const ref = `${identity.provider === "google-ai-studio" ? "google" : identity.provider}/${identity.requestModel}`;
-		const requireOwn =
-			input.plane === "workspace_object"
-				? input.request.metadata?.requireOwn === true
-				: input.plane === "remote_runtime" &&
-					(
-						await (input.reads?.runnerPolicy ??
-							getOrganizationRunnerPolicy(
-								residencyDb,
-								input.request.organizationId,
-							))
-					)?.newChatModelRef === ref;
-		if (requireOwn)
+		if (
+			input.plane === "workspace_object" &&
+			input.request.metadata?.requireOwn === true
+		)
 			return {
 				allowed: false,
 				code: "provider_key_unavailable",

@@ -5,6 +5,7 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import { runChatControl } from "./workspace-chat-controls";
 import type { WorkspaceGoals } from "./workspace-goal";
 import {
@@ -90,6 +91,10 @@ interface WorkspaceTurnExecutionHost {
 		"get" | "delete" | "exec" | "put" | "run"
 	>;
 	readonly events: Pick<SqlEventLedger, "ofTurn" | "append" | "latestSeq">;
+	readonly chatSchedules: Pick<
+		ReturnType<typeof createWorkspaceChatSchedules>,
+		"pauseAfterFailure"
+	>;
 	readonly running: Pick<
 		Map<string, AbortController>,
 		"set" | "delete" | "has"
@@ -981,6 +986,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							...(cancelled ? { error: message } : failure),
 							durationMs: Date.now() - startedAt,
 						});
+					if (!cancelled) host.chatSchedules.pauseAfterFailure(turnId, message);
 					// A goal never runs on past a Stop or a failure, a credit cap included.
 					if (!report)
 						host.goals.end(

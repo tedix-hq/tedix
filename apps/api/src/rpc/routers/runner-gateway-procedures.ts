@@ -113,7 +113,7 @@ export const importOpenCodeGateways = os.importOpenCodeGateways
 			newSecrets,
 		});
 		if (!saved) throw conflict();
-		checkProvidersAfterSave(context, organizationId);
+		checkProvidersAfterSave(context, organizationId, saved.revision);
 		return saved;
 	});
 

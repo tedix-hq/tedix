@@ -45,24 +45,15 @@ import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
+import { OwnModelGoneError } from "./own-model-gone";
 import { newPartResults } from "./workspace-chat-parts";
 import {
 	canReadPrivateMemoryChat,
 	PRIVATE_MEMORY_CHAT,
 } from "./workspace-private-memory";
 
-/** The chat's model ran on someone's own AI and can't answer any more. */
-export class OwnModelGoneError extends Error {
-	readonly code = "model_unavailable";
-	constructor(
-		id: string,
-		/** What the person may choose instead. */
-		readonly offered: WorkspaceChatModelChoice[],
-	) {
-		super(ownModelGoneText(id));
-		this.name = "OwnModelGoneError";
-	}
-}
+const automaticReport = (input: TurnRequest) =>
+	Boolean(input.runReport || input.commandReport);
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -108,7 +99,7 @@ interface Host {
 		typeof createWorkspaceTurnModels
 	>["configuredModels"];
 	personChatModelRef(): string | undefined;
-	organizationNewChatModelRef(): string | null | undefined;
+	ownChatDefaultRef(): string | null;
 	localChatModels: ReturnType<
 		typeof createWorkspaceTurnModels
 	>["localChatModels"];
@@ -209,8 +200,6 @@ export function createWorkspaceTurnIntake(host: Host) {
 							...(await localModels()),
 						]);
 				};
-				const organizationDefault = host.organizationNewChatModelRef();
-				const ownDefault = organizationDefault?.replace(/^workers-ai\//, "");
 				// A member's message that names no model, such as one sent before
 				// the page knew the models, stays on the conversation's model.
 				if (!input.modelId && input.memberChat && input.conversationId) {
@@ -222,10 +211,12 @@ export function createWorkspaceTurnIntake(host: Host) {
 					if (kept && (await isOffered(kept.modelId)))
 						input = { ...input, ...kept };
 				}
-				// A task set in a chat runs on that chat's own key or gateway too. If
-				// it is gone, the turn fails and says so instead of using credits. A
+				// A task or report in a chat runs on that chat's own key or gateway
+				// too. If it is gone, the turn says so instead of using credits. A
 				// model on someone's computer answers only what they send themselves.
-				if (!input.modelId && input.scheduledTask && input.conversationId) {
+				const automatic =
+					input.scheduledTask || input.runReport || input.commandReport;
+				if (!input.modelId && automatic && input.conversationId) {
 					const kept = host.conversations.conversationModel(
 						input.conversationId,
 					);
@@ -236,47 +227,45 @@ export function createWorkspaceTurnIntake(host: Host) {
 					)
 						input = { ...input, ...kept };
 				}
-				if (
-					input.modelId &&
-					(input.ownModel ||
-						input.modelId === ownDefault ||
-						(input.memberChat && runsOnOwnAi(input.modelId)))
-				)
-					await requireOwn(input.modelId);
-				if (input.modelId)
-					input = {
-						...input,
-						ownModel: onOwnAi(input.modelId) ? true : undefined,
-					};
 				// A person's chat with a tedi, or in their own private workspace,
 				// uses the administrator's default for a person's chat, as do reports.
 				const personChat =
 					!input.modelId &&
-					(Boolean(input.tediId || input.runReport || input.commandReport) ||
+					(Boolean(input.tediId || automaticReport(input)) ||
 						(input.actorKind === "user" &&
 							(await host.privateTo(scope, input.actorId))));
-				if (
+				const ownDefault =
 					!input.modelId &&
-					ownDefault &&
-					(personChat || input.scheduledTask)
-				) {
-					await requireOwn(ownDefault);
+					(personChat || input.memberChat || input.scheduledTask)
+						? host.ownChatDefaultRef()?.replace(/^workers-ai\//, "")
+						: undefined;
+				if (ownDefault)
 					input = { ...input, modelId: ownDefault, ownModel: true };
-				}
+				// A task that waits in the chat is paused by its schedule. A report
+				// or a goal's turn starts and fails, so the chat shows why.
+				if (
+					input.modelId &&
+					(!automatic || input.scheduledTask?.schedule) &&
+					(input.ownModel || (input.memberChat && runsOnOwnAi(input.modelId)))
+				)
+					await requireOwn(input.modelId);
+				if (input.modelId && !automatic)
+					input = {
+						...input,
+						ownModel: onOwnAi(input.modelId) ? true : undefined,
+					};
 				modelId =
 					input.modelId ??
 					defaultWorkspaceModelId(
 						models,
-						personChat || (input.scheduledTask && organizationDefault === null)
-							? host.personChatModelRef()
-							: undefined,
+						personChat ? host.personChatModelRef() : undefined,
 					);
 				if (!modelId)
 					throw Object.assign(
 						new Error("No model is configured for workspace chat"),
 						{ code: "model_unavailable" },
 					);
-				if (!input.scheduledTask && !(await isOffered(modelId)))
+				if (!automatic && !(await isOffered(modelId)))
 					throw Object.assign(
 						new Error("This model is not configured for workspace chat"),
 						{ code: "model_unavailable" },

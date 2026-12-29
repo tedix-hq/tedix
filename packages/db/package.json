@@ -6,6 +6,7 @@
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"exports": {
+		"./queries/own-model-choices": "./src/queries/own-model-choices.ts",
 		"./queries/output-comments": "./src/queries/output-comments.ts",
 		"./queries/access-requests": "./src/queries/access-requests.ts",
 		"./queries/shares-received": "./src/queries/shares-received.ts",

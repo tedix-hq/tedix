@@ -633,6 +633,10 @@ export function wireWorkspaceDo(
 			env,
 			memoryCuration,
 			modelFor: (plan) => host.modelFor(plan),
+			chatSchedules: {
+				pauseAfterFailure: (turnId, error) =>
+					chatSchedules.pauseAfterFailure(turnId, error),
+			},
 			policy,
 			configuredModels: () => host.configuredModels(),
 			backgroundModelRoute: (organizationId) =>
@@ -698,7 +702,7 @@ export function wireWorkspaceDo(
 			host.refreshModelCatalog(organizationId),
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
-		organizationNewChatModelRef: turnModels.organizationNewChatModelRef,
+		ownChatDefaultRef: turnModels.organizationOwnDefaultRef,
 		localChatModels: turnModels.localChatModels,
 		dataPort: dataPorts.dataPort,
 		continuationPrompt: turnPlanning.continuationPrompt,

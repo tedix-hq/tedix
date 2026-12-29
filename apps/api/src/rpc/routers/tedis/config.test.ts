@@ -59,4 +59,24 @@ describe("chatModelRefFromRuntimeOverrides", () => {
 			),
 		).toBeNull();
 	});
+
+	it("stops a choice whose own provider went, also when Tedix offers the model", () => {
+		const own = "azure-openai/gpt-5.6-terra";
+		const marked = (primary: string) => ({
+			agents: { defaults: { model: { primary, ownRef: own } } },
+		});
+		// No catalog has this gateway, so the runtime stops with a plain message.
+		expect(chatModelRefFromRuntimeOverrides(marked(own))).toBe(
+			"gateway/none/gpt-5.6-terra",
+		);
+		expect(
+			parseChatModelRef(marked(own), [
+				{ ...modelCatalogEntry(own), payer: "tenant" },
+			]),
+		).toBe(own);
+		// A model chosen since then is a new choice.
+		expect(
+			chatModelRefFromRuntimeOverrides(marked("azure-openai/gpt-6-luna")),
+		).toBe("azure-openai/gpt-6-luna");
+	});
 });

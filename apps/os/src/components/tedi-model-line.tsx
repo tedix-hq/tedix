@@ -23,7 +23,7 @@ export function useTediModelLine(tediId: string | null): string | undefined {
 	const model = tedi.data?.primaryModel;
 	if (!model || !catalog.data) return undefined;
 	const listed = catalog.data.models.find(({ ref }) => ref === model.ref);
-	return listed?.allowed
+	return listed?.allowed && !model.gone
 		? `${listed.label} (${modelPayerLabel(listed)})`
 		: `${model.label} (not available)`;
 }

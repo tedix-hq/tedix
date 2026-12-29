@@ -24,12 +24,6 @@ export function diffRunnerPolicies(
 		return ["Created the organization’s own settings."];
 	}
 	const lines: string[] = [];
-	if (previous.newChatModelOfferDismissed !== next.newChatModelOfferDismissed)
-		lines.push("Kept the current default for new chats.");
-	if (previous.newChatModelRef !== next.newChatModelRef)
-		lines.push(
-			`New chats start on: ${next.newChatModelRef ?? "Tedix’s default"}`,
-		);
 	const workLabel = (workItemId: string) =>
 		workTitles?.get(workItemId) || `Work ${workItemId.slice(0, 8)}`;
 

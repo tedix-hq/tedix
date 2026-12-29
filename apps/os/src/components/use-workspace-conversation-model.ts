@@ -41,7 +41,6 @@ export function useWorkspaceConversationModel({
 	const modelCatalog = useQuery({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
-		enabled: personChat,
 	});
 	const [pickedModel, setPickedModel] = useState<{
 		conversationId: string | null;
@@ -117,12 +116,13 @@ export function useWorkspaceConversationModel({
 			(lastNamed && models.some(({ id }) => id === lastNamed)
 				? { modelId: lastNamed }
 				: null));
+	// What the organization chose on its own AI starts every new chat.
+	const ownDefault = modelCatalog.data?.ownChatDefaultRef;
 	const rememberedId = workspaceModelIdForRef(
-		personChat
+		personChat || ownDefault
 			? (modelCatalog.data?.personChatModelRef ?? null)
 			: modelPreference.modelRef,
 	);
-	const ownDefault = personChat && modelCatalog.data?.newChatModelRef;
 	const { id: modelId, gone } = workspaceChatModel({
 		offered: models,
 		pickedHere,

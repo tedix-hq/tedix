@@ -430,6 +430,41 @@ test("an unavailable tedi pauses a one-time task and notifies the chat once", as
 	expect(ofType(events, "turn.started")).toHaveLength(1);
 });
 
+test("a repeating task pauses once when the chat's own model is gone", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Check the count every day.",
+		`export default env => env.chat.scheduleTask({text:"Check the count.",delayMinutes:11,repeatMinutes:1440})`,
+	);
+	await runInDurableObject(ws, (_, state) => {
+		state.storage.sql.exec(
+			"UPDATE events SET body = json_set(body, '$.requestedModelId', 'gateway/removed/example', '$.ownModel', json('true')) WHERE type = 'turn.started'",
+		);
+	});
+	for (let run = 0; run < 2; run += 1) {
+		await runInDurableObject(ws, async (_, state) => {
+			state.storage.sql.exec(
+				"UPDATE chat_schedules SET due_at = ?",
+				Date.now(),
+			);
+			await state.storage.setAlarm(Date.now() + 1000);
+		});
+		await runDurableObjectAlarm(ws);
+	}
+	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
+		{ paused: true },
+	]);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(ofType(events, "reminder.posted")).toMatchObject([
+		{ text: expect.stringContaining("example is not available") },
+	]);
+	expect(ofType(events, "turn.started")).toHaveLength(1);
+});
+
 test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

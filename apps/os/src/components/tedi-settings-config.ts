@@ -8,7 +8,8 @@ export function modelOverride(current: unknown, primary: string) {
 	const runtime = recordValue(current);
 	const agents = recordValue(runtime.agents);
 	const defaults = recordValue(agents.defaults);
-	const model = recordValue(defaults.model);
+	// The mark says the earlier choice ran on the own provider; this is a new one.
+	const { ownRef: _, ...model } = recordValue(defaults.model);
 	return {
 		...runtime,
 		agents: {

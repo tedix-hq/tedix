@@ -34,7 +34,7 @@ export function organizationModelCatalog(
 	providers: RunnerProviders,
 	policy?: Pick<
 		OrganizationRunnerPolicy,
-		"providerFallback" | "tedixCredits" | "judge" | "newChatModelRef"
+		"providerFallback" | "tedixCredits" | "judge"
 	>,
 ): ModelCatalogConfig {
 	const serving = Object.values(providers).filter(
@@ -59,7 +59,7 @@ export function organizationModelCatalog(
 	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
 	const ladder = Object.fromEntries(
 		Object.entries(catalog.fallback.ladder)
-			.filter(([ref]) => kept(ref) && ref !== policy?.newChatModelRef)
+			.filter(([ref]) => kept(ref))
 			.map(([ref, next]) => [ref, next.filter(kept)]),
 	);
 	const defaults = Object.fromEntries(

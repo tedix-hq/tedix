@@ -797,7 +797,6 @@ describe("kernel background payer", () => {
 		});
 		let policy: OrganizationRunnerPolicy = {
 			...platformRunnerPolicy,
-			newChatModelRef: gatewayRef,
 			providerFallback: "tedix_included",
 			sourceOrder: ["gateway/test", "key/google"],
 			providers,

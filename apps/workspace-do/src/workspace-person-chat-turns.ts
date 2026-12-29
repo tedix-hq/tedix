@@ -58,12 +58,16 @@ export function createWorkspacePersonChatTurns(host: {
 			);
 			const textError = unsavableTextError([
 				input.title,
-				input.text,
-				input.reply,
+				...("notice" in input ? [input.notice] : [input.text, input.reply]),
 			]);
 			if (textError) throw new Error(textError);
 			host.ctx.storage.transactionSync(() => {
-				if (host.turn(chatId)) return;
+				if (
+					"notice" in input
+						? host.conversations.hasConversation(scope, chatId)
+						: host.turn(chatId)
+				)
+					return;
 				const now = new Date().toISOString();
 				host.conversations.ensureConversation(
 					null,
@@ -73,6 +77,14 @@ export function createWorkspacePersonChatTurns(host: {
 					chatId,
 				);
 				host.store.put("activity-scope", scope);
+				if ("notice" in input) {
+					host.events.append(chatId, {
+						type: "reminder.posted",
+						turnId: chatId,
+						text: input.notice,
+					});
+					return;
+				}
 				const started = host.events.append(chatId, {
 					type: "turn.started",
 					turnId: chatId,

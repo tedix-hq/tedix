@@ -1,7 +1,8 @@
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
 import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
-import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
+import { ownChatDefaultRef } from "@tedix/api-contract/schemas/model-catalog-preferences";
+import { getOrganizationChatModelPreferences } from "@tedix/db/queries/model-catalog";
 import { ErrorCodes, createError } from "../../orpc";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";
 import { deriveEmbodiedCapability } from "../kernel/tedi-availability";
@@ -58,21 +59,32 @@ export async function resolveMessageTargetRouting(
 		const [catalog, tediCatalog] = await (input.modelRef
 			? reads
 			: reads.catch(async () => {
-					const policy = await getOrganizationRunnerPolicy(
-						context.db,
-						organizationId,
+					// Tedix credits never stand in for the organization's own default.
+					const ownDefault = ownChatDefaultRef(
+						await getOrganizationChatModelPreferences(
+							context.db,
+							organizationId,
+						),
 					);
-					if (policy?.newChatModelRef)
+					if (ownDefault)
 						throw createError(
 							ErrorCodes.FORBIDDEN,
-							ownModelGoneText(policy.newChatModelRef),
+							ownModelGoneText(ownDefault),
 						);
 					return [null, null] as const;
 				}));
-		chatModelRef ??= catalog?.personChatModelRef ?? undefined;
+		const ownDefault = catalog?.ownChatDefaultRef;
+		// A person may still pick the same model where Tedix pays for it.
 		requireOwnModel = Boolean(
-			chatModelRef && chatModelRef === catalog?.newChatModelRef,
+			ownDefault &&
+			(!input.modelRef ||
+				(input.modelRef === ownDefault &&
+					catalog?.models.some(
+						(model) =>
+							model.ref === ownDefault && canStartChatsOnOwnModel(model),
+					))),
 		);
+		chatModelRef ??= catalog?.personChatModelRef ?? undefined;
 		if (
 			requireOwnModel &&
 			!catalog?.models.some(

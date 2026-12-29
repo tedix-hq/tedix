@@ -1041,10 +1041,13 @@ export function createWorkspaceRunReports(host: Host) {
 						actorId: turn.actor_id,
 						actorKind: "user",
 						...(turn.tedi_id ? { tediId: turn.tedi_id } : {}),
-						modelId: defaultWorkspaceModelId(
-							host.configuredModels(),
-							host.personChatModelRef(),
-						),
+						modelId:
+							started.requestedModelId ??
+							defaultWorkspaceModelId(
+								host.configuredModels(),
+								host.personChatModelRef(),
+							),
+						...(started.ownModel ? { ownModel: true as const } : {}),
 						text: started.text,
 						runReport: started.runReport,
 					},

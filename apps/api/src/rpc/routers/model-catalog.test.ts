@@ -179,7 +179,6 @@ describe("modelCatalog.list — authz", () => {
 			.spyOn(runnerPolicy, "getOrganizationRunnerPolicy")
 			.mockResolvedValueOnce({
 				...platformRunnerPolicy,
-				newChatModelRef: "gateway/team/vendor/chat",
 				providers: {
 					"gateway/team": {
 						kind: "gateway",
@@ -207,7 +206,6 @@ describe("modelCatalog.list — authz", () => {
 			const result = await client(ORG, { permissions: ["os:read"] }).list({
 				includeDenied: true,
 			});
-			expect(result.newChatModelRef).toBe("gateway/team/vendor/chat");
 			expect(
 				result.models.find((model) => model.ref === "gateway/team/vendor/chat"),
 			).toMatchObject({
@@ -450,19 +448,14 @@ describe("modelCatalog.list — organization chat model choices", () => {
 	};
 
 	it("keeps a removed own default visible without offering a replacement", async () => {
-		await seedEntitledOrganization();
 		const ref = "gateway/offline/chat";
-		const policy = vi
-			.spyOn(runnerPolicy, "getOrganizationRunnerPolicy")
-			.mockResolvedValueOnce({ ...platformRunnerPolicy, newChatModelRef: ref });
-		try {
-			const projection = await client(ORG).list({ includeDenied: true });
-			expect(projection.personChatModelRef).toBe(ref);
-			expect(projection.newChatModelRef).toBe(ref);
-			expect(projection.models.some((model) => model.ref === ref)).toBe(false);
-		} finally {
-			policy.mockRestore();
-		}
+		await seedEntitledOrganization(ORG, {
+			metadata: { chatModels: { hiddenRefs: [], order: [], defaultRef: ref } },
+		});
+		const projection = await client(ORG).list({ includeDenied: true });
+		expect(projection.personChatModelRef).toBe(ref);
+		expect(projection.ownChatDefaultRef).toBe(ref);
+		expect(projection.models.some((model) => model.ref === ref)).toBe(false);
 	});
 
 	it("applies organization choices without breaking an existing pin", async () => {

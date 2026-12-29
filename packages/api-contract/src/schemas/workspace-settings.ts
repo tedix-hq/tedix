@@ -168,7 +168,6 @@ export const WorkspaceSettingsActionSchema = z.discriminatedUnion("operation", [
 		operation: z.literal("setNewChatModel"),
 		input: z.strictObject({
 			modelRef: ModelRefSchema.nullable(),
-			expectedRevision: z.number().int().min(0),
 		}),
 	}),
 	z.strictObject({

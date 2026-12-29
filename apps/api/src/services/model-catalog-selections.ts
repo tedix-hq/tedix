@@ -15,8 +15,8 @@ import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitio
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import {
-	chatModelRefFromRuntimeOverrides,
 	rawChatModelOverride,
+	tediModelChoice,
 } from "../lib/tedi-model-overrides";
 
 function verdictFor(
@@ -98,10 +98,8 @@ export async function buildSelections(args: {
 
 	if (!args.tedi) return selections;
 
-	const explicitRef = chatModelRefFromRuntimeOverrides(
-		args.tedi.runtimeOverrides,
-		args.catalog,
-	);
+	const choice = tediModelChoice(args.tedi.runtimeOverrides, args.catalog);
+	const explicitRef = choice?.ref ?? null;
 	const rawOverride = rawChatModelOverride(args.tedi.runtimeOverrides);
 	selections.push({
 		kind: "tedi_explicit",
@@ -110,11 +108,13 @@ export async function buildSelections(args: {
 		status: explicitRef ? "set" : "unset",
 		modelRef: explicitRef,
 		source: MODEL_CATALOG_SOURCES.tediExplicit,
-		detail: explicitRef
-			? "A whole-tedi model pin. It beats the runtime profile and forces the cron and observer slots to fall back onto it."
-			: rawOverride
-				? `A model pin is STORED (\`${rawOverride}\`) but does not name a catalog model, so it is discarded at selection time and the tedi silently falls back to its runtime profile or the env default. Repin using a ref from \`models\`.`
-				: "No per-tedi model pin is set; selection falls through to the runtime profile.",
+		detail: choice?.gone
+			? "This model ran on the organization's own provider and is gone. The tedi stops until someone chooses another; nothing moves to Tedix credits."
+			: explicitRef
+				? "A whole-tedi model pin. It beats the runtime profile and forces the cron and observer slots to fall back onto it."
+				: rawOverride
+					? `A model pin is STORED (\`${rawOverride}\`) but does not name a catalog model, so it is discarded at selection time and the tedi silently falls back to its runtime profile or the env default. Repin using a ref from \`models\`.`
+					: "No per-tedi model pin is set; selection falls through to the runtime profile.",
 		...verdictFor(args.models, explicitRef),
 	});
 

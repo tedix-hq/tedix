@@ -20,7 +20,11 @@ import {
 	findCatalogEntry,
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
-import { ownModelName } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	ownModelChoiceGone,
+	ownModelName,
+} from "@tedix/api-contract/schemas/model-fallback";
+import { ownChatDefaultRef } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
@@ -44,50 +48,85 @@ export function tediPrimaryModel(
 	tedi: Pick<Tedi, "organizationId" | "runtimeOverrides">,
 	profile: RuntimeProfile | null,
 	catalog: readonly ModelCatalogEntry[],
-): Pick<ModelCatalogEntry, "ref" | "label"> | undefined {
-	const override = chatModelRefFromRuntimeOverrides(
-		tedi.runtimeOverrides,
-		catalog,
-	);
+): { ref: string; label: string; gone?: true } | undefined {
+	const choice = tediModelChoice(tedi.runtimeOverrides, catalog);
+	if (choice?.gone)
+		return {
+			ref: choice.ref,
+			label:
+				findCatalogEntry(choice.ref, catalog)?.label ??
+				ownModelName(choice.ref),
+			gone: true,
+		};
 	const inherited = tediProfileModelPolicy(tedi, profile)?.chatModelRef;
 	return (
-		(override
-			? (findCatalogEntry(override, catalog) ?? {
-					ref: override,
-					label: ownModelName(override),
-				})
-			: undefined) ??
+		(choice ? findCatalogEntry(choice.ref, catalog) : undefined) ??
 		(inherited ? findCatalogEntry(inherited, catalog) : undefined) ??
 		findCatalogEntry(PLATFORM_DEFAULT_MODEL_REF, catalog)
 	);
 }
 
 /**
- * Extract + normalize the per-tedi chat model override from
- * `runtimeOverrides.agents.defaults.model.primary` (the ref the dashboard
- * ModelSection and `tedis.update` write). Returns a canonical catalog ref, or
- * `null` when the override is absent or does not name a known catalog model —
- * an invalid override falls back to the profile policy instead of steering
- * the runtime at a deployment the environment can't serve. A model on the
- * organization's own gateway is kept when it is gone: the turn then stops and
- * says so, instead of moving to a model that uses Tedix credits.
+ * The per-tedi chat model from `runtimeOverrides.agents.defaults.model` (what
+ * the dashboard and `tedis.update` write): a canonical catalog ref, or null
+ * when it is absent or names no known model, so the profile policy applies
+ * instead of a deployment the environment can't serve. A choice on the
+ * organization's own provider is kept when it is `gone`: the turn then stops
+ * and says so, instead of moving to a model that uses Tedix credits.
  */
+export function tediModelChoice(
+	runtimeOverrides: Record<string, unknown> | null | undefined,
+	catalog: readonly ModelCatalogEntry[] = [],
+): { ref: string; gone?: true } | null {
+	const model = (
+		runtimeOverrides as {
+			agents?: {
+				defaults?: { model?: { primary?: unknown; ownRef?: unknown } };
+			};
+		} | null
+	)?.agents?.defaults?.model;
+	const ref = model?.primary;
+	if (typeof ref !== "string" || !parseModelRef(ref)) return null;
+	const entry = findCatalogEntry(ref, catalog);
+	if (ownModelChoiceGone(ref, model?.ownRef, entry)) return { ref, gone: true };
+	return entry ? { ref } : null;
+}
+
+/**
+ * What the runtime is told to run for a choice that is gone. No catalog has
+ * this gateway, so the turn stops with the plain message, also when Tedix
+ * offers a model of the same name.
+ */
+function runtimeModelRef(choice: { ref: string; gone?: true }): string {
+	return choice.gone && !gatewayProviderOfRef(choice.ref)
+		? `gateway/none/${ownModelName(choice.ref)}`
+		: choice.ref;
+}
+
+/** The organization's default when it is on its own AI, as the runtime runs it. */
+export function ownDefaultRuntimeRef(
+	preferences: Parameters<typeof ownChatDefaultRef>[0],
+	catalog: readonly ModelCatalogEntry[],
+): string | null {
+	const ref = ownChatDefaultRef(preferences);
+	return (
+		ref &&
+		runtimeModelRef({
+			ref,
+			...(ownModelChoiceGone(ref, ref, findCatalogEntry(ref, catalog))
+				? { gone: true as const }
+				: {}),
+		})
+	);
+}
+
+/** The model the runtime runs for the per-tedi choice; null without one. */
 export function chatModelRefFromRuntimeOverrides(
 	runtimeOverrides: Record<string, unknown> | null | undefined,
 	catalog: readonly ModelCatalogEntry[] = [],
 ): string | null {
-	const primary = (
-		runtimeOverrides as {
-			agents?: { defaults?: { model?: { primary?: unknown } } };
-		} | null
-	)?.agents?.defaults?.model?.primary;
-	if (typeof primary !== "string") return null;
-	const slash = primary.indexOf("/");
-	if (slash <= 0 || slash === primary.length - 1) return null;
-	if (!parseModelRef(primary)) return null;
-	return findCatalogEntry(primary, catalog) || gatewayProviderOfRef(primary)
-		? primary
-		: null;
+	const choice = tediModelChoice(runtimeOverrides, catalog);
+	return choice && runtimeModelRef(choice);
 }
 
 /**

@@ -1,8 +1,15 @@
-import { useId } from "react";
-import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
-import { ownModelName } from "@tedix/api-contract/schemas/model-fallback";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { withChatDefault } from "@tedix/api-contract/schemas/model-catalog-preferences";
+import {
+	canBeChatDefault,
+	type ModelCatalogModel,
+} from "@tedix/api-contract/schemas/model-catalog-projection";
+import {
+	ownModelName,
+	runsOnOwnAi,
+} from "@tedix/api-contract/schemas/model-fallback";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Label } from "@/components/kumo/label";
 import {
 	Select,
 	SelectContent,
@@ -10,87 +17,154 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Text } from "@/components/kumo/text";
+import { SettingsRow } from "@/components/kumo/settings-row";
+import { osApi } from "@/lib/api";
+import { modelPayerLabel } from "@/lib/model-selection";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { organizationDetailQueryOptions } from "@/lib/query-options/admin";
 import type { CodingModels } from "./use-coding-models";
 
 const TEDIX_DEFAULT = "__tedix_default__";
-const CURRENT_BEHAVIOR = "__current_behavior__";
 
+const nameOf = (model: ModelCatalogModel) =>
+	model.presentation?.displayName ?? model.label;
+
+/** The organization's default chat model, also set under Chat models in its profile. */
 export function NewChatModelSetting({ models }: { models: CodingModels }) {
-	const id = useId();
-	const { canImport, chatCatalog, policy, commit, save, offerChatDefault } =
-		models;
-	const choices = (chatCatalog.data?.models ?? []).filter(
-		canStartChatsOnOwnModel,
+	const {
+		organizationId,
+		canImport,
+		chatCatalog,
+		offerChatDefault,
+		closeChatDefaultOffer,
+	} = models;
+	const queryClient = useQueryClient();
+	const detail = organizationDetailQueryOptions(organizationId ?? "");
+	const organization = useQuery({ ...detail, enabled: !!organizationId });
+	const save = useMutation({
+		mutationFn: async (ref: string | null) => {
+			if (!organizationId) throw new Error("No organization is selected.");
+			// The profile page edits the same list; keep what was saved there.
+			const { metadata } = await queryClient.fetchQuery({
+				...detail,
+				staleTime: 0,
+			});
+			await osApi.organizations.update({
+				organizationId,
+				metadata: {
+					chatModels: withChatDefault(
+						metadata?.chatModels,
+						choices.find((model) => model.ref === ref) ?? null,
+					),
+				},
+			});
+		},
+		onSuccess: async () => {
+			closeChatDefaultOffer();
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.organizationDetail(),
+				}),
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.modelCatalog() }),
+			]);
+		},
+	});
+	if (!organization.data || !chatCatalog.data) return null;
+
+	const choices = chatCatalog.data.models.filter(canBeChatDefault);
+	const saved = organization.data.metadata?.chatModels;
+	const savedRef = saved?.defaultRef ?? null;
+	const ownRef = chatCatalog.data.ownChatDefaultRef;
+	const selected = choices.find(
+		(model) =>
+			model.ref === savedRef && (!ownRef || runsOnOwnAi(model.ref, model)),
 	);
-	const savedRef = policy.newChatModelRef;
-	const selected = choices.find((model) => model.ref === savedRef);
-	const label =
-		selected?.presentation?.displayName ??
-		selected?.label ??
-		(savedRef
-			? `${ownModelName(savedRef)} (unavailable)`
-			: savedRef === null
-				? "Tedix’s default"
-				: "Current behavior");
-	const choose = (value: string | null) =>
-		commit(() => ({ ...policy, newChatModelRef: value }));
+	const gone = savedRef !== null && !selected;
+	const own = choices.find((model) => runsOnOwnAi(model.ref, model));
+	const label = (value: unknown) =>
+		value === TEDIX_DEFAULT || typeof value !== "string"
+			? "Tedix’s default"
+			: gone
+				? `${ownModelName(value)} (not available)`
+				: selected
+					? `${nameOf(selected)} (${modelPayerLabel(selected)})`
+					: value;
 
 	return (
-		<div className="grid min-w-0 max-w-lg gap-2">
-			<Label htmlFor={id}>New chats start on</Label>
-			<Select
-				value={
-					savedRef === undefined
-						? CURRENT_BEHAVIOR
-						: (savedRef ?? TEDIX_DEFAULT)
-				}
-				disabled={!canImport || save.isPending || chatCatalog.isPending}
-				onValueChange={(value) => {
-					if (value) void choose(value === TEDIX_DEFAULT ? null : value);
-				}}
+		<div className="grid min-w-0 gap-3">
+			<SettingsRow
+				title="New chats start with"
+				description="Anyone can still pick another model in their chat. Your own AI also runs schedules that have no model of their own."
 			>
-				<SelectTrigger id={id}>
-					<SelectValue>{label}</SelectValue>
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value={TEDIX_DEFAULT}>Tedix’s default</SelectItem>
-					{choices.map((model) => (
-						<SelectItem key={model.ref} value={model.ref}>
-							{model.presentation?.displayName ?? model.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			<Text role="caption" tone="secondary">
-				Applies to new chats and schedules without their own model. People can
-				pick a different model in a chat.
-			</Text>
-			{savedRef && chatCatalog.isSuccess && !selected && (
-				<Text role="caption">
-					This model is unavailable. Chats and schedules that need it wait for
-					another choice without using Tedix credits.
-				</Text>
-			)}
-			{canImport && offerChatDefault && (
-				<div className="flex flex-wrap items-center gap-2">
-					<Text role="caption">
-						Choose whether new chats start on your own AI.
-					</Text>
-					<Button
+				<Select
+					value={savedRef ?? TEDIX_DEFAULT}
+					disabled={!canImport || save.isPending}
+					onValueChange={(value) => {
+						if (value) save.mutate(value === TEDIX_DEFAULT ? null : value);
+					}}
+				>
+					<SelectTrigger
+						aria-label="New chats start with"
 						size="sm"
-						variant="ghost"
-						disabled={save.isPending}
-						onClick={() =>
-							void commit(() => ({
-								...policy,
-								newChatModelOfferDismissed: true,
-							}))
-						}
+						className="max-w-full"
 					>
-						Keep as it is
-					</Button>
-				</div>
+						<SelectValue>{label}</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={TEDIX_DEFAULT}>Tedix’s default</SelectItem>
+						{choices.map((model) => (
+							<SelectItem key={model.ref} value={model.ref}>
+								{`${nameOf(model)} (${modelPayerLabel(model)})`}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</SettingsRow>
+			{gone && ownRef && (
+				<Alert variant="warning" role="status">
+					<AlertTitle>{`${ownModelName(savedRef)} is not available`}</AlertTitle>
+					<AlertDescription>
+						New chats say so and wait until the person picks a model. They do
+						not use Tedix credits by themselves. Choose another model here.
+					</AlertDescription>
+				</Alert>
+			)}
+			{canImport && offerChatDefault && own && (
+				<Alert role="status">
+					<AlertTitle>{`Start new chats with ${nameOf(own)}?`}</AlertTitle>
+					<AlertDescription className="grid gap-3">
+						<span>
+							It runs on your own AI. This is for everyone in your organization,
+							and you can change it here at any time.
+						</span>
+						<span className="flex flex-wrap gap-2">
+							<Button
+								size="sm"
+								variant="secondary"
+								loading={save.isPending}
+								onClick={() => save.mutate(own.ref)}
+							>
+								Start with it
+							</Button>
+							<Button
+								size="sm"
+								variant="secondary"
+								disabled={save.isPending}
+								onClick={closeChatDefaultOffer}
+							>
+								Keep as it is
+							</Button>
+						</span>
+					</AlertDescription>
+				</Alert>
+			)}
+			{save.isError && (
+				<Alert variant="destructive">
+					<AlertDescription>
+						{errorMessage(save.error, "The choice could not be saved.")}
+					</AlertDescription>
+				</Alert>
 			)}
 		</div>
 	);

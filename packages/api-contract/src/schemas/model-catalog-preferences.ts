@@ -33,6 +33,9 @@ export const OrganizationChatModelPreferencesSchema = z
 		hiddenRefs: z.array(ModelRefSchema).max(200),
 		order: z.array(ModelRefSchema).max(200),
 		defaultRef: ModelRefSchema.nullable().optional(),
+		defaultOwnRef: ModelRefSchema.optional().describe(
+			"Equal to `defaultRef` when that was chosen on the organization's own key or gateway: new chats then run there or stop, and never use Tedix credits.",
+		),
 		presentationByRef: z
 			.record(ModelRefSchema, ChatModelPresentationSchema)
 			.optional(),
@@ -86,6 +89,35 @@ export function applyChatModelPreferences(
 		.map(({ entry }) =>
 			hidden.has(entry.ref) ? { ...entry, hidden: true } : entry,
 		);
+}
+
+/**
+ * The organization's default chat model, when it was chosen on its own
+ * provider. New chats then run there or stop; they never use Tedix credits.
+ */
+export function ownChatDefaultRef(
+	prefs:
+		| Pick<OrganizationChatModelPreferences, "defaultRef" | "defaultOwnRef">
+		| null
+		| undefined,
+): string | null {
+	const ref = prefs?.defaultRef;
+	return ref && (ref === prefs.defaultOwnRef || ref.startsWith("gateway/"))
+		? ref
+		: null;
+}
+
+/** The preferences with another default chat model; null is Tedix's default. */
+export function withChatDefault(
+	prefs: OrganizationChatModelPreferences | null | undefined,
+	model: Pick<ModelCatalogEntry, "ref" | "payer"> | null,
+): OrganizationChatModelPreferences {
+	const { defaultOwnRef: _, ...rest } = prefs ?? { hiddenRefs: [], order: [] };
+	return {
+		...rest,
+		defaultRef: model?.ref ?? null,
+		...(model?.payer === "tenant" ? { defaultOwnRef: model.ref } : {}),
+	};
 }
 
 /** The organization's default chat model, when set and still offered; else the platform's. */

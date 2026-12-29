@@ -2,6 +2,7 @@ import type {
 	OsChatScheduleChange,
 	OsScheduleRow,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { ownProviderNeedsPerson } from "@tedix/api-contract/schemas/model-fallback";
 import { chatSchedules, type ChatScheduleRow } from "./chat-schedules";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -14,7 +15,7 @@ import {
 } from "./session-access";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
-import { OwnModelGoneError } from "./workspace-turn-intake";
+import { OwnModelGoneError } from "./own-model-gone";
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -168,10 +169,14 @@ export function createWorkspaceChatSchedules(host: Host) {
 			throw new Error("This chat task is no longer scheduled");
 	}
 
-	function pauseUnavailableTask(
-		schedule: ChatScheduleRow,
+	/** Pausing says it once in the chat, instead of failing at every run. */
+	function pauseTask(
+		schedule: Pick<
+			ChatScheduleRow,
+			"id" | "due_at" | "conversation_id" | "text"
+		>,
 		turnId: string,
-		reason: string,
+		why: string,
 	) {
 		host.ctx.storage.transactionSync(() => {
 			const [paused] = host.store.exec<{ id: string }>(
@@ -183,9 +188,27 @@ export function createWorkspaceChatSchedules(host: Host) {
 				host.events.append(schedule.conversation_id, {
 					type: "reminder.posted",
 					turnId,
-					text: `This task didn’t run. ${reason} Then open Schedules and choose Resume. Task: ${schedule.text}`,
+					text: `${why} Task: ${schedule.text}`,
 				});
 		});
+	}
+
+	/**
+	 * A repeating task whose run failed on the person's own provider in a way
+	 * only a person can fix is paused, so the next runs don't fail the same way.
+	 */
+	function pauseAfterFailure(turnId: string, error: string) {
+		if (!ownProviderNeedsPerson(error)) return;
+		const [schedule] = host.store.exec<ChatScheduleRow>(
+			"SELECT * FROM chat_schedules WHERE last_turn_id = ? AND paused = 0",
+			turnId,
+		);
+		if (schedule)
+			pauseTask(
+				schedule,
+				`${turnId}:paused`,
+				"This repeating task is paused, because your own AI provider can’t answer. When that is fixed, open Schedules and choose Resume.",
+			);
 	}
 
 	async function deliverChatSchedules(scope: WorkspaceScope) {
@@ -236,10 +259,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 					);
 				} catch (error) {
 					if (error instanceof WorkspaceGuestTediDeniedError)
-						pauseUnavailableTask(
+						pauseTask(
 							schedule,
 							turnId,
-							"Wait until its agent is available again.",
+							"This task didn’t run because its agent is unavailable. When the agent is available again, open Schedules and choose Resume.",
 						);
 					else
 						workspaceLog.warn("A scheduled task's tedi could not be checked", {
@@ -271,7 +294,11 @@ export function createWorkspaceChatSchedules(host: Host) {
 					);
 				} catch (error) {
 					if (error instanceof OwnModelGoneError) {
-						pauseUnavailableTask(schedule, turnId, error.message);
+						pauseTask(
+							schedule,
+							turnId,
+							`This task didn’t run and is paused. ${error.message} Tedix did not switch to its own models. Then open Schedules and choose Resume.`,
+						);
 						continue;
 					}
 					workspaceLog.warn("Scheduled chat task has not started yet", {
@@ -322,6 +349,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 		cancelPersonSchedule,
 		changePersonSchedule,
 		assertChatTaskPending,
+		pauseAfterFailure,
 		deliverChatSchedules,
 	};
 }

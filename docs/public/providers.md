@@ -39,6 +39,12 @@ In a chat, open **Chat settings** and then **Model**. Models of your own are
 listed under **Your own AI**, the others under **Uses Tedix credits**. If your
 own model stops working, the chat says so and waits until you choose another.
 
+To start new chats on your own AI, an organization owner or admin chooses a
+model under **New chats start with** on **Settings > Providers**. After you add
+your first own provider, the page offers this once; **Keep as it is** changes
+nothing. Anyone can still pick another model in their chat. A model on your own
+AI also runs schedules that have no model of their own.
+
 ## What the page shows
 
 From the top:
@@ -577,11 +583,11 @@ Choose **Remove…** from the provider's **⋯** menu. Tedix first lists what
 still uses it, such as chat models, Work routes or machines, and asks you to
 confirm each one. Removing your own key or gateway also deletes its stored key.
 Chats that used its models stop: each one says that its model is gone and asks
-the person to choose another before it answers again. An automation in such a
-chat, and a tedi set to a model on your own gateway, also stop and say why. A
-chat where nobody picked a model uses the chat default, also right after you
-add your own provider, so pick your model in each new chat. If you remove the
-provider of your own chat default, those chats move to Tedix's default model,
-paid with Tedix credits, and the list says so.
+the person to choose another before it answers again. The same holds for a
+tedi set to one of its models and for new chats that start on one. Nothing
+moves to Tedix credits by itself, also when Tedix offers the same model.
+A repeating task in a chat is paused and says so once. The owner of a tedi that
+stops gets one message, which names the tedi and the model to replace. If you
+add the provider again, the choices work again.
 Providers that Tedix lists for every organization cannot be removed; turn
 them off instead.

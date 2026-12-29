@@ -293,14 +293,17 @@ export const ModelCatalogProjectionSchema = z.object({
 	models: z.array(ModelCatalogModelSchema),
 	selections: z.array(ModelCatalogSelectionSchema),
 	routing: ModelCatalogRoutingSchema,
-	/** A saved choice, including null for Tedix's default and unavailable own refs. */
-	newChatModelRef: ModelRefSchema.nullable().optional(),
 	personChatModelRef: z
 		.string()
 		.nullable()
 		.optional()
 		.describe(
 			"The model a signed-in person's chat turn runs on when they have not picked one. Null or absent when the catalog does not allow the chat default; the turn then uses `routing.modelRef`.",
+		),
+	ownChatDefaultRef: ModelRefSchema.nullable()
+		.optional()
+		.describe(
+			"The organization's chat default when it was chosen on its own key or gateway, also when that model is gone. A new chat then asks the person to choose; it does not use another model by itself.",
 		),
 	wiredProviders: z
 		.array(ModelProviderIdSchema)
@@ -311,6 +314,11 @@ export const ModelCatalogProjectionSchema = z.object({
 export type ModelCatalogProjection = z.infer<
 	typeof ModelCatalogProjectionSchema
 >;
+
+/** Whether an owner or admin can choose it as what new chats start with. */
+export function canBeChatDefault(model: ModelCatalogModel): boolean {
+	return model.allowed && model.selectable && !model.hiddenByOrganization;
+}
 
 export function canStartChatsOnOwnModel(model: ModelCatalogModel): boolean {
 	return (

@@ -24,7 +24,7 @@ import {
 } from "./workspace-socket-frames";
 import { createChatHandlers } from "./workspace-socket-handlers-chat";
 import { createOutputHandlers } from "./workspace-socket-handlers-outputs";
-import { OwnModelGoneError } from "./workspace-turn-intake";
+import { OwnModelGoneError } from "./own-model-gone";
 import { createPresenceHandlers } from "./workspace-socket-handlers-presence";
 import type {
 	WorkspaceSocketAttachment,

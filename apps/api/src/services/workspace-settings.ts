@@ -1,6 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
-import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { canBeChatDefault } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { withChatDefault } from "@tedix/api-contract/schemas/model-catalog-preferences";
+import { getOrganizationChatModelPreferences } from "@tedix/db/queries/model-catalog";
 import {
 	type WorkspacePreferencesPatch,
 	type WorkspaceSettingsAction,
@@ -185,6 +186,28 @@ async function readRouting(
 	};
 }
 
+/** What new chats start with, and the models an owner or admin can choose for it. */
+async function newChatModel(context: Context) {
+	const { modelCatalogContractRouter } =
+		await import("../rpc/routers/model-catalog");
+	const [preferences, { models, personChatModelRef }] = await Promise.all([
+		getOrganizationChatModelPreferences(context.db, requireOrgId(context)),
+		call(
+			modelCatalogContractRouter.list,
+			{ includeDenied: false },
+			{ context },
+		),
+	]);
+	return {
+		preferences,
+		modelRef: preferences?.defaultRef ?? null,
+		available: models
+			.filter(canBeChatDefault)
+			.map(({ ref, label, payer }) => ({ ref, label, payer })),
+		effectiveModelRef: personChatModelRef,
+	};
+}
+
 async function readSettings(
 	context: Context,
 	input: WorkspaceSettingsRead,
@@ -199,27 +222,9 @@ async function readSettings(
 		case "models":
 			return usableModels(context);
 		case "new_chat_model": {
-			const [{ getRunnerPolicy }, { modelCatalogContractRouter }] =
-				await Promise.all([
-					import("../rpc/routers/runner-policy-procedures"),
-					import("../rpc/routers/model-catalog"),
-				]);
-			const [{ current }, { models, personChatModelRef }] = await Promise.all([
-				call(getRunnerPolicy, undefined, { context }),
-				call(
-					modelCatalogContractRouter.list,
-					{ includeDenied: false },
-					{ context },
-				),
-			]);
-			return {
-				revision: current?.revision ?? 0,
-				modelRef: current?.policy.newChatModelRef,
-				available: models
-					.filter(canStartChatsOnOwnModel)
-					.map(({ ref, label }) => ({ ref, label })),
-				effectiveModelRef: personChatModelRef,
-			};
+			const { modelRef, available, effectiveModelRef } =
+				await newChatModel(context);
+			return { modelRef, available, effectiveModelRef };
 		}
 		case "computers": {
 			const { listDevicesProcedure } =
@@ -620,22 +625,27 @@ async function applySettings(
 			return readRouting(context, {});
 		}
 		case "setNewChatModel": {
-			const workspaceNewChatModelApprovalId = approved();
-			const { setRunnerPolicy } =
-				await import("../rpc/routers/runner-policy-procedures");
-			const { revision, policy } = await call(
-				setRunnerPolicy,
+			approved();
+			const { modelRef } = action.input;
+			const { preferences, available } = await newChatModel(context);
+			const chosen = available.find(({ ref }) => ref === modelRef);
+			if (modelRef && !chosen)
+				throw new SettingsRefusal(
+					"New chats cannot start with that model. Read new_chat_model for the available ones. Nothing was changed.",
+				);
+			const { updateOrganizationContract } =
+				await import("../rpc/routers/organization-update");
+			await call(
+				updateOrganizationContract,
 				{
-					expectedRevision: action.input.expectedRevision,
-					policy: {
-						...platformRunnerPolicy,
-						newChatModelRef: action.input.modelRef,
+					organizationId: requireOrgId(context),
+					metadata: {
+						chatModels: withChatDefault(preferences, chosen ?? null),
 					},
-					reason: `Changed the default model for new chats (workspace approval ${workspaceNewChatModelApprovalId})`,
 				},
-				{ context: { ...context, workspaceNewChatModelApprovalId } },
+				{ context },
 			);
-			return { revision, modelRef: policy.newChatModelRef };
+			return { modelRef };
 		}
 		case "setRoutingProfile": {
 			approved();

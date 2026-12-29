@@ -15,6 +15,7 @@ export function ModelSettingsForm({
 	value,
 	currentLabel,
 	models,
+	gone = false,
 	loading = false,
 	disabled,
 	onSave,
@@ -28,6 +29,8 @@ export function ModelSettingsForm({
 		selectable: boolean;
 		payer?: ModelPayer;
 	}>;
+	/** It ran on the organization's own provider, which can no longer serve it. */
+	gone?: boolean;
 	/** The models are still being read, so nothing is missing yet. */
 	loading?: boolean;
 	disabled: boolean;
@@ -40,9 +43,10 @@ export function ModelSettingsForm({
 	}));
 	// This tedi's own model never gives way to one that uses Tedix credits.
 	const missing =
-		!loading &&
-		value !== "" &&
-		!options.some((option) => option.value === value);
+		gone ||
+		(!loading &&
+			value !== "" &&
+			!options.some((option) => option.value === value));
 	if (value && !options.some((option) => option.value === value)) {
 		options.unshift({
 			ref: value,
@@ -53,7 +57,8 @@ export function ModelSettingsForm({
 		});
 	}
 	const canSave = (ref: string) =>
-		ref !== value &&
+		// Tedix may offer the same model with its credits: that is a new choice.
+		(gone || ref !== value) &&
 		options.some(
 			(option) => option.value === ref && option.allowed && option.selectable,
 		);

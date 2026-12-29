@@ -12,6 +12,10 @@ import {
 	withExplicitSourceOrder,
 } from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbQueryClient } from "../query-client";
+import {
+	markOwnModelChoices,
+	modelsLeavingOwnProviders,
+} from "./own-model-choices";
 import { organizationSecrets } from "../schema-pg/tables/organizations";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/tables/runner-policy";
 
@@ -217,6 +221,11 @@ export async function appendRunnerPolicyRevision(
 ) {
 	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
 	if ((current?.revision ?? 0) !== expectedRevision) return;
+	await markOwnModelChoices(
+		db,
+		organizationId,
+		await modelsLeavingOwnProviders(db, current?.policy, policy),
+	);
 
 	const pg = db as unknown as PostgresJsDatabase;
 	// Both concurrent writers target the same organization and next revision.

@@ -900,7 +900,7 @@ test.each([
 			await settings.read({ view: "preferences" }).catch(e => e.message),
 			await settings.updatePreferences({ theme: "dark" }).catch(e => e.message),
 			await settings.updatePreferences({ autonomy: { routineChat: true } }).catch(e => e.message),
-			await settings.setNewChatModel({ modelRef: null, expectedRevision: 2 }).catch(e => e.message),
+			await settings.setNewChatModel({ modelRef: null }).catch(e => e.message),
 			await settings.requestSupport(${JSON.stringify(support)}).catch(e => e.message),
 		]`;
 		const run = async (scope: WorkspaceScope, mode: "auto" | "read_only") => {
@@ -932,7 +932,7 @@ test.each([
 			await conversationEvents(ws, own, turn.conversationId),
 			"approval.requested",
 		);
-		expect(defaultCard?.input).toEqual({ modelRef: null, expectedRevision: 2 });
+		expect(defaultCard?.input).toEqual({ modelRef: null });
 		expect(card?.input).toMatchObject({ title: "Sign-in loops" });
 		expect(JSON.stringify(card)).not.toContain("abc123");
 		const decide = (by: string) =>

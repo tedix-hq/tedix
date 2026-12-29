@@ -149,10 +149,6 @@ export const organizationRunnerPolicySchema = z.strictObject({
 		.optional(),
 	/** Model for conversation titles, default routing and conversation summaries. */
 	backgroundModelRef: ModelRefSchema.optional(),
-	/** Own AI for new chats and unpinned schedules. Null is an explicit choice to keep Tedix's default. */
-	newChatModelRef: ModelRefSchema.nullable().optional(),
-	/** The first-provider offer was acknowledged without changing the current default. */
-	newChatModelOfferDismissed: z.literal(true).optional(),
 	/** Fixed model calibrated for blind evidence judging, independent of chat and background work. */
 	judge: JudgeModelPolicySchema.optional(),
 	/**

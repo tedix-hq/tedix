@@ -89,8 +89,8 @@ export function ProviderGatewayTestResult({
 			)}
 			{modelsSaved && (
 				<Text role="caption" tone="secondary" aria-live="polite">
-					To use one, open a chat and pick it in Chat settings &gt; Model. New
-					chats start on the default model until you do.
+					Pick one in Chat settings for one chat, or change New chats start with
+					on this page.
 				</Text>
 			)}
 			{error && (

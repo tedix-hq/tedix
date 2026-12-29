@@ -184,7 +184,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Save a runner policy revision",
 				description:
-					"Owners can edit runner policy. Set policy.newChatModelRef to an available model on the organization's own AI for new chats and unpinned schedules, or null for Tedix's default. Admins can make these changes in Providers, or approve a request to change the default model in their private workspace chat. Other admin edits are limited to adding own-key providers and changing the machine write tools setting in Tedix OS.",
+					"Owners can edit runner policy. Admins can add own-key providers or change the machine write tools setting themselves in Tedix OS; an agent on an admin's sign-in cannot.",
 			})
 			.input(setRunnerPolicyInputSchema)
 			.output(runnerPolicyRevisionSchema),

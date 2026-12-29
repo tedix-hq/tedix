@@ -1,4 +1,7 @@
-import { getModelCatalogWithRunnerPolicy } from "@tedix/db/queries/model-catalog";
+import {
+	getModelCatalogConfig,
+	getOrganizationChatModelPreferences,
+} from "@tedix/db/queries/model-catalog";
 import {
 	PLATFORM_DEFAULT_MODEL_REF,
 	findCatalogEntry,
@@ -29,6 +32,7 @@ import { ModelGenerationPolicySchema } from "@tedix/api-contract/schemas/model-g
 import { resolveWorkspaceFiles } from "@tedix/context-core/tedi-workspace";
 import {
 	chatModelRefFromRuntimeOverrides,
+	ownDefaultRuntimeRef,
 	tediPrimaryModel,
 	tediProfileModelPolicy,
 } from "../../../lib/tedi-model-overrides";
@@ -131,8 +135,10 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 
-		const { catalog, policy: organizationPolicy } =
-			await getModelCatalogWithRunnerPolicy(context.db, tedi.organizationId);
+		const [catalog, preferences] = await Promise.all([
+			getModelCatalogConfig(context.db, tedi.organizationId),
+			getOrganizationChatModelPreferences(context.db, tedi.organizationId),
+		]);
 		const overrideRef = chatModelRefFromRuntimeOverrides(
 			tedi.runtimeOverrides,
 			catalog.entries,
@@ -145,17 +151,20 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 			? await getRuntimeProfileById(context.db, tedi.runtimeProfileId)
 			: null;
 		const modelPolicy = tediProfileModelPolicy(tedi, runtimeProfile);
+		// A schedule with no model of its own starts where new chats start.
+		const ownDefaultRef =
+			policyRefOrNull(modelPolicy?.chatModelRef, catalog.entries) === null
+				? ownDefaultRuntimeRef(preferences, catalog.entries)
+				: null;
 		return {
 			chatModelRef:
-				tediPrimaryModel(tedi, runtimeProfile, catalog.entries)?.ref ?? null,
+				overrideRef ??
+				tediPrimaryModel(tedi, runtimeProfile, catalog.entries)?.ref ??
+				null,
 			cronModelRef:
 				overrideRef ??
 				policyRefOrNull(modelPolicy?.cronModelRef, catalog.entries) ??
-				(organizationPolicy?.newChatModelRef !== undefined
-					? (policyRefOrNull(modelPolicy?.chatModelRef, catalog.entries) ??
-						organizationPolicy.newChatModelRef ??
-						catalog.defaults?.personChatModelRef)
-					: null) ??
+				ownDefaultRef ??
 				defaultRef,
 			observerModelRef:
 				overrideRef ??

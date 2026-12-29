@@ -10,11 +10,16 @@ export type OpenPersonChat = {
 	/** Who answers in the chat; null is the workspace agent. */
 	tediId: string | null;
 	title: string;
-	/** What the person asked for, as the chat shows it. */
-	text: string;
-	/** The first reply. */
-	reply: string;
-};
+} & (
+	| {
+			/** What the person asked for, as the chat shows it. */
+			text: string;
+			/** The first reply. */
+			reply: string;
+	  }
+	/** Something Tedix tells the person; nobody asked and nobody replies. */
+	| { notice: string }
+);
 
 export type PersonChatTurn = {
 	chatId: string;

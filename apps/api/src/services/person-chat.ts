@@ -53,7 +53,12 @@ export async function newPrivateChat(
 	const chatId = crypto.randomUUID();
 	return {
 		conversationId: conversationKey(workspaceId, chatId),
-		open: (chat: Omit<OpenPersonChat, "chatId" | "personId">) =>
+		open: (chat: {
+			tediId: string | null;
+			title: string;
+			text: string;
+			reply: string;
+		}) =>
 			openPersonChat(context.env, { ...input, workspaceId, chatId, ...chat }),
 	};
 }
