@@ -12,6 +12,7 @@ import {
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { z } from "zod";
 import { OsRichTextDocumentSchema } from "@tedix/api-contract/schemas/os-output-document";
+import { OsPresentationDeckSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -23,6 +24,7 @@ import {
 } from "react";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
+import { PresentationPrint } from "@/components/presentation-print";
 import { AppRuntimeExportActions } from "@/components/app-runtime-export-actions";
 import {
 	docFileLayout,
@@ -146,6 +148,10 @@ export function AppRuntimeSandbox({
 		outputId: string;
 		content: z.infer<typeof docPrintContent>;
 	}>();
+	const [printDeck, setPrintDeck] = useState<{
+		outputId: string;
+		deck: z.infer<typeof OsPresentationDeckSchema>;
+	}>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
 	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
 	const finishFilePick = (resourceId: string | null) => {
@@ -156,6 +162,7 @@ export function AppRuntimeSandbox({
 	useEffect(() => {
 		setFileLayout(undefined);
 		setPrintContent(undefined);
+		setPrintDeck(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		return () => {
@@ -369,6 +376,26 @@ export function AppRuntimeSandbox({
 					: undefined
 			}
 			onCall={async (method, args) => {
+				if (method === "slides.printContent") {
+					if (
+						!officeEditor ||
+						!legacyResource ||
+						boundContent?.kind !== "presentation" ||
+						sourceDenied
+					)
+						return { ok: false, error: "not_permitted" };
+					if (args === null) {
+						setPrintDeck(undefined);
+					} else {
+						const parsed = OsPresentationDeckSchema.safeParse(args);
+						if (!parsed.success) return { ok: false, error: "bad_arguments" };
+						setPrintDeck({
+							outputId: legacyResource.providerResourceId,
+							deck: parsed.data,
+						});
+					}
+					return { ok: true, value: null };
+				}
 				if (method === "doc.printContent") {
 					if (
 						!portableDoc ||
@@ -461,6 +488,12 @@ export function AppRuntimeSandbox({
 				surfaces={surfaces}
 			/>
 			{attachedFile && <RuntimeFilePreview {...attachedFile} />}
+			{!sourceDenied &&
+				boundContent?.kind === "presentation" &&
+				printDeck &&
+				printDeck.outputId === legacyResource?.providerResourceId && (
+					<PresentationPrint workspaceId={workspaceId} {...printDeck} />
+				)}
 			{portableDoc &&
 				printContent &&
 				printContent.outputId === legacyResource?.providerResourceId && (

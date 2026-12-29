@@ -35,7 +35,10 @@ export function DocumentPrint({
 		urls.map((url, index) => [url, images[index]?.data?.dataUrl ?? ""]),
 	);
 	return (
-		<article className="document-print document-prose" data-typeface={typeface}>
+		<article
+			className="output-print document-print document-prose"
+			data-typeface={typeface}
+		>
 			<DocumentReadImages.Provider value={sources}>
 				{richText.content.map((node, index) => (
 					<RichNode

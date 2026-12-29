@@ -330,7 +330,32 @@ export async function mountSlidesClient(
 	main.dataset.mode = "view";
 	button("format").onclick = () => setInspector(!state.inspectorOpen);
 
+	let printedDeck: typeof state.deck;
+	let printFrame = 0;
 	function controls() {
+		// Browser print paginates the host document, not the sandboxed canvas.
+		if (
+			!printFrame &&
+			(state.available ? state.deck : undefined) !== printedDeck
+		) {
+			printFrame = requestAnimationFrame(() => {
+				printFrame = 0;
+				printedDeck = state.available ? state.deck : undefined;
+				void bridge
+					.call(
+						"slides.printContent",
+						printedDeck
+							? {
+									...printedDeck,
+									slides: printedDeck.slides.map(
+										({ notes: _notes, ...slide }) => slide,
+									),
+								}
+							: null,
+					)
+					.catch(() => undefined);
+			});
+		}
 		const write = canWrite(),
 			slide = active();
 		markSave();
@@ -419,6 +444,7 @@ export async function mountSlidesClient(
 
 	const destroy = () => {
 		state.destroyed = true;
+		cancelAnimationFrame(printFrame);
 		zoom.dispose();
 		disconnectRail();
 		disconnectSync();

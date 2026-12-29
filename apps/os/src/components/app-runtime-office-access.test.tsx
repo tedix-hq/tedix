@@ -62,6 +62,7 @@ function setup(
 	read = "readDocument",
 	truncated = false,
 	editor: string | null = null,
+	content = canonicalizeOutputContent({ kind: "document", blocks: [] }),
 ) {
 	const workspaceId = "11111111-1111-4111-8111-111111111111",
 		gadgetId = "22222222-2222-4222-8222-222222222222",
@@ -77,7 +78,7 @@ function setup(
 		currentRevision: {
 			revision: 7,
 			id: "revision",
-			content: canonicalizeOutputContent({ kind: "document", blocks: [] }),
+			content,
 		},
 	};
 	const resource = {
@@ -218,6 +219,40 @@ it("uses the open Doc's live text for print and removes it when the bound source
 			}),
 	);
 	expect(view.host.querySelector(".document-print")).toBeNull();
+});
+
+it("prepares live slides in deck order without printing notes or a denied source", async () => {
+	const content = canonicalizeOutputContent({
+		kind: "presentation",
+		slides: [
+			{ title: "First slide", bullets: [], notes: "Private first note" },
+			{ title: "Second slide", bullets: [], notes: "Private second note" },
+		],
+	});
+	if (content.kind !== "presentation") throw new Error("Expected slides");
+	const view = setup("readPresentation", false, null, content);
+	const [first, second] = content.deck.slides;
+	const deck = {
+		...content.deck,
+		activeSlideId: second!.id,
+		slides: [first, second].map((slide) => ({
+			...slide!,
+			elements: slide!.elements.map((element) => ({
+				...element,
+				text: element.text === "Second slide" ? "Unsaved title" : element.text,
+			})),
+		})),
+	};
+	await act(async () => {
+		await lifecycle.onCall!("slides.printContent", deck);
+	});
+	const print = () => view.host.querySelector(".presentation-print");
+	expect([...print()!.children].map((page) => page.textContent)).toEqual([
+		"First slide",
+		"Unsaved title",
+	]);
+	await fail(view, "outputKey", { code: "FORBIDDEN" });
+	expect(print()).toBeNull();
 });
 
 // An open file used to be suspended here on purpose (e44e3d35a6, Work

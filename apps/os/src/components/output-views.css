@@ -446,7 +446,7 @@
 	height: 0;
 }
 
-.document-print {
+.output-print {
 	display: none;
 }
 
@@ -454,24 +454,45 @@
 	margin: 0.65in;
 }
 
+@page presentation {
+	size: 1200px 675px;
+	margin: 0;
+}
+
 @media print {
-	/* Leave only the active Doc in normal page flow. Kept-alive tabs and
-	 * closed workspace panes can also contain a Doc but must stay hidden. */
-	body:has(.document-print:not([hidden] *, [inert] *, .hidden *)) {
+	/* Put the active output in page flow. Kept-alive tabs and closed
+	 * workspace panes remain hidden. */
+	body:has(.output-print:not([hidden] *, [inert] *, .hidden *)) {
 		display: block !important;
 		margin: 0;
 	}
-	body:has(.document-print:not([hidden] *, [inert] *, .hidden *))
-		:has(.document-print:not([hidden] *, [inert] *, .hidden *)) {
+	body:has(.output-print:not([hidden] *, [inert] *, .hidden *))
+		:has(.output-print:not([hidden] *, [inert] *, .hidden *)) {
 		display: contents !important;
 	}
-	body:has(.document-print:not([hidden] *, [inert] *, .hidden *))
+	body:has(.output-print:not([hidden] *, [inert] *, .hidden *))
 		:not(
-			.document-print:not([hidden] *, [inert] *, .hidden *),
-			.document-print:not([hidden] *, [inert] *, .hidden *) *,
-			:has(.document-print:not([hidden] *, [inert] *, .hidden *))
+			.output-print:not([hidden] *, [inert] *, .hidden *),
+			.output-print:not([hidden] *, [inert] *, .hidden *) *,
+			:has(.output-print:not([hidden] *, [inert] *, .hidden *))
 		) {
 		display: none !important;
+	}
+	.presentation-print:not([hidden] *, [inert] *, .hidden *) {
+		display: block;
+		page: presentation;
+		print-color-adjust: exact;
+		-webkit-print-color-adjust: exact;
+	}
+	.presentation-print-slide {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		overflow: hidden;
+		break-inside: avoid;
+	}
+	.presentation-print-slide + .presentation-print-slide {
+		break-before: page;
 	}
 	.document-print:not([hidden] *, [inert] *, .hidden *) {
 		display: block;
