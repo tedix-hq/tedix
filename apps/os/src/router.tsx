@@ -2,6 +2,7 @@ import "@/lib/zod-jitless";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { OsRouteError, OsRoutePending } from "@/components/os-route-boundaries";
+import { canMoveFrames, saveBeforeNavigation } from "@/lib/open-frames";
 import {
 	isCoolingDown,
 	retryWorkRead,
@@ -60,6 +61,12 @@ export const osRouter = createRouter({
 osRouter.subscribe("onBeforeNavigate", (event) => {
 	openedNewPage = event.pathChanged;
 });
+
+if (!canMoveFrames())
+	osRouter.history.block({
+		blockerFn: saveBeforeNavigation,
+		enableBeforeUnload: false,
+	});
 
 declare module "@tanstack/react-router" {
 	interface Register {

@@ -114,6 +114,19 @@ export function saveOpenFiles(): Promise<boolean> | undefined {
 	);
 }
 
+/** Whether an app can go on running after the page that shows it is left. */
+export const canMoveFrames = () =>
+	typeof Element !== "undefined" && "moveBefore" in Element.prototype;
+
+/**
+ * Safari ends an app as soon as its page goes, so there a page with unsaved
+ * changes is left once they are saved: usually well under a second.
+ */
+export async function saveBeforeNavigation(): Promise<false> {
+	if ([...frames].some((frame) => frame.unsaved)) await saveOpenFiles();
+	return false;
+}
+
 /** Go to another page or organization, with open files saved first. */
 export function leaveTo(url: string): void {
 	const saving = saveOpenFiles();

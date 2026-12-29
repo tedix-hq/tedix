@@ -36,6 +36,7 @@ import {
 	outputLiveChannel,
 	subscribeOutputLive,
 } from "@/lib/output-live-channel";
+import { showUnsavedWords } from "@/lib/unsaved-words-notice";
 import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
 import {
 	APP_RUNTIME_THEME_METHOD,
@@ -255,12 +256,6 @@ export function useAppRuntimeFrameBridge({
 			window.removeEventListener("message", onMessage);
 			iframe.remove();
 		};
-		// A browser that cannot move a running frame loses it with the page, so
-		// save as soon as the person turns to anything else.
-		const onTurnAway = () => {
-			if (own.unsaved && !("moveBefore" in host)) own.handOver();
-		};
-		window.addEventListener("focus", onTurnAway);
 		setState("loading");
 		const timer = setTimeout(() => {
 			if (!alive) return;
@@ -444,7 +439,6 @@ export function useAppRuntimeFrameBridge({
 			setPresenting(false);
 			latest.current.translation?.attach(null);
 			clearTimeout(timer);
-			window.removeEventListener("focus", onTurnAway);
 			if (running.current === own) running.current = null;
 			// Someone else's page may already be here: the app is left on its own.
 			left = true;
@@ -454,7 +448,10 @@ export function useAppRuntimeFrameBridge({
 					moveFrame(iframe, leftFrames()))
 			)
 				finishFrame(own, close);
-			else close();
+			else {
+				if (own.unsaved) for (const id of own.files) showUnsavedWords(id);
+				close();
+			}
 		};
 		// The document is re-sent through the ref when it changes; the iframe is
 		// re-created only when the app identity (title) or layout changes.

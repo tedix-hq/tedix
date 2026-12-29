@@ -9,6 +9,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { canMoveFrames } from "@/lib/open-frames";
 
 /**
  * Keeps a piece of the screen running after the place that showed it goes
@@ -36,9 +37,6 @@ const MAX_PARKED = 4;
 type Movable = HTMLElement & {
 	moveBefore?: (node: Node, child: Node | null) => void;
 };
-
-const canMove = () =>
-	typeof Element !== "undefined" && "moveBefore" in Element.prototype;
 
 interface Entry {
 	host: HTMLElement;
@@ -121,7 +119,7 @@ export function KeepAliveSlot({
 	children: ReactNode;
 } & Omit<React.ComponentProps<"div">, "id" | "children">) {
 	const store = useContext(KeepAliveContext);
-	const kept = store !== null && canMove();
+	const kept = store !== null && canMoveFrames();
 	const slot = useRef<HTMLDivElement>(null);
 	const show = useCallback(
 		(node: ReactNode) => {
