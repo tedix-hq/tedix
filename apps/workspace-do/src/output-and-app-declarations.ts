@@ -12,7 +12,7 @@ export const OUTPUT_AND_APP_DECLARATIONS = {
 /** Typed document operations on the same canonical outputs used by Doc apps. */
 interface Documents {
   /** Start here when writing an offer, letter, contract or other document. looks hold the company's letterhead, footer, fonts and colors; templates hold text with fields to fill in. */
-  listSaved(): Promise<{ looks: Array<{ id: string; title: string }>; templates: Array<{ id: string; title: string; fields: Array<{ name: string; kind: "text" | "lines" | "date" | "number" }> }> }>;
+  listSaved(): Promise<{ next: string; looks: Array<{ id: string; title: string }>; templates: Array<{ id: string; title: string; fields: Array<{ name: string; kind: "text" | "lines" | "date" | "number" }> }> }>;
   /** Uploaded files include their text in fileText. For a longer file, continue with outputs.readFileText. */
   read(input: { outputId: string }): Promise<DocumentDetail>;
   /** Replaces content. Applied at once in Auto (the person can undo it); in the asking modes it is staged and returns the staged document with a "staged" note. */

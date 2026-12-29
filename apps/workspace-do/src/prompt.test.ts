@@ -1,4 +1,4 @@
-import { moduleForSmallModel } from "./prompt-small-model";
+import { envCallAsScript, moduleForSmallModel } from "./prompt-small-model";
 import { describe, expect, mock, test } from "bun:test";
 import type {
 	MemoryEntry,
@@ -88,6 +88,17 @@ describe("prompt", () => {
 		expect(moduleForSmallModel(steps)).toContain(steps);
 		const whole = "export default async (env) => 1;";
 		expect(moduleForSmallModel(whole)).toBe(whole);
+		const named = (name: string, args = {}) =>
+			envCallAsScript({ type: "toolCall", id: "1", name, arguments: args });
+		expect(named("env.outputs.list()")).toMatchObject({
+			name: "run_code",
+			arguments: {
+				code: "export default async (env) => await env.outputs.list();",
+			},
+		});
+		expect(named("env.work.get);evil(", {})).toMatchObject({
+			name: "env.work.get);evil(",
+		});
 	});
 
 	test("the person's own time is stated, and an unknown zone is never quoted", () => {

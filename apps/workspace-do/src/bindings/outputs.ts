@@ -368,6 +368,9 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			).filter((file) => file.savedAs);
 			const named = ({ id, title }: OutputSummary) => ({ id, title });
 			return {
+				// Said here because a small model reports the file as made after
+				// this read, which is the last thing before its answer.
+				next: "Nothing is made yet. Make the file now in another run_code: env.outputs.duplicate for a template of this kind, otherwise env.outputs.create with lookOutputId.",
 				looks: saved.filter(({ savedAs }) => savedAs === "look").map(named),
 				templates: await Promise.all(
 					saved

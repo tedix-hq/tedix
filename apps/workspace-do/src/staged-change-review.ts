@@ -22,6 +22,7 @@ function contentLines(content: OsOutputContent | null | undefined) {
 			const text = value.trim();
 			if (
 				text &&
+				!text.startsWith("data:") &&
 				key !== "type" &&
 				key !== "kind" &&
 				key !== "id" &&
@@ -38,11 +39,15 @@ function contentLines(content: OsOutputContent | null | undefined) {
 					inner !== "richText" &&
 					inner !== "suggested" &&
 					inner !== "attrs" &&
-					inner !== "marks"
+					inner !== "marks" &&
+					inner !== "look" &&
+					inner !== "typeface"
 				)
 					visit(item, inner);
 	};
 	visit(content);
+	if (content?.kind === "document" && content.appearance?.look)
+		lines.push("Uses a saved look");
 	return lines;
 }
 

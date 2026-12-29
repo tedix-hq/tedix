@@ -118,6 +118,12 @@ export function createWorkspaceStagedCalls(host: Host) {
 				(conversationId, resourceId) =>
 					host.events.chatFileSequence(conversationId, resourceId),
 			);
+			const { item, openFields } = await host.workspaceFileAction({
+				...scope,
+				phase: "prepare",
+				action,
+				userId: sender.actor_id,
+			});
 			const argsHash = await hashArguments(call.args);
 			const repeated = host.store.exec<{ state: string; approval_id: string }>(
 				"SELECT s.state AS state, s.approval_id AS approval_id FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND a.status = 'pending' AND a.binding = ? AND a.method = ? AND a.args_hash = ? LIMIT 1",
@@ -131,16 +137,11 @@ export function createWorkspaceStagedCalls(host: Host) {
 					ok: true,
 					value: {
 						item: JSON.parse(repeated.state),
+						...(openFields && { openFields }),
 						staged: STAGED_NOTE,
 						approvalId: repeated.approval_id,
 					},
 				};
-			const { item } = await host.workspaceFileAction({
-				...scope,
-				phase: "prepare",
-				action,
-				userId: sender.actor_id,
-			});
 			const verb =
 				{
 					setFolder: "Move to folder",
@@ -162,7 +163,13 @@ export function createWorkspaceStagedCalls(host: Host) {
 								: "to" in action
 									? action.to
 									: undefined;
-			const title = `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
+			const title =
+				action.kind === "output" &&
+				action.method === "duplicate" &&
+				action.fields &&
+				action.title
+					? `Make “${action.title}” from “${item.name}”${openFields ? `, still empty: ${openFields.slice(0, 5).join(", ")}${openFields.length > 5 ? ` and ${openFields.length - 5} more` : ""}` : ""}`
+					: `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
 			insertStaged(turn, call.stepId, approvalId, {
 				binding: call.binding,
 				method: call.method,
@@ -197,7 +204,15 @@ export function createWorkspaceStagedCalls(host: Host) {
 				target: { id: item.id, title: item.name },
 				staged: { kind: "file_action", expiresAt },
 			});
-			return { ok: true, value: { item, staged: STAGED_NOTE, approvalId } };
+			return {
+				ok: true,
+				value: {
+					item,
+					...(openFields && { openFields }),
+					staged: STAGED_NOTE,
+					approvalId,
+				},
+			};
 		}
 
 		const capture: StagedCapture = { writes: [] };

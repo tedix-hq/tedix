@@ -1940,6 +1940,20 @@ describe("outputs", () => {
 		expect(text).toContain("Example Ltd");
 		expect(text).toContain("{{Offer date|date}}");
 		expect(text).not.toContain("omer}}");
+		expect(made.openFields).toEqual(["Offer date"]);
+
+		// A value for a field the template does not have must not get lost.
+		await expect(
+			c.org1.outputs.duplicate({
+				outputId: template.id,
+				title: "Offer for Example Ltd",
+				fields: { Customer: "Example Ltd", Date: "1 May 2027" },
+			}),
+		).rejects.toMatchObject({
+			message: expect.stringContaining(
+				"no field named Date. Its fields are: Customer, Offer date",
+			),
+		});
 
 		// A letter in the look has its own copy of the logo and none of the text.
 		const letter = await c.org1.outputs.create({

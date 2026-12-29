@@ -10,6 +10,7 @@ import {
 import { createModels } from "@earendil-works/pi-ai/models";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { ModelPort } from "./model";
+import { envCallAsScript } from "./prompt-small-model";
 import { answersInPlainText, noAnswerReason } from "./turn-recovery";
 
 export const workspacePiModel = { provider: "workspace", id: "admitted" };
@@ -149,6 +150,7 @@ export function workspacePiModels(
 			const reply = await source.result();
 			const message: AssistantMessage = {
 				...reply,
+				content: reply.content.map(envCallAsScript),
 				model: port.responseMetadata?.().model ?? reply.model,
 				usage: reportedUsage(port, reply.usage),
 			};

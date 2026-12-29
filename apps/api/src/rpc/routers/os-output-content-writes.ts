@@ -8,6 +8,7 @@ import {
 import {
 	documentFields,
 	fillDocumentFields,
+	unknownDocumentFields,
 	savedDocument,
 	withDocumentLook,
 } from "@tedix/api-contract/utils/os-document-template";
@@ -276,6 +277,69 @@ function copyTitle(title: string): string {
 	return `${title.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
 }
 
+interface CopyInput {
+	fields?: Record<string, string>;
+	lookOutputId?: string;
+	savedAs?: "look" | "template";
+}
+
+/** The document a copy becomes, or nothing when it is a plain copy. */
+async function copiedDocument(
+	context: BaseContext,
+	source: Awaited<ReturnType<typeof requireOutput>>,
+	content: unknown,
+	input: CopyInput,
+) {
+	const { fields, lookOutputId } = input;
+	// Values make a document of a template; a plain copy stays a template.
+	const savedAs = input.savedAs ?? (fields ? null : source.savedAs);
+	if (!source.savedAs && !fields && !lookOutputId && !savedAs) return undefined;
+	let document = OsOutputContentSchema.parse(content);
+	if (document.kind !== "document")
+		throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
+	const unknown = fields && unknownDocumentFields(document, fields);
+	if (unknown?.length) {
+		const names = documentFields(document).map(({ name }) => name);
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`“${source.title}” has no field named ${unknown.join(", ")}. ${names.length ? `Its fields are: ${names.join(", ")}` : "It has no fields to fill in"}. Nothing was made.`,
+		);
+	}
+	const saved = lookOutputId
+		? await readSavedLook(context, lookOutputId, source.workspaceId)
+		: undefined;
+	if (saved) document = withDocumentLook(document, saved.look);
+	if (fields) document = fillDocumentFields(document, fields);
+	if (savedAs === "look" && !document.appearance?.look)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"This document has no look of its own to save yet",
+		);
+	return {
+		document: savedAs ? savedDocument(document, savedAs) : document,
+		savedAs,
+		lookAccess: saved?.accessEnvelope,
+		openFields: savedAs ? [] : documentFields(document).map(({ name }) => name),
+	};
+}
+
+/** Checks a copy before it is made and names the fields it leaves empty. */
+export async function openFieldsOfCopy(
+	context: BaseContext,
+	outputId: string,
+	input: CopyInput,
+): Promise<string[]> {
+	const source = await requireOutput(context, outputId);
+	const current = await requireCurrentOutputRevision(context, source);
+	const copy = await copiedDocument(
+		context,
+		source,
+		JSON.parse(current.content),
+		input,
+	);
+	return copy?.openFields ?? [];
+}
+
 export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
@@ -303,36 +367,14 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 					slide.elements.forEach(dropSlideSheetLink);
 			content = parsed;
 		}
-		let openFields: string[] = [];
-		const { fields, lookOutputId } = input;
-		// Values make a document of a template; a plain copy stays a template.
-		const savedAs = input.savedAs ?? (fields ? null : source.savedAs);
-		if (source.savedAs || fields || lookOutputId || savedAs) {
-			let document = OsOutputContentSchema.parse(content);
-			if (document.kind !== "document")
-				throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
-			if (lookOutputId) {
-				const saved = await readSavedLook(
-					context,
-					lookOutputId,
-					source.workspaceId,
-				);
-				document = withDocumentLook(document, saved.look);
-				accessEnvelope = mergeOsOutputAccessEnvelopes(
-					accessEnvelope,
-					saved.accessEnvelope,
-				);
-			}
-			if (fields) document = fillDocumentFields(document, fields);
-			if (savedAs === "look" && !document.appearance?.look)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"This document has no look of its own to save yet",
-				);
-			if (savedAs) document = savedDocument(document, savedAs);
-			else openFields = documentFields(document).map(({ name }) => name);
-			content = canonicalizeOutputContent(document);
-		}
+		const copy = await copiedDocument(context, source, content, input);
+		const savedAs = copy?.savedAs ?? null;
+		if (copy) content = canonicalizeOutputContent(copy.document);
+		if (copy?.lookAccess)
+			accessEnvelope = mergeOsOutputAccessEnvelopes(
+				accessEnvelope,
+				copy.lookAccess,
+			);
 		const creator = resolveCreator(context);
 		const now = new Date().toISOString();
 		const outputId = crypto.randomUUID();
@@ -379,7 +421,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		return {
 			output: mapOsOutputRow(created.output),
 			revision: mapOsOutputRevisionRow(created.revision),
-			openFields,
+			openFields: copy?.openFields ?? [],
 		};
 	},
 );

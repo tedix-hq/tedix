@@ -62,6 +62,15 @@ export function documentFields(content: DocumentContent): DocumentField[] {
 	return [...found.values()];
 }
 
+/** Names in `fields` that the document does not have. */
+export function unknownDocumentFields(
+	content: DocumentContent,
+	fields: Readonly<Record<string, string>>,
+): string[] {
+	const known = new Set(documentFields(content).map(({ name }) => key(name)));
+	return Object.keys(fields).filter((name) => !known.has(key(name)));
+}
+
 function fillLine(line: OsRichTextNode, values: Map<string, string>) {
 	const matches = [...lineText(line.content!).matchAll(DOCUMENT_FIELD)].filter(
 		([, name]) => values.has(key(name!)),

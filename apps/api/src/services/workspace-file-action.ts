@@ -23,7 +23,10 @@ import {
 } from "../rpc/routers/workspace-guards";
 import { queryDb } from "../rpc/routers/workspace-request-context";
 import { bytesToBase64 } from "../rpc/routers/tedi-email-payload";
-import { outputsDuplicate } from "../rpc/routers/os-output-content-writes";
+import {
+	openFieldsOfCopy,
+	outputsDuplicate,
+} from "../rpc/routers/os-output-content-writes";
 import {
 	outputsArchive,
 	outputsMove,
@@ -288,7 +291,13 @@ export async function workspaceFileAction(
 			ErrorCodes.CONFLICT,
 			"The item changed since this action was recorded",
 		);
-	if (request.phase === "prepare") return { item: before };
+	if (request.phase === "prepare") {
+		const openFields =
+			action.kind === "output" && action.method === "duplicate"
+				? await openFieldsOfCopy(context, id, action)
+				: [];
+		return { item: before, ...(openFields.length && { openFields }) };
+	}
 
 	let item: WorkspaceFileState;
 	let openFields: string[] | undefined;
