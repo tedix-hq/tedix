@@ -2,9 +2,18 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
 	activeOutputLibraryQueryOptions,
 	activeWorkspacesQueryOptions,
+	canvasGadgetsQueryOptions,
 	outputDetailQueryOptions,
 	workspacePreferencesQueryOptions,
+	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
+import {
+	appRuntimeCodeQueryOptions,
+	canvasGadgetDetailQueryOptions,
+	workspaceOpenQueryOptions,
+} from "@/lib/query-options/workspace-apps";
+import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
+import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import {
 	homeRunQueryOptions,
 	homeRunTraceQueryOptions,
@@ -103,4 +112,48 @@ export async function prefetchOutputsRoute(queryClient: QueryClient) {
 		// error state beats blocking the navigation.
 		() => undefined,
 	);
+}
+
+/**
+ * A link to a file or an app: its details, code and session load beside the
+ * workspace's lists. The page would only ask once every list is in. These
+ * reads only fill the cache; the page still decides what may open.
+ */
+export async function prefetchWorkspaceDoc(
+	queryClient: QueryClient,
+	workspaceId: string,
+	doc: CanvasWorkpieceSelection | null,
+) {
+	if (!doc || doc.type === "repository") return;
+	if (doc.type === "output")
+		void queryClient.prefetchQuery(outputDetailQueryOptions(doc.id));
+	const lists = Promise.all([
+		queryClient.ensureQueryData(canvasGadgetsQueryOptions(workspaceId)),
+		queryClient.ensureQueryData(workspaceResourcesQueryOptions(workspaceId)),
+	]).catch(() => null);
+	const openApp = (appId: string) => {
+		void queryClient.prefetchQuery(
+			canvasGadgetDetailQueryOptions(workspaceId, appId),
+		);
+		void queryClient.prefetchQuery(
+			workspaceOpenQueryOptions(workspaceId, appId),
+		);
+	};
+	if (doc.type === "gadget") openApp(doc.id);
+	const loaded = await lists;
+	if (!loaded) return;
+	const [gadgets, resources] = loaded;
+	const appId =
+		doc.type === "gadget"
+			? doc.id
+			: workspaceOutputEditors(resources.items, gadgets.items).get(doc.id);
+	if (!appId) return;
+	if (doc.type === "output") openApp(appId);
+	const revisionId = gadgets.items.find(
+		(item) => item.id === appId,
+	)?.currentRevisionId;
+	if (revisionId)
+		void queryClient.prefetchQuery(
+			appRuntimeCodeQueryOptions(workspaceId, appId, revisionId),
+		);
 }

@@ -27,7 +27,11 @@ import {
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/query-options/work";
-import { workListScopeFilters, workTitleFilter } from "@/lib/work-home-search";
+import {
+	plannedWorkListInput,
+	workListFilters,
+	workTitleFilter,
+} from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
 const due = (item: WorkItemRow) => item.deadline || item.dueDate;
@@ -41,31 +45,6 @@ function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
 			(due(a) ?? "").localeCompare(due(b) ?? "") ||
 			b.createdAt.localeCompare(a.createdAt),
 	);
-}
-
-/**
- * What the list asks the server for. Without a status filter it leaves out
- * proposed Work Items: they wait in Needs you until someone accepts them.
- */
-function allWorkQuery(filters: WorkItemsFilters) {
-	return {
-		...workListScopeFilters(filters),
-		...(filters.status === undefined
-			? { excludeDisposition: "proposed" as const }
-			: {}),
-		...(filters.status && filters.status !== "open"
-			? { disposition: filters.status }
-			: {}),
-		...(filters.kind ? { workKind: filters.kind } : {}),
-		executor: filters.executor,
-		...(filters.readiness ? { readiness: filters.readiness } : {}),
-		...(filters.waitingFor ? { waitingFor: filters.waitingFor } : {}),
-		...(workTitleFilter(filters.q)
-			? { titleContains: workTitleFilter(filters.q) }
-			: {}),
-		...(filters.priority ? { priority: filters.priority } : {}),
-		...(filters.owner ? { accountableOwnerId: filters.owner } : {}),
-	};
 }
 
 const DONE_STATUSES = ["completed", "cancelled"] as const;
@@ -135,9 +114,9 @@ export function WorkItemsView({
 		: requested;
 	const pages = useInfiniteQuery(
 		workItemPagesQueryOptions({
-			...allWorkQuery(filters),
-			includeCost: true,
-			...(done ? {} : { includeReadiness: true, includeWaitingFor: true }),
+			...(done
+				? { ...workListFilters(filters), includeCost: true }
+				: plannedWorkListInput(filters)),
 		}),
 	);
 	const readinessCounts = done

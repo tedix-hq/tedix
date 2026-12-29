@@ -210,6 +210,41 @@ export function workTitleFilter(q: string | undefined) {
 	return text && text.length >= 2 ? text : undefined;
 }
 
+/**
+ * What the list asks the server for. Without a status filter it leaves out
+ * proposed Work Items: they wait in Needs you until someone accepts them.
+ */
+export function workListFilters(filters: Omit<WorkHomeSearch, "tab">) {
+	return {
+		...workListScopeFilters(filters),
+		...(filters.status === undefined
+			? { excludeDisposition: "proposed" as const }
+			: {}),
+		...(filters.status && filters.status !== "open"
+			? { disposition: filters.status }
+			: {}),
+		...(filters.kind ? { workKind: filters.kind } : {}),
+		executor: filters.executor,
+		...(filters.readiness ? { readiness: filters.readiness } : {}),
+		...(filters.waitingFor ? { waitingFor: filters.waitingFor } : {}),
+		...(workTitleFilter(filters.q)
+			? { titleContains: workTitleFilter(filters.q) }
+			: {}),
+		...(filters.priority ? { priority: filters.priority } : {}),
+		...(filters.owner ? { accountableOwnerId: filters.owner } : {}),
+	};
+}
+
+/** What Planned's list reads, so the page can start it before the list draws. */
+export function plannedWorkListInput(filters: Omit<WorkHomeSearch, "tab">) {
+	return {
+		...workListFilters(filters),
+		includeCost: true,
+		includeReadiness: true,
+		includeWaitingFor: true,
+	};
+}
+
 /** A shareable Work URL for a tab and its narrower view. */
 export function workHref(search: WorkHomeSearch): string {
 	return `/work${defaultStringifySearch(search)}`;

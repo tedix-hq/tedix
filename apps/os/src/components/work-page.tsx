@@ -9,7 +9,9 @@ import {
 import { Text } from "@/components/kumo/text";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { decisionText } from "@/shared/os-copy-decisions";
+import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { workItemPagesQueryOptions } from "@/lib/query-options/work";
 import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
@@ -27,6 +29,7 @@ import { useOsLocale } from "@/lib/use-os-locale";
 import {
 	type PlannedView,
 	PLANNED_WORK_ENTRY,
+	plannedWorkListInput,
 	WORK_TABS,
 	workTitleFilter,
 	type WorkHomeSearch,
@@ -160,6 +163,7 @@ function OpenedApproval({ search, navigate }: WorkPageProps) {
 
 function WorkLists({ search, navigate }: WorkPageProps) {
 	useOsLocale();
+	const queryClient = useQueryClient();
 	const [newTask, setNewTask] = useState(false);
 	const needsYou = useNeedsYouList(search);
 	const tab = search.tab ?? "overview";
@@ -178,6 +182,16 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 		PLANNED_WORK_ENTRY,
 		tab === "planned" && !search.plan,
 	);
+	// The list draws after the app lookup. Its read and code start with it.
+	const startPlannedList =
+		tab === "planned" && !search.plan && plannedApp.pending;
+	useEffect(() => {
+		if (!startPlannedList) return;
+		void import("./work-items-view").catch(() => undefined);
+		void queryClient.prefetchInfiniteQuery(
+			workItemPagesQueryOptions(plannedWorkListInput(search)),
+		);
+	}, [queryClient, search, startPlannedList]);
 	useDocumentTitle(`${TAB_LABELS[tab]} · Work`);
 	useEffect(() => {
 		rememberWorkQueue({ ...search, tab });

@@ -22,7 +22,11 @@ import {
 } from "@/components/kumo/dialog";
 import { preloadable } from "@/lib/preloadable";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { validateWorkspaceSearch } from "@/lib/canvas-search";
+import {
+	canvasDocFromSearch,
+	validateWorkspaceSearch,
+} from "@/lib/canvas-search";
+import { prefetchWorkspaceDoc } from "@/lib/workspace-route-loaders";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import { isUuidRouteParam, requireUuidRouteParam } from "@/lib/route-params";
 import { CanvasPending } from "@/routes/-pending";
@@ -77,6 +81,11 @@ export const Route = createFileRoute(
 				staleTime: 0,
 				retry: false,
 			}),
+		);
+		void prefetchWorkspaceDoc(
+			context.queryClient,
+			workspaceId,
+			canvasDocFromSearch(search.workpiece),
 		);
 	},
 	loader: ({ context, deps, params }) => {
