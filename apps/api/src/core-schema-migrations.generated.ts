@@ -224,4 +224,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261228182405_memory-facts-lifecycle-index",
 	"20261228185730_memory-facts-type-rank-rebuild",
 	"20261229002008_drop-unused-memory-recall-until-index",
+	"20261229034119_work_comment_mentions",
 ];

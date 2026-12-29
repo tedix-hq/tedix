@@ -7,6 +7,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type {
 	WorkspaceUnreadAnchor,
+	WorkspaceUnreadList,
 	WorkspaceUnreadState,
 } from "@tedix/api-contract/schemas/workspace-unread";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
@@ -46,8 +47,25 @@ export const workspaceChatApprovalsQueryOptions = () =>
 
 export const unreadListQueryOptions = () => ({
 	...osQuery.workspaceUnread.list.queryOptions({ input: {} }),
+	meta: LIVE_QUERY_META,
 	staleTime: 0,
 });
+
+export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
+	const groups = list?.groups ?? [];
+	const items = list?.workMentions ?? [];
+	return items.length
+		? [
+				{
+					workspaceId: "work",
+					workspaceName: "Work",
+					latestAt: items[0]!.occurredAt,
+					items,
+				},
+				...groups,
+			]
+		: groups;
+}
 
 /** A long agent turn takes a few seconds to reach the feed; look once more. */
 const UNREAD_SECOND_LOOK_MS = 6_000;

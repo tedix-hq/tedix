@@ -395,7 +395,7 @@ export const workItemsContract = oc
 							.max(5000)
 							.optional()
 							.describe(
-								"Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Omit tediId for a person. Only text outside these ranges is matched by name.",
+								"Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Use userId for a person or tediId for a tedi. Only text outside these ranges is matched by name.",
 							),
 						observation: z
 							.object({

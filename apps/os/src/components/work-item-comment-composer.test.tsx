@@ -12,7 +12,13 @@ vi.mock("@/lib/api", async (original) => ({
 		userSettings: {
 			getContext: vi.fn().mockResolvedValue({ organization: { id: "harbor" } }),
 		},
-		members: { listMembers: vi.fn().mockResolvedValue({ data: [] }) },
+		members: {
+			listMembers: vi.fn().mockResolvedValue({
+				data: [
+					{ userId: "member-2", name: "Ada", status: "active", kind: "human" },
+				],
+			}),
+		},
 		osWorkspaces: {
 			workspaces: {
 				personal: vi
@@ -118,6 +124,55 @@ it("preserves a denied draft and focuses the empty composer after posting with E
 		expect(add).toHaveBeenCalledTimes(2);
 		expect(textarea.value).toBe("");
 		await vi.waitFor(() => expect(document.activeElement).toBe(textarea));
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("posts the identity of the person selected from the mention menu", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemCommentComposer itemId="task" />
+				</QueryClientProvider>,
+			),
+		);
+		const textarea = host.querySelector("textarea")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(textarea, "  @Ad");
+			textarea.setSelectionRange(5, 5);
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await vi.waitFor(() =>
+			expect(textarea.getAttribute("aria-controls")).toBeTruthy(),
+		);
+		await act(async () =>
+			textarea.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					bubbles: true,
+					cancelable: true,
+				}),
+			),
+		);
+		add.mockResolvedValueOnce({ id: "comment" });
+		await act(async () => host.querySelector("form")!.requestSubmit());
+		expect(add).toHaveBeenCalledExactlyOnceWith({
+			id: "task",
+			body: "@Ada",
+			requestOwnerUpdate: true,
+			pickedMentions: [{ userId: "member-2", start: 0, end: 4 }],
+		});
 	} finally {
 		act(() => root.unmount());
 		host.remove();

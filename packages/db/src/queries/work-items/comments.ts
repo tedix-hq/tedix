@@ -1,6 +1,7 @@
 import { anyIds, jsonRead, jsonType, jsonWrite } from "../../core-store/pg-sql";
 import {
 	workEvents,
+	workCommentMentions,
 	workItemComments,
 	workItems,
 } from "../../schema-pg/tables/work";
@@ -20,12 +21,16 @@ import {
 	type WorkUsageHold,
 } from "@tedix/api-contract/utils/work-usage-hold";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
 import { type WorkItemComment } from "../../schema/work-items";
 
-import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import {
+	announceCommittedWorkItemChange,
+	announceUnreadChange,
+} from "../../core-store/work-change";
 import { ownerCommentUpdateStatements } from "./owner-updates";
 import { excludeWorkItemProject } from "./project-access";
 
@@ -39,6 +44,7 @@ export interface AddWorkItemCommentParams {
 	metadata?: Record<string, JsonValue>;
 	createdAt: string;
 	recordActivity?: boolean;
+	mentionedUserIds?: string[];
 	/** Explicitly send an owner update to the current run. Defaults to discussion only. */
 	opensOwnerUpdate?: boolean;
 }
@@ -107,7 +113,12 @@ export async function addWorkItemComment(
 		throw new Error(
 			`Work Item ${params.workItemId} was not found in organization ${params.orgId}`,
 		);
-	const { recordActivity, opensOwnerUpdate, ...comment } = params;
+	const {
+		recordActivity,
+		opensOwnerUpdate,
+		mentionedUserIds = [],
+		...comment
+	} = params;
 	const insert = db
 		.insert(workItemComments)
 		.values({ ...comment, metadata: params.metadata ?? {} })
@@ -119,7 +130,8 @@ export async function addWorkItemComment(
 		params.authorId === item.ownerId &&
 		params.metadata?.source !== "tedix-dispatcher" &&
 		params.metadata?.decisionImpact !== "progress";
-	if (!recordActivity && !ownerUpdate) return (await insert)[0]!;
+	if (!recordActivity && !ownerUpdate && !mentionedUserIds.length)
+		return (await insert)[0]!;
 	if (recordActivity && !params.authorId)
 		throw new Error("Comment activity requires an authenticated author");
 	// Edits update the activity summary. Only the original posted text may
@@ -149,8 +161,22 @@ export async function addWorkItemComment(
 				]
 			: []),
 		...(ownerUpdate ? ownerCommentUpdateStatements(db, params) : []),
+		...(mentionedUserIds.length
+			? [
+					db.insert(workCommentMentions).values(
+						mentionedUserIds.map((userId) => ({
+							commentId: params.id,
+							orgId: params.orgId,
+							userId,
+							createdAt: params.createdAt,
+						})),
+					),
+				]
+			: []),
 	]);
 	announceCommittedWorkItemChange(params.orgId, params.workItemId);
+	for (const userId of mentionedUserIds)
+		announceUnreadChange(params.orgId, { userId });
 	return rows[0]!;
 }
 
@@ -278,6 +304,96 @@ export async function addWorkItemCommentIfAbsent(
 	}
 }
 
+type WorkMentionReader = { organizationId: string; userId: string };
+
+function unreadWorkMention(db: DbQueryClient, reader: WorkMentionReader) {
+	const mention = workCommentMentions;
+	return and(
+		eq(mention.orgId, reader.organizationId),
+		eq(mention.userId, reader.userId),
+		isNull(mention.readAt),
+		exists(
+			db
+				.select({ id: organizationMembers.id })
+				.from(organizationMembers)
+				.where(
+					and(
+						eq(organizationMembers.organizationId, mention.orgId),
+						eq(organizationMembers.userId, mention.userId),
+						eq(organizationMembers.kind, "human"),
+						eq(organizationMembers.status, "active"),
+					),
+				),
+		),
+	);
+}
+
+export async function countUnreadWorkMentions(
+	db: DbQueryClient,
+	reader: WorkMentionReader,
+) {
+	const [row] = await db
+		.select({ count: count() })
+		.from(workCommentMentions)
+		.where(unreadWorkMention(db, reader));
+	return row?.count ?? 0;
+}
+
+export function listUnreadWorkMentions(
+	db: DbQueryClient,
+	reader: WorkMentionReader,
+	limit: number,
+) {
+	const mention = workCommentMentions;
+	return db
+		.select({
+			id: mention.commentId,
+			workItemId: workItems.id,
+			title: workItems.title,
+			actorId: workItemComments.authorId,
+			occurredAt: mention.createdAt,
+		})
+		.from(mention)
+		.innerJoin(
+			workItemComments,
+			and(
+				eq(workItemComments.id, mention.commentId),
+				eq(workItemComments.orgId, mention.orgId),
+			),
+		)
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.id, workItemComments.workItemId),
+				eq(workItems.orgId, mention.orgId),
+			),
+		)
+		.where(unreadWorkMention(db, reader))
+		.orderBy(desc(mention.createdAt), desc(mention.commentId))
+		.limit(limit);
+}
+
+export async function markWorkMentionsRead(
+	db: DbQueryClient,
+	reader: WorkMentionReader,
+	commentId?: string,
+) {
+	const [updated] = await db
+		.update(workCommentMentions)
+		.set({ readAt: new Date().toISOString() })
+		.where(
+			and(
+				unreadWorkMention(db, reader),
+				commentId === undefined
+					? undefined
+					: eq(workCommentMentions.commentId, commentId),
+			),
+		)
+		.returning({ id: workCommentMentions.commentId });
+	if (updated)
+		announceUnreadChange(reader.organizationId, { userId: reader.userId });
+}
+
 export interface ListRecentWorkItemCommentsParams {
 	orgId: string;
 	workItemId: string;
@@ -288,6 +404,7 @@ export async function listWorkItemCommentPage(
 	db: DbQueryClient,
 	params: ListRecentWorkItemCommentsParams & {
 		cursor?: { at: string; id: string };
+		includeCursor?: boolean;
 		withTotal?: boolean;
 		oldestFirst?: boolean;
 	},
@@ -299,7 +416,13 @@ export async function listWorkItemCommentPage(
 	);
 	const { cursor, limit, withTotal, oldestFirst } = params;
 	const orderBy = oldestFirst ? asc : desc;
-	const comparison = oldestFirst ? sql`>` : sql`<`;
+	const comparison = oldestFirst
+		? params.includeCursor
+			? sql`>=`
+			: sql`>`
+		: params.includeCursor
+			? sql`<=`
+			: sql`<`;
 	const page = db
 		.select()
 		.from(comments)

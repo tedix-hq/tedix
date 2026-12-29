@@ -1,4 +1,5 @@
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
+import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
 	addWorkItemComment,
@@ -110,6 +111,33 @@ export const addCommentProcedure = authOs.addComment.handler(
 							input.pickedMentions,
 						)
 					: [];
+			const selectedPeople =
+				author.authorType === "user"
+					? [
+							...new Set(
+								input.pickedMentions?.flatMap(({ userId }) =>
+									userId ? [userId] : [],
+								),
+							),
+						]
+					: [];
+			const members = await getMembersByAnyUserId(
+				context.db,
+				workItem.orgId,
+				selectedPeople,
+			);
+			const mentionedUserIds = [
+				...new Set(
+					[...members.values()].flatMap((member) =>
+						member.status === "active" &&
+						member.kind === "human" &&
+						member.userId &&
+						member.userId !== author.authorId
+							? [member.userId]
+							: [],
+					),
+				),
+			];
 			const metadata = { ...author.metadata };
 			delete metadata.mentionedTediIds;
 			const params = {
@@ -119,6 +147,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 				authorType: author.authorType,
 				authorId: author.authorId,
 				recordActivity: true,
+				mentionedUserIds,
 				opensOwnerUpdate: input.requestOwnerUpdate === true,
 				body: input.body,
 				metadata: toJsonRecord({

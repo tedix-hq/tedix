@@ -21,11 +21,12 @@ export const workItemDetailQueryOptions = (id: string) =>
 export const workItemCommentsQueryOptions = (
 	id: string,
 	cursor?: { at: string; id: string },
+	focusCommentId?: string,
 ) =>
 	osQuery.workItems.listComments.queryOptions({
 		meta: LIVE_QUERY_META,
-		input: { id, cursor },
-		enabled: cursor !== undefined,
+		input: { id, cursor, ...(focusCommentId && { focusCommentId }) },
+		enabled: cursor !== undefined || focusCommentId !== undefined,
 	});
 
 /** Direct sub-tasks of one Work Item. */

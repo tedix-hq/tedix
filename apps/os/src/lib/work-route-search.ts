@@ -40,6 +40,7 @@ export type WorkItemTab = (typeof WORK_ITEM_TABS)[number];
 
 export function workItemSearch(search: Record<string, unknown>): {
 	attempt?: string;
+	comment?: string;
 	file?: string;
 	tab?: WorkItemTab;
 } {
@@ -50,6 +51,9 @@ export function workItemSearch(search: Record<string, unknown>): {
 	const tab = WORK_ITEM_TABS.find((value) => value === search.tab);
 	return {
 		attempt: uuidParam(search.attempt),
+		...(uuidParam(search.comment)
+			? { comment: uuidParam(search.comment) }
+			: {}),
 		file,
 		...(tab && tab !== "overview" ? { tab } : {}),
 	};

@@ -16,8 +16,10 @@ export const WorkItemCommentMentionSchema = z
 		start: z.int().nonnegative(),
 		end: z.int().positive(),
 		tediId: z.string().min(1).max(200).optional(),
+		userId: z.string().min(1).max(200).optional(),
 	})
-	.strict();
+	.strict()
+	.refine(({ tediId, userId }) => !tediId || !userId);
 export type WorkItemCommentMention = z.infer<
 	typeof WorkItemCommentMentionSchema
 >;
@@ -64,6 +66,11 @@ export const ListWorkItemCommentsInputSchema = z.strictObject({
 			"Start from the newest comments by default, or use oldest to page forward from the oldest comments.",
 		),
 	limit: z.number().int().min(1).max(WORK_ITEM_COMMENT_PAGE_SIZE).optional(),
+	focusCommentId: WorkItemCommentIdSchema.max(200)
+		.optional()
+		.describe(
+			"Start the page at this exact comment on the Work Item, including it.",
+		),
 	cursor: WorkItemCommentCursorSchema.optional().describe(
 		"The commentsNextCursor from the previous page, passed unchanged with the same order. Omit it for the first page.",
 	),

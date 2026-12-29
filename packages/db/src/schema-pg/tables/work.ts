@@ -1173,6 +1173,25 @@ export const workItemComments = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const workCommentMentions = pgTable(
+	"work_comment_mentions",
+	{
+		commentId: text("comment_id")
+			.notNull()
+			.references(() => workItemComments.id, { onDelete: "cascade" }),
+		orgId: text("org_id").notNull(),
+		userId: text("user_id").notNull(),
+		createdAt: text("created_at").notNull(),
+		readAt: text("read_at"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.commentId, t.userId] }),
+		index("idx_work_comment_mentions_unread")
+			.on(t.orgId, t.userId, t.createdAt.desc(), t.commentId.desc())
+			.where(sql`${t.readAt} is null`),
+	],
+);
+
 export const workItemOrgCounts = pgTable(
 	"work_item_org_counts",
 	{

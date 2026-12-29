@@ -11,6 +11,7 @@ import { withAuthorization } from "../../orpc-authorization";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/case-items";
 import {
+	getWorkItemCommentById,
 	listWorkItemChecklistStates,
 	listWorkItemCommentPage,
 } from "@tedix/db/queries/work-items/comments";
@@ -24,6 +25,7 @@ import {
 } from "./operator-policy";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { requireOrgId } from "../../org-scope";
+import { createError, ErrorCodes } from "../../orpc";
 import { authOs } from "./work-authorization";
 import { workItemReadOutput } from "./work-item-read-output";
 
@@ -201,13 +203,21 @@ export const listCommentsProcedure = authOs.listComments
 			context,
 			await resolveWorkItemId(context, input.id),
 		);
+		const scope = { orgId: workItem.orgId, workItemId: workItem.id };
+		const focused = input.focusCommentId
+			? await getWorkItemCommentById(context.db, input.focusCommentId, scope)
+			: null;
+		if (input.focusCommentId && !focused)
+			throw createError(ErrorCodes.NOT_FOUND, "Comment not found on this task");
 		const oldestFirst = input.order === "oldest";
 		const { comments, commentCount, commentsNextCursor } =
 			await listWorkItemCommentPage(context.db, {
-				orgId: workItem.orgId,
-				workItemId: workItem.id,
+				...scope,
 				limit: input.limit ?? WORK_ITEM_COMMENT_PAGE_SIZE,
-				cursor: input.cursor,
+				cursor: focused
+					? { id: focused.id, at: focused.createdAt }
+					: input.cursor,
+				includeCursor: focused !== null,
 				oldestFirst,
 				withTotal: oldestFirst,
 			});

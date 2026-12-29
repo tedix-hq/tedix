@@ -163,6 +163,10 @@ export const workspaceUnreadContract = oc
 			.route({ mcp: { hidden: true } })
 			.input(z.strictObject({}))
 			.output(WorkspaceChatApprovalsSchema),
+		markWorkMentionRead: oc
+			.route({ mcp: { hidden: true } })
+			.input(z.strictObject({ commentId: z.string().min(1).max(200) }))
+			.output(z.object({ ok: z.literal(true) })),
 		markAllRead: oc
 			.route({
 				description:

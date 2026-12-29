@@ -27,6 +27,8 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"needs_decision",
 	/** A file was changed. */
 	"file",
+	/** A person mentioned the reader in a Work Item comment. */
+	"work_mention",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -40,6 +42,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	occurredAt: z.string(),
 	/** Set for a file. */
 	outputId: z.string().optional(),
+	/** Set for a task mention, whose id is the comment id. */
+	workItemId: z.string().optional(),
 	title: z.string().nullable().optional(),
 	/** Set for chat rows once the workspace records them. */
 	conversationId: z.string().optional(),
@@ -106,6 +110,7 @@ export const WorkspaceUnreadListSchema = z.object({
 	partial: z.literal(true).optional(),
 	total: z.number().int().nonnegative(),
 	groups: z.array(WorkspaceUnreadGroupSchema),
+	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
 });
 export type WorkspaceUnreadList = z.infer<typeof WorkspaceUnreadListSchema>;
 

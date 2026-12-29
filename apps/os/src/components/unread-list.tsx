@@ -22,7 +22,11 @@ import {
 } from "@/components/unread-rows";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import { unreadListQueryOptions, useMarkAllRead } from "@/lib/workspace-unread";
+import {
+	unreadListQueryOptions,
+	unreadNoticeGroups,
+	useMarkAllRead,
+} from "@/lib/workspace-unread";
 
 /** Compact unread notices for the notification bell. */
 export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
@@ -54,7 +58,8 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 			onRetry={() => void list.refetch()}
 		/>
 	) : null;
-	if (list.data.groups.length === 0)
+	const groups = unreadNoticeGroups(list.data);
+	if (groups.length === 0)
 		return (
 			refreshWarning ?? (
 				<Empty
@@ -62,7 +67,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					className="px-4! py-6!"
 					icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
 					title="You're all caught up"
-					description="New chat messages, agent results and file changes in workspaces you have opened show up here."
+					description="Task mentions and updates from workspaces you have opened show up here."
 				/>
 			)
 		);
@@ -89,7 +94,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					Mark all as read
 				</Button>
 			</div>
-			{[...list.data.groups]
+			{[...groups]
 				.sort((a, b) => groupAsksCount(b.items) - groupAsksCount(a.items))
 				.map((group) => {
 					const { rows, agentFiles } = orderUnreadItems(group.items);

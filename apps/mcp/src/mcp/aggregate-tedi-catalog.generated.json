@@ -11576,7 +11576,7 @@
 						"maxLength": 10000
 					},
 					"pickedMentions": {
-						"description": "Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Omit tediId for a person. Only text outside these ranges is matched by name.",
+						"description": "Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Use userId for a person or tediId for a tedi. Only text outside these ranges is matched by name.",
 						"maxItems": 5000,
 						"type": "array",
 						"items": {
@@ -11593,6 +11593,11 @@
 									"maximum": 9007199254740991
 								},
 								"tediId": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 200
+								},
+								"userId": {
 									"type": "string",
 									"minLength": 1,
 									"maxLength": 200
@@ -13127,6 +13132,12 @@
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 20
+					},
+					"focusCommentId": {
+						"description": "Start the page at this exact comment on the Work Item, including it.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
 					},
 					"cursor": {
 						"description": "The commentsNextCursor from the previous page, passed unchanged with the same order. Omit it for the first page.",

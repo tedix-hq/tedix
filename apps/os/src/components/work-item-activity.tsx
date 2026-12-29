@@ -1,4 +1,11 @@
-import type { UseQueryResult } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueryClient,
+	type UseQueryResult,
+} from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { Button } from "@/components/kumo/button";
+import { osQuery } from "@/lib/os-query-options";
 import type { WorkItemCommentPageSchema } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type * as z from "zod";
@@ -36,6 +43,8 @@ export function WorkItemActivity({
 	firstCommentPage,
 	olderComments,
 	commentPaging,
+	focusCommentId,
+	onClearCommentFocus,
 	events,
 	eventPaging,
 	canUndoFiling,
@@ -44,6 +53,8 @@ export function WorkItemActivity({
 	principalNames: PrincipalNames;
 	firstCommentPage: WorkCommentPage;
 	olderComments: UseQueryResult<WorkCommentPage>;
+	focusCommentId?: string;
+	onClearCommentFocus?: () => void;
 	commentPaging: ReturnType<typeof useCursorPaging<WorkFactoryCursor>>;
 	events: UseQueryResult<
 		Awaited<ReturnType<typeof osApi.workItems.listEvents>>
@@ -51,9 +62,27 @@ export function WorkItemActivity({
 	eventPaging: ReturnType<typeof useCursorPaging<number>>;
 	canUndoFiling: boolean;
 }) {
-	const commentPage = commentPaging.cursor
-		? olderComments.data
-		: firstCommentPage;
+	const paged = Boolean(commentPaging.cursor || focusCommentId);
+	const commentPage = paged ? olderComments.data : firstCommentPage;
+	const target = commentPage?.comments.find(
+		(comment) => comment.id === focusCommentId,
+	)?.id;
+	const targetRow = useRef<HTMLLIElement>(null);
+	const client = useQueryClient();
+	const { mutate: markRead } = useMutation({
+		...osQuery.workspaceUnread.markWorkMentionRead.mutationOptions(),
+		onSuccess: () =>
+			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),
+	});
+	useEffect(() => {
+		if (!target) return;
+		const frame = requestAnimationFrame(() => {
+			targetRow.current?.focus({ preventScroll: true });
+			targetRow.current?.scrollIntoView({ block: "center" });
+			markRead({ commentId: target });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [target, markRead]);
 	return (
 		<>
 			<PageSection aria-label={OS_COPY.work.activity}>
@@ -66,12 +95,23 @@ export function WorkItemActivity({
 					</SectionHeading>
 				</SectionHeader>
 				<WorkItemCommentComposer key={item.id} itemId={item.id} />
-				{commentPaging.cursor && olderComments.isError ? (
+				{focusCommentId && onClearCommentFocus ? (
+					<Button
+						variant="outline"
+						onClick={() => {
+							commentPaging.reset();
+							onClearCommentFocus();
+						}}
+					>
+						Latest comments
+					</Button>
+				) : null}
+				{paged && olderComments.isError ? (
 					<DetailUnavailable
-						resource="Older comments"
+						resource={focusCommentId ? "Linked comment" : "Older comments"}
 						error={olderComments.error}
 					/>
-				) : commentPaging.cursor && olderComments.isPending ? (
+				) : paged && olderComments.isPending ? (
 					<Skeleton className="h-16" />
 				) : commentPage?.comments.length ? (
 					<Collection
@@ -88,7 +128,9 @@ export function WorkItemActivity({
 									) ?? "Team member";
 								return (
 									<li
-										className="flex min-w-0 items-start gap-3"
+										ref={comment.id === target ? targetRow : undefined}
+										tabIndex={comment.id === target ? -1 : undefined}
+										className="flex min-w-0 items-start gap-3 focus:bg-kumo-tint"
 										key={comment.id}
 									>
 										<WorkActorAvatar

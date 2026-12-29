@@ -5,6 +5,10 @@ export function unreadItemHref(
 	workspaceId: string,
 	item: WorkspaceUnreadItem,
 ): string {
+	if (item.kind === "work_mention" && item.workItemId) {
+		const search = new URLSearchParams({ tab: "activity", comment: item.id });
+		return `/work/items/${encodeURIComponent(item.workItemId)}?${search}`;
+	}
 	const search = new URLSearchParams();
 	if (item.kind === "file" && item.outputId) {
 		search.set("workpiece", `output:${item.outputId}`);

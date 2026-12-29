@@ -14,6 +14,8 @@ import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workItemsContractRouter } from "./work-items";
+import { workspaceUnreadRouter } from "./workspace-unread";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
 	issueWorkspaceViewerToken,
 	WORKSPACE_VIEWER_HEADER,
@@ -808,6 +810,86 @@ describe("Work Item router collaboration ledgers", () => {
 			(row) => row.id === comment.metadata?.observationId,
 		)!;
 	}
+
+	it("delivers a picked Work mention only to its active recipient and opens the exact comment", async () => {
+		await seed({ id: ITEM, title: "Test task" });
+		await seed({ id: PARENT });
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active'),
+			('bystander','${ORG_ID}','bystander','bystander@test','member','active'),
+			('inactive','${ORG_ID}','inactive','inactive@test','member','deactivated'),
+			('outside','${OTHER_ORG_ID}','outside','outside@test','member','active')`);
+		const inbox = (userId: string, organizationId = ORG_ID) =>
+			createRouterClient(workspaceUnreadRouter, {
+				context: {
+					...context("owner"),
+					env: {
+						CORE_STORE: "postgres",
+						CORE_DATABASE_URL: core.url,
+					} as CloudflareEnv,
+					organizationId,
+					userId,
+					user: { sub: userId },
+				},
+				interceptors: [workspaceTestRequest],
+			});
+		const author = client("owner");
+		const post = {
+			id: ITEM,
+			body: "@Member @Again @Inactive @Outside",
+			pickedMentions: [
+				{ start: 0, end: 7, userId: "recipient" },
+				{ start: 8, end: 14, userId: "recipient" },
+				{ start: 15, end: 24, userId: "inactive" },
+				{ start: 25, end: 33, userId: "outside" },
+			],
+			idempotencyKey: "mention-post",
+		};
+		const comment = await author.addComment(post);
+		expect((await author.addComment(post)).id).toBe(comment.id);
+		const recipient = inbox("recipient");
+		expect((await recipient.summary({})).total).toBe(1);
+		expect((await recipient.list({})).workMentions).toEqual([
+			{
+				id: comment.id,
+				workItemId: ITEM,
+				kind: "work_mention",
+				title: "Test task",
+				actorId: "owner-1",
+				byAgent: false,
+				occurredAt: comment.createdAt,
+			},
+		]);
+		expect(
+			(await inbox("outside", OTHER_ORG_ID).list({})).workMentions,
+		).toBeUndefined();
+		expect(await sql("SELECT user_id FROM work_comment_mentions")).toEqual([
+			{ user_id: "recipient" },
+		]);
+		const bystander = inbox("bystander");
+		await bystander.markWorkMentionRead({ commentId: comment.id });
+		expect((await bystander.list({})).workMentions).toBeUndefined();
+		expect((await recipient.summary({})).total).toBe(1);
+
+		await author.addComment({ id: ITEM, body: "A later comment" });
+		const readAsRecipient = clientFor({
+			...context("owner"),
+			user: { sub: "recipient" },
+			userId: "recipient",
+			userRole: "member",
+		});
+		const page = await readAsRecipient.listComments({
+			id: ITEM,
+			focusCommentId: comment.id,
+			limit: 1,
+		});
+		expect(page.comments.map(({ id }) => id)).toEqual([comment.id]);
+		await expect(
+			readAsRecipient.listComments({ id: PARENT, focusCommentId: comment.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await recipient.markWorkMentionRead({ commentId: comment.id });
+		expect((await recipient.list({})).workMentions).toBeUndefined();
+	});
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";

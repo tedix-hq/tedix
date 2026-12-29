@@ -1,0 +1,226 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "add224e4-a7d2-4f0e-8aab-81bbde306e05",
+	"prevIds": ["004a09e3-cd25-4245-8489-fac6269ffe0b"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "work_comment_mentions"],
+			"writes": [
+				"s|tbl|public.work_comment_mentions",
+				"n|tbl|public.work_comment_mentions",
+				"e|tbl|public.work_comment_mentions",
+				"n|rel|public.work_comment_mentions",
+				"n|type|public.work_comment_mentions",
+				"n|rel|public.work_comment_mentions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_comment_mentions",
+				"idx_work_comment_mentions_unread"
+			],
+			"writes": [
+				"s|idx|public.idx_work_comment_mentions_unread",
+				"n|idx|public.idx_work_comment_mentions_unread",
+				"e|idx|public.idx_work_comment_mentions_unread",
+				"n|rel|public.idx_work_comment_mentions_unread"
+			],
+			"reads": [
+				"n|tbl|public.work_comment_mentions",
+				"n|sch|public",
+				"n|col|public.work_comment_mentions.org_id",
+				"n|col|public.work_comment_mentions.user_id",
+				"n|col|public.work_comment_mentions.created_at",
+				"n|col|public.work_comment_mentions.comment_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_comment_mentions"],
+			"writes": [
+				"s|fk|public.work_comment_mentions.work_comment_mentions_comment_id_work_item_comments_id_fkey",
+				"n|fk|public.work_comment_mentions.work_comment_mentions_comment_id_work_item_comments_id_fkey",
+				"e|fk|public.work_comment_mentions.work_comment_mentions_comment_id_work_item_comments_id_fkey",
+				"n|con|public.work_comment_mentions.work_comment_mentions_comment_id_work_item_comments_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.work_comment_mentions",
+				"n|sch|public",
+				"n|tbl|public.work_item_comments",
+				"n|sch|public",
+				"n|col|public.work_comment_mentions.comment_id",
+				"n|col|public.work_item_comments.id",
+				"e|uniqueness|public.work_item_comments.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "work_comment_mentions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "comment_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "org_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "read_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "idx_work_comment_mentions_unread",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": false,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "comment_id",
+						"isExpression": false,
+						"asc": false,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"read_at\" is null",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "work_comment_mentions_comment_id_work_item_comments_id_fkey",
+				"nameExplicit": false,
+				"columns": ["comment_id"],
+				"schemaTo": "public",
+				"tableTo": "work_item_comments",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_comment_mentions",
+				"name": "work_comment_mentions_pkey",
+				"columns": ["comment_id", "user_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

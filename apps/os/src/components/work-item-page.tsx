@@ -68,12 +68,16 @@ export function WorkItemPage({
 	itemId,
 	focusAttemptId,
 	focusFilePath,
+	focusCommentId,
+	onClearCommentFocus,
 	tab: requestedTab,
 	onTabChange,
 }: {
 	itemId: string;
 	focusAttemptId?: string;
 	focusFilePath?: string;
+	focusCommentId?: string;
+	onClearCommentFocus?: () => void;
 	tab?: WorkItemTab;
 	onTabChange?: (tab: WorkItemTab) => void;
 }) {
@@ -85,7 +89,11 @@ export function WorkItemPage({
 	const eventPaging = useCursorPaging<number>();
 	const detail = useQuery(workItemDetailQueryOptions(itemId));
 	const olderComments = useQuery(
-		workItemCommentsQueryOptions(itemId, commentPaging.cursor),
+		workItemCommentsQueryOptions(
+			itemId,
+			commentPaging.cursor,
+			commentPaging.cursor ? undefined : focusCommentId,
+		),
 	);
 	const readiness = useQuery(workItemReadinessQueryOptions(itemId));
 	const attempts = useQuery(
@@ -147,7 +155,8 @@ export function WorkItemPage({
 			workCompletionNeedsCheckNote(item));
 	// A link to one run opens Runs; otherwise the page opens on Overview.
 	const tab: WorkItemTab =
-		requestedTab ?? (focusAttemptId ? "runs" : "overview");
+		requestedTab ??
+		(focusCommentId ? "activity" : focusAttemptId ? "runs" : "overview");
 	// With the checklist done, the next step is whatever the run panel says.
 	const runNextStep = hasActiveAttempt
 		? "Wait for the run in progress to finish"
@@ -300,6 +309,8 @@ export function WorkItemPage({
 					firstCommentPage={workDetail}
 					olderComments={olderComments}
 					commentPaging={commentPaging}
+					focusCommentId={focusCommentId}
+					onClearCommentFocus={onClearCommentFocus}
 					events={events}
 					eventPaging={eventPaging}
 					canUndoFiling={canUndoFiling}

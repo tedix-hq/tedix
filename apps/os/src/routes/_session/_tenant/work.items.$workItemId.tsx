@@ -11,7 +11,7 @@ export const Route = createFileRoute(
 	pendingComponent: WorkItemPending,
 });
 function WorkItemRoute() {
-	const { attempt, file, tab } = Route.useSearch();
+	const { attempt, comment, file, tab } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const { workItemId } = Route.useParams();
 	return (
@@ -19,6 +19,13 @@ function WorkItemRoute() {
 			key={workItemId}
 			itemId={workItemId}
 			focusAttemptId={attempt}
+			focusCommentId={comment}
+			onClearCommentFocus={() =>
+				void navigate({
+					search: (current) => ({ ...current, comment: undefined }),
+					replace: true,
+				})
+			}
 			focusFilePath={file}
 			tab={tab}
 			onTabChange={(next) =>

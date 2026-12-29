@@ -218,6 +218,7 @@ export async function getMembersByAnyUserId(
 			descopeUserId: memberSubject(organizationMembers.userId).as(
 				"member_subject",
 			),
+			kind: organizationMembers.kind,
 			// Any active identity can match, not only the first one named above.
 			signInSubject: principalIdentities.subject,
 		})

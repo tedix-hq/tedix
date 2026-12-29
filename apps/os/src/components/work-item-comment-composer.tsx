@@ -117,7 +117,9 @@ export function WorkItemCommentComposer({
 				{
 					start: trigger.start,
 					end: next.end,
-					tediId: recipient.kind === "tedi" ? recipient.id : undefined,
+					...(recipient.kind === "tedi"
+						? { tediId: recipient.id }
+						: { userId: recipient.id }),
 				},
 			],
 		});

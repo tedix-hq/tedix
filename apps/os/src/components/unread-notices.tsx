@@ -31,6 +31,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
 	unreadListQueryOptions,
+	unreadNoticeGroups,
 	useMarkAllRead,
 	useMarkWorkspaceRead,
 } from "@/lib/workspace-unread";
@@ -181,7 +182,7 @@ export function UnreadNotices() {
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
 	// Pending approvals have their own row above, independent of unread state.
-	const groups = (list.data?.groups ?? []).flatMap((group) => {
+	const groups = unreadNoticeGroups(list.data).flatMap((group) => {
 		const items = group.items.filter((item) => item.kind !== "needs_decision");
 		return items.length ? [{ ...group, items }] : [];
 	});
@@ -271,10 +272,12 @@ export function UnreadNotices() {
 										<Text as="span" role="label" tone="secondary">
 											{group.items.length} unread
 										</Text>
-										<WorkspaceReadMenu
-											workspaceId={group.workspaceId}
-											workspaceName={name}
-										/>
+										{group.workspaceId !== "work" ? (
+											<WorkspaceReadMenu
+												workspaceId={group.workspaceId}
+												workspaceName={name}
+											/>
+										) : null}
 									</div>
 								</div>
 								{rows.length > 0 ? (
