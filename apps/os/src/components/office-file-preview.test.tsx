@@ -146,3 +146,39 @@ it("discloses Word copy losses before creating a separate editable file", async 
 		vi.unstubAllGlobals();
 	}
 });
+
+it("discloses picture and layout loss before making an editable PowerPoint copy", async () => {
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	vi.mocked(readOfficeFile).mockResolvedValueOnce(previews[2]!.content);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("file")));
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OfficeFilePreview
+						workspaceId="workspace"
+						resourceId="file"
+						url="/file"
+						filename="next-steps.pptx"
+						format="pptx"
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const button = host.querySelector("button");
+		expect(button?.textContent).toBe("Make an editable copy");
+		const warning = button?.previousElementSibling;
+		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
+		expect(warning?.textContent).toContain(
+			"Pictures and the original slide layout and formatting will not carry over.",
+		);
+	} finally {
+		await act(() => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});

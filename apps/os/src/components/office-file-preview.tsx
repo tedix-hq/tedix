@@ -136,6 +136,7 @@ function EditableCopy({
 	const queryClient = useQueryClient();
 	const links = useContext(ChatOutputLinkContext);
 	const kind = editableCopyKind(content);
+	const copyNoticeId = useId();
 	const create = useMutation(
 		osQuery.osWorkspaces.outputs.create.mutationOptions(),
 	);
@@ -143,8 +144,8 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
-	const wordCopyNoticeId = useId();
 	const isWord = content.kind === "document";
+	const isPowerPoint = content.kind === "slides";
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
 		const { output } = await create.mutateAsync({
@@ -172,16 +173,17 @@ function EditableCopy({
 	const error = create.error ?? install.error;
 	return (
 		<div className="flex flex-wrap items-center gap-2">
-			{isWord && (
+			{(isWord || isPowerPoint) && (
 				<Text
 					as="p"
-					id={wordCopyNoticeId}
+					id={copyNoticeId}
 					className="basis-full"
 					role="body"
 					tone="warning"
 				>
-					The editable copy keeps text, headings and basic tables. It leaves out
-					images, page breaks and Word formatting such as bold text.
+					{isWord
+						? "The editable copy keeps text, headings and basic tables. It leaves out images, page breaks and Word formatting such as bold text."
+						: "The editable copy keeps only slide titles, text, and speaker notes. Pictures and the original slide layout and formatting will not carry over. Download the original PowerPoint to keep them."}
 					{content.truncated && " Only the start of this file can be copied."}
 				</Text>
 			)}
@@ -189,7 +191,7 @@ function EditableCopy({
 				size="sm"
 				variant="secondary"
 				disabled={pending}
-				aria-describedby={isWord ? wordCopyNoticeId : undefined}
+				aria-describedby={isWord || isPowerPoint ? copyNoticeId : undefined}
 				onClick={() => void makeCopy().catch(() => undefined)}
 			>
 				{pending ? "Making a copy…" : "Make an editable copy"}
