@@ -87,13 +87,13 @@ export async function marketingReleasePage(
 		? `<p class="intro">Browse recent desktop builds and verify their files before installing.</p>
 		   <div class="history">${history || "<p>Desktop release history is unavailable right now.</p>"}</div>
 		   ${renderCard("section", `<h2>CLI release history</h2><p>Read version notes and browse the published CLI assets.</p>${detailLink(cliReleases, "CLI releases on GitHub ↗")}`)}`
-		: `<p class="intro">Install the Mac app to work with Tedix and connect your agents, or install the CLI for the terminal.</p>
+		: `<p class="intro">Install the Mac app to chat, manage tasks and files, and work with your team. Developers can also install the command-line tool.</p>
 		   <div class="products">${renderCard(
 					"section",
 					`<h2>${nightly ? "Tedix Nightly for macOS" : "Desktop for macOS"}</h2>
-		   ${detailLink(nightly ? "/download/" : "/download/?channel=nightly", nightly ? "Stable downloads" : "Nightly downloads")}
 		   <p>${desktop ? `Version ${desktop.version}. Macs made since late 2020 use Apple Silicon. On an older Mac, choose Intel.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
-		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div>${detailLink(`${docs}/desktop-app/`, "Mac installation guide ↗")}`,
+		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div>${detailLink(`${docs}/desktop-app/`, "Mac installation guide ↗")}<br>
+		   ${detailLink(nightly ? "/download/" : "/download/?channel=nightly", nightly ? "Back to the regular download" : "Nightly test builds")}`,
 				)}
 		   ${renderCard(
 					"section",
