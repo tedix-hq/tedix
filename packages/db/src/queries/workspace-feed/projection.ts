@@ -22,12 +22,14 @@ import type {
 	WorkspaceChangeEvent,
 	WorkspaceChangeSummary,
 } from "@tedix/api-contract/schemas/workspace-feed";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne, notExists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
+import { lockWorkspaceOutputProjection } from "./output-deletion-lock";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
+	workspaceOutputDeletions,
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 
@@ -133,6 +135,13 @@ export async function applyWorkspaceChangeEvents(
 				: undefined,
 		),
 	);
+	const outputIds = run
+		.filter(({ kind }) => kind === "output")
+		.map(({ id }) => id);
+	if (outputIds.length)
+		statements.unshift(
+			lockWorkspaceOutputProjection(db, first.organizationId, outputIds),
+		);
 	const last = run[run.length - 1]!;
 	statements.push(
 		db
@@ -244,6 +253,17 @@ function outputStatements(
 	const createdBy = summary.createdBy ?? event.actor;
 	const searchText = searchTextOf(summary);
 	const rowId = `${event.id}:${event.revision}`;
+	const notDeleted = notExists(
+		db
+			.select({ id: workspaceOutputDeletions.outputId })
+			.from(workspaceOutputDeletions)
+			.where(
+				and(
+					eq(workspaceOutputDeletions.organizationId, event.organizationId),
+					eq(workspaceOutputDeletions.outputId, event.id),
+				),
+			),
+	);
 	// Publication can arrive out of revision order even though feed sequence is contiguous.
 	const isCurrent = sql<number>`CASE WHEN EXISTS (SELECT 1 FROM workspace_output_index WHERE organization_id = ${event.organizationId} AND output_id = ${event.id} AND is_current = 1 AND revision > ${event.revision}) THEN 0 ELSE 1 END`;
 	const indexedBody =
@@ -263,38 +283,84 @@ function outputStatements(
 					eq(workspaceOutputIndex.outputId, event.id),
 					sql`${workspaceOutputIndex.revision} <= ${event.revision}`,
 					ne(workspaceOutputIndex.id, rowId),
+					notDeleted,
 				),
 			),
 		db
 			.insert(workspaceOutputIndex)
-			.values({
-				id: rowId,
-				organizationId: event.organizationId,
-				workspaceId: event.workspaceId,
-				outputId: event.id,
-				revision: event.revision,
-				revisionId: event.changeRecordId,
-				isCurrent,
-				outputKind: summary.outputKind ?? "document",
-				title: summary.title ?? "",
-				status: summary.status ?? "active",
-				searchText: searchText ?? "",
-				bodySearchText: indexedBody,
-				note: summary.note ?? null,
-				outputCreatedByKind: createdBy.kind,
-				outputCreatedById: createdBy.id,
-				outputCreatedAt: summary.createdAt ?? event.at,
-				revisionCreatedByKind: event.actor.kind,
-				revisionCreatedById: event.actor.id,
-				revisionCreatedAt: event.at,
-				skillRunId: summary.skillRunId ?? null,
-				skillId: summary.skillId ?? null,
-				accessEnvelope: summary.accessEnvelope ?? null,
-				contentSha256: summary.contentSha256 ?? null,
-				contentBytes: summary.contentBytes ?? null,
-				bodyR2Key: summary.bodyR2Key ?? null,
-				updatedAt: event.at,
-			})
+			.select(
+				db
+					.select({
+						id: sql<string>`${rowId}::text`.as("id"),
+						organizationId: sql<string>`${event.organizationId}::text`.as(
+							"organizationId",
+						),
+						workspaceId: sql<string>`${event.workspaceId}::text`.as(
+							"workspaceId",
+						),
+						outputId: sql<string>`${event.id}::text`.as("outputId"),
+						revision: sql<number>`${event.revision}::bigint`.as("revision"),
+						revisionId: sql<string>`${event.changeRecordId}::text`.as(
+							"revisionId",
+						),
+						isCurrent: isCurrent.as("isCurrent"),
+						outputKind:
+							sql<string>`${summary.outputKind ?? "document"}::text`.as(
+								"outputKind",
+							),
+						title: sql<string>`${summary.title ?? ""}::text`.as("title"),
+						status: sql<string>`${summary.status ?? "active"}::text`.as(
+							"status",
+						),
+						searchText: sql<string>`${searchText ?? ""}::text`.as("searchText"),
+						bodySearchText: (indexedBody ?? sql<null>`NULL`).as(
+							"bodySearchText",
+						),
+						note: sql<string>`${summary.note ?? null}::text`.as("note"),
+						outputCreatedByKind: sql<string>`${createdBy.kind}::text`.as(
+							"outputCreatedByKind",
+						),
+						outputCreatedById: sql<string>`${createdBy.id}::text`.as(
+							"outputCreatedById",
+						),
+						outputCreatedAt:
+							sql<string>`${summary.createdAt ?? event.at}::text`.as(
+								"outputCreatedAt",
+							),
+						revisionCreatedByKind: sql<string>`${event.actor.kind}::text`.as(
+							"revisionCreatedByKind",
+						),
+						revisionCreatedById: sql<string>`${event.actor.id}::text`.as(
+							"revisionCreatedById",
+						),
+						revisionCreatedAt: sql<string>`${event.at}::text`.as(
+							"revisionCreatedAt",
+						),
+						skillRunId: sql<string>`${summary.skillRunId ?? null}::text`.as(
+							"skillRunId",
+						),
+						skillId: sql<string>`${summary.skillId ?? null}::text`.as(
+							"skillId",
+						),
+						accessEnvelope:
+							sql<string>`${summary.accessEnvelope ?? null}::text`.as(
+								"accessEnvelope",
+							),
+						contentSha256:
+							sql<string>`${summary.contentSha256 ?? null}::text`.as(
+								"contentSha256",
+							),
+						contentBytes: sql<
+							number | null
+						>`${summary.contentBytes ?? null}::bigint`.as("contentBytes"),
+						bodyR2Key: sql<string>`${summary.bodyR2Key ?? null}::text`.as(
+							"bodyR2Key",
+						),
+						updatedAt: sql<string>`${event.at}::text`.as("updatedAt"),
+					})
+					.from(sql<string>`(SELECT 1) AS output_event`)
+					.where(notDeleted),
+			)
 			.onConflictDoUpdate({
 				target: workspaceOutputIndex.id,
 				// A move changes workspace inside one organization.

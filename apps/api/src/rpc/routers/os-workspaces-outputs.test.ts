@@ -1031,6 +1031,35 @@ describe("outputs", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
+	it("repairs an archived library entry whose source file was already deleted", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Retired report",
+		});
+		const { id: outputId, organizationId } = output;
+		await c.org1.outputs.archive({ outputId });
+		const scope = { organizationId, workspaceId };
+		// Reproduce a legacy stale entry by deleting only the source row.
+		await c.env.outputStore.runtime.outputQuery(scope, {
+			op: "delete",
+			outputId,
+		});
+		expect(
+			(await c.org1.outputs.library({ status: "archived" })).items,
+		).toHaveLength(1);
+		await expect(c.org2.outputs.delete({ outputId })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await expect(c.org1.outputs.delete({ outputId })).resolves.toEqual({
+			deleted: true,
+		});
+		expect(
+			(await c.org1.outputs.library({ status: "archived" })).items,
+		).toEqual([]);
+	});
+
 	it("lists safe previews and provenance, survives workspace archive, and renames without revising", async () => {
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Q3 planning",

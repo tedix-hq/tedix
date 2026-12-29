@@ -29,6 +29,7 @@ import {
 	type WorkspaceOutputIndexRow,
 	workspaceActivity,
 	workspaceFeedLedger,
+	workspaceOutputDeletions,
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 import { prefixedColumns } from "../../utils/select";
@@ -38,6 +39,7 @@ import {
 	osWorkspaceChildVisibleToPredicate,
 } from "../os-workspaces/workspaces";
 import * as outputIndexRead from "./output-index-read";
+import { lockWorkspaceOutputProjection } from "./output-deletion-lock";
 import { osWorkspaceDisplayName } from "../os-workspaces/display-name";
 
 // Keep the existing read.ts exports while the sibling owns the queries.
@@ -483,15 +485,19 @@ export async function retireWorkspaceOutputIndex(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },
 ): Promise<void> {
-	await db
-		.update(workspaceOutputIndex)
-		.set({ isCurrent: 0, bodySearchText: null })
-		.where(
-			and(
-				eq(workspaceOutputIndex.organizationId, params.organizationId),
-				eq(workspaceOutputIndex.outputId, params.outputId),
+	await db.batch([
+		lockWorkspaceOutputProjection(db, params.organizationId, [params.outputId]),
+		db.insert(workspaceOutputDeletions).values(params).onConflictDoNothing(),
+		db
+			.update(workspaceOutputIndex)
+			.set({ isCurrent: 0, bodySearchText: null })
+			.where(
+				and(
+					eq(workspaceOutputIndex.organizationId, params.organizationId),
+					eq(workspaceOutputIndex.outputId, params.outputId),
+				),
 			),
-		);
+	]);
 }
 
 /**

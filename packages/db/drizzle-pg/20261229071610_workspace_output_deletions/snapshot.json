@@ -1,0 +1,111 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "b83f1a64-a99e-4d98-b9a6-09778b7aa5c0",
+	"prevIds": ["040520f9-b067-485f-9459-e07bdcb190ed"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "workspace_output_deletions"],
+			"writes": [
+				"s|tbl|public.workspace_output_deletions",
+				"n|tbl|public.workspace_output_deletions",
+				"e|tbl|public.workspace_output_deletions",
+				"n|rel|public.workspace_output_deletions",
+				"n|type|public.workspace_output_deletions",
+				"n|rel|public.workspace_output_deletions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "workspace_output_deletions"],
+			"writes": [
+				"s|fk|public.workspace_output_deletions.workspace_output_deletions_v1etq7Jhx9Lk_fkey",
+				"n|fk|public.workspace_output_deletions.workspace_output_deletions_v1etq7Jhx9Lk_fkey",
+				"e|fk|public.workspace_output_deletions.workspace_output_deletions_v1etq7Jhx9Lk_fkey",
+				"n|con|public.workspace_output_deletions.workspace_output_deletions_v1etq7Jhx9Lk_fkey"
+			],
+			"reads": [
+				"n|tbl|public.workspace_output_deletions",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.workspace_output_deletions.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "workspace_output_deletions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_deletions",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_deletions",
+				"name": "output_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_deletions",
+				"name": "workspace_output_deletions_v1etq7Jhx9Lk_fkey",
+				"nameExplicit": false,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_deletions",
+				"name": "workspace_output_deletions_pkey",
+				"columns": ["organization_id", "output_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

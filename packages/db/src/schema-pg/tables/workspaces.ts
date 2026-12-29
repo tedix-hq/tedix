@@ -966,6 +966,17 @@ export const workspaceOutputIndex = pgTable(
 export type WorkspaceActivityRow = typeof workspaceActivity.$inferSelect;
 export type WorkspaceFeedLedgerRow = typeof workspaceFeedLedger.$inferSelect;
 export type WorkspaceOutputIndexRow = typeof workspaceOutputIndex.$inferSelect;
+/** Permanent file deletion is terminal across all workspace feed scopes. */
+export const workspaceOutputDeletions = pgTable(
+	"workspace_output_deletions",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		outputId: text("output_id").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.organizationId, t.outputId] })],
+);
 export const workspaceDeletionReceipts = pgTable(
 	"workspace_deletion_receipts",
 	{

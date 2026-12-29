@@ -4,6 +4,10 @@ import type { UpdateOsOutputPatch } from "@tedix/db/queries/durable-sqlite/os-ou
 import type { OutputTransferResult } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration-merge";
 import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
+import {
+	getWorkspaceOutputIndexCurrent,
+	retireWorkspaceOutputIndex,
+} from "@tedix/db/queries/workspace-feed/read";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { TenantScope } from "@tedix/db/tenant-scope";
 import type {
@@ -219,7 +223,7 @@ export async function deleteOsOutput(
 		op: "delete",
 		outputId: params.outputId,
 	});
-	if (removed) await refreshCommittedOutput(store, scope, params.outputId);
+	if (removed) await retireWorkspaceOutputIndex(db, params);
 	// The file's images have no other owner. A failure leaves objects nothing
 	// can reach, never a file without its images.
 	if (removed)
@@ -230,6 +234,22 @@ export async function deleteOsOutput(
 			});
 		});
 	return removed;
+}
+
+/** Repair a stale archived entry through the workspace that owns its projection. */
+export async function repairDeletedOsOutput(
+	db: DbQueryClient,
+	scope: OsWorkspaceScopeParams,
+	outputId: string,
+): Promise<boolean> {
+	const store = getWorkspaceOutputRuntime();
+	// Include removed uploads: a hidden row can still exist in the source.
+	if (await store.outputQuery(scope, { op: "get", outputId })) return false;
+	await store.refreshOutputProjection(scope, outputId);
+	return !(await getWorkspaceOutputIndexCurrent(db, {
+		organizationId: scope.organizationId,
+		outputId,
+	}));
 }
 
 export async function commitCollaborationOutput(

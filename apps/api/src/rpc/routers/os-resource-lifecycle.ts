@@ -14,7 +14,11 @@ import {
 	getOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
-import { deleteOsOutput } from "../../services/workspace-output-storage-writes";
+import {
+	deleteOsOutput,
+	repairDeletedOsOutput,
+} from "../../services/workspace-output-storage-writes";
+import { getWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 
 import type { OsBlueprintRow } from "@tedix/db/schema/os-blueprints";
@@ -129,11 +133,30 @@ const deleteBlueprint = adminOs.blueprints.delete.handler(
 
 const deleteOutput = adminOs.outputs.delete.handler(
 	async ({ input, context }) => {
-		const output = await getOsOutput(queryDb(context), {
-			organizationId: requireOrgId(context),
-			outputId: input.outputId,
-		});
-		if (!output) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		const db = queryDb(context);
+		const organizationId = requireOrgId(context);
+		const params = { organizationId, outputId: input.outputId };
+		const output = await getOsOutput(db, params);
+		if (!output) {
+			const indexed = await getWorkspaceOutputIndexCurrent(db, params);
+			if (indexed?.status === "archived") {
+				await assertOsWorkspaceChildVisible(
+					context,
+					organizationId,
+					indexed.workspaceId,
+					"OS output not found",
+				);
+				if (
+					await repairDeletedOsOutput(
+						db,
+						{ organizationId, workspaceId: indexed.workspaceId },
+						input.outputId,
+					)
+				)
+					return { deleted: true as const };
+			}
+			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		}
 		await assertOsWorkspaceChildVisible(
 			context,
 			output.organizationId,

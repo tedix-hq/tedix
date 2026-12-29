@@ -17,6 +17,10 @@ import {
 	type DocumentTransferRuntime,
 	type DocumentTransferPackage,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import {
+	getWorkspaceOutputLocation,
+	retireWorkspaceOutputIndex,
+} from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
 import { repointDocumentTransferIndex } from "@tedix/db/queries/workspace-feed/document-transfer";
@@ -239,7 +243,14 @@ export function workspaceOutputFixture(
 				op: "get",
 				outputId,
 			});
-			if (!output?.currentRevisionId) return;
+			if (!output) {
+				const params = { organizationId: scope.organizationId, outputId };
+				const indexed = await getWorkspaceOutputLocation(core, params);
+				if (indexed?.workspaceId === scope.workspaceId)
+					await retireWorkspaceOutputIndex(core, params);
+				return;
+			}
+			if (!output.currentRevisionId) return;
 			const revision = await executeOutputQuery(tenant, scope, {
 				op: "revision",
 				revisionId: output.currentRevisionId,

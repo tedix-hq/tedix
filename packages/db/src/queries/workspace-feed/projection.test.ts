@@ -27,7 +27,11 @@ import {
 	applyWorkspaceChangeEvents,
 	getWorkspaceFeedCursor,
 } from "./projection";
-import { listWorkspaceActivity, listWorkspaceOutputLibrary } from "./read";
+import {
+	listWorkspaceActivity,
+	listWorkspaceOutputLibrary,
+	retireWorkspaceOutputIndex,
+} from "./read";
 import { emptyWorkspaceFeedSnapshot, foldSnapshotEvent } from "./snapshot";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -190,6 +194,33 @@ describe("workspace feed", () => {
 	});
 
 	describe("applyWorkspaceChangeEvents", () => {
+		it("keeps a permanently deleted output out of the library after late publication", async () => {
+			const db = await fixture();
+			const archived = { title: "Photo.png", status: "archived" } as const;
+			const access = { organizationId: ORG, viewer };
+			await applyWorkspaceChangeEvents(db, [event(1, { summary: archived })]);
+			expect(
+				await listWorkspaceOutputLibrary(db, access, { status: "archived" }),
+			).toHaveLength(1);
+			await retireWorkspaceOutputIndex(db, {
+				organizationId: ORG,
+				outputId: OUTPUT,
+			});
+
+			const result = await applyWorkspaceChangeEvents(db, [
+				event(2, { summary: archived }),
+				event(3, { revision: 2, summary: archived }),
+			]);
+			expect(result.lastSeq).toBe(3);
+			expect(await listWorkspaceOutputLibrary(db, access)).toEqual([]);
+			expect(
+				await db
+					.select({ revision: workspaceOutputIndex.revision })
+					.from(workspaceOutputIndex)
+					.where(eq(workspaceOutputIndex.outputId, OUTPUT)),
+			).toEqual([{ revision: 1 }]);
+		});
+
 		it("hides removed uploads from the library and search even with an active output index", async () => {
 			const db = await fixture();
 			await applyWorkspaceChangeEvents(db, [

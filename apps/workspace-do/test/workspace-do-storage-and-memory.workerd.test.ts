@@ -628,6 +628,8 @@ test("first creation requires a directory row, initializes the store and survive
 		"Workspace directory is missing",
 	);
 	await seedWorkspaceRows([fresh]);
+	// A projection without a source or a prior index must let creation retry.
+	await ws.refreshOutputProjection(fresh, outputId);
 	await ws.outputQuery(fresh, create);
 	await evictDurableObject(ws);
 	expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);

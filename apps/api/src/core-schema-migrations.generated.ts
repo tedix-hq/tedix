@@ -231,4 +231,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229050136_scheduled_skill_report_delivery",
 	"20261229051451_evaluated_sheet_cell_index",
 	"20261229063351_skill-saved-versions",
+	"20261229071610_workspace_output_deletions",
 ];

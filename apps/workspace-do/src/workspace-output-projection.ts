@@ -6,7 +6,10 @@ import { withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
+import {
+	getWorkspaceOutputLocation,
+	retireWorkspaceOutputIndex,
+} from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { storedOutputBodySearchText } from "@tedix/workspace-feed/output-body-search-text";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
@@ -276,10 +279,11 @@ export function createWorkspaceOutputProjection(host: Host) {
 				outputId,
 			});
 			if (!row) {
-				await retireWorkspaceOutputIndex(core, {
-					organizationId: scope.organizationId,
-					outputId,
-				});
+				const params = { organizationId: scope.organizationId, outputId };
+				const indexed = await getWorkspaceOutputLocation(core, params);
+				// A failed create can leave a pending publish before the file ever exists.
+				if (indexed?.workspaceId === scope.workspaceId)
+					await retireWorkspaceOutputIndex(core, params);
 				return;
 			}
 			if (row.workspaceId !== scope.workspaceId || !row.currentRevisionId)
