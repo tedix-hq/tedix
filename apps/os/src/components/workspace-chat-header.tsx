@@ -22,6 +22,7 @@ import type {
 	WorkspaceChatConnection,
 } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatActionsMenu } from "./chat-actions-menu";
 import { useChatActions } from "./chat-actions";
 import { ChatFindButton } from "./chat-find";
@@ -100,6 +101,7 @@ export function WorkspaceChatHeader({
 				queryKey: osQuery.workspaceUnread.recentChats.key(),
 			}),
 	});
+	const phone = useMediaQuery("(max-width: 639px)");
 	const actions: ConversationAction[] = conversationId
 		? [
 				...(onOpenSideChat
@@ -216,8 +218,11 @@ export function WorkspaceChatHeader({
 						<ArrowSquareIn aria-hidden />
 					</Button>
 				) : null}
-				{embedded || actions.length ? (
-					<ChatActionsMenu showDetails={embedded && !!conversationId}>
+				{embedded || actions.length || (phone && brief) ? (
+					<ChatActionsMenu
+						catchUp={!!brief}
+						showDetails={embedded && !!conversationId}
+					>
 						{actions.length ? <ChatActionItems actions={actions} /> : null}
 					</ChatActionsMenu>
 				) : null}

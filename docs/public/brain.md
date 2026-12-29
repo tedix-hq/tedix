@@ -79,7 +79,8 @@ those.
 In a workspace only you can open, you can stop its chats from being learned
 from: open **Catch up**, then **Memory**, and set **How this workspace learns** to **Off**. The setting
 covers the workspace's notes and what a tedi that answers there would keep for
-itself. What was already kept stays until you delete it.
+itself. What was already kept stays until you delete it. On a phone,
+**Catch up** is in the chat's **⋯** menu.
 
 Your organization's **Rules** tab holds rules you write in plain words. A rule's
 details list the source quotes an agent cited for it. If none were recorded,

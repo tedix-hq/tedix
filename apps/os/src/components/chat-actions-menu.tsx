@@ -22,9 +22,12 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatReadingContext } from "./chat-reading-context";
 
 export function ChatActionsMenu({
+	catchUp = false,
 	children,
 	showDetails,
 }: {
+	/** The header also holds Catch up, which a phone hides for the title. */
+	catchUp?: boolean;
 	children?: ReactNode;
 	showDetails: boolean;
 }) {
@@ -68,18 +71,18 @@ export function ChatActionsMenu({
 					<DotsThree aria-hidden />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					{phone && catchUp ? (
+						<DropdownMenuItem onClick={() => setTimeout(openCatchUp)}>
+							<Notebook aria-hidden />
+							Catch up
+						</DropdownMenuItem>
+					) : null}
 					{reading ? (
 						<>
 							{phone && showDetails ? (
 								<DropdownMenuItem onClick={() => reading.setFindOpen(true)}>
 									<MagnifyingGlass aria-hidden />
 									Find in chat
-								</DropdownMenuItem>
-							) : null}
-							{phone ? (
-								<DropdownMenuItem onClick={() => setTimeout(openCatchUp)}>
-									<Notebook aria-hidden />
-									Catch up
 								</DropdownMenuItem>
 							) : null}
 							{reading.openBrowser ? (
