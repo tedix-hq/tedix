@@ -1,47 +1,68 @@
+import { randomUUID } from "node:crypto";
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import type { BrowserWindow } from "electron";
+import { type BrowserWindow, session } from "electron";
 import {
 	chromeStyles,
 	icons,
 	ROW_HEIGHT,
+	statusHeight,
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
 import { confirmRow, tabConfirm } from "./browser-confirm";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
+import {
+	browserNetworkRefusal,
+	PRIVATE_BROWSER_REFUSED,
+	startPublicBrowserProxy,
+} from "./browser-public-network";
 import { tabRecorder } from "./browser-recording";
 import { siteButton, siteRequests, siteRow } from "./browser-site-requests";
+import { tabSignInCookies } from "./browser-tab-sign-ins";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
-	pagePreferences,
-	personBrowserUrl,
 	pickBrowserFiles,
 	secureBrowserUrl,
 } from "./browser-surface";
-import { isTedixSignInHost } from "./navigation";
+import { DEFAULT_TAB_PARTITION } from "./sign-in-window";
 import type { WorkspaceFiles } from "./workspace-files";
 import { emulatePage, pageInMini } from "./page-emulation";
 
-/** In Tedix a tedi could approve its own requests as the person. */
-export const TEDIX_PAGE_REFUSED =
-	"Tedix pages cannot be opened in a browser tab for a tedi, because a tedi could approve its own requests there.";
+const IDLE_MS = 30 * 60_000;
+const IDLE =
+	"The Tedi paused after 30 minutes without use. Choose Continue to let it use the tab again.";
 
 const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<style>${chromeStyles}</style>
+<style>${chromeStyles}
+#share{height:auto;min-height:${ROW_HEIGHT}px}
+#share .banner-text{white-space:normal;overflow-wrap:anywhere;line-height:16px;padding:4px 0}
+#share-actions{display:flex;gap:4px;justify-content:flex-end}
+@media(max-width:420px){
+  #share{flex-wrap:wrap}
+  #share-actions{width:100%;padding-bottom:4px}
+}
+#sign-in{height:auto;min-height:${ROW_HEIGHT}px}
+#saved{flex:0 1 auto;min-width:0}
+#saved span{overflow:hidden;text-overflow:ellipsis}
+</style>
 <header>
 <a class="icon" href="https://controls.invalid/back" aria-label="Back" title="Go back while in control">${icons.back}</a>
 <div class="address shown">${siteButton}<div class="host"><span id="host"></span></div></div>
 <a class="action recording" id="recording" href="https://controls.invalid/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
-<a class="icon floating wide" href="https://controls.invalid/size" aria-label="Resize" title="Resize">${icons.resize}</a>
-<a class="icon floating" href="https://controls.invalid/min" aria-label="Minimize" title="Minimize">${icons.minimize}</a>
-<a class="icon" href="https://controls.invalid/close" aria-label="Close" title="Close">${icons.close}</a>
 </header>
 <div class="row on" id="share">
 <span class="banner-icon">${icons.bot}</span>
 <span class="banner-text" role="status"></span>
+<div id="share-actions">
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
-<a class="action mini-only" href="https://controls.invalid/close" title="Close this tab">Stop</a>
+<a class="action primary" id="continue" href="https://controls.invalid/continue" hidden>Continue</a>
+<a class="action" href="https://controls.invalid/close" title="End the Tedi’s access and close this private tab">Stop</a>
+</div>
+</div>
+<div class="row" id="sign-in" hidden>
+<a class="action" id="saved" href="https://controls.invalid/saved"><span></span></a>
+<a class="action" href="https://controls.invalid/sign-in">Sign in here</a>
 </div>
 ${confirmRow}
 ${downloadRow}
@@ -51,60 +72,73 @@ export async function openBrowserWindow(
 	parent: BrowserWindow,
 	url: string,
 	onClose: () => void,
-	/** Keeps the person's sign-ins between tabs, or forgets them with the tab. */
-	partition: string,
-	/** The Files of the chat's workspace, once that chat was open here. */
+	name: string,
+	chatIsOpen: () => Promise<boolean>,
+	/** The Files of the verified chat's own workspace. */
 	chatFiles: () => WorkspaceFiles | null,
-	/** Opens a tab for the person in the same profile; the Tedi has no part in it. */
-	openTab: Parameters<typeof siteRequests>[1]["openTab"],
 ) {
-	const origin = new URL(url).origin;
-	const surface = createBrowserSurface(parent, partition, onClose);
+	const { origin, host: site } = new URL(url);
+	const surface = createBrowserSurface(parent, randomUUID(), onClose);
 	const { chrome, page, close, place } = surface;
+	const guest = page.session;
+	page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+	let message = "";
+	let showSignIn = false;
+	let idle = false;
+	let tediBeforeIdle = false;
+	let usingSaved = false;
+	let signingIn = false;
+	let loaded = false;
+	let timer: ReturnType<typeof setTimeout>;
+	let refusedRequest: string | undefined;
 	function layoutToolbar() {
 		surface.setToolbarHeight(
 			(width) =>
 				(surface.mini ? 0 : TOOLBAR_HEIGHT) +
-				ROW_HEIGHT * (downloads.shown ? 2 : 1) +
+				Math.max(
+					ROW_HEIGHT,
+					statusHeight(message, width - (width <= 420 ? 30 : 170)),
+				) +
+				(width <= 420 ? 30 : 0) +
+				ROW_HEIGHT * (Number(downloads.shown) + Number(showSignIn)) +
 				confirm.height +
 				requests.height(width),
 		);
 	}
 	surface.setOnMini(layoutToolbar);
 	surface.setPageFit(pageInMini(emulatePage(page)));
-	/** The tab belongs to the chat it was seen in, and hides outside of it. */
-	let inChat = false;
-	/** A tab that has its place in a chat does not jump in front of the rest. */
-	const bringForward = () => {
-		// A question must not take the typing away from the person.
-		if (!inChat) surface.show(!requests.asking && !confirm.waiting);
-	};
-	const timer = setTimeout(close, 30 * 60_000);
+	function used() {
+		if (idle || surface.closed) return;
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			idle = true;
+			tediBeforeIdle = !control.human;
+			if (tediBeforeIdle) control.transfer();
+			render();
+		}, IDLE_MS);
+	}
 	surface.onClosed(() => clearTimeout(timer));
 	surface.onClosed(() => confirm.cancel());
-	let refusedTedix = false;
+	function refused(reason: string) {
+		if (surface.closed) return;
+		refusedRequest = reason;
+		requests.note(reason);
+	}
 	guardBrowserNavigation(
 		page,
 		(value) => {
 			const next = secureBrowserUrl(value);
-			if (next && isTedixSignInHost(next.hostname)) {
-				refusedTedix ||= !control.human;
-				return false;
-			}
-			return Boolean(next && control.allows(next));
+			return Boolean(
+				next && !browserNetworkRefusal(value) && control.allows(next),
+			);
 		},
 		(value) => {
-			const next = secureBrowserUrl(value);
-			if (!next) return requests.refusedLink(value);
-			requests.note(
-				isTedixSignInHost(next.hostname)
-					? "A Tedi cannot open Tedix pages, because it could approve its own requests there."
-					: `The Tedi may use only ${origin}, so ${next.host} was not opened. Take control to open it.`,
-			);
-			downloads.leaveNotice(
-				`The page tried to open ${next.host}, which is outside the approved site.`,
+			refused(
+				browserNetworkRefusal(value) ??
+					`The Tedi can only use ${site}. Choose Take control to follow a link to another site.`,
 			);
 		},
+		false,
 	);
 	const recorder = tabRecorder(page, () => {
 		if (!surface.closed) render();
@@ -116,8 +150,7 @@ export async function openBrowserWindow(
 		onRow() {
 			if (!surface.closed) layoutToolbar();
 		},
-		tedi: () =>
-			control.human ? null : { name: "The Tedi", origin, files: chatFiles() },
+		tedi: () => (control.human ? null : { name, origin, files: chatFiles() }),
 	});
 	const confirm = tabConfirm({
 		update(code) {
@@ -126,8 +159,7 @@ export async function openBrowserWindow(
 		onRow() {
 			if (!surface.closed) layoutToolbar();
 		},
-		bringForward,
-		who: () => ({ name: "the Tedi", site: new URL(origin).host }),
+		who: () => ({ name, site }),
 	});
 	const requests = siteRequests(page, {
 		update(code) {
@@ -139,21 +171,38 @@ export async function openBrowserWindow(
 			render();
 		},
 		window: surface.host,
-		tedi: () => (control.human ? null : "the Tedi"),
+		tedi: () => (control.human ? null : name),
 		pauseTedi() {
 			if (!control.human) control.transfer();
 		},
 		resumeTedi() {
-			if (control.human) control.transfer();
+			if (control.human && !idle && !signingIn) control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
 		maySend: (sent) => control.maySend(sent),
-		canOpen: (value) => Boolean(personBrowserUrl(value)),
-		openTab,
-		webPreferences: pagePreferences(true),
+		canOpen: () => false,
 	});
 	const control = controlPage(page, origin, {
 		confirm,
+		askToRecord: true,
+		allowsRequest({ url: target, resourceType }) {
+			const protocol = URL.parse(target)?.protocol;
+			if (
+				resourceType !== "mainFrame" &&
+				["about:", "blob:", "data:"].includes(protocol ?? "")
+			)
+				return true;
+			const reason = browserNetworkRefusal(target);
+			if (reason) {
+				if (resourceType === "mainFrame") queueMicrotask(() => refused(reason));
+				else if (resourceType === "subFrame")
+					queueMicrotask(() => {
+						if (!surface.closed) requests.note(reason);
+					});
+				return false;
+			}
+			return true;
+		},
 		onAct: requests.tediActs,
 		asking: () => requests.asking,
 		recorder,
@@ -162,19 +211,20 @@ export async function openBrowserWindow(
 		passkeys: surface.passkeys,
 		drawnWidth: () => surface.pageBounds().width,
 		drawn: surface.drawn,
+		onInput() {
+			if (!control.human) control.transfer();
+		},
 		onTransfer() {
 			render();
 			requests.controlChanged();
 			if (!control.human) return;
-			bringForward();
-			if (!requests.asking) page.focus();
+			if (surface.visible && !idle && !requests.asking) page.focus();
 		},
 		onClose() {
 			close();
 			return "Closed";
 		},
 		pickFiles(multiple) {
-			bringForward();
 			return pickBrowserFiles(
 				surface,
 				`The Tedi using this tab asks for a file. ${origin} receives what you pick.`,
@@ -183,34 +233,113 @@ export async function openBrowserWindow(
 		},
 	});
 	layoutToolbar();
+	page.on("input-event", () => {
+		if (control.human) used();
+	});
+	chrome.on("input-event", () => used());
 	function render() {
+		if (!loaded || surface.closed) return;
 		requests.renderSite();
 		const { human } = control;
-		const host = URL.parse(page.getURL())?.host || new URL(origin).host;
-		const text = requests.asking
-			? "The Tedi is paused until you answer the site"
-			: control.atPassword
-				? "The Tedi is paused at a password field, which only you can use. Sign in, then hand back."
-				: human
-					? "You have control · the Tedi is paused"
-					: "The Tedi is using this tab";
+		const host = URL.parse(page.getURL())?.host || site;
+		const onSite = control.onSite();
+		message = idle
+			? IDLE
+			: signingIn
+				? `Opening ${site} with your saved sign-ins.`
+				: requests.asking
+					? `${name} is paused until you answer the site.`
+					: control.atPassword
+						? "Only you can fill this field. Sign in, then hand back."
+						: human
+							? `You have control. ${name} is paused.`
+							: usingSaved
+								? `${name} can use your sign-in on ${site} until you stop or leave this chat.`
+								: `${name} is using this private tab. It started signed out to protect your accounts.`;
+		showSignIn =
+			!idle && !signingIn && !usingSaved && onSite && !requests.asking;
+		layoutToolbar();
 		void chrome
 			.executeJavaScript(
-				`document.querySelector("#host").textContent=${JSON.stringify(host)};
-				document.querySelector(".banner-text").textContent=${JSON.stringify(text)};
+				`{
+				document.querySelector("#host").textContent=${JSON.stringify(host)};
+				document.querySelector("#share .banner-text").textContent=${JSON.stringify(message)};
 				document.querySelector("#share").classList.toggle("human",${human});
-				document.querySelector("#control").textContent="${!human ? "Take control" : control.onSite() ? "Hand back" : "Return to site first"}";
-				document.querySelector("#control").hidden=${requests.asking};
-				document.querySelector("#recording").hidden=${!recorder.current}`,
+				document.querySelector("#control").textContent="${!human ? "Take control" : onSite ? "Hand back" : "Return to site"}";
+				document.querySelector("#control").hidden=${idle || signingIn || requests.asking};
+				document.querySelector("#continue").hidden=${!idle};
+				document.querySelector("#sign-in").hidden=${!showSignIn};
+				const saved=document.querySelector("#saved");
+				saved.title=saved.firstElementChild.textContent=${JSON.stringify(`Use my sign-ins on ${site}`)};
+				document.querySelector("#recording").hidden=${!recorder.current};
+				}`,
 			)
 			.catch(close);
 	}
+	async function useSavedSignIns() {
+		if (!showSignIn || !(await chatIsOpen()) || !showSignIn || surface.closed)
+			return;
+		const handBack = !control.human;
+		signingIn = true;
+		if (handBack) control.transfer();
+		render();
+		try {
+			// Older Tedi tabs and Default tabs both stored sign-ins. Default wins
+			// when there is a cookie with the same name and path.
+			const saved = await Promise.all(
+				["persist:tedix-agent-browser", DEFAULT_TAB_PARTITION].map(
+					(partition) => session.fromPartition(partition).cookies.get({}),
+				),
+			);
+			if (!(await chatIsOpen()) || surface.closed) return close();
+			const cookies = tabSignInCookies(origin, saved.flat());
+			if (!cookies.length) {
+				requests.note(
+					`There is no saved sign-in for ${site}. Choose Sign in here to sign in yourself.`,
+				);
+				return;
+			}
+			const results = await Promise.allSettled(
+				cookies.map((cookie) => guest.cookies.set(cookie)),
+			);
+			if (surface.closed) {
+				await guest.clearStorageData();
+				return;
+			}
+			if (!(await chatIsOpen())) return close();
+			if (results.some((result) => result.status === "rejected")) {
+				try {
+					await guest.clearStorageData({ storages: ["cookies"] });
+				} catch {
+					return close();
+				}
+				requests.note(
+					`The saved sign-in for ${site} could not be copied. Choose Sign in here to sign in yourself.`,
+				);
+				return;
+			}
+			usingSaved = true;
+			await page.loadURL(url);
+		} catch {
+			if (!surface.closed)
+				requests.note(
+					`Tedix could not open ${site} with saved sign-ins. Choose Stop and reopen the tab to sign in here.`,
+				);
+		} finally {
+			signingIn = false;
+			if (handBack && !idle && control.human && !surface.closed)
+				control.transfer();
+			render();
+		}
+	}
 	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
-		const url = URL.parse(destination);
+		const target = URL.parse(destination);
 		if (
-			url &&
-			(downloads.handle(url) || confirm.handle(url) || requests.handle(url))
+			target &&
+			(downloads.handle(target) ||
+				confirm.handle(target) ||
+				requests.handle(target))
 		)
 			return;
 		switch (destination) {
@@ -219,16 +348,32 @@ export async function openBrowserWindow(
 					page.navigationHistory.goBack();
 				break;
 			case "https://controls.invalid/control":
-				control.transfer();
+				if (idle || signingIn) break;
+				if (control.human && !control.onSite())
+					void page.loadURL(url).catch(() => {});
+				else control.transfer();
+				break;
+			case "https://controls.invalid/continue":
+				void chatIsOpen()
+					.then((open) => {
+						if (!open) return close();
+						if (!idle || surface.closed) return;
+						idle = false;
+						if (tediBeforeIdle && control.human) control.transfer();
+						used();
+						render();
+					})
+					.catch(close);
+				break;
+			case "https://controls.invalid/sign-in":
+				if (showSignIn && !control.human) control.transfer();
+				if (showSignIn) page.focus();
+				break;
+			case "https://controls.invalid/saved":
+				void useSavedSignIns().catch(close);
 				break;
 			case "https://controls.invalid/stop-recording":
 				void recorder.stop();
-				break;
-			case "https://controls.invalid/size":
-				surface.toggleMaximize();
-				break;
-			case "https://controls.invalid/min":
-				surface.minimize();
 				break;
 			case "https://controls.invalid/close":
 				close();
@@ -236,53 +381,82 @@ export async function openBrowserWindow(
 		}
 	});
 	try {
+		const proxy = await startPublicBrowserProxy((host) => {
+			if (
+				!surface.closed &&
+				(host === site || host === URL.parse(page.getURL())?.hostname)
+			)
+				refused(PRIVATE_BROWSER_REFUSED);
+		});
+		if (surface.closed) {
+			proxy.close();
+			throw Error();
+		}
+		surface.onClosed(proxy.close);
+		await guest.setProxy({
+			mode: "fixed_servers",
+			proxyRules: proxy.proxyRules,
+			proxyBypassRules: "<-loopback>",
+		});
 		await chrome.loadURL(
 			"data:text/html;charset=utf-8," + encodeURIComponent(toolbar),
 		);
 		page.on("did-navigate", render);
+		loaded = true;
+		downloads.setWorkspace(chatFiles());
 		render();
-		surface.show();
 		// A page can ask for a passkey as soon as it loads.
 		if (!(await surface.passkeys.ready())) throw Error();
-		await page.loadURL(url).catch((error) => {
-			if (!refusedTedix) throw error;
-		});
 	} catch {
 		close();
-		throw Error("Could not load approved site");
+		throw Error("Tedix could not start a protected tab.");
 	}
-	if (refusedTedix) {
-		close();
-		return TEDIX_PAGE_REFUSED;
-	}
+	used();
 	return {
 		close,
-		/** Null means a window of its own, until the tab's chat was on screen. */
-		place(slot: Electron.Rectangle | null, mini = false, ownChat = false) {
+		async load() {
+			try {
+				await page.loadURL(url);
+			} catch {
+				const note =
+					refusedRequest ??
+					`${site} could not open in this tab. Check the link or open the site in your own tab.`;
+				refused(note);
+				return note;
+			}
+		},
+		place(slot: Electron.Rectangle | null, mini = false) {
 			if (surface.closed) return;
-			inChat ||= ownChat;
-			if (!slot && inChat) {
+			if (!slot) {
+				if (surface.shown) control.interrupt();
 				surface.hide();
 				return;
 			}
 			place(slot, mini);
-			if (inChat) surface.show();
+			surface.show();
 		},
 		origin,
-		setWorkspace: downloads.setWorkspace,
 		get paused() {
-			return control.human;
+			return idle || signingIn || control.human;
 		},
 		get recording() {
 			return Boolean(recorder.current);
 		},
 		async run(action: BrowserAction, largePicture?: boolean) {
-			// A page's own script or a click can lead to Tedix after the tab opened.
-			const looks =
-				action.action === "snapshot" || action.action === "take_picture";
-			if (looks && refusedTedix && !control.human) {
-				refusedTedix = false;
-				return TEDIX_PAGE_REFUSED;
+			if (action.action === "close") {
+				close();
+				return "Closed";
+			}
+			if (idle) return IDLE;
+			if (signingIn)
+				return "Wait for the tab to finish opening with the person's sign-ins.";
+			if (!surface.visible)
+				return "This tab is out of view. Show Browser beside the chat so the person can see the Tedi use it.";
+			if (!control.human) used();
+			if (action.action === "snapshot" && refusedRequest && !control.human) {
+				const reason = refusedRequest;
+				refusedRequest = undefined;
+				return reason;
 			}
 			return control.run(action, largePicture);
 		},

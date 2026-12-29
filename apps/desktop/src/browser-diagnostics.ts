@@ -23,24 +23,40 @@ type Observer = {
 	start: (event: Electron.OnBeforeRequestListenerDetails) => void;
 	finish: (event: Done) => void;
 };
+export type BrowserRequestGate = (
+	event: Electron.OnBeforeRequestListenerDetails,
+) => boolean;
 
 // Electron permits one listener per event in each browser partition. A saved
 // sign-in partition can serve several tabs, each with a separate control grant.
 const partitions = new WeakMap<Electron.Session, Map<number, Observer>>();
-function observe(page: Electron.WebContents, observer: Observer) {
+function observe(
+	page: Electron.WebContents,
+	observer: Observer,
+	allowsRequest?: BrowserRequestGate,
+) {
 	const { session, id } = page;
 	const web = session.webRequest;
 	const tabs = partitions.get(session) ?? new Map<number, Observer>();
 	if (!tabs.size) {
 		partitions.set(session, tabs);
 		const filter = { urls: ["https://*/*"] };
-		web.onBeforeRequest(filter, (event, reply) => {
+		const start = (
+			event: Electron.OnBeforeRequestListenerDetails,
+			reply: (answer: Electron.CallbackResponse) => void,
+		) => {
+			// Apply the private partition's policy even to requests from workers
+			// and frames without a WebContents ID.
+			let cancel = Boolean(allowsRequest);
 			try {
-				tabs.get(event.webContentsId ?? -1)?.start(event);
+				cancel = allowsRequest ? !allowsRequest(event) : false;
+				if (!cancel) tabs.get(event.webContentsId ?? -1)?.start(event);
 			} finally {
-				reply({});
+				reply({ cancel });
 			}
-		});
+		};
+		if (allowsRequest) web.onBeforeRequest(start);
+		else web.onBeforeRequest(filter, start);
 		const finish = (event: Done) =>
 			tabs.get(event.webContentsId ?? -1)?.finish(event);
 		web.onCompleted(filter, finish);
@@ -63,6 +79,7 @@ export function tabDiagnostics(
 	page: Electron.WebContents,
 	origin: string,
 	active: () => boolean,
+	allowsRequest?: BrowserRequestGate,
 ) {
 	const messages: { level: string; message: string }[] = [];
 	const requests: {
@@ -93,7 +110,7 @@ export function tabDiagnostics(
 		if (messages.length > LIMIT) messages.shift();
 	}
 
-	const remove = observe(page, {
+	const observer: Observer = {
 		start(event) {
 			pending.delete(event.id);
 			if (
@@ -138,7 +155,8 @@ export function tabDiagnostics(
 			});
 			if (requests.length > LIMIT) requests.shift();
 		},
-	});
+	};
+	const remove = observe(page, observer, allowsRequest);
 	function stop() {
 		clear();
 		page.off("console-message", log);

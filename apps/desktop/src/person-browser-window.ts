@@ -72,7 +72,7 @@ const PASSKEY =
 	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
 /** Which cookies and answers a tab uses, and what its toolbar calls it. */
 export type BrowserProfile = {
-	name: "Default" | "Private" | "Tedi";
+	name: "Default" | "Private";
 	partition: string;
 };
 export const defaultProfile: BrowserProfile = {
@@ -206,7 +206,7 @@ export function openPersonBrowser(
 	/** The addresses opened in this tab's profile; a private tab has none. */
 	recents: RecentAddresses | null,
 	/** Opens a tab of the same profile for a page that asks for one. */
-	openTab: Parameters<typeof siteRequests>[1]["openTab"],
+	openTab: NonNullable<Parameters<typeof siteRequests>[1]["openTab"]>,
 	opened?: OpenedTab,
 ) {
 	/** Only the Default profile keeps lists and remembers shared sites. */

@@ -20,6 +20,7 @@ import {
 import { terminalsToClose } from "./machine-terminals";
 import type { BaseContext } from "../rpc/orpc";
 import { machinesContractRouter } from "../rpc/routers/machines";
+import { browserChatKey } from "./browser-chat-key";
 import { useWorkspaceMachine } from "./workspace-machine";
 
 async function setup() {
@@ -637,6 +638,7 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 	const read = (
 		context: Partial<BaseContext>,
 		input: {
+			workspaceId?: string;
 			conversationId: string;
 			tediId: string | null;
 		},
@@ -681,6 +683,32 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		chat: expect.not.stringMatching(commandSession),
 	});
 	expect(await read({ user: { sub: "member-kai" } }, mine)).toBeNull();
+	await sql(
+		`INSERT INTO kernel_conversations (id, organization_id, conversation_id, last_message_at)
+		VALUES ('test-home', 'org-1', 'home:os:fixture', '2026-11-01')`,
+	);
+	await sql(
+		`INSERT INTO kernel_conversation_grants (id, organization_id, conversation_id, grantee_descope_user_id, access)
+		VALUES ('test-home-owner', 'org-1', 'home:os:fixture', 'member-robin', 'owner')`,
+	);
+	const home = {
+		workspaceId: undefined,
+		conversationId: "home:os:fixture",
+		tediId: "tedi-research",
+	};
+	expect(await read({}, home)).toMatchObject({
+		organization: "org-1",
+		chat: await browserChatKey(env, {
+			orgId: "org-1",
+			requester: { type: "tedi", id: "tedi-research" },
+			personId: "robin",
+			kind: "direct",
+			chat: home.conversationId,
+		}),
+	});
+	await expect(
+		read({ user: { sub: "member-kai" } }, home),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 	const named = {
 		...mine,
 		tediId: "tedi-research",

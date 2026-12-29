@@ -23,6 +23,7 @@ type DockRectangle = {
  */
 export function readBrowserDock({
 	live,
+	tabNumber,
 	inChat,
 	recording,
 	selected,
@@ -31,6 +32,8 @@ export function readBrowserDock({
 	floating,
 }: {
 	live: boolean;
+	/** Changes when a different Tedi tab comes to the front. */
+	tabNumber?: number;
 	/** The tab a tedi opened belongs to the chat on screen. */
 	inChat: boolean;
 	/** A tab that a tedi opened is being recorded. */
@@ -79,6 +82,12 @@ export function readBrowserDock({
 		if (live) root.setAttribute("data-tedix-desktop-browser", agentTab!);
 	}
 	root.toggleAttribute("data-tedix-desktop-browser-in-chat", live && inChat);
+	const tabAttribute = "data-tedix-desktop-browser-tab";
+	const tabValue = tabNumber?.toString() ?? null;
+	if (root.getAttribute(tabAttribute) !== tabValue) {
+		if (tabValue === null) root.removeAttribute(tabAttribute);
+		else root.setAttribute(tabAttribute, tabValue);
+	}
 	const snapshot = JSON.stringify({ selected, tabs, cramped, floating });
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);
@@ -128,8 +137,6 @@ export function readBrowserDock({
 		};
 	}
 	return {
-		/** This Tedix OS has a place for a mini player in the chat on screen. */
-		chatArea: Boolean(shown("[data-tedix-browser-area]")),
 		agentMini: live && inChat ? mini("agent") : null,
 		personMini: selected === null ? null : mini("person"),
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,

@@ -10,12 +10,13 @@ import {
 import { withOrg } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
+import { ensureHomeConversationAccess } from "./kernel/kernel-event-rows";
 import { machinesOs } from "./machines-implementer";
 import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /**
  * Lets the person's own chat page tell Tedix Desktop which tedi and chat a tab
- * they share is for. It answers under the rules a machine call from that chat
+ * belongs to. It answers under the rules a machine call from that chat
  * meets, and only for a person: with the key, an agent could look for the tab.
  */
 export const browserChatProcedure = machinesOs.browserChat
@@ -23,7 +24,7 @@ export const browserChatProcedure = machinesOs.browserChat
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"The handler requires a signed-in active member with build access to the workspace",
+					"The handler requires a signed-in active member with access to edit the Home chat or build in the workspace",
 			},
 			"mcp:work.read",
 		),
@@ -50,19 +51,34 @@ export const browserChatProcedure = machinesOs.browserChat
 			"active",
 			"Sharing a browser tab",
 		);
-		const { workspaceId, conversationId } = input;
-		const workspace = await getOsWorkspace(context.db, {
-			organizationId: orgId,
-			workspaceId,
-		});
-		if (workspace?.status !== "active") return null;
-		const role = await readWorkspaceSessionRole(
-			context.db,
-			workspace.id,
-			subject,
-		);
-		if (role !== "build") return null;
-		const tediId = input.tediId ?? workspace.defaultTediId;
+		const { conversationId } = input;
+		const direct = input.workspaceId === undefined;
+		const conversation = direct
+			? await ensureHomeConversationAccess(context, {
+					organizationId: orgId,
+					conversationId,
+					required: "edit",
+				})
+			: undefined;
+		if (
+			direct &&
+			(!conversation || conversation.archivedAt || conversation.deletedAt)
+		)
+			return null;
+		const workspaceId =
+			input.workspaceId ?? conversation?.workspaceId ?? undefined;
+		const workspace = workspaceId
+			? await getOsWorkspace(context.db, { organizationId: orgId, workspaceId })
+			: undefined;
+		if (
+			workspaceId &&
+			(workspace?.status !== "active" ||
+				(await readWorkspaceSessionRole(context.db, workspaceId, subject)) !==
+					"build")
+		)
+			return null;
+		const tediId =
+			input.tediId ?? (direct ? undefined : workspace?.defaultTediId);
 		if (!tediId) return null;
 		const [tedi, allowed] = await Promise.all([
 			getTediByIdForOrganization(context.db, tediId, orgId),
@@ -74,7 +90,8 @@ export const browserChatProcedure = machinesOs.browserChat
 			),
 		]);
 		if (!tedi || tedi.retiredAt || !allowed) return null;
-		const sharedOnly = !workspaceMachineAccess(workspace);
+		const sharedOnly =
+			!direct && (!workspace || !workspaceMachineAccess(workspace));
 		return {
 			workspaceId,
 			...(sharedOnly ? { sharedOnly: true as const } : {}),
@@ -83,13 +100,16 @@ export const browserChatProcedure = machinesOs.browserChat
 				orgId,
 				requester: { type: "tedi", id: tediId },
 				personId: person.userId,
-				kind: "workspace",
-				chat: workspaceChatName({
-					sharedOnly,
-					workspaceId,
-					userId: subject,
-					conversationId,
-				}),
+				kind: direct ? "direct" : "workspace",
+				chat:
+					input.workspaceId === undefined
+						? conversationId
+						: workspaceChatName({
+								sharedOnly,
+								workspaceId: input.workspaceId,
+								userId: subject,
+								conversationId,
+							}),
 			}),
 			tedi: { id: tediId, name: tedi.displayName ?? tedi.name },
 		};

@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, type BrowserWindow, dialog } from "electron";
+import { app, type BrowserWindow } from "electron";
 import {
 	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
@@ -13,6 +13,7 @@ import {
 	BrowserRouteSchema,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
+import { matchesAgentBrowserChat } from "./browser-chat-binding";
 import {
 	offerToChat,
 	readBrowserChat,
@@ -20,6 +21,7 @@ import {
 	readBrowserWorkspace,
 } from "./browser-dock-document";
 import { preparePersonSession } from "./browser-identity";
+import { browserNetworkRefusal } from "./browser-public-network";
 import { recentAddresses } from "./browser-recents";
 import { browserPerson } from "./desktop-browser-permissions";
 import {
@@ -28,14 +30,15 @@ import {
 	type OpenedTab,
 	openPersonBrowser,
 } from "./person-browser-window";
-import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
-import { isOsPage, isTedixSignInHost } from "./navigation";
+import { openBrowserWindow } from "./browser-window";
+import { isOsPage } from "./navigation";
 import { sharedBrowserConnection } from "./shared-browser-connection";
 import { desktopChannel } from "./channel";
 import { computer } from "./computer";
 import type { WorkspaceFiles } from "./workspace-files";
 
-const NOBODY_ANSWERED = `Nobody answered on the ${computer} within two minutes, so no browser tab was opened. You can ask again.`;
+const OPEN_CHAT = `Open this Tedi’s chat in Tedix Desktop on this ${computer} so you can see and stop its browser tab.`;
+const TAB_LIMIT = 4;
 
 export function startDesktopBrowser(
 	state: {
@@ -55,9 +58,8 @@ export function startDesktopBrowser(
 			tedi: string;
 			/** Counts up, so the tab a tedi used last is the one on show. */
 			used: number;
-			/** Its chat was on screen here, so it shows only with that chat. */
-			seen: boolean;
-			browser: Exclude<Awaited<ReturnType<typeof openBrowserWindow>>, string>;
+			number: number;
+			browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		}
 	>();
 	// The agent socket reaches a person's tab only through the tab's own share.
@@ -65,14 +67,13 @@ export function startDesktopBrowser(
 	let server: Server | undefined;
 	let nextKey = 0;
 	let uses = 0;
-	let opening = false;
+	let pendingTabs = 0;
 	/** The chat on screen, as the last look at the OS page found it. */
 	let openChat: string | null = null;
 	/** The tab a tedi opened that belongs on screen now. */
 	function frontTab() {
-		const all = [...tabs.values()];
-		const own = all.filter((tab) => tab.chat === openChat);
-		return (own.length ? own : all.filter((tab) => !tab.seen))
+		return [...tabs.values()]
+			.filter((tab) => tab.chat === openChat)
 			.toSorted((a, b) => a.used - b.used)
 			.at(-1);
 	}
@@ -166,6 +167,9 @@ export function startDesktopBrowser(
 			tab.setChat(chat, server?.listening ? "ready" : "unavailable");
 		}
 		openChat = chat?.chat ?? null;
+		for (const tab of tabs.values())
+			if (!matchesAgentBrowserChat(chat, tab.organization, tab.chat, tab.tedi))
+				tab.browser.close();
 	}
 	/** The workspace of each chat that was open here, by the chat's key. */
 	const workspaces = new Map<string, string>();
@@ -184,13 +188,13 @@ export function startDesktopBrowser(
 		if (id && chat) workspaces.set(chat, id);
 		const files = filesIn(id);
 		for (const tab of personTabs.values()) tab.setWorkspace(files);
-		for (const { browser } of tabs.values()) browser.setWorkspace(files);
 	}
 	/** The chat on screen right now; the offer in a tab can be a moment old. */
 	async function readOpenChat() {
 		const contents = state.os?.webContents;
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
 			return null;
+		const url = contents.getURL();
 		const marker = (await Promise.race([
 			contents.executeJavaScriptInIsolatedWorld(102, [
 				{ code: `(${readBrowserChat.toString()})()` },
@@ -198,7 +202,11 @@ export function startDesktopBrowser(
 			// A page too busy to answer names no chat.
 			new Promise((resolve) => setTimeout(resolve, 2000, null)),
 		]).catch(() => null)) as string | null;
-		return parseChat(marker);
+		return state.os?.webContents === contents &&
+			!contents.isDestroyed() &&
+			contents.getURL() === url
+			? parseChat(marker)
+			: null;
 	}
 	/** The person takes something from their tab into the message beside it. */
 	async function addToChat(files: AskFile[]): Promise<AskAnswer> {
@@ -229,6 +237,7 @@ export function startDesktopBrowser(
 		osOrigin = origin;
 		workspaces.clear();
 		for (const tab of personTabs.values()) tab.leaveChat();
+		for (const tab of tabs.values()) tab.browser.close();
 	}
 	let stopped = false;
 	// Checks in a row without room, so an opening panel does not flash a notice.
@@ -244,7 +253,6 @@ export function startDesktopBrowser(
 		let personSlot: Electron.Rectangle | null = null;
 		let agentMini = false;
 		let personMini = false;
-		let chatArea = false;
 		let cramped = false;
 		followOsPage(contents);
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL())) {
@@ -269,13 +277,14 @@ export function startDesktopBrowser(
 			const front = frontTab();
 			const dock: Parameters<typeof readBrowserDock>[0] = {
 				live: front !== undefined,
+				tabNumber: front?.number,
 				inChat: front !== undefined && front.chat === openChat,
 				recording: front?.browser.recording ?? false,
 				selected,
 				tabs: snapshot,
 				cramped: crampedChecks > 2,
 				// The page names its chat only while a tab needs it.
-				floating: snapshot.length < personTabs.size || tabs.size > 0 || opening,
+				floating: snapshot.length < personTabs.size,
 			};
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
@@ -302,7 +311,6 @@ export function startDesktopBrowser(
 				for (const action of data.actions) personAction(parent, action);
 				offerChat(data.chat);
 				offerWorkspace(data.workspace, data.chat);
-				chatArea = data.chatArea;
 				// A docked tab is a view of this window, placed inside its content.
 				const area = view.getBounds();
 				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
@@ -377,9 +385,7 @@ export function startDesktopBrowser(
 		crampedChecks = cramped ? crampedChecks + 1 : 0;
 		const latest = frontTab();
 		for (const tab of tabs.values()) {
-			// An older Tedix OS has no such area; its tabs keep their own window.
-			tab.seen ||= chatArea && tab.chat === openChat;
-			tab.browser.place(tab === latest ? agentSlot : null, agentMini, tab.seen);
+			tab.browser.place(tab === latest ? agentSlot : null, agentMini);
 		}
 		for (const [key, tab] of personTabs)
 			tab.place(key === selected ? personSlot : null, personMini);
@@ -422,6 +428,7 @@ export function startDesktopBrowser(
 		clearTimeout(timer);
 		app.off("will-quit", stopDock);
 		for (const tab of personTabs.values()) tab.close();
+		for (const tab of tabs.values()) tab.browser.close();
 	}
 	app.once("will-quit", stopDock);
 	if (!enableAgentSocket) return stopDock;
@@ -437,6 +444,9 @@ export function startDesktopBrowser(
 			requestedBy: { id: tedi },
 			request,
 		} = call;
+		const sameChat = (open: BrowserChat | null) =>
+			matchesAgentBrowserChat(open, organization, chat, tedi);
+		const chatIsOpen = async () => sameChat(await readOpenChat());
 		if (request.action !== "open") {
 			// An empty list in a browser-only chat can ask about the foreground
 			// tab once. No tab details leave Desktop before the person agrees.
@@ -444,23 +454,30 @@ export function startDesktopBrowser(
 				request.action === "list" &&
 				selected !== null &&
 				openChat === chat &&
+				![...tabs.values()].some((tab) => tab.chat === chat) &&
 				![...personTabs.values()].some((tab) => tab.share?.chat === chat)
 			) {
 				await personTabs
 					.get(selected)
 					?.requestShare(chat, organization, tedi, signal);
 			}
+			const mayUseAgentTab =
+				(request.action === "list"
+					? [...tabs.values()].some((tab) => tab.chat === chat)
+					: tabs.has(request.tab)) && (await chatIsOpen());
 			const reachable = [
-				...[...tabs].map(([id, { browser, organization, chat, tedi }]) => ({
-					organization,
-					chat,
-					tedi,
-					id,
-					origin: browser.origin,
-					paused: browser.paused,
-					run: browser.run,
-					sharedByPerson: false,
-				})),
+				...(mayUseAgentTab ? [...tabs] : []).map(
+					([id, { browser, organization, chat, tedi }]) => ({
+						organization,
+						chat,
+						tedi,
+						id,
+						origin: browser.origin,
+						paused: browser.paused,
+						run: browser.run,
+						sharedByPerson: false,
+					}),
+				),
 				...[...personTabs.values()].flatMap(({ share }) =>
 					share ? [{ ...share, sharedByPerson: true }] : [],
 				),
@@ -480,73 +497,74 @@ export function startDesktopBrowser(
 					})),
 				});
 			const tab = reachable.find(({ id }) => id === request.tab);
-			if (!tab) throw Error();
+			if (!tab)
+				return "This tab is unavailable. Use list in the open chat to find a tab, or ask the Tedi to open the site again.";
 			const opened = tabs.get(tab.id);
 			if (opened) opened.used = ++uses;
 			return tab.run(request, call.largePicture);
 		}
-		const { origin, hostname } = new URL(request.url);
-		if (isTedixSignInHost(hostname)) return TEDIX_PAGE_REFUSED;
+		const refusal = browserNetworkRefusal(request.url);
+		if (refusal) return refusal;
 		const parent = state.mainWindow;
-		if (!parent?.isVisible() || opening || tabs.size >= 4)
-			return "Open Tedix Desktop and close any unused browser tabs first.";
-		opening = true;
+		if (!parent || parent.isDestroyed() || !parent.isVisible())
+			return OPEN_CHAT;
+		const binding = await readOpenChat();
+		if (
+			!binding ||
+			!sameChat(binding) ||
+			signal.aborted ||
+			parent.isDestroyed()
+		)
+			return OPEN_CHAT;
+		if (tabs.size + pendingTabs >= TAB_LIMIT)
+			return "Tedix keeps up to four Tedi tabs open so you can keep track of them. Stop an unused tab, then ask the Tedi to try again.";
+		pendingTabs++;
+		const tab = randomUUID();
+		let browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		try {
-			// A person needs time to read the dialog and answer it.
-			const unanswered = setTimeout(() => abort.abort(NOBODY_ANSWERED), 120000);
-			const answer = await dialog
-				.showMessageBox(parent, {
-					type: "question",
-					message: `Allow a Tedi to use a browser tab on ${origin}?`,
-					// Any program of this user can send a request under any name.
-					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can see pages on ${origin} and use them for up to 30 minutes: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Files it downloads from this site go to the Files of its chat's workspace. It gets only files you pick yourself. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this ${computer}, so the Tedi acts on ${origin} as you.`,
-					buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
-					cancelId: 0,
-					defaultId: 0,
-					signal,
-				})
-				.finally(() => clearTimeout(unanswered));
-			if (signal.reason === NOBODY_ANSWERED) return NOBODY_ANSWERED;
-			if (answer.response === 0 || signal.aborted || parent.isDestroyed())
-				return "Permission declined";
-			const tab = randomUUID();
-			const profile: BrowserProfile =
-				answer.response === 2
-					? { name: "Tedi", partition: "persist:tedix-agent-browser" }
-					: { name: "Private", partition: randomUUID() };
-			const browser = await openBrowserWindow(
+			browser = await openBrowserWindow(
 				parent,
 				request.url,
 				() => tabs.delete(tab),
-				profile.partition,
-				() => filesOf(chat),
-				(from, background) =>
-					openPersonTab(parent, profile, { from, background, floating: false })
-						.page,
+				binding.tedi.name,
+				chatIsOpen,
+				() => filesIn(binding.workspaceId),
 			);
-			if (typeof browser === "string") return browser;
-			if (signal.aborted) {
+			if (!(await chatIsOpen()) || signal.aborted || parent.isDestroyed()) {
 				browser.close();
-				throw Error();
+				return OPEN_CHAT;
 			}
 			tabs.set(tab, {
 				organization,
 				chat,
 				tedi,
 				used: ++uses,
-				seen: false,
+				number: uses,
 				browser,
 			});
-			return JSON.stringify({ tab, origin });
+		} catch {
+			return "Tedix could not protect this tab’s network connection. Ask the Tedi to try opening the site again.";
 		} finally {
-			opening = false;
+			pendingTabs--;
+		}
+		signal.addEventListener("abort", browser.close, { once: true });
+		try {
+			const notice = await browser.load();
+			if (!tabs.has(tab)) return OPEN_CHAT;
+			return JSON.stringify({
+				tab,
+				origin: browser.origin,
+				...(notice ? { notice } : {}),
+			});
+		} finally {
+			signal.removeEventListener("abort", browser.close);
 		}
 	}
 	const listener = createServer((socket) => {
 		const abort = new AbortController();
 		socket.once("close", () => abort.abort());
 		socket.on("error", () => socket.destroy());
-		// Longer than the dialog, so the caller hears that nobody answered.
+		// Long enough for the tab to answer an action that needs the person.
 		socket.setTimeout(123000, () => socket.destroy());
 		let buffer = "";
 		socket.setEncoding("utf8").on("data", (chunk) => {

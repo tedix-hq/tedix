@@ -31,7 +31,7 @@ import {
 	type TabRecorder,
 } from "./browser-recording";
 import { pageCaughtUp, scrollInputs } from "./page-drawn";
-import { tabDiagnostics } from "./browser-diagnostics";
+import { type BrowserRequestGate, tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 import { computer } from "./computer";
 
@@ -139,6 +139,10 @@ export function controlPage(
 		drawn: () => boolean;
 		/** Asks the person before a step that matters. */
 		confirm: TabConfirm;
+		/** A private agent partition also checks all browser requests. */
+		allowsRequest?: BrowserRequestGate;
+		/** A new tab has no earlier consent to record. */
+		askToRecord?: boolean;
 	},
 ) {
 	let human = false;
@@ -193,6 +197,7 @@ export function controlPage(
 		page,
 		origin,
 		() => !ended && !human && onSite(),
+		host.allowsRequest,
 	);
 	// The tedi's keys do not pass here; its mouse steps do.
 	function onKey(event: Electron.Event, input: Electron.Input) {
@@ -602,9 +607,15 @@ export function controlPage(
 			: `${result} ${notice}`;
 	}
 
-	async function startRecording(tab: string) {
+	async function startRecording(tab: string, started: number) {
 		if (host.recorder.current)
 			return "This tab is being recorded already. One recording runs at a time.";
+		if (host.askToRecord) {
+			const answer = await host.confirm.ask({ step: { how: "record" } });
+			const stop = interrupted(started);
+			if (stop) return stop;
+			if (answer !== "allow") return ANSWERS[answer];
+		}
 		// Beside the tedi's steps, which hold the connection one at a time.
 		const user = {};
 		const send: NativePage["send"] = (method, params) =>
@@ -629,7 +640,7 @@ export function controlPage(
 		recording = next;
 		if (ended) void next.stop();
 		void next.saved.then(() => releaseDebugger(page, user));
-		return "Recording this tab. Call stop_recording when done; it also ends with your access, and after 30 minutes. It pauses while the person has control.";
+		return "Recording this tab. Call stop_recording when done. The video ends after at most 30 minutes, or when your access ends. It pauses while the person has control.";
 	}
 	async function stopRecording() {
 		if (!recording) return "You are not recording this tab.";
@@ -677,7 +688,7 @@ export function controlPage(
 			case "download":
 				return download(action, started);
 			case "record_video":
-				return startRecording(action.tab);
+				return startRecording(action.tab, started);
 			case "stop_recording":
 				return stopRecording();
 			default:
@@ -697,6 +708,13 @@ export function controlPage(
 		/** Whether the person just allowed this very form, also to a new tab. */
 		maySend: sending.passes,
 		transfer: () => transfer(),
+		/** A view that left the screen cannot finish a pending agent step. */
+		interrupt() {
+			epoch = ++epochs;
+			host.confirm.cancel();
+			host.cursor.hide();
+			if (recording && recording === host.recorder.current) recording.pause();
+		},
 		/** Ends the tedi's use for good, also of an answer still on its way. */
 		end() {
 			ended = true;

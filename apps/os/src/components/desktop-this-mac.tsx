@@ -363,7 +363,7 @@ export function ThisMacBody({
 			{computer === "Mac" && api.openSignInImport ? (
 				<PanelGroup title="Browser sign-ins">
 					<SettingsRow
-						description="Open sites you use in Chrome, Safari or another browser signed in, in Default tabs. You choose the sites in the app."
+						description="Bring sign-ins from Chrome, Safari or another browser into Default tabs. In a Tedi tab, choose Use my sign-ins to share the sign-in for that site."
 						title="Sign-ins from another browser"
 					>
 						<Button

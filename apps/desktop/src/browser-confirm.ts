@@ -8,7 +8,7 @@ const ANSWER_MS = 90_000;
 /** A click meant for the page must not answer a question that just appeared. */
 const SETTLE_MS = 500;
 const WHY =
-	"Tedix asks before a step that may send, buy, delete, save or give access.";
+	"Tedix asks before a step that may send, buy, delete, save, record or give access.";
 
 /** The row under the toolbar that asks before one step of a tedi. */
 export const confirmRow = `<div class="row" id="confirm" hidden>
@@ -20,7 +20,7 @@ export const confirmRow = `<div class="row" id="confirm" hidden>
 </div>`;
 
 export type Question = {
-	step: RiskyStep | { how: "send"; to: string };
+	step: RiskyStep | { how: "send"; to: string } | { how: "record" };
 	/** The page's own script is about to do it, not the tedi. */
 	byPage?: boolean;
 };
@@ -48,6 +48,8 @@ function doing({ step }: Question) {
 			return `save “${clean(step.text)}” in this chat’s workspace Files`;
 		case "send":
 			return `send what this page holds to ${clean(step.to, 80)}`;
+		case "record":
+			return "record up to 30 minutes and save the video in Downloads";
 	}
 }
 
@@ -61,7 +63,7 @@ export function tabConfirm(host: {
 	/** The row came or went. */
 	onRow: () => void;
 	/** The person has to see the tab. */
-	bringForward: () => void;
+	bringForward?: () => void;
 	/** The tedi's name and the site it uses. */
 	who: () => { name: string; site: string };
 }) {
@@ -131,7 +133,7 @@ export function tabConfirm(host: {
 					: `Let ${name} ${what} on ${site}?`,
 				WHY,
 			);
-			host.bringForward();
+			host.bringForward?.();
 			return promise;
 		},
 		/** The tedi lost the tab or the person took control. */

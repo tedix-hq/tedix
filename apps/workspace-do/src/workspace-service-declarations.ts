@@ -382,9 +382,9 @@ interface Web {
  * - When computer access is off, browser_tab list can ask the person to share the
  *   visible tab for this chat. Only use it when the person requests browser work.
  *   Use snapshot on a shared tab. Never open a tab, transfer files or request computer access.
- * - With computer access, browser_tab opens a visible browser tab in Tedix Desktop on the person's Mac, which they can
- *   watch. The person chooses there whether it starts signed out or keeps their saved sign-ins. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
- *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
+ * - With computer access, browser_tab opens a private, signed-out tab beside the open chat in Tedix Desktop.
+ *   Only the person can choose Use my sign-ins or Sign in here. The tab can reach public HTTPS sites, and
+ *   blocks private network addresses, Tedix pages and popups. Open one HTTPS URL, then snapshot to read the page text
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
  *   on the opened site. A click, key, choice, drag, upload or download uses up the targets: snapshot again after it.
  *   A snapshot with incomplete holds only part of the page. Before you say what the page does or does not
@@ -412,10 +412,11 @@ interface Web {
  *   record_video records the tab as a video until stop_recording, which returns the path of the file in
  *   the person's Downloads folder: tell them that path. The same fields are blacked out, and each of your
  *   steps is shown once the page stands still. It pauses while the person has control and ends with your access.
- *   If a site asks for the camera, microphone, location or clipboard, or opens another app, you are paused
- *   until the person answers in the tab. A tab the page opens is theirs: ask them to share it.
+ *   If a site asks for the camera, microphone, location or clipboard, you are paused until the person answers
+ *   in the tab. If a link needs another tab, ask the person to open it.
  *   Never type a password or other secret: call handoff so the person signs in, wait
- *   until they hand back, then snapshot again. Close the tab when done.
+ *   until they hand back, then snapshot again. Access ends on Stop or when the person leaves this chat.
+ *   After 30 minutes without use, ask the person to choose Continue. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
  *   its id and site; do not open another. Closing a shared tab ends your access and leaves it open for them.
  * - push_branch asks the person to approve pushing one commit to a separate branch. Name the location,

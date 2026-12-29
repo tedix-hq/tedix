@@ -144,12 +144,12 @@ type Host = {
 	 * Opens a tab of the same profile, for a page Chromium made or an address.
 	 * It stays behind this one while a tedi works here.
 	 */
-	openTab: (
+	openTab?: (
 		from: { webContents: Electron.WebContents } | { url: string },
 		background: boolean,
 	) => Electron.WebContents;
 	/** Settings every page of a tab starts with. */
-	webPreferences: Electron.WebPreferences;
+	webPreferences?: Electron.WebPreferences;
 };
 
 /** The names Chromium and pages use for what a site can be allowed. */
@@ -557,7 +557,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			const urls = popups;
 			popups = [];
 			if (allowed)
-				for (const one of urls) host.openTab({ url: one }, one !== urls[0]);
+				for (const one of urls) host.openTab?.({ url: one }, one !== urls[0]);
 		});
 	}
 	const submission = (url: string, body: Electron.PostBody): Submission => ({
@@ -573,6 +573,13 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		url,
 		postBody,
 	}: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse {
+		const openTab = host.openTab;
+		if (!openTab) {
+			setNote(
+				"This tab keeps its session here, so it blocks new tabs. Open the link in your own tab if you need it.",
+			);
+			return { action: "deny" };
+		}
 		if (opensAnotherApp(url)) {
 			void openApp(url).then((allowed) => {
 				if (allowed) openOutside(url);
@@ -610,7 +617,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 				const { webContents } = options as {
 					webContents?: Electron.WebContents;
 				};
-				const opened = host.openTab(
+				const opened = openTab(
 					webContents ? { webContents } : { url },
 					tedi !== null,
 				);
@@ -799,6 +806,12 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		) {
 			const tedi = host.tedi();
 			if (permission === "openExternal") {
+				if (!host.openTab) {
+					setNote(
+						"This tab cannot open another app. Open the link yourself in your own tab.",
+					);
+					return false;
+				}
 				if (!details.externalURL || !opensAnotherApp(details.externalURL))
 					return false;
 				return openApp(details.externalURL);

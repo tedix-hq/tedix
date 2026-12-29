@@ -143,6 +143,7 @@ export function useChatRail({
 	const [cloudLive, setBrowserLive] = useState(false);
 	const [macLive, setMacLive] = useState(false);
 	const [macRecording, setMacRecording] = useState(false);
+	const [macTab, setMacTab] = useState<string | null>(null);
 	const { browserDocked, setBrowserDocked, saveBrowserDocked } =
 		useBrowserDock();
 	const [open, setOpenState] = useState(() => stored(OPEN_KEY) === "open");
@@ -158,10 +159,16 @@ export function useChatRail({
 			const browser = root.getAttribute("data-tedix-desktop-browser");
 			setMacLive(browser !== null);
 			setMacRecording(browser === "recording");
+			setMacTab(root.getAttribute("data-tedix-desktop-browser-tab"));
 		};
 		update();
 		const observer = new MutationObserver(update);
-		observer.observe(root, { attributeFilter: ["data-tedix-desktop-browser"] });
+		observer.observe(root, {
+			attributeFilter: [
+				"data-tedix-desktop-browser",
+				"data-tedix-desktop-browser-tab",
+			],
+		});
 		return () => observer.disconnect();
 	}, [desktop]);
 	useEffect(() => {
@@ -217,6 +224,13 @@ export function useChatRail({
 		setActive("browser");
 		chatTabs.select(null);
 	}, [browserDocked, browserLive, cloudLive]);
+	useEffect(() => {
+		if (macTab === null) return;
+		setBrowserDocked(true);
+		setOpen(true);
+		setActive("browser");
+		chatTabs.select(null);
+	}, [macTab]);
 	const [fullScreenFor, setFullScreenFor] = useState<string | null>(null);
 	const hasPanel = desktop || personBrowser.selected !== null;
 	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.

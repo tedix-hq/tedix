@@ -308,7 +308,8 @@ export const BrowserChatSchema = z.strictObject({
 export type BrowserChat = z.infer<typeof BrowserChatSchema>;
 export const ReadBrowserChatResultSchema = BrowserChatSchema.nullable();
 export const ReadBrowserChatInputSchema = z.strictObject({
-	workspaceId: z.uuid(),
+	/** Omitted for a Home conversation, which the API resolves separately. */
+	workspaceId: z.uuid().optional(),
 	conversationId: z.string().min(1).max(500),
 	/** Null when the chat names no tedi, so the workspace's default answers. */
 	tediId: z.string().min(1).max(200).nullable(),

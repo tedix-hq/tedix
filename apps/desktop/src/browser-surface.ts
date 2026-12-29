@@ -502,10 +502,11 @@ export function guardBrowserNavigation(
 	allowed: (url: string) => boolean,
 	/** Tells the person why the page stays where it is. */
 	onRefused: (url: string) => void,
+	allowExternal = true,
 ) {
 	const guard = (event: Electron.Event, url: string) => {
 		// Chromium then asks to open the other app, and the tab asks the person.
-		if (opensAnotherApp(url) || allowed(url)) return;
+		if ((allowExternal && opensAnotherApp(url)) || allowed(url)) return;
 		event.preventDefault();
 		onRefused(url);
 	};

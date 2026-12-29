@@ -53,6 +53,7 @@ import { ChatThreadApprovals } from "./chat-thread-approvals";
 import { ChatThreadBody, useChatThreadTranscript } from "./chat-thread-body";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { ChatThreadRunNotices } from "./chat-thread-run-notices";
+import { PersonBrowserChat } from "./person-browser-tabs";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import { useChatThreadSend } from "./use-chat-thread-send";
@@ -476,6 +477,12 @@ export function ChatThread({
 					: "flex h-full min-h-0 flex-col gap-4"
 			}
 		>
+			{!composerOnly && conversationId && selectedTediId ? (
+				<PersonBrowserChat
+					conversationId={conversationId}
+					tediId={selectedTediId}
+				/>
+			) : null}
 			<ChatThreadHeader
 				conversationId={conversationId}
 				composerOnly={composerOnly}

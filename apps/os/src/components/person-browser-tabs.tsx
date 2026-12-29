@@ -169,17 +169,18 @@ export function PersonBrowserTab({
 }
 
 /**
- * Tells Tedix Desktop which tedi and chat are open, so the person can share a
- * browser tab with them. Desktop reads it only from the page it shows.
+ * Binds Desktop browser tabs to the open chat. Desktop reads the key only
+ * from the signed-in OS view, independently of any local socket request.
  */
 export function PersonBrowserChat(chat: {
-	workspaceId: string;
+	workspaceId?: string;
 	conversationId: string;
 	/** Null when the workspace's default tedi answers. */
 	tediId: string | null;
 }) {
-	const { selected, floating } = usePersonBrowserTabs();
-	const open = selected !== null || floating;
+	const open =
+		typeof navigator !== "undefined" &&
+		navigator.userAgent.includes("TedixDesktop/");
 	const read = useQuery({
 		...osQuery.machines.browserChat.queryOptions({
 			input: chat,
