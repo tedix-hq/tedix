@@ -317,7 +317,14 @@ export function buildDocToolbarCommands(
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
 		showPop(
-			{ pop: menu, owner: more, kind: "menu", onClose: focusEditorOnClose },
+			{
+				pop: menu,
+				owner: more,
+				kind: "menu",
+				onClose: (restoreFocus) => {
+					if (restoreFocus) more.focus();
+				},
+			},
 			{ left: box.right, top: box.bottom + 4, alignRight: true },
 		);
 	});

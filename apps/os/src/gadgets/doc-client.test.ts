@@ -335,8 +335,12 @@ describe("portable rich Doc client", () => {
 		more.click();
 		expect(block.hidden).toBe(true);
 		expect(menu.hidden).toBe(false);
-		press(document.body, { key: "Escape" });
+		const firstItem = menu.querySelector("button")!;
+		firstItem.focus();
+		expect(document.activeElement).toBe(firstItem);
+		press(firstItem, { key: "Escape" });
 		expect(menu.hidden).toBe(true);
+		expect(document.activeElement).toBe(more);
 	});
 
 	it("applies toolbar and More formatting to the editor after it loads", async () => {
