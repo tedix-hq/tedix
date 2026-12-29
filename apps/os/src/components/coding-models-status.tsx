@@ -60,6 +60,7 @@ export function providerStatus(
 			label: "Error",
 			variant: "error",
 			detail: `The last call failed ${absoluteTime(spend.lastErrorAt)}${spend.lastErrorModel ? ` (${spend.lastErrorModel})` : ""}.`,
+			checkedAt: spend.lastErrorAt,
 		};
 	// Computer sign-in reports do not measure hosted gateway connectivity.
 	if (provider.kind === "gateway") live = undefined;
@@ -70,6 +71,7 @@ export function providerStatus(
 			label: "Working",
 			variant: "success",
 			detail: `The last call worked ${absoluteTime(spend.lastSuccessAt)}.`,
+			checkedAt: spend.lastSuccessAt,
 		};
 	if (provider.kind === "gateway")
 		return {
@@ -133,7 +135,7 @@ export function StatusBadge({
 				>
 					{compact
 						? relativeTime(status.checkedAt)
-						: `Checked ${absoluteTime(status.checkedAt)}`}
+						: `As of ${absoluteTime(status.checkedAt)}`}
 				</time>
 			)}
 		</span>

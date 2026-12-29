@@ -76,7 +76,7 @@ The status next to each provider says whether it works:
 
 Hover over the status to see what it is based on. Tedix checks your own keys and
 gateways once a day. **Test connection** checks one right away and replaces the
-earlier result. The status shows when the last check ran, and a new key starts
+earlier result. The status shows when that check or call ran, and a new key starts
 without the old key's result.
 
 Chat and coding use only providers that are on and models that are not
