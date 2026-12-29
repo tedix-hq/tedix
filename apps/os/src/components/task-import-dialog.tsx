@@ -41,7 +41,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { OperationPicker } from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
-import { projectKey } from "@/components/work-home-project-picker";
+import { createNamedProject } from "@/components/work-home-project-picker";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -425,8 +425,7 @@ function CheckStep({
 			let target = project!;
 			if (target === NEW_PROJECT) {
 				const name = projectName.trim();
-				target = (await osApi.projects.create({ name, key: projectKey(name) }))
-					.id;
+				target = (await createNamedProject(name)).id;
 				// A second try after a failure uses the project that now exists.
 				setPicked({ id: target, name });
 			}

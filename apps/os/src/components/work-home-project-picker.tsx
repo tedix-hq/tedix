@@ -26,7 +26,7 @@ function ProjectPickerSkeleton() {
 	);
 }
 
-export function projectKey(name: string) {
+function projectKey(name: string) {
 	return (
 		name
 			.trim()
@@ -36,13 +36,29 @@ export function projectKey(name: string) {
 	);
 }
 
+/**
+ * An archived project keeps its key, and names in other scripts share one, so a
+ * taken key gets a short ending instead of stopping the person.
+ */
+export async function createNamedProject(name: string) {
+	const key = projectKey(name);
+	try {
+		return await osApi.projects.create({ name, key });
+	} catch (error) {
+		if ((error as { code?: unknown } | null)?.code !== "CONFLICT") throw error;
+		return osApi.projects.create({
+			name,
+			key: `${key.slice(0, 35)}-${crypto.randomUUID().slice(0, 4)}`,
+		});
+	}
+}
+
 function CreateProjectEmpty() {
 	const queryClient = useQueryClient();
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
 	const create = useMutation({
-		mutationFn: (value: string) =>
-			osApi.projects.create({ name: value, key: projectKey(value) }),
+		mutationFn: (value: string) => createNamedProject(value),
 		onSuccess: async () => {
 			setName("");
 			setCreating(false);

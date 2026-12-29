@@ -23,7 +23,7 @@ import { Input } from "@/components/kumo/input";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import { projectKey } from "@/components/work-home-project-picker";
+import { createNamedProject } from "@/components/work-home-project-picker";
 import { OperationPicker } from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
@@ -175,8 +175,7 @@ export function NewTaskDialog({
 			let target = projectId;
 			if (first) {
 				const name = projectName.trim();
-				target = (await osApi.projects.create({ name, key: projectKey(name) }))
-					.id;
+				target = (await createNamedProject(name)).id;
 				// A second try after a failed task files it here.
 				setPicked(target);
 				await queryClient.invalidateQueries({
