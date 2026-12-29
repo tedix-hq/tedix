@@ -300,6 +300,11 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			asTaskResult?: boolean;
 			taskResultVersion?: number;
 		}) => {
+			// Small models leave this out; the schema's own words do not help them.
+			if (!input.content?.kind)
+				throw new CallNotApplied(
+					'The file needs content, for example { title: "Note", content: { kind: "document", blocks: [{ type: "paragraph", text: "…" }] } } or { title: "List", content: { kind: "sheet", columns: ["Item"], rows: [["Tea"]] } }.',
+				);
 			const file = {
 				title: input.title,
 				content: input.content,

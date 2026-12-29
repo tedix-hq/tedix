@@ -1,3 +1,4 @@
+import { ollamaChatRequest, ollamaChatResponse } from "../utils/ollama-chat";
 import { buildModelRef } from "./model-catalog";
 
 export interface LocalModelEnv {
@@ -51,6 +52,86 @@ export function localModelConfig(env: LocalModelEnv) {
 	};
 }
 
+/** Why a model on this computer did not finish an answer. */
+export type LocalModelFailure =
+	| { kind: "unreachable" | "slow" | "cut_off" }
+	| { kind: "refused" | "busy"; reason: string };
+
+const LOCAL_MODEL_FAILED = "The model on this computer ";
+/** A large model on a small computer reads a long request for minutes. */
+const LOCAL_MODEL_WAIT_MINUTES = 10;
+
+/**
+ * What the person reads when their own model fails. A server's own reason is
+ * kept: nobody else can look it up. "Overloaded" is what the chat agent
+ * retries; the other failures stay until the person changes something.
+ */
+export function localModelFailedText(failure: LocalModelFailure): string {
+	const said = {
+		unreachable: () =>
+			"cannot be reached. Check that the app that runs it, such as Ollama or LM Studio, is open. Then try again.",
+		slow: () =>
+			`did not start to answer within ${LOCAL_MODEL_WAIT_MINUTES} minutes. Choose a smaller model or start a new chat.`,
+		cut_off: () =>
+			"stopped in the middle of its answer. Check that the app that runs it is still open.",
+		refused: (reason: string) => `reported an error: “${reason}”`,
+		busy: (reason: string) =>
+			`is still loading or overloaded: “${reason}” Wait a moment, then try again.`,
+	}[failure.kind];
+	return LOCAL_MODEL_FAILED + said("reason" in failure ? failure.reason : "");
+}
+
+export function isLocalModelFailedText(text: string): boolean {
+	return text.startsWith(LOCAL_MODEL_FAILED);
+}
+
+/** The reason in an OpenAI-compatible error answer, or its status. */
+export async function localModelRefusal(
+	response: Response,
+): Promise<LocalModelFailure> {
+	const body = (await response.text().catch(() => "")).trim();
+	let reason = body;
+	try {
+		const { error } = JSON.parse(body) as { error?: unknown };
+		if (typeof error === "string") reason = error;
+		else if (error && typeof error === "object" && "message" in error)
+			reason = String(error.message);
+	} catch {
+		if (body.startsWith("<")) reason = "";
+	}
+	return {
+		kind:
+			response.status === 503 || response.status === 429 ? "busy" : "refused",
+		reason: reason.slice(0, 300) || `HTTP ${response.status}`,
+	};
+}
+
+/** Which servers are Ollama; one that did not answer is asked again. */
+const ollamaServers = new Map<string, boolean>();
+
+async function isOllama(
+	baseUrl: string,
+	signal: AbortSignal,
+): Promise<boolean> {
+	const known = ollamaServers.get(baseUrl);
+	if (known !== undefined) return known;
+	if (!baseUrl.endsWith("/v1")) return false;
+	try {
+		const response = await fetch(new URL("/api/version", baseUrl), {
+			redirect: "manual",
+			signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
+		});
+		const body = (await response.json().catch(() => null)) as {
+			version?: unknown;
+		} | null;
+		const ollama = response.ok && typeof body?.version === "string";
+		ollamaServers.set(baseUrl, ollama);
+		return ollama;
+	} catch {
+		return false;
+	}
+}
+
 /** Keep both SDKs on the exact completion endpoint and reject redirects. */
 export function localModelFetch(
 	baseUrl: string,
@@ -71,9 +152,22 @@ export function localModelFetch(
 		else request.headers.delete("authorization");
 		await beforeSend?.(request);
 
-		const timeout = AbortSignal.timeout(120_000);
+		const timeout = AbortSignal.timeout(LOCAL_MODEL_WAIT_MINUTES * 60_000);
 		const signal = AbortSignal.any([request.signal, timeout]);
 		signal.throwIfAborted();
+		const send = async () => {
+			if (!(await isOllama(baseUrl, signal)))
+				return fetch(request, { redirect: "manual", signal });
+			const ollama = ollamaChatRequest(await request.json());
+			const response = await fetch(new URL("/api/chat", baseUrl), {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(ollama),
+				redirect: "manual",
+				signal,
+			});
+			return ollamaChatResponse(response, ollama.stream === true);
+		};
 
 		// Bound the wait even if fetch never settles after being aborted.
 		let onAbort!: () => void;
@@ -83,18 +177,12 @@ export function localModelFetch(
 		});
 		let response: Response;
 		try {
-			response = await Promise.race([
-				fetch(request, { redirect: "manual", signal }),
-				aborted,
-			]);
+			response = await Promise.race([send(), aborted]);
 		} catch (error) {
 			if (timeout.aborted && signal.reason === timeout.reason) {
-				throw new Error(
-					"The local model server did not respond within 120 seconds",
-					{
-						cause: timeout.reason,
-					},
-				);
+				throw new Error(localModelFailedText({ kind: "slow" }), {
+					cause: timeout.reason,
+				});
 			}
 			throw error;
 		} finally {

@@ -14,6 +14,7 @@ import {
 	readRuntimeInferenceDenial,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { localModelRef } from "@tedix/api-contract/schemas/local-model";
 import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
 import type { ReactNode } from "react";
 import { CaretRight } from "@phosphor-icons/react";
@@ -97,6 +98,8 @@ function openingLine(turn: ChatTurn): string {
 	const files = (turn.attachments ?? []).map((file) => file.title);
 	if (files.length > 0) return `Reading ${nameFiles(files)}`;
 	if (turn.focus) return `Looking at ${turn.focus.label}`;
+	if (turn.model?.startsWith(localModelRef("")))
+		return "Waiting for the model on this computer";
 	return turn.model
 		? "Thinking about the request"
 		: "Reading the message and saved notes";

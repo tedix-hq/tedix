@@ -153,7 +153,7 @@ function parseJsonc(text: string): unknown {
  * The person's own OpenCode config without what could reach other services:
  * their providers, model and permissions stay, so their sign-ins still work;
  * plugins and MCP servers (and the config folder's plugin and command files)
- * are left out. Bash is denied and sharing is off.
+ * are left out.
  */
 async function isolatedOpenCodeConfig(scratch: string): Promise<string> {
 	let base: Record<string, unknown> = {};
@@ -184,10 +184,43 @@ async function isolatedOpenCodeConfig(scratch: string): Promise<string> {
 	return file;
 }
 
+/** The agent's last message and any error, from OpenCode's one event a line. */
+export function openCodeAnswer(output: string): {
+	text: string;
+	error: string;
+} {
+	let message: unknown;
+	let text = "";
+	let error = "";
+	for (const line of output.split(/\r?\n/)) {
+		if (!line.startsWith("{")) continue;
+		try {
+			const event = JSON.parse(line) as {
+				type?: string;
+				part?: { messageID?: unknown; text?: unknown };
+				error?: { message?: unknown };
+			};
+			if (event.type === "error" || event.type === "retry")
+				error = String(event.error?.message ?? "");
+			if (event.type !== "text" || typeof event.part?.text !== "string")
+				continue;
+			text =
+				event.part.messageID === message
+					? `${text}\n\n${event.part.text}`
+					: event.part.text;
+			message = event.part.messageID;
+		} catch {
+			/* Not an event. */
+		}
+	}
+	return { text: text.trim(), error };
+}
+
 /**
  * OpenCode runs on a private server (its background service carries the
  * person's own config) with an empty config folder, so no plugins or MCP
- * servers load. Shell commands are denied; its provider sign-ins stay.
+ * servers load. Shell commands and files outside the folder are denied, for its
+ * helper agents too; its provider sign-ins stay.
  */
 async function runOpenCode(
 	source: Extract<TaskSource, { executor: "opencode" }>,
@@ -203,7 +236,11 @@ async function runOpenCode(
 		OPENCODE_DISABLE_AUTOUPDATE: "1",
 		OPENCODE_CONFIG_CONTENT: JSON.stringify({
 			share: "disabled",
-			permissions: [{ action: "bash", resource: "**", effect: "deny" }],
+			// The last rule for an action counts, so these stand above the person's own.
+			permissions: [
+				{ action: "shell", resource: "*", effect: "deny" },
+				{ action: "external_directory", resource: "*", effect: "deny" },
+			],
 		}),
 	};
 	try {
@@ -214,6 +251,8 @@ async function runOpenCode(
 				"run",
 				"--standalone",
 				"--auto",
+				"--format",
+				"json",
 				...(process.env.OPENCODE_MODEL
 					? ["--model", process.env.OPENCODE_MODEL]
 					: []),
@@ -226,19 +265,12 @@ async function runOpenCode(
 				signal,
 			},
 		);
-		const text = result.output
-			// eslint-disable-next-line no-control-regex
-			.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
-			// Progress lines ("> build · model", "→ Read file") are not the reply.
-			.split(/\r?\n/)
-			.filter((line) => !/^\s*(>|→) /.test(line))
-			.join("\n")
-			.trim();
+		const { text, error } = openCodeAnswer(result.output);
 		return result.ok && text
 			? { ok: true, text }
 			: {
 					ok: false,
-					text: `OpenCode stopped without a result. ${text.slice(-2_000)}`,
+					text: `OpenCode stopped without a result. ${error || text.slice(-2_000)}`,
 				};
 	} finally {
 		await rm(scratch, { recursive: true, force: true }).catch(() => {});

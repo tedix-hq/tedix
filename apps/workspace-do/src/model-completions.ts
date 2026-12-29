@@ -2,8 +2,12 @@ import type { Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import {
 	type localModelConfig,
+	isLocalModelFailedText,
+	type LocalModelFailure,
+	localModelFailedText,
 	localModelFetch,
 	localModelRef,
+	localModelRefusal,
 } from "@tedix/api-contract/schemas/local-model";
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import {
@@ -38,12 +42,30 @@ export function createLocalModel(
 	local: NonNullable<ReturnType<typeof localModelConfig>>,
 	localId: string,
 ): ModelPort {
-	return createCompletionsModel({
+	// The SDK keeps neither the server's reason nor whether it was reached.
+	let failure: LocalModelFailure | null = null;
+	const model = createCompletionsModel({
 		call,
 		admission,
 		id: localModelRef(localId),
 		execution: localModelExecutionIdentity(local.baseUrl, localId),
-		send: (request) => localModelFetch(local.baseUrl, local.apiKey)(request),
+		async send(request) {
+			failure = { kind: "unreachable" };
+			try {
+				const response = await localModelFetch(
+					local.baseUrl,
+					local.apiKey,
+				)(request);
+				failure = response.ok
+					? { kind: "cut_off" }
+					: await localModelRefusal(response.clone());
+				return response;
+			} catch (error) {
+				if (error instanceof Error && isLocalModelFailedText(error.message))
+					failure = { kind: "slow" };
+				throw error;
+			}
+		},
 		noRetries: true,
 		model: {
 			id: localId,
@@ -66,6 +88,10 @@ export function createLocalModel(
 			},
 		},
 	});
+	return {
+		...model,
+		ownProviderFailed: () => failure && localModelFailedText(failure),
+	};
 }
 
 /**

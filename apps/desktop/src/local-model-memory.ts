@@ -1,5 +1,6 @@
 import { totalmem } from "node:os";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { OLLAMA_CONTEXT } from "@tedix/api-contract/utils/ollama-chat";
 
 type LocalFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -8,25 +9,11 @@ const MAX_MODELS = 20;
 
 /** How each model grows, by digest; null when its description doesn't say. */
 const shapes = new Map<string, ModelShape | null>();
-/** The context each model last ran with, by port and model name. */
-const seenContexts = new Map<string, number>();
 
 type ModelShape = {
 	bytesPerToken: number;
 	maxContext: number;
-	context?: number;
 };
-
-/**
- * The context Ollama gives a model when nobody set one. Ollama picks it from
- * the memory macOS lets the GPU use, about three quarters of the total:
- * https://docs.ollama.com/context-length. Where the tier is uncertain, this
- * takes the smaller one, so a doubtful case shows no warning.
- */
-function defaultContext(totalBytes: number): number {
-	if (totalBytes >= 64 * GIB) return 262_144;
-	return totalBytes >= 36 * GIB ? 32_768 : 4_096;
-}
 
 /**
  * How a model's memory grows with its context, from Ollama's own description:
@@ -59,15 +46,9 @@ function modelShape(show: unknown): ModelShape | null {
 	const value = number("attention.value_length") ?? headSize;
 	const maxContext = number("context_length");
 	if (!layers || !kvHeads || !key || !value || !maxContext) return null;
-	const parameters = isRecord(show) ? show.parameters : undefined;
-	const own =
-		typeof parameters === "string"
-			? /^num_ctx\s+(\d+)/m.exec(parameters)?.[1]
-			: undefined;
 	return {
 		bytesPerToken: layers * kvHeads * (key + value) * 2,
 		maxContext,
-		context: own ? Number(own) : undefined,
 	};
 }
 
@@ -102,15 +83,13 @@ export async function ollamaMemoryNotice(
 		const loaded = await list("/api/ps");
 		let used = 0;
 		const names: string[] = [];
-		for (const { name, size, context_length: context } of loaded) {
+		for (const { name, size } of loaded) {
 			if (typeof name !== "string" || typeof size !== "number") continue;
 			used += size;
 			names.push(name);
-			if (typeof context === "number" && context > 0)
-				seenContexts.set(`${port}:${name}`, context);
 		}
 		if (used > totalBytes / 2)
-			return `Ollama is using about ${gb(used)} GB of this Mac’s ${gb(totalBytes)} GB of memory for ${names.join(", ")}. Set a smaller context length in Ollama’s settings to limit it.`;
+			return `Ollama is using about ${gb(used)} GB of this Mac’s ${gb(totalBytes)} GB of memory for ${names.join(", ")}. Choose a smaller model, or set a smaller context length in Ollama’s settings for the other apps that use it.`;
 
 		const heavy = (
 			await Promise.all(
@@ -131,12 +110,7 @@ export async function ollamaMemoryNotice(
 							shapes.set(digest, shape);
 						}
 						if (!shape) return [];
-						const context = Math.min(
-							shape.maxContext,
-							shape.context ??
-								seenContexts.get(`${port}:${String(name)}`) ??
-								defaultContext(totalBytes),
-						);
+						const context = Math.min(shape.maxContext, OLLAMA_CONTEXT);
 						const bytes = size + context * shape.bytesPerToken;
 						return bytes > totalBytes / 2
 							? [`${String(name)} about ${gb(bytes)} GB`]
@@ -147,7 +121,7 @@ export async function ollamaMemoryNotice(
 		if (!heavy.length) return undefined;
 		const shown = heavy.slice(0, 3).join(", ");
 		const more = heavy.length > 3 ? ` and ${heavy.length - 3} more` : "";
-		return `With Ollama’s usual context length, a model can take most of this Mac’s ${gb(totalBytes)} GB of memory: ${shown}${more}. Set a smaller context length in Ollama’s settings to limit it. Already set one? Tedix notices the next time it sees the model running.`;
+		return `A model can take most of this Mac’s ${gb(totalBytes)} GB of memory: ${shown}${more}. Choose a smaller model.`;
 	} catch {
 		// Without a reading there is nothing to warn about.
 		return undefined;

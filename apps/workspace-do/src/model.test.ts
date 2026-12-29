@@ -213,6 +213,8 @@ test.each([
 	);
 	await model.stream(context).result();
 	await model.stream(context, { reasoningEffort: "high" }).result();
+	// A local server is asked once whether it is Ollama.
+	if (requests[0]?.url.endsWith("/api/version")) requests.shift();
 	expect(requests).toHaveLength(2);
 	const [unchanged, selected] = await Promise.all(
 		requests.map((request) => request.json()),
@@ -793,8 +795,9 @@ test("a local catalog model streams through admission to its loopback server", a
 		gatewayAccountId: null,
 		transportKind: "loopback",
 	});
-	expect(requests).toHaveLength(1);
-	const [sent] = requests;
+	const chats = requests.filter(({ url }) => !url.endsWith("/api/version"));
+	expect(chats).toHaveLength(1);
+	const [sent] = chats;
 	expect(sent?.redirect).toBe("manual");
 	expect(sent?.url).toBe(`${env.TEDIX_LOCAL_MODEL_BASE_URL}/chat/completions`);
 	expect(sent?.headers.get("authorization")).toBe("Bearer fixture-key");

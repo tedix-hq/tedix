@@ -1,3 +1,8 @@
+import {
+	ollamaChatRequest,
+	ollamaChatResponse,
+} from "@tedix/api-contract/utils/ollama-chat";
+
 export const localModelProviders = {
 	ollama: { label: "Ollama", port: 11434 },
 	lmstudio: { label: "LM Studio", port: 1234 },
@@ -42,7 +47,7 @@ function ollamaCloudModel(id: string): boolean {
 
 async function requestLocalModel(
 	server: LocalModelServer,
-	path: "/v1/models" | "/api/tags" | "/v1/chat/completions",
+	path: "/v1/models" | "/api/tags" | "/api/chat" | "/v1/chat/completions",
 	init: RequestInit,
 	transport: LocalFetch,
 ) {
@@ -111,7 +116,7 @@ export async function listLocalModels(
 	].sort();
 }
 
-/** Stream the OpenAI-compatible SSE text shared by Ollama and LM Studio. */
+/** Stream a reply from a model server on this Mac. */
 export async function streamLocalModelReply(
 	request: LocalModelRequest,
 	onText: (text: string) => void,
@@ -138,25 +143,28 @@ export async function streamLocalModelReply(
 			"Choose a local model and enter a message, or start a shorter chat.",
 		);
 
-	const response = await requestLocalModel(
+	const ollama = request.provider === "ollama";
+	const body = {
+		model,
+		messages: messages.map(({ role, content }) => ({ role, content })),
+		stream: true,
+		max_tokens: 4096,
+	};
+	const answer = await requestLocalModel(
 		request,
-		"/v1/chat/completions",
+		ollama ? "/api/chat" : "/v1/chat/completions",
 		{
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				Accept: "text/event-stream",
 			},
-			body: JSON.stringify({
-				model,
-				messages: messages.map(({ role, content }) => ({ role, content })),
-				stream: true,
-				max_tokens: 4096,
-			}),
+			body: JSON.stringify(ollama ? ollamaChatRequest(body) : body),
 			signal,
 		},
 		transport,
 	);
+	const response = ollama ? await ollamaChatResponse(answer, true) : answer;
 	if (
 		!response.body ||
 		!response.headers.get("content-type")?.includes("text/event-stream")

@@ -82,7 +82,8 @@ export function admittedTurnModel(
 	return {
 		...model,
 		ownKeyFallback: () => ownKeyFallback,
-		ownProviderFailed: () => ownProviderFailed,
+		ownProviderFailed: () =>
+			ownProviderFailed ?? model.ownProviderFailed?.() ?? null,
 		stream: reasoningEffort
 			? (context, options) =>
 					model.stream(context, { ...options, reasoningEffort })

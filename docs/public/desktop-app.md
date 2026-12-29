@@ -70,8 +70,8 @@ choice.
 - **A model on this Mac** gets the task, folder name and up to 100 visible
   names from the top of the folder when available. It cannot open the files.
   Start a chat model in Ollama, LM Studio or another compatible local server
-  and reopen the folder if the model is missing. On a Mac with a lot of
-  memory, first [limit how much Ollama can take](#keep-ollama-from-filling-your-macs-memory).
+  and reopen the folder if the model is missing. See
+  [how much memory a model needs](#keep-ollama-from-filling-your-macs-memory).
 - **Anthropic API key** or **OpenAI API key** sends the same information to
   the provider, which may charge for the request. Tedix looks for keys
   already set up on this Mac. Never put a key in the task.
@@ -116,47 +116,32 @@ Choose **Sign in or change setup** or close the window to return to sign-in.
 ### Keep Ollama from filling your Mac's memory
 
 A model needs memory for itself and for its context: the text it can keep in
-view at once. If you set no limit, Ollama picks the context length from your
-Mac's memory, and a Mac with 64 GB or more gets the largest one, 262,144
-tokens. Even a small model can then take most of the memory and slow down
-everything else. In our test on a 64 GB Mac, `qwen3:4b-instruct` took about
-6 GB with a context of 24,576 tokens. With Ollama's own choice it needs about
-38 GB.
+view at once. For chats and folder tasks, Tedix asks Ollama for a context of
+16,384 tokens, or 32,768 when a chat gets long. With 32,768 tokens,
+`qwen3:4b-instruct` needs about 7 GB. Settings in Ollama do not change this.
+If a chat no longer fits, the reply says so; start a new chat.
 
 Tedix Desktop warns you in **Options**, in **AI options for this Mac** and in
 the bar above the local workspace when Ollama's models use, or can use, more
 than half of this Mac's memory. The figure for a model that is not running is
 an estimate. For some models, such as Gemma, Tedix can only tell once the
-model is running. It does not check LM Studio or other servers. Tedix never
-changes your Ollama settings.
+model is running. It does not check LM Studio or other servers. In those apps,
+give the model a context of at least 16,384 tokens; with less, it may not see
+the whole chat.
 
-To see what a running model takes, run `ollama ps` and read **SIZE** and
-**CONTEXT**. To limit it, choose one of these:
+Other apps that use Ollama, such as coding agents, get the context length set
+in Ollama. If you set none, a Mac with 64 GB or more gets the largest one,
+262,144 tokens, and even a small model can then take most of the memory. To
+see what a running model takes, run `ollama ps` and read **SIZE** and
+**CONTEXT**. To limit it, open **Settings** in the Ollama app and move
+**Context length** to a smaller value, or start Ollama in a terminal with a
+limit:
 
-- **For every model in the Ollama app:** open Ollama's **Settings** and move
-  **Context length** to a smaller value. Ollama restarts its server.
-- **For every model when you start Ollama in a terminal:** set the limit in
-  the same command. The second setting, which is optional, frees the memory
-  after each reply; the next reply then waits for the model to load again.
+```bash
+OLLAMA_CONTEXT_LENGTH=24576 ollama serve
+```
 
-  ```bash
-  OLLAMA_CONTEXT_LENGTH=24576 OLLAMA_KEEP_ALIVE=0 ollama serve
-  ```
-
-- **For one model, leaving your other settings alone:** save a copy with its
-  own limit, then choose the copy in **Options → Advanced**. The copy shares the
-  downloaded files.
-
-  ```bash
-  printf 'FROM qwen3:4b-instruct\nPARAMETER num_ctx 24576\n' > Modelfile
-  ollama create qwen3-4b-24k -f Modelfile
-  ```
-
-24,576 tokens is enough for short chats and folder tasks. Tasks that a coding
-agent runs on a local model need at least 16,384. If you set a limit and
-still see the warning, run the model once with Tedix open: Tedix then reads
-the context it really uses. It cannot do that when Ollama frees the memory
-right after each reply.
+A coding agent needs at least 16,384 tokens.
 
 ## Use Tedix Cloud
 

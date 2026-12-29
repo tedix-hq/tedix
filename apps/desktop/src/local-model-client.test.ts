@@ -106,8 +106,8 @@ test("reports a dropped stream without silently dispatching another request", as
 	const seen: string[] = [];
 	const reply = streamLocalModelReply(
 		{
-			provider: "ollama",
-			port: 11434,
+			provider: "lmstudio",
+			port: 1234,
 			model: "smollm2:135m",
 			messages: [{ role: "user", content: "Hello" }],
 		},
@@ -132,8 +132,8 @@ test("says when the length limit cut a reply short, and not after a normal stop"
 	const finish = (reason: string) =>
 		streamLocalModelReply(
 			{
-				provider: "ollama",
-				port: 11434,
+				provider: "lmstudio",
+				port: 1234,
 				model: "smollm2:135m",
 				messages: [{ role: "user", content: "Hello" }],
 			},
@@ -151,11 +151,11 @@ test("says when the length limit cut a reply short, and not after a normal stop"
 	expect(await finish("stop")).toBe("partial");
 });
 
-test("warns about an uncapped Ollama model without loading it, and stops once it runs capped", async () => {
+test("warns about an Ollama model this Mac is too small for, without loading it", async () => {
 	const GIB = 1024 ** 3;
 	const asked = new Set<string>();
 	let running: unknown[] = [];
-	// Values Ollama 0.40.26 reported for this model on a 64 GB Mac.
+	// Values Ollama 0.40.26 reported for this model.
 	const answers: Record<string, () => unknown> = {
 		"/api/ps": () => ({ models: running }),
 		"/api/tags": () => ({
@@ -186,16 +186,11 @@ test("warns about an uncapped Ollama model without loading it, and stops once it
 			},
 			gib * GIB,
 		);
-	expect(await notice(64)).toContain("qwen3:4b-instruct about 38 GB");
-	// Ollama gives a 48 GB Mac a smaller context, so the same model fits.
-	expect(await notice(48)).toBeUndefined();
+	expect(await notice(8)).toContain("qwen3:4b-instruct about 7 GB");
+	expect(await notice(16)).toBeUndefined();
 
-	const loaded = { name: "qwen3:4b-instruct", context_length: 262_144 };
-	running = [{ ...loaded, size: 41_600_000_000 }];
+	// Another app loaded it with the largest context.
+	running = [{ name: "qwen3:4b-instruct", size: 41_600_000_000 }];
 	expect(await notice(64)).toContain("is using about 39 GB");
-	running = [{ ...loaded, size: 6_306_062_663, context_length: 24_576 }];
-	expect(await notice(64)).toBeUndefined();
-	running = [];
-	expect(await notice(64)).toBeUndefined();
 	expect([...asked].sort()).toEqual(["/api/ps", "/api/show", "/api/tags"]);
 });

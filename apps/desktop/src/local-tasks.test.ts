@@ -3,7 +3,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 const log = mock<(line: string) => void>();
 mock.module("./log", () => ({ log }));
 
-const { runFolderTasks } = await import("./local-tasks");
+const { openCodeAnswer, runFolderTasks } = await import("./local-tasks");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -216,3 +216,21 @@ test.each([
 		}
 	},
 );
+
+test("a task's result is OpenCode's last message, not the files it opened", () => {
+	const event = (type: string, messageID: string, part: object) =>
+		JSON.stringify({ type, part: { messageID, ...part } });
+	expect(
+		openCodeAnswer(
+			[
+				event("text", "m1", { text: "I'll look at the order first." }),
+				event("tool_use", "m1", { state: { output: "Received: 9 boxes" } }),
+				event("text", "m2", { text: "Three boxes are missing." }),
+				"a line that is not an event",
+			].join("\n"),
+		).text,
+	).toBe("Three boxes are missing.");
+	expect(
+		openCodeAnswer('{"type":"retry","error":{"message":"The model stopped"}}'),
+	).toEqual({ text: "", error: "The model stopped" });
+});

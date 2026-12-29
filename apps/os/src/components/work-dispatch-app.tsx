@@ -120,7 +120,9 @@ export function WorkDispatchApp({
 					Accept a posted task to make it available to the person or agent you
 					chose.
 					{isLocalSession()
-						? null
+						? ["claude-code", "codex", "opencode"].includes(executor)
+							? ` It works in this folder. The task and the files it reads go to the AI service that app uses.`
+							: null
 						: ` Tedi runs in the cloud; a coding app needs a connected ${computer}.`}
 				</Text>
 				{create.isError ? (

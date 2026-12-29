@@ -1,3 +1,4 @@
+import { isLocalModelFailedText } from "@tedix/api-contract/schemas/local-model";
 import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
 import {
 	readRuntimeInferenceDenial,
@@ -109,6 +110,7 @@ export function turnFailure(error: string): {
 	// The organization's own provider: the text names it and the next step.
 	const ownProvider = ownProviderFailedText(error);
 	if (ownProvider) return { error: ownProvider, errorKind: "other" };
+	if (isLocalModelFailedText(error)) return { error, errorKind: "other" };
 	const errorKind = readsAsPlainText(error) ? "other" : turnErrorKind(error);
 	return {
 		error: readsAsPlainText(error) ? error : TURN_ERROR_TEXT[errorKind],

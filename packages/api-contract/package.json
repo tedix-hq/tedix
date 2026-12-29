@@ -17,6 +17,7 @@
 		"./utils/proposal-digest": "./src/utils/proposal-digest.ts",
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
 		"./utils/object-path": "./src/utils/object-path.ts",
+		"./utils/ollama-chat": "./src/utils/ollama-chat.ts",
 		"./utils/skill-slug": "./src/utils/skill-slug.ts",
 		"./utils/search-words": "./src/utils/search-words.ts",
 		"./utils/gateway-endpoint": "./src/utils/gateway-endpoint.ts",
