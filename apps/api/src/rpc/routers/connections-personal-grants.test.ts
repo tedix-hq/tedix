@@ -29,7 +29,10 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/connection-providers")
 	>()),
-	getConnectionProviderByDescopeAppId: vi.fn(async () => ({ id: "example" })),
+	getConnectionProviderByDescopeAppId: vi.fn(async () => ({
+		id: "example",
+		name: "Example",
+	})),
 }));
 const tediId = "00000000-0000-4000-8000-000000000001";
 const skillId = "00000000-0000-4000-8000-000000000002";

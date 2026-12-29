@@ -63,7 +63,15 @@ export function buildSlidesBlueprint(
 ): OsBlueprintDefinition {
 	OsWorkspaceResourceSlotSchema.parse(slot);
 	const expectedRevision = { type: "integer", minimum: 1 };
-	const patch = z.toJSONSchema(OsPresentationPatchOpSchema);
+	// Share the canvas schema between insert and replace to fit the operation
+	// schema limit. Build the whole input so its references resolve at the root.
+	const editSlidesInput = z.toJSONSchema(
+		z.strictObject({
+			ops: z.array(OsPresentationPatchOpSchema).min(1).max(100),
+			expectedRevision: z.number().int().min(1),
+		}),
+		{ reused: "ref" },
+	);
 	const slide = z.toJSONSchema(OsPresentationSlideSchema);
 	const object = (
 		properties: Record<string, unknown>,
@@ -134,18 +142,7 @@ export function buildSlidesBlueprint(
 							name: "editSlides",
 							description:
 								"Apply ordered slide insert, replace, delete or move edits while retaining canvas content.",
-							input: object(
-								{
-									ops: {
-										type: "array",
-										items: patch,
-										minItems: 1,
-										maxItems: 100,
-									},
-									expectedRevision,
-								},
-								["ops", "expectedRevision"],
-							),
+							input: editSlidesInput,
 							effect: "write",
 							outputSlot: slot,
 						},

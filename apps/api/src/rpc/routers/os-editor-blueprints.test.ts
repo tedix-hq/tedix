@@ -112,8 +112,6 @@ describe("workspace editor blueprints", () => {
 				outputId: output.id,
 				title: titles[index]!,
 			});
-			if (kind === "document")
-				await c.org1.outputs.duplicate({ outputId: output.id });
 			const gadgetId = await boundEditorId(c, workspaceId, output.id);
 			if (!gadgetId) throw new Error("editor not attached");
 			await expect(
@@ -121,6 +119,14 @@ describe("workspace editor blueprints", () => {
 			).resolves.toMatchObject({
 				gadget: { id: gadgetId },
 			});
+			if (kind === "document" || kind === "presentation") {
+				const { output: copy } = await c.org1.outputs.duplicate({
+					outputId: output.id,
+				});
+				const copyEditorId = await boundEditorId(c, workspaceId, copy.id);
+				if (!copyEditorId) throw new Error("copy editor not attached");
+				expect(copyEditorId).not.toBe(gadgetId);
+			}
 		}
 		const { gadget } = await c.org1.gadgets.create({
 			workspaceId,
@@ -131,7 +137,7 @@ describe("workspace editor blueprints", () => {
 			status: "active",
 		});
 		expect(files.items.map(({ output }) => output.title).sort()).toEqual(
-			[...titles, "Juniper plan copy"].sort(),
+			[...titles, "Juniper plan copy", "Juniper briefing copy"].sort(),
 		);
 		const apps = await c.org1.gadgets.list({
 			workspaceId,
