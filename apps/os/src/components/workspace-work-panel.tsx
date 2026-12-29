@@ -25,6 +25,7 @@ import {
 	useWorkspaceWorkProjects,
 	WorkspaceWorkProjectManager,
 } from "./workspace-work-projects";
+import { WorkspaceWorkBulkDialog } from "./workspace-work-bulk-dialog";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 import { WorkspaceWorkTimeline } from "./workspace-work-timeline-view";
 import { DAY, TIMELINE_HISTORY_DAYS, utcDay } from "./workspace-work-timeline";
@@ -142,6 +143,30 @@ export function WorkspaceWorkPanel({
 			overdueBefore: overdue ? dayKey(new Date(now).toISOString()) : undefined,
 		},
 	);
+	const selectionScope = JSON.stringify([
+		workspaceId,
+		effectiveProjectId,
+		effectiveEpicId,
+		status,
+		search,
+		overdue,
+		view === "timeline",
+	]);
+	const [selection, setSelection] = useState({
+		scope: selectionScope,
+		ids: new Set<string>(),
+		open: false,
+	});
+	if (selection.scope !== selectionScope) {
+		setSelection({ scope: selectionScope, ids: new Set(), open: false });
+	}
+	const selected = work.filter((item) => selection.ids.has(item.id));
+	const toggleTask = (id: string) =>
+		setSelection((current) => {
+			const ids = new Set(current.ids);
+			if (!ids.delete(id)) ids.add(id);
+			return { ...current, ids };
+		});
 	// An open epic with a target date is the dated checkpoint on the timeline.
 	const datedEpics = epicQueries
 		.flatMap((query) => query.data?.data ?? [])
@@ -182,6 +207,28 @@ export function WorkspaceWorkPanel({
 				openProjectManager={openProjectManager}
 			/>
 			<div className="grid gap-5 p-4 md:p-6">
+				{view !== "timeline" && selected.length > 0 ? (
+					<div className="flex flex-wrap items-center gap-2">
+						<Text aria-live="polite">{selected.length} selected</Text>
+						<Button
+							size="sm"
+							onClick={() =>
+								setSelection((current) => ({ ...current, open: true }))
+							}
+						>
+							Move or assign
+						</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							onClick={() =>
+								setSelection((current) => ({ ...current, ids: new Set() }))
+							}
+						>
+							Clear selection
+						</Button>
+					</div>
+				) : null}
 				{hasFailedAttempts ||
 				attemptQueries.some((query) => query.data?.hasMore) ? (
 					<div className="flex flex-wrap items-baseline gap-x-2">
@@ -286,6 +333,8 @@ export function WorkspaceWorkPanel({
 							effectiveProjectId === "all" && visibleIds.length > 1
 						}
 						projectName={projectName}
+						selectedIds={selection.ids}
+						onToggleTask={toggleTask}
 						setScheduledItem={setScheduledItem}
 					/>
 				)}
@@ -326,6 +375,19 @@ export function WorkspaceWorkPanel({
 						onClose={() => setCreatingTask(false)}
 					/>
 				</Suspense>
+			) : null}
+			{selection.open ? (
+				<WorkspaceWorkBulkDialog
+					items={selected}
+					projectName={projectName}
+					onClose={(submitted) =>
+						setSelection((current) => ({
+							...current,
+							open: false,
+							ids: submitted ? new Set() : current.ids,
+						}))
+					}
+				/>
 			) : null}
 			{scheduledItem ? (
 				<ScheduleDialog

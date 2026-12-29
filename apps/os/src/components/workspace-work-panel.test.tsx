@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { WorkspaceWorkBulkDialog } from "./workspace-work-bulk-dialog";
 import { WorkspaceWorkPanel } from "./workspace-work-panel";
 import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
@@ -15,6 +16,10 @@ const {
 	listLinks,
 	listProjects,
 	getProject,
+	listCases,
+	getWork,
+	attachGroup,
+	detachGroup,
 } = vi.hoisted(() => ({
 	listWork: vi.fn(
 		async (_input: {
@@ -38,6 +43,13 @@ const {
 		],
 		pagination: { hasMore: false },
 	})),
+	listCases: vi.fn(async () => ({
+		data: [] as { id: string; title: string }[],
+		nextCursor: null,
+	})),
+	getWork: vi.fn(),
+	attachGroup: vi.fn(),
+	detachGroup: vi.fn(),
 	getProject: vi.fn(async ({ id }: { id: string }) => ({ id, name: id })),
 }));
 
@@ -50,7 +62,7 @@ vi.mock("@/lib/api", () => ({
 		},
 		userSettings: {
 			getContext: async () => ({
-				authority: { permissions: ["tedis:update"] },
+				authority: { role: "owner", permissions: ["tedis:update"] },
 			}),
 		},
 		projects: {
@@ -59,7 +71,10 @@ vi.mock("@/lib/api", () => ({
 		},
 		workItems: {
 			list: listWork,
-			listCases: async () => ({ data: [] }),
+			listCases,
+			getById: getWork,
+			attachCaseWorkItem: attachGroup,
+			detachCaseWorkItem: detachGroup,
 			listAttemptProjection,
 			updateSpecification,
 		},
@@ -290,10 +305,20 @@ it("shows saved due dates and keeps only yesterday's open tasks when filtering",
 		expect(
 			host.querySelector('time[datetime="2026-12-28"]')?.textContent,
 		).toContain("Dec 28");
+		const board = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Board",
+		)!;
+		await act(async () => board.click());
+		expect(host.querySelector('time[datetime="2026-12-28"]')).toBeTruthy();
+		const selectYesterday = () =>
+			host.querySelector<HTMLElement>('[aria-label="Select Yesterday task"]')!;
+		await act(async () => selectYesterday().click());
+		expect(selectYesterday().getAttribute("aria-checked")).toBe("true");
 		const overdue = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Overdue",
 		)!;
 		await act(async () => overdue.click());
+		expect(selectYesterday().getAttribute("aria-checked")).toBe("false");
 		expect(host.textContent).toContain("Yesterday task");
 		expect(host.textContent).not.toMatch(
 			/Today task|Undated task|Finished task/,
@@ -472,5 +497,182 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 		client.clear();
 		host.remove();
 		listLinks.mockImplementation(originalListLinks);
+	}
+});
+
+it("moves only the selected List and Board tasks, and names a refused task", async () => {
+	const rows = [
+		{ id: "proposal", title: "Draft plan", disposition: "proposed" },
+		{ id: "accepted", title: "Review plan", disposition: "accepted" },
+		{ id: "untouched", title: "Unrelated task", disposition: "accepted" },
+	].map((row, i) => ({
+		...row,
+		projectId: "failed",
+		version: i + 1,
+		priority: "normal",
+	}));
+	const originalList = listWork.getMockImplementation()!;
+	listWork.mockImplementation(async ({ projectId, openOnly }) => {
+		const data = openOnly && projectId === "failed" ? rows : [];
+		return { data, pagination: { total: data.length } };
+	});
+	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
+	updateSpecification
+		.mockClear()
+		.mockResolvedValueOnce({})
+		.mockRejectedValueOnce({ code: "CONFLICT", message: "Work changed" });
+
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const button = (label: string) =>
+		[...document.querySelectorAll("button")].find(
+			(node) => node.textContent?.trim() === label,
+		);
+	const control = (label: string) =>
+		document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+	const click = async (find: () => HTMLElement | null | undefined) => {
+		const node = await vi.waitFor(() => {
+			const result = find();
+			expect(result).toBeTruthy();
+			return result;
+		});
+		await act(async () => node!.click());
+	};
+	const dialog = () => document.querySelector('[role="dialog"]');
+
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			),
+		);
+		await click(() => control("Select Draft plan"));
+		await click(() => button("Board"));
+		expect(control("Select Draft plan")?.getAttribute("aria-checked")).toBe(
+			"true",
+		);
+		await click(() => control("Select Review plan"));
+		await click(() => button("Move or assign"));
+		expect(dialog()?.textContent).toContain("Move or assign 2 tasks");
+		expect(dialog()?.textContent).toContain(
+			"Draft plan · First project · Proposed",
+		);
+		expect(dialog()?.textContent).not.toContain("Unrelated task");
+		await click(() => control("Destination project"));
+		await click(() =>
+			[...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+				(node) => node.textContent === "Second project",
+			),
+		);
+		await click(() => button("Move 2 tasks to Second project"));
+		await vi.waitFor(() => {
+			expect(dialog()?.textContent).toContain(
+				"1 of 2 tasks updated or already at the destination.",
+			);
+			expect(dialog()?.textContent).toContain(
+				"Review plan · The change could not be confirmed. Work changed",
+			);
+		});
+		expect(updateSpecification.mock.calls).toEqual([
+			[{ id: "proposal", expectedWorkItemVersion: 1, projectId: "truncated" }],
+			[{ id: "accepted", expectedWorkItemVersion: 2, projectId: "truncated" }],
+		]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		listWork.mockImplementation(originalList);
+	}
+});
+
+it("reports an incomplete group move and removes only the chosen membership", async () => {
+	const source = { id: "source", title: "Current group" };
+	const other = { id: "other", title: "Other group" };
+	const destination = { id: "destination", title: "Destination group" };
+	const items = ["First task", "Second task"].map((title, index) => ({
+		id: `task-${index}`,
+		title,
+		disposition: "accepted",
+		version: 1,
+		epics: [source, other],
+	})) as React.ComponentProps<typeof WorkspaceWorkBulkDialog>["items"];
+
+	listCases.mockResolvedValueOnce({
+		data: [source, other, destination],
+		nextCursor: null,
+	});
+	getWork.mockImplementation(async ({ id }) => ({
+		workItem: items.find((item) => item.id === id),
+		epics: [source, other],
+	}));
+	attachGroup
+		.mockResolvedValueOnce({})
+		.mockRejectedValueOnce(new Error("Group access changed"));
+	detachGroup.mockRejectedValueOnce(new Error("Membership changed"));
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const choose = async (control: string, label: string) => {
+		await act(async () =>
+			document.querySelector<HTMLElement>(`[aria-label="${control}"]`)!.click(),
+		);
+		const option = await vi.waitFor(() => {
+			const result = [
+				...document.querySelectorAll<HTMLElement>('[role="option"]'),
+			].find((node) => node.textContent === label);
+			expect(result).toBeTruthy();
+			return result;
+		});
+		await act(async () => option!.click());
+	};
+
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkBulkDialog
+						items={items}
+						projectName={() => "Project"}
+						onClose={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() =>
+			expect(document.querySelector('[aria-label="Task action"]')).toBeTruthy(),
+		);
+		await choose("Task action", "Move to work group");
+		await choose("Source work group", source.title);
+		await choose("Destination work group", destination.title);
+		await act(async () =>
+			document
+				.querySelector<HTMLButtonElement>('[role="dialog"] [type="submit"]')!
+				.click(),
+		);
+		await vi.waitFor(() => {
+			const text = document.querySelector('[role="dialog"]')?.textContent;
+			expect(text).toContain(
+				"First task · Task is in Destination group. Removing it from the previous group could not be confirmed.",
+			);
+			expect(text).toContain(
+				"Second task · The change could not be confirmed. Group access changed",
+			);
+		});
+		expect(attachGroup.mock.calls).toEqual([
+			[{ caseId: destination.id, workItemId: items[0]!.id }],
+			[{ caseId: destination.id, workItemId: items[1]!.id }],
+		]);
+		expect(detachGroup.mock.calls).toEqual([
+			[{ caseId: source.id, workItemId: items[0]!.id }],
+		]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
 	}
 });

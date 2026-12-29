@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { WorkspaceListRow } from "./workspace-list-row";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { Empty } from "@/components/kumo/empty";
 import { Collection, SectionTitle } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
@@ -114,6 +115,8 @@ export function WorkspaceWorkList({
 	showProjectNames,
 	projectName,
 	setScheduledItem,
+	selectedIds,
+	onToggleTask,
 }: {
 	view: "list" | "board";
 	work: WorkItemListRow[];
@@ -126,6 +129,8 @@ export function WorkspaceWorkList({
 	showProjectNames: boolean;
 	projectName: (id: string | null) => string;
 	setScheduledItem: (item: WorkItem) => void;
+	selectedIds: ReadonlySet<string>;
+	onToggleTask: (id: string) => void;
 }) {
 	// Finished Work is loaded a page at a time, so its count can be partial.
 	const count = (items: WorkItem[]) =>
@@ -166,8 +171,16 @@ export function WorkspaceWorkList({
 					title: label(group.disposition),
 					items: group.items,
 				}));
+	const selectTask = (item: WorkItem) => (
+		<Checkbox
+			aria-label={`Select ${item.title}`}
+			checked={selectedIds.has(item.id)}
+			onCheckedChange={() => onToggleTask(item.id)}
+		/>
+	);
 	const row = (item: WorkItem) => (
 		<WorkspaceListRow key={item.id} className="flex-wrap gap-y-1">
+			{selectTask(item)}
 			<div className="min-w-0 flex-1 basis-48">
 				<ItemLink item={item} />
 				{showProjectNames ? (
@@ -233,7 +246,10 @@ export function WorkspaceWorkList({
 							{group.items.map((item) => (
 								<Card key={item.id} size="sm">
 									<CardContent className="grid gap-3">
-										<ItemLink item={item} />
+										<div className="flex items-start gap-2">
+											{selectTask(item)}
+											<ItemLink item={item} />
+										</div>
 										<WorkDueDate item={item} />
 										{item.blockers?.map((blocker) => (
 											<Text key={blocker.id} role="caption" tone="secondary">
