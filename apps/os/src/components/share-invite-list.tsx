@@ -236,16 +236,17 @@ export function InviteList(props: {
 					<Text as="h3" role="label">
 						Opened by
 					</Text>
-					{invitees.data.opens.map((open, index) => (
-						<Text
-							as="p"
-							key={`${open.email}-${open.openedAt}-${index}`}
-							className="m-0"
-						>
-							{open.email} ·{" "}
-							<time dateTime={open.openedAt}>
-								{formatDateTime(new Date(open.openedAt))}
-							</time>
+					{/* A second device or a reload in the same minute reads as one. */}
+					{[
+						...new Map(
+							invitees.data.opens.map((open) => {
+								const at = formatDateTime(new Date(open.openedAt));
+								return [`${open.email} ${at}`, { ...open, at }];
+							}),
+						),
+					].map(([key, open]) => (
+						<Text as="p" key={key} className="m-0">
+							{open.email} · <time dateTime={open.openedAt}>{open.at}</time>
 						</Text>
 					))}
 				</div>

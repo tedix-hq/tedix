@@ -248,7 +248,9 @@ export function WorkItemsView({
 		pages.hasNextPage
 			? `Showing ${items.length} of ${total}`
 			: `${total} ${total === 1 ? "task" : "tasks"}`,
-		readinessCounts ? readinessSummary(readinessCounts) : null,
+		readinessCounts && status !== "completed" && status !== "cancelled"
+			? readinessSummary(readinessCounts)
+			: null,
 	]
 		.filter(Boolean)
 		.join(" · ");
