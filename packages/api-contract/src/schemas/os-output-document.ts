@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { type JsonValue, JsonValueSchema } from "./common";
 import { WorkspaceFileReferenceSchema } from "./workspace-files";
+import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
 
 /** One semantic block of a OS document output. */
 export const OsDocumentBlockSchema = z.discriminatedUnion("type", [
@@ -109,8 +110,93 @@ export const OsRichTextDocumentSchema = z.object({
 	content: z.array(OsRichTextNodeSchema).max(10_000).default([]),
 });
 
+const lookColor = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a color as #rrggbb");
+const lookFont = z
+	.string()
+	.trim()
+	.min(1)
+	.max(120)
+	.regex(/^[\p{L}\p{N} ,'"_-]+$/u, "Use the name of a font");
+
+/** A company's look: what every page of its letters and offers has in common. */
+export const OsDocumentLookSchema = z
+	.object({
+		logo: z
+			.object({
+				src: z
+					.string()
+					.max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS)
+					.regex(/^(?:data:image\/|tedix-asset:|https:\/\/)/i)
+					.describe(
+						"Logo image: a `tedix-asset:<sha256>` reference or an embedded data:image URL, stored with the file on save. Use PNG or JPEG for Word",
+					),
+				width: z.number().int().min(24).max(400).default(140),
+				position: z.enum(["left", "center", "right"]).default("left"),
+			})
+			.strict()
+			.optional()
+			.describe("Printed at the top of the first page"),
+		letterhead: z
+			.string()
+			.trim()
+			.max(600)
+			.optional()
+			.describe("Company name and address beside the logo, one line each"),
+		footer: z
+			.array(z.string().trim().max(400))
+			.max(3)
+			.optional()
+			.describe(
+				"Up to three columns at the bottom of every page, such as address, register and bank details. Lines are separated by a line break",
+			),
+		font: lookFont
+			.optional()
+			.describe("Font of the text; omitted for the document's typeface"),
+		headingFont: lookFont
+			.optional()
+			.describe("Font of the headings; omitted for the font of the text"),
+		size: z
+			.number()
+			.min(10)
+			.max(24)
+			.optional()
+			.describe("Text size in pixels; 16 is 12 points in Word"),
+		color: lookColor.optional().describe("Color of the text"),
+		headingColor: lookColor.optional(),
+		accentColor: lookColor
+			.optional()
+			.describe("Color of links and of the lines around the letterhead"),
+		headings: z
+			.array(
+				z
+					.object({
+						size: z.number().min(10).max(72).optional(),
+						bold: z.boolean().optional(),
+						italic: z.boolean().optional(),
+					})
+					.strict(),
+			)
+			.max(3)
+			.optional()
+			.describe("Size in pixels and style of heading 1, 2 and 3, in order"),
+		margins: z
+			.object({
+				top: z.number().min(5).max(60),
+				right: z.number().min(5).max(60),
+				bottom: z.number().min(5).max(60),
+				left: z.number().min(5).max(60),
+			})
+			.strict()
+			.optional()
+			.describe("Page margins in millimeters; omitted for 20 on every side"),
+	})
+	.strict();
+
 export const OsDocumentAppearanceSchema = z
 	.object({
+		look: OsDocumentLookSchema.optional().describe(
+			"The company's look: letterhead, footer, fonts, colors and margins",
+		),
 		typeface: z.enum(["sans", "serif", "mono"]).default("sans"),
 		wide: z.boolean().default(false),
 		footer: z
@@ -155,5 +241,6 @@ export const OsDocumentPatchOpSchema = z.discriminatedUnion("op", [
 ]);
 
 export type OsDocumentBlock = z.infer<typeof OsDocumentBlockSchema>;
+export type OsDocumentLook = z.infer<typeof OsDocumentLookSchema>;
 export type OsDocumentAppearance = z.infer<typeof OsDocumentAppearanceSchema>;
 export type OsRichTextDocument = z.infer<typeof OsRichTextDocumentSchema>;

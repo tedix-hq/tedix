@@ -7,6 +7,7 @@ import { brotliCompressSync } from "node:zlib";
 import {
 	assertOfficeEditorVersion,
 	officeEditorClientMatches,
+	officeEditorEntry,
 	recordOfficeEditorVersion,
 } from "../dev/office-editor-build";
 
@@ -19,7 +20,7 @@ const result = await build({
 	absWorkingDir: osRoot,
 	alias: { "@": resolve(osRoot, "src") },
 	tsconfigRaw: {},
-	entryPoints: ["src/gadgets/sheet-client-entry.ts"],
+	stdin: officeEditorEntry("src/gadgets/sheet-client-entry.ts", osRoot),
 	bundle: true,
 	format: "iife",
 	platform: "browser",

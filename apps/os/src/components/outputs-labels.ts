@@ -77,8 +77,13 @@ export function fileTab(
 /** One file's own type; the tabs use the plural `kindLabel`. */
 export function fileType(item: OsOutputLibraryItem) {
 	if (item.fileKind) return WORKSPACE_UPLOAD_TYPES[item.fileKind];
-	return fileTypeOfKind(item.output.kind);
+	const type = fileTypeOfKind(item.output.kind);
+	const { savedAs } = item.output;
+	return savedAs ? { ...type, label: SAVED_AS_LABELS[savedAs] } : type;
 }
+
+/** A document kept to make others from says so wherever files are listed. */
+export const SAVED_AS_LABELS = { look: "Look", template: "Template" } as const;
 
 export function fileTypeOfKind(kind: OsOutputKind) {
 	if (kind === "document") return { label: "Doc", icon: FileText };

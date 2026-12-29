@@ -13,6 +13,10 @@ import {
 	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import {
+	documentFields,
+	withDocumentLook,
+} from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import type { BindingDeps } from "../bindings";
 import type { OutputDetail, OutputSummary } from "../data-port";
@@ -294,9 +298,10 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				...searchTextLines(file.lines, input),
 			};
 		},
-		create: (input: {
+		create: async (input: {
 			title: string;
 			content: OsOutputContentInput;
+			lookOutputId?: string;
 			asTaskResult?: boolean;
 			taskResultVersion?: number;
 		}) => {
@@ -305,9 +310,21 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				throw new CallNotApplied(
 					'The file needs content, for example { title: "Note", content: { kind: "document", blocks: [{ type: "paragraph", text: "…" }] } } or { title: "List", content: { kind: "sheet", columns: ["Item"], rows: [["Tea"]] } }.',
 				);
+			let { content } = input;
+			if (input.lookOutputId) {
+				const document = canonicalizeOutputContent(
+					parseInput(OsOutputContentInputSchema, content),
+				);
+				if (document.kind !== "document")
+					throw new CallNotApplied("Only a document can take a saved look");
+				content = withDocumentLook(
+					document,
+					await savedLook(input.lookOutputId),
+				);
+			}
 			const file = {
 				title: input.title,
-				content: input.content,
+				content,
 				actorId: deps.actor.id,
 			};
 			if (input.asTaskResult !== true) return data.createOutput(file);
@@ -330,7 +347,42 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			throw new CallNotApplied("Document not found or unavailable");
 		return { ...output, content: output.content };
 	};
+	const savedLook = async (lookOutputId: string) => {
+		const source = await data.getOutput(lookOutputId, { embedLookLogo: true });
+		const look =
+			source?.savedAs === "look" &&
+			source.status === "active" &&
+			source.content?.kind === "document"
+				? source.content.appearance?.look
+				: undefined;
+		if (!look)
+			throw new CallNotApplied(
+				"Saved look not found. Use an id from looks in env.documents.listSaved()",
+			);
+		return look;
+	};
 	const documents = {
+		listSaved: async () => {
+			const saved = (
+				await data.listOutputs({ kind: "document", status: "active" })
+			).filter((file) => file.savedAs);
+			const named = ({ id, title }: OutputSummary) => ({ id, title });
+			return {
+				looks: saved.filter(({ savedAs }) => savedAs === "look").map(named),
+				templates: await Promise.all(
+					saved
+						.filter(({ savedAs }) => savedAs === "template")
+						.map(async (file) => {
+							const content = (await data.getOutput(file.id))?.content;
+							return {
+								...named(file),
+								fields:
+									content?.kind === "document" ? documentFields(content) : [],
+							};
+						}),
+				),
+			};
+		},
 		read: async (input: { outputId: string }) =>
 			withFileText(await readDocument(input)),
 		replace: async (input: {
@@ -354,13 +406,21 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		edit: async (input: {
 			outputId: string;
 			expectedRevision: number;
-			ops: unknown;
+			ops?: unknown;
+			lookOutputId?: string;
 		}) => {
 			const output = await readDocument(input);
+			const look = input.lookOutputId
+				? await savedLook(input.lookOutputId)
+				: undefined;
+			const edited =
+				look && (!input.ops || (input.ops as unknown[]).length === 0)
+					? output.content
+					: applyDocumentBlockPatch(output.content, input.ops);
 			return data.reviseOutput({
 				outputId: input.outputId,
 				expectedRevision: input.expectedRevision,
-				content: applyDocumentBlockPatch(output.content, input.ops),
+				content: look ? withDocumentLook(edited, look) : edited,
 				actorId: deps.actor.id,
 			});
 		},
@@ -388,6 +448,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			resource: "output",
 			methods: {
 				read: { riskTier: "read", blastRadius: "none" },
+				listSaved: { riskTier: "read", blastRadius: "none" },
 				replace: documentWrite,
 				edit: documentWrite,
 			},

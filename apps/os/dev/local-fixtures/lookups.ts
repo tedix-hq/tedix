@@ -135,7 +135,11 @@ function localEditorDefinition(
 				manifest: {
 					entry: APP_RUNTIME_ENTRY,
 					capabilities:
-						kind === "presentation" ? ["slides.workspaceBrand"] : [],
+						kind === "presentation"
+							? ["slides.workspaceBrand"]
+							: kind === "document"
+								? ["docs.workspaceLook"]
+								: [],
 					config: {
 						version: 1,
 						settings: {

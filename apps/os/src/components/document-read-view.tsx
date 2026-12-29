@@ -1,8 +1,17 @@
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	DOCUMENT_LETTER_CSS,
+	documentLookCss,
+} from "@tedix/api-contract/utils/os-document-look";
 import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
+import {
+	DocumentLetterFooter,
+	DocumentLetterhead,
+	useDocumentLookFonts,
+} from "@/components/document-letter";
 import {
 	DocumentOutline,
 	type DocumentOutlineItem,
@@ -32,6 +41,8 @@ export function RichDocumentView({
 	passageIndex?: number;
 }) {
 	const document = content.richText;
+	const look = content.appearance?.look;
+	useDocumentLookFonts(look);
 	const [article, setArticle] = useState<HTMLElement | null>(null);
 	useEffect(() => {
 		if (!article || passageIndex === undefined) return;
@@ -71,7 +82,7 @@ export function RichDocumentView({
 		(node) => node.type === "paragraph" && !node.content?.length,
 	);
 	if (empty && content.file) return null;
-	if (empty) {
+	if (empty && !look) {
 		return (
 			<Empty
 				appearance="quiet"
@@ -119,7 +130,18 @@ export function RichDocumentView({
 					ref={setArticle}
 					className="document-page document-prose document-read-page mx-auto w-full bg-(--tedix-document-paper) text-(--tedix-document-ink)"
 					data-kumo-part="document-paper"
+					data-look={look ? "" : undefined}
 				>
+					{look && (
+						<style>
+							{DOCUMENT_LETTER_CSS +
+								documentLookCss(
+									look,
+									".document-read-page.document-prose[data-look]",
+								)}
+						</style>
+					)}
+					<DocumentLetterhead look={look} logo={look?.logo?.src} />
 					<DocumentContents.Provider value={contents}>
 						{document.content.map((node, index) => {
 							const key = `root-${index}`;
@@ -152,6 +174,7 @@ export function RichDocumentView({
 							);
 						})}
 					</DocumentContents.Provider>
+					<DocumentLetterFooter look={look} />
 				</article>
 				{withOutline ? (
 					<aside className="document-read-outline">

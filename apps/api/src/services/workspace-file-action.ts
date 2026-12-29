@@ -291,6 +291,7 @@ export async function workspaceFileAction(
 	if (request.phase === "prepare") return { item: before };
 
 	let item: WorkspaceFileState;
+	let openFields: string[] | undefined;
 	let download: string | undefined;
 	switch (action.kind) {
 		case "output": {
@@ -335,17 +336,17 @@ export async function workspaceFileAction(
 						).output,
 					);
 					break;
-				case "duplicate":
-					item = outputState(
-						(
-							await call(
-								outputsDuplicate,
-								{ ...args, title: action.title },
-								rpc,
-							)
-						).output,
+				case "duplicate": {
+					const { title, fields, lookOutputId, savedAs } = action;
+					const copy = await call(
+						outputsDuplicate,
+						{ ...args, title, fields, lookOutputId, savedAs },
+						rpc,
 					);
+					item = outputState(copy.output);
+					if (copy.openFields.length) openFields = copy.openFields;
 					break;
+				}
 				case "setFolder":
 					item = outputState(
 						singleOutputResult(
@@ -458,6 +459,7 @@ export async function workspaceFileAction(
 		request.phase === "apply" ? inverse(action, before, item) : undefined;
 	return {
 		item,
+		...(openFields && { openFields }),
 		...(download ? { download } : {}),
 		...(undo ? { undo: { action: undo, expected: item } } : {}),
 	};

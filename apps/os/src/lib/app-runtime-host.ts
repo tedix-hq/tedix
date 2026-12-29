@@ -9,6 +9,7 @@ import { exportOutput, downloadText } from "./app-runtime-download";
 import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
+import { workspaceDocumentLook } from "./app-runtime-doc-look";
 import { workspaceSlidesBrand } from "./app-runtime-slides-brand";
 import {
 	readOutput,
@@ -56,6 +57,7 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["outputs.patch", patchOutput],
 	["outputs.uploadImage", uploadOutputImage],
 	["slides.workspaceBrand", workspaceSlidesBrand],
+	["doc.workspaceLook", workspaceDocumentLook],
 	["app.draft.read", handleDraftCall],
 	["app.draft.write", handleDraftCall],
 	["app.draft.clear", handleDraftCall],

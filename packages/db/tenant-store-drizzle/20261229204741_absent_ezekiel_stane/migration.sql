@@ -1,0 +1,1 @@
+ALTER TABLE `os_outputs` ADD `saved_as` text;

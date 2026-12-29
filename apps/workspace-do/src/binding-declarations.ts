@@ -9,7 +9,7 @@ type OutputKind = "document" | "sheet" | "presentation" | "video";
 interface OutputSummary {
   id: string; kind: OutputKind; title: string; status: "active" | "archived";
   revision: number; revisionId: string | null; updatedAt: string;
-  folderPath: string | null; pinned: boolean;
+  folderPath: string | null; pinned: boolean; savedAs?: "look" | "template";
 }
 /** Use outputIds for up to 200 files from this workspace in one call. Review batch refusals by ID. */
 type OutputSelection = { outputId: string } | { outputIds: string[] };
@@ -18,6 +18,8 @@ interface WorkspaceFileActionResult {
   item: { id: string; workspaceId: string; name: string; status: "active" | "archived" | "removed"; revisionId?: string | null };
   /** For outputIds: the files changed and the reasons any others were refused. No single-click undo for a batch. */
   batch?: { applied: WorkspaceFileActionResult["item"][]; refused: Array<{outputId: string; code: string; message: string}> };
+  /** Fields of a template that got no value and still stand in the copy. */
+  openFields?: string[];
   /** Present while the action is waiting on this chat's review card. */
   staged?: string;
   approvalId?: string;

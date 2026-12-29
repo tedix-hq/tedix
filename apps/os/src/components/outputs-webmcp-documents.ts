@@ -20,7 +20,7 @@ const SHEET_PREVIEW_ROWS = 50;
 type PatchDocumentInput = NonNullable<
 	Parameters<OutputsApi["patchDocument"]>[0]
 >;
-type DocumentPatchOp = PatchDocumentInput["ops"][number];
+type DocumentPatchOp = NonNullable<PatchDocumentInput["ops"]>[number];
 type SetSheetRangeInput = NonNullable<
 	Parameters<OutputsApi["setSheetRange"]>[0]
 >;

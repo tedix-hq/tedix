@@ -1,3 +1,4 @@
+import { canonicalJsonText } from "../lib/diff/canonical-json";
 import type { DocumentContent } from "./doc-client-types";
 import type { DocPopovers } from "./doc-popovers";
 
@@ -6,7 +7,9 @@ export const sameAppearance = (a?: DocumentContent, b?: DocumentContent) =>
 	(a?.appearance?.wide ?? false) === (b?.appearance?.wide ?? false) &&
 	(a?.appearance?.footer ?? "") === (b?.appearance?.footer ?? "") &&
 	(a?.appearance?.pageNumbers ?? false) ===
-		(b?.appearance?.pageNumbers ?? false);
+		(b?.appearance?.pageNumbers ?? false) &&
+	canonicalJsonText(a?.appearance?.look) ===
+		canonicalJsonText(b?.appearance?.look);
 
 export function mountDocAppearance(options: {
 	toolbar: HTMLElement;
@@ -18,6 +21,7 @@ export function mountDocAppearance(options: {
 	setDraft: (draft: DocumentContent) => void;
 	changed: () => void;
 	focusEditorOnClose: (restoreFocus: boolean) => void;
+	look: { show: () => void; open: () => void; canOpen: boolean };
 }) {
 	const {
 		toolbar,
@@ -34,11 +38,17 @@ export function mountDocAppearance(options: {
 		wide: options.draft?.appearance?.wide ?? false,
 		footer: options.draft?.appearance?.footer,
 		pageNumbers: options.draft?.appearance?.pageNumbers,
+		look: options.draft?.appearance?.look,
 	});
 	const numbersButton = document.createElement("button"),
-		footerInput = document.createElement("input");
+		footerInput = document.createElement("input"),
+		footerText = document.createTextNode("");
 	function showAppearance() {
 		const value = appearance();
+		options.look.show();
+		footerText.data = value.look?.footer
+			? "Line at the top, from the second page"
+			: "Page footer, from the second page";
 		page.dataset.typeface = value.typeface;
 		page.dataset.wide = String(value.wide);
 		for (const node of appearanceMenu.querySelectorAll<HTMLButtonElement>(
@@ -60,10 +70,10 @@ export function mountDocAppearance(options: {
 	appearanceButton.type = "button";
 	appearanceButton.className = "doc-appearance-button";
 	appearanceButton.textContent = "Aa";
-	appearanceButton.title = "Typeface, width and page footer";
+	appearanceButton.title = "Typeface, width, page footer, company look";
 	appearanceButton.setAttribute(
 		"aria-label",
-		"Typeface, width and page footer",
+		"Typeface, width, page footer, company look",
 	);
 	appearanceButton.setAttribute("aria-haspopup", "dialog");
 	appearanceButton.onmousedown = (event) => event.preventDefault();
@@ -91,12 +101,12 @@ export function mountDocAppearance(options: {
 		const draft = options.draft;
 		if (!draft || !editable) return;
 		const { appearance: _old, ...rest } = draft;
-		const { typeface, wide, footer, pageNumbers } = {
+		const { typeface, wide, footer, pageNumbers, look } = {
 			...appearance(),
 			...change,
 		};
 		setDraft(
-			typeface === "sans" && !wide && !footer && !pageNumbers
+			typeface === "sans" && !wide && !footer && !pageNumbers && !look
 				? rest
 				: {
 						...rest,
@@ -105,6 +115,7 @@ export function mountDocAppearance(options: {
 							wide,
 							...(footer ? { footer } : {}),
 							...(pageNumbers ? { pageNumbers } : {}),
+							...(look ? { look } : {}),
 						},
 					},
 		);
@@ -141,7 +152,7 @@ export function mountDocAppearance(options: {
 		setAppearance({ pageNumbers: !appearance().pageNumbers });
 	const footerLabel = document.createElement("label");
 	footerLabel.className = "doc-footer";
-	footerLabel.textContent = "Page footer, from the second page";
+	footerLabel.append(footerText);
 	footerInput.type = "text";
 	footerInput.maxLength = 200;
 	footerInput.disabled = !editable;
@@ -150,6 +161,17 @@ export function mountDocAppearance(options: {
 		setAppearance({ footer: footerInput.value.trim() || undefined });
 	footerLabel.append(footerInput);
 	appearanceMenu.append(appearanceGrid, wideButton, numbersButton, footerLabel);
+	if (options.look.canOpen) {
+		const lookButton = document.createElement("button");
+		lookButton.type = "button";
+		lookButton.className = "doc-look-open";
+		lookButton.textContent = "Company look and templates…";
+		lookButton.onclick = () => {
+			closePop(appearanceMenu);
+			options.look.open();
+		};
+		appearanceMenu.append(lookButton);
+	}
 
 	return { showAppearance };
 }

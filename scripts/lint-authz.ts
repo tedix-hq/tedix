@@ -470,6 +470,8 @@ export const SCOPED_BY_CONSTRUCTION: Record<string, string> = {
 		"Matches the revision id only within one scope's rows: the predicate binds organization_id, scope_kind and scope_id, and the caller builds that scope from its own organization and a workspace or tedi it checked belongs to it. Verified in apps/api/src/rpc/routers/os-workspace-memory-policy.ts.",
 	readableWorkspace:
 		"Resolves the workspace only within the caller's organization: an agent's read goes through getOsWorkspace with the caller's organizationId, and a person's or tedi's through requireWorkspaceCollaboratorAccess followed by an explicit organizationId comparison. Verified in apps/api/src/rpc/routers/os-workspace-chat-turn.ts.",
+	readSavedLook:
+		"Resolves the look through requireOutput with the caller's context, which binds the caller's organization and checks the outputs.read permission, then refuses a look from another workspace than the document's. Verified in apps/api/src/rpc/routers/os-document-look.ts.",
 	readLinkedOutput:
 		"Calls the outputs.get procedure with the original caller context and the opened workspace's id; that procedure resolves the output through requireOutput in the caller's organization. No id reaches a database lookup outside it. Verified in apps/api/src/rpc/routers/os-workspace-open-item.ts.",
 	getWorkspaceReadMarker:

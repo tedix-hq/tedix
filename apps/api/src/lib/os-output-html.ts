@@ -2,6 +2,7 @@ import type {
 	OsOutput,
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { documentTextArea } from "@tedix/api-contract/utils/os-document-look";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import { renderOutputBody } from "./os-output-html-body";
@@ -34,6 +35,10 @@ export function renderOsOutputHtml(
 		(content.kind === "document" || content.kind === "sheet")
 			? `<header class="export-header"><h1>${title}</h1><p class="meta">${meta}</p></header>`
 			: "";
+	const look =
+		content.kind === "document" ? content.appearance?.look : undefined;
+	// Where the page numbers of a table of contents are counted.
+	const area = look ? documentTextArea(look) : undefined;
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -42,7 +47,7 @@ export function renderOsOutputHtml(
 ${fontLinks}
 	<style>${outputPrintCss(content)}</style>
 </head>
-<body>
+<body${area ? ` data-text-width="${area.width}" data-text-height="${area.height}"` : ""}>
 ${header}
 ${body}
 </body>

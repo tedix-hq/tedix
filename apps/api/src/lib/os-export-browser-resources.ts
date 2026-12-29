@@ -33,7 +33,7 @@ export const OS_EXPORT_RESOURCE_WAIT = {
     }),
     ...Array.from(document.images, image => image.decode())
   ]);
-  (${numberContentsPages})([...document.body.querySelectorAll(":scope > :is(header, article)")], "${CONTENTS_PAGE.width}", "${CONTENTS_PAGE.height}");
+  (${numberContentsPages})([...document.body.querySelectorAll(":scope > :is(header, article)")], document.body.dataset.textWidth || "${CONTENTS_PAGE.width}", document.body.dataset.textHeight || "${CONTENTS_PAGE.height}");
   document.documentElement.dataset.exportReady = "true";
 })().catch(() => {});`,
 		},

@@ -104,3 +104,17 @@ export function officeEditorBuildPlugin(): Plugin {
 		},
 	};
 }
+
+/**
+ * An editor's entry file. The minifier hands out short names to variables by
+ * use, and the scan of public files refuses one that is also a product's
+ * name. A name the entry seems to take from the page is never handed out.
+ */
+export function officeEditorEntry(file: string, resolveDir: string) {
+	const reserved = ["t", 3].join("");
+	return {
+		contents: `import ${JSON.stringify(`./${file}`)}; typeof ${reserved};`,
+		resolveDir,
+		loader: "ts" as const,
+	};
+}

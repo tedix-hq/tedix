@@ -12,16 +12,39 @@ export function headingStyle(level: number): string {
 	return `Heading${Math.min(Math.max(Math.trunc(level), 1), 4)}`;
 }
 
+/** The first name of a CSS font list, which is what Word asks for. */
+export function wordFont(font: string | undefined): string | undefined {
+	return font?.split(",")[0]?.replace(/["']/g, "").trim() || undefined;
+}
+
 export function stylesXml(content: DocumentContent): string {
 	const typeface = content.appearance?.typeface ?? "sans";
-	const [font, size, spacing] = {
+	const look = content.appearance?.look;
+	const [baseFont, baseSize, spacing] = {
 		sans: ["Calibri", 24, 396],
 		serif: ["Georgia", 27, 432],
 		mono: ["Consolas", 22, 374],
 	}[typeface];
+	const font = xmlEscape(wordFont(look?.font) ?? String(baseFont));
+	const size = look?.size ? Math.round(look.size * 1.5) : Number(baseSize);
+	const color = (value: string | undefined) =>
+		value ? `<w:color w:val="${value.slice(1).toUpperCase()}"/>` : "";
+	const headingFont = wordFont(look?.headingFont);
+	const headingRun = (level: number, defaultSize: number) => {
+		const style = look?.headings?.[level - 1];
+		return (
+			(headingFont
+				? `<w:rFonts w:ascii="${xmlEscape(headingFont)}" w:hAnsi="${xmlEscape(headingFont)}" w:cs="${xmlEscape(headingFont)}"/>`
+				: "") +
+			(style?.bold === false ? "" : "<w:b/>") +
+			(style?.italic ? "<w:i/>" : "") +
+			color(look?.headingColor) +
+			`<w:sz w:val="${style?.size ? Math.round(style.size * 1.5) : defaultSize}"/>`
+		);
+	};
 	return (
 		`<w:styles xmlns:w="${WORD_NS}">` +
-		`<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/><w:sz w:val="${size}"/></w:rPr></w:rPrDefault>` +
+		`<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>${color(look?.color)}<w:sz w:val="${size}"/></w:rPr></w:rPrDefault>` +
 		`<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="${spacing}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
 		'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
 		[1, 2, 3, 4]
@@ -31,11 +54,11 @@ export function stylesXml(content: DocumentContent): string {
 					`<w:pPr><w:outlineLvl w:val="${level - 1}"/><w:spacing w:before="${
 						360 - level * 40
 					}" w:after="120"/></w:pPr>` +
-					`<w:rPr><w:b/><w:sz w:val="${36 - level * 4}"/></w:rPr></w:style>`,
+					`<w:rPr>${headingRun(level, 36 - level * 4)}</w:rPr></w:style>`,
 			)
 			.join("") +
 		'<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
-		'<w:pPr><w:outlineLvl w:val="0"/><w:spacing w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="45"/></w:rPr></w:style>' +
+		`<w:pPr><w:outlineLvl w:val="0"/><w:spacing w:after="120"/></w:pPr><w:rPr>${headingRun(0, 45)}</w:rPr></w:style>` +
 		'<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
 		'<w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>' +
 		'<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
@@ -51,7 +74,7 @@ export function stylesXml(content: DocumentContent): string {
 			)
 			.join("") +
 		'<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
-		`<w:rPr><w:color w:val="666666"/><w:sz w:val="${Math.round(Number(size) * 0.875)}"/></w:rPr></w:style>` +
+		`<w:rPr><w:color w:val="666666"/><w:sz w:val="${Math.round(size * 0.875)}"/></w:rPr></w:style>` +
 		'<w:style w:type="paragraph" w:styleId="HorizontalRule"><w:name w:val="Horizontal Rule"/><w:basedOn w:val="Normal"/>' +
 		'<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:style>' +
 		"</w:styles>"

@@ -114,6 +114,7 @@ export interface ListOsOutputsOptions {
 	workspaceId?: string;
 	kind?: OsOutputRow["kind"];
 	status?: OsOutputRow["status"];
+	savedAs?: OsOutputRow["savedAs"];
 	limit?: number;
 	offset?: number;
 }
@@ -251,6 +252,9 @@ export async function listOsOutputs(
 	}
 	if (options.status) {
 		conditions.push(eq(osOutputs.status, options.status));
+	}
+	if (options.savedAs) {
+		conditions.push(eq(osOutputs.savedAs, options.savedAs));
 	}
 	return db
 		.select()

@@ -99,6 +99,7 @@ export function outputLibraryRowsFromIndex(row: WorkspaceOutputLibraryRow): {
 			// shared index does not project it.
 			pinnedAt: null,
 			folderPath: null,
+			savedAs: null,
 		},
 		revision: {
 			id: index.revisionId,

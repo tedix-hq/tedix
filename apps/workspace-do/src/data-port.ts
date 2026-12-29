@@ -36,6 +36,8 @@ export interface OutputSummary {
 	updatedAt: string;
 	folderPath: string | null;
 	pinned: boolean;
+	/** Set for a document kept to make others from. */
+	savedAs?: "look" | "template";
 }
 
 export interface OutputVersion {

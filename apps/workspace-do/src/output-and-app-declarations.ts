@@ -11,12 +11,14 @@ export const OUTPUT_AND_APP_DECLARATIONS = {
 	documents: `
 /** Typed document operations on the same canonical outputs used by Doc apps. */
 interface Documents {
+  /** Start here when writing an offer, letter, contract or other document. looks hold the company's letterhead, footer, fonts and colors; templates hold text with fields to fill in. */
+  listSaved(): Promise<{ looks: Array<{ id: string; title: string }>; templates: Array<{ id: string; title: string; fields: Array<{ name: string; kind: "text" | "lines" | "date" | "number" }> }> }>;
   /** Uploaded files include their text in fileText. For a longer file, continue with outputs.readFileText. */
   read(input: { outputId: string }): Promise<DocumentDetail>;
   /** Replaces content. Applied at once in Auto (the person can undo it); in the asking modes it is staged and returns the staged document with a "staged" note. */
   replace(input: { outputId: string; expectedRevision: number; content: DocumentContent }): Promise<DocumentDetail>;
-  /** Applies ordered block edits. Applied at once in Auto, staged in the asking modes; an edit with a delete op waits for the person's approval. */
-  edit(input: { outputId: string; expectedRevision: number; ops: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
+  /** Applies ordered block edits. Applied at once in Auto, staged in the asking modes; an edit with a delete op waits for the person's approval. Pass lookOutputId from listSaved to change the document's look; its text stays, and ops may be empty. */
+  edit(input: { outputId: string; expectedRevision: number; lookOutputId?: string; ops: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
 }`.trim(),
 	outputs: `
 /** Documents, sheets and presentations that belong to this workspace. */
@@ -29,8 +31,12 @@ interface Outputs {
   restore(input: OutputSelection): Promise<WorkspaceFileActionResult>;
   /** Move files to another workspace where the sender can build. */
   move(input: OutputSelection & { workspaceId: string }): Promise<WorkspaceFileActionResult>;
-  /** Copy the current file into this workspace, with its source access requirements. */
-  duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
+  /**
+   * Copy the current file into this workspace, with its source access requirements.
+   * To make a document from a template: outputId is the template, title the new document's name and fields its values by name, written as they should read, for example { Customer: "Example Ltd", Date: "29 December 2026" }. lookOutputId puts the copy in another saved look.
+   * savedAs keeps the copy as a template or a look for new documents, when the person asks. In a template, fields are written in the text as {{Name}} or {{Name|date}}.
+   */
+  duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template" }): Promise<WorkspaceFileActionResult>;
   /**
    * Put a file in a folder such as "Reports/2026"; null moves it to the top level. A folder exists only while a file is in it,
    * so this is also how to create one. list() shows each file's folderPath and whether it is pinned.
@@ -97,8 +103,8 @@ interface Outputs {
   searchFileText(input: { outputId: string; query: string; startLine?: number }): Promise<
     | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string }>; nextStartLine: number | null }
     | { readable: false; outputId: string; title: string; reason: string }>;
-  /** Create a new output. Set asTaskResult only when the person asks to do the task on the focused Work page and deliver this document as its result. Accepting the card then hands it in for human review. */
-  create(input: { title: string; content: OutputContent; asTaskResult?: boolean }): Promise<OutputDetail & { taskResult?: { workItemId: string }; taskResultWarning?: string }>;
+  /** Create a new output. For a document, pass lookOutputId from documents.listSaved to write it in the company's look. Set asTaskResult only when the person asks to do the task on the focused Work page and deliver this document as its result. Accepting the card then hands it in for human review. */
+  create(input: { title: string; content: OutputContent; lookOutputId?: string; asTaskResult?: boolean }): Promise<OutputDetail & { taskResult?: { workItemId: string }; taskResultWarning?: string }>;
   /** Replace the body. expectedRevision must equal the current revision (a staged file shows its staged revision). Applied at once in Auto, staged in the asking modes. */
   revise(input: { outputId: string; content: OutputContent; expectedRevision: number; note?: string }): Promise<OutputDetail>;
 ${OUTPUT_COMMENT_DECLARATIONS}

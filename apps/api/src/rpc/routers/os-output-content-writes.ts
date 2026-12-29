@@ -5,6 +5,13 @@ import {
 	keepSuggestions,
 	normalizeOsOutputInput,
 } from "@tedix/api-contract/utils/os-output-input";
+import {
+	documentFields,
+	fillDocumentFields,
+	savedDocument,
+	withDocumentLook,
+} from "@tedix/api-contract/utils/os-document-template";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { editableStoredContent } from "../../services/os-output-patch";
 import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
 import {
@@ -51,6 +58,7 @@ import {
 	requireSharedOutput,
 	requireWorkspace,
 } from "./workspace-guards";
+import { readSavedLook } from "./os-document-look";
 import { revisionConflict } from "./workspace-errors";
 import {
 	canReadDerivedRevision,
@@ -60,6 +68,9 @@ import {
 	mergeStaleSave,
 	requireCurrentOutputRevision,
 } from "./os-output-edits";
+
+const LOOK_NEEDS_DOCUMENT =
+	"Looks, templates and fields belong to documents; this file is of another kind";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -166,7 +177,7 @@ export const outputsCreate = authorOs.outputs.create.handler(
 			mark = now;
 		};
 		const organizationId = requireOrgId(context);
-		const content = normalizeOutputBody(
+		let content = normalizeOutputBody(
 			input.content ?? emptyOutputContent(input.kind),
 		);
 		if (content.kind !== input.kind) {
@@ -184,8 +195,22 @@ export const outputsCreate = authorOs.outputs.create.handler(
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		lap("workspace");
 		const creator = resolveCreator(context);
-		const accessEnvelope = await resolveAccessEnvelope(context);
+		let accessEnvelope = await resolveAccessEnvelope(context);
 		lap("envelope");
+		if (input.lookOutputId) {
+			if (content.kind !== "document")
+				throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
+			const saved = await readSavedLook(
+				context,
+				input.lookOutputId,
+				input.workspaceId,
+			);
+			content = withDocumentLook(content, saved.look);
+			accessEnvelope = mergeOsOutputAccessEnvelopes(
+				accessEnvelope,
+				saved.accessEnvelope,
+			);
+		}
 		const now = new Date().toISOString();
 		const outputId = crypto.randomUUID();
 		const revisionId = crypto.randomUUID();
@@ -261,7 +286,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		const current = await requireCurrentOutputRevision(context, source);
 		// A copy is new bytes of the same sources: it needs what the revision
 		// it was made from needs, plus whatever its author adds.
-		const accessEnvelope = mergeOsOutputAccessEnvelopes(
+		let accessEnvelope = mergeOsOutputAccessEnvelopes(
 			current.accessEnvelope,
 			await resolveAccessEnvelope(context),
 		);
@@ -277,6 +302,36 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				for (const slide of parsed.deck.slides)
 					slide.elements.forEach(dropSlideSheetLink);
 			content = parsed;
+		}
+		let openFields: string[] = [];
+		const { fields, lookOutputId } = input;
+		// Values make a document of a template; a plain copy stays a template.
+		const savedAs = input.savedAs ?? (fields ? null : source.savedAs);
+		if (source.savedAs || fields || lookOutputId || savedAs) {
+			let document = OsOutputContentSchema.parse(content);
+			if (document.kind !== "document")
+				throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
+			if (lookOutputId) {
+				const saved = await readSavedLook(
+					context,
+					lookOutputId,
+					source.workspaceId,
+				);
+				document = withDocumentLook(document, saved.look);
+				accessEnvelope = mergeOsOutputAccessEnvelopes(
+					accessEnvelope,
+					saved.accessEnvelope,
+				);
+			}
+			if (fields) document = fillDocumentFields(document, fields);
+			if (savedAs === "look" && !document.appearance?.look)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"This document has no look of its own to save yet",
+				);
+			if (savedAs) document = savedDocument(document, savedAs);
+			else openFields = documentFields(document).map(({ name }) => name);
+			content = canonicalizeOutputContent(document);
 		}
 		const creator = resolveCreator(context);
 		const now = new Date().toISOString();
@@ -297,6 +352,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				kind: source.kind,
 				title: input.title ?? copyTitle(source.title),
 				status: "active",
+				savedAs,
 				currentRevisionId: revisionId,
 				updatedAt: now,
 			},
@@ -323,6 +379,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		return {
 			output: mapOsOutputRow(created.output),
 			revision: mapOsOutputRevisionRow(created.revision),
+			openFields,
 		};
 	},
 );

@@ -3,9 +3,29 @@ import { FactoryCardPendingRevisionSchema } from "./card-revisions";
 import {
 	OsOutputContentInputSchema,
 	OsOutputRevisionSchema,
+	OsOutputSavedAsSchema,
 	OsOutputSchema,
 } from "./os-output-content";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
+
+/** What a copy of a document may change: templates and looks start here. */
+export const duplicateDocumentInput = {
+	fields: z
+		.record(z.string().max(60), z.string().max(2_000))
+		.optional()
+		.describe(
+			'Values for the fields of a template by name, such as { Customer: "Example Ltd", "Offer date": "29 December 2026" }',
+		),
+	lookOutputId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Saved look for the copy, from savedAs=look; omit to keep the look of the original",
+		),
+	savedAs: OsOutputSavedAsSchema.optional().describe(
+		"Keep the copy for new documents: template keeps the text with fields written as {{Name}} or {{Name|date}} (kinds text, lines, date, number); look keeps only letterhead, footer, fonts, colors and margins",
+	),
+};
 
 export const outputHistoryInput = z.strictObject({
 	outputId: z.uuid(),

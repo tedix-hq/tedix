@@ -117,14 +117,15 @@ type ImageContent = {
 			elements?: Array<{ type: string; src?: string }>;
 		};
 	}>;
+	appearance?: { look?: { logo?: { src: string } } };
 	richText?: { content?: RichNode[] };
 	suggested?: { content?: RichNode[] } | null;
 };
 
 /**
  * Visit every image source a presentation or document carries: slide element
- * `src` (images, SVGs and logos), slide `backgroundImage`, the deck logo and
- * document image `attrs.src`. A string returned by `visit` replaces the source
+ * `src` (images, SVGs and logos), slide `backgroundImage`, the logo of a deck
+ * or a document's look and document image `attrs.src`. A string returned by `visit` replaces the source
  * in place.
  */
 export function visitOutputImageSources(
@@ -155,6 +156,8 @@ export function visitOutputImageSources(
 		for (const entry of body.slides ?? [])
 			if (entry.canvas) slide(entry.canvas);
 	} else if (body?.kind === "document") {
+		const logo = body.appearance?.look?.logo;
+		if (logo?.src) logo.src = visit(logo.src) ?? logo.src;
 		const node = (entry: RichNode) => {
 			if (
 				isDocumentImageNode(entry.type) &&

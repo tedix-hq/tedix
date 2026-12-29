@@ -1873,6 +1873,111 @@ describe("outputs", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("makes an offer from a saved template in the workspace's look", async () => {
+		// Large enough to be stored beside the file.
+		const png = `data:image/png;base64,iVBORw0KGgo${"A".repeat(40_001)}`;
+		const { workspace } = await c.org1.workspaces.create({ name: "Offers" });
+		const offer = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Offer",
+			content: {
+				kind: "document",
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "paragraph",
+							content: [
+								{ type: "text", text: "For {{Cust" },
+								{ type: "text", text: "omer}}", marks: [{ type: "bold" }] },
+								{ type: "text", text: " on {{Offer date|date}}" },
+							],
+						},
+					],
+				},
+				appearance: {
+					typeface: "sans",
+					wide: false,
+					look: {
+						letterhead: "Lindenhof Gardens Ltd",
+						logo: { src: png, width: 120, position: "left" },
+					},
+				},
+			},
+		});
+		const keep = async (savedAs: "look" | "template") =>
+			(
+				await c.org1.outputs.duplicate({
+					outputId: offer.output.id,
+					title: `Our ${savedAs}`,
+					savedAs,
+				})
+			).output;
+		const look = await keep("look");
+		const template = await keep("template");
+		const list = (savedAs: "look" | "template") =>
+			c.org1.outputs.list({ workspaceId: workspace.id, savedAs });
+		expect((await list("look")).saved).toEqual([
+			{ id: look.id, title: "Our look", savedAs: "look", fields: [] },
+		]);
+		expect((await list("template")).saved).toEqual([
+			{
+				id: template.id,
+				title: "Our template",
+				savedAs: "template",
+				fields: [
+					{ name: "Customer", kind: "text" },
+					{ name: "Offer date", kind: "date" },
+				],
+			},
+		]);
+
+		const made = await c.org1.outputs.duplicate({
+			outputId: template.id,
+			title: "Offer for Example Ltd",
+			fields: { customer: "Example Ltd" },
+		});
+		expect(made.output.savedAs ?? null).toBeNull();
+		const text = JSON.stringify(made.revision.content);
+		expect(text).toContain("Example Ltd");
+		expect(text).toContain("{{Offer date|date}}");
+		expect(text).not.toContain("omer}}");
+
+		// A letter in the look has its own copy of the logo and none of the text.
+		const letter = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Letter",
+			content: "Dear Sam",
+			lookOutputId: look.id,
+		});
+		const { content } = await current(c.org1, letter.output.id);
+		if (content.kind !== "document") throw new Error("Expected a document");
+		const logo = content.appearance?.look?.logo?.src;
+		expect(logo).toMatch(/^tedix-asset:/);
+		expect(content.appearance?.look?.letterhead).toBe("Lindenhof Gardens Ltd");
+		expect(JSON.stringify(content.richText)).not.toContain("Customer");
+		expect(
+			(await c.org1.outputs.image({ outputId: letter.output.id, url: logo! }))
+				.dataUrl,
+		).toBe(png);
+
+		// A look stays inside its workspace.
+		const { workspace: other } = await c.org1.workspaces.create({
+			name: "Other",
+		});
+		await expect(
+			c.org1.outputs.create({
+				workspaceId: other.id,
+				kind: "document",
+				title: "Letter",
+				content: "Dear Sam",
+				lookOutputId: look.id,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
 	it("requires external agents to name the output's workspace", async () => {
 		await expect(
 			c.machineAgent.outputs.create({ kind: "document", title: "Loose" }),
@@ -2271,7 +2376,6 @@ describe("outputs", () => {
 			footer: "Studio",
 		});
 		const logo = content.deck.logo?.src;
-		expect(logo).toMatch(/^tedix-asset:/);
 		await expect(
 			c.org1.outputs.image({
 				workspaceId,

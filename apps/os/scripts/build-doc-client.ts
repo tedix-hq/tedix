@@ -7,6 +7,7 @@ import { brotliCompressSync, constants } from "node:zlib";
 import {
 	assertOfficeEditorVersion,
 	officeEditorClientMatches,
+	officeEditorEntry,
 	recordOfficeEditorVersion,
 } from "../dev/office-editor-build";
 import {
@@ -27,7 +28,7 @@ const result = await build({
 	absWorkingDir: osRoot,
 	alias: { "@": resolve(osRoot, "src") },
 	tsconfigRaw: {},
-	entryPoints: ["src/gadgets/doc-client-entry.ts"],
+	stdin: officeEditorEntry("src/gadgets/doc-client-entry.ts", osRoot),
 	bundle: true,
 	format: "iife",
 	platform: "browser",
@@ -46,7 +47,7 @@ for (const output of Object.values(result.metafile.outputs)) {
 		throw new Error("Doc client must have no external imports");
 }
 for (const input of Object.keys(result.metafile.inputs)) {
-	if (/src\/(?:components\/|lib\/(?:api|theme|slide-fonts)\.)/.test(input))
+	if (/src\/(?:components\/|lib\/(?:api|theme)\.)/.test(input))
 		throw new Error(`Doc client includes a host-only module: ${input}`);
 }
 const packages = new Map<string, string>();

@@ -229,6 +229,7 @@ export function stepLabel(
 		},
 		documents: {
 			read: "Reading a document",
+			listSaved: "Finding saved looks and templates",
 			replace: "Saving a document revision",
 			edit: "Editing document blocks",
 		},

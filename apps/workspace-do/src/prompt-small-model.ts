@@ -54,6 +54,7 @@ await env.outputs.list() → [{ id, kind, title }]
 await env.outputs.get(id) → one with its content
 await env.outputs.create({ title: "Prices", content: { kind: "sheet", columns: ["Name", "Price"], rows: [["Tea", 3]] } }) → { id }
 Other content: { kind: "document", blocks: [{ type: "heading", level: 1, text: "…" }, { type: "paragraph", text: "…" }, { type: "list", items: ["…"] }] }
+For an offer or letter: env.documents.listSaved() first → { looks: [{ id, title }], templates: [{ id, title, fields: [{ name }] }] }. A template fits: env.outputs.duplicate({ outputId: template.id, title, fields: { Customer: "…" } }). Otherwise create the document with lookOutputId: look.id.
 For a presentation: env.presentations.listLooks() first, then create { kind: "presentation", slides: [] } and use env.presentations.edit. Use a saved look's layouts and placeholders when available. Give each slide one message and speaker notes. Use real charts from env.sheets.readChart and fix layoutWarnings before reporting it ready.
 To change one: env.documents, env.sheets or env.presentations. Link one as [its title](/outputs/its id).
 Tasks:

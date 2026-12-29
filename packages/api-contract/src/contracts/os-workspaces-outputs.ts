@@ -22,7 +22,9 @@ import {
 	OsOutputFolderPathSchema,
 	OsOutputKindSchema,
 	OsOutputRevisionSchema,
+	OsOutputSavedAsSchema,
 	OsOutputSchema,
+	OsSavedDocumentSchema,
 	OsOutputStatusSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import {
@@ -38,6 +40,7 @@ import {
 	setSheetRangeInput,
 } from "../schemas/os-output-patch-procedures";
 import {
+	duplicateDocumentInput,
 	outputHistoryInput,
 	outputHistoryResult,
 	reviseOutputInput,
@@ -83,7 +86,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "List outputs",
 			description:
-				"Find documents, notes, sheets and presentations in a workspace. Before making a presentation, use workspaceId and presentationLooks=true to find saved looks and their layout names, placeholder IDs and prompts. A page may be short or empty after access checks; continue with nextOffset until it is null.",
+				"Find documents, notes, sheets and presentations in a workspace. Before making a presentation, use workspaceId and presentationLooks=true to find saved looks and their layout names, placeholder IDs and prompts. Before writing an offer, letter or other document, use savedAs=template and savedAs=look to find a fitting template and the company's look. A page may be short or empty after access checks; continue with nextOffset until it is null.",
 		})
 		.input(
 			z.strictObject({
@@ -102,6 +105,9 @@ export const outputsContract = oc.router({
 					.describe(
 						"With workspaceId, return only saved looks from active presentations. Overrides kind and status and scans at most 20 presentations per page.",
 					),
+				savedAs: OsOutputSavedAsSchema.optional().describe(
+					"With workspaceId, return only the looks or the templates kept for new documents, with each template's fields in saved.",
+				),
 				limit: listLimitSchema,
 				offset: z.coerce
 					.number()
@@ -115,6 +121,7 @@ export const outputsContract = oc.router({
 			z.object({
 				items: z.array(OsOutputSchema),
 				looks: z.array(OsPresentationLookSummarySchema).optional(),
+				saved: z.array(OsSavedDocumentSchema).optional(),
 				/** True when another page may contain readable outputs. */
 				truncated: z.boolean(),
 				nextOffset: z.number().int().nonnegative().nullable(),
@@ -186,7 +193,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "Create a Tedix OS output",
 			description:
-				"Write and save a document, note, sheet or presentation in a workspace. Creates an Output and its first revision. For a new presentation, first find a look with list_os_outputs (presentationLooks=true), then create an empty presentation and fill it with patch_os_slides. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
+				"Write and save a document, note, sheet or presentation in a workspace. Creates an Output and its first revision. For a new presentation, first find a look with list_os_outputs (presentationLooks=true), then create an empty presentation and fill it with patch_os_slides. For a new document, pass lookOutputId from list_os_outputs (savedAs=look); when a template fits, use duplicate_os_output with its fields instead. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
 		})
 		.input(
 			z.object({
@@ -205,6 +212,12 @@ export const outputsContract = oc.router({
 					.optional()
 					.describe(
 						"Required for video. Otherwise omit for an empty body. Define sheet columns before writing cells.",
+					),
+				lookOutputId: z
+					.uuid()
+					.optional()
+					.describe(
+						"For a document: the saved look to write it in, from list_os_outputs with savedAs=look",
 					),
 				note: z.string().max(2_000).optional().describe("Revision note"),
 				importedWordComments: z
@@ -448,7 +461,7 @@ export const outputsContract = oc.router({
 			method: "POST",
 			summary: "Duplicate a Tedix OS output",
 			description:
-				'Creates a new output in the same workspace from the current revision of an existing one. The copy starts at revision 1 with its own id and its own copies of the stored images; the original and its history are unchanged. The copy keeps the source-access requirements of the revision it was made from. Without a title the copy is named after the original with " copy" added.',
+				'Creates a new output in the same workspace from the current revision of an existing one. The copy starts at revision 1 with its own id and its own copies of the stored images; the original and its history are unchanged. The copy keeps the source-access requirements of the revision it was made from. Without a title the copy is named after the original with " copy" added. To make a document from a template, pass the template as outputId with a title and fields (an empty object when it has none); without fields the copy is another template. To keep a document as a template or its look for new documents, pass savedAs.',
 		})
 		.route({
 			mcp: {
@@ -462,12 +475,16 @@ export const outputsContract = oc.router({
 				title: nameSchema
 					.optional()
 					.describe('Title of the copy; defaults to "<title> copy"'),
+				...duplicateDocumentInput,
 			}),
 		)
 		.output(
 			z.object({
 				output: OsOutputSchema,
 				revision: OsOutputRevisionSchema,
+				openFields: z
+					.array(z.string())
+					.describe("Fields that got no value and still stand in the copy"),
 			}),
 		),
 	revise: oc

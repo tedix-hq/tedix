@@ -1,5 +1,6 @@
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { insertPageBreak } from "./doc-insert";
+import { insertDocumentField } from "./doc-look";
 import type { DocPopovers } from "./doc-popovers";
 
 export function createDocSlashMenu(context: {
@@ -114,6 +115,18 @@ export function createDocSlashMenu(context: {
 			tile: "≡",
 			words: "toc outline headings index overview",
 			add: () => run().insertContent({ type: "tableOfContents" }).run(),
+		},
+		{
+			label: "Field",
+			tile: "{ }",
+			words: "template placeholder fill customer name number variable",
+			add: () => insertDocumentField(context.editor!, "text"),
+		},
+		{
+			label: "Date field",
+			tile: "31",
+			words: "template placeholder fill day field",
+			add: () => insertDocumentField(context.editor!, "date"),
 		},
 		...(visitor
 			? []

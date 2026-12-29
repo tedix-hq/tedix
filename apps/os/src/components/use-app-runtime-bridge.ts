@@ -164,6 +164,18 @@ export function useAppRuntimeBridge({
 								})
 							).output,
 					},
+					workspaceLooks: {
+						list: async () => {
+							const page = await osApi.osWorkspaces.outputs.list({
+								workspaceId,
+								savedAs: "look",
+								limit: 100,
+							});
+							return page.items.map(({ id, title }) => ({ id, title }));
+						},
+						save: async (input) =>
+							(await osApi.osWorkspaces.outputs.duplicate(input)).output,
+					},
 					operations,
 					appRevisionId,
 					drafts,

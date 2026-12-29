@@ -117,6 +117,7 @@ function outputSummary(
 		updatedAt: row.updatedAt,
 		folderPath: row.folderPath ?? null,
 		pinned: Boolean(row.pinnedAt),
+		...(row.savedAs && { savedAs: row.savedAs }),
 	};
 }
 
@@ -273,11 +274,16 @@ export async function getOutput(
 		...summary,
 		content: OsOutputContentSchema.parse(JSON.parse(body)),
 	};
-	if (options?.embedLookLogo && result.content.kind === "presentation") {
-		const deck = result.content.deck;
-		const logo = deck?.logo;
+	if (options?.embedLookLogo) {
+		const { content } = result;
+		const logo =
+			content.kind === "presentation" && !content.deck?.slides.length
+				? content.deck?.logo
+				: content.kind === "document" && row.savedAs === "look"
+					? content.appearance?.look?.logo
+					: undefined;
 		const digest = outputAssetDigest(logo?.src);
-		if (logo && digest && !deck?.slides.length) {
+		if (logo && digest) {
 			const asset = await host.deps.bucket.get(
 				outputAssetKey({ ...host.scope, outputId }, digest),
 			);

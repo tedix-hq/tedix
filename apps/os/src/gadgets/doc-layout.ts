@@ -18,7 +18,7 @@ const featureCss = `
 .doc-found{background:color-mix(in srgb,#f5c400 38%,transparent);border-radius:2px}.doc-found.on{background:color-mix(in srgb,#ff8a00 62%,transparent)}
 .doc-menu{z-index:7}
 .doc-words{margin:0;padding:6px 9px 4px;font-size:12px;color:var(--mut)}
-.doc-footer{display:block;margin-top:10px;font-size:12px;color:var(--mut)}.doc-footer input{width:100%;height:29px;margin-top:4px;padding:0 8px;border:0;border-radius:6px;background:var(--hov);color:var(--fg);font-size:13px}
+.doc-appearance .doc-look-open{width:100%;margin-top:10px;padding:0 9px;height:32px;text-align:left}.doc-footer{display:block;margin-top:10px;font-size:12px;color:var(--mut)}.doc-footer input{width:100%;height:29px;margin-top:4px;padding:0 8px;border:0;border-radius:6px;background:var(--hov);color:var(--fg);font-size:13px}
 .tiptap ol ol{list-style:lower-alpha}.tiptap ol ol ol{list-style:lower-roman}.tiptap ol ol ol ol{list-style:decimal}
 .tiptap [data-resize-container].ProseMirror-selectednode{outline:0}.tiptap .ProseMirror-selectednode img{outline:2px solid var(--pri);outline-offset:1px}
 @media(pointer:coarse){.doc-find :is(input,button){height:44px;min-width:44px}}
@@ -57,7 +57,10 @@ export function mountDocLayout(root: HTMLElement) {
 	const appearanceMenu = document.createElement("div");
 	appearanceMenu.className = "doc-menu doc-appearance";
 	appearanceMenu.setAttribute("role", "dialog");
-	appearanceMenu.setAttribute("aria-label", "Typeface, width and page footer");
+	appearanceMenu.setAttribute(
+		"aria-label",
+		"Typeface, width, page footer, company look",
+	);
 	appearanceMenu.hidden = true;
 	const outline = document.createElement("nav");
 	outline.className = "doc-outline";

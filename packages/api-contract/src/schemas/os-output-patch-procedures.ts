@@ -136,7 +136,17 @@ const editOutputFields = {
 };
 
 export const patchDocumentInput = outputIdInput.extend({
-	ops: z.array(OsDocumentPatchOpSchema).min(1).max(100),
+	ops: z
+		.array(OsDocumentPatchOpSchema)
+		.max(100)
+		.default([])
+		.describe("May be left out when only the look changes"),
+	lookOutputId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Saved look from list_os_outputs with savedAs=look in this workspace. Replaces letterhead, footer, fonts, colors and margins; the text stays.",
+		),
 	...editOutputFields,
 });
 

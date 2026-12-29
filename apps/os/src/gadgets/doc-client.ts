@@ -23,6 +23,7 @@ import {
 	tableFromTypedLine,
 } from "./doc-insert";
 import { DEFAULT_HIGHLIGHT, mountDocLayout } from "./doc-layout";
+import { mountDocLook } from "./doc-look";
 import { createDocOutline } from "./doc-outline";
 import { pastedPictures } from "./doc-paste";
 import { createDocPopovers } from "./doc-popovers";
@@ -39,6 +40,7 @@ type Context = {
 	documentUrl?: string;
 	workspaceId: string;
 	role: string;
+	capabilities?: string[];
 	settings: { slot: string };
 	grants: { slot: string; operations: string[] }[];
 };
@@ -439,7 +441,28 @@ export async function mountDocClient(
 		},
 	);
 
+	const look = mountDocLook({
+		bridge,
+		slot,
+		page,
+		main: root.querySelector("main")!,
+		editable,
+		workspace:
+			!visitor && context.capabilities?.includes("docs.workspaceLook") === true,
+		get draft() {
+			return session.draft;
+		},
+		get editor() {
+			return session.editor;
+		},
+		setDraft: session.setDraft,
+		changed: session.changed,
+		save,
+		say: (text, bad) => say(text, bad, [], !bad),
+		reason,
+	});
 	const { showAppearance } = mountDocAppearance({
+		look,
 		toolbar,
 		page,
 		appearanceMenu,

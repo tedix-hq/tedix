@@ -78,6 +78,14 @@ export function parseWorkspaceFileAction(
 			resourceId: fields.resourceId,
 		});
 	const { title, name, workspaceId, folderPath, pinned, format } = fields;
+	const copy =
+		method === "duplicate"
+			? {
+					fields: fields.fields,
+					lookOutputId: fields.lookOutputId,
+					savedAs: fields.savedAs,
+				}
+			: {};
 	if (binding === "outputs" && fields.outputIds !== undefined) {
 		if (fields.outputId !== undefined)
 			throw new CallNotApplied("Supply either outputId or outputIds");
@@ -107,6 +115,7 @@ export function parseWorkspaceFileAction(
 		folderPath,
 		pinned,
 		format,
+		...copy,
 	});
 }
 

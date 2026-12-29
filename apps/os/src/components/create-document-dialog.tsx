@@ -12,7 +12,8 @@ import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
-import { lazy, Suspense, useState } from "react";
+import type { DocumentField } from "@tedix/api-contract/utils/os-document-template";
+import { type ChangeEvent, lazy, Suspense, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -33,12 +34,13 @@ import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
 import {
 	documentFromTemplate,
 	documentTemplates,
-	type DocumentTemplateId,
 } from "@/lib/document-templates";
 import { sentenceCase } from "@/lib/format";
+import { dayKey, formatDateTime } from "@/lib/time";
 import {
 	activeWorkspacesQueryOptions,
 	canvasOutputsQueryOptions,
@@ -64,6 +66,9 @@ type Props = {
 	/** A page header uses the standard size; panels keep the small one. */
 	size?: "sm" | "default";
 };
+
+/** The document keeps the look it starts with. */
+const KEEP_LOOK = "keep";
 
 type CreationKind = "document" | "sheet" | "presentation";
 
@@ -170,7 +175,9 @@ export function CreateDocumentDialog({
 	const defaultTitle = `Untitled ${label}`;
 	const queryClient = useQueryClient();
 	const [title, setTitle] = useState("");
-	const [templateId, setTemplateId] = useState<DocumentTemplateId>("blank");
+	const [templateId, setTemplateId] = useState<string>("blank");
+	const [fields, setFields] = useState<Record<string, string>>({});
+	const [pickedLook, setPickedLook] = useState<string>();
 	const [pickedWorkspace, setPickedWorkspace] = useState<string>();
 	const workspaces = useQuery({
 		...activeWorkspacesQueryOptions(),
@@ -184,12 +191,52 @@ export function CreateDocumentDialog({
 		workspaceId ??
 		(noActiveWorkspaces ? undefined : pickedWorkspace) ??
 		workspaceItems?.[0]?.id;
-	const template = documentTemplates.find(
-		(candidate) => candidate.id === templateId,
-	)!;
-	const create = useMutation({
-		...osQuery.osWorkspaces.outputs.create.mutationOptions(),
-		onSuccess: ({ output }) => {
+	const savedInput = {
+		workspaceId: selectedWorkspace,
+		limit: 100,
+	};
+	const saved = kind === "document" && Boolean(selectedWorkspace);
+	const savedTemplates = useQuery({
+		...osQuery.osWorkspaces.outputs.list.queryOptions({
+			input: { ...savedInput, savedAs: "template" },
+		}),
+		enabled: saved,
+	});
+	const savedLooks = useQuery({
+		...osQuery.osWorkspaces.outputs.list.queryOptions({
+			input: { ...savedInput, savedAs: "look" },
+		}),
+		enabled: saved,
+	});
+	const templates = savedTemplates.data?.saved ?? [];
+	const looks = savedLooks.data?.saved ?? [];
+	const own = templates.find((candidate) => candidate.id === templateId);
+	const template =
+		documentTemplates.find((candidate) => candidate.id === templateId) ??
+		documentTemplates[0]!;
+	// A company with one look writes in it unless somebody chooses otherwise; a
+	// template already has its own.
+	const lookId =
+		pickedLook ?? (!own && looks.length === 1 ? looks[0]!.id : KEEP_LOOK);
+	const today = dayKey(new Date().toISOString());
+	const fieldValue = (field: DocumentField) =>
+		fields[field.name] ?? (field.kind === "date" ? today : "");
+	const suggestedTitle = own
+		? [
+				own.title,
+				own.fields
+					.filter(({ kind: type }) => type === "text")
+					.map(fieldValue)
+					.find((value) => value.trim()),
+			]
+				.filter(Boolean)
+				.join(" ")
+				.slice(0, 120)
+		: kind !== "document" || templateId === "blank"
+			? defaultTitle
+			: template.name;
+	const created = {
+		onSuccess: ({ output }: { output: OsOutput }) => {
 			// Canvas validates the URL against this list before opening a workpiece.
 			// Reconcile the known create result before navigation: an async refetch
 			// alone leaves the cached list able to reject the newly created ID.
@@ -212,15 +259,41 @@ export function CreateDocumentDialog({
 			onClose();
 			onCreated(output);
 		},
+	};
+	const createNew = useMutation({
+		...osQuery.osWorkspaces.outputs.create.mutationOptions(),
+		...created,
 	});
+	const createFromTemplate = useMutation({
+		...osQuery.osWorkspaces.outputs.duplicate.mutationOptions(),
+		...created,
+	});
+	const create = own ? createFromTemplate : createNew;
 	const createDocument = () => {
 		if (!selectedWorkspace) return;
-		const cleanTitle =
-			title.trim() ||
-			(kind !== "document" || templateId === "blank"
-				? defaultTitle
-				: template.name);
-		create.mutate({
+		const cleanTitle = title.trim() || suggestedTitle;
+		const lookOutputId = lookId === KEEP_LOOK ? undefined : lookId;
+		if (own) {
+			createFromTemplate.mutate({
+				outputId: own.id,
+				title: cleanTitle,
+				lookOutputId,
+				fields: Object.fromEntries(
+					own.fields.map((field) => [
+						field.name,
+						field.kind === "date" && fieldValue(field)
+							? formatDateTime(fieldValue(field), {
+									dateStyle: "long",
+									timeZone: "UTC",
+								})
+							: fieldValue(field),
+					]),
+				),
+			});
+			return;
+		}
+		createNew.mutate({
+			lookOutputId,
 			kind,
 			title: cleanTitle,
 			workspaceId: selectedWorkspace,
@@ -232,7 +305,7 @@ export function CreateDocumentDialog({
 								kind: "presentation",
 								slides: [{ title: cleanTitle, bullets: [] }],
 							}
-						: documentFromTemplate(templateId, cleanTitle),
+						: documentFromTemplate(template.id, cleanTitle),
 		});
 	};
 	return (
@@ -266,11 +339,7 @@ export function CreateDocumentDialog({
 							aria-label="Title"
 							value={title}
 							onChange={(event) => setTitle(event.target.value)}
-							placeholder={
-								kind !== "document" || templateId === "blank"
-									? defaultTitle
-									: template.name
-							}
+							placeholder={suggestedTitle}
 							maxLength={120}
 							disabled={create.isPending}
 							autoFocus
@@ -280,16 +349,89 @@ export function CreateDocumentDialog({
 						<KumoSelect
 							id="new-document-template"
 							label="Template"
-							description={template.description}
+							description={
+								own ? "Kept in this workspace." : template.description
+							}
 							value={templateId}
-							items={documentTemplates.map(({ id, name }) => ({
-								value: id,
-								label: name,
-							}))}
+							items={[
+								...templates.map(({ id, title: label }) => ({
+									value: id,
+									label,
+								})),
+								...documentTemplates.map(({ id, name }) => ({
+									value: id as string,
+									label: name,
+								})),
+							]}
 							onValueChange={(value) => {
 								if (value) setTemplateId(value);
 							}}
 							disabled={create.isPending}
+						/>
+					)}
+					{own?.fields.map((field, index) => {
+						const id = `new-document-field-${index}`;
+						const shared = {
+							id,
+							value: fieldValue(field),
+							maxLength: 2_000,
+							disabled: create.isPending,
+							onChange: (
+								event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+							) =>
+								setFields((current) => ({
+									...current,
+									[field.name]: event.target.value,
+								})),
+						};
+						return (
+							<div key={field.name} className="grid gap-2">
+								<Label htmlFor={id}>{field.name}</Label>
+								{field.kind === "lines" ? (
+									<Textarea {...shared} />
+								) : (
+									<Input
+										{...shared}
+										type={field.kind === "date" ? "date" : "text"}
+										inputMode={field.kind === "number" ? "decimal" : undefined}
+									/>
+								)}
+							</div>
+						);
+					})}
+					{own && own.fields.length > 0 && (
+						<Text as="p" role="body" tone="secondary">
+							A field you leave empty stays marked in the document.
+						</Text>
+					)}
+					{looks.length > 0 && (
+						<KumoSelect
+							id="new-document-look"
+							label="Look"
+							value={lookId}
+							items={[
+								{
+									value: KEEP_LOOK,
+									label: own ? "As in the template" : "Plain",
+								},
+								...looks.map(({ id, title: label }) => ({ value: id, label })),
+							]}
+							onValueChange={(value) => {
+								if (value) setPickedLook(value);
+							}}
+							disabled={create.isPending}
+						/>
+					)}
+					{(savedTemplates.isError || savedLooks.isError) && (
+						<LoadError
+							title="Saved templates and looks could not be loaded"
+							error={savedTemplates.error ?? savedLooks.error}
+							onRetry={() => {
+								void savedTemplates.refetch();
+								void savedLooks.refetch();
+							}}
+							retrying={savedTemplates.isFetching || savedLooks.isFetching}
+							help="You can still start from a blank page."
 						/>
 					)}
 					{!workspaceId && (
@@ -304,7 +446,11 @@ export function CreateDocumentDialog({
 									label: name,
 								}))}
 								onValueChange={(value) => {
-									if (value) setPickedWorkspace(value);
+									if (!value) return;
+									setPickedWorkspace(value);
+									// Looks and templates belong to one workspace.
+									setTemplateId("blank");
+									setPickedLook(undefined);
 								}}
 								disabled={
 									create.isPending || workspaces.isPending || noActiveWorkspaces

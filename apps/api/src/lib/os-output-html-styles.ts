@@ -1,6 +1,10 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
-import { documentPageCss } from "@tedix/api-contract/utils/os-document-page";
+import {
+	DOCUMENT_LETTER_CSS,
+	documentLookCss,
+	documentPageCss,
+} from "@tedix/api-contract/utils/os-document-look";
 import { parseSlideText } from "@tedix/api-contract/utils/presentation-style";
 
 const INLINE_CSS = `
@@ -120,7 +124,11 @@ function documentAppearanceCss(content: OsOutputContent): string {
 	const printLineHeight = Math.round((Number(lineHeight) - 0.2) * 100) / 100;
 	const footer = documentPageCss(content.appearance, String(family));
 	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{--document-scale:.8333;padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
-	return `${DOCUMENT_CSS}body{font-family:${family};font-size:${size}px;line-height:${lineHeight}}article{line-height:${lineHeight}}article,header.export-header{max-width:${width}px;margin-left:auto;margin-right:auto}${print}`;
+	const look = content.appearance?.look;
+	const letter = look
+		? `${DOCUMENT_LETTER_CSS}.doc-letterhead,.doc-letterfoot{max-width:${width}px;margin-left:auto;margin-right:auto}@media print{.doc-letterhead{max-width:none}}${documentLookCss(look, "body")}`
+		: "";
+	return `${DOCUMENT_CSS}body{font-family:${family};font-size:${size}px;line-height:${lineHeight}}article{line-height:${lineHeight}}article,header.export-header{max-width:${width}px;margin-left:auto;margin-right:auto}${print}${letter}`;
 }
 
 // Keep this in step with the viewer's slide-fonts.ts system-family exclusions.
@@ -213,8 +221,15 @@ function collectExportFonts(content: OsOutputContent, bodyFont: boolean) {
 			}
 		}
 	} else if (content.kind === "document") {
-		// The body font comes first so it keeps its slot inside the family cap.
-		if (bodyFont && (content.appearance?.typeface ?? "sans") === "sans")
+		// The page's own fonts come first so they keep their slots inside the cap.
+		const look = content.appearance?.look;
+		for (const font of [look?.font, look?.headingFont])
+			for (const weight of [400, 700]) add(font, weight);
+		if (
+			bodyFont &&
+			!look?.font &&
+			(content.appearance?.typeface ?? "sans") === "sans"
+		)
 			for (const weight of [400, 600, 700]) add(EXPORT_SANS_FONT, weight);
 		const visit = (node: OsRichTextNode) => {
 			for (const mark of node.marks ?? []) {

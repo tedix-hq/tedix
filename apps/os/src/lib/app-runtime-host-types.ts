@@ -54,6 +54,15 @@ export interface AppRuntimeHostDeps {
 		list: () => Promise<Array<{ id: string; title: string }>>;
 		save: (title: string, deck: OsPresentationDeck) => Promise<{ id: string }>;
 	};
+	workspaceLooks?: {
+		list: () => Promise<Array<{ id: string; title: string }>>;
+		/** Keep a copy of the saved document as a look or a template. */
+		save: (input: {
+			outputId: string;
+			title: string;
+			savedAs: "look" | "template";
+		}) => Promise<{ id: string }>;
+	};
 	/**
 	 * Read a granted slot where the host cannot see the workspace's resource
 	 * rows (a share-link guest): the server resolves the slot itself.

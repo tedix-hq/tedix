@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
+import { DOCUMENT_FIELD_KINDS } from "../utils/os-document-template";
 import {
 	OS_DECK_MAX_SLIDES,
 	OS_DOCUMENT_MAX_BLOCKS,
@@ -323,6 +324,19 @@ export const OsOutputContentInputSchema = z.discriminatedUnion("kind", [
 	...OsOtherOutputContentSchemas,
 ]);
 
+/** A document kept to make others from. */
+export const OsOutputSavedAsSchema = z.enum(["look", "template"]);
+
+/** A saved look or template, with what an author needs to use it. */
+export const OsSavedDocumentSchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	savedAs: OsOutputSavedAsSchema,
+	fields: z
+		.array(z.object({ name: z.string(), kind: z.enum(DOCUMENT_FIELD_KINDS) }))
+		.describe("What a template asks for; empty for a look"),
+});
+
 /** A Tedix OS output: a durable, revisioned deliverable. */
 export const OsOutputSchema = z.object({
 	id: z.string().uuid(),
@@ -352,6 +366,11 @@ export const OsOutputSchema = z.object({
 		.optional()
 		.describe(
 			"When the file was pinned inside its workspace; null for unpinned files, and absent on rows served by a storage version that predates workspace organization",
+		),
+	savedAs: OsOutputSavedAsSchema.nullable()
+		.optional()
+		.describe(
+			"Set for a document kept to make others from: a company's look or a template with fields",
 		),
 	folderPath: z
 		.string()

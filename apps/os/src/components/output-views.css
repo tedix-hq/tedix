@@ -414,6 +414,13 @@
 	}
 }
 
+/* A letterhead is made for white paper, also in the dark theme. */
+.document-read-page[data-look] {
+	--tedix-document-paper: #fff;
+	--tedix-document-ink: #1a1a1a;
+	color-scheme: light;
+}
+
 .document-read-outline {
 	display: none;
 }

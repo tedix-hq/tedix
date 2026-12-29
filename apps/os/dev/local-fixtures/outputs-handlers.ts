@@ -10,6 +10,12 @@ import {
 	diffOutputContent,
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
+import {
+	documentFields,
+	fillDocumentFields,
+	savedDocument,
+	withDocumentLook,
+} from "@tedix/api-contract/utils/os-document-template";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import type { OsSlideSheetSource } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
@@ -43,6 +49,23 @@ import {
 } from "./lookups";
 import { localOutputAssets, state } from "./state";
 
+/** A document in a saved look, with its logo embedded. */
+function inLook(content: OsOutputContent, lookOutputId?: string) {
+	const saved =
+		lookOutputId &&
+		latestRevision(
+			state.outputRevisions.filter((row) => row.outputId === lookOutputId),
+		)?.content;
+	if (content.kind !== "document" || !saved || saved.kind !== "document")
+		return content;
+	const look = structuredClone(saved.appearance?.look);
+	if (look?.logo)
+		look.logo.src =
+			localOutputAssets.get(`${lookOutputId}:${look.logo.src}`) ??
+			look.logo.src;
+	return withDocumentLook(content, look);
+}
+
 export const outputHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/outputs/list": (
 		input:
@@ -50,6 +73,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 					workspaceId?: string;
 					kind?: OsOutput["kind"];
 					status?: OsOutput["status"];
+					savedAs?: OsOutput["savedAs"];
 					limit?: number;
 					offset?: number;
 			  }
@@ -63,6 +87,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 					(input?.workspaceId === undefined ||
 						row.workspaceId === input.workspaceId) &&
 					(input?.kind === undefined || row.kind === input.kind) &&
+					(!input?.savedAs || row.savedAs === input.savedAs) &&
 					(input?.status === undefined || row.status === input.status),
 			)
 			.sort(
@@ -74,6 +99,22 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			items: rows.slice(offset, end),
 			truncated,
 			nextOffset: truncated ? end : null,
+			...(input?.savedAs && {
+				saved: rows.slice(offset, end).map(({ id, title, savedAs }) => {
+					const content = latestRevision(
+						state.outputRevisions.filter((row) => row.outputId === id),
+					)?.content;
+					return {
+						id,
+						title,
+						savedAs: savedAs!,
+						fields:
+							savedAs === "template" && content?.kind === "document"
+								? documentFields(content)
+								: [],
+					};
+				}),
+			}),
 		};
 	},
 	"osWorkspaces/outputs/library": (
@@ -108,6 +149,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		workspaceId?: string;
 		content: OsOutputContentDraft;
 		note?: string;
+		lookOutputId?: string;
 	}) => {
 		if (input.content.kind !== input.kind) {
 			throw new RpcError(
@@ -121,7 +163,10 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			outputId: nextId(),
 			revision: 1,
-			content: canonicalizeOutputContent(input.content),
+			content: inLook(
+				canonicalizeOutputContent(input.content),
+				input.lookOutputId,
+			),
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: null,
@@ -240,6 +285,9 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/outputs/duplicate": (input: {
 		outputId: string;
 		title?: string;
+		fields?: Record<string, string>;
+		lookOutputId?: string;
+		savedAs?: "look" | "template";
 	}) => {
 		const source = findOutput(input.outputId);
 		const current = latestRevision(
@@ -256,7 +304,14 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			id: nextId(),
 			outputId: nextId(),
 			revision: 1,
-			content,
+			content: inLook(
+				content.kind === "document"
+					? input.savedAs
+						? savedDocument(content, input.savedAs)
+						: fillDocumentFields(content, input.fields ?? {})
+					: content,
+				input.lookOutputId,
+			),
 			note: `Copy of “${source.title}”`,
 			createdByKind: "user",
 			createdById: "dev-operator",
@@ -266,6 +321,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			...source,
 			id: revision.outputId,
 			title: input.title ?? `${source.title.slice(0, 115).trimEnd()} copy`,
+			savedAs: input.savedAs ?? (input.fields ? null : source.savedAs),
 			status: "active",
 			currentRevisionId: revision.id,
 			createdByKind: "user",

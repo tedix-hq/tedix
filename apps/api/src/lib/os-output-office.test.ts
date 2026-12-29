@@ -1626,6 +1626,57 @@ describe("document rich formatting and images", () => {
 		expect(reopened.copyLosses).not.toHaveProperty("pageTotals");
 	});
 
+	it("puts a company's look into Word's own first page, footer and styles", async () => {
+		const file = unzipSync(
+			await buildOsOutputOfficeExport(
+				"docx",
+				{
+					kind: "document",
+					blocks: [],
+					richText: {
+						type: "doc",
+						content: [
+							{
+								type: "heading",
+								attrs: { level: 1 },
+								content: [{ type: "text", text: "Offer" }],
+							},
+						],
+					},
+					appearance: {
+						typeface: "sans",
+						wide: false,
+						pageNumbers: true,
+						look: {
+							logo: { src: PNG, width: 120, position: "right" },
+							letterhead: "Lindenhof Gardens Ltd\n1 Mill Lane",
+							footer: ["Mill Lane", "", "Bank & Co"],
+							headingFont: "Lora",
+							headingColor: "#1f5c3a",
+							margins: { top: 20, right: 20, bottom: 20, left: 25.4 },
+						},
+					},
+				},
+				"Offer",
+			),
+		);
+		const text = (name: string) => strFromU8(file[name]!);
+		const parts = Object.keys(file).filter((name) =>
+			/^word\/(header|footer)\d*\.xml$/.test(name),
+		);
+		const document = text("word/document.xml");
+		expect(document).toContain("<w:titlePg/>");
+		expect(document).toContain('w:left="1440"');
+		// The letterhead stands on the first page only, the footer on every page.
+		const holding = (words: string) =>
+			parts.filter((name) => text(name).includes(words)).length;
+		expect(holding("1 Mill Lane")).toBe(1);
+		expect(holding("Bank &amp; Co")).toBe(2);
+		expect(text("word/styles.xml")).toMatch(
+			/w:styleId="Heading1"[\s\S]*?Lora[\s\S]*?1F5C3A/i,
+		);
+	});
+
 	it("reads back an editable Word picture inside its paragraph, mixed emphasis and a page break", async () => {
 		const word = await buildOsOutputOfficeExport(
 			"docx",

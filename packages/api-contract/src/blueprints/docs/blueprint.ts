@@ -132,7 +132,7 @@ export function buildDocBlueprint(slot = "document"): OsBlueprintDefinition {
 				manifest: {
 					entry: "tedix:runtime/v1",
 					description: "Write and review a document with revision history.",
-					capabilities: [],
+					capabilities: ["docs.workspaceLook"],
 					config: {
 						version: 1,
 						settings: {

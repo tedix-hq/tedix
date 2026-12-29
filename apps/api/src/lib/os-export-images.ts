@@ -238,6 +238,8 @@ export async function inlineOsExportImages<T extends OsOutputContent>(
 			}
 		}
 	} else if (copy.kind === "document") {
+		const logo = copy.appearance?.look?.logo;
+		if (logo) logo.src = await inline(logo.src);
 		const visit = async (node: OsRichTextNode) => {
 			if (
 				isDocumentImageNode(node.type) &&

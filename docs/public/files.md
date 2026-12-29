@@ -170,6 +170,41 @@ of contents prints on A4. In a Word export it is Word's own table of contents.
 Word asks to update it when you open the file, and fills in the page numbers.
 A table of contents in a Word file stays one when you make an editable copy.
 
+## Give documents your company's look
+
+Open a document, select **Aa** in the toolbar and choose **Company look and
+templates…**. Set the logo and address for the top of the first page, up to
+three columns for the foot of every page, such as address, bank and register
+details, and the fonts, colors, sizes and margins. The text of the document
+stays as it is.
+
+Give the look a name and choose **Save look** to keep it in the workspace.
+Anyone who can edit there can then choose it for another document, new or old.
+A document keeps its own copy of the look. When you change a saved look, the
+offers you already sent stay as they were; choose the look again to update one.
+
+The look shows on screen, in print, in a PDF and in Word. In Word the letterhead
+and the foot are Word's own header and footer, and the headings are its styles.
+A document with a letterhead is always shown on white paper.
+
+## Write from a template
+
+A template is a document with fields to fill in. Write a field as `{{Customer}}`
+or type `/field`. The part after a line sets what is asked for:
+`{{Offer date|date}}`, `{{Total|number}}`, or `{{Address|lines}}` for several
+lines. Use the same name twice and it is asked for once.
+
+Choose **Aa**, then **Company look and templates…**. Give the template a name
+and choose **Save template**. To use it, choose **New**, **Document from a
+template**, and pick it from the list. It asks for each field and for the look.
+A field you leave empty stays marked in the document.
+
+Looks and templates are files of the workspace, marked **Look** and
+**Template**. Open one to change it, or archive it to stop offering it.
+
+Ask an agent for an offer or a letter, and it uses the template and look that
+fit, and fills in the fields it knows.
+
 ## Caption and align a picture
 
 Select a picture in a document. The bar above it aligns the picture left,

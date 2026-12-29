@@ -1,10 +1,12 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsDocumentLook } from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	OsPresentationElement,
 	OsPresentationSlide,
 	OsPresentationTheme,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
+import { lookFooter } from "@tedix/api-contract/utils/os-document-look";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import {
 	isExportImage,
@@ -143,13 +145,29 @@ function renderDeck(
 		.join("");
 }
 
+function renderLetterhead(look: OsDocumentLook | undefined): string {
+	const logo =
+		look?.logo && isExportImage(look.logo.src) ? look.logo : undefined;
+	const address = look?.letterhead?.trim();
+	if (!logo && !address) return "";
+	return `<header class="doc-letterhead" data-logo="${logo?.position ?? "none"}">${logo ? `<img src="${escapeHtml(logo.src)}" alt="" style="width:${logo.width}px">` : ""}${address ? `<div>${escapeHtml(address)}</div>` : ""}</header>`;
+}
+
+/** For the page on a screen; on paper the footer is in the page margin. */
+function renderLetterFooter(look: OsDocumentLook | undefined): string {
+	const columns = lookFooter(look);
+	return columns.length
+		? `<footer class="doc-letterfoot">${columns.map((text) => `<div>${escapeHtml(text)}</div>`).join("")}</footer>`
+		: "";
+}
+
 export function renderOutputBody(
 	content: OsOutputContent,
 	organization: PresentationAppearance,
 ): string {
 	switch (content.kind) {
 		case "document":
-			return `<article>${renderRichText((content.richText ?? richTextFromBlocks(content.blocks)).content)}</article>`;
+			return `${renderLetterhead(content.appearance?.look)}<article>${renderRichText((content.richText ?? richTextFromBlocks(content.blocks)).content)}</article>${renderLetterFooter(content.appearance?.look)}`;
 		case "sheet":
 			return renderWorkbook(content);
 		case "presentation":

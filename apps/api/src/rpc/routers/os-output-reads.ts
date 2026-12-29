@@ -47,6 +47,7 @@ import {
 	hmacSha256,
 	timingSafeEqual,
 } from "@tedix/worker-kit/crypto";
+import { documentFields } from "@tedix/api-contract/utils/os-document-template";
 import { describePresentationLook } from "@tedix/api-contract/utils/presentation-patch";
 import {
 	canReadDerivedRevision,
@@ -71,24 +72,25 @@ export const outputsList = readOs.outputs.list.handler(
 		const workspace = input.workspaceId
 			? await requireWorkspace(context, input.workspaceId)
 			: undefined;
-		if (input.presentationLooks && !workspace)
+		if ((input.presentationLooks || input.savedAs) && !workspace)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"workspaceId is required to find saved presentation looks",
+				"workspaceId is required to find saved looks and templates",
 			);
 		lap("workspace");
 		const viewer = await resolveOsWorkspaceContentViewer(context);
 		lap("viewer");
-		const limit = input.presentationLooks
-			? Math.min(input.limit, 20)
-			: input.limit;
+		const reads = input.presentationLooks || input.savedAs === "template";
+		const limit = reads ? Math.min(input.limit, 20) : input.limit;
 		const rows = await listOsOutputs(
 			queryDb(context),
 			{ workspaceId: input.workspaceId, organizationId: organizationId },
 			viewer,
 			{
 				kind: input.presentationLooks ? "presentation" : input.kind,
-				status: input.presentationLooks ? "active" : input.status,
+				status:
+					input.presentationLooks || input.savedAs ? "active" : input.status,
+				savedAs: input.savedAs,
 				limit: limit + 1,
 				offset: input.offset,
 			},
@@ -115,7 +117,25 @@ export const outputsList = readOs.outputs.list.handler(
 					)
 				).filter(({ looks }) => looks.length)
 			: undefined;
+		const saved = input.savedAs
+			? await Promise.all(
+					readable.map(async (row) => {
+						const content =
+							input.savedAs === "template"
+								? (await readVisibleOutputRevision(context, row)).content
+								: undefined;
+						return {
+							id: row.id,
+							title: row.title,
+							savedAs: input.savedAs!,
+							fields:
+								content?.kind === "document" ? documentFields(content) : [],
+						};
+					}),
+				)
+			: undefined;
 		return {
+			...(saved && { saved }),
 			items: (matches?.map(({ row }) => row) ?? readable).map(mapOsOutputRow),
 			...(matches && { looks: matches.flatMap(({ looks }) => looks) }),
 			truncated,

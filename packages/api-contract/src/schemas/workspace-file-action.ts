@@ -4,6 +4,7 @@ import {
 	OsOutputFolderPathSchema,
 } from "./os-output-content";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
+import { duplicateDocumentInput } from "./os-output-revision-procedures";
 import { OsOutputIdsSchema, OutputRefusalSchema } from "./os-output-bulk";
 import { AcknowledgeDependentsSchema } from "./common";
 
@@ -50,6 +51,7 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("duplicate"),
 		id,
 		title: name.optional(),
+		...duplicateDocumentInput,
 	}),
 	z.object({
 		kind: z.literal("output"),
@@ -144,6 +146,8 @@ export interface WorkspaceFileActionResult {
 	undo?: WorkspaceFileUndo;
 	/** Same-origin link to an exported file. */
 	download?: string;
+	/** Fields of the template that got no value and still stand in the copy. */
+	openFields?: string[];
 	/** How many files a folder change moved. */
 	moved?: number;
 }

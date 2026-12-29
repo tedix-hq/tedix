@@ -5,6 +5,7 @@ import {
 	savedPresentationLook,
 } from "@tedix/api-contract/utils/presentation-patch";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
+import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { implement } from "@orpc/server";
@@ -41,6 +42,7 @@ import {
 	requireOutput,
 	requireSharedOutput,
 } from "./workspace-guards";
+import { readSavedLook } from "./os-document-look";
 import { revisionConflict } from "./workspace-errors";
 import {
 	resolveAccessEnvelope,
@@ -275,6 +277,17 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 				error instanceof Error ? error.message : "Invalid document patch",
 			);
 		}
+		let lookAccess: string | null | undefined;
+		if (input.lookOutputId) {
+			const saved = await readSavedLook(
+				context,
+				input.lookOutputId,
+				output.workspaceId,
+			);
+			next = withDocumentLook(next, saved.look);
+			lookAccess = saved.accessEnvelope;
+		} else if (!input.ops.length)
+			throw createError(ErrorCodes.BAD_REQUEST, "Send ops or lookOutputId");
 		lap("editMs");
 		const saved = await persistEditedOutputRevision(
 			context,
@@ -285,6 +298,7 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 			// Keep the room acknowledgement in the request. The room can accept
 			// the notice while its response to a deferred fetch still times out.
 			{ lap },
+			lookAccess,
 		);
 		log("os_output_document_patched");
 		return saved;

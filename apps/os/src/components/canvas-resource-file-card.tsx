@@ -14,6 +14,7 @@ import {
 import { OutputPreview } from "@/components/output-preview";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
+import { SAVED_AS_LABELS } from "@/components/outputs-labels";
 import { deliveryBadgeLabel } from "@/lib/canvas-deliverables";
 import { relativeTime } from "@/lib/time";
 import {
@@ -29,6 +30,7 @@ export function canvasFileLabel(
 	uploadKind?: WorkspaceUploadKind,
 ) {
 	if (uploadKind) return WORKSPACE_UPLOAD_TYPES[uploadKind].label;
+	if (item.output.savedAs) return SAVED_AS_LABELS[item.output.savedAs];
 	const label = deliveryBadgeLabel(item);
 	return label
 		.replace(/^revise/, "Needs changes")
