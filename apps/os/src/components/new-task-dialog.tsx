@@ -283,7 +283,7 @@ export function NewTaskDialog({
 										? "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
 										: assignee
 											? "This person will own the task and can start once it’s accepted."
-											: "Choose a teammate to own and do the task, or keep ownership for now."}
+											: "Choose Tedi or a teammate to do the task, or decide after you create it."}
 								</Text>
 							</fieldset>
 						)

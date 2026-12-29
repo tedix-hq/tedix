@@ -35,7 +35,7 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 						? "Adds it to Accepted work, and the chosen tedi can start."
 						: item.executorType === "external_agent" && item.executorId
 							? `Adds it to Accepted work. A connected computer with ${workExecutorAgents(item.executorId)} can then start it.`
-							: "Adds it to Accepted work. Nobody is chosen yet, so an agent on a connected computer may start it. To give it to a person or a tedi, choose them first.",
+							: "Adds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.",
 			decline: "Cancels it and shares any reason you give with the proposer.",
 		},
 	};

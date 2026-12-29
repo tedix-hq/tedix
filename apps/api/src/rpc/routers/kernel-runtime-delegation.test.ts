@@ -43,6 +43,7 @@ import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
 import { predictAgentRunId } from "./kernel/runtime-shared";
 import { acceptProcedure } from "./work-items/work-item-accept";
+import { updateSpecificationProcedure } from "./work-items/work-item-update-specification";
 import { createProcedure } from "./work-items/work-item-create";
 import { getByIdProcedure } from "./work-items/work-item-get";
 import {
@@ -367,9 +368,10 @@ describe("kernel runtime router: delegation", () => {
 
 	it.each([
 		["tedi", "personal-tedi"],
+		["tedi", "personal-tedi", "afterwards"],
 		["named-tedi", "named-tedi"],
 		["other-member-tedi", null],
-	])("accepts Work assigned to %s", async (executorId, targetId) => {
+	])("accepts Work assigned to %s", async (executorId, targetId, chosen?) => {
 		const db = await createKernelRuntimeDb();
 		const organizationId = crypto.randomUUID();
 		const projectId = crypto.randomUUID();
@@ -445,14 +447,16 @@ describe("kernel runtime router: delegation", () => {
 				create: createProcedure,
 				accept: acceptProcedure,
 				get: getByIdProcedure,
+				update: updateSpecificationProcedure,
 			},
 			{ context },
 		);
+		const executorReference = { type: "tedi" as const, id: executorId };
 		const { id, version } = await client.create({
 			projectId,
 			title: "Write a launch note",
 			description: "Include the delivery date.",
-			executorReference: { type: "tedi", id: executorId },
+			...(chosen ? {} : { executorReference }),
 		});
 		const input = {
 			id,
@@ -503,7 +507,7 @@ describe("kernel runtime router: delegation", () => {
 					expect.objectContaining({ id, disposition: "accepted" }),
 				]),
 			);
-			expect(dispatch).toHaveBeenCalledTimes(targetId ? 1 : 0);
+			expect(dispatch).toHaveBeenCalledTimes(targetId && !chosen ? 1 : 0);
 		} finally {
 			await pending;
 			batch.mockRestore();
@@ -515,6 +519,7 @@ describe("kernel runtime router: delegation", () => {
 		await expect(
 			client.accept({ id, acceptanceContract: input.acceptanceContract }),
 		).rejects.toThrow("Only proposed work can be accepted");
+		if (chosen) await client.update({ id, executorReference });
 		if (!targetId) {
 			expect(dispatch).not.toHaveBeenCalled();
 			expect(await client.get({ id })).toMatchObject({

@@ -10,10 +10,7 @@ import { workItemAcceptanceActor } from "./steward-policy";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 import { factoryOs } from "./work-authorization";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
-import {
-	isStartedByPerson,
-	resolveKernelConversationOrigin,
-} from "../kernel/conversation-origin";
+import { personStartsTedi, startAssignedTedi } from "./proposal-start-helpers";
 
 export const acceptProcedure = factoryOs.accept.handler(
 	async ({ input, context }) => {
@@ -65,11 +62,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 					workItem,
 					input.acceptanceContract.doneLooksLike,
 				));
-			const startsAsPerson =
-				actor.type === "user" &&
-				isStartedByPerson(context) &&
-				!context.ownerHostSessionId &&
-				resolveKernelConversationOrigin(context) === "human";
+			const startsAsPerson = personStartsTedi(context, actor);
 			const acceptance = acceptWorkItem(context.db, {
 				noCodeOutcome,
 				orgId: workItem.orgId,
@@ -92,33 +85,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 				applyProjectDispatchDefault: true,
 				acceptedAt: new Date().toISOString(),
 			}).then(async (accepted) => {
-				if (
-					!startsAsPerson ||
-					accepted.executorType !== "tedi" ||
-					!accepted.executorId ||
-					accepted.dispatchState === "held"
-				)
-					return accepted;
-				const { startAcceptedProposal } = await import("./proposal-start");
-				await startAcceptedProposal(context, {
-					orgId: accepted.orgId,
-					workItemId: accepted.id,
-					responder: actor,
-					acceptedVersion: accepted.version,
-					start: {
-						kind: "delegate",
-						...(accepted.executorId === "tedi"
-							? {}
-							: { tedi: accepted.executorId }),
-						brief: [
-							accepted.title,
-							accepted.description,
-							`Done when: ${input.acceptanceContract.doneLooksLike}`,
-						]
-							.filter(Boolean)
-							.join("\n\n"),
-					},
-				});
+				if (startsAsPerson) await startAssignedTedi(context, accepted, actor);
 				return accepted;
 			});
 			// Register before the acceptance write can commit. A disconnect can

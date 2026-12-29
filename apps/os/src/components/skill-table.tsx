@@ -4,8 +4,10 @@ import { useMemo, type ReactNode } from "react";
 import { ArchiveSelectedSkills } from "@/components/archive-selected-skills";
 import { DataTable } from "@/components/kumo/data-table";
 import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
+import { Button } from "@/components/kumo/button";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
@@ -108,6 +110,13 @@ export function SkillsEmpty({ canCreate }: { canCreate: boolean }) {
 						: "Saved skills will appear here."}
 				</EmptyDescription>
 			</EmptyHeader>
+			{canCreate ? (
+				<EmptyContent>
+					<Button variant="outline" render={<Link href="/chat" />}>
+						Open Chat
+					</Button>
+				</EmptyContent>
+			) : null}
 		</Empty>
 	);
 }

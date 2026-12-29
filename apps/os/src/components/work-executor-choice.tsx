@@ -32,6 +32,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { isLocalSession } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	operationalContextQueryOptions,
@@ -155,21 +156,6 @@ export function WorkExecutorChoice({
 					report.executor === "any-local" ||
 					report.executor === wanted),
 		);
-	const noComputerNote =
-		noComputer && wanted !== null ? (
-			<div className="grid justify-items-start gap-2">
-				<Text tone="secondary">
-					This task is waiting for a computer with {workExecutorAgents(wanted)}.
-					Open Tedix on a computer you’ve already set up, or set up this one.
-				</Text>
-				{/* In the Mac app this address opens Settings > Agents. */}
-				<Link href="/install">
-					{thisComputer() === "other"
-						? "Set up this computer"
-						: `Set up this ${computer}`}
-				</Link>
-			</div>
-		) : null;
 	const active =
 		latest &&
 		["queued", "running", "waiting", "retrying"].includes(latest.runtimeState);
@@ -243,6 +229,46 @@ export function WorkExecutorChoice({
 		editable &&
 		(!choices || choices.some((choice) => choice.executor === "any-local")) &&
 		!required;
+	const offerTedi =
+		editable &&
+		!isLocalSession() &&
+		!locked &&
+		!required &&
+		(!choices || choices.some((choice) => choice.executor === "tedi"));
+	const noComputerNote =
+		noComputer && wanted !== null ? (
+			<div className="grid justify-items-start gap-2">
+				<Text tone="secondary">
+					This task is waiting for a computer with {workExecutorAgents(wanted)}.
+					Open Tedix on a computer you’ve already set up, or set up this one.
+				</Text>
+				{/* In the Mac app this address opens Settings > Agents. */}
+				<Link href="/install">
+					{thisComputer() === "other"
+						? "Set up this computer"
+						: `Set up this ${computer}`}
+				</Link>
+				{offerTedi ? (
+					<>
+						<Text tone="secondary">
+							No computer set up? Tedi can do this in the cloud. It uses your
+							credits.
+						</Text>
+						<Button
+							type="button"
+							variant="secondary"
+							disabled={update.isPending || start.isPending || Boolean(active)}
+							onClick={() => {
+								setStarting(false);
+								update.mutate("tedi");
+							}}
+						>
+							Give it to Tedi
+						</Button>
+					</>
+				) : null}
+			</div>
+		) : null;
 	return (
 		<div className="grid gap-2">
 			{executor &&
@@ -313,7 +339,7 @@ export function WorkExecutorChoice({
 				<Text tone="secondary">
 					{item.metadata?.stewardStarts === true
 						? "The tedi that looks after these tasks does this one. It starts within about 10 minutes of accepting, and its answer appears under Activity."
-						: "Nobody is chosen yet. If it stays like this, an agent on a connected computer may take this task."}
+						: "Nobody is chosen yet. If it stays like this, the task waits for an agent on a connected computer."}
 				</Text>
 			) : null}
 			{localExecutor || canStart ? (

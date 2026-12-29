@@ -84,7 +84,7 @@ export function toolCountLabel(result: EligibilityResult): string {
 	const available = result.availableTools.length;
 	const gated = result.unavailableTools.length;
 	const total = available + gated;
-	if (total === 0) return "tool count unavailable";
+	if (total === 0) return "tools not listed yet";
 	const listed = `${total} ${total === 1 ? "tool" : "tools"} listed`;
 	return gated > 0 ? `${listed} · ${gated} gated` : listed;
 }

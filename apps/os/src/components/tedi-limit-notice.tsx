@@ -46,14 +46,19 @@ export function TediLimitNotice({
 	const canRetire = maxTedis > 0 && permissions.includes("tedis:delete");
 	return (
 		<Alert
-			variant="warning"
+			variant="info"
 			role="status"
-			title="Tedi limit reached"
+			title={
+				maxTedis > 0
+					? "You’re using every tedi in your plan"
+					: "Your plan doesn’t include tedis"
+			}
 			description={
 				<>
 					Your {planName} plan includes {formatCount(maxTedis)}{" "}
 					{maxTedis === 1 ? "tedi" : "tedis"}.{" "}
-					{canRetire && "You can retire existing tedis in Team to make room. "}
+					{canRetire &&
+						"To add another, retire one in Team or change your plan. "}
 					{canManageBilling ? (
 						<>
 							<Link href="/admin/billing?tab=plan" variant="prose">

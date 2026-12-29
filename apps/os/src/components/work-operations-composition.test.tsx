@@ -372,7 +372,7 @@ it.each([
 			);
 			const copy = accept?.parentElement?.previousElementSibling;
 			expect(copy?.textContent).toBe(
-				`What each choice doesAcceptAdds it to Accepted work. Nobody is chosen yet, so an agent on a connected computer may start it. To give it to a person or a tedi, choose them first.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
+				`What each choice doesAcceptAdds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
 			);
 			expect(copy?.previousElementSibling?.textContent).toBe(
 				"You can decide whether to take on this task.",

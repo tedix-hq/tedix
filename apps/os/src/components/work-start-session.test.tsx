@@ -1,6 +1,7 @@
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type * as z from "zod";
@@ -13,6 +14,7 @@ import {
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkExecutorChoice } from "./work-executor-choice";
+import { WorkExecutorSelect } from "./work-executor-select";
 
 const mocks = vi.hoisted(() => ({
 	updateSpecification: vi.fn(),
@@ -162,7 +164,7 @@ it("explains why a member cannot save Human on a posted task with automatic rout
 			?.textContent,
 	).toContain("Only an organization owner or admin");
 	expect(container.textContent).toContain(
-		"an agent on a connected computer may take this task",
+		"the task waits for an agent on a connected computer",
 	);
 	expect(picker.textContent).not.toContain("A person");
 	expect(mocks.updateSpecification).not.toHaveBeenCalled();
@@ -214,6 +216,50 @@ describe("Set up task", () => {
 		expect(container.textContent).toContain("Limit 3");
 		expect(container.textContent).not.toContain("Limit 2");
 		expect(container.textContent).toContain("Any local agent");
+	});
+	it("offers cloud Tedi for a task no computer can take", async () => {
+		mocks.updateSpecification.mockResolvedValue({});
+		const container = await render({
+			noComputers: true,
+			work: { executorId: "any-local" },
+		});
+		await act(async () => button(container, "Give it to Tedi")?.click());
+		expect(mocks.updateSpecification).toHaveBeenCalledExactlyOnceWith({
+			id,
+			expectedWorkItemVersion: 3,
+			executorReference: { type: "tedi", id: "tedi" },
+		});
+	});
+	it("keeps the page when the old choice leaves the list", async () => {
+		const chosen = vi.fn();
+		function Picker() {
+			const [value, setValue] = useState<WorkExecutor>("any-local");
+			return (
+				<WorkExecutorSelect
+					localAppsOptional
+					value={value}
+					onChange={(next) => {
+						chosen(next);
+						setValue(next);
+					}}
+				/>
+			);
+		}
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		cleanup = async () => {
+			await act(async () => root.unmount());
+			container.remove();
+		};
+		await act(async () => root.render(<Picker />));
+		await act(async () => assignment(container).click());
+		const tedi = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		].find((option) => option.textContent === "Tedi");
+		await act(async () => tedi!.click());
+		expect(chosen).toHaveBeenCalledExactlyOnceWith("tedi");
+		expect(assignment(container).textContent).toContain("Tedi");
 	});
 	it("says that no computer can pick the task up instead of ready to start", async () => {
 		const container = await render({ noComputers: true });

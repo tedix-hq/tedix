@@ -4,6 +4,7 @@ import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work
 import { createError, ErrorCodes } from "../../orpc";
 import { assertWorkItemAccess } from "./access-guards";
 import { assertOwnerSetLaneExecution } from "./owner-lane-policy";
+import { personStartsTedi, startAssignedTedi } from "./proposal-start-helpers";
 import { validateSpecificationGovernance } from "./specification-governance";
 import { resolveSpecificationPurposeUpdate } from "./specification-purpose-update";
 import {
@@ -130,44 +131,56 @@ export const updateSpecificationProcedure =
 				input.stewardId === undefined
 					? laneProject?.leadTediId
 					: undefined;
-			return await updateWorkItemSpecification(context.db, {
-				orgId: workItem.orgId,
-				workItemId: workItem.id,
-				actor,
-				executorReference,
-				laneDispatch: input.laneDispatch,
-				planning: input.planning,
-				projectId: input.projectId,
-				title: input.title,
-				description: input.description,
-				doneLooksLike: input.doneLooksLike,
-				taskContractDeadline: input.taskContractDeadline,
-				adoptChildDelegation,
-				workKind: input.workKind,
-				objectiveId: purpose.objectiveId,
-				workClass: purpose.workClass ?? undefined,
-				purposeExceptionExpiresAt: purpose.purposeExceptionExpiresAt,
-				riskLevel: input.riskLevel,
-				reviewPolicy: input.reviewPolicy,
-				priority: input.priority,
-				accountableOwnerType: input.accountableOwnerType,
-				accountableOwnerId: input.accountableOwnerId,
-				stewardType: laneSteward ? "tedi" : input.stewardType,
-				stewardId: laneSteward ?? input.stewardId,
-				expectedWorkItemVersion: workItem.version,
-				requiredCapabilities: input.requiredCapabilities,
-				requiredAuthorities: input.requiredAuthorities,
-				dueDate: input.dueDate,
-				deadline: input.deadline,
-				startAt: input.startAt,
-				durationDays: input.durationDays,
-				delegationDepth: input.delegationDepth,
-				maxAttempts: input.maxAttempts,
-				rootWorkItemId: input.rootWorkItemId,
-				rootGoal: input.rootGoal,
-				budgetShareMicros: input.budgetShareMicros,
-				updatedAt: new Date().toISOString(),
-			});
+			const startsTedi =
+				executorReference?.type === "tedi" &&
+				(workItem.executorType !== "tedi" ||
+					workItem.executorId !== executorReference.id) &&
+				personStartsTedi(context, actor);
+			const update = (async () => {
+				const updated = await updateWorkItemSpecification(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					actor,
+					executorReference,
+					laneDispatch: input.laneDispatch,
+					planning: input.planning,
+					projectId: input.projectId,
+					title: input.title,
+					description: input.description,
+					doneLooksLike: input.doneLooksLike,
+					taskContractDeadline: input.taskContractDeadline,
+					adoptChildDelegation,
+					workKind: input.workKind,
+					objectiveId: purpose.objectiveId,
+					workClass: purpose.workClass ?? undefined,
+					purposeExceptionExpiresAt: purpose.purposeExceptionExpiresAt,
+					riskLevel: input.riskLevel,
+					reviewPolicy: input.reviewPolicy,
+					priority: input.priority,
+					accountableOwnerType: input.accountableOwnerType,
+					accountableOwnerId: input.accountableOwnerId,
+					stewardType: laneSteward ? "tedi" : input.stewardType,
+					stewardId: laneSteward ?? input.stewardId,
+					expectedWorkItemVersion: workItem.version,
+					requiredCapabilities: input.requiredCapabilities,
+					requiredAuthorities: input.requiredAuthorities,
+					dueDate: input.dueDate,
+					deadline: input.deadline,
+					startAt: input.startAt,
+					durationDays: input.durationDays,
+					delegationDepth: input.delegationDepth,
+					maxAttempts: input.maxAttempts,
+					rootWorkItemId: input.rootWorkItemId,
+					rootGoal: input.rootGoal,
+					budgetShareMicros: input.budgetShareMicros,
+					updatedAt: new Date().toISOString(),
+				});
+				if (startsTedi) await startAssignedTedi(context, updated, actor);
+				return updated;
+			})();
+			// As on acceptance: a closed page must not strand the task unstarted.
+			if (startsTedi) context.waitUntil?.(update.catch(() => undefined));
+			return await update;
 		} catch (error) {
 			rethrowWorkItemPurposeError(error);
 			await throwWorkItemVersionConflictIfChanged(

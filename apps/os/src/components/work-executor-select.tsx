@@ -61,7 +61,10 @@ export function WorkExecutorSelect({
 			<Select
 				value={value}
 				items={items}
-				onValueChange={(next) => onChange(WorkExecutorSchema.parse(next))}
+				// The select reports null when the chosen option leaves the list.
+				onValueChange={(next) => {
+					if (next !== null) onChange(WorkExecutorSchema.parse(next));
+				}}
 				disabled={disabled}
 			>
 				<SelectTrigger

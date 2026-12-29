@@ -15,6 +15,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { OS_COPY } from "@/shared/os-copy";
@@ -117,8 +118,10 @@ export function WorkDispatchApp({
 				</Button>
 				<Text tone="secondary">
 					Accept a posted task to make it available to the person or agent you
-					chose. Tedi runs in the cloud; a coding app needs a connected{" "}
-					{computer}.
+					chose.
+					{isLocalSession()
+						? null
+						: ` Tedi runs in the cloud; a coding app needs a connected ${computer}.`}
 				</Text>
 				{create.isError ? (
 					<Text tone="error">

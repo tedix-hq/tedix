@@ -1,5 +1,10 @@
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
+import {
+	isStartedByPerson,
+	resolveKernelConversationOrigin,
+} from "../kernel/conversation-origin";
 
 type Tedi = { id: string; name: string };
 
@@ -64,6 +69,56 @@ export async function proposalTedi(
 		: undefined;
 	const pick = named ?? defaultFactoryOwner(candidates);
 	return pick ? { id: pick.id, name: pick.displayName || pick.name } : null;
+}
+
+/** Agents and runners start their own Work; a person's choice starts a tedi. */
+export function personStartsTedi(
+	context: BaseContext,
+	actor: { type: string },
+): boolean {
+	return (
+		actor.type === "user" &&
+		isStartedByPerson(context) &&
+		!context.ownerHostSessionId &&
+		resolveKernelConversationOrigin(context) === "human"
+	);
+}
+
+/**
+ * Start the tedi a person gave accepted Work to, whether they chose it before
+ * accepting or afterwards. Callers check `personStartsTedi` first.
+ */
+export async function startAssignedTedi(
+	context: BaseContext,
+	item: WorkItem,
+	actor: { id: string },
+): Promise<void> {
+	if (
+		item.disposition !== "accepted" ||
+		item.executorType !== "tedi" ||
+		!item.executorId ||
+		item.dispatchState === "held"
+	)
+		return;
+	const { startAcceptedProposal } = await import("./proposal-start");
+	await startAcceptedProposal(context, {
+		orgId: item.orgId,
+		workItemId: item.id,
+		responder: { type: "user", id: actor.id },
+		acceptedVersion: item.version,
+		start: {
+			kind: "delegate",
+			...(item.executorId === "tedi" ? {} : { tedi: item.executorId }),
+			brief: [
+				item.title,
+				item.description,
+				item.acceptanceContract?.doneLooksLike &&
+					`Done when: ${item.acceptanceContract.doneLooksLike}`,
+			]
+				.filter(Boolean)
+				.join("\n\n"),
+		},
+	});
 }
 
 export function proposalStartReceiptId(workItemId: string): string {
