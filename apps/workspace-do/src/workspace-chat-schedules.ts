@@ -207,7 +207,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 			pauseTask(
 				schedule,
 				`${turnId}:paused`,
-				"This repeating task is paused, because your own AI provider can’t answer. When that is fixed, open Schedules and choose Resume.",
+				"This repeating task is paused, because your own AI provider can’t answer. When that is fixed, turn it on under Automations in Chat details, or ask here to resume it.",
 			);
 	}
 
@@ -262,7 +262,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 						pauseTask(
 							schedule,
 							turnId,
-							"This task didn’t run because its agent is unavailable. When the agent is available again, open Schedules and choose Resume.",
+							"This task didn’t run because its agent is unavailable. When the agent is available again, turn it on under Automations in Chat details, or ask here to resume it.",
 						);
 					else
 						workspaceLog.warn("A scheduled task's tedi could not be checked", {
@@ -297,7 +297,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 						pauseTask(
 							schedule,
 							turnId,
-							`This task didn’t run and is paused. ${error.message} Tedix did not switch to its own models. Then open Schedules and choose Resume.`,
+							`This task didn’t run and is paused. Tedix did not switch to its own models. ${error.message} Then turn it on under Automations in Chat details, or ask here to resume it.`,
 						);
 						continue;
 					}
