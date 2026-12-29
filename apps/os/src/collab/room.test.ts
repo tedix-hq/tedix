@@ -183,7 +183,7 @@ describe("CollabRoom requests", () => {
 
 	it("lets a newcomer in when a full room holds tabs that went silent", async () => {
 		const old = Date.now() - 10 * 60_000;
-		const sockets = Array.from({ length: 32 }, (_, index) =>
+		const sockets = Array.from({ length: 64 }, (_, index) =>
 			hibernated({ peerId: index + 1, heardAt: index < 31 ? old : Date.now() }),
 		);
 		const room = new CollabRoom(state(sockets));

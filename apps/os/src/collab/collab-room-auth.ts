@@ -28,7 +28,8 @@ type WebSocketPairCtor = new () => { 0: AcceptableSocket; 1: AcceptableSocket };
 
 export const COLLAB_ACCESS_CHECK_MS = 45_000;
 
-const MAX_SOCKETS = 32;
+/** Every open tab of every person counts. */
+const MAX_SOCKETS = 64;
 /** A browser lets a tab in the background speak only once a minute. */
 const SILENT_MS = 180_000;
 /** In a full room someone else needs the place sooner. */

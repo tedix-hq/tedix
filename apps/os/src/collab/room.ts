@@ -238,7 +238,7 @@ export class CollabRoom {
 			return;
 		}
 		if (frame.t === "presence") {
-			presenceFrame(room, peerId, frame.state, identity);
+			presenceFrame(room, ws, peerId, frame.state, identity);
 			return;
 		}
 		await documentFrame(room, ws, frame, identity, repositoryAccess);

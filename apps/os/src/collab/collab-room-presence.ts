@@ -40,12 +40,19 @@ export interface CollabRoomContext {
 
 export function presenceFrame(
 	room: CollabRoomContext,
+	ws: CollabSocket,
 	peerId: number,
 	state: unknown,
 	identity: CollabVerifiedIdentity,
 ): void {
-	room.presence.set(peerId, sanitizeCollabPresenceState(state, identity));
-	broadcastPresence(room);
+	const next = sanitizeCollabPresenceState(state, identity);
+	const known = room.presence.get(peerId);
+	room.presence.set(peerId, next);
+	// Most reports only say "still here". The tab needs its answer, but telling
+	// everyone would grow with the square of the open tabs.
+	if (known && JSON.stringify(known) === JSON.stringify(next))
+		send(ws, { t: "presence", peers: [...room.presence] });
+	else broadcastPresence(room);
 }
 
 export function forget(room: CollabRoomContext, ws: CollabSocket): void {
