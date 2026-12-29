@@ -618,7 +618,7 @@ html:has(.canvas-route-shell) {
 		padding: 0;
 	}
 
-	.topbar button[data-share-button] {
+	.topbar button:is([data-share-button], [data-chat-catch-up]) {
 		width: auto;
 		padding-inline: 8px;
 	}
