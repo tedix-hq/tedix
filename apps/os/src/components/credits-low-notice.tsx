@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { isLocalSession } from "@/lib/local-inference";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
@@ -11,7 +12,12 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
  * a reply. It gives no figures and stops nothing: a short new chat may still
  * fit. Shows nothing until the read has answered.
  */
-export function CreditsLowNotice() {
+export function CreditsLowNotice({
+	onUseOwnPlan,
+}: {
+	/** Has this chat answered on the person's own computer; missing without one. */
+	onUseOwnPlan?: () => void;
+}) {
 	const context = useOsOperationalContext();
 	const authority = context.data?.authority;
 	const credits = useQuery({
@@ -32,6 +38,13 @@ export function CreditsLowNotice() {
 			role="status"
 			data-credits-low
 			title="Your organization is low on Tedix credits"
+			action={
+				onUseOwnPlan && (
+					<Button size="sm" variant="outline" onClick={onUseOwnPlan}>
+						Use my Claude plan in this chat
+					</Button>
+				)
+			}
 			description={
 				<>
 					A reply may not start.{" "}
@@ -40,6 +53,7 @@ export function CreditsLowNotice() {
 						{outOfCreditsLinks({
 							trial: credits.data.accountStatus === "trial",
 							canManage,
+							hasOwnPlan: onUseOwnPlan !== undefined,
 						}).map(({ label, href }) => (
 							<Link key={href} href={href} variant="prose">
 								{label}

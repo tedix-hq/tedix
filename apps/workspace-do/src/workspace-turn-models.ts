@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import {
 	isLocalChatModelId,
+	isOwnComputerModelId,
 	type RunnerChatTurnInput,
 	type RunnerChatTurnResult,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
@@ -278,7 +279,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 							userId,
 							op: "queue",
 							turn,
-							...(isLocalChatModelId(plan.modelId)
+							...(isOwnComputerModelId(plan.modelId)
 								? { modelId: plan.modelId }
 								: {}),
 						})

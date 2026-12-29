@@ -1,4 +1,4 @@
-import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	parseWorkspaceChatCommand,
 	WORKSPACE_GOAL_MAX_CHARS,
@@ -162,7 +162,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 				await host.refreshModelCatalog(scope.organizationId);
 				const models = host.configuredModels();
 				const isOffered = async (id: string) =>
-					isLocalChatModelId(id)
+					isOwnComputerModelId(id)
 						? input.actorKind === "user" &&
 							!input.fromAppId &&
 							!input.resumeWorkItemId &&

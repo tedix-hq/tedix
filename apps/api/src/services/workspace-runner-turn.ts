@@ -7,6 +7,7 @@ import {
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	isLocalChatModelId,
+	OWN_CLAUDE_MODEL_ID,
 	RUNNER_CHAT_TURN_BUSY,
 	RunnerChatTurnInputSchema,
 	type RunnerChatTurnResult,
@@ -30,9 +31,10 @@ import {
 import { listOrganizationMachines } from "./organization-machine-list";
 import {
 	enabledClaudeSubscription,
+	claudeOn,
 	localChatModels,
+	ownClaudeChoice,
 	recordWorkspaceChatUsage,
-	reportedProviders,
 	routeResidencyRefusal,
 } from "./workspace-runner-models";
 
@@ -44,6 +46,9 @@ const refused = (message: string, code?: string): RunnerChatTurnResult => ({
 
 export const NO_RUNNER_FOR_CHAT =
 	"Tedix credits are off and none of your computers can run Claude Code right now. In Chat settings, choose a model connected to your own key or gateway, or connect Claude Code in Tedix Desktop.";
+
+const OWN_COMPUTER_UNAVAILABLE =
+	"None of your computers can run Claude Code right now. Check in Tedix Desktop that Claude Code is connected and has allowance left, or choose another model in Chat settings.";
 
 export const CLAUDE_SUBSCRIPTION_OFF =
 	"Claude is turned off for this organization under Providers, so chat cannot answer through Claude Code on your computer. Turn Claude on under Providers.";
@@ -111,13 +116,19 @@ export async function useRunnerChatTurn(
 		)
 			return refused("You do not have access to this workspace.", "FORBIDDEN");
 		if (request.op === "list") {
-			const choices = await localChatModels(deps.db, orgId, member.userId);
+			const choices = (
+				await Promise.all([
+					localChatModels(deps.db, orgId, member.userId),
+					ownClaudeChoice(deps.db, orgId, member.userId),
+				])
+			).flat();
 			return {
 				status: "models",
 				models: choices.map(({ id, label }) => ({ id, label })),
 			};
 		}
 		const local = isLocalChatModelId(request.modelId);
+		const ownChoice = request.modelId === OWN_CLAUDE_MODEL_ID;
 		let machine: { machineName: string; online: boolean };
 		let tool:
 			| typeof MACHINE_CHAT_TURN_TOOL
@@ -140,7 +151,9 @@ export async function useRunnerChatTurn(
 				model: selected.model,
 			};
 		} else {
-			if (!(await getTedixCreditsOff(deps.db, orgId)))
+			// A person may choose their own computer for a chat; otherwise it answers
+			// only when the organization has switched Tedix credits off.
+			if (!ownChoice && !(await getTedixCreditsOff(deps.db, orgId)))
 				return refused(
 					"Tedix credits are on for this organization, so chat does not use Claude Code on your computer.",
 					"FORBIDDEN",
@@ -160,25 +173,18 @@ export async function useRunnerChatTurn(
 			]);
 			const account = `user:${member.userId}`;
 			const selected = machines
-				.filter(
-					(candidate) =>
-						owners.get(candidate.machineName.toLowerCase()) === account &&
-						candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL) &&
-						reportedProviders(reports, candidate.machineName, account).some(
-							({ id, kind, connected, allowanceLeftPercent, backoffUntil }) =>
-								id === claudeId &&
-								kind === "subscription" &&
-								connected &&
-								allowanceLeftPercent !== 0 &&
-								!(backoffUntil && Date.parse(backoffUntil) > Date.now()),
-						),
+				.filter((candidate) =>
+					claudeOn(candidate, claudeId, owners, reports, account),
 				)
 				.sort(
 					(a, b) =>
 						Number(b.online) - Number(a.online) ||
 						b.lastSeenAt.localeCompare(a.lastSeenAt),
 				)[0];
-			if (!selected) return refused(NO_RUNNER_FOR_CHAT, "tedix_credits_off");
+			if (!selected)
+				return ownChoice
+					? refused(OWN_COMPUTER_UNAVAILABLE, "model_unavailable")
+					: refused(NO_RUNNER_FOR_CHAT, "tedix_credits_off");
 			machine = selected;
 			tool = MACHINE_CHAT_TURN_TOOL;
 			turn = request.turn;

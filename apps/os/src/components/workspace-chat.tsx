@@ -4,7 +4,10 @@ import { ChatDetails } from "./chat-details";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
-import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	isOwnComputerModelId,
+	OWN_CLAUDE_MODEL_ID,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { refusedForCredits } from "./workspace-chat-turn-status";
@@ -385,7 +388,7 @@ export function WorkspaceChat({
 				!chatOff &&
 				!running &&
 				!state.pendingSend &&
-				!isLocalChatModelId(sentModelId ?? shownModelId)
+				!isOwnComputerModelId(sentModelId ?? shownModelId)
 					? send
 					: undefined
 			}
@@ -550,7 +553,7 @@ export function WorkspaceChat({
 					!catchingUp &&
 					!running &&
 					!state.pendingSend &&
-					!isLocalChatModelId(sentModelId ?? shownModelId)
+					!isOwnComputerModelId(sentModelId ?? shownModelId)
 						? (sourceConversationId, workItemId) => {
 								const current = client.getSnapshot();
 								if (
@@ -591,7 +594,8 @@ export function WorkspaceChat({
 				onRetry={
 					!client || chatOff || viewOnly || running || state.pendingSend
 						? null
-						: (turn) =>
+						: (turn, modelId) => {
+								if (modelId) selectModel(modelId);
 								void send(
 									turn.text,
 									turn.attachments?.map(({ outputId, chatOnly }) => ({
@@ -602,7 +606,13 @@ export function WorkspaceChat({
 										? WORKSPACE_AGENT
 										: turn.respondingTediId,
 									turn.turnId,
-								)
+									undefined,
+									undefined,
+									undefined,
+									undefined,
+									modelId,
+								);
+							}
 				}
 				onAnswer={
 					!client || chatOff || viewOnly || running || state.pendingSend
@@ -773,10 +783,16 @@ export function WorkspaceChat({
 						: null
 				}
 				notice={
-					// A local model uses no credits, and a refused reply says it itself.
-					isLocalChatModelId(sentModelId ?? shownModelId) ||
+					// A reply on the person's computer uses no credits, and a refused reply says it itself.
+					isOwnComputerModelId(sentModelId ?? shownModelId) ||
 					refusedForCredits(state.turns.at(-1)) ? null : (
-						<CreditsLowNotice />
+						<CreditsLowNotice
+							onUseOwnPlan={
+								state.models.some(({ id }) => id === OWN_CLAUDE_MODEL_ID)
+									? () => selectModel(OWN_CLAUDE_MODEL_ID)
+									: undefined
+							}
+						/>
 					)
 				}
 				usage={

@@ -6,6 +6,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getOrganizationProviders: vi.fn(),
+	getTedixCreditsOff: vi.fn(),
 	readWorkspaceSessionRole: vi.fn(),
 	listMachines: vi.fn(),
 	listDispatcherHealthReports: vi.fn(),
@@ -31,7 +32,7 @@ vi.mock("@tedix/db/queries/machines/reports", () => ({
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: mocks.getOrganizationProviders,
-	getTedixCreditsOff: async () => true,
+	getTedixCreditsOff: mocks.getTedixCreditsOff,
 }));
 vi.mock("@tedix/db/queries/work-items/dispatcher-health-reports", () => ({
 	listDispatcherHealthReports: mocks.listDispatcherHealthReports,
@@ -109,6 +110,7 @@ async function expectRefused(reason: string) {
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.readWorkspaceSessionRole.mockResolvedValue("editor");
+	mocks.getTedixCreditsOff.mockResolvedValue(true);
 	mocks.getOrganizationProviders.mockResolvedValue({
 		claudeAgent: subscription,
 	});
@@ -188,6 +190,37 @@ describe("useRunnerChatTurn", () => {
 		);
 	});
 
+	it("answers on the person's own plan with Tedix credits on only when they chose it and the organization allows it", async () => {
+		mocks.getTedixCreditsOff.mockResolvedValue(false);
+		mocks.listMachines.mockResolvedValue([
+			{ machineName: MACHINE, machineTools: ["run_chat_turn"], online: true },
+		]);
+		const own = { ...queue, modelId: "claude-code" };
+		const list = () => useRunnerChatTurn(ENV, { ...scope, op: "list" });
+		await expectRefused("Tedix credits are on");
+		expect(await list()).toEqual({
+			status: "models",
+			models: [{ id: "claude-code", label: "Claude Code on your computer" }],
+		});
+		expect(await useRunnerChatTurn(ENV, own)).toMatchObject({
+			status: "queued",
+			machine: MACHINE,
+		});
+		mocks.createQueuedMachineCall.mockClear();
+		for (const provider of [
+			{ ...subscription, enabled: false },
+			{ ...subscription, monthlySpendLimitUsd: 10 },
+		]) {
+			mocks.getOrganizationProviders.mockResolvedValue({
+				claudeAgent: provider,
+			});
+			expect(await list()).toEqual({ status: "models", models: [] });
+			expect(await useRunnerChatTurn(ENV, own)).toMatchObject({
+				status: "refused",
+			});
+		}
+		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
+	});
 	it("dispatches the selected local model to the reporting computer", async () => {
 		mocks.getOrganizationProviders.mockResolvedValue({
 			"opencode/lmstudio": { kind: "local", enabled: true, models: {} },

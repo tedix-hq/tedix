@@ -205,6 +205,13 @@ credits stops. Work starts again when:
 During a trial, buy a credit pack or choose a plan to continue. Pay-as-you-go needs a plan, and
 trial credits do not renew.
 
+If you have your own Claude plan, connected in Tedix Desktop on your computer,
+choose **Answer on my computer** under the stopped reply. Your message goes to
+Claude Code there. It uses your own Claude plan and no Tedix credits, for that
+chat only; to go back, pick another model in **Chat settings**. You see this
+choice only when your organization allows Claude under **Settings → Providers**
+and has no spend limit on it.
+
 You can also keep going without credits. In a chat, the stopped reply gives an
 owner or admin a link to add your organization's
 [own API key](./providers.md#add-your-own-key), and a link to the switch that

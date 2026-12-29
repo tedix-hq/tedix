@@ -1,3 +1,4 @@
+import { OWN_CLAUDE_MODEL_ID } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import type { ComponentProps, Ref } from "react";
 import { groupRepeatedRunUpdates } from "@/lib/workspace-chat-run-updates";
@@ -204,6 +205,7 @@ export function renderThreadTurns(
 						? onRetry
 						: null
 				}
+				hasOwnPlan={models.some(({ id }) => id === OWN_CLAUDE_MODEL_ID)}
 				onEdit={onEdit && !turn.resumedWork ? () => onEdit(turn) : null}
 				onFork={onFork && turn.status !== "running" ? () => onFork(turn) : null}
 				turn={turn}

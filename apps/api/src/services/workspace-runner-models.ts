@@ -1,6 +1,12 @@
 import { LocalChatServerSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { MACHINE_LOCAL_CHAT_TURN_TOOL } from "@tedix/api-contract/schemas/machine-tool-names";
-import { localChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	localChatModelId,
+	OWN_CLAUDE_MODEL_ID,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { coreDb } from "@tedix/db/core-store/scope";
 import {
 	listMachines,
@@ -43,6 +49,64 @@ export function reportedProviders(
 		)
 		.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))[0];
 	return newest?.duty?.providers ?? [];
+}
+
+/** Whether this person's computer can answer a chat with their own Claude plan. */
+export function claudeOn(
+	machine: { machineName: string; machineTools: readonly string[] },
+	claudeId: string,
+	owners: Awaited<ReturnType<typeof listMachineOwners>>,
+	reports: Awaited<ReturnType<typeof listDispatcherHealthReports>>,
+	account: string,
+): boolean {
+	return (
+		owners.get(machine.machineName.toLowerCase()) === account &&
+		machine.machineTools.includes(MACHINE_CHAT_TURN_TOOL) &&
+		reportedProviders(reports, machine.machineName, account).some(
+			({ id, kind, connected, allowanceLeftPercent, backoffUntil }) =>
+				id === claudeId &&
+				kind === "subscription" &&
+				connected &&
+				allowanceLeftPercent !== 0 &&
+				!(backoffUntil && Date.parse(backoffUntil) > Date.now()),
+		)
+	);
+}
+
+/**
+ * Claude Code on the person's own computer as a model for one chat. Nobody
+ * else is offered it, and it is missing when the organization has Claude
+ * turned off, limits its spend, or does not allow the data to go there.
+ */
+export async function ownClaudeChoice(
+	db: ReturnType<typeof coreDb>,
+	orgId: string,
+	userId: string,
+): Promise<{ id: string; label: string }[]> {
+	const [providers, owners] = await Promise.all([
+		getOrganizationProviders(db, orgId),
+		listMachineOwners(db, { orgId }),
+	]);
+	const account = `user:${userId}`;
+	const claudeId = enabledClaudeSubscription(providers);
+	// Every opened chat asks; most people have no computer of their own here.
+	if (
+		!claudeId ||
+		providers[claudeId]?.monthlySpendLimitUsd !== undefined ||
+		![...owners.values()].includes(account)
+	)
+		return [];
+	const [machines, reports, refusal] = await Promise.all([
+		listMachines(db, { orgId }),
+		listDispatcherHealthReports(db, orgId),
+		routeResidencyRefusal(db, orgId, false, ""),
+	]);
+	return !refusal &&
+		machines.some((machine) =>
+			claudeOn(machine, claudeId, owners, reports, account),
+		)
+		? [{ id: OWN_CLAUDE_MODEL_ID, label: "Claude Code on your computer" }]
+		: [];
 }
 
 export async function routeResidencyRefusal(

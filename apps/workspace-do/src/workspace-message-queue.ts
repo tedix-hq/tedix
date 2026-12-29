@@ -1,5 +1,5 @@
 import type { TurnRow, QueuedMessageRow } from "./workspace-chat-rows";
-import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type {
 	WorkspaceImageAttachment,
 	WorkspaceUserMessage,
@@ -318,7 +318,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 				request.input.denialAcknowledgment ||
 				request.input.modelId ||
 				request.input.reasoningEffort ||
-				isLocalChatModelId(request.selectedModelId ?? request.input.modelId)
+				isOwnComputerModelId(request.selectedModelId ?? request.input.modelId)
 			)
 				break;
 			// A message addressed to someone else needs their own turn: another

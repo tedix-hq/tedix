@@ -4,9 +4,12 @@ import { settingsPagePath } from "@/lib/os-settings-pages";
 export function outOfCreditsLinks({
 	trial,
 	canManage,
+	hasOwnPlan = false,
 }: {
 	trial: boolean;
 	canManage: boolean;
+	/** The person can use their own computer for this chat, beside these links. */
+	hasOwnPlan?: boolean;
 }): Array<{ label: string; href: string }> {
 	if (!canManage)
 		return [
@@ -20,9 +23,14 @@ export function outOfCreditsLinks({
 			? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
 			: { label: "Pay-as-you-go", href: "/admin/billing?tab=limits" },
 		{ label: "Use your own API key", href: `${providers}?add=key` },
-		{
-			label: "Use Claude Code on your computer",
-			href: `${providers}#tedix-credits`,
-		},
+		// Changes how chat works for the whole organization.
+		...(hasOwnPlan
+			? []
+			: [
+					{
+						label: "Use Claude Code on your computer",
+						href: `${providers}#tedix-credits`,
+					},
+				]),
 	];
 }

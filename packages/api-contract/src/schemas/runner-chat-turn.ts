@@ -14,6 +14,13 @@ export function isLocalChatModelId(id: string | undefined) {
 	return id?.startsWith(LOCAL_MODEL_PREFIX) === true;
 }
 
+/** Claude Code on the sender's own computer, signed in to their own plan. */
+export const OWN_CLAUDE_MODEL_ID = "claude-code";
+/** A choice that answers on the sender's own computer and uses no Tedix credits. */
+export function isOwnComputerModelId(id: string | undefined) {
+	return id === OWN_CLAUDE_MODEL_ID || isLocalChatModelId(id);
+}
+
 const RunnerChatTurnBase = {
 	organizationId: z.string().min(1),
 	workspaceId: z.string().min(1),

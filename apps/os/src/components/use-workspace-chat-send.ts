@@ -127,6 +127,8 @@ export function useWorkspaceChatSend({
 			focus?: WorkspaceChatFocus,
 			backgroundTask?: StartWorkspaceRun,
 			delivery?: "queue",
+			/** This message only: another model than the one the chat shows. */
+			modelId = sentModelId,
 		) => {
 			const trimmed =
 				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
@@ -145,8 +147,10 @@ export function useWorkspaceChatSend({
 					: {
 							...(retryOfTurnId ? { retryOfTurnId } : {}),
 							...answererFields(pinnedTediId, tediId),
-							...(sentModelId ? { modelId: sentModelId } : {}),
-							...(reasoningEffort ? { reasoningEffort } : {}),
+							...(modelId ? { modelId } : {}),
+							...(reasoningEffort && modelId === sentModelId
+								? { reasoningEffort }
+								: {}),
 						}),
 				...(delivery ? { delivery } : {}),
 				...(attachments?.length ? { attachments } : {}),

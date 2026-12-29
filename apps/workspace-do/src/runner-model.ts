@@ -1,4 +1,5 @@
 /** Chat on the member's machine reports no billable model usage. */
+import { OWN_CLAUDE_MODEL_ID } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
@@ -7,8 +8,6 @@ import {
 } from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { ModelPort } from "./model";
-
-export const RUNNER_MODEL_ID = "claude-code";
 
 /** Keeps the stored call within the queue's input bound after JSON escaping. */
 const INPUT_BUDGET_CHARS = MACHINE_WRITE_INPUT_MAX_CHARS - 10_000;
@@ -130,7 +129,7 @@ export function runnerTurnModel(deps: {
 }): ModelPort {
 	const pollMs =
 		deps.pollMs ?? ((elapsed: number) => (elapsed < 60_000 ? 2_000 : 5_000));
-	const id = deps.localModelId ?? RUNNER_MODEL_ID;
+	const id = deps.localModelId ?? OWN_CLAUDE_MODEL_ID;
 	const local = deps.localModelId !== undefined;
 	let refusalCode: string | null = null;
 	async function answer(

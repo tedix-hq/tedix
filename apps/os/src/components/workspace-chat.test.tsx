@@ -2326,6 +2326,48 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
+	it("sends a message refused for lack of credits to the person's own computer, only when they have one", () => {
+		const refusedTurn = [
+			started,
+			{
+				seq: 2,
+				at,
+				conversationId: "c1",
+				type: "turn.finished" as const,
+				turnId: "t1",
+				status: "error" as const,
+				error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Only 2 credits are left, and this needs at least 6.`,
+				errorKind: "other" as const,
+				durationMs: 1000,
+			},
+		];
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() => fake.feed(refusedTurn));
+		const button = () =>
+			[...host.querySelectorAll("button")].find(
+				({ textContent }) => textContent === "Answer on my computer",
+			);
+		expect(button()).toBeUndefined();
+		act(() =>
+			fake.set({
+				state: {
+					...fake.getSnapshot().state,
+					models: [
+						{ id: "m1", label: "Model one" },
+						{ id: "claude-code", label: "Claude Code on your computer" },
+					],
+				},
+			}),
+		);
+		expect(host.textContent).toContain(
+			"Uses your own Claude plan, for this chat only.",
+		);
+		act(() => button()!.click());
+		expect(sendTurns(fake)).toMatchObject([
+			["sendTurn", { modelId: "claude-code", retryOfTurnId: "t1" }],
+		]);
+	});
 	it("warns a member of low organization credits and keeps the message box open", async () => {
 		queryClient.setQueryData<unknown>(
 			operationalContextQueryOptions().queryKey,
@@ -2361,7 +2403,7 @@ describe("WorkspaceChat", () => {
 				organizationTooLow: false,
 			});
 		});
-		expect(notice()).toBeNull();
+		await vi.waitFor(() => expect(notice()).toBeNull());
 	});
 
 	it("restores the selected conversation draft before the socket connects", () => {

@@ -1,4 +1,4 @@
-import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { MEMORY_POLICY_DEFAULTS } from "@tedix/api-contract/schemas/memory-policy";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -454,7 +454,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 									input,
 								);
 								const onRunner =
-									isLocalChatModelId(plan.modelId) ||
+									isOwnComputerModelId(plan.modelId) ||
 									usesMemberRunnerForWorkspaceTurn(
 										await creditsOff(scope.organizationId),
 										explicitModelPick,
@@ -541,10 +541,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 									}
 								: input,
 						));
-					const local = isLocalChatModelId(plan.modelId);
+					const ownComputer = isOwnComputerModelId(plan.modelId);
 					const onRunner =
 						recoveredPi?.onRunner ??
-						(local ||
+						(ownComputer ||
 							usesMemberRunnerForWorkspaceTurn(
 								await creditsOff(scope.organizationId),
 								explicitModelPick,
@@ -818,14 +818,14 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					});
 					host.showOpenAppDrafts(conversationId, turnId);
 					const stepLimit = result.stopReason === "step_ceiling";
-					if ((plan.tediId && !local && !report) || stepLimit) {
+					if ((plan.tediId && !ownComputer && !report) || stepLimit) {
 						const firstText = host.store.exec<{ at: string }>(
 							"SELECT at FROM events WHERE turn_id = ? AND type = 'assistant.delta' ORDER BY seq LIMIT 1",
 							turnId,
 						)[0]?.at;
 						workspaceLog.info("Workspace turn usage", {
 							event:
-								plan.tediId && !local && !report
+								plan.tediId && !ownComputer && !report
 									? "workspace.tedi_turn_usage"
 									: "workspace.turn_usage",
 							...host.diagnostics(),
@@ -861,10 +861,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						answered = true;
 						// Never delays the reply; a failure is logged and dropped. Naming
 						// uses the organization's background model, which with Tedix
-						// credits off must run on its own key. A chat with a model on the
+						// credits off must run on its own key. A chat answered on the
 						// sender's computer is never sent elsewhere to be named.
 						if (
-							!local &&
+							!ownComputer &&
 							!report &&
 							!isAgentBrowserTurn(input.actorKind, input.actorId)
 						)
@@ -873,7 +873,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								host.nameConversation(plan, result.text),
 							);
 						if (
-							!local &&
+							!ownComputer &&
 							!report &&
 							input.actorKind === "user" &&
 							!isAgentBrowserTurn(input.actorKind, input.actorId)

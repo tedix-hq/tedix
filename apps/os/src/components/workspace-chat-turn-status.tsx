@@ -90,6 +90,7 @@ export function TurnFooter({
 	reviewText,
 	onContinue,
 	onRetry,
+	onUseOwnPlan,
 }: {
 	turn: ChatTurn;
 	modelLabel: string | undefined;
@@ -97,6 +98,8 @@ export function TurnFooter({
 	replyActions?: ReactNode;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
+	/** Sends a message refused for lack of credits to the person's own computer. */
+	onUseOwnPlan: (() => void) | null;
 }) {
 	const running = turn.status === "running";
 	const stopped = isTurnStopped(turn);
@@ -109,6 +112,7 @@ export function TurnFooter({
 					turn={turn}
 					onContinue={partialReply(turn) ? onContinue : null}
 					onRetry={onRetry}
+					onUseOwnPlan={onUseOwnPlan}
 				/>
 			) : null}
 			{turn.status === "retrying" ? (
@@ -209,6 +213,7 @@ function refusalLinks(
 	code: RuntimeEntitlementDenialCode,
 	detail: string,
 	canManage: boolean,
+	hasOwnPlan: boolean,
 ): Array<{ label: string; href: string }> {
 	const providers = {
 		label: "Use your own key or plan",
@@ -220,6 +225,7 @@ function refusalLinks(
 			return outOfCreditsLinks({
 				trial: /\bTrial credits\b/.test(detail),
 				canManage,
+				hasOwnPlan,
 			});
 		case "tedix_credits_off":
 			return [providers];
@@ -246,10 +252,13 @@ function TurnStopped({
 	turn,
 	onContinue,
 	onRetry,
+	onUseOwnPlan,
 }: {
 	turn: ChatTurn;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
+	/** Sends a message refused for lack of credits to the person's own computer. */
+	onUseOwnPlan: (() => void) | null;
 }) {
 	const failed = turn.status === "error" && turn.errorKind !== "step_ceiling";
 	// Only the workspace's own sorting makes the text safe to show as it is.
@@ -305,6 +314,16 @@ function TurnStopped({
 						Try again
 					</Button>
 				) : null}
+				{onUseOwnPlan && denial?.code === "monthly_credit_limit_reached" ? (
+					<>
+						<Button onClick={onUseOwnPlan} size="xs" variant="outline">
+							Answer on my computer
+						</Button>
+						<Text as="span" role="caption" tone="secondary">
+							Uses your own Claude plan, for this chat only.
+						</Text>
+					</>
+				) : null}
 				{cap
 					? canManage && (
 							<Text as="span" role="caption">
@@ -312,13 +331,16 @@ function TurnStopped({
 							</Text>
 						)
 					: denial
-						? refusalLinks(denial.code, denial.detail, canManage === true).map(
-								({ label, href }) => (
-									<Text as="span" role="caption" key={href}>
-										<Link href={href}>{label}</Link>
-									</Text>
-								),
-							)
+						? refusalLinks(
+								denial.code,
+								denial.detail,
+								canManage === true,
+								onUseOwnPlan !== null,
+							).map(({ label, href }) => (
+								<Text as="span" role="caption" key={href}>
+									<Link href={href}>{label}</Link>
+								</Text>
+							))
 						: null}
 			</div>
 			{failed ? (
