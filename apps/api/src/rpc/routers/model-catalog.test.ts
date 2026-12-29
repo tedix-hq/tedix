@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
@@ -175,26 +176,30 @@ describe("modelCatalog.list — authz", () => {
 	it("returns saved gateway facts to chat without exposing connection details", async () => {
 		await seedEntitledOrganization();
 		const providers = vi
-			.spyOn(runnerPolicy, "getOrganizationProviders")
+			.spyOn(runnerPolicy, "getOrganizationRunnerPolicy")
 			.mockResolvedValueOnce({
-				"gateway/team": {
-					kind: "gateway",
-					name: "Team",
-					enabled: true,
-					billing: "Own gateway",
-					efforts: [],
-					gateway: {
-						type: "openai-compatible",
-						baseUrl: "https://private.example.test/v1",
-						keySecretRef: "TEAM_KEY",
-						headerSecretRefs: { "X-Team": "TEAM_HEADER" },
-					},
-					models: {
-						"vendor/chat": {
-							limit: { context: 128000 },
-							cost: { input: 0, output: 2 },
+				...platformRunnerPolicy,
+				newChatModelRef: "gateway/team/vendor/chat",
+				providers: {
+					"gateway/team": {
+						kind: "gateway",
+						name: "Team",
+						enabled: true,
+						billing: "Own gateway",
+						efforts: [],
+						gateway: {
+							type: "openai-compatible",
+							baseUrl: "https://private.example.test/v1",
+							keySecretRef: "TEAM_KEY",
+							headerSecretRefs: { "X-Team": "TEAM_HEADER" },
 						},
-						partial: { cost: { input: 1 } },
+						models: {
+							"vendor/chat": {
+								limit: { context: 128000 },
+								cost: { input: 0, output: 2 },
+							},
+							partial: { cost: { input: 1 } },
+						},
 					},
 				},
 			});
@@ -202,6 +207,7 @@ describe("modelCatalog.list — authz", () => {
 			const result = await client(ORG, { permissions: ["os:read"] }).list({
 				includeDenied: true,
 			});
+			expect(result.newChatModelRef).toBe("gateway/team/vendor/chat");
 			expect(
 				result.models.find((model) => model.ref === "gateway/team/vendor/chat"),
 			).toMatchObject({
@@ -442,6 +448,22 @@ describe("modelCatalog.list — organization chat model choices", () => {
 			},
 		},
 	};
+
+	it("keeps a removed own default visible without offering a replacement", async () => {
+		await seedEntitledOrganization();
+		const ref = "gateway/offline/chat";
+		const policy = vi
+			.spyOn(runnerPolicy, "getOrganizationRunnerPolicy")
+			.mockResolvedValueOnce({ ...platformRunnerPolicy, newChatModelRef: ref });
+		try {
+			const projection = await client(ORG).list({ includeDenied: true });
+			expect(projection.personChatModelRef).toBe(ref);
+			expect(projection.newChatModelRef).toBe(ref);
+			expect(projection.models.some((model) => model.ref === ref)).toBe(false);
+		} finally {
+			policy.mockRestore();
+		}
+	});
 
 	it("applies organization choices without breaking an existing pin", async () => {
 		await seedEntitledOrganization(ORG, { metadata: { chatModels } });

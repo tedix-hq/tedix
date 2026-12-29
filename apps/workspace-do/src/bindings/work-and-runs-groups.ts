@@ -741,6 +741,7 @@ export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
 			updatePreferences: run("updatePreferences"),
 			manageRule: run("manageRule"),
 			setRoutingMode: run("setRoutingMode"),
+			setNewChatModel: run("setNewChatModel"),
 			setRoutingProfile: run("setRoutingProfile"),
 			promoteAgentVersion: run("promoteAgentVersion"),
 			requestSupport: run("requestSupport"),
@@ -755,6 +756,7 @@ export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
 				// These always wait on a card: `HUMAN_ONLY` in approval-modes.ts.
 				manageRule: change,
 				setRoutingMode: change,
+				setNewChatModel: change,
 				setRoutingProfile: change,
 				promoteAgentVersion: change,
 				requestSupport: change,

@@ -63,8 +63,12 @@ export function useChatModelSelection({
 						pickedModel?.conversationId === conversationId
 							? pickedModel.ref
 							: null,
-					remembered: modelPreference.modelRef,
+					remembered:
+						modelCatalog.data?.newChatModelRef === undefined
+							? modelPreference.modelRef
+							: null,
 					chatDefault: modelCatalog.data?.personChatModelRef,
+					ownChatDefault: modelCatalog.data?.newChatModelRef ?? undefined,
 					routedDefault: modelCatalog.data?.routing.modelRef,
 				})
 			: { ref: null };

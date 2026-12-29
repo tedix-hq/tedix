@@ -40,6 +40,7 @@ export function authorizeWorkspaceInference(input: {
 			idempotencyKey: request.idempotencyKey,
 			metadata: {
 				source: "workspace_chat",
+				...(request.requireOwn ? { requireOwn: true } : {}),
 				workspaceId: request.workspaceId,
 				residencyModality: request.residencyModality ?? "text",
 			},

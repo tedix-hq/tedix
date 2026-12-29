@@ -39,7 +39,7 @@ import { kernelGatewayMetadata } from "./gateway-attribution";
 import { organizationKeyVendors } from "../../../services/model-catalog-providers";
 import {
 	azureGatewayByokHeaders,
-	configuredKernelModel,
+	configuredKernelPlanningModel,
 	type KernelEnv,
 	kernelModel as selectKernelModel,
 } from "./llm";
@@ -776,7 +776,7 @@ describe("kernel background payer", () => {
 		}
 	});
 
-	it("streams kernel chat from the organization's gateway and records final token usage", async () => {
+	it("streams a new chat on the organization's default gateway and never charges Tedix when it goes off", async () => {
 		const core = await migratedCoreFixture();
 		await seedCoreOrganizations(core.db, organizationId);
 		const env = {
@@ -797,6 +797,8 @@ describe("kernel background payer", () => {
 		});
 		let policy: OrganizationRunnerPolicy = {
 			...platformRunnerPolicy,
+			newChatModelRef: gatewayRef,
+			providerFallback: "tedix_included",
 			sourceOrder: ["gateway/test", "key/google"],
 			providers,
 		};
@@ -834,10 +836,11 @@ describe("kernel background payer", () => {
 		];
 		try {
 			await withCoreStore(env, async () => {
-				const selected = await configuredKernelModel(
+				const selected = await configuredKernelPlanningModel(
 					env,
-					{ modelRef: gatewayRef },
 					{ organizationId, runId: "run-1" },
+					gatewayRef,
+					true,
 				);
 				expect(selected?.modelRef).toBe(gatewayRef);
 				const model = selected!.model as Extract<
@@ -934,6 +937,15 @@ describe("kernel background payer", () => {
 				await expect(model.doGenerate({ prompt })).rejects.toThrow(
 					/model_route_unavailable/,
 				);
+				await expect(
+					configuredKernelPlanningModel(
+						env,
+						{ organizationId, runId: "run-2" },
+						gatewayRef,
+						true,
+					),
+				).rejects.toThrow("Choose another model for this chat.");
+				expect(budget).toHaveBeenCalledOnce();
 				expect(sent).toHaveBeenCalledOnce();
 			});
 		} finally {

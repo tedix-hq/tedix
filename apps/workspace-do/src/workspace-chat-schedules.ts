@@ -14,6 +14,7 @@ import {
 } from "./session-access";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import { OwnModelGoneError } from "./workspace-turn-intake";
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -167,8 +168,11 @@ export function createWorkspaceChatSchedules(host: Host) {
 			throw new Error("This chat task is no longer scheduled");
 	}
 
-	/** The person can no longer pick the tedi, or it is not active. */
-	function pauseForMissingTedi(schedule: ChatScheduleRow, turnId: string) {
+	function pauseUnavailableTask(
+		schedule: ChatScheduleRow,
+		turnId: string,
+		reason: string,
+	) {
 		host.ctx.storage.transactionSync(() => {
 			const [paused] = host.store.exec<{ id: string }>(
 				"UPDATE chat_schedules SET paused = 1 WHERE id = ? AND due_at = ? AND paused = 0 RETURNING id",
@@ -179,7 +183,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 				host.events.append(schedule.conversation_id, {
 					type: "reminder.posted",
 					turnId,
-					text: `This task didn’t run because its agent is unavailable. When the agent is available again, open Schedules and choose Resume. Task: ${schedule.text}`,
+					text: `This task didn’t run. ${reason} Then open Schedules and choose Resume. Task: ${schedule.text}`,
 				});
 		});
 	}
@@ -232,7 +236,11 @@ export function createWorkspaceChatSchedules(host: Host) {
 					);
 				} catch (error) {
 					if (error instanceof WorkspaceGuestTediDeniedError)
-						pauseForMissingTedi(schedule, turnId);
+						pauseUnavailableTask(
+							schedule,
+							turnId,
+							"Wait until its agent is available again.",
+						);
 					else
 						workspaceLog.warn("A scheduled task's tedi could not be checked", {
 							event: "workspace.chat_task_deferred",
@@ -262,6 +270,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 						`Scheduled task: ${schedule.text}`,
 					);
 				} catch (error) {
+					if (error instanceof OwnModelGoneError) {
+						pauseUnavailableTask(schedule, turnId, error.message);
+						continue;
+					}
 					workspaceLog.warn("Scheduled chat task has not started yet", {
 						event: "workspace.chat_task_deferred",
 						error,

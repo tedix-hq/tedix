@@ -296,6 +296,7 @@ it("names the chat default and requires confirmation of every use before removal
 				"gateway/other": { ...gateway, name: "Other gateway" },
 				[gatewayId]: gateway,
 			}),
+			newChatModelRef: modelRef,
 			routing: {
 				...platformRunnerPolicy.routing,
 				rules: [
@@ -392,7 +393,7 @@ it("names the chat default and requires confirmation of every use before removal
 		"Remove provider and key",
 	);
 	const uses = [
-		"Chat default model: Team chat model. Schedules and chats where nobody picked a model then use Tedix’s default model, paid with Tedix credits.",
+		"New chats start on: Team chat model. New chats and schedules without a model wait for another choice without using Tedix credits.",
 		"Tedi Scout: Example model. It stops answering until someone chooses another model for it.",
 		`Routing rule Coding: ${modelRef}`,
 		`Pinned Work Draft a report: ${modelRef}`,
@@ -952,6 +953,16 @@ async function saveProviderKey(
 			/The key works and is saved|Key not (saved|replaced)|Not saved|Revision conflict/,
 		),
 	);
+	if (mode === "add gateway" && test.ok) {
+		expect(policy.newChatModelRef).toBeUndefined();
+		await click('[role="dialog"] button', "Done");
+		await click("button", "Keep as it is");
+		await vi.waitFor(() =>
+			expect(policy.newChatModelOfferDismissed).toBe(true),
+		);
+		expect(policy.newChatModelRef).toBeUndefined();
+		expect(find("button", "Keep as it is")).toBeUndefined();
+	}
 	return {
 		sentRevisions,
 		provider: policy.providers?.[providerId],

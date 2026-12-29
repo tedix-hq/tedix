@@ -45,6 +45,7 @@ import { RemoveProviderDialog } from "./coding-models-remove-dialog";
 import { CodingModelRouting } from "./coding-model-routing";
 import { OwnAiGuide } from "./own-ai-guide";
 import { ProvidersStatusSummary } from "./coding-models-status-summary";
+import { NewChatModelSetting } from "./new-chat-model-setting";
 import type { CodingModels } from "./use-coding-models";
 
 type DetailsState = { id: string | null; open: boolean; tab: DetailsTab };
@@ -197,6 +198,7 @@ export function CodingModelsList({
 							<AlertDescription>{message}</AlertDescription>
 						</Alert>
 					)}
+					<NewChatModelSetting models={models} />
 					<ProvidersStatusSummary
 						rows={inUse.map(({ id, provider, status }) => ({
 							id,

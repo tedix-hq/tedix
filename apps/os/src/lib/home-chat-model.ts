@@ -21,6 +21,7 @@ export function homeChatModelRef(input: {
 	pickedHere: string | null;
 	remembered: string | null;
 	chatDefault?: string | null;
+	ownChatDefault?: string;
 	routedDefault?: string | null;
 }): { ref: string | null; gone?: string } {
 	const latest = [...input.runs]
@@ -35,12 +36,25 @@ export function homeChatModelRef(input: {
 	const answered = asRecord(latest?.metadata)?.modelRef;
 	const lastAnswered =
 		input.chatDefault && answered === input.routedDefault ? null : answered;
-	for (const ref of [input.pickedHere, lastAnswered, input.remembered]) {
+	for (const ref of [
+		input.pickedHere,
+		lastAnswered,
+		input.ownChatDefault ? null : input.remembered,
+		input.ownChatDefault,
+	]) {
 		if (typeof ref !== "string") continue;
-		if (input.models.some((model) => model.allowed && model.ref === ref))
+		const ownDefault = ref === input.ownChatDefault;
+		if (
+			input.models.some(
+				(model) =>
+					model.allowed &&
+					model.ref === ref &&
+					(!ownDefault || (model.selectable && model.payer === "tenant")),
+			)
+		)
 			return { ref };
 		// Nothing is gone before the catalog has loaded.
-		if (input.models.length > 0 && runsOnOwnAi(ref))
+		if (ownDefault || (input.models.length > 0 && runsOnOwnAi(ref)))
 			return { ref: null, gone: ref };
 	}
 	return {

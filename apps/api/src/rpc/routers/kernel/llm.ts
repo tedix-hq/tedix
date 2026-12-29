@@ -7,6 +7,7 @@ import type {
 	ModelFallbackReason,
 	OwnProviderFailedError,
 } from "@tedix/api-contract/schemas/model-fallback";
+import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	effectiveProviders,
@@ -78,6 +79,7 @@ export async function configuredKernelPlanningModel(
 	env: KernelEnv,
 	context?: KernelGatewayContext | string,
 	defaultChatModelRef?: string,
+	requireOwnModel = false,
 ) {
 	const store = coreDb(env);
 	const scoped =
@@ -86,6 +88,20 @@ export async function configuredKernelPlanningModel(
 		getPublishedModelCatalog(store),
 		getOrganizationRunnerPolicy(store, scoped?.organizationId ?? null),
 	]);
+	if (requireOwnModel && defaultChatModelRef && scoped?.organizationId) {
+		const providers = effectiveProviders(policy);
+		const catalog = organizationModelCatalog(config, providers, policy);
+		const [selected] = providerKernelModels(
+			env,
+			{ ...scoped, organizationId: scoped.organizationId },
+			catalog,
+			catalog.entries.filter((entry) => entry.ref === defaultChatModelRef),
+			policy,
+			true,
+		);
+		if (!selected) throw new Error(ownModelGoneText(defaultChatModelRef));
+		return selected;
+	}
 	const ref = policy?.backgroundModelRef;
 	if (ref) {
 		// A saved choice never falls through to a different provider.

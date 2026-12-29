@@ -122,17 +122,35 @@ export function useWorkspaceConversationModel({
 			? (modelCatalog.data?.personChatModelRef ?? null)
 			: modelPreference.modelRef,
 	);
-	const { id: modelId, gone: goneModelId } = workspaceChatModel({
+	const ownDefault = personChat && modelCatalog.data?.newChatModelRef;
+	const { id: modelId, gone } = workspaceChatModel({
 		offered: models,
 		pickedHere,
 		lastUsed,
 		remembered:
 			// An administrator's default is not this person's choice to repeat.
-			rememberedId &&
-			(!personChat || models.some(({ id }) => id === rememberedId))
-				? { modelId: rememberedId }
-				: null,
+			rememberedId && ownDefault
+				? { modelId: rememberedId, ownModel: true }
+				: rememberedId &&
+					  (!personChat || models.some(({ id }) => id === rememberedId))
+					? { modelId: rememberedId }
+					: null,
 	});
+	const goneModelId =
+		gone ??
+		(ownDefault &&
+		rememberedId &&
+		!pickedHere &&
+		!lastUsed &&
+		!modelCatalog.data?.models.some(
+			(model) =>
+				model.ref === ownDefault &&
+				model.allowed &&
+				model.selectable &&
+				model.payer === "tenant",
+		)
+			? rememberedId
+			: undefined);
 	// A person's chat names a model only when the person picked one here or
 	// the conversation already has one. Otherwise the workspace applies the
 	// administrator's default, also when this page has not loaded it yet.

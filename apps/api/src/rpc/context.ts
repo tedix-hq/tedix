@@ -82,6 +82,8 @@ export interface BaseContext {
 	workspaceAgentTediId?: string;
 	/** A reviewed chat request can propose a team rule but cannot sign it off. */
 	workspaceRuleApprovalId?: string;
+	/** Set by the private workspace settings dispatcher for an approved default-model choice. */
+	workspaceNewChatModelApprovalId?: string;
 	/** Source workspace pinned by the internal workspace file action. */
 	workspaceFileSourceId?: string;
 	/** Set only after an exact saved human factory approval is verified server-side. */

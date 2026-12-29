@@ -94,7 +94,8 @@ export const WORK_ITEM_DISPATCHER_TOOLS: TediToolSpec[] = [
 	{
 		name: "set_runner_policy",
 		remoteName: "set_runner_policy",
-		description: "Save the organization's runner policy as an owner.",
+		description:
+			"Save the organization's runner policy as an owner. Set policy.newChatModelRef to an available own model for new chats and unpinned schedules, or null for Tedix's default.",
 		inputSchema: SET_RUNNER_POLICY_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "dispatcherHealth/setRunnerPolicy",

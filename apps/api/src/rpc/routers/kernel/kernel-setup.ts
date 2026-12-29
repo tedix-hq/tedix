@@ -55,6 +55,7 @@ export async function prepareKernelTurn(args: KernelTurnInput) {
 		content: inputContent,
 		modelRef,
 		modelRefIsDefault,
+		requireOwnModel,
 		conversationId,
 		runId,
 		workItemId,
@@ -84,9 +85,14 @@ export async function prepareKernelTurn(args: KernelTurnInput) {
 	};
 	// Routing also generates direct replies, so an explicit chat pick wins.
 	const model =
-		modelRef && !modelRefIsDefault
+		modelRef && !modelRefIsDefault && !requireOwnModel
 			? await configuredKernelModel(env, { modelRef }, routeGatewayContext)
-			: await configuredKernelPlanningModel(env, routeGatewayContext, modelRef);
+			: await configuredKernelPlanningModel(
+					env,
+					routeGatewayContext,
+					modelRef,
+					requireOwnModel,
+				);
 	// The selected model is the only inference path for this turn.
 	if (!model) {
 		console.warn(
@@ -97,19 +103,20 @@ export async function prepareKernelTurn(args: KernelTurnInput) {
 	}
 
 	// Without a configured summarizer, assembly uses an extractive digest.
-	const summarizeHistory = await createKernelHistorySummarizer(
-		env,
-		gatewayContext,
-	);
-	const candidateRanker = createJevContextRanker(
-		db,
-		env,
-		gatewayContext,
-		abortSignal,
-		args.onExecutionAttempts,
-		"contextRanking",
-		contextCache,
-	);
+	const summarizeHistory = requireOwnModel
+		? undefined
+		: await createKernelHistorySummarizer(env, gatewayContext);
+	const candidateRanker = requireOwnModel
+		? undefined
+		: createJevContextRanker(
+				db,
+				env,
+				gatewayContext,
+				abortSignal,
+				args.onExecutionAttempts,
+				"contextRanking",
+				contextCache,
+			);
 	// Size the selected provider without an outage-driven provider switch.
 	const servesWorkersAi = kernelServesWorkersAiLane(model);
 	const maxPromptTokens = servesWorkersAi

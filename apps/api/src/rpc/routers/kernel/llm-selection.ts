@@ -16,7 +16,10 @@ import {
 } from "@tedix/api-contract/schemas/model-fallback";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import {
+	effectiveProviders,
+	providerKeyFor,
+} from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
 	gatewayForModelRef,
 	organizationModelCatalog,
@@ -94,6 +97,7 @@ export function* providerKernelModels(
 	catalog: ModelCatalogConfig,
 	entries: ModelCatalogConfig["entries"],
 	policy: OrganizationRunnerPolicy | undefined,
+	ownOnly = false,
 ): Generator<SelectedKernelModel & { modelRef: string }> {
 	const providers = effectiveProviders(policy);
 	let afterTenant = false;
@@ -103,6 +107,7 @@ export function* providerKernelModels(
 		if (kind !== "tedix_included" && kind !== "api_key" && kind !== "gateway")
 			continue;
 		const tedix = kind === "tedix_included";
+		if (tedix && ownOnly) continue;
 		if (
 			tedix &&
 			(tedixCreditsOff(policy) ||
@@ -111,6 +116,17 @@ export function* providerKernelModels(
 			continue;
 		for (const entry of entries) {
 			if (!offeredInChat(entry) || entry.governance.routingMode !== "fixed")
+				continue;
+			if (
+				ownOnly &&
+				(entry.payer !== "tenant" ||
+					(source.apiKey &&
+						!providerKeyFor(
+							{ [id]: source },
+							source.apiKey.vendor,
+							entry.modelId,
+						)))
+			)
 				continue;
 			const gateway =
 				source.kind === "gateway"

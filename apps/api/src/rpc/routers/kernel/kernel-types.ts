@@ -110,6 +110,7 @@ export interface KernelTurnInput {
 	modelRef?: string;
 	/** True when Home ingress supplied its normal chat default. */
 	modelRefIsDefault?: boolean;
+	requireOwnModel?: boolean;
 	/** Home conversation id — enables bounded conversation-history assembly
 	 * (kernel conversational memory). Absent ⇒ today's history-less behavior. */
 	conversationId?: string;

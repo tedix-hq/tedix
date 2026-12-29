@@ -1,4 +1,4 @@
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getModelCatalogWithRunnerPolicy } from "@tedix/db/queries/model-catalog";
 import {
 	PLATFORM_DEFAULT_MODEL_REF,
 	findCatalogEntry,
@@ -131,10 +131,8 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 
-		const catalog = await getModelCatalogConfig(
-			context.db,
-			tedi.organizationId,
-		);
+		const { catalog, policy: organizationPolicy } =
+			await getModelCatalogWithRunnerPolicy(context.db, tedi.organizationId);
 		const overrideRef = chatModelRefFromRuntimeOverrides(
 			tedi.runtimeOverrides,
 			catalog.entries,
@@ -153,6 +151,11 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 			cronModelRef:
 				overrideRef ??
 				policyRefOrNull(modelPolicy?.cronModelRef, catalog.entries) ??
+				(organizationPolicy?.newChatModelRef !== undefined
+					? (policyRefOrNull(modelPolicy?.chatModelRef, catalog.entries) ??
+						organizationPolicy.newChatModelRef ??
+						catalog.defaults?.personChatModelRef)
+					: null) ??
 				defaultRef,
 			observerModelRef:
 				overrideRef ??

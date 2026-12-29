@@ -8,6 +8,7 @@ import {
 	platformRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
@@ -166,6 +167,7 @@ export const policyHistory = os.listRunnerPolicyRevisions
 export async function requireOwner(
 	context: Parameters<typeof requireOrgId>[0],
 	allowMachineWritesAdmin = false,
+	approvedChatDefault = false,
 ) {
 	const organizationId = requireOrgId(context);
 	const subject = context.user?.sub;
@@ -184,7 +186,7 @@ export async function requireOwner(
 		allowMachineWritesAdmin &&
 		member?.status === "active" &&
 		member.role === "admin";
-	if (admin && !isPersonWithCurrentRole(context))
+	if (admin && !approvedChatDefault && !isPersonWithCurrentRole(context))
 		throw baseErrorConstructors.FORBIDDEN({
 			message: "Administrators make this change themselves in Tedix OS",
 		});
@@ -203,7 +205,7 @@ export async function requireOwner(
 	};
 }
 
-/** What an administrator may change: add own key providers, or the machine write setting. */
+/** Administrator edits leave the rest of the organization's routing policy intact. */
 function administratorMayApply(
 	currentPolicy: OrganizationRunnerPolicy | undefined,
 	policy: OrganizationRunnerPolicy,
@@ -211,9 +213,17 @@ function administratorMayApply(
 	const {
 		machineWriteMode: previousMode,
 		providers: previousProviders,
+		newChatModelRef: previousChatModelRef,
+		newChatModelOfferDismissed: previousChatOffer,
 		...previous
 	} = currentPolicy ?? platformRunnerPolicy;
-	const { machineWriteMode, providers, ...next } = policy;
+	const {
+		machineWriteMode,
+		providers,
+		newChatModelRef,
+		newChatModelOfferDismissed,
+		...next
+	} = policy;
 	const settingChanged =
 		(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
 	const before = effectiveProviders({ providers: previousProviders });
@@ -232,9 +242,14 @@ function administratorMayApply(
 	const changesMachineWrites =
 		settingChanged &&
 		stableStringify(previousProviders) === stableStringify(providers);
+	const changesChatDefault =
+		!settingChanged &&
+		(newChatModelRef !== previousChatModelRef ||
+			newChatModelOfferDismissed !== previousChatOffer) &&
+		stableStringify(previousProviders) === stableStringify(providers);
 	return (
 		stableStringify(previous) === stableStringify(next) &&
-		(changesMachineWrites || addsOwnKeys)
+		(changesMachineWrites || addsOwnKeys || changesChatDefault)
 	);
 }
 
@@ -270,9 +285,13 @@ export const refreshAzureCredits = os.refreshAzureCredits
 export const setRunnerPolicy = os.setRunnerPolicy
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
+		const approvedChatDefault = Boolean(
+			context.workspaceAgentTurnId && context.workspaceNewChatModelApprovalId,
+		);
 		const { organizationId, updatedBy, role } = await requireOwner(
 			context,
 			true,
+			approvedChatDefault,
 		);
 		const creditsHidden = !callerReceivesBillingFigures(context);
 		let policy = input.policy;
@@ -281,18 +300,58 @@ export const setRunnerPolicy = os.setRunnerPolicy
 				message:
 					"Runner policy changed. Read its current revision before saving again.",
 			});
-		if (role === "admin" || creditsHidden) {
-			const [current] = await listRunnerPolicyRevisions(
-				context.db,
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
+		if (approvedChatDefault) {
+			// A chat card approves only the model choice, even for an owner.
+			policy = {
+				...(current?.policy ?? platformRunnerPolicy),
+				newChatModelRef: policy.newChatModelRef,
+			};
+			if (current && policy.newChatModelRef === current.policy.newChatModelRef)
+				return readableRevision(context, current);
+		}
+		if (creditsHidden) policy = withStoredCredits(policy, current?.policy);
+		// A client unaware of the setting cannot clear a saved choice or offer.
+		if (
+			policy.newChatModelRef === undefined &&
+			current?.policy.newChatModelRef !== undefined
+		)
+			policy = { ...policy, newChatModelRef: current.policy.newChatModelRef };
+		if (current?.policy.newChatModelOfferDismissed)
+			policy = { ...policy, newChatModelOfferDismissed: true };
+		if (role === "admin" && !administratorMayApply(current?.policy, policy))
+			throw baseErrorConstructors.FORBIDDEN({
+				message:
+					"Administrators can add key providers, choose the new chat model, and control file changes and commands.",
+			});
+		if (
+			policy.newChatModelRef &&
+			policy.newChatModelRef !== current?.policy.newChatModelRef
+		) {
+			const { buildModelCatalogProjection } =
+				await import("../../services/model-catalog-projection");
+			const { models } = await buildModelCatalogProjection({
+				db: context.db,
+				env: context.env,
 				organizationId,
-				1,
-			);
-			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
-			if (creditsHidden) policy = withStoredCredits(policy, current?.policy);
-			if (role === "admin" && !administratorMayApply(current?.policy, policy))
-				throw baseErrorConstructors.FORBIDDEN({
-					message:
-						"Administrators can add key providers and choose whether to allow file changes and commands.",
+				tedi: null,
+				includeDenied: false,
+				runnerPolicy: policy,
+			});
+			if (
+				!models.some(
+					(model) =>
+						model.ref === policy.newChatModelRef &&
+						canStartChatsOnOwnModel(model),
+				)
+			)
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "Choose an available model on your organization's own AI.",
 				});
 		}
 		const revision = await appendRunnerPolicyRevision(context.db, {

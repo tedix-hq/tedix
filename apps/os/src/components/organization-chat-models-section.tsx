@@ -262,7 +262,8 @@ function ChatModelsEditor({
 					</SelectContent>
 				</Select>
 				<Text role="label" tone="secondary">
-					New chats start on this model unless the person picks another.
+					New chats start on this model unless Providers sets a different
+					default or the person picks another.
 				</Text>
 				{chosenDefault && retired(byRef.get(chosenDefault)) && (
 					<Alert variant="destructive" role="status">

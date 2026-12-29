@@ -6,14 +6,17 @@ import {
 	type ModelCatalogTier,
 } from "@tedix/api-contract/schemas/model-catalog-projection";
 import { enabledChatProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
-import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbClient } from "@tedix/db/client";
 import { getEffectiveInferencePolicies } from "@tedix/db/queries/billing/inference-policies";
 import {
 	getPublishedModelCatalogRelease,
 	getOrganizationChatModelPreferences,
+	catalogForRunnerPolicy,
 } from "@tedix/db/queries/model-catalog";
-import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	getRuntimeEntitlement,
 	runtimeEntitlementIsActive,
@@ -91,6 +94,7 @@ interface ModelCatalogProjectionInput {
 	tedi: Tedi | null;
 	includeDenied: boolean;
 	nowMs?: number;
+	runnerPolicy?: OrganizationRunnerPolicy;
 }
 
 /**
@@ -103,10 +107,11 @@ export async function buildModelCatalogProjection(
 	input: ModelCatalogProjectionInput,
 ): Promise<ModelCatalogProjection> {
 	const nowMs = input.nowMs ?? Date.now();
-	const [published, providers, entitlement, policySources, preferences] =
+	const [published, runnerPolicy, entitlement, policySources, preferences] =
 		await Promise.all([
 			getPublishedModelCatalogRelease(input.db),
-			getOrganizationProviders(input.db, input.organizationId),
+			input.runnerPolicy ??
+				getOrganizationRunnerPolicy(input.db, input.organizationId),
 			getRuntimeEntitlement(input.db, input.organizationId),
 			getEffectiveInferencePolicies(
 				input.db,
@@ -117,9 +122,15 @@ export async function buildModelCatalogProjection(
 		]);
 	// The organization's enabled providers, then its hidden models and order,
 	// applied once so every chat picker reads the same list.
-	const platformCatalog = organizationModelCatalog(
+	const providers = Object.fromEntries(
+		orderedProviders(
+			effectiveProviders(runnerPolicy),
+			runnerPolicy?.sourceOrder,
+		),
+	);
+	const platformCatalog = catalogForRunnerPolicy(
 		published.catalog,
-		providers,
+		runnerPolicy,
 	);
 	const catalog = {
 		...platformCatalog,
@@ -182,11 +193,14 @@ export async function buildModelCatalogProjection(
 			evaluated,
 			input.env.AZURE_CHAT_DEPLOYMENT,
 		),
-		personChatModelRef: personChatDefaultModelRef(
-			evaluated,
-			catalog.defaults?.personChatModelRef,
-			preferences?.defaultRef,
-		),
+		personChatModelRef:
+			runnerPolicy?.newChatModelRef ??
+			personChatDefaultModelRef(
+				evaluated,
+				catalog.defaults?.personChatModelRef,
+				runnerPolicy?.newChatModelRef === null ? null : preferences?.defaultRef,
+			),
+		newChatModelRef: runnerPolicy?.newChatModelRef,
 		wiredProviders: [...wired].sort(),
 	};
 }

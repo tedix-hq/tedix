@@ -690,6 +690,9 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 			{
 				id: "faux",
 				label: "Scripted test model",
+				payer: this.ctx.storage.kv.get<boolean>("test:ownModel")
+					? "tenant"
+					: undefined,
 				reasoningEfforts: ["low", "high"],
 			},
 		];

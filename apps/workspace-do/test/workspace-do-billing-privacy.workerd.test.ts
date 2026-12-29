@@ -900,6 +900,7 @@ test.each([
 			await settings.read({ view: "preferences" }).catch(e => e.message),
 			await settings.updatePreferences({ theme: "dark" }).catch(e => e.message),
 			await settings.updatePreferences({ autonomy: { routineChat: true } }).catch(e => e.message),
+			await settings.setNewChatModel({ modelRef: null, expectedRevision: 2 }).catch(e => e.message),
 			await settings.requestSupport(${JSON.stringify(support)}).catch(e => e.message),
 		]`;
 		const run = async (scope: WorkspaceScope, mode: "auto" | "read_only") => {
@@ -927,10 +928,11 @@ test.each([
 			turnId: turn.turnId,
 		});
 		// Auto still shows the exact text that would leave the organization.
-		const [card] = ofType(
+		const [defaultCard, card] = ofType(
 			await conversationEvents(ws, own, turn.conversationId),
 			"approval.requested",
 		);
+		expect(defaultCard?.input).toEqual({ modelRef: null, expectedRevision: 2 });
 		expect(card?.input).toMatchObject({ title: "Sign-in loops" });
 		expect(JSON.stringify(card)).not.toContain("abc123");
 		const decide = (by: string) =>
@@ -945,6 +947,17 @@ test.each([
 		expect((await ws.readSettingsCalls(own)).at(-1)).toMatchObject({
 			approvalId: card!.approvalId,
 			action: { operation: "requestSupport" },
+		});
+		expect(
+			await ws.decideApproval(own, {
+				approvalId: defaultCard!.approvalId,
+				decision: "approve",
+				by: "u1",
+			}),
+		).toMatchObject({ applied: true });
+		expect((await ws.readSettingsCalls(own)).at(-1)).toMatchObject({
+			approvalId: defaultCard!.approvalId,
+			action: { operation: "setNewChatModel", input: defaultCard!.input },
 		});
 
 		// Others can open the team's chat: the API is not asked at all.

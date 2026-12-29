@@ -67,6 +67,7 @@ export interface WorkspaceModelCall {
 	tediId?: string | null;
 	/** Sign-in subject of the member who sent the turn; their member cap applies. */
 	userId?: string | null;
+	requireOwn?: boolean;
 	/** Called before a call that moved from an own key to Tedix credits is sent. */
 	onOwnKeyFallback?(fallback: OwnKeyFallback): void;
 	/**
@@ -378,6 +379,7 @@ export async function admittedProviderFetch(input: {
 		tediId: input.call.tediId ?? null,
 		userId: input.call.userId ?? null,
 		execution: input.execution,
+		...(input.call.requireOwn ? { requireOwn: true } : {}),
 		residencyModality: input.imageCount
 			? "image"
 			: modality === "unknown"

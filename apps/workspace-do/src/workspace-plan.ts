@@ -309,6 +309,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				? { gatewayBaseUrl: entry.gatewayBaseUrl }
 				: {}),
 			...(ownKeyWorkersAiEntry(entry) ? { ownKey: true } : {}),
+			...(input.ownModel && entry?.provider !== "local-openai"
+				? { requireOwn: true }
+				: {}),
 		};
 		if (isAgentBrowserTurn(input.actorKind, input.actorId))
 			return {

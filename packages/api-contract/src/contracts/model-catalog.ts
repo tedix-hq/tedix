@@ -91,6 +91,7 @@ export const modelCatalogContract = oc
 					),
 					personChatModelRef:
 						ModelCatalogProjectionSchema.shape.personChatModelRef,
+					newChatModelRef: ModelCatalogProjectionSchema.shape.newChatModelRef,
 					wiredProviders: z
 						.array(ModelProviderIdSchema)
 						.describe(

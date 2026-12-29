@@ -1,4 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
+import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	type WorkspacePreferencesPatch,
 	type WorkspaceSettingsAction,
@@ -196,6 +198,29 @@ async function readSettings(
 			return shownPreferences(await readPreferences(context));
 		case "models":
 			return usableModels(context);
+		case "new_chat_model": {
+			const [{ getRunnerPolicy }, { modelCatalogContractRouter }] =
+				await Promise.all([
+					import("../rpc/routers/runner-policy-procedures"),
+					import("../rpc/routers/model-catalog"),
+				]);
+			const [{ current }, { models, personChatModelRef }] = await Promise.all([
+				call(getRunnerPolicy, undefined, { context }),
+				call(
+					modelCatalogContractRouter.list,
+					{ includeDenied: false },
+					{ context },
+				),
+			]);
+			return {
+				revision: current?.revision ?? 0,
+				modelRef: current?.policy.newChatModelRef,
+				available: models
+					.filter(canStartChatsOnOwnModel)
+					.map(({ ref, label }) => ({ ref, label })),
+				effectiveModelRef: personChatModelRef,
+			};
+		}
 		case "computers": {
 			const { listDevicesProcedure } =
 				await import("../rpc/routers/machines-devices");
@@ -593,6 +618,24 @@ async function applySettings(
 			const { routingModeRouter } = await import("../rpc/routers/routing-mode");
 			await call(routingModeRouter.set, action.input, { context });
 			return readRouting(context, {});
+		}
+		case "setNewChatModel": {
+			const workspaceNewChatModelApprovalId = approved();
+			const { setRunnerPolicy } =
+				await import("../rpc/routers/runner-policy-procedures");
+			const { revision, policy } = await call(
+				setRunnerPolicy,
+				{
+					expectedRevision: action.input.expectedRevision,
+					policy: {
+						...platformRunnerPolicy,
+						newChatModelRef: action.input.modelRef,
+					},
+					reason: `Changed the default model for new chats (workspace approval ${workspaceNewChatModelApprovalId})`,
+				},
+				{ context: { ...context, workspaceNewChatModelApprovalId } },
+			);
+			return { revision, modelRef: policy.newChatModelRef };
 		}
 		case "setRoutingProfile": {
 			approved();

@@ -65,6 +65,7 @@ export async function dispatchMessageKernelTurn(
 		executionPolicy: input.executionPolicy,
 		attachments,
 		modelRef: chatModelRef,
+		requireOwnModel: routing.requireOwnModel,
 		modelRefIsDefault: Boolean(chatModelRef && !input.modelRef),
 		organizationId,
 		conversationId,

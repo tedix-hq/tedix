@@ -1,4 +1,7 @@
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
+import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
+import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { ErrorCodes, createError } from "../../orpc";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";
 import { deriveEmbodiedCapability } from "../kernel/tedi-availability";
@@ -35,6 +38,7 @@ export async function resolveMessageTargetRouting(
 		context.authType === "user" &&
 		resolveKernelConversationOrigin(context) === "human";
 	let chatModelRef = input.modelRef;
+	let requireOwnModel = false;
 	let tediChatModelRef: string | undefined;
 	if (input.modelRef || personChat) {
 		const { buildModelCatalogProjection } =
@@ -51,10 +55,31 @@ export async function resolveMessageTargetRouting(
 			project(null),
 			personChat && delegateTarget ? project(delegateTarget) : null,
 		]);
-		// A default the catalog cannot answer for never fails the turn.
 		const [catalog, tediCatalog] = await (input.modelRef
 			? reads
-			: reads.catch(() => [null, null] as const));
+			: reads.catch(async () => {
+					const policy = await getOrganizationRunnerPolicy(
+						context.db,
+						organizationId,
+					);
+					if (policy?.newChatModelRef)
+						throw createError(
+							ErrorCodes.FORBIDDEN,
+							ownModelGoneText(policy.newChatModelRef),
+						);
+					return [null, null] as const;
+				}));
+		chatModelRef ??= catalog?.personChatModelRef ?? undefined;
+		requireOwnModel = Boolean(
+			chatModelRef && chatModelRef === catalog?.newChatModelRef,
+		);
+		if (
+			requireOwnModel &&
+			!catalog?.models.some(
+				(model) => model.ref === chatModelRef && canStartChatsOnOwnModel(model),
+			)
+		)
+			throw createError(ErrorCodes.FORBIDDEN, ownModelGoneText(chatModelRef!));
 		if (
 			input.modelRef &&
 			!catalog?.models.some(
@@ -66,7 +91,6 @@ export async function resolveMessageTargetRouting(
 				"Selected model is not available for this organization",
 			);
 		}
-		chatModelRef ??= catalog?.personChatModelRef ?? undefined;
 		// Auto on a picked tedi means the tedi's own model, as before.
 		if (
 			chatModelRef !== CLOUDFLARE_AUTO_MODEL_REF &&
@@ -75,6 +99,8 @@ export async function resolveMessageTargetRouting(
 			)
 		)
 			tediChatModelRef = chatModelRef;
+		if (requireOwnModel && personChat && delegateTarget && !tediChatModelRef)
+			throw createError(ErrorCodes.FORBIDDEN, ownModelGoneText(chatModelRef!));
 	}
 	// "Workstations over bodies" (decisions/workstations-over-bodies.md):
 	// the workstation-attach path is gated on CAPABILITY, not body kind.
@@ -155,6 +181,7 @@ export async function resolveMessageTargetRouting(
 	return {
 		delegateTarget,
 		chatModelRef,
+		requireOwnModel,
 		tediChatModelRef,
 		targetCapability,
 		isolateDelegation,

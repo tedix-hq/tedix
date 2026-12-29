@@ -7,15 +7,18 @@ import {
 import type { BaseContext } from "../../orpc";
 const records = vi.hoisted(() => ({
 	profile: vi.fn(),
+	organizationDefault: null as string | null,
 	overrides: {} as Record<string, unknown>,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: async () =>
-		modelCatalogConfig([
+	getModelCatalogWithRunnerPolicy: async () => ({
+		policy: { newChatModelRef: records.organizationDefault },
+		catalog: modelCatalogConfig([
 			modelCatalogEntry("cloudflare/auto"),
 			modelCatalogEntry("azure-openai/sample-model"),
 			modelCatalogEntry("azure-openai/gpt-6.1-terra"),
 		]),
+	}),
 }));
 vi.mock("@tedix/db/queries/control-plane/definitions", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -41,6 +44,22 @@ const context = {
 } as unknown as BaseContext;
 const client = createRouterClient({ read: getModelPolicy }, { context });
 describe("runtime profile model ownership", () => {
+	it("keeps an unpinned schedule on the organization's choice even when it is gone", async () => {
+		const gone = "gateway/team/example-model";
+		records.profile.mockResolvedValue(null);
+		records.organizationDefault = gone;
+		try {
+			expect(
+				await client.read({ tediId: "11111111-1111-4111-8111-111111111111" }),
+			).toMatchObject({
+				cronModelRef: gone,
+				chatModelRef: "azure-openai/gpt-6.1-terra",
+			});
+		} finally {
+			records.organizationDefault = null;
+		}
+	});
+
 	it("keeps a tedi on its own gateway's model when that model is gone", async () => {
 		const gone = "gateway/team/example-model";
 		records.profile.mockResolvedValue(null);

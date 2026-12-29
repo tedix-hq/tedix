@@ -11,7 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
-	getModelCatalogConfig,
+	catalogForRunnerPolicy,
 	getOrganizationChatModelPreferences,
 	getPublishedModelCatalog,
 } from "@tedix/db/queries/model-catalog";
@@ -61,6 +61,7 @@ export function admittedTurnModel(
 			turnId: plan.turnId,
 			tediId: plan.tediId ?? null,
 			userId: plan.memberId ?? null,
+			requireOwn: plan.requireOwn,
 			onOwnKeyFallback: (fallback) => {
 				ownKeyFallback = fallback;
 			},
@@ -103,6 +104,7 @@ export function admittedBackgroundModel(
 		reasoningEffort: undefined,
 		gatewayBaseUrl: route.gatewayBaseUrl,
 		ownKey: route.ownKey,
+		requireOwn: false,
 		supportsImages: false,
 	});
 }
@@ -143,6 +145,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 
 	/** The organization's chat model choices; reread on every turn and connect. */
 	let chatModelPreferences: OrganizationChatModelPreferences | null = null;
+	let newChatModelRef: string | null | undefined;
 
 	/** The organization's Tedix credits switch as last read; see `#creditsOff`. */
 	let tedixCreditsOff = false;
@@ -163,15 +166,21 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 			} catch (error) {
 				console.warn("workspace chat model preferences unavailable", error);
 			}
+			const previousDefault = newChatModelRef;
+			const db = coreQueryDb(host.env);
+			const policy = await getOrganizationRunnerPolicy(db, organizationId);
+			newChatModelRef = policy?.newChatModelRef;
 			if (
+				!newChatModelRef &&
+				previousDefault === newChatModelRef &&
 				modelCatalog &&
 				Date.now() - modelCatalog.readAt < MODEL_CATALOG_TTL_MS
 			)
 				return;
 			try {
-				const { entries, defaults } = await getModelCatalogConfig(
-					coreQueryDb(host.env),
-					organizationId,
+				const { entries, defaults } = catalogForRunnerPolicy(
+					await getPublishedModelCatalog(db),
+					policy,
 				);
 				modelCatalog = {
 					entries,
@@ -198,6 +207,8 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 
 	/** The default for a person's chat: the organization's choice, else the platform's. */
 	function personChatModelRef(): string | undefined {
+		if (newChatModelRef !== undefined)
+			return newChatModelRef ?? modelCatalog?.personChatModelRef;
 		const own = chatModelPreferences?.defaultRef;
 		const offered = host.configuredModels();
 		// A workers-ai model is offered by its bare id; others by their ref.
@@ -341,6 +352,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		refreshModelCatalog,
 		configuredModels,
 		personChatModelRef,
+		organizationNewChatModelRef: () => newChatModelRef,
 		modelFor,
 		titleModelFor,
 		backgroundModelRoute,

@@ -108,6 +108,7 @@ interface Host {
 		typeof createWorkspaceTurnModels
 	>["configuredModels"];
 	personChatModelRef(): string | undefined;
+	organizationNewChatModelRef(): string | null | undefined;
 	localChatModels: ReturnType<
 		typeof createWorkspaceTurnModels
 	>["localChatModels"];
@@ -208,6 +209,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 							...(await localModels()),
 						]);
 				};
+				const organizationDefault = host.organizationNewChatModelRef();
+				const ownDefault = organizationDefault?.replace(/^workers-ai\//, "");
 				// A member's message that names no model, such as one sent before
 				// the page knew the models, stays on the conversation's model.
 				if (!input.modelId && input.memberChat && input.conversationId) {
@@ -217,7 +220,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					if (kept && (kept.ownModel || runsOnOwnAi(kept.modelId)))
 						await requireOwn(kept.modelId);
 					if (kept && (await isOffered(kept.modelId)))
-						input = { ...input, modelId: kept.modelId };
+						input = { ...input, ...kept };
 				}
 				// A task set in a chat runs on that chat's own key or gateway too. If
 				// it is gone, the turn fails and says so instead of using credits. A
@@ -231,11 +234,13 @@ export function createWorkspaceTurnIntake(host: Host) {
 						!isOwnComputerModelId(kept.modelId) &&
 						(kept.ownModel || runsOnOwnAi(kept.modelId))
 					)
-						input = { ...input, modelId: kept.modelId };
+						input = { ...input, ...kept };
 				}
 				if (
 					input.modelId &&
-					(input.ownModel || (input.memberChat && runsOnOwnAi(input.modelId)))
+					(input.ownModel ||
+						input.modelId === ownDefault ||
+						(input.memberChat && runsOnOwnAi(input.modelId)))
 				)
 					await requireOwn(input.modelId);
 				if (input.modelId)
@@ -250,11 +255,21 @@ export function createWorkspaceTurnIntake(host: Host) {
 					(Boolean(input.tediId || input.runReport || input.commandReport) ||
 						(input.actorKind === "user" &&
 							(await host.privateTo(scope, input.actorId))));
+				if (
+					!input.modelId &&
+					ownDefault &&
+					(personChat || input.scheduledTask)
+				) {
+					await requireOwn(ownDefault);
+					input = { ...input, modelId: ownDefault, ownModel: true };
+				}
 				modelId =
 					input.modelId ??
 					defaultWorkspaceModelId(
 						models,
-						personChat ? host.personChatModelRef() : undefined,
+						personChat || (input.scheduledTask && organizationDefault === null)
+							? host.personChatModelRef()
+							: undefined,
 					);
 				if (!modelId)
 					throw Object.assign(

@@ -50,6 +50,7 @@ import {
 	ModelCatalogLifecycleSchema,
 	type ModelProviderId,
 	ModelProviderIdSchema,
+	ModelRefSchema,
 	offeredInChat,
 	ModelPayerSchema,
 } from "./model-catalog";
@@ -292,6 +293,8 @@ export const ModelCatalogProjectionSchema = z.object({
 	models: z.array(ModelCatalogModelSchema),
 	selections: z.array(ModelCatalogSelectionSchema),
 	routing: ModelCatalogRoutingSchema,
+	/** A saved choice, including null for Tedix's default and unavailable own refs. */
+	newChatModelRef: ModelRefSchema.nullable().optional(),
 	personChatModelRef: z
 		.string()
 		.nullable()
@@ -308,6 +311,16 @@ export const ModelCatalogProjectionSchema = z.object({
 export type ModelCatalogProjection = z.infer<
 	typeof ModelCatalogProjectionSchema
 >;
+
+export function canStartChatsOnOwnModel(model: ModelCatalogModel): boolean {
+	return (
+		model.allowed &&
+		model.selectable &&
+		model.payer === "tenant" &&
+		model.governance.routingMode === "fixed" &&
+		model.provider !== "local-openai"
+	);
+}
 
 // =============================================================================
 // EVALUATION INPUT

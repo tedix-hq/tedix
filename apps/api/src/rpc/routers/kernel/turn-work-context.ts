@@ -72,6 +72,7 @@ export function buildKernelTurnContext(
 		content: input.content,
 		modelRef: input.modelRef,
 		modelRefIsDefault: input.modelRefIsDefault,
+		requireOwnModel: input.requireOwnModel,
 		runId: input.runId,
 		workItemId:
 			typeof runtimeMetadata.workItemId === "string"

@@ -6,6 +6,7 @@ import {
 import * as z from "zod";
 import { MachineToolCallListCursorSchema } from "./machine-tool-calls";
 import { MachineNameSchema } from "./machines";
+import { ModelRefSchema } from "./model-catalog";
 import {
 	ResolveRoutingModeInputSchema,
 	RoutingHistoryInputSchema,
@@ -38,6 +39,7 @@ export const WorkspaceSettingsReadSchema = z.discriminatedUnion("view", [
 	z.strictObject({ view: z.literal("profile") }),
 	z.strictObject({ view: z.literal("preferences") }),
 	z.strictObject({ view: z.literal("models") }),
+	z.strictObject({ view: z.literal("new_chat_model") }),
 	z.strictObject({ view: z.literal("computers") }),
 	z.strictObject({
 		view: z.literal("computer_grants"),
@@ -163,6 +165,13 @@ export const WorkspaceSettingsActionSchema = z.discriminatedUnion("operation", [
 		input: SetRoutingModeInputSchema,
 	}),
 	z.strictObject({
+		operation: z.literal("setNewChatModel"),
+		input: z.strictObject({
+			modelRef: ModelRefSchema.nullable(),
+			expectedRevision: z.number().int().min(0),
+		}),
+	}),
+	z.strictObject({
 		operation: z.literal("setRoutingProfile"),
 		input: SetRoutingProfileInputSchema,
 	}),
@@ -187,6 +196,7 @@ export type WorkspaceSettingsOperation = WorkspaceSettingsAction["operation"];
 export const APPROVED_SETTINGS_OPERATIONS = [
 	"manageRule",
 	"setRoutingMode",
+	"setNewChatModel",
 	"setRoutingProfile",
 	"promoteAgentVersion",
 	"requestSupport",

@@ -452,6 +452,7 @@ export interface KernelTurnWorkInput {
 	/** Server-validated per-turn model request, carried from Home ingress. */
 	modelRef?: string;
 	modelRefIsDefault?: boolean;
+	requireOwnModel?: boolean;
 	/** Acting user (`context.descopeUserId ?? context.user?.sub`). */
 	descopeUserId?: string;
 	/** The acting user started this turn in their own session, not an agent. */

@@ -33,5 +33,6 @@ export interface TurnPlan {
 	gatewayBaseUrl?: string;
 	/** The organization's own Workers AI key pays this turn's model. */
 	ownKey?: boolean;
+	requireOwn?: boolean;
 	supportsImages?: boolean;
 }

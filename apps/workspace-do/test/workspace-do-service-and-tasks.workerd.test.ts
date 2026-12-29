@@ -529,6 +529,7 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	await runInDurableObject(ws, (_instance, state) => {
 		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", dueAt);
 		// The chat runs on the organization's own key, so its task does too.
+		state.storage.kv.put("test:ownModel", true);
 		state.storage.sql.exec(
 			"UPDATE events SET body = json_set(body, '$.requestedModelId', 'faux', '$.ownModel', json('true')) WHERE type = 'turn.started'",
 		);

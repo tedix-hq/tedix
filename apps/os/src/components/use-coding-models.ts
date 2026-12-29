@@ -68,6 +68,7 @@ export function useCodingModels(onSaved: () => void) {
 	const current = policyQuery.data?.current;
 	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
+	const [offerChatDefault, setOfferChatDefault] = useState(false);
 	// A new key passed its test before its provider was saved, so show that
 	// until the server has checked the saved provider.
 	const [manualChecks, setManualChecks] = useState<
@@ -100,6 +101,17 @@ export function useCodingModels(onSaved: () => void) {
 		osQuery.dispatcherHealth.getProviderKeySpend.queryOptions({ input: {} }),
 	);
 	const publishPolicy = async (saved: RunnerPolicyRevision) => {
+		const hasOwnProvider = (value: OrganizationRunnerPolicy | undefined) =>
+			Object.values(effectiveProviders(value)).some(
+				(provider) => provider.apiKey || provider.gateway,
+			);
+		if (
+			saved.policy.newChatModelRef === undefined &&
+			!saved.policy.newChatModelOfferDismissed &&
+			!hasOwnProvider(policy) &&
+			hasOwnProvider(saved.policy)
+		)
+			setOfferChatDefault(true);
 		setMessage(null);
 		queryClient.setQueryData(
 			osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
@@ -341,6 +353,10 @@ export function useCodingModels(onSaved: () => void) {
 			catalogModels,
 			canEdit,
 			canImport,
+			offerChatDefault:
+				offerChatDefault &&
+				policy.newChatModelRef === undefined &&
+				!policy.newChatModelOfferDismissed,
 			message,
 			setMessage,
 			test,

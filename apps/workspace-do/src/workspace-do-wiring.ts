@@ -698,6 +698,7 @@ export function wireWorkspaceDo(
 			host.refreshModelCatalog(organizationId),
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
+		organizationNewChatModelRef: turnModels.organizationNewChatModelRef,
 		localChatModels: turnModels.localChatModels,
 		dataPort: dataPorts.dataPort,
 		continuationPrompt: turnPlanning.continuationPrompt,

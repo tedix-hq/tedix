@@ -1,4 +1,7 @@
 import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import { ownModelName } from "@tedix/api-contract/schemas/model-fallback";
+import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
+import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import {
@@ -212,8 +215,28 @@ export function providerRemovalUses(input: {
 					: provider.chatProviders?.includes(model.provider);
 		return serves ? model : undefined;
 	};
+	const ownDefault = policy.newChatModelRef;
+	if (ownDefault) {
+		const model = parseModelRef(ownDefault);
+		const key =
+			model && provider.apiKey
+				? providerKeyFor(providers, provider.apiKey.vendor, model.modelId)
+				: null;
+		if (
+			gatewayProviderOfRef(ownDefault) === id ||
+			(model?.provider === provider.apiKey?.vendor &&
+				(key?.id === id ||
+					(!key && model && Object.hasOwn(provider.models, model.modelId))))
+		) {
+			const label = chatCatalog.models.find(({ ref }) => ref === ownDefault);
+			uses.push({
+				key: `New chats start on:${ownDefault}`,
+				label: `New chats start on: ${label?.presentation?.displayName ?? label?.label ?? ownModelName(ownDefault)}. New chats and schedules without a model wait for another choice without using Tedix credits.`,
+			});
+		}
+	}
 	for (const [purpose, ref] of [
-		["Chat default model", chatCatalog.personChatModelRef],
+		["Chat default model", ownDefault ? null : chatCatalog.personChatModelRef],
 		["Background model", policy.backgroundModelRef],
 	] as const) {
 		const model = served(ref);

@@ -1,4 +1,7 @@
-import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	ownModelGoneText,
+	type OwnKeyFallback,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
@@ -196,6 +199,27 @@ export async function resolveRuntimeInferenceProvider(
 		});
 	if (providerKey?.kind === "denied") return providerKey.response;
 	const ownKey = providerKey?.kind === "key" ? providerKey : null;
+	if (!ownKey && !gatewayCall) {
+		const ref = `${identity.provider === "google-ai-studio" ? "google" : identity.provider}/${identity.requestModel}`;
+		const requireOwn =
+			input.plane === "workspace_object"
+				? input.request.metadata?.requireOwn === true
+				: input.plane === "remote_runtime" &&
+					(
+						await (input.reads?.runnerPolicy ??
+							getOrganizationRunnerPolicy(
+								residencyDb,
+								input.request.organizationId,
+							))
+					)?.newChatModelRef === ref;
+		if (requireOwn)
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				message: ownModelGoneText(ref),
+				entitlement: null,
+			};
+	}
 	if ((pinnedKey || directVendorKey) && !ownKey)
 		return {
 			allowed: false,
