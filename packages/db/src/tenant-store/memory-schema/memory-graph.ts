@@ -85,7 +85,7 @@ export const memoryFacts = sqliteTable(
 			enum: ["core", "active", "background"],
 		}).default("active"),
 		visibility: text("visibility", {
-			enum: ["private", "shared", "org"],
+			enum: ["private", "shared", "org", "workspace"],
 		}).default("private"),
 		promotedFrom: text("promoted_from"), // fact ID this was promoted from
 		promotedAt: text("promoted_at"),

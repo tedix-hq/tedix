@@ -10,7 +10,11 @@ import {
 	tediRationaleRecords,
 	tediRuntimeEvents,
 } from "../../schema-pg/tables/tedis";
-import { notWaitingRule } from "../memory-graph/recall-query";
+import {
+	type DecisionReader,
+	decisionReadableBy,
+} from "../rationale-records/readable-by";
+import { notLearnedInChat, notWaitingRule } from "../memory-graph/recall-query";
 
 export interface FlywheelAccess {
 	tediId: string;
@@ -74,6 +78,7 @@ export interface FlywheelPulseData {
 export async function getFlywheelPulse(
 	db: DbClient,
 	access: FlywheelAccess,
+	reader: DecisionReader,
 ): Promise<FlywheelPulseData> {
 	const now24hAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
@@ -87,7 +92,7 @@ export async function getFlywheelPulse(
 		factsLast24hRow,
 		skillUsagesLast24hRow,
 	] = await Promise.all([
-		getLastRationale(db, access),
+		getLastRationale(db, access, reader),
 		getLastFact(db, access),
 		getLastSkill(db, access),
 		getLastMuscle(db, access),
@@ -115,6 +120,7 @@ export async function getFlywheelPulse(
 async function getLastRationale(
 	db: DbClient,
 	access: FlywheelAccess,
+	reader: DecisionReader,
 ): Promise<LastRationale[]> {
 	return db
 		.select({
@@ -130,6 +136,7 @@ async function getLastRationale(
 			and(
 				eq(tediRationaleRecords.tediId, access.tediId),
 				eq(tediRationaleRecords.orgId, access.orgId),
+				decisionReadableBy(reader),
 			),
 		)
 		.orderBy(desc(tediRationaleRecords.createdAt))
@@ -163,6 +170,7 @@ async function getLastFact(
 					tedi,
 					isNull(memoryFacts.archivedAt),
 					notWaitingRule(),
+					notLearnedInChat(),
 				),
 			)
 			.orderBy(desc(memoryFacts.createdAt))

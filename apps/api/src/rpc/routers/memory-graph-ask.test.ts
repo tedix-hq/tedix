@@ -15,6 +15,9 @@ const {
 vi.mock("@tedix/db/queries/rationale-records/list", () => ({
 	findRationaleRecordsForQuestion,
 }));
+vi.mock("../../services/decision-reader", () => ({
+	resolveDecisionReader: async () => ({ userIds: ["brain-test-reader"] }),
+}));
 vi.mock("../../services/memory-hybrid-recall", () => ({ recallMemoryFacts }));
 vi.mock("../../services/structured-inference", () => ({
 	generateAdmittedObject,

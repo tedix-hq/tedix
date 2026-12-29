@@ -6,6 +6,10 @@ import {
 	tediRationaleRecords,
 } from "../../schema-pg/tables/tedis";
 import { workItems } from "../../schema-pg/tables/work";
+import {
+	type DecisionReader,
+	decisionReadableBy,
+} from "../rationale-records/readable-by";
 import { extractFactIdsFromFlywheelEvidence } from "./evidence-fact-ids";
 
 interface FlywheelAccess {
@@ -143,7 +147,8 @@ function serializedJson(value: unknown): string {
 export async function getDecisionEpisodeProjections(
 	db: DbClient,
 	access: FlywheelAccess,
-	limit = 10,
+	limit: number | undefined,
+	reader: DecisionReader,
 ): Promise<DecisionEpisodeProjection[]> {
 	const records = tediRationaleRecords;
 	// Read JSON values raw so the parsers can handle native JSON or legacy text.
@@ -166,10 +171,14 @@ export async function getDecisionEpisodeProjections(
 		})
 		.from(records)
 		.where(
-			and(eq(records.tediId, access.tediId), eq(records.orgId, access.orgId)),
+			and(
+				eq(records.tediId, access.tediId),
+				eq(records.orgId, access.orgId),
+				decisionReadableBy(reader),
+			),
 		)
 		.orderBy(desc(records.createdAt))
-		.limit(Math.min(Math.max(limit, 1), 25));
+		.limit(Math.min(Math.max(limit ?? 10, 1), 25));
 	if (decisions.length === 0) return [];
 
 	const decisionIds = decisions.map((decision) => decision.id);

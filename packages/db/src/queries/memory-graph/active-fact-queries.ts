@@ -4,7 +4,7 @@ import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import { type MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { notWaitingRule } from "./recall-query";
+import { notLearnedInChat, notWaitingRule } from "./recall-query";
 
 /** Largest page any caller reads; keeps every search a bounded index walk. */
 const FACT_SEARCH_MAX_LIMIT = 500;
@@ -88,6 +88,7 @@ export async function listCoreFactsByDomainOldestFirst(
 			and(
 				eq(memoryFacts.organizationId, orgId),
 				eq(memoryFacts.priority, "core"),
+				notLearnedInChat(),
 				isNull(memoryFacts.archivedAt),
 				// Unary plus keeps the planner on idx_memory_facts_priority_rank,
 				// which reads only the organization's core facts. The domain and

@@ -22,7 +22,7 @@ import {
 	finish,
 	toSample,
 } from "./health-finding-samples";
-import { notWaitingRule } from "./recall-query";
+import { notLearnedInChat, notWaitingRule } from "./recall-query";
 
 /** Orphans are measured over this many most recently updated active facts. */
 const ORPHAN_WINDOW = 2000;
@@ -75,6 +75,7 @@ export async function getMemoryHealthFindings(
 		isNull(memoryFacts.archivedAt),
 		// Unapproved rules are read on the Rules page only.
 		notWaitingRule(),
+		notLearnedInChat(),
 	);
 	// Seekable on idx_memory_facts_flywheel_accessed (org, last_accessed_at): the
 	// NULL and range branches are separate statements because one OR defeats it.
@@ -111,6 +112,8 @@ export async function getMemoryHealthFindings(
 		isNull(other.archivedAt),
 		notWaitingRule(),
 		notWaitingRule(other.reviewStatus, other.topicKey),
+		notLearnedInChat(),
+		notLearnedInChat(other.visibility),
 	);
 	const recentWindow = db
 		.select({ windowId: memoryFacts.id })

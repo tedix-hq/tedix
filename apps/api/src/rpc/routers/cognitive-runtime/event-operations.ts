@@ -1,3 +1,9 @@
+import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
+import {
+	closedTediChats,
+	readsAsTediRuntime,
+	resolveDecisionReader,
+} from "../../../services/decision-reader";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sleep } from "@tedix/worker-kit/sleep";
@@ -63,6 +69,53 @@ import {
 } from "../../../services/compaction-reflection";
 import { optionalString } from "@tedix/worker-kit/text";
 
+type RuntimeEvent = ReturnType<typeof normalizeRuntimeEvent>;
+
+/**
+ * The tedi's activity stays complete, without the words of a chat the caller
+ * cannot open or of a decision that came from one.
+ */
+async function withoutClosedChatText(
+	context: BaseContext,
+	tedi: Awaited<ReturnType<typeof requireTediAccess>>,
+	events: RuntimeEvent[],
+): Promise<RuntimeEvent[]> {
+	if (readsAsTediRuntime(context, tedi.id)) return events;
+	const decisionOf = (event: RuntimeEvent) =>
+		event.kind === "decision.recorded" &&
+		typeof event.payload?.action === "string"
+			? optionalString(event.payload.rationaleRecordId)
+			: undefined;
+	const decisionIds = events.flatMap((event) => decisionOf(event) ?? []);
+	const [closed, readable] = await Promise.all([
+		closedTediChats(
+			context,
+			tedi,
+			events.map((event) => event.conversationId),
+		),
+		decisionIds.length
+			? listReadableRationaleIds(
+					context.db,
+					tedi.organizationId,
+					decisionIds,
+					await resolveDecisionReader(context, tedi.id),
+				)
+			: new Set<string>(),
+	]);
+	return events.map((event) => {
+		if (event.conversationId && closed.has(event.conversationId)) {
+			const { payload: _payload, delta: _delta, ...rest } = event;
+			return rest;
+		}
+		const decisionId = decisionOf(event);
+		if (decisionId && !readable.has(decisionId)) {
+			const { action: _action, ...payload } = event.payload!;
+			return { ...event, payload };
+		}
+		return event;
+	});
+}
+
 export async function listRuntimeEvents({
 	context,
 	input,
@@ -91,7 +144,11 @@ export async function listRuntimeEvents({
 		order: "desc",
 		limit,
 	});
-	const events = rows.map(normalizeRuntimeEvent);
+	const events = await withoutClosedChatText(
+		context,
+		tedi,
+		rows.map(normalizeRuntimeEvent),
+	);
 	return {
 		// Summary mode: same schema, heavy fields shed. `payload` and long
 		// `delta` streams dominate raw event reads; both are optional in TediRuntimeEventSchema, so the

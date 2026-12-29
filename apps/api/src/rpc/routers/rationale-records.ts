@@ -32,6 +32,11 @@ import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
+	getDecisionForWrite,
+	resolveDecisionReader,
+	toolDecisionOrigin,
+} from "../../services/decision-reader";
+import {
 	emitFactFeedbackForOutcome,
 	parseEvidencePayload,
 } from "../../services/brain-feedback";
@@ -112,7 +117,10 @@ const createProcedure = authOs.create
 			: crypto.randomUUID();
 		// Evidence is what the caller cited; the runtime runs its own targeted
 		// memory search first. An org-wide fact sort here stalled writes 5-20 s.
-		const parsedEvidence = parseEvidencePayload(input.evidence);
+		const parsedEvidence = {
+			...parseEvidencePayload(input.evidence),
+			...(await toolDecisionOrigin(context, input)),
+		};
 		const evidence = input.idempotencyKey
 			? {
 					...parsedEvidence,
@@ -251,6 +259,7 @@ const listProcedure = authOs.list
 			search: input?.search,
 			limit,
 			offset,
+			reader: await resolveDecisionReader(context, input?.tediId),
 		});
 
 		return {
@@ -268,7 +277,11 @@ const getByIdProcedure = authOs.getById
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
 		const orgId = recordOrgScope(context);
-		const record = await getRationaleRecordById(context.db, input.id);
+		const record = await getRationaleRecordById(
+			context.db,
+			input.id,
+			await resolveDecisionReader(context),
+		);
 		if (!record) {
 			throw createError(ErrorCodes.NOT_FOUND, "Rationale record not found");
 		}
@@ -292,6 +305,7 @@ const chainProcedure = authOs.chain
 			input.tediId,
 			input.limit,
 			orgId,
+			await resolveDecisionReader(context, input.tediId),
 		);
 		return { data };
 	});
@@ -299,7 +313,7 @@ const chainProcedure = authOs.chain
 const completeProcedure = authOs.complete
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ input, context }) => {
-		const existing = await getRationaleRecordById(context.db, input.id);
+		const existing = await getDecisionForWrite(context, input.id);
 		if (!existing) {
 			throw createError(ErrorCodes.NOT_FOUND, "Rationale record not found");
 		}
@@ -349,7 +363,7 @@ const completeProcedure = authOs.complete
 			},
 		);
 		if (!completed) {
-			const latest = await getRationaleRecordById(context.db, input.id);
+			const latest = await getRationaleRecordById(context.db, input.id, null);
 			if (
 				latest?.orgId === existing.orgId &&
 				latest.outcomeStatus !== "pending"
@@ -385,7 +399,7 @@ const deleteProcedure = authOs.delete
 	.use(withAuthorization("tedis:update", "mcp:memory.admin"))
 	.handler(async ({ input, context }) => {
 		const orgId = recordOrgScope(context);
-		const record = await getRationaleRecordById(context.db, input.id);
+		const record = await getDecisionForWrite(context, input.id);
 		if (!record) {
 			throw createError(ErrorCodes.NOT_FOUND, "Rationale record not found");
 		}

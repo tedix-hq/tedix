@@ -16,7 +16,7 @@ import {
 	stableJson,
 } from "./memory-entities";
 import { getMentionByOccurrence } from "./memory-entity-mention-reads";
-import { notWaitingRule } from "./memory-graph/recall-query";
+import { notLearnedInChat, notWaitingRule } from "./memory-graph/recall-query";
 
 export function sameImmutableMention(
 	existing: MemoryEntityMention,
@@ -112,6 +112,7 @@ export async function recordMemoryEntityMention(
 					// Searches by name read a bounded number of mentions: a rule
 					// that waits must not take the place of one in use.
 					notWaitingRule(),
+					notLearnedInChat(),
 				),
 			)
 			.limit(1);

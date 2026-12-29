@@ -24,7 +24,7 @@ export async function browseMemory(
 ) {
 	input = { ...input, ...normalizeTenantScope(input) };
 	const visible = input.tediId
-		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
+		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${input.tediId}))`
 		: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
@@ -53,7 +53,7 @@ export async function browseMemory(
 			SELECT 1 FROM memory_edges e JOIN memory_facts target ON target.id = e.target_fact_id
 			WHERE e.source_fact_id = ${memoryFacts.id} AND e.relation_type = 'contradicts'
 			AND target.organization_id = ${input.organizationId}
-			AND (target.visibility IN ('org', 'shared') OR target.tedi_id = ${input.tediId ?? ""})
+			AND (target.visibility IN ('org', 'shared') OR (target.visibility = 'private' AND target.tedi_id = ${input.tediId ?? ""}))
 			AND ${notWaitingRule(sql`target.review_status`, sql`target.topic_key`)}
 		)`);
 	} else {

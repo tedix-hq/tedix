@@ -30,7 +30,7 @@ export async function listMemoryObservations(
 				options.tediId
 					? sql`(${memoryFacts.tediId} = ${options.tediId} OR ${memoryFacts.tediId} IS NULL)`
 					: isNull(memoryFacts.tediId),
-				sql`(${memoryFacts.visibility} IN ('org','shared') OR ${memoryFacts.tediId} = ${options.tediId ?? ""})`,
+				sql`(${memoryFacts.visibility} IN ('org','shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${options.tediId ?? ""}))`,
 				sql`${memoryFacts.metadata} #>> '{consolidation}' IS NOT NULL`,
 				options.includeHistory
 					? undefined

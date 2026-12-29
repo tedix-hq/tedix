@@ -3,7 +3,11 @@ import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import type { DbQueryClient } from "../../query-client";
 import { type MemoryFact } from "../../schema/memory-facts";
-import { notWaitingRule, stillReplaces } from "./recall-query";
+import {
+	notLearnedInChat,
+	notWaitingRule,
+	stillReplaces,
+} from "./recall-query";
 
 export interface ConsolidationTarget {
 	entityKey: string;
@@ -74,6 +78,7 @@ export function rawSources(db: DbQueryClient, orgId: string) {
 		isNull(memoryFacts.archivedAt),
 		eq(memoryFacts.status, "active"),
 		notWaitingRule(),
+		notLearnedInChat(),
 		sql`coalesce(${memoryFacts.reviewStatus}, '') NOT IN ('rejected', 'restricted', 'stale', 'superseded')`,
 		sql`coalesce(${memoryFacts.usePolicy}, '') != 'do_not_inject_automatically'`,
 		sql`coalesce(${memoryFacts.memoryScope}, '') != 'graph'`,

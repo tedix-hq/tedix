@@ -3,7 +3,16 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 export const FACT_PRIORITIES = ["core", "active", "background"] as const;
 export type FactPriority = (typeof FACT_PRIORITIES)[number];
 
-export const FACT_VISIBILITIES = ["private", "shared", "org"] as const;
+/**
+ * `workspace` facts were learned in one chat (`sourceSessionId`). Only a read
+ * that proves the reader can open that chat returns them.
+ */
+export const FACT_VISIBILITIES = [
+	"private",
+	"shared",
+	"org",
+	"workspace",
+] as const;
 export type FactVisibility = (typeof FACT_VISIBILITIES)[number];
 
 export const MEMORY_SCOPES = [

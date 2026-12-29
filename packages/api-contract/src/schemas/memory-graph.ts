@@ -109,6 +109,9 @@ export const PrioritySchema = z.enum(["core", "active", "background"]);
 
 export const VisibilitySchema = z.enum(["private", "shared", "org"]);
 
+/** `workspace` is set by Tedix for what one chat taught; nobody can ask for it. */
+const FactVisibilitySchema = z.enum([...VisibilitySchema.options, "workspace"]);
+
 export const MemoryScopeSchema = z.enum([
 	"org",
 	"tedi",
@@ -223,7 +226,7 @@ export const FactSchema = z.object({
 	usePolicy: MemoryUsePolicySchema.nullable().optional(),
 	reviewStatus: MemoryReviewStatusSchema.nullable().optional(),
 	priority: PrioritySchema.nullable().optional(),
-	visibility: VisibilitySchema.nullable().optional(),
+	visibility: FactVisibilitySchema.nullable().optional(),
 	promotedFrom: z.string().nullable().optional(),
 	promotedAt: z.string().nullable().optional(),
 	metadata: z.record(z.string(), JsonValueSchema).nullable().optional(),

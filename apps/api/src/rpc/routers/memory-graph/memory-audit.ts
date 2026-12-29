@@ -3,7 +3,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
 import { AUTHZ } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
-import { callerTediScope } from "./memory-search-scope";
+import { callerTediScope, readsPrivateMemoryOf } from "./memory-search-scope";
 import { authed } from "./policy-operations";
 
 const auditProcedure = authed.audit
@@ -19,7 +19,14 @@ const auditProcedure = authed.audit
 			);
 		}
 		const tedi = await getTediByIdForOrganization(context.db, tediId, orgId);
-		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		if (
+			!tedi ||
+			(tedi.id !== context.tediId &&
+				tedi.scope === "personal" &&
+				tedi.ownerUserId &&
+				!readsPrivateMemoryOf(tedi, context))
+		)
+			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		return auditMemoryGraph(
 			{
 				db: context.db,

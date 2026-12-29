@@ -1,3 +1,5 @@
+import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
+import { resolveDecisionReader } from "../../../services/decision-reader";
 import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { BaseContext } from "../../orpc";
 import type { CuriosityStatus } from "@tedix/db/queries/memory-graph/curiosity";
@@ -229,8 +231,19 @@ export async function hydrateGraphVisualization(
 		.map((node) => node.id);
 	const canonicalFacts = await getCanonicalGraphFacts(context, orgId, factIds);
 	const canonicalById = new Map(canonicalFacts.map((fact) => [fact.id, fact]));
+	const readableDecisions = await listReadableRationaleIds(
+		context.db,
+		orgId,
+		sanitized.nodes
+			.filter((node) => node.type === "decision")
+			.map((node) => node.id),
+		await resolveDecisionReader(context),
+	);
 	const nodes = sanitized.nodes
 		.filter((node) => node.type !== "fact" || canonicalById.has(node.id))
+		.filter(
+			(node) => node.type !== "decision" || readableDecisions.has(node.id),
+		)
 		.map((node) => {
 			if (node.type !== "fact") return node;
 			const fact = canonicalById.get(node.id)!;

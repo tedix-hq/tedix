@@ -6,6 +6,8 @@ import {
 	PortableTediSkillSchema,
 	type PortableTediSnapshotPageInput,
 } from "@tedix/api-contract/schemas/portable-tedi";
+import type { DecisionReader } from "@tedix/db/queries/rationale-records/readable-by";
+import { resolveDecisionReader } from "../../../services/decision-reader";
 import {
 	listPortableTediDomainsPage,
 	listPortableTediEdgesPage,
@@ -49,6 +51,7 @@ export async function readPortableSnapshotPage(
 		context.db,
 		requireOrgId(context),
 		input,
+		await resolveDecisionReader(context),
 	);
 }
 
@@ -57,6 +60,7 @@ export async function readPortableSnapshotPageForOrganization(
 	db: BaseContext["db"],
 	organizationId: string,
 	input: PortableTediSnapshotPageInput,
+	reader: DecisionReader,
 ) {
 	const tedi = await getTediByIdForOrganization(
 		db,
@@ -126,6 +130,7 @@ export async function readPortableSnapshotPageForOrganization(
 				organizationId,
 				tedi.id,
 				page,
+				reader,
 			);
 			return {
 				section: "rationale" as const,

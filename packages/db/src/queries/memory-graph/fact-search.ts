@@ -23,7 +23,7 @@ import {
 	currentFactConditions,
 	listCoreFactsByDomainOldestFirst as listOldestCoreFacts,
 } from "./active-fact-queries";
-import { notWaitingRule } from "./recall-query";
+import { notLearnedInChat, notWaitingRule } from "./recall-query";
 
 export type FactType = MemoryFactType;
 export type BoundedFactCount = ActiveFactCount;
@@ -74,7 +74,10 @@ export async function searchFacts(
 	projection?: "ids",
 ) {
 	params = { ...params, ...normalizeTenantScope(params) };
-	const conditions = [eq(memoryFacts.organizationId, params.organizationId)];
+	const conditions = [
+		eq(memoryFacts.organizationId, params.organizationId),
+		notLearnedInChat(),
+	];
 
 	if (params.tediId) {
 		conditions.push(eq(memoryFacts.tediId, params.tediId));
@@ -308,6 +311,7 @@ export async function getActiveFacts(
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
+		notLearnedInChat(),
 		isNull(memoryFacts.archivedAt),
 		...currentFactConditions(options ?? {}),
 	];

@@ -1,21 +1,51 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { anyIds } from "../../core-store/pg-sql";
 import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
+import { type DecisionReader, decisionReadableBy } from "./readable-by";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 
 /**
- * Get a single rationale record by ID
+ * Get a single rationale record by ID. `null` reads it for its own writer
+ * (completing a record), never for an answer to somebody.
  */
 export async function getRationaleRecordById(
 	db: DbClient,
 	id: string,
+	reader: DecisionReader | null,
 ): Promise<TediRationaleRecord | undefined> {
 	const results = await db
 		.select()
 		.from(tediRationaleRecords)
-		.where(eq(tediRationaleRecords.id, id));
+		.where(
+			and(
+				eq(tediRationaleRecords.id, id),
+				reader ? decisionReadableBy(reader) : undefined,
+			),
+		);
 	return results[0];
+}
+
+/** Which of these decisions the reader may read. */
+export async function listReadableRationaleIds(
+	db: DbClient,
+	orgId: string,
+	ids: readonly string[],
+	reader: DecisionReader,
+): Promise<Set<string>> {
+	if (!ids.length) return new Set();
+	const rows = await db
+		.select({ id: tediRationaleRecords.id })
+		.from(tediRationaleRecords)
+		.where(
+			and(
+				eq(tediRationaleRecords.orgId, orgId),
+				anyIds(tediRationaleRecords.id, [...new Set(ids)]),
+				decisionReadableBy(reader),
+			),
+		);
+	return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -24,22 +54,22 @@ export async function getRationaleRecordById(
 export async function getRationaleChain(
 	db: DbClient,
 	tediId: string,
-	limit = 20,
-	orgId?: string,
+	limit: number | undefined,
+	orgId: string | undefined,
+	reader: DecisionReader,
 ): Promise<TediRationaleRecord[]> {
 	return db
 		.select()
 		.from(tediRationaleRecords)
 		.where(
-			orgId
-				? and(
-						eq(tediRationaleRecords.tediId, tediId),
-						eq(tediRationaleRecords.orgId, orgId),
-					)
-				: eq(tediRationaleRecords.tediId, tediId),
+			and(
+				eq(tediRationaleRecords.tediId, tediId),
+				orgId ? eq(tediRationaleRecords.orgId, orgId) : undefined,
+				decisionReadableBy(reader),
+			),
 		)
 		.orderBy(desc(tediRationaleRecords.createdAt))
-		.limit(limit);
+		.limit(limit ?? 20);
 }
 
 /**
@@ -51,7 +81,8 @@ export async function getRecentCompletedByCategory(
 	db: DbClient,
 	tediId: string,
 	category: string,
-	limit = 5,
+	limit: number,
+	reader: DecisionReader,
 ): Promise<TediRationaleRecord[]> {
 	return db
 		.select()
@@ -60,6 +91,7 @@ export async function getRecentCompletedByCategory(
 			and(
 				eq(tediRationaleRecords.tediId, tediId),
 				eq(tediRationaleRecords.category, category),
+				decisionReadableBy(reader),
 				sql`${tediRationaleRecords.outcomeStatus} <> 'pending'`,
 			),
 		)
@@ -125,7 +157,8 @@ export async function getRecentFailedByCategory(
 	db: DbClient,
 	tediId: string,
 	category: string,
-	limit = 5,
+	limit: number,
+	reader: DecisionReader,
 ): Promise<TediRationaleRecord[]> {
 	return db
 		.select()
@@ -134,6 +167,7 @@ export async function getRecentFailedByCategory(
 			and(
 				eq(tediRationaleRecords.tediId, tediId),
 				eq(tediRationaleRecords.category, category),
+				decisionReadableBy(reader),
 				eq(tediRationaleRecords.outcomeStatus, "failure"),
 			),
 		)
@@ -149,6 +183,7 @@ export async function getLastAttemptByAction(
 	db: DbClient,
 	tediId: string,
 	action: string,
+	reader: DecisionReader,
 ): Promise<TediRationaleRecord | null> {
 	const results = await db
 		.select()
@@ -157,6 +192,7 @@ export async function getLastAttemptByAction(
 			and(
 				eq(tediRationaleRecords.tediId, tediId),
 				eq(tediRationaleRecords.action, action),
+				decisionReadableBy(reader),
 				ne(tediRationaleRecords.outcomeStatus, "pending"),
 			),
 		)

@@ -1,6 +1,14 @@
+import { createHash } from "node:crypto";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { findRationaleRecordsForQuestion } from "./rationale-records/list";
+import {
+	findRationaleRecordsForQuestion,
+	listRationaleRecords,
+} from "./rationale-records/list";
+import {
+	closedChatSessions,
+	EVERYONE_READER,
+} from "./rationale-records/readable-by";
 import {
 	getRationaleRecordById,
 	getRecentCompletedByCategory,
@@ -57,20 +65,20 @@ it("only completes and deletes within the record's organization", async () => {
 		completeRationaleRecord(db, id, "other-org", completion),
 	).resolves.toBeUndefined();
 	await expect(deleteRationaleRecord(db, id, "other-org")).resolves.toBe(false);
-	await expect(getRationaleRecordById(db, id)).resolves.toEqual(original);
+	await expect(getRationaleRecordById(db, id, null)).resolves.toEqual(original);
 
 	await expect(
 		completeRationaleRecord(db, id, orgId, completion),
 	).resolves.toMatchObject(completion);
 	await expect(deleteRationaleRecord(db, id, orgId)).resolves.toBe(true);
-	await expect(getRationaleRecordById(db, id)).resolves.toBeUndefined();
+	await expect(getRationaleRecordById(db, id, null)).resolves.toBeUndefined();
 });
 
 it("selects the latest non-pending rationale for the requested tedi and category", async () => {
 	const { db, engine } = await fixture();
 	const insert = `INSERT INTO tedi_rationale_records
-		(id, tedi_id, org_id, action, rationale, category, outcome_status, created_at)
-		VALUES ($1, $2, 'org', 'Review', 'Example', $3, $4, $5)`;
+		(id, tedi_id, org_id, action, rationale, category, outcome_status, created_at, work_item_id)
+		VALUES ($1, $2, 'org', 'Review', 'Example', $3, $4, $5, 'work-1')`;
 	await engine.query(insert, [
 		"old",
 		"tedi",
@@ -113,7 +121,13 @@ it("selects the latest non-pending rationale for the requested tedi and category
 		"success",
 		"2026-11-04",
 	]);
-	const rows = await getRecentCompletedByCategory(db, "tedi", "review", 2);
+	const rows = await getRecentCompletedByCategory(
+		db,
+		"tedi",
+		"review",
+		2,
+		EVERYONE_READER,
+	);
 	expect(rows.map((row) => row.id)).toEqual(["unverified", "failure"]);
 });
 
@@ -172,7 +186,7 @@ it("returns the original persisted rationale on primary-key replay", async () =>
 	await expect(
 		createRationaleRecordIdempotent(db, { ...input, rationale: "Replay" }),
 	).resolves.toEqual({ created: false, record: first.record });
-	await expect(getRationaleRecordById(db, input.id)).resolves.toEqual(
+	await expect(getRationaleRecordById(db, input.id, null)).resolves.toEqual(
 		first.record,
 	);
 });
@@ -190,7 +204,7 @@ it("rejects missing execution links on both create paths", async () => {
 		}),
 	).rejects.toThrow(/UNLINKED_RATIONALE/);
 	await expect(
-		getRationaleRecordById(db, rationale.id),
+		getRationaleRecordById(db, rationale.id, null),
 	).resolves.toBeUndefined();
 });
 
@@ -217,7 +231,7 @@ it.each([
 			proofRef,
 			completedAt: "2026-11-02",
 		});
-		await expect(getRationaleRecordById(db, id)).resolves.toMatchObject({
+		await expect(getRationaleRecordById(db, id, null)).resolves.toMatchObject({
 			outcomeStatus: stored,
 			proofRef: proofRef ?? null,
 		});
@@ -288,6 +302,91 @@ it("answers a question only from the organization's own decisions", async () => 
 		orgId: "owner-org",
 		question: "Which desk did we choose? (it's \\ & ! | :*)",
 		limit: 5,
+		reader: EVERYONE_READER,
 	});
 	expect(found.map((record) => record.id)).toEqual(["desks"]);
+});
+
+it("reads a decision from a workspace chat as that workspace is read", async () => {
+	const { db, engine } = await fixture();
+	await engine.exec(`
+		INSERT INTO tedis (id, organization_id, name, slug, scope, owner_user_id) VALUES
+			('own', 'owner-org', 'Own', 'own', 'personal', 'ana');
+		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id) VALUES
+			('private-ws', 'owner-org', 'Private', 'private', 'ana', 'user', 'ana'),
+			('team-ws', 'owner-org', 'Team', 'org', 'ana', 'user', 'ana');
+	`);
+	const add = (
+		id: string,
+		origin: string | undefined,
+		more: Partial<Parameters<typeof createRationaleRecord>[1]> = {},
+	) =>
+		createRationaleRecord(db, {
+			...rationale,
+			id,
+			runId: `run-${id}`,
+			evidence: origin ? { sourceSessionId: origin } : {},
+			...more,
+		});
+	await add("private", "workspace:private-ws");
+	await add("private-task", "workspace:private-ws", { workItemId: "work-1" });
+	await add("team", "workspace:team-ws");
+	await add("deleted", "workspace:gone-ws");
+	await add("direct", "agent:main:chat-0f", { workItemId: "work-1" });
+	await add("guest", undefined, { runId: "tedi:guest:turn" });
+	await add("unknown", "something-new:1");
+	await add("task", "work:1");
+	await add("schedule", "agent:main:cron:daily");
+	await add("personal", "work:1", { tediId: "own" });
+
+	const readBy = async (
+		reader: Parameters<typeof listRationaleRecords>[1]["reader"],
+	) =>
+		(
+			await listRationaleRecords(db, { orgId: "owner-org", limit: 50, reader })
+		).data
+			.map((record) => record.id)
+			.sort();
+	const everyone = ["schedule", "task", "team"];
+	expect(await readBy(EVERYONE_READER)).toEqual(everyone);
+	expect(await readBy({ userIds: ["ben"] })).toEqual(everyone);
+	expect(await readBy({ userIds: ["ana"] })).toEqual(
+		[...everyone, "personal", "private", "private-task"].sort(),
+	);
+	expect(
+		await readBy({ userIds: ["ben"], workspaceIds: ["private-ws"] }),
+	).toEqual([...everyone, "private", "private-task"].sort());
+
+	await engine.exec(
+		"UPDATE os_workspaces SET visibility = 'org' WHERE id = 'private-ws'",
+	);
+	expect(await readBy({ userIds: ["ben"] })).toContain("private");
+	await engine.exec("DELETE FROM os_workspaces WHERE id = 'private-ws'");
+	expect(await readBy({ userIds: ["ana"] })).not.toContain("private");
+});
+
+it("closes a tedi's saved chats to people who were not in them", async () => {
+	const { db, engine } = await fixture();
+	const chat = createHash("sha256").update("home-1").digest("hex").slice(0, 32);
+	await engine.exec(`
+		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id) VALUES
+			('private-ws', 'owner-org', 'Private', 'private', 'ana', 'user', 'ana'),
+			('team-ws', 'owner-org', 'Team', 'org', 'ana', 'user', 'ana');
+		INSERT INTO kernel_conversation_grants (id, organization_id, conversation_id, grantee_descope_user_id, access) VALUES
+			('grant', 'owner-org', 'home-1', 'ana', 'owner');
+	`);
+	const conversations = [
+		"tedi:workspace:private-ws",
+		"tedi:workspace:team-ws",
+		`tedi:agent:main:chat-${chat}`,
+		"tedi:core-memory-reflection:tedi",
+		"tedi:agent:main:work:1",
+		null,
+	];
+	const closedFor = async (userIds: string[]) =>
+		[...(await closedChatSessions(db, conversations, { userIds }))].sort();
+	expect(await closedFor(["ana"])).toEqual([conversations[3]]);
+	expect(await closedFor(["ben"])).toEqual(
+		[conversations[0], conversations[2], conversations[3]].sort(),
+	);
 });

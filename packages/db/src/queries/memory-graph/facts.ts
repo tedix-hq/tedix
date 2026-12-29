@@ -43,7 +43,7 @@ import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
 } from "./fact-change-recorder";
-import { notWaitingRule, wasRuleInUse } from "./recall-query";
+import { notLearnedInChat, notWaitingRule, wasRuleInUse } from "./recall-query";
 
 export type FactType = MemoryFactType;
 
@@ -55,6 +55,8 @@ export async function findFactBySourceHash(
 		tediId: string | null;
 		memoryScope: MemoryScope;
 		visibility: FactVisibility;
+		/** One chat's own fact is never the copy another chat finds. */
+		sourceSessionId?: string | null;
 	},
 ): Promise<MemoryFact | undefined> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
@@ -77,6 +79,9 @@ export async function findFactBySourceHash(
 							: eq(memoryFacts.tediId, ownership.tediId),
 						eq(memoryFacts.memoryScope, ownership.memoryScope),
 						eq(memoryFacts.visibility, ownership.visibility),
+						ownership.visibility === "workspace"
+							? eq(memoryFacts.sourceSessionId, ownership.sourceSessionId ?? "")
+							: undefined,
 					),
 				isNull(memoryFacts.archivedAt),
 			),
@@ -108,6 +113,7 @@ export async function findCurrentFactsByTopicKey(
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
 		eq(memoryFacts.topicKey, topicKey),
+		notLearnedInChat(),
 		isNull(memoryFacts.archivedAt),
 		isNull(memoryFacts.validTo),
 	];
@@ -182,7 +188,11 @@ export async function getFactById(
 ): Promise<MemoryFact | undefined> {
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	return db.query.memoryFacts.findFirst({
-		where: { id: factId, organizationId },
+		where: {
+			id: factId,
+			organizationId,
+			RAW: (fact) => notLearnedInChat(fact.visibility),
+		},
 	});
 }
 
@@ -201,6 +211,7 @@ export async function getFactsByIds(
 			and(
 				eq(memoryFacts.organizationId, organizationId),
 				sql`${memoryFacts.id} = ANY(${sql.param(factIds)}::text[])`,
+				notLearnedInChat(),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 				options?.includeGraphAnchors

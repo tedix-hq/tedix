@@ -2,7 +2,9 @@ import {
 	type BoundedFactCount,
 	countActiveFactsUpTo,
 } from "@tedix/db/queries/memory-graph/fact-search";
-import { ErrorCodes, createError } from "../../orpc";
+import { isPlatformPrincipal } from "@tedix/auth/types";
+import type { Tedi } from "@tedix/db/schema/tedis";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 
 // `totalFacts` on a search result is informational. An exact count read every
 // active fact of the org (30k rows per search on 2026-10-22), so the count stops
@@ -35,6 +37,22 @@ export async function recentFactCount(
 // An expired count can still serve as an approximate fallback.
 export function lastFactCount(orgId: string): number | undefined {
 	return factCounts.get(orgId)?.value.count;
+}
+
+/**
+ * What a tedi keeps to itself is not a teammate's to read: only its owner, or
+ * the platform that runs it.
+ */
+export function readsPrivateMemoryOf(
+	tedi: Pick<Tedi, "scope" | "ownerUserId">,
+	context: BaseContext,
+): boolean {
+	if (context.authType !== "user") return isPlatformPrincipal(context);
+	return (
+		tedi.scope === "personal" &&
+		!!tedi.ownerUserId &&
+		tedi.ownerUserId === context.user?.sub
+	);
 }
 
 // A private fact is readable only by its owning tedi, so a tedi principal

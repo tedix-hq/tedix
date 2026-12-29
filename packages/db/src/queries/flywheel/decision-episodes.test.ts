@@ -1,3 +1,4 @@
+import { EVERYONE_READER } from "../rationale-records/readable-by";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
@@ -32,7 +33,12 @@ it("caps oversized episode requests before querying their links", async () => {
 	}
 
 	parameters.length = 0;
-	const episodes = await getDecisionEpisodeProjections(db, access, 500);
+	const episodes = await getDecisionEpisodeProjections(
+		db,
+		access,
+		500,
+		EVERYONE_READER,
+	);
 
 	expect(episodes).toHaveLength(25);
 	expect(episodes[0]).toMatchObject({ decisionId: "decision-49" });

@@ -13,7 +13,12 @@ import { preferConsolidatedFacts } from "./consolidation-evidence";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type MemoryFact } from "../../schema/memory-facts";
-import { notWaitingRule, recallInstant, recallTime } from "./recall-query";
+import {
+	notLearnedInChat,
+	notWaitingRule,
+	recallInstant,
+	recallTime,
+} from "./recall-query";
 
 export async function getTopPlatformFacts(
 	db: DbClient,
@@ -42,6 +47,7 @@ export async function getTopPlatformFacts(
 		const conditions = [
 			eq(memoryFacts.organizationId, orgId),
 			eq(memoryFacts.priority, priority),
+			notLearnedInChat(),
 			isNull(memoryFacts.archivedAt),
 			// Before the limit, so waiting rules and replaced or expired facts
 			// cannot push out facts in use.

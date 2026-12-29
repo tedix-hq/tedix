@@ -11,6 +11,7 @@ import {
 	getRecentFailedByCategory,
 } from "@tedix/db/queries/rationale-records/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { resolveDecisionReader } from "../../services/decision-reader";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
 
@@ -52,6 +53,8 @@ export async function loadRationaleDecisionHistory(
 			).catch(() => null),
 		);
 
+	const reader = await resolveDecisionReader(context, input.tediId);
+
 	// Retrieve recent completed rationale records in the same category
 	// for contrastive examples (what worked, what failed)
 	let priorDecisions: RationaleDecisionHistory["priorDecisions"] = [];
@@ -62,6 +65,7 @@ export async function loadRationaleDecisionHistory(
 					input.tediId,
 					input.category,
 					5,
+					reader,
 				)
 			: [];
 		priorDecisions = recent.map((r) => ({
@@ -86,10 +90,16 @@ export async function loadRationaleDecisionHistory(
 	try {
 		const [failures, prior] = await Promise.all([
 			historyVisible
-				? getRecentFailedByCategory(context.db, input.tediId, input.category, 3)
+				? getRecentFailedByCategory(
+						context.db,
+						input.tediId,
+						input.category,
+						3,
+						reader,
+					)
 				: [],
 			historyVisible
-				? getLastAttemptByAction(context.db, input.tediId, input.action)
+				? getLastAttemptByAction(context.db, input.tediId, input.action, reader)
 				: null,
 		]);
 		recentFailures = failures.map((r) => ({

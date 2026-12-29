@@ -117,7 +117,7 @@ export async function getDecisionLabelEvidence(
 		.where(
 			and(
 				eq(facts.organizationId, p.organizationId),
-				sql`(${ownerUserId}=${p.actorId} OR (${facts.tediId} IS NULL AND (coalesce(${facts.visibility},'private')<>'private' OR ${ownerUserId} IS NULL)))`,
+				sql`(${ownerUserId}=${p.actorId} OR (${facts.tediId} IS NULL AND (coalesce(${facts.visibility},'private') NOT IN ('private','workspace') OR ${ownerUserId} IS NULL)))`,
 				sql`${decisionTimestamp(sql`${facts.createdAt}`)}>${decisionTimestamp(sql`${p.decidedAt}`)}`,
 				sql`${decisionTimestamp(sql`${facts.createdAt}`)}<=${decisionTimestamp(sql`${p.until}`)}`,
 				sql`EXISTS (SELECT 1 FROM ${evidenceIds} AS e(value) WHERE e.value IN (SELECT le.id FROM learning_interaction_events le WHERE le.organization_id=${p.organizationId} AND le.target_id=${p.cardId}))`,

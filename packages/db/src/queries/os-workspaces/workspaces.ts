@@ -75,6 +75,11 @@ export function osWorkspaceVisibleToPredicate(viewer: OsWorkspaceViewer): SQL {
 	) as SQL;
 }
 
+/** The ids of the workspaces a reader can open, for `IN`. */
+export function openWorkspaceIds(viewer: OsWorkspaceViewer): SQL {
+	return sql`(SELECT ${osWorkspaces.id} FROM ${osWorkspaces} WHERE ${osWorkspaceVisibleToPredicate(viewer)})`;
+}
+
 /**
  * Predicate on a `workspace_id` column (outputs and other workspace children):
  * true unless the row belongs to a private workspace the viewer cannot see.

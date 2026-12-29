@@ -5,6 +5,8 @@
  * bridge failure must never break the rationale write.
  */
 
+import { EVERYONE_READER } from "@tedix/db/queries/rationale-records/readable-by";
+import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
 import { extractFactIdsFromEvidence } from "@tedix/api-contract/utils/fact-evidence";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
@@ -28,8 +30,17 @@ export function emitDecisionRecordedRuntimeEvent(
 	episodeTrace: string | null | undefined,
 ): void {
 	context.waitUntil?.(
-		resolveTediRuntimeBackend(context, recorded.tediId)
-			.then((runtimeBackend) =>
+		Promise.all([
+			resolveTediRuntimeBackend(context, recorded.tediId),
+			// The event is read by everyone who can open the tedi.
+			listReadableRationaleIds(
+				context.db,
+				recorded.organizationId,
+				[recorded.rationaleRecordId],
+				EVERYONE_READER,
+			),
+		])
+			.then(([runtimeBackend, readable]) =>
 				insertRuntimeEvent(context, {
 					organizationId: recorded.organizationId,
 					tediId: recorded.tediId,
@@ -41,7 +52,7 @@ export function emitDecisionRecordedRuntimeEvent(
 						: {}),
 					payload: {
 						rationaleRecordId: recorded.rationaleRecordId,
-						action: recorded.action,
+						...(readable.size ? { action: recorded.action } : {}),
 						category: recorded.category,
 						confidence: recorded.confidence,
 						objectiveId: recorded.objectiveId ?? null,

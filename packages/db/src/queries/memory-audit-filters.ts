@@ -64,6 +64,9 @@ export function buildWhereClause(
 	const clauses = [
 		...scope.clauses,
 		"NOT (coalesce(review_status, '') IN ('pending', 'superseded') AND coalesce(topic_key, '') LIKE 'learning-feed:%')",
+		// What one chat taught is read in that chat, not in an audit.
+		"coalesce(visibility, '') <> 'workspace'",
+		"NOT (coalesce(visibility, '') = 'private' AND coalesce(source_session_id, '') LIKE '%:guest:%')",
 	];
 	const params = [...scope.params];
 

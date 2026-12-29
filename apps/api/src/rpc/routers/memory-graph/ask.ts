@@ -1,6 +1,7 @@
 import { runtimeInferenceDenialReason } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { findRationaleRecordsForQuestion } from "@tedix/db/queries/rationale-records/list";
 import * as z from "zod";
+import { resolveDecisionReader } from "../../../services/decision-reader";
 import { recallMemoryFacts } from "../../../services/memory-hybrid-recall";
 import { generateAdmittedObject } from "../../../services/structured-inference";
 import { withOrg } from "../../org-scope";
@@ -23,8 +24,7 @@ export const ask = authed.ask
 	.handler(async ({ input, context }) => {
 		const { organizationId } = context;
 		// Organization-wide recall excludes private tedi facts by omitting tediId.
-		// Decisions follow Brain > Decisions: this organization's, for anyone
-		// who may read its memory.
+		// Decisions follow Brain > Decisions: those the asker can read.
 		const [recalled, decided] = await Promise.all([
 			recallMemoryFacts(context.db, {
 				organizationId,
@@ -35,6 +35,7 @@ export const ask = authed.ask
 				orgId: organizationId,
 				question: input.question,
 				limit: DECISION_LIMIT,
+				reader: await resolveDecisionReader(context),
 			}),
 		]);
 		const facts = recalled.map(({ fact }) => ({

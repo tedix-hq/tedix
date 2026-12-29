@@ -676,6 +676,7 @@
 		"./queries/owner-tool-approvals/sweeps": "./src/queries/owner-tool-approvals/sweeps.ts",
 		"./queries/approval-simulations": "./src/queries/approval-simulations.ts",
 		"./queries/rationale-records/list": "./src/queries/rationale-records/list.ts",
+		"./queries/rationale-records/readable-by": "./src/queries/rationale-records/readable-by.ts",
 		"./queries/rationale-records/reads": "./src/queries/rationale-records/reads.ts",
 		"./queries/rationale-records/run-events": "./src/queries/rationale-records/run-events.ts",
 		"./queries/rationale-records/workflow": "./src/queries/rationale-records/workflow.ts",

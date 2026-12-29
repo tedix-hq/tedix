@@ -5,6 +5,11 @@ import {
 	memoryFacts,
 	memoryEdges,
 } from "../../schema-pg/tables/memory";
+import { notLearnedInChat } from "../memory-graph/recall-query";
+import {
+	decisionReadableBy,
+	type DecisionReader,
+} from "../rationale-records/readable-by";
 import { policyPacks } from "../../schema-pg/tables/organizations";
 import { skillEntries } from "../../schema-pg/tables/skills";
 import {
@@ -133,6 +138,7 @@ export async function listPortableTediFactsPage(
 			and(
 				eq(memoryFacts.organizationId, organizationId),
 				eq(memoryFacts.tediId, tediId),
+				notLearnedInChat(),
 				page.afterId ? gt(memoryFacts.id, page.afterId) : undefined,
 			),
 		)
@@ -154,6 +160,7 @@ export async function listPortableTediEdgesPage(
 			and(
 				eq(memoryFacts.organizationId, organizationId),
 				eq(memoryFacts.tediId, tediId),
+				notLearnedInChat(),
 			),
 		);
 	return db
@@ -197,7 +204,8 @@ export async function listPortableTediRationalePage(
 	db: DbQueryClient,
 	organizationId: string,
 	tediId: string,
-	page: PortableTediPage = {},
+	page: PortableTediPage,
+	reader: DecisionReader,
 ) {
 	return db
 		.select()
@@ -206,6 +214,7 @@ export async function listPortableTediRationalePage(
 			and(
 				eq(tediRationaleRecords.orgId, organizationId),
 				eq(tediRationaleRecords.tediId, tediId),
+				decisionReadableBy(reader),
 				page.afterId ? gt(tediRationaleRecords.id, page.afterId) : undefined,
 			),
 		)

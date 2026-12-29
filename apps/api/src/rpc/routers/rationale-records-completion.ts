@@ -9,6 +9,7 @@ import {
 	createOptimizationSignal,
 	findOpenOptimizationSignal,
 } from "@tedix/db/queries/memory-graph/optimization-signals";
+import { EVERYONE_READER } from "@tedix/db/queries/rationale-records/readable-by";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
 import { detectApprovalFatigue } from "@tedix/db/queries/rationale-records/reads";
 import type { TediRationaleRecord } from "@tedix/db/schema/rationale-records";
@@ -149,6 +150,8 @@ async function compileSuccessPattern(
 				category: existing.category,
 				outcomeStatus: "success",
 				limit: 5,
+				// The pattern below is read by the whole organization.
+				reader: EVERYONE_READER,
 			},
 		);
 		if (total < 3) return;

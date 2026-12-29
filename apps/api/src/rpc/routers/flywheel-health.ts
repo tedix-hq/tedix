@@ -9,6 +9,7 @@
  * GET /flywheel/crons          - Cron execution status
  */
 
+import { resolveDecisionReader } from "../../services/decision-reader";
 import { implement } from "@orpc/server";
 import { flywheelHealthContract } from "@tedix/api-contract/contracts/flywheel-health";
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
@@ -84,7 +85,11 @@ const pulseProcedure = authOs.pulse
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ input, context }) => {
 		const access = await requireFlywheelTediAccess(context, input.tediId);
-		const pulse = await getFlywheelPulse(context.db, access);
+		const pulse = await getFlywheelPulse(
+			context.db,
+			access,
+			await resolveDecisionReader(context, input.tediId),
+		);
 
 		return {
 			lastRationale: pulse.lastRationale,
@@ -243,6 +248,7 @@ const decisionEpisodesProcedure = authOs.decisionEpisodes
 			context.db,
 			access,
 			input.limit,
+			await resolveDecisionReader(context, input.tediId),
 		);
 		return { episodes, quality: buildDecisionEpisodeQuality(episodes) };
 	});

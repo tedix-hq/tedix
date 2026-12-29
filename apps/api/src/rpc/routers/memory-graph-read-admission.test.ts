@@ -49,6 +49,16 @@ vi.mock("../../integrations/graph-db/client", async (importOriginal) => {
 	};
 });
 
+vi.mock("../../services/decision-reader", () => ({
+	resolveDecisionReader: async () => ({ userIds: [] }),
+}));
+vi.mock("@tedix/db/queries/rationale-records/reads", () => ({
+	listReadableRationaleIds: async (
+		_db: unknown,
+		_organizationId: string,
+		ids: string[],
+	) => new Set(ids),
+}));
 vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/memory-graph/facts")

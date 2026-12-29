@@ -253,7 +253,8 @@ export async function buildRpcToolHeaders(
 			ctx.callerIdentity.requestWorkItemId;
 	}
 	// Work reads verify the sender; memory and blueprint decisions use the
-	// proof's presence to reject the chat tool path.
+	// proof's presence to reject the chat tool path. A decision keeps the chat
+	// it was written in as its origin.
 	const workspaceViewer = metaString(
 		ctx.requestMeta,
 		WORKSPACE_VIEWER_META_KEY,
@@ -261,7 +262,7 @@ export async function buildRpcToolHeaders(
 	if (
 		ctx.callerIdentity?.tediId &&
 		workspaceViewer &&
-		/^(?:workItems\/|memoryGraph\/|memoryEntities\/|knowledge\/|osWorkspaces\/collaboration\/)/.test(
+		/^(?:workItems\/|memoryGraph\/|memoryEntities\/|knowledge\/|rationaleRecords\/|osWorkspaces\/collaboration\/)/.test(
 			endpoint,
 		)
 	)

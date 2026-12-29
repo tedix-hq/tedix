@@ -35,6 +35,7 @@ import {
 import {
 	callerTediScope,
 	lastFactCount,
+	readsPrivateMemoryOf,
 	recentFactCount,
 } from "./memory-search-scope";
 import { authed } from "./policy-operations";
@@ -56,9 +57,17 @@ const searchProcedure = authed.search
 			includeGraphAnchors,
 		} = input;
 		// An authenticated tedi principal is its own visibility scope. Everyone
-		// else gets the least-privileged org + shared read unless they name a
-		// tedi (see isMemorySearchFactEligible).
-		const tediId = callerTediScope(inputTediId, context);
+		// else gets the least-privileged org + shared read, plus the private
+		// facts of their own personal tedi.
+		callerTediScope(inputTediId, context);
+		const named = inputTediId
+			? await getTediByIdForOrganization(context.db, inputTediId, orgId)
+			: undefined;
+		if (inputTediId && !named)
+			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		const tediId =
+			context.tediId ??
+			(named && readsPrivateMemoryOf(named, context) ? named.id : undefined);
 		const topicKey = rawTopicKey?.trim() || undefined;
 		const query = rawQuery?.trim() || topicKey || "";
 		const requestedTopK = topK ?? 10;
@@ -87,14 +96,6 @@ const searchProcedure = authed.search
 			factType,
 		});
 
-		if (input.tediId) {
-			const tedi = await getTediByIdForOrganization(
-				context.db,
-				input.tediId,
-				orgId,
-			);
-			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
 		let domainId: string | undefined;
 		if (domain) {
 			const d = await measureSearchPhase(timings, "domainMs", () =>

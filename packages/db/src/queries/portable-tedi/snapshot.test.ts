@@ -1,3 +1,4 @@
+import { EVERYONE_READER } from "../rationale-records/readable-by";
 import { describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
@@ -36,8 +37,8 @@ describe("portable tedi snapshot reads", () => {
 				INSERT INTO skill_entries (id, organization_id, tedi_id, domain_id, title, content)
 				VALUES ('skill-a', 'org-a', 'tedi-a', 'skill-domain', 'A', 'Procedure A'),
 				       ('skill-shared', 'org-a', NULL, 'other-domain', 'Shared', 'Procedure shared');
-				INSERT INTO tedi_rationale_records (id, tedi_id, org_id, action, rationale, created_at)
-				VALUES ('reason-a', 'tedi-a', 'org-a', 'decide', 'Because', '2026-09-28');
+				INSERT INTO tedi_rationale_records (id, tedi_id, org_id, action, rationale, run_id, created_at)
+				VALUES ('reason-a', 'tedi-a', 'org-a', 'decide', 'Because', 'run-a', '2026-09-28');
 			`);
 
 			await expect(
@@ -76,9 +77,15 @@ describe("portable tedi snapshot reads", () => {
 				),
 			).toEqual(["skill-a"]);
 			expect(
-				(await listPortableTediRationalePage(db, "org-a", "tedi-a")).map(
-					(row) => row.id,
-				),
+				(
+					await listPortableTediRationalePage(
+						db,
+						"org-a",
+						"tedi-a",
+						{},
+						EVERYONE_READER,
+					)
+				).map((row) => row.id),
 			).toEqual(["reason-a"]);
 		} finally {
 			await close();

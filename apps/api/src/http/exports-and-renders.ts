@@ -91,6 +91,8 @@ export function registerExportsAndRenders(
 			return c.text("Invalid portable snapshot page", 400);
 		}
 		const { coreDb, coreQueryDb } = await import("@tedix/db/core-store/scope");
+		const { EVERYONE_READER } =
+			await import("@tedix/db/queries/rationale-records/readable-by");
 		const { readPortableSnapshotPageForOrganization } =
 			await import("../rpc/routers/tedis/portable-snapshot");
 		try {
@@ -98,6 +100,8 @@ export function registerExportsAndRenders(
 				coreDb(c.env),
 				ticket.organizationId,
 				{ tediId: ticket.tediId, section: section.data, limit, afterId },
+				// The ticket names no person, so the file holds what all may read.
+				EVERYONE_READER,
 			);
 			c.header("Cache-Control", "no-store");
 			return c.json(page);

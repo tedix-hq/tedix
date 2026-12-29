@@ -1,3 +1,4 @@
+import { closedTediChats } from "../../../services/decision-reader";
 import { AUTHZ } from "../../orpc-authorization";
 import { encodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import {
@@ -43,10 +44,15 @@ export const listConversationsRoute = authed.listConversations
 			before: decodeRuntimeListCursor(input.cursor),
 			limit: scanLimit,
 		});
+		const closed = await closedTediChats(
+			context,
+			tedi,
+			rows.map((row) => row.conversationId),
+		);
 		const conversations: TediConversation[] = [];
 		let nextCursor = nextRuntimeEventCursor(rows, scanLimit);
 		for (const [index, row] of rows.entries()) {
-			if (!row.conversationId) continue;
+			if (!row.conversationId || closed.has(row.conversationId)) continue;
 			const payload = nonNullRecord(row.payload);
 			const conversationPayload = nonNullRecord(payload?.conversation);
 			const title =
@@ -99,12 +105,15 @@ export const readMessagesRoute = authed.readMessages
 		// org soft-deleted this session (`tedi_session_states.deletedAt` non-null,
 		// `sessionKey` == conversationId), short-circuit to an empty transcript so
 		// MCP/analytics/audit don't surface cleaned-up turns.
-		const deleted = await isTediConversationDeleted(context.db, {
-			organizationId: tedi.organizationId,
-			tediId: input.tediId,
-			conversationId,
-		});
-		if (deleted) {
+		const [deleted, closed] = await Promise.all([
+			isTediConversationDeleted(context.db, {
+				organizationId: tedi.organizationId,
+				tediId: input.tediId,
+				conversationId,
+			}),
+			closedTediChats(context, tedi, [conversationId]),
+		]);
+		if (deleted || closed.size) {
 			return {
 				messages: [],
 				compaction: null,

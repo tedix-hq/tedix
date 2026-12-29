@@ -28,6 +28,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
 	startInferenceReads: () => ({}),
 }));
+vi.mock("./decision-reader", () => ({
+	resolveDecisionReader: async () => ({ userIds: [] }),
+}));
 vi.mock("./memory-hybrid-recall", () => ({ recallMemoryFacts: mocks.recall }));
 vi.mock("@tedix/db/queries/rationale-records/list", () => ({
 	findRationaleRecordsForQuestion: async () => [],

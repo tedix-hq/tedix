@@ -1,3 +1,4 @@
+import { closedTediChats } from "../../../services/decision-reader";
 import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { fencedOrganizationBucket } from "../../../services/organization-storage-write";
@@ -55,8 +56,16 @@ export const listArtifactsRoute = authed.listArtifacts
 			before: decodeRuntimeListCursor(input.cursor),
 			limit,
 		});
+		const closed = await closedTediChats(
+			context,
+			tedi,
+			rows.map((row) => row.conversationId),
+		);
+		const open = rows.filter(
+			(row) => !row.conversationId || !closed.has(row.conversationId),
+		);
 		return {
-			artifacts: rows.map((row) =>
+			artifacts: open.map((row) =>
 				normalizeArtifact(row, {
 					exposePrivateRuntimeLocation: isTrustedRuntimeBridgeCaller(
 						context,
@@ -493,7 +502,10 @@ export const getArtifactRoute = authed.getArtifact
 			organizationId: requester.organizationId,
 			artifactId: input.artifactId,
 		});
-		if (!artifact) {
+		const closed = artifact
+			? await closedTediChats(context, requester, [artifact.conversationId])
+			: undefined;
+		if (!artifact || closed?.size) {
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi artifact not found");
 		}
 		return {

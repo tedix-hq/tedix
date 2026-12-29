@@ -1,4 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
+import { EVERYONE_READER } from "@tedix/db/queries/rationale-records/readable-by";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { listKernelWorkflowCatalog } from "@tedix/db/queries/cognitive/skill-catalog";
 import {
@@ -278,6 +279,9 @@ export async function readHomeContextInputs(
 				listRationaleRecords(db, {
 					orgId: organizationId,
 					limit: RATIONALE_LIMIT,
+					reader: descopeUserId
+						? { userIds: [descopeUserId] }
+						: EVERYONE_READER,
 				}),
 			{ data: [], total: 0 },
 			"rationale",

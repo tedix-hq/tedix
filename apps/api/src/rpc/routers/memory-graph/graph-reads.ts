@@ -1,4 +1,7 @@
 import { getLatestGraphGdsRefreshRun } from "@tedix/db/queries/graph-projection-maintenance";
+import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
+import { resolveDecisionReader } from "../../../services/decision-reader";
+import type { BaseContext } from "../../orpc";
 import type { GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
 import { graphGdsTaskFromRun } from "./graph-gds-tasks";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -13,6 +16,19 @@ import {
 	toNumber,
 } from "./graph-read-state";
 import { authed } from "./policy-operations";
+
+async function readableDecisionIds(
+	context: BaseContext,
+	organizationId: string,
+	ids: string[],
+): Promise<Set<string>> {
+	return listReadableRationaleIds(
+		context.db,
+		organizationId,
+		ids,
+		await resolveDecisionReader(context),
+	);
+}
 
 export const graphTraverse = authed.graph.traverse
 	.use(AUTHZ.tedisRead)
@@ -141,8 +157,16 @@ export const graphCausalChain = authed.graph.causalChain
 					)
 					.map((fact) => [fact.id, fact]),
 			);
+			const decisions = await readableDecisionIds(
+				context,
+				orgId,
+				chain.nodes
+					.filter((node) => node.type === "decision")
+					.map((node) => node.id),
+			);
 			const nodes = chain.nodes.flatMap((node) => {
-				if (node.type === "decision") return [node];
+				if (node.type === "decision")
+					return decisions.has(node.id) ? [node] : [];
 				const fact = visibleFacts.get(node.id);
 				return fact ? [{ ...node, label: fact.summary ?? fact.content }] : [];
 			});
@@ -191,15 +215,22 @@ export const graphSimilarDecisions = authed.graph.similarDecisions
 					context,
 					findDecisionsWithSharedEvidence(input.decisionId, orgId, input.topK),
 				);
+				const readable = await readableDecisionIds(
+					context,
+					orgId,
+					records.map((r) => r.decisionId as string),
+				);
 				return {
-					decisions: records.map((r) => ({
-						decisionId: r.decisionId as string,
-						action: r.action as string,
-						rationale: r.rationale as string,
-						outcomeStatus: r.outcomeStatus as string,
-						confidence: toNumber(r.confidence),
-						score: toNumber(r.sharedFacts) / 10,
-					})),
+					decisions: records
+						.filter((r) => readable.has(r.decisionId as string))
+						.map((r) => ({
+							decisionId: r.decisionId as string,
+							action: r.action as string,
+							rationale: r.rationale as string,
+							outcomeStatus: r.outcomeStatus as string,
+							confidence: toNumber(r.confidence),
+							score: toNumber(r.sharedFacts) / 10,
+						})),
 					meta,
 				};
 			} catch (e) {
@@ -221,8 +252,15 @@ export const graphSimilarDecisions = authed.graph.similarDecisions
 				tediId: input.tediId,
 				topK: input.topK,
 			});
+			const readable = await readableDecisionIds(
+				context,
+				orgId,
+				decisions.map((decision) => decision.decisionId),
+			);
 			return {
-				decisions,
+				decisions: decisions.filter((decision) =>
+					readable.has(decision.decisionId),
+				),
 				meta,
 			};
 		} catch (e) {

@@ -462,6 +462,8 @@ function walkRouterFiles(dir: string): string[] {
  * supplying only an id is still safe. Each entry must say why.
  */
 export const SCOPED_BY_CONSTRUCTION: Record<string, string> = {
+	resolveDecisionReader:
+		"Returns who a decision read is for, never a tenant record: it reads the named tedi through getTediByIdForOrganization with the caller's own organizationId and otherwise falls back to the reader that opens no private chat. The decisions themselves are fetched with the organization passed separately. Verified in apps/api/src/services/decision-reader.ts.",
 	findActiveSessionOrganization:
 		"Names which of the organizations the MCP gateway selected holds an active session; only the gateway's service binding reaches it, and it returns an organization id, never the session. resolveCallerOwnerHostSession then checks the caller's active membership and ownership in that organization before anything is returned, and a refusal reads the same as no session. Verified in apps/api/src/rpc/routers/owner-host-sessions.ts.",
 	getMemoryPolicyRevision:

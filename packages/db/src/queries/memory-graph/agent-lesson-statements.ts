@@ -48,7 +48,7 @@ export function approvedLessonFilter(
 	const orgWide = and(
 		isNull(memoryFacts.tediId),
 		or(
-			sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`,
+			sql`(${memoryFacts.visibility} NOT IN ('private', 'workspace') OR ${memoryFacts.visibility} IS NULL)`,
 			sql`${owner} IS NULL`,
 		),
 	);

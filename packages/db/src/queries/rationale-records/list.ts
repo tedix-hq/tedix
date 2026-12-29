@@ -3,10 +3,12 @@ import type { DbClient } from "../../client";
 import { containsWords } from "../../core-store/pg-sql";
 import { recallTerms } from "../memory-graph/lexical-recall-terms";
 import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
+import { type DecisionReader, decisionReadableBy } from "./readable-by";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 
 export interface ListRationaleRecordsOptions {
+	reader: DecisionReader;
 	orgId?: string;
 	tediId?: string;
 	category?: string;
@@ -17,7 +19,7 @@ export interface ListRationaleRecordsOptions {
 }
 
 function rationaleListConditions(options: ListRationaleRecordsOptions): SQL[] {
-	const conditions: SQL[] = [];
+	const conditions: SQL[] = [decisionReadableBy(options.reader)];
 	if (options.orgId) {
 		conditions.push(eq(tediRationaleRecords.orgId, options.orgId));
 	}
@@ -78,7 +80,12 @@ export async function listRationaleRecords(
  */
 export async function findRationaleRecordsForQuestion(
 	db: DbClient,
-	options: { orgId: string; question: string; limit: number },
+	options: {
+		orgId: string;
+		question: string;
+		limit: number;
+		reader: DecisionReader;
+	},
 ): Promise<TediRationaleRecord[]> {
 	const terms = recallTerms(options.question);
 	if (!terms.length) return [];
@@ -90,6 +97,7 @@ export async function findRationaleRecordsForQuestion(
 		.where(
 			and(
 				eq(tediRationaleRecords.orgId, options.orgId),
+				decisionReadableBy(options.reader),
 				sql`${words} @@ ${match}`,
 			),
 		)

@@ -3,6 +3,7 @@ import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
+import { openWorkspaceIds } from "../os-workspaces/workspaces";
 
 import type { RecallScope } from "./recall-types";
 
@@ -87,6 +88,26 @@ export function recallAudience(): SQL {
 }
 
 /**
+ * What this tedi learned in chats the reader can open. The rule for decisions
+ * is `decisionReadableBy`; both follow the workspace a record came from.
+ */
+export function learnedInOpenChat(
+	scope: Pick<RecallScope, "tediId" | "chatReader">,
+): SQL {
+	const f = memoryFacts;
+	if (!scope.tediId || !scope.chatReader) return sql`false`;
+	const { sessionKey, ...viewer } = scope.chatReader;
+	return sql`(${f.visibility} = 'workspace' AND ${f.tediId} = ${scope.tediId} AND (${f.sourceSessionId} = ${sessionKey ?? ""} OR (${f.sourceSessionId} LIKE 'workspace:%' AND split_part(${f.sourceSessionId}, ':', 2) IN ${openWorkspaceIds(viewer)})))`;
+}
+
+/** Left out of every read that does not check who can open the chat. */
+export function notLearnedInChat(
+	visibility: SQLWrapper = memoryFacts.visibility,
+): SQL {
+	return sql`${visibility} IS DISTINCT FROM 'workspace'`;
+}
+
+/**
  * The per-row column checks of eligible(), without time parsing, metadata or
  * edge lookups. Postgres candidate arms apply them before their LIMIT: most
  * organization facts are archived or stale, and ranking those first filled
@@ -97,7 +118,7 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 	return and(
 		eq(f.organizationId, scope.organizationId),
 		inUseColumns(),
-		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
+		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}) OR ${learnedInOpenChat(scope)})`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
 		scope.includeGraphAnchors
 			? undefined

@@ -129,7 +129,7 @@ export async function createRationaleRecordIdempotent(
 		.onConflictDoNothing({ target: tediRationaleRecords.id })
 		.returning();
 	if (inserted[0]) return { record: inserted[0], created: true };
-	const existing = await getRationaleRecordById(db, data.id);
+	const existing = await getRationaleRecordById(db, data.id, null);
 	if (!existing) {
 		throw new Error(
 			`Rationale idempotency conflict did not expose winning row: ${data.id}`,
