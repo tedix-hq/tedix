@@ -1,6 +1,6 @@
 ARG SANDBOX_TOOLS_IMAGE=docker.io/cloudflare/sandbox:1.0.3@sha256:fc1740c3cba26461f0ab1771287c84018ab2cca43a70ebb823087c85d780aaec
 FROM ${SANDBOX_TOOLS_IMAGE} AS sandbox-tools
-FROM docker.io/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS bun-binary
+FROM docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS bun-binary
 
 FROM node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6
 COPY --from=sandbox-tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
@@ -9,7 +9,7 @@ RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates git \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& ln -s bun /usr/local/bin/bunx \
-	&& test "$(bun --version)" = "1.4.5" \
+	&& test "$(bun --version)" = "1.5.0" \
 	&& test -s /etc/ssl/certs/ca-certificates.crt \
 	&& node --version \
 	&& git --version

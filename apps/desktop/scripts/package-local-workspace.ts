@@ -31,7 +31,7 @@ const rootPackage = JSON.parse(
 	readFileSync(join(root, "package.json"), "utf8"),
 );
 const bunVersion = rootPackage.packageManager.replace(/^bun@/, "");
-const nodeVersion = "26.13.1";
+const nodeVersion = "26.15.1";
 
 async function run(
 	executable: string,

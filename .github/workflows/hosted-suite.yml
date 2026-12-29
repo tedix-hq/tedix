@@ -46,7 +46,7 @@ concurrency:
 
 env:
   CI: "true"
-  BUN_VERSION: "1.4.5"
+  BUN_VERSION: "1.5.0"
 
 jobs:
   plan:

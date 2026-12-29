@@ -25,7 +25,7 @@
 		"@tedix/design-tokens": "workspace:*",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/node": "catalog:",
-		"electron": "45.7.0",
+		"electron": "45.8.2",
 		"electron-builder": "26.18.0",
 		"happy-dom": "^21.0.4",
 		"ipaddr.js": "2.5.0",

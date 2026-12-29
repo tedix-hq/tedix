@@ -53,7 +53,7 @@ updated independently.
 Security overrides pin `dompurify` to 3.5.2, `body-parser` to 2.4.0 and
 `fast-uri` to 4.2.4. Undici uses version-scoped overrides: 7.x consumers stay
 on 7.30.5 and 8.x consumers stay on 8.14.1. This includes Miniflare's exact
-7.x dependency without moving it to a different major. Bun 1.4.5 writes these
+7.x dependency without moving it to a different major. Bun 1.5.0 writes these
 scoped rules in lockfile format 3; keep the manifest and lockfile together.
 The independently installed CMS starters carry the same security overrides
 in their manifests and lockfiles, and in the generated template snapshot.
