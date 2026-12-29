@@ -534,6 +534,11 @@ export class SettlementPush {
 				this.host.save(path, receipt);
 				return;
 			}
+			// The worker was still running a moment ago and has since deferred.
+			if (assigned && push?.publish?.result === "deferred") {
+				await this.finishAssignedPass(receipt, path, push.publish);
+				return;
+			}
 			const remaining =
 				receipt.laneResult?.outcome === "incomplete"
 					? receipt.laneResult.remaining
