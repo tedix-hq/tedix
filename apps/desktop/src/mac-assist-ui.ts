@@ -1,5 +1,6 @@
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn } from "./mac-turns";
+import { suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { glance, macGuard, type Place } from "./mac-picture";
@@ -431,6 +432,15 @@ const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
 const conversation: string[] = [];
+/** Asks about the picture. The answer is text, never an action. */
+const lookAt = (question: string, canvas: HTMLCanvasElement) =>
+	macVoice.look({
+		task: question,
+		history: [],
+		width: canvas.width,
+		height: canvas.height,
+		frame: canvas.toDataURL("image/jpeg", 0.88),
+	});
 /** News that nobody asked for just now. */
 function tell(about: object, news: string) {
 	conversation.push(JSON.stringify({ ...about, whatHappened: news }));
@@ -463,14 +473,7 @@ async function watchFor(
 				? undefined
 				: glance(monitor, capture.value ? 0 : 0.035),
 		picture: capturePicture,
-		look: (question, canvas) =>
-			macVoice.look({
-				task: question,
-				history: [],
-				width: canvas.width,
-				height: canvas.height,
-				frame: canvas.toDataURL("image/jpeg", 0.88),
-			}),
+		look: lookAt,
 		show: (line) => {
 			if (watching !== watch) return;
 			watchLine.querySelector("span")!.textContent = line;
@@ -523,6 +526,15 @@ async function drive(task: string, version: number, conversing = false) {
 	}
 	const handed = await macVoice.handoff(task);
 	if (handed) return handed;
+	const question = suggestQuestion(task);
+	if (question) {
+		const said = await lookAt(question, capturePicture()).catch(() => "");
+		// Undefined: this session only carries out its own task.
+		if (said !== undefined)
+			return (
+				said || "I can't tell from this picture. Try asking in other words."
+			);
+	}
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
