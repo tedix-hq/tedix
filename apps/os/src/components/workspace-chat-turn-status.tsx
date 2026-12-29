@@ -154,7 +154,7 @@ export function TurnFooter({
 						{turn.runner.state === "waiting"
 							? `Waiting for your computer (${turn.runner.machine}). Tedix must be open and online there.`
 							: turn.runner.state === "away"
-								? `${turn.runner.machine} went offline while answering. If it comes back soon, the reply can still arrive. Or stop this reply and try again.`
+								? `${turn.runner.machine} went offline while answering, which ends the reply. Stop it and try again when the computer is back.`
 								: `${runnerLabel(turn, turn.runner.machine)} is answering…`}
 					</Text>
 				</div>

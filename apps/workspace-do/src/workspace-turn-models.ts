@@ -102,14 +102,14 @@ export function admittedBackgroundModel(
 	});
 }
 
-/** A reply queued for the sender's computer that no computer has started yet. */
-export interface WaitingRunnerCall {
+/** A reply the sender's computer still has to give. */
+export interface RunnerCall {
 	organizationId: string;
 	workspaceId: string;
 	userId: string;
 	callId: string;
 }
-export const waitingRunnerCallKey = (turnId: string) => `runner-call:${turnId}`;
+export const runnerCallKey = (turnId: string) => `runner-call:${turnId}`;
 
 interface WorkspaceTurnModelsHost {
 	readonly store: Pick<WorkspaceStorage, "get" | "delete">;
@@ -302,10 +302,10 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		};
 	}
 
-	/** Takes back a stopped reply that is still waiting for the sender's computer. */
-	function stopWaitingRunnerCall(turnId: string) {
-		const key = waitingRunnerCallKey(turnId);
-		const waiting = host.store.get<WaitingRunnerCall>(key);
+	/** Takes back a stopped reply, also when the sender's computer already answers it. */
+	function stopRunnerCall(turnId: string) {
+		const key = runnerCallKey(turnId);
+		const waiting = host.store.get<RunnerCall>(key);
 		if (!waiting) return;
 		host.store.delete(key);
 		const stopped = runnerChatApi()?.useRunnerChatTurn({
@@ -342,7 +342,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		creditsOff,
 		localChatModels,
 		runnerTurnPort,
-		stopWaitingRunnerCall,
+		stopRunnerCall,
 		runnerModelFor,
 		modelCatalogEntries: () => modelCatalog?.entries,
 	};

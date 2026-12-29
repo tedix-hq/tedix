@@ -69,6 +69,9 @@ export function answerChatTurnWithClaude(
 	} = {},
 ): Promise<string> {
 	return new Promise((resolve, reject) => {
+		// Stopped while its files were still being read.
+		if (options.signal?.aborted)
+			return reject(new Error("The chat turn was stopped"));
 		const child = spawn(
 			options.command ?? "claude",
 			[
@@ -92,6 +95,8 @@ export function answerChatTurnWithClaude(
 			{
 				cwd: tmpdir(),
 				env: chatTurnEnv(options.env ?? process.env),
+				// Its own group, so a stop also ends what a launcher script started.
+				detached: true,
 				stdio: ["pipe", "pipe", "ignore"],
 			},
 		);
@@ -101,7 +106,12 @@ export function answerChatTurnWithClaude(
 			settled = true;
 			clearTimeout(timer);
 			options.signal?.removeEventListener("abort", abort);
-			if (child.exitCode === null) child.kill("SIGKILL");
+			if (child.pid && child.exitCode === null && child.signalCode === null)
+				try {
+					process.kill(-child.pid, "SIGKILL");
+				} catch {
+					child.kill("SIGKILL");
+				}
 			if (error) reject(error);
 			else resolve(text ?? "");
 		};

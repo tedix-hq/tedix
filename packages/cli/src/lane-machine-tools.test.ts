@@ -62,6 +62,7 @@ import {
 	type MachineSocket,
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
+import { answerChatTurnWithClaude } from "./machine-chat-turn";
 import { formatShipPlan, owedCommits, parseCommitFiles } from "./ship-plan";
 import { RUNNERS_FILE } from "./supervise-runner-records";
 
@@ -1663,3 +1664,81 @@ test("Desktop Nightly verifies published source against sampled main before repo
 	});
 	expect(mismatch).not.toHaveProperty("nameStatus");
 });
+
+test.each(["stopped", "offline"])(
+	"ends the program of a chat reply that is %s, with what it started",
+	async (cause) => {
+		const root = tempRoot("stop-reply");
+		const command = join(root, "claude");
+		const pidFile = join(root, "pid");
+		writeFileSync(
+			command,
+			`#!/bin/sh\nsleep 30 & echo $! > "${pidFile}.new" && mv "${pidFile}.new" "${pidFile}"\nwait\n`,
+			{ mode: 0o755 },
+		);
+		let claims = 0;
+		let sent: MachineToolClaimInput["results"];
+		const runner = createMachineToolsLoop({
+			reporterId: "test",
+			machineName: "Studio",
+			chatCheck: { everyMs: 20, timeoutMs: 1_000 },
+			claim: async ({ recheck, results }) => {
+				if (recheck) {
+					if (!existsSync(pidFile)) return { calls: [], endedCalls: [] };
+					if (cause === "offline") throw new Error("fetch failed");
+					return { calls: [], endedCalls: recheck };
+				}
+				sent = results;
+				return {
+					calls: claims++
+						? []
+						: [
+								{
+									callId: "reply",
+									tool: "run_chat_turn",
+									input: { system: "s", prompt: "p" },
+								},
+							],
+				};
+			},
+			handlers: {
+				run_chat_turn: (input, context) =>
+					answerChatTurnWithClaude(
+						{ system: String(input.system), prompt: String(input.prompt) },
+						{
+							command,
+							env: { PATH: process.env.PATH },
+							signal: context?.signal,
+						},
+					),
+			},
+			log: () => {},
+		});
+		await runner.cycle();
+		await runner.inFlight();
+		const pid = Number(readFileSync(pidFile, "utf8"));
+		for (let tries = 0; tries < 100 && alive(pid); tries++) await Bun.sleep(10);
+		expect(alive(pid)).toBe(false);
+		await runner.cycle();
+		expect(sent).toEqual(
+			cause === "stopped"
+				? undefined
+				: [
+						{
+							callId: "reply",
+							ok: false,
+							error: expect.stringContaining("lost its connection"),
+						},
+					],
+		);
+	},
+);
+
+function alive(pid: number) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}

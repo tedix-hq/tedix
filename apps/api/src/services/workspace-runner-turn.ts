@@ -96,7 +96,7 @@ export async function useRunnerChatTurn(
 				call.requestedById !== member.userId
 			)
 				return refused("This chat turn was not found.");
-			// Takes the turn back while no computer has started it.
+			// Takes the turn back; a computer that answers it asks and ends its program.
 			if (request.op === "stop") {
 				await stopQueuedMachineCommand(deps, { orgId, id: call.id });
 				return { status: "call", callStatus: call.status };

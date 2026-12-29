@@ -715,7 +715,7 @@ export function wireWorkspaceDo(
 	});
 	const alarm = createWorkspaceAlarm({
 		...workspace,
-		stopWaitingRunnerCall: turnModels.stopWaitingRunnerCall,
+		stopRunnerCall: turnModels.stopRunnerCall,
 		goals,
 		events,
 		running,

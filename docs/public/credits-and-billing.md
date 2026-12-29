@@ -217,7 +217,10 @@ Before you choose it, know what such a reply needs and leaves out:
 
 - Tedix must be open and online on that computer. If it is offline, the message
   waits up to 30 minutes; press Stop to take it back. If it goes offline while
-  it answers, the chat says so; wait for it to come back, or stop and try again.
+  it answers, the reply ends and the chat says so; send the message again when
+  the computer is back.
+- Stop also ends Claude Code or Codex on that computer within a few seconds, so
+  a stopped reply does not go on using your plan.
 - It reads the chat, up to five pictures from it (PNG, JPEG or WebP, 8 MB
   together) and the documents you attached or picked from the workspace. Claude
   Code also reads scanned PDFs; Codex can't. The chat names any file it can't

@@ -1,4 +1,5 @@
 import {
+	isMachineChatTurn,
 	isMachineWriteTool,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_REVIEW_TOOL,
@@ -61,6 +62,17 @@ export const MACHINE_ANSWER_CONFIRM_MS = 30_000;
 /** This many pings in a row without an answer mean the connection is dead. */
 const MACHINE_CONNECTION_MISSED_PINGS = 3;
 const MACHINE_CONNECTION_RETRY_MAX_MS = 60_000;
+/** How often a running chat reply asks whether the person still waits for it. */
+const CHAT_CHECK_MS = 3_000;
+/** A check unanswered for this long counts as missed. */
+const CHAT_CHECK_TIMEOUT_MS = 5_000;
+/** This many missed checks in a row mean the computer is offline. */
+const CHAT_CHECKS_MISSED = 3;
+const CHAT_OFFLINE =
+	"this computer lost its connection to Tedix, so the reply was stopped. Send the message again";
+
+const OFFLINE_ERROR =
+	/deadline|timed? ?out|ETIMEDOUT|ECONNRE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|fetch failed|unable to connect|FailedToOpenSocket/i;
 
 const CHECKOUT_ENDED =
 	"Not run: this task's Attempt has ended, or the Mac's owner switched off work in its own checkout";
@@ -273,6 +285,8 @@ export function createMachineToolsLoop(options: {
 	audit?: (record: MachineToolAuditRecord) => void;
 	/** Opens the connection; without it the loop only polls. */
 	openSocket?: (url: string, ticket: string) => MachineSocket;
+	/** Shorter waits between a chat reply's checks, for a test. */
+	chatCheck?: { everyMs: number; timeoutMs: number };
 	/** Called when the connection closes, so the next poll need not wait. */
 	onConnectionClosed?: () => void;
 	/** Move up the next poll while a command can be stopped. */
@@ -351,6 +365,54 @@ export function createMachineToolsLoop(options: {
 		if (ended.includes(callId)) throw new Error(CHECKOUT_ENDED);
 	}
 
+	/**
+	 * Ends a chat reply's program soon after the person stops the reply or this
+	 * computer goes offline, so it does not go on using their plan.
+	 */
+	function watchChatReply(callId: string, reply: AbortController) {
+		let missed = 0;
+		const check = async () => {
+			try {
+				const value = await Promise.race([
+					options.claim({
+						reporterId: options.reporterId,
+						machineName: options.machineName,
+						limit: 1,
+						recheck: [callId],
+					}),
+					new Promise<never>((_, reject) =>
+						setTimeout(
+							() => reject(new Error("ETIMEDOUT")),
+							options.chatCheck?.timeoutMs ?? CHAT_CHECK_TIMEOUT_MS,
+						),
+					),
+				]);
+				missed = 0;
+				take(value);
+				if (
+					isRecord(value) &&
+					Array.isArray(value.endedCalls) &&
+					value.endedCalls.includes(callId)
+				)
+					reply.abort(null);
+			} catch (error) {
+				// Any other refusal still came from Tedix, so the computer is online.
+				missed = OFFLINE_ERROR.test(String(error)) ? missed + 1 : 0;
+				if (missed >= CHAT_CHECKS_MISSED) reply.abort(new Error(CHAT_OFFLINE));
+			}
+			if (!reply.signal.aborted && runningCalls.has(callId)) next();
+		};
+		let timer: ReturnType<typeof setTimeout>;
+		const next = () => {
+			timer = setTimeout(
+				() => void check(),
+				options.chatCheck?.everyMs ?? CHAT_CHECK_MS,
+			);
+		};
+		next();
+		return () => clearTimeout(timer);
+	}
+
 	function answer(call: Record<string, unknown>, callId: string) {
 		if (runningCalls.has(callId) || shutdown.signal.aborted) return;
 		const localChat = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
@@ -375,6 +437,11 @@ export function createMachineToolsLoop(options: {
 		const tool = String(call.tool);
 		runningCalls.set(callId, startedAt);
 		runningChanged();
+		const reply = isMachineChatTurn(tool) ? new AbortController() : undefined;
+		const signal = reply
+			? AbortSignal.any([shutdown.signal, reply.signal])
+			: shutdown.signal;
+		const unwatch = reply && watchChatReply(callId, reply);
 		const run = async () => {
 			const write = isMachineWriteTool(tool);
 			const held =
@@ -392,10 +459,10 @@ export function createMachineToolsLoop(options: {
 				...(call.largePicture === true ? { largePicture: true as const } : {}),
 				...(Array.isArray(call.chatFiles)
 					? {
-							chatFiles: () => readChatFiles(call.chatFiles, shutdown.signal),
+							chatFiles: () => readChatFiles(call.chatFiles, signal),
 						}
 					: {}),
-				signal: shutdown.signal,
+				signal,
 				recheck: () => recheck(callId),
 				onChatText:
 					localChat || tool === "run_command" ? onChatText : undefined,
@@ -406,10 +473,17 @@ export function createMachineToolsLoop(options: {
 			});
 		};
 		const work = run()
-			.then((outcome) => {
+			.then((answered) => {
 				pendingChatText.delete(callId);
+				const ended = reply?.signal.aborted === true;
+				const outcome =
+					ended && !answered.ok && reply.signal.reason instanceof Error
+						? { ok: false as const, error: reply.signal.reason.message }
+						: answered;
 				const result = { callId, ...outcome };
-				if (connected && socket) {
+				if (ended && reply.signal.reason === null) {
+					// Nobody waits for a stopped reply.
+				} else if (connected && socket) {
 					unconfirmed.set(callId, { outcome: result, sentAt: Date.now() });
 					try {
 						socket.send(JSON.stringify(result));
@@ -442,6 +516,7 @@ export function createMachineToolsLoop(options: {
 				}
 			})
 			.finally(() => {
+				unwatch?.();
 				runningCalls.delete(callId);
 				runningChanged();
 				running.delete(work);

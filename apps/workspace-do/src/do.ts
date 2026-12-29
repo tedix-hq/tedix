@@ -35,10 +35,7 @@ import {
 import { WorkspaceResumeAccessUnavailableError } from "./workspace-turn-execute";
 import { piCheckpointKey } from "./workspace-pi-checkpoint";
 import type { RunnerTurnPort } from "./runner-model";
-import {
-	type WaitingRunnerCall,
-	waitingRunnerCallKey,
-} from "./workspace-turn-models";
+import { type RunnerCall, runnerCallKey } from "./workspace-turn-models";
 import type { TurnPlan } from "./workspace-plan-types";
 import type { TurnProgress } from "./turn-result";
 import type { FetchFn } from "./web";
@@ -410,15 +407,15 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		const { plan } = this.svc.turnExecution.piCheckpoint(turnId)!;
 		const queued = await this.runnerTurnPort(plan).queue(turn);
 		if (queued.status === "queued" && plan.memberId) {
-			this.svc.store.put(waitingRunnerCallKey(turnId), {
+			this.svc.store.put(runnerCallKey(turnId), {
 				organizationId: scope.organizationId,
 				workspaceId: scope.workspaceId,
 				userId: plan.memberId,
 				callId: queued.callId,
-			} satisfies WaitingRunnerCall);
+			} satisfies RunnerCall);
 			// Stop was pressed while the message was on its way to the computer.
 			if (this.#turn(turnId)?.status !== "running")
-				this.svc.turnModels.stopWaitingRunnerCall(turnId);
+				this.svc.turnModels.stopRunnerCall(turnId);
 		}
 		return queued;
 	}
@@ -432,9 +429,13 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		const read = await this.runnerTurnPort(
 			this.svc.turnExecution.piCheckpoint(turnId)!.plan,
 		).read(callId);
-		// A computer started it, or it ended: there is nothing left to take back.
-		if (read.status === "call" && read.callStatus !== "pending")
-			this.svc.store.delete(waitingRunnerCallKey(turnId));
+		// It ended: there is nothing left to stop.
+		if (
+			read.status === "call" &&
+			read.callStatus !== "pending" &&
+			read.callStatus !== "claimed"
+		)
+			this.svc.store.delete(runnerCallKey(turnId));
 		return read;
 	}
 

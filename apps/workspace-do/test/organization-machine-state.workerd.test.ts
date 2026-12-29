@@ -106,6 +106,39 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 	expect(await claim("linked")).toMatchObject({ calls: [] });
 });
 
+test("Stop ends a chat reply a computer already answers, and its late answer is not kept", async () => {
+	const owner = store(orgId);
+	const machineName = "stop-mac";
+	for (const tool of ["run_chat_turn", "run_command"] as const)
+		await owner.machineCallCreate({
+			orgId,
+			call: { ...call(`stop-${tool}`), machineName, tool },
+			maxWaiting: 20,
+			at,
+		});
+	const round = (
+		results?: Array<{ callId: string; ok: true; result: string }>,
+	) =>
+		owner.machineClaim({
+			orgId,
+			machineName,
+			reporterId: "runner",
+			limit: 10,
+			results,
+			at: later,
+		});
+	await round();
+	const stop = (id: string) =>
+		owner.machineCommandStop({ orgId, id, at: later });
+	// A running command is stopped on the computer, which reports what it did.
+	expect(await stop("stop-run_command")).toBe(false);
+	expect(await stop("stop-run_chat_turn")).toBe(true);
+	await round([{ callId: "stop-run_chat_turn", ok: true, result: "Too late" }]);
+	expect(
+		await owner.machineCallRead({ orgId, id: "stop-run_chat_turn", at: later }),
+	).toMatchObject({ status: "done", result: "Stopped" });
+});
+
 test("a typed line without an answer ends as unknown, not as not run", async () => {
 	const owner = store(orgId);
 	const machineName = "terminal-mac";
