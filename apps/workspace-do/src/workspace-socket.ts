@@ -224,19 +224,33 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 		ws: WebSocket,
 		message: string | ArrayBuffer,
 	) {
-		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
-			if (typeof message !== "string") return;
-			let frame: ClientFrame | null = null;
-			try {
-				frame = JSON.parse(message) as ClientFrame;
-			} catch {
-				control(ws, {
-					type: "error",
-					code: "bad_frame",
-					message: "Frames are JSON",
-				});
-				return;
+		if (typeof message !== "string") return;
+		let frame: ClientFrame | null;
+		try {
+			frame = JSON.parse(message) as ClientFrame;
+		} catch {
+			control(ws, {
+				type: "error",
+				code: "bad_frame",
+				message: "Frames are JSON",
+			});
+			return;
+		}
+		let repeatsOpening = false;
+		if (frame?.type === "subscribe") {
+			const { openedConversationId, ...attachment } =
+				ws.deserializeAttachment() as WorkspaceSocketAttachment;
+			// Consume the opening marker before acquiring a store or checking access:
+			// either wait can let a later subscribe pass this one.
+			if (openedConversationId !== undefined) {
+				ws.serializeAttachment(attachment);
+				repeatsOpening =
+					openedConversationId === frame.conversationId &&
+					(frame.cursor ?? null) === null;
 			}
+		}
+
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			const attachment =
 				ws.deserializeAttachment() as WorkspaceSocketAttachment;
 			const write =
@@ -301,20 +315,10 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					throw new Error(PRIVATE_MEMORY_CHAT);
 				switch (frame?.type) {
 					case "subscribe": {
-						// Read again: another frame may have come during the access check.
-						const { openedConversationId, ...session } =
-							ws.deserializeAttachment() as WorkspaceSocketAttachment;
-						ws.serializeAttachment(session);
-						// Already sent while the socket opened; a later one is answered.
-						if (
-							openedConversationId !== undefined &&
-							openedConversationId === frame.conversationId &&
-							(frame.cursor ?? null) === null
-						)
-							return;
+						if (repeatsOpening) return;
 						await subscribe(
 							ws,
-							session,
+							attachment,
 							frame.conversationId,
 							frame.cursor ?? null,
 							accessMs,
