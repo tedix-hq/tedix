@@ -31,6 +31,7 @@ it("shows loading and Retry at both read stages, then renders the recovered outp
 		],
 	});
 	reads.get.mockReturnValueOnce(output.promise).mockResolvedValue({
+		output: { status: "active" },
 		currentRevision: {
 			content: { kind: "sheet", columns: ["name"], rows: [["Recovered row"]] },
 		},
@@ -103,3 +104,142 @@ it("shows loading and Retry at both read stages, then renders the recovered outp
 		client.clear();
 	}
 });
+
+it.each(["unbound", "archived", "NOT_FOUND", "FORBIDDEN"])(
+	"keeps the other metrics live after Reload when a sheet becomes %s",
+	async (unavailableState) => {
+		const binding = (slot: string) => ({
+			slot,
+			status: "active",
+			providerId: "tedix",
+			resourceType: "output",
+			providerResourceId: `${slot}-output`,
+		});
+		const sheet = (score: number, status = "active") => ({
+			output: { status },
+			currentRevision: {
+				content: {
+					kind: "sheet",
+					columns: ["Date", "Score"],
+					rows: [["2026-11-20", score]],
+				},
+			},
+		});
+		let unavailable = false;
+		reads.list.mockReset().mockImplementation(async () => ({
+			items:
+				unavailable && unavailableState === "unbound"
+					? [binding("activity")]
+					: [binding("snapshots"), binding("activity")],
+		}));
+		reads.get.mockReset().mockImplementation(async ({ outputId }) => {
+			if (outputId === "activity-output") return sheet(42);
+			if (!unavailable || unavailableState === "unbound") return sheet(24);
+			if (unavailableState === "archived") return sheet(24, "archived");
+			throw Object.assign(new Error("Restricted sheet name"), {
+				code: unavailableState,
+			});
+		});
+		const config: CatalogSurfaceConfig = {
+			version: 1,
+			state: {
+				window: { preset: "range", from: "2026-12-01", to: "2026-12-31" },
+			},
+			dataSources: {
+				snapshots: { slot: "snapshots" },
+				activity: { slot: "activity", dateColumn: "Date" },
+			},
+			root: "page",
+			elements: {
+				page: { type: "Stack", children: ["reload", "metrics"] },
+				reload: {
+					type: "Button",
+					label: "Reload",
+					action: { kind: "refresh" },
+				},
+				metrics: {
+					type: "MetricGrid",
+					metrics: [
+						{
+							label: "Latest score",
+							value: {
+								$sheet: { source: "snapshots", op: "latest", column: "Score" },
+							},
+						},
+						{
+							label: "Items in window",
+							value: {
+								$sheet: {
+									source: "activity",
+									op: "count",
+									dateFilterPath: "/window",
+								},
+							},
+						},
+						{
+							label: "Total score",
+							value: {
+								$sheet: { source: "activity", op: "sum", column: "Score" },
+							},
+						},
+					],
+				},
+			},
+		};
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		const metrics = () =>
+			Array.from(host.querySelectorAll('[data-slot="metric-item"]'), (item) =>
+				Array.from(item.querySelectorAll("dd"), (part) => part.textContent),
+			);
+		const reload = async () => {
+			const button = Array.from(host.querySelectorAll("button")).find(
+				(candidate) => candidate.textContent === "Reload",
+			);
+			expect(button).toBeDefined();
+			await act(async () => button?.click());
+		};
+		const availableMetrics = [
+			["24"],
+			["0", "No data in this time range."],
+			["42"],
+		];
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<CatalogSurfaceApp
+							config={config}
+							workspaceId="workspace"
+							colorMode="light"
+						/>
+					</QueryClientProvider>,
+				);
+			});
+			await vi.waitFor(() => expect(metrics()).toEqual(availableMetrics));
+
+			unavailable = true;
+			await reload();
+			await vi.waitFor(() =>
+				expect(metrics()).toEqual([
+					[
+						"Data unavailable",
+						"Ask a workspace owner to check this metric’s data source, then reload the dashboard.",
+					],
+					...availableMetrics.slice(1),
+				]),
+			);
+			expect(host.textContent).not.toContain("Restricted sheet name");
+
+			unavailable = false;
+			await reload();
+			await vi.waitFor(() => expect(metrics()).toEqual(availableMetrics));
+		} finally {
+			act(() => root.unmount());
+			client.clear();
+		}
+	},
+);

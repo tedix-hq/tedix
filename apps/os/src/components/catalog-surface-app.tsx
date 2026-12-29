@@ -4,7 +4,10 @@ import type {
 	CatalogAction,
 	CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
-import { resolveCatalogValue } from "@tedix/api-contract/utils/catalog-sheet-query";
+import {
+	filterRowsByDateWindow,
+	resolveCatalogValue,
+} from "@tedix/api-contract/utils/catalog-sheet-query";
 import {
 	type ProjectedSheetRow,
 	projectWorkbookSheetRows,
@@ -70,6 +73,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { formatCount } from "@/lib/format";
+import { isNotFoundError, orpcErrorCode } from "@/lib/orpc-error";
 import {
 	type OsThemeMode,
 	useOsTheme,
@@ -146,7 +150,13 @@ export function CatalogSurfaceApp({
 	const activeReads = [resourcesQuery, ...outputQueries].filter(
 		(query) => query.isEnabled,
 	);
-	const failedRead = activeReads.find((query) => query.isError);
+	const failedRead = activeReads.find(
+		(query) =>
+			query.isError &&
+			(query === resourcesQuery ||
+				(!isNotFoundError(query.error) &&
+					orpcErrorCode(query.error) !== "FORBIDDEN")),
+	);
 	const isLoading = activeReads.some((query) => query.isPending);
 	const missingSheet =
 		shared &&
@@ -158,10 +168,16 @@ export function CatalogSurfaceApp({
 
 	const sheetsBySource = useMemo(() => {
 		if (sampleRows) return sampleRows;
-		const map: Record<string, readonly ProjectedSheetRow[]> = {};
-		resolvedOutputIds.forEach(({ sourceKey, source }, idx) => {
-			const content = outputQueries[idx]?.data?.currentRevision.content;
-			map[sourceKey] = projectWorkbookSheetRows(content, source.sheetTitle);
+		const map: Record<string, readonly ProjectedSheetRow[]> =
+			Object.create(null);
+		resolvedOutputIds.forEach(({ sourceKey, source, outputId }, idx) => {
+			const query = outputQueries[idx];
+			const data = query?.isSuccess ? query.data : undefined;
+			if (!outputId || data?.output.status !== "active") return;
+			const content = data.currentRevision.content;
+			if (content.kind === "sheet") {
+				map[sourceKey] = projectWorkbookSheetRows(content, source.sheetTitle);
+			}
 		});
 		return map;
 	}, [resolvedOutputIds, outputQueries, sampleRows]);
@@ -403,18 +419,54 @@ export function CatalogSurfaceApp({
 				return (
 					<MetricGrid key={id} appearance="bounded" columns={cols}>
 						{el.metrics.map((metric, mIdx) => {
-							const val = resolve(metric.value);
-							const desc =
-								metric.description !== undefined
-									? resolve(metric.description)
+							const key = `${metric.label}-${mIdx}`;
+							const sheet =
+								isRecord(metric.value) && "$sheet" in metric.value
+									? metric.value.$sheet
 									: undefined;
+							const source =
+								isRecord(sheet) && typeof sheet.source === "string"
+									? sheet.source
+									: undefined;
+							const rows =
+								source !== undefined && Object.hasOwn(sheetsBySource, source)
+									? sheetsBySource[source]
+									: undefined;
+							if (source !== undefined && !rows) {
+								return (
+									<MetricItem
+										key={key}
+										label={metric.label}
+										value="Data unavailable"
+										description="Ask a workspace owner to check this metric’s data source, then reload the dashboard."
+									/>
+								);
+							}
+							const dateColumn =
+								source === undefined
+									? undefined
+									: config.dataSources?.[source]?.dateColumn;
+							const emptyRange =
+								rows &&
+								dateColumn &&
+								isRecord(sheet) &&
+								typeof sheet.dateFilterPath === "string" &&
+								filterRowsByDateWindow(
+									rows,
+									dateColumn,
+									readStatePath(state, sheet.dateFilterPath),
+								).length === 0;
+							const val = resolve(metric.value);
+							const desc = emptyRange
+								? "No data in this time range."
+								: resolve(metric.description);
 							const badgeText =
 								metric.badge !== undefined ? resolve(metric.badge) : undefined;
 							const formatted =
 								typeof val === "number" ? formatCount(val) : String(val ?? "–");
 							return (
 								<MetricItem
-									key={`${metric.label}-${mIdx}`}
+									key={key}
 									emphasis="metric"
 									label={
 										badgeText ? (
