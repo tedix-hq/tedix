@@ -17,6 +17,7 @@
 
 import type { CompiledDirective } from "@tedix/context-core/compiler";
 import type { DoSqlRunner } from "./brain-bridge-do";
+import { DERIVED_MEMORY_FROM } from "./memory-chat-scope";
 import type { DirectiveStore } from "./brain/rationale-stores";
 
 interface DirectiveRow {
@@ -56,7 +57,8 @@ export class DoDirectiveStore implements DirectiveStore {
 	async load(): Promise<CompiledDirective[]> {
 		this.ensureSchema();
 		const rows = this.runner.sql<DirectiveRow>`
-			SELECT id, directive_json FROM compiled_directives ORDER BY created_at ASC
+			SELECT id, directive_json FROM compiled_directives
+			WHERE created_at >= ${DERIVED_MEMORY_FROM} ORDER BY created_at ASC
 		`;
 		const out: CompiledDirective[] = [];
 		for (const r of rows) {

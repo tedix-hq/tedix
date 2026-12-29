@@ -18,6 +18,7 @@
 
 import type { BrainDigest } from "./brain/brain-digest-types";
 import type { DoSqlRunner } from "./brain-bridge-do";
+import { DERIVED_MEMORY_FROM } from "./memory-chat-scope";
 
 interface DigestRow {
 	digest_json: string;
@@ -49,7 +50,8 @@ export class DoBrainDigestStore {
 	async load(): Promise<BrainDigest | null> {
 		this.ensureSchema();
 		const rows = this.runner.sql<DigestRow>`
-			SELECT digest_json FROM brain_digest WHERE id = ${DIGEST_ROW_ID}
+			SELECT digest_json FROM brain_digest
+			WHERE id = ${DIGEST_ROW_ID} AND updated_at >= ${DERIVED_MEMORY_FROM}
 		`;
 		const row = rows[0];
 		if (!row) return null;

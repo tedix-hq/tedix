@@ -2,13 +2,16 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import { DoDirectiveStore } from "./directive-store-do";
+import { DERIVED_MEMORY_FROM } from "./memory-chat-scope";
 import {
 	compileDailyLogDirectives,
 	onCompileDirectives,
 } from "./runtime-memory-directives";
 import type { DailyLogEntry } from "./workspace";
+const from = DERIVED_MEMORY_FROM;
+Date.now = () => from + 1_000;
 const log: DailyLogEntry[] = Array.from({ length: 40 }, (_, i) => ({
-	ts: i,
+	ts: from + i,
 	role: i % 2 ? "assistant" : "user",
 	turnId: `turn-${Math.floor(i / 2)}`,
 	content:
@@ -76,7 +79,10 @@ await onCompileDirectives.call(host, "fixture-compile");
 assert.equal((saved as unknown[]).length, 1);
 assert.ok(rows.get("memory:lastDirectiveCompileAt"));
 
-rows.set("memory:daily:recent", []);
+rows.set(
+	"memory:daily:recent",
+	log.map((e) => ({ ...e, ts: from - 1 })),
+);
 const readable = host.getPlatformClient;
 host.getPlatformClient = async () => ({
 	getRationaleChain: async () => {

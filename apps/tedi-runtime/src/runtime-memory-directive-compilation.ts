@@ -5,6 +5,7 @@ import {
 } from "@tedix/context-core/compiler";
 import { compileDirectives } from "./brain/compiler";
 import type { RuntimeMemoryHost } from "./runtime-memory";
+import { DERIVED_MEMORY_FROM } from "./memory-chat-scope";
 import { readDailyLogQueue } from "./runtime-memory-daily-log";
 import type { DailyLogEntry } from "./workspace";
 
@@ -87,7 +88,7 @@ export async function onCompileDirectives(
 	const daily = [
 		...(this.ctx.storage.kv.get<DailyLogEntry[]>("memory:daily:recent") ?? []),
 		...readDailyLogQueue(this).map((r) => r.entry),
-	];
+	].filter((entry) => entry.ts >= DERIVED_MEMORY_FROM);
 	const fallback = await compileDailyLogDirectives(daily);
 	const merged = [...directives, ...fallback];
 	await this.runtimeAdmission()?.assertAcceptedTurn({ runId: admittedRunId });
