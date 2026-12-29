@@ -1,6 +1,8 @@
 /** Create and edit skill handlers: `skills.record` and `skills.improve`. */
 
+import { createRouterClient } from "@orpc/server";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
+import { getSavedSkillVersion } from "@tedix/db/queries/cognitive/skill-saved-versions";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { disableSkillScheduleInContent } from "@tedix/db/queries/skill-schedules/lifecycle";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
@@ -80,10 +82,10 @@ export const skillsImprove = authedSkills.improve
 				"The skill has a newer version. Reopen it and review the latest text before saving.",
 			);
 		}
-		const revisionFence =
-			input.expectedRevision === undefined
-				? undefined
-				: { organizationId: orgId, expectedRevision: input.expectedRevision };
+		const revisionFence = {
+			organizationId: orgId,
+			expectedRevision: existing.revision,
+		};
 		if (isTitleOnlySkillEdit(input)) {
 			await updateSkillEntryGated(
 				context,
@@ -95,7 +97,7 @@ export const skillsImprove = authedSkills.improve
 						? { revisionReasoning: input.revisionReasoning }
 						: {}),
 				},
-				revisionFence ?? { organizationId: orgId },
+				revisionFence,
 			);
 			const updated = await getSkillEntry(context.db, existing.id, orgId);
 			if (!updated) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
@@ -370,4 +372,69 @@ export const skillsImprove = authedSkills.improve
 			entry: updated!,
 			...(gateWarnings.length ? { warnings: gateWarnings } : {}),
 		};
+	});
+
+export const skillsGetSavedVersion = authedSkills.getSavedVersion
+	.use(AUTHZ.tedisRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const skill = await getSkillEntry(context.db, input.skillId, orgId);
+		if (!skill || (input.tediId && skill.tediId !== input.tediId))
+			throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+		const saved = await getSavedSkillVersion(
+			context.db,
+			orgId,
+			skill.id,
+			input.revision,
+		);
+		if (!saved)
+			throw createError(ErrorCodes.NOT_FOUND, "Saved version not found");
+		return saved;
+	});
+
+export const skillsRestoreSavedVersion = authedSkills.restoreSavedVersion
+	.use(AUTHZ.tedisWrite)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const skill = await getSkillEntry(context.db, input.id, orgId);
+		if (!skill || (input.tediId && skill.tediId !== input.tediId))
+			throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+		if (skill.revision !== input.expectedRevision)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The skill has a newer version. Review it before restoring.",
+			);
+		if (skill.lifecycleState === "archived")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Bring the skill back from the archive before restoring an earlier version.",
+			);
+		const saved = await getSavedSkillVersion(
+			context.db,
+			orgId,
+			skill.id,
+			input.revision,
+		);
+		if (!saved)
+			throw createError(ErrorCodes.NOT_FOUND, "Saved version not found");
+		if (
+			skill.files?.["scripts/workflow.ts"] !== undefined ||
+			saved.files?.["scripts/workflow.ts"] !== undefined
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Workflow changes must be tested in a draft before they can be made current.",
+			);
+		const client = createRouterClient({ improve: skillsImprove }, { context });
+		return client.improve({
+			id: input.id,
+			expectedRevision: input.expectedRevision,
+			content: saved.content,
+			files: saved.files ?? {},
+			premortem: input.premortem,
+			skipPremortemReason: input.skipPremortemReason,
+			revisionReasoning: `Restored version ${input.revision}.`,
+		});
 	});

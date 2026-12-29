@@ -3514,6 +3514,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 	},
 	"skills/auditLowQuality": { hidden: true, retired: true },
+	"skills/getSavedVersion": { tool: "get_saved_skill_version", kind: "read" },
+	"skills/restoreSavedVersion": {
+		tool: "restore_saved_skill_version",
+		kind: "write",
+	},
 	"skills/inspectDraftReadMark": { scope: "mcp:skills.write" },
 	"skills/sweepDraftTtl": { scope: "mcp:skills.write" },
 	"skills/listWorkspaceDraftProposals": {

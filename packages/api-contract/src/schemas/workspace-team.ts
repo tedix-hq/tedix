@@ -39,6 +39,11 @@ const WorkspaceTeamRecordReadSchema = z.discriminatedUnion("what", [
 	}),
 	z.strictObject({ what: what("skillRevision"), runId: id }),
 	z.strictObject({
+		what: what("savedSkillVersion"),
+		skillId: id,
+		revision: z.number().int().positive(),
+	}),
+	z.strictObject({
 		what: what("skillRevisionChanges"),
 		baselineRunId: id,
 		candidateRunId: id,
@@ -258,6 +263,13 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 		skillTitle: name,
 		tediId: id,
 		tediName: name,
+	}),
+	z.strictObject({
+		action: action("restoreSkillVersion"),
+		skillId: id,
+		skillTitle: name,
+		revision: z.number().int().positive(),
+		expectedRevision: z.number().int().positive(),
 	}),
 ]);
 export type WorkspaceTeamAccess = z.infer<typeof WorkspaceTeamAccessSchema>;

@@ -116,6 +116,12 @@ export const skillWorkflowRevisionSourceQueryOptions = (runId: string) =>
 		input: { runId, includeSource: true },
 	});
 
+export const skillSavedVersionQueryOptions = (
+	skillId: string,
+	revision: number,
+) =>
+	osQuery.skills.getSavedVersion.queryOptions({ input: { skillId, revision } });
+
 /** The files of two versions that ran, older first, to show what changed. */
 export const skillWorkflowRevisionCompareQueryOptions = (
 	baselineRunId: string,

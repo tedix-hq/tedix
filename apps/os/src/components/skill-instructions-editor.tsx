@@ -17,7 +17,13 @@ import { osApi } from "@/lib/api";
 import { errorDetails, errorMessage, isConflictError } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
-export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
+export function SkillInstructionsEditor({
+	skill,
+	restoreRevision,
+}: {
+	skill: SkillEntry;
+	restoreRevision?: number;
+}) {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
 	const [base, setBase] = useState(skill);
@@ -26,14 +32,23 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 	const requiresPremortem =
 		base.paceLayer === "record" || base.lifecycleState === "crystallized";
 	const save = useMutation({
-		mutationFn: () =>
-			osApi.skills.improve({
+		mutationFn: () => {
+			const target = {
 				id: base.id,
 				expectedRevision: base.revision,
-				content,
-				revisionReasoning: "Edited instructions on the skill page.",
 				...(requiresPremortem ? { skipPremortemReason: waiver.trim() } : {}),
-			}),
+			};
+			return restoreRevision === undefined
+				? osApi.skills.improve({
+						...target,
+						content,
+						revisionReasoning: "Edited instructions on the skill page.",
+					})
+				: osApi.skills.restoreSavedVersion({
+						...target,
+						revision: restoreRevision,
+					});
+		},
 		onSuccess: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
@@ -53,7 +68,8 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 	return (
 		<>
 			<Button
-				variant="secondary"
+				variant={restoreRevision === undefined ? "secondary" : "outline"}
+				size={restoreRevision === undefined ? undefined : "sm"}
 				onClick={() => {
 					setBase(skill);
 					setContent(skill.content);
@@ -62,7 +78,7 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 					setOpen(true);
 				}}
 			>
-				Edit instructions
+				{restoreRevision === undefined ? "Edit instructions" : "Make current"}
 			</Button>
 			<Dialog
 				open={open}
@@ -70,10 +86,15 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 			>
 				<DialogContent size="lg">
 					<DialogHeader>
-						<DialogTitle>Edit instructions</DialogTitle>
+						<DialogTitle>
+							{restoreRevision === undefined
+								? "Edit instructions"
+								: `Restore version ${restoreRevision}`}
+						</DialogTitle>
 						<DialogDescription>
-							Edit SKILL.md from version {base.revision}. Saving makes a new
-							current version and keeps the supporting files.
+							{restoreRevision === undefined
+								? `Edit SKILL.md from version ${base.revision}. Saving makes a new current version and keeps the supporting files.`
+								: `Save the instructions and files from version ${restoreRevision} as a new version. Version ${base.revision} will stay in history.`}
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -83,18 +104,20 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 							save.mutate();
 						}}
 					>
-						<div className="grid gap-1.5">
-							<Label htmlFor="skill-instructions">SKILL.md</Label>
-							<Textarea
-								id="skill-instructions"
-								className="max-h-[45vh] font-mono field-sizing-fixed"
-								rows={14}
-								value={content}
-								onChange={(event) => setContent(event.target.value)}
-								disabled={save.isPending}
-								required
-							/>
-						</div>
+						{restoreRevision === undefined ? (
+							<div className="grid gap-1.5">
+								<Label htmlFor="skill-instructions">SKILL.md</Label>
+								<Textarea
+									id="skill-instructions"
+									className="max-h-[45vh] font-mono field-sizing-fixed"
+									rows={14}
+									value={content}
+									onChange={(event) => setContent(event.target.value)}
+									disabled={save.isPending}
+									required
+								/>
+							</div>
+						) : null}
 						{requiresPremortem ? (
 							<div className="grid gap-1.5">
 								<Label htmlFor="skill-edit-waiver">
@@ -113,10 +136,14 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 							<div role="alert">
 								<Text role="body" tone="error">
 									{stale
-										? "The skill changed while you were editing. Copy your changes and reopen the editor to review the latest version."
+										? restoreRevision === undefined
+											? "The skill changed while you were editing. Copy your changes and reopen the editor to review the latest version."
+											: "The skill changed. Review the latest version before trying again."
 										: errorMessage(
 												save.error,
-												"Could not save the instructions.",
+												restoreRevision === undefined
+													? "Could not save the instructions."
+													: "Could not restore the version.",
 											)}
 								</Text>
 								{errorDetails(save.error).map((issue, index) => (
@@ -140,12 +167,16 @@ export function SkillInstructionsEditor({ skill }: { skill: SkillEntry }) {
 								disabled={
 									save.isPending ||
 									stale ||
-									!content.trim() ||
-									content === base.content ||
+									(restoreRevision === undefined &&
+										(!content.trim() || content === base.content)) ||
 									(requiresPremortem && !waiver.trim())
 								}
 							>
-								{save.isPending ? "Saving…" : "Save new version"}
+								{save.isPending
+									? "Saving…"
+									: restoreRevision === undefined
+										? "Save new version"
+										: "Restore as new version"}
 							</Button>
 						</DialogFooter>
 					</form>

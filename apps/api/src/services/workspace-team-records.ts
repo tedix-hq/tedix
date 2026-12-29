@@ -166,7 +166,7 @@ export async function readTeamRecords(
 			};
 		}
 		case "skillRevisions": {
-			const { revisions, mayBeTruncated } = await call(
+			const { revisions, savedVersions, mayBeTruncated } = await call(
 				(await skills()).listWorkflowRevisions,
 				{
 					skillId: input.skillId,
@@ -175,7 +175,19 @@ export async function readTeamRecords(
 				},
 				rpc,
 			);
-			return { revisions, mayBeTruncated };
+			return { revisions, savedVersions, mayBeTruncated };
+		}
+		case "savedSkillVersion": {
+			const { content, files } = await call(
+				(await skills()).getSavedVersion,
+				{ skillId: input.skillId, revision: input.revision },
+				rpc,
+			);
+			return {
+				instructions: source(content, "skill_content"),
+				cut: content.length > SOURCE_CHARS,
+				filePaths: quoted(Object.keys(files ?? {}), "skill_file_paths"),
+			};
 		}
 		case "skillRevision": {
 			const { revision, workflowSource, skillDoc } = await call(

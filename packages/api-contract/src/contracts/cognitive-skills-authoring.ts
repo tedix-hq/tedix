@@ -7,6 +7,7 @@ import {
 	SkillImproveInputSchema,
 	SkillMutationWarningsSchema,
 	SkillRecordInputSchema,
+	SkillSavedVersionSourceSchema,
 	SkillValidationIssueSchema,
 } from "@tedix/api-contract/schemas/cognitive-skills";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
@@ -17,6 +18,55 @@ import {
 } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 
 export const skillAuthoringProcedures = {
+	getSavedVersion: oc
+		.route({
+			method: "GET",
+			path: "/skills/get-saved-version",
+			tags: ["cognitive"],
+			mcp: { tool: "get_saved_skill_version", kind: "read" },
+			summary:
+				"Read the instructions and files saved in an earlier skill version.",
+		})
+		.input(
+			z.strictObject({
+				skillId: z.string().min(1),
+				revision: z.number().int().positive(),
+				tediId: z.string().min(1).optional(),
+			}),
+		)
+		.output(SkillSavedVersionSourceSchema),
+
+	restoreSavedVersion: oc
+		.route({
+			method: "POST",
+			path: "/skills/restore-saved-version",
+			tags: ["cognitive"],
+			mcp: { tool: "restore_saved_skill_version", kind: "write" },
+			summary:
+				"Save an earlier written skill's instructions and files as a new current version.",
+			description:
+				"Requires the current version number. Skills with a workflow use the existing test and adoption process.",
+		})
+		.input(
+			SkillImproveInputSchema.pick({
+				id: true,
+				expectedRevision: true,
+				premortem: true,
+				skipPremortemReason: true,
+			})
+				.required({ expectedRevision: true })
+				.extend({
+					revision: z.number().int().positive(),
+					tediId: z.string().min(1).optional(),
+				}),
+		)
+		.output(
+			z.object({
+				entry: SkillEntrySchema,
+				warnings: SkillMutationWarningsSchema,
+			}),
+		),
+
 	record: oc
 		.route({
 			description:

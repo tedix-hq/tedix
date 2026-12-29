@@ -35,7 +35,12 @@ import {
 	skillsMove,
 	skillsUsage,
 } from "./cognitive-skill-catalog";
-import { skillsImprove, skillsRecord } from "./cognitive-skill-authoring";
+import {
+	skillsGetSavedVersion,
+	skillsImprove,
+	skillsRecord,
+	skillsRestoreSavedVersion,
+} from "./cognitive-skill-authoring";
 import {
 	skillsAuditLowQuality,
 	skillsInspectDraftReadMark,
@@ -170,6 +175,8 @@ export const skillsContractRouter = skillsOs.router({
 	quarantineWorkshop: skillsQuarantineWorkshop,
 	delete: skillsDelete,
 	get: skipOutputValidation(skillsGet),
+	getSavedVersion: skillsGetSavedVersion,
+	restoreSavedVersion: skillsRestoreSavedVersion,
 	getRetrievalOutcomes: skillsGetRetrievalOutcomes,
 	move: skillsMove,
 	moveToTedi: skillsMoveToTedi,

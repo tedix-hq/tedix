@@ -193,6 +193,18 @@ export const SkillImportConflictSchema = z.object({
 	requiresPremortem: z.boolean(),
 });
 
+export const SkillSavedVersionSchema = z.object({
+	revision: z.number().int().positive(),
+	revisionReasoning: z.string().nullable(),
+	savedAt: z.string().nullable(),
+	hasWorkflow: z.boolean(),
+});
+
+export const SkillSavedVersionSourceSchema = z.object({
+	content: z.string(),
+	files: z.record(z.string(), z.string()).nullable(),
+});
+
 export const SkillImproveInputSchema = z.object({
 	id: z.string(),
 	expectedRevision: z.number().int().positive().optional(),

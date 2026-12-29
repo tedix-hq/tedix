@@ -177,6 +177,25 @@ export const skillEntries = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const skillSavedVersions = pgTable(
+	"skill_saved_versions",
+	{
+		skillId: text("skill_id")
+			.notNull()
+			.references(() => skillEntries.id, { onDelete: "cascade" }),
+		organizationId: text("organization_id").notNull(),
+		revision: bigint("revision", { mode: "number" }).notNull(),
+		content: text("content").notNull(),
+		files:
+			jsonb("files").$type<
+				NonNullable<(typeof skillEntries.$inferSelect)["files"]>
+			>(),
+		revisionReasoning: text("revision_reasoning"),
+		savedAt: text("saved_at"),
+	},
+	(t) => [primaryKey({ columns: [t.skillId, t.revision] })],
+);
+
 export const skillRunAdmissionDedup = pgTable(
 	"skill_run_admission_dedup",
 	{

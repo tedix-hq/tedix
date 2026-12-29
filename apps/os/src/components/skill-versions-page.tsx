@@ -25,6 +25,7 @@ import {
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { SkillRollbackButton } from "@/components/skill-draft-actions";
+import { SkillInstructionsEditor } from "@/components/skill-instructions-editor";
 import {
 	SkillVersionCompareDialog,
 	SkillVersionSourceDialog,
@@ -46,6 +47,7 @@ import {
 } from "@/lib/skill-versions";
 import { cn } from "@/lib/utils";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 const WORKFLOW_FILE = "scripts/workflow.ts";
 
@@ -55,11 +57,13 @@ export function SkillVersionsPage() {
 	const detail = useQuery(skillDetailQueryOptions(skillId));
 	const revisions = useQuery(skillRevisionsQueryOptions(skillId));
 	const drafts = useSkillWorkflowDrafts(skillId);
+	const canManage = useCanManageTedis();
 	const entry = detail.isSuccess ? (detail.data.entry ?? null) : null;
 	const rows = revisions.data
 		? skillVersionRows({
 				current: entry,
 				revisions: revisions.data.revisions,
+				savedVersions: revisions.data.savedVersions,
 				drafts: drafts.data?.pages.flatMap((page) => page.entries) ?? [],
 			})
 		: [];
@@ -72,8 +76,8 @@ export function SkillVersionsPage() {
 				<SectionHeading>
 					<SectionTitle id="skill-versions-title">Versions</SectionTitle>
 					<SectionDescription>
-						Each version of this skill, with what changed and how its runs went.
-						The current version comes first.
+						Saved versions and versions that ran, with the current version
+						first. Some older versions may not have been kept.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -116,7 +120,7 @@ export function SkillVersionsPage() {
 			{revisions.data &&
 				(rows.length === 0 ? (
 					<Empty appearance="inline">
-						<EmptyDescription>No versions have run yet.</EmptyDescription>
+						<EmptyDescription>No versions to show yet.</EmptyDescription>
 					</Empty>
 				) : (
 					<Surface
@@ -125,7 +129,13 @@ export function SkillVersionsPage() {
 						className="m-0 grid list-none divide-y divide-kumo-hairline overflow-hidden p-0"
 					>
 						{rows.map((row) => (
-							<VersionRow key={row.key} row={row} entry={entry} />
+							<VersionRow
+								key={row.key}
+								row={row}
+								entry={entry}
+								skillId={skillId}
+								canManage={canManage}
+							/>
 						))}
 					</Surface>
 				))}
@@ -143,19 +153,25 @@ export function SkillVersionsPage() {
 function VersionRow({
 	row,
 	entry,
+	skillId,
+	canManage,
 }: {
 	row: SkillVersionRow;
 	/** The skill as it is now; null while that is unknown. */
 	entry: SkillEntry | null;
+	skillId: string;
+	canManage: boolean;
 }) {
 	const [open, setOpen] = useState<"source" | "compare" | null>(null);
 	const observed = row.observed;
+	const saved = row.saved;
 	const name = `Version ${row.revision ?? "unknown"}`;
 	const currentFiles =
 		row.current && entry
 			? {
 					instructions: entry.content,
 					automation: entry.files?.[WORKFLOW_FILE] ?? null,
+					supporting: entry.files,
 				}
 			: undefined;
 	const notes = row.current
@@ -169,7 +185,7 @@ function VersionRow({
 		: 0;
 	const technical: [string, string][] = observed
 		? [
-				["Run used for this version's files", observed.runId],
+				["Run that recorded these hashes", observed.runId],
 				["Automation SHA-256", observed.workflowSourceSha256 ?? "not recorded"],
 				["SKILL.md SHA-256", observed.skillDocSha256 ?? "not recorded"],
 				[
@@ -186,6 +202,14 @@ function VersionRow({
 				],
 			]
 		: [];
+	const restoreWrittenVersion =
+		canManage &&
+		!row.current &&
+		entry &&
+		saved &&
+		!saved.hasWorkflow &&
+		entry.files?.[WORKFLOW_FILE] === undefined &&
+		entry.lifecycleState !== "archived";
 	return (
 		<li
 			data-version-row={row.revision ?? "unknown"}
@@ -249,7 +273,7 @@ function VersionRow({
 					) : null}
 				</Text>
 				<SectionActions>
-					{currentFiles || observed ? (
+					{currentFiles || saved || observed ? (
 						<Button
 							size="sm"
 							variant="outline"
@@ -269,7 +293,12 @@ function VersionRow({
 							Compare with previous
 						</Button>
 					) : null}
-					{!row.current && entry && observed && row.revision != null ? (
+					{restoreWrittenVersion ? (
+						<SkillInstructionsEditor
+							skill={entry}
+							restoreRevision={saved.revision}
+						/>
+					) : !row.current && entry && observed && row.revision != null ? (
 						<SkillRollbackButton
 							baseline={entry}
 							runId={observed.runId}
@@ -322,14 +351,14 @@ function VersionRow({
 					</div>
 				</CollapsibleDefaultContent>
 			</Collapsible>
-			{open === "source" ? (
-				<SkillVersionSourceDialog
-					revision={row.revision}
-					runId={observed?.runId ?? null}
-					files={currentFiles}
-					close={() => setOpen(null)}
-				/>
-			) : null}
+			<SkillVersionSourceDialog
+				open={open === "source"}
+				revision={row.revision}
+				runId={observed?.runId ?? null}
+				savedVersion={saved ? { skillId, revision: saved.revision } : undefined}
+				files={currentFiles}
+				close={() => setOpen(null)}
+			/>
 			{open === "compare" && observed && row.previousRunId ? (
 				<SkillVersionCompareDialog
 					revision={row.revision}

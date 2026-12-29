@@ -149,10 +149,36 @@ export const SKILL_WORKFLOW_TOOLS: TediToolSpec[] = [
 		name: "list_skill_workflow_revisions",
 		remoteName: "list_skill_workflow_revisions",
 		description:
-			"List distinct automation revisions observed on executed runs, including pinned scripts/workflow.ts and SKILL.md SHA-256 digests.",
+			"List saved skill versions and automation revisions observed on executed runs.",
 		inputSchema: SKILL_WORKFLOW_REVISIONS_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "skills/listWorkflowRevisions",
+	},
+	{
+		name: "get_saved_skill_version",
+		remoteName: "get_saved_skill_version",
+		description:
+			"Read the instructions and files saved in an earlier version of this tedi's skill.",
+		inputSchema: withoutTediId(
+			zodToToolInputJsonSchema(
+				procedureInputSchema(skillsContract.getSavedVersion),
+			),
+		),
+		annotations: READ_ONLY,
+		rpcEndpoint: "skills/getSavedVersion",
+	},
+	{
+		name: "restore_saved_skill_version",
+		remoteName: "restore_saved_skill_version",
+		description:
+			"Save earlier instructions and files as a new version of this tedi's written skill. Requires the current version number.",
+		inputSchema: withoutTediId(
+			zodToToolInputJsonSchema(
+				procedureInputSchema(skillsContract.restoreSavedVersion),
+			),
+		),
+		annotations: MUTATING,
+		rpcEndpoint: "skills/restoreSavedVersion",
 	},
 	{
 		name: "get_skill_workflow_revision",

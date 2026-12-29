@@ -82,6 +82,7 @@ const ACTION_LABELS: Record<string, string> = {
 	setSkillSchedule: "Setting when a skill runs",
 	removeSkillSchedule: "Removing a skill's schedule",
 	editSkill: "Changing a skill",
+	restoreSkillVersion: "Restoring an earlier skill version",
 	moveSkillToTedi: "Moving a skill to another tedi",
 };
 

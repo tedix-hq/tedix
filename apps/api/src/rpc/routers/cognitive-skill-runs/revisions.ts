@@ -1,4 +1,5 @@
 import { listSkillRunSnapshotsForSkill } from "@tedix/db/queries/skill-runs/reports";
+import { listSavedSkillVersions } from "@tedix/db/queries/cognitive/skill-saved-versions";
 import {
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
@@ -39,16 +40,19 @@ export const skillsListWorkflowRevisions = authedSkills.listWorkflowRevisions
 		const orgId = context.organizationId;
 		const skillId = await resolveWorkflowSkillId(context, orgId, input);
 		if (input.tediId) await requireOwnedTedi(context, input.tediId, orgId);
-		const runs = await listSkillRunSnapshotsForSkill(
-			context.db,
-			orgId,
-			skillId,
-			context.env.ENVIRONMENT,
-			{
-				tediId: input.tediId,
-				limit: input.limit,
-			},
-		);
+		const [runs, savedVersions] = await Promise.all([
+			listSkillRunSnapshotsForSkill(
+				context.db,
+				orgId,
+				skillId,
+				context.env.ENVIRONMENT,
+				{
+					tediId: input.tediId,
+					limit: input.limit,
+				},
+			),
+			listSavedSkillVersions(context.db, orgId, skillId, input.tediId),
+		]);
 		const { listRunArtifactsForRunsByPath } =
 			await import("@tedix/db/queries/artifact-reads");
 		const manifests = await listRunArtifactsForRunsByPath(
@@ -86,6 +90,7 @@ export const skillsListWorkflowRevisions = authedSkills.listWorkflowRevisions
 			sampledRunCount: runs.length,
 			mayBeTruncated: runs.length >= input.limit,
 			revisions: groupObservedRevisions(observed),
+			savedVersions,
 		};
 	});
 

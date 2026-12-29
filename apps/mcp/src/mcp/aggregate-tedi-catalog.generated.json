@@ -3304,7 +3304,7 @@
 		{
 			"name": "list_skill_workflow_revisions",
 			"remoteName": "list_skill_workflow_revisions",
-			"description": "List distinct automation revisions observed on executed runs, including pinned scripts/workflow.ts and SKILL.md SHA-256 digests.",
+			"description": "List saved skill versions and automation revisions observed on executed runs.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3329,6 +3329,88 @@
 				"readOnlyHint": true
 			},
 			"rpcEndpoint": "skills/listWorkflowRevisions"
+		},
+		{
+			"name": "get_saved_skill_version",
+			"remoteName": "get_saved_skill_version",
+			"description": "Read the instructions and files saved in an earlier version of this tedi's skill.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"skillId": {
+						"type": "string",
+						"minLength": 1
+					},
+					"revision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": ["skillId", "revision"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "skills/getSavedVersion"
+		},
+		{
+			"name": "restore_saved_skill_version",
+			"remoteName": "restore_saved_skill_version",
+			"description": "Save earlier instructions and files as a new version of this tedi's written skill. Requires the current version number.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"expectedRevision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"premortem": {
+						"type": "object",
+						"properties": {
+							"failureModes": {
+								"minItems": 2,
+								"maxItems": 12,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 8,
+									"maxLength": 2000
+								},
+								"description": "Premortem (Klein 2007): assume this promoted skill failed in 30 days — list at least two distinct ways it failed"
+							},
+							"rollback": {
+								"type": "string",
+								"minLength": 8,
+								"maxLength": 4000,
+								"description": "How this promotion is rolled back when a failure mode fires"
+							}
+						},
+						"required": ["failureModes", "rollback"]
+					},
+					"skipPremortemReason": {
+						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
+						"type": "string",
+						"minLength": 8,
+						"maxLength": 2000
+					},
+					"revision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": ["id", "expectedRevision", "revision"]
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "skills/restoreSavedVersion"
 		},
 		{
 			"name": "get_skill_workflow_revision",
@@ -18448,7 +18530,7 @@
 		{
 			"name": "list_skill_workflow_revisions",
 			"remoteName": "list_skill_workflow_revisions",
-			"description": "List distinct automation revisions observed on executed runs, including pinned scripts/workflow.ts and SKILL.md SHA-256 digests.",
+			"description": "List saved skill versions and automation revisions observed on executed runs.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -18473,6 +18555,88 @@
 				"readOnlyHint": true
 			},
 			"rpcEndpoint": "skills/listWorkflowRevisions"
+		},
+		{
+			"name": "get_saved_skill_version",
+			"remoteName": "get_saved_skill_version",
+			"description": "Read the instructions and files saved in an earlier version of this tedi's skill.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"skillId": {
+						"type": "string",
+						"minLength": 1
+					},
+					"revision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": ["skillId", "revision"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "skills/getSavedVersion"
+		},
+		{
+			"name": "restore_saved_skill_version",
+			"remoteName": "restore_saved_skill_version",
+			"description": "Save earlier instructions and files as a new version of this tedi's written skill. Requires the current version number.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"expectedRevision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"premortem": {
+						"type": "object",
+						"properties": {
+							"failureModes": {
+								"minItems": 2,
+								"maxItems": 12,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 8,
+									"maxLength": 2000
+								},
+								"description": "Premortem (Klein 2007): assume this promoted skill failed in 30 days — list at least two distinct ways it failed"
+							},
+							"rollback": {
+								"type": "string",
+								"minLength": 8,
+								"maxLength": 4000,
+								"description": "How this promotion is rolled back when a failure mode fires"
+							}
+						},
+						"required": ["failureModes", "rollback"]
+					},
+					"skipPremortemReason": {
+						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
+						"type": "string",
+						"minLength": 8,
+						"maxLength": 2000
+					},
+					"revision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": ["id", "expectedRevision", "revision"]
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "skills/restoreSavedVersion"
 		},
 		{
 			"name": "get_skill_workflow_revision",
@@ -24242,13 +24406,43 @@
 						],
 						"additionalProperties": false
 					}
+				},
+				"savedVersions": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"revision": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"revisionReasoning": {
+								"type": ["string", "null"]
+							},
+							"savedAt": {
+								"type": ["string", "null"]
+							},
+							"hasWorkflow": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"revision",
+							"revisionReasoning",
+							"savedAt",
+							"hasWorkflow"
+						],
+						"additionalProperties": false
+					}
 				}
 			},
 			"required": [
 				"provenance",
 				"sampledRunCount",
 				"mayBeTruncated",
-				"revisions"
+				"revisions",
+				"savedVersions"
 			],
 			"additionalProperties": false
 		},

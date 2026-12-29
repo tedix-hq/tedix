@@ -1,5 +1,7 @@
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { SkillSavedVersionSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import type { SkillWorkflowRevision } from "@tedix/api-contract/schemas/skill-move-schemas";
+import type * as z from "zod";
 import { formatCount, formatPercent } from "@/lib/format";
 
 const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
@@ -66,6 +68,8 @@ export function splitChangeNotes(reasoning: string | null | undefined): {
 	return { messages, housekeeping };
 }
 
+type SavedVersion = z.infer<typeof SkillSavedVersionSchema>;
+
 export type SkillVersionRow = {
 	key: string;
 	revision: number | null;
@@ -78,6 +82,7 @@ export type SkillVersionRow = {
 	testRunId: string | null;
 	/** Run records of this version; null when it has not run. */
 	observed: SkillWorkflowRevision | null;
+	saved: SavedVersion | null;
 	/** A run of the next older version that ran, to compare against. */
 	previousRunId: string | null;
 	previousRevision: number | null;
@@ -85,11 +90,12 @@ export type SkillVersionRow = {
 
 /**
  * The version history, current version first, then newest to oldest. A
- * version appears when it has run, was adopted from a draft, or is current.
+ * version appears when it was saved, ran, was adopted from a draft, or is current.
  */
 export function skillVersionRows({
 	current,
 	revisions,
+	savedVersions = [],
 	drafts,
 }: {
 	/** Null while the skill's details are unknown: nothing is marked current. */
@@ -98,6 +104,7 @@ export function skillVersionRows({
 		"revision" | "revisionReasoning" | "updatedAt"
 	> | null;
 	revisions: readonly SkillWorkflowRevision[];
+	savedVersions?: readonly SavedVersion[];
 	/** Drafts of this skill; only adopted ones describe a version. */
 	drafts: readonly SkillEntry[];
 }): SkillVersionRow[] {
@@ -114,9 +121,13 @@ export function skillVersionRows({
 		if (into != null && !adoptedByRevision.has(into))
 			adoptedByRevision.set(into, draft);
 	}
+	const savedByRevision = new Map(
+		savedVersions.map((version) => [version.revision, version]),
+	);
 	const numbers = new Set([
 		...observedByRevision.keys(),
 		...adoptedByRevision.keys(),
+		...savedByRevision.keys(),
 	]);
 	if (current) numbers.add(current.revision);
 	const ran = [...observedByRevision.keys()].sort((a, b) => b - a);
@@ -124,6 +135,7 @@ export function skillVersionRows({
 		.sort((a, b) => b - a)
 		.map((revision): SkillVersionRow => {
 			const observed = observedByRevision.get(revision) ?? null;
+			const saved = savedByRevision.get(revision) ?? null;
 			const draft = adoptedByRevision.get(revision);
 			const adoption = draft?.improvementAdoption;
 			const isCurrent = current?.revision === revision;
@@ -131,6 +143,7 @@ export function skillVersionRows({
 			const changedAt =
 				adoption?.adoptedAt ??
 				(isCurrent ? current?.updatedAt : null) ??
+				saved?.savedAt ??
 				observed?.firstObservedAt ??
 				null;
 			return {
@@ -140,20 +153,21 @@ export function skillVersionRows({
 				message:
 					plainChangeMessage(draft?.revisionReasoning?.split("\n")[0]) ??
 					plainChangeMessage(adoption?.reason) ??
-					(isCurrent
-						? (splitChangeNotes(current?.revisionReasoning).messages.at(-1) ??
-							null)
-						: null),
+					splitChangeNotes(
+						isCurrent ? current.revisionReasoning : saved?.revisionReasoning,
+					).messages.at(-1) ??
+					null,
 				changedAt,
 				changedLabel: !changedAt
 					? null
 					: adoption?.adoptedAt
 						? "Adopted"
-						: isCurrent && current?.updatedAt
+						: (isCurrent && current?.updatedAt) || saved?.savedAt
 							? "Updated"
 							: "First ran",
 				testRunId: adoption?.certificationRunId ?? null,
 				observed,
+				saved,
 				previousRunId:
 					observed && previous != null
 						? observedByRevision.get(previous)!.runId
@@ -172,6 +186,7 @@ export function skillVersionRows({
 			changedLabel: observed.firstObservedAt ? "First ran" : null,
 			testRunId: null,
 			observed,
+			saved: null,
 			previousRunId: null,
 			previousRevision: null,
 		});

@@ -1,0 +1,191 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "040520f9-b067-485f-9459-e07bdcb190ed",
+	"prevIds": ["a25e0e54-6804-43b8-ba59-9901d0b0b2a2"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "skill_saved_versions"],
+			"writes": [
+				"s|tbl|public.skill_saved_versions",
+				"n|tbl|public.skill_saved_versions",
+				"e|tbl|public.skill_saved_versions",
+				"n|rel|public.skill_saved_versions",
+				"n|type|public.skill_saved_versions",
+				"n|rel|public.skill_saved_versions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "skill_saved_versions"],
+			"writes": [
+				"s|fk|public.skill_saved_versions.skill_saved_versions_skill_id_skill_entries_id_fkey",
+				"n|fk|public.skill_saved_versions.skill_saved_versions_skill_id_skill_entries_id_fkey",
+				"e|fk|public.skill_saved_versions.skill_saved_versions_skill_id_skill_entries_id_fkey",
+				"n|con|public.skill_saved_versions.skill_saved_versions_skill_id_skill_entries_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.skill_saved_versions",
+				"n|sch|public",
+				"n|tbl|public.skill_entries",
+				"n|sch|public",
+				"n|col|public.skill_saved_versions.skill_id",
+				"n|col|public.skill_entries.id",
+				"e|uniqueness|public.skill_entries.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "skill_saved_versions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "skill_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "revision",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "content",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "files",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "revision_reasoning",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "saved_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "skill_saved_versions_skill_id_skill_entries_id_fkey",
+				"nameExplicit": false,
+				"columns": ["skill_id"],
+				"schemaTo": "public",
+				"tableTo": "skill_entries",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_saved_versions",
+				"name": "skill_saved_versions_pkey",
+				"columns": ["skill_id", "revision"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

@@ -21,6 +21,7 @@ import {
 	collapseDiff,
 } from "@/lib/diff/diff-model";
 import {
+	skillSavedVersionQueryOptions,
 	skillWorkflowRevisionCompareQueryOptions,
 	skillWorkflowRevisionSourceQueryOptions,
 } from "@/lib/query-options/skills";
@@ -29,6 +30,7 @@ import { cn } from "@/lib/utils";
 export type SkillVersionFiles = {
 	instructions: string | null;
 	automation: string | null;
+	supporting?: Record<string, string> | null;
 };
 
 function SourceBlock({ label, text }: { label: string; text: string | null }) {
@@ -61,34 +63,53 @@ function SourceBlock({ label, text }: { label: string; text: string | null }) {
 
 /** The instructions and automation of one version. */
 export function SkillVersionSourceDialog({
+	open,
 	revision,
 	runId,
+	savedVersion,
 	files,
 	close,
 }: {
+	open: boolean;
 	revision: number | null;
 	/** A run of this version; its pinned files are read when `files` is absent. */
 	runId: string | null;
+	savedVersion?: { skillId: string; revision: number };
 	/** Files already on the page (the current version). */
 	files?: SkillVersionFiles;
 	close: () => void;
 }) {
-	const readsRun = !files && Boolean(runId);
+	const readsSaved = open && !files && Boolean(savedVersion);
+	const readsRun = open && !files && !savedVersion && Boolean(runId);
+	const saved = useQuery({
+		...skillSavedVersionQueryOptions(
+			savedVersion?.skillId ?? "",
+			savedVersion?.revision ?? 0,
+		),
+		enabled: readsSaved,
+	});
 	const pinned = useQuery({
 		...skillWorkflowRevisionSourceQueryOptions(runId ?? ""),
 		enabled: readsRun,
 	});
 	const shown: SkillVersionFiles | null =
 		files ??
-		(pinned.data
+		(saved.data
 			? {
-					instructions: pinned.data.skillDoc ?? null,
-					automation: pinned.data.workflowSource ?? null,
+					instructions: saved.data.content,
+					automation: saved.data.files?.["scripts/workflow.ts"] ?? null,
+					supporting: saved.data.files,
 				}
-			: null);
+			: pinned.data
+				? {
+						instructions: pinned.data.skillDoc ?? null,
+						automation: pinned.data.workflowSource ?? null,
+					}
+				: null);
+	const source = savedVersion ? saved : pinned;
 	return (
 		<Dialog
-			open
+			open={open}
 			onOpenChange={(open) => {
 				if (!open) close();
 			}}
@@ -99,28 +120,38 @@ export function SkillVersionSourceDialog({
 					<DialogDescription>
 						{files
 							? "The instructions and automation in use now."
-							: "The instructions and automation this version ran with."}
+							: savedVersion
+								? "The instructions and files saved in this version."
+								: "The instructions and automation this version ran with."}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid max-h-[60vh] min-w-0 gap-3 overflow-y-auto">
-					{!shown && pinned.isLoading ? <ListSkeleton /> : null}
-					{!shown && !readsRun ? (
+					{!shown && source.isLoading ? <ListSkeleton /> : null}
+					{!shown && !readsSaved && !readsRun ? (
 						<Text role="label" tone="secondary" className="m-0">
 							No run of this version kept its source.
 						</Text>
 					) : null}
-					{pinned.isError ? (
+					{source.isError ? (
 						<LoadError
 							title="Source unavailable"
-							error={pinned.error}
-							onRetry={() => void pinned.refetch()}
-							retrying={pinned.isFetching}
+							error={source.error}
+							onRetry={() => void source.refetch()}
+							retrying={source.isFetching}
 						/>
 					) : null}
 					{shown ? (
 						<>
 							<SourceBlock label="Instructions" text={shown.instructions} />
-							<SourceBlock label="Automation" text={shown.automation} />
+							{shown.automation !== null ||
+							(!shown.supporting && !files && !savedVersion) ? (
+								<SourceBlock label="Automation" text={shown.automation} />
+							) : null}
+							{Object.entries(shown.supporting ?? {})
+								.filter(([path]) => path !== "scripts/workflow.ts")
+								.map(([path, text]) => (
+									<SourceBlock key={path} label={path} text={text} />
+								))}
 						</>
 					) : null}
 				</div>

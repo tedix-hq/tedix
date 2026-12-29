@@ -244,6 +244,7 @@ interface Team {
     | { what: "tediEmailThread"; tediId: string; threadId: string }
     | { what: "skillRuns"; tediId?: string; skillId?: string; offset?: number } | { what: "skillRunTimeline"; runId: string }
     | { what: "skillRevisions"; skillId: string; tediId?: string } | { what: "skillRevision"; runId: string }
+    | { what: "savedSkillVersion"; skillId: string; revision: number }
     | { what: "skillRevisionChanges"; baselineRunId: string; candidateRunId: string }
     | { what: "reasons"; tediId?: string; search?: string; offset?: number } | { what: "reason"; reasonId: string }
     | { what: "decisionHistory"; cardId: string } | { what: "suggestions"; tediId?: string }
@@ -270,6 +271,7 @@ interface Team {
     | { action: "setSkillSchedule"; skillId: string; skillTitle: string; cron: string; runsAt?: { timeZone: string; times: string[]; days?: number[] } }
     | { action: "removeSkillSchedule"; skillId: string; skillTitle: string }
     | { action: "editSkill"; skillId: string; skillTitle: string; title?: string; content?: string; reason: string }
+    | { action: "restoreSkillVersion"; skillId: string; skillTitle: string; revision: number; expectedRevision: number }
     | { action: "moveSkillToTedi"; skillId: string; skillTitle: string; tediId: string; tediName: string }): Promise<any>;
 }`.trim(),
 	memory: `

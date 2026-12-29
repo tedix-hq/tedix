@@ -316,6 +316,7 @@
 		"./queries/cognitive/skill-catalog": "./src/queries/cognitive/skill-catalog.ts",
 		"./queries/cognitive/skill-crud": "./src/queries/cognitive/skill-crud.ts",
 		"./queries/cognitive/skill-lookups": "./src/queries/cognitive/skill-lookups.ts",
+		"./queries/cognitive/skill-saved-versions": "./src/queries/cognitive/skill-saved-versions.ts",
 		"./queries/cognitive/platform-skills": "./src/queries/cognitive/platform-skills.ts",
 		"./queries/cognitive/skill-improvement-cleanup": "./src/queries/cognitive/skill-improvement-cleanup.ts",
 		"./queries/cognitive/skill-users": "./src/queries/cognitive/skill-users.ts",

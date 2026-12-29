@@ -765,5 +765,18 @@ async function changeAccess(
 			);
 			return { status: moved.status, blockers: moved.blockers };
 		}
+		case "restoreSkillVersion": {
+			await namedSkill(input.skillId, input.skillTitle);
+			const { entry } = await call(
+				(await routers.skills()).restoreSavedVersion,
+				{
+					id: input.skillId,
+					revision: input.revision,
+					expectedRevision: input.expectedRevision,
+				},
+				rpc,
+			);
+			return skillView(entry);
+		}
 	}
 }

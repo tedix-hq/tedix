@@ -445,7 +445,12 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 					lifecycleState: "active",
 					revisionReasoning: REACTIVATE.revisionReasoning,
 				}),
-				{ force: true, forceAuthority: { kind: "operator" } },
+				{
+					organizationId: ORG_ID,
+					expectedRevision: 7,
+					force: true,
+					forceAuthority: { kind: "operator" },
+				},
 			);
 			expectScheduleSaved({
 				enabled: true,
@@ -567,6 +572,63 @@ it("edits instructions and offers a changed scheduled bundle as another version 
 		entry: { id: "skill-1", revision: 9, lifecycleState: "active", ...bundle },
 	});
 	expect(await schedule()).toMatchObject({ enabled: true, tediId: OWNER });
+});
+
+it("keeps unrun written versions through an edit, a bundle replacement, and a restore", async () => {
+	const { h, client } = await useStoredSkill();
+	const id = "written-skill";
+	const original = "# Filing receipts\n\nKeep the original receipt.";
+	const edited = "# Filing receipts\n\nSort by date.";
+	const imported = "# Filing receipts\n\nSort by vendor.";
+	const originalFiles = { "references/filing.md": "Use the receipts folder." };
+	const importedFiles = { "references/vendors.md": "Use the vendor folder." };
+	await h.core.pg.insert(skillEntries).values(
+		skillFixture({
+			id,
+			slug: "filing-receipts",
+			title: "Filing receipts",
+			tediId: null,
+			content: original,
+			files: originalFiles,
+			revision: 1,
+		}),
+	);
+	await client.improve({ id, expectedRevision: 1, content: edited });
+	await client.improve({
+		id,
+		expectedRevision: 2,
+		content: imported,
+		files: importedFiles,
+	});
+	const list = () => client.listWorkflowRevisions({ skillId: id });
+	const source = (revision: number) =>
+		client.getSavedVersion({ skillId: id, revision });
+	expect(await list()).toMatchObject({
+		revisions: [],
+		savedVersions: [{ revision: 2 }, { revision: 1 }],
+	});
+	expect(await source(1)).toEqual({ content: original, files: originalFiles });
+	expect(await source(2)).toEqual({ content: edited, files: originalFiles });
+	expect(await client.get({ id })).toMatchObject({
+		entry: { revision: 3, content: imported },
+	});
+	await expect(
+		client.restoreSavedVersion({ id, revision: 1, expectedRevision: 2 }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(
+		client.restoreSavedVersion({ id, revision: 1, expectedRevision: 3 }),
+	).resolves.toMatchObject({
+		entry: { revision: 4, content: original, files: originalFiles },
+	});
+	expect(await source(3)).toEqual({ content: imported, files: importedFiles });
+	expect((await list()).savedVersions.map(({ revision }) => revision)).toEqual([
+		3, 2, 1,
+	]);
+	await expect(
+		skillsClient({ ...h.context, organizationId: "other-org" }).getSavedVersion(
+			{ skillId: id, revision: 1 },
+		),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("converts an existing schedule without changing its UTC cron and reads the saved local slots", async () => {

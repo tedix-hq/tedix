@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { SkillSavedVersionSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import {
 	SkillRunSchema,
 	SkillRunPastEpochSchema,
@@ -129,7 +130,8 @@ export function createSkillWorkflowRunEvidenceProcedures() {
 				method: "GET",
 				path: "/skills/list-workflow-revisions",
 				tags: ["cognitive"],
-				summary: "List workflow revisions observed on executed runs",
+				summary:
+					"List saved skill versions and workflow revisions observed on runs",
 				description:
 					"Requires skillId or slug. tediId optionally narrows the executed-run sample and is injected by a tedi-prefixed MCP namespace.",
 			})
@@ -153,6 +155,7 @@ export function createSkillWorkflowRunEvidenceProcedures() {
 					sampledRunCount: z.number().int().min(0),
 					mayBeTruncated: z.boolean(),
 					revisions: z.array(SkillWorkflowRevisionSchema),
+					savedVersions: z.array(SkillSavedVersionSchema),
 				}),
 			),
 
