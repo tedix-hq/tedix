@@ -177,6 +177,7 @@ export function createMacAssist(
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
 		let teach = false,
+			background = false,
 			turnSpeech = false,
 			watching = false,
 			acting = false,
@@ -311,6 +312,7 @@ export function createMacAssist(
 		handle("share", async (value) => {
 			const config = value as {
 				windowId: string;
+				background?: boolean;
 				teach: boolean;
 				resource: string;
 			};
@@ -325,6 +327,8 @@ export function createMacAssist(
 			if (config.windowId && !availableWindows.has(config.windowId))
 				return false;
 			selected = config.windowId ? Number(config.windowId.split(":")[1]) : 0;
+			background = config.background === true;
+			if (background && (!selected || teach)) return false;
 			if (!teach && !systemPreferences.isTrustedAccessibilityClient(false))
 				return false;
 			const sources = await desktopCapturer
@@ -422,7 +426,7 @@ export function createMacAssist(
 			window.setFocusable(false);
 			resize(68);
 			// Restore focus only at start. Never reclaim it if the person switches away.
-			const restore = !compacted && selected && !teach;
+			const restore = !compacted && selected && !teach && !background;
 			compacted = true;
 			if (restore)
 				await input
@@ -645,7 +649,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", handoff.close, { once: true });
 		// "Ask Codex to …": the answer, or nothing when it is another request.
 		handle("handoff", (text) => {
-			if (job || typeof text !== "string") return;
+			if (background || job || typeof text !== "string") return;
 			const request = handoffRequest(text, handoff.agents());
 			return request && answerHandoff(handoff, request);
 		});
@@ -734,7 +738,7 @@ export function createMacAssist(
 				window: target,
 				bundle,
 				bounds,
-			} = await input.snapshot(signal);
+			} = await input.snapshot(signal, background ? selected : 0);
 			if (selected && target !== selected)
 				return {
 					message: "Bring the shared window to the front before continuing.",
@@ -763,15 +767,32 @@ export function createMacAssist(
 							: describeAction(action, name),
 				};
 			}
-			const fingerprint =
+			if (background && action.action !== "click")
+				return {
+					message:
+						"Background control can only press buttons. Bring the window forward for other actions.",
+				};
+			const inspected =
 				action.action === "open_app"
 					? "launch"
 					: await input
-							.inspect(action, pid, display.id, signal, selected || undefined)
+							.inspect(
+								action,
+								pid,
+								display.id,
+								signal,
+								selected || undefined,
+								background,
+							)
 							.catch(() => undefined);
+			const [fingerprint, button] = inspected?.split("\n") ?? [];
+			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
+				return {
+					message: "Choose a named button or bring the window forward.",
+				};
 			if (!fingerprint || signal.aborted)
 				return { message: "The target changed or is protected." };
-			if (!["open_app", "press", "type"].includes(action.action))
+			if (!background && !["open_app", "press", "type"].includes(action.action))
 				mark(action.x, action.y, "#037dff");
 			if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
 			const ticket = randomUUID();
@@ -779,6 +800,7 @@ export function createMacAssist(
 			const repeated =
 				last?.taskId === taskId && repeatsInput(last.action, action);
 			const routine =
+				!background &&
 				watching &&
 				fingerprint !== "unknown" &&
 				!repeated &&
@@ -824,9 +846,10 @@ export function createMacAssist(
 			}
 			return {
 				ticket,
-				description:
-					(repeated ? "Repeat this action? " : "") +
-					describeAction(action, name),
+				description: background
+					? `Press “${button}” in the shared ${name} window?`
+					: (repeated ? "Repeat this action? " : "") +
+						describeAction(action, name),
 				automatic: Boolean(grant),
 				app: routine ? name : undefined,
 				places: actionPlaces(next.action),
@@ -860,7 +883,9 @@ export function createMacAssist(
 			const a = request.action;
 			acting = true;
 			const operation = actionController.signal;
-			const current = await input.snapshot(operation).catch(() => undefined);
+			const current = await input
+				.snapshot(operation, background ? selected : 0)
+				.catch(() => undefined);
 			if (
 				!current ||
 				operation.aborted ||
@@ -882,6 +907,7 @@ export function createMacAssist(
 				);
 			};
 			if (
+				!background &&
 				!["open_app", "press", "type"].includes(a.action) &&
 				(hitsBar(a.x, a.y) || (a.action === "drag" && hitsBar(a.x2, a.y2)))
 			)
@@ -901,6 +927,7 @@ export function createMacAssist(
 					operation,
 					request.fingerprint,
 					selected || grant?.window,
+					background,
 				);
 				last = { taskId: request.taskId, action: a };
 				if (request.localCommand)

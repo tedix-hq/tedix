@@ -148,6 +148,7 @@ const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
 let cloud = false;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
+const background = document.querySelector<HTMLInputElement>("#background")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
@@ -219,8 +220,19 @@ save.onclick = async () => {
 		save.disabled = false;
 	}
 };
+function updateBackground() {
+	const available =
+		!!capture.value && capture.value !== "pick" && !teach.checked;
+	background.parentElement!.hidden = !available;
+	if (!available) background.checked = false;
+	routine.disabled = teach.checked || background.checked;
+}
+background.onchange = () => void access(false);
 capture.onchange = async () => {
+	background.checked = false;
+	updateBackground();
 	if (capture.value !== "pick") {
+		void access(false);
 		hint.textContent = "";
 		return;
 	}
@@ -232,7 +244,7 @@ capture.onchange = async () => {
 		capture.add(new Option("Refresh window list…", "pick"));
 		capture.value = "pick";
 		hint.textContent = options.length
-			? "Choose a window from the list. Keep it in front."
+			? "Choose a window to share."
 			: "No windows available. Check Screen Recording permission.";
 	} catch {
 		hint.textContent = `Could not list windows. Check Screen & System Audio Recording for ${macVoice.desktopName}, then reopen the app.`;
@@ -775,6 +787,7 @@ async function share(task?: string) {
 		if (
 			!(await macVoice.share({
 				windowId: capture.value,
+				background: background.checked,
 				teach: teach.checked,
 				resource: resource.value.trim(),
 			}))
@@ -1096,7 +1109,7 @@ async function access(request: boolean) {
 	updateRun();
 	prompt.oninput = updateRun;
 	model.onchange = teach.onchange = () => void access(false);
-	routine.disabled = teach.checked;
+	updateBackground();
 	run.onclick = () => void share(prompt.value.trim());
 	start.textContent = allowed
 		? model.value
@@ -1132,9 +1145,11 @@ async function access(request: boolean) {
 			? "Only run requests you trust. The caller receives the result."
 			: teach.checked
 				? "Follow the highlights, then choose Next step."
-				: routine.checked
-					? "Auto-approve is on for routine actions. Stop ends sharing."
-					: "Mute keeps sharing your screen. Stop ends sharing.";
+				: background.checked
+					? "Review each button press. The window can stay behind other apps."
+					: routine.checked
+						? "Auto-approve is on for routine actions. Stop ends sharing."
+						: "Mute keeps sharing your screen. Stop ends sharing.";
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {

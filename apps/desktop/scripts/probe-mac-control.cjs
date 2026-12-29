@@ -121,6 +121,7 @@ async function check({ name, pcm, words }, running, initial) {
 		connect: () => ({ ready: true }),
 		compact: () => {},
 		height: () => {},
+		handoff: () => undefined,
 		done: () => {},
 		end: () => {},
 		listen: () => {

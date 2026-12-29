@@ -385,7 +385,8 @@ if r.background == true {
         if role == kAXButtonRole {
             var names: CFArray?
             guard read(node, kAXEnabledAttribute) as? Bool == true,
-                  let name = read(node, kAXTitleAttribute) as? String, !name.isEmpty,
+                  let name = read(node, kAXTitleAttribute) as? String, !name.isEmpty, name.count <= 80,
+                  name.rangeOfCharacter(from: .controlCharacters) == nil,
                   let bounds = axFrame(node), bounds.contains(point),
                   AXUIElementCopyActionNames(node, &names) == .success,
                   (names as? [String])?.contains(kAXPressAction) == true else { break }
@@ -394,7 +395,7 @@ if r.background == true {
                          String(describing: bounds), read(node, kAXIdentifierAttribute) as? String ?? "", name]
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
-            if CommandLine.arguments.last == "inspect" { print(hash); exit(0) }
+            if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name); exit(0) }
             guard r.target == hash, cancelled == 0, rect(id) == frame,
                   AXUIElementPerformAction(node, kAXPressAction as CFString) == .success else {
                 fail("Background button changed or unavailable")
