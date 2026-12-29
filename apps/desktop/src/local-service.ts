@@ -23,6 +23,8 @@ import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
 import { folderAccess } from "./local-folder-access";
+import { stopLeftovers } from "./local-leftovers";
+import { chooseLocalPorts, localAddress } from "./local-ports";
 import { log } from "./log";
 
 const run = promisify(execFile);
@@ -87,57 +89,6 @@ function stop(child: ChildProcess) {
 /** Stops the local server without waiting, for an app that must exit now. */
 export function stopBundledLocal(): void {
 	if (processOwner) stop(processOwner);
-}
-
-/**
- * The launchers in a `ps -axo pid=,pgid=,command=` list that run from this
- * app's own data folder. Each leads its own process group.
- */
-export function leftoverLaunchers(list: string, state: string): number[] {
-	return list.split("\n").flatMap((line) => {
-		const [, pid, group, command] =
-			/^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
-		return pid &&
-			pid === group &&
-			command?.startsWith(`${state}/runtime-`) &&
-			command.includes("/bin/bun scripts/run-local.ts ")
-			? [Number(pid)]
-			: [];
-	});
-}
-
-/**
- * An app that crashed or was forced to quit leaves its server running, and
- * that server keeps the ports the next one needs.
- */
-async function stopLeftovers(): Promise<void> {
-	const find = async () =>
-		leftoverLaunchers(
-			(
-				await run("/bin/ps", ["-axwwo", "pid=,pgid=,command="], {
-					maxBuffer: 16 * 1024 * 1024,
-				})
-			).stdout,
-			localData(),
-		);
-	const signal = (pids: number[], name: NodeJS.Signals) => {
-		for (const pid of pids)
-			try {
-				process.kill(-pid, name);
-			} catch {
-				// It ended in the meantime.
-			}
-	};
-	let left = await find();
-	if (left.length === 0) return;
-	log("local: stopping the server an earlier run of the app left behind");
-	signal(left, "SIGTERM");
-	const until = Date.now() + 20_000;
-	while (left.length > 0 && Date.now() < until) {
-		await new Promise((resolve) => setTimeout(resolve, 250));
-		left = await find();
-	}
-	signal(left, "SIGKILL");
 }
 
 export function bundledLocalAvailable(): boolean {
@@ -520,6 +471,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const local = inference && "port" in inference ? inference : null;
 	const cloudflare = inference && "accountId" in inference ? inference : null;
 	const folders = await folderAccess();
+	const ports = await chooseLocalPorts();
 	const child = spawn(
 		join(runtime, "bin", "bun"),
 		[
@@ -554,6 +506,10 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				TEDIX_BUILD_SHA: sourceSha,
 				// The app ships everything built; see scripts/lib/local-apps.ts.
 				TEDIX_LOCAL_REUSE_BUILDS: "1",
+				TEDIX_LOCAL_API_PORT: String(ports.api),
+				TEDIX_LOCAL_OS_PORT: String(ports.os),
+				TEDIX_LOCAL_MCP_PORT: String(ports.mcp),
+				TEDIX_LOCAL_MCP_UI_PORT: String(ports.chatViews),
 				...(local
 					? {
 							TEDIX_LOCAL_MODEL_BASE_URL: `http://127.0.0.1:${local.port}/v1`,
@@ -652,7 +608,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 					stageDetail("services", unpacking),
 				);
 			}
-			if (!tail.includes("Tedix OS: http://localhost:3030")) return;
+			if (!tail.includes(`Tedix OS: ${localAddress("os")}`)) return;
 			ready = true;
 			activeInference = inference ?? undefined;
 			finish();
@@ -688,7 +644,7 @@ export function startBundledLocal(
 			stop(processOwner);
 			await exited;
 		}
-		await stopLeftovers().catch((error) =>
+		await stopLeftovers(localData(), log).catch((error) =>
 			log(`local: could not look for an earlier server (${String(error)})`),
 		);
 		await start(progress, inference);

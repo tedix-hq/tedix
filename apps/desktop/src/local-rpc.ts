@@ -1,7 +1,6 @@
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
-
-const API = "http://localhost:8790/rpc";
+import { localAddress } from "./local-ports";
 
 export class LocalApiError extends Error {
 	constructor(
@@ -17,7 +16,7 @@ export async function call<T>(
 	input: object,
 	session?: string,
 ): Promise<T> {
-	const response = await fetch(`${API}/${path}`, {
+	const response = await fetch(`${localAddress("api")}/rpc/${path}`, {
 		method: "POST",
 		headers: {
 			Authorization: `Bearer ${LOCAL_DEMO_TOKEN}`,

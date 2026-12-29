@@ -57,6 +57,7 @@ import { ollamaMemoryNotice } from "./local-model-memory";
 import { discoverLocalModels } from "./local-model-scan";
 import { validModelPort, localModelProviders } from "./local-model-client";
 import { findModelServer, taskSources } from "./local-task-sources";
+import { localAddress } from "./local-ports";
 import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
 import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
@@ -69,6 +70,8 @@ let workspace: WebContentsView | undefined;
 /** Chats of the open workspace in their own windows. They close with it. */
 const chatWindows = new Set<BrowserWindow>();
 let origin = defaultLocalOrigin;
+/** Where the open workspace answers; the bundled one picks free ports. */
+const workspaceOrigin = () => (bundled ? localAddress("os") : origin);
 let guarded = false;
 let bundled = false;
 let setupPage = "";
@@ -334,7 +337,9 @@ async function openWorkspace(cloudflare: DemoCloudflare | null, chat = false) {
 				progress,
 				(path) => {
 					window?.show();
-					void workspace?.webContents.loadURL(origin + path).catch(() => {});
+					void workspace?.webContents
+						.loadURL(workspaceOrigin() + path)
+						.catch(() => {});
 				},
 			);
 		}
@@ -587,8 +592,8 @@ function loadWorkspace() {
 		contents.setUserAgent(
 			`${desktopUserAgent(contents.getUserAgent(), app.getVersion())} ${CHAT_WINDOW_MARKS}`,
 		);
-	const workspaceOrigin = origin;
-	const inside = (url: string) => localPageAllowed(url, workspaceOrigin);
+	const opened = workspaceOrigin();
+	const inside = (url: string) => localPageAllowed(url, opened);
 	if (process.platform === "darwin") {
 		const stopDock = startDesktopBrowser(
 			{ mainWindow: window, os: view },
@@ -619,19 +624,29 @@ function loadWorkspace() {
 	const page = bundled ? (workspacePath ?? "/workspaces") : "/chat";
 	const before = bundled ? pageBeforeUpdate : undefined;
 	pageBeforeUpdate = undefined;
-	void contents.loadURL(before ?? origin + page).catch(() => {});
+	void contents
+		.loadURL(before ? samePage(before, opened) : opened + page)
+		.catch(() => {});
+}
+
+/** A page saved before a restart, on the port the workspace has now. */
+function samePage(page: string, on: string): string {
+	const url = new URL(page);
+	url.port = new URL(on).port;
+	return url.href;
 }
 
 /** The page open in the workspace on this Mac, to show again after an update. */
 export function openLocalPage(): string | undefined {
 	const page = bundled ? workspace?.webContents.getURL() : undefined;
-	return page && localPageAllowed(page, origin) ? page : undefined;
+	return page && localPageAllowed(page, workspaceOrigin()) ? page : undefined;
 }
 
 /** Shows this page, instead of the folder's Tasks, when the workspace opens. */
 export function reopenLocalPage(page: string | undefined): void {
-	if (page && localPageAllowed(page, defaultLocalOrigin))
-		pageBeforeUpdate = page;
+	const saved = page ? URL.parse(page) : null;
+	if (saved && localPageAllowed(saved.href, saved.origin))
+		pageBeforeUpdate = saved.href;
 }
 
 export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {

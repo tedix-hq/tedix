@@ -94,7 +94,7 @@ const LOCAL_VARS: Record<string, string> = {
 	ENVIRONMENT: "development",
 	API_URL: localApiUrl,
 	MCP_URL: `http://localhost:${process.env.TEDIX_LOCAL_MCP_PORT || "3000"}`,
-	MCP_UI_URL: "http://localhost:3001",
+	MCP_UI_URL: `http://localhost:${process.env.TEDIX_LOCAL_MCP_UI_PORT || "3001"}`,
 	OS_URL: `http://localhost:${process.env.TEDIX_LOCAL_OS_PORT || "3030"}`,
 	TEDI_DEV_BASE_URL: "http://localhost:3007",
 	PUBLIC_URL: "http://localhost:3010",
@@ -691,9 +691,11 @@ async function run(): Promise<void> {
 			? process.env.TEDIX_LOCAL_OS_PORT
 			: process.cwd().endsWith("/apps/mcp")
 				? process.env.TEDIX_LOCAL_MCP_PORT
-				: process.cwd().endsWith("/apps/workspace-do")
-					? process.env.TEDIX_LOCAL_WORKSPACE_PORT
-					: undefined;
+				: process.cwd().endsWith("/apps/mcp-ui")
+					? process.env.TEDIX_LOCAL_MCP_UI_PORT
+					: process.cwd().endsWith("/apps/workspace-do")
+						? process.env.TEDIX_LOCAL_WORKSPACE_PORT
+						: undefined;
 	if (portIndex >= 0 && portOverride) {
 		if (
 			!/^\d+$/.test(portOverride) ||

@@ -1,11 +1,13 @@
 import {
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { LOCAL_API_URL, LOCAL_MCP_UI_URL, LOCAL_MCP_URL } from "./local-ports";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const MCP_CONFIG =
@@ -57,9 +59,8 @@ export async function buildLocalApps(options: {
 }
 
 /**
- * Sets what differs between starts in the finished builds: the bundled
- * Postgres can listen on another port every time, and a person can switch AI
- * on or off.
+ * Sets what differs between starts in the finished builds: the ports, and a
+ * person can switch AI on or off.
  */
 export function configureLocalApps(options: {
 	coreDatabaseUrl: string;
@@ -71,6 +72,10 @@ export function configureLocalApps(options: {
 	const gateway = join(root, MCP_CONFIG);
 	const config = JSON.parse(readFileSync(gateway, "utf8"));
 	config.env.CORE_DATABASE_URL.value = options.coreDatabaseUrl;
+	// Another program can hold a usual port, and the start then uses others.
+	config.env.API_URL.value = LOCAL_API_URL;
+	config.env.MCP_URL.value = LOCAL_MCP_URL;
+	config.env.MCP_UI_URL.value = LOCAL_MCP_UI_URL;
 	writeFileSync(gateway, JSON.stringify(config));
 	const page = join(root, OS_PAGE);
 	writeFileSync(
@@ -80,4 +85,32 @@ export function configureLocalApps(options: {
 			`<html data-local-ai="${options.aiMode}"`,
 		),
 	);
+	setChatViewsUrl(root, LOCAL_MCP_UI_URL);
+}
+
+/** The chat views have their own address written into the files they serve. */
+function setChatViewsUrl(root: string, url: string): void {
+	const output = join(root, "apps/mcp-ui/.cloudflare/output");
+	const record = join(output, "local-urls.json");
+	// More than one address: an earlier change was cut off halfway.
+	const present: string[] = existsSync(record)
+		? JSON.parse(readFileSync(record, "utf8"))
+		: ["http://localhost:3001"];
+	if (present.every((address) => address === url)) return;
+	writeFileSync(record, JSON.stringify([...new Set([...present, url])]));
+	for (const entry of readdirSync(output, {
+		recursive: true,
+		withFileTypes: true,
+	})) {
+		const file = join(entry.parentPath, entry.name);
+		if (!entry.isFile() || file === record) continue;
+		if (!/\.(?:m?js|css|html|json)$/.test(entry.name)) continue;
+		const text = readFileSync(file, "utf8");
+		const changed = present.reduce(
+			(result, address) => result.replaceAll(address, url),
+			text,
+		);
+		if (changed !== text) writeFileSync(file, changed);
+	}
+	writeFileSync(record, JSON.stringify([url]));
 }

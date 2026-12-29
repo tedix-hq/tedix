@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { harnessTarget } from "./harness-target";
+import { localAddress } from "./local-ports";
 import { run } from "./shell";
 
 const serverName = "tedix-on-this-mac";
-const url = "http://localhost:3000/mcp";
+const gatewayUrl = () => `${localAddress("mcp")}/mcp`;
 const headers = {
 	Authorization: `Bearer ${LOCAL_DEMO_TOKEN}`,
 	"X-Tedix-Host": "tedix-unified.localhost",
@@ -20,8 +21,16 @@ export type LocalClaudeConnection =
 	| "unreadable";
 
 export async function localClaudeConnection(
-	directory = process.env.CLAUDE_CONFIG_DIR || homedir(),
+	directory?: string,
 ): Promise<LocalClaudeConnection> {
+	const saved = await savedConnection(directory);
+	return saved === "moved" ? "absent" : saved;
+}
+
+/** `moved`: saved when the workspace listened on another port. */
+async function savedConnection(
+	directory = process.env.CLAUDE_CONFIG_DIR || homedir(),
+): Promise<LocalClaudeConnection | "moved"> {
 	try {
 		const config: unknown = JSON.parse(
 			await readFile(join(directory, ".claude.json"), "utf8"),
@@ -35,12 +44,15 @@ export async function localClaudeConnection(
 		if (!isRecord(server) || !isRecord(server.headers)) return "conflict";
 		const savedHeaders = server.headers;
 		return server.type === "http" &&
-			server.url === url &&
+			typeof server.url === "string" &&
+			/^http:\/\/localhost:\d+\/mcp$/.test(server.url) &&
 			Object.keys(savedHeaders).length === Object.keys(headers).length &&
 			Object.entries(headers).every(
 				([key, value]) => savedHeaders[key] === value,
 			)
-			? "configured"
+			? server.url === gatewayUrl()
+				? "configured"
+				: "moved"
 			: "conflict";
 	} catch (error) {
 		return isRecord(error) && error.code === "ENOENT" ? "absent" : "unreadable";
@@ -51,7 +63,7 @@ export async function prepareLocalAgentGateway(): Promise<void> {
 	// A fresh sample has files before it has a provisioned tool catalog.
 	// Use the same local-owner bootstrap as the workspace launcher.
 	const response = await fetch(
-		"http://localhost:8790/rpc/organizations/getMyOrganization",
+		`${localAddress("api")}/rpc/organizations/getMyOrganization`,
 		{
 			method: "POST",
 			headers: {
@@ -67,7 +79,7 @@ export async function prepareLocalAgentGateway(): Promise<void> {
 	if (!response.ok)
 		throw new Error("The local workspace could not prepare its agent tools.");
 
-	const probe = await fetch(url, {
+	const probe = await fetch(gatewayUrl(), {
 		method: "POST",
 		headers: {
 			...headers,
@@ -97,7 +109,7 @@ export async function prepareLocalAgentGateway(): Promise<void> {
 export async function configureLocalClaude(connect: boolean): Promise<void> {
 	const { command } = harnessTarget("claude");
 	if (!command) throw new Error("Claude Code was not found on this Mac.");
-	const current = await localClaudeConnection();
+	const current = await savedConnection();
 	const expected = connect ? "configured" : "absent";
 	if (current === expected) return;
 	if (current === "unreadable" || current === "conflict")
@@ -105,6 +117,7 @@ export async function configureLocalClaude(connect: boolean): Promise<void> {
 			"Check the existing tedix-on-this-mac entry in Claude Code’s user config.",
 		);
 
+	const remove = ["mcp", "remove", "--scope", "user", serverName];
 	// Let Claude Code update its own file, using only the user-scoped local alias.
 	const args = connect
 		? [
@@ -115,17 +128,16 @@ export async function configureLocalClaude(connect: boolean): Promise<void> {
 				"--transport",
 				"http",
 				serverName,
-				url,
+				gatewayUrl(),
 				...Object.entries(headers).flatMap(([key, value]) => [
 					"--header",
 					`${key}: ${value}`,
 				]),
 			]
-		: ["mcp", "remove", "--scope", "user", serverName];
-	const result = await run(command, args, {
-		cwd: homedir(),
-		timeoutMs: 15_000,
-	});
+		: remove;
+	const options = { cwd: homedir(), timeoutMs: 15_000 };
+	if (connect && current === "moved") await run(command, remove, options);
+	const result = await run(command, args, options);
 	if (!result.ok || (await localClaudeConnection()) !== expected)
 		throw new Error(
 			connect

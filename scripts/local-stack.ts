@@ -432,9 +432,12 @@ async function buildApps(
 	demo: boolean,
 	localEnvironment: Record<string, string>,
 ): Promise<void> {
+	// The builds the Mac app ships were made with the usual ports, and take
+	// other ones when they start.
+	const ships = process.env.TEDIX_LOCAL_REUSE_BUILDS === "1";
 	const osEnvironment = {
 		CI: "1",
-		TEDIX_BUILD_API_URL: `${LOCAL_OS_URL}/api`,
+		TEDIX_BUILD_API_URL: `${ships ? "http://localhost:3030" : LOCAL_OS_URL}/api`,
 		TEDIX_BUILD_DESCOPE_PROJECT_ID: LOCAL_OS_BUILD_SENTINELS.DESCOPE_PROJECT_ID,
 		TEDIX_BUILD_DESCOPE_BASE_URL: LOCAL_OS_BUILD_SENTINELS.DESCOPE_BASE_URL,
 		TEDIX_BUILD_LOCAL_DEMO_ENABLED: "true",
@@ -451,7 +454,7 @@ async function buildApps(
 	await buildLocalApps({
 		inputs: {
 			...osEnvironment,
-			LOCAL_MCP_URL,
+			LOCAL_MCP_URL: ships ? "http://localhost:3000" : LOCAL_MCP_URL,
 			TEDIX_BUILD_SHA: process.env.TEDIX_BUILD_SHA ?? "",
 		},
 		build: async () => {

@@ -33,8 +33,9 @@ TEDIX_LOCAL_CORE_DATABASE_URL to use a loopback Postgres you run yourself.
   --verbose                         Stream every server log to this terminal
   --help                            Print this help without starting anything
 
-Concurrent local stacks: set TEDIX_LOCAL_API_PORT, TEDIX_LOCAL_OS_PORT and
-TEDIX_LOCAL_MCP_PORT to unused ports (defaults: 8790, 3030, 3000).
+Concurrent local stacks: set TEDIX_LOCAL_API_PORT, TEDIX_LOCAL_OS_PORT,
+TEDIX_LOCAL_MCP_PORT and TEDIX_LOCAL_MCP_UI_PORT to unused ports (defaults:
+8790, 3030, 3000, 3001).
 Worker inspectors automatically use free ports, including OS and MCP.
 Use separate checkouts for separate state, service registries and build output.
 Stop each stack with Ctrl+C in its terminal.

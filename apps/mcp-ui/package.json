@@ -14,7 +14,7 @@
 		"build:production": "CLOUDFLARE_ENV=production astro build",
 		"preview": "astro preview",
 		"build:local": "MCP_UI_INSPECTOR_PORT=0 bun ../../scripts/dev-local.ts -- astro build",
-		"dev:local-launcher": "vp preview --config ../../scripts/local-preview.config.mts --port 3001 --strictPort",
+		"dev:local-launcher": "bun ../../scripts/dev-local.ts -- vp preview --config ../../scripts/local-preview.config.mts --port 3001 --strictPort",
 		"deploy:production": "bun run types && CLOUDFLARE_ENV=production cf deploy --mode production --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
 		"types": "cf workers types --mode production",
 		"test": "bun run test:run",
