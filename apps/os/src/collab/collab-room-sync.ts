@@ -157,15 +157,18 @@ export async function documentFrame(
 /** Stop following a file this socket may no longer read or edit. */
 function liveRevoked(
 	ws: CollabSocket,
-	outputId: string,
+	frame: CollabLiveClientFrame,
 	message: string,
 ): void {
+	const { outputId } = frame;
 	const attachment = readAttachment(ws);
 	ws.serializeAttachment({
 		...attachment,
 		live: (attachment.live ?? []).filter((id) => id !== outputId),
 	} satisfies SocketAttachment);
 	send(ws, { t: "live.closed", outputId, message });
+	// Answer the request too: a save waits for the join it is part of.
+	if ("id" in frame) send(ws, { t: "error", id: frame.id, message });
 }
 
 export async function liveFrame(
@@ -185,11 +188,7 @@ export async function liveFrame(
 		return;
 	}
 	if (!access || !identity) {
-		liveRevoked(
-			ws,
-			frame.outputId,
-			"Live editing needs a signed-in workspace member.",
-		);
+		liveRevoked(ws, frame, "Live editing needs a signed-in workspace member.");
 		return;
 	}
 	const author = identity.key;
@@ -197,7 +196,7 @@ export async function liveFrame(
 		// Following a file needs the same read access as opening it.
 		const role = await outputRole(room, access, frame.outputId);
 		if (!role) {
-			liveRevoked(ws, frame.outputId, "You cannot open this file.");
+			liveRevoked(ws, frame, "You cannot open this file.");
 			return;
 		}
 		try {
@@ -250,7 +249,7 @@ export async function liveFrame(
 		return;
 	}
 	if (!following) {
-		liveRevoked(ws, frame.outputId, "Open the file again to edit it.");
+		liveRevoked(ws, frame, "Open the file again to edit it.");
 		return;
 	}
 	// Every change needs edit access. A permission confirmed moments ago is
@@ -262,8 +261,8 @@ export async function liveFrame(
 		if (role !== "build") {
 			room.liveEditors.delete(key);
 			// Someone who may still read the file keeps following it.
-			if (!role) liveRevoked(ws, frame.outputId, "You cannot open this file.");
-			if (frame.t === "live.steps" || frame.t === "live.saved")
+			if (!role) liveRevoked(ws, frame, "You cannot open this file.");
+			else if (frame.t === "live.steps" || frame.t === "live.saved")
 				send(ws, {
 					t: "error",
 					id: frame.id,
