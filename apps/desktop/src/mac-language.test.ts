@@ -10,7 +10,7 @@ test("downloads a language only after a yes and remembers a no", async () => {
 	let state: SpeechLanguage = "needs_download";
 	let asked = 0;
 	const installed: string[] = [];
-	const offer = (response: number, wanted = false) =>
+	const offer = (response?: number, wanted = false) =>
 		offerLanguage({
 			speech: {
 				languages: async ([name]) => ({ [name!]: state }),
@@ -27,9 +27,12 @@ test("downloads a language only after a yes and remembers a no", async () => {
 			progress: () => {},
 			ask: async () => {
 				asked++;
-				return { response };
+				return response === undefined ? undefined : { response };
 			},
 		});
+	// No moment to ask is not a no.
+	expect(await offer()).toBe("later");
+	asked = 0;
 	expect(await offer(1)).toBe("later");
 	expect(await offer(0)).toBe("later");
 	expect({ asked, installed }).toEqual({ asked: 1, installed: [] });

@@ -1,5 +1,6 @@
-import { macSpeechFrames } from "./mac-listener";
+import { macSpeech, macSpeechFrames } from "./mac-listener";
 import { watchQuestion, watchRequest } from "./mac-watch";
+import { offerLanguage } from "./mac-language";
 import { macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
@@ -28,6 +29,7 @@ import {
 	app,
 	BrowserWindow,
 	desktopCapturer,
+	dialog,
 	globalShortcut,
 	ipcMain,
 	powerMonitor,
@@ -527,6 +529,37 @@ export function createMacAssist(
 		handle("pcm", (data) =>
 			turnSpeech && connected && !job ? speech.write(data) : [],
 		);
+		// Asked while setting up, never over a running session. A yes counts from
+		// the next start of voice.
+		let offered = false;
+		const offerSpeech = async () => {
+			const name = app.getPreferredSystemLanguages()[0];
+			if (offered || !name) return;
+			offered = true;
+			let downloading = false;
+			const tell = (message: string) => {
+				if (!window.isDestroyed() && !source)
+					contents.send("mac-assist:notice", message);
+			};
+			const offer = await offerLanguage({
+				speech: macSpeech(root),
+				name,
+				until: cloud ? "cloud" : "local",
+				file: join(app.getPath("userData"), "mac-speech-later.json"),
+				ask: async (question) =>
+					source || !active()
+						? undefined
+						: await dialog.showMessageBox(window, question),
+				progress: (part) => {
+					downloading = true;
+					tell("Downloading language · " + Math.round(part * 100) + " %");
+				},
+				signal: controller.signal,
+			}).catch(() => "failed" as const);
+			if (offer === "failed")
+				tell("Could not download the language. Voice still works.");
+			else if (downloading) tell("Control Mac");
+		};
 		const voiceReady = async (automatic: unknown) => {
 			turnSpeech = !job && automatic === undefined;
 			const onDevice =
@@ -867,6 +900,7 @@ export function createMacAssist(
 						model,
 					});
 			autoRoutine = saved?.routine === true;
+			if (!job && (cloud ? cloud.ready : saved?.model)) void offerSpeech();
 			const front = targetApp;
 			return {
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,

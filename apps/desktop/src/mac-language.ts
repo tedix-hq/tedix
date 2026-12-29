@@ -27,7 +27,7 @@ export function languageQuestion(
 		type: "question",
 		message: `Download ${language} so this Mac understands you without the internet?`,
 		detail:
-			"The language comes from Apple and stays on this Mac. Apple does not say how large it is; you can keep working while it downloads. " +
+			"The language comes from Apple and stays on this Mac. Apple does not say how large it is. You can use Control Mac while it downloads. " +
 			"After that, your speech is turned into text here, and short commands work at once.\n\n" +
 			(until === "cloud"
 				? `Until then, ${language} works through Tedix Cloud: what you say while the microphone is on is sent there and turned into text.`
@@ -54,8 +54,10 @@ export async function offerLanguage(input: {
 	until: SpeechUntilThen;
 	/** Where the "Not now" is kept. */
 	file: string;
-	/** `(question) => dialog.showMessageBox(window, question)` */
-	ask: (question: MessageBoxOptions) => Promise<{ response: number }>;
+	/** Shows the question; nothing when this is no moment to ask. */
+	ask: (
+		question: MessageBoxOptions,
+	) => Promise<{ response: number } | undefined>;
 	/** From 0 to 1, after a yes. */
 	progress: (fraction: number) => void;
 	/** The person asked for the language themselves, so ask in any case. */
@@ -71,15 +73,14 @@ export async function offerLanguage(input: {
 		.catch(() => ({}));
 	if (!input.wanted && Date.now() - (declined[name] ?? 0) < ASK_AGAIN_MS)
 		return "later";
-	const { response } = await input.ask(languageQuestion(name, input.until));
-	if (signal?.aborted) return "later";
-	if (response !== 0) {
+	const answer = await input.ask(languageQuestion(name, input.until));
+	if (!answer || signal?.aborted) return "later";
+	if (answer.response !== 0) {
 		await writeFile(file, JSON.stringify({ ...declined, [name]: Date.now() }), {
 			mode: 0o600,
 		});
 		return "later";
 	}
-	return (await speech.install(name, input.progress, signal))
-		? "ready"
-		: "failed";
+	// Closing Control Mac does not end the download.
+	return (await speech.install(name, input.progress)) ? "ready" : "failed";
 }
