@@ -83,7 +83,7 @@ afterEach(() => {
 	updateSpecification.mockReset();
 });
 
-async function mount(value = item) {
+async function mount(value = item, tediRunActive = false) {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -94,7 +94,10 @@ async function mount(value = item) {
 	await act(async () => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkItemSpecificationEditor item={value} />
+				<WorkItemSpecificationEditor
+					item={value}
+					tediRunActive={tediRunActive}
+				/>
 			</QueryClientProvider>,
 		);
 	});
@@ -109,7 +112,10 @@ async function mount(value = item) {
 			act(async () => {
 				root.render(
 					<QueryClientProvider client={client}>
-						<WorkItemSpecificationEditor item={next} />
+						<WorkItemSpecificationEditor
+							item={next}
+							tediRunActive={tediRunActive}
+						/>
 					</QueryClientProvider>,
 				);
 			}),
@@ -139,6 +145,22 @@ async function submit(host: HTMLElement) {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	});
 }
+
+it.each([true, false])(
+	"shows the earlier-text warning only for a text edit during a tedi run (changed: %s)",
+	async (changed) => {
+		const title = changed ? "Name one tree and one bird" : item.title;
+		updateSpecification.mockResolvedValueOnce({ ...item, title, version: 38 });
+		const view = await mount(item, true);
+		await edit(view.title, title);
+		await submit(view.host);
+		expect(view.host.querySelector('[aria-live="polite"]')?.textContent).toBe(
+			changed
+				? "Task details saved. The agent is working from the earlier task text."
+				: "Task details saved.",
+		);
+	},
+);
 
 it("preserves the draft on access denial and refreshes Work only after a successful retry", async () => {
 	updateSpecification

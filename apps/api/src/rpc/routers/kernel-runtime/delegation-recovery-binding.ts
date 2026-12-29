@@ -1,9 +1,11 @@
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
+import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { nonNullRecord, numberFromPayload } from "../kernel/runtime-shared";
+import { delegationTerminalCommentId } from "../kernel/delegation-disposal";
 
 export function delegationRetryState(
 	workItemMetadata: unknown,
@@ -73,16 +75,35 @@ export async function resolveDelegationRecoveryBinding(
 	let admission: Awaited<ReturnType<typeof getWorkAttemptRepositoryAdmission>> =
 		null;
 	const latest = attempts.data[0];
+	const proof = nonNullRecord(latest?.metadata) ?? {};
+	let earlierText =
+		latest?.outcome === "succeeded" && proof.answerForEarlierTaskText === true;
+	if (latest?.runtimeState === "expired" && latest.executorType === "tedi") {
+		const comment = await getWorkItemCommentById(
+			context.db,
+			delegationTerminalCommentId(
+				workItemId,
+				"completed",
+				numberFromPayload(proof.retryCount) ?? 0,
+			),
+			{ orgId: organizationId, workItemId },
+		);
+		earlierText =
+			comment?.authorType === "tedi" &&
+			comment.authorId === latest.executorId &&
+			comment.metadata?.childRunId === latest.runId &&
+			comment.metadata?.answerForEarlierTaskText === true;
+	}
 	if (canonicalReuse) {
-		const proof = nonNullRecord(latest?.metadata) ?? {};
 		if (
 			!latest ||
 			latest.orgId !== organizationId ||
 			latest.workItemId !== workItemId ||
 			latest.executorType !== "tedi" ||
 			!latest.executorId ||
-			!["failed", "finished"].includes(latest.runtimeState) ||
-			latest.outcome !== "failed" ||
+			(!earlierText &&
+				(!["failed", "finished"].includes(latest.runtimeState) ||
+					latest.outcome !== "failed")) ||
 			!latest.finishedAt ||
 			proof.canonicalWorkItemReuse !== true ||
 			!(
@@ -102,8 +123,9 @@ export async function resolveDelegationRecoveryBinding(
 		admission = await getWorkAttemptRepositoryAdmission(context.db, latest);
 		if (
 			!admission ||
-			admission.workItemVersion !== workItem.version ||
-			admission.admissionSpecRevision !== workItem.admissionSpecRevision
+			(!earlierText &&
+				(admission.workItemVersion !== workItem.version ||
+					admission.admissionSpecRevision !== workItem.admissionSpecRevision))
 		)
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -135,7 +157,7 @@ export async function resolveDelegationRecoveryBinding(
 		},
 	);
 	if (
-		canonicalReuse &&
+		(canonicalReuse || earlierText) &&
 		(homeRun.id !== homeRunId ||
 			homeRun.childRunId !== latest!.runId ||
 			homeRun.delegatedTediId !== latest!.executorId ||
@@ -152,14 +174,16 @@ export async function resolveDelegationRecoveryBinding(
 		attempts,
 		homeRun,
 		canonicalReuse,
+		earlierText,
 		previousTediId,
-		snapshot: canonicalReuse
-			? JSON.stringify({
-					workItem,
-					attempts: attempts.data,
-					homeRun,
-					admission,
-				})
-			: null,
+		snapshot:
+			canonicalReuse || earlierText
+				? JSON.stringify({
+						workItem,
+						attempts: attempts.data,
+						homeRun,
+						admission,
+					})
+				: null,
 	};
 }

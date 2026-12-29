@@ -111,7 +111,10 @@ async function retryDelegationWorkItem(
 			ErrorCodes.CONFLICT,
 			"Delegation recovery binding changed after authorization",
 		);
-	const { workItem, attempts, homeRun, previousTediId } = binding;
+	const { workItem, attempts, homeRun, earlierText } = binding;
+	const previousTediId = earlierText
+		? homeRun.delegatedTediId
+		: binding.previousTediId;
 	const metadata = nonNullRecord(workItem.metadata) ?? {};
 	if (binding.canonicalReuse)
 		await ensureHomeConversationAccess(context, {
@@ -124,8 +127,10 @@ async function retryDelegationWorkItem(
 		attempts.data,
 	);
 	if (
-		latestAttemptMetadata.retryable === false ||
-		metadata.retryable === false
+		(!earlierText &&
+			(latestAttemptMetadata.retryable === false ||
+				metadata.retryable === false)) ||
+		(earlierText && input.trigger === "home-blocker-recovery")
 	) {
 		throw createError(
 			ErrorCodes.CONFLICT,
@@ -201,21 +206,43 @@ async function retryDelegationWorkItem(
 	});
 	const homeRunMetadata = nonNullRecord(homeRun.metadata) ?? {};
 	const storedWorkOrder = recoverableDelegationWorkOrder(homeRunMetadata);
-	const originalRequest = await readKernelUserMessageContent(context, {
-		conversationId: homeRun.conversationId,
-		organizationId,
-		runId: homeRunId,
-	});
+	const revisedRequest = earlierText
+		? [
+				`Title: ${workItem.title}`,
+				workItem.description,
+				workItem.acceptanceContract?.doneLooksLike
+					? `Done when: ${workItem.acceptanceContract.doneLooksLike}`
+					: null,
+			]
+				.filter(Boolean)
+				.join("\n\n")
+		: optionalString(homeRunMetadata.revisedTaskRequest);
+	const originalRequest =
+		revisedRequest ??
+		(await readKernelUserMessageContent(context, {
+			conversationId: homeRun.conversationId,
+			organizationId,
+			runId: homeRunId,
+		}));
 	if (!originalRequest) {
 		throw createError(
 			ErrorCodes.CONFLICT,
 			`Home run ${homeRunId} cannot be retried: its original request is unavailable`,
 		);
 	}
-	const delegationWorkOrder = withOriginalDelegationRequest(
-		storedWorkOrder,
-		originalRequest,
-	);
+	const delegationWorkOrder = earlierText
+		? {
+				...storedWorkOrder,
+				sourceContent: originalRequest,
+				objective: workItem.title,
+				contract: {
+					...nonNullRecord(storedWorkOrder?.contract),
+					successCriteria: workItem.acceptanceContract?.doneLooksLike
+						? [workItem.acceptanceContract.doneLooksLike]
+						: [],
+				},
+			}
+		: withOriginalDelegationRequest(storedWorkOrder, originalRequest);
 	const recoveryExecutionRequirement = ExecutionRequirementSchema.safeParse(
 		delegationWorkOrder.executionRequirement,
 	);
@@ -285,6 +312,7 @@ async function retryDelegationWorkItem(
 	const recoveryMetadata: Record<string, unknown> = {
 		...homeRunMetadata,
 		delegationWorkOrder,
+		...(revisedRequest ? { revisedTaskRequest: revisedRequest } : {}),
 	};
 	for (const key of [
 		"childRunStatus",

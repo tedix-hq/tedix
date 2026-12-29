@@ -18,6 +18,7 @@ import { getRunnerChecks } from "../runner-policy";
 import {
 	attemptSessionEditedWork,
 	getAuthoritativeWorkItemAttempt,
+	tediTaskTextChanged,
 	workEditsPreservedOutcome,
 } from "./attempt-authority";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
@@ -219,7 +220,15 @@ export async function settleWorkItemAttempt(
 			(params.outcome === "succeeded" ||
 				params.outcome === "landed_unverified") &&
 			(await hasRefusedCloudPush(db, prior));
-		const withholdsHandIn = recordsEarlierResultOnly || unpublished;
+		const answerForEarlierTaskText =
+			(params.outcome === "succeeded" ||
+				params.outcome === "landed_unverified") &&
+			currentWork.disposition === "accepted" &&
+			(await tediTaskTextChanged(db, prior, currentWork));
+		if (answerForEarlierTaskText)
+			settlementMetadata.answerForEarlierTaskText = true;
+		const withholdsHandIn =
+			recordsEarlierResultOnly || unpublished || answerForEarlierTaskText;
 		const handsIn =
 			!withholdsHandIn &&
 			(params.outcome === "succeeded" ||

@@ -55,9 +55,11 @@ export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 export function WorkDispatchRetry({
 	retryItemId,
 	dispatchFailed = false,
+	retryLabel = "Try again",
 }: {
 	retryItemId?: string;
 	dispatchFailed?: boolean;
+	retryLabel?: string;
 }) {
 	const { data: context } = useOsOperationalContext();
 	const client = useQueryClient();
@@ -87,7 +89,7 @@ export function WorkDispatchRetry({
 					disabled={retry.isPending || restarted}
 					onClick={() => retry.mutate(retryItemId)}
 				>
-					{restarted ? "Task restarted" : "Try again"}
+					{restarted ? "Task restarted" : retryLabel}
 				</Button>
 			) : null}
 			{!restarted && (retry.isError || retry.isSuccess || dispatchFailed) ? (

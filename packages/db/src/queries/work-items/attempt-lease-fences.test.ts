@@ -8,6 +8,8 @@ import { pendingCheckHelp, recordCheckHelpDelivery } from "./check-help";
 import { addWorkItemComment } from "./comments";
 import { readSavedCloudPush } from "./cloud-push-handoff";
 import { getWorkItemById } from "./work-item-reads";
+import { updateWorkItemSpecification } from "./work-item-specification";
+import { handInExpiredAttempt } from "./expired-attempt-hand-in";
 import {
 	hasWorkAttemptReadGrant,
 	replaceWorkAdmissionSpecification,
@@ -281,6 +283,113 @@ function attemptRow(
 		...overrides,
 	};
 }
+it("only auto-completes a tedi answer when the requested text stayed the same", async () => {
+	const { db, engine } = await fixture();
+	await addTedi(engine, "checker");
+	const cases = [
+		{ id: "unchanged", edits: {}, held: false },
+		{
+			id: "planning",
+			edits: {
+				priority: "high",
+				dueDate: expiry,
+				accountableOwnerType: "user",
+				accountableOwnerId: "person",
+			},
+			held: false,
+		},
+		{ id: "title", edits: { title: "Name one tree and one bird" }, held: true },
+		{ id: "description", edits: { description: "Include a bird" }, held: true },
+		{
+			id: "done-when",
+			edits: { doneLooksLike: "Names a tree and a bird" },
+			held: true,
+		},
+		{
+			id: "expired",
+			edits: { title: "Name one tree and one bird" },
+			held: true,
+			expired: true,
+		},
+	] as const;
+	for (const test of cases) {
+		const workItemId = `task-text-${test.id}`;
+		const attemptId = `${workItemId}-attempt`;
+		const admissionId = `${workItemId}-admission`;
+		await db.insert(workItems).values(
+			workRow(workItemId, {
+				title: "Name one tree",
+				workKind: "operations",
+				reviewPolicy: "none",
+				acceptanceContract: { version: 1, doneLooksLike: "Names a tree" },
+			}),
+		);
+		const executor = { type: "tedi", id: "checker" } as const;
+		await db.insert(workAdmissions).values({
+			...lease,
+			id: admissionId,
+			workItemId,
+			workItemVersion: 1,
+			admissionSpecRevision: `${workItemId}-revision`,
+			executorType: executor.type,
+			executorId: executor.id,
+			decision: "admitted",
+			decidedAt: start,
+			createdAt: start,
+		});
+		const [attempt] = await db
+			.insert(workAttempts)
+			.values(
+				attemptRow(attemptId, workItemId, {
+					admissionId,
+					runId: `${workItemId}-run`,
+					startedAt: start,
+					...("expired" in test
+						? {
+								runtimeState: "expired",
+								outcome: "expired",
+								finishedAt: expiry,
+							}
+						: {}),
+				}),
+			)
+			.returning();
+		if (Object.keys(test.edits).length > 0)
+			await updateWorkItemSpecification(db, {
+				...test.edits,
+				orgId: "org",
+				workItemId,
+				actor: { type: "user", id: "person" },
+				updatedAt: at,
+			});
+		if ("expired" in test) {
+			const item = await handInExpiredAttempt(db, {
+				attempt: attempt!,
+				at: expiry,
+			});
+			expect(item.disposition, test.id).toBe("accepted");
+		} else {
+			const settled = await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId,
+				attemptId,
+				executor,
+				outcome: "succeeded",
+				summary: "Oak.",
+				settledAt: at,
+			});
+			expect(settled.workItem.disposition, test.id).toBe(
+				test.held ? "accepted" : "completed",
+			);
+			expect(settled.attempt.outcome).toBe("succeeded");
+			expect(settled.attempt.summary).toBe("Oak.");
+			expect(settled.attempt.metadata.answerForEarlierTaskText).toBe(
+				test.held ? true : undefined,
+			);
+		}
+	}
+});
+
 it("does not hand in Work whose commit is only saved", async () => {
 	const { db, engine } = await fixture();
 	await addTedi(engine, "checker");

@@ -152,7 +152,7 @@ export async function recordHomeDelegationCompletionMessage(
 					organizationId: row.organizationId,
 				})
 			: null;
-	const content = recovery
+	const answer = recovery
 		? recovery.message
 		: homeDelegationCompletionContent({
 				preview: input.preview,
@@ -161,6 +161,12 @@ export async function recordHomeDelegationCompletionMessage(
 				status: run.status,
 				stop: blocker && stop ? { ...stop, blocker } : stop,
 			});
+	const earlierTextWorkItemId = input.disposition?.answerForEarlierTaskText
+		? await resolveDelegationWorkItemId(context, row)
+		: null;
+	const content = earlierTextWorkItemId
+		? `This answer is for the earlier task text. [Open the task](/work/items/${earlierTextWorkItemId}) to start again or accept the answer as it is.\n\n${answer}`
+		: answer;
 	const verdictMetadata = homeDelegationVerdictMetadata({
 		disposition: input.disposition,
 		outputSchema: delegationWorkOrderOutputSchema(row.metadata),
@@ -174,7 +180,8 @@ export async function recordHomeDelegationCompletionMessage(
 		!synthesized &&
 		!finalMessage &&
 		!verdictMetadata.delegationProof &&
-		!input.disposition?.pendingReview;
+		!input.disposition?.pendingReview &&
+		!input.disposition?.answerForEarlierTaskText;
 	const completionRecorded = await persistHomeDelegationCompletionEvents(
 		context,
 		{

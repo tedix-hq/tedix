@@ -3,6 +3,8 @@ import { workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkAttempt } from "../../schema/work-attempts";
+import type { WorkItem } from "../../schema/work-items";
+import { getWorkAttemptRepositoryAdmission } from "./attempt-repository";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,
@@ -164,4 +166,25 @@ export async function workEditsPreservedOutcome(
 			AND ${version} > ${fromVersion} AND ${version} <= ${toVersion}
 			AND NOT (edit.payload -> 'changedFields' ?| ARRAY['doneLooksLike', 'taskContractDeadline', 'workKind', 'runtimeAppProof'])`);
 	return row?.count === toVersion - fromVersion;
+}
+
+/** Compare against admission, including edits that were later reverted. */
+export async function tediTaskTextChanged(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	item: Pick<WorkItem, "version">,
+): Promise<boolean> {
+	if (attempt.executorType !== "tedi" || !attempt.runId) return false;
+	const admission = await getWorkAttemptRepositoryAdmission(db, attempt);
+	if (!admission || admission.workItemVersion >= item.version) return false;
+	const version = jsonRead(sql`edit.payload`, ["workItemVersion"], "number");
+	const [edit] = await db
+		.select({ changed: sql<boolean>`true`.as("changed") })
+		.from(sql`work_events edit`)
+		.where(sql`edit.org_id = ${attempt.orgId} AND edit.work_item_id = ${attempt.workItemId}
+			AND edit.event_type = 'work.specification_updated'
+			AND ${version} > ${admission.workItemVersion} AND ${version} <= ${item.version}
+			AND edit.payload -> 'changedFields' ?| ARRAY['title', 'description', 'doneLooksLike']`)
+		.limit(1);
+	return Boolean(edit?.changed);
 }

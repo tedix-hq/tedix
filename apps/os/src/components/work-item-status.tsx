@@ -645,13 +645,19 @@ export function WorkItemCompletion({
 	itemId,
 	handInVersion,
 	requiresNote,
+	earlierAnswer,
 }: {
 	itemId: string;
 	handInVersion?: number;
 	requiresNote: boolean;
+	earlierAnswer?: boolean;
 }) {
 	const approval = handInVersion !== undefined;
-	const label = approval ? "Approve result" : OS_COPY.work.complete;
+	const label = earlierAnswer
+		? "Accept as it is"
+		: approval
+			? "Approve result"
+			: OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
 	const client = useQueryClient();
@@ -697,13 +703,21 @@ export function WorkItemCompletion({
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title={approval ? "Approve this result?" : OS_COPY.work.completeTitle}
+				title={
+					earlierAnswer
+						? "Accept the earlier answer?"
+						: approval
+							? "Approve this result?"
+							: OS_COPY.work.completeTitle
+				}
 				description={
-					approval
-						? "This finishes the task. Tasks that wait for it can then start."
-						: requiresNote
-							? "This finishes the task and its open check. Your note stays with the task."
-							: OS_COPY.work.completeDescription
+					earlierAnswer
+						? "The agent answered the earlier task text. Accepting this answer marks the task complete."
+						: approval
+							? "This finishes the task. Tasks that wait for it can then start."
+							: requiresNote
+								? "This finishes the task and its open check. Your note stays with the task."
+								: OS_COPY.work.completeDescription
 				}
 				confirmLabel={label}
 				pendingLabel={OS_COPY.work.completing}

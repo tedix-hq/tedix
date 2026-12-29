@@ -174,6 +174,18 @@ export function WorkItemPage({
 		item.disposition === "accepted" && workDetail.canComplete === true;
 	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
+	const earlierAnswer =
+		item.disposition === "accepted" &&
+		!item.handedInAt &&
+		latestAttempt?.executorType === "tedi" &&
+		(latestAttempt.metadata?.answerForEarlierTaskText === true ||
+			workDetail.comments.some(
+				(comment) =>
+					comment.authorType === "tedi" &&
+					comment.authorId === latestAttempt.executorId &&
+					comment.metadata?.childRunId === latestAttempt.runId &&
+					comment.metadata?.answerForEarlierTaskText === true,
+			));
 	const mayDecide = operatorRole === "owner" || operatorRole === "admin";
 	const canCancel =
 		mayDecide &&
@@ -272,12 +284,15 @@ export function WorkItemPage({
 				id={item.id}
 				version={item.version}
 			/>
-		) : canComplete && !hasActiveAttempt && !agentsComplete ? (
+		) : canComplete &&
+		  !hasActiveAttempt &&
+		  (!agentsComplete || earlierAnswer) ? (
 			<WorkItemCompletion
 				key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
 				itemId={item.id}
 				requiresNote={workCompletionNeedsCheckNote(item)}
 				handInVersion={awaitsApproval ? item.version : undefined}
+				earlierAnswer={earlierAnswer}
 			/>
 		) : null;
 	const updated = item.updatedAt ?? item.createdAt;
@@ -425,6 +440,7 @@ export function WorkItemPage({
 					readiness={readiness.data}
 					proposalVerdict={proposalVerdict.data}
 					latestAttempts={latestAttempts}
+					earlierAnswer={earlierAnswer}
 					checklistUpdates={checklistUpdates}
 				/>
 			) : tab === "runs" ? (

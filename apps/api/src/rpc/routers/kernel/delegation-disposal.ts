@@ -16,6 +16,7 @@ import {
 	readDelegationFyi,
 } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { tediTaskTextChanged } from "@tedix/db/queries/work-items/attempt-authority";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { handInExpiredAttempt } from "@tedix/db/queries/work-items/expired-attempt-hand-in";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
@@ -445,16 +446,27 @@ export async function disposeDelegationWorkItem(
 				summary: body,
 				at: input.createdAt,
 			});
-		if (outcome === "succeeded") {
+		if (outcome === "succeeded" && delegationAttempt) {
 			// Settled means done unless settlement handed the Work in for a review.
 			// Then the reviewer completes it. Otherwise result references remain in
 			// Attempt metadata, and evidence storage does not stand between
 			// settlement and completion
 			// (decisions/minimal-gates-over-pre-proof.md).
-			const current = await getWorkItemById(context.db, input.workItemId);
+			const current = await getWorkItemById(
+				context.db,
+				input.workItemId,
+				input.organizationId,
+			);
 			const pendingReview = pendingReviewOf(current);
+			const earlierText =
+				current?.disposition === "accepted" &&
+				!pendingReview &&
+				(await tediTaskTextChanged(context.db, delegationAttempt, current));
 			if (pendingReview) {
 				result.pendingReview = pendingReview;
+			} else if (earlierText) {
+				result.answerForEarlierTaskText = true;
+				body = `This answer is for the earlier task text. ${body}`;
 			} else if (!homeCreatedDelegationWrapper) {
 				// Reused Work keeps the disposition its own lifecycle gives it.
 			} else if (
@@ -474,6 +486,7 @@ export async function disposeDelegationWorkItem(
 						orgId: input.organizationId,
 						workItemId: input.workItemId,
 						actor: { type: "system", id: "home" },
+						expectedWorkItemVersion: current.version,
 						completedAt: input.createdAt,
 					});
 				} catch (error) {
@@ -529,10 +542,14 @@ export async function disposeDelegationWorkItem(
 				recoveryHints,
 				retryCount,
 				attemptLeaseExpired,
+				...(result.answerForEarlierTaskText
+					? { answerForEarlierTaskText: true }
+					: {}),
 			}),
 			createdAt: input.createdAt,
 		});
 	} catch (error) {
+		if (result.answerForEarlierTaskText) throw error;
 		console.warn("[kernelRuntime] delegation terminal comment failed", {
 			workItemId: input.workItemId,
 			childRunId: input.childRunId,

@@ -44,6 +44,7 @@ export type DelegationAttemptResult = {
 	blocker: DelegationBlocker | null;
 	/** The result is handed in, and its Work stays open until this passes. */
 	pendingReview?: PendingWorkReview;
+	answerForEarlierTaskText?: true;
 };
 
 type DispatchFailureReason =

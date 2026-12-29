@@ -29,13 +29,20 @@ import { workCalendarDay } from "@/lib/work-detail";
 export function WorkItemSpecificationEditor({
 	item,
 	mayChangeDueDate = true,
+	mayChangeDoneWhen = false,
+	tediRunActive = false,
 }: {
 	item: WorkItem;
 	/** Members may change the wording and priority, but not dates. */
 	mayChangeDueDate?: boolean;
+	mayChangeDoneWhen?: boolean;
+	tediRunActive?: boolean;
 }) {
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
+	const [doneWhen, setDoneWhen] = useState(
+		item.acceptanceContract?.doneLooksLike ?? "",
+	);
 	const [priority, setPriority] = useState(item.priority);
 	const [savedDueDate, setSavedDueDate] = useState(item.dueDate);
 	const [dueDate, setDueDate] = useState<string>();
@@ -45,18 +52,36 @@ export function WorkItemSpecificationEditor({
 	const [baseVersion, setBaseVersion] = useState(item.version);
 	const [edited, setEdited] = useState(false);
 	const client = useQueryClient();
+	const showDoneWhen =
+		mayChangeDoneWhen &&
+		item.disposition === "accepted" &&
+		!!item.acceptanceContract;
 	const save = useMutation({
-		mutationFn: () =>
-			osApi.workItems.updateSpecification({
+		mutationFn: async () => {
+			const updated = await osApi.workItems.updateSpecification({
 				id: item.id,
 				title: title.trim(),
 				description,
+				...(showDoneWhen &&
+				doneWhen.trim() &&
+				doneWhen.trim() !== item.acceptanceContract?.doneLooksLike
+					? { doneLooksLike: doneWhen.trim() }
+					: {}),
 				priority,
 				...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
 				expectedWorkItemVersion: baseVersion,
-			}),
-		onSuccess: (updated) => {
+			});
+			const agentUsesEarlierText =
+				tediRunActive &&
+				(updated.title !== item.title ||
+					(updated.description ?? "") !== (item.description ?? "") ||
+					updated.acceptanceContract?.doneLooksLike !==
+						item.acceptanceContract?.doneLooksLike);
+			return { updated, agentUsesEarlierText };
+		},
+		onSuccess: ({ updated }) => {
 			setBaseVersion(updated.version);
+			setDoneWhen(updated.acceptanceContract?.doneLooksLike ?? "");
 			setSavedDueDate(updated.dueDate);
 			setDueDate(undefined);
 			setEdited(false);
@@ -69,6 +94,7 @@ export function WorkItemSpecificationEditor({
 	const showLatest = () => {
 		setTitle(item.title);
 		setDescription(item.description ?? "");
+		setDoneWhen(item.acceptanceContract?.doneLooksLike ?? "");
 		setPriority(item.priority);
 		setSavedDueDate(item.dueDate);
 		setDueDate(undefined);
@@ -116,6 +142,19 @@ export function WorkItemSpecificationEditor({
 						maxLength={10000}
 						disabled={save.isPending}
 					/>
+					{showDoneWhen && (
+						<>
+							<Label htmlFor={`work-done-when-${item.id}`}>Done when</Label>
+							<Textarea
+								id={`work-done-when-${item.id}`}
+								value={doneWhen}
+								onChange={(event) => setDoneWhen(event.target.value)}
+								maxLength={2000}
+								required={Boolean(item.acceptanceContract?.doneLooksLike)}
+								disabled={save.isPending}
+							/>
+						</>
+					)}
 					<Label htmlFor={`work-priority-${item.id}`}>
 						<span id={`work-priority-label-${item.id}`}>Priority</span>
 					</Label>
@@ -188,6 +227,9 @@ export function WorkItemSpecificationEditor({
 					{save.isSuccess && !changedElsewhere ? (
 						<Text as="p" role="label" tone="secondary" aria-live="polite">
 							Task details saved.
+							{save.data.agentUsesEarlierText
+								? " The agent is working from the earlier task text."
+								: null}
 						</Text>
 					) : null}
 					<Button type="submit" disabled={!title.trim() || save.isPending}>

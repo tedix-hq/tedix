@@ -23,6 +23,7 @@ import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import { plainWorkText, type WorkChecklistUpdate } from "@/lib/work-detail";
+import { isLiveAttempt } from "@/lib/work-check-state";
 import { type PrincipalNames, workDoerName } from "@/lib/work-display";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { OS_COPY } from "@/shared/os-copy";
@@ -109,6 +110,7 @@ export function WorkItemOverview({
 	readiness,
 	proposalVerdict,
 	latestAttempts,
+	earlierAnswer,
 	checklistUpdates,
 }: {
 	humanStepShown: boolean;
@@ -123,6 +125,7 @@ export function WorkItemOverview({
 		| undefined;
 	proposalVerdict: WorkProposalVerdictState | null | undefined;
 	latestAttempts: UseQueryResult<ListWorkItemAttemptsResult>;
+	earlierAnswer?: boolean;
 	checklistUpdates: readonly WorkChecklistUpdate[];
 }) {
 	const role = useOsOperationalContext().data?.authority?.role;
@@ -170,8 +173,23 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			{item.disposition === "completed" ? <FollowUpTask item={item} /> : null}
+			{earlierAnswer && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Text as="p">This answer is for the earlier task text.</Text>
+					{!detail.tediStart?.conversationId && (
+						<Link href={`/work/items/${item.id}?tab=activity`}>
+							See the answer in Activity
+						</Link>
+					)}
+					<WorkDispatchRetry
+						key={latestAttempt?.id}
+						retryItemId={item.id}
+						retryLabel="Start again"
+					/>
+				</div>
+			)}
 			<WorkItemStatusSummary
-				humanStepShown={humanStepShown}
+				humanStepShown={humanStepShown || earlierAnswer}
 				showStatus={false}
 				disposition={item.disposition}
 				readiness={readiness}
@@ -271,7 +289,7 @@ export function WorkItemOverview({
 				<Link
 					href={`/chat?conversation=${encodeURIComponent(detail.tediStart.conversationId)}`}
 				>
-					{item.disposition === "completed"
+					{item.disposition === "completed" || earlierAnswer
 						? "Open Tedi’s result"
 						: "Open Tedi’s chat"}
 				</Link>
@@ -358,6 +376,11 @@ export function WorkItemOverview({
 					key={item.id}
 					item={item}
 					mayChangeDueDate={role !== "member"}
+					mayChangeDoneWhen={role === "owner" || role === "admin"}
+					tediRunActive={
+						latestAttempt?.executorType === "tedi" &&
+						isLiveAttempt(latestAttempt)
+					}
 				/>
 			)}
 			<WorkItemRulesSection itemId={item.id} />

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	listWorkItemAttempts: vi.fn(),
 	listWorkItemEvidence: vi.fn(),
 	settleWorkItemAttempt: vi.fn(),
+	tediTaskTextChanged: vi.fn(async () => false),
 	submitWorkItemEvidence: vi.fn(),
 }));
 
@@ -42,6 +43,13 @@ vi.mock("@tedix/db/queries/work-items/attempt-reads", async (real) => ({
 vi.mock("@tedix/db/queries/work-items/attempt-settlement", async (real) => ({
 	...(await real<object>()),
 	settleWorkItemAttempt: mocks.settleWorkItemAttempt,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-authority", async (real) => ({
+	...(await real<object>()),
+	tediTaskTextChanged: mocks.tediTaskTextChanged,
+}));
+vi.mock("@tedix/db/queries/work-items/expired-attempt-hand-in", () => ({
+	handInExpiredAttempt: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/comments", async (real) => ({
 	...(await real<object>()),
@@ -481,6 +489,28 @@ describe("Home delegation evidence lifecycle", () => {
 			mocks.settleWorkItemAttempt.mock.invocationCallOrder[0],
 		).toBeLessThan(mocks.completeWorkItem.mock.invocationCallOrder[0]!);
 	});
+
+	it.each([activeAttempt, expiredAttempt])(
+		"keeps the earlier answer without auto-completing a $runtimeState delegation",
+		async (attempt) => {
+			withAttempts(attempt);
+			mocks.tediTaskTextChanged.mockResolvedValueOnce(true);
+			await expect(disposeSucceeded()).resolves.toMatchObject({
+				outcome: "succeeded",
+				workItemDisposition: "accepted",
+				answerForEarlierTaskText: true,
+			});
+			expect(mocks.completeWorkItem).not.toHaveBeenCalled();
+			expect(mocks.addWorkItemCommentIfAbsent).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					body: expect.stringContaining(
+						"This answer is for the earlier task text.",
+					),
+				}),
+			);
+		},
+	);
 
 	it.each(["check", "approval"] as const)(
 		"leaves handed-in Work to its reviewer (%s)",

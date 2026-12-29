@@ -19,6 +19,7 @@ export function workAttemptCallerMetadata(
 		taskContract: _reservedTaskContract,
 		closedWorkVersion: _reservedClosedWorkVersion,
 		supersededByWorkVersion: _reservedSupersededByWorkVersion,
+		answerForEarlierTaskText: _reservedAnswerForEarlierTaskText,
 		repositoryCandidate: _reservedCandidate,
 		repositoryCandidatePublication: _reservedPublication,
 		cloudPushHandoff: _reservedCloudHandoff,

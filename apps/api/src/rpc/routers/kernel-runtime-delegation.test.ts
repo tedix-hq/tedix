@@ -1073,6 +1073,52 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	}
 
 	type RecoveryFixture = Awaited<ReturnType<typeof reusedWorkRecoveryFixture>>;
+	it("starts again with the current task text instead of replaying the earlier request", async () => {
+		const f = await reusedWorkRecoveryFixture(({ work, home }) => {
+			work.title = "Name one tree and one bird";
+			work.description = "Use common names";
+			work.acceptanceContract = {
+				version: 1,
+				doneLooksLike: "Names both animals or plants requested.",
+			};
+			work.version = 3;
+			work.admissionSpecRevision = "edited-spec";
+			(
+				home.metadata!.delegationWorkOrder as Record<string, unknown>
+			).sourceContent = "Name one tree only";
+		});
+		await f.db.pg
+			.update(workAttempts)
+			.set({
+				runtimeState: "finished",
+				outcome: "succeeded",
+				metadata: {
+					...f.attempt.metadata,
+					answerForEarlierTaskText: true,
+					retryable: false,
+				},
+			})
+			.where(eq(workAttempts.id, f.attempt.id));
+		await f.retry();
+		const [dispatch] = f.runner.mock.calls[0]!;
+		expect(dispatch).toMatchObject({
+			content: expect.stringContaining("Title: Name one tree and one bird"),
+			metadata: {
+				delegationWorkOrder: {
+					sourceContent: expect.stringContaining(
+						"Done when: Names both animals or plants requested.",
+					),
+				},
+			},
+		});
+		expect(dispatch).toMatchObject({
+			content: expect.stringContaining("Use common names"),
+		});
+		expect(dispatch).toMatchObject({
+			content: expect.not.stringContaining("Name one tree only"),
+		});
+	});
+
 	async function expectRefused(
 		f: RecoveryFixture,
 		error: RegExp | { code: string; message?: RegExp },

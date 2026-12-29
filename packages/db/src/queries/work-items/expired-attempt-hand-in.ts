@@ -9,6 +9,7 @@ import { workAttempts } from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
+import { tediTaskTextChanged } from "./attempt-authority";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	getScopedWorkItem,
@@ -45,6 +46,7 @@ export async function handInExpiredAttempt(
 		return item;
 	const feedback = item.metadata?.handInFeedback;
 	if (isRecord(feedback) && feedback.attemptId === attempt.id) return item;
+	if (await tediTaskTextChanged(db, attempt, item)) return item;
 	const activeAttempt = and(
 		eq(workAttempts.orgId, orgId),
 		eq(workAttempts.workItemId, workItemId),
