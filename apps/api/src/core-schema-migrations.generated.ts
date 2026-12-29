@@ -248,4 +248,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229180128_model-catalog-names",
 	"20261229182407_task_import_index",
 	"20261229215006_name_people_without_one",
+	"20261229220445_tell_tagged_accounts_apart",
 ];

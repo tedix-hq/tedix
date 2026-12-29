@@ -61,7 +61,7 @@ describe("canonical user profiles", () => {
 		const signIn = (name?: string) =>
 			upsertUserForExternalIdentity(db, { identity, email, name });
 		const { id, name } = await signIn(email);
-		expect(name).toBe("Jane Van Doe");
+		expect(name).toBe("Jane Van Doe (work)");
 
 		await db
 			.insert(organizations)
@@ -74,17 +74,17 @@ describe("canonical user profiles", () => {
 			role: "member",
 			status: "active",
 		});
-		expect(member.name).toBe("Jane Van Doe");
+		expect(member.name).toBe("Jane Van Doe (work)");
 
 		expect((await signIn("Jane Doe")).name).toBe("Jane Doe");
 		await updateUserProfile(db, {
 			userId: id,
-			name: "Jane Van Doe",
+			name: "Jane Van Doe (work)",
 			expectedRevision: 1,
 		});
-		expect((await signIn("Jane Doe")).name).toBe("Jane Van Doe");
+		expect((await signIn("Jane Doe")).name).toBe("Jane Van Doe (work)");
 		expect(await db.select().from(organizationMembers)).toMatchObject([
-			{ name: "Jane Van Doe" },
+			{ name: "Jane Van Doe (work)" },
 		]);
 	});
 
