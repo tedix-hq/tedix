@@ -1,3 +1,4 @@
+import { SAVED_AS_LABELS } from "@/components/outputs-labels";
 import type {
 	OsOutput,
 	OsOutputKind,
@@ -185,7 +186,14 @@ export function browserStorage(): Storage | null {
 export function workspaceOutputsPanelItems(
 	outputs: readonly Pick<
 		OsOutput,
-		"id" | "title" | "kind" | "status" | "updatedAt" | "pinnedAt" | "folderPath"
+		| "id"
+		| "title"
+		| "kind"
+		| "status"
+		| "updatedAt"
+		| "pinnedAt"
+		| "folderPath"
+		| "savedAs"
 	>[],
 	gadgets: readonly Pick<OsGadget, "id" | "name" | "updatedAt">[],
 	editors: ReadonlyMap<string, string> = new Map(),
@@ -235,9 +243,11 @@ export function workspaceOutputsPanelItems(
 				mediaEditorId: opensInMediaViewer ? editorId : undefined,
 				kindLabel: uploadKind
 					? WORKSPACE_UPLOAD_TYPES[uploadKind].label
-					: editorId && output.kind === "document"
-						? "Doc"
-						: outputWorkshopKindLabel(output.kind),
+					: output.savedAs
+						? SAVED_AS_LABELS[output.savedAs]
+						: editorId && output.kind === "document"
+							? "Doc"
+							: outputWorkshopKindLabel(output.kind),
 				updatedAt: output.updatedAt,
 			};
 		});
