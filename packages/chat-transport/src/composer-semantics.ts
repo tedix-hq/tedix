@@ -83,17 +83,15 @@ export function shouldFollowAfterScroll(
 }
 
 /**
- * Reflow changes transcript geometry without changing its messages. Preserve
- * the reader's existing follow intent rather than deriving it from the newly
- * resized viewport (which may already be hundreds of pixels from the tail).
+ * Reflow changes transcript geometry without changing its messages: pictures
+ * load, cards grow and the viewport resizes. Preserve the reader's existing
+ * follow intent rather than deriving it from the newly resized viewport (which
+ * may already be hundreds of pixels from the tail).
  */
 export function observeScrollResize(
 	element: HTMLElement,
 	shouldFollow: () => boolean,
-	{
-		content,
-		position,
-	}: { content?: Element | null; position?: FollowPosition } = {},
+	position?: FollowPosition,
 ): () => void {
 	if (typeof ResizeObserver === "undefined") return () => {};
 	let disposed = false;
@@ -101,9 +99,21 @@ export function observeScrollResize(
 		if (!disposed && shouldFollow()) scrollToLatest(element, position);
 	});
 	observer.observe(element);
-	if (content) observer.observe(content);
+	// The viewport keeps its own size when a row in it grows.
+	const watched = new WeakSet<Element>();
+	const watchRows = () => {
+		for (const row of Array.from(element.children)) {
+			if (watched.has(row)) continue;
+			watched.add(row);
+			observer.observe(row);
+		}
+	};
+	watchRows();
+	const rows = new MutationObserver(watchRows);
+	rows.observe(element, { childList: true });
 	return () => {
 		disposed = true;
 		observer.disconnect();
+		rows.disconnect();
 	};
 }

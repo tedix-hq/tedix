@@ -62,8 +62,9 @@ import { shouldArmStallWatchdog, stallWatchdogDelayMs } from "./turn-stall";
 import { waitForTurnPreparation } from "./turn-preparation";
 import {
 	isImeComposingKey,
-	isNearBottom,
 	observeScrollResize,
+	scrollToLatest,
+	shouldFollowAfterScroll,
 } from "@tedix/chat-transport/composer-semantics";
 import { findMcpAppRenderProjections } from "@tedix/mcp-shared/mcp-app-render-projection";
 import {
@@ -975,13 +976,26 @@ import {
 		conversations.set(conversationId, activeConversation);
 		let connectionState = "idle";
 		let followLatest = true;
-		const disposeScrollResize = observeScrollResize(thread, () => followLatest);
+		const followPosition = { current: 0 };
+		const disposeScrollResize = observeScrollResize(
+			thread,
+			// The start page keeps its top in view.
+			() => followLatest && activeConversation.hasMessages,
+			followPosition,
+		);
 		const scrollLatest = () => {
 			if (followLatest)
-				requestAnimationFrame(() => (thread.scrollTop = thread.scrollHeight));
+				requestAnimationFrame(() => {
+					if (followLatest) scrollToLatest(thread, followPosition);
+				});
 		};
 		thread.addEventListener("scroll", () => {
-			followLatest = isNearBottom(thread);
+			followLatest = shouldFollowAfterScroll(
+				thread,
+				followLatest,
+				followPosition.current,
+			);
+			if (followLatest) followPosition.current = thread.scrollTop;
 		});
 		/**
 		 * Whether this page reaches the chat. A turn carries the page, and the

@@ -477,11 +477,11 @@ export function useChatThreadTranscript({
 	useLayoutEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
-		// The reading column grows when a card loads; the viewport may not resize.
-		return observeScrollResize(el, () => stickToBottomRef.current, {
-			content: el.firstElementChild,
-			position: followPosition,
-		});
+		return observeScrollResize(
+			el,
+			() => stickToBottomRef.current,
+			followPosition,
+		);
 	}, [composerOnly, conversationId]);
 
 	const jumpToLatest = useCallback(() => {

@@ -7,7 +7,9 @@ import {
 
 test("late card layout follows a pinned transcript and preserves a reader's upward scroll", () => {
 	let resizeContent = () => {};
+	const content = {} as Element;
 	const viewport = {
+		children: [content],
 		scrollHeight: 1000,
 		clientHeight: 400,
 		top: 0,
@@ -18,7 +20,6 @@ test("late card layout follows a pinned transcript and preserves a reader's upwa
 			this.top = Math.min(top, this.scrollHeight - this.clientHeight);
 		},
 	};
-	const content = {} as Element;
 	vi.stubGlobal(
 		"ResizeObserver",
 		class {
@@ -29,13 +30,17 @@ test("late card layout follows a pinned transcript and preserves a reader's upwa
 			disconnect() {}
 		},
 	);
+	vi.stubGlobal(
+		"MutationObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
 	let following = true;
 	const position = { current: 0 };
 	const element = viewport as unknown as HTMLElement;
-	const stop = observeScrollResize(element, () => following, {
-		content,
-		position,
-	});
+	const stop = observeScrollResize(element, () => following, position);
 	try {
 		scrollToLatest(element, position);
 		viewport.scrollHeight = 1400;

@@ -296,32 +296,7 @@ export function useWorkspaceChatScroll({
 	useEffect(() => {
 		const node = scroller.current;
 		if (!node) return;
-		const stopResize = observeScrollResize(node, () => stick.current, {
-			position: followPosition,
-		});
-		let observer: ResizeObserver | undefined;
-		let mutations: MutationObserver | undefined;
-		if (typeof ResizeObserver !== "undefined") {
-			const watched = new Set<Element>();
-			observer = new ResizeObserver(() => {
-				if (stick.current) scrollToLatest(node, followPosition);
-			});
-			const watch = () => {
-				for (const child of Array.from(node.children)) {
-					if (watched.has(child)) continue;
-					watched.add(child);
-					observer?.observe(child);
-				}
-			};
-			watch();
-			mutations = new MutationObserver(watch);
-			mutations.observe(node, { childList: true });
-		}
-		return () => {
-			stopResize();
-			observer?.disconnect();
-			mutations?.disconnect();
-		};
+		return observeScrollResize(node, () => stick.current, followPosition);
 	}, [threadKey]);
 	// Only a drawn, live thread scrolled to its latest message counts as read.
 	const caughtUp =
