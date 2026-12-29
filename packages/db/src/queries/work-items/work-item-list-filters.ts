@@ -10,6 +10,7 @@ import type {
 } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
 import { workGroupFilter } from "./work-group-filter";
+import { excludeConnectionAccessHolders } from "../connection-access/holder";
 import {
 	buildWorkItemBoardClauses,
 	buildWorkItemDispatchClauses,
@@ -114,6 +115,9 @@ export function buildWorkItemListFilters(
 				: eq(storeWorkItems.parentWorkItemId, options.parentWorkItemId),
 		options.disposition
 			? eq(storeWorkItems.disposition, options.disposition)
+			: undefined,
+		options.disposition === "proposed"
+			? excludeConnectionAccessHolders()
 			: undefined,
 		options.excludeDisposition
 			? ne(storeWorkItems.disposition, options.excludeDisposition)

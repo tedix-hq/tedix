@@ -66,7 +66,7 @@ export async function listConnectionProviderNames(
 
 /** Single-lookup convenience wrapper for call sites doing 1-2 lookups, not a loop. */
 export async function getConnectionProviderById(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 ): Promise<ConnectionProviderTemplate | undefined> {
 	const rows = await db

@@ -12,6 +12,7 @@ import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type * as z from "zod";
 import type { BaseContext } from "../orpc";
+import { connectionAccessPrompts } from "./work-interaction-connection-copy";
 import {
 	effectiveState,
 	type InteractionRow,
@@ -25,7 +26,7 @@ function stringOrNull(value: unknown): string | null {
 }
 
 export async function readWorkInteractionDetail(
-	{ db }: Pick<BaseContext, "db">,
+	context: Pick<BaseContext, "db" | "env" | "waitUntil">,
 	{
 		orgId,
 		request,
@@ -47,6 +48,7 @@ export async function readWorkInteractionDetail(
 		canReadAsExecutor: boolean;
 	},
 ) {
+	const { db } = context;
 	const [rows, latestDraft, attention, deliveries, presentations] =
 		await Promise.all([
 			listWorkInteractionResponses(db, {
@@ -124,12 +126,19 @@ export async function readWorkInteractionDetail(
 					stewardId: request.targetId,
 				})
 			: undefined;
-	const [outbound] = await outboundInteractionOverlays(db, orgId, [request.id]);
+	const [[outbound], prompts] = await Promise.all([
+		outboundInteractionOverlays(db, orgId, [request.id]),
+		connectionAccessPrompts(context, [request]),
+	]);
+	const displayRequest = {
+		...request,
+		prompt: prompts.get(request.id) ?? request.prompt,
+	};
 	return {
 		request: requestOutput(
 			outbound
 				? {
-						...request,
+						...displayRequest,
 						subject: outbound.subject,
 						metadata: {
 							...request.metadata,
@@ -138,7 +147,7 @@ export async function readWorkInteractionDetail(
 							outboundStatus: outbound.status,
 						},
 					}
-				: request,
+				: displayRequest,
 			attention,
 			resolving
 				? {

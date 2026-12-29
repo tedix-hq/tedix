@@ -2,6 +2,7 @@ import { ownerLeadAgentId } from "@tedix/db/queries/work-items/approval-actors";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { markLeadQuestionsRead } from "@tedix/db/queries/work-items/unread-lead-questions";
 import { requireOrgId } from "../org-scope";
+import { connectionAccessPrompts } from "./work-interaction-connection-copy";
 import {
 	projectCliInboxRow,
 	readInteractionInbox,
@@ -59,7 +60,22 @@ export const listCliInboxProjectionProcedure =
 			limit: input.limit,
 			observedAt,
 		});
-		const data = page.data.flatMap((row) => projectCliInboxRow(row, lead));
+		const prompts = await connectionAccessPrompts(
+			context,
+			page.data.map((row) => row.request),
+		);
+		const data = page.data.flatMap((row) =>
+			projectCliInboxRow(
+				{
+					...row,
+					request: {
+						...row.request,
+						prompt: prompts.get(row.request.id) ?? row.request.prompt,
+					},
+				},
+				lead,
+			),
+		);
 		if (caller.type === "external_agent")
 			await markLeadQuestionsRead(
 				context.db,

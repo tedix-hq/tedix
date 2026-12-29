@@ -6,10 +6,7 @@ import {
 	type ConnectionAccessRequest,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import { organizationMembers } from "../../schema-pg/tables/access";
-import {
-	connectionInstances,
-	connectionProviders,
-} from "../../schema-pg/tables/connections";
+import { connectionInstances } from "../../schema-pg/tables/connections";
 import { skillEntries } from "../../schema-pg/tables/skills";
 import { tedis } from "../../schema-pg/tables/tedis";
 import type { DbQueryClient } from "../../query-client";
@@ -18,6 +15,11 @@ import { getWorkItemById } from "../work-items/work-item-reads";
 import { createWorkInteraction } from "../work-items/interaction-creation";
 import { getWorkInteraction } from "../work-items/interaction-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import {
+	getConnectionProviderByDescopeAppId,
+	getConnectionProviderById,
+} from "../connection-providers";
+import { CONNECTION_ACCESS_HOLDER_PREFIX } from "./holder";
 
 export async function getConnectionAccessOwner(
 	db: DbQueryClient,
@@ -94,11 +96,9 @@ export async function createConnectionAccessRequest(
 		interactionId: id,
 	});
 	if (existing) return existing;
-	const [provider] = await db
-		.select({ name: connectionProviders.name })
-		.from(connectionProviders)
-		.where(eq(connectionProviders.descopeAppId, request.providerId))
-		.limit(1);
+	const provider =
+		(await getConnectionProviderByDescopeAppId(db, request.providerId)) ??
+		(await getConnectionProviderById(db, request.providerId));
 	const [skill] = request.skill
 		? await db
 				.select({ title: skillEntries.title })
@@ -129,12 +129,13 @@ export async function createConnectionAccessRequest(
 				)
 				.limit(1)
 		: [];
-	const connectionName = account?.label ?? provider?.name ?? request.providerId;
+	const connectionName =
+		account?.label.trim() || provider?.name.trim() || "unnamed app";
 	const now = new Date().toISOString();
 	const consumer = request.skill
 		? `${tedi.name}, running ${skill?.title ?? "a skill"} revision ${request.skill.revision},`
 		: tedi.name;
-	const prompt = `${consumer} needs your permission to use ${request.scope === "user" ? "your personal" : "the organization’s"} ${connectionName} connection. Approve to allow ${request.skill ? "this skill revision, and later ones that need no more access" : "this tedi"}. Decline to keep access blocked.`;
+	const prompt = `${consumer} needs your permission to use ${request.scope === "user" ? "your personal" : "the organization’s"} ${connectionName} connection; approve to allow ${request.skill ? "this skill revision and later ones that need no more access" : "this tedi"}, or decline to keep access blocked (recommended unless you expect this request).`;
 	let work = workItemId
 		? await getWorkItemById(db, workItemId, request.organizationId)
 		: null;
@@ -156,7 +157,7 @@ export async function createConnectionAccessRequest(
 					).toISOString(),
 					accountableOwnerType: "user",
 					accountableOwnerId: request.ownerUserId,
-					sourceIntentId: `connection-access:${id}`,
+					sourceIntentId: `${CONNECTION_ACCESS_HOLDER_PREFIX}${id}`,
 					createdAt: now,
 				});
 			} catch (error) {

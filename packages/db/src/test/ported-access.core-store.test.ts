@@ -47,6 +47,12 @@ import {
 } from "../queries/embedded-contacts";
 import { respondToWorkInteraction } from "../queries/work-items/interaction-responses";
 import { getWorkItemById } from "../queries/work-items/work-item-reads";
+import { createWorkItem } from "../queries/work-items/work-item-create";
+import { listWorkItemsPage } from "../queries/work-items/work-item-lists";
+import {
+	countTriageQueues,
+	listTriageQueue,
+} from "../queries/work-items/triage";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
 import {
@@ -460,7 +466,7 @@ describe("ported access queries", () => {
 		});
 	});
 
-	it("closes the item that only held an access card when the card is answered", async () => {
+	it("keeps access-card holders out of proposal queues and closes them on answer", async () => {
 		const organizationId = "ca-hold-org";
 		const ownerUserId = "user-hold";
 		const tediId = "66666666-6666-4666-8666-666666666666";
@@ -513,12 +519,35 @@ describe("ported access queries", () => {
 
 		const declined = (await ask("provider-declined"))!;
 		const accepted = (await ask("provider-accepted"))!;
-		const onWork = (await ask("provider-on-work", accepted.id))!;
+		const proposal = await createWorkItem(db, {
+			id: crypto.randomUUID(),
+			orgId: organizationId,
+			title: "Connection access",
+			createdAt: now,
+		});
+		const onWork = (await ask("provider-on-work", proposal.id))!;
+		const scope = { orgId: organizationId, now };
+		expect(
+			(await listTriageQueue(db, { ...scope, projectId: null })).map(
+				(row) => row.id,
+			),
+		).toEqual([proposal.id]);
+		expect(await countTriageQueues(db, scope)).toEqual({
+			queues: [{ projectId: null, count: 1 }],
+			snoozed: 0,
+		});
+		await expect(
+			listWorkItemsPage(db, {
+				orgId: organizationId,
+				disposition: "proposed",
+				titleContains: "Connection access",
+			}),
+		).resolves.toMatchObject({ data: [{ id: proposal.id }], total: 1 });
 		expect(await disposition(declined.id)).toBe("proposed");
 		await answer(declined, "handoff_declined");
 		expect(await disposition(declined.id)).toBe("cancelled");
 		await answer(onWork, "handoff_accepted");
-		expect(await disposition(accepted.id)).toBe("proposed");
+		expect(await disposition(proposal.id)).toBe("proposed");
 		await answer(accepted, "handoff_accepted");
 		expect(await disposition(accepted.id)).toBe("cancelled");
 	});

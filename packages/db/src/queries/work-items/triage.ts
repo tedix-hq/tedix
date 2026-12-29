@@ -20,6 +20,7 @@ import {
 	WorkFactoryError,
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
+import { excludeConnectionAccessHolders } from "../connection-access/holder";
 
 function snoozedUntil(db: DbQueryClient) {
 	return jsonRead(workItems.metadata, ["triageSnoozedUntil"]);
@@ -29,6 +30,7 @@ function snoozedUntil(db: DbQueryClient) {
 export function inTriageQueue(db: DbQueryClient, now: string) {
 	return and(
 		eq(workItems.disposition, "proposed"),
+		excludeConnectionAccessHolders(),
 		sql`(${snoozedUntil(db)} IS NULL OR ${snoozedUntil(db)} <= ${now})`,
 	)!;
 }
@@ -271,6 +273,7 @@ export async function countTriageQueues(
 			and(
 				scope,
 				eq(workItems.disposition, "proposed"),
+				excludeConnectionAccessHolders(),
 				sql`${snoozedUntil(db)} > ${params.now}`,
 			),
 		);

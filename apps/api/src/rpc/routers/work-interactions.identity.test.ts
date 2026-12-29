@@ -216,6 +216,49 @@ function seedSystemQuestion(
 }
 
 describe("Work interaction canonical actor projections", () => {
+	it("names the app on a saved connection request only the member receives", async () => {
+		const { core, other, owner } = await fixture();
+		const id = crypto.randomUUID();
+		const providerId = "vault-mail-alias";
+		await core.engine.query(
+			`INSERT INTO connection_providers
+				(id,name,description,icon,category,type,recommended_scope,supported_scopes,required_scopes,descope_app_id,descope_app_aliases)
+				VALUES ('fixture-mail','Example Mail','','','communication','oauth','user','["user"]','[]','mail-primary',$1)`,
+			[JSON.stringify([providerId])],
+		);
+		await core.engine.query(
+			`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+				VALUES ($1,$2,$3,'handoff','Ada requests connection access',$4,'system','tedix','user','other-id',$5,$6)`,
+			[
+				id,
+				ORG_ID,
+				WORK_ITEM_ID,
+				`Ada needs your permission to use your personal ${providerId} connection. Approve to allow this tedi. Decline to keep access blocked.`,
+				new Date().toISOString(),
+				JSON.stringify({
+					connectionAccess: {
+						organizationId: ORG_ID,
+						scope: "user",
+						ownerUserId: "other-id",
+						providerId,
+						tediId: crypto.randomUUID(),
+					},
+				}),
+			],
+		);
+		const prompt = expect.stringContaining(
+			"your personal Example Mail connection; approve to allow this tedi, or decline to keep access blocked (recommended unless you expect this request).",
+		);
+		await expect(other.listInbox({ states: ["open"] })).resolves.toMatchObject({
+			data: [{ request: { id, prompt, requestedFromId: "other-id" } }],
+		});
+		await expect(other.get({ requestId: id })).resolves.toMatchObject({
+			request: { id, prompt },
+		});
+		expect(await openIds(owner)).not.toContain(id);
+	});
+
 	async function privateDesk() {
 		const { core, owner } = await fixture();
 		const env = {

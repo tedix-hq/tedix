@@ -23,6 +23,7 @@ import type * as z from "zod";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";
+import { connectionAccessPrompts } from "./work-interaction-connection-copy";
 import {
 	askedBy,
 	creatorHarness,
@@ -117,12 +118,20 @@ export async function readInteractionInbox(
 			row.presentation,
 		]),
 	);
+	const prompts = await connectionAccessPrompts(
+		context,
+		page.data.map((row) => row.request),
+	);
 	const requests = page.data.map((row) => {
 		const overlay = outbound.get(row.request.id);
+		const request = {
+			...row.request,
+			prompt: prompts.get(row.request.id) ?? row.request.prompt,
+		};
 		return requestOutput(
 			overlay
 				? {
-						...row.request,
+						...request,
 						subject: overlay.subject,
 						expiresAt:
 							overlay.record.outbound.stageExpiresAt ?? row.request.expiresAt,
@@ -133,7 +142,7 @@ export async function readInteractionInbox(
 							outboundStatus: overlay.status,
 						},
 					}
-				: row.request,
+				: request,
 			rowAttention(row),
 			rowResolution(row),
 			copy.get(row.request.id),
