@@ -34,7 +34,9 @@ it("retries a failed file refresh and shows the empty state for archived files",
 		defaultOptions: { queries: { retry: false } },
 	});
 	client.setQueryData(queryKey, {
-		items: [{ id: "file", title: "Team notes", status: "active" }],
+		items: [
+			{ id: "file", title: "Team notes", kind: "document", status: "active" },
+		],
 	});
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -93,7 +95,9 @@ it("names the resource over the limit and lets it be added after removal", async
 		defaultOptions: { queries: { staleTime: Infinity } },
 	});
 	client.setQueryData(queryKey, {
-		items: [{ id: "extra", title: "Extra file", status: "active" }],
+		items: [
+			{ id: "extra", title: "Extra file", kind: "document", status: "active" },
+		],
 	});
 	const host = document.createElement("div");
 	document.body.append(host);

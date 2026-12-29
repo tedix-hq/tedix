@@ -1,4 +1,4 @@
-import { FileText, Plus, UploadSimple } from "@phosphor-icons/react";
+import { Plus, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
@@ -18,6 +18,7 @@ import {
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
 import { SearchInput } from "@/components/kumo/search-input";
+import { fileIcon } from "./output-workshop";
 import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 
 /** More than the box shows at once gets a search field. */
@@ -122,23 +123,26 @@ export function WorkspaceChatResources({
 							data-focus-ring="inset"
 							aria-label="Select message files"
 						>
-							{shownFiles.map((file) => (
-								<Button
-									key={file.id}
-									className="w-full min-w-0 justify-start"
-									title={file.title}
-									size="sm"
-									variant="ghost"
-									disabled={selectedIds.includes(file.id)}
-									onClick={() => {
-										onSelect({ outputId: file.id, title: file.title });
-										setOpen(false);
-									}}
-								>
-									<FileText aria-hidden size={14} className="shrink-0" />
-									<span className="min-w-0 truncate">{file.title}</span>
-								</Button>
-							))}
+							{shownFiles.map((file) => {
+								const Icon = fileIcon(file.title, file.kind);
+								return (
+									<Button
+										key={file.id}
+										className="w-full min-w-0 justify-start"
+										title={file.title}
+										size="sm"
+										variant="ghost"
+										disabled={selectedIds.includes(file.id)}
+										onClick={() => {
+											onSelect({ outputId: file.id, title: file.title });
+											setOpen(false);
+										}}
+									>
+										<Icon aria-hidden size={14} className="shrink-0" />
+										<span className="min-w-0 truncate">{file.title}</span>
+									</Button>
+								);
+							})}
 							{shownFiles.length === 0 ? (
 								<Text role="caption">
 									{activeFiles.length === 0

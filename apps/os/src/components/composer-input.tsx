@@ -24,6 +24,9 @@ import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
 import { whenIdle } from "@/lib/when-idle";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
+import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
+import { fileIcon } from "./output-workshop";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import type { ComposerEditorProps } from "./composer-editor";
 import {
@@ -69,8 +72,21 @@ const MENTION_LABELS = {
 	person: "Person",
 	project: "Project",
 	model: "Model",
+	file: "File",
 };
 const NO_COMMANDS: readonly { name: string; description: string }[] = [];
+
+function MentionFileIcon({
+	title,
+	kind,
+}: {
+	title: string;
+	kind: OsOutputKind;
+}) {
+	const Icon = fileIcon(title, kind);
+	return <Icon aria-hidden size={14} className="shrink-0 self-center" />;
+}
+
 type ComposerKeyEvent = Pick<
 	ReactKeyboardEvent,
 	| "key"
@@ -189,6 +205,12 @@ export function ComposerInput({
 			currentId: string | null;
 			/** Remembers the pick; returns the name to write after `@`. */
 			onPick: (chat: ChatMentionChoice) => string;
+		};
+		/** `@` also finds the workspace's files. */
+		files?: {
+			workspaceId: string;
+			/** Attaches the file; false when the message has no room for it. */
+			onPick: (file: { id: string; name: string }) => boolean;
 		};
 		/** `@` also finds projects and the models this chat offers. */
 		named?: {
@@ -385,6 +407,15 @@ export function ComposerInput({
 		staleTime: 30_000,
 		retry: false,
 	});
+	const files = useQuery({
+		...canvasOutputsQueryOptions(mentions.files?.workspaceId ?? ""),
+		enabled:
+			mentions.files !== undefined &&
+			command?.kind === "mention" &&
+			!commandDismissed,
+		staleTime: 30_000,
+		retry: false,
+	});
 	const mentionMatches =
 		command?.kind === "mention"
 			? chatMentionMatches(
@@ -394,6 +425,17 @@ export function ComposerInput({
 					mentionChats,
 					mentions.named ? projects.data?.data : [],
 					mentions.named?.models,
+					mentions.files
+						? files.data?.items
+								.filter((file) => file.status === "active")
+								.map(({ id, title, kind, folderPath, updatedAt }) => ({
+									id,
+									name: title,
+									kind,
+									folderPath,
+									updatedAt,
+								}))
+						: [],
 				)
 			: [];
 	const commandItems =
@@ -407,7 +449,16 @@ export function ComposerInput({
 					detail:
 						recipient.kind === "chat"
 							? `Chat · ${recipient.workspaceName}`
-							: MENTION_LABELS[recipient.kind],
+							: recipient.kind === "file" && recipient.folderPath
+								? `File · ${recipient.folderPath}`
+								: MENTION_LABELS[recipient.kind],
+					icon:
+						recipient.kind === "file" ? (
+							<MentionFileIcon
+								title={recipient.name}
+								kind={recipient.fileKind}
+							/>
+						) : undefined,
 				}))
 			: [
 					...chatCommands.map(({ name, description }) => ({
@@ -528,6 +579,12 @@ export function ComposerInput({
 		if (command.kind === "mention") {
 			const recipient = mentionMatches[index];
 			if (!recipient) return;
+			if (recipient.kind === "file" && !mentions.files?.onPick(recipient)) {
+				// The message box says that no more files fit.
+				setCommandDismissed(true);
+				textarea.current?.focus();
+				return;
+			}
 			const { draft: nextDraft, caret: nextCaret } = insertChatMention(
 				draft,
 				command,
@@ -537,6 +594,9 @@ export function ComposerInput({
 						  mentions.named
 						? mentions.named.onPick(recipient.kind, recipient)
 						: recipient.name,
+				// The file is attached. Its name stays plain, so a file called after
+				// a person or a tedi neither notifies nor addresses them.
+				recipient.kind === "file" ? "" : "@",
 			);
 			historyCaret.current = nextCaret;
 			setSelection({ draft: nextDraft, caret: nextCaret });

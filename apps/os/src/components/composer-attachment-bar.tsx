@@ -4,16 +4,12 @@ import { type RefObject, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { WorkspaceChatResources } from "./workspace-chat-resources";
-import {
-	CHAT_FILE_LIMIT,
-	WorkspaceChatComposerFiles,
-} from "./workspace-chat-attach";
+import { WorkspaceChatComposerFiles } from "./workspace-chat-attach";
 import type { useComposerAttachments } from "./composer-attachments";
-import { attachmentLimitNotice } from "./workspace-chat-upload-hooks";
 
 type Attachments = Pick<
 	ReturnType<typeof useComposerAttachments>,
-	"selected" | "uploads" | "setSelected"
+	"selected" | "uploads" | "setSelected" | "addFile"
 >;
 
 export function ComposerAttachmentBar({
@@ -44,7 +40,7 @@ export function ComposerAttachmentPicker({
 	workspaceId,
 	onBrowseResources,
 	textarea,
-	attachments: { selected, uploads, setSelected },
+	attachments: { selected, uploads, addFile },
 	disabledReason,
 }: {
 	workspaceId: string;
@@ -60,18 +56,7 @@ export function ComposerAttachmentPicker({
 			messageBox={textarea}
 			selectedIds={selected.map((file) => file.outputId)}
 			onUploadFiles={uploads.addFiles}
-			onSelect={(file) =>
-				setSelected((files) => {
-					if (files.some((item) => item.outputId === file.outputId))
-						return files;
-					if (files.length >= CHAT_FILE_LIMIT || uploads.room() === 0) {
-						uploads.setNotice(attachmentLimitNotice([file.title]));
-						return files;
-					}
-					uploads.setNotice(null);
-					return [...files, file];
-				})
-			}
+			onSelect={addFile}
 		/>
 	) : (
 		<AttachFilesButton

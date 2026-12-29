@@ -1,10 +1,4 @@
 import { FileUnreadDot } from "@/components/unread-badge";
-import {
-	FileText,
-	MonitorPlay,
-	PresentationChart,
-	Table as TableIcon,
-} from "@phosphor-icons/react";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +7,10 @@ import type { WorkspaceUploadKind } from "@tedix/api-contract/schemas/workspace-
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { FILE_LINK_FRESH_MS } from "@/lib/workspace-file-link";
 import { ResourceCard } from "@/components/resource-card";
-import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
+import {
+	OUTPUT_KIND_ICONS,
+	WORKSPACE_UPLOAD_TYPES,
+} from "@/components/output-workshop";
 import { OutputPreview } from "@/components/output-preview";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -44,13 +41,6 @@ export function canvasFileLabel(
 		.replace(/^presentation$/, "Slides")
 		.replace(/^video$/, "Video");
 }
-
-const OUTPUT_KIND_ICONS: Record<OsOutputKind, typeof FileText> = {
-	document: FileText,
-	sheet: TableIcon,
-	presentation: PresentationChart,
-	video: MonitorPlay,
-};
 
 const OUTPUT_KIND_LABELS: Record<OsOutputKind, string> = {
 	document: "Document",

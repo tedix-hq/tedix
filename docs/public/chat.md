@@ -310,6 +310,13 @@ knows which one you mean. A model is sent with its exact name, for example
 when you ask for a task to run on it. Mentioning a model does not change the
 one that answers you.
 
+### Add a file of the workspace by name
+
+In a workspace chat, type **@** and part of a file's name, then choose the file.
+It is added to the message, the same as with **Add files**, and its name is
+written where you typed. The agent reads the version of the file that is current
+when it opens it. Matching people and tedis come first in the list.
+
 ### Mention another chat
 
 Type **@** and part of a chat's title, drag the chat from the list onto the

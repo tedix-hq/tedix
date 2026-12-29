@@ -716,6 +716,11 @@ export function Composer({
 								conversationId: chat.id,
 							}),
 					},
+					files: {
+						workspaceId,
+						onPick: (file) =>
+							attachments.addFile({ outputId: file.id, title: file.name }),
+					},
 					named: {
 						models: state.models.map(({ id, label }) => ({ id, name: label })),
 						onPick: (kind, { id, name }) =>

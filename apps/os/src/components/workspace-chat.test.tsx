@@ -85,7 +85,10 @@ import {
 } from "@/lib/query-options/admin";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { myCreditsQueryOptions } from "@/lib/query-options/billing";
-import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	canvasOutputsQueryOptions,
+	workspaceWorkOfferProjectsQueryOptions,
+} from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 
 (
@@ -1104,6 +1107,56 @@ describe("WorkspaceChat", () => {
 		expect(notice?.querySelector("a")).toBeNull();
 		expect(input.disabled).toBe(true);
 		expect(sendTurns(fake)).toEqual([]);
+	});
+
+	it("attaches a file picked with @ and leaves its name out of the mentions", async () => {
+		queryClient.setQueryData<unknown>(
+			canvasOutputsQueryOptions("ws-1").queryKey,
+			{
+				items: [
+					["old", "Notes for Mia.md", "2026-12-03T00:00:00.000Z"],
+					["best", "Mia budget.pdf", "2026-12-01T00:00:00.000Z"],
+				].map(([id, title, updatedAt]) => ({
+					id,
+					title,
+					updatedAt,
+					kind: "document",
+					status: "active",
+				})),
+				truncated: false,
+			},
+		);
+		sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Check @mia");
+		const fake = fakeClient("c1");
+		mount(fake);
+		const input = host.querySelector("textarea")!;
+		await act(async () => {
+			input.focus();
+			input.setSelectionRange(10, 10);
+			input.dispatchEvent(new Event("select", { bubbles: true }));
+		});
+		expect(
+			[...document.querySelectorAll('[role="option"]')].map(
+				(option) => option.textContent,
+			),
+		).toEqual(["Mia budget.pdfFile", "Notes for Mia.mdFile"]);
+		await act(async () => {
+			input.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		await act(async () =>
+			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+		);
+		expect(sendTurns(fake)).toEqual([
+			[
+				"sendTurn",
+				expect.objectContaining({
+					text: "Check Mia budget.pdf",
+					attachments: [{ outputId: "best" }],
+				}),
+			],
+		]);
 	});
 
 	it("keeps a page from the browser tab on this device until Send", async () => {

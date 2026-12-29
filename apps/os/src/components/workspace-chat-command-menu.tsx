@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { PopoverContent, PopoverRoot } from "@/components/kumo/popover";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import { skillPickerTrigger } from "@/lib/chat-skill-picker";
 import type { ComposerField } from "./composer-input-controls";
 
@@ -22,6 +23,38 @@ export type ChatMentionChoice = {
 	workspaceName: string;
 };
 
+export type ChatMentionFile = {
+	id: string;
+	/** The file's title. */
+	name: string;
+	kind: OsOutputKind;
+	folderPath?: string | null;
+	updatedAt: string;
+};
+
+/** Best match first: the title's start, then a word's start, then any part. */
+function matchingFiles(files: readonly ChatMentionFile[], text: string) {
+	const rank = (name: string) => {
+		const at = name.toLowerCase().indexOf(text);
+		if (at <= 0) return at;
+		return name
+			.toLowerCase()
+			.split(/[^\p{L}\p{M}\p{N}]+/u)
+			.some((word) => word.startsWith(text))
+			? 1
+			: 2;
+	};
+	return files
+		.map((file) => ({ file, rank: rank(file.name) }))
+		.filter((match) => match.rank >= 0)
+		.sort(
+			(a, b) =>
+				a.rank - b.rank ||
+				Date.parse(b.file.updatedAt) - Date.parse(a.file.updatedAt),
+		)
+		.map(({ file }) => file);
+}
+
 export function chatMentionMatches(
 	query: string,
 	tedis: readonly { id: string; name: string }[],
@@ -29,6 +62,7 @@ export function chatMentionMatches(
 	chats: readonly ChatMentionChoice[] = [],
 	projects: readonly { id: string; name: string }[] = [],
 	models: readonly { id: string; name: string }[] = [],
+	files: readonly ChatMentionFile[] = [],
 ) {
 	const prefix = query.toLowerCase();
 	const matchesPrefix = (recipient: { name: string }) =>
@@ -49,6 +83,9 @@ export function chatMentionMatches(
 		...namedPeople
 			.slice(0, 6 - tediCount)
 			.map((person) => ({ ...person, kind: "person" as const })),
+		...matchingFiles(files, prefix)
+			.slice(0, 5)
+			.map((file) => ({ ...file, fileKind: file.kind, kind: "file" as const })),
 		...titled(chats)
 			.slice(0, 5)
 			.map((chat) => ({ ...chat, kind: "chat" as const })),
@@ -65,8 +102,9 @@ export function insertChatMention(
 	draft: string,
 	trigger: CommandTrigger,
 	name: string,
+	mark = "@",
 ) {
-	const mention = `@${name}`;
+	const mention = `${mark}${name}`;
 	const after = draft.slice(trigger.end);
 	const existingSpace = /^\s/.test(after);
 	const needsSpace = !existingSpace && !/^[.,!?;:)]/.test(after);
@@ -191,6 +229,7 @@ export type WorkspaceChatCommandItem = {
 	title: string;
 	detail?: string | null;
 	summary?: string | null;
+	icon?: ReactNode;
 };
 
 export function WorkspaceChatCommandMenu({
@@ -311,7 +350,10 @@ export function WorkspaceChatCommandMenu({
 									onClick={() => onSelect(index)}
 								>
 									<div className="flex flex-wrap items-baseline gap-x-2">
-										<span className="font-medium">{item.title}</span>
+										<span className="flex min-w-0 items-baseline gap-1.5 font-medium wrap-anywhere">
+											{item.icon}
+											{item.title}
+										</span>
 										{item.detail ? (
 											<Text as="span" role="caption" tone="secondary">
 												{item.detail}

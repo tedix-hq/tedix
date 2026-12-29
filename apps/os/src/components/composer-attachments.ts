@@ -152,6 +152,18 @@ export function useComposerAttachments(
 					: [...files, file],
 			),
 	});
+	/** Adds a file of the workspace; false when the message has no room. */
+	const addFile = (file: { outputId: string; title: string }) => {
+		const files = readDraftAttachments(attachmentKey);
+		if (files.some((item) => item.outputId === file.outputId)) return true;
+		if (files.length >= CHAT_FILE_LIMIT || uploads.room() === 0) {
+			uploads.setNotice(attachmentLimitNotice([file.title]));
+			return false;
+		}
+		uploads.setNotice(null);
+		setSelected((current) => [...current, file]);
+		return true;
+	};
 	/** Adds files that leave this device only when the message is sent. */
 	const hold = (files: File[]) => {
 		const capacity = uploads.room();
@@ -238,6 +250,7 @@ export function useComposerAttachments(
 		selected,
 		setSelected,
 		setSelectedFiles,
+		addFile,
 		uploads: { ...uploads, busy: uploads.busy || readingDrop },
 		uploadingHeld,
 		uploadHeld,

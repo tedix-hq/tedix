@@ -11,11 +11,14 @@ import {
 	MarkdownLogo,
 	MonitorPlay,
 	MusicNotes,
+	PresentationChart,
+	Table,
 } from "@phosphor-icons/react";
 import type {
 	WorkspaceFileMediaKind,
 	WorkspaceUploadKind,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import type { ComponentProps } from "react";
 
@@ -43,6 +46,24 @@ export const WORKSPACE_UPLOAD_TYPES = {
 	pptx: { label: "PowerPoint", icon: FilePpt },
 	file: { label: "File", icon: File },
 } satisfies Record<WorkspaceUploadKind, { label: string; icon: typeof Image }>;
+
+export const OUTPUT_KIND_ICONS: Record<OsOutputKind, typeof FileText> = {
+	document: FileText,
+	sheet: Table,
+	presentation: PresentationChart,
+	video: MonitorPlay,
+};
+
+/** A listed file's icon: by its name's ending, then by its kind. */
+export function fileIcon(title: string, kind: OsOutputKind) {
+	if (/\.pdf$/i.test(title)) return WORKSPACE_UPLOAD_TYPES.pdf.icon;
+	if (/\.(png|jpe?g|gif|webp|svg|avif|heic)$/i.test(title))
+		return WORKSPACE_UPLOAD_TYPES.image.icon;
+	const upload = workspaceUploadKind("application/octet-stream", title);
+	return upload === "file"
+		? OUTPUT_KIND_ICONS[kind]
+		: WORKSPACE_UPLOAD_TYPES[upload].icon;
+}
 
 function outputWorkshopKindLabel(
 	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,
