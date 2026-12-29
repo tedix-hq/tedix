@@ -192,15 +192,20 @@ async function run(
 	const itemLink = `/work/items/${workItem.id}`;
 	const base = { kind: start.kind, workItemId: workItem.id };
 	if (start.kind === "delegate") {
+		const acceptingUserId =
+			input.acceptedVersion === undefined ? undefined : context.user?.sub;
 		const tedi = await proposalTedi(
 			context,
 			orgId,
 			start.tedi,
-			input.acceptedVersion === undefined ? undefined : context.user?.sub,
+			acceptingUserId,
 		);
 		if (!tedi)
 			throw baseErrorConstructors.CONFLICT({
-				message: "this organization has no tedi to hand the work to",
+				message:
+					acceptingUserId && start.tedi
+						? "the assigned tedi is no longer available to you"
+						: "this organization has no tedi to hand the work to",
 			});
 		// A delegated attempt needs accepted Work; the member just accepted it.
 		const current = await getWorkItemById(context.db, workItem.id, orgId);

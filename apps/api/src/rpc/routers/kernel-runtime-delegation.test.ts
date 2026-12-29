@@ -365,7 +365,11 @@ describe("kernel runtime router: delegation", () => {
 		await Promise.all(context.waitUntilPromises);
 	});
 
-	it("starts an accepted Work task on the person's cloud Tedi and links its chat from Work", async () => {
+	it.each([
+		["tedi", "personal-tedi"],
+		["named-tedi", "named-tedi"],
+		["other-member-tedi", null],
+	])("accepts Work assigned to %s", async (executorId, targetId) => {
 		const db = await createKernelRuntimeDb();
 		const organizationId = crypto.randomUUID();
 		const projectId = crypto.randomUUID();
@@ -411,6 +415,15 @@ describe("kernel runtime router: delegation", () => {
 				mcpCapabilityProfile: "org_admin",
 				createdAt: "2026-01-02T00:00:00.000Z",
 			},
+			{
+				organizationId,
+				id: "named-tedi",
+				name: "Named tedi",
+				slug: "named",
+				status: "active",
+				scope: "organization",
+				createdAt: "2026-01-03T00:00:00.000Z",
+			},
 		]);
 
 		const dispatch = vi.fn(async (input: { childRunId: string }) => ({
@@ -439,7 +452,7 @@ describe("kernel runtime router: delegation", () => {
 			projectId,
 			title: "Write a launch note",
 			description: "Include the delivery date.",
-			executorReference: { type: "tedi", id: "tedi" },
+			executorReference: { type: "tedi", id: executorId },
 		});
 		const input = {
 			id,
@@ -452,12 +465,14 @@ describe("kernel runtime router: delegation", () => {
 		const attemptQueries = await vi.importActual<{
 			startWorkItemAttempt: typeof startWorkItemAttempt;
 		}>("@tedix/db/queries/work-items/attempts");
-		vi.mocked(admissions.prepareWorkAdmission).mockImplementationOnce(
-			admissionQueries.prepareWorkAdmission,
-		);
-		vi.mocked(startWorkItemAttempt).mockImplementationOnce(
-			attemptQueries.startWorkItemAttempt,
-		);
+		if (targetId) {
+			vi.mocked(admissions.prepareWorkAdmission).mockImplementationOnce(
+				admissionQueries.prepareWorkAdmission,
+			);
+			vi.mocked(startWorkItemAttempt).mockImplementationOnce(
+				attemptQueries.startWorkItemAttempt,
+			);
+		}
 		const results = await Promise.allSettled([
 			client.accept(input),
 			client.accept(input),
@@ -465,9 +480,24 @@ describe("kernel runtime router: delegation", () => {
 		expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
 			1,
 		);
+		await expect(
+			client.accept({ id, acceptanceContract: input.acceptanceContract }),
+		).rejects.toThrow("Only proposed work can be accepted");
+		if (!targetId) {
+			expect(dispatch).not.toHaveBeenCalled();
+			expect(await client.get({ id })).toMatchObject({
+				workItem: { id, disposition: "accepted" },
+				tediStart: {
+					failure: expect.stringContaining(
+						"the assigned tedi is no longer available to you",
+					),
+				},
+			});
+			return;
+		}
 		expect(dispatch).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
-				delegateToTediId: "personal-tedi",
+				delegateToTediId: targetId,
 				pickedByPerson: true,
 				content: expect.stringContaining("Include the delivery date."),
 			}),
@@ -476,7 +506,7 @@ describe("kernel runtime router: delegation", () => {
 		expect(attempt).toMatchObject({
 			workItemId: id,
 			executorType: "tedi",
-			executorId: "personal-tedi",
+			executorId: targetId,
 			runtimeState: "running",
 		});
 		const [[scope, chat]] = openStartedRun.mock.calls;
@@ -493,7 +523,7 @@ describe("kernel runtime router: delegation", () => {
 				(event, index) => ({
 					...event,
 					organizationId,
-					tediId: "personal-tedi",
+					tediId: targetId,
 					createdAt: new Date(
 						Date.parse(attempt!.startedAt!) + index + 1,
 					).toISOString(),

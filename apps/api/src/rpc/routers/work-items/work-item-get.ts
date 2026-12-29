@@ -146,7 +146,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				workItemId: id,
 				limit: 50,
 			}),
-			workItem.executorType === "tedi" && workItem.executorId === "tedi"
+			workItem.executorType === "tedi"
 				? getWorkItemCommentById(
 						context.db,
 						proposalStartReceiptId(id),

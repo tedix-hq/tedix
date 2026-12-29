@@ -89,7 +89,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 			});
 			if (
 				accepted.executorType === "tedi" &&
-				accepted.executorId === "tedi" &&
+				accepted.executorId &&
 				accepted.dispatchState !== "held" &&
 				actor.type === "user" &&
 				isStartedByPerson(context) &&
@@ -104,6 +104,9 @@ export const acceptProcedure = factoryOs.accept.handler(
 					acceptedVersion: accepted.version,
 					start: {
 						kind: "delegate",
+						...(accepted.executorId === "tedi"
+							? {}
+							: { tedi: accepted.executorId }),
 						brief: [
 							accepted.title,
 							accepted.description,

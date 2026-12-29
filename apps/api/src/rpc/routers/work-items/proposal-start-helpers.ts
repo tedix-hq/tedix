@@ -16,21 +16,25 @@ export async function seededUuid(seed: string): Promise<string> {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** The named tedi (id, slug or name), else the organization's default. */
+/**
+ * Work acceptance accepts only the assigned ID or, for generic Tedi, the
+ * default available to the person. An inbox proposal can offer a name or slug
+ * as a hint and fall back to the default.
+ */
 export async function proposalTedi(
 	context: BaseContext,
 	orgId: string,
 	wanted: string | undefined,
-	userId?: string,
+	acceptingUserId?: string,
 ): Promise<Tedi | null> {
 	const { defaultFactoryOwner } =
 		await import("../../../services/factory-owner");
 	const candidates = (await getTedisByOrganization(context.db, orgId))
 		.filter(
 			(tedi) =>
-				!userId ||
+				!acceptingUserId ||
 				(tedi.status === "active" &&
-					(tedi.scope !== "personal" || tedi.ownerUserId === userId)),
+					(tedi.scope !== "personal" || tedi.ownerUserId === acceptingUserId)),
 		)
 		.map((tedi) => ({
 			id: tedi.id,
@@ -42,6 +46,12 @@ export async function proposalTedi(
 				tedi.mcpCapabilityProfile === "org_admin" ||
 				tedi.mcpCapabilityProfile === "platform_admin",
 		}));
+	if (acceptingUserId && wanted) {
+		const assigned = candidates.find((tedi) => tedi.id === wanted);
+		return assigned
+			? { id: assigned.id, name: assigned.displayName || assigned.name }
+			: null;
+	}
 	const key = wanted?.trim().toLowerCase();
 	const named = key
 		? candidates.find(
