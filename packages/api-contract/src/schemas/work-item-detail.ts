@@ -11,6 +11,8 @@ import { NativeStewardCloseoutInputSchema } from "./steward-closeout";
 import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
+import { WorkAttemptCliRowSchema } from "@tedix/api-contract/schemas/work-cli-projections";
+import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 
 export const PublicGetWorkItemInputSchema = z.object({
@@ -20,6 +22,12 @@ export const PublicGetWorkItemInputSchema = z.object({
 		.optional()
 		.describe(
 			"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
+		),
+	includeRunState: z
+		.boolean()
+		.optional()
+		.describe(
+			"Add latestAttempt and readiness, so one call shows how the last run ended and what the Work Item waits for. Has no effect with view.",
 		),
 	id: WorkItemIdOrPrefixSchema,
 });
@@ -128,6 +136,14 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.optional()
 		.describe(
 			"Latest saved checklist states, including updates from older comments.",
+		),
+	latestAttempt: WorkAttemptCliRowSchema.nullable()
+		.optional()
+		.describe("The newest run. Only with includeRunState."),
+	readiness: WorkItemReadinessSchema.nullable()
+		.optional()
+		.describe(
+			"Whether the Work Item can start and why not. Only with includeRunState; null when it could not be read.",
 		),
 	evidence: z.array(ResolvedWorkEvidenceSchema),
 	evidenceNextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(

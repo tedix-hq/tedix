@@ -145,7 +145,7 @@ export function renderWorkItems(
 	].join("\n");
 }
 
-/** The count line under an accepted list, from the readiness check runners use. */
+/** Counts for accepted Work, from the readiness check runners use. */
 export function renderReadinessCounts(counts: Record<string, unknown>): string {
 	const ready = Number(counts.ready ?? 0);
 	const notReady = Number(counts.notReady ?? 0);

@@ -83,9 +83,19 @@ export class WorkWriteClientBug extends Error {
 	}
 }
 
+/**
+ * An endpoint whose name says it only reads. It has no text to bound, and
+ * loading its contract to find that out takes longer than anything else a
+ * small command does on this computer.
+ */
+export function isWorkRead(endpoint: string): boolean {
+	return /^[^/]+\/(get|list)/.test(endpoint);
+}
+
 export async function workWriteSchemas(endpoint: string): Promise<z.ZodType[]> {
 	const [namespace, ...path] = endpoint.split("/");
 	const method = path.join("/");
+	if (isWorkRead(endpoint)) return [];
 	const contract =
 		namespace && Object.hasOwn(contracts, namespace)
 			? await contracts[namespace as keyof typeof contracts]()

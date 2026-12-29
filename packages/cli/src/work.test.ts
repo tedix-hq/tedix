@@ -28,6 +28,8 @@ import {
 	renderHandoffPrompt,
 } from "./work-handoff-context";
 import { WORK_EXIT_FAIL } from "./work-identity";
+import type { NativeBootstrapEntry } from "./native-bootstrap-cache";
+import { callConfiguredNativeTool } from "./work-native";
 import { nativeCommands } from "./work-native-catalog";
 import {
 	nativeBootstrapFixture,
@@ -500,7 +502,11 @@ test.each([
 );
 
 test.each([
-	{ verb: "context", mode: "full", input: { id: ITEM, detail: "full" } },
+	{
+		verb: "context",
+		mode: "full",
+		input: { id: ITEM, detail: "full", includeRunState: true },
+	},
 	{ verb: "get", mode: "default", input: { id: ITEM } },
 ])(
 	"work $verb avoids a false not-found for an epic after the $mode Work Item lookup",
@@ -2491,4 +2497,43 @@ describe("work run command lifecycle", () => {
 			rmSync(directory, { recursive: true, force: true });
 		}
 	});
+});
+
+test("a read refused for its shape fetches the current tool description and repeats once", async () => {
+	let entry: NativeBootstrapEntry | undefined;
+	let refuse = false;
+	const { client, nativeCalls } = nativeClientFixture(() => {
+		if (!refuse) return { workItem: { id: ITEM } };
+		refuse = false;
+		throw new Error("Input validation failed: unknown field");
+	});
+	const read = () => {
+		const ctx = {
+			...makeContext({}).ctx,
+			client,
+			bootstrapCache: {
+				read: () => entry,
+				write: (_key: string, next: NativeBootstrapEntry) => {
+					entry = next;
+				},
+				forget: () => {
+					entry = undefined;
+				},
+			},
+		};
+		return callConfiguredNativeTool(ctx, "work.get_work_items_by_id", {
+			id: ITEM,
+		});
+	};
+	await read();
+	refuse = true;
+	expect(await read()).toEqual({ workItem: { id: ITEM } });
+	expect(nativeCalls.map(({ name }) => name)).toEqual([
+		"get_info",
+		"catalog_describe",
+		"configured_work__get_work_items_by_id",
+		"configured_work__get_work_items_by_id",
+		"catalog_describe",
+		"configured_work__get_work_items_by_id",
+	]);
 });

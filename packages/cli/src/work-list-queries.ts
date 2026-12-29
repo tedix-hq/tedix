@@ -16,7 +16,6 @@ import {
 import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";
 import {
-	renderReadinessCounts,
 	renderWorkHeading,
 	renderWorkItems,
 	terminalWidth,
@@ -132,10 +131,6 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	const nextOffset =
 		(typeof pagination?.offset === "number" ? pagination.offset : 0) +
 		items.length;
-	const counts =
-		isRecord(call.value) && isRecord(call.value.readinessCounts)
-			? call.value.readinessCounts
-			: undefined;
 	return ok(ctx, call.value, () => {
 		const width = terminalWidth();
 		console.log(renderWorkItems(items, ctx.color, width));
@@ -150,7 +145,6 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 				),
 			);
 		}
-		if (counts) console.log(wrapWorkText(renderReadinessCounts(counts), width));
 		if (ctx.work.disposition === undefined && listDisposition(ctx))
 			console.log(
 				dim(

@@ -5,12 +5,23 @@
  *
  * Every `tedix work` verb is a new process, so without it each verb pays a
  * `get_info` round trip (about 1-1.5 s on Connect) before its catalog checks.
- * The cached bootstrap passes the same checks as a fresh one, and the catalog
- * descriptors expire independently after five minutes. Server authorization
- * and mutation state checks still run on every invocation.
+ * The cached bootstrap passes the same checks as a fresh one. A write trusts a
+ * cached catalog descriptor for five minutes; a read keeps it as long as the
+ * bootstrap, and fetches it again when the server refuses its shape. Server
+ * authorization and mutation state checks still run on every invocation.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type CredentialStoreOpts,
 	credentialDirectory,
@@ -19,6 +30,7 @@ import {
 /** How long a bootstrap answer is reused. */
 export const NATIVE_BOOTSTRAP_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
+/** How long a write trusts a cached tool descriptor. */
 export const NATIVE_DESCRIPTOR_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface NativeResolution {
@@ -41,8 +53,6 @@ export interface NativeBootstrapCache {
 	write(key: string, entry: NativeBootstrapEntry): void;
 	forget(key: string): void;
 }
-
-type Entries = Record<string, NativeBootstrapEntry & { at: number }>;
 
 /** A runner connection serves one session. Keep its catalog off the shared
  * file so concurrent runs don't parse and rewrite every other session's
@@ -71,70 +81,52 @@ export function connectionNativeBootstrapCache(): NativeBootstrapCache {
 	};
 }
 
-/** File-backed cache in the CLI credential directory; every failure is a miss. */
+/**
+ * File-backed cache in the CLI credential directory; every failure is a miss.
+ * One small file per key: each external-agent session has its own key, and a
+ * shared file made every command parse every session's tool schemas.
+ */
 export function fileNativeBootstrapCache(
 	opts?: CredentialStoreOpts & { now?: () => number },
 ): NativeBootstrapCache {
 	const now = opts?.now ?? Date.now;
-	const path = () =>
-		join(credentialDirectory(opts), "mcp-native-bootstrap.json");
-	const load = (): Entries => {
+	const directory = () =>
+		join(credentialDirectory(opts), "mcp-native-bootstrap");
+	const path = (key: string) =>
+		join(
+			directory(),
+			`${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`,
+		);
+	const load = (
+		key: string,
+	): (NativeBootstrapEntry & { at: number }) | undefined => {
 		try {
-			const value: unknown = JSON.parse(readFileSync(path(), "utf8"));
-			return value && typeof value === "object" ? (value as Entries) : {};
+			const entry = JSON.parse(readFileSync(path(key), "utf8"));
+			const age = now() - entry.at;
+			return entry.key === key &&
+				age >= 0 &&
+				age <= NATIVE_BOOTSTRAP_CACHE_TTL_MS &&
+				isRecord(entry.bootstrap) &&
+				isRecord(entry.tools)
+				? entry
+				: undefined;
 		} catch {
-			return {};
+			return undefined;
 		}
 	};
-	const fresh = (at: unknown, ttl: number) =>
-		typeof at === "number" && at <= now() && now() - at <= ttl;
-	/**
-	 * Keys include each external-agent session, so entries a read would reject
-	 * as expired must also leave the file; otherwise every CLI process parses
-	 * and rewrites every session the machine ever ran (100 MB observed).
-	 */
-	const prune = (entries: Entries): Entries =>
-		Object.fromEntries(
-			Object.entries(entries).flatMap(([key, entry]) => {
-				if (!entry || !fresh(entry.at, NATIVE_BOOTSTRAP_CACHE_TTL_MS))
-					return [];
-				const resolutions =
-					entry.resolutions && typeof entry.resolutions === "object"
-						? Object.fromEntries(
-								Object.entries(entry.resolutions).filter(([, resolution]) =>
-									fresh(resolution?.at, NATIVE_DESCRIPTOR_CACHE_TTL_MS),
-								),
-							)
-						: undefined;
-				return [[key, { ...entry, resolutions }]];
-			}),
-		);
-	const save = (entries: Entries) => {
-		try {
-			mkdirSync(credentialDirectory(opts), { recursive: true, mode: 0o700 });
-			const temporary = `${path()}.${process.pid}.tmp`;
-			writeFileSync(temporary, JSON.stringify(prune(entries)), {
-				mode: 0o600,
-			});
-			renameSync(temporary, path());
-		} catch {
-			// Caching is best effort.
+	/** Files of sessions that ended; nothing reads them again. */
+	const removeExpired = () => {
+		for (const name of readdirSync(directory())) {
+			const file = join(directory(), name);
+			if (now() - statSync(file).mtimeMs > NATIVE_BOOTSTRAP_CACHE_TTL_MS)
+				rmSync(file, { force: true });
 		}
+		rmSync(`${directory()}.json`, { force: true });
 	};
 	return {
 		read(key) {
-			const entry = load()[key];
-			if (
-				!entry ||
-				typeof entry.at !== "number" ||
-				now() - entry.at > NATIVE_BOOTSTRAP_CACHE_TTL_MS ||
-				entry.at > now() ||
-				!entry.bootstrap ||
-				typeof entry.bootstrap !== "object" ||
-				!entry.tools ||
-				typeof entry.tools !== "object"
-			)
-				return undefined;
+			const entry = load(key);
+			if (!entry) return undefined;
 			const tools = Object.fromEntries(
 				Object.entries(entry.tools).filter(
 					(pair): pair is [string, string] => typeof pair[1] === "string",
@@ -147,23 +139,32 @@ export function fileNativeBootstrapCache(
 			};
 		},
 		write(key, entry) {
-			const entries = load();
-			const previous = entries[key];
-			// Recording another tool name keeps the bootstrap's original age; a
-			// fresh answer that replaces an expired entry starts a new one.
-			const at =
-				previous &&
-				fresh(previous.at, NATIVE_BOOTSTRAP_CACHE_TTL_MS) &&
-				JSON.stringify(previous.bootstrap) === JSON.stringify(entry.bootstrap)
-					? previous.at
-					: now();
-			save({ ...entries, [key]: { ...entry, at } });
+			try {
+				const previous = load(key);
+				// Recording another tool name keeps the bootstrap's original age; a
+				// fresh answer that replaces an expired entry starts a new one.
+				const at =
+					previous &&
+					JSON.stringify(previous.bootstrap) === JSON.stringify(entry.bootstrap)
+						? previous.at
+						: now();
+				mkdirSync(directory(), { recursive: true, mode: 0o700 });
+				const temporary = `${path(key)}.${process.pid}.tmp`;
+				writeFileSync(temporary, JSON.stringify({ key, at, ...entry }), {
+					mode: 0o600,
+				});
+				renameSync(temporary, path(key));
+				if (!previous) removeExpired();
+			} catch {
+				// Caching is best effort.
+			}
 		},
 		forget(key) {
-			const entries = load();
-			if (!(key in entries)) return;
-			delete entries[key];
-			save(entries);
+			try {
+				rmSync(path(key), { force: true });
+			} catch {
+				// Caching is best effort.
+			}
 		},
 	};
 }

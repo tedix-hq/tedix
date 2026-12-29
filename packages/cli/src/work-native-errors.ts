@@ -116,7 +116,7 @@ export function isNativeSchemaError(error: unknown): boolean {
 			: errorText(error);
 	const status = isRecord(error) ? error.status : undefined;
 	return (
-		/schema|invalid.?params|validation|unknown tool|tool.*not found|method not found/i.test(
+		/schema|invalid.?params|validation|unknown tool|tool (?:\S+ )?not found|method not found/i.test(
 			message,
 		) &&
 		(status === undefined ||

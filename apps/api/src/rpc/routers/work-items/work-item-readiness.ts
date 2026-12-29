@@ -6,7 +6,7 @@ import {
 	type WorkItemReadinessGateName,
 } from "@tedix/db/queries/work-items/readiness";
 import type { WorkAdmissionRejectionCode } from "@tedix/db/queries/work-items/admissions";
-import { createError, ErrorCodes } from "../../orpc";
+import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { verifiedExternalAgent } from "../work-items-external-agent-session";
 import { assertTediAccess } from "../work-items-tedi-access";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
@@ -17,54 +17,64 @@ import { requireOrgId } from "../../org-scope";
 import { pinnedRouteCreditHold } from "../../../services/pinned-route-credit-hold";
 
 export const getReadinessProcedure = factoryOs.getReadiness.handler(
-	async ({ input, context }) => {
-		const now = new Date().toISOString();
-		const workItemId = await resolveWorkItemId(context, input.id);
-		const snapshot = await readWorkItemReadiness(context.db, {
+	async ({ input, context }) =>
+		readCallerReadiness(context, {
 			orgId: requireOrgId(context),
-			workItemId,
-			derivedAt: now,
-		});
-		if (!snapshot) {
-			// Keep the existing missing-item and cross-organization access errors.
-			await assertWorkItemAccess(context, workItemId);
-			throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
-		}
-		const { workItem, readiness } = snapshot;
-		const external = await verifiedExternalAgent(context, workItem.orgId);
-		// Landed Work waits for its independent Check, not for another run, and
-		// a held result keeps it off runner lists even where admission would pass.
-		if (
-			(!external && !context.tediId) ||
-			readiness.state === "landed_verifying" ||
-			hasLaneResultHold(readiness)
-		)
-			return creditReadiness(context, workItem, readiness);
-		if (!external)
-			await assertTediAccess(context, context.tediId!, workItem.orgId);
-		try {
-			const preview = external
-				? await previewWorkAttempt(context.db, {
-						workItem,
-						executor: external.executor,
-						externalSessionKey: external.externalSessionKey,
-						now,
-					})
-				: await previewWorkAttempt(context.db, {
-						workItem,
-						executor: { type: "tedi", id: context.tediId! },
-						now,
-					});
-			return await creditReadiness(
-				context,
-				workItem,
-				executorReadiness(readiness, preview.rejection),
-			);
-		} catch (error) {
-			rethrowAttemptWriteError(error);
-		}
-	},
+			id: input.id,
+		}),
 );
+
+/** Whether the calling person, tedi or external agent could start this Work. */
+export async function readCallerReadiness(
+	context: BaseContext,
+	{ orgId, id }: { orgId: string; id: string },
+): Promise<WorkItemReadinessResult> {
+	const now = new Date().toISOString();
+	const workItemId = await resolveWorkItemId(context, id);
+	const snapshot = await readWorkItemReadiness(context.db, {
+		orgId,
+		workItemId,
+		derivedAt: now,
+	});
+	if (!snapshot) {
+		// Keep the existing missing-item and cross-organization access errors.
+		await assertWorkItemAccess(context, workItemId);
+		throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
+	}
+	const { workItem, readiness } = snapshot;
+	const external = await verifiedExternalAgent(context, workItem.orgId);
+	// Landed Work waits for its independent Check, not for another run, and
+	// a held result keeps it off runner lists even where admission would pass.
+	if (
+		(!external && !context.tediId) ||
+		readiness.state === "landed_verifying" ||
+		hasLaneResultHold(readiness)
+	)
+		return creditReadiness(context, workItem, readiness);
+	if (!external)
+		await assertTediAccess(context, context.tediId!, workItem.orgId);
+	try {
+		const preview = external
+			? await previewWorkAttempt(context.db, {
+					workItem,
+					executor: external.executor,
+					externalSessionKey: external.externalSessionKey,
+					now,
+				})
+			: await previewWorkAttempt(context.db, {
+					workItem,
+					executor: { type: "tedi", id: context.tediId! },
+					now,
+				});
+		return await creditReadiness(
+			context,
+			workItem,
+			executorReadiness(readiness, preview.rejection),
+		);
+	} catch (error) {
+		rethrowAttemptWriteError(error);
+	}
+}
 
 /** Hold otherwise ready Work whose pinned model's credit pool has no room. */
 async function creditReadiness(

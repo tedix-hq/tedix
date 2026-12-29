@@ -188,9 +188,6 @@ export async function parseWorkListFilters(
 		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
 		...(readiness ? { readiness: readiness.replace("-", "_") } : {}),
 		includeReadiness: true,
-		...(disposition?.trim() === "accepted" || readiness
-			? { includeReadinessReasons: true }
-			: {}),
 	};
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {

@@ -7,8 +7,13 @@ import { fail, ok } from "./work-output";
 export async function getWorkItem(
 	ctx: WorkContext,
 	id: string,
+	include: { includeRunState?: true } = {},
 ): Promise<BoardResult> {
-	return boardCall(ctx, "work.get_work_items_by_id", { id, detail: "full" });
+	return boardCall(ctx, "work.get_work_items_by_id", {
+		id,
+		detail: "full",
+		...include,
+	});
 }
 
 export async function renderWorkItemReadError(

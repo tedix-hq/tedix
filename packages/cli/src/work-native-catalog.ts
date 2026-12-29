@@ -5,17 +5,21 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { cliTrafficComponent } from "./gateway-traffic";
-import { NATIVE_DESCRIPTOR_CACHE_TTL_MS } from "./native-bootstrap-cache";
+import {
+	NATIVE_BOOTSTRAP_CACHE_TTL_MS,
+	NATIVE_DESCRIPTOR_CACHE_TTL_MS,
+} from "./native-bootstrap-cache";
 import { retryRead } from "./read-retry";
 import type { NativeToolContext } from "./work";
 import { catalogRowRefusal } from "./work-native-errors";
+import { isWorkRead } from "./work-write";
 
 /** A native command owns one deadline and a snapshot of the selected context. */
 interface NativeCommand {
 	protocolSequence: object;
 	deadlineAt: number;
 	callDeadlineAt?: number;
-	/** How long a resolved callable is reused; defaults to the descriptor TTL. */
+	/** How long a resolved callable is reused; by default a read's is kept longer than a write's. */
 	resolutionTtlMs?: number;
 	context?: z.infer<typeof McpNativeBootstrapSchema>;
 	bootstrapRead?: Promise<z.infer<typeof McpNativeBootstrapSchema>>;
@@ -203,7 +207,10 @@ export async function resolveNativeTool(
 			cached.describedBy === describedBy &&
 			cached.at <= Date.now() &&
 			Date.now() - cached.at <
-				(state.resolutionTtlMs ?? NATIVE_DESCRIPTOR_CACHE_TTL_MS);
+				(state.resolutionTtlMs ??
+					(isWorkRead(expectedEndpoint)
+						? NATIVE_BOOTSTRAP_CACHE_TTL_MS
+						: NATIVE_DESCRIPTOR_CACHE_TTL_MS));
 		// The description carries the native identity, the caller's access and
 		// both schemas. A catalog search beside it returned the same row and made
 		// the gateway read every full tool definition for one name.
@@ -277,6 +284,7 @@ export async function resolveNativeTool(
 			descriptor,
 			parameters: detail.parameters,
 			outputSchema,
+			cached: cachedResolution,
 		};
 	};
 	const resolveFresh = async () => {

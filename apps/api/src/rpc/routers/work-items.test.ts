@@ -1026,6 +1026,11 @@ describe("Work Item router collaboration ledgers", () => {
 			checklistStates: [{ key, checked: true }],
 			ownCommentIds: newestIds,
 		});
+		expect(detail.readiness).toBeUndefined();
+		expect(await c.getById({ id, includeRunState: true })).toMatchObject({
+			latestAttempt: null,
+			readiness: await c.getReadiness({ id }).then(({ state }) => ({ state })),
+		});
 		const commentsView = await c.getById({ id, view: "comments" });
 		expect(commentsView).toMatchObject({
 			comments: detail.comments,

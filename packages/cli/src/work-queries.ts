@@ -16,14 +16,18 @@ import { listLedgerPage } from "./work-ledger-queries";
 import { projectArg } from "./work-list-filters";
 import { boardCall } from "./work-native";
 import { contextBriefJson, renderContextBrief } from "./work-context-render";
-import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";
 import {
 	renderCapabilityBlockers,
 	renderWorkReadiness,
 	renderWorkVerification,
 } from "./work-query-render";
-import { renderWorkActivity } from "./work-render";
+import {
+	renderReadinessCounts,
+	renderWorkActivity,
+	terminalWidth,
+	wrapWorkText,
+} from "./work-render";
 
 const MAX_ACTIVITY_PAGES = 50;
 
@@ -109,7 +113,8 @@ export async function workReadiness(
 		const call = await listWorkItems(ctx, {
 			...scope,
 			disposition: "accepted",
-			workKind: "coding",
+			includeReadiness: true,
+			includeReadinessReasons: true,
 			includeCapabilityBlockers: true,
 			limit: 1,
 		});
@@ -117,7 +122,7 @@ export async function workReadiness(
 			return fail(
 				ctx,
 				call.error,
-				`Could not read coding Work readiness: ${call.error.message}`,
+				`Could not read Work readiness: ${call.error.message}`,
 			);
 		const counts = WorkListReadinessCountsSchema.safeParse(
 			isRecord(call.value) ? call.value.readinessCounts : undefined,
@@ -126,10 +131,13 @@ export async function workReadiness(
 			throw new Error(
 				"This server did not return capability blockers for coding Work.",
 			);
-		const { capabilityBlockers, truncated } = counts.data;
-		return ok(ctx, { ...scope, capabilityBlockers, truncated }, () =>
-			renderCapabilityBlockers(capabilityBlockers, truncated),
-		);
+		const { capabilityBlockers } = counts.data;
+		return ok(ctx, { ...scope, ...counts.data }, () => {
+			console.log(
+				wrapWorkText(renderReadinessCounts(counts.data), terminalWidth()),
+			);
+			renderCapabilityBlockers(capabilityBlockers);
+		});
 	}
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.get_work_item_readiness", { id });
@@ -177,20 +185,9 @@ export async function workContext(
 			"Provide a Work Item ID. Use `tedix work find <query>` to find one.",
 		);
 	id = await resolveWorkItemId(ctx, id);
-	// The newest Attempt carries the reason a run failed; the brief still
-	// renders when this read fails. Readiness names waits such as an
-	// unanswered run question that the item row alone does not show.
-	const [call, attempts, readiness] = await Promise.all([
-		getWorkItem(ctx, id),
-		listLedgerPage(
-			ctx,
-			"work.list_work_item_attempts",
-			{ id, limit: 1 },
-			"data",
-			"nextCursor",
-		),
-		boardCall(ctx, "work.get_work_item_readiness", { id }),
-	]);
+	// The newest Attempt carries the reason a run failed. Readiness names waits
+	// such as an unanswered run question that the item row alone does not show.
+	const call = await getWorkItem(ctx, id, { includeRunState: true });
 	if (call.error) {
 		return renderWorkItemReadError(
 			ctx,
@@ -213,8 +210,7 @@ export async function workContext(
 	if (isRecord(parsed)) {
 		parsed = {
 			...parsed,
-			lastAttempt: itemsFromList(attempts.value)[0],
-			readiness: readiness.error ? null : readiness.value,
+			lastAttempt: parsed.latestAttempt,
 		};
 	}
 	const value = parsed;

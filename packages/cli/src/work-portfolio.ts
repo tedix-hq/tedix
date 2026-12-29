@@ -88,6 +88,7 @@ async function readPortfolioReadyCount(ctx: WorkContext, projectId: string) {
 	};
 	const first = await listBoardPage(ctx, "work.list_work_items", {
 		...filters,
+		includeReadinessReasons: true,
 		limit: 1,
 	});
 	if (first.error) return { error: first.error };

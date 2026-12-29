@@ -24,6 +24,7 @@ import {
 } from "./work-native-errors";
 import {
 	boundedWorkWrite,
+	isWorkRead,
 	WorkWriteClientBug,
 	workWriteLengthBug,
 	workWriteSchemas,
@@ -72,6 +73,26 @@ export async function boardCall(
 	sendDeadline?: () => number,
 ): Promise<BoardResult> {
 	const input = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
+	let cached = false;
+	// A saved tool description can be older than the server. Drop it, and repeat
+	// a read once with the current one; a write is never sent twice.
+	const refusedShape = (error: unknown) => {
+		if (!isNativeSchemaError(error)) return;
+		invalidateNativeResolution(ctx, callable);
+		if (
+			cached &&
+			isWorkRead(
+				WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)]!,
+			)
+		)
+			return boardCall(
+				ctx,
+				callable,
+				args,
+				destructiveApprovalReason,
+				sendDeadline,
+			);
+	};
 	const state = nativeCommands.get(ctx)!;
 	state.callDeadlineAt = Math.min(
 		state.deadlineAt,
@@ -94,11 +115,9 @@ export async function boardCall(
 				))
 		)
 			throw projectionInput.error;
-		const { descriptor, parameters, outputSchema } = await resolveNativeTool(
-			ctx,
-			callable,
-			expectedEndpoint,
-		);
+		const { descriptor, parameters, outputSchema, ...resolution } =
+			await resolveNativeTool(ctx, callable, expectedEndpoint);
+		cached = resolution.cached;
 		const inputSchema = z.fromJSONSchema(parameters);
 		await boundedWorkWrite(schemas, input, inputSchema, async (fields) => {
 			const id = typeof input.id === "string" ? input.id : input.workItemId;
@@ -174,8 +193,7 @@ export async function boardCall(
 		if (error) {
 			const lengthBug = workWriteLengthBug(value);
 			if (lengthBug) throw lengthBug;
-			if (isNativeSchemaError(error)) invalidateNativeResolution(ctx, callable);
-			return { value, error };
+			return (await refusedShape(error)) ?? { value, error };
 		}
 		nativeOptions(ctx);
 		if (expectedEndpoint === "attention/decideDeckCard") {
@@ -200,8 +218,12 @@ export async function boardCall(
 		return { value };
 	} catch (caught) {
 		const error = workWriteLengthBug(caught) ?? caught;
-		if (isNativeSchemaError(error)) invalidateNativeResolution(ctx, callable);
-		return { value: undefined, error: boardErrorFromException(error) };
+		return (
+			(await refusedShape(error)) ?? {
+				value: undefined,
+				error: boardErrorFromException(error),
+			}
+		);
 	}
 }
 

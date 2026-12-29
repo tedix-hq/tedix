@@ -57,9 +57,10 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				reasonCounts: input.includeReadinessReasons,
 				includeCapabilityBlockers:
 					input.view === "board" && input.includeCapabilityBlockers,
-				// Counting evaluates every accepted match, so only accepted lists pay for it.
+				// Counting evaluates every accepted match, so only a caller that asks pays for it.
 				counts:
 					withReadiness &&
+					input.includeReadinessReasons === true &&
 					(input.disposition === "accepted" || input.readiness !== undefined),
 			},
 		);

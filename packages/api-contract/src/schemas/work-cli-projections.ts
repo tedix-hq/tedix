@@ -97,14 +97,12 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 	includeReadiness: z
 		.boolean()
 		.optional()
-		.describe(
-			"Board view: add each accepted row's readiness and, on the first page of an accepted or readiness-filtered list, readinessCounts.",
-		),
+		.describe("Board view: add each accepted row's readiness."),
 	includeReadinessReasons: z
 		.boolean()
 		.optional()
 		.describe(
-			"Include the per-reason breakdown when returning readiness totals.",
+			"With includeReadiness, on the first page of an accepted or readiness-filtered board, add readinessCounts with a count per reason. This checks every matching accepted Work Item, so ask only when you show the totals.",
 		),
 	includeCapabilityBlockers: z
 		.boolean()

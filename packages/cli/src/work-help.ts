@@ -104,7 +104,8 @@ record. Use tedix work show <id> for the task brief and recent comments.
        tedix work readiness [--project <id>]
 
 With an ID, shows whether Work can start, any blockers and what to do next.
-Without an ID, lists missing capabilities for accepted coding Work.
+Without an ID, counts how much accepted Work is ready and why the rest is not,
+and lists missing capabilities for coding Work.
 `,
 	create: `Usage: tedix work create "<title>" --kind <kind> <where it belongs> [options]
 

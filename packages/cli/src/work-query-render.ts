@@ -122,11 +122,8 @@ type CapabilityBlockers = NonNullable<
 
 export function renderCapabilityBlockers(
 	capabilityBlockers: CapabilityBlockers,
-	truncated: boolean,
 ): void {
 	console.log("Capabilities blocking coding Work");
-	if (truncated)
-		console.log("Partial results: first 500 accepted coding items.");
 	if (!capabilityBlockers.length)
 		console.log("No recorded capability blockers.");
 	for (const group of capabilityBlockers) {

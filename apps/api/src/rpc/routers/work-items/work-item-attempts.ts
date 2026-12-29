@@ -1,3 +1,4 @@
+import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
@@ -202,8 +203,8 @@ export const grantLaneAttemptProcedure = authOs
 
 export const listAttemptCliProjectionProcedure =
 	cliLedgerOs.listAttemptCliProjection.handler(async ({ input, context }) => {
-		const resolver = createCommitResolver(context.db);
 		if ("workItemIds" in input) {
+			const resolver = createCommitResolver(context.db);
 			const pages = await listWorkItemAttemptPages(
 				context.db,
 				requireOrgId(context),
@@ -239,35 +240,38 @@ export const listAttemptCliProjectionProcedure =
 			};
 		}
 		const w = await assertWorkItemAccess(context, input.id);
-		const p = await listWorkItemAttempts(context.db, {
-			orgId: w.orgId,
-			workItemId: w.id,
-			cursor: input.cursor
-				? { startedAt: input.cursor.at, id: input.cursor.id }
-				: undefined,
-			limit: input.limit,
-		});
-		await resolver.resolveMany(
-			p.data.flatMap((row) => settlementCommitShas(row.metadata)),
+		return ListWorkAttemptCliProjectionResultSchema.parse(
+			await readAttemptCliPage(context.db, {
+				orgId: w.orgId,
+				workItemId: w.id,
+				cursor: input.cursor
+					? { startedAt: input.cursor.at, id: input.cursor.id }
+					: undefined,
+				limit: input.limit,
+			}),
 		);
-		return ListWorkAttemptCliProjectionResultSchema.parse({
-			data: await Promise.all(
-				p.data.map(async (row) =>
-					WorkAttemptCliRowSchema.strip().parse({
-						...row,
-						runtimeState: presentedAttemptRuntimeState(row.runtimeState),
-						runnerMetrics: row.metadata.runnerMetrics,
-						route: WorkAttemptCliRouteSchema.safeParse(row.metadata.routing)
-							.data,
-						checkoutRepository: WorkAttemptCheckoutRepositorySchema.safeParse(
-							row.metadata.checkoutRepository,
-						).data,
-						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
-					}),
-				),
-			),
-			nextCursor: p.nextCursor
-				? { at: p.nextCursor.startedAt, id: p.nextCursor.id }
-				: null,
-		});
 	});
+
+/** The newest runs of one Work Item, as the CLI shows them. */
+export async function readAttemptCliPage(
+	db: DbQueryClient,
+	options: Parameters<typeof listWorkItemAttempts>[1],
+) {
+	const page = await listWorkItemAttempts(db, options);
+	return {
+		data: page.data.map((row) =>
+			WorkAttemptCliRowSchema.strip().parse({
+				...row,
+				runtimeState: presentedAttemptRuntimeState(row.runtimeState),
+				runnerMetrics: row.metadata.runnerMetrics,
+				route: WorkAttemptCliRouteSchema.safeParse(row.metadata.routing).data,
+				checkoutRepository: WorkAttemptCheckoutRepositorySchema.safeParse(
+					row.metadata.checkoutRepository,
+				).data,
+			}),
+		),
+		nextCursor: page.nextCursor
+			? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+			: null,
+	};
+}

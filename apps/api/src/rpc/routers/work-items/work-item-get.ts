@@ -22,7 +22,10 @@ import {
 	canShowWorkItemCompletion,
 } from "./operator-policy";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { requireOrgId } from "../../org-scope";
 import { authOs } from "./work-authorization";
+import { readAttemptCliPage } from "./work-item-attempts";
+import { readCallerReadiness } from "./work-item-readiness";
 import { workItemReadOutput } from "./work-item-list";
 
 export function workRelationEdge({
@@ -49,6 +52,22 @@ export const getByIdProcedure = authOs.getById.handler(
 				nativeStewardCloseout: request.nativeStewardCloseout,
 			});
 		const id = await resolveWorkItemId(context, request.id);
+		// Both reads are scoped to the caller's organization, so they need not wait
+		// for the item. A failure leaves its field empty; the item still shows.
+		const runState =
+			"includeRunState" in input && input.includeRunState && !input.view
+				? Promise.allSettled([
+						readAttemptCliPage(context.db, {
+							orgId: requireOrgId(context),
+							workItemId: id,
+							limit: 1,
+						}),
+						readCallerReadiness(context, {
+							orgId: requireOrgId(context),
+							id,
+						}),
+					])
+				: undefined;
 		const workItem = await assertWorkItemAccess(context, id);
 		const commentScope = { orgId: workItem.orgId, workItemId: id };
 		const commentPageInput = {
@@ -111,8 +130,18 @@ export const getByIdProcedure = authOs.getById.handler(
 				limit: 50,
 			}),
 		]);
+		const [attempts, readiness] = (await runState) ?? [];
 		return {
 			workItem: workItemReadOutput(workItem),
+			...(attempts?.status === "fulfilled"
+				? { latestAttempt: attempts.value.data[0] ?? null }
+				: {}),
+			...(readiness
+				? {
+						readiness:
+							readiness.status === "fulfilled" ? readiness.value : null,
+					}
+				: {}),
 			relationPage: {
 				relations: relationPage.relations.map(workRelationEdge),
 				truncated: relationPage.truncated,
