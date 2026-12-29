@@ -68,6 +68,7 @@ export function NewTaskDialog({
 	workspace,
 	initialTitle = "",
 	initialDescription = "",
+	sourceDocumentId,
 	onClose,
 }: {
 	/** The project the Work page is filtered to. */
@@ -76,6 +77,7 @@ export function NewTaskDialog({
 	workspace?: { id: string; projects: { id: string; name: string }[] };
 	initialTitle?: string;
 	initialDescription?: string;
+	sourceDocumentId?: string;
 	onClose: () => void;
 }) {
 	const navigate = useNavigate();
@@ -166,6 +168,7 @@ export function NewTaskDialog({
 			return osApi.workItems.create({
 				title: title.trim(),
 				...(description.trim() ? { description: description.trim() } : {}),
+				...(sourceDocumentId ? { sourceDocumentId } : {}),
 				...(dueDate ? { dueDate } : {}),
 				...(assignee
 					? {
@@ -413,6 +416,7 @@ export function DocTaskDialog({
 			}}
 			initialTitle={title}
 			initialDescription={`Source: [Open the document](/outputs/${encodeURIComponent(outputId)})`}
+			sourceDocumentId={outputId}
 			onClose={onClose}
 		/>
 	);

@@ -94,6 +94,12 @@ export const CreateWorkItemInputSchema = z
 			),
 		title: z.string().trim().min(1).max(500),
 		description: z.string().max(10000).optional(),
+		sourceDocumentId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Attach a readable Tedix document as the source of a new standalone task.",
+			),
 		workKind: WorkItemKindSchema.default("other"),
 		riskLevel: WorkItemRiskLevelSchema.default("medium"),
 		reviewPolicy: WorkItemReviewPolicySchema.optional().describe(
@@ -189,15 +195,18 @@ export const CreateWorkItemInputSchema = z
 	.strict();
 export type CreateWorkItemInput = z.infer<typeof CreateWorkItemInputSchema>;
 
-export const UpdateWorkItemInputSchema = CreateWorkItemInputSchema.extend({
-	workKind: CreateWorkItemInputSchema.shape.workKind.removeDefault(),
-	riskLevel: CreateWorkItemInputSchema.shape.riskLevel.removeDefault(),
-	requiredCapabilities:
-		CreateWorkItemInputSchema.shape.requiredCapabilities.removeDefault(),
-	requiredAuthorities:
-		CreateWorkItemInputSchema.shape.requiredAuthorities.removeDefault(),
-	priority: CreateWorkItemInputSchema.shape.priority.removeDefault(),
+export const UpdateWorkItemInputSchema = CreateWorkItemInputSchema.omit({
+	sourceDocumentId: true,
 })
+	.extend({
+		workKind: CreateWorkItemInputSchema.shape.workKind.removeDefault(),
+		riskLevel: CreateWorkItemInputSchema.shape.riskLevel.removeDefault(),
+		requiredCapabilities:
+			CreateWorkItemInputSchema.shape.requiredCapabilities.removeDefault(),
+		requiredAuthorities:
+			CreateWorkItemInputSchema.shape.requiredAuthorities.removeDefault(),
+		priority: CreateWorkItemInputSchema.shape.priority.removeDefault(),
+	})
 	.partial()
 	.extend({
 		id: z.uuid(),

@@ -36,6 +36,8 @@ function parseSourceUrl(value: string): URL | null {
 }
 
 function internalSourceTarget(href: string) {
+	const relativeOutputId = outputIdFromHref(href);
+	if (relativeOutputId) return { outputId: relativeOutputId };
 	const url = parseSourceUrl(href);
 	if (url?.origin !== window.location.origin) return null;
 	const pathname = url.pathname.replace(/\/$/, "");
@@ -53,14 +55,14 @@ function internalSourceTarget(href: string) {
 
 function SourceLink({ href, title }: { href: string; title: string | null }) {
 	const target = internalSourceTarget(href);
-	const link = (
+	const link = (label?: string) => (
 		<Link
 			variant="record"
 			href={href}
 			target="_blank"
 			rel="noopener noreferrer"
 		>
-			{title || href}
+			{title || label || href}
 		</Link>
 	);
 	if (target?.outputId) {
@@ -70,7 +72,7 @@ function SourceLink({ href, title }: { href: string; title: string | null }) {
 					input: { outputId: target.outputId, workspaceId: target.workspaceId },
 				})}
 			>
-				{link}
+				{({ output }) => link(output?.title)}
 			</VerifiedSourceLink>
 		);
 	}
@@ -79,11 +81,11 @@ function SourceLink({ href, title }: { href: string; title: string | null }) {
 			<VerifiedSourceLink
 				options={workspaceDetailQueryOptions(target.workspaceId)}
 			>
-				{link}
+				{() => link()}
 			</VerifiedSourceLink>
 		);
 	}
-	return link;
+	return link();
 }
 
 function VerifiedSourceLink<TData, TKey extends QueryKey>({
@@ -91,7 +93,7 @@ function VerifiedSourceLink<TData, TKey extends QueryKey>({
 	children,
 }: {
 	options: UseQueryOptions<TData, Error, TData, TKey>;
-	children: ReactNode;
+	children: (data: TData) => ReactNode;
 }) {
 	const access = useQuery({
 		...options,
@@ -111,7 +113,7 @@ function VerifiedSourceLink<TData, TKey extends QueryKey>({
 	if (!access.isFetchedAfterMount || !access.isSuccess) {
 		return <Text tone="secondary">Checking source…</Text>;
 	}
-	return children;
+	return children(access.data);
 }
 
 export function WorkItemSources({ itemId }: { itemId: string }) {
@@ -145,7 +147,18 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 			});
 		},
 	});
-	const list = sources.data?.data ?? [];
+	const rows = sources.data?.data ?? [];
+	const documentIds = new Set(
+		rows.flatMap((source) => {
+			const id = outputIdFromHref(source.externalUrl);
+			return source.provider === "tedix-output" && id ? [id.toLowerCase()] : [];
+		}),
+	);
+	const list = rows.filter((source) => {
+		if (source.provider === "tedix-output" || !source.externalUrl) return true;
+		const id = internalSourceTarget(source.externalUrl)?.outputId;
+		return !id || !documentIds.has(id.toLowerCase());
+	});
 	return (
 		<div className="grid min-w-0 gap-2">
 			{list.length ? (

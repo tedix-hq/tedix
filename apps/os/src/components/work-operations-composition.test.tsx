@@ -685,6 +685,7 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 			{
 				title: "Order packaging",
 				description: "Source: [Open the document](/outputs/launch-plan)",
+				sourceDocumentId: "launch-plan",
 				projectId: "launch-project",
 			},
 		]);

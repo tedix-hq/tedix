@@ -1,3 +1,4 @@
+import { call } from "@orpc/server";
 import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { createChildWorkItem } from "@tedix/db/queries/work-items/create-child-work-item";
@@ -72,6 +73,14 @@ export const createProcedure = authOs.create.handler(
 				"Workspace chat sets its own conversation keys",
 			);
 		const callerInput = input;
+		if (
+			input.sourceDocumentId &&
+			(input.parentWorkItemId || input.factoryCycle || input.factoryCard)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A source document can be attached when creating a standalone task",
+			);
 		const workspaceId = input.workspaceId;
 		if (workspaceId) {
 			if (
@@ -284,6 +293,21 @@ export const createProcedure = authOs.create.handler(
 				input.approvalReviewerId ? "user" : undefined,
 				input.approvalReviewerId,
 			);
+			let sourceDocumentId: string | undefined;
+			if (input.sourceDocumentId) {
+				const { outputsGet } = await import("../os-output-reads");
+				const { output } = await call(
+					outputsGet,
+					{ outputId: input.sourceDocumentId },
+					{ context },
+				);
+				if (output.kind !== "document")
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"The source must be a document",
+					);
+				sourceDocumentId = output.id;
+			}
 			const id = crypto.randomUUID();
 			return await createWorkItem(context.db, {
 				id,
@@ -298,6 +322,7 @@ export const createProcedure = authOs.create.handler(
 						: undefined),
 				title: input.title,
 				description: input.description,
+				sourceDocumentId,
 				workKind: input.workKind,
 				riskLevel: ownerHeldRiskLevel(context.authType, input.riskLevel),
 				reviewPolicy: input.reviewPolicy,

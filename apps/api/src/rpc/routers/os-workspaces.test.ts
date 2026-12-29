@@ -71,10 +71,47 @@ describe("workspaces", () => {
 		});
 		expect((await memberWork.list(workspaceScope)).data).toEqual([]);
 
-		const task = await memberWork.create({
-			title: "First workspace task",
+		const { output } = await workspaceClient({
+			context: memberContext,
+		}).outputs.create({
+			kind: "document",
+			title: "Launch checklist",
 			...workspaceScope,
 		});
+		const task = await memberWork.create({
+			title: "First workspace task",
+			sourceDocumentId: output.id,
+			...workspaceScope,
+		});
+		await ownerWork.updateSpecification({
+			id: task.id,
+			description: "Rewritten task details",
+		});
+		expect(
+			(await memberWork.listWorkItemSources({ workItemId: task.id })).data,
+		).toMatchObject([
+			{
+				externalId: output.id,
+				externalUrl: `/outputs/${output.id}`,
+				kind: "document",
+				title: null,
+			},
+		]);
+		const { workspace: otherWorkspace } = await c.org2.workspaces.create({
+			name: "Other organization",
+		});
+		const { output: otherOutput } = await c.org2.outputs.create({
+			kind: "document",
+			title: "Other checklist",
+			workspaceId: otherWorkspace.id,
+		});
+		await expect(
+			memberWork.create({
+				title: "Task with an inaccessible document",
+				sourceDocumentId: otherOutput.id,
+				...workspaceScope,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(task.projectId).toBeNull();
 		expect(task.sourceSessionKey).toBeNull();
 		for (const work of [memberWork, ownerWork]) {
@@ -103,7 +140,7 @@ describe("workspaces", () => {
 					...memberContext,
 					user: undefined,
 					tediId,
-					tediScopes: ["mcp:work.write", "mcp:work.read"],
+					tediScopes: ["mcp:work.write", "mcp:work.read", "apps:read"],
 					serviceBindingPrincipal: "mcp-edge",
 					headers: new Headers({
 						"X-Service-Binding": "true",
@@ -111,12 +148,24 @@ describe("workspaces", () => {
 					}),
 				},
 				interceptors: [workspaceTestRequest],
-			}).create({ ...workspaceScope, title: `Task from ${tediId}` });
+			}).create({
+				...workspaceScope,
+				title: `Task from ${tediId}`,
+				sourceDocumentId: output.id,
+			});
 		const workspaceAgentTask = await createFromChat(
 			"workspace-helper",
 			"user-1",
 		);
 		const namedTediTask = await createFromChat("named-helper");
+		for (const item of [workspaceAgentTask, namedTediTask]) {
+			const sources = await ownerWork.listWorkItemSources({
+				workItemId: item.id,
+			});
+			expect(sources.data.map((source) => source.externalId)).toEqual([
+				output.id,
+			]);
+		}
 		expect(
 			(await ownerWork.list(workspaceScope)).data.map(({ id }) => id).sort(),
 		).toEqual([task.id, workspaceAgentTask.id, namedTediTask.id].sort());

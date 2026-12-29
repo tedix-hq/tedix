@@ -129,19 +129,38 @@ it.each([
 		key: osQueryKeys.outputs,
 		code: "FORBIDDEN",
 	},
+	{
+		path: `/outputs/${outputId}`,
+		read: getOutput,
+		input: { outputId },
+		key: osQueryKeys.outputs,
+		code: "NOT_FOUND",
+		automatic: true,
+	},
 ])(
 	"keeps $path in history without a link or title when the source becomes unavailable",
-	async ({ path, read, input, key, code }) => {
+	async ({ path, read, input, key, code, automatic }) => {
 		const href = new URL(path, window.location.origin).href;
 		const externalHref = new URL(path, "https://example.com").href;
 		listWorkItemSources.mockResolvedValueOnce({
 			data: [
-				{ id: "internal", externalUrl: href, title: "Launch plan" },
+				...(automatic
+					? [
+							{
+								id: "checklist",
+								provider: "tedix-output",
+								externalId: outputId,
+								externalUrl: path,
+								title: null,
+							},
+						]
+					: []),
+				{ id: "internal", externalUrl: href, title: "Pasted link" },
 				{ id: "external", externalUrl: externalHref, title: "External source" },
 			],
 			pagination: { hasMore: false },
 		});
-		read.mockResolvedValueOnce({});
+		read.mockResolvedValueOnce({ output: { title: "Launch plan" } });
 		const host = document.createElement("div");
 		document.body.append(host);
 		const root = createRoot(host);
@@ -157,6 +176,9 @@ it.each([
 			const links = () => [...host.querySelectorAll<HTMLAnchorElement>("li a")];
 			await vi.waitFor(() =>
 				expect(links().map((link) => link.href)).toEqual([href, externalHref]),
+			);
+			expect(links()[0]?.textContent).toBe(
+				automatic ? "Launch plan" : "Pasted link",
 			);
 			expect(read.mock.calls.map(([request]) => request)).toEqual([input]);
 

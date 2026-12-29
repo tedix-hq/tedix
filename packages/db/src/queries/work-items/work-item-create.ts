@@ -1,5 +1,9 @@
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import { workEvents, workItems } from "../../schema-pg/tables/work";
+import {
+	workEvents,
+	workItems,
+	workItemSources,
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -36,6 +40,7 @@ export interface CreateWorkItemParams {
 	createdBy?: WorkActor;
 	title: string;
 	description?: string;
+	sourceDocumentId?: string;
 	workKind?: WorkItemKind;
 	riskLevel?: WorkItemRiskLevel;
 	reviewPolicy?: WorkItemReviewPolicy;
@@ -96,6 +101,7 @@ export async function createWorkItem(
 	const stewardship = await resolveWorkItemSteward(db, params);
 	const metadata = params.metadata;
 	if (
+		!params.sourceDocumentId &&
 		params.workKind === "incident" &&
 		(metadata?.source === "cloud-ops-ship" ||
 			metadata?.source === "cloud-ops-postdeploy-smoke") &&
@@ -131,7 +137,7 @@ export async function createWorkItem(
 			if (observed) return normalizeWorkItemRow(observed);
 		}
 	}
-	const { createdBy, approvalReviewerId, ...values } = params;
+	const { createdBy, approvalReviewerId, sourceDocumentId, ...values } = params;
 	// Unspecified review keeps the normal escalation rules; only a human can opt out.
 	const storedMetadata = { ...params.metadata };
 	delete storedMetadata.reviewSkippedByUser;
@@ -164,6 +170,32 @@ export async function createWorkItem(
 		})
 		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const originals = keepTaskText(db, params, params.createdAt);
+	const sources = sourceDocumentId
+		? [
+				db.insert(workItemSources).select(
+					db
+						.select({
+							id: sql<string>`${crypto.randomUUID()}`.as("id"),
+							orgId: storeWorkItems.orgId,
+							workItemId: storeWorkItems.id,
+							provider: sql<string>`'tedix-output'`.as("provider"),
+							externalId: sql<string>`${sourceDocumentId}`.as("external_id"),
+							kind: sql<"document">`'document'`.as("kind"),
+							externalUrl: sql<string>`${`/outputs/${sourceDocumentId}`}`.as(
+								"external_url",
+							),
+							createdAt: storeWorkItems.createdAt,
+						})
+						.from(storeWorkItems)
+						.where(
+							and(
+								eq(storeWorkItems.orgId, params.orgId),
+								eq(storeWorkItems.id, params.id),
+							),
+						),
+				),
+			]
+		: [];
 	const rows = createdBy
 		? (
 				await db.batch([
@@ -203,9 +235,10 @@ export async function createWorkItem(
 							),
 					),
 					...originals,
+					...sources,
 				])
 			)[0]
-		: (await db.batch([insert, ...originals]))[0];
+		: (await db.batch([insert, ...originals, ...sources]))[0];
 	if (!rows[0] && params.sourceIntentId)
 		throw new WorkItemSourceIntentConflictError();
 	const row = rows[0];
