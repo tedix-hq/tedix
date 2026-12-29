@@ -12,7 +12,7 @@ import {
 it("matches the mcp blocks on the contract routes", () => {
 	expect(
 		[...CONTRACT_MCP_ROUTES],
-		"Run bun run --cwd packages/api-contract generate:mcp-routes",
+		"Run bun run mcp:generate from the repository root",
 	).toEqual([...listContractMcpRoutes()]);
 });
 
@@ -20,6 +20,6 @@ it("matches the mcp blocks on the contract routes", () => {
 it("matches the signed-in-only tags on the contract routes", () => {
 	expect(
 		[...SIGNED_IN_ONLY_ROUTES],
-		"Run bun run --cwd packages/api-contract generate:mcp-routes",
+		"Run bun run mcp:generate from the repository root",
 	).toEqual([...listSignedInOnlyRoutes()]);
 });

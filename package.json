@@ -53,6 +53,7 @@
 		"lint:public-quality": "bun scripts/lint-public-quality.ts",
 		"lint:remote-d1": "bun scripts/lint-remote-d1.ts",
 		"lint:repo": "bun scripts/lint-repo.ts",
+		"mcp:generate": "bun run --cwd packages/api-contract generate:mcp-routes && bun scripts/mcp/generate-aggregate-tedi-catalog.ts",
 		"mcp:tool-collisions": "bun scripts/mcp/tool-collision-report.ts",
 		"oss:check": "bun scripts/oss/public-surface.ts && bun scripts/oss/dependency-licenses.ts",
 		"prepare": "bun run hooks:install",

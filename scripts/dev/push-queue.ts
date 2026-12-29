@@ -128,6 +128,11 @@ const RUN_CHECK_MS = 2 * 60_000;
 const MAX_RETRIES = 2;
 /** How often one ticket goes back in the queue after its fetch or rebase timed out. */
 const MAX_GIT_TIMEOUT_RETRIES = 5;
+const MCP_TOOL_LISTS = [
+	"packages/api-contract/src/generated/contract-mcp-routes.ts",
+	"packages/api-contract/src/generated/curated-mcp-tool-names.ts",
+	"apps/mcp/src/mcp/aggregate-tedi-catalog.generated.json",
+];
 export const GC_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export function ticketKey(cwd: string): string {
@@ -228,6 +233,25 @@ function git(args: string[], inherit = false, cwd = process.cwd()) {
  */
 export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 	return git(["merge-base", "HEAD", "origin/main"], false, cwd).ok;
+}
+
+function rebuildMcpToolLists(timeoutMs: number): string | undefined {
+	const status = () => git(["status", "--porcelain", "--", ...MCP_TOOL_LISTS]);
+	const before = status();
+	if (!before.ok || before.out)
+		return "Push refused: commit or stash edits to the MCP tool lists before rebuilding them.";
+	const generation = runBounded(
+		[process.execPath, "run", "mcp:generate"],
+		timeoutMs,
+		{ encoding: "utf8", stdio: "inherit" },
+	);
+	if (generation.status !== 0)
+		return "Push refused: MCP tool lists could not be rebuilt; fix the error above and run bun run push again.";
+	const after = status();
+	if (!after.ok || (after.out && !git(["add", "--", ...MCP_TOOL_LISTS]).ok))
+		return "Push refused: could not stage the rebuilt MCP tool lists.";
+	if (after.out)
+		return "Push stopped: rebuilt MCP tool lists are staged; amend your commit and run bun run push again.";
 }
 
 function fetchAndRebase(
@@ -430,6 +454,18 @@ async function main() {
 		assigned || expectedMain || process.env.TEDIX_DEVIN_HEADLESS === "1"
 			? null
 			: snapshotLane(process.cwd(), dryRun);
+	const rebuildMcp =
+		!assigned &&
+		git([
+			"diff",
+			"--name-only",
+			"origin/main...HEAD",
+			"--",
+			"packages/api-contract/src/contracts",
+			"packages/api-contract/src/schemas",
+			"packages/api-contract/src/utils",
+			...MCP_TOOL_LISTS,
+		]).out !== "";
 	const resultsDir = join(commonDir, "push-results");
 	mkdirSync(resultsDir, { recursive: true });
 	const retryFile = join(commonDir, "push-queue-retries.jsonl");
@@ -491,7 +527,10 @@ async function main() {
 	});
 
 	const enqueue = () =>
-		writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
+		// These lanes stage changes in the caller's checkout after rebasing.
+		writeFileSync(ticket, lane && !rebuildMcp ? JSON.stringify(lane) : "", {
+			mode: 0o600,
+		});
 	// An assigned commit joins the queue once its checks have passed.
 	if (!assigned) enqueue();
 	if (bootstrapped) {
@@ -789,6 +828,13 @@ async function main() {
 			if (Date.now() >= deadline) {
 				await requeue("queue hold expired");
 				continue queue;
+			}
+			if (rebuildMcp) {
+				refusal = rebuildMcpToolLists(deadline - Date.now());
+				if (refusal) {
+					console.error(refusal);
+					process.exit(1);
+				}
 			}
 			const outcome = pushOnce(
 				rebased.out,

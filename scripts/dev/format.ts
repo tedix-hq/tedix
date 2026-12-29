@@ -64,10 +64,5 @@ for (const file of toolSources.scanSync({ cwd: toolDir, absolute: true })) {
 		],
 		stdio,
 	);
-	const generatorExitCode = await generator.exited;
-	if (generatorExitCode !== 0) process.exit(generatorExitCode);
-
-	// Keep the generated JSON in the same format as the tracked snapshot.
-	const catalog = resolve(toolDir, "aggregate-tedi-catalog.generated.json");
-	process.exit(await Bun.spawn(["vp", "fmt", catalog], stdio).exited);
+	process.exit(await generator.exited);
 }

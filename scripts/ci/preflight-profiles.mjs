@@ -53,12 +53,18 @@ export function procedureParityGates(files) {
 			fix: "give the reviewed endpoint a valid scope no looser than its API guard",
 		},
 		{
-			name: "procedure parity MCP capability scopes",
+			name: "procedure parity MCP capability scopes and route metadata",
 			workspace: "packages/api-contract",
-			inputs: [capabilities],
+			inputs: [
+				contractSchemas,
+				/^packages\/api-contract\/(?:src\/generated\/contract-mcp-routes\.ts|scripts\/generate-contract-mcp-routes\.ts)$/,
+			],
 			script: "test:run",
-			tests: ["src/schemas/mcp-capability-scopes.test.ts"],
-			fix: "map the tool name to its exact capability scope; never widen an existing mapping",
+			tests: [
+				"src/schemas/mcp-capability-scopes.test.ts",
+				"src/generated/contract-mcp-routes.test.ts",
+			],
+			fix: "run bun run mcp:generate for stale route metadata; map a tool name to its exact capability scope without widening existing mappings",
 		},
 		{
 			name: "procedure parity MCP tools resolve to contract procedures",
@@ -69,7 +75,7 @@ export function procedureParityGates(files) {
 				"src/mcp/aggregate-contract-parity.test.ts",
 				"src/mcp/aggregate-tedi-catalog.test.ts",
 			],
-			fix: "run bun scripts/mcp/generate-aggregate-tedi-catalog.ts if the catalog is stale and stage the generated JSON; for a missing procedure, point the Home or aggregate tool at an existing contract procedure or add it to the contract",
+			fix: "run bun run mcp:generate for stale generated lists; for a missing procedure, point the Home or aggregate tool at an existing contract procedure or add it to the contract",
 		},
 	].map(({ name, workspace, script, tests, inputs, fix }) => ({
 		name,

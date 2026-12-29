@@ -26,6 +26,80 @@ import { GATE_TIMEOUT_MS, pushLoadBudget, TIMED_OUT } from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
+test("stages regenerated MCP lists in the caller's checkout after rebasing", () => {
+	const root = tmp();
+	const cwd = join(root, "work");
+	const remote = join(root, "origin.git");
+	const env = detachedGitEnv(process.env);
+	env.TEDIX_PUSH_QUEUE_SNAPSHOT = "test";
+	const git = (...args: string[]) =>
+		execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+	const write = (file: string, data: string) => {
+		const path = join(cwd, file);
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, data);
+	};
+	try {
+		mkdirSync(cwd);
+		git("init", "--bare", remote);
+		git("init", "-b", "main");
+		git("config", "user.name", "Test");
+		git("config", "user.email", "test@example.com");
+		git("config", "core.hooksPath", ".git/hooks");
+		const contract = "packages/api-contract/src/contracts/example.ts";
+		const upstream = "packages/api-contract/src/contracts/upstream.ts";
+		const routes = "packages/api-contract/src/generated/contract-mcp-routes.ts";
+		write(contract, 'export const description = "before";\n');
+		write(routes, "before\n");
+		write("packages/api-contract/src/generated/curated-mcp-tool-names.ts", "");
+		write("apps/mcp/src/mcp/aggregate-tedi-catalog.generated.json", "{}\n");
+		write(
+			"generate.ts",
+			`await Bun.write(${JSON.stringify(routes)}, (await Bun.file(${JSON.stringify(contract)}).text()) + (await Bun.file(${JSON.stringify(upstream)}).text()));\n`,
+		);
+		write(
+			"package.json",
+			JSON.stringify({ scripts: { "mcp:generate": "bun generate.ts" } }),
+		);
+		git("add", ".");
+		git("commit", "-m", "Base");
+		git("remote", "add", "origin", remote);
+		git("push", "origin", "main");
+		const main = git("rev-parse", "HEAD");
+		write(contract, 'export const description = "after";\n');
+		git("commit", "-am", "Change a contract description");
+		const head = git("rev-parse", "HEAD");
+		// Main advances after the candidate was based on the old snapshots.
+		git("switch", "--detach", main);
+		write(upstream, 'export const upstream = "new on main";\n');
+		git("add", upstream);
+		git("commit", "-m", "Add another contract procedure");
+		const newMain = git("rev-parse", "HEAD");
+		git("push", remote, "HEAD:main");
+		git("switch", "--detach", head);
+		write("scratch.txt", "leave this alone\n");
+
+		const result = spawnSync(
+			process.execPath,
+			[join(import.meta.dir, "push-queue.ts")],
+			{ cwd, env, encoding: "utf8" },
+		);
+		expect(result.status, result.stderr).toBe(1);
+		expect(result.stderr.trim().split("\n").at(-1)).toContain(
+			"rebuilt MCP tool lists are staged; amend your commit",
+		);
+		expect(git("diff", "--cached", "--name-only")).toBe(routes);
+		expect(git("show", `:${routes}`)).toContain('upstream = "new on main"');
+		expect(git("status", "--short", "--", "scratch.txt")).toBe(
+			"?? scratch.txt",
+		);
+		expect(git("rev-parse", "HEAD^")).toBe(newMain);
+		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(newMain);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test.each([
 	[12, 90_000],
 	[45, 225_000],

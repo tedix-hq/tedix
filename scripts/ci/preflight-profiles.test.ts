@@ -12,7 +12,14 @@ test("procedure parity runs the checks whose inputs changed", () => {
 		["packages/api-contract/src/contracts/os-app-runtime.ts", all],
 		["packages/api-contract/src/schemas/mcp-capability-scopes.ts", all],
 		// A schema-only push used to leave the generated catalog stale.
-		["packages/api-contract/src/schemas/runner-policy.ts", [native]],
+		[
+			"packages/api-contract/src/schemas/runner-policy.ts",
+			[capability, native],
+		],
+		[
+			"packages/api-contract/src/generated/contract-mcp-routes.ts",
+			[capability],
+		],
 		[
 			"packages/mcp-shared/src/auth/reviewed-rpc-endpoint-scopes.ts",
 			[api, reviewed],
@@ -30,4 +37,10 @@ test("procedure parity runs the checks whose inputs changed", () => {
 			[...expected].sort(),
 		);
 	}
+	const routeGate = procedureParityGates([
+		"packages/api-contract/src/contracts/os-app-runtime.ts",
+	]).find(({ cmd }) =>
+		cmd.includes("src/generated/contract-mcp-routes.test.ts"),
+	);
+	expect(routeGate?.when).toBe(true);
 });
