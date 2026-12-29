@@ -89,6 +89,28 @@ If you only see **Me**, you can still keep a list of tasks here. Open and
 sign in to a supported agent app or start a local model, then reopen the
 folder to see the new choices.
 
+### Ask about the files in a chat
+
+A chat in the folder's workspace can list, search, read and change the text
+files in that folder. A line under the message box names the folder. For
+example, ask “Which orders are missing boxes?” or “Add today's delivery to
+notes.md”.
+
+- **Changes ask first.** The card shows the lines before and after. To let
+  changes happen without asking, choose **Auto** under **Approval mode** in the
+  chat's settings.
+- **Undo a change** on its card, or choose **Open** or **Show in Finder** to
+  look at the file. Undo leaves the file alone if it changed again since. The
+  last 100 changes can be undone.
+- **Files named `.env`** can hold passwords, so a chat asks each time before it
+  reads one. They are left out of searches.
+- **Large folders:** `.git`, `node_modules` and what `.gitignore` names are left
+  out, and the chat is told when a list was cut.
+
+A chat cannot leave the folder, delete or rename a file, or run a program. With
+a model on this Mac, the files stay on this Mac. If you connected Cloudflare,
+what the chat reads goes there.
+
 ### Other ways to use the folder
 
 - **Chat on this Mac** opens Chat in Tedix OS. In **Options**, open

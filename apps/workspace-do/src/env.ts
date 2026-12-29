@@ -1,3 +1,4 @@
+import type { LocalFolderEnv } from "@tedix/api-contract/schemas/local-folder";
 import type { WorkspaceChatCommand } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
@@ -8,7 +9,8 @@ import type { CommandLocation } from "./workspace-command-summary";
 
 /** Bindings this worker runs with; `worker-configuration.d.ts` is the generated truth. */
 export type WorkspaceEnv = Cloudflare.Env &
-	WorkspaceModelEnv & {
+	WorkspaceModelEnv &
+	LocalFolderEnv & {
 		/** Set only by the local demo launcher. */
 		LOCAL_WORKSPACE_SEED_TOKEN?: string;
 	};

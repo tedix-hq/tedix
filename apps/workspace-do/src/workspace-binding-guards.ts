@@ -1,6 +1,10 @@
 import { WorkspaceTeamAccessSchema } from "@tedix/api-contract/schemas/workspace-team";
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import { BINDING_NAMES, type BindingName } from "./binding-names";
+import {
+	BINDING_NAMES,
+	type BindingName,
+	FOLDER_BINDING,
+} from "./binding-names";
 import { isConnectionChange } from "./approval-modes";
 import { parseConnectionCall } from "./bindings/connections";
 import { callFailureText } from "./call-failure";
@@ -11,7 +15,10 @@ import { settingsInput } from "./person-settings";
 import { parseWorkspaceManagement } from "./workspace-management";
 
 export function isBindingName(binding: string): binding is BindingName {
-	return (BINDING_NAMES as readonly string[]).includes(binding);
+	return (
+		binding === FOLDER_BINDING ||
+		(BINDING_NAMES as readonly string[]).includes(binding)
+	);
 }
 
 /**
@@ -20,6 +27,7 @@ export function isBindingName(binding: string): binding is BindingName {
  * until an inner gate looks at the tool, and card proposals count as reads.
  */
 const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
+	folder: ["list", "search", "read"],
 	outputs: ["list", "get", "viewImage", "readFileText", "searchFileText"],
 	documents: ["read"],
 	sheets: ["read"],

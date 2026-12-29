@@ -2,6 +2,10 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+	LocalFolderActionSchema,
+	LocalFolderResultSchema,
+} from "../schemas/local-folder";
 import { WorkspaceFileUndoInputSchema } from "../schemas/workspace-file-action";
 import { ApprovalModeSchema } from "../schemas/workspace-agent-access";
 import {
@@ -41,6 +45,26 @@ export const workspacesContract = oc.router({
 		})
 		.input(WorkspaceFileUndoInputSchema)
 		.output(z.object({ undone: z.literal(true) })),
+	localFolder: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/local-folder",
+			summary: "Read which folder a workspace on this computer uses",
+			// Only a screen of Tedix on this Mac needs it.
+			mcp: { hidden: true },
+		})
+		.input(workspaceIdInput)
+		.output(LocalFolderResultSchema),
+	useLocalFolder: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/local-folder",
+			summary: "Open a file of that folder, or undo a chat's change to it",
+			// The person sees the result on their own computer.
+			mcp: { hidden: true },
+		})
+		.input(LocalFolderActionSchema)
+		.output(z.object({ done: z.literal(true) })),
 	list: oc
 		.route({
 			mcp: {

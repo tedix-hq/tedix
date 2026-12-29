@@ -8,6 +8,7 @@ import {
 import { AccountReadHeld } from "./accounts";
 import { READ_ONLY_REASON } from "./adapters";
 import { approvalTargetOf } from "./bindings/chat-actions";
+import { folderPreviewOf, folderTarget } from "./bindings/folder";
 import {
 	actionClass,
 	READ_ONLY_REFUSAL,
@@ -236,10 +237,12 @@ export async function handleBindingFailure(
 				error.decision.riskTier !== "bounded_write" ||
 				error.decision.blastRadius !== "single_resource",
 		};
+		const change = folderPreviewOf(error);
 		const appliesNow =
 			(!isWorkspaceFileAction(binding, method) ||
 				(autoChange && cls === "change")) &&
-			(fileWriteAppliesAtOnce(binding, method, args, risk) ||
+			((change && autoChange) ||
+				fileWriteAppliesAtOnce(binding, method, args, risk) ||
 				// Auto mode: removing blocks from a file this tedi created in
 				// this conversation; version history is the way back.
 				(autoChange &&
@@ -276,6 +279,7 @@ export async function handleBindingFailure(
 				: null;
 		const target =
 			approvalTargetOf(error) ??
+			folderTarget(binding, request) ??
 			(typeof outputId === "string"
 				? await host
 						.dataPort(scope, turn.actor.kind)
@@ -296,7 +300,7 @@ export async function handleBindingFailure(
 			host.turn(turn.turnId),
 			error,
 			call,
-			{ cls, appliesNow, target, mayRead },
+			{ cls, appliesNow, target, mayRead, change },
 		);
 		host.events.append(turn.conversationId, approvalEvent);
 		const [held] = appliesNow

@@ -196,6 +196,16 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputWorkspaceId,
 		metadata: ({ input }) => ({ approvalId: optionalString(input.approvalId) }),
 	},
+	"workspaces.useLocalFolder": {
+		action: "os.workspace.local_folder_used",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input }) => ({
+			use: input.action,
+			path: optionalString(input.path),
+			changeId: optionalString(input.changeId),
+		}),
+	},
 	"workspaces.archive": {
 		action: "os.workspace.archived",
 		resourceType: "os_workspace",

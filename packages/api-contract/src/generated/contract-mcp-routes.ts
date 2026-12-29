@@ -2059,6 +2059,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/workspaces/reviewBriefMemory": { hidden: true },
 	"osWorkspaces/workspaces/openItem": { hidden: true },
 	"osWorkspaces/workspaces/undoFileAction": { hidden: true },
+	"osWorkspaces/workspaces/localFolder": { hidden: true },
+	"osWorkspaces/workspaces/useLocalFolder": { hidden: true },
 	"osWorkspaces/workspaces/list": {
 		tool: "list_os_workspaces",
 		kind: "read",

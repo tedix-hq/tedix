@@ -458,6 +458,13 @@ export function stepLabel(
 			describe: "Reading a tool's arguments",
 			call: "Using the tedi's tool",
 		},
+		folder: {
+			list: "Looking in the folder",
+			search: "Searching the folder",
+			read: "Reading a file in the folder",
+			write: "Writing a file in the folder",
+			edit: "Changing a file in the folder",
+		},
 		machine: {
 			list: "Finding computers",
 			call: "Using a machine",
@@ -583,6 +590,7 @@ export function stepLabel(
 			].includes(method)) ||
 		(binding === "person" && method === "savePriorities") ||
 		(binding === "settings" && method !== "read") ||
+		(binding === "folder" && (method === "write" || method === "edit")) ||
 		(binding === "team" && method !== "read") ||
 		(binding === "machine" &&
 			["write_file", "edit_file"].includes(

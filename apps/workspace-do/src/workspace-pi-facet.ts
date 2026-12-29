@@ -954,13 +954,17 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			this.#sandbox,
 			{
 				env: (runId, key) =>
-					loopbackEnv(this.ctx.exports.WorkspaceBindingLoopback, {
-						objectName: tenantStoreName(plan.scope),
-						scope: plan.scope,
-						turnId: plan.turnId,
-						runId,
-						operationId: key,
-					}),
+					loopbackEnv(
+						this.ctx.exports.WorkspaceBindingLoopback,
+						{
+							objectName: tenantStoreName(plan.scope),
+							scope: plan.scope,
+							turnId: plan.turnId,
+							runId,
+							operationId: key,
+						},
+						this.env,
+					),
 				start: (runId, supportsImages) =>
 					parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),
 				end: (runId, operationId, paused) =>

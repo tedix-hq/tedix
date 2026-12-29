@@ -15,6 +15,7 @@
  * ends together.
  */
 
+import type { FolderChange } from "@tedix/api-contract/schemas/local-folder";
 import type {
 	ChatPart,
 	ChatPartStatus,
@@ -559,6 +560,8 @@ export type WorkspaceChatLedgerEvent =
 			/** The file the write saved; revision 1 means it created the file. */
 			output?: { outputId: string; revision: number };
 			undoFileAction?: true;
+			/** The file of the chosen folder the change saved. */
+			folderChange?: FolderChange;
 			/** The app the write created. */
 			app?: { appId: string; name: string };
 	  })

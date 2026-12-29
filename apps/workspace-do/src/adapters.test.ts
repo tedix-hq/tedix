@@ -8,7 +8,7 @@ import type {
 } from "@tedix/agent-governance/types";
 import { SqlAccountabilityAdapter } from "./accountability-adapter";
 import { SqlComplianceAdapter, type TurnHolds } from "./adapters";
-import { STAGED_REASON } from "./approval-modes";
+import { FOLDER_SECRET_RESOURCE, STAGED_REASON } from "./approval-modes";
 import type { WorkspaceStorage } from "./runtime";
 
 function memoryStorage(): WorkspaceStorage {
@@ -143,6 +143,17 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 		source: { surface: "workspace_object" },
 		riskTier: "bounded_write",
 		blastRadius: "single_resource",
+	});
+
+	test("a file with passwords in the chosen folder asks even in Auto", async () => {
+		const secret = call(FOLDER_SECRET_RESOURCE, "read", [{ path: ".env" }]);
+		secret.riskTier = "read";
+		expect((await gate("auto").check(secret)).verdict).toBe("needs_approval");
+		const change = call("folder", "edit", [{ path: "notes.md", edits: [] }]);
+		expect((await gate("ask_for_changes").check(change)).verdict).toBe(
+			"needs_approval",
+		);
+		expect((await gate("read_only").check(change)).verdict).toBe("deny");
 	});
 
 	test("app creation and workspace-file read grants run in effective Auto", async () => {

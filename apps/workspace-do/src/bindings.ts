@@ -66,6 +66,7 @@ import { buildAppsBinding } from "./bindings/apps";
 import { buildConnectionsBinding } from "./bindings/connections";
 import { buildChatActions } from "./bindings/chat-actions";
 import { bindingCommon } from "./bindings/common";
+import { buildFolderBinding, type FolderPort } from "./bindings/folder";
 import { buildOutputsBindings } from "./bindings/outputs";
 import {
 	buildAccountsBinding,
@@ -179,6 +180,8 @@ export interface BindingDeps {
 	readOnlyCommands?: readonly ReadOnlyCommandPattern[];
 	/** The turn runs in Read only: nothing that changes anything runs. */
 	readOnly?: boolean;
+	/** The folder the person chose. Only "Tedix on this Mac" has one. */
+	folder?: FolderPort;
 	/** Absent unless a signed-in person sent the turn themself. */
 	person?: ReturnType<typeof workspacePerson>;
 	/** Saves the sender's current priorities. Absent unless they sent the turn. */
@@ -280,6 +283,7 @@ export function buildWorkspaceBindings(
 
 	const outputs = buildOutputsBindings(deps);
 	return {
+		folder: buildFolderBinding(deps),
 		memory: buildMemoryBinding(deps),
 		views: wrapBinding(views, {
 			...common,

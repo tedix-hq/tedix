@@ -3,7 +3,9 @@ import {
 	type ActionClass,
 } from "@tedix/api-contract/utils/approval-holds";
 import type { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
+import type { FolderChangePreview } from "@tedix/api-contract/schemas/local-folder";
 import type { BindingName } from "./binding-names";
+import { FOLDER_SECRET_RESOURCE } from "./approval-modes";
 import { commandRuleScope } from "./command-rules";
 import { boundedEventInput } from "./event-ledger";
 import { stepLabel } from "./step-labels";
@@ -50,6 +52,7 @@ export function bindingApprovalCard(
 		appliesNow: boolean;
 		target: { id: string; title: string } | null;
 		mayRead: string[];
+		change?: FolderChangePreview;
 	},
 ) {
 	const {
@@ -62,7 +65,7 @@ export function bindingApprovalCard(
 		ownComputer,
 		appStepEffect,
 	} = call;
-	const { cls, appliesNow, target, mayRead } = card;
+	const { cls, appliesNow, target, mayRead, change } = card;
 	const request = args[0];
 	const review =
 		binding === "machine" &&
@@ -91,12 +94,15 @@ export function bindingApprovalCard(
 					? "Other people can open this workspace, so Tedix asks for approval before sending this review. "
 					: "This chat is private. ") +
 				"The computer owner pays for the review through their Claude plan. Claude reads only the text supplied for review and cannot run commands or change files."
-			: cls === "always"
-				? "This action needs a person's decision in every approval mode."
-				: `${binding === "chat" ? scheduleSentence(method, request) : ""}${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
+			: error.record.resource === FOLDER_SECRET_RESOURCE
+				? "Files like this can hold passwords and keys, so Tedix asks each time before a chat reads one."
+				: cls === "always"
+					? "This action needs a person's decision in every approval mode."
+					: `${binding === "chat" ? scheduleSentence(method, request) : ""}${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 		policy: error.decision.gate,
-		input:
-			binding === "apps" && method === "create"
+		input: change
+			? { folderChange: change }
+			: binding === "apps" && method === "create"
 				? newAppCardInput(request, mayRead, !appliesNow)
 				: boundedEventInput(
 						binding === "apps" && method === "allowRead"

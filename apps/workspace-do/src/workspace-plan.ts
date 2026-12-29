@@ -40,6 +40,10 @@ import {
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
+import {
+	callLocalFolder,
+	localFolderConfig,
+} from "@tedix/api-contract/schemas/local-folder";
 import type { WorkspaceStorage } from "./runtime";
 import type { GuestProfile } from "./tedi-stub";
 import type { TenantDataPort } from "./data-port-tenant";
@@ -371,6 +375,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			},
 		);
 		const local = isLocalChatModelId(input.modelId);
+		const folderConfig = localFolderConfig(host.env);
 		const started = input.defaultTedi
 			? host.events.ofTurn(turnId, "turn.started")[0]
 			: undefined;
@@ -394,6 +399,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			curatedMemory,
 			priorities,
 			parentChat,
+			localFolder,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -456,6 +462,12 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 							: null,
 					)
 				: null,
+			folderConfig
+				? callLocalFolder<string | null>(folderConfig, {
+						op: "info",
+						workspaceId: scope.workspaceId,
+					}).catch(() => null)
+				: null,
 		]);
 		if (
 			!canReadPrivateMemoryChat(
@@ -503,6 +515,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 								? COMPUTER_ACCESS_OFF +
 									" Browser sharing works separately. For a requested website in Desktop, use env.machine.list({tool: 'browser_tab'}) and env.machine.call with tool browser_tab and input {action: 'list'} on the sender’s computer. Use only a tab explicitly shared in this chat. If none, ask the person to open the site beside this chat and choose Share tab. Never ask for computer access for this. Draft before sending and use confirm for any submission."
 								: null,
+						localFolder,
 						readOnly: policy.mode === "read_only",
 						priorities,
 						parentChat,

@@ -22,6 +22,7 @@ import { constants as osConstants, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
+import { folderAccess } from "./local-folder-access";
 import { log } from "./log";
 
 const run = promisify(execFile);
@@ -462,6 +463,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	}
 	const local = inference && "port" in inference ? inference : null;
 	const cloudflare = inference && "accountId" in inference ? inference : null;
+	const folders = await folderAccess();
 	const child = spawn(
 		join(runtime, "bin", "bun"),
 		[
@@ -502,6 +504,8 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 							TEDIX_LOCAL_MODEL_IDS: local.ids.join(","),
 						}
 					: {}),
+				TEDIX_LOCAL_FOLDER_URL: folders.url,
+				TEDIX_LOCAL_FOLDER_KEY: folders.key,
 				CI: "1",
 				WRANGLER_SEND_METRICS: "false",
 				ASTRO_TELEMETRY_DISABLED: "1",

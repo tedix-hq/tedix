@@ -9,6 +9,7 @@ import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileState,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import { folderChangeOf } from "./bindings/folder";
 import { isWorkspaceFileAction } from "./file-actions";
 import { withWorkspaceCoreStore } from "./core-store";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -913,6 +914,10 @@ export function createWorkspaceApprovals(host: Host) {
 				outcome.ok &&
 				(outcome.value as { taskResultWarning?: string } | null)
 					?.taskResultWarning;
+			const folderChange =
+				outcome.ok && approval.binding === "folder"
+					? folderChangeOf(outcome.value)
+					: null;
 			if (fileUndo) approvals.saveFileUndo(approvalId, fileUndo);
 			host.events.append(approval.conversation_id, {
 				type: "approval.executed",
@@ -926,6 +931,7 @@ export function createWorkspaceApprovals(host: Host) {
 				...(output ? { output } : {}),
 				...(app ? { app } : {}),
 				...(fileUndo ? { undoFileAction: true as const } : {}),
+				...(folderChange ? { folderChange } : {}),
 			});
 			const resultText = outcome.ok ? JSON.stringify(outcome.value) : "";
 			const createdId =

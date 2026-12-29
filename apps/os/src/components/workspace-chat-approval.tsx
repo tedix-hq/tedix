@@ -8,6 +8,10 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import {
+	FolderChangeActions,
+	FolderChangeLines,
+} from "@/components/local-folder";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { CodeInline } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
@@ -33,6 +37,7 @@ import {
 	approvalPreview,
 	approvalStatus,
 } from "./workspace-chat-approval-preview";
+import type { FolderChangePreview } from "@tedix/api-contract/schemas/local-folder";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
@@ -77,7 +82,11 @@ export function ApprovalCard({
 	const sent = own ?? (approving ? "approve" : null);
 	const decided = approval.decision ?? sent;
 	const input = asRecord(approval.input);
+	const folderChange = asRecord(
+		input?.folderChange,
+	) as unknown as FolderChangePreview | null;
 	const target = approvalTarget(approval);
+	const readsFile = approval.title.startsWith("Reading a file");
 	const newApp =
 		input?.kind === "app.create" || approval.title === "Creating a new app";
 	const { previewFiles, ...requestDetails } = input ?? {};
@@ -204,6 +213,11 @@ export function ApprovalCard({
 						outputId={approval.execution.output.outputId}
 						title={target}
 					/>
+				) : applied && approval.execution?.folderChange ? (
+					<FolderChangeActions
+						workspaceId={workspaceId}
+						change={approval.execution.folderChange}
+					/>
 				) : applied && approval.execution?.app ? (
 					<OpenCreatedApp
 						workspaceId={workspaceId}
@@ -291,23 +305,29 @@ export function ApprovalCard({
 						? newApp
 							? "Tedix could not confirm whether the app was created."
 							: approval.execution.error
-						: failed
-							? "The workspace could not apply this action. See Technical details for the recorded error."
-							: applied
-								? page
-									? "The agent read this page."
-									: "The workspace applied this change."
-								: approval.decision === "deny"
-									? "The action was denied."
-									: approval.automatic
-										? "Applying…"
-										: approval.decision === "approve"
-											? "Your approval was recorded. The action's result has not been recorded."
-											: page
-												? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this chat.`
-												: action
-													? "This happens only if you approve it."
-													: "Review the proposed change, then approve or deny it."}
+						: failed && folderChange
+							? approval.execution?.error
+							: failed
+								? "The workspace could not apply this action. See Technical details for the recorded error."
+								: applied
+									? readsFile
+										? "The agent read this file."
+										: page
+											? "The agent read this page."
+											: "The workspace applied this change."
+									: approval.decision === "deny"
+										? "The action was denied."
+										: approval.automatic
+											? "Applying…"
+											: approval.decision === "approve"
+												? "Your approval was recorded. The action's result has not been recorded."
+												: page
+													? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this chat.`
+													: action
+														? "This happens only if you approve it."
+														: readsFile
+															? "The agent wants to read this file."
+															: "Review the proposed change, then approve or deny it."}
 				</Text>
 			)}
 			{open &&
@@ -336,6 +356,7 @@ export function ApprovalCard({
 					</Suspense>
 				</div>
 			) : null}
+			{folderChange ? <FolderChangeLines change={folderChange} /> : null}
 			{input?.truncated === true && typeof input.chars === "number" ? (
 				<Text role="caption" tone="secondary">
 					This request is too large to show in full. Ask for smaller changes

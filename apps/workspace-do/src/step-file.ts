@@ -30,6 +30,7 @@ const FILE_VERBS: Record<string, Record<string, string>> = {
 		history: "Reading versions of",
 		readRevision: "Reading an earlier version of",
 	},
+	folder: { read: "Reading", write: "Writing", edit: "Editing" },
 	documents: READ_AND_EDIT,
 	sheets: READ_AND_EDIT,
 	presentations: READ_AND_EDIT,
@@ -109,7 +110,7 @@ export function createStepFiles(
 		if (!fileVerb(binding, method, first)) return undefined;
 		if (binding === "machine")
 			return baseName(isRecord(input.input) ? input.input.path : undefined);
-		if (binding === "apps") return baseName(input.path);
+		if (binding === "apps" || binding === "folder") return baseName(input.path);
 		if (binding === "resources")
 			return driveNames.get(
 				driveKey(conversationId, input.resourceId, input.fileId),

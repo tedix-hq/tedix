@@ -16,6 +16,8 @@ import {
 import { buildWorkspaceBindings } from "./bindings";
 import { CommandRules, commandRuleScope } from "./command-rules";
 import type { MachineCallInput } from "./machine-rpc";
+import { localFolderConfig } from "@tedix/api-contract/schemas/local-folder";
+import { folderPort } from "./bindings/folder";
 import { createWebPort } from "./web";
 import type { WorkspaceScope } from "./env";
 import type {
@@ -118,7 +120,11 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 			opening?.type === "turn.started"
 				? taskPageWorkId(opening.focus)
 				: undefined;
+		const folder = localFolderConfig(host.env);
 		return buildWorkspaceBindings({
+			folder: folder
+				? folderPort(folder, scope.workspaceId, turn.conversationId)
+				: undefined,
 			memory: host.memory,
 			data,
 			createTaskResult: taskId

@@ -102,6 +102,60 @@ function DiffHunkBlock({ hunk }: { hunk: DiffHunk }) {
 	);
 }
 
+/**
+ * The changed lines of one file as they are, without a fold: for a card where
+ * the person decides on exactly these lines. `before` is null for a new file.
+ */
+export function ChangedLines({
+	before,
+	after,
+	firstLine,
+}: {
+	before: string | null;
+	after: string;
+	/** The line of the file both texts start at. */
+	firstLine: number;
+}) {
+	const lines = useMemo(() => {
+		// The end of the last line is not a line of its own.
+		const text = (value: string) => value.replace(/\n$/, "");
+		if (before === null)
+			return text(after)
+				.split("\n")
+				.map((line, index) => ({
+					kind: "added" as const,
+					originalLine: null,
+					modifiedLine: index + 1,
+					text: line,
+					slices: [],
+				}));
+		const sameEnd = before.endsWith("\n") === after.endsWith("\n");
+		const model = sameEnd
+			? buildUnifiedDiff(text(before), text(after))
+			: buildUnifiedDiff(before, after);
+		const shift = (line: number | null) => line && line + firstLine - 1;
+		return model.hunks
+			.flatMap((hunk) => hunk.lines)
+			.map((line) => ({
+				...line,
+				originalLine: shift(line.originalLine),
+				modifiedLine: shift(line.modifiedLine),
+			}));
+	}, [before, after, firstLine]);
+	return (
+		<Surface
+			tier="well"
+			aria-label="Changed lines"
+			className="max-h-80 overflow-auto font-mono type-tedix-caption"
+			tabIndex={0}
+		>
+			{lines.map((line, index) => (
+				<DiffRow key={index} line={line} />
+			))}
+		</Surface>
+	);
+}
+
 type ProposalDiffProps = {
 	/** Canonical text of the revision the proposal is pinned to. */
 	baseText: string;

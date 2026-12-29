@@ -26,4 +26,9 @@ export const BINDING_NAMES = [
 	"chat",
 ] as const;
 
-export type BindingName = (typeof BINDING_NAMES)[number];
+/** The chosen folder; only a chat in "Tedix on this Mac" has and hears of it. */
+export const FOLDER_BINDING = "folder";
+
+export type BindingName =
+	| (typeof BINDING_NAMES)[number]
+	| typeof FOLDER_BINDING;

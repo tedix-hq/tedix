@@ -1,6 +1,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { localFolderConfig } from "@tedix/api-contract/schemas/local-folder";
+import {
+	BINDING_NAMES,
+	type BindingName,
+	FOLDER_BINDING,
+} from "./binding-names";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 
 interface LoopbackProps {
@@ -17,10 +22,15 @@ interface LoopbackProps {
 export function loopbackEnv(
 	loopback: (options: { props: LoopbackProps }) => unknown,
 	run: Omit<LoopbackProps, "binding">,
+	workspaceEnv: WorkspaceEnv,
 ): Record<string, unknown> {
 	const env: Record<string, unknown> = {};
 	for (const binding of BINDING_NAMES)
 		env[binding] = loopback({ props: { ...run, binding } });
+	if (localFolderConfig(workspaceEnv))
+		env[FOLDER_BINDING] = loopback({
+			props: { ...run, binding: FOLDER_BINDING },
+		});
 	return env;
 }
 
@@ -87,6 +97,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	/** `web.fetch`: an entrypoint's own `fetch` is HTTP, so the harness calls this name. */
 	fetchPage(...args: unknown[]) {
 		return this.#call("fetch", args);
+	}
+	search(...args: unknown[]) {
+		return this.#call("search", args);
 	}
 	listOpen(...args: unknown[]) {
 		return this.#call("listOpen", args);

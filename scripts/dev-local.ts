@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { localFolderConfig } from "@tedix/api-contract/schemas/local-folder";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -80,6 +81,14 @@ const localModel =
 		: null;
 if (localInferenceBackend === "local" && !localModel)
 	throw new Error("Local inference requires a loopback base URL and model IDs");
+
+/** The chosen folder, which the desktop app serves to this workspace. */
+const localFolder = localFolderConfig({
+	ENVIRONMENT: "development",
+	TEDIX_LOCAL_DEMO_ENABLED: "true",
+	TEDIX_LOCAL_FOLDER_URL: process.env.TEDIX_LOCAL_FOLDER_URL,
+	TEDIX_LOCAL_FOLDER_KEY: process.env.TEDIX_LOCAL_FOLDER_KEY,
+});
 
 const LOCAL_VARS: Record<string, string> = {
 	ENVIRONMENT: "development",
@@ -421,12 +430,22 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 				"TEDIX_RUNTIME_ENTITLEMENT_GRANTS",
 			);
 		}
-		if (Array.isArray(config.compatibility_flags)) {
-			config.compatibility_flags = config.compatibility_flags.filter(
-				(flag) => flag !== "global_fetch_strictly_public",
-			);
-		}
 	}
+	if (localFolder && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) {
+		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
+		config.vars = vars;
+		vars.TEDIX_LOCAL_FOLDER_URL = localFolder.url;
+		vars.TEDIX_LOCAL_FOLDER_KEY = localFolder.key;
+	}
+	// Both answer on this computer's own address.
+	if (
+		(localModel || localFolder) &&
+		(isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME) &&
+		Array.isArray(config.compatibility_flags)
+	)
+		config.compatibility_flags = config.compatibility_flags.filter(
+			(flag) => flag !== "global_fetch_strictly_public",
+		);
 	if (localInferenceBackend === "workers-ai" && isApi) {
 		// The account id targets the one paid remote capability explicitly. Every
 		// data binding was already sanitized above: D1 remains the zero-id local

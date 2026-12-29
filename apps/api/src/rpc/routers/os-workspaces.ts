@@ -8,6 +8,11 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
+import {
+	callLocalFolder,
+	localFolderConfig,
+	LocalFolderRefusal,
+} from "@tedix/api-contract/schemas/local-folder";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
@@ -164,6 +169,48 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 	},
 );
 
+const localFolder = readOs.workspaces.localFolder.handler(
+	async ({ context, input }) => {
+		const config = localFolderConfig(env);
+		if (!config) return { folder: null };
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			folder: await callLocalFolder<string | null>(config, {
+				op: "info",
+				workspaceId: workspace.id,
+			}),
+		};
+	},
+);
+
+const useLocalFolder = authorOs.workspaces.useLocalFolder.handler(
+	async ({ context, input }) => {
+		const config = localFolderConfig(env);
+		if (!config)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"Only Tedix on this Mac opens files of a folder.",
+			);
+		const { scope } = await requireFileActionUndoAccess(
+			context,
+			input.workspaceId,
+		);
+		const { workspaceId } = scope;
+		try {
+			await callLocalFolder(
+				config,
+				input.action === "undo"
+					? { op: "undo", workspaceId, changeId: input.changeId }
+					: { op: input.action, workspaceId, path: input.path },
+			);
+		} catch (error) {
+			if (!(error instanceof LocalFolderRefusal)) throw error;
+			throw createError(ErrorCodes.CONFLICT, error.message);
+		}
+		return { done: true as const };
+	},
+);
+
 const installWorkDefaults = authorOs.gadgets.installWorkDefaults.handler(
 	async ({ context }) =>
 		installDefaultWorkApps(
@@ -210,6 +257,8 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...osWorkspaceMemoryPolicyProcedures,
 		reviewBriefMemory,
 		undoFileAction,
+		localFolder,
+		useLocalFolder,
 		conversationCharges: workspaceConversationCharges,
 		previewBlueprintUpgrade: deferred(async () => {
 			const blueprintPackage = await import("./blueprint-package");

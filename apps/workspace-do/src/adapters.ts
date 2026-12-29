@@ -18,6 +18,7 @@ import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-a
 import { LEDGER_SCHEMA } from "./accountability-adapter";
 import {
 	actionClass,
+	COMPUTER_READ_RESOURCE,
 	STAGED_REASON,
 	stagesCall,
 	isChatSchedulerChange,
@@ -66,13 +67,15 @@ function holdFor(
 		)
 	)
 		return holds.mode === "read_only" ? "refuse" : HOLDS.read[holds.mode];
-	if (cls === "computer_read" && !holds.computerReadsHeld) return "run";
+	if (call.resource === COMPUTER_READ_RESOURCE && !holds.computerReadsHeld)
+		return "run";
 	// These writes use an automatic receipt so the reply can offer Undo.
 	if (
 		cls === "change" &&
 		holds.mode === "auto" &&
 		holds.personSent &&
-		isWorkspaceFileOperation(call.resource, call.operation)
+		(call.resource === "folder" ||
+			isWorkspaceFileOperation(call.resource, call.operation))
 	)
 		return "ask";
 	const hold = HOLDS[cls][holds.mode];

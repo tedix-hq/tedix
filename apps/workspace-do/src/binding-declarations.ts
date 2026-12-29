@@ -1,4 +1,4 @@
-import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { BINDING_NAMES } from "./binding-names";
 import { CHAT_ACTION_DECLARATIONS } from "./chat-action-declarations";
 import { CHAT_BINDING_DECLARATIONS } from "./chat-binding-declarations";
 import { OUTPUT_AND_APP_DECLARATIONS } from "./output-and-app-declarations";
@@ -45,7 +45,10 @@ type UploadedFileText =
 interface OutputDetail extends OutputSummary { content: OutputContent | null; fileText?: UploadedFileText }
 `.trim();
 
-export const BINDING_DECLARATIONS: Record<BindingName, string> = {
+export const BINDING_DECLARATIONS: Record<
+	(typeof BINDING_NAMES)[number],
+	string
+> = {
 	...CHAT_BINDING_DECLARATIONS,
 	...CHAT_ACTION_DECLARATIONS,
 	...OUTPUT_AND_APP_DECLARATIONS,
@@ -53,6 +56,6 @@ export const BINDING_DECLARATIONS: Record<BindingName, string> = {
 };
 
 export function describeBinding(name: string): string | null {
-	if (!(BINDING_NAMES as readonly string[]).includes(name)) return null;
-	return `${SHARED_TYPES}\n\n${BINDING_DECLARATIONS[name as BindingName]}`;
+	const known = BINDING_NAMES.find((binding) => binding === name);
+	return known ? `${SHARED_TYPES}\n\n${BINDING_DECLARATIONS[known]}` : null;
 }

@@ -1,3 +1,4 @@
+import { LocalFolderNote } from "@/components/local-folder";
 import { ChatTopbar } from "./chat-topbar";
 import { ChatMoveDialog } from "./chat-move-dialog";
 import { ChatDetails } from "./chat-details";
@@ -460,7 +461,9 @@ export function WorkspaceChat({
 		(listOpen || !refusedForCredits(state.turns.at(-1)));
 	/** The same words above the message box, in a chat and beside the list. */
 	const composerNotice = (files: readonly WorkspaceChatComposerFile[]) =>
-		isOwnComputerModelId(chosenPlan) ? (
+		isLocalSession() ? (
+			<LocalFolderNote workspaceId={workspaceId} />
+		) : isOwnComputerModelId(chosenPlan) ? (
 			<OwnPlanCheckedFiles
 				workspaceId={workspaceId}
 				files={isOwnPlanModelId(chosenPlan) ? files : []}

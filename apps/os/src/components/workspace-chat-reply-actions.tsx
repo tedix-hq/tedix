@@ -12,6 +12,7 @@ import type { ChatApproval } from "@/lib/workspace-chat-state";
 type ReplyChange = { approvalId: string; title: string } & (
 	| { outputId: string; revision: number }
 	| { fileAction: true }
+	| { folderChangeId: string }
 );
 
 /** Proposals of one reply still waiting for a decision. */
@@ -31,6 +32,8 @@ export function appliedChanges(approvals: ChatApproval[]): ReplyChange[] {
 			title: approval.target?.title ?? approval.title,
 		};
 		if (execution.undoFileAction) return [{ ...change, fileAction: true }];
+		if (execution.folderChange)
+			return [{ ...change, folderChangeId: execution.folderChange.changeId }];
 		return execution.output ? [{ ...change, ...execution.output }] : [];
 	});
 }
@@ -63,6 +66,15 @@ async function undoChange(
 			return undone
 				? { title, undone: true }
 				: { title, undone: false, reason: "archiving was canceled" };
+		}
+		if ("folderChangeId" in change) {
+			if (!workspaceId) throw new Error("the workspace is unavailable");
+			await osApi.osWorkspaces.workspaces.useLocalFolder({
+				workspaceId,
+				action: "undo",
+				changeId: change.folderChangeId,
+			});
+			return { title, undone: true };
 		}
 		const { outputId, revision } = change;
 		const current = await osApi.osWorkspaces.outputs.get({ outputId });

@@ -20,6 +20,8 @@
 		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"devDependencies": {
+		"@earendil-works/chord": "catalog:",
+		"@earendil-works/pi-durable": "catalog:",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/auth": "workspace:*",
 		"@tedix/design-tokens": "workspace:*",
@@ -28,6 +30,7 @@
 		"electron": "45.8.2",
 		"electron-builder": "26.18.0",
 		"happy-dom": "^21.0.4",
+		"ignore": "^7.0.18",
 		"ipaddr.js": "2.5.0",
 		"typescript": "catalog:"
 	},

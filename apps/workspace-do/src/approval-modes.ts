@@ -50,6 +50,9 @@ const HELD_READS = new Set(["web_domain", COMMAND_READ_RESOURCE]);
 /** Reading a computer: held only where other people can open the workspace. */
 export const COMPUTER_READ_RESOURCE = "machine_read";
 
+/** Reading a file with keys or passwords in the chosen folder: always asks. */
+export const FOLDER_SECRET_RESOURCE = "folder_secret";
+
 /** Changing files or running a command on a computer. */
 export const MACHINE_WRITE_RESOURCE = "machine_write";
 
@@ -184,7 +187,11 @@ export function actionClass(call: {
 	/** The sender's organization; a call naming another one always asks. */
 	organizationId?: string;
 }): ActionClass {
-	if (call.resource === COMPUTER_READ_RESOURCE) return "computer_read";
+	if (
+		call.resource === COMPUTER_READ_RESOURCE ||
+		call.resource === FOLDER_SECRET_RESOURCE
+	)
+		return "computer_read";
 	if (!call.riskTier || call.riskTier === "read") return "read";
 	if (
 		call.destructive ||
