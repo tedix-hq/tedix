@@ -1,3 +1,4 @@
+import type { TaskDatesMoved } from "@tedix/api-contract/schemas/workspace-unread";
 import { dayKey, formatDateTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -76,6 +77,31 @@ export function workStartDay(value: string | null): string {
 	return value?.endsWith("T00:00:00.000Z")
 		? value.slice(0, 10)
 		: workCalendarDay(value);
+}
+
+/** "moved the due date from Wed Dec 30 to Thu Dec 31", one line per date. */
+export function workDatesMoved(dates: TaskDatesMoved): string[] {
+	const line = (
+		name: string,
+		change: { from: string | null; to: string | null } | undefined,
+		day: (value: string) => string,
+	) => {
+		if (!change) return [];
+		const [from, to] = [change.from, change.to].map(
+			(value) => value && workDate(day(value)),
+		);
+		return [
+			from && to
+				? `moved the ${name} from ${from} to ${to}`
+				: to
+					? `set the ${name} to ${to}`
+					: `removed the ${name} ${from ?? ""}`.trim(),
+		];
+	};
+	return [
+		...line("due date", dates.dueDate, (value) => value),
+		...line("start date", dates.startAt, workStartDay),
+	];
 }
 
 export type WorkChecklistUpdate = {

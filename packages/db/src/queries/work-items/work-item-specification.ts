@@ -155,6 +155,8 @@ export async function updateWorkItemSpecification(
 		dueDate?: string | null;
 		deadline?: string | null;
 		startAt?: string | null;
+		/** Who hears that the person doing the task moved its dates. */
+		datesToldTo?: string | null;
 		durationDays?: number | null;
 		delegationDepth?: number | null;
 		maxAttempts?: number | null;
@@ -377,6 +379,9 @@ export async function updateWorkItemSpecification(
 				field === "doneLooksLike",
 		);
 	if (restoreCoding) changedFields.push("workKind");
+	const movedDates = (["dueDate", "startAt"] as const).filter((field) =>
+		changedFields.includes(field),
+	);
 	const updateMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -519,6 +524,17 @@ export async function updateWorkItemSpecification(
 				: {}),
 			...(params.priority !== undefined && params.priority !== prior.priority
 				? { priority: { from: prior.priority, to: params.priority } }
+				: {}),
+			...(movedDates.length
+				? {
+						dates: Object.fromEntries(
+							movedDates.map((field) => [
+								field,
+								{ from: prior[field] ?? null, to: params[field] ?? null },
+							]),
+						),
+						...(params.datesToldTo ? { datesToldTo: params.datesToldTo } : {}),
+					}
 				: {}),
 			...(Object.keys(planningChange).length
 				? { planning: planningChange }

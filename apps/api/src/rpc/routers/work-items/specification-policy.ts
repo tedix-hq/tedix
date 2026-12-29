@@ -1,3 +1,4 @@
+import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	memberEditableWorkFields,
 	WorkSpecificationContributorsSchema,
@@ -37,6 +38,8 @@ export async function workItemSpecificationActor(
 		"id",
 		"expectedWorkItemVersion",
 		...memberEditableWorkFields,
+		// The person who does a task plans when. Nothing else follows from it.
+		...(humanHandInAssignee(item) === actor.id ? ["dueDate", "startAt"] : []),
 	]);
 	if (
 		Object.entries(input).some(
@@ -45,7 +48,7 @@ export async function workItemSpecificationActor(
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Members may edit only title, description and priority; governance fields remain owner/admin controlled",
+			"Members may edit only title, description and priority, and the due and start date of a task they do themselves; an owner or admin can change the rest",
 		);
 	if (await mayEditAsMember(context, item, actor.id)) return actor;
 	throw createError(

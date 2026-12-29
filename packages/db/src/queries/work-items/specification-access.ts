@@ -1,5 +1,5 @@
 import { workEvents } from "../../schema-pg/tables/work";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkActorType } from "../../schema/work-item-enums";
 
@@ -41,4 +41,35 @@ export async function isWorkItemCreator(
 		workItemId: input.workItemId,
 		actor: { type: "user", id: input.userId },
 	});
+}
+
+/** The person who last gave this task to somebody, unless that was `exceptUserId`. */
+export async function taskGiver(
+	db: DbQueryClient,
+	input: { orgId: string; workItemId: string; exceptUserId: string },
+): Promise<string | null> {
+	const [given] = await db
+		.select({ actorId: workEvents.actorId })
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, input.orgId),
+				eq(workEvents.workItemId, input.workItemId),
+				eq(workEvents.actorType, "user"),
+				or(
+					inArray(workEvents.eventType, [
+						"work.created",
+						"work.accepted",
+						"work.assigned",
+					]),
+					and(
+						eq(workEvents.eventType, "work.specification_updated"),
+						sql`${workEvents.payload}->'changedFields' @> '["accountableOwnerId"]'::jsonb`,
+					),
+				),
+			),
+		)
+		.orderBy(desc(workEvents.sequence))
+		.limit(1);
+	return given && given.actorId !== input.exceptUserId ? given.actorId : null;
 }

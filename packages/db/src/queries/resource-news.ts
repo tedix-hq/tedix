@@ -27,6 +27,7 @@ import {
 	getUserConfig,
 	listUserConfigsByKeys,
 } from "./user-configs";
+import type { TaskDatesMoved } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
 
 type Scope = WorkspaceUnreadScope;
@@ -402,6 +403,83 @@ export async function listUnreadTaskHandoffs(
 			),
 		)
 		.orderBy(sql`${latest.sequence} desc`)
+		.limit(limit);
+}
+
+/**
+ * Tasks the reader gave to somebody who then moved the dates: the newest move of
+ * each open task, with the old and the new date.
+ */
+export async function listMovedTaskDates(
+	db: DbQueryClient,
+	scope: Scope,
+	limit: number,
+) {
+	const pg = db as unknown as PostgresJsDatabase;
+	const event = workEvents;
+	const choice = aliasedTable(userConfigs, "task_news_choice");
+	const read = aliasedTable(userConfigs, "task_news_read");
+	const readAll = aliasedTable(userConfigs, "all_task_news_read");
+	const ns = taskReadNamespace(scope.organizationId);
+	const since = new Date(Date.now() - HANDOFF_DAYS * 86_400_000).toISOString();
+	const mine = (table: typeof read, namespace: string) =>
+		and(eq(table.userId, scope.userId), eq(table.namespace, namespace));
+	const move = pg
+		.select({
+			id: event.id,
+			workItemId: event.workItemId,
+			actorId: event.actorId,
+			occurredAt: event.occurredAt,
+			sequence: event.sequence,
+			dates: sql<TaskDatesMoved>`${event.payload}->'dates'`.as("moved_dates"),
+		})
+		.from(event)
+		.where(
+			and(
+				eq(event.orgId, scope.organizationId),
+				eq(event.workItemId, workItems.id),
+				eq(event.eventType, editedType),
+				gt(event.occurredAt, since),
+				sql`${event.payload}->>'datesToldTo' = ${scope.userId}`,
+				sql`${event.sequence} > greatest(
+					(${jsonRead(read.value, ["after"])})::bigint,
+					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
+			),
+		)
+		.orderBy(sql`${event.sequence} desc`)
+		.limit(1)
+		.as("latest_move");
+	return await pg
+		.select({
+			id: move.id,
+			workItemId: move.workItemId,
+			actorId: move.actorId,
+			occurredAt: move.occurredAt,
+			dates: move.dates,
+			title: workItems.title,
+		})
+		.from(workItems)
+		.leftJoin(
+			choice,
+			and(
+				mine(choice, taskNamespace(scope.organizationId)),
+				eq(choice.key, workItems.id),
+			),
+		)
+		.leftJoin(read, and(mine(read, ns), eq(read.key, workItems.id)))
+		.leftJoin(readAll, and(mine(readAll, ns), eq(readAll.key, allTasks)))
+		.crossJoinLateral(move)
+		.where(
+			and(
+				eq(workItems.orgId, scope.organizationId),
+				eq(workItems.disposition, "accepted"),
+				eq(workItems.executorType, "human"),
+				gt(workItems.updatedAt, since),
+				sql`${jsonRead(choice.value, ["choice"])} is distinct from 'mute'`,
+				activeMember(pg, scope),
+			),
+		)
+		.orderBy(sql`${move.sequence} desc`)
 		.limit(limit);
 }
 

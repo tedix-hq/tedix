@@ -220,6 +220,12 @@ export const getByIdProcedure = authOs.getById.handler(
 				handInMember.userId === assignee &&
 				["member", "owner", "admin"].includes(handInMember.role),
 			canEditDetails,
+			canMoveDates:
+				open &&
+				!!viewer &&
+				(viewer.role === "owner" ||
+					viewer.role === "admin" ||
+					viewer.userId === assignee),
 			canWithdraw: !!canWithdraw,
 			canComplete: await canShowWorkItemCompletion(
 				context,

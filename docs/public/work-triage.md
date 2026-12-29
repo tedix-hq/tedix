@@ -161,7 +161,9 @@ To drop an accepted task that is not running, open **⋯** and choose
 
 Choose **Edit task details**. You can change the title, description,
 **Done when**, priority, due date and start date. Then choose **Save task
-details**. Only an owner or admin can change the dates.
+details**. An owner or admin can change the dates, and so can the
+person who does the task. If someone else gave them the task, that person gets
+one Inbox notice with the old and the new date.
 
 If a tedi is already working, it carries on with the earlier text, and the
 page tells you so when you save. When its answer arrives, the task stays open

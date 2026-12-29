@@ -214,6 +214,12 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.describe(
 			"Whether the signed-in person may edit this open task's title, description and priority.",
 		),
+	canMoveDates: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in person may move the due and start date: an owner or admin, or the person who does the task.",
+		),
 	canWithdraw: z
 		.boolean()
 		.optional()

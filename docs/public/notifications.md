@@ -71,6 +71,9 @@ day instead. You get no reminder for a date that was set, or a task you were
 given, on the day it is due. Reminders appear only in the Inbox; Tedix sends no
 email or push notification for them.
 
+When someone moves the due or start date of a task you gave them, your Inbox
+shows one notice with the old and the new date.
+
 ## Follow or mute one task or file
 
 Open a task’s **More task actions** menu and choose **Task updates**. Follow the

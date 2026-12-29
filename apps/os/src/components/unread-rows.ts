@@ -1,6 +1,6 @@
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { sentenceCase } from "@/lib/format";
-import { workDue } from "@/lib/work-detail";
+import { workDatesMoved, workDue } from "@/lib/work-detail";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 /** What to call an item whose file, task or chat has no name. */
@@ -16,6 +16,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	task_sent_back: "Your result was sent back",
 	task_changed: "Your task was changed",
 	task_due: "Your task is due",
+	task_dates_moved: "The dates of a task were moved",
 	agent_reply: "An agent replied in chat",
 	agent_stopped: "An agent run stopped before it finished",
 	needs_decision: "An agent is waiting for your decision",
@@ -103,6 +104,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return `${who} sent your result back with a remark`;
 		case "task_changed":
 			return `${who} changed what this task asks for`;
+		case "task_dates_moved":
+			return `${who} ${workDatesMoved(item.dates ?? {}).join(" and ")}`;
 		case "task_due":
 			return sentenceCase(workDue(item.dueDate ?? ""));
 	}

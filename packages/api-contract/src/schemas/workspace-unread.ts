@@ -43,6 +43,8 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"task_sent_back",
 	/** Someone changed what the reader's open task asks for. */
 	"task_changed",
+	/** The person doing a task the reader gave them moved its dates. */
+	"task_dates_moved",
 	/** The due day of a task the reader does has come. */
 	"task_due",
 	/** Someone shared a file, an app or a workspace with the reader. */
@@ -52,6 +54,16 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"access_declined",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
+
+const MovedDateSchema = z.object({
+	from: z.string().nullable(),
+	to: z.string().nullable(),
+});
+export const TaskDatesMovedSchema = z.object({
+	dueDate: MovedDateSchema.optional(),
+	startAt: MovedDateSchema.optional(),
+});
+export type TaskDatesMoved = z.infer<typeof TaskDatesMovedSchema>;
 
 export const WorkspaceUnreadItemSchema = z.object({
 	/** Stable within the workspace: the feed position of the newest change. */
@@ -67,6 +79,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	workItemId: z.string().optional(),
 	/** Set for a due task: the date it is due. */
 	dueDate: z.string().optional(),
+	/** Set when the dates of a task moved: the old and the new ones. */
+	dates: TaskDatesMovedSchema.optional(),
 	/** The name of the file, task or chat. */
 	title: z.string().nullable().optional(),
 	/** The person or tedi behind `actorId`, when it can still be named. */

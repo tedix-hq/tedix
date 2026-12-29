@@ -1162,6 +1162,62 @@ describe("Work Item router collaboration ledgers", () => {
 		]);
 	});
 
+	it("lets the member who does a task move only its dates, and tells the giver once", async () => {
+		const author = clientFor(context("owner"));
+		const file = await fileable();
+		await exec(`INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active'),
+			('bystander','${ORG_ID}','bystander','bystander@test','member','active')`);
+		const as = (id: string) =>
+			clientFor({
+				...context("owner"),
+				user: { sub: id },
+				userId: id,
+				userRole: "member",
+			});
+		const { id } = await author.create({
+			...file,
+			title: "Water the plants",
+			dueDate: "2031-05-10",
+			accountableOwnerId: "recipient",
+			executorReference: { type: "human", id: "human" },
+		});
+		const { version } = await author.accept({
+			id,
+			acceptanceContract: ACCEPTANCE,
+		});
+		const move = {
+			id,
+			expectedWorkItemVersion: version,
+			dueDate: "2031-05-12",
+		};
+		await expect(as("bystander").updateSpecification(move)).rejects.toThrow();
+		await expect(
+			as("recipient").updateSpecification({ ...move, deadline: "2031-06-01" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const moved = await as("recipient").updateSpecification(move);
+		const giver = inbox("owner-1");
+		const news = (await giver.list({})).taskNews;
+		expect(news).toMatchObject([
+			{
+				workItemId: id,
+				kind: "task_dates_moved",
+				actorId: "recipient",
+				dates: { dueDate: { from: "2031-05-10", to: "2031-05-12" } },
+			},
+		]);
+		expect((await inbox("bystander").list({})).taskNews).toBeUndefined();
+		await giver.markTaskNewsRead({ workItemId: id, eventId: news![0]!.id });
+		expect((await giver.summary({})).total).toBe(0);
+		// The giver moving it is news for the person who does it, not for them.
+		await author.updateSpecification({
+			id,
+			expectedWorkItemVersion: moved.version,
+			dueDate: "2031-05-13",
+		});
+		expect((await giver.summary({})).total).toBe(0);
+	});
+
 	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";
 		await seed({ id });

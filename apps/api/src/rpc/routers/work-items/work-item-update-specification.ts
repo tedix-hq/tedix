@@ -1,4 +1,6 @@
+import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
+import { taskGiver } from "@tedix/db/queries/work-items/specification-access";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import { createError, ErrorCodes } from "../../orpc";
@@ -136,6 +138,18 @@ export const updateSpecificationProcedure =
 				(workItem.executorType !== "tedi" ||
 					workItem.executorId !== executorReference.id) &&
 				personStartsTedi(context, actor);
+			// The person who gave the task hears when the one who does it moves it.
+			const movesOwnDates =
+				(input.dueDate !== undefined || input.startAt !== undefined) &&
+				actor.type === "user" &&
+				humanHandInAssignee(workItem) === actor.id;
+			const datesToldTo = movesOwnDates
+				? await taskGiver(context.db, {
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						exceptUserId: actor.id,
+					})
+				: null;
 			const update = (async () => {
 				const updated = await updateWorkItemSpecification(context.db, {
 					orgId: workItem.orgId,
@@ -168,6 +182,7 @@ export const updateSpecificationProcedure =
 					deadline: input.deadline,
 					startAt: input.startAt,
 					durationDays: input.durationDays,
+					datesToldTo,
 					delegationDepth: input.delegationDepth,
 					maxAttempts: input.maxAttempts,
 					rootWorkItemId: input.rootWorkItemId,

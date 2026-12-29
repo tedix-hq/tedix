@@ -441,7 +441,7 @@ export function WorkItemOverview({
 				<WorkItemSpecificationEditor
 					key={item.id}
 					item={item}
-					mayChangeDates={role !== "member"}
+					mayChangeDates={detail.canMoveDates ?? role !== "member"}
 					mayChangeDoneWhen={role === "owner" || role === "admin"}
 					tediRunActive={
 						latestAttempt?.executorType === "tedi" &&

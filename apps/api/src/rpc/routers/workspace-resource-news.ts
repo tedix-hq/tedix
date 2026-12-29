@@ -12,6 +12,7 @@ import {
 	getResourceNewsChoice,
 	latestTaskNewsPosition,
 	listDueTasks,
+	listMovedTaskDates,
 	listUnreadTaskHandoffs,
 	listUnreadTaskNews,
 	setResourceNewsChoice,
@@ -62,12 +63,18 @@ export async function taskNews(
 	if (!canReadTaskNews(context)) return [];
 	const { scope } = reader(context);
 	const db = queryDb(context);
-	const [events, handoffs, due] = await Promise.all([
+	const [events, handoffs, due, moved] = await Promise.all([
 		listUnreadTaskNews(db, scope, TASK_NEWS_LIMIT + 1),
 		listUnreadTaskHandoffs(db, scope, TASK_NEWS_LIMIT + 1),
 		today ? listDueTasks(db, scope, today, TASK_NEWS_LIMIT + 1) : [],
+		listMovedTaskDates(db, scope, TASK_NEWS_LIMIT + 1),
 	]);
 	const items: WorkspaceUnreadItem[] = [
+		...moved.map((move) => ({
+			...move,
+			byAgent: false,
+			kind: "task_dates_moved" as const,
+		})),
 		...due.map((task) => ({
 			...task,
 			actorId: "",
