@@ -112,7 +112,9 @@ test("only the opted-in member and organization can use personal chat, backgroun
 					ofType(events, "approval.requested").map(
 						(event) => event.reviewExplanation,
 					),
-				).toContain("Ask every time: this background task requires review.");
+				).toContain(
+					"In 60 minutes, and then every 60 minutes: “Summarize changes.” Ask every time: this background task requires review.",
+				);
 			}
 			client.send({ type: "subscribe", conversationId, cursor: 0 });
 			await client.got({
@@ -183,7 +185,7 @@ test("only the opted-in member and organization can use personal chat, backgroun
 				});
 				const picked = await action(`export default env => ${schedule}`);
 				expect(ofType(picked, "approval.requested")[0]?.reviewExplanation).toBe(
-					"Ask every time: this background task requires review.",
+					"In 60 minutes, and then every 60 minutes: “Summarize changes.” Ask every time: this background task requires review.",
 				);
 				await fixtureSql(
 					"UPDATE organizations SET metadata=? WHERE id=?",

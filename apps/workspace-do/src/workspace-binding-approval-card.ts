@@ -39,7 +39,8 @@ function scheduleSentence(method: string, request: unknown): string {
 	const minutes = (value: unknown) =>
 		value === 1 ? "minute" : `${String(value)} minutes`;
 	const first = delayMinutes === 1 ? "1 minute" : minutes(delayMinutes);
-	return `In ${first}${repeatMinutes ? `, and then every ${minutes(repeatMinutes)}` : ""}: “${String(text)}”. `;
+	const task = String(text).trim();
+	return `In ${first}${repeatMinutes ? `, and then every ${minutes(repeatMinutes)}` : ""}: “${task}”${/[.!?]$/.test(task) ? "" : "."} `;
 }
 
 export function bindingApprovalCard(
