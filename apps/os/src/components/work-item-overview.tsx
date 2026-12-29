@@ -1,4 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
+import { isWorkCreditStop } from "@tedix/api-contract/utils/work-credit-stop";
+import { WorkCreditStop } from "./work-credit-stop";
 import type {
 	GetWorkItemResult,
 	ListWorkItemAttemptsResult,
@@ -125,6 +127,14 @@ export function WorkItemOverview({
 					) : null
 				}
 				latestRunOutcome={latestAttempt?.outcome ?? null}
+				creditStop={
+					isWorkCreditStop(latestAttempt) ? (
+						<WorkCreditStop
+							key={latestAttempt?.id}
+							retryItemId={readiness?.ready ? item.id : undefined}
+						/>
+					) : null
+				}
 				attemptState={
 					latestAttempts.data?.data.find(
 						(a) =>

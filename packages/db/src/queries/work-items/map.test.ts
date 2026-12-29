@@ -33,6 +33,19 @@ describe("readWorkMapSnapshot", () => {
 			INSERT INTO tedis(id,organization_id,name,display_name,slug)
 				VALUES('assigned','org','Worker','My Tedi','worker');
 			UPDATE work_items SET executor_type='tedi', executor_id='assigned', start_at='${T1}' WHERE id='c1';
+			INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+				SELECT 'admit-' || run, 'org', wi.id, wi.version, wi.admission_spec_revision, 'tedi', 'assigned', 'admitted','${T0}','${T1}','${T0}'
+				FROM (VALUES ('failed','c1'), ('previous','cross'), ('retry','cross')) runs(run,item)
+				JOIN work_items wi ON wi.id = runs.item;
+			INSERT INTO work_attempts(id,admission_id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,expires_at,summary)
+				SELECT id || '-run',id,org_id,work_item_id,executor_type,executor_id,
+					CASE WHEN id='admit-retry' THEN 'running' ELSE 'failed' END,
+					CASE WHEN id!='admit-retry' THEN 'failed' END,
+					CASE WHEN id!='admit-retry' THEN decided_at END,
+					CASE WHEN id='admit-retry' THEN 2 ELSE 1 END,
+					decided_at,decided_at,expires_at,
+					CASE WHEN id!='admit-retry' THEN 'Stopped (monthly_credit_limit_reached)' END
+				FROM work_admissions ORDER BY id;
 			INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
 				VALUES('group','org','Delivery','delivery','executing','system','tedix','${T0}','${T0}');
 			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
@@ -54,6 +67,11 @@ describe("readWorkMapSnapshot", () => {
 			executorType: "tedi",
 			tediName: "My Tedi",
 			startAt: T1,
+			creditStopped: true,
+		});
+		expect(snapshot.items.find((row) => row.id === "cross")).toMatchObject({
+			attemptState: "running",
+			creditStopped: false,
 		});
 		// Only parents of live Work, with the children the reader may see.
 		expect(snapshot.epics).toMatchObject([

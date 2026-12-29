@@ -1,4 +1,6 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
+import { isWorkCreditStop } from "@tedix/api-contract/utils/work-credit-stop";
+import { WorkCreditStop } from "./work-credit-stop";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -170,7 +172,9 @@ export function RunHeader({
 					</div>
 				) : null}
 			</dl>
-			{!run.live && attempt?.summary ? (
+			{!run.live && isWorkCreditStop(attempt) ? (
+				<WorkCreditStop />
+			) : !run.live && attempt?.summary ? (
 				<WorkRunResult text={attempt.summary} />
 			) : null}
 			{next ? <Text tone="secondary">{next}</Text> : null}

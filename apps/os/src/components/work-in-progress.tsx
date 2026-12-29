@@ -1,4 +1,5 @@
 import { hasWords } from "@tedix/api-contract/utils/search-words";
+import { WorkCreditStop } from "./work-credit-stop";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { WorkMapActor } from "@tedix/api-contract/schemas/work-map";
@@ -229,7 +230,11 @@ function GroupTable({
 									(agentName(row.executor) ?? "An agent")
 								) : (
 									<>
-										<Text as="span">{row.reason}</Text>
+										{row.creditStopped ? (
+											<WorkCreditStop retryItemId={row.id} />
+										) : (
+											<Text as="span">{row.reason}</Text>
+										)}
 										{row.interactionId ? (
 											<>
 												{" "}
@@ -238,7 +243,9 @@ function GroupTable({
 												</Link>
 											</>
 										) : null}
-										{group.id === "stuck" && who(row.actor) ? (
+										{group.id === "stuck" &&
+										!row.creditStopped &&
+										who(row.actor) ? (
 											<Text as="p" role="caption" tone="secondary">
 												Next step: {who(row.actor)}
 											</Text>

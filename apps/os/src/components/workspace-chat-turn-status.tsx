@@ -19,8 +19,8 @@ import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { settingsPagePath } from "@/lib/os-settings-pages";
+import { outOfCreditsText, canManageCredits } from "@/lib/credit-stop-guidance";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { isLocalSession } from "@/lib/local-inference";
 import { useNow } from "@/lib/use-now";
 import {
 	elapsedLabel,
@@ -186,28 +186,6 @@ export function refusedForCredits(turn: ChatTurn | undefined): boolean {
 	);
 }
 
-/**
- * A reply refused for lack of credits, for the person reading it. The links
- * below it are the ways on, so advice in the saved text is left out. Someone
- * who cannot manage billing learns who can help, without the figures.
- */
-function outOfCreditsText(detail: string, canManage: boolean): string {
-	const sentences = (detail.match(/.+?[.!?]+(?=\s|$)/gs) ?? []).map(
-		(sentence) => sentence.trim(),
-	);
-	const facts = sentences.filter((sentence) =>
-		canManage
-			? !/^(An organization owner|On Settings|They can)\b/.test(sentence)
-			: /^Credits and caps renew\b/.test(sentence),
-	);
-	return [
-		canManage
-			? "There aren’t enough Tedix credits left for this reply."
-			: "Your organization doesn’t have enough Tedix credits left for this reply. Ask an organization owner or admin to add credits, then try again.",
-		...facts,
-	].join(" ");
-}
-
 /** The pages where a refused reply can be put right, most direct first. */
 function refusalLinks(
 	code: RuntimeEntitlementDenialCode,
@@ -264,14 +242,8 @@ function TurnStopped({
 	// Only the workspace's own sorting makes the text safe to show as it is.
 	const reason = failed && turn.errorKind ? turn.error : undefined;
 	const denial = reason ? readRuntimeInferenceDenial(reason) : null;
-	const authority = useOsOperationalContext().data?.authority;
 	const cap = denial && monthlyCreditCapPath(denial.code);
-	const canManage =
-		!isLocalSession() &&
-		authority?.permissions.includes("billing:manage") &&
-		(authority.role === "owner" ||
-			authority.role === "admin" ||
-			authority.permissions.includes("platform:admin"));
+	const canManage = canManageCredits(useOsOperationalContext().data?.authority);
 	// Saved errors may contain old instructions or amounts from a different viewer.
 	const said = cap
 		? (denial.code === "tedi_monthly_credit_cap_reached"

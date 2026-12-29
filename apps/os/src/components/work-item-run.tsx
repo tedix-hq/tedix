@@ -1,4 +1,8 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import {
+	CREDIT_STOP_MARKER,
+	WORK_CREDIT_STOP_REASON,
+} from "@tedix/api-contract/utils/work-credit-stop";
 import type {
 	ListWorkAttemptStepsResult,
 	WorkAttemptMessage,
@@ -286,7 +290,10 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
 		const text = ended
 			? `The agent reported ${ended[1]}. See the run header for the final outcome.`
-			: workRunResultText(step.text);
+			: (step.kind === "error" || step.kind === "finished") &&
+				  step.text.includes(CREDIT_STOP_MARKER)
+				? WORK_CREDIT_STOP_REASON
+				: workRunResultText(step.text);
 		return (
 			<li
 				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-tint/50" : ""}`}

@@ -34,6 +34,7 @@ function item(
 		lastEventType: "comment",
 		lastComment: null,
 		attemptState: null,
+		creditStopped: false,
 		...extra,
 	};
 }
@@ -74,6 +75,20 @@ function heartbeats(
 }
 
 describe("buildWorkMap", () => {
+	it("shows a credit stop immediately instead of waiting for inactivity", () => {
+		const { notMoving } = buildWorkMap(
+			{
+				...empty,
+				items: [
+					item("failed", { creditStopped: true, attemptState: "failed" }),
+				],
+			},
+			{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+		);
+		expect(notMoving[0]?.blocker).toBe(
+			"There aren’t enough Tedix credits left for this task.",
+		);
+	});
 	it("keeps useful details without exposing raw runner errors after reporting stops", () => {
 		const detail = "A blocking dependency is non-terminal";
 		const { lanes } = buildWorkMap(

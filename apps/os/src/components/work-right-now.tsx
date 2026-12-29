@@ -1,4 +1,5 @@
 import { LoadError } from "@/components/kumo/alert";
+import { WorkCreditStop } from "./work-credit-stop";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -402,9 +403,13 @@ export function WorkBlockers({
 						<Link href={`/work/items/${row.id}`} variant="record">
 							{row.linkTitle ?? row.title}
 						</Link>
-						<Text as="p" role="caption" tone="secondary">
-							{row.summary ?? row.reason}
-						</Text>
+						{row.creditStopped ? (
+							<WorkCreditStop retryItemId={row.id} />
+						) : (
+							<Text as="p" role="caption" tone="secondary">
+								{row.summary ?? row.reason}
+							</Text>
+						)}
 					</li>
 				))}
 			</ul>

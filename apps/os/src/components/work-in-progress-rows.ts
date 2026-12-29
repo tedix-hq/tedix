@@ -60,6 +60,7 @@ export type InProgressRow = {
 	summary?: string;
 	/** A recorded blocker or a readiness check that says it cannot start. */
 	blocked?: boolean;
+	creditStopped?: boolean;
 	executor: string | null;
 	since: string | null;
 	actor: WorkMapActor | null;
@@ -156,6 +157,7 @@ export function inProgressRows(
 				return {
 					...base,
 					group: "stuck",
+					creditStopped: stuck.creditStopped,
 					checked: stuck.kind === "held",
 					reason: hold ?? stuck.reason,
 					summary: hold ? undefined : stuckSummary(stuck),

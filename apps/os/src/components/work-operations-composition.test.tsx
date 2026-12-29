@@ -397,6 +397,100 @@ it("saves the selected namesake as owner using their membership user ID", async 
 	}
 });
 
+it.each(["member", "admin"])(
+	"shows a legacy credit stop on Overview for a trial %s",
+	async (role) => {
+		const itemId = "44444444-4444-4444-8444-444444444444";
+		const admin = role === "admin";
+		api.reads["userSettings.getContext"] = {
+			organization: { id: "org" },
+			authority: {
+				role,
+				permissions: admin ? ["billing:manage", "tedis:update"] : [],
+			},
+			panelAccess: { myCredits: true },
+		};
+		const periodEnd = "2027-01-08T00:00:00Z";
+		api.reads["billing.getOverview"] = {
+			account: { status: "trial", periodEnd },
+			credits: { includedCredits: 1200 },
+		};
+		api.reads["billing.getMyCredits"] = {
+			accountStatus: "trial",
+			periodEnd,
+			usedCredits: 1200,
+		};
+		api.reads["workItems.getById"] = {
+			workItem: {
+				id: itemId,
+				title: "Review the draft",
+				disposition: "accepted",
+				workKind: "other",
+				priority: "normal",
+				createdAt: "2026-12-27T00:00:00Z",
+				version: 1,
+				requiredCapabilities: [],
+				requiredAuthorities: [],
+				metadata: {},
+				executorType: "tedi",
+				executorId: "assigned",
+			},
+			comments: [],
+		};
+		api.reads["workItems.getReadiness"] = { ready: true, reasons: [] };
+		api.reads["workItems.getProposalVerdict"] = null;
+		api.reads["externalAgentIdentity.listPrincipals"] = [];
+		api.reads["workItems.matchRules"] = { rules: [] };
+		api.reads["workItems.listAttempts"] = {
+			data: [
+				{
+					id: "run",
+					attemptNumber: 1,
+					executorType: "tedi",
+					runtimeState: "failed",
+					outcome: "failed",
+					summary:
+						"Failed: delegation_failed\n\nToo few credits (monthly_credit_limit_reached). Only 23 credits remain. Open /admin/billing. Credits and caps renew on January 8.",
+				},
+			],
+			nextCursor: null,
+		};
+		const view = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
+		try {
+			const status = view.host.querySelector('[aria-label="Task status"]')!;
+			expect(status.textContent).toContain("Trial credits do not renew.");
+			expect(view.host.textContent).not.toMatch(
+				/delegation_failed|monthly_credit_limit_reached|23 credits|\/admin\/billing|Credits and caps renew|Ready for someone to pick up/,
+			);
+			expect(
+				[...status.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+			).toEqual(
+				admin
+					? [
+							"/admin/billing?tab=credit-packs",
+							"/admin/billing?tab=plan",
+							"/account/settings/models?add=key",
+							"/account/settings/models#tedix-credits",
+						]
+					: ["/team?tab=members&role=owner"],
+			);
+			if (admin) {
+				await view.submit("Try again");
+				expect(mutations("kernelRuntime.retryDelegation")).toEqual([
+					{ workItemId: itemId },
+				]);
+			} else {
+				expect(status.textContent).toContain(
+					"Ask an organization owner or admin",
+				);
+				expect(mutations("billing.getOverview")).toEqual([]);
+			}
+		} finally {
+			await view.unmount();
+		}
+	},
+);
+
 it("keeps the latest run and next step when the Runs ledger pages back in time", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
 	const at = "2026-12-01T00:00:00Z";

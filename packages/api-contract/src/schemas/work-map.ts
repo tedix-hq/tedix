@@ -37,6 +37,7 @@ export type WorkMapSignalKind = z.infer<typeof WorkMapSignalKindSchema>;
 
 export const WorkMapSignalSchema = z.object({
 	kind: WorkMapSignalKindSchema,
+	creditStopped: z.literal(true).optional(),
 	/** One plain sentence: why. */
 	reason: z.string().min(1).max(600),
 	/** When the condition began, when known. */

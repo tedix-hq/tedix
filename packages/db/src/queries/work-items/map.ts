@@ -1,3 +1,4 @@
+import { CREDIT_STOP_MARKER } from "@tedix/api-contract/utils/work-credit-stop";
 import { dispatcherHealthReports } from "../../schema-pg/tables/external-agents";
 import { tediObjectives, tedis } from "../../schema-pg/tables/tedis";
 import {
@@ -101,14 +102,19 @@ export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 					)
 					.orderBy(desc(c.createdAt))
 					.limit(1)})`.as("last_comment"),
-				attemptState: sql<string | null>`(${db
-					.select({ state: a.runtimeState })
+				attemptStatus: sql<string | null>`(${db
+					.select({
+						status: sql`case when ${a.executorType} = 'tedi'
+						and ${a.runtimeState} = 'failed'
+						and strpos(${a.summary}, ${CREDIT_STOP_MARKER}) > 0
+						then 'credit_stopped' else ${a.runtimeState} end`,
+					})
 					.from(a)
 					.where(
 						and(eq(a.orgId, workItems.orgId), eq(a.workItemId, workItems.id)),
 					)
-					.orderBy(desc(a.startedAt))
-					.limit(1)})`.as("attempt_state"),
+					.orderBy(desc(a.attemptNumber))
+					.limit(1)})`.as("attempt_status"),
 			})
 			.from(workItems)
 			.leftJoin(
@@ -337,7 +343,14 @@ export async function readWorkMapSnapshot(
 		excludedIdRows,
 	] = await db.batch([withoutJit(db), ...buildWorkMapReads(db, p)]);
 	return {
-		items: items.slice(0, WORK_MAP_ITEM_LIMIT),
+		items: items
+			.slice(0, WORK_MAP_ITEM_LIMIT)
+			.map(({ attemptStatus, ...row }) => ({
+				...row,
+				attemptState:
+					attemptStatus === "credit_stopped" ? "failed" : attemptStatus,
+				creditStopped: attemptStatus === "credit_stopped",
+			})),
 		truncated: items.length > WORK_MAP_ITEM_LIMIT,
 		epics,
 		projects: projectRows,

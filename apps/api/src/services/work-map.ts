@@ -7,6 +7,7 @@ import type {
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
 import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
+import { WORK_CREDIT_STOP_REASON } from "@tedix/api-contract/utils/work-credit-stop";
 import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import { workNotBefore } from "@tedix/db/queries/work-items/readiness-details";
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
@@ -141,6 +142,15 @@ export function buildWorkMap(
 		const lastAt =
 			iso(row.lastEventAt) ?? iso(row.acceptedAt) ?? iso(row.createdAt);
 		const quiet = lastAt ? now - Date.parse(lastAt) >= stalledMs : false;
+
+		if (row.disposition === "accepted" && row.creditStopped)
+			signals.push({
+				kind: "stalled",
+				creditStopped: true,
+				reason: WORK_CREDIT_STOP_REASON,
+				since: lastAt,
+				actor: owner,
+			});
 
 		for (const ask of waiting.get(row.id) ?? []) {
 			if (!ask.targetType) continue;

@@ -6,7 +6,7 @@ export function outOfCreditsLinks({
 	canManage,
 	hasOwnPlan = false,
 }: {
-	trial: boolean;
+	trial: boolean | undefined;
 	canManage: boolean;
 	/** The person can use their own computer for this chat, beside these links. */
 	hasOwnPlan?: boolean;
@@ -19,9 +19,13 @@ export function outOfCreditsLinks({
 	return [
 		{ label: "Buy credits", href: "/admin/billing?tab=credit-packs" },
 		// A trial cannot turn on pay-as-you-go; it chooses a plan first.
-		trial
-			? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
-			: { label: "Pay-as-you-go", href: "/admin/billing?tab=limits" },
+		...(trial === undefined
+			? []
+			: [
+					trial
+						? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
+						: { label: "Pay-as-you-go", href: "/admin/billing?tab=limits" },
+				]),
 		{ label: "Use your own API key", href: `${providers}?add=key` },
 		// Changes how chat works for the whole organization.
 		...(hasOwnPlan

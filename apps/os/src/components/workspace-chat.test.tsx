@@ -2402,6 +2402,8 @@ describe("WorkspaceChat", () => {
 				...credits,
 				organizationTooLow: false,
 			});
+			// React Query schedules the observer notification after the cache write.
+			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 		await vi.waitFor(() => expect(notice()).toBeNull());
 	});
