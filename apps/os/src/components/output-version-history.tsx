@@ -78,13 +78,20 @@ function groupVersions<T extends VersionRow>(versions: T[]) {
 }
 
 /**
- * Save an earlier version's content as the file's newest version. History
- * only grows: the versions in between stay where they are.
+ * Save a new version, either from the whole earlier body or from a single
+ * change applied to the version the person compared it with.
  */
 async function restoreVersion(
 	outputId: string,
-	{ revision, base }: RestoreRequest,
+	{ revision, base, part }: RestoreRequest,
 ) {
+	if (part)
+		return osApi.osWorkspaces.outputs.patch({
+			outputId,
+			baseRevision: base.revision,
+			patch: part.patch,
+			note: `Restored part of version ${revision}`,
+		});
 	const earlier = await osApi.osWorkspaces.outputs.history({
 		outputId,
 		revision,
@@ -150,8 +157,12 @@ export function OutputVersionHistoryDialog({
 				}),
 			]);
 		},
-		onSuccess: async () => {
-			toast.success(`Restored a version of “${title}”`);
+		onSuccess: async (_result, request) => {
+			toast.success(
+				request.part
+					? `Restored one part of “${title}”`
+					: `Restored a version of “${title}”`,
+			);
 			setConfirming(false);
 			setViewing(null);
 			// Every read of the files, including this paged list of versions.
@@ -319,10 +330,16 @@ export function OutputVersionHistoryDialog({
 						if (!open && conflict) setViewing(null);
 						setConfirming(open);
 					}}
-					title={`Restore version ${asked?.revision}?`}
+					title={
+						asked?.part
+							? `Restore this part from version ${asked.revision}?`
+							: `Restore version ${asked?.revision}?`
+					}
 					description={
 						<span className="block wrap-anywhere">
-							Restoring “{title}” saves a new copy of version {asked?.revision}.
+							{asked?.part
+								? `This saves a new version of “${title}” with just the selected change.`
+								: `Restoring “${title}” saves a new copy of version ${asked?.revision}.`}{" "}
 							Every version stays in the history.
 						</span>
 					}
@@ -336,7 +353,10 @@ export function OutputVersionHistoryDialog({
 						conflict
 							? "This file changed before it could be restored. Review the latest version before trying again."
 							: restore.isError
-								? fileActionRefusal(restore.error, "restore this version")
+								? fileActionRefusal(
+										restore.error,
+										asked?.part ? "restore this part" : "restore this version",
+									)
 								: undefined
 					}
 					onConfirm={() => asked && restore.mutate(asked)}

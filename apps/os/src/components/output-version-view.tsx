@@ -16,33 +16,112 @@ import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	describeVersionChanges,
-	type VersionChangeLine,
+	type DocumentVersionChange,
 } from "@/lib/version-changes";
 
 export type RestoreRequest = {
 	revision: number;
 	base: { id: string; revision: number };
+	part?: DocumentVersionChange;
 };
 
-/** Unchanged lines kept beside a change, to show where it is. */
-const NEARBY = 1;
-
-/** A long unchanged stretch folds away, so the changes stand together. */
-function foldUnchanged(lines: readonly VersionChangeLine[]) {
-	const near = lines.map((_, index) =>
-		lines
-			.slice(Math.max(0, index - NEARBY), index + NEARBY + 1)
-			.some(({ kind }) => kind !== "same"),
+function UnchangedBlocks({
+	blocks,
+	afterChange,
+	beforeChange,
+}: {
+	blocks: string[];
+	afterChange: boolean;
+	beforeChange: boolean;
+}) {
+	const [unfolded, setUnfolded] = useState(false);
+	const start = afterChange ? 1 : 0;
+	const end = blocks.length - (beforeChange ? 1 : 0);
+	const hidden = end - start;
+	const showBlock = (text: string, index: number) => (
+		<li
+			key={index}
+			className="whitespace-pre-wrap wrap-anywhere py-1 text-kumo-subtle"
+		>
+			{text}
+		</li>
 	);
-	const groups: { start: number; lines: VersionChangeLine[]; far: boolean }[] =
-		[];
-	lines.forEach((line, index) => {
-		const far = !near[index];
-		if (groups.at(-1)?.far !== far)
-			groups.push({ start: index, lines: [], far });
-		groups.at(-1)!.lines.push(line);
-	});
-	return groups;
+	if (unfolded || hidden < 2) return blocks.map(showBlock);
+	return (
+		<>
+			{afterChange && showBlock(blocks[0]!, 0)}
+			<li>
+				<Button size="sm" variant="ghost" onClick={() => setUnfolded(true)}>
+					Show {hidden} unchanged blocks
+				</Button>
+			</li>
+			{beforeChange && showBlock(blocks.at(-1)!, end)}
+		</>
+	);
+}
+
+function VersionChangeText({ part }: { part: DocumentVersionChange }) {
+	const { inline } = part;
+	if (inline) {
+		const [current = ""] = part.current;
+		const [earlier = ""] = part.earlier;
+		let cursor = 0;
+		return (
+			<p className="whitespace-pre-wrap wrap-anywhere">
+				{inline.original.map(({ from, to }, index) => {
+					const unchanged = current.slice(cursor, from);
+					cursor = to;
+					const added = inline.modified[index]!;
+					return (
+						<Fragment key={index}>
+							{unchanged}
+							{from < to && (
+								<>
+									<span className="sr-only">Removed by restoring: </span>
+									<del className="bg-kumo-danger-tint">
+										{current.slice(from, to)}
+									</del>
+								</>
+							)}
+							{added.from < added.to && (
+								<>
+									<span className="sr-only">Added by restoring: </span>
+									<ins
+										className={`bg-kumo-success-tint ${from < to ? "ml-1" : ""}`}
+									>
+										{earlier.slice(added.from, added.to)}
+									</ins>
+								</>
+							)}
+						</Fragment>
+					);
+				})}
+				{current.slice(cursor)}
+			</p>
+		);
+	}
+	if (part.current.length === 1 && part.current[0] === part.earlier[0])
+		return (
+			<p className="whitespace-pre-wrap wrap-anywhere">
+				Block details changed: {part.current[0]}
+			</p>
+		);
+	return (
+		<div className="grid gap-1 whitespace-pre-wrap wrap-anywhere">
+			{part.current.map((text, index) => (
+				<p key={index} className="rounded bg-kumo-danger-tint px-2 py-1">
+					<span className="font-medium">− Removed by restoring: </span>
+					<del>{text}</del>
+				</p>
+			))}
+			{part.earlier.map((text, index) => (
+				<p key={index} className="rounded bg-kumo-success-tint px-2 py-1">
+					<span className="font-medium">+ Added by restoring: </span>
+					<ins>{text}</ins>
+				</p>
+			))}
+		</div>
+	);
 }
 
 /**
@@ -52,12 +131,13 @@ function foldUnchanged(lines: readonly VersionChangeLine[]) {
 function VersionChanges({
 	current,
 	earlier,
+	onRestorePart,
 }: {
 	current: Parameters<typeof describeVersionChanges>[0];
 	earlier: Parameters<typeof describeVersionChanges>[1];
+	onRestorePart: (part: DocumentVersionChange) => void;
 }) {
 	const changes = describeVersionChanges(current, earlier);
-	const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
 			<Text as="h3" role="body" className="font-medium">
@@ -79,56 +159,42 @@ function VersionChanges({
 					))}
 				</ul>
 			)}
-			{changes.kind === "lines" && (
+			{changes.kind === "document" && (
 				<>
 					<Text as="p" role="label" tone="secondary">
-						Restoring adds {changes.added} and removes {changes.removed}{" "}
-						{changes.added + changes.removed === 1 ? "block" : "blocks"}{" "}
-						compared with today.
+						Struck-through text is removed; underlined text is brought back.
 					</Text>
-					<ul className="grid gap-1" aria-label="Changed blocks">
-						{foldUnchanged(changes.lines).map((group) =>
-							group.far &&
-							group.lines.length > 1 &&
-							!unfolded.has(group.start) ? (
-								<li key={group.start}>
+					<ul
+						className="divide-y divide-kumo-hairline"
+						aria-label="Document comparison"
+					>
+						{changes.parts.map((part, index) => (
+							<Fragment key={index}>
+								<UnchangedBlocks
+									blocks={changes.context[index]!}
+									afterChange={index > 0}
+									beforeChange
+								/>
+								<li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-2">
+									<div className="min-w-0 flex-1 type-tedix-body">
+										<VersionChangeText part={part} />
+									</div>
 									<Button
 										size="sm"
-										variant="ghost"
-										onClick={() =>
-											setUnfolded((shown) => new Set(shown).add(group.start))
-										}
+										variant="outline"
+										aria-label={`Restore this part (${index + 1} of ${changes.parts.length})`}
+										onClick={() => onRestorePart(part)}
 									>
-										Show {group.lines.length} unchanged blocks
+										Restore this part
 									</Button>
 								</li>
-							) : (
-								<Fragment key={group.start}>
-									{group.lines.map((line, index) => (
-										<li
-											key={index}
-											data-change={line.kind}
-											className={`whitespace-pre-wrap rounded px-2 py-1 [overflow-wrap:anywhere] ${
-												line.kind === "added"
-													? "bg-kumo-success-tint"
-													: line.kind === "removed"
-														? "bg-kumo-danger-tint line-through"
-														: "text-kumo-subtle"
-											}`}
-										>
-											<span className="font-medium">
-												{line.kind === "added"
-													? "+ Added by restoring: "
-													: line.kind === "removed"
-														? "− Removed by restoring: "
-														: ""}
-											</span>
-											{line.text}
-										</li>
-									))}
-								</Fragment>
-							),
-						)}
+							</Fragment>
+						))}
+						<UnchangedBlocks
+							blocks={changes.context.at(-1)!}
+							afterChange
+							beforeChange={false}
+						/>
 					</ul>
 				</>
 			)}
@@ -213,7 +279,11 @@ export function VersionView({
 								retrying={current.isFetching}
 							/>
 						) : (
-							<VersionChanges current={base.content} earlier={content} />
+							<VersionChanges
+								current={base.content}
+								earlier={content}
+								onRestorePart={(part) => onRestore({ revision, base, part })}
+							/>
 						))}
 					<div data-version-content className="min-w-0 overflow-x-auto">
 						<SavedOutputContentView outputId={outputId} content={content} />

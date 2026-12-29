@@ -1,23 +1,34 @@
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
-import { diffTokens } from "@/lib/diff/diff-core";
+import type {
+	DocumentContent,
+	OsOutputContent,
+} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContentPatch } from "@tedix/api-contract/schemas/os-output-patch";
+import type {
+	OsDocumentBlock,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-output-document";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
+import { canonicalJsonText } from "@/lib/diff/canonical-json";
+import {
+	type DiffRange,
+	diffTokens,
+	diffWords,
+	preservedFraction,
+} from "@/lib/diff/diff-core";
 
-export type VersionChangeLine = {
-	kind: "added" | "removed" | "same";
-	text: string;
+export type DocumentVersionChange = {
+	current: string[];
+	earlier: string[];
+	inline: ReturnType<typeof diffWords>;
+	patch: OsOutputContentPatch;
 };
 
 export type VersionChanges =
-	| {
-			kind: "lines";
-			lines: VersionChangeLine[];
-			added: number;
-			removed: number;
-	  }
+	| { kind: "document"; parts: DocumentVersionChange[]; context: string[][] }
 	| { kind: "summary"; sentences: string[] }
 	| { kind: "none" };
 
-/** One readable line for a block, so a block is added, removed or edited as a whole. */
+/** A readable description for a top-level document block. */
 function blockLine(block: OsDocumentBlock): string {
 	switch (block.type) {
 		case "heading":
@@ -51,44 +62,159 @@ function blockLine(block: OsDocumentBlock): string {
 	}
 }
 
+function nodeLabel(node: OsRichTextNode): string {
+	if (node.type === "paragraph")
+		return (
+			node.content
+				?.map((child) =>
+					child.type === "hardBreak" ? "\n" : (child.text ?? `[${child.type}]`),
+				)
+				.join("") || "[Empty paragraph]"
+		);
+	const block = blocksFromRichText({ type: "doc", content: [node] })[0];
+	return (block && blockLine(block)) || `[${node.type}]`;
+}
+
+/** Split out a clear paragraph edit next to inserted or removed blocks. */
+function paragraphMatch(
+	paragraph: OsRichTextNode,
+	candidates: OsRichTextNode[],
+): number {
+	if (paragraph.type !== "paragraph" || candidates.length > 16) return -1;
+	const text = nodeLabel(paragraph);
+	if (text.length > 2_000) return -1;
+	let match = -1;
+	for (const [index, candidate] of candidates.entries()) {
+		if (candidate.type !== "paragraph") continue;
+		const other = nodeLabel(candidate);
+		if (other.length > 2_000) continue;
+		const spans = diffWords(text, other);
+		if (
+			!spans ||
+			preservedFraction(text, spans.original) < 0.5 ||
+			preservedFraction(other, spans.modified) < 0.5
+		)
+			continue;
+		if (match !== -1) return -1;
+		match = index;
+	}
+	return match;
+}
+
+function documentChanges(
+	current: DocumentContent,
+	earlier: DocumentContent,
+): VersionChanges {
+	const now = current.richText.content;
+	const then = earlier.richText.content;
+	const ranges = diffTokens(
+		now.map(canonicalJsonText),
+		then.map(canonicalJsonText),
+	);
+	if (!ranges)
+		return {
+			kind: "summary",
+			sentences: ["Too many blocks differ to show individual changes."],
+		};
+
+	const parts: DocumentVersionChange[] = [];
+	const context: string[][] = [];
+	let cursor = 0;
+	const addPart = ({ fromA, toA, fromB, toB }: DiffRange) => {
+		if (fromA === toA && fromB === toB) return;
+		context.push(now.slice(cursor, fromA).map(nodeLabel));
+		cursor = toA;
+		const before = now.slice(fromA, toA);
+		const after = then.slice(fromB, toB);
+		const currentLabels = before.map(nodeLabel);
+		const earlierLabels = after.map(nodeLabel);
+		const paragraph =
+			before.length === 1 &&
+			after.length === 1 &&
+			before[0]?.type === "paragraph" &&
+			after[0]?.type === "paragraph";
+		parts.push({
+			current: currentLabels,
+			earlier: earlierLabels,
+			inline:
+				paragraph && currentLabels[0] !== earlierLabels[0]
+					? diffWords(currentLabels[0]!, earlierLabels[0]!)
+					: null,
+			patch: {
+				kind: "document",
+				ops: [
+					{
+						op: "splice",
+						path: ["richText", "content"],
+						hunks: [
+							{
+								at: fromA,
+								remove: before.length,
+								insert: JSON.parse(JSON.stringify(after)),
+							},
+						],
+					},
+				],
+			},
+		});
+	};
+	for (const { fromA, toA, fromB, toB } of ranges) {
+		const before = now.slice(fromA, toA);
+		const after = then.slice(fromB, toB);
+		// Adjacent replacements have no unchanged block between them to anchor
+		// a split. Pair by position only when the block types also line up.
+		if (
+			before.length === after.length &&
+			before.every((node, offset) => node.type === after[offset]?.type)
+		) {
+			for (let offset = 0; offset < before.length; offset++) {
+				const a = fromA + offset;
+				const b = fromB + offset;
+				addPart({ fromA: a, toA: a + 1, fromB: b, toB: b + 1 });
+			}
+			continue;
+		}
+		const a = after.length === 1 ? paragraphMatch(after[0]!, before) : 0;
+		const b = before.length === 1 ? paragraphMatch(before[0]!, after) : 0;
+		if (a >= 0 && b >= 0 && (after.length === 1 || before.length === 1)) {
+			addPart({ fromA, toA: fromA + a, fromB, toB: fromB + b });
+			addPart({
+				fromA: fromA + a,
+				toA: fromA + a + 1,
+				fromB: fromB + b,
+				toB: fromB + b + 1,
+			});
+			addPart({ fromA: fromA + a + 1, toA, fromB: fromB + b + 1, toB });
+			continue;
+		}
+		addPart({ fromA, toA, fromB, toB });
+	}
+	if (parts.length) {
+		context.push(now.slice(cursor).map(nodeLabel));
+		return { kind: "document", parts, context };
+	}
+	if (
+		canonicalJsonText(current.appearance) !==
+		canonicalJsonText(earlier.appearance)
+	)
+		return { kind: "summary", sentences: ["The document appearance differs."] };
+	return { kind: "none" };
+}
+
 const plural = (count: number, one: string, many: string) =>
 	`${count} ${count === 1 ? one : many}`;
 
 /**
- * What changed going from `earlier` to `current` — the way restoring would
- * undo. "added" lines are in the earlier version only; "removed" lines are in
- * the current version only. Documents compare block by block; sheets and
- * slides get a plain summary. Nothing is stored: both bodies are already read.
+ * What restoring would change, from the current version back to the earlier
+ * one. Documents compare rich blocks; sheets and slides get a plain summary.
  */
 export function describeVersionChanges(
 	current: OsOutputContent,
 	earlier: OsOutputContent,
 ): VersionChanges {
 	if (current.kind !== earlier.kind) return { kind: "none" };
-	if (current.kind === "document" && earlier.kind === "document") {
-		const now = current.blocks.map(blockLine);
-		const then = earlier.blocks.map(blockLine);
-		const ranges = diffTokens(now, then) ?? [
-			{ fromA: 0, toA: now.length, fromB: 0, toB: then.length },
-		];
-		const lines: VersionChangeLine[] = [];
-		let at = 0;
-		let added = 0;
-		let removed = 0;
-		for (const range of ranges) {
-			for (; at < range.fromA; at++)
-				lines.push({ kind: "same", text: now[at]! });
-			for (let i = range.fromA; i < range.toA; i++, removed++)
-				lines.push({ kind: "removed", text: now[i]! });
-			for (let i = range.fromB; i < range.toB; i++, added++)
-				lines.push({ kind: "added", text: then[i]! });
-			at = range.toA;
-		}
-		for (; at < now.length; at++) lines.push({ kind: "same", text: now[at]! });
-		return added + removed === 0
-			? { kind: "none" }
-			: { kind: "lines", lines, added, removed };
-	}
+	if (current.kind === "document" && earlier.kind === "document")
+		return documentChanges(current, earlier);
 	if (current.kind === "sheet" && earlier.kind === "sheet") {
 		const sentences: string[] = [];
 		if (current.rows.length !== earlier.rows.length)
