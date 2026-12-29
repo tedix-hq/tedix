@@ -112,7 +112,10 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 	const client = new QueryClient();
 	type LiveRead = Pick<QueryObserverOptions, "queryKey" | "meta">;
 	const links: LiveRead = workspaceWorkProjectsQueryOptions("workspace");
-	const open: LiveRead = workspaceOpenWorkQueryOptions("inbox", 0);
+	const open: LiveRead = workspaceOpenWorkQueryOptions(
+		{ projectId: "inbox" },
+		0,
+	);
 	const detail: LiveRead = workItemDetailQueryOptions("first-task");
 	let projectIds: string[] = [];
 	let tasks: { id: string; disposition: string }[] = [];

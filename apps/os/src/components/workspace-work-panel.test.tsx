@@ -15,6 +15,8 @@ import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 import { setOsFormattingPreferences } from "@/lib/format";
 
 const {
+	createWork,
+	attachProject,
 	listAttemptProjection,
 	listWork,
 	updateSpecification,
@@ -28,9 +30,12 @@ const {
 	getPreferences,
 	updatePreferences,
 } = vi.hoisted(() => ({
+	createWork: vi.fn(),
+	attachProject: vi.fn(),
 	listWork: vi.fn(
 		async (_input: {
-			projectId: string;
+			projectId?: string;
+			workspaceId?: string;
 			openOnly?: boolean;
 			offset: number;
 		}): Promise<{ data: unknown[]; pagination: { total: number } }> => ({
@@ -67,6 +72,7 @@ vi.mock("@/lib/api", () => ({
 		osWorkspaces: {
 			work: {
 				listProjects: listLinks,
+				attachProject,
 			},
 		},
 		userSettings: {
@@ -80,7 +86,11 @@ vi.mock("@/lib/api", () => ({
 			list: listProjects,
 			get: getProject,
 		},
+		members: {
+			listMembers: async () => ({ data: [], pagination: { hasMore: false } }),
+		},
 		workItems: {
+			create: createWork,
 			list: listWork,
 			listCases,
 			getById: getWork,
@@ -104,6 +114,90 @@ vi.mock("./work-operations-hooks", () => ({
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+it("adds the first task to the workspace with Inbox available in the picker", async () => {
+	listLinks.mockResolvedValueOnce({ items: [] });
+	listProjects.mockResolvedValue({
+		data: [{ id: "inbox", name: "Inbox" }],
+		pagination: { hasMore: false },
+	});
+	const task = {
+		id: "first",
+		title: "First task",
+		projectId: null,
+		disposition: "proposed",
+		priority: "normal",
+	};
+	createWork.mockResolvedValue(task);
+	const originalList = listWork.getMockImplementation()!;
+	listWork.mockImplementation(async ({ workspaceId, openOnly }) => {
+		const data =
+			workspaceId === "workspace-1" && openOnly && createWork.mock.calls.length
+				? [task]
+				: [];
+		return { data, pagination: { total: data.length } };
+	});
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const button = (label: string) =>
+		[...document.querySelectorAll("button")].find(
+			(node) => node.textContent?.trim() === label,
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(button("New task")).toBeTruthy();
+		});
+		await import("./new-task-dialog");
+		await act(async () => button("New task")!.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(
+				document.querySelector('[aria-label="Project"]')?.textContent,
+			).toBe("This workspace");
+		});
+		await act(async () => {
+			const input = document.querySelector<HTMLInputElement>(
+				'[role="dialog"] input',
+			)!;
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, task.title);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => button("Create task")!.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(
+				host.querySelector('a[href="/work/items/first"]')?.textContent,
+			).toBe(task.title);
+		});
+		expect(createWork).toHaveBeenCalledExactlyOnceWith({
+			title: task.title,
+			workspaceId: "workspace-1",
+		});
+		expect(attachProject).not.toHaveBeenCalled();
+		expect(
+			listWork.mock.calls.some(([input]) => input.projectId === "inbox"),
+		).toBe(false);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		createWork.mockReset();
+		listWork.mockClear().mockImplementation(originalList);
+		listProjects.mockReset();
+	}
+});
+
 it("sorts a 15-task project, isolates two dependency links and reopens an owner board in the same scope", async () => {
 	const plan = Array.from({ length: 15 }, (_, index) => ({
 		id: `task-${index}`,
@@ -122,18 +216,19 @@ it("sorts a 15-task project, isolates two dependency links and reopens an owner 
 	}));
 	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
 	listWork.mockImplementation(async ({ projectId, openOnly }) => {
-		const data = !openOnly
-			? []
-			: projectId === "failed"
-				? plan
-				: [
-						{
-							...plan[0],
-							id: "other",
-							projectId,
-							title: "Another project’s task",
-						},
-					];
+		const data =
+			!openOnly || !projectId
+				? []
+				: projectId === "failed"
+					? plan
+					: [
+							{
+								...plan[0],
+								id: "other",
+								projectId,
+								title: "Another project’s task",
+							},
+						];
 		return { data, pagination: { total: data.length } };
 	});
 	let preferences: OsUserPreferences = DEFAULT_OS_USER_PREFERENCES;
@@ -623,8 +718,8 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 	listLinks.mockResolvedValue({ items: [{ projectId: "large" }] });
 	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
 	listWork.mockClear();
-	listWork.mockImplementation(async ({ openOnly, offset }) => {
-		const rows = openOnly ? open : finished;
+	listWork.mockImplementation(async ({ projectId, openOnly, offset }) => {
+		const rows = projectId === "large" ? (openOnly ? open : finished) : [];
 		return {
 			data: rows.slice(offset, offset + 100),
 			pagination: { total: rows.length },
@@ -653,10 +748,9 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 			}),
 		);
 		await settled();
-		return listWork.mock.calls.map(([input]) => [
-			input.openOnly ? "open" : "finished",
-			input.offset,
-		]);
+		return listWork.mock.calls
+			.filter(([input]) => input.projectId === "large")
+			.map(([input]) => [input.openOnly ? "open" : "finished", input.offset]);
 	};
 
 	try {
@@ -668,14 +762,18 @@ it("reads only open Work again on a live notice, and history when Work finishes"
 			);
 		});
 		await settled();
-		expect(listWork).toHaveBeenCalledTimes(2);
+		expect(
+			listWork.mock.calls.filter(([input]) => input.projectId === "large"),
+		).toHaveLength(2);
 
 		const more = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Show more finished work",
 		);
 		await act(async () => more!.click());
 		await settled();
-		expect(listWork).toHaveBeenCalledTimes(3);
+		expect(
+			listWork.mock.calls.filter(([input]) => input.projectId === "large"),
+		).toHaveLength(3);
 		expect(host.querySelector('a[href="/work/items/done-199"]')).toBeTruthy();
 
 		expect(await notice()).toEqual([["open", 0]]);

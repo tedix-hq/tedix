@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	kernelConversations,
@@ -14,17 +15,111 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
 	workspaceClient,
 	clients,
 	userContext,
 } from "./__tests__/os-workspaces-clients";
 import * as namedVault from "./connections/connection-candidates";
+import { workItemsContractRouter } from "./work-items";
 
 describe("workspaces", () => {
 	let c: Awaited<ReturnType<typeof clients>>;
 	beforeEach(async () => {
 		c = await clients();
+	});
+
+	it("keeps direct workspace tasks scoped while allowing an explicit Inbox link", async () => {
+		const organizationId = crypto.randomUUID();
+		const inboxId = crypto.randomUUID();
+		await c.env.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Workspace tasks', 'workspace-tasks')",
+			[organizationId],
+		);
+		await c.env.engine.query(
+			"INSERT INTO projects (id, org_id, key, name, created_at) VALUES ($1, $2, 'INBOX', 'Inbox', $3)",
+			[inboxId, organizationId, new Date().toISOString()],
+		);
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('task-member', $1, 'user-1', 'member@example.test', 'member', 'active'), ('task-owner', $1, 'owner-1', 'owner@example.test', 'owner', 'active')",
+			[organizationId],
+		);
+		const memberContext = userContext({ env: c.env, organizationId });
+		const ownerContext = userContext({
+			env: c.env,
+			organizationId,
+			sub: "owner-1",
+			userRole: "owner",
+			permissions: ["os:read", "os:author", "tedis:read", "tedis:update"],
+		});
+		const memberWork = createRouterClient(workItemsContractRouter, {
+			context: memberContext,
+			interceptors: [workspaceTestRequest],
+		});
+		const ownerWork = createRouterClient(workItemsContractRouter, {
+			context: ownerContext,
+			interceptors: [workspaceTestRequest],
+		});
+		const { workspace } = await workspaceClient({
+			context: memberContext,
+		}).workspaces.create({ name: "Launch" });
+		const workspaceScope = { workspaceId: workspace.id };
+		const inboxTask = await memberWork.create({
+			title: "Unrelated Inbox task",
+			projectId: inboxId,
+		});
+		expect((await memberWork.list(workspaceScope)).data).toEqual([]);
+
+		const task = await memberWork.create({
+			title: "First workspace task",
+			...workspaceScope,
+		});
+		expect(task.projectId).toBeNull();
+		expect(task.sourceSessionKey).toBeNull();
+		for (const work of [memberWork, ownerWork]) {
+			const list = await work.list({ ...workspaceScope, openOnly: true });
+			expect(list.pagination.total).toBe(1);
+			expect(list.data.map(({ id }) => id)).toEqual([task.id]);
+		}
+
+		const projects = workspaceClient({ context: ownerContext }).work;
+		expect((await projects.listProjects(workspaceScope)).items).toEqual([]);
+		await projects.attachProject({ ...workspaceScope, projectId: inboxId });
+		expect((await projects.listProjects(workspaceScope)).items).toMatchObject([
+			{ projectId: inboxId },
+		]);
+		expect(
+			(await memberWork.list({ projectId: inboxId })).data.map(({ id }) => id),
+		).toEqual([inboxTask.id]);
+
+		await c.env.engine.query(
+			"INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES ('workspace-helper', $1, 'Workspace helper', 'workspace-helper', 'active', 'organization', 'user-1'), ('named-helper', $1, 'Named helper', 'named-helper', 'active', 'personal', 'user-1')",
+			[organizationId],
+		);
+		const createFromChat = (tediId: string, actingUser?: string) =>
+			createRouterClient(workItemsContractRouter, {
+				context: {
+					...memberContext,
+					user: undefined,
+					tediId,
+					tediScopes: ["mcp:work.write", "mcp:work.read"],
+					serviceBindingPrincipal: "mcp-edge",
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						...(actingUser ? { "X-Tedix-Acting-User": actingUser } : {}),
+					}),
+				},
+				interceptors: [workspaceTestRequest],
+			}).create({ ...workspaceScope, title: `Task from ${tediId}` });
+		const workspaceAgentTask = await createFromChat(
+			"workspace-helper",
+			"user-1",
+		);
+		const namedTediTask = await createFromChat("named-helper");
+		expect(
+			(await ownerWork.list(workspaceScope)).data.map(({ id }) => id).sort(),
+		).toEqual([task.id, workspaceAgentTask.id, namedTediTask.id].sort());
 	});
 
 	it("requires write access to the destination and confirmation before sharing a private chat", async () => {

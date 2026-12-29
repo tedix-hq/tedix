@@ -23,6 +23,7 @@ export interface ListWorkItemsPageOptions {
 	/** The instant `dispatchReadyOnly` compares start dates with; defaults to now. */
 	now?: string;
 	projectId?: string | null;
+	sourceIntentPrefix?: string;
 	/** Any of these projects; an empty list matches nothing. */
 	projectIds?: readonly string[];
 	/** Leave out one project's rows before counting and paging. */
@@ -87,6 +88,9 @@ export function buildWorkItemListFilters(
 			? anyIds(storeWorkItems.id, options.workItemIds)
 			: undefined,
 		workGroupFilter(db, options),
+		options.sourceIntentPrefix
+			? sql`starts_with(${storeWorkItems.sourceIntentId}, ${options.sourceIntentPrefix})`
+			: undefined,
 		options.projectId === undefined
 			? undefined
 			: options.projectId === null

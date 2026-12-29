@@ -13,6 +13,7 @@ import {
 	workItemCreationActor,
 } from "./creation-actor";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemBySourceIntentId,
@@ -30,6 +31,8 @@ import {
 } from "../../../services/factory-cycle";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
+import { workspaceTaskIntentPrefix } from "../workspace-guards";
+import { resolveOsWorkspacePrincipal } from "../../../services/os-workspace-visibility";
 import {
 	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
@@ -69,6 +72,35 @@ export const createProcedure = authOs.create.handler(
 				"Workspace chat sets its own conversation keys",
 			);
 		const callerInput = input;
+		const workspaceId = input.workspaceId;
+		if (workspaceId) {
+			if (
+				input.projectId ||
+				input.parentWorkItemId ||
+				input.factoryCycle ||
+				input.factoryCard ||
+				input.sourceIntentId
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Workspace tasks must be standalone",
+				);
+			const principal = await resolveOsWorkspacePrincipal(context);
+			const role =
+				principal &&
+				(await readWorkspaceRuntimeRole(
+					context.db,
+					{ organizationId: orgId, workspaceId },
+					principal,
+				));
+			if (!role)
+				throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+			if (role !== "build")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Adding tasks requires build access",
+				);
+		}
 		input = await prepareFactoryCycle(context.db, orgId, input);
 		if (input.factoryCard) {
 			const { prepareFactoryCard } =
@@ -96,7 +128,7 @@ export const createProcedure = authOs.create.handler(
 				orgId,
 				now: new Date().toISOString(),
 				objectiveId: input.objectiveId,
-				workClass: input.workClass,
+				workClass: input.workClass ?? (workspaceId ? "maintenance" : undefined),
 				purposeExceptionExpiresAt: input.purposeExceptionExpiresAt,
 				parent,
 				project,
@@ -252,8 +284,9 @@ export const createProcedure = authOs.create.handler(
 				input.approvalReviewerId ? "user" : undefined,
 				input.approvalReviewerId,
 			);
+			const id = crypto.randomUUID();
 			return await createWorkItem(context.db, {
-				id: crypto.randomUUID(),
+				id,
 				orgId,
 				// Keep owner/reminder attribution unchanged; record verified agents in the ledger.
 				createdBy:
@@ -295,7 +328,9 @@ export const createProcedure = authOs.create.handler(
 				rootGoal: input.rootGoal,
 				budgetShareMicros: input.budgetShareMicros,
 				sourceSessionKey: input.sourceSessionKey,
-				sourceIntentId: input.sourceIntentId,
+				sourceIntentId: workspaceId
+					? `${workspaceTaskIntentPrefix(workspaceId)}${id}`
+					: input.sourceIntentId,
 				dueDate: input.dueDate,
 				deadline: input.deadline,
 				startAt: input.startAt,

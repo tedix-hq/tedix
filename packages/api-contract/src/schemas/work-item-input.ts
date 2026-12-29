@@ -138,6 +138,12 @@ export const CreateWorkItemInputSchema = z
 				"Expiry of an operational workClass: in the future and at most 30 days ahead. Defaults to 7 days.",
 			),
 		projectId: z.uuid().optional(),
+		workspaceId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Add a standalone task to this workspace without linking a project.",
+			),
 		parentWorkItemId: z.uuid().optional(),
 		blockedByWorkItemIds: z
 			.array(z.uuid())

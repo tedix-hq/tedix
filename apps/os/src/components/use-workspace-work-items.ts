@@ -12,14 +12,19 @@ const isOpen = (disposition: string) =>
 	disposition === "proposed" || disposition === "accepted";
 
 /**
- * Work of the linked projects. Open Work refreshes live. Finished Work grows
- * without end, so it is read a page at a time, newest first, and again only
- * when open Work leaves its project's list.
+ * Direct workspace tasks and Work of linked projects. Open Work refreshes
+ * live. Finished Work is read one page at a time, newest first, and again
+ * only when an item leaves its open list.
  */
 export function useWorkspaceWorkItems(
 	projectIds: readonly string[],
 	filters: { since?: string; epicId: string; status: string; search: string },
+	workspaceId?: string,
 ) {
+	const scopes = [
+		...(workspaceId ? [{ id: null, input: { workspaceId } }] : []),
+		...projectIds.map((id) => ({ id, input: { projectId: id } })),
+	];
 	const [finishedPages, setFinishedPages] = useState(1);
 	const typedSearch = filters.search.trim();
 	const [search, setSearch] = useState(typedSearch);
@@ -29,11 +34,11 @@ export function useWorkspaceWorkItems(
 	}, [typedSearch]);
 
 	const openFirst = useQueries({
-		queries: projectIds.map((id) =>
-			workspaceOpenWorkQueryOptions(id, 0, filters.since),
+		queries: scopes.map(({ input }) =>
+			workspaceOpenWorkQueryOptions(input, 0, filters.since),
 		),
 	});
-	const openLaterPages = projectIds.flatMap((id, index) =>
+	const openLaterPages = scopes.flatMap(({ id, input }, index) =>
 		Array.from(
 			{
 				length: Math.max(
@@ -41,12 +46,12 @@ export function useWorkspaceWorkItems(
 					pageCount(openFirst[index]?.data?.pagination.total) - 1,
 				),
 			},
-			(_, page) => ({ id, page: page + 1 }),
+			(_, page) => ({ id, input, page: page + 1 }),
 		),
 	);
 	const openLater = useQueries({
-		queries: openLaterPages.map(({ id, page }) =>
-			workspaceOpenWorkQueryOptions(id, page, filters.since),
+		queries: openLaterPages.map(({ input, page }) =>
+			workspaceOpenWorkQueryOptions(input, page, filters.since),
 		),
 	});
 
@@ -57,11 +62,11 @@ export function useWorkspaceWorkItems(
 		disposition: FINISHED.find((status) => status === filters.status),
 	};
 	const finishedFirst = useQueries({
-		queries: projectIds.map((id) =>
-			workspaceFinishedWorkQueryOptions(id, 0, finishedFilters),
+		queries: scopes.map(({ input }) =>
+			workspaceFinishedWorkQueryOptions(input, 0, finishedFilters),
 		),
 	});
-	const finishedLaterPages = projectIds.flatMap((id, index) =>
+	const finishedLaterPages = scopes.flatMap(({ id, input }, index) =>
 		Array.from(
 			{
 				length: Math.max(
@@ -72,19 +77,19 @@ export function useWorkspaceWorkItems(
 					) - 1,
 				),
 			},
-			(_, page) => ({ id, page: page + 1 }),
+			(_, page) => ({ id, input, page: page + 1 }),
 		),
 	);
 	const finishedLater = useQueries({
-		queries: finishedLaterPages.map(({ id, page }) =>
-			workspaceFinishedWorkQueryOptions(id, page, finishedFilters),
+		queries: finishedLaterPages.map(({ input, page }) =>
+			workspaceFinishedWorkQueryOptions(input, page, finishedFilters),
 		),
 	});
 
 	// Work that leaves a project's open list has finished, moved or gone.
-	const lastOpen = useRef(new Map<string, Set<string>>());
+	const lastOpen = useRef(new Map<string | null, Set<string>>());
 	useEffect(() => {
-		projectIds.forEach((id, index) => {
+		scopes.forEach(({ id }, index) => {
 			const pages = [
 				openFirst[index],
 				...openLater.filter((_, at) => openLaterPages[at]?.id === id),
@@ -133,7 +138,7 @@ export function useWorkspaceWorkItems(
 		showMoreFinished: () => setFinishedPages((pages) => pages + 1),
 		/** Every Work Item of one project, when no filter narrows the reads. */
 		projectTotal: (id: string) => {
-			const index = projectIds.indexOf(id);
+			const index = scopes.findIndex((scope) => scope.id === id);
 			const finishedTotal = finishedFirst[index]?.data?.pagination.total;
 			const openPages = [
 				openFirst[index],

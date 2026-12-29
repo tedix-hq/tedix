@@ -158,15 +158,16 @@ export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 	});
 
 export const WORKSPACE_WORK_PAGE_SIZE = 100;
+type WorkspaceWorkScope = { projectId: string } | { workspaceId: string };
 
-/** One page of a project's open Work, read again on every live notice. */
+/** One page of open Work, read again on every live notice. */
 export const workspaceOpenWorkQueryOptions = (
-	projectId: string,
+	scope: WorkspaceWorkScope,
 	page: number,
 	openOrFinishedSince?: string,
 ) =>
 	workItemListQueryOptions({
-		projectId,
+		...scope,
 		openOnly: true,
 		offset: page * WORKSPACE_WORK_PAGE_SIZE,
 		limit: WORKSPACE_WORK_PAGE_SIZE,
@@ -178,7 +179,7 @@ export const workspaceOpenWorkQueryOptions = (
  * history can be thousands of items. Without a disposition the page can also
  * hold accepted Work, because one request cannot name two dispositions. */
 export const workspaceFinishedWorkQueryOptions = (
-	projectId: string,
+	scope: WorkspaceWorkScope,
 	page: number,
 	{
 		disposition,
@@ -190,7 +191,7 @@ export const workspaceFinishedWorkQueryOptions = (
 ) =>
 	osQuery.workItems.list.queryOptions({
 		input: {
-			projectId,
+			...scope,
 			...(disposition ? { disposition } : { excludeDisposition: "proposed" }),
 			sortBy: "completion",
 			offset: page * WORKSPACE_WORK_PAGE_SIZE,

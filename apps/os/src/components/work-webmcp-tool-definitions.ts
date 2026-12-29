@@ -42,6 +42,7 @@ const CREATE_WORK_ITEM_SCHEMA = deriveToolSchema(CreateWorkItemInputSchema, {
 		"workClass",
 		"objectiveId",
 		"projectId",
+		"workspaceId",
 		"purposeExceptionExpiresAt",
 	],
 	override: {
@@ -120,6 +121,9 @@ export function buildWorkItemWriteTools(
 						: {}),
 					...(optionalString(args["projectId"])
 						? { projectId: args["projectId"] }
+						: {}),
+					...(optionalString(args["workspaceId"])
+						? { workspaceId: args["workspaceId"] }
 						: {}),
 					...(optionalString(args["purposeExceptionExpiresAt"])
 						? { purposeExceptionExpiresAt: args["purposeExceptionExpiresAt"] }

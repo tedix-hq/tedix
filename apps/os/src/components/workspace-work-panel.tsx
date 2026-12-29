@@ -47,7 +47,7 @@ const NewTaskDialog = lazy(() =>
 );
 
 /**
- * Work for the projects linked to a Workspace. When the Workspace address
+ * Direct tasks and linked projects in a workspace. When the workspace address
  * carries the view and project, the panel follows it and writes changes
  * back, so a Timeline or one project's Work can be linked.
  */
@@ -147,12 +147,11 @@ export function WorkspaceWorkPanel({
 		items: allItems,
 		queries: itemQueries,
 		...reads
-	} = useWorkspaceWorkItems(visibleIds, {
-		since: timelineCutoff,
-		epicId,
-		status,
-		search,
-	});
+	} = useWorkspaceWorkItems(
+		visibleIds,
+		{ since: timelineCutoff, epicId, status, search },
+		effectiveProjectId === "all" ? workspaceId : undefined,
+	);
 	const epicQueries = useQueries({
 		queries: visibleIds.map((id) =>
 			workCaseListQueryOptions({ projectId: id, limit: 50 }),
@@ -169,9 +168,23 @@ export function WorkspaceWorkPanel({
 	const attempts = attemptQueries.flatMap(
 		(query) => query.data?.data.map((entry) => entry.attempt) ?? [],
 	);
+	const directAttempts = allItems.flatMap((item) =>
+		item.activeAttempt &&
+		item.latestAttempt?.attemptId === item.activeAttempt.attemptId
+			? [
+					{
+						workItemId: item.id,
+						runtimeState: item.latestAttempt.runtimeState,
+						expiresAt: item.activeAttempt.expiresAt,
+						attemptNumber: 0,
+					},
+				]
+			: [],
+	);
+	const workAttempts = [...attempts, ...directAttempts];
 	const { work, epics, effectiveEpicId, hasFilters } = filterWorkspaceWork(
 		allItems,
-		attempts,
+		workAttempts,
 		epicQueries.flatMap((query) => query.data?.data ?? []),
 		{
 			projectId: effectiveProjectId,
@@ -228,6 +241,7 @@ export function WorkspaceWorkPanel({
 			<WorkspaceWorkToolbar
 				workspaceName={workspaceName}
 				linked={linked}
+				hasTasks={allItems.length > 0}
 				projectName={projectName}
 				effectiveProjectId={effectiveProjectId}
 				setProjectId={setProjectId}
@@ -341,14 +355,14 @@ export function WorkspaceWorkPanel({
 				  reads.loadingOpen ||
 				  (!overdue && !work.length && reads.loadingFinished) ? (
 					<WorkspacePaneSkeleton label="Loading work" />
-				) : !linked.length ? (
+				) : !linked.length && !allItems.length && !hasFilters ? (
 					<Empty
 						appearance="quiet"
 						title="No tasks here yet"
 						description={
 							canLinkProjects
 								? "Add a task, or link a project to see its tasks here."
-								: "Tasks appear here once an owner or admin links a project to this workspace."
+								: undefined
 						}
 					>
 						{canLinkProjects ? (
@@ -392,7 +406,7 @@ export function WorkspaceWorkPanel({
 					<WorkspaceWorkList
 						view={view}
 						work={work}
-						attempts={attempts}
+						attempts={workAttempts}
 						epics={epics}
 						effectiveEpicId={effectiveEpicId}
 						boardGrouping={boardGrouping}

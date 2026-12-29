@@ -60,8 +60,8 @@ function rememberProject(workspaceId: string, projectId: string) {
 
 /**
  * A person's own way to add a task. It is proposed like any other, and its
- * page opens next, where an owner or admin accepts it. From a workspace, its
- * project is linked there and the task appears in the Work tab instead.
+ * page opens next, where an owner or admin accepts it. From a workspace, the
+ * task appears in the Work tab instead.
  */
 export function NewTaskDialog({
 	projectId: initialProjectId,
@@ -114,6 +114,7 @@ export function NewTaskDialog({
 	// Fixed when the form opens: linking a first project must not change it.
 	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
 	const linked = inWorkspaceProjects ? workspace?.projects : undefined;
+	const canFileInWorkspace = !!workspace && !inWorkspaceProjects;
 	const [picked, setPicked] = useState(
 		() => initialProjectId ?? lastUsedProject(workspace),
 	);
@@ -131,12 +132,14 @@ export function NewTaskDialog({
 	});
 	const listed = linked ?? projects.data?.data ?? [];
 	const shown = search.trim() ? (found.data?.data ?? []) : listed;
-	const first = projects.isSuccess && listed.length === 0;
-	const projectId = picked ?? listed[0]?.id;
+	const first = !workspace && projects.isSuccess && listed.length === 0;
+	const projectId = picked ?? (canFileInWorkspace ? undefined : listed[0]?.id);
 	const ready =
 		title.trim() !== "" &&
 		!unavailable &&
-		(first ? canCreateProject && projectName.trim() !== "" : !!projectId);
+		(first
+			? canCreateProject && projectName.trim() !== ""
+			: !!projectId || canFileInWorkspace);
 	const create = useMutation({
 		mutationFn: async () => {
 			let target = projectId;
@@ -171,7 +174,9 @@ export function NewTaskDialog({
 							executorReference: workExecutorReference("human"),
 						}
 					: {}),
-				projectId: target,
+				...(workspace && !target
+					? { workspaceId: workspace.id }
+					: { projectId: target }),
 			});
 		},
 		onSuccess: (item) => {
@@ -317,18 +322,20 @@ export function NewTaskDialog({
 									projects.data?.pagination.hasMore ? setSearch : undefined
 								}
 								onSelect={(id) => {
-									setPicked(id);
+									setPicked(id === "workspace" ? undefined : id);
 									setPickedLabel(shown.find((row) => row.id === id)?.name);
 								}}
-								options={shown.map(({ id, name }) => ({
-									value: id,
-									label: name,
-								}))}
+								options={[
+									...(canFileInWorkspace
+										? [{ value: "workspace", label: "This workspace" }]
+										: []),
+									...shown.map(({ id, name }) => ({ value: id, label: name })),
+								]}
 								selectedLabel={
 									pickedLabel ??
 									listed.find((project) => project.id === projectId)?.name
 								}
-								value={projectId ?? ""}
+								value={projectId ?? (canFileInWorkspace ? "workspace" : "")}
 							/>
 						</div>
 					)}

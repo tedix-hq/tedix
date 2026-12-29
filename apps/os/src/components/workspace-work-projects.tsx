@@ -64,8 +64,10 @@ export function useWorkspaceWorkProjects(workspaceId: string) {
 		),
 	];
 	const projectName = (id: string | null) =>
-		knownProjects.find((project) => project.id === id)?.name ??
-		"Linked project";
+		id === null
+			? "This workspace"
+			: (knownProjects.find((project) => project.id === id)?.name ??
+				"Linked project");
 	const managerProjects = [
 		...(projectResults.data?.data ?? []),
 		...(projectSearch.trim() || projectOffset ? [] : linked)

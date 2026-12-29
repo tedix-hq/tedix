@@ -15,6 +15,10 @@ import { requireOrgId, withOrg } from "../../org-scope";
 import { searchWorkItemContent } from "@tedix/db/queries/work-items/work-item-search";
 import { authOs } from "./work-authorization";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
+import {
+	requireWorkspace,
+	workspaceTaskIntentPrefix,
+} from "../workspace-guards";
 
 function groupWorkItemRelationships(
 	rows: readonly { workItemId: string; id: string; title: string }[],
@@ -36,6 +40,8 @@ const workList = authOs.list.use((options, input, done) =>
 
 export const listProcedure = workList.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
+	const workspaceId = input?.workspaceId;
+	if (workspaceId) await requireWorkspace(context, workspaceId);
 	const limit = input?.limit ?? 50;
 	const offset = input?.offset ?? 0;
 	const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
@@ -58,6 +64,9 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				dispatchReadyOnly: input?.dispatchReadyOnly,
 				workKind: input?.workKind,
 				projectId: input?.projectId,
+				sourceIntentPrefix: workspaceId
+					? workspaceTaskIntentPrefix(workspaceId)
+					: undefined,
 				excludeProjectId,
 				epicId: input?.epicId,
 				objectiveId: input?.objectiveId,

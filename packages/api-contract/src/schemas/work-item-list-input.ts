@@ -117,6 +117,10 @@ export const ListWorkItemsInputSchema = z
 		objectiveId: z.uuid().optional(),
 		workClass: WorkItemClassSchema.optional(),
 		projectId: z.uuid().optional(),
+		workspaceId: z
+			.uuid()
+			.optional()
+			.describe("List tasks added directly to this workspace."),
 		epicId: z.uuid().optional(),
 		accountableOwnerId: z
 			.string()

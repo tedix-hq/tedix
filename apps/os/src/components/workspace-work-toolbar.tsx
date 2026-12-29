@@ -28,6 +28,7 @@ export const WORK_GROUP_OPTIONS = [
 export function WorkspaceWorkToolbar({
 	workspaceName,
 	linked,
+	hasTasks,
 	projectName,
 	effectiveProjectId,
 	setProjectId,
@@ -56,6 +57,7 @@ export function WorkspaceWorkToolbar({
 }: {
 	workspaceName?: string;
 	linked: readonly { projectId: string }[];
+	hasTasks: boolean;
 	projectName: (id: string | null) => string;
 	effectiveProjectId: string;
 	setProjectId: (id: string) => void;
@@ -87,7 +89,7 @@ export function WorkspaceWorkToolbar({
 			title={workspaceName ? `Work in ${workspaceName}` : "Work"}
 			actions={
 				<>
-					{linked.length ? (
+					{linked.length || hasTasks ? (
 						<Button variant="ghost" size="sm" onClick={openNewTask}>
 							<Plus size={16} aria-hidden />
 							New task
@@ -108,7 +110,7 @@ export function WorkspaceWorkToolbar({
 						setEpicId("all");
 					}}
 					options={[
-						{ value: "all", label: "All projects" },
+						{ value: "all", label: "All work" },
 						...linked.map((link) => ({
 							value: link.projectId,
 							label: projectName(link.projectId),
