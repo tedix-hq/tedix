@@ -708,8 +708,10 @@ describe.concurrent("two windows typing in one document", () => {
 		a.stall.up = 3_000;
 		await file.agent("agent line");
 		const expected = ["Heading", "Intro", "agent line"];
+		// The agent saved the file itself: wait for both windows, then long
+		// enough for the stalled one's late report to show a doubled line.
+		await until(() => [a, b].every((tab) => tab.lines.includes("agent line")));
 		await wait(4_000);
-		await until(() => file.stored().includes("agent line"));
 		expect([a.lines, b.lines, file.stored()]).toEqual([
 			expected,
 			expected,
@@ -734,8 +736,10 @@ describe.concurrent("two windows typing in one document", () => {
 			"first agent line",
 			"second agent line",
 		];
+		await until(() =>
+			[a, b].every((tab) => tab.lines.includes("second agent line")),
+		);
 		await wait(3_000);
-		await until(() => file.stored().includes("second agent line"));
 		expect([a.lines, b.lines, file.stored()]).toEqual([
 			expected,
 			expected,
@@ -755,8 +759,14 @@ describe.concurrent("two windows typing in one document", () => {
 		await file.agent("agent line");
 		const expected = ["Heading", "Intro", "agent line", "typed"];
 		const all = () => [a.lines, b.lines, file.stored()].map((l) => l.sort());
+		await until(
+			() =>
+				[a, b].every(
+					(tab) =>
+						tab.lines.includes("agent line") && tab.lines.includes("typed"),
+				) && file.stored().includes("typed"),
+		);
 		await wait(6_000);
-		await until(() => file.stored().includes("typed"));
 		expected.sort();
 		expect(all()).toEqual([expected, expected, expected]);
 	}, 30_000);
