@@ -16,6 +16,10 @@ import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
 import { wordNumbering } from "./office-word-numbering";
 import {
+	inspectWordRevisions,
+	projectWordRevisions,
+} from "./office-word-revisions";
+import {
 	OS_SLIDE_MAX_ELEMENTS,
 	OS_SLIDE_MAX_TEXT_CHARS,
 } from "./os-output-limits";
@@ -87,7 +91,10 @@ async function readWordComments(
 			)
 				closedOrReply.add(id.toLowerCase());
 		}
-	for (const comment of descendants(parseXml(xml), "comment")) {
+	for (const comment of descendants(
+		projectWordRevisions(parseXml(xml)),
+		"comment",
+	)) {
 		const id = attr(comment, "id");
 		if (!id || comments.has(id)) continue;
 		const paragraphs = [...descendants(comment, "p")];
@@ -206,7 +213,7 @@ async function wordParts(
 function wordFootnotes(xml: string | null) {
 	const notes = new Map<string, string>();
 	if (!xml) return notes;
-	const root = firstChild(parseXml(xml), "footnotes");
+	const root = firstChild(projectWordRevisions(parseXml(xml)), "footnotes");
 	if (!root) return notes;
 	for (const note of childElements(root, "footnote")) {
 		const id = attr(note, "id");
@@ -293,35 +300,106 @@ export async function readDocx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "blocks">,
 	forEditableCopy: boolean,
+	reviewWordChanges: boolean,
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
 	const body = firstDescendant(parseXml(xml), "body");
-	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	const rels = relationships(
 		await zip.text("word/_rels/document.xml.rels"),
 		"word/",
 	);
-	const wordComments = pictures ? await readWordComments(zip, rels) : undefined;
-	let commentCount = 0;
-	let listItems = 0;
 	const part = (type: string) =>
 		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target ??
 		`word/${type}.xml`;
 	const styles = parseXml((await zip.text(part("styles"))) ?? "");
 	const headings = headingStyles(styles);
-	const numbering = wordNumbering(
-		styles,
-		parseXml((await zip.text(part("numbering"))) ?? ""),
-	);
+	const numbering = parseXml((await zip.text(part("numbering"))) ?? "");
+	const wordComments = forEditableCopy
+		? await readWordComments(zip, rels)
+		: undefined;
+	const revisions =
+		body && reviewWordChanges
+			? await inspectWordRevisions(body, zip, rels)
+			: "none";
+	const proposedPictures = forEditableCopy
+		? officePictureReader(zip)
+		: undefined;
 	const footnotes = wordFootnotes(
-		pictures ? await zip.text(part("footnotes")) : null,
+		forEditableCopy ? await zip.text(part("footnotes")) : null,
 	);
+	const { listItems, ...proposed } = await wordBlocks(
+		body && projectWordRevisions(body),
+		headings,
+		wordNumbering(styles, numbering),
+		proposedPictures,
+		rels,
+		limits.blocks,
+		wordComments,
+		footnotes,
+	);
+	const previousPictures =
+		forEditableCopy && revisions === "text" && !proposed.truncated
+			? officePictureReader(zip)
+			: undefined;
+	const previous =
+		body && revisions === "text" && !proposed.truncated
+			? await wordBlocks(
+					projectWordRevisions(body, true),
+					headings,
+					wordNumbering(styles, numbering),
+					previousPictures,
+					rels,
+					limits.blocks,
+					wordComments,
+					footnotes,
+				)
+			: undefined;
+	const copyLosses =
+		forEditableCopy && body
+			? {
+					...wordLosses(body),
+					listItems: Math.max(listItems, previous?.listItems ?? 0),
+					pictures: Math.max(
+						proposedPictures?.omitted ?? 0,
+						previousPictures?.omitted ?? 0,
+					),
+				}
+			: undefined;
+	return {
+		kind: "document",
+		format: "docx",
+		...proposed,
+		...(copyLosses ? { copyLosses } : {}),
+		...(revisions !== "none"
+			? {
+					wordRevisions:
+						previous && !previous.truncated
+							? { previousBlocks: previous.blocks }
+							: ("requiresWord" as const),
+				}
+			: {}),
+	};
+}
+
+async function wordBlocks(
+	body: XmlElement | undefined,
+	headings: ReturnType<typeof headingStyles>,
+	numbering: ReturnType<typeof wordNumbering>,
+	pictures: ReturnType<typeof officePictureReader> | undefined,
+	rels: ReturnType<typeof relationships>,
+	maxBlocks: number,
+	commentsById: Awaited<ReturnType<typeof readWordComments>> | undefined,
+	footnotes: ReturnType<typeof wordFootnotes>,
+) {
+	const wordComments = commentsById && new Map(commentsById);
+	let commentCount = 0;
+	let listItems = 0;
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
 	const walk = async (element: XmlElement) => {
 		for (const child of childElements(element)) {
-			if (blocks.length >= limits.blocks) {
+			if (blocks.length >= maxBlocks) {
 				truncated = true;
 				break;
 			}
@@ -491,21 +569,7 @@ export async function readDocx(
 		}
 	};
 	if (body) await walk(body);
-	return {
-		kind: "document",
-		format: "docx",
-		truncated,
-		blocks,
-		...(pictures && body
-			? {
-					copyLosses: {
-						...wordLosses(body),
-						listItems,
-						pictures: pictures.omitted,
-					},
-				}
-			: {}),
-	};
+	return { truncated, blocks, listItems };
 }
 
 // ---------------------------------------------------------------------------

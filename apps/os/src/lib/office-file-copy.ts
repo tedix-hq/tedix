@@ -39,6 +39,7 @@ import {
 } from "@tedix/api-contract/utils/text-passage";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
+export type WordCopyVersion = "previous" | "proposed";
 
 export function editableCopyKind(content: OfficeFileContent): EditableCopyKind {
 	return content.kind === "slides" ? "presentation" : content.kind;
@@ -205,6 +206,7 @@ function wordParagraphNodes(
 export function editableCopyContent(
 	content: OfficeFileContent,
 	importedWordComments?: ImportedWordComment[],
+	wordVersion?: WordCopyVersion,
 ): OsOutputContent {
 	if (content.kind === "sheet") {
 		const used = new Set<string>();
@@ -262,11 +264,18 @@ export function editableCopyContent(
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });
 	}
 	if (content.kind === "document") {
+		const revisions = content.wordRevisions;
+		if (revisions === "requiresWord" || (revisions && !wordVersion))
+			throw new Error(
+				"Choose a reviewed version before copying tracked changes.",
+			);
+		const blocks =
+			revisions && wordVersion === "previous"
+				? revisions.previousBlocks
+				: content.blocks;
 		const collectComments =
 			importedWordComments &&
-			content.blocks.some(
-				(block) => block.type !== "table" && block.comments?.length,
-			);
+			blocks.some((block) => block.type !== "table" && block.comments?.length);
 		const richText = {
 			type: "doc" as const,
 			content: [] as OsRichTextNode[],
@@ -276,7 +285,7 @@ export function editableCopyContent(
 			| undefined;
 		let offset = 0;
 		let hasLines = false;
-		for (const block of content.blocks) {
+		for (const block of blocks) {
 			const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
 			const ordered = block.type === "paragraph" ? block.ordered : undefined;
 			const nodes = documentNodes(block);

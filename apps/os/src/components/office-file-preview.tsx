@@ -15,6 +15,7 @@ import {
 	editableCopyContent,
 	editableCopyKind,
 	editableCopyTitle,
+	type WordCopyVersion,
 } from "@/lib/office-file-copy";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
@@ -35,7 +36,11 @@ const KIND_LABEL = {
 	presentation: "presentation",
 } as const;
 
-function copyNotice(content: OfficeFileContent, importedComments: number) {
+function copyNotice(
+	content: OfficeFileContent,
+	importedComments: number,
+	previousComments = importedComments,
+) {
 	const loss = content.copyLosses ?? {};
 	const messages: string[] = [];
 	const count = (n: number | undefined, label: string) =>
@@ -45,12 +50,20 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		count(loss.insertions, "insertion"),
 		count(loss.deletions, "deletion"),
 	);
-	if (edits)
+	if (content.kind === "document" && content.wordRevisions) {
+		if (edits) messages.push(`Tracked changes: ${edits}.`);
 		messages.push(
-			`Review tracked changes in Word first. The copy applies ${edits} without marking them.`,
+			"Choose which text to copy. The copy and its exports contain only that version, without tracked changes. The original keeps its review history.",
 		);
+	}
 	const omitted = list(
-		count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment"),
+		count(
+			Math.max(
+				0,
+				(loss.comments ?? 0) - Math.max(importedComments, previousComments),
+			),
+			"comment",
+		),
 		count(loss.endnotes, "endnote"),
 		count(loss.headers, "header"),
 		count(loss.footers, "footer"),
@@ -100,7 +113,11 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 	if (loss.animations)
 		messages.push(`Animations are lost on ${count(loss.animations, "slide")}.`);
 	if (content.format === "docx") {
-		if (importedComments)
+		if (previousComments !== importedComments)
+			messages.push(
+				`The previous-text copy imports ${previousComments ? count(previousComments, "open comment") : "no open comments"}; the proposed-text copy imports ${importedComments ? count(importedComments, "open comment") : "no open comments"}.`,
+			);
+		else if (importedComments)
 			messages.push(
 				`The copy imports ${count(importedComments, "open comment")}.`,
 			);
@@ -129,14 +146,14 @@ export function OfficeFilePreview({
 	url,
 	filename,
 	format,
-	allowEditableCopy = true,
+	allowEditableCopy,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	url: string;
 	filename: string;
 	format: OfficeFileFormat;
-	allowEditableCopy?: boolean;
+	allowEditableCopy: boolean;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
 	// The signed link rotates while the file stays the same; read it once.
@@ -152,7 +169,10 @@ export function OfficeFilePreview({
 				const content = await readOfficeFile(
 					new Uint8Array(await response.arrayBuffer()),
 					format,
-					{ forEditableCopy: allowEditableCopy },
+					{
+						forEditableCopy: allowEditableCopy,
+						reviewWordChanges: allowEditableCopy,
+					},
 				);
 				if (!cancelled) setLoaded({ status: "ready", content });
 			} catch (error) {
@@ -184,15 +204,55 @@ export function OfficeFilePreview({
 			</Text>
 		);
 	const { content } = loaded;
+	const revisions =
+		allowEditableCopy && content.kind === "document"
+			? content.wordRevisions
+			: undefined;
+	if (revisions === "requiresWord") {
+		return (
+			<Text as="p" role="body" tone="warning">
+				Tedix can’t show all the tracked changes in this file. Download the
+				original to review the changes in Word. To make an editable Tedix copy,
+				resolve the changes in Word and upload a new file.
+			</Text>
+		);
+	}
 	return (
 		<div className="grid min-w-0 gap-3" data-office-preview={content.kind}>
-			{allowEditableCopy ? (
+			{content.kind === "document" && revisions && (
+				<>
+					<Text as="h2" role="section" weight="semibold">
+						Review tracked changes
+					</Text>
+					<div className="grid min-w-0 gap-4 md:grid-cols-2">
+						<section
+							aria-label="Previous text"
+							className="grid min-w-0 content-start gap-2"
+						>
+							<Text as="h3" role="label" weight="semibold">
+								Previous text
+							</Text>
+							<DocumentPreview blocks={revisions.previousBlocks} />
+						</section>
+						<section
+							aria-label="Proposed text"
+							className="grid min-w-0 content-start gap-2"
+						>
+							<Text as="h3" role="label" weight="semibold">
+								Proposed text
+							</Text>
+							<DocumentPreview blocks={content.blocks} />
+						</section>
+					</div>
+				</>
+			)}
+			{allowEditableCopy && (
 				<EditableCopy
 					workspaceId={workspaceId}
 					filename={filename}
 					content={content}
 				/>
-			) : null}
+			)}
 			{!allowEditableCopy &&
 				content.chartWarnings?.map((warning) => (
 					<Text key={warning} as="p" role="body" tone="warning">
@@ -202,7 +262,7 @@ export function OfficeFilePreview({
 			{content.kind === "sheet" ? (
 				<SheetPreview content={content} />
 			) : content.kind === "document" ? (
-				<DocumentPreview content={content} />
+				!revisions && <DocumentPreview blocks={content.blocks} />
 			) : (
 				<SlidesPreview content={content} />
 			)}
@@ -236,21 +296,33 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
+	const hasRevisions = content.kind === "document" && !!content.wordRevisions;
 	const wordCopy = useMemo(() => {
 		if (content.format !== "docx") return undefined;
-		const comments: ImportedWordComment[] = [];
-		const body = editableCopyContent(content, comments);
-		return { body, comments };
-	}, [content]);
-	const notice = copyNotice(content, wordCopy?.comments.length ?? 0);
+		const prepare = (version?: WordCopyVersion) => {
+			const comments: ImportedWordComment[] = [];
+			const body = editableCopyContent(content, comments, version);
+			return { body, comments };
+		};
+		return hasRevisions
+			? { proposed: prepare("proposed"), previous: prepare("previous") }
+			: { proposed: prepare() };
+	}, [content, hasRevisions]);
+	const notice = copyNotice(
+		content,
+		wordCopy?.proposed.comments.length ?? 0,
+		wordCopy?.previous?.comments.length,
+	);
 	const pending = create.isPending || install.isPending;
-	const makeCopy = async () => {
-		const importedWordComments = wordCopy?.comments;
+	const makeCopy = async (version?: WordCopyVersion) => {
+		if (hasRevisions && !version) return;
+		const word = wordCopy?.[version ?? "proposed"];
+		const importedWordComments = word?.comments;
 		const { output } = await create.mutateAsync({
 			kind,
 			title: editableCopyTitle(filename),
 			workspaceId,
-			content: wordCopy?.body ?? editableCopyContent(content),
+			content: word?.body ?? editableCopyContent(content, undefined, version),
 			...(importedWordComments?.length ? { importedWordComments } : {}),
 		});
 		setCreatedId(output.id);
@@ -283,21 +355,32 @@ function EditableCopy({
 					{notice}
 				</Text>
 			)}
-			<Button
-				size="sm"
-				variant="secondary"
-				disabled={pending}
-				aria-describedby={notice ? copyNoticeId : undefined}
-				onClick={() => void makeCopy().catch(() => undefined)}
-			>
-				{pending ? "Making a copy…" : "Make an editable copy"}
-			</Button>
+			{(hasRevisions ? (["previous", "proposed"] as const) : [undefined]).map(
+				(version) => (
+					<Button
+						key={version ?? "copy"}
+						size="sm"
+						variant="secondary"
+						disabled={pending}
+						aria-describedby={notice ? copyNoticeId : undefined}
+						onClick={() => void makeCopy(version).catch(() => undefined)}
+					>
+						{version
+							? `Make a copy with ${version} text`
+							: pending
+								? "Making a copy…"
+								: "Make an editable copy"}
+					</Button>
+				),
+			)}
 			<Text as="span" role="caption" tone={error ? "error" : "secondary"}>
 				{error
 					? `The copy could not be made. ${errorMessage(error, "Try again.")}`
 					: createdId && !pending
 						? `Saved as a Tedix ${KIND_LABEL[kind]} in this workspace.`
-						: `Saves a Tedix ${KIND_LABEL[kind]} you can edit. The upload stays as it is.`}
+						: pending && hasRevisions
+							? "Making a copy…"
+							: `Saves a Tedix ${KIND_LABEL[kind]} you can edit. The upload stays as it is.`}
 			</Text>
 		</div>
 	);

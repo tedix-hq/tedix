@@ -122,6 +122,120 @@ it.each(previews)(
 	},
 );
 
+it("shows both versions before copying and submits only the chosen body and table text", async () => {
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	createCopy.mockClear();
+	createCopy.mockResolvedValue({ output: { id: "copy" } });
+	const reviewedLimit = (limit: string) => ({
+		type: "paragraph" as const,
+		text: `Release limit: ${limit}`,
+		comments: [
+			{
+				authorName: "Alex Reed",
+				body: "Check this amount.",
+				from: 15,
+				to: 20,
+				sourceText: `Release limit: ${limit}`,
+			},
+		],
+	});
+	const content: OfficeFileContent = {
+		kind: "document",
+		format: "docx",
+		truncated: false,
+		blocks: [reviewedLimit("$3000"), { type: "table", rows: [["10 days"]] }],
+		wordRevisions: {
+			previousBlocks: [
+				reviewedLimit("$9000"),
+				{ type: "table", rows: [["30 days"]] },
+			],
+		},
+		copyLosses: { insertions: 2, deletions: 2, comments: 1 },
+	};
+	vi.mocked(readOfficeFile).mockResolvedValue(content);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => new Response("file")),
+	);
+	const render = (allowEditableCopy: boolean) =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<OfficeFilePreview
+						workspaceId="workspace"
+						resourceId="upload"
+						url="/original.docx"
+						filename="Harbor.docx"
+						format="docx"
+						allowEditableCopy={allowEditableCopy}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+	try {
+		await render(true);
+		expect(
+			host.querySelector('[aria-label="Previous text"] p')?.textContent,
+		).toBe("Release limit: $9000");
+		expect(
+			host.querySelector('[aria-label="Proposed text"] p')?.textContent,
+		).toBe("Release limit: $3000");
+		expect(host.textContent).toContain(
+			"The copy and its exports contain only that version",
+		);
+		expect(host.textContent).toContain("2 insertions and 2 deletions");
+		expect(createCopy).not.toHaveBeenCalled();
+		const buttons = [...host.querySelectorAll("button")];
+		expect(buttons.map((button) => button.textContent)).toEqual([
+			"Make a copy with previous text",
+			"Make a copy with proposed text",
+		]);
+		for (const [i, limit, period] of [
+			[0, "$9000", "30 days"],
+			[1, "$3000", "10 days"],
+		] as const) {
+			await act(async () => buttons[i]!.click());
+			expect(createCopy.mock.calls[i]?.[0].content.blocks).toMatchObject([
+				{ type: "paragraph", text: `Release limit: ${limit}` },
+				{ type: "table", headers: [period], rows: [] },
+			]);
+			expect(createCopy.mock.calls[i]?.[0].importedWordComments).toEqual([
+				{
+					authorName: "Alex Reed",
+					body: "Check this amount.",
+					start: 15,
+					text: limit,
+				},
+			]);
+		}
+		await render(false);
+		expect(vi.mocked(readOfficeFile)).toHaveBeenLastCalledWith(
+			expect.any(Uint8Array),
+			"docx",
+			{ forEditableCopy: false, reviewWordChanges: false },
+		);
+		expect(host.textContent).not.toMatch(/\$9000|30 days/);
+		expect(host.querySelector("button")).toBeNull();
+
+		vi.mocked(readOfficeFile).mockResolvedValue({
+			...content,
+			wordRevisions: "requiresWord",
+		});
+		await render(true);
+		expect(host.textContent).toContain("review the changes in Word");
+		expect(host.querySelector("button")).toBeNull();
+	} finally {
+		await act(() => root.unmount());
+		vi.mocked(readOfficeFile).mockReset();
+		createCopy.mockReset();
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("copies a Word picture, bold text, a page break and a table into a separate editable file", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
@@ -130,7 +244,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		kind: "document",
 		format: "docx",
 		truncated: false,
-		copyLosses: { comments: 2, endnotes: 1, deletions: 1, pictures: 0 },
+		copyLosses: { comments: 2, endnotes: 1, pictures: 0 },
 		blocks: [
 			{
 				type: "paragraph",
@@ -174,6 +288,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 						url="/original.docx"
 						filename="Original.docx"
 						format="docx"
+						allowEditableCopy
 					/>
 				</QueryClientProvider>,
 			);
@@ -188,7 +303,6 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(notice?.textContent).toContain(
 			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
-		expect(notice?.textContent).toContain("1 deletion");
 		expect(notice?.textContent).toContain("fonts and table styles");
 		expect(notice?.textContent).toContain(
 			"Comments aren’t included in Word exports.",
@@ -298,6 +412,7 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 						url="/file"
 						filename="next-steps.pptx"
 						format="pptx"
+						allowEditableCopy
 					/>
 				</QueryClientProvider>,
 			);

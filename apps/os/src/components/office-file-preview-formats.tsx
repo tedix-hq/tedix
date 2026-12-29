@@ -110,11 +110,11 @@ export function SheetPreview({
 }
 
 export function DocumentPreview({
-	content,
+	blocks,
 }: {
-	content: Extract<OfficeFileContent, { kind: "document" }>;
+	blocks: Extract<OfficeFileContent, { kind: "document" }>["blocks"];
 }) {
-	if (content.blocks.length === 0)
+	if (blocks.length === 0)
 		return (
 			<Text as="p" role="body" tone="secondary">
 				This document has no text.
@@ -122,7 +122,7 @@ export function DocumentPreview({
 		);
 	return (
 		<article className="grid min-w-0 max-w-[52rem] gap-3">
-			{content.blocks.map((block, index) =>
+			{blocks.map((block, index) =>
 				block.type === "heading" ? (
 					<Text
 						key={index}

@@ -238,6 +238,7 @@ function FilePreviewContent({
 					}
 				>
 					<OfficeFilePreview
+						key={JSON.stringify([fileKey, officeFormat, allowEditableCopy])}
 						workspaceId={workspaceId}
 						resourceId={resourceId}
 						url={src}

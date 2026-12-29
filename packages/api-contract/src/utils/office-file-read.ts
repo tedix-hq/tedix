@@ -118,7 +118,14 @@ export type OfficeFileContent = {
 	>;
 } & (
 	| { kind: "sheet"; format: "csv" | "xlsx"; sheets: OfficeSheet[] }
-	| { kind: "document"; format: "docx"; blocks: OfficeDocumentBlock[] }
+	| {
+			kind: "document";
+			format: "docx";
+			blocks: OfficeDocumentBlock[];
+			wordRevisions?:
+				| { previousBlocks: OfficeDocumentBlock[] }
+				| "requiresWord";
+	  }
 	| { kind: "slides"; format: "pptx"; slides: OfficeSlide[] }
 );
 
@@ -168,13 +175,25 @@ export function officeFileFormat(
 export async function readOfficeFile(
 	bytes: Uint8Array,
 	format: OfficeFileFormat,
-	{ forEditableCopy = false }: { forEditableCopy?: boolean } = {},
+	{
+		forEditableCopy = false,
+		reviewWordChanges = false,
+	}: {
+		forEditableCopy?: boolean;
+		/** Only for a review surface with access to the original Word file. */
+		reviewWordChanges?: boolean;
+	} = {},
 ): Promise<OfficeFileContent> {
 	if (format === "csv") return readCsv(bytes, OFFICE_READ_LIMITS);
 	const zip = new ZipReader(bytes, OFFICE_READ_LIMITS.inflatedBytes);
 	if (format === "xlsx")
 		return readXlsx(zip, OFFICE_READ_LIMITS, forEditableCopy);
 	if (format === "docx")
-		return readDocx(zip, OFFICE_READ_LIMITS, forEditableCopy);
+		return readDocx(
+			zip,
+			OFFICE_READ_LIMITS,
+			forEditableCopy,
+			reviewWordChanges,
+		);
 	return readPptx(zip, OFFICE_READ_LIMITS, forEditableCopy);
 }

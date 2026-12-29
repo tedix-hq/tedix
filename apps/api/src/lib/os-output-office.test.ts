@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/schemas/os-output-presentation";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
+import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
 	projectWorkbook,
@@ -1030,6 +1031,144 @@ describe("document rich formatting and images", () => {
 				},
 			],
 		});
+	});
+
+	const documentPart = "word/document.xml";
+	const wordBody = (body: string) =>
+		`<w:document xmlns:w="${WORD_NS}"><w:body>${body}</w:body></w:document>`;
+	const replacement = (before: string, after: string) =>
+		`<w:del w:id="1"><w:r><w:delText>${before}</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>${after}</w:t></w:r></w:ins>`;
+
+	it("keeps previous body and table text review-only and exports either chosen copy without revisions", async () => {
+		const xml = wordBody(
+			`<w:p><w:r><w:t xml:space="preserve">Release limit: </w:t></w:r><w:commentRangeStart w:id="4"/>${replacement("$9000", "$3000")}<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r></w:p>` +
+				`<w:tbl><w:tr><w:tc><w:p>${replacement("30 days", "10 days")}</w:p></w:tc></w:tr></w:tbl>`,
+		);
+		const original = zipSync({
+			[documentPart]: strToU8(xml),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>`,
+			),
+			"word/comments.xml": strToU8(
+				`<w:comments><w:comment w:id="4" w:author="Alex Reed"><w:p><w:r><w:t>Check this amount.</w:t></w:r></w:p></w:comment></w:comments>`,
+			),
+		});
+		const originalBytes = original.slice();
+		const proposed = [
+			{ type: "paragraph", text: "Release limit: $3000" },
+			{ type: "table", rows: [["10 days"]] },
+		];
+		const previous = [
+			{ type: "paragraph", text: "Release limit: $9000" },
+			{ type: "table", rows: [["30 days"]] },
+		];
+		const extract = await readOfficeFile(original, "docx");
+		expect(extract).toMatchObject({ blocks: proposed });
+		expect(extract).not.toHaveProperty("blocks.0.comments");
+		expect(extract).not.toHaveProperty("wordRevisions");
+		expect(JSON.stringify(officeExtractBlocks(extract))).not.toMatch(
+			/\$9000|30 days|Check this amount/,
+		);
+		const reviewed = await readOfficeFile(original, "docx", {
+			forEditableCopy: true,
+			reviewWordChanges: true,
+		});
+		expect(reviewed).toMatchObject({
+			blocks: proposed,
+			wordRevisions: { previousBlocks: previous },
+		});
+		if (
+			reviewed.kind !== "document" ||
+			typeof reviewed.wordRevisions !== "object"
+		)
+			throw new Error("Expected both Word review states.");
+		expect(() => editableCopyContent(reviewed)).toThrow(/choose/i);
+		for (const [version, blocks, expected] of [
+			["proposed", reviewed.blocks, proposed],
+			["previous", reviewed.wordRevisions.previousBlocks, previous],
+		] as const) {
+			expect(blocks[0]).toMatchObject({
+				comments: [
+					{
+						authorName: "Alex Reed",
+						body: "Check this amount.",
+						from: 15,
+						to: 20,
+						sourceText: expected[0]?.text,
+					},
+				],
+			});
+			const exported = await buildOsOutputOfficeExport(
+				"docx",
+				normalizeOsOutputInput(
+					editableCopyContent(reviewed, undefined, version),
+				),
+				"Harbor",
+			);
+			expect(
+				await readOfficeFile(exported, "docx", { reviewWordChanges: true }),
+			).toMatchObject({ blocks: expected });
+			expect(
+				new TextDecoder().decode(unzipSync(exported)[documentPart]),
+			).not.toMatch(/<w:(?:ins|del)\b/);
+		}
+		expect(original).toEqual(originalBytes);
+	});
+
+	it("blocks flattening structural edits or revisions in omitted parts, but not tracking settings alone", async () => {
+		const options = { reviewWordChanges: true };
+		const body = `<w:p><w:r><w:t>Visible</w:t></w:r></w:p>`;
+		const structural = zipSync({
+			[documentPart]: strToU8(
+				wordBody(
+					body +
+						`<w:tbl><w:tr><w:trPr><w:del w:id="3"/></w:trPr><w:tc><w:p><w:r><w:t>Deleted row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+				),
+			),
+		});
+		expect(await readOfficeFile(structural, "docx")).toMatchObject({
+			blocks: [{ type: "paragraph", text: "Visible" }],
+		});
+		expect(await readOfficeFile(structural, "docx", options)).toHaveProperty(
+			"wordRevisions",
+			"requiresWord",
+		);
+		const trackedHeader = zipSync({
+			[documentPart]: strToU8(wordBody(body)),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>`,
+			),
+			"word/header1.xml": strToU8(
+				`<w:hdr><w:p>${replacement("Old", "New")}</w:p></w:hdr>`,
+			),
+		});
+		expect(await readOfficeFile(trackedHeader, "docx", options)).toHaveProperty(
+			"wordRevisions",
+			"requiresWord",
+		);
+		const trackedFootnote = zipSync({
+			[documentPart]: strToU8(
+				wordBody('<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p>'),
+			),
+			"word/footnotes.xml": strToU8(
+				`<w:footnotes><w:footnote w:id="1"><w:p>${replacement("Old", "New")}</w:p></w:footnote></w:footnotes>`,
+			),
+		});
+		expect(
+			await readOfficeFile(trackedFootnote, "docx", {
+				...options,
+				forEditableCopy: true,
+			}),
+		).toHaveProperty("wordRevisions", "requiresWord");
+		const settings = zipSync({
+			[documentPart]: strToU8(wordBody(body)),
+			"word/settings.xml": strToU8(
+				"<w:settings><w:trackRevisions/></w:settings>",
+			),
+		});
+		expect(await readOfficeFile(settings, "docx", options)).not.toHaveProperty(
+			"wordRevisions",
+		);
 	});
 
 	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {
