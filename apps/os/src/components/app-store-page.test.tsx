@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { catalogSetupHint } from "./catalog-install-button";
+import {
+	CatalogInstallButton,
+	catalogSetupHint,
+} from "./catalog-install-button";
 import { AppStorePage } from "./app-store-page";
 
 const catalog = vi.hoisted(() => ({
@@ -13,8 +16,14 @@ const catalog = vi.hoisted(() => ({
 }));
 
 const apps = vi.hoisted(() => ({ list: vi.fn() }));
+const context = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: context,
+}));
 
-vi.mock("@/lib/api", () => ({ osApi: { catalog, apps } }));
+vi.mock("@/lib/api", () => ({
+	osApi: { catalog, apps, connections: { getConnectionsOverview: vi.fn() } },
+}));
 vi.mock("@/lib/local-inference", () => ({ isLocalSession: () => false }));
 vi.mock("./catalog-admin-activity", () => ({
 	CatalogAdminActivity: () => null,
@@ -89,6 +98,45 @@ it.each([
 	} finally {
 		act(() => root.unmount());
 		host.remove();
+		client.clear();
+	}
+});
+
+it("offers a shareable listing until the member has create permission", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	const render = (permissions: string[]) => {
+		context.mockReturnValue({ data: { authority: { permissions } } });
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CatalogInstallButton
+						appId="notion"
+						name="Notion"
+						authTypes={null}
+						added={{ byCatalogId: new Map(), isPending: false }}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+	};
+	const previous = window.location.href;
+	try {
+		window.history.replaceState(null, "", "/explore/apps/notion");
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		render(["apps:update"]);
+		expect(host.textContent).toContain("owner or admin");
+		expect(host.textContent).not.toContain("Add app");
+		await act(async () => host.querySelector("button")?.click());
+		expect(writeText).toHaveBeenCalledWith(window.location.href);
+		render(["apps:create"]);
+		expect(host.textContent).toContain("Add app");
+	} finally {
+		vi.unstubAllGlobals();
+		window.history.replaceState(null, "", previous);
+		act(() => root.unmount());
 		client.clear();
 	}
 });

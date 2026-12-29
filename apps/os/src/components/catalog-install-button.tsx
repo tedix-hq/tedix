@@ -14,11 +14,18 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
 import type { AddedCatalogApps } from "@/lib/use-added-catalog-apps";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+export async function copyCatalogAppLink() {
+	if (await copyText(window.location.href)) toast.success("Link copied");
+	else toast.warning("The clipboard is unavailable");
+}
 
 export function catalogSetupHint(authTypes: readonly string[] | null): string {
 	const methods = new Set(authTypes?.map((type) => type.toUpperCase()));
@@ -52,6 +59,7 @@ export function CatalogInstallButton({
 	added: AddedCatalogApps;
 }) {
 	const queryClient = useQueryClient();
+	const context = useOsOperationalContext();
 	const [reviewOpen, setReviewOpen] = useState(false);
 	const mutation = useMutation({
 		mutationFn: () =>
@@ -87,6 +95,20 @@ export function CatalogInstallButton({
 		.filter((row) => row.references.some((use) => use.appId === addedId));
 	const account =
 		addedId && accountToConnect(accountsAppUses(accounts, { id: addedId }));
+	if (!addedId && (added.isPending || context.isPending)) return null;
+	if (
+		!addedId &&
+		!context.data?.authority.permissions.includes("apps:create")
+	) {
+		return (
+			<div className="flex flex-wrap items-center gap-2 text-sm">
+				<span>Ask an owner or admin to add this app.</span>
+				<Button variant="outline" onClick={copyCatalogAppLink}>
+					Copy app link
+				</Button>
+			</div>
+		);
+	}
 	return (
 		<>
 			{addedId && account ? (
@@ -106,7 +128,7 @@ export function CatalogInstallButton({
 			) : (
 				<Button
 					className="gap-1.5"
-					disabled={mutation.isPending || added.isPending}
+					disabled={mutation.isPending}
 					onClick={() => setReviewOpen(true)}
 				>
 					<DownloadSimple className="size-3.5" />

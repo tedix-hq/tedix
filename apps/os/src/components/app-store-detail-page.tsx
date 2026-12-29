@@ -7,7 +7,10 @@ import {
 	CatalogDetailFrame,
 } from "@/components/app-store-detail-states";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
-import { CatalogInstallButton } from "@/components/catalog-install-button";
+import {
+	CatalogInstallButton,
+	copyCatalogAppLink,
+} from "@/components/catalog-install-button";
 import { CatalogAppOverview } from "@/components/catalog-app-overview";
 import { CatalogToolList } from "@/components/catalog-tool-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -23,8 +26,6 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { KumoTabs } from "@/components/kumo/tabs";
-import { toast } from "@/components/kumo/toast";
-import { copyText } from "@/hooks/use-copy-text";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
 import { isLocalSession } from "@/lib/local-inference";
 import { catalogAppDetailQueryOptions } from "@/lib/query-options/apps";
@@ -111,13 +112,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				) : null
 			}
 			menu={
-				<DropdownMenuItem
-					onClick={async () => {
-						if (await copyText(window.location.href))
-							toast.success("Link copied");
-						else toast.warning("The clipboard is unavailable");
-					}}
-				>
+				<DropdownMenuItem onClick={copyCatalogAppLink}>
 					Copy link
 				</DropdownMenuItem>
 			}
