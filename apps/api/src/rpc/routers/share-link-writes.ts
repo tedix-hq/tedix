@@ -20,6 +20,7 @@ import { resolveCreator } from "./workspace-request-context";
 import {
 	pinnedWorkspaceSnapshot,
 	requireAudienceLink,
+	requireFolder,
 	requireLink,
 	requirePinnedRevision,
 	requireResource,
@@ -45,7 +46,10 @@ export const sharesCreate = authorOs.shares.create.handler(
 			context,
 			input.resourceType,
 			input.resourceId,
+			input.folderPath,
 		);
+		if (input.folderPath)
+			await requireFolder(context, resource.id, input.folderPath);
 		if (input.expiresAt !== undefined) validateShareLinkExpiry(input.expiresAt);
 		const creator = resolveCreator(context);
 		const pinnedRevisionId =
@@ -76,6 +80,7 @@ export const sharesCreate = authorOs.shares.create.handler(
 			organizationId: resource.organizationId,
 			resourceType: input.resourceType,
 			resourceId: resource.id,
+			folderPath: input.folderPath ?? null,
 			tokenHash: await hashOsShareToken(token),
 			access: input.access,
 			role: input.role,

@@ -1,4 +1,7 @@
-import { osShareEditRefusal } from "@tedix/api-contract/schemas/os-share-links";
+import {
+	osShareEditRefusal,
+	osShareFolderRefusal,
+} from "@tedix/api-contract/schemas/os-share-links";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { cutWorkspaceAppSessions } from "../../services/os-app-session-revocation";
@@ -20,7 +23,12 @@ export function validateShareLinkRole(
 	access: OsShareLinkRow["access"],
 	role: OsShareLinkRow["role"],
 ) {
-	if ((resourceType === "output") !== (role === "viewer"))
+	const folderRefusal = osShareFolderRefusal({ resourceType, access, role });
+	if (folderRefusal) throw createError(ErrorCodes.BAD_REQUEST, folderRefusal);
+	if (
+		resourceType !== "folder" &&
+		(resourceType === "output") !== (role === "viewer")
+	)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			resourceType === "output"

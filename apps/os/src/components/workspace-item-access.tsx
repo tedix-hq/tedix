@@ -1,6 +1,6 @@
 import { FILE_ROLE_LABEL } from "@/components/share-limit-access";
 import { Globe, UsersThree } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type {
 	OsShareInvitee,
 	OsShareLink,
@@ -18,6 +18,10 @@ import {
 	shareInviteesQueryOptions,
 	workspaceCollaboratorsQueryOptions,
 } from "@/lib/query-options/workspaces";
+import {
+	isInOutputFolder,
+	outputFolderName,
+} from "@tedix/api-contract/utils/os-output-folder";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { PersonRow, SectionHeading } from "./workspace-share-rows";
 import { personLabel, ROLE_LABEL } from "./workspace-share-text";
@@ -88,6 +92,18 @@ export function ItemLinks(props: {
 const THROUGH_WORKSPACE = "Through the workspace";
 const THROUGH_LINK = "Through this link";
 
+function sameInvitedPerson(
+	a: Pick<OsShareInvitee, "userId" | "email">,
+	b: Pick<OsShareInvitee, "userId" | "email">,
+) {
+	return (
+		(a.userId !== null && a.userId === b.userId) ||
+		(a.email !== null &&
+			b.email !== null &&
+			a.email.toLowerCase() === b.email.toLowerCase())
+	);
+}
+
 export type ItemAccessRow = {
 	key: string;
 	name: string;
@@ -112,6 +128,11 @@ function itemAccessRows(input: {
 	};
 	link?: Pick<OsShareLink, "access" | "role"> | null;
 	invitees?: readonly OsShareInvitee[];
+	/** People invited to a shared folder the file is in. */
+	folders?: readonly {
+		name: string;
+		invitees: readonly OsShareInvitee[];
+	}[];
 }): ItemAccessRow[] {
 	const rows: ItemAccessRow[] = [];
 	if (input.sharing?.ownerName)
@@ -135,13 +156,7 @@ function itemAccessRows(input: {
 	const invitees =
 		input.link?.access === "invited" ? (input.invitees ?? []) : [];
 	const invited = (person: OsCollaborator) =>
-		invitees.some(
-			(invitee) =>
-				(invitee.userId !== null && invitee.userId === person.userId) ||
-				(invitee.email !== null &&
-					person.email !== null &&
-					invitee.email.toLowerCase() === person.email.toLowerCase()),
-		);
+		invitees.some((invitee) => sameInvitedPerson(invitee, person));
 	for (const person of members)
 		rows.push({
 			key: `member:${person.userId}`,
@@ -151,6 +166,19 @@ function itemAccessRows(input: {
 				? `${THROUGH_WORKSPACE} and this link`
 				: THROUGH_WORKSPACE,
 		});
+	for (const folder of input.folders ?? [])
+		for (const invitee of folder.invitees)
+			if (
+				![...members, ...invitees].some((person) =>
+					sameInvitedPerson(person, invitee),
+				)
+			)
+				rows.push({
+					key: `folder:${invitee.id}`,
+					name: invitee.name ?? invitee.email ?? "Someone",
+					detail: invitee.name && invitee.email ? invitee.email : undefined,
+					through: `${FILE_ROLE_LABEL.view} · Through the folder “${folder.name}”`,
+				});
 	if (!input.link) return rows;
 	if (input.link.access === "anyone_with_link")
 		rows.push({
@@ -169,15 +197,7 @@ function itemAccessRows(input: {
 			});
 	} else
 		for (const invitee of invitees) {
-			if (
-				members.some(
-					(person) =>
-						(invitee.userId !== null && invitee.userId === person.userId) ||
-						(invitee.email !== null &&
-							person.email !== null &&
-							invitee.email.toLowerCase() === person.email.toLowerCase()),
-				)
-			)
+			if (members.some((person) => sameInvitedPerson(invitee, person)))
 				continue;
 			rows.push({
 				key: `invitee:${invitee.id}`,
@@ -216,6 +236,26 @@ function ItemAccess(props: {
 		...shareInviteesQueryOptions(link?.id ?? ""),
 		enabled: link?.access === "invited",
 	});
+	const file = useQuery({
+		...outputDetailQueryOptions(item.id),
+		enabled: item.type === "output",
+	});
+	const folderPath = file.data?.output.folderPath;
+	const folderShares = useQuery({
+		...osSharesQueryOptions({
+			resourceType: "folder",
+			resourceId: props.workspaceId,
+		}),
+		enabled: Boolean(folderPath),
+	});
+	const folders = (folderShares.data?.items ?? []).filter(
+		(share) =>
+			shareStatus(share) === "active" &&
+			isInOutputFolder(folderPath, share.folderPath),
+	);
+	const folderInvitees = useQueries({
+		queries: folders.map((share) => shareInviteesQueryOptions(share.id)),
+	});
 	const noun = item.type === "gadget" ? "app" : "file";
 	const rows = itemAccessRows({
 		itemType: item.type,
@@ -224,16 +264,23 @@ function ItemAccess(props: {
 		sharing: sharing.data,
 		link,
 		invitees: invitees.data?.items,
+		folders: folders.map((share, index) => ({
+			name: outputFolderName(share.folderPath),
+			invitees: folderInvitees[index]?.data?.items ?? [],
+		})),
 	});
 	// A partial list could wrongly say nobody else can open the item.
 	const inviteesNeeded = link?.access === "invited";
-	const failed = [sharing, shares, ...(inviteesNeeded ? [invitees] : [])].find(
-		(query) => query.isError,
-	);
-	const pending =
-		sharing.isPending ||
-		shares.isPending ||
-		(inviteesNeeded && invitees.isPending);
+	const needed = [
+		sharing,
+		shares,
+		...(inviteesNeeded ? [invitees] : []),
+		...(item.type === "output" ? [file] : []),
+		...(folderPath ? [folderShares] : []),
+		...folderInvitees,
+	];
+	const failed = needed.find((query) => query.isError);
+	const pending = needed.some((query) => query.isPending);
 	const heading = (
 		<SectionHeading
 			learnMore={{
@@ -257,12 +304,10 @@ function ItemAccess(props: {
 						title={`Who has access to this ${noun} could not be loaded`}
 						error={failed.error}
 						onRetry={() => {
-							for (const query of [sharing, shares, invitees])
+							for (const query of needed)
 								if (query.isError) void query.refetch();
 						}}
-						retrying={
-							sharing.isFetching || shares.isFetching || invitees.isFetching
-						}
+						retrying={needed.some((query) => query.isFetching)}
 					/>
 				) : (
 					<LoadingArea className="h-16" size="base" />
@@ -297,7 +342,7 @@ function ItemAccess(props: {
 					/>
 				))}
 			</ul>
-			{link ? null : (
+			{link || folders.length ? null : (
 				<Text role="label" tone="secondary" className="m-0">
 					Nobody outside the workspace can open this {noun}.
 				</Text>

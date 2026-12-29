@@ -157,6 +157,7 @@
 		"./utils/os-output-input": "./src/utils/os-output-input.ts",
 		"./utils/workspace-room": "./src/utils/workspace-room.ts",
 		"./schemas/os-output-patch": "./src/schemas/os-output-patch.ts",
+		"./utils/os-output-folder": "./src/utils/os-output-folder.ts",
 		"./utils/os-output-limits": "./src/utils/os-output-limits.ts",
 		"./utils/os-output-autosave": "./src/utils/os-output-autosave.ts",
 		"./utils/os-output-assets": "./src/utils/os-output-assets.ts",

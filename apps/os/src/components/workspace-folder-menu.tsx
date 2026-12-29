@@ -4,7 +4,9 @@ import {
 	Folder,
 	FolderOpen,
 	PencilSimple,
+	ShareNetwork,
 	Trash,
+	UsersThree,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -34,6 +36,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { toast } from "@/components/kumo/toast";
+import { ShareDialog } from "@/components/share-controls";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	patchWorkspaceOutputs,
@@ -46,7 +49,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 
 /**
  * A folder in the Files tree: a row that opens and closes its contents, the
- * number of files inside it (subfolders included), and rename and delete on
+ * number of files inside it (subfolders included), and share, rename and delete on
  * its "…" menu and on right-click. Deleting a folder never deletes files —
  * they return to the workspace root.
  */
@@ -55,6 +58,7 @@ export function WorkspaceFolderRow({
 	path,
 	count,
 	depth,
+	shared,
 	open,
 	onOpenChange,
 	dropProps,
@@ -67,6 +71,8 @@ export function WorkspaceFolderRow({
 	count: number;
 	/** Nesting level; 0 for a folder at the workspace root. */
 	depth: number;
+	/** People can open it through a link right now. */
+	shared?: boolean;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** Drag handlers that make this row a drop target for files. */
@@ -76,7 +82,9 @@ export function WorkspaceFolderRow({
 	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
-	const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+	const [dialog, setDialog] = useState<"share" | "rename" | "delete" | null>(
+		null,
+	);
 	const name = path.split("/").pop() ?? path;
 	const remove = useMutation({
 		mutationFn: () =>
@@ -105,6 +113,9 @@ export function WorkspaceFolderRow({
 		Separator: () => ReactNode,
 	) => (
 		<>
+			<Item onClick={() => setDialog("share")}>
+				<ShareNetwork size={14} /> Share folder…
+			</Item>
 			<Item onClick={() => setDialog("rename")}>
 				<PencilSimple size={14} /> Rename folder…
 			</Item>
@@ -150,6 +161,13 @@ export function WorkspaceFolderRow({
 								/>
 							)}
 							<span className="workspace-outputs-folder-name">{name}</span>
+							{shared ? (
+								<UsersThree
+									aria-label="Shared with people by name"
+									className="shrink-0"
+									size={14}
+								/>
+							) : null}
 							<span className="workspace-outputs-folder-count">{count}</span>
 						</CollapsibleTrigger>
 						<DropdownMenu>
@@ -180,6 +198,12 @@ export function WorkspaceFolderRow({
 				</ContextMenu>
 				<CollapsibleContent>{children}</CollapsibleContent>
 			</Collapsible>
+			<ShareDialog
+				open={dialog === "share"}
+				onOpenChange={(open) => !open && setDialog(null)}
+				folder={{ workspaceId, path }}
+				resourceName={name}
+			/>
 			{dialog === "rename" && (
 				<RenameFolderDialog
 					workspaceId={workspaceId}
@@ -191,7 +215,7 @@ export function WorkspaceFolderRow({
 				open={dialog === "delete"}
 				onOpenChange={(open) => !open && setDialog(null)}
 				title={`Delete folder “${path}”?`}
-				description={`Its ${count} ${count === 1 ? "file" : "files"} move back to the workspace root. No file is deleted.`}
+				description={`Its ${count} ${count === 1 ? "file" : "files"} move back to the workspace root. No file is deleted.${shared ? " People you shared the folder with can no longer open it." : ""}`}
 				confirmLabel="Delete folder"
 				pendingLabel="Deleting…"
 				isPending={remove.isPending}

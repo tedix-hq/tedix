@@ -19,6 +19,10 @@ import {
 	requireOutput,
 	requireWorkspace,
 } from "./workspace-guards";
+import {
+	moveOsShareFolderLinks,
+	revokeOsShareFolderLinks,
+} from "@tedix/db/queries/os-shares";
 import { listWorkspaceOutputLocations } from "@tedix/db/queries/workspace-feed/read";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { requireOrgId } from "../org-scope";
@@ -165,20 +169,18 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 export const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const moved = await renameOsOutputFolder(
-			queryDb(context),
-			{
-				organizationId: workspace.organizationId,
-				workspaceId: workspace.id,
-			},
-			input.from,
-			input.to,
-		);
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+		};
+		const db = queryDb(context);
+		const moved = await renameOsOutputFolder(db, scope, input.from, input.to);
 		if (moved === null)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				`This rename would make a folder path longer than ${OS_OUTPUT_FOLDER_PATH_MAX_LENGTH} characters.`,
 			);
+		await moveOsShareFolderLinks(db, scope, input.from, input.to);
 		return { moved };
 	},
 );
@@ -186,15 +188,12 @@ export const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
 export const outputsDeleteFolder = authorOs.outputs.deleteFolder.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		return {
-			moved: await deleteOsOutputFolder(
-				queryDb(context),
-				{
-					organizationId: workspace.organizationId,
-					workspaceId: workspace.id,
-				},
-				input.path,
-			),
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
 		};
+		const db = queryDb(context);
+		await revokeOsShareFolderLinks(db, scope, input.path);
+		return { moved: await deleteOsOutputFolder(db, scope, input.path) };
 	},
 );

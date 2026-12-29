@@ -235,11 +235,14 @@ export function useCommandPaletteGroups({
 		for (const share of lookupReady && canSearchNames
 			? (sharesReceived.data?.items ?? [])
 			: []) {
-			if (outputCommands.some(({ id }) => id === `output-${share.resourceId}`))
-				continue;
+			const id =
+				share.resourceType === "folder"
+					? `folder-${share.id}`
+					: `output-${share.resourceId}`;
+			if (outputCommands.some((command) => command.id === id)) continue;
 			const type = sharedItemType(share);
 			outputCommands.push({
-				id: `output-${share.resourceId}`,
+				id,
 				title: share.title,
 				description: [
 					type.label,

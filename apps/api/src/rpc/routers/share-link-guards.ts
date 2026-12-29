@@ -19,12 +19,20 @@ import {
 	stoppedByPrivateWorkspace,
 } from "../../lib/os-share-guest-access";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
+import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
+import {
+	isInOutputFolder,
+	outputFolderName,
+} from "@tedix/api-contract/utils/os-output-folder";
 import {
 	assertOsWorkspaceVisible,
 	resolveOsWorkspaceOwnerCandidate,
 } from "../../services/os-workspace-visibility";
 import { readFullOutputRevision } from "../../services/workspace-output-revisions";
-import { getOsOutput } from "../../services/workspace-output-storage-reads";
+import {
+	getOsOutput,
+	listOsOutputFolders,
+} from "../../services/workspace-output-storage-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -37,8 +45,9 @@ import { queryDb } from "./share-link-shared";
  */
 export async function requireResource(
 	context: BaseContext,
-	resourceType: "output" | "gadget" | "workspace",
+	resourceType: OsShareResourceType,
 	resourceId: string,
+	folderPath?: string | null,
 ) {
 	const organizationId = requireOrgId(context);
 	const db = queryDb(context);
@@ -81,18 +90,37 @@ export async function requireResource(
 	if (!workspace) {
 		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
 	}
-	if (
-		await requireWorkspaceAuthority(
-			context,
-			workspace.id,
-			"OS workspace not found",
-		)
-	)
+	const isPrivate = await requireWorkspaceAuthority(
+		context,
+		workspace.id,
+		"OS workspace not found",
+	);
+	if (resourceType === "folder")
+		return {
+			resource: workspace,
+			title: outputFolderName(folderPath),
+			isPrivate,
+		};
+	if (isPrivate)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"A private workspace has no link of its own. Invite people to it, or share one file or app from it.",
 		);
 	return { resource: workspace, title: workspace.name, isPrivate: false };
+}
+
+/** A folder exists while it holds a file, itself or in a folder inside it. */
+export async function requireFolder(
+	context: BaseContext,
+	workspaceId: string,
+	folderPath: string,
+) {
+	const folders = await listOsOutputFolders(queryDb(context), {
+		organizationId: requireOrgId(context),
+		workspaceId,
+	});
+	if (!folders.some((path) => isInOutputFolder(path, folderPath)))
+		throw createError(ErrorCodes.NOT_FOUND, "This folder no longer exists");
 }
 
 /**
@@ -189,11 +217,11 @@ export async function requireAudienceLink(
 
 export async function requirePinnedRevision(
 	context: BaseContext,
-	resourceType: "output" | "gadget" | "workspace",
+	resourceType: OsShareResourceType,
 	resourceId: string,
 	revisionId: string | undefined,
 ): Promise<string | null> {
-	if (resourceType === "workspace") return null;
+	if (resourceType === "workspace" || resourceType === "folder") return null;
 	if (!revisionId) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

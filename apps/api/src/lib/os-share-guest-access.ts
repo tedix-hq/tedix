@@ -7,6 +7,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import {
 	appRuntimeGuestRefusal,
 	type AppRuntimeGuestRefusal,
@@ -94,7 +95,7 @@ export type IdentifyOsShareRecipient = () => Promise<{
 } | null>;
 
 /**
- * True when a private workspace stops this link. A link to one file or app
+ * True when a private workspace stops this link. A link to one file, folder or app
  * that was made, or turned back on, while its workspace was private
  * (`standalone`) keeps opening; every other link stops, and a private
  * workspace never has a link of its own.
@@ -112,7 +113,8 @@ export async function linkWorkspaceId(
 	db: DbQueryClient,
 	link: OsShareLinkRow,
 ): Promise<string | null> {
-	if (link.resourceType === "workspace") return link.resourceId;
+	if (link.resourceType === "workspace" || link.resourceType === "folder")
+		return link.resourceId;
 	if (link.resourceType === "output") {
 		const output = await getOsOutput(db, {
 			organizationId: link.organizationId,
@@ -208,6 +210,19 @@ export function workspaceLinkAppRevisionId(
 	} catch {
 		return null;
 	}
+}
+
+/** Whether a living workspace or folder link lists the file at `folderPath`. */
+export function linkListsFilesIn(
+	link: OsShareLinkRow,
+	folderPath: string | null,
+): boolean {
+	if (link.revisionMode === "pinned") return false;
+	return (
+		link.resourceType === "workspace" ||
+		(link.resourceType === "folder" &&
+			isInOutputFolder(folderPath, link.folderPath))
+	);
 }
 
 export type WorkspaceScope = { organizationId: string; workspaceId: string };

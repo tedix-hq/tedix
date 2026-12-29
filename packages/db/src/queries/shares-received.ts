@@ -1,9 +1,10 @@
 /**
- * What was shared with one person by name: files and apps through a link that
+ * What was shared with one person by name: files, folders and apps through a link that
  * admits only invited people, and whole workspaces. A row's `unread` flag puts
  * it in the person's Inbox until they open it or mark it read.
  */
 import { and, desc, eq, exists, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { anyIds } from "../core-store/pg-sql";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
@@ -51,7 +52,7 @@ function invitedPerson(db: DbQueryClient, person: ShareRecipient) {
 }
 
 /**
- * Files and apps shared with the person that open right now, newest first. A
+ * Files, folders and apps shared with the person that open right now, newest first. A
  * link that is off, expired, narrowed to someone else or stopped by a private
  * workspace is left out, and so is a file that was archived.
  */
@@ -69,6 +70,7 @@ export async function listSharesReceived(
 			unread: osShareLinkInvitees.unread,
 			resourceType: osShareLinks.resourceType,
 			resourceId: osShareLinks.resourceId,
+			folderPath: osShareLinks.folderPath,
 			publicId: osShareLinks.publicId,
 			role: osShareLinks.role,
 			outputTitle: workspaceOutputIndex.title,
@@ -114,7 +116,10 @@ export async function listSharesReceived(
 				eq(osWorkspaces.organizationId, osShareLinks.organizationId),
 				eq(
 					osWorkspaces.id,
-					sql`coalesce(${workspaceOutputIndex.workspaceId}, ${osGadgets.workspaceId})`,
+					sql`case ${osShareLinks.resourceType}
+						when 'folder' then ${osShareLinks.resourceId}
+						else coalesce(${workspaceOutputIndex.workspaceId}, ${osGadgets.workspaceId})
+					end`,
 				),
 			),
 		)
@@ -122,26 +127,32 @@ export async function listSharesReceived(
 			and(
 				invitedPerson(db, person),
 				options.unreadOnly ? eq(osShareLinkInvitees.unread, true) : undefined,
-				sql`coalesce(${workspaceOutputIndex.title}, ${osGadgets.name}) is not null`,
-				// The rule of `stoppedByPrivateWorkspace` for one file or app.
+				sql`case ${osShareLinks.resourceType}
+					when 'folder' then ${osWorkspaces.status} = 'active'
+					else coalesce(${workspaceOutputIndex.title}, ${osGadgets.name}) is not null
+				end`,
+				// The rule of `stoppedByPrivateWorkspace` for one file, folder or app.
 				sql`(${osWorkspaces.visibility} is distinct from 'private' or ${osShareLinks.standalone} is true)`,
 			),
 		)
 		.orderBy(desc(osShareLinkInvitees.addedAt), desc(osShareLinkInvitees.id))
 		.limit(options.limit);
-	return rows.flatMap(({ outputTitle, outputKind, gadgetName, ...row }) =>
-		row.publicId &&
-		(row.resourceType === "output" || row.resourceType === "gadget")
-			? [
-					{
-						...row,
-						publicId: row.publicId,
-						resourceType: row.resourceType,
-						title: outputTitle ?? gadgetName ?? "",
-						outputKind,
-					},
-				]
-			: [],
+	return rows.flatMap(
+		({ outputTitle, outputKind, gadgetName, folderPath, ...row }) =>
+			row.publicId &&
+			(row.resourceType === "output" ||
+				row.resourceType === "gadget" ||
+				row.resourceType === "folder")
+				? [
+						{
+							...row,
+							publicId: row.publicId,
+							resourceType: row.resourceType,
+							title: outputTitle ?? gadgetName ?? outputFolderName(folderPath),
+							outputKind,
+						},
+					]
+				: [],
 	);
 }
 

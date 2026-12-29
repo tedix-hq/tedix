@@ -202,6 +202,49 @@ export async function listOsShareLinks(
 		.orderBy(desc(osShareLinks.createdAt), desc(osShareLinks.id));
 }
 
+/** Folder links of the workspace for `from` and the folders inside it. */
+function folderLinks(
+	scope: { organizationId: string; workspaceId: string },
+	from: string,
+) {
+	return and(
+		eq(osShareLinks.organizationId, scope.organizationId),
+		eq(osShareLinks.resourceType, "folder"),
+		eq(osShareLinks.resourceId, scope.workspaceId),
+		sql`(${osShareLinks.folderPath} = ${from} or starts_with(${osShareLinks.folderPath}, ${`${from}/`}))`,
+	);
+}
+
+/** Links to a folder, and to folders inside it, follow its new name. */
+export async function moveOsShareFolderLinks(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string },
+	from: string,
+	to: string,
+): Promise<void> {
+	await db
+		.update(osShareLinks)
+		.set({
+			folderPath: sql`${to}::text || substr(${osShareLinks.folderPath}, length(${from}::text) + 1)`,
+		})
+		.where(folderLinks(scope, from));
+}
+
+/**
+ * A deleted folder's links stop for good, so a later folder of the same name
+ * is not shared with the people who could open the old one.
+ */
+export async function revokeOsShareFolderLinks(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string },
+	path: string,
+): Promise<void> {
+	await db
+		.update(osShareLinks)
+		.set({ revokedAt: new Date().toISOString() })
+		.where(and(folderLinks(scope, path), isNull(osShareLinks.revokedAt)));
+}
+
 /** Which of `resourceIds` still have at least one unrevoked share link. */
 export async function listOsShareResourceIdsWithActiveLinks(
 	db: DbQueryClient,

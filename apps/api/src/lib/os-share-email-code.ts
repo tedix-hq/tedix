@@ -119,7 +119,7 @@ export async function requestOsShareEmailCode(
 			}
 			if (reserved && (await isOsShareEmailInvited(db, link.id, email))) {
 				const workspaceId =
-					link.resourceType === "workspace"
+					link.resourceType === "workspace" || link.resourceType === "folder"
 						? link.resourceId
 						: link.resourceType === "gadget"
 							? (

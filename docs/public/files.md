@@ -185,11 +185,20 @@ Under **More options** you can also choose:
   **This version**, which stays on the version you have now.
 - A **note** for yourself and an optional **expiry date**.
 
+To share a whole folder, open its **…** menu in the workspace's **Files** panel
+and choose **Share folder…**. Select **Create link**, then add people by email.
+They can read every file in the folder and in the folders inside it, and any
+file you put there later. They see nothing else of the workspace. Files that
+hold data from connected accounts stay hidden, and the page says how many. A
+shared folder shows a people icon in the panel. The link follows the folder
+when you rename it, and stops for good when you delete the folder.
+
 A file that anyone with the link can open shows a globe and **Public link**
 on its **Share this file** button, and **Public link** on its card in Files.
 
-When someone in your organization shares a file, app or workspace with you by
-name, it appears in your **Inbox** until you open it. Files and apps stay in
+When someone in your organization shares a file, folder, app or workspace with
+you by name, it appears in your **Inbox** until you open it. Files, folders and
+apps stay in
 **Shared with you** at the top of **Files**, and in search, for as long as the
 link is on and you are invited. You do not need to keep the link.
 

@@ -30,12 +30,15 @@ export function useShareLinkSettings({
 	link,
 	noun,
 	organization,
+	defaultAccess,
 	invalidate,
 	closeForm,
 }: {
 	link: OsShareLink | null;
 	noun: string;
 	organization: string;
+	/** Who a new link is for until the person chooses. */
+	defaultAccess: OsShareAccess;
 	invalidate: () => void;
 	closeForm: () => void;
 }) {
@@ -107,7 +110,7 @@ export function useShareLinkSettings({
 			? ((changeAccess.isPending ? changeAccess.variables?.access : null) ??
 				(pending?.kind === "access" ? pending.access : null) ??
 				link.access)
-			: staged) ?? "organization";
+			: staged) ?? defaultAccess;
 	const updateSettings = useMutation({
 		mutationFn: (input: { share: OsShareLink; settings: LinkSettings }) => {
 			const { role, note, expiresAt } = input.settings;

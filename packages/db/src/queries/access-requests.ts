@@ -73,6 +73,7 @@ function requestRows(
 				"workspace_name",
 			),
 			publicId: osShareLinks.publicId,
+			folderPath: osShareLinks.folderPath,
 			outputTitle: workspaceOutputIndex.title,
 			gadgetName: sql<string | null>`${osGadgets.name}`.as("gadget_name"),
 		})
@@ -111,7 +112,7 @@ function requestRows(
 					osWorkspaces.id,
 					sql`case ${osAccessRequests.resourceType}
 						when 'workspace' then ${osAccessRequests.resourceId}
-						else coalesce(${workspaceOutputIndex.workspaceId}, ${osGadgets.workspaceId})
+						else coalesce(${workspaceOutputIndex.workspaceId}, ${osGadgets.workspaceId}, case ${osShareLinks.resourceType} when 'folder' then ${osShareLinks.resourceId} end)
 					end`,
 				),
 			),

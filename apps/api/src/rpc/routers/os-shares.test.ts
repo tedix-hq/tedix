@@ -24,6 +24,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	handleOsShareOpen,
 	handleOsShareRedemption,
+	handleOsShareSessionOutput,
 	handleOsShareSessionRead,
 	hashOsShareToken,
 } from "../../lib/os-share-redemption";
@@ -891,6 +892,108 @@ describe("shares.invitees", () => {
 		await h.org1.shares.setDisabled({ shareId, disabled: true });
 		await rejects(kai.get({ outputId }), "NOT_FOUND");
 		await rejects(save(), "NOT_FOUND");
+	});
+
+	it("shows an invited person one folder, and nothing else in its workspace", async () => {
+		const h = await harness();
+		const input = await seedOutput(h);
+		const { output } = await h.outputs.outputs.get({
+			outputId: input.resourceId,
+		});
+		const workspaceId = output.workspaceId!;
+		const add = async (title: string, folderPath: string) => {
+			const { output: file } = await h.outputs.outputs.create({
+				workspaceId,
+				kind: "document",
+				title,
+				content: { kind: "document", blocks: [] },
+			});
+			await h.outputs.outputs.setFolder({ outputId: file.id, folderPath });
+			return file.id;
+		};
+		const plan = await add("Plan", "Work/Pilot");
+		const notes = await add("Notes", "Work/Pilot/Weekly");
+		const nearby = await add("Budget", "Work/Pilot costs");
+		await h.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" })
+			.where(eq(osWorkspaces.id, workspaceId));
+		const folder = {
+			resourceType: "folder" as const,
+			resourceId: workspaceId,
+			folderPath: "Work/Pilot",
+		};
+		await rejects(h.org1.shares.create(folder), "BAD_REQUEST");
+		await rejects(
+			h.org1.shares.create({
+				...folder,
+				folderPath: "Work/Nothing",
+				access: "invited",
+			}),
+			"NOT_FOUND",
+		);
+		const { share } = await h.org1.shares.create({
+			...folder,
+			access: "invited",
+		});
+		await rejects(
+			h.org1.shares.update({ shareId: share.id, access: "organization" }),
+			"BAD_REQUEST",
+		);
+		await h.org1.shares.invitees.add({
+			shareId: share.id,
+			email: "guest@elsewhere.test",
+		});
+		const open = async (
+			email: string,
+		): Promise<{
+			sessionToken?: string;
+			resource?: { workspace: { name: string }; files: { id: string }[] };
+		}> => {
+			const response = await handleOsShareOpen(
+				h.db,
+				share.publicId,
+				"tenant-1",
+				undefined,
+				async () => ({ userId: email, email }),
+			);
+			return response.ok ? response.json() : {};
+		};
+		expect((await open("other@elsewhere.test")).resource).toBeUndefined();
+		const opened = await open("guest@elsewhere.test");
+		expect(opened.resource?.workspace.name).toBe("Pilot");
+		expect(opened.resource?.files.map((file) => file.id).sort()).toEqual(
+			[plan, notes].sort(),
+		);
+		const read = async (outputId: string) =>
+			(await handleOsShareSessionOutput(h.db, opened.sessionToken!, outputId))
+				.status;
+		expect(await read(notes)).toBe(200);
+		expect(await read(nearby)).toBe(404);
+		expect(await read(input.resourceId)).toBe(404);
+
+		await h.outputs.outputs.renameFolder({
+			workspaceId,
+			from: "Work",
+			to: "Archive 2026",
+		});
+		expect(await read(plan)).toBe(200);
+		expect(
+			(
+				await h.org1.shares.list({
+					resourceType: "folder",
+					resourceId: workspaceId,
+				})
+			).items[0]?.folderPath,
+		).toBe("Archive 2026/Pilot");
+
+		await h.outputs.outputs.deleteFolder({
+			workspaceId,
+			path: "Archive 2026/Pilot",
+		});
+		await add("New plan", "Archive 2026/Pilot");
+		expect(await read(plan)).toBe(404);
+		expect((await open("guest@elsewhere.test")).resource).toBeUndefined();
 	});
 
 	it("shows a named person what is shared with them only while it opens", async () => {

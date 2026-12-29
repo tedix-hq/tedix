@@ -1,4 +1,5 @@
 import type { OsAccessRequest } from "@tedix/api-contract/schemas/os-collaborators";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	type AccessRequestRow,
@@ -191,7 +192,8 @@ export function accessRequestTarget(row: AccessRequestRow) {
 			title: osWorkspaceDisplayName(row.workspaceName ?? ""),
 			path: `/workspace/${row.resourceId}`,
 		};
-	const title = row.outputTitle ?? row.gadgetName ?? "";
+	const title =
+		row.outputTitle ?? row.gadgetName ?? outputFolderName(row.folderPath);
 	return {
 		kind: row.gadgetName ? ("app" as const) : ("file" as const),
 		title,

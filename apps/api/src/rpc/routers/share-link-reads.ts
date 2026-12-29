@@ -1,4 +1,5 @@
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
 import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators/people";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
@@ -103,8 +104,14 @@ export const sharesList = readOs.shares.list.handler(
 		});
 		const urlFor = await shareUrlFor(context);
 		const items = rows.map((row) =>
-			mapShareLink(row, urlFor, title, stopped(row)),
+			mapShareLink(
+				row,
+				urlFor,
+				row.folderPath ? outputFolderName(row.folderPath) : title,
+				stopped(row),
+			),
 		);
+		if (input.resourceType === "folder") return { items };
 		if (input.resourceType === "workspace") {
 			return {
 				items,

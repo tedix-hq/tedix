@@ -24,6 +24,7 @@ import {
 	type AuthorizeOsShareRecipient,
 	type IdentifyOsShareRecipient,
 	isActive,
+	linkListsFilesIn,
 	recipientMayOpen,
 	shareableOutputRevision,
 } from "./os-share-guest-access";
@@ -83,8 +84,8 @@ async function resolveShareFile(
 		workspaceId = resource.output.workspaceId;
 		rawContent = resource.revision.content;
 	} else if (
-		link.resourceType === "workspace" &&
-		link.revisionMode !== "pinned"
+		link.resourceType === "workspace" ||
+		link.resourceType === "folder"
 	) {
 		const workspace = await getOsWorkspace(db, {
 			organizationId: link.organizationId,
@@ -96,7 +97,8 @@ async function resolveShareFile(
 			{ organizationId: link.organizationId, workspaceId: workspace.id },
 			outputId,
 		);
-		if (!shared) return null;
+		if (!shared || !linkListsFilesIn(link, shared.output.folderPath))
+			return null;
 		workspaceId = workspace.id;
 		try {
 			rawContent = JSON.parse(shared.revision.content);

@@ -1,6 +1,7 @@
 /** What a workspace share link shows and leaves out, as the Share dialog summarizes it. */
 
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
@@ -17,19 +18,26 @@ import {
  * The documents, sheets and slides of a workspace a link may show: active
  * Outputs that hold no data from connected accounts. `hiddenCount` counts the
  * rest, so the page and the Share dialog can say something is left out, and
- * `hiddenSources` lists what each of those was made from.
+ * `hiddenSources` lists what each of those was made from. With `folderPath`,
+ * only that folder and the folders inside it count.
  */
 export async function workspaceShareableFiles(
 	db: DbQueryClient,
 	scope: WorkspaceScope,
+	folderPath?: string,
 ) {
-	const outputs = await listWorkspaceOutputSummaries(db, scope, {
-		status: "active",
-		includeSources: true,
-	});
+	const outputs = (
+		await listWorkspaceOutputSummaries(db, scope, {
+			status: "active",
+			includeSources: true,
+		})
+	).filter(
+		(file) =>
+			folderPath === undefined || isInOutputFolder(file.folderPath, folderPath),
+	);
 	const files = [];
 	const hiddenSources = [];
-	for (const { accessEnvelope, ...file } of outputs) {
+	for (const { accessEnvelope, folderPath: _path, ...file } of outputs) {
 		const sources = readOutputSources(accessEnvelope);
 		if (sources?.length === 0) files.push(file);
 		else if (sources?.length) hiddenSources.push(sources);

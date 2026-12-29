@@ -1,6 +1,7 @@
 import { implement } from "@orpc/server";
 import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
 import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
@@ -62,10 +63,14 @@ export async function shareUrlFor(
 /** The title a link's readable address suffix is made from, or null when the resource is gone. */
 export async function shareLinkTitle(
 	context: BaseContext,
-	link: Pick<OsShareLinkRow, "organizationId" | "resourceType" | "resourceId">,
+	link: Pick<
+		OsShareLinkRow,
+		"organizationId" | "resourceType" | "resourceId" | "folderPath"
+	>,
 ): Promise<string | null> {
 	const db = queryDb(context);
 	const organizationId = link.organizationId;
+	if (link.resourceType === "folder") return outputFolderName(link.folderPath);
 	if (link.resourceType === "output") {
 		const output = await getOsOutput(db, {
 			organizationId,
@@ -107,6 +112,7 @@ export function mapShareLink(
 		organizationId: row.organizationId,
 		resourceType: row.resourceType,
 		resourceId: row.resourceId,
+		...(row.folderPath ? { folderPath: row.folderPath } : {}),
 		access: row.access,
 		role: row.role,
 		revisionMode: row.revisionMode,

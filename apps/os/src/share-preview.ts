@@ -28,6 +28,7 @@ const RESOURCE_NOUN: Record<
 	output: "file",
 	gadget: "app",
 	workspace: "workspace",
+	folder: "folder",
 };
 
 function escapeAttribute(value: string): string {

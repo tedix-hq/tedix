@@ -9,6 +9,7 @@ import type {
 	OsShareAccess,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations/records";
 import {
@@ -239,6 +240,36 @@ async function readWorkspace(
 	};
 }
 
+/**
+ * A shared folder: its files and those in the folders inside it, in the shape
+ * of a workspace without apps. Its workspace is never named.
+ */
+async function readFolder(db: DbQueryClient, link: OsShareLinkRow) {
+	const workspace = await getOsWorkspace(db, {
+		organizationId: link.organizationId,
+		workspaceId: link.resourceId,
+	});
+	if (!workspace || workspace.status !== "active" || !link.folderPath)
+		return null;
+	const { files, hiddenCount } = await workspaceShareableFiles(
+		db,
+		{ organizationId: link.organizationId, workspaceId: workspace.id },
+		link.folderPath,
+	);
+	return {
+		type: "workspace" as const,
+		workspace: {
+			id: workspace.id,
+			name: outputFolderName(link.folderPath),
+			description: null,
+		},
+		gadgets: [],
+		files,
+		hiddenFileCount: hiddenCount,
+		openPath: null,
+	};
+}
+
 /** Project freshly parsed content for a public link without changing storage. */
 export function omitSharedSpeakerNotes(content: unknown): void {
 	if (isRecord(content) && content.kind === "presentation") {
@@ -319,6 +350,7 @@ export async function readOsSharedResource(
 	if (link.resourceType === "output")
 		return readOutput(db, link, knownRevisionId);
 	if (link.resourceType === "gadget") return readGadget(db, link, role);
+	if (link.resourceType === "folder") return readFolder(db, link);
 	return readWorkspace(db, link, role);
 }
 

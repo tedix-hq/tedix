@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
+import { shareStatus } from "@/components/share-status";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { FileSelectionBar } from "@/components/file-selection-bar";
 import { FileUnreadDot } from "@/components/unread-badge";
@@ -450,6 +453,22 @@ export function WorkspaceOutputsList({
 			</li>
 		);
 	};
+	const folderShares = useQuery({
+		...osSharesQueryOptions({
+			resourceType: "folder",
+			resourceId: workspaceId ?? "",
+		}),
+		enabled: Boolean(workspaceId) && tree.folders.length > 0,
+		staleTime: 30_000,
+		retry: false,
+	});
+	const sharedFolders = new Set(
+		folderShares.data?.items.flatMap((share) =>
+			share.folderPath && shareStatus(share) === "active"
+				? [share.folderPath]
+				: [],
+		),
+	);
 	const renderFolder = (
 		folder: WorkspaceOutputsFolder,
 		depth: number,
@@ -460,6 +479,7 @@ export function WorkspaceOutputsList({
 				path={folder.path}
 				count={folder.count}
 				depth={depth}
+				shared={sharedFolders.has(folder.path)}
 				open={!collapsed.has(folder.path)}
 				onOpenChange={(open) => setFolderOpen(folder.path, open)}
 				dropProps={dropOn(folder.path)}

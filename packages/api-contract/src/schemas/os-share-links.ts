@@ -16,7 +16,23 @@ export const OsShareResourceTypeSchema = z.enum([
 	"output",
 	"gadget",
 	"workspace",
+	"folder",
 ]);
+
+/**
+ * Why a link to a folder may not be made this way, or null when it may. A
+ * folder opens for people named on the link, to read its files.
+ */
+export function osShareFolderRefusal(link: {
+	resourceType: string;
+	access: string;
+	role: string;
+}): string | null {
+	if (link.resourceType !== "folder") return null;
+	if (link.access !== "invited")
+		return "A folder can only be shared with people you invite";
+	return link.role === "viewer" ? null : "Folder links are read-only";
+}
 
 /**
  * What a link lets its people do. `viewer` reads a file; `use` opens an app,
@@ -80,6 +96,10 @@ export const OsShareLinkSchema = z.object({
 	organizationId: z.string(),
 	resourceType: OsShareResourceTypeSchema,
 	resourceId: z.string().uuid(),
+	folderPath: z
+		.string()
+		.optional()
+		.describe("The shared folder, for a folder link"),
 	access: OsShareAccessSchema,
 	role: OsShareRoleSchema,
 	revisionMode: OsShareRevisionModeSchema,
@@ -211,7 +231,7 @@ export type OsShareInvitee = z.infer<typeof OsShareInviteeSchema>;
 /** One file or app shared with the reader by name. */
 export const OsShareReceivedSchema = z.object({
 	id: z.string(),
-	resourceType: z.enum(["output", "gadget"]),
+	resourceType: z.enum(["output", "gadget", "folder"]),
 	resourceId: z.string(),
 	title: z.string(),
 	/** Set for a file. */

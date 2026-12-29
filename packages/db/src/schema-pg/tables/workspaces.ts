@@ -318,6 +318,7 @@ export const osShareLinks = pgTable(
 			>()
 			.notNull(),
 		resourceId: text("resource_id").notNull(),
+		folderPath: text("folder_path"),
 		publicId: text("public_id"),
 		tokenHash: text("token_hash").notNull(),
 		access: text("access")

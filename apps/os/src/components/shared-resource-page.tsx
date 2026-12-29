@@ -5,6 +5,7 @@ import { ArrowRight } from "@phosphor-icons/react";
 import type {
 	OsShareAccess,
 	OsShareFileRole,
+	OsShareResourceType,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
@@ -66,7 +67,7 @@ export type SharePayload = {
 		/** The link's permanent id; an old `#token=` link moves to `/s/<id>`. */
 		publicId?: string;
 		access?: OsShareAccess;
-		resourceType: "gadget" | "workspace" | "output";
+		resourceType: OsShareResourceType;
 		role: OsShareRole;
 		effectiveRole: OsShareRole;
 		revisionMode: "living" | "pinned";
@@ -390,7 +391,9 @@ export function SharedResourceView({
 							/>
 						</Suspense>
 					) : null}
-					{payload.canManage ? <ShareControls {...shareResource} /> : null}
+					{payload.canManage && payload.share.resourceType !== "folder" ? (
+						<ShareControls {...shareResource} />
+					) : null}
 				</div>
 			</header>
 			{payload.share.note && (
@@ -417,12 +420,16 @@ export function SharedResourceView({
 			)}
 			{resource.type === "workspace" &&
 			resource.files &&
-			payload.share.access === "anyone_with_link" &&
+			(payload.share.access === "anyone_with_link" ||
+				payload.share.resourceType === "folder") &&
 			role !== "build" ? (
 				<SharedWorkspaceContents
 					files={resource.files}
 					apps={resource.gadgets}
 					hiddenFileCount={resource.hiddenFileCount ?? 0}
+					noun={
+						payload.share.resourceType === "folder" ? "folder" : "workspace"
+					}
 					sessionToken={sessionToken}
 					onOpenApp={onOpenApp}
 					appView={appView}

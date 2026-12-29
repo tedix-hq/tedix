@@ -159,6 +159,18 @@ function NoticeTable({
 	);
 }
 
+/** People waiting for an answer come before everything else in the Inbox. */
+export function InboxAccessRequests() {
+	const requests = useQuery(unreadListQueryOptions()).data?.accessRequests;
+	return requests?.length ? (
+		<LayerCard>
+			<LayerCardPrimary className="gap-0 p-0">
+				<AccessRequests requests={requests} />
+			</LayerCardPrimary>
+		</LayerCard>
+	) : null;
+}
+
 export function UnreadNotices() {
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
@@ -210,7 +222,6 @@ export function UnreadNotices() {
 			</LayerCardSecondary>
 			<LayerCardPrimary className="gap-0 p-0">
 				{refreshWarning}
-				<AccessRequests requests={requests} />
 				{list.isLoadingError ? (
 					<LoadError
 						title="Unread notices could not be loaded"
@@ -227,8 +238,7 @@ export function UnreadNotices() {
 						<ListSkeleton rows={2} rowClassName="h-10" />
 					</div>
 				) : groups.length === 0 ? (
-					!refreshWarning &&
-					requests.length === 0 && (
+					!refreshWarning && (
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"

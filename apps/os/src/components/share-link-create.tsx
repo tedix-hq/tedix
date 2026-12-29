@@ -29,6 +29,7 @@ export function useCreateShareLink({
 	resourceType,
 	resourceId,
 	currentRevisionId,
+	folderPath,
 	access,
 	onCreated,
 	invalidate,
@@ -36,6 +37,7 @@ export function useCreateShareLink({
 	resourceType: OsShareResourceType;
 	resourceId: string;
 	currentRevisionId: string | null;
+	folderPath?: string;
 	access: OsShareAccess;
 	onCreated: () => void;
 	invalidate: () => void;
@@ -49,6 +51,7 @@ export function useCreateShareLink({
 			return osApi.osShares.shares.create({
 				resourceType,
 				resourceId,
+				folderPath,
 				role: settings.role,
 				access,
 				revisionMode: settings.revisionMode,

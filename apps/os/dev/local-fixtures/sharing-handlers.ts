@@ -210,6 +210,7 @@ export const sharingHandlers: Record<string, (input: never) => unknown> = {
 	"osShares/shares/create": (input: {
 		resourceType: OsShareLink["resourceType"];
 		resourceId: string;
+		folderPath?: string;
 		role?: OsShareLink["role"];
 		access?: OsShareLink["access"];
 		revisionMode?: OsShareLink["revisionMode"];
@@ -226,6 +227,7 @@ export const sharingHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			resourceType: input.resourceType,
 			resourceId: input.resourceId,
+			...(input.folderPath ? { folderPath: input.folderPath } : {}),
 			access: input.access ?? "anyone_with_link",
 			role: input.role ?? "viewer",
 			revisionMode: input.revisionMode ?? "living",

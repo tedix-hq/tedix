@@ -65,7 +65,7 @@ type FormMode =
  * or inside ShareControls' own dialog.
  */
 export function ShareLinksPanel(props: ShareLinksPanelProps) {
-	const { resourceType, resourceId, currentRevisionId } =
+	const { resourceType, resourceId, currentRevisionId, folderPath } =
 		normalizeResource(props);
 	const [formMode, setFormMode] = useState<FormMode>({ kind: "closed" });
 	const queryClient = useQueryClient();
@@ -82,8 +82,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const canEditSettings = useCanEditLinkSettings();
 	const canLimitAccess = useCanLimitLinks();
 	// A turned-off link keeps its address, so it stays the resource's link.
-	const listedLinks = (shares.data?.items ?? []).filter((share) =>
-		["active", "off"].includes(shareStatus(share)),
+	const listedLinks = (shares.data?.items ?? []).filter(
+		(share) =>
+			share.folderPath === folderPath &&
+			["active", "off"].includes(shareStatus(share)),
 	);
 	const link = listedLinks[0] ?? null;
 	const linkIsOff = link && shareStatus(link) === "off";
@@ -93,7 +95,8 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		resourceType === "gadget" && guestRefusal?.reason !== "not_runtime_app"
 			? guestRefusal
 			: null;
-	const defaultRole: OsShareRole = resourceType === "output" ? "viewer" : "use";
+	const defaultRole: OsShareRole =
+		resourceType === "output" || resourceType === "folder" ? "viewer" : "use";
 	const noun = props.noun ?? RESOURCE_NOUN[resourceType];
 	const cannotPinRevision =
 		resourceType !== "workspace" && currentRevisionId === null;
@@ -103,6 +106,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		link,
 		noun,
 		organization,
+		defaultAccess: resourceType === "folder" ? "invited" : "organization",
 		invalidate,
 		closeForm,
 	});
@@ -121,6 +125,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		resourceType,
 		resourceId,
 		currentRevisionId,
+		folderPath,
 		access,
 		invalidate,
 		onCreated: () => {
@@ -204,15 +209,17 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 
 			{shares.isSuccess && (
 				<div className="grid gap-1">
-					<ShareLinkAudience
-						access={access}
-						organization={organization}
-						chooseAccess={settings.chooseAccess}
-						disabled={busy}
-						guestRefusal={guestRefusal}
-						appRefusal={appRefusal}
-						guestLimits={shares.data.guestLimits}
-					/>
+					{resourceType === "folder" ? null : (
+						<ShareLinkAudience
+							access={access}
+							organization={organization}
+							chooseAccess={settings.chooseAccess}
+							disabled={busy}
+							guestRefusal={guestRefusal}
+							appRefusal={appRefusal}
+							guestLimits={shares.data.guestLimits}
+						/>
+					)}
 					<Text
 						as="p"
 						role="label"
@@ -220,7 +227,13 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						className="m-0 wrap-anywhere"
 						data-share-explainer
 					>
-						{accessHint(access, organization, shares.data.publicFileSenderName)}
+						{resourceType === "folder"
+							? "Only people you add can open this folder, to read its files. That includes files you put in it later. They see nothing else of the workspace."
+							: accessHint(
+									access,
+									organization,
+									shares.data.publicFileSenderName,
+								)}
 					</Text>
 				</div>
 			)}

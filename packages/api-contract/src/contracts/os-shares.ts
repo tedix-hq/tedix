@@ -14,6 +14,7 @@ import {
 	OsShareFileRoleSchema,
 	OsShareChangeSchema,
 	osShareEditRefusal,
+	osShareFolderRefusal,
 	OsShareInviteeSchema,
 	OsShareReceivedSchema,
 	OsShareLinkSchema,
@@ -21,6 +22,7 @@ import {
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
 } from "@tedix/api-contract/schemas/os-share-links";
+import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsShareGuestRefusalSchema } from "@tedix/api-contract/schemas/os-share-open";
 import {
@@ -57,7 +59,12 @@ const createShareInput = z
 		resourceId: z
 			.string()
 			.uuid()
-			.describe("Resource UUID paired with resourceType"),
+			.describe(
+				"Resource UUID paired with resourceType; for a folder, its workspace",
+			),
+		folderPath: OsOutputFolderPathSchema.optional().describe(
+			"Folder to share; required for a folder and only for a folder",
+		),
 		role: OsShareRoleSchema.default("viewer"),
 		access: OsShareAccessSchema.default("anyone_with_link"),
 		revisionMode: OsShareRevisionModeSchema.default("living"),
@@ -91,7 +98,27 @@ const createShareInput = z
 				message: "Output shares are read-only viewer links",
 			});
 		}
-		if (resourceType && resourceType !== "output" && input.role === "viewer") {
+		if ((resourceType === "folder") !== (input.folderPath !== undefined))
+			context.addIssue({
+				code: "custom",
+				path: ["folderPath"],
+				message: "Give a folder path for a folder, and only for a folder",
+			});
+		const folderRefusal =
+			osShareFolderRefusal(input) ??
+			(resourceType === "folder" && input.revisionMode === "pinned"
+				? "A folder link always shows the latest files"
+				: null);
+		if (folderRefusal)
+			context.addIssue({
+				code: "custom",
+				path: ["resourceType"],
+				message: folderRefusal,
+			});
+		if (
+			(resourceType === "gadget" || resourceType === "workspace") &&
+			input.role === "viewer"
+		) {
 			context.addIssue({
 				code: "custom",
 				path: ["role"],
@@ -130,7 +157,9 @@ const listShareInput = z.strictObject({
 	resourceId: z
 		.string()
 		.uuid()
-		.describe("Resource UUID paired with resourceType"),
+		.describe(
+			"Resource UUID paired with resourceType; for folders, the workspace whose shared folders to list",
+		),
 });
 
 const inviteeScopeInput = z.object({ shareId: z.string().uuid() });
@@ -345,7 +374,7 @@ export const osSharesContract = oc
 					path: "/resources/{resourceType}/{resourceId}/shares",
 					summary: "Create a governed Tedix OS share link",
 					description:
-						"Mints a role-aware living or pinned link. The returned token is the link's reusable secret, returned only in this answer; only its sha-256 hash persists. Outputs are viewer-only; App and workspace links use use/build roles without transferring owner credentials or connections. An App link that admits only invited people may use the edit role: an invited person whose email was checked can then change the App's files.",
+						"Mints a role-aware living or pinned link. The returned token is the link's reusable secret, returned only in this answer; only its sha-256 hash persists. Outputs are viewer-only. A folder link needs the workspace id and folderPath, is viewer-only and opens only for people invited to it. App and workspace links use use/build roles without transferring owner credentials or connections. An App link that admits only invited people may use the edit role: an invited person whose email was checked can then change the App's files.",
 					mcp: {
 						tool: "create_os_share_link",
 						kind: "write",
@@ -383,9 +412,9 @@ export const osSharesContract = oc
 				.route({
 					method: "GET",
 					path: "/received",
-					summary: "List files and apps shared with you by name",
+					summary: "List files, folders and apps shared with you by name",
 					description:
-						"What other people shared with the signed-in person through a link that admits only invited people, newest first. Only links that open right now are listed; each path opens the file or app alone, without its workspace.",
+						"What other people shared with the signed-in person through a link that admits only invited people, newest first. Only links that open right now are listed; each path opens the file, folder or app alone, without its workspace.",
 					mcp: {
 						tool: "list_files_shared_with_me",
 						kind: "read",

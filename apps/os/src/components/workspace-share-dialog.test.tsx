@@ -193,7 +193,10 @@ it("shows Retry instead of a partial access list when the collaborators read fai
 	});
 	const container = document.createElement("div");
 	const root = createRoot(container);
-	reads.output.mockReset().mockReturnValue(new Promise(() => {}));
+	reads.output.mockReset().mockResolvedValue({
+		output: { folderPath: null },
+		currentRevision: { id: "revision" },
+	});
 	reads.collaborators
 		.mockReset()
 		.mockRejectedValueOnce(new Error("Read failed"))

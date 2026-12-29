@@ -89,7 +89,10 @@ export async function identifyOsShareRecipient(
 export async function osShareCallerMayManage(
 	request: Request,
 	env: CloudflareEnv,
-	link: Pick<OsShareLinkRow, "organizationId" | "resourceType" | "resourceId">,
+	link: Pick<
+		OsShareLinkRow,
+		"organizationId" | "resourceType" | "resourceId" | "folderPath"
+	>,
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
@@ -114,7 +117,12 @@ export async function osShareCallerMayManage(
 	// A recipient outside the item's private workspace would only see the
 	// dialog fail.
 	const { requireResource } = await import("./routers/share-link-guards");
-	return requireResource(context, link.resourceType, link.resourceId).then(
+	return requireResource(
+		context,
+		link.resourceType,
+		link.resourceId,
+		link.folderPath,
+	).then(
 		() => true,
 		(error: unknown) => {
 			if (error instanceof ORPCError) return false;

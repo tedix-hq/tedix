@@ -28,9 +28,12 @@ export const osShareLinks = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		resourceType: text("resource_type", {
-			enum: ["output", "gadget", "workspace", "chat"],
+			enum: ["output", "gadget", "workspace", "folder", "chat"],
 		}).notNull(),
+		/** The file, app or workspace; for a folder link, the folder's workspace. */
 		resourceId: text("resource_id").notNull(),
+		/** Folder links only: the folder in that workspace. It follows a rename. */
+		folderPath: text("folder_path"),
 		/**
 		 * Permanent id in the share URL (`/s/<public_id>`), stored in clear: it
 		 * names the link, it is not the secret. 22 random base62 characters;

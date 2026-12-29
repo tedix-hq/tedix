@@ -9,6 +9,7 @@ export const RESOURCE_NOUN: Record<OsShareResourceType, string> = {
 	output: "file",
 	gadget: "app",
 	workspace: "workspace",
+	folder: "folder",
 };
 
 export type ShareResource =
@@ -17,13 +18,22 @@ export type ShareResource =
 			resourceType: "gadget" | "workspace";
 			resourceId: string;
 			currentRevisionId?: string | null;
-	  };
+	  }
+	| { folder: { workspaceId: string; path: string } };
 
 export function normalizeResource(props: ShareResource): {
 	resourceType: OsShareResourceType;
 	resourceId: string;
 	currentRevisionId: string | null;
+	folderPath?: string;
 } {
+	if ("folder" in props)
+		return {
+			resourceType: "folder",
+			resourceId: props.folder.workspaceId,
+			currentRevisionId: null,
+			folderPath: props.folder.path,
+		};
 	if ("outputId" in props) {
 		return {
 			resourceType: "output",

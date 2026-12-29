@@ -74,10 +74,12 @@ export function SharedWorkspaceContents(props: {
 	files: SharedWorkspaceFile[];
 	apps: SharedWorkspaceApp[];
 	hiddenFileCount: number;
+	noun?: "workspace" | "folder";
 	sessionToken: string;
 	onOpenApp?: (appId: string) => void;
 	appView?: ReactNode;
 }) {
+	const noun = props.noun ?? "workspace";
 	const [opened, setOpened] = useState<OpenedFile | null>(null);
 	const openedId = opened?.file.id ?? null;
 	const hasDocumentTitle =
@@ -138,7 +140,7 @@ export function SharedWorkspaceContents(props: {
 		>
 			<Surface
 				tier="panel"
-				render={<nav aria-label="In this workspace" />}
+				render={<nav aria-label={`In this ${noun}`} />}
 				className={`grid content-start gap-6 p-3 lg:w-80 lg:shrink-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
 			>
 				{leftOut ? (
@@ -155,7 +157,9 @@ export function SharedWorkspaceContents(props: {
 				) : null}
 				{empty ? (
 					<Text as="p" role="body" tone="secondary" className="m-0">
-						Nothing in this workspace can be shown without signing in yet.
+						{noun === "folder"
+							? "This folder has no files to show right now."
+							: "Nothing in this workspace can be shown without signing in yet."}
 					</Text>
 				) : null}
 				{props.apps.length > 0 ? (
@@ -249,7 +253,8 @@ export function SharedWorkspaceContents(props: {
 						}}
 						data-shared-back
 					>
-						<ArrowLeft size={14} aria-hidden /> All files and apps
+						<ArrowLeft size={14} aria-hidden />{" "}
+						{noun === "folder" ? "All files" : "All files and apps"}
 					</Button>
 				) : null}
 				{opened ? (

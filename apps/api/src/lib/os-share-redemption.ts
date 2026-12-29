@@ -39,6 +39,7 @@ import {
 	type IdentifyOsShareRecipient,
 	isActive,
 	publicShareSenderName,
+	linkListsFilesIn,
 	linkWorkspaceId,
 	recipientMayOpen,
 	sharedFileRole,
@@ -132,7 +133,7 @@ function noStoreJson(body: unknown): Response {
 export type ManageOsShareCheck = (link: OsShareLinkRow) => Promise<boolean>;
 
 /**
- * One document, sheet or slide deck from a living workspace link, by id:
+ * One document, sheet or slide deck from a living workspace or folder link, by id:
  * only one the workspace listing shows, i.e. active and holding no data from
  * connected accounts. Every refusal is the same 404 as an unknown link.
  */
@@ -156,8 +157,7 @@ export async function handleOsShareSessionOutput(
 	if (
 		!link ||
 		!isActive(link, now) ||
-		link.resourceType !== "workspace" ||
-		link.revisionMode === "pinned"
+		(link.resourceType !== "workspace" && link.resourceType !== "folder")
 	)
 		return notFound();
 	if (
@@ -180,7 +180,8 @@ export async function handleOsShareSessionOutput(
 		{ organizationId: link.organizationId, workspaceId: workspace.id },
 		outputId,
 	);
-	if (!shared) return notFound();
+	if (!shared || !linkListsFilesIn(link, shared.output.folderPath))
+		return notFound();
 	return noStoreJson({
 		output: {
 			id: shared.output.id,

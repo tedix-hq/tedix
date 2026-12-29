@@ -347,7 +347,8 @@ export function LinkForm(props: {
 					? `Settings for “${props.editing.note || "Link"}”`
 					: "New link with options"}
 			</Text>
-			{props.resourceType !== "output" && (
+			{(props.resourceType === "gadget" ||
+				props.resourceType === "workspace") && (
 				<ShareField as="div" label="People with the link can">
 					<SegmentedControl
 						ariaLabel="Share access role"
@@ -366,7 +367,7 @@ export function LinkForm(props: {
 					/>
 				</ShareField>
 			)}
-			{props.editing ? null : (
+			{props.editing || props.resourceType === "folder" ? null : (
 				<ShareField
 					as="div"
 					label="Link shows"

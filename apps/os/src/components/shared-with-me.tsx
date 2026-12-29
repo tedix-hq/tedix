@@ -1,4 +1,4 @@
-import { AppWindow } from "@phosphor-icons/react";
+import { AppWindow, Folder } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { OsShareReceived } from "@tedix/api-contract/schemas/os-share-links";
 import { useState } from "react";
@@ -20,11 +20,13 @@ const FIRST_ROWS = 5;
 export function sharedItemType(share: OsShareReceived) {
 	return share.outputKind
 		? fileTypeOfKind(share.outputKind)
-		: { label: "App", icon: AppWindow };
+		: share.resourceType === "folder"
+			? { label: "Folder", icon: Folder }
+			: { label: "App", icon: AppWindow };
 }
 
 /**
- * Files and apps other people shared with this person by name. The rest of
+ * Files, folders and apps other people shared with this person by name. The rest of
  * the page lists what is in their workspaces, so a file that is already there
  * is not repeated here.
  */
@@ -48,7 +50,10 @@ export function SharedWithMe(props: {
 	const items = (received.data?.items ?? []).filter(
 		(share) =>
 			!props.listed.has(share.resourceId) &&
-			(props.kind === "all" || props.kind === (share.outputKind ?? "app")) &&
+			(props.kind === "all" ||
+				props.kind ===
+					(share.outputKind ??
+						(share.resourceType === "gadget" ? "app" : null))) &&
 			`${share.title} ${share.sharedByName ?? ""}`
 				.toLocaleLowerCase()
 				.includes(props.search),

@@ -279,6 +279,7 @@ export function listWorkspaceOutputSummaries(
 			id: osOutputs.id,
 			title: osOutputs.title,
 			kind: osOutputs.kind,
+			folderPath: osOutputs.folderPath,
 			updatedAt: osOutputs.updatedAt,
 			accessEnvelope: options.includeSources
 				? osOutputRevisions.accessEnvelope
