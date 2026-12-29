@@ -22,7 +22,10 @@ export function TediKeepsNote({ children }: { children?: ReactNode }) {
 		<p className="text-kumo-subtle">
 			In a workspace only you can open, a tedi that answers also keeps facts and
 			decisions of its own. You can read, correct and delete them in{" "}
-			<Link href="/brain">Brain</Link>. {children}
+			<Link variant="prose" href="/brain">
+				Brain
+			</Link>
+			. {children}
 		</p>
 	);
 }

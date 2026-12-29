@@ -62,6 +62,18 @@ Open a fact to see its full text and:
 - Related facts and **Earlier versions**. A fact without any shows **No history
   for this fact**.
 
+## See what Tedix knows about you
+
+There are three places to look:
+
+- **Brain**, tab **What we know**: facts from your own chats and your personal
+  tedi, next to what the whole organization shares.
+- **Your personal tedi's page**, under **Memory**: the notes it carries into
+  every chat with you. You can edit them there.
+- **Your priorities:** ask "What are my priorities?" in a chat only you can open.
+  [Keep your current priorities](./chat.md#keep-your-current-priorities) says how
+  to change or remove them.
+
 ## Who can see it
 
 - **From a chat:** only people who can open that chat. Owners and admins get no

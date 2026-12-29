@@ -204,7 +204,7 @@ export function MemoryBrowserPanel({
 					{() =>
 						countedAs
 							? `Page ${search.page + 1} · ${pageRows.length} rules of ${totalCount} loaded`
-							: `Page ${search.page + 1} · ${pageRows.length} memories${totalCount === undefined ? "" : ` of ${totalCount} in this recent window`}`
+							: `Page ${search.page + 1} · ${pageRows.length} ${pageRows.length === 1 ? "memory" : "memories"}${totalCount === undefined ? "" : ` of ${totalCount} in this recent window`}`
 					}
 				</Pagination.Info>
 				<Pagination.Controls controls="simple" />

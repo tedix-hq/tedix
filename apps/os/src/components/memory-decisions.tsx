@@ -120,7 +120,10 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 									{record.workItemId && (
 										<>
 											{" · "}
-											<Link href={`/work/items/${record.workItemId}`}>
+											<Link
+												variant="prose"
+												href={`/work/items/${record.workItemId}`}
+											>
 												Open the task
 											</Link>
 										</>
