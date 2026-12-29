@@ -192,6 +192,7 @@ export interface PlatformClientMemory {
 		section: TediCoreMemorySectionKey;
 		mode: "replace" | "append";
 		text: string;
+		sessionKey?: string | null;
 		origin?: "conversation" | "reflection";
 	}): Promise<EditTediCoreMemoryOutput>;
 	readTediMemoryNote(params: {
@@ -203,6 +204,7 @@ export interface PlatformClientMemory {
 		name: string;
 		description: string;
 		content: string;
+		sessionKey?: string | null;
 		origin?: "conversation" | "reflection";
 	}): Promise<WriteTediMemoryNoteOutput>;
 	getDomains(): Promise<Map<string, string>>;

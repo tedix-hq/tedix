@@ -90,6 +90,7 @@ export function facetMcpToolSurface(
 			? {}
 			: tediMemoryTools({
 					tediId: host.state.tediId,
+					sessionKey: input.sessionKey,
 					getPlatform: () => host.getPlatformClient(),
 					notesOnly: memoryNotesOnly(input),
 					...(reflectionTurn ? { origin: "reflection" as const } : {}),

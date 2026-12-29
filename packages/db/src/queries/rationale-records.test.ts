@@ -337,6 +337,8 @@ it("reads a decision from a workspace chat as that workspace is read", async () 
 	await add("unknown", "something-new:1");
 	await add("task", "work:1");
 	await add("schedule", "agent:main:cron:daily");
+	await add("named-schedule", "agent:main:main", { runId: "t:cron:1" });
+	await add("reminder", "workspace-reminder:1", { runId: "t:cron:2" });
 	await add("personal", "work:1", { tediId: "own" });
 
 	const readBy = async (
@@ -347,7 +349,7 @@ it("reads a decision from a workspace chat as that workspace is read", async () 
 		).data
 			.map((record) => record.id)
 			.sort();
-	const everyone = ["schedule", "task", "team"];
+	const everyone = ["named-schedule", "schedule", "task", "team"];
 	expect(await readBy(EVERYONE_READER)).toEqual(everyone);
 	expect(await readBy({ userIds: ["ben"] })).toEqual(everyone);
 	expect(await readBy({ userIds: ["ana"] })).toEqual(

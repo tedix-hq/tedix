@@ -48,6 +48,7 @@ async function fixture(env: Partial<CloudflareEnv> = {}) {
 		tediId: string,
 		organizationId = ORG,
 		scopes: readonly string[] = TEDI_RUNTIME_SERVICE_BINDING_SCOPES,
+		chat?: string,
 	) =>
 		createRouterClient(tediMemoryContractRouter, {
 			context: {
@@ -59,6 +60,7 @@ async function fixture(env: Partial<CloudflareEnv> = {}) {
 					"X-Tedix-Caller": "brain-bridge",
 					"X-Tedix-Caller-Source": "http-platform-client",
 					"X-Tedix-Tedi-Scopes": scopes.join(" "),
+					...(chat ? { "X-Tedix-Chat-Session": chat } : {}),
 				}),
 			} as BaseContext,
 		});
@@ -133,6 +135,26 @@ describe("tedi memory", () => {
 			).resolves.toMatchObject({ status: "refused" });
 
 		await expect(mine.readCore(core)).resolves.toEqual(before);
+	});
+
+	it("keeps a chat's text out of the memory every conversation reads", async () => {
+		const { engine, runtime } = await fixture();
+		const scopes = TEDI_RUNTIME_SERVICE_BINDING_SCOPES;
+		const inChat = runtime("mine", ORG, scopes, "agent:main:chat-0f");
+		await expect(inChat.editCore(edit("x"))).resolves.toMatchObject({
+			status: "refused",
+			memory: { version: 0 },
+		});
+		await expect(
+			inChat.writeNote({ ...core, name: "n", description: "", content: "x" }),
+		).resolves.toMatchObject({ status: "refused" });
+		// A personal tedi talks to its owner alone.
+		await engine.exec(
+			"UPDATE tedis SET scope = 'personal', owner_user_id = 'ana' WHERE id = 'mine'",
+		);
+		await expect(inChat.editCore(edit("x"))).resolves.toMatchObject({
+			status: "saved",
+		});
 	});
 
 	it("limits core reads and writes to the calling tedi and organization", async () => {

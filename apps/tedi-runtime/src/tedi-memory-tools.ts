@@ -22,6 +22,8 @@ import { safeFailureReason } from "./delegated-work-tools";
  */
 export function tediMemoryTools(input: {
 	tediId: string | null | undefined;
+	/** The API refuses an edit from a chat only some people can open. */
+	sessionKey?: string | null;
 	getPlatform: () => Promise<PlatformClient | null>;
 	/** A reflection turn's changes are recorded as such in the history. */
 	origin?: "conversation" | "reflection";
@@ -48,13 +50,13 @@ export function tediMemoryTools(input: {
 		},
 	) => {
 		try {
-			const platform = await input.getPlatform();
-			if (!platform) throw new Error("Tedi platform identity is unavailable");
+			const platform = await platformClient();
 			const result = await platform.editTediCoreMemory({
 				tediId,
 				section: args.section,
 				mode,
 				text: args.text,
+				...(input.sessionKey ? { sessionKey: input.sessionKey } : {}),
 				...(input.origin ? { origin: input.origin } : {}),
 			});
 			return {
@@ -160,6 +162,7 @@ export function tediMemoryTools(input: {
 						).writeTediMemoryNote({
 							tediId,
 							...args,
+							...(input.sessionKey ? { sessionKey: input.sessionKey } : {}),
 							...(input.origin ? { origin: input.origin } : {}),
 						})),
 					};

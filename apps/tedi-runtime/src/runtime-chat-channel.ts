@@ -165,6 +165,7 @@ export async function streamChatTurn(
 							...this.r2SqlAiTool(),
 							...tediMemoryTools({
 								tediId: this.state.tediId,
+								sessionKey,
 								getPlatform: () => this.getPlatformClient(),
 								notesOnly: memoryNotesOnly(input),
 							}),

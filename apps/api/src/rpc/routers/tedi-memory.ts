@@ -33,6 +33,7 @@ import {
 	type TediMemoryAuthor,
 	type TediMemoryScope,
 } from "../../services/tedi-memory";
+import { organizationTediChat } from "../../services/chat-memory-reader";
 import { tediMemoryStore } from "../../services/tedi-memory-store";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -89,6 +90,14 @@ function personOnly(context: BaseContext) {
 		);
 }
 
+/**
+ * This memory is read in every conversation with the tedi, so a chat only some
+ * people can open does not write to it. What is said there is remembered for
+ * that chat.
+ */
+const CHAT_KEEPS_ITS_MEMORY =
+	"Not everyone who talks to you can open this chat, and this memory is used with all of them. Nothing was changed. What you learn here is remembered for this chat.";
+
 const readCore = readOs.readCore.handler(async ({ input, context }) => {
 	const scope = await memoryScope(context, input.tediId);
 	return readTediCoreMemory(await tediMemoryStore(context, scope), scope);
@@ -96,12 +105,14 @@ const readCore = readOs.readCore.handler(async ({ input, context }) => {
 
 const editCore = writeOs.editCore.handler(async ({ input, context }) => {
 	const scope = await memoryScope(context, input.tediId);
-	return editTediCoreMemory(
-		await tediMemoryStore(context, scope),
-		scope,
-		author(context, input.origin),
-		input,
-	);
+	const store = await tediMemoryStore(context, scope);
+	if (await organizationTediChat(context, input.tediId))
+		return {
+			status: "refused" as const,
+			reason: CHAT_KEEPS_ITS_MEMORY,
+			memory: await readTediCoreMemory(store, scope),
+		};
+	return editTediCoreMemory(store, scope, author(context, input.origin), input);
 });
 
 const readNote = readOs.readNote.handler(async ({ input, context }) => {
@@ -117,6 +128,8 @@ const readNote = readOs.readNote.handler(async ({ input, context }) => {
 
 const writeNote = writeOs.writeNote.handler(async ({ input, context }) => {
 	const scope = await memoryScope(context, input.tediId);
+	if (await organizationTediChat(context, input.tediId))
+		return { status: "refused" as const, reason: CHAT_KEEPS_ITS_MEMORY };
 	return writeTediMemoryNote(
 		await tediMemoryStore(context, scope),
 		scope,

@@ -19,9 +19,9 @@ import {
 export type DecisionReader = OsWorkspaceViewer;
 export const EVERYONE_READER: DecisionReader = { userIds: [] };
 
-/** Origins the whole organization can open: tasks, projects, mail, schedules. */
+/** Origins the whole organization can open: tasks, projects, mail, factories, schedules. */
 const ORGANIZATION_ORIGIN =
-	"^(work|commitments|interaction-review|continuity|email):|^agent:main:(delegation-|repository-observer:|cron:)";
+	"^(work|commitments|interaction-review|continuity|email|factory|factory-lane|agent-run-supervision):|^agent:main:(delegation-|repository-observer:|cron:)|^core-memory-reflection:.*:run$";
 
 /**
  * The sessions behind Home chats these people were given. A session is named
@@ -106,6 +106,9 @@ export function decisionReadableBy(reader: DecisionReader): SQL {
 				WHEN ${origin} LIKE 'workspace:%' THEN split_part(${origin}, ':', 2) IN ${openWorkspaceIds(reader)}
 				WHEN ${record.runId} LIKE '%:guest:%' THEN false
 				WHEN ${origin} LIKE 'agent:main:chat-%' THEN ${origin} IN ${openChatSessions(reader)}
+				WHEN ${origin} LIKE 'workspace-reminder:%' THEN false
+				-- A schedule may name any session; its run says it was a schedule.
+				WHEN ${record.runId} LIKE '%:cron:%' THEN true
 				WHEN ${record.workItemId} IS NOT NULL THEN true
 				WHEN ${origin} IS NULL THEN ${record.runId} IS NOT NULL
 				ELSE ${origin} ~ ${ORGANIZATION_ORIGIN}

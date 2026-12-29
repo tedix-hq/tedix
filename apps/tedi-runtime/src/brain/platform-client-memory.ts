@@ -164,7 +164,11 @@ export const memoryMethods = {
 
 	async editTediCoreMemory(
 		this: PlatformClientRequest,
-		params: {
+		{
+			sessionKey,
+			...params
+		}: {
+			sessionKey?: string | null;
 			tediId: string;
 			section: TediCoreMemorySectionKey;
 			mode: "replace" | "append";
@@ -172,7 +176,9 @@ export const memoryMethods = {
 			origin?: "conversation" | "reflection";
 		},
 	): Promise<EditTediCoreMemoryOutput> {
-		return this.rpc("tediMemory", "editCore", params);
+		return this.rpc("tediMemory", "editCore", params, undefined, undefined, {
+			chatSession: chatSessionKey(sessionKey),
+		});
 	},
 
 	async readTediMemoryNote(
@@ -187,7 +193,11 @@ export const memoryMethods = {
 
 	async writeTediMemoryNote(
 		this: PlatformClientRequest,
-		params: {
+		{
+			sessionKey,
+			...params
+		}: {
+			sessionKey?: string | null;
 			tediId: string;
 			name: string;
 			description: string;
@@ -195,7 +205,9 @@ export const memoryMethods = {
 			origin?: "conversation" | "reflection";
 		},
 	): Promise<WriteTediMemoryNoteOutput> {
-		return this.rpc("tediMemory", "writeNote", params);
+		return this.rpc("tediMemory", "writeNote", params, undefined, undefined, {
+			chatSession: chatSessionKey(sessionKey),
+		});
 	},
 
 	async getRationaleRecord(
