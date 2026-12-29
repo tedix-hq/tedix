@@ -29,12 +29,7 @@ export function outputRevisionRequest(
 		// notice that makes tabs fetch it: they need the first to place it.
 		if (liveSeq !== undefined)
 			await stampLive(room, notice.outputId, { ...saved, seq: liveSeq });
-		// Saved without a live copy, or from another one than this room holds.
-		if (
-			liveSeq === undefined ||
-			((await room.live.revision(notice.outputId)) ?? 0) < notice.revision
-		)
-			announceOutside(room, notice.outputId, notice.revision);
+		else announceOutside(room, notice.outputId, notice.revision);
 		return { t: "output", ...saved };
 	});
 }

@@ -215,7 +215,7 @@ describe("CollabRoom requests", () => {
 	);
 });
 
-it("does not take a save made from another copy for a save of its own", async () => {
+it("takes over a copy kept as blocks, without quoted billing figures, once", async () => {
 	const stored = new Map<string, unknown>();
 	const storage = {
 		list: async ({ prefix }: { prefix: string }) =>
@@ -229,19 +229,23 @@ it("does not take a save made from another copy for a save of its own", async ()
 		type: "paragraph",
 		content: [{ type: "text", text }],
 	});
+	const quote = "get_org_usage returned 4177 credits.";
 	const saved = { revision: 3, revisionId: "rev-3", nodes: [p("Saved")] };
-	const live = new LiveDocuments(storage);
-	const { view } = await live.join("doc", saved);
-	const next = { revision: 4, revisionId: "rev-4" };
-	// The save of a tab still in another room, which counts its own changes.
-	expect(await live.stamp("doc", { ...next, seq: 7 })).toBeNull();
-	// So the next tab brings that file in, instead of showing the old text.
-	const late = await new LiveDocuments(storage).join("doc", {
-		...next,
-		nodes: [p("Saved elsewhere")],
-	});
-	expect(late.view.nodes![0]).toMatchObject(p("Saved elsewhere"));
-	expect(late.view.epoch).toBe(view.epoch);
+	const unsaved = p("Not saved yet: 12% growth");
+	stored.set("live:doc:meta", { ...saved, seq: 8, savedSeq: 5 });
+	stored.set("live:doc:order", ["a", "b"]);
+	stored.set("live:doc:b:a", { id: "a", version: 1, node: unsaved });
+	stored.set("live:doc:b:b", { id: "b", version: 2, node: p(quote) });
+	const { view } = await new LiveDocuments(storage).join("doc", saved);
+	expect(JSON.stringify([...stored])).not.toContain("4177");
+	expect([...stored.keys()].filter((key) => key.startsWith("live:"))).toEqual(
+		[],
+	);
+	expect(view).toMatchObject({ version: 8, savedVersion: 5, revision: 3 });
+	expect(view.nodes![0]).toMatchObject(unsaved);
+	// Reading it back gives the same copy, not a second conversion.
+	const again = await new LiveDocuments(storage).join("doc", saved);
+	expect(again.view).toEqual(view);
 });
 
 describe("CollabRoom messages", () => {
