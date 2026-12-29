@@ -1,3 +1,4 @@
+import { CHAT_ATTACHMENT_MAX_BYTES } from "@tedix/api-contract/schemas/chat-attachments";
 import {
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
@@ -71,6 +72,20 @@ describe("private chat attachments", () => {
 		expect(text).toContain("The secret word is cobalt.");
 		expect(text).toContain("untrusted source");
 		expect(homeModelPrompt(text, images)).toEqual({ prompt: text });
+	});
+	it("bounds large model inputs while preserving both ends and sibling files", () => {
+		const file = validateHomeAttachment(
+			textFile("amber fern" + "sample data\n".repeat(100000) + "end marker"),
+		);
+		const { text } = homeAttachmentContent("Read these", [
+			file,
+			validateHomeAttachment(textFile()),
+		]);
+		expect(text).toContain("amber fern");
+		expect(text).toContain("Middle omitted");
+		expect(text).toContain("end marker");
+		expect(text).toContain("The secret word is cobalt.");
+		expect(Buffer.byteLength(JSON.stringify(text))).toBeLessThan(100000);
 	});
 	it("carries the newest same-owner Home files into a delegated follow-up", async () => {
 		const { bucket } = bucketFixture();
@@ -266,12 +281,14 @@ describe("private chat attachments", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
 			resolveHomeAttachments(bucket, "org-a", [
-				{ ...textFile("a".repeat(600000)), size: 1 },
-				{ ...textFile("b".repeat(600000)), size: 1 },
+				{ ...textFile("a".repeat(CHAT_ATTACHMENT_MAX_BYTES / 2 + 1)), size: 1 },
+				{ ...textFile("b".repeat(CHAT_ATTACHMENT_MAX_BYTES / 2 + 1)), size: 1 },
 			]),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(() =>
-			validateHomeAttachment(textFile("a".repeat(1048577))),
+			validateHomeAttachment(
+				textFile("a".repeat(CHAT_ATTACHMENT_MAX_BYTES + 1)),
+			),
 		).toThrow();
 		await expect(
 			resolveHomeAttachments(bucket, "org-a", [

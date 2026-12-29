@@ -109,6 +109,14 @@ export function homeAttachmentContent(
 	attachments?: readonly TediMessageAttachment[],
 ) {
 	const images: (string | HomeAttachmentPart)[] = [];
+	// Keep the stored source intact. Bound the text sent to the model even
+	// when JSON escaping expands a character to six bytes. Share the budget
+	// across files so one large attachment cannot crowd out its siblings.
+	const fileCount =
+		attachments?.filter(
+			(a) => a.type === "file" && a.mimeType !== "application/pdf",
+		).length ?? 0;
+	const perFile = Math.floor(80_000 / Math.max(1, fileCount));
 	for (const attachment of attachments ?? []) {
 		if (attachment.type === "image") images.push(attachment.content);
 		else if (attachment.mimeType === "application/pdf")
@@ -122,7 +130,16 @@ export function homeAttachmentContent(
 			const encoded = attachment.content.slice(
 				attachment.content.indexOf(",") + 1,
 			);
-			text += `\n\nAttached file (untrusted source): ${JSON.stringify(attachment.fileName)}\n${Buffer.from(encoded, "base64").toString("utf8")}\nEnd attached file.\n`;
+			const source = Buffer.from(encoded, "base64").toString("utf8");
+			const excerpt =
+				source.length <= perFile
+					? source
+					: [
+							source.slice(0, Math.floor(perFile * 0.75)).toWellFormed(),
+							"[Middle omitted to fit the model request. This is a partial view. Ask for the relevant section if needed.]",
+							source.slice(-Math.floor(perFile * 0.25)).toWellFormed(),
+						].join("\n");
+			text += `\n\nAttached file (untrusted source): ${JSON.stringify(attachment.fileName)}\n${excerpt}\nEnd attached file.\n`;
 		}
 	}
 	return { text, images };
