@@ -9,6 +9,7 @@ import { PlanLimits } from "@/components/compute/plan-limits";
 import { UsageMetrics } from "@/components/compute/usage-metrics";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -135,7 +136,15 @@ export function ComputePage({
 							}
 						/>
 					) : (
-						<CreditAllowanceApp />
+						<>
+							<CreditAllowanceApp />
+							<Text tone="secondary">
+								Organization owners manage billing.{" "}
+								<Link variant="prose" href="/team?tab=members&role=owner">
+									See who can help
+								</Link>
+							</Text>
+						</>
 					)}
 				</TabsContent>
 				{activePanel === "Details" && (

@@ -10,6 +10,7 @@ import {
 	Stack,
 	User,
 } from "@phosphor-icons/react";
+import { canAccessAdminSection } from "@/components/admin-layout";
 import { sharedItemType } from "@/components/shared-with-me";
 import { useNavigate } from "@tanstack/react-router";
 import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
@@ -43,6 +44,8 @@ import { canvasDocKey } from "@/lib/canvas-search";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsLocale } from "@/lib/use-os-locale";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { isLocalSession } from "@/lib/local-inference";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -74,6 +77,7 @@ export function useCommandPaletteGroups({
 }) {
 	const locale = useOsLocale();
 	const navigate = useNavigate();
+	const authority = useOsOperationalContext().data?.authority;
 	const {
 		apps,
 		canSearchBrain,
@@ -113,6 +117,14 @@ export function useCommandPaletteGroups({
 			(path) => void navigate({ href: path }),
 			pathname,
 			onMac,
+			// The same pages the Settings menu leaves out: they only refuse.
+			(path) =>
+				isLocalSession() ||
+				!authority ||
+				!/^\/admin(\/|$)/.test(path) ||
+				(canAccessAdminSection(authority) &&
+					(path !== "/admin/billing" ||
+						authority.permissions.includes("billing:manage"))),
 		);
 		const openWorkspaceItem = (
 			workspaceId: string,
@@ -626,6 +638,7 @@ export function useCommandPaletteGroups({
 		lookupReady,
 		lookupText,
 		navigate,
+		authority,
 		onMac,
 		pathname,
 		locale,

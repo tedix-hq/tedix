@@ -95,7 +95,7 @@ export function CreditsLowNotice({
 					{ownPlans.length > 0
 						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_PLAN_LIMITS} ${missedFiles ? `${missedFiles} ` : ""}`
 						: null}
-					{canManage ? null : "Ask an owner or admin to add credits. "}
+					{canManage ? null : "Ask an organization owner to add credits. "}
 					<span className="inline-flex flex-wrap gap-x-3 gap-y-1">
 						{outOfCreditsLinks({
 							trial: credits.data?.accountStatus === "trial",

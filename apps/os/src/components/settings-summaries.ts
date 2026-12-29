@@ -79,7 +79,7 @@ const ROLE_SUMMARIES: Record<string, string> = {
 	owner: "You can manage this organization, including billing and members.",
 	admin: "You can manage this organization, except billing.",
 	member:
-		"You can do everyday work and build apps here. An owner or admin manages members, settings, and billing.",
+		"You can do everyday work and build apps here. An owner or admin manages members and settings; owners manage billing.",
 	viewer: "You can view this organization's work, but you can't make changes.",
 };
 

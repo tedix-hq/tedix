@@ -69,6 +69,7 @@ it("filters rows by typed text and shows context and price where known", async (
 			provider: "aws-bedrock" as const,
 			modelId: "us.anthropic.claude-a",
 			label: "Claude A",
+			payer: "tenant" as const,
 		},
 		{
 			ref: "openai/gpt-b",
@@ -126,7 +127,7 @@ it("filters rows by typed text and shows context and price where known", async (
 			);
 		const direct = rows().find((text) => text?.includes("Claude A"));
 		expect(direct).toContain("200K context");
-		expect(direct).toContain("$3 in / $15 out");
+		expect(direct).toContain("Provider’s price: $3 in / $15 out");
 		const gateway = rows().find((text) => text?.includes("Team chat"));
 		expect(gateway).toContain("128K context");
 		expect(gateway).toContain("$3 in / $15 out");

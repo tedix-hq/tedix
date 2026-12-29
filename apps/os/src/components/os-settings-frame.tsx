@@ -121,6 +121,17 @@ function settingsGroups({
 	];
 	// Permission checks insert links throughout the remaining groups.
 	if (pending) return personal;
+	const usage = isLocalSession()
+		? []
+		: [pageItem("/usage", SURFACE_ICONS.compute)];
+	const billing = isLocalSession()
+		? []
+		: [
+				...(canManageBilling ? [pageItem("/admin/billing", CreditCard)] : []),
+				...(isAdmin && (canReadBilling || canManageBilling)
+					? [pageItem("/admin/payments", CreditCard)]
+					: []),
+			];
 	return [
 		...personal,
 		{
@@ -146,23 +157,13 @@ function settingsGroups({
 				settingsItem("connected-agents", PlugsConnected),
 			],
 		},
-		...(isLocalSession()
-			? []
-			: [
-					{
-						label: "Billing",
-						items: [
-							pageItem("/usage", SURFACE_ICONS.compute),
-							...(canManageBilling
-								? [pageItem("/admin/billing", CreditCard)]
-								: []),
-							...(isAdmin && (canReadBilling || canManageBilling)
-								? [pageItem("/admin/payments", CreditCard)]
-								: []),
-						],
-					},
-				]),
-		{ label: "History", items: [surfaceItem("audit")] },
+		// Without a billing page to open, a Billing heading would promise one.
+		...(billing.length
+			? [
+					{ label: "Billing", items: [...usage, ...billing] },
+					{ label: "History", items: [surfaceItem("audit")] },
+				]
+			: [{ label: "History", items: [...usage, surfaceItem("audit")] }]),
 	];
 }
 

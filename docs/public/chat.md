@@ -218,7 +218,9 @@ replies and your pins don't change.
   you know which one should handle the job.
 - **Which model:** Open **Chat settings** (the gear in the message box) and
   choose under **Model**. Starred models are your favorites. Models that are
-  unavailable are listed separately. Hold **Shift** while you select to ask
+  unavailable are listed separately. A model paid with Tedix credits shows its
+  price in credits when one is published; very long messages can cost more. A
+  model on your own AI shows the provider's own price. Hold **Shift** while you select to ask
   several models, each in its own chat; on a phone, tap **+** beside a model
   instead. **Cmd+Shift+M** (**Ctrl+Shift+M**)
   opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)

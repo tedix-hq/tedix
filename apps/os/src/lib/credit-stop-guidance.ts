@@ -40,7 +40,7 @@ export function planStopGuidance(
 				? payment
 					? "Check it in Billing to continue."
 					: "Choose a plan to continue."
-				: `Ask an organization owner or admin to ${payment ? "check it in Billing" : "choose a plan"}.`
+				: `Ask an organization owner to ${payment ? "check it in Billing" : "choose a plan"}.`
 		} Your files and past chats stay.`,
 		link: canManage
 			? payment
@@ -68,7 +68,7 @@ export function outOfCreditsText(
 	return [
 		canManage
 			? `There aren’t enough Tedix credits left for this ${subject}.`
-			: `Your organization doesn’t have enough Tedix credits left for this ${subject}. Ask an organization owner or admin to add credits, then try again.`,
+			: `Your organization doesn’t have enough Tedix credits left for this ${subject}. Ask an organization owner to add credits, then try again.`,
 		...facts,
 	].join(" ");
 }

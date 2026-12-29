@@ -1,4 +1,5 @@
 import { chatModelFilter } from "@/lib/model-selection";
+import { formatCount } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import { Button } from "@/components/kumo/button";
 import {
@@ -19,6 +20,7 @@ import {
 
 import { Check, Plus, Star } from "@phosphor-icons/react";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import {
 	formatContextTokens,
@@ -35,12 +37,28 @@ type PickerModel = Pick<
 	| "presentation"
 	| "contextTokens"
 	| "gatewayPrice"
+	| "creditPrice"
 	| "modelsDev"
 > &
-	Partial<Pick<ModelCatalogModel, "provider">> & {
+	Partial<Pick<ModelCatalogModel, "provider" | "payer">> & {
 		/** Whether its replies run on the person's own AI or on Tedix credits. */
 		ownAi?: boolean;
 	};
+
+/** Credits for a model paid with credits; the provider's own price otherwise. */
+function modelPrice(
+	model: PickerModel,
+	listed: ModelsDevModel | undefined,
+): string | null {
+	if (!isLocalSession() && !(model.ownAi ?? runsOnOwnAi(model.ref, model)))
+		return model.creditPrice
+			? `${formatCount(model.creditPrice.inputPerMillion)} in / ${formatCount(model.creditPrice.outputPerMillion)} out credits per 1M tokens`
+			: null;
+	const price =
+		(listed && formatModelsDevPrice(listed)) ??
+		(model.gatewayPrice ? formatModelsDevPrice(model.gatewayPrice) : null);
+	return price && `Provider’s price: ${price}`;
+}
 
 function modelFacts(
 	model: PickerModel,
@@ -48,8 +66,7 @@ function modelFacts(
 ): string | null {
 	const facts = [
 		formatContextTokens(model.contextTokens ?? listed?.contextTokens ?? null),
-		(listed && formatModelsDevPrice(listed)) ??
-			(model.gatewayPrice ? formatModelsDevPrice(model.gatewayPrice) : null),
+		modelPrice(model, listed),
 	]
 		.filter((fact) => fact !== null)
 		.join(" · ");

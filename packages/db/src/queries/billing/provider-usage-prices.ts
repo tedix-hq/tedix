@@ -31,7 +31,38 @@ export function primeProviderModelRates(
 	});
 }
 
-/** Share the complete rate table for 60 seconds across ingestion calls in this isolate. */
+/** Share the complete rate table for 60 seconds across calls in this isolate. */
+async function readRateTable(db: DbQueryClient, key: object) {
+	let snapshot = rateSnapshots.get(key);
+	if (!snapshot || snapshot.expiresAt <= Date.now()) {
+		snapshot = {
+			expiresAt: Date.now() + 60_000,
+			rows: providerModelRatesQuery(db).then((rows) => rows),
+		};
+		rateSnapshots.set(key, snapshot);
+	}
+	try {
+		return await snapshot.rows;
+	} catch (error) {
+		if (rateSnapshots.get(key) === snapshot) rateSnapshots.delete(key);
+		throw error;
+	}
+}
+
+/** The rates in force now for a short prompt, in every deployment. */
+export async function currentStartingModelRates(
+	db: DbQueryClient,
+	now: string,
+) {
+	const rows = (await readRateTable(db, getD1BindingKey(db.$client))).filter(
+		(row) => row.effectiveFrom <= now,
+	);
+	const superseded = new Set(rows.map((row) => row.supersedesRateVersionId));
+	return rows.filter(
+		(row) => row.inputTokenMin === 0 && !superseded.has(row.id),
+	);
+}
+
 export function createProviderModelRateLookup(db: DbQueryClient) {
 	const key = getD1BindingKey(db.$client);
 	return async (input: Parameters<typeof findProviderModelRates>[1]) => {
@@ -45,21 +76,7 @@ export function createProviderModelRateLookup(db: DbQueryClient) {
 		)
 			return [];
 		const occurredAt = new Date(occurredAtMs).toISOString();
-		let snapshot = rateSnapshots.get(key);
-		if (!snapshot || snapshot.expiresAt <= Date.now()) {
-			snapshot = {
-				expiresAt: Date.now() + 60_000,
-				rows: providerModelRatesQuery(db).then((rows) => rows),
-			};
-			rateSnapshots.set(key, snapshot);
-		}
-		let allRows;
-		try {
-			allRows = await snapshot.rows;
-		} catch (error) {
-			if (rateSnapshots.get(key) === snapshot) rateSnapshots.delete(key);
-			throw error;
-		}
+		const allRows = await readRateTable(db, key);
 		const rows = allRows.filter(
 			(row) =>
 				row.provider === input.provider &&

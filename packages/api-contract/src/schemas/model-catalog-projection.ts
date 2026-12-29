@@ -148,6 +148,15 @@ export const ModelCatalogModelSchema = z.object({
 	modelsDev: z
 		.object({ provider: ModelsDevProviderIdSchema, modelId: z.string().min(1) })
 		.optional(),
+	creditPrice: z
+		.object({
+			inputPerMillion: z.number().int().nonnegative(),
+			outputPerMillion: z.number().int().nonnegative(),
+		})
+		.optional()
+		.describe(
+			"Tedix credits per 1M input and output tokens for a short prompt. Absent when the organization pays the provider itself or no single price is published.",
+		),
 	/** A complete pair of prices configured for this organization's gateway model. */
 	gatewayPrice: z
 		.object({

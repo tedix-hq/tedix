@@ -44,12 +44,13 @@ export function pageCommands(
 	open: (path: string) => void,
 	pathname: string,
 	onMac = false,
+	canOpen: (path: string) => boolean = () => true,
 ): PaletteCommand[] {
 	const params = matchOsPage(pathname)?.params ?? {};
 	const commands = OS_PAGES.flatMap((page): PaletteCommand[] => {
 		if (!page.palette) return [];
 		const path = osPagePath(page, params);
-		if (!path || isLocalCloudOnlyPath(path)) return [];
+		if (!path || isLocalCloudOnlyPath(path) || !canOpen(path)) return [];
 		const chain = osPageParents(page);
 		const surface = chain.find((parent) => parent.surfaceId)?.surfaceId;
 		return [

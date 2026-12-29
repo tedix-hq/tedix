@@ -1057,9 +1057,7 @@ it.each(["member", "admin"])(
 					{ workItemId: itemId },
 				]);
 			} else {
-				expect(status.textContent).toContain(
-					"Ask an organization owner or admin",
-				);
+				expect(status.textContent).toContain("Ask an organization owner");
 				expect(mutations("billing.getOverview")).toEqual([]);
 			}
 		} finally {

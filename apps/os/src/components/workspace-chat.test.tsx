@@ -1676,6 +1676,7 @@ describe("WorkspaceChat", () => {
 					ref: `workers-ai/${workers}`,
 					modelId: workers,
 					contextTokens: 64000,
+					creditPrice: { inputPerMillion: 172, outputPerMillion: 1720 },
 				},
 			],
 		});
@@ -1701,9 +1702,11 @@ describe("WorkspaceChat", () => {
 		);
 		expect(rows).toHaveLength(2);
 		expect(rows[0]?.textContent).toContain(
-			"128K context · $0 in / $2 out per 1M tokens",
+			"128K context · Provider’s price: $0 in / $2 out per 1M tokens",
 		);
-		expect(rows[1]?.textContent).toContain("64K context");
+		expect(rows[1]?.textContent).toContain(
+			"64K context · 172 in / 1,720 out credits per 1M tokens",
+		);
 		await act(async () => rows[1]!.click());
 		await act(async () =>
 			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
@@ -2553,7 +2556,7 @@ describe("WorkspaceChat", () => {
 		const stopped = host.querySelector(
 			'[data-testid="workspace-chat-turn-stopped"]',
 		)!;
-		expect(stopped.textContent).toContain("Ask an organization owner or admin");
+		expect(stopped.textContent).toContain("Ask an organization owner");
 		expect(stopped.textContent).not.toMatch(/123456|987654/);
 		expect(stopped.querySelector("a")).toBeNull();
 	});
@@ -2580,7 +2583,7 @@ describe("WorkspaceChat", () => {
 			'[data-testid="workspace-chat-turn-stopped"]',
 		)!;
 		expect(stopped.textContent).toContain("renew on January 8, 2027");
-		expect(stopped.textContent).toContain("Ask an organization owner or admin");
+		expect(stopped.textContent).toContain("Ask an organization owner");
 		expect(stopped.textContent).not.toMatch(
 			/monthly_credit_limit_reached|Only 2|at least 6|buy a credit pack/,
 		);
@@ -2637,7 +2640,7 @@ describe("WorkspaceChat", () => {
 		],
 		[
 			{ role: "member", permissions: [] },
-			"Ask an organization owner or admin to choose a plan.",
+			"Ask an organization owner to choose a plan.",
 			"/team?tab=members&role=owner",
 		],
 	])(

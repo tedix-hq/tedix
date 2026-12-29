@@ -8,6 +8,7 @@ import {
 import { isPlatformAdmin } from "@tedix/auth/types";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";
+import { withCreditPrices } from "../../services/model-credit-prices";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -72,13 +73,21 @@ const list = os.list
 				},
 			};
 		}
-		return buildModelCatalogProjection({
+		const projection = await buildModelCatalogProjection({
 			db: context.db,
 			env: context.env,
 			organizationId,
 			tedi,
 			includeDenied: input.includeDenied,
 		});
+		return {
+			...projection,
+			models: await withCreditPrices(
+				context.db,
+				organizationId,
+				projection.models,
+			),
+		};
 	});
 
 const listProviderModels = os.listProviderModels
