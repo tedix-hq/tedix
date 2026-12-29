@@ -454,7 +454,7 @@
 
 	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-tabs {
 		min-height: 47px;
-		flex-basis: var(--canvas-workpiece-tab-max-width);
+		flex-basis: 120px;
 	}
 
 	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-controls {
@@ -550,7 +550,11 @@
 .canvas-workpiece-tab {
 	display: flex;
 	min-width: 148px;
-	max-width: var(--canvas-workpiece-tab-max-width);
+	/* The file's buttons keep about 220px of the bar. */
+	max-width: max(
+		148px,
+		min(var(--canvas-workpiece-tab-max-width), calc(100cqi - 220px))
+	);
 	align-items: center;
 	flex: none;
 	border-radius: var(--radius-md);

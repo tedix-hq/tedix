@@ -305,7 +305,7 @@ export function CanvasStagePane({
 			<ChatOutputLinkContext.Provider value={stageOutputLinks}>
 				{canvasView !== null ? (
 					<div
-						className="canvas-workpiece-bar"
+						className="canvas-workpiece-bar @container/file-bar"
 						data-wraps={
 							canvasView === "doc" &&
 							((selectedFileEditorKind

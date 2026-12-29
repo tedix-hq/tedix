@@ -90,24 +90,9 @@ export function AppThemeButton({
  * switches only the workspace's gadgets between light and dark while leaving
  * the Tedix OS shell appearance untouched.
  */
-export function WorkspaceThemeButton({
-	workspaceId,
-	compact = false,
-	iconOnly = false,
-}: {
-	workspaceId: string;
-	compact?: boolean;
-	iconOnly?: boolean;
-}) {
+export function WorkspaceThemeButton({ workspaceId }: { workspaceId: string }) {
 	const { mode, toggle } = useWorkspaceGadgetTheme(workspaceId);
-	return (
-		<AppThemeButton
-			mode={mode}
-			onToggle={toggle}
-			compact={compact}
-			iconOnly={iconOnly}
-		/>
-	);
+	return <AppThemeButton mode={mode} onToggle={toggle} iconOnly />;
 }
 
 /** Visitor/shared-page light/dark toggle backed by the tab's guest theme. */

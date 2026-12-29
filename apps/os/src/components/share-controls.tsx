@@ -102,13 +102,13 @@ export function ShareButton(props: {
 			size="sm"
 			aria-haspopup="dialog"
 			aria-expanded={props.expanded}
-			title={props.title}
+			title={props.title ?? label}
 			onClick={props.onClick}
 			data-share-button
 		>
 			<Icon size={14} />
 			{/* A phone has room for the icon only; the name stays readable aloud. */}
-			<span className="max-sm:sr-only">{label}</span>
+			<span className="max-sm:sr-only @max-xl/file-bar:sr-only">{label}</span>
 		</Button>
 	);
 }

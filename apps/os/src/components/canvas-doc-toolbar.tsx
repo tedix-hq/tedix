@@ -142,7 +142,7 @@ export function CanvasDocStatusActions({
 				)}
 				{(isRuntimeApp || Boolean(gadgetWidgetTarget)) &&
 					effectiveGadgetView === "preview" && (
-						<WorkspaceThemeButton workspaceId={workspaceId} compact />
+						<WorkspaceThemeButton workspaceId={workspaceId} />
 					)}
 				{(file || (isRuntimeApp && gadgetDetail.data?.currentRevision)) && (
 					<WithTooltip label="Version history">
