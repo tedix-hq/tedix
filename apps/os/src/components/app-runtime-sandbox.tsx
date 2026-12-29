@@ -664,7 +664,11 @@ export function AppRuntimeSandbox({
 				renderWork={renderWork}
 				surfaces={surfaces}
 			/>
-			{attachedFile && <RuntimeFilePreview {...attachedFile} />}
+			{attachedFile && (
+				<div className="p-4">
+					<RuntimeFilePreview {...attachedFile} />
+				</div>
+			)}
 			{!sourceDenied &&
 				boundContent?.kind === "presentation" &&
 				printDeck &&

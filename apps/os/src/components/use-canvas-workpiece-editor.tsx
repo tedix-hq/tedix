@@ -132,7 +132,11 @@ export function useCanvasWorkpieceEditor({
 			const kind = outputEditorKind(
 				await queryClient.fetchQuery(outputDetailQueryOptions(outputId)),
 			);
-			if (!kind) throw new Error("This file has no editor.");
+			// An upload such as a Word file is only ever shown, so nothing failed.
+			if (!kind) {
+				setReadOnlyOutputs((current) => new Set(current).add(outputId));
+				return;
+			}
 			const gadgetId = await attachOutputEditor(
 				queryClient,
 				workspaceId,
