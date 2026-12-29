@@ -22,6 +22,12 @@ Includes a bun:sqlite adaptation of Cloudflare Computer's SQLite-backed Durable 
 
 License: MIT (`LICENSES/third-party/cloudflare-computer-MIT.txt`)
 
+## cloudflare-kumo-highlighter-on-demand
+
+Includes a patch to @cloudflare/kumo 2.22.0 that loads the code highlighter only when a page asks for a language, Copyright (c) 2026 Cloudflare, Inc., under the MIT License.
+
+License: MIT (`LICENSES/third-party/cloudflare-kumo-MIT.txt`)
+
 ## cloudflare-os-adapted-primitives
 
 Includes modified logging, compaction, operational-transform, and theme primitives from Cloudflare OS under the Apache License 2.0.
