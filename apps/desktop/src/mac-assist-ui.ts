@@ -524,7 +524,7 @@ async function drive(task: string, version: number, conversing = false) {
 		if (answer) return answer;
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 	}
-	const handed = await macVoice.handoff(task);
+	const handed = await macVoice.handoff(task).catch(() => undefined);
 	if (handed) return handed;
 	const question = suggestQuestion(task);
 	if (question) {
