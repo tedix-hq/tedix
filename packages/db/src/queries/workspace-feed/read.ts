@@ -21,6 +21,7 @@ import { anyIds, containsWords, pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema-pg/tables/access";
 import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { users } from "../../schema-pg/tables/organizations";
 import { tedis } from "../../schema-pg/tables/tedis";
 import {
 	osWorkspaces,
@@ -231,10 +232,22 @@ function libraryCreatorName(
 	kind: SQLWrapper,
 	id: SQLWrapper,
 ) {
+	const safeName = (name: SQLWrapper) =>
+		sql`nullif(btrim(case when strpos(${name}, '@') = 0 then ${name} end, ${TRIMMED_CHARACTERS}), '')`;
 	const memberName = (memberKind: "human" | "browser_agent") =>
 		db
-			.select({ name: organizationMembers.name })
+			.select({
+				name:
+					memberKind === "human"
+						? sql`coalesce(
+							${safeName(organizationMembers.name)},
+							${safeName(users.name)},
+							'Member ' || left(md5(${organizationMembers.id}), 8)
+						)`.as("member_label")
+						: organizationMembers.name,
+			})
 			.from(organizationMembers)
+			.leftJoin(users, eq(users.id, organizationMembers.userId))
 			.where(
 				and(
 					eq(organizationMembers.organizationId, organizationId),

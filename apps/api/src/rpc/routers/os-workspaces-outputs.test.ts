@@ -1133,6 +1133,77 @@ describe("outputs", () => {
 			c.org2.outputs.rename({ outputId: document.output.id, title: "Nope" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
+
+	it("lets both teammates filter by maker when membership display names are missing", async () => {
+		await c.env.engine.exec(`
+			UPDATE organization_members SET name = NULL, role = 'owner' WHERE id = 'member-1';
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status)
+			VALUES ('member-2', 'org-1', 'user-2', 'member-private@example.test', E'\\t', 'member', 'active');
+			INSERT INTO users (id, email, name) VALUES
+				('user-1', 'owner-private@example.test', 'Owner Profile'),
+				('user-2', 'member-private@example.test', 'member-private@example.test');
+		`);
+		const member = workspaceClient({
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				sub: "user-2",
+				userId: "user-2",
+			}),
+		});
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Shared files",
+			visibility: "org",
+		});
+		const { output: doc } = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Owner Doc",
+		});
+		const { output: sheet } = await member.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Member Sheet",
+		});
+
+		const options = { workspaceId: workspace.id, includeMakers: true };
+		const ownerLibrary = await c.org1.outputs.library(options);
+		expect(ownerLibrary.makers).toEqual(
+			expect.arrayContaining([
+				{ kind: "user", id: doc.createdById, name: "Owner Profile" },
+				{
+					kind: "user",
+					id: sheet.createdById,
+					name: expect.stringMatching(/^Member [a-f0-9]{8}$/),
+				},
+			]),
+		);
+		await c.env.engine.exec("UPDATE users SET name = NULL WHERE id = 'user-1'");
+		const unnamedLibrary = await c.org1.outputs.library(options);
+		expect(unnamedLibrary.makers).toHaveLength(2);
+		expect(new Set(unnamedLibrary.makers?.map(({ name }) => name)).size).toBe(
+			2,
+		);
+		for (const client of [c.org1, member]) {
+			const library = await client.outputs.library(options);
+			expect(library.makers).toEqual(unnamedLibrary.makers);
+			expect(library.items).toHaveLength(2);
+			expect(JSON.stringify(library)).not.toContain("private@example.test");
+			for (const { kind, id, name } of library.makers ?? []) {
+				expect(name).toMatch(/^Member [a-f0-9]{8}$/);
+				const filtered = await client.outputs.library({
+					workspaceId: workspace.id,
+					maker: { kind, id },
+				});
+				const output = id === doc.createdById ? doc : sheet;
+				expect(filtered.items.map((item) => item.output.id)).toEqual([
+					output.id,
+				]);
+				expect(filtered.items[0]?.creatorName).toBe(name);
+			}
+		}
+	});
+
 	it("lets readers see versions and only authors move the file with its history intact", async () => {
 		const { workspace: from } = await c.org1.workspaces.create({
 			name: "Drafts",
