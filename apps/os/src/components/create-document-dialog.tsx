@@ -220,7 +220,7 @@ export function CreateDocumentDialog({
 			workspaceId: selectedWorkspace,
 			content:
 				kind === "sheet"
-					? { kind: "sheet", columns: ["A", "B", "C"], rows: [] }
+					? { kind: "sheet", columns: [], rows: [] }
 					: kind === "presentation"
 						? {
 								kind: "presentation",

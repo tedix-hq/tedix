@@ -13,6 +13,7 @@ import {
 	projectWorkbook,
 	workbookFromProjection,
 } from "@tedix/api-contract/utils/os-output-content";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { evaluateWorkbook } from "./workbook-formulas";
 import { mountSheetClient } from "../gadgets/sheet-client";
 import type { SheetClientBridge } from "../gadgets/sheet-sync-types";
@@ -26,7 +27,11 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-async function editor({ readOnly = false, withChart = false } = {}) {
+async function editor({
+	readOnly = false,
+	withChart = false,
+	blank = false,
+} = {}) {
 	document.body.innerHTML = '<div id="app"></div>';
 	const calculate = (
 		content: Omit<Sheet, "workbook"> & { workbook?: Sheet["workbook"] },
@@ -36,29 +41,31 @@ async function editor({ readOnly = false, withChart = false } = {}) {
 		);
 	let saved = calculate({
 		kind: "sheet",
-		columns: ["Amount", "Rate", "Total"],
-		rows: [[1, 2, "=SUM(A1:B1)"]],
+		columns: blank ? [] : ["Amount", "Rate", "Total"],
+		rows: blank ? [] : [[1, 2, "=SUM(A1:B1)"]],
 	});
-	const sheet = saved.workbook!.sheets[0]!;
-	sheet.rows[0]![0]!.format = {
-		bold: true,
-		numberFormat: "currency",
-		fillColor: "#eeeeee",
-	};
-	sheet.columns[0]!.width = 180;
-	if (withChart)
-		sheet.charts = [
-			OsWorkbookChartSchema.parse({
-				id: "amount",
-				type: "line",
-				range: "A1:B1",
-			}),
-		];
-	saved.workbook!.sheets.push({
-		...structuredClone(sheet),
-		id: "archive",
-		name: "Archive",
-	});
+	if (!blank) {
+		const sheet = saved.workbook!.sheets[0]!;
+		sheet.rows[0]![0]!.format = {
+			bold: true,
+			numberFormat: "currency",
+			fillColor: "#eeeeee",
+		};
+		sheet.columns[0]!.width = 180;
+		if (withChart)
+			sheet.charts = [
+				OsWorkbookChartSchema.parse({
+					id: "amount",
+					type: "line",
+					range: "A1:B1",
+				}),
+			];
+		saved.workbook!.sheets.push({
+			...structuredClone(sheet),
+			id: "archive",
+			name: "Archive",
+		});
+	}
 	let revision = 1,
 		outputId = "output",
 		// Saves follow an edit within a quarter second. A test about changes
@@ -405,6 +412,29 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("saves and reloads a blank Sheet's cells without turning grid letters into export headers", async () => {
+		const app = await editor({ blank: true });
+		edit("A1", "Lanterns");
+		edit("B1", "42");
+		edit("B2", "=B1*2");
+		range("B28");
+		edit("B28", "Final tally");
+		await saved();
+
+		const sheet = app.saved().workbook.sheets[0]!;
+		expect(workbookColumnHeaders(sheet.columns)).toEqual([]);
+		expect(sheet.rows[0]?.map((cell) => cell?.value)).toEqual(["Lanterns", 42]);
+		expect(sheet.rows[1]?.[1]).toMatchObject({ input: "=B1*2", value: 84 });
+		expect(sheet.rows[27]?.[1]?.value).toBe("Final tally");
+
+		await app.reopen();
+		expect(display("A1")).toBe("Lanterns");
+		expect(display("B1")).toBe("42");
+		expect(display("B2")).toBe("84");
+		range("B28");
+		expect(display("B28")).toBe("Final tally");
+	});
+
 	it("inserts a function from the picker into the selected cell", async () => {
 		await editor();
 		select("B2");
