@@ -691,6 +691,7 @@ export function createDocSessionSync({
 	return {
 		mark,
 		noteEdit,
+		retain,
 		saveRemoteChanges,
 		olderCopy,
 		queue,

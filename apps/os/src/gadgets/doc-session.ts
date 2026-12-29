@@ -106,6 +106,7 @@ export function createDocSession({
 		olderCopy: (revision) => sync.olderCopy(revision),
 		mark: () => sync.mark(),
 		saveRemoteChanges: () => sync.saveRemoteChanges(),
+		keepDraft: () => sync.retain(),
 		queueReconnect: (reconnect) => void sync.queue(reconnect),
 	});
 	const sync = createDocSessionSync({

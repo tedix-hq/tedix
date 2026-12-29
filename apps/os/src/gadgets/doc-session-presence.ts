@@ -44,6 +44,7 @@ export function createDocSessionPresence({
 	olderCopy,
 	mark,
 	saveRemoteChanges,
+	keepDraft,
 	queueReconnect,
 }: {
 	session: DocSessionState;
@@ -58,6 +59,8 @@ export function createDocSessionPresence({
 	/** Show again whether the file is saved. */
 	mark: () => void;
 	saveRemoteChanges: () => void;
+	/** Keep this tab's edits in the browser as they are now. */
+	keepDraft: () => void;
 	queueReconnect: (reconnect: () => Promise<void>) => void;
 }) {
 	// Live editing with others through the workspace room, when there is one.
@@ -150,6 +153,9 @@ export function createDocSessionPresence({
 			joining = kept = undefined;
 			failures = 0;
 			live = room;
+			// The draft kept until now does not name these edits. They go out next,
+			// and a page reopened with that draft would add them a second time.
+			keepDraft();
 			session.editor.storage.suggesting.me = room.you;
 			onRemote();
 			watchUnsaved(LIVE_LEFT_UNSAVED_MS);
@@ -244,6 +250,7 @@ export function createDocSessionPresence({
 			return startLive(() => fromFile(revision));
 		}
 		downSince = 0;
+		keepDraft();
 		if (failures > LIVE_RETRIES && !session.editor!.view.composing) {
 			// The room does not take these steps: work out new ones from the
 			// difference between its copy, which is up to date now, and the screen.

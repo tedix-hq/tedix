@@ -783,6 +783,23 @@ describe("a window without its room", () => {
 		expect([b.lines[1], file.stored()[1]]).toEqual([text, text]);
 	}, 30_000);
 
+	it("adds words once when they were typed while joining and the page went right after", async () => {
+		const file = workspace();
+		Object.assign(file.lag, { up: 250, down: 250, commit: 250 });
+		const a = await file.open("left");
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		await a.type(" one two three", 5);
+		// Joined, and the words are in the room; the file does not have them yet.
+		await wait(900);
+		const left = structuredClone(a.draft);
+		a.offline(true);
+		a.close();
+		const b = await file.open("again", left);
+		const text = "Intro one two three";
+		await until(() => file.stored()[1] !== "Intro" && b.status === "Saved");
+		expect([b.lines[1], file.stored()[1]]).toEqual([text, text]);
+	}, 30_000);
+
 	it("adds words once when the answer to a save without a room was lost", async () => {
 		const file = workspace();
 		const a = await file.open("left", null, true);
