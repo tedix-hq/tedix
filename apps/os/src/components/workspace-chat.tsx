@@ -382,6 +382,17 @@ export function WorkspaceChat({
 		recipientLoading: loadingRecipient,
 		askOnOpen,
 	};
+	const disabledReason = viewOnly
+		? VIEW_ONLY_CHAT_REASON
+		: (composerOff ??
+			(connection.phase === "unavailable"
+				? "Workspace chat is unavailable on this origin. Use Home chat for now."
+				: null));
+	const canWarnAboutCredits =
+		disabledReason === null &&
+		!isOwnComputerModelId(sentModelId ?? shownModelId) &&
+		// A refused reply says it itself.
+		!refusedForCredits(state.turns.at(-1));
 	useChatPanelItems(state.turns, !sideChatParentId && !catchingUp);
 	useRememberSeenReplies(
 		workspaceId,
@@ -604,6 +615,23 @@ export function WorkspaceChat({
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}
 				remembered={remembered}
+				renderAfterMessages={
+					conversationId && !viewOnly && !isLocalSession()
+						? (ready) => (
+								<div className="workspace-chat-credit-slot" role="status">
+									{canWarnAboutCredits ? (
+										<CreditsLowNotice
+											key={JSON.stringify([workspaceId, conversationId])}
+											afterMessages={ready}
+											ownPlans={ownPlans}
+											missedFiles={missedFiles}
+											onUseOwnPlan={selectModel}
+										/>
+									) : null}
+								</div>
+							)
+						: undefined
+				}
 				hasEarlier={state.hasEarlier}
 				onLoadEarlier={() => client?.loadEarlier()}
 				onPreview={onPreview}
@@ -762,14 +790,7 @@ export function WorkspaceChat({
 				quoteRef={quoteInComposer}
 				onFork={fork}
 				onSideQuestion={askInSideChat}
-				disabledReason={
-					viewOnly
-						? VIEW_ONLY_CHAT_REASON
-						: (composerOff ??
-							(connection.phase === "unavailable"
-								? "Workspace chat is unavailable on this origin. Use Home chat for now."
-								: null))
-				}
+				disabledReason={disabledReason}
 				autoFocus={!chatApproval && (!embedded || autoFocusComposer)}
 				busy={running !== null || state.pendingSend !== null}
 				renderFollowUps={(waitingToSend, shortcutsRef) => (
@@ -814,18 +835,13 @@ export function WorkspaceChat({
 						<Text role="caption" tone="secondary" data-own-computer>
 							{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles ? `${missedFiles} ` : ""}Change this in Chat settings.`}
 						</Text>
-					) : undefined
-				}
-				sendNotice={
-					// A refused reply says it itself.
-					isOwnComputerModelId(sentModelId ?? shownModelId) ||
-					refusedForCredits(state.turns.at(-1)) ? null : (
+					) : !composerProps.draftConversationId && canWarnAboutCredits ? (
 						<CreditsLowNotice
 							ownPlans={ownPlans}
 							missedFiles={missedFiles}
 							onUseOwnPlan={selectModel}
 						/>
-					)
+					) : undefined
 				}
 				usage={
 					!isLocalSession() &&

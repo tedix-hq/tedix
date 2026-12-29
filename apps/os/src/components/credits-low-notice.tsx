@@ -3,14 +3,22 @@ import {
 	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import {
+	PopoverContent,
+	PopoverRoot,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
 import { isLocalSession } from "@/lib/local-inference";
 import { OWN_COMPUTER_NEEDS, OWN_PLAN_LIMITS } from "@/lib/own-computer-chat";
 import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { whenIdle } from "@/lib/when-idle";
 
 /**
  * Says before a message is sent that the organization has too few credits for
@@ -21,12 +29,15 @@ export function CreditsLowNotice({
 	ownPlans = [],
 	missedFiles,
 	onUseOwnPlan,
+	afterMessages,
 }: {
 	/** The person's own plans that can answer this chat on their computer. */
 	ownPlans?: readonly OwnPlanModelId[];
 	/** Names the chat's files those plans can't read. */
 	missedFiles?: string;
 	onUseOwnPlan?: (plan: OwnPlanModelId) => void;
+	/** Existing chats use the compact notice, once their transcript is shown. */
+	afterMessages?: boolean;
 }) {
 	const context = useOsOperationalContext();
 	const authority = context.data?.authority;
@@ -36,17 +47,27 @@ export function CreditsLowNotice({
 		staleTime: 30_000,
 		retry: false,
 	});
-	if (!credits.data?.organizationTooLow) return null;
+	const low = credits.data?.organizationTooLow === true;
+	const [revealed, setRevealed] = useState(false);
+	useEffect(() => {
+		if (!afterMessages || !low) {
+			setRevealed(false);
+			return;
+		}
+		return whenIdle(() => setRevealed(true));
+	}, [afterMessages, low]);
+	if (!low || (afterMessages !== undefined && (!afterMessages || !revealed)))
+		return null;
 	const canManage =
 		authority?.permissions.includes("billing:manage") === true &&
 		(authority.role === "owner" ||
 			authority.role === "admin" ||
 			authority.permissions.includes("platform:admin"));
-	return (
+	const details = (
 		<Alert
 			variant="warning"
-			role="status"
-			data-credits-low
+			role={afterMessages ? undefined : "status"}
+			data-credits-low={afterMessages ? undefined : true}
 			title="Your organization is low on Tedix credits"
 			action={
 				ownPlans.length > 0 && (
@@ -73,7 +94,7 @@ export function CreditsLowNotice({
 					{canManage ? null : "Ask an owner or admin to add credits. "}
 					<span className="inline-flex flex-wrap gap-x-3 gap-y-1">
 						{outOfCreditsLinks({
-							trial: credits.data.accountStatus === "trial",
+							trial: credits.data?.accountStatus === "trial",
 							canManage,
 							hasOwnPlan: ownPlans.length > 0,
 						}).map(({ label, href }) => (
@@ -85,5 +106,22 @@ export function CreditsLowNotice({
 				</>
 			}
 		/>
+	);
+	if (!afterMessages) return details;
+	return (
+		<div className="min-w-0" data-credits-low>
+			<PopoverRoot>
+				<PopoverTrigger
+					render={<Button size="xs" variant="ghost" />}
+					className="max-w-full text-kumo-warning"
+				>
+					<span className="truncate">Low on Tedix credits</span>
+				</PopoverTrigger>
+				<PopoverContent align="start" side="top" className="p-0">
+					<PopoverTitle className="sr-only">Low on Tedix credits</PopoverTitle>
+					{details}
+				</PopoverContent>
+			</PopoverRoot>
+		</div>
 	);
 }

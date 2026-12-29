@@ -101,12 +101,39 @@
 
 /* Holds the thread and its jump buttons. */
 .workspace-chat-thread-frame {
+	--workspace-chat-credit-slot-height: 28px;
 	position: relative;
 	display: flex;
 	min-height: 0;
 	/* The thread scrolls, so it gives up its room before a tray does. */
 	flex: 1 9999 auto;
 	flex-direction: column;
+}
+
+/* The button adapter gives narrow and touch layouts a 44px hit target. */
+@media (max-width: 639px), (pointer: coarse) {
+	.workspace-chat-thread-frame {
+		--workspace-chat-credit-slot-height: 48px;
+	}
+}
+
+/* Keep the transcript and composer in place when the credit read answers. */
+.workspace-chat-credit-slot {
+	display: flex;
+	flex: none;
+	align-items: center;
+	block-size: var(--workspace-chat-credit-slot-height);
+	padding-inline: 16px;
+}
+
+.workspace-chat-thread-frame:has(> .workspace-chat-credit-slot)
+	.workspace-chat-thread {
+	padding-block-end: 0;
+}
+
+.workspace-chat-thread-frame:has(> .workspace-chat-credit-slot)
+	> .workspace-chat-jump.workspace-chat-jump {
+	bottom: calc(12px + var(--workspace-chat-credit-slot-height));
 }
 
 .workspace-chat-jump.workspace-chat-jump {

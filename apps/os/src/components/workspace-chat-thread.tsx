@@ -4,7 +4,7 @@ import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowDown } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { UserBubble } from "./chat-user-message";
 import { chatCaption } from "@/lib/workspace-chat-caption";
 import { Button } from "@/components/kumo/button";
@@ -82,6 +82,7 @@ export function Thread({
 	sendConnectionOpen,
 	catchingUp,
 	remembered,
+	renderAfterMessages,
 	hasEarlier,
 	onLoadEarlier,
 	onDecide,
@@ -128,6 +129,7 @@ export function Thread({
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
 	remembered: boolean;
+	renderAfterMessages?: (ready: boolean) => ReactNode;
 	hasEarlier: boolean;
 	onLoadEarlier: () => void;
 	onDecide: DecideApproval;
@@ -459,6 +461,7 @@ export function Thread({
 					Jump to latest
 				</Button>
 			)}
+			{renderAfterMessages?.(!loading)}
 		</div>
 	);
 }

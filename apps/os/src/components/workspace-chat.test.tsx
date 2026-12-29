@@ -32,10 +32,13 @@ import {
 	type WorkChange,
 } from "../../../workspace-do/src/conversation-work-report";
 // Turns above the newest ones are drawn in quiet moments; here, at once.
-vi.stubGlobal("requestIdleCallback", (run: () => void) => {
-	run();
-	return 0;
-});
+vi.stubGlobal(
+	"requestIdleCallback",
+	vi.fn((run: () => void) => {
+		run();
+		return 0;
+	}),
+);
 vi.stubGlobal("cancelIdleCallback", () => {});
 const startRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (original) => ({
@@ -2450,18 +2453,33 @@ describe("WorkspaceChat", () => {
 			organizationTooLow: true,
 		});
 		const fake = fakeClient("c1");
+		fake.set({ catchingUp: true });
 		mount(fake);
 		const notice = () => host.querySelector("[data-credits-low]");
-		// Someone only reading keeps the messages where they are.
 		expect(notice()).toBeNull();
-		act(() => root.unmount());
-		root = createRoot(host);
-		writeWorkspaceChatDraft("ws-1", "c1", "Next question");
-		mount(fake);
+		let reveal: (() => void) | undefined;
+		vi.mocked(requestIdleCallback).mockImplementationOnce((run) => {
+			reveal = () => run({ didTimeout: false, timeRemaining: () => 50 });
+			return 1;
+		});
+		act(() => {
+			fake.feed([started]);
+			fake.set({ catchingUp: false });
+		});
+		const turn = host.querySelector('[data-chat-turn-id="t1"]');
+		expect(turn?.textContent).toContain(started.text);
+		expect(notice()).toBeNull();
+		expect(reveal).toBeDefined();
+		act(() => reveal!());
+		expect(notice()?.textContent).toContain("Low on Tedix credits");
+		expect(host.querySelector('[data-chat-turn-id="t1"]')).toBe(turn);
+		expect(host.querySelector("textarea")?.value).toBe("");
+		act(() => notice()!.querySelector("button")!.click());
+		const details = document.querySelector('[role="dialog"][data-open]');
 		expect(
-			[...notice()!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+			[...details!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
 		).toEqual(["/team?tab=members&role=owner"]);
-		expect(notice()!.textContent).not.toMatch(/\d/);
+		expect(details!.textContent).not.toMatch(/\d/);
 		expect(host.querySelector("textarea")!.disabled).toBe(false);
 		await act(async () => {
 			queryClient.setQueryData(queryKey, {
