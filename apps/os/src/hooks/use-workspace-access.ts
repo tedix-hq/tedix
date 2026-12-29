@@ -80,7 +80,11 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			onEnabledChange: () => setFreshUrl(null),
 		});
 
-	const inviteEmails = collectInviteAddresses(picked, email);
+	const { inherited, inviteEmails } = collectInviteAddresses(
+		picked,
+		email,
+		props.visibility,
+	);
 	// One call per address, so one unknown address never blocks the others.
 	const invite = useMutation({
 		mutationFn: async (emails: string[]): Promise<InviteResult> => {
@@ -363,6 +367,7 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			inviteRole,
 			roleOptions,
 			setInviteRole,
+			inherited,
 			inviteEmails,
 			busy,
 			invited,

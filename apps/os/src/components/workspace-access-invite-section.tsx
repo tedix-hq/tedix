@@ -21,6 +21,7 @@ export function InviteSection({
 	inviteRole,
 	roleOptions,
 	setInviteRole,
+	inherited,
 	inviteEmails,
 	busy,
 	invited,
@@ -56,26 +57,39 @@ export function InviteSection({
 					disabled={invite.isPending}
 					onPaste={pasteEmails}
 				/>
-				<div className="flex gap-2">
-					<RoleSelect
-						ariaLabel="Role for the invited person"
-						value={inviteRole}
-						options={roleOptions}
-						onChange={setInviteRole}
-					/>
-					<Button
-						type="submit"
-						className="max-sm:flex-1 max-sm:justify-center"
-						loading={invite.isPending}
-						disabled={inviteEmails.length === 0 || busy}
-					>
-						{inviteEmails.length > 1
-							? `Invite ${inviteEmails.length} people`
-							: "Invite"}
-					</Button>
-				</div>
+				{inherited.length === 0 || inviteEmails.length > 0 ? (
+					<div className="flex gap-2">
+						<RoleSelect
+							ariaLabel="Role for the invited person"
+							value={inviteRole}
+							options={roleOptions}
+							onChange={setInviteRole}
+						/>
+						<Button
+							type="submit"
+							className="max-sm:flex-1 max-sm:justify-center"
+							loading={invite.isPending}
+							disabled={inviteEmails.length === 0 || busy}
+						>
+							{inviteEmails.length > 1
+								? `Invite ${inviteEmails.length} people`
+								: "Invite"}
+						</Button>
+					</div>
+				) : null}
 			</div>
 			<div className="grid gap-2" aria-live="polite">
+				{inherited.length > 0 ? (
+					<Text role="label" className="m-0 wrap-anywhere">
+						{formatNameList(inherited.map(personLabel))} already{" "}
+						{inherited.length === 1 ? "has" : "have"} <strong>Can build</strong>{" "}
+						through organization membership. An invitation can’t reduce that
+						access.
+						{inviteEmails.length > 0
+							? " Only the other recipients will be invited."
+							: null}
+					</Text>
+				) : null}
 				{suggestions.noMatch ? (
 					<Text
 						role="label"

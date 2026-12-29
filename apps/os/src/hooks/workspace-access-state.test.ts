@@ -10,6 +10,29 @@ import {
 	resolveWorkspaceAccess,
 } from "./workspace-access-state";
 
+it("excludes inherited members even when pasted again, but keeps guests and private invites", () => {
+	const member: OsInviteSuggestion = {
+		principalKind: "user",
+		userId: "kai",
+		name: "Kai",
+		email: "kai@example.test",
+	};
+	expect(collectInviteAddresses([member], "", "org")).toEqual({
+		inherited: [member],
+		inviteEmails: [],
+	});
+	expect(
+		collectInviteAddresses(
+			[member],
+			"KAI@example.test, guest@example.test",
+			"org",
+		).inviteEmails,
+	).toEqual(["guest@example.test"]);
+	expect(collectInviteAddresses([member], "", "private").inviteEmails).toEqual([
+		member.email,
+	]);
+});
+
 it("keeps failed tedi invitations as chips and typed failures in the field", () => {
 	const tedi: OsInviteSuggestion = {
 		principalKind: "tedi",
@@ -19,10 +42,9 @@ it("keeps failed tedi invitations as chips and typed failures in the field", () 
 	};
 	const picked = [tedi];
 	const typed = "person@example.test";
-	expect(collectInviteAddresses(picked, `PLANNER-ID, ${typed}`)).toEqual([
-		tedi.userId,
-		typed,
-	]);
+	expect(
+		collectInviteAddresses(picked, `PLANNER-ID, ${typed}`, "org").inviteEmails,
+	).toEqual([tedi.userId, typed]);
 	expect(resolveInviteTarget(picked, tedi.userId)).toEqual({
 		recipient: { tediId: tedi.userId },
 		label: tedi.name,

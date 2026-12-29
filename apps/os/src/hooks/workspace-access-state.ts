@@ -23,9 +23,19 @@ function inviteAddress(person: OsInviteSuggestion): string {
 export function collectInviteAddresses(
 	picked: readonly OsInviteSuggestion[],
 	email: string,
-): string[] {
+	visibility: WorkspaceAccessProps["visibility"],
+) {
+	const inherited = picked.filter(
+		(person) => visibility === "org" && person.principalKind === "user",
+	);
+	const members = new Set(
+		inherited.map((person) => person.email.toLowerCase()),
+	);
 	// Chosen people first, then whatever was typed or pasted, each address once.
-	return parseInviteEmails([...picked.map(inviteAddress), email].join(" "));
+	const inviteEmails = parseInviteEmails(
+		[...picked.map(inviteAddress), email].join(" "),
+	).filter((address) => !members.has(address.toLowerCase()));
+	return { inherited, inviteEmails };
 }
 
 export function resolveInviteTarget(
