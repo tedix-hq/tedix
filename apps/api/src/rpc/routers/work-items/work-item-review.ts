@@ -1,5 +1,12 @@
 import { restoreCreatorWithdrawnProposal } from "@tedix/db/queries/work-items/creator-withdrawal";
 import {
+	awaitsHumanTaskOperator,
+	humanHandInAssignee,
+} from "@tedix/api-contract/schemas/work-item-detail";
+import { handInHumanTask } from "@tedix/db/queries/work-items/human-hand-in";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
+import { workItemOperatorAuthor } from "./operator-policy";
+import {
 	assertValidWorkItemProject,
 	requireOrgObjective,
 	WorkItemProjectError,
@@ -136,6 +143,43 @@ export const restoreFilingProcedure = factoryOs.restoreFiling.handler(
 	},
 );
 
+export const handInHumanTaskProcedure = authOs.handInHumanTask
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the active assigned member can hand in a human task",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ context, input }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		if (actor.type !== "user" || actor.id !== humanHandInAssignee(item))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the assigned person can hand in this task.",
+			);
+		const member = await verifiedActiveUserMembership(context, item.orgId);
+		if (!["member", "owner", "admin"].includes(member.role))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Hand-in requires an active member with write access.",
+			);
+		try {
+			return await handInHumanTask(
+				context.db,
+				item,
+				actor.id,
+				input.expectedVersion,
+				input.note,
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
+
 export async function requireHandInReviewer(
 	context: BaseContext,
 	item: Awaited<ReturnType<typeof assertWorkItemAccess>>,
@@ -146,6 +190,8 @@ export async function requireHandInReviewer(
 			"Only the assigned reviewer can decide this hand-in",
 		);
 	const actor = await verifiedActiveWorkActor(context, item.orgId);
+	if (actor.type === "user" && awaitsHumanTaskOperator(item))
+		return workItemOperatorAuthor(context, item, "completion");
 	if (
 		actor.type !== "user" ||
 		item.reviewerType !== "user" ||

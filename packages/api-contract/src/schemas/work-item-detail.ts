@@ -89,8 +89,69 @@ export const SendBackWorkHandInInputSchema = z.object({
 	reason: z.string().trim().min(1).max(4000),
 });
 
+export const HandInHumanTaskInputSchema = z.object({
+	id: z.uuid(),
+	expectedVersion: z.number().int().positive(),
+	note: z.string().trim().max(4000).optional(),
+});
+
+type HumanTask = Pick<
+	WorkItem,
+	| "executorType"
+	| "executorId"
+	| "accountableOwnerType"
+	| "accountableOwnerId"
+	| "disposition"
+	| "reviewOfWorkItemId"
+	| "reviewPolicy"
+	| "reviewerType"
+	| "reviewerId"
+	| "riskLevel"
+	| "metadata"
+	| "handedInAt"
+	| "handedInAttemptId"
+>;
+
+export function humanHandInAssignee(item: HumanTask) {
+	if (
+		item.executorType !== "human" ||
+		item.disposition !== "accepted" ||
+		item.reviewOfWorkItemId ||
+		item.metadata?.reviewStep ||
+		item.handedInAt
+	)
+		return null;
+	if (item.reviewPolicy === "approval") {
+		if (item.reviewerType !== "user" || !item.reviewerId) return null;
+	} else if (
+		item.reviewPolicy !== "none" ||
+		item.riskLevel === "critical" ||
+		item.metadata?.destructive === true
+	)
+		return null;
+	return item.executorId && item.executorId !== "human"
+		? item.executorId
+		: item.accountableOwnerType === "user"
+			? item.accountableOwnerId
+			: null;
+}
+
+export function awaitsHumanTaskOperator(item: HumanTask) {
+	return (
+		item.executorType === "human" &&
+		!!item.handedInAt &&
+		!item.handedInAttemptId &&
+		item.reviewPolicy === "none" &&
+		!item.reviewOfWorkItemId &&
+		item.riskLevel !== "critical" &&
+		item.metadata?.destructive !== true &&
+		typeof item.metadata?.humanHandInBy === "string"
+	);
+}
+
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
+	canHandIn: z.boolean().optional(),
 	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
 		"The newest outgoing Work Item relations.",
 	),

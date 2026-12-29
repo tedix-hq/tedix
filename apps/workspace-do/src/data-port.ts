@@ -293,6 +293,8 @@ export interface LiveRunSummary {
 }
 
 export interface WorkItemDetail extends WorkItemSummary {
+	version?: number;
+	handedInAt?: string | null;
 	description: string | null;
 	project: string | null;
 	executor: string | null;

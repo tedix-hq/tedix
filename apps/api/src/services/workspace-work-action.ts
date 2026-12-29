@@ -51,6 +51,7 @@ async function run(
 		case "relation.remove":
 		case "parent.set":
 		case "item.snooze":
+		case "item.handIn":
 		case "item.cancel": {
 			const { workItemsContractRouter: items } =
 				await import("../rpc/routers/work-items");
@@ -116,6 +117,18 @@ async function run(
 						rpc,
 					);
 					return { snoozedUntil: action.until };
+				case "item.handIn": {
+					const item = await call(
+						items.handInHumanTask,
+						{
+							id: action.workItemId,
+							expectedVersion: action.expectedVersion,
+							note: action.note,
+						},
+						rpc,
+					);
+					return { id: item.id, handedInAt: item.handedInAt };
+				}
 				case "item.cancel": {
 					const item = await call(
 						items.cancel,

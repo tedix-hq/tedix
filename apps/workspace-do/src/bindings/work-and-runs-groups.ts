@@ -126,6 +126,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		resumeFactory: (input: unknown) => workAction("factory.resume", input),
 		runSkill: (input: unknown) => workAction("skill.run", input),
 		cancel: (input: unknown) => workAction("item.cancel", input),
+		handIn: (input: unknown) => workAction("item.handIn", input),
 		snoozeRequest: (input: unknown) => workAction("request.snooze", input),
 		createProject: (input: unknown) => workAction("project.create", input),
 		createFactory: (input: unknown) => workAction("factory.create", { input }),
@@ -297,6 +298,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			relations: { riskTier: "read", blastRadius: "none" },
 			cancel: { riskTier: "high_impact_write", blastRadius: "single_resource" },
+			handIn: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			snoozeRequest: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",

@@ -1,4 +1,5 @@
 import { isMemberSubject } from "../member-subject";
+import { awaitsHumanTaskOperator } from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	anyIds,
 	jsonParameter,
@@ -144,9 +145,14 @@ export async function completeWorkItem(
 			"NOT_READY",
 			"Settle the assigned review or fix Attempt to close this Work",
 		);
+	const operatorHandIn =
+		params.requirePendingHandIn &&
+		params.actor.type === "user" &&
+		awaitsHumanTaskOperator(item);
 	if (
 		(params.requirePendingHandIn &&
-			(!item.handedInAt || item.reviewPolicy !== "approval")) ||
+			(!item.handedInAt ||
+				(item.reviewPolicy !== "approval" && !operatorHandIn))) ||
 		(!item.handedInAt &&
 			item.reviewPolicy === "approval" &&
 			item.metadata?.handInFeedback)
@@ -165,6 +171,7 @@ export async function completeWorkItem(
 		);
 	if (
 		item.handedInAt &&
+		!operatorHandIn &&
 		(workReviewPolicy(item) !== "approval" ||
 			params.actor.type !== "user" ||
 			params.actor.id !== item.reviewerId)

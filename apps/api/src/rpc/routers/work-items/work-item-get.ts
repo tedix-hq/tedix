@@ -1,4 +1,6 @@
 import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
+import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import {
 	assertNativeStewardCloseout,
 	normalizeNativeStewardCloseoutInput,
@@ -141,6 +143,17 @@ export const getByIdProcedure = authOs.getById.handler(
 			}),
 		]);
 		const [attempts, readiness] = (await runState) ?? [];
+		const assignee = humanHandInAssignee(workItem);
+		const handInMember =
+			assignee &&
+			context.authType === "user" &&
+			!context.ownerHostSessionId &&
+			!context.tediId &&
+			!context.externalAgentPrincipalId
+				? await verifiedActiveUserMembership(context, workItem.orgId).catch(
+						() => null,
+					)
+				: null;
 		return {
 			workItem: workItemReadOutput(workItem),
 			...(attempts?.status === "fulfilled"
@@ -156,6 +169,10 @@ export const getByIdProcedure = authOs.getById.handler(
 				relations: relationPage.relations.map(workRelationEdge),
 				truncated: relationPage.truncated,
 			},
+			canHandIn:
+				!!handInMember &&
+				handInMember.userId === assignee &&
+				["member", "owner", "admin"].includes(handInMember.role),
 			canComplete: await canShowWorkItemCompletion(
 				context,
 				workItem,

@@ -178,6 +178,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	cancel(...args: unknown[]) {
 		return this.#call("cancel", args);
 	}
+	handIn(...args: unknown[]) {
+		return this.#call("handIn", args);
+	}
 	snoozeRequest(...args: unknown[]) {
 		return this.#call("snoozeRequest", args);
 	}

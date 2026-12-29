@@ -356,6 +356,8 @@ export async function getWork(
 					"work_item",
 				)
 			: null,
+		version: item.version,
+		handedInAt: item.handedInAt,
 		project: project?.name ?? null,
 		executor:
 			item.executorId ??

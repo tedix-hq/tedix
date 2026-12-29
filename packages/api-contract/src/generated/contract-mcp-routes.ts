@@ -4368,6 +4368,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		nameScopes: { complete_work_item: "mcp:work" },
 	},
+	"workItems/handInHumanTask": {
+		tool: "hand_in_human_task",
+		kind: "write",
+		endpointScope: true,
+		scope: "mcp:work.write",
+	},
 	"workItems/sendBackHandIn": { hidden: true },
 	"workItems/requestPlatformApproval": {
 		tool: "request_work_platform_approval",

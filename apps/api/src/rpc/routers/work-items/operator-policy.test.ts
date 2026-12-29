@@ -11,6 +11,7 @@ import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { assertWorkOperatorGrant } from "./operator-policy";
 import { getByIdProcedure } from "./work-item-get";
+import { listProcedure } from "./work-item-list";
 import { runWorkGraphStewardProcedure } from "./work-graph-reads";
 import {
 	workItemAcceptanceActor,
@@ -21,6 +22,7 @@ import { acceptProcedure } from "./work-item-accept";
 import { completeProcedure } from "./work-item-complete";
 import {
 	cancelFactoryWorkItemProcedure,
+	handInHumanTaskProcedure,
 	sendBackHandInProcedure,
 } from "./work-item-review";
 import { projectsContractRouter } from "../projects";
@@ -56,6 +58,7 @@ async function fixture() {
 	});
 	const context = {
 		db,
+		env: {},
 		organizationId: "org",
 		authType: "user",
 		user: { sub: "subject", permissions: ["tedis:update"] },
@@ -197,6 +200,67 @@ describe("project member Work operators", () => {
 		);
 		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
+	});
+	it("routes a member's hand-in to the operator without giving the member completion rights", async () => {
+		const { context, sql } = await fixture();
+		await sql.exec(`INSERT INTO organization_members(id,organization_id,user_id,email,name,role,status) VALUES ('a','org','admin','admin@example.test','Operator','admin','active');
+			${signInIdentities({ admin: "admin-subject" })}
+			UPDATE work_items SET disposition='accepted', executor_type='human', executor_id='human', review_policy='none';`);
+		const operator = {
+			...context,
+			user: { ...context.user!, sub: "admin-subject" },
+		};
+		const submit = (caller: BaseContext, expectedVersion: number) =>
+			call(handInHumanTaskProcedure, caller, {
+				id,
+				expectedVersion,
+				note: "Ready",
+			});
+		await expect(submit(operator, 1)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			call(getByIdProcedure, context, { id }),
+		).resolves.toMatchObject({ canHandIn: true, canComplete: false });
+		const first = await submit(context, 1);
+		expect(first).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "none",
+			metadata: { humanHandInBy: "member", humanHandInRecipients: ["admin"] },
+		});
+		const inbox = (caller: BaseContext) =>
+			call(listProcedure, caller, { awaitingApprovalBy: "me" });
+		expect((await inbox(operator)).data.map((row) => row.id)).toEqual([id]);
+		expect((await inbox(context)).data).toEqual([]);
+		await expect(
+			call(getByIdProcedure, operator, { id }),
+		).resolves.toMatchObject({ canHandIn: false, canComplete: true });
+		await expect(
+			call(completeProcedure, context, {
+				id,
+				expectedHandInVersion: first.version,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const returned = await call(sendBackHandInProcedure, operator, {
+			id,
+			expectedHandInVersion: first.version,
+			reason: "Add the receipt",
+		});
+		expect(returned.handedInAt).toBeNull();
+		expect((await inbox(operator)).data).toEqual([]);
+		const next = await submit(context, returned.version);
+		await expect(
+			call(completeProcedure, operator, {
+				id,
+				expectedHandInVersion: first.version,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			call(completeProcedure, operator, {
+				id,
+				expectedHandInVersion: next.version,
+			}),
+		).resolves.toMatchObject({ disposition: "completed" });
 	});
 	it("lets only the assigned human reviewer send back the current hand-in", async () => {
 		const { context, sql, setRole } = await fixture();

@@ -236,9 +236,19 @@ export function buildWorkItemBoardClauses(
 			? and(
 					eq(items.disposition, "accepted"),
 					isNotNull(items.handedInAt),
-					eq(items.reviewPolicy, "approval"),
-					eq(items.reviewerType, "user"),
-					eq(items.reviewerId, options.awaitingApprovalBy),
+					or(
+						and(
+							eq(items.reviewPolicy, "approval"),
+							eq(items.reviewerType, "user"),
+							eq(items.reviewerId, options.awaitingApprovalBy),
+						),
+						and(
+							eq(items.reviewPolicy, "none"),
+							eq(items.executorType, "human"),
+							isNull(items.handedInAttemptId),
+							sql`${jsonRead(items.metadata, ["humanHandInRecipients"], "json")} ? ${options.awaitingApprovalBy}`,
+						),
+					),
 				)
 			: undefined,
 		// A never-updated row's last change is its creation.

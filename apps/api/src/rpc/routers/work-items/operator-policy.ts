@@ -1,4 +1,7 @@
-import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
+import {
+	awaitsHumanTaskOperator,
+	workCompletionNeedsCheckNote,
+} from "@tedix/api-contract/schemas/work-item-detail";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
@@ -127,7 +130,7 @@ export async function canShowWorkItemCompletion(
 			return membership.role === "owner" || membership.role === "admin";
 		}
 		if (item.reviewOfWorkItemId) return false;
-		if (item.handedInAt) {
+		if (item.handedInAt && !awaitsHumanTaskOperator(item)) {
 			if (item.reviewPolicy !== "approval") return false;
 			const membership = await verifiedActiveUserMembership(
 				context,

@@ -157,6 +157,7 @@ interface Work {
   get(workItemId: string): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
     description: string | null; project: string | null; executor: string | null; accountableOwner: string | null;
+    version?: number; handedInAt?: string | null;
     dispatchState: string | null;
     holdReason: string | null;
     holdNote: string | null;
@@ -190,6 +191,8 @@ interface Work {
   runSkill(input: { skillId: string }): Promise<unknown>;
   /** Cancel Work that is no longer needed, with the person's reason. Their own authority over the item applies. */
   cancel(input: { workItemId: string; reason: string }): Promise<{ id: string; disposition: string }>;
+  /** Hand in the sender's assigned human task when they ask. Use the version from get(). */
+  handIn(input: { workItemId: string; expectedVersion: number; note?: string }): Promise<{ id: string; handedInAt: string }>;
   /** Snooze a request from listInteractions(). Private workspace only. */
   snoozeRequest(input: { requestId: string; expectedVersion: number; until: string }): Promise<{ requestId: string; snoozedUntil: string }>;
   /** Private workspace only. */

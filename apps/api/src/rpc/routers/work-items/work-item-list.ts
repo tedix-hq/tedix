@@ -13,6 +13,7 @@ import { excludedAgentReviewProjectId } from "../../../services/agent-review-acc
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
 import { authOs } from "./work-authorization";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 
 function groupWorkItemRelationships(
 	rows: readonly { workItemId: string; id: string; title: string }[],
@@ -72,7 +73,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				awaitingApprovalBy:
 					input?.awaitingApprovalBy === "me"
 						? context.authType === "user" && context.user?.sub
-							? context.user.sub
+							? (await verifiedActiveUserMembership(context, orgId)).userId
 							: // No person is calling, so nothing waits for "me".
 								"-"
 						: input?.awaitingApprovalBy,

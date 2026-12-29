@@ -1,4 +1,5 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { awaitsHumanTaskOperator } from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	workAttempts,
 	workItemComments,
@@ -365,14 +366,16 @@ export async function sendBackWorkHandIn(
 		);
 	if (containsCardSecret(reason))
 		throw new WorkFactoryError("ACCEPTANCE_REQUIRED", CARD_SECRET_MESSAGE);
+	const operatorHandIn = awaitsHumanTaskOperator(item);
 	if (
 		item.version !== params.expectedVersion ||
 		item.disposition !== "accepted" ||
 		!item.handedInAt ||
-		item.reviewPolicy !== "approval" ||
 		item.reviewOfWorkItemId ||
-		item.reviewerType !== "user" ||
-		item.reviewerId !== params.reviewerId
+		(!operatorHandIn &&
+			(item.reviewPolicy !== "approval" ||
+				item.reviewerType !== "user" ||
+				item.reviewerId !== params.reviewerId))
 	)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -383,11 +386,13 @@ export async function sendBackWorkHandIn(
 		actorId: params.reviewerId,
 		reason,
 		at: new Date().toISOString(),
-		fence: and(
-			eq(workItems.reviewPolicy, "approval"),
-			eq(workItems.reviewerType, "user"),
-			eq(workItems.reviewerId, params.reviewerId),
-		),
+		fence: operatorHandIn
+			? eq(workItems.reviewPolicy, "none")
+			: and(
+					eq(workItems.reviewPolicy, "approval"),
+					eq(workItems.reviewerType, "user"),
+					eq(workItems.reviewerId, params.reviewerId),
+				),
 	});
 }
 

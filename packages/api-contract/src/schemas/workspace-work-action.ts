@@ -31,6 +31,12 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 	}),
 	z.strictObject({ type: z.literal("relations.list"), workItemId: id }),
 	z.strictObject({
+		type: z.literal("item.handIn"),
+		workItemId: id,
+		expectedVersion: z.number().int().positive(),
+		note: z.string().trim().max(4000).optional(),
+	}),
+	z.strictObject({
 		type: z.literal("relation.add"),
 		workItemId: id,
 		toWorkItemId: id,

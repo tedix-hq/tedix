@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
+import {
+	awaitsHumanTaskOperator,
+	workCompletionNeedsCheckNote,
+} from "@tedix/api-contract/schemas/work-item-detail";
+import { WorkHumanHandIn } from "./work-human-hand-in";
+import { workOwnerName } from "@/lib/work-display";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Badge } from "@/components/kumo/badge";
 import {
 	DropdownMenuItem,
@@ -144,7 +150,8 @@ export function WorkItemPage({
 		!(attempts.data?.data ?? []).some((attempt) => isLiveAttempt(attempt));
 	const isCheckItem = item.metadata?.reviewStep === "check";
 	const awaitsApproval =
-		Boolean(item.handedInAt) && item.reviewPolicy === "approval";
+		(Boolean(item.handedInAt) && item.reviewPolicy === "approval") ||
+		awaitsHumanTaskOperator(item);
 	// Agents complete landed Work through its Check; a person completes a Check
 	// only when no run is live. Work handed in for a person's approval always
 	// offers that person the approval.
@@ -176,6 +183,14 @@ export function WorkItemPage({
 	const primaryAction =
 		item.disposition === "proposed" ? (
 			<WorkItemAcceptance item={item} />
+		) : workDetail.canHandIn &&
+		  latestAttempts.isSuccess &&
+		  !hasActiveAttempt ? (
+			<WorkHumanHandIn
+				key={`${item.id}:${item.version}`}
+				id={item.id}
+				version={item.version}
+			/>
 		) : canComplete && !hasActiveAttempt && !agentsComplete ? (
 			<WorkItemCompletion
 				key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
@@ -221,6 +236,32 @@ export function WorkItemPage({
 			meta={
 				<>
 					<li>{sentenceCase(item.priority)} priority</li>
+					{item.handedInAt &&
+						typeof item.metadata?.humanHandInBy === "string" && (
+							<li>
+								Handed in by{" "}
+								{workOwnerName(
+									"user",
+									item.metadata.humanHandInBy,
+									principalNames,
+								)}
+								{item.disposition === "accepted" &&
+									((Array.isArray(item.metadata.humanHandInReviewerNames) &&
+										item.metadata.humanHandInReviewerNames.length > 0 &&
+										` · Waiting for ${item.metadata.humanHandInReviewerNames.join(", ")}`) ||
+										" · Waiting for a task reviewer")}
+								{typeof item.metadata.humanHandInNote === "string" &&
+									` · ${item.metadata.humanHandInNote}`}
+							</li>
+						)}
+					{!item.handedInAt &&
+						item.disposition === "accepted" &&
+						isRecord(item.metadata?.handInFeedback) &&
+						typeof item.metadata.handInFeedback.reason === "string" && (
+							<li>
+								Sent back for changes: {item.metadata.handInFeedback.reason}
+							</li>
+						)}
 					<li>
 						Updated{" "}
 						<time dateTime={updated} title={absoluteTime(updated)}>

@@ -200,7 +200,7 @@ export function NeedsYou({
 							role="label"
 							tone="secondary"
 						>
-							{total} waiting
+							{total + (handedIn.data?.pagination.total ?? 0)} waiting
 						</Text>
 						{recommended.length > 1 ? (
 							confirmBulk ? (

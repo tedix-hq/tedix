@@ -20,7 +20,7 @@ type HandedInRow = Awaited<
 	ReturnType<typeof osApi.workItems.list>
 >["data"][number];
 
-/** Work an agent handed in that waits for this person's approval. */
+/** Handed-in Work this person can finish or send back. */
 export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 	const client = useQueryClient();
 	const approve = useMutation({
@@ -58,6 +58,9 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 							</Link>
 						</Text>
 						<Text as="p" className="m-0" role="body">
+							{typeof item.metadata?.humanHandInNote === "string" && (
+								<span className="block">{item.metadata.humanHandInNote}</span>
+							)}
 							<span className="text-kumo-subtle">If you approve: </span>
 							the Work is completed and dependent items are released.
 						</Text>
@@ -67,7 +70,7 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 								icon={<Check size={14} />}
 								onClick={() => approve.mutate(item)}
 							>
-								Approve
+								{item.executorType === "human" ? "Finish task" : "Approve"}
 							</Button>
 							<WorkHandInSendBack
 								key={item.version}

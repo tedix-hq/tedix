@@ -28,6 +28,7 @@ import {
 	CompleteWorkItemInputSchema,
 	GetWorkItemInputSchema,
 	GetWorkItemResultSchema,
+	HandInHumanTaskInputSchema,
 	RemoveWorkRelationInputSchema,
 	SendBackWorkHandInInputSchema,
 	SetWorkItemParentInputSchema,
@@ -325,6 +326,21 @@ export const workItemsContract = oc
 				description: "Mark a Work Item (task) as done.",
 			})
 			.input(CompleteWorkItemInputSchema)
+			.output(WorkItemSchema),
+
+		handInHumanTask: oc
+			.route({
+				method: "POST",
+				path: "/{id}/hand-in",
+				summary: "Hand in your assigned human task for completion",
+				mcp: {
+					tool: "hand_in_human_task",
+					kind: "write",
+					endpointScope: true,
+					scope: "mcp:work.write",
+				},
+			})
+			.input(HandInHumanTaskInputSchema)
 			.output(WorkItemSchema),
 
 		sendBackHandIn: oc

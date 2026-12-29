@@ -230,6 +230,7 @@ export const workApprovalsQueryOptions = (cursor?: {
 export const workItemsAwaitingMyApprovalQueryOptions = () =>
 	osQuery.workItems.list.queryOptions({
 		input: { awaitingApprovalBy: "me", limit: 50 },
+		meta: LIVE_QUERY_META,
 	});
 
 /** The open approval requests for one Work Item that the viewer decides. */
