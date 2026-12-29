@@ -71,7 +71,7 @@ export function requireWorkspaceOutputScope(scope: {
 
 /** Commits the row of a file whose body is already stored. */
 export async function createOutputRow(...args: CreateOutputArgs) {
-	const [, scope, output, revision, excerpt] = args;
+	const [db, scope, output, revision, excerpt] = args;
 	const store = getWorkspaceOutputRuntime();
 	const bound = requireWorkspaceOutputScope({
 		organizationId: scope.organizationId,
@@ -83,7 +83,15 @@ export async function createOutputRow(...args: CreateOutputArgs) {
 		revision,
 		...(excerpt ? { excerpt } : {}),
 	});
-	await refreshCommittedOutput(store, bound, output.id);
+	// The object normally publishes during create. Repair the directory only
+	// when that first publication was too slow or failed.
+	const indexed = await readWorkspaceOutputLocation(
+		db,
+		bound.organizationId,
+		output.id,
+	).catch(() => undefined);
+	if (indexed?.workspaceId !== bound.workspaceId)
+		await refreshCommittedOutput(store, bound, output.id);
 	return created;
 }
 
@@ -99,7 +107,6 @@ export async function ensureOsOutput(...args: CreateOutputArgs) {
 		store.outputQuery(bound, { op: "get", outputId: output.id });
 	if (!(await existing())) {
 		try {
-			// createOutputRow already refreshes the projection after its insert.
 			await createOutputRow(...args);
 			return;
 		} catch (error) {

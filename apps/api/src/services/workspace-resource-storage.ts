@@ -37,9 +37,8 @@ export async function queryWorkspaceResource<K extends ResourceOperation>(
 
 /**
  * Saves an uploaded file's row in the workspace store, then its shared copy
- * for list screens. Once the store holds the file, a busy main database must
- * not fail the upload: the person would retry and save a second copy. The
- * shared copy is then left to `retryResourceProjection`.
+ * for list screens. Return the authoritative row and report a failed shared
+ * write so confirmation can be retried with the same upload ID.
  */
 export async function confirmWorkspaceFileResource(
 	db: DbQueryClient,
@@ -48,6 +47,7 @@ export async function confirmWorkspaceFileResource(
 	const row = await queryWorkspaceResource(db, "ensure", resource);
 	if (!row) throw new Error("Workspace resource insert returned no row");
 	return {
+		resource: row,
 		pendingProjection: (await projectResource(db, row)) ? undefined : row,
 	};
 }
@@ -95,7 +95,7 @@ export async function ensureResourceProjection(
 			resourceId: row.id,
 		})
 		.catch(() => null);
-	if (!projected) await projectResource(db, row);
+	return projected?.status === "active" || projectResource(db, row);
 }
 
 export async function findWorkspaceOutputResource(

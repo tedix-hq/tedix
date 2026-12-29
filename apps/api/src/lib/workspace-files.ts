@@ -1,7 +1,9 @@
 import {
 	WorkspaceFileManifestSchema,
 	workspaceFileKey,
+	type WorkspaceFileManifest,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
@@ -16,7 +18,10 @@ import {
 import { DataResidencyError } from "../services/data-residency";
 import { DocumentConversionRefusal } from "../services/document-conversion";
 import { splitConvertedPdf } from "../workflows/content-ingestion-pdf";
-import { workspaceFileInlineMime } from "./workspace-file-validation";
+import {
+	validatedWorkspaceFileMime,
+	workspaceFileInlineMime,
+} from "./workspace-file-validation";
 
 export {
 	verifyWorkspaceFileSignature,
@@ -53,6 +58,47 @@ export async function readWorkspaceFileManifest(
 		return null;
 	return manifest;
 }
+
+/** Complete a small, single-part file during its PUT. Retries cannot replace its bytes. */
+export async function storeWorkspaceFilePart(
+	env: Pick<CloudflareEnv, "SKILL_ARTIFACTS">,
+	manifest: WorkspaceFileManifest,
+	partNumber: number,
+	bytes: Uint8Array<ArrayBuffer>,
+) {
+	const bucket = env.SKILL_ARTIFACTS;
+	const key = workspaceFileKey(
+		manifest.organizationId,
+		manifest.workspaceId,
+		manifest.resourceId,
+	);
+	if (manifest.uploadId)
+		return bucket
+			.resumeMultipartUpload(key, manifest.uploadId)
+			.uploadPart(partNumber, bytes);
+	if (partNumber !== 1 || bytes.length !== manifest.size) return null;
+	const digest = await sha256Hex(bytes);
+	const mimeType = validatedWorkspaceFileMime(manifest, bytes.subarray(0, 512));
+	const object =
+		(await bucket.put(key, bytes, {
+			onlyIf: { etagDoesNotMatch: "*" },
+			customMetadata: { digest },
+			httpMetadata: { contentType: mimeType },
+		})) ?? (await bucket.head(key));
+	if (object?.customMetadata?.digest !== digest) return null;
+	if (manifest.uploadedEtag !== object.etag)
+		await bucket.put(
+			`${key}.json`,
+			JSON.stringify({
+				...manifest,
+				mimeType,
+				mimeValidated: true,
+				uploadedEtag: object.etag,
+			}),
+		);
+	return { partNumber, etag: object.etag };
+}
+
 const PDF_CONVERSION_TIMEOUT_MS = 20_000;
 
 /** Turns PDF bytes into the converter's markdown; throws when it cannot. */

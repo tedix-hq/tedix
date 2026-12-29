@@ -31,6 +31,7 @@ import {
 } from "../../lib/workspace-file-routes";
 import {
 	readWorkspaceFileManifest,
+	storeWorkspaceFilePart,
 	streamWorkspaceFile,
 	workspaceFileSignature,
 	workspaceFileMimeMatches,
@@ -80,6 +81,10 @@ async function fixture() {
 	);
 	const outputStore = workspaceOutputFixture(db);
 	const objects = new Map<string, Uint8Array>();
+	const objectMetadata = new Map<
+		string,
+		{ etag: string; customMetadata?: Record<string, string> }
+	>();
 	const uploads = new Map<
 		string,
 		{ key: string; parts: Map<number, { etag: string; bytes: Uint8Array }> }
@@ -90,8 +95,19 @@ async function fixture() {
 	}> = [];
 	const readArrayBuffer = vi.fn(async (bytes: Uint8Array) => bytes.buffer);
 	const bucket = {
-		put: async (key: string, value: string) => {
-			objects.set(key, new TextEncoder().encode(value));
+		put: async (
+			key: string,
+			value: string | Uint8Array,
+			options?: R2PutOptions,
+		) => {
+			if (options?.onlyIf && objects.has(key)) return null;
+			objects.set(key, typeof value === "string" ? ascii(value) : value);
+			const metadata = {
+				etag: crypto.randomUUID(),
+				customMetadata: options?.customMetadata,
+			};
+			objectMetadata.set(key, metadata);
+			return metadata;
 		},
 		get: async (
 			key: string,
@@ -115,7 +131,7 @@ async function fixture() {
 		},
 		head: async (key: string) => {
 			const bytes = objects.get(key);
-			return bytes ? { size: bytes.length } : null;
+			return bytes ? { size: bytes.length, ...objectMetadata.get(key) } : null;
 		},
 		createMultipartUpload: async (key: string) => {
 			const uploadId = crypto.randomUUID();
@@ -379,14 +395,11 @@ describe("workspace file uploads", () => {
 			W,
 			ticket.resourceId,
 		);
-		const part = await f.env.SKILL_ARTIFACTS.resumeMultipartUpload(
-			workspaceFileKey(organizationId, W, ticket.resourceId),
-			manifest!.uploadId,
-		).uploadPart(1, png);
+		const part = await storeWorkspaceFilePart(f.env, manifest!, 1, png);
 		const { resource } = await os.resources.confirmFileUpload({
 			workspaceId: W,
 			resourceId: ticket.resourceId,
-			parts: [part],
+			parts: [part!],
 			document: true,
 		});
 		const { resource: renamed } = await os.resources.rename({
@@ -620,6 +633,32 @@ describe("workspace file uploads", () => {
 			client.outputs.get({ outputId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(await f.fileEvents()).toBe(eventsOnceSaved + 1);
+	});
+
+	it("requires a completed small PUT receipt and never replaces its bytes", async () => {
+		const f = await fixture();
+		const { ticket, receipts } = await f.upload(
+			5,
+			"text/plain",
+			ascii("hello"),
+			"sample.txt",
+		);
+		const input = { workspaceId: W, resourceId: ticket.resourceId };
+		await expect(
+			f.confirm({ ...input, parts: [{ partNumber: 1, etag: "wrong" }] }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(f.get(input)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		const put = (body: string) =>
+			uploadWorkspaceFilePart(
+				new Request(ticket.parts[0]!.url, { method: "PUT", body }),
+				f.env,
+				{ ...f.params(ticket.resourceId), partNumber: "1" },
+			);
+		expect(await (await put("hello")).json()).toEqual(receipts[0]);
+		await f.confirm({ ...input, parts: receipts });
+		expect((await put("other")).status).toBe(409);
+		expect(await (await f.serve(ticket.resourceId)).text()).toBe("hello");
 	});
 
 	it("keeps where a browser download came from, without a key in its address", async () => {
@@ -966,10 +1005,10 @@ describe("workspace file content validation", () => {
 	});
 
 	it.each(signatures)(
-		"previews verified %s using a bounded R2 range",
+		"previews a multipart %s upload using a bounded R2 range",
 		async (mime, signature) => {
 			const f = await fixture();
-			const bytes = new Uint8Array(2048);
+			const bytes = new Uint8Array(2 * 1024 * 1024);
 			bytes.set(signature);
 			const { ticket, receipts } = await f.upload(bytes.length, mime, bytes);
 			const result = await f.confirm({

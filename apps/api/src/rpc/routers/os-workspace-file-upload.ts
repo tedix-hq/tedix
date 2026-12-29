@@ -1,20 +1,21 @@
 import {
 	WORKSPACE_FILE_PART_BYTES,
 	workspaceFileKey,
-	workspaceMediaTypeFromFilename,
 	type WorkspaceFileManifest,
 	type WorkspaceFilePart,
 } from "@tedix/api-contract/schemas/workspace-files";
 import {
-	workspaceFileMimeMatches,
+	validatedWorkspaceFileMime,
 	workspaceFileSignature,
-} from "../../lib/workspace-files";
+} from "../../lib/workspace-file-validation";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
 
 export function missingWorkspaceFile(): never {
 	throw createError(ErrorCodes.NOT_FOUND, "Workspace file not found");
 }
+
+const DIRECT_UPLOAD_MAX_BYTES = 1024 * 1024;
 
 export async function createWorkspaceFileUpload(
 	context: BaseContext,
@@ -31,16 +32,19 @@ export async function createWorkspaceFileUpload(
 		workspace.id,
 		resourceId,
 	);
-	const upload = await context.env.SKILL_ARTIFACTS.createMultipartUpload(key, {
-		httpMetadata: { contentType: input.mimeType },
-	});
+	const upload =
+		input.chatOnly || input.size > DIRECT_UPLOAD_MAX_BYTES
+			? await context.env.SKILL_ARTIFACTS.createMultipartUpload(key, {
+					httpMetadata: { contentType: input.mimeType },
+				})
+			: undefined;
 	const now = Date.now();
 	const exp = Math.floor(now / 1000) + 900;
 	const manifest: WorkspaceFileManifest = {
 		...input,
 		organizationId: workspace.organizationId,
 		resourceId,
-		uploadId: upload.uploadId,
+		uploadId: upload?.uploadId,
 		createdByKind: creator.kind,
 		createdById: creator.id,
 		createdAt: new Date(now).toISOString(),
@@ -52,7 +56,7 @@ export async function createWorkspaceFileUpload(
 			JSON.stringify(manifest),
 		);
 	} catch (error) {
-		await upload.abort();
+		await upload?.abort();
 		throw error;
 	}
 	const parts = [];
@@ -116,6 +120,14 @@ export async function validateUploadedFile(
 			ErrorCodes.BAD_REQUEST,
 			"Supply one ordered receipt for each part",
 		);
+	if (!manifest.uploadId) {
+		if (!manifest.mimeValidated || manifest.uploadedEtag !== parts[0]?.etag)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Upload receipt does not match",
+			);
+		return;
+	}
 	let uploaded: R2Object | null;
 	try {
 		uploaded = await context.env.SKILL_ARTIFACTS.resumeMultipartUpload(
@@ -136,17 +148,10 @@ export async function validateUploadedFile(
 		range: { offset: 0, length: Math.min(manifest.size, 512) },
 	});
 	if (!prefix) missingWorkspaceFile();
-	const claimedMime = manifest.mimeType.toLowerCase();
-	const candidateMime =
-		claimedMime === "application/octet-stream"
-			? (workspaceMediaTypeFromFilename(manifest.filename) ?? claimedMime)
-			: claimedMime;
-	manifest.mimeType = workspaceFileMimeMatches(
-		candidateMime,
+	manifest.mimeType = validatedWorkspaceFileMime(
+		manifest,
 		new Uint8Array(await prefix.arrayBuffer()),
-	)
-		? candidateMime
-		: "application/octet-stream";
+	);
 	manifest.mimeValidated = true;
 	await context.env.SKILL_ARTIFACTS.put(
 		`${key}.json`,

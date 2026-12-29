@@ -14,7 +14,7 @@ import {
 import type { BaseContext } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
-import { withOrg } from "../org-scope";
+import { requireOrgId, withOrg } from "../org-scope";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import {
@@ -45,13 +45,18 @@ export const requestFileUpload = author.resources.requestFileUpload.handler(
 
 export const confirmFileUpload = author.resources.confirmFileUpload.handler(
 	async ({ input, context }) => {
-		const workspace = await requireWorkspace(context, input.workspaceId);
-		const manifest = await readWorkspaceFileManifest(
-			context.env,
-			workspace.organizationId,
-			workspace.id,
-			input.resourceId,
-		);
+		const started = Date.now();
+		const organizationId = requireOrgId(context);
+		const [, manifest] = await Promise.all([
+			requireWorkspace(context, input.workspaceId),
+			readWorkspaceFileManifest(
+				context.env,
+				organizationId,
+				input.workspaceId,
+				input.resourceId,
+			),
+		]);
+		context.serverTiming?.push(`file-lookup;dur=${Date.now() - started}`);
 		if (!manifest || manifest.chatOnly) missingWorkspaceFile();
 		return publishWorkspaceFile(
 			context,

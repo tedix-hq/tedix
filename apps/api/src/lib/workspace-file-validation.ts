@@ -5,7 +5,22 @@ import {
 	WORKSPACE_FILE_AUDIO_TYPES,
 	WORKSPACE_FILE_IMAGE_TYPES,
 	WORKSPACE_FILE_VIDEO_TYPES,
+	workspaceMediaTypeFromFilename,
 } from "@tedix/api-contract/schemas/workspace-files";
+
+export function validatedWorkspaceFileMime(
+	file: { mimeType: string; filename: string },
+	prefix: Uint8Array,
+) {
+	const claimed = file.mimeType.toLowerCase();
+	const candidate =
+		claimed === "application/octet-stream"
+			? (workspaceMediaTypeFromFilename(file.filename) ?? claimed)
+			: claimed;
+	return workspaceFileMimeMatches(candidate, prefix)
+		? candidate
+		: "application/octet-stream";
+}
 
 export async function workspaceFileSignature(
 	secret: string,

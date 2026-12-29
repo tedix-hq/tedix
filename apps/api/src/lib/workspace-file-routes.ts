@@ -15,6 +15,7 @@ import {
 	verifyWorkspaceFileSignature,
 	workspaceFileMimeMatches,
 	workspaceFilePartSize,
+	storeWorkspaceFilePart,
 	streamWorkspaceFile,
 } from "./workspace-files";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -162,11 +163,11 @@ export async function uploadWorkspaceFilePart(
 			`This file part is incomplete; expected ${size} bytes. Retry this part with all its data.`,
 			{ status: 400 },
 		);
-	const upload = env.SKILL_ARTIFACTS.resumeMultipartUpload(
-		workspaceFileKey(org, workspaceId, resourceId),
-		manifest.uploadId,
-	);
-	const receipt = await upload.uploadPart(part, bytes);
+	const receipt = await storeWorkspaceFilePart(env, manifest, part, bytes);
+	if (!receipt)
+		return new Response("This upload already holds different data.", {
+			status: 409,
+		});
 	return Response.json(receipt, {
 		headers: {
 			"Cache-Control": "private, no-store",

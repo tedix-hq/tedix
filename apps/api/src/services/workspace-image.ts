@@ -1,5 +1,4 @@
 import { call } from "@orpc/server";
-import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	WORKSPACE_IMAGE_MAX_BYTES,
 	WORKSPACE_IMAGE_MIME_TYPES,
@@ -12,6 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-image";
 import {
 	readWorkspaceFileManifest,
+	storeWorkspaceFilePart,
 	workspaceFileMimeMatches,
 } from "../lib/workspace-files";
 import { workspaceSenderContext } from "./workspace-sender";
@@ -73,20 +73,14 @@ async function saveImage(
 		upload.resourceId,
 	);
 	if (!manifest) throw new Error("The picture upload could not be started");
-	const part = await context.env.SKILL_ARTIFACTS.resumeMultipartUpload(
-		workspaceFileKey(
-			request.organizationId,
-			request.workspaceId,
-			upload.resourceId,
-		),
-		manifest.uploadId,
-	).uploadPart(1, bytes);
+	const part = await storeWorkspaceFilePart(context.env, manifest, 1, bytes);
+	if (!part) throw new Error("The picture upload could not be stored");
 	const saved = await call(
 		confirmFileUpload,
 		{
 			workspaceId: request.workspaceId,
 			resourceId: upload.resourceId,
-			parts: [{ partNumber: 1, etag: part.etag }],
+			parts: [part],
 			document: true,
 		},
 		{ context },

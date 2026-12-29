@@ -46,7 +46,7 @@ export async function confirmOsWorkspaceFile(
 	}
 	if (resource) return confirmWorkspaceFileResource(db, resource);
 	if (!output) throw new Error("confirmOsWorkspaceFile needs a row to write");
-	return { pendingProjection: undefined };
+	return { resource: undefined, pendingProjection: undefined };
 }
 
 /** Object documents commit before shared provisioning and its replay receipt. */

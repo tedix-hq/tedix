@@ -12,7 +12,7 @@ import {
 	queryWorkspaceResource,
 	retryResourceProjection,
 } from "../../services/workspace-resource-storage";
-import type { BaseContext } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { readAndKeepFileText } from "./os-workspace-file-text";
 import {
 	missingWorkspaceFile,
@@ -114,17 +114,20 @@ async function ensureWorkspaceFileDocument(
 	return resourceId;
 }
 
-function attachFileDocumentEditor(
+async function attachFileDocumentEditor(
 	context: BaseContext,
 	manifest: WorkspaceFileManifest,
 ) {
 	if (workspaceFileMediaKind(manifest.mimeType, manifest.filename)) return;
-	return attachOutputEditor(context, {
+	// The file preview can open without the editor; install it independently.
+	const attached = attachOutputEditor(context, {
 		id: manifest.resourceId,
 		organizationId: manifest.organizationId,
 		workspaceId: manifest.workspaceId,
 		kind: "document",
 	});
+	if (context.waitUntil) context.waitUntil(attached);
+	else await attached;
 }
 
 export async function publishWorkspaceFile(
@@ -134,11 +137,24 @@ export async function publishWorkspaceFile(
 	parts?: WorkspaceFilePart[],
 ) {
 	const { organizationId, workspaceId, resourceId } = manifest;
-	const existing = await queryWorkspaceResource(queryDb(context), "get", {
-		organizationId: organizationId,
-		workspaceId: workspaceId,
-		resourceId: resourceId,
+	const db = queryDb(context);
+	let mark = Date.now();
+	const lap = (name: string) => {
+		const now = Date.now();
+		context.serverTiming?.push(`${name};dur=${now - mark}`);
+		mark = now;
+	};
+	const projectionUnavailable = () =>
+		createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"The file listing is temporarily unavailable. Retry saving this upload.",
+		);
+	const existing = await queryWorkspaceResource(db, "get", {
+		organizationId,
+		workspaceId,
+		resourceId,
 	});
+	lap("file-existing");
 	if (existing) {
 		if (
 			existing.status !== "active" ||
@@ -146,29 +162,36 @@ export async function publishWorkspaceFile(
 			existing.resourceType !== "file"
 		)
 			missingWorkspaceFile();
-		await ensureResourceProjection(queryDb(context), existing);
+		const [projected, outputId] = await Promise.all([
+			ensureResourceProjection(db, existing),
+			document
+				? ensureWorkspaceFileDocument(
+						context,
+						workspaceId,
+						manifest,
+						existing.id,
+					)
+				: undefined,
+		]);
+		if (!projected) throw projectionUnavailable();
 		return {
 			resource: mapWorkspaceResource(existing),
-			...(document
-				? {
-						outputId: await ensureWorkspaceFileDocument(
-							context,
-							workspaceId,
-							manifest,
-							existing.id,
-						),
-					}
-				: {}),
+			...(outputId ? { outputId } : {}),
 		};
 	}
 	if (parts) await validateUploadedFile(context, manifest, parts);
+	lap("file-validation");
+	const extract = document
+		? await readAndKeepFileText(context, manifest, manifest)
+		: [];
+	lap("file-extract");
 	const creator = {
 		organizationId: organizationId,
 		createdByKind: manifest.createdByKind,
 		createdById: manifest.createdById,
 		createdAt: manifest.createdAt,
 	};
-	const { pendingProjection } = await confirmOsWorkspaceFile(queryDb(context), {
+	const { resource, pendingProjection } = await confirmOsWorkspaceFile(db, {
 		resource: {
 			...creator,
 			id: resourceId,
@@ -193,28 +216,22 @@ export async function publishWorkspaceFile(
 					workspaceId,
 					resourceId,
 					manifest.filename,
-					await readAndKeepFileText(
-						context,
-						{
-							organizationId,
-							workspaceId: workspaceId,
-							resourceId: resourceId,
-						},
-						manifest,
-					),
+					extract,
 				)
 			: {}),
 	});
-	const resource = await queryWorkspaceResource(queryDb(context), "get", {
-		organizationId: organizationId,
-		workspaceId: workspaceId,
-		resourceId: resourceId,
-	});
-	if (!resource) missingWorkspaceFile();
-	if (pendingProjection)
-		context.waitUntil?.(
-			retryResourceProjection(queryDb(context), pendingProjection),
-		);
+	lap("file-commit");
+	if (
+		!resource ||
+		resource.status !== "active" ||
+		resource.providerId !== "tedix" ||
+		resource.resourceType !== "file"
+	)
+		missingWorkspaceFile();
+	if (pendingProjection) {
+		context.waitUntil?.(retryResourceProjection(db, pendingProjection));
+		throw projectionUnavailable();
+	}
 	if (document) await attachFileDocumentEditor(context, manifest);
 	return {
 		resource: mapWorkspaceResource(resource),
