@@ -15,7 +15,9 @@ import {
 	HEADER_HEIGHT,
 	ROW_HEADER_WIDTH,
 } from "@/lib/workbook-structure";
-import { evaluateWorkbook, formatWorkbookValue } from "@/lib/workbook-formulas";
+import { osSpreadsheetLocale } from "@/lib/format";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	sheetCellKind,
 	sheetCellPaint,
@@ -35,8 +37,6 @@ const READ_VIEW_ROWS = 2_000;
 const READ_VIEW_COLUMNS = 128;
 const PREVIEW_ROWS = 100;
 const PREVIEW_COLUMNS = 32;
-
-type WorkbookContext = Parameters<typeof formatWorkbookValue>[1];
 
 function isEmptySheet(sheet: OsWorkbookSheet) {
 	return sheet.rows.every((row) => row.every((cell) => !cell?.input));
@@ -89,9 +89,12 @@ export function WorkbookView({
 				}
 			: activeSheet;
 	const marks = changedCells?.get(sheet.id);
-	const context: WorkbookContext = workbook;
+	const context = {
+		locale: workbook.locale ?? osSpreadsheetLocale(),
+		currency: workbook.currency,
+	};
 	const display = (row: number, column: number) =>
-		formatWorkbookValue(sheet.rows[row]?.[column] ?? null, context);
+		formatWorkbookNumber(sheet.rows[row]?.[column] ?? null, context);
 	const order = viewRowOrder(activeSheet, { sort, query, display });
 	const rowLimit = changedCells ? PREVIEW_ROWS : READ_VIEW_ROWS;
 	const columnLimit = changedCells ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
@@ -294,7 +297,7 @@ export function WorkbookView({
 															{changed ? (
 																<span className="sr-only">Changed cell: </span>
 															) : null}
-															{formatWorkbookValue(cell, context)}
+															{formatWorkbookNumber(cell, context)}
 														</td>
 													);
 												})}

@@ -1,9 +1,4 @@
-import { formatNumber } from "@/lib/format";
-import { formatDateTime } from "@/lib/time";
-import {
-	spreadsheetDate,
-	spreadsheetSerial,
-} from "@tedix/api-contract/utils/workbook-number-format";
+import { spreadsheetDate, spreadsheetSerial } from "./workbook-number-format";
 
 export function datedif([start, end, rawUnit]: unknown[]): number | Error {
 	const serial = (value: unknown) =>
@@ -81,23 +76,19 @@ export function text([rawValue, rawPattern]: unknown[]): string | Error {
 				if (t === "yyyy") return String(date.getUTCFullYear());
 				if (t === "yy") return String(date.getUTCFullYear()).slice(-2);
 				if (t === "mmmm" || t === "mmm")
-					return formatDateTime(
-						date,
-						{
-							month: t === "mmmm" ? "long" : "short",
-							timeZone: "UTC",
-						},
-						"en",
-					);
+					return Number.isFinite(date.getTime())
+						? new Intl.DateTimeFormat("en", {
+								month: t === "mmmm" ? "long" : "short",
+								timeZone: "UTC",
+							}).format(date)
+						: "—";
 				if (t === "dddd" || t === "ddd")
-					return formatDateTime(
-						date,
-						{
-							weekday: t === "dddd" ? "long" : "short",
-							timeZone: "UTC",
-						},
-						"en",
-					);
+					return Number.isFinite(date.getTime())
+						? new Intl.DateTimeFormat("en", {
+								weekday: t === "dddd" ? "long" : "short",
+								timeZone: "UTC",
+							}).format(date)
+						: "—";
 				const n =
 					t[0] === "d"
 						? date.getUTCDate()
@@ -124,15 +115,13 @@ export function text([rawValue, rawPattern]: unknown[]): string | Error {
 		value < 0 && pattern.includes(";") ? Math.abs(scaled) : scaled;
 	const formatted = /E[+-]/i.test(numberPattern[0])
 		? magnitude.toExponential(digits.length).toUpperCase()
-		: formatNumber(
-				magnitude,
-				{
+		: Number.isFinite(magnitude)
+			? new Intl.NumberFormat("en-US", {
 					useGrouping: numberPattern[0].includes(","),
 					minimumFractionDigits: digits.replace(/#/g, "").length,
 					maximumFractionDigits: digits.length,
-				},
-				"en-US",
-			);
+				}).format(magnitude)
+			: "—";
 	return section.replace(numberPattern[0], formatted).replace(/"/g, "");
 }
 

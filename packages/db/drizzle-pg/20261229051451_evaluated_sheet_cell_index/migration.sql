@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_output_index" ADD COLUMN "sheet_cell_index_version" integer DEFAULT 0 NOT NULL;

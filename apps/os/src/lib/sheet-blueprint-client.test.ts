@@ -14,7 +14,7 @@ import {
 	workbookFromProjection,
 } from "@tedix/api-contract/utils/os-output-content";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
-import { evaluateWorkbook } from "./workbook-formulas";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { mountSheetClient } from "../gadgets/sheet-client";
 import type { SheetClientBridge } from "../gadgets/sheet-sync-types";
 

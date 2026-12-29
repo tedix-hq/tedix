@@ -30,6 +30,7 @@ import {
 	boolean,
 	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	primaryKey,
@@ -903,6 +904,9 @@ export const workspaceOutputIndex = pgTable(
 			jsonb("sheet_cells").$type<
 				[text: string, tab: number, row: number, column: number][]
 			>(),
+		sheetCellIndexVersion: integer("sheet_cell_index_version")
+			.notNull()
+			.default(0),
 		note: text("note"),
 		outputCreatedByKind: text("output_created_by_kind")
 			.$type<WorkspaceChangeActor["kind"]>()

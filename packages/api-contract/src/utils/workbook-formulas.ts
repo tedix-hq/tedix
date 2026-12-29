@@ -1,3 +1,5 @@
+/// <reference path="../types/hot-formula-parser.d.ts" />
+
 import type {
 	OsSheetCell,
 	OsWorkbook,
@@ -6,16 +8,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
-import { osSpreadsheetLocale } from "./format";
-import {
-	spreadsheetSerial,
-	formatWorkbookNumber,
-	type WorkbookNumberContext,
-} from "@tedix/api-contract/utils/workbook-number-format";
-import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { spreadsheetSerial } from "./workbook-number-format";
+import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
-import { columnIndex } from "./workbook-references";
 
 type FormulaValue = OsSheetCell | Error;
 
@@ -111,6 +107,14 @@ function rangeValue(
 
 const FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE =
 	/("(?:[^"]|"")*(?:"|$))|(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?/g;
+
+function columnIndex(label: string): number {
+	let result = 0;
+	for (const character of label) {
+		result = result * 26 + (character.charCodeAt(0) - 64);
+	}
+	return result - 1;
+}
 
 /**
  * Recalculate every formula without `eval`. Formula.js supplies the Excel
@@ -254,14 +258,4 @@ export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
 		current = refreshed;
 	}
 	return evaluateWorkbookPass(current);
-}
-
-export function formatWorkbookValue(
-	cell: OsWorkbookCell | null,
-	context: WorkbookNumberContext = {},
-): string {
-	return formatWorkbookNumber(cell, {
-		...context,
-		locale: context.locale ?? osSpreadsheetLocale(),
-	});
 }

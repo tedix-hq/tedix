@@ -4,10 +4,10 @@ import {
 	canonicalizeOutputContent,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/os-output-content";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { outputPayloadTooLarge } from "./app-runtime-output-size";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
-import { evaluateWorkbook } from "./workbook-formulas";
 
 export function evaluateSheet(
 	deps: AppRuntimeHostDeps,

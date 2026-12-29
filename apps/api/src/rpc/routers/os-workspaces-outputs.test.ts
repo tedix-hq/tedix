@@ -1,3 +1,4 @@
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
@@ -1696,6 +1697,45 @@ describe("output patch verbs", () => {
 		expect((await original()).items[0]?.cellLocation).toBe("0:74:0");
 		await c.org1.outputs.archive({ outputId: output.id });
 		expect((await original()).items).toEqual([]);
+	});
+
+	it("finds the recalculated formula value after saving a sheet range", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const projection = {
+			kind: "sheet" as const,
+			columns: ["A", "B"],
+			rows: [[500, 1000]],
+		};
+		const workbook = workbookFromProjection(projection);
+		workbook.sheets[0]!.rows[0]![1] = { input: "=A1*2", value: 1000 };
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Calculated sheet",
+			content: { ...projection, workbook },
+		});
+		const search = (text: string, scope?: string) =>
+			c.org1.outputs.library({
+				workspaceId: scope,
+				search: text,
+				status: "active",
+			});
+		expect((await search("1000")).items[0]?.cellLocation).toBe("0:0:1");
+
+		await c.org1.outputs.setSheetRange({
+			outputId: output.id,
+			startRow: 0,
+			startColumn: 0,
+			cells: [[633]],
+			expectedRevision: 1,
+		});
+
+		for (const scope of [workspaceId, undefined]) {
+			expect((await search("1266", scope)).items).toMatchObject([
+				{ output: { id: output.id }, cellLocation: "0:0:1" },
+			]);
+			expect((await search("1000", scope)).items).toEqual([]);
+		}
 	});
 
 	it("extends a sheet rectangle without losing formatting and rejects invalid saves", async () => {

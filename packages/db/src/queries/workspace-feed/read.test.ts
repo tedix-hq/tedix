@@ -11,7 +11,11 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { getWorkspaceOutputLocation, listWorkspaceOutputLibrary } from "./read";
+import {
+	getWorkspaceOutputLocation,
+	indexSheetCells,
+	listWorkspaceOutputLibrary,
+} from "./read";
 
 const params = { organizationId: "org-1", outputId: "out-1" };
 
@@ -126,6 +130,38 @@ it("finds a sheet by its exact title behind 200 newer ones, except in another pe
 		).map((row) => row.index.outputId);
 	expect(await find("grace")).toEqual(["old"]);
 	expect(await find("ada")).toEqual(["hidden", "old"]);
+});
+
+it("rebuilds a stored-value cell index and searches only the new values", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	await db.insert(workspaceOutputIndex).values({
+		...indexRow(1, "org:org-1", 1),
+		outputKind: "sheet",
+		sheetCells: [["1000", 0, 0, 1]],
+	});
+	const find = (search: string) =>
+		listWorkspaceOutputLibrary(
+			db,
+			{ organizationId: "org-1", viewer: { userIds: ["ada"] } },
+			{ search },
+		);
+
+	const [stale] = await find("1000");
+	expect(stale?.needsCellIndex).toBe(true);
+	expect(stale?.cellLocation).toBeUndefined();
+	expect((await find("1266"))[0]?.needsCellIndex).toBe(true);
+
+	await indexSheetCells(db, "org-1", "rev-1", [["1266", 0, 0, 1]]);
+
+	expect(await find("1000")).toEqual([]);
+	expect((await find("1266"))[0]).toMatchObject({
+		needsCellIndex: false,
+		cellLocation: "0:0:1",
+	});
 });
 
 it("returns context and the saved passage position beyond the excerpt", async () => {

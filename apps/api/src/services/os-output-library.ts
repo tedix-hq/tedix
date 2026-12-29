@@ -135,13 +135,16 @@ async function indexVisibleCells(
 ) {
 	const content = saved.content;
 	if (content.kind !== "sheet") throw new Error("Expected a sheet revision");
+	const { evaluateWorkbook } =
+		await import("@tedix/api-contract/utils/workbook-formulas");
+	const workbook = evaluateWorkbook(content.workbook);
 	const cells: [string, number, number, number][] = [];
 	const seen = new Set<string>();
 	let location: string | undefined;
-	for (const [tab, sheet] of content.workbook.sheets.entries()) {
+	for (const [tab, sheet] of workbook.sheets.entries()) {
 		for (const [row, line] of sheet.rows.entries()) {
 			for (const [column, cell] of line.entries()) {
-				const text = formatWorkbookNumber(cell, content.workbook).toLowerCase();
+				const text = formatWorkbookNumber(cell, workbook).toLowerCase();
 				if (!text || seen.has(text)) continue;
 				seen.add(text);
 				cells.push([text, tab, row, column]);
