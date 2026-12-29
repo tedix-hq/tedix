@@ -1,6 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { DateOnlyPicker } from "@/components/kumo/date-picker";
@@ -19,6 +25,10 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { projectKey } from "@/components/work-home-project-picker";
 import { OperationPicker } from "@/components/operation-picker";
+import { activeMemberOptions } from "@/components/work-form-pickers";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -66,6 +76,32 @@ export function NewTaskDialog({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const canCreateProject = useCanManageTedis();
+	const { authority, organization } = useOsOperationalContext().data ?? {};
+	const canAssign =
+		!!organization?.id &&
+		authority?.authType === "user" &&
+		(authority.role === "owner" || authority.role === "admin");
+	const members = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organization?.id ?? "", "active"),
+		enabled: canAssign,
+	});
+	useLoadRemainingPages({
+		...members,
+		hasNextPage: canAssign && members.hasNextPage,
+	});
+	const people = useMemo(
+		() =>
+			activeMemberOptions(
+				members.data?.pages.flatMap((page) =>
+					page.data.filter((member) => !member.kind || member.kind === "human"),
+				) ?? [],
+			),
+		[members.data],
+	);
+	const [assignee, setAssignee] = useState("");
+	const unavailable =
+		!!assignee &&
+		(!canAssign || !people.some((person) => person.value === assignee));
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
 	const [dueDate, setDueDate] = useState("");
@@ -94,6 +130,7 @@ export function NewTaskDialog({
 	const projectId = picked ?? listed[0]?.id;
 	const ready =
 		title.trim() !== "" &&
+		!unavailable &&
 		(first ? canCreateProject && projectName.trim() !== "" : !!projectId);
 	const create = useMutation({
 		mutationFn: async () => {
@@ -122,6 +159,13 @@ export function NewTaskDialog({
 				title: title.trim(),
 				...(description.trim() ? { description: description.trim() } : {}),
 				...(dueDate ? { dueDate } : {}),
+				...(assignee
+					? {
+							accountableOwnerType: "user" as const,
+							accountableOwnerId: assignee,
+							executorReference: workExecutorReference("human"),
+						}
+					: {}),
 				projectId: target,
 			});
 		},
@@ -171,6 +215,52 @@ export function NewTaskDialog({
 						placeholder="What the result should look like, and anything to know first."
 						value={description}
 					/>
+					{unavailable ? (
+						<div role="alert">
+							This assignment is no longer available.{" "}
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setAssignee("")}
+							>
+								Clear assignment
+							</Button>
+						</div>
+					) : (
+						canAssign && (
+							<fieldset
+								disabled={create.isPending}
+								className="grid min-w-0 gap-1"
+							>
+								<Text as="span" role="body" weight="medium">
+									Assign to (optional)
+								</Text>
+								<OperationPicker
+									label="Choose a teammate"
+									options={[{ value: "", label: "Decide later" }, ...people]}
+									status={
+										members.isError
+											? "error"
+											: members.isPending || members.hasNextPage
+												? "loading"
+												: "ready"
+									}
+									onRetry={() =>
+										void (members.isFetchNextPageError
+											? members.fetchNextPage()
+											: members.refetch())
+									}
+									value={assignee}
+									onSelect={setAssignee}
+								/>
+								<Text role="label" tone="secondary">
+									{assignee
+										? "This person will own the task and can start once it’s accepted."
+										: "Choose a teammate to own and do the task, or keep ownership for now."}
+								</Text>
+							</fieldset>
+						)
+					)}
 					<div className="grid gap-1">
 						<Label htmlFor="new-task-due-date">Due date (optional)</Label>
 						<DateOnlyPicker

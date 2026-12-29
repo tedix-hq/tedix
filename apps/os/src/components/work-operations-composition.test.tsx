@@ -449,6 +449,87 @@ it("saves the selected namesake as owner using their membership user ID", async 
 	}
 });
 
+it.each(["admin", "member"])(
+	"proposes a dated workspace task with the assignment allowed for a %s",
+	async (role) => {
+		api.reads["userSettings.getContext"] = {
+			organization: { id: "org" },
+			authority: { authType: "user", role, permissions: [] },
+		};
+		api.reads["members.listMembers"] = {
+			data: [
+				{ userId: "alex", name: "Alex", status: "active", kind: "human" },
+				{ userId: "bot", name: "Bot", status: "active", kind: "browser_agent" },
+				{ userId: "former", name: "Former", status: "deactivated" },
+			],
+			pagination: { hasMore: false },
+		};
+		const view = await mount(
+			<NewTaskDialog
+				workspace={{
+					id: "workspace",
+					projects: [{ id: "project", name: "Project" }],
+				}}
+				onClose={() => {}}
+			/>,
+		);
+		try {
+			const form = document.querySelector<HTMLFormElement>(
+				'[role="dialog"] form',
+			)!;
+			const title = form.querySelector("input")!;
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(title, "Review draft");
+				title.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			const picker = form.querySelector<HTMLElement>(
+				'[aria-label="Choose a teammate"]',
+			);
+			if (role === "admin") {
+				await act(async () => picker!.click());
+				const options = [
+					...document.querySelectorAll<HTMLElement>('[role="option"]'),
+				];
+				expect(options.map((option) => option.textContent)).toEqual([
+					"Decide later",
+					"Alex",
+				]);
+				await act(async () => options[1]!.click());
+			} else {
+				expect(picker).toBeNull();
+				expect(mutations("members.listMembers")).toEqual([]);
+			}
+			await act(async () =>
+				form.querySelector<HTMLElement>('[aria-label="Due date"]')!.click(),
+			);
+			const day = document.querySelector<HTMLElement>("[data-day] button")!;
+			const dueDate = day.closest<HTMLElement>("[data-day]")!.dataset.day;
+			await act(async () => day.click());
+			await act(async () => form.requestSubmit());
+			await settle();
+			expect(mutations("workItems.create")).toEqual([
+				{
+					title: "Review draft",
+					projectId: "project",
+					dueDate,
+					...(role === "admin"
+						? {
+								accountableOwnerType: "user",
+								accountableOwnerId: "alex",
+								executorReference: { type: "human", id: "human" },
+							}
+						: {}),
+				},
+			]);
+		} finally {
+			await view.unmount();
+		}
+	},
+);
+
 it.each(["owner", "member"])(
 	"opens the workspace task form without a chat credit warning for a %s",
 	async (role) => {
