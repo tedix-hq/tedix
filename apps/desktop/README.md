@@ -193,8 +193,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     date inside the app is more than 14 days old, the entry, the menus and the
     bar of Tedix on this Mac say "This version is from 27 December. Check for
     updates"; the click runs the normal check.
-- **Nothing is replaced without a click.** Replacing the command-line
-  tool can interrupt tasks. Choose **Install When Mac Is Idle** to allow one
+- **Nothing in use is replaced without a click.** Replacing the command-line
+  tool can interrupt tasks, and macOS can ask again for folder access. While no
+  app on this Mac is switched on for tasks and no runner runs, the app puts a
+  newer command-line tool in place by itself and shows no update entry. Choose **Install When Mac Is Idle** to allow one
   restart for the downloaded app after five minutes without input and a check
   that no tasks are running. Close Settings, setup and local workspaces first.
   Choose **Cancel Idle Update** to withdraw that request.
@@ -203,7 +205,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   minutes and for one start: the app deletes it as it starts, and only a
   start that found a fresh note applies the command-line tool. Any other
   start (at login, after installing the app by hand, after a crash) changes
-  nothing. This stays so until the tool is signed with an identity that
+  nothing on a Mac that runs tasks. This stays so until the tool is signed with an identity that
   does not change between versions.
 - **Go back, and see what is wrong.** The app keeps the command-line tool
   from before. **Settings → This Mac** offers **Go back** after an update that failed, which swaps the two and restarts the runners. The

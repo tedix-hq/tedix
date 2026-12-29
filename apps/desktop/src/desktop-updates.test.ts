@@ -41,7 +41,9 @@ let cli: SetupState["cli"] = {
 	canRestore: false,
 };
 let menuItems: MenuItemConstructorOptions[] = [];
-const updateCli = mock(async () => {});
+const updateCli = mock(async (_unused?: () => boolean) => {});
+/** Whether an app on this Mac is switched on for tasks. */
+let worksHere = true;
 const showRestarting = mock(async () => {
 	throw new Error("Could not start the installer");
 });
@@ -181,6 +183,11 @@ mock.module("./setup-runtime", () => ({
 	...setupRuntime,
 	settings: () => preferences,
 	saveSettings: (change: object) => Object.assign(preferences, change),
+}));
+const runnersFile = await import("./runners-file");
+mock.module("./runners-file", () => ({
+	...runnersFile,
+	readRunnerFile: () => ({ entries: worksHere ? [{ enabled: true }] : [] }),
 }));
 mock.module("./local-mode", () => ({
 	reloadLocalTedix: () => false,
@@ -410,6 +417,27 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(next.checkFailure).toBe(cliProblem);
 	await next.applyUpdate();
 	expect(updateCli).toHaveBeenCalledTimes(1);
+	expect(updateCli.mock.lastCall).toEqual([]);
+
+	// Without agent work here, the tool is replaced without a button or a click.
+	cliProblem = undefined;
+	release = "1.0.0";
+	await next.checkForUpdates(false);
+	expect(next.updateView().kind).toBe("ready");
+	expect(updateCli).toHaveBeenCalledTimes(1);
+	worksHere = false;
+	updateCli.mockImplementationOnce(async (unused) => {
+		expect(next.updateView().kind).toBe("hidden");
+		expect(unused?.()).toBe(true);
+		worksHere = true;
+		expect(unused?.()).toBe(false);
+	});
+	await next.checkForUpdates(false);
+	expect(updateCli).toHaveBeenCalledTimes(2);
+	// Work was switched on meanwhile, so the update waits for a click again.
+	expect(next.updateView().kind).toBe("ready");
+	await next.checkForUpdates(false);
+	expect(updateCli).toHaveBeenCalledTimes(2);
 
 	release = "2.0.0";
 	brokenDownload = true;

@@ -16,6 +16,8 @@ import { createDesktopQuestion } from "./desktop-question";
 import { createUpdateEntry } from "./desktop-update-entry";
 import { tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
+import { runnersRunning, runnersStarting } from "./runner-state";
+import { readRunnerFile } from "./runners-file";
 import { saveSettings, settings } from "./setup-runtime";
 import { refreshSetup, setupState } from "./setup-state";
 import {
@@ -112,10 +114,44 @@ export function createDesktopUpdates({
 	let updatedTo: string | undefined;
 	let pageDark = nativeTheme.shouldUseDarkColors;
 
-	/** A newer command-line tool, when `~/.local/bin/tedix` is the app's copy. */
-	function cliOffer(): string | undefined {
+	/** The update without a click failed, so the button offers it instead. */
+	let quietFailed = false;
+
+	/**
+	 * Whether this computer does no agent work. Where it does, a new
+	 * command-line tool waits for a click: it reconnects the runners, and macOS
+	 * can ask again for folder access because the tool's signature changes.
+	 */
+	function toolUnused(): boolean {
+		const { entries, problem } = readRunnerFile();
+		return (
+			!problem &&
+			!entries.some((entry) => entry.enabled) &&
+			!runnersRunning() &&
+			!runnersStarting()
+		);
+	}
+
+	function newerCli(): string | undefined {
 		const { kind, offer, version } = setupState().cli;
 		return kind === "included" && version ? offer : undefined;
+	}
+
+	/**
+	 * A newer command-line tool that waits for a click, when
+	 * `~/.local/bin/tedix` is the app's copy.
+	 */
+	function cliOffer(): string | undefined {
+		return quietFailed || !toolUnused() ? newerCli() : undefined;
+	}
+
+	/** Puts a newer command-line tool in place while nothing here uses it. */
+	async function updateUnusedTool(): Promise<void> {
+		if (applying || windowState.quitting || !newerCli() || !toolUnused())
+			return;
+		await updateCli(toolUnused);
+		quietFailed = cliProgress().last?.ok === false;
+		await refreshSetup(false, cloudWaits());
 	}
 
 	/** Where the app makes no request by itself, an old version says so. */
@@ -197,7 +233,7 @@ export function createDesktopUpdates({
 	 */
 	async function applyCommandLineTool(appUpdated: boolean): Promise<void> {
 		const from = Date.now();
-		if (cliOffer()) {
+		if (newerCli()) {
 			await updateCli();
 			await refreshSetup(false, cloudWaits());
 			const last = cliProgress().last;
@@ -333,9 +369,10 @@ export function createDesktopUpdates({
 
 	/**
 	 * Looks for a newer app and command-line tool and downloads a newer app in
-	 * the background; it applies nothing. A newer version only brings up the
-	 * update entry. `asked`: the person chose Check for Updates…, so it
-	 * updates like a click on the entry, or says Tedix is up to date.
+	 * the background. It applies only a command-line tool nothing here uses;
+	 * any other newer version brings up the update entry. `asked`: the person
+	 * chose Check for Updates…, so it updates like a click on the entry, or says
+	 * Tedix is up to date.
 	 */
 	async function checkForUpdates(
 		asked: boolean,
@@ -411,6 +448,7 @@ export function createDesktopUpdates({
 			checkProblem ??= `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
 		}
 		const downloadFailed = !(await fetched);
+		await updateUnusedTool();
 		updateCheck = undefined;
 		checkFailure = checkProblem;
 		const failed = Boolean(checkProblem || downloadFailed);
@@ -512,7 +550,7 @@ export function createDesktopUpdates({
 			await working("Updating…", async () => {
 				checkFailure = await lookForCliUpdate();
 				await refreshSetup(false, cloudWaits());
-				if (checkFailure && !cliOffer()) {
+				if (checkFailure && !newerCli()) {
 					reportUpdateResult(
 						`Tedix ${app.getVersion()} is installed. ${checkFailure}`,
 						true,
@@ -533,7 +571,8 @@ export function createDesktopUpdates({
 	/**
 	 * The app and the command-line tool have their own releases. By itself
 	 * the app at most asks, downloads a newer app and reads which
-	 * command-line tool is published; applying either takes a click.
+	 * command-line tool is published. Applying either takes a click, except a
+	 * command-line tool on a computer that does no agent work (`toolUnused`).
 	 */
 	function scheduleUpdateChecks(): void {
 		setTimeout(() => void checkForUpdates(false), 10_000);
