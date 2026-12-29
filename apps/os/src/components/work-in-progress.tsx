@@ -214,10 +214,10 @@ function GroupTable({
 				<TableBody>
 					{rows.map((row) => (
 						<TableRow key={row.id}>
-							<TableCell className="whitespace-normal">
+							<TableCell className="whitespace-normal wrap-anywhere">
 								<div className="min-w-0">
 									<Link variant="record" href={`/work/items/${row.id}`}>
-										{row.title}
+										{row.linkTitle ?? row.title}
 									</Link>
 								</div>
 							</TableCell>

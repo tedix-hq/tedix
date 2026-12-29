@@ -663,3 +663,50 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 	await render(<WorkPage search={search} navigate={() => {}} />);
 	expect(rowTitles()).toEqual(["quiet", "another hold"]);
 });
+
+it("names all three same-title blockers in their Overview and Stuck links", async () => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const items = ["aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3"].map((id, i) => ({
+		id,
+		title: "Check stock",
+		projectId: i < 2 ? "north" : "south",
+		disposition: "accepted",
+		signals: [
+			{
+				kind: "stalled",
+				reason: "No update.",
+				since: null,
+				actor: { type: "unassigned" },
+			},
+		],
+	}));
+	client.setQueryData(workMapQueryOptions(12).queryKey, {
+		items,
+		projects: [
+			{ id: "north", name: "North" },
+			{ id: "south", name: "South" },
+		],
+	} as never);
+	client.setQueryData(runningWorkQueryOptions().queryKey, {
+		data: [],
+		hasMore: false,
+	} as never);
+	client.setQueryData(userProfileQueryOptions().queryKey, {
+		id: "viewer",
+	} as never);
+	for (const tab of ["overview", "in-progress"] as const) {
+		await render(
+			<WorkPage search={{ tab, show: "stuck" }} navigate={() => {}} />,
+		);
+		expect(
+			items.map(
+				({ id }) =>
+					host.querySelector(`a[href="/work/items/${id}"]`)?.textContent,
+			),
+		).toEqual([
+			"Check stock · North · #aaaaaaaa",
+			"Check stock · North · #bbbbbbbb",
+			"Check stock · South",
+		]);
+	}
+});

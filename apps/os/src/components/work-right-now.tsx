@@ -388,10 +388,10 @@ export function WorkBlockers({
 				What’s holding up work
 			</Text>
 			<ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2">
-				{blockedRows.slice(0, 2).map((row) => (
+				{blockedRows.slice(0, 3).map((row) => (
 					<li key={row.id} className="min-w-0 wrap-anywhere">
 						<Link href={`/work/items/${row.id}`} variant="record">
-							{row.title}
+							{row.linkTitle ?? row.title}
 						</Link>
 						<Text as="p" role="caption" tone="secondary">
 							{row.summary ?? row.reason}
@@ -399,7 +399,7 @@ export function WorkBlockers({
 					</li>
 				))}
 			</ul>
-			{blockedRows.length > 2 && (
+			{blockedRows.length > 3 && (
 				<Link
 					href={workHref({
 						tab: "in-progress",

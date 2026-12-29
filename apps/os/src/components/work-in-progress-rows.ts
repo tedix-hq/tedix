@@ -50,6 +50,8 @@ export type QueuedReadiness = ReadonlyMap<string, QueuedCheck | null>;
 export type InProgressRow = {
 	id: string;
 	title: string;
+	projectName?: string;
+	linkTitle?: string;
 	group: InProgressGroup;
 	/** One plain sentence: why it is in this group. */
 	reason: string | null;
@@ -103,17 +105,21 @@ function queuedReason(item: WorkMapItem, blocked: WorkMapSignal | undefined) {
  * is open.
  */
 export function inProgressRows(
-	map: Pick<WorkMap, "items">,
+	map: Pick<WorkMap, "items"> & Partial<Pick<WorkMap, "projects">>,
 	viewerId: string | undefined,
 	running: ReadonlySet<string>,
 	readiness?: QueuedReadiness,
 ): InProgressRow[] {
-	return map.items
+	const projectNames = new Map(map.projects?.map((p) => [p.id, p.name]));
+	const rows = map.items
 		.filter((item) => item.disposition === "accepted" || running.has(item.id))
 		.map((item): InProgressRow => {
 			const base = {
 				id: item.id,
 				title: item.title,
+				projectName: item.projectId
+					? projectNames.get(item.projectId)
+					: undefined,
 				executor: item.executor,
 			};
 			if (running.has(item.id))
@@ -172,4 +178,28 @@ export function inProgressRows(
 				actor: blocked?.actor ?? null,
 			};
 		});
+	const blockers = rows.filter((row) => row.group === "stuck" || row.blocked);
+	for (const matches of Map.groupBy(blockers, (row) =>
+		row.title.trim(),
+	).values()) {
+		if (matches.length < 2) continue;
+		for (const [project, peers] of Map.groupBy(
+			matches,
+			(row) => row.projectName,
+		)) {
+			for (const row of peers) {
+				const parts = [row.title];
+				if (project) parts.push(project);
+				if (!project || peers.length > 1) {
+					const prefix = row.id.slice(0, 8);
+					const shared = peers.some(
+						(peer) => peer !== row && peer.id.startsWith(prefix),
+					);
+					parts.push(`#${shared ? row.id : prefix}`);
+				}
+				row.linkTitle = parts.join(" · ");
+			}
+		}
+	}
+	return rows;
 }
