@@ -53,6 +53,9 @@ export async function readCallerReadiness(
 		return creditReadiness(context, workItem, readiness);
 	if (!external)
 		await assertTediAccess(context, context.tediId!, workItem.orgId);
+	// Admission would only say the delivery cannot run again. Show the
+	// executor what that hand-in actually waits for.
+	if (workItem.handedInAt && !readiness.ready) return readiness;
 	try {
 		const preview = external
 			? await previewWorkAttempt(context.db, {

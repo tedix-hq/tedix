@@ -48,8 +48,10 @@ export interface ReadinessFacts {
 	derivedAt: string;
 	activeAttemptId?: string;
 	reviewExecutorId?: string;
-	/** The open independent Check of this Work and what its run blocker waits for. */
-	openCheck?: { id: string; wait?: string };
+	/** The Check or Fix the hand-in points to. */
+	reviewStep?: { id: string } & NonNullable<
+		Parameters<typeof workReviewWaitDetail>[2]
+	>;
 	blockingDependencyId?: string;
 	waitsForChildren: boolean;
 	hasResourceRequirement: boolean;
@@ -73,14 +75,17 @@ export function evaluateWorkItemReadiness(
 		accepted = item.disposition === "accepted";
 	const notBefore = workNotBefore(item, derivedAt);
 	const resultHold = accepted ? laneResultHold(facts) : undefined;
-	const { eligibility, gates, secondRiskApproval } = evaluateReadinessRules(
-		facts,
-		{ accepted, notBefore, resultHold },
-	);
 	const reviewWait = workReviewWaitDetail(
 		item,
 		facts.reviewExecutorId,
-		facts.openCheck?.wait,
+		facts.reviewStep,
+	);
+	const scheduledReviewWait = facts.reviewStep?.startAt
+		? reviewWait
+		: undefined;
+	const { eligibility, gates, secondRiskApproval } = evaluateReadinessRules(
+		facts,
+		{ accepted, notBefore, resultHold, scheduledReviewWait },
 	);
 	let state: WorkItemReadiness = "ready",
 		detail: string | undefined,
@@ -92,6 +97,10 @@ export function evaluateWorkItemReadiness(
 	} else if (!accepted) {
 		state = "not_accepted";
 		detail = "WorkSpec has not been accepted";
+	} else if (scheduledReviewWait) {
+		state = "not_before";
+		detail = scheduledReviewWait;
+		listReason = "deferred";
 	} else if (item.dispatchState === "held") {
 		state = "evaluation_required";
 		detail = workHeldDispatchDetail(item, reviewWait);
@@ -164,7 +173,14 @@ export function evaluateWorkItemReadiness(
 		state === "ready" ? [] : [{ code: state, detail: detail! }];
 	// The open Check is the one source of truth for verifying: the Work itself
 	// is never run again to verify it.
-	const check = accepted && item.handedInAt ? facts.openCheck : undefined;
+	const check =
+		accepted &&
+		item.handedInAt &&
+		facts.reviewStep?.kind === "Check" &&
+		!facts.reviewStep.ended &&
+		!facts.reviewStep.startAt
+			? facts.reviewStep
+			: undefined;
 	if (check) {
 		const holder = facts.reviewExecutorId;
 		reasons.unshift({

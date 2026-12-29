@@ -37,6 +37,7 @@ import {
 	postedReviewFindings,
 } from "./review-findings";
 import { coveredCommits } from "./published-without-review";
+import { workNotBefore } from "./readiness-details";
 import { reviewEvent } from "./review-event";
 import {
 	noOpenCheck,
@@ -72,10 +73,17 @@ export function awaitsEscalatedReviewDecision(item: WorkItem) {
 		!item.reviewOfWorkItemId &&
 		!item.metadata?.reviewStep &&
 		policy === "check" &&
-		item.reviewRound > reviewRoundCap(item) &&
-		(!item.reviewWorkItemId ||
-			item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)
+		(reviewOwnerWaitReason(item) ||
+			(item.reviewRound > reviewRoundCap(item) &&
+				(!item.reviewWorkItemId ||
+					item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)))
 	);
+}
+
+export function reviewOwnerWaitReason(item: WorkItem) {
+	return item.reviewWorkItemId
+		? undefined
+		: textOf(item.metadata?.reviewOwnerWaitReason, 500);
 }
 
 export async function decideEscalatedWorkReview(
@@ -155,6 +163,7 @@ export async function decideEscalatedWorkReview(
 				reviewDueAt: recheck ? reviewDue(at, checks) : null,
 				metadata: {
 					...item.metadata,
+					reviewOwnerWaitReason: null,
 					reviewOwnerDecisionId: decisionId,
 					reviewExtraCheckId: checkId,
 				},
@@ -589,9 +598,13 @@ export async function settleWaitingCheck(
 
 export function workReviewWaitDetail(
 	item: WorkItem,
-	checkExecutorId?: string,
-	/** The open Check's current prerequisite. */
-	checkWait?: string,
+	reviewExecutorId?: string,
+	step?: {
+		kind: "Check" | "Fix";
+		wait?: string;
+		startAt?: string;
+		ended?: true;
+	},
 ): string | undefined {
 	if (!item.handedInAt || item.disposition !== "accepted") return;
 	const humanStep = humanHandInStep(item);
@@ -599,15 +612,25 @@ export function workReviewWaitDetail(
 		return `${humanStep.label}: ${humanStep.reviewers}.`;
 	if (workReviewPolicy(item) === "approval")
 		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
-	if (awaitsEscalatedReviewDecision(item))
-		return `Handed in. The check after a rethink failed. The accountable owner can run tedix work decide-review ${item.id} close --reason "<reason>" or use recheck in place of close.`;
+	if (step?.startAt)
+		return `Its ${step.kind} is scheduled to start at ${step.startAt}.`;
+	if (awaitsEscalatedReviewDecision(item)) {
+		const reason =
+			reviewOwnerWaitReason(item) ??
+			"Handed in. The check after a rethink failed.";
+		return `${reason} The accountable owner can close the Work or request another Check. In the CLI, use tedix work decide-review ${item.id} close --reason "<reason>" or use recheck in place of close.`;
+	}
+	if (step?.ended)
+		return `Its ${step.kind} ended without an answer. Waiting for review to be reassigned or returned to the owner.`;
 	if (!item.reviewWorkItemId || !item.reviewDueAt)
 		return "Handed in. Waiting for an independent Check to be assigned.";
-	if (checkWait && !checkExecutorId)
-		return `Handed in. Check ${item.reviewWorkItemId}: ${checkWait}.`;
-	return checkExecutorId
-		? `Handed in. Waiting on ${checkExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
-		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
+	if (step?.wait && !reviewExecutorId)
+		return `Handed in. ${step.kind} ${item.reviewWorkItemId}: ${step.wait}.`;
+	return reviewExecutorId
+		? `Handed in. Waiting on ${reviewExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
+		: step?.kind === "Fix"
+			? `Handed in. Waiting for Fix ${item.reviewWorkItemId}.`
+			: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
 }
 
 /** A missed review deadline records a comment and preserves the Check's current wait. */
@@ -660,6 +683,7 @@ export async function recordOverdueWorkReviews(
 				}
 			}
 		}
+		if (check?.disposition === "accepted" && workNotBefore(check, at)) continue;
 		let action = "";
 		if (
 			check?.disposition === "accepted" &&

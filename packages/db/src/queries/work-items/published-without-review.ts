@@ -68,7 +68,7 @@ export const coveredCommits = (item: Pick<WorkItem, "metadata">) =>
  */
 type StepState = "open" | "passed" | "failed" | "ended";
 
-function stepState(
+export function reviewStepState(
 	item: Pick<WorkItem, "disposition" | "metadata">,
 ): StepState {
 	const { reviewStep, reviewVerdict, reviewCompletionId } = item.metadata ?? {};
@@ -154,7 +154,7 @@ export async function publicationLedger(
 		id: row.id,
 		createdAt: row.createdAt,
 		answeredAt: row.completedAt,
-		state: settling?.id === row.id ? settling.state : stepState(row),
+		state: settling?.id === row.id ? settling.state : reviewStepState(row),
 		commits: coveredCommits(row),
 		metadata: row.metadata,
 	}));

@@ -61,7 +61,10 @@ function brief(text: string): string {
 }
 
 export function scheduledStart(detail: string) {
-	return /^Waits for its start date, (\S+?)\.(?:\s|$)/.exec(detail)?.[1];
+	return (
+		/^Waits for its start date, (\S+?)\.(?:\s|$)/.exec(detail)?.[1] ??
+		/^Its (?:Check|Fix) is scheduled to start at (\S+)\.$/.exec(detail)?.[1]
+	);
 }
 
 /** What a wait recorded by a run, a Check or the runner is for. */
@@ -69,7 +72,10 @@ function waitReason(detail: string): string | null {
 	const match = (pattern: RegExp) => pattern.exec(detail);
 
 	const start = scheduledStart(detail);
-	if (start) return `Scheduled to start ${workDate(start)}.`;
+	if (start) {
+		const step = /^Its (Check|Fix) is scheduled/.exec(detail)?.[1];
+		return `${step ? `Its ${step} is scheduled` : "Scheduled"} to start ${workDate(start)}.`;
+	}
 	const recheck = match(
 		/^Waiting until (\S+?)\. The Check runs again by itself then: (.+)$/s,
 	);
@@ -209,6 +215,8 @@ export function notReadyReason(
 export function holdReason(check: QueuedCheck): string | null {
 	const known =
 		check.state === "landed_verifying" ||
+		(check.state === "not_before" &&
+			!!scheduledStart(check.reasons[0]?.detail ?? "")) ||
 		(check.state === "evaluation_required" &&
 			!check.reasons[0]?.detail.startsWith("A dispatch plan holds"));
 	return known ? notReadyReason(check, undefined) : null;

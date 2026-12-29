@@ -291,7 +291,9 @@ export async function cancelWorkItem(
 	// Work that still needs a verdict gets another Check.
 	if (
 		prior.reviewOfWorkItemId &&
-		(coveredCommits(prior).length || prior.metadata?.reviewStep === "check")
+		(coveredCommits(prior).length ||
+			prior.metadata?.reviewStep === "check" ||
+			prior.metadata?.reviewStep === "fix")
 	)
 		await openOwedPublishedChecks(db, {
 			orgId: params.orgId,

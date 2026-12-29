@@ -9,8 +9,8 @@ import type {
 } from "./readiness-capacities";
 import { evaluateWorkItemReadiness } from "./readiness-evaluate";
 import {
+	awaitedReviewStep,
 	currentReviewExecutor,
-	openWorkCheck,
 	readinessInheritedAuthority,
 } from "./readiness-review";
 import { ensureWorkRiskApproval } from "./risk-approvals";
@@ -95,7 +95,7 @@ export async function deriveReadinessFromCapacity(
 		derivedAt,
 		activeAttemptId: capacity.activeAttemptId ?? undefined,
 		reviewExecutorId: await currentReviewExecutor(db, item, derivedAt),
-		openCheck: await openWorkCheck(db, item, derivedAt),
+		reviewStep: await awaitedReviewStep(db, item, derivedAt),
 		blockingDependencyId: capacity.blockingDependencyId ?? undefined,
 		waitsForChildren: capacity.waitsForChildren,
 		hasResourceRequirement: Boolean(capacity.hasResourceRequirement),

@@ -11,7 +11,10 @@ import { type WorkItem } from "../../schema/work-items";
 import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./work-item-create";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
-import { awaitsEscalatedReviewDecision } from "./hand-in";
+import {
+	awaitsEscalatedReviewDecision,
+	reviewOwnerWaitReason,
+} from "./hand-in";
 import { openOwedPublishedChecks } from "./owed-published-checks";
 import {
 	publicationIsUnsettled,
@@ -22,6 +25,7 @@ import {
 	workReviewPolicy,
 } from "@tedix/db/queries/work-items/work-review-policy";
 import { postedReviewFindings } from "./review-findings";
+import { workNotBefore } from "./readiness-details";
 import { reviewEvent } from "./review-event";
 import { settlementVerification } from "./review-verification";
 
@@ -108,6 +112,7 @@ export async function settleLapsedChecks(
 		if (!isCheckedWork(item)) continue;
 		const policy = workReviewPolicy(item);
 		if (policy !== "check" && policy !== "none") continue;
+		if (policy === "check" && reviewOwnerWaitReason(item)) continue;
 		const escalated = policy === "check" && awaitsEscalatedReviewDecision(item);
 		const overdue = !!item.reviewDueAt && item.reviewDueAt < at;
 		checks ??= await getRunnerChecks(db, orgId);
@@ -121,6 +126,7 @@ export async function settleLapsedChecks(
 			step?.disposition === "accepted" && step.reviewOfWorkItemId === item.id
 				? step
 				: undefined;
+		if (openStep && workNotBefore(openStep, at)) continue;
 		// A Check still in time keeps its wait; a Fix or a missing Check does not.
 		if (openStep?.metadata?.reviewStep === "check" && !escalated && !overdue)
 			continue;

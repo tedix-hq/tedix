@@ -1,4 +1,4 @@
-import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import { anyIds } from "../../core-store/pg-sql";
 import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -6,6 +6,8 @@ import { type WorkItem } from "../../schema/work-items";
 import { inheritedChildAuthority } from "./child-delegation-authority";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
+import { reviewStepState } from "./published-without-review";
+import { workNotBefore } from "./readiness-details";
 import type { ReadinessFacts } from "./readiness-evaluate";
 import { workRunBlockWait } from "./run-block-waits";
 
@@ -67,22 +69,22 @@ export async function currentReviewExecutors(
 	return result;
 }
 
-export async function openWorkCheck(
+export async function awaitedReviewStep(
 	db: DbQueryClient,
 	item: WorkItem,
 	at: string,
-): Promise<ReadinessFacts["openCheck"]> {
-	return (await openWorkChecks(db, item.orgId, [item], at)).get(item.id);
+): Promise<ReadinessFacts["reviewStep"]> {
+	return (await awaitedReviewSteps(db, item.orgId, [item], at)).get(item.id);
 }
 
-/** The open Check of each handed-in item, in one read; keyed by item id. */
-export async function openWorkChecks(
+/** The Check or Fix each hand-in points to, in one read; keyed by item id. */
+export async function awaitedReviewSteps(
 	db: DbQueryClient,
 	orgId: string,
 	candidates: readonly WorkItem[],
 	at: string,
 ) {
-	const result = new Map<string, NonNullable<ReadinessFacts["openCheck"]>>();
+	const result = new Map<string, NonNullable<ReadinessFacts["reviewStep"]>>();
 	const handedIn = candidates.filter(
 		(item) =>
 			item.reviewWorkItemId &&
@@ -91,10 +93,13 @@ export async function openWorkChecks(
 	);
 	if (!handedIn.length) return result;
 	const items = workItems;
-	const checks = await db
+	const steps = await db
 		.select({
 			id: items.id,
 			reviewOfWorkItemId: items.reviewOfWorkItemId,
+			disposition: items.disposition,
+			metadata: items.metadata,
+			startAt: items.startAt,
 			wait: workRunBlockWait(db, at).as("run_block_wait"),
 		})
 		.from(items)
@@ -105,15 +110,24 @@ export async function openWorkChecks(
 					items.id,
 					handedIn.map((item) => item.reviewWorkItemId!),
 				),
-				eq(items.disposition, "accepted"),
-				sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
 			),
 		);
-	const checksById = new Map(checks.map((check) => [check.id, check]));
+	const stepsById = new Map(steps.map((step) => [step.id, step]));
 	for (const item of handedIn) {
-		const check = checksById.get(item.reviewWorkItemId!);
-		if (check?.reviewOfWorkItemId === item.id)
-			result.set(item.id, { id: check.id, wait: check.wait ?? undefined });
+		const step = stepsById.get(item.reviewWorkItemId!);
+		if (step?.reviewOfWorkItemId !== item.id) continue;
+		const name = step.metadata?.reviewStep;
+		if (name !== "fix" && name !== "check") continue;
+		const kind = name === "fix" ? "Fix" : "Check";
+		if (step.disposition === "accepted")
+			result.set(item.id, {
+				id: step.id,
+				kind,
+				wait: step.wait ?? undefined,
+				startAt: workNotBefore(step, at),
+			});
+		else if (reviewStepState(step) === "ended")
+			result.set(item.id, { id: step.id, kind, ended: true });
 	}
 	return result;
 }

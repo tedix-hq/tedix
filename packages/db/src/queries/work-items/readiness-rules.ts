@@ -22,7 +22,13 @@ export function evaluateReadinessRules(
 		accepted,
 		notBefore,
 		resultHold,
-	}: { accepted: boolean; notBefore?: string; resultHold?: string },
+		scheduledReviewWait,
+	}: {
+		accepted: boolean;
+		notBefore?: string;
+		resultHold?: string;
+		scheduledReviewWait?: string;
+	},
 ) {
 	const {
 		item,
@@ -264,13 +270,18 @@ export function evaluateReadinessRules(
 		},
 		{
 			gate: "not_before",
-			evaluation: notBefore || facts.deferralWait ? "failed" : "passed",
-			detail: notBefore
-				? notBeforeDetail(notBefore)
-				: (facts.deferralWait ??
-					(item.startAt
-						? `Start date ${item.startAt} has passed`
-						: "No start date")),
+			evaluation:
+				scheduledReviewWait || notBefore || facts.deferralWait
+					? "failed"
+					: "passed",
+			detail:
+				scheduledReviewWait ??
+				(notBefore
+					? notBeforeDetail(notBefore)
+					: (facts.deferralWait ??
+						(item.startAt
+							? `Start date ${item.startAt} has passed`
+							: "No start date"))),
 		},
 	];
 	return { eligibility, gates, secondRiskApproval };

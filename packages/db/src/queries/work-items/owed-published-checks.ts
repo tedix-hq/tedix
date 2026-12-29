@@ -1,4 +1,12 @@
-import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import {
+	and,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	sql,
+	type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -8,7 +16,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkItem } from "../../schema/work-items";
 import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import { getRunnerChecks } from "../runner-policy";
-import { getScopedWorkItem } from "./factory-state";
+import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
 import { originalEvidence } from "./hand-in-delivery";
 import {
 	coveredCommits,
@@ -16,6 +24,7 @@ import {
 	publicationLedger,
 	publishedWithoutReview,
 	reviewStepIsOpen,
+	reviewStepState,
 	strings,
 } from "./published-without-review";
 import { reviewEvent } from "./review-event";
@@ -132,14 +141,15 @@ async function originalsToRead(db: DbQueryClient, orgId: string, at: string) {
 			and(
 				eq(awaited.orgId, items.orgId),
 				sql`${awaited.id} = ${items.reviewWorkItemId}`,
-				eq(awaited.disposition, "cancelled"),
+				sql`${awaited.reviewOfWorkItemId} = ${items.id}`,
+				inArray(awaited.disposition, ["cancelled", "completed"]),
 			),
 		)
 		.where(
 			and(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
-				inArray(items.riskLevel, [...NEVER_LAPSES]),
+				isNotNull(items.handedInAt),
 			),
 		);
 	const rows = await Promise.all([open, cancelled, stranded]);
@@ -148,9 +158,10 @@ async function originalsToRead(db: DbQueryClient, orgId: string, at: string) {
 
 /**
  * Give every published commit its verdict, whatever happened to its Check, and
- * high-risk Work another Check when the one it waits for was cancelled.
+ * high-risk Work another Check when the one it waits for ended without a verdict.
  * However a Check ended without one, this opens another, and points Work that
- * is handed in at a step that can still answer. Returns how many it opened.
+ * is handed in at a step that can still answer or returns it to its owner.
+ * Returns how many Checks it opened.
  */
 export async function openOwedPublishedChecks(
 	db: DbQueryClient,
@@ -190,9 +201,19 @@ async function openOwedCheck(
 	const ledger = await publicationLedger(db, original);
 	const { steps, open } = ledger;
 	const awaited = awaitedId
-		? await getScopedWorkItem(db, orgId, awaitedId).catch(() => undefined)
+		? await getScopedWorkItem(db, orgId, awaitedId).catch((error) => {
+				if (!(error instanceof WorkFactoryError && error.code === "NOT_FOUND"))
+					throw error;
+				return undefined;
+			})
 		: undefined;
-	// Handed-in Work waits for a step; a step that ended never answers it.
+	const ended =
+		awaited?.reviewOfWorkItemId === original.id &&
+		(awaited.metadata?.reviewStep === "check" ||
+			awaited.metadata?.reviewStep === "fix") &&
+		(awaited.disposition === "cancelled" ||
+			awaited.disposition === "completed") &&
+		reviewStepState(awaited) === "ended";
 	const waits =
 		original.disposition === "accepted" &&
 		!!original.handedInAt &&
@@ -201,23 +222,28 @@ async function openOwedCheck(
 	// The Check that the Work itself asked for is owed too, even when earlier
 	// Checks already passed each commit.
 	const owed =
-		waits && awaited && !ledger.owed.length && !open.length
+		waits && ended && !ledger.owed.length && !open.length
 			? coveredCommits(awaited)
 			: ledger.owed;
-	// An ordinary Check that was cancelled. A cancelled Fix is a decision that
-	// its fault can stay, so whoever took it closes the Work.
+	// Replace the ordinary Check when a verdict is required. With no Check
+	// owed on a Fix that ended, its owner chooses what happens to the finding.
 	const instead =
 		waits &&
+		ended &&
 		!owed.length &&
 		!open.length &&
-		awaited?.disposition === "cancelled" &&
 		awaited.metadata?.reviewStep === "check" &&
 		NEVER_LAPSES.some((risk) => risk === original.riskLevel)
 			? awaited
 			: undefined;
 	const checkId = owed.length || instead ? crypto.randomUUID() : undefined;
-	const stepId = checkId ?? open[0]?.id;
-	if (!stepId || (!checkId && !waits)) return false;
+	const stepId = checkId ?? open[0]?.id ?? null;
+	const stepLabel = awaited?.metadata?.reviewStep === "fix" ? "Fix" : "Check";
+	const ownerReason =
+		waits && ended && !stepId
+			? `Its ${stepLabel} ${awaited.disposition === "cancelled" ? "was cancelled" : "ended"} without an answer.`
+			: undefined;
+	if (!checkId && (!waits || (!stepId && !ownerReason))) return false;
 	const delivery =
 		checkId && original.handedInAttemptId
 			? await latestReviewDelivery(db, original)
@@ -235,11 +261,15 @@ async function openOwedCheck(
 	// The update below locks the Work, and this insert then reads again, so two
 	// sweeps at once cannot both open a Check.
 	const locked = sql`${items}.xmin = pg_current_xact_id_if_assigned()::xid`;
-	const note = instead
-		? `Check ${instead.id} was cancelled without a verdict. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
-		: checkId
-			? `No verdict stands for published commits ${owed.join(", ")}: their last Check, or the Fix it asked for, ended without an answer. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
-			: `The step this Work waited for ended without an answer. The Work now waits for Work ${stepId}, which covers another published change of it.`;
+	const note = ownerReason
+		? `${ownerReason} The accountable owner can close the Work or request another Check.`
+		: instead
+			? `Check ${instead.id} ended without a verdict. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
+			: checkId
+				? `No verdict stands for published commits ${owed.join(", ")}: their last Check, or the Fix it asked for, ended without an answer. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
+				: `The step this Work waited for ended without an answer. The Work now waits for Work ${stepId}, which covers another published change of it.`;
+	const nextStepIsOpen = stepId ? reviewStepIsOpen(orgId, stepId) : sql`true`;
+	const recorded = sql`${locked} AND ${nextStepIsOpen}`;
 	const [updated] = await db.batch([
 		db
 			.update(items)
@@ -247,17 +277,25 @@ async function openOwedCheck(
 				waits
 					? {
 							reviewWorkItemId: stepId,
-							reviewDueAt: reviewDue(at, checks),
-							...(awaitedId &&
-							original.metadata?.reviewExtraCheckId === awaitedId
+							reviewDueAt: stepId ? reviewDue(at, checks) : null,
+							...(ownerReason
 								? {
 										metadata: jsonWrite(
 											items.metadata,
-											["reviewExtraCheckId"],
-											stepId,
+											["reviewOwnerWaitReason"],
+											ownerReason,
 										),
 									}
-								: {}),
+								: awaitedId &&
+									  original.metadata?.reviewExtraCheckId === awaitedId
+									? {
+											metadata: jsonWrite(
+												items.metadata,
+												["reviewExtraCheckId"],
+												stepId,
+											),
+										}
+									: {}),
 							updatedAt: at,
 							version: original.version + 1,
 						}
@@ -269,7 +307,7 @@ async function openOwedCheck(
 					eq(items.id, original.id),
 					eq(items.version, original.version),
 					eq(items.disposition, original.disposition),
-					checkId ? unanswered : reviewStepIsOpen(orgId, stepId),
+					checkId ? unanswered : nextStepIsOpen,
 				),
 			)
 			.returning({ id: items.id }),
@@ -293,9 +331,9 @@ async function openOwedCheck(
 			system: true,
 			actorId: "published-check",
 			at,
-			event: "work.review_queued",
+			event: ownerReason ? "work.review_owner_needed" : "work.review_queued",
 			changesItem: waits ? "matched" : false,
-			after: sql`${locked} AND ${reviewStepIsOpen(orgId, stepId)}`,
+			after: recorded,
 			payload: { reviewWorkItemId: stepId, reason: note },
 		}),
 		db
@@ -311,7 +349,7 @@ async function openOwedCheck(
 			.select(
 				db
 					.select({
-						id: sql<string>`${`${original.id}:published-check:${stepId}`}`.as(
+						id: sql<string>`${`${original.id}:published-check:${stepId ?? awaitedId}`}`.as(
 							"id",
 						),
 						orgId: items.orgId,
@@ -322,18 +360,13 @@ async function openOwedCheck(
 					})
 					.from(items)
 					.where(
-						and(
-							eq(items.orgId, orgId),
-							eq(items.id, original.id),
-							locked,
-							reviewStepIsOpen(orgId, stepId),
-						),
+						and(eq(items.orgId, orgId), eq(items.id, original.id), recorded),
 					),
 			)
 			.onConflictDoNothing(),
 	]);
 	if (!updated.length) return false;
 	announceCommittedWorkItemChange(orgId, original.id);
-	announceCommittedWorkItemChange(orgId, stepId);
+	if (stepId) announceCommittedWorkItemChange(orgId, stepId);
 	return !!checkId;
 }

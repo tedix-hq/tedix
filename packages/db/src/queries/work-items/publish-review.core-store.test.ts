@@ -18,11 +18,15 @@ import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { previewWorkAdmission } from "./admission-record";
 import { settleWorkItemAttempt } from "./attempt-settlement";
+import { listRecentWorkItemComments } from "./comments";
 import { respondToWorkInteraction } from "./interaction-responses";
+import { decideEscalatedWorkReview } from "./hand-in";
 import { settleLapsedChecks } from "./lapsed-check-settlement";
 import { completeCheckedWork } from "./landed-work-close";
 import { openOwedPublishedChecks } from "./owed-published-checks";
 import { completeLandedWork } from "./production-verification-closeout";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { cancelWorkItem } from "./work-item-cancel";
 import { listWorkItemsPage } from "./work-item-lists";
 import { getWorkItemById } from "./work-item-reads";
@@ -721,7 +725,7 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		).toEqual([{ step: `Fix: Change ${closed}` }]);
 	});
 
-	it.each(["cancel", "vanish"] as const)(
+	it.each(["cancel", "vanish", "complete without verdict"] as const)(
 		"replaces an ordinary Check that high-risk Work waits for (%s)",
 		async (how) => {
 			const handIn = async (riskLevel: "high" | "low") => {
@@ -735,7 +739,12 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 				await run(id, "ben", landed(sha("7")));
 				const [check] = await openChecks(id);
 				expect(check!.metadata?.coversPublished).toBeUndefined();
-				await (how === "cancel" ? cancel : vanish)(check!.id);
+				if (how === "complete without verdict")
+					await db
+						.update(workItems)
+						.set({ disposition: "completed", completedAt: now() })
+						.where(eq(workItems.id, check!.id));
+				else await (how === "cancel" ? cancel : vanish)(check!.id);
 				return { id, check: check! };
 			};
 			const high = await handIn("high");
@@ -752,6 +761,99 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 			expect(await openChecks(low.id)).toEqual([]);
 			await run(again!.id, "reviewer", verdict({ verdict: "pass" }));
 			expect((await work(high.id)).disposition).toBe("completed");
+		},
+	);
+
+	it.each(["cancel", "sweep"] as const)(
+		"shows a scheduled Fix and returns the hand-in to its owner if the Fix ends (%s)",
+		async (how) => {
+			const id = crypto.randomUUID();
+			await seedTediWork(id, {
+				riskLevel: how === "cancel" ? "low" : "high",
+				reviewPolicy: "check",
+				executorId: "any-local",
+				metadata: {},
+			});
+			await run(id, "ben", landed(sha("7")));
+			await run(
+				(await openChecks(id))[0]!.id,
+				"reviewer",
+				verdict({ verdict: "fail", findings: ["It loses data."] }),
+			);
+			const [fix] = await steps(id, "fix");
+			const startAt = at(clock + 60 * 48);
+			await db
+				.update(workItems)
+				.set({ startAt })
+				.where(eq(workItems.id, fix!.id));
+			const readinessAt = (derivedAt: string) =>
+				deriveWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: id,
+					derivedAt,
+				});
+			const observedAt = now();
+			const scheduled = {
+				state: "not_before",
+				ready: false,
+				reasons: [
+					{
+						code: "not_before",
+						detail: `Its Fix is scheduled to start at ${startAt}.`,
+					},
+				],
+			};
+			expect(await readinessAt(observedAt)).toMatchObject(scheduled);
+			const { data } = await listWorkItemReadinessProjection(db, {
+				orgId: "org",
+				workItemIds: [id],
+				observedAt,
+			});
+			expect(data[0]?.readiness).toMatchObject(scheduled);
+			expect((await readinessAt(startAt)).reasons[0]?.detail).toContain(
+				`Waiting for Fix ${fix!.id}`,
+			);
+			await sweep();
+			expect((await work(id)).reviewWorkItemId).toBe(fix!.id);
+
+			if (how === "cancel") await cancel(fix!.id);
+			else {
+				await vanish(fix!.id);
+				await sweep();
+			}
+			const handedBack = await work(id);
+			expect(handedBack).toMatchObject({
+				disposition: "accepted",
+				reviewWorkItemId: null,
+				reviewDueAt: null,
+			});
+			const wait = (await readinessAt(now())).reasons[0]?.detail;
+			expect(wait).toContain(
+				"Its Fix was cancelled without an answer. The accountable owner",
+			);
+			expect(wait).not.toContain(fix!.id);
+			await sweep();
+			expect((await work(id)).version).toBe(handedBack.version);
+			const notes = await listRecentWorkItemComments(db, {
+				orgId: "org",
+				workItemId: id,
+				limit: 20,
+			});
+			expect(
+				notes.filter(({ body }) => body.startsWith("Its Fix was cancelled")),
+			).toHaveLength(1);
+			const rechecked = await decideEscalatedWorkReview(
+				db,
+				handedBack,
+				"owner",
+				{
+					action: "recheck",
+					reason: "Check the latest delivery.",
+				},
+				now(),
+			);
+			expect(rechecked.reviewWorkItemId).toBe((await openChecks(id))[0]!.id);
+			expect(rechecked.metadata?.reviewOwnerWaitReason).toBeNull();
 		},
 	);
 

@@ -62,7 +62,7 @@ export function WorkItemEscalatedReviewDecision({
 	return (
 		<div className="grid gap-2">
 			<Text as="p" className="m-0" tone="secondary">
-				The Check after the rethink failed. Decide how to proceed.
+				Decide whether to close this Work or request another Check.
 			</Text>
 			<div className="flex flex-wrap gap-2">
 				<Button size="sm" variant="outline" onClick={() => start("close")}>

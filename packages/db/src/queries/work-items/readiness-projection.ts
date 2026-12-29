@@ -76,8 +76,8 @@ import type { ReadinessCapacity } from "./readiness-capacities";
 import { deriveReadinessFromCapacity } from "./readiness-derive";
 import { evaluateWorkItemReadiness } from "./readiness-evaluate";
 import {
+	awaitedReviewSteps,
 	currentReviewExecutors,
-	openWorkChecks,
 	readinessInheritedAuthority,
 } from "./readiness-review";
 import { reassignmentWait } from "./reassignment-wait";
@@ -536,7 +536,7 @@ async function evaluateRows(
 	const executorIds = [
 		...new Set(items.flatMap((item) => runnerExecutorId(item) ?? [])),
 	];
-	const [changes, reviewExecutors, openChecks] = await readTogether([
+	const [changes, reviewExecutors, reviewSteps] = await readTogether([
 		deferredIds.length
 			? db
 					.select({
@@ -552,7 +552,7 @@ async function evaluateRows(
 					)
 			: Promise.resolve([]),
 		currentReviewExecutors(db, params.orgId, items, observedAt),
-		openWorkChecks(db, params.orgId, items, observedAt),
+		awaitedReviewSteps(db, params.orgId, items, observedAt),
 	]);
 	const changedAt = new Map(changes.map((row) => [row.workItemId, row.at]));
 	const runnerOwners = await workRunnerOwnerIdsByExecutor(
@@ -616,7 +616,7 @@ async function evaluateRows(
 			derivedAt: observedAt,
 			activeAttemptId: activeAttempts.get(item.id)?.id,
 			reviewExecutorId: reviewExecutors.get(item.id),
-			openCheck: openChecks.get(item.id),
+			reviewStep: reviewSteps.get(item.id),
 			blockingDependencyId: blockers.get(item.id),
 			waitsForChildren: Boolean(rows[index]?.waitsForChildren),
 			hasResourceRequirement: requirements.has(item.id),
