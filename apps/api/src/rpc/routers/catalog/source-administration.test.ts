@@ -19,6 +19,7 @@ import {
 	createMigratedPostgres,
 	testPostgresUrl,
 } from "@tedix/db/test/test-postgres";
+import { eq } from "drizzle-orm";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	CreateBaseAppFromCatalogError,
@@ -638,6 +639,46 @@ it("clears the stored MCP endpoint identity when updateApp clears the base URL",
 		mcpEndpointNormalized: null,
 		mcpEndpointHash: null,
 	});
+});
+
+it("lists a released app that was never reviewed and hides its unprepared twin", async () => {
+	const { db, context } = await setup();
+	const vendor = {
+		website,
+		vendorKey: "example.test|example",
+		isDiscoverable: true,
+		status: "ENABLED" as const,
+	};
+	await db.insert(appCatalog).values([
+		{ ...publicListing, ...vendor, id: definitionId, reviewStatus: null },
+		{ ...publicListing, ...vendor, id: "twin", slug: "example-2" },
+	]);
+	await db
+		.insert(organizations)
+		.values({ id: organizationId, name: "Platform", slug: "platform" });
+	await db.insert(apps).values({
+		id: "base-app",
+		organizationId,
+		name: "Example",
+		slug: "example",
+		catalogAppId: definitionId,
+	});
+	const update = createRouterClient(updateCatalogAppProcedure, {
+		context: { ...context, headers: serviceHeaders("catalog:manage") },
+	});
+
+	await update({ id: definitionId, reviewStatus: "RELEASED" });
+
+	const rows = await db
+		.select({ id: appCatalog.id, hidden: appCatalog.exploreShadowed })
+		.from(appCatalog)
+		.where(eq(appCatalog.reviewStatus, "RELEASED"));
+	expect(rows.sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+		[
+			{ id: definitionId, hidden: false },
+			{ id: "twin", hidden: true },
+		].sort((a, b) => a.id.localeCompare(b.id)),
+	);
 });
 
 it("returns NOT_FOUND when the target catalog app is missing", async () => {

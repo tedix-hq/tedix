@@ -19,6 +19,7 @@ import {
 	applyCatalogPlainSlugReassignment,
 	planCatalogPlainSlugReassignment,
 } from "@tedix/db/queries/catalog/vendor-siblings";
+import { refreshCatalogShadowedVariantsForApps } from "@tedix/db/queries/catalog/vendor-shadow-refresh";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {
@@ -77,6 +78,8 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			updateData.keywordsForTriggering = fields.keywordsForTriggering;
 		if (fields.isDiscoverable !== undefined)
 			updateData.isDiscoverable = fields.isDiscoverable;
+		if (fields.reviewStatus !== undefined)
+			updateData.reviewStatus = fields.reviewStatus;
 		if (fields.toolSource !== undefined)
 			updateData.toolSource = fields.toolSource;
 		if (fields.authTypes !== undefined) updateData.authTypes = fields.authTypes;
@@ -138,6 +141,9 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			if (vectorClient) await deleteCatalogSearchItem(vectorClient, id);
 			return null;
 		}
+		// A released listing can replace the vendor's cards that teams cannot add.
+		if (fields.reviewStatus)
+			await refreshCatalogShadowedVariantsForApps(db, [id]);
 		if (!updated.slug) return null;
 		const result = await getCatalogAppBySlugWithRelations(db, updated.slug);
 		if (!result) return null;

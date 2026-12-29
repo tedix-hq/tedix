@@ -211,6 +211,12 @@ export const UpdateCatalogAppInputSchema = z.object({
 	keywordsForTriggering: z.array(z.string()).optional(),
 	examplePrompts: z.array(z.string()).optional(),
 	isDiscoverable: z.boolean().optional(),
+	reviewStatus: z
+		.literal("RELEASED")
+		.optional()
+		.describe(
+			"Release a listing that was never reviewed, so teams can find it. Also needs isDiscoverable, status ENABLED and a developerType.",
+		),
 	baseUrl: z.string().url().nullish(),
 	toolSource: CatalogToolSourceSchema.optional(),
 	authTypes: z
