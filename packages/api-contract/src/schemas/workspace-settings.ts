@@ -129,7 +129,11 @@ export const WorkspacePromoteVersionSchema = z.strictObject({
 
 /** The approval card shows exactly this text; nothing else is sent. */
 export const WorkspaceSupportRequestSchema = z.strictObject({
-	...SupportReportSchema.omit({ origin: true, diagnosticRefs: true }).shape,
+	...SupportReportSchema.omit({
+		origin: true,
+		diagnosticRefs: true,
+		diagnostics: true,
+	}).shape,
 	ticketId: FileSupportRequestSchema.shape.ticketId,
 	expectedVersion: FileSupportRequestSchema.shape.expectedVersion,
 	retest: FileSupportRequestSchema.shape.retest,

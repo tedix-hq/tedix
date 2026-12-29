@@ -1,6 +1,7 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { SupportReport } from "@tedix/api-contract/schemas/support";
 import { osQuery } from "@/lib/os-query-options";
 import { osApi } from "@/lib/api";
 import { LoadingArea } from "@/components/loading-area";
@@ -104,6 +105,14 @@ export function SupportAttention() {
 								update {absoluteTime(row.nextUpdateDue)} ·{" "}
 								{row.reporterVerification}
 							</Text>
+							{row.diagnosticsUntil ? (
+								<SupportDiagnostics
+									key={row.diagnosticsUntil}
+									ticketId={row.ticketId}
+									until={row.diagnosticsUntil}
+									staff={!!staffTicket}
+								/>
+							) : null}
 							{row.publicUpdates.at(-1) ? (
 								<p>{row.publicUpdates.at(-1)?.body}</p>
 							) : null}
@@ -153,5 +162,68 @@ export function SupportAttention() {
 				) : null}
 			</CardContent>
 		</Card>
+	);
+}
+
+// Fetch a snapshot only when a support reviewer opens it. Keep it out of the
+// shared query cache and clear the rendered details at the access deadline.
+function SupportDiagnostics({
+	ticketId,
+	until,
+	staff,
+}: {
+	ticketId: string;
+	until: string;
+	staff: boolean;
+}) {
+	const [snapshot, setSnapshot] = useState<SupportReport["diagnostics"]>();
+	const [expired, setExpired] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		const timer = window.setTimeout(
+			() => {
+				setExpired(true);
+				setSnapshot(undefined);
+			},
+			Math.max(0, Date.parse(until) - Date.now()),
+		);
+		return () => window.clearTimeout(timer);
+	}, [until]);
+	if (expired || Date.parse(until) <= Date.now()) return null;
+	async function read() {
+		setBusy(true);
+		try {
+			const result = await osApi.support.get({ ticketId });
+			const data = result.report.diagnostics;
+			if (!data || data.expiresAt !== until || Date.parse(until) <= Date.now())
+				setExpired(true);
+			else setSnapshot(data);
+			setFailed(false);
+		} catch {
+			setFailed(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="grid gap-1">
+			<Text role="caption" tone="secondary">
+				Support can view diagnostics until {absoluteTime(until)}.
+			</Text>
+			{staff && !snapshot ? (
+				<Button variant="secondary" loading={busy} onClick={() => void read()}>
+					{failed ? "Retry diagnostics" : "View diagnostics"}
+				</Button>
+			) : null}
+			{snapshot ? (
+				<Text role="body">
+					{snapshot.online ? "Online" : "Offline"} · Cookies{" "}
+					{snapshot.cookiesEnabled ? "enabled" : "disabled"} · {snapshot.layout}{" "}
+					layout · Failed requests:{" "}
+					{snapshot.failedRequests === 100 ? "100+" : snapshot.failedRequests}
+				</Text>
+			) : null}
+		</div>
 	);
 }

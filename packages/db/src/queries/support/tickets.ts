@@ -1,3 +1,4 @@
+import { permanentSupportReport } from "@tedix/api-contract/utils/support-report";
 import { and, asc, eq, exists, notInArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -186,7 +187,7 @@ export async function createSupportTicket(
 				orgId: ticket.orgId,
 				projectId: ticket.projectId,
 				title: ticket.report.title,
-				description: JSON.stringify(ticket.report),
+				description: JSON.stringify(permanentSupportReport(ticket.report)),
 				workKind: "operations",
 				disposition: owner ? "accepted" : "proposed",
 				riskLevel: "low",
@@ -292,7 +293,7 @@ export async function updateSupportTicket(
 					deadline: p.patch.nextUpdateDue ?? old.nextUpdateDue,
 					title: p.patch.report?.title,
 					description: p.patch.report
-						? JSON.stringify(p.patch.report)
+						? JSON.stringify(permanentSupportReport(p.patch.report))
 						: undefined,
 					updatedAt: p.now,
 					version: sql`${workItems.version}+1`,

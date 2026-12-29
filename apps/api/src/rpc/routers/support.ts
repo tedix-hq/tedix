@@ -2,6 +2,8 @@ import { implement } from "@orpc/server";
 import { ZodError } from "zod";
 import { supportContract } from "@tedix/api-contract/contracts/support";
 import {
+	permanentSupportReport,
+	SUPPORT_DIAGNOSTIC_WINDOW_MS,
 	redactSupportReport,
 	redactSupportText,
 	supportObjectId,
@@ -273,6 +275,15 @@ export const supportContractRouter = {
 				ErrorCodes.BAD_REQUEST,
 				"Preview the redacted payload and approve its exact digest before filing",
 			);
+		if (
+			report.diagnostics &&
+			Date.parse(report.diagnostics.expiresAt) >
+				Date.now() + SUPPORT_DIAGNOSTIC_WINDOW_MS
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Diagnostic access cannot exceed 72 hours. Preview the report again.",
+			);
 		if (report.origin === "email")
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -316,7 +327,10 @@ export const supportContractRouter = {
 						Date.now() + config.firstResponseMinutes * 60_000,
 					).toISOString(),
 				},
-				commentBody: JSON.stringify({ report, retest: input.retest ?? null }),
+				commentBody: JSON.stringify({
+					report: permanentSupportReport(report),
+					retest: input.retest ?? null,
+				}),
 				publicComment: true,
 			});
 			return supportReceipt(row);
@@ -421,10 +435,10 @@ export const supportContractRouter = {
 				limit: input.limit,
 				includeClosed: input.includeClosed,
 			})
-		).map(staffSupportTicket);
+		).map((row) => staffSupportTicket(row));
 	}),
 	get: read.get.handler(async ({ context, input }) =>
-		staffSupportTicket(await staffTicket(context, input.ticketId)),
+		staffSupportTicket(await staffTicket(context, input.ticketId), true),
 	),
 	draft: write.draft.handler(async ({ context, input }) => {
 		const row = await staffTicket(context, input.ticketId);

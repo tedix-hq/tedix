@@ -11,6 +11,16 @@ export const SupportReportSchema = z.strictObject({
 	observedAt: z.iso.datetime(),
 	origin: z.enum(["os", "agent", "email"]),
 	language: z.enum(["en", "es"]).default("en"),
+	// Only bounded device state can be attached. Free text belongs to the reviewed report.
+	diagnostics: z
+		.strictObject({
+			expiresAt: z.iso.datetime(),
+			online: z.boolean(),
+			cookiesEnabled: z.boolean(),
+			layout: z.enum(["compact", "wide"]),
+			failedRequests: z.number().int().min(0).max(100),
+		})
+		.optional(),
 	diagnosticRefs: z.array(z.string().max(200)).max(10).default([]),
 });
 export type SupportReport = z.infer<typeof SupportReportSchema>;
@@ -49,6 +59,7 @@ export const SupportPublicUpdateSchema = z.strictObject({
 	createdAt: z.string(),
 });
 export const SupportReceiptSchema = z.strictObject({
+	diagnosticsUntil: z.iso.datetime().optional(),
 	title: z.string(),
 	owner: z.string(),
 	waitingOn: z.enum(["support", "admin", "reporter", "none"]),

@@ -27,7 +27,7 @@ import { SupportGetHelp } from "./support-get-help";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 describe("Get help consent preview", () => {
-	it("captures only the route and known error and resets approval when the report changes", async () => {
+	it("requires fresh approval when diagnostics or report fields change", async () => {
 		const client = new QueryClient(),
 			container = document.createElement("div");
 		document.body.append(container);
@@ -46,6 +46,7 @@ describe("Get help consent preview", () => {
 			)!;
 		try {
 			await act(async () => button("Get help").click());
+			await act(async () => await vi.dynamicImportSettled());
 			await vi.waitFor(() =>
 				expect(document.querySelector("textarea")).not.toBeNull(),
 			);
@@ -82,11 +83,31 @@ describe("Get help consent preview", () => {
 			expect(document.querySelector("pre")?.textContent).not.toContain(
 				"private-session",
 			);
-			const checkbox =
-				document.querySelector<HTMLElement>('[role="checkbox"]') ??
-				document.querySelector<HTMLInputElement>('input[type="checkbox"]');
-			expect(checkbox).not.toBeNull();
-			await act(async () => checkbox!.click());
+			expect(document.querySelector("pre")?.textContent).not.toContain(
+				"cookiesEnabled",
+			);
+			const approve = () =>
+				document
+					.querySelector<HTMLElement>(
+						'[role="checkbox"][aria-label^="I approve"]',
+					)!
+					.click();
+			await act(async () => approve());
+			expect(button("File support request").disabled).toBe(false);
+			await act(async () =>
+				document
+					.querySelector<HTMLElement>(
+						'[role="checkbox"][aria-label^="Let Tedix"]',
+					)!
+					.click(),
+			);
+			expect(button("File support request").disabled).toBe(true);
+			expect(document.querySelector("pre")).toBeNull();
+			await act(async () => button("Preview report").click());
+			expect(document.querySelector("pre")?.textContent).toContain(
+				"cookiesEnabled",
+			);
+			await act(async () => approve());
 			expect(button("File support request").disabled).toBe(false);
 			set(fields[0]!, "Updated report");
 			expect(button("File support request").disabled).toBe(true);

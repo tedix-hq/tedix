@@ -1,3 +1,4 @@
+import { permanentSupportReport } from "@tedix/api-contract/utils/support-report";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -29,7 +30,7 @@ export async function deliverSupportMirror(
 				title: ticket.report.title,
 				description: JSON.stringify({
 					supportId: ticket.id,
-					report: ticket.report,
+					report: permanentSupportReport(ticket.report),
 				}),
 				workKind: "operations",
 				disposition: "accepted",

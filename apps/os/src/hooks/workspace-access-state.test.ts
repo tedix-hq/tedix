@@ -5,6 +5,7 @@ import type {
 import { expect, it } from "vite-plus/test";
 import {
 	collectInviteAddresses,
+	inviteSourceWarnings,
 	getFailedInviteInputs,
 	resolveInviteTarget,
 	resolveWorkspaceAccess,
@@ -82,4 +83,47 @@ it("shows public access ahead of a sign-in link and falls back when it is off", 
 	expect(resolveWorkspaceAccess(undefined, false, "private", "").access).toBe(
 		"restricted",
 	);
+});
+
+it("separates directory members, unverified emails and agents before sharing mixed sources", () => {
+	const picked: OsInviteSuggestion[] = [
+		{
+			principalKind: "user",
+			userId: "1",
+			name: "Kai",
+			email: "kai@example.test",
+		},
+		{
+			principalKind: "tedi",
+			userId: "planner",
+			name: "Planner",
+			email: "agent@example.test",
+		},
+	];
+	const { inviteEmails } = collectInviteAddresses(
+		picked,
+		"guest@example.test",
+		"private",
+	);
+	const source = {
+		id: "a",
+		providerId: "gmail",
+		name: "Inbox",
+		personal: true,
+		files: 1,
+		apps: 0,
+	};
+	const notices = inviteSourceWarnings(picked, inviteEmails, [
+		source,
+		{ ...source, id: "b", name: "Team", personal: false },
+	]);
+	expect(notices).toEqual([
+		expect.stringContaining("Inbox"),
+		expect.stringContaining("Kai"),
+		expect.stringContaining("guest@example.test"),
+		expect.stringContaining("Planner"),
+	]);
+	expect(notices.join(" ")).not.toContain("agent@example.test");
+	expect(inviteSourceWarnings(picked, inviteEmails, undefined)).toHaveLength(1);
+	expect(inviteSourceWarnings(picked, inviteEmails, [])).toEqual([]);
 });

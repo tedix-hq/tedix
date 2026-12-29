@@ -354,6 +354,9 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 		remove,
 		setPending,
 		inviteSection: {
+			sources: publicShares.isError
+				? undefined
+				: publicShares.data?.connectedData,
 			workspaceId,
 			origin,
 			submitInvite,

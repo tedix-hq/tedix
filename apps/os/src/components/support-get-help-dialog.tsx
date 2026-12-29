@@ -4,7 +4,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { SupportReport } from "@tedix/api-contract/schemas/support";
 import {
 	redactSupportReport,
-	redactSupportText,
+	SUPPORT_DIAGNOSTIC_WINDOW_MS,
 	supportPayloadDigest,
 } from "@tedix/api-contract/utils/support-report";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -42,12 +42,6 @@ export function SupportGetHelpDialog({
 	const client = useQueryClient();
 	const id = useId();
 	const [report, setReport] = useState<SupportReport>(() => {
-		const recent = client
-			.getQueryCache()
-			.getAll()
-			.filter((q) => q.state.error)
-			.sort((a, b) => b.state.errorUpdatedAt - a.state.errorUpdatedAt)[0]
-			?.state.error;
 		return {
 			title: prefill.title?.slice(0, 200) ?? "",
 			expected: prefill.expected?.slice(0, 2000) ?? "",
@@ -56,16 +50,14 @@ export function SupportGetHelpDialog({
 			impact: "",
 			diagnosticRefs: [],
 			page: prefill.page?.slice(0, 500) ?? window.location.pathname,
-			lastError:
-				recent instanceof Error
-					? redactSupportText(recent.message).slice(0, 500)
-					: "",
+			lastError: "",
 			observedAt: new Date().toISOString(),
 			origin: "os",
 			language: document.documentElement.lang.startsWith("es") ? "es" : "en",
 		};
 	});
 	const [preview, setPreview] = useState<SupportReport | null>(null);
+	const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
 	const [approved, setApproved] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
@@ -203,6 +195,21 @@ export function SupportGetHelpDialog({
 								</div>
 							</div>
 						</div>
+						<Checkbox
+							label="Let Tedix Support view a diagnostic snapshot for 72 hours"
+							checked={includeDiagnostics}
+							disabled={busy}
+							onCheckedChange={(value) => {
+								setIncludeDiagnostics(value === true);
+								setApproved(false);
+								setPreview(null);
+							}}
+						/>
+						<Text role="caption" tone="secondary">
+							The snapshot shows online status, whether cookies are enabled,
+							window layout and the number of failed requests. It stays out of
+							Work history. No messages, cookies or logs are included.
+						</Text>
 						{preview ? (
 							<>
 								<pre className="whitespace-pre-wrap break-words type-tedix-body">
@@ -229,7 +236,31 @@ export function SupportGetHelpDialog({
 									variant="secondary"
 									onClick={() => {
 										try {
-											setPreview(redactSupportReport(report));
+											setApproved(false);
+											setPreview(
+												redactSupportReport({
+													...report,
+													diagnostics: includeDiagnostics
+														? {
+																expiresAt: new Date(
+																	Date.now() + SUPPORT_DIAGNOSTIC_WINDOW_MS,
+																).toISOString(),
+																online: navigator.onLine,
+																cookiesEnabled: navigator.cookieEnabled,
+																layout:
+																	window.innerWidth < 640 ? "compact" : "wide",
+																failedRequests: Math.min(
+																	100,
+																	client
+																		.getQueryCache()
+																		.getAll()
+																		.filter((q) => q.state.status === "error")
+																		.length,
+																),
+															}
+														: undefined,
+												}),
+											);
 											setError("");
 										} catch {
 											setError(

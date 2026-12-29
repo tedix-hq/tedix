@@ -1,3 +1,4 @@
+import { inviteSourceWarnings } from "@/hooks/workspace-access-state";
 import type { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -23,6 +24,7 @@ export function InviteSection({
 	setInviteRole,
 	inherited,
 	inviteEmails,
+	sources,
 	busy,
 	invited,
 }: ReturnType<typeof useWorkspaceAccess>["inviteSection"]) {
@@ -79,6 +81,11 @@ export function InviteSection({
 				) : null}
 			</div>
 			<div className="grid gap-2" aria-live="polite">
+				{inviteSourceWarnings(picked, inviteEmails, sources).map((warning) => (
+					<Text key={warning} role="label" className="m-0 wrap-anywhere">
+						{warning}
+					</Text>
+				))}
 				{inherited.length > 0 ? (
 					<Text role="label" className="m-0 wrap-anywhere">
 						{formatNameList(inherited.map(personLabel))} already{" "}

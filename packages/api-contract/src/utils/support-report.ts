@@ -1,6 +1,16 @@
 import { SupportReportSchema, type SupportReport } from "../schemas/support";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
+export const SUPPORT_DIAGNOSTIC_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+// Both Work copies and follow-up comments outlive the staff access window.
+export function permanentSupportReport({
+	diagnostics: _temporary,
+	...report
+}: SupportReport) {
+	return report;
+}
+
 /** Structured metadata only. Never submit full logs, messages or attachments. */
 export function redactSupportText(text: string): string {
 	return text

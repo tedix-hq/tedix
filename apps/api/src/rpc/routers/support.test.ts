@@ -107,6 +107,42 @@ async function request() {
 	};
 }
 describe("Support intake authorization and human publication", () => {
+	it("limits diagnostics to consented, unexpired staff reads and keeps both Work copies clean", async () => {
+		const { client, engine } = await fixture();
+		const input = await request();
+		const diagnostics = {
+			expiresAt: new Date(Date.now() + 73 * 3600000).toISOString(),
+			online: true,
+			cookiesEnabled: false,
+			layout: "compact" as const,
+			failedRequests: 3,
+		};
+		input.report.diagnostics = diagnostics;
+		input.consent.payloadDigest = await supportPayloadDigest(input.report);
+		await expect(client().file(input)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		diagnostics.expiresAt = new Date(Date.now() + 3600000).toISOString();
+		input.consent.payloadDigest = await supportPayloadDigest(input.report);
+		const { ticketId } = await client().file(input);
+		const staff = client(asWorker);
+		expect((await staff.get({ ticketId })).report.diagnostics).toEqual(
+			diagnostics,
+		);
+		expect((await staff.queue({}))[0]?.report.diagnostics).toBeUndefined();
+		await expect(client().get({ ticketId })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const copies = (await engine.query("SELECT description FROM work_items"))
+			.rows;
+		expect(copies).toHaveLength(2);
+		expect(JSON.stringify(copies)).not.toContain("cookiesEnabled");
+		await engine.query(
+			"UPDATE support_tickets SET report=jsonb_set(report,'{diagnostics,expiresAt}',to_jsonb('2000-01-01T00:00:00Z'::text))",
+		);
+		expect((await staff.get({ ticketId })).report.diagnostics).toBeUndefined();
+	});
+
 	it("returns a safe client error when redaction expands a report past its limits", async () => {
 		const { client, engine } = await fixture();
 		const input = await request();

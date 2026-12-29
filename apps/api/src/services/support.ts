@@ -1,5 +1,8 @@
 import { SupportConfigurationSchema } from "@tedix/api-contract/schemas/support";
-import { supportObjectId } from "@tedix/api-contract/utils/support-report";
+import {
+	permanentSupportReport,
+	supportObjectId,
+} from "@tedix/api-contract/utils/support-report";
 import { getSupportConfiguration } from "@tedix/db/queries/support/configuration";
 import * as tickets from "@tedix/db/queries/support/tickets";
 import { repairSupportWorkPurpose } from "@tedix/db/queries/support/work-purpose";
@@ -73,6 +76,13 @@ export async function supportStaff(context: BaseContext, humanOnly = false) {
 export function supportReceipt(row: SupportTicketRow, afterVersion = 0) {
 	return {
 		title: row.report.title,
+		diagnosticsUntil:
+			row.status !== "resolved" &&
+			row.status !== "closed-without-confirmation" &&
+			row.report.diagnostics &&
+			Date.parse(row.report.diagnostics.expiresAt) > Date.now()
+				? row.report.diagnostics.expiresAt
+				: undefined,
 		owner: "Support",
 		waitingOn:
 			row.status === "resolved"
@@ -96,10 +106,17 @@ export function supportReceipt(row: SupportTicketRow, afterVersion = 0) {
 		nextPollMs: 60_000,
 	};
 }
-export function staffSupportTicket(row: SupportTicketRow) {
+export function staffSupportTicket(
+	row: SupportTicketRow,
+	includeDiagnostics = false,
+) {
+	const receipt = supportReceipt(row);
 	return {
-		receipt: supportReceipt(row),
-		report: row.report,
+		receipt,
+		report:
+			includeDiagnostics && receipt.diagnosticsUntil
+				? row.report
+				: permanentSupportReport(row.report),
 		mirrorWorkItemId: row.mirrorWorkItemId,
 		draft: row.draft,
 		escalationWorkItemId: row.escalationWorkItemId,

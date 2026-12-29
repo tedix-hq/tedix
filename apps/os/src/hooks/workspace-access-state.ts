@@ -9,10 +9,13 @@ import type {
 	WorkspaceAccessProps,
 } from "@/components/workspace-access-types";
 import {
+	type ConnectedSource,
 	parseInviteEmails,
 	personLabel,
 	restrictedAccessLabel,
 } from "@/components/workspace-share-text";
+import { formatNameList } from "@/lib/format";
+import { sourceLabel } from "@/lib/workspace-sources";
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -103,4 +106,60 @@ export function resolveWorkspaceAccess(
 		newestLink,
 		roleOptions,
 	};
+}
+
+// Only picked directory entries establish membership. Never infer it from
+// an email domain or request another person's private account inventory.
+export function inviteSourceWarnings(
+	picked: readonly OsInviteSuggestion[],
+	addresses: readonly string[],
+	sources: readonly ConnectedSource[] | undefined,
+) {
+	const members: string[] = [],
+		agents: string[] = [],
+		unknown: string[] = [];
+	for (const address of addresses) {
+		const person = picked.find(
+			(p) => inviteAddress(p).toLowerCase() === address.toLowerCase(),
+		);
+		if (person)
+			(person.principalKind === "tedi" ? agents : members).push(
+				personLabel(person),
+			);
+		else if (EMAIL_SHAPE.test(address)) unknown.push(address);
+	}
+	if (!members.length && !agents.length && !unknown.length) return [];
+	if (!sources)
+		return [
+			"Connected data hasn’t been checked yet. Some files or apps may be unavailable.",
+		];
+	const warnings: string[] = [];
+	const names = (rows: ConnectedSource[]) =>
+		formatNameList([
+			...new Set(rows.map((s) => s.name ?? sourceLabel(s.providerId))),
+		]);
+	const personal = sources.filter((s) => s.personal);
+	const shared = sources.filter((s) => !s.personal && s.name !== null);
+	const removed = sources.filter((s) => s.name === null);
+	if (personal.length)
+		warnings.push(
+			`Personal sources (${names(personal)}) stay private. Only the account owner can open files made from them. Apps may ask for a separate connection.`,
+		);
+	if (removed.length)
+		warnings.push(
+			`No longer connected: ${names(removed)}. Files and apps that rely on these sources may be unavailable.`,
+		);
+	if (shared.length && members.length)
+		warnings.push(
+			`${formatNameList(members)}: organization access applies to ${names(shared)}. Files also using personal data stay restricted.`,
+		);
+	if (shared.length && unknown.length)
+		warnings.push(
+			`${formatNameList(unknown)}: membership hasn’t been verified. Guests don’t get access to ${names(shared)} through this invite.`,
+		);
+	if (sources.length && agents.length)
+		warnings.push(
+			`${formatNameList(agents)}: inviting an agent doesn’t grant account permissions. Check its allowed connections before assigning work.`,
+		);
+	return warnings;
 }
