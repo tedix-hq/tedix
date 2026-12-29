@@ -80,6 +80,8 @@ export function createSlidesSelbar(ctx: SlidesContext) {
 		const parts: HTMLElement[] = [
 			tool("Format", "Format", () => ctx.setInspector(true, true)),
 		];
+		if (one?.type === "table")
+			parts.push(tool("Edit table", "Edit table", () => ctx.editTable(one.id)));
 		if (texts.length) {
 			const sizes = new Set(
 				texts.map((element) => element.style.fontSize ?? 24),

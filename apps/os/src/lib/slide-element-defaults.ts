@@ -160,6 +160,13 @@ const ELEMENT_DEFAULTS: Record<OsPresentationElementType, ElementDefault> = {
 		height: 48,
 		style: { fontSize: 24, fontWeight: "bold" },
 	},
+	table: {
+		x: 72,
+		y: 176,
+		width: 480,
+		height: 76,
+		style: {},
+	},
 };
 
 /**

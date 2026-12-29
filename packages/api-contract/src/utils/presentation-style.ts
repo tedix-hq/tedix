@@ -90,6 +90,15 @@ export function slideThemeFontFamily(
 	);
 }
 
+export const SLIDE_TABLE_STYLE = {
+	fontSize: 16,
+	color: "#171717",
+	background: "#ffffff",
+	borderColor: "#a3a3a3",
+	paddingX: 6,
+	paddingY: 3,
+};
+
 /** Shared by slide editors, viewers and fixed-size PDF/PNG exports. */
 export function slideElementStyle(
 	element: OsPresentationElement,
@@ -109,7 +118,9 @@ export function slideElementStyle(
 		element.props?.tone ?? (section ? "accent" : undefined),
 		organization,
 	);
-	const fontSize = style.fontSize ?? (section ? 10 : 24);
+	const table = element.type === "table";
+	const fontSize =
+		style.fontSize ?? (table ? SLIDE_TABLE_STYLE.fontSize : section ? 10 : 24);
 	const length =
 		sizing === "pixels"
 			? (value: number) => `${value}px`
@@ -153,7 +164,13 @@ export function slideElementStyle(
 					: style.verticalAlign
 						? "flex-start"
 						: undefined,
-		color: style.color ?? (pill || section ? tone.color : undefined),
+		color:
+			style.color ??
+			(table
+				? SLIDE_TABLE_STYLE.color
+				: pill || section
+					? tone.color
+					: undefined),
 		background: style.background ?? (container || pill ? tone.fill : undefined),
 		borderColor: style.borderColor ?? (container ? tone.border : undefined),
 		borderStyle:
@@ -317,6 +334,13 @@ export function slideElementMarkup(
 			: presentationCanvasLength;
 	const props = element.props;
 	const text = (value: string) => slideTextMarkup(value, element, organization);
+	if (element.type === "table" && props?.rows) {
+		const rows = props.rows;
+		const { borderColor, background, paddingX, paddingY } = SLIDE_TABLE_STYLE;
+		const cellCss = `box-sizing:border-box;min-width:0;overflow:hidden;border-right:1px solid ${borderColor};border-bottom:1px solid ${borderColor};padding:${length(paddingY)} ${length(paddingX)};white-space:pre-wrap;overflow-wrap:anywhere`;
+		const rowCss = `display:grid;min-height:0;grid-template-columns:repeat(${rows[0]!.length},minmax(0,1fr))`;
+		return `<div role="table" style="box-sizing:border-box;width:100%;height:100%;display:grid;grid-template-rows:repeat(${rows.length},minmax(0,1fr));background:${background};border-top:1px solid ${borderColor};border-left:1px solid ${borderColor}">${rows.map((row, rowIndex) => `<div role="row" style="${rowCss}">${row.map((cell, columnIndex) => `<div role="cell" data-table-cell="${rowIndex},${columnIndex}" style="${cellCss}">${escapeSlideHtml(cell)}</div>`).join("")}</div>`).join("")}</div>`;
+	}
 	const focal = slideFocalPosition(element);
 	const image = (source: string, alt: string) =>
 		`<img src="${escapeSlideHtml(source)}" alt="${escapeSlideHtml(alt)}" draggable="false" class="h-full w-full object-${element.style.fit === "cover" ? "cover" : "contain"}" style="width:100%;height:100%;object-fit:${element.style.fit === "cover" ? "cover" : "contain"}${focal ? `;object-position:${escapeSlideHtml(focal)}` : ""}">`;

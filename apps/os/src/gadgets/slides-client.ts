@@ -23,6 +23,7 @@ import { createSlidesRail } from "./slides-rail";
 import { createSlidesSelbar } from "./slides-selbar";
 import { createSlidesStage } from "./slides-stage";
 import { createSlidesSync } from "./slides-sync";
+import { createSlidesTables } from "./slides-tables";
 import { createSlidesTextEdit } from "./slides-text-edit";
 import { createSlidesZoom } from "./slides-zoom";
 import { SLIDES_STYLE_TEXT, slidesShellHtml } from "./slides-markup";
@@ -207,6 +208,7 @@ export async function mountSlidesClient(
 		chooseImage: (id) => chooseImage(id),
 		partAt: (event) => partAt(event),
 		beginText: (id, part) => beginText(id, part),
+		editTable: (id, cell) => editTable(id, cell),
 		commitText: () => commitText(),
 		cssBox: (node, element) => cssBox(node, element),
 		addHandles: (node, element) => addHandles(node, element),
@@ -289,6 +291,7 @@ export async function mountSlidesClient(
 		commitNotes,
 		sameType,
 	} = createSlidesEdit(shared);
+	const { editTable } = createSlidesTables(shared);
 	const {
 		stored,
 		chooseImage,

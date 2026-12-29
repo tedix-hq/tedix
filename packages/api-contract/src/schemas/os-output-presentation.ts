@@ -26,9 +26,32 @@ export const OsPresentationElementTypeSchema = z.enum([
 	"logo",
 	"sectionLabel",
 	"tonePill",
+	"table",
 ]);
 
+export const OS_SLIDE_TABLE_MAX_ROWS = 20;
+export const OS_SLIDE_TABLE_MAX_COLUMNS = 12;
+export const OS_SLIDE_TABLE_MAX_CELL_CHARS = 2_000;
+
+const tableRowsSchema = z
+	.array(
+		z
+			.array(z.string().max(OS_SLIDE_TABLE_MAX_CELL_CHARS))
+			.min(1)
+			.max(OS_SLIDE_TABLE_MAX_COLUMNS),
+	)
+	.min(1)
+	.max(OS_SLIDE_TABLE_MAX_ROWS)
+	.refine((rows) => rows.every((row) => row.length === rows[0]?.length), {
+		message: "Table rows must have the same number of cells",
+	});
+
 export const OsPresentationElementPropsSchema = z.object({
+	rows: tableRowsSchema
+		.optional()
+		.describe(
+			"Required for table elements: a rectangular grid of plain-text cells in row and column order, including empty cells",
+		),
 	eyebrow: z.string().max(300).optional(),
 	title: z.string().max(2_000).optional(),
 	body: z.string().max(OS_SLIDE_MAX_TEXT_CHARS).optional(),
@@ -76,7 +99,7 @@ export const OsPresentationElementPropsSchema = z.object({
 		),
 });
 
-export const OsPresentationElementSchema = z.object({
+const presentationElementObject = z.object({
 	id: z.string().min(1).max(80),
 	type: OsPresentationElementTypeSchema,
 	x: z
@@ -213,6 +236,14 @@ export const OsPresentationElementSchema = z.object({
 		.default({}),
 });
 
+export const OsPresentationElementSchema = presentationElementObject.refine(
+	(element) => (element.type === "table") === !!element.props?.rows,
+	{
+		path: ["props", "rows"],
+		message: "Rows are required for a table and only supported on tables",
+	},
+);
+
 export const OsPresentationCanvasSlideSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(200),
@@ -262,6 +293,7 @@ export function presentationSlideTextLength(slide: {
 			body?: string;
 			label?: string;
 			highlight?: readonly string[];
+			rows?: readonly (readonly string[])[];
 		};
 	}>;
 	notes?: string;
@@ -276,6 +308,8 @@ export function presentationSlideTextLength(slide: {
 			(props?.body?.length ?? 0) +
 			(props?.label?.length ?? 0);
 		for (const item of props?.highlight ?? []) total += item.length;
+		for (const row of props?.rows ?? [])
+			for (const cell of row) total += cell.length;
 	}
 	return total;
 }

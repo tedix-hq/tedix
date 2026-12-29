@@ -123,13 +123,50 @@ describe("presentation binding", () => {
 				{
 					op: "replace",
 					index: 0,
-					slide: { title: "After", bullets: ["Updated"] },
+					slide: {
+						title: "After",
+						bullets: ["Updated"],
+						canvas: {
+							elements: [
+								{
+									id: "comparison",
+									type: "table",
+									x: 72,
+									y: 176,
+									width: 400,
+									height: 80,
+									props: {
+										rows: [
+											["Category", "Total"],
+											["Travel", "42"],
+										],
+									},
+								},
+							],
+						},
+					},
 				},
 			],
 		});
 		expect(app.current().content).toMatchObject({
 			kind: "presentation",
-			slides: [{ title: "After", bullets: ["Updated"] }],
+			deck: {
+				slides: [
+					{
+						elements: [
+							{
+								type: "table",
+								props: {
+									rows: [
+										["Category", "Total"],
+										["Travel", "42"],
+									],
+								},
+							},
+						],
+					},
+				],
+			},
 		});
 		const [record] = await app.accountability.list();
 		expect(record).toMatchObject({

@@ -84,13 +84,20 @@ export function createSlidesStage(ctx: SlidesContext) {
 		node.tabIndex = 0;
 		node.setAttribute("role", "button");
 		node.onpointerdown = (event) => ctx.beginPointer(event, id, null);
-		node.ondblclick = (event) => ctx.beginText(id, ctx.partAt(event));
+		node.ondblclick = (event) => {
+			const cell = (event.target as HTMLElement).closest<HTMLElement>(
+				"[data-table-cell]",
+			);
+			if (cell) ctx.editTable(id, cell.dataset.tableCell);
+			else ctx.beginText(id, ctx.partAt(event));
+		};
 		node.onanimationend = () => node.classList.remove("fresh");
 		node.onkeydown = (event) => {
 			if (event.target !== node) return;
 			if (event.key === "F2") {
 				event.preventDefault();
-				ctx.beginText(id);
+				if (node.querySelector("[data-table-cell]")) ctx.editTable(id);
+				else ctx.beginText(id);
 			} else if (
 				(event.key === "Enter" || event.key === " ") &&
 				!(state.selection.size === 1 && state.selection.has(id))

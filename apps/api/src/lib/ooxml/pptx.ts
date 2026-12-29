@@ -26,6 +26,7 @@ import {
 	parseSlideText,
 	slideArrowEndpoints,
 	slideDeckLogo,
+	SLIDE_TABLE_STYLE,
 	slideTone,
 	type PresentationAppearance,
 } from "@tedix/api-contract/utils/presentation-style";
@@ -257,12 +258,71 @@ function presentationFill(color: string | undefined, opacity = 1): string {
 	return `<a:gradFill rotWithShape="1"><a:gsLst>${list}</a:gsLst>${gradient[1] === "linear" ? `<a:lin ang="${Math.round(((angle + 270) % 360) * 60000)}" scaled="1"/>` : '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>'}</a:gradFill>`;
 }
 
+function tableXml(
+	element: OsPresentationElement,
+	id: number,
+	rows: string[][],
+): string {
+	const columns = rows[0]!.length;
+	const emu = (pixels: number) => Math.round(pixels * EMU_PER_PX);
+	const partition = (size: number, count: number, index: number) =>
+		emu((size * (index + 1)) / count) - emu((size * index) / count);
+	const colXml = rows[0]!
+		.map(
+			(_, index) =>
+				`<a:gridCol w="${partition(element.width, columns, index)}"/>`,
+		)
+		.join("");
+	const { paddingX, paddingY, color, fontSize, borderColor, background } =
+		SLIDE_TABLE_STYLE;
+	const style = { color, fontSize, ...element.style };
+	const run = runProperties({ ...element, style });
+	const align =
+		style.textAlign === "center"
+			? ' algn="ctr"'
+			: style.textAlign === "right"
+				? ' algn="r"'
+				: "";
+	const lines = ["L", "R", "T", "B"]
+		.map(
+			(side) =>
+				`<a:ln${side} w="${EMU_PER_PX}">${solidFill(borderColor)}</a:ln${side}>`,
+		)
+		.join("");
+	const fill = solidFill(background);
+	const rowXml = rows
+		.map((row, index) => {
+			const cells = row
+				.map((cell) => {
+					const text = cell
+						.split(/\r\n?|\n/)
+						.map(
+							(line) =>
+								`<a:p><a:pPr${align}><a:buNone/></a:pPr><a:r>${run}<a:t${line.trim() !== line ? ' xml:space="preserve"' : ""}>${xmlEscape(line)}</a:t></a:r></a:p>`,
+						)
+						.join("");
+					return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${text}</a:txBody><a:tcPr marL="${emu(paddingX)}" marR="${emu(paddingX)}" marT="${emu(paddingY)}" marB="${emu(paddingY)}">${lines}${fill}</a:tcPr></a:tc>`;
+				})
+				.join("");
+			return `<a:tr h="${partition(element.height, rows.length, index)}">${cells}</a:tr>`;
+		})
+		.join("");
+	const rotation = element.style.rotation
+		? ` rot="${Math.round(element.style.rotation * 60_000)}"`
+		: "";
+	return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm${rotation}><a:off x="${emu(element.x)}" y="${emu(element.y)}"/><a:ext cx="${emu(element.width)}" cy="${emu(element.height)}"/></p:xfrm><a:graphic><a:graphicData uri="${DRAWING_NS}/table"><a:tbl><a:tblPr/><a:tblGrid>${colXml}</a:tblGrid>${rowXml}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+}
+
 /** One shape, or "" for an element this exporter deliberately drops. */
 function shapeXml(
 	element: OsPresentationElement,
 	id: number,
 	organization: PresentationAppearance,
 ): string {
+	if (element.type === "table") {
+		const rows = element.props?.rows;
+		return rows ? tableXml(element, id, rows) : "";
+	}
 	if (element.type === "image" || element.type === "svg") return "";
 	const hasText = (element.text ?? "").length > 0;
 	if (!hasText && TEXT_TYPES.has(element.type)) return "";

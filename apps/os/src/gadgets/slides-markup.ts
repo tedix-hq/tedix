@@ -17,7 +17,7 @@ export const SLIDES_STYLE_TEXT =
 
 const INSERT_GROUPS: OsPresentationElementType[][] = [
 	["text", "title", "subtitle", "bullet", "sectionLabel", "label", "tonePill"],
-	["shape", "card", "box", "arrow", "divider"],
+	["table", "shape", "card", "box", "arrow", "divider"],
 	["image", "svg", "logo"],
 ];
 const ALIGN_GROUPS: ReadonlyArray<ReadonlyArray<[SlideAlignMode, string]>> = [
@@ -76,7 +76,7 @@ export function slidesShellHtml(mac: boolean) {
 			group
 				.map(
 					(type) =>
-						`<button role="menuitem" data-insert="${type}">${ELEMENT_NAMES[type]}</button>`,
+						`<button role="menuitem" ${type === "table" ? 'id="insert-table"' : `data-insert="${type}"`}>${ELEMENT_NAMES[type]}</button>`,
 				)
 				.join(""),
 	).join(
@@ -101,6 +101,13 @@ export function slidesShellHtml(mac: boolean) {
 <section class="slides-workspace"><div class="slides-status" role="status" aria-live="polite"></div><div class="slides-canvas"><div class="slides-stage" tabindex="0" aria-label="Slide canvas" aria-describedby="slides-help"></div></div><p class="slides-sr" id="slides-help">Select an element to move or resize it. Double-click text to write. Arrow keys move the selected element; Shift moves by 10 pixels. Press Enter to format the selected element. Drop or paste an image onto the canvas.</p><label class="slides-notes"><span class="slides-sr">Speaker notes</span><textarea id="notes" maxlength="${OS_SLIDE_MAX_TEXT_CHARS}" placeholder="Speaker notes"></textarea></label></section>
 <aside class="slides-inspector" id="slides-inspector" aria-label="Slide and element properties" data-open="false"><div class="slides-inspector-body"><div id="properties"></div><h2>Layers</h2><div id="layers"></div></div></aside></div>
 <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
+<dialog id="slide-table" aria-labelledby="slide-table-title"><form>
+<h2 id="slide-table-title">Insert table</h2>
+<label id="slide-table-source-label">Paste cells copied from a spreadsheet<textarea id="slide-table-source" rows="5"></textarea></label>
+<div id="slide-table-cells" hidden></div>
+<p id="slide-table-error" role="status"></p>
+<div class="slides-table-actions"><button type="button" id="cancel-table">Cancel</button><button type="submit" id="save-table">Insert table</button></div>
+</form></dialog>
 <section class="slides-shortcuts" id="shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" tabindex="-1" hidden><div class="slides-shortcuts-card"><h2 id="shortcuts-title">Keyboard shortcuts</h2><dl>${[
 		["Move between slides", "← → Space Page Up Page Down Home End"],
 		["Insert an element", "/"],

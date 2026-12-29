@@ -54,6 +54,7 @@ export const NO_TEXT: OsPresentationElementType[] = [
 	"divider",
 	"arrow",
 	"logo",
+	"table",
 ];
 export const ELEMENT_NAMES: Record<OsPresentationElementType, string> = {
 	text: "Text",
@@ -71,6 +72,7 @@ export const ELEMENT_NAMES: Record<OsPresentationElementType, string> = {
 	logo: "Logo",
 	sectionLabel: "Section label",
 	tonePill: "Pill",
+	table: "Table",
 };
 
 export function createSlidesState() {
@@ -157,6 +159,7 @@ export interface SlidesContext {
 	chooseImage(id?: string): void;
 	partAt(event: Event): CardPart | undefined;
 	beginText(elementId: string, part?: CardPart): void;
+	editTable(elementId: string, cell?: string): void;
 	cssBox(node: HTMLElement, element: OsPresentationElement): void;
 	addHandles(node: HTMLElement, element: OsPresentationElement): void;
 	beginPointer(event: PointerEvent, id: string, handle: Grip | null): void;

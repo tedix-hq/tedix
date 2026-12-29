@@ -503,6 +503,58 @@ describe("document rich formatting and images", () => {
 		]);
 	});
 
+	it("exports a native PowerPoint table and a matching grid for PDF", async () => {
+		const presentation = normalizeOsOutputInput({
+			kind: "presentation",
+			slides: [{ title: "Expenses", bullets: [] }],
+		});
+		if (presentation.kind !== "presentation" || !presentation.deck)
+			throw new Error("Expected a slide deck");
+		const rows = [
+			["Category", "Total"],
+			["Travel & meals", "42"],
+			["Other", ""],
+		];
+		presentation.deck.slides[0]!.elements.push({
+			id: "comparison",
+			type: "table",
+			x: 72,
+			y: 176,
+			width: 400,
+			height: 108,
+			style: {},
+			props: { rows },
+		});
+		const pptx = await buildOsOutputOfficeExport(
+			"pptx",
+			presentation,
+			"Expenses",
+		);
+		const parts = unzipSync(pptx);
+		const table = readPart(parts, "ppt/slides/slide1.xml")["p:sld"]["p:cSld"][
+			"p:spTree"
+		]["p:graphicFrame"]["a:graphic"]["a:graphicData"]["a:tbl"];
+		expect(table["a:tblGrid"]["a:gridCol"]).toHaveLength(2);
+		expect(
+			table["a:tr"].map((row: XmlNode) =>
+				row["a:tc"].map(
+					(cell: XmlNode) => cell["a:txBody"]["a:p"]["a:r"]["a:t"],
+				),
+			),
+		).toEqual(rows);
+		const html = renderOsOutputHtml(
+			{ kind: "presentation", title: "Expenses" },
+			{
+				content: presentation,
+				revision: 1,
+				createdAt: "2026-01-01",
+			},
+		);
+		expect(html.match(/role="row"/g)).toHaveLength(3);
+		expect(html.match(/role="cell"/g)).toHaveLength(6);
+		expect(html).toContain("Travel &amp; meals");
+	});
+
 	it("reopens an edited Word copy with its own headings and no filename heading", async () => {
 		const copy = normalizeOsOutputInput({
 			kind: "document",

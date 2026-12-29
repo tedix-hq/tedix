@@ -358,6 +358,45 @@ describe("portable Slides canvas", () => {
 		expect(savedImage()?.style.fit).toBe("cover");
 	});
 
+	it("inserts a pasted range, edits a cell, and presents the saved grid", async () => {
+		const api = await edit();
+		button("insert").click();
+		button("insert-table").click();
+		const dialog = document.querySelector<HTMLDialogElement>("#slide-table")!;
+		expect(dialog.open).toBe(true);
+		dialog.querySelector<HTMLTextAreaElement>("#slide-table-source")!.value =
+			'Category\tTotal\tNotes\r\nTravel\t42\t"Train\nand bus"\r\nMeals\t17\t\r\n';
+		button("save-table").click();
+		const cell = document.querySelector(
+			'.slides-stage [data-table-cell="1,1"]',
+		)!;
+		expect(cell.textContent).toBe("42");
+		cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		expect(dialog.open).toBe(true);
+		const total = field("Row 2, column 2");
+		expect(document.activeElement).toBe(total);
+		total.value = "48";
+		button("save-table").click();
+		await api.app.save();
+		const expected = [
+			["Category", "Total", "Notes"],
+			["Travel", "48", "Train\nand bus"],
+			["Meals", "17", ""],
+		];
+		expect(
+			api
+				.content()
+				.deck.slides[0]?.elements.find(({ type }) => type === "table")?.props
+				?.rows,
+		).toEqual(expected);
+		button("present").click();
+		expect(
+			Array.from(document.querySelectorAll("#presenter [role=row]"), (row) =>
+				Array.from(row.children, (entry) => entry.textContent),
+			),
+		).toEqual(expected);
+	});
+
 	it("saves a proportional corner resize with the opposite corner anchored", async () => {
 		const api = await edit();
 		const stage = document.querySelector<HTMLElement>(".slides-stage")!;
