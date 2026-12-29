@@ -452,6 +452,8 @@ export async function mountSlidesClient(
 		renderSelbar();
 		comments.update();
 		if (document.activeElement !== notes) notes.value = active()?.notes ?? "";
+		// An empty box to write in means nothing to someone who can only look.
+		find(".slides-notes").hidden = !editable && !notes.value;
 		if (!presenter.hidden) renderPresentation();
 		controls();
 	}

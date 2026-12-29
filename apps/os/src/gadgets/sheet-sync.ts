@@ -136,6 +136,10 @@ export function createSheetSync(ctx: SyncContext) {
 		formula.disabled = !on;
 		for (const node of toolControls) node.disabled = !on;
 		historyButtons();
+		// Someone who can only look gets no editing tools.
+		const viewOnly = state.available && !s.canEdit;
+		q(".bar").toggleAttribute("data-view-only", viewOnly);
+		q("#add-sheet").hidden = viewOnly;
 		tabs.disabled = state.busy || !state.available;
 		for (const id of ["#more", "#download"])
 			q<HTMLButtonElement>(id).disabled = state.busy || !state.available;

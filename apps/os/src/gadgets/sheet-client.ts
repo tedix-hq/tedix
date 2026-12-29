@@ -55,6 +55,7 @@ const css = [
 	`.toolbar{flex:1;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:none}.toolbar::-webkit-scrollbar{display:none}`,
 	`.group{flex:none;display:flex;align-items:center;gap:1px}.group+.group{margin-left:4px;padding-left:4px;border-left:1px solid var(--line)}`,
 	`.bar-end{flex:none;display:flex;align-items:center;gap:1px}`,
+	`.bar[data-view-only] .group:not(:has(#more)){display:none}`,
 	`button.icon,label.icon{flex:none;display:inline-grid;place-items:center;position:relative;min-width:28px;height:28px;padding:0 5px;border:0;border-radius:6px;background:transparent;cursor:pointer;transition:background-color .12s var(--ease),transform .12s var(--ease),opacity .12s var(--ease)}`,
 	`button.icon:hover:not(:disabled),label.icon:hover{background:var(--hover)}button.icon:active:not(:disabled){transform:scale(.94)}`,
 	`button.icon:disabled{opacity:.4;cursor:default}button.icon[aria-pressed=true],button.icon[aria-expanded=true]{background:color-mix(in srgb,var(--primary) 18%,transparent)}`,
@@ -118,7 +119,11 @@ const css = [
 		.sheet-comments-button{grid-row:1;grid-column:2}
 		#download{grid-row:1;grid-column:3}
 		.bar-end .status,.bar-end .editor-save-status{grid-column:1/-1;min-width:0;max-width:100%}
-		.group+.group{margin-left:0;padding-left:0}
+		.bar[data-view-only]{grid-template-columns:auto minmax(0,1fr) auto auto}
+		.bar[data-view-only] .status{grid-row:1;grid-column:2}
+		.bar[data-view-only] .sheet-comments-button{grid-column:3}
+		.bar[data-view-only] #download{grid-column:4}
+		.group+.group{margin-left:0;padding-left:0;border-left:0}
 		.toolbar .group:not([data-priority="1"]),.bar [data-secondary]{display:none}
 		.bar button.icon,.strip button.icon,#tab-buttons button{min-width:44px;height:44px}
 		.formula,.strip{height:45px}

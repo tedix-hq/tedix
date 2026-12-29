@@ -358,12 +358,15 @@ export function SharedResourceView({
 						data-shared-by
 					>
 						{attribution}
-						{payload.share.createdAt
-							? ` · ${absoluteTime(payload.share.createdAt)}`
-							: ""}
+						{payload.share.createdAt ? (
+							<span className="max-sm:hidden">
+								{` · ${absoluteTime(payload.share.createdAt)}`}
+							</span>
+						) : null}
 					</Text>
 					<Text as="p" role="label" tone="secondary" className="m-0">
-						{subtitle} ·{" "}
+						{/* A phone has room for what you can do here, not how you got in. */}
+						<span className="max-sm:hidden">{subtitle} · </span>
 						{role === "build" || payload.fileRole === "edit"
 							? "You can edit"
 							: payload.fileRole === "comment"
@@ -373,9 +376,11 @@ export function SharedResourceView({
 									: role === "use"
 										? "You can use apps and read files"
 										: "You can read"}
-						{payload.share.revisionMode === "pinned"
-							? " · Saved version"
-							: " · Updates appear here"}
+						{payload.share.revisionMode === "pinned" ? (
+							" · Saved version"
+						) : (
+							<span className="max-sm:hidden"> · Updates appear here</span>
+						)}
 					</Text>
 				</div>
 				<div className="flex shrink-0 items-center gap-1" data-share-bar-tools>
