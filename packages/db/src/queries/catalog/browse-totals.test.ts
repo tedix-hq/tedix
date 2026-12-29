@@ -151,7 +151,6 @@ describe("catalog browse totals", () => {
 		expect((await checkCatalogBrowseTotals(db)).matches).toBe(false);
 		expect((await getCatalogStats(db)).total).toBe(999);
 		await engine.exec("DELETE FROM catalog.app_catalog_browse_totals");
-		expect((await getCatalogStats(db, true)).total).toBe(5);
 		expect((await listCatalogApps(db, { developerType: "OAI" })).total).toBe(1);
 		expect((await listCatalogApps(db, { includeAll: true })).total).toBe(4);
 		await expect(listCatalogApps(db)).rejects.toThrow(

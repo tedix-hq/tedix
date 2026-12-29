@@ -21,7 +21,7 @@ export const getStatsCatalog = fleetCatalogOs.getStats
 
 		// Get stats and sync status
 		const [stats, syncStatus, autoSyncEnabledBaseApps] = await Promise.all([
-			getCatalogStats(db, false),
+			getCatalogStats(db),
 			getCatalogSyncStatus(db),
 			countAutoSyncBaseApps(db),
 		]);

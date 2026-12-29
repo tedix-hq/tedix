@@ -81,25 +81,18 @@ export async function getCatalogSyncStatus(db: Database): Promise<{
 /**
  * Get directory stats (total, MCP count, capability counts)
  */
-export async function getCatalogStats(
-	db: Database,
-	includeUntrusted = false,
-): Promise<{
+export async function getCatalogStats(db: Database): Promise<{
 	total: number;
 	mcp: number;
 	withInteractive: number;
 	withWrites: number;
 	sourceBreakdown: { source: string; count: number }[];
 }> {
-	const baseCondition = includeUntrusted ? undefined : publicCatalogCondition();
-
-	const [totalResult, capabilityResult] = await db.batch([
-		includeUntrusted
-			? db.select({ count: count() }).from(appCatalog)
-			: db
-					.select({ count: appCatalogBrowseTotals.total })
-					.from(appCatalogBrowseTotals)
-					.where(eq(appCatalogBrowseTotals.id, "public")),
+	const [totals, capabilities, sources] = await db.batch([
+		db
+			.select({ count: appCatalogBrowseTotals.total })
+			.from(appCatalogBrowseTotals)
+			.where(eq(appCatalogBrowseTotals.id, "public")),
 		db
 			.select({
 				mcp: sql<number>`count(*) filter (where ${eq(appCatalog.connectorType, "MCP")})`.as(
@@ -115,67 +108,30 @@ export async function getCatalogStats(
 					),
 			})
 			.from(appCatalog)
-			.where(baseCondition),
+			.where(publicCatalogCondition()),
+		db
+			.select({ source: appCatalogStoreListings.source, count: count() })
+			.from(appCatalogStoreListings)
+			.innerJoin(
+				appCatalog,
+				eq(appCatalogStoreListings.catalogAppId, appCatalog.id),
+			)
+			.where(publicCatalogCondition())
+			.groupBy(appCatalogStoreListings.source),
 	]);
 
-	if (!includeUntrusted && !totalResult[0]) {
+	if (!totals[0]) {
 		throw new Error("Catalog browse totals migration is missing");
 	}
 
-	const sourceCounts = new Map<string, number>();
-	let cursor: string | undefined;
-	for (;;) {
-		// Limit before joining/filtering so even a page of hidden apps is bounded.
-		const listingPage = db.$with("listing_page").as(
-			db
-				.select({
-					id: appCatalogStoreListings.id,
-					catalogAppId: appCatalogStoreListings.catalogAppId,
-					source: appCatalogStoreListings.source,
-				})
-				.from(appCatalogStoreListings)
-				.where(
-					cursor === undefined
-						? undefined
-						: gt(appCatalogStoreListings.id, cursor),
-				)
-				.orderBy(appCatalogStoreListings.id)
-				.limit(1000),
-		);
-		const page = await db
-			.with(listingPage)
-			.select({
-				source: listingPage.source,
-				count: (baseCondition
-					? sql<number>`count(${appCatalog.id}) FILTER (WHERE ${baseCondition})`
-					: sql<number>`count(${appCatalog.id})`
-				).as("count"),
-				cursor: sql<string>`max(max(${listingPage.id})) over ()`.as("cursor"),
-			})
-			.from(listingPage)
-			.leftJoin(appCatalog, eq(listingPage.catalogAppId, appCatalog.id))
-			.groupBy(listingPage.source);
-		if (page.length === 0) break;
-		cursor = page[0]!.cursor;
-		for (const row of page) {
-			const rowCount = Number(row.count ?? 0);
-			if (rowCount > 0) {
-				sourceCounts.set(
-					row.source,
-					(sourceCounts.get(row.source) ?? 0) + rowCount,
-				);
-			}
-		}
-	}
-
 	return {
-		total: Number(totalResult[0]?.count ?? 0),
-		mcp: Number(capabilityResult[0]?.mcp ?? 0),
-		withInteractive: Number(capabilityResult[0]?.withInteractive ?? 0),
-		withWrites: Number(capabilityResult[0]?.withWrites ?? 0),
-		sourceBreakdown: [...sourceCounts]
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-			.map(([source, count]) => ({ source, count })),
+		total: Number(totals[0].count),
+		mcp: Number(capabilities[0]?.mcp ?? 0),
+		withInteractive: Number(capabilities[0]?.withInteractive ?? 0),
+		withWrites: Number(capabilities[0]?.withWrites ?? 0),
+		sourceBreakdown: sources
+			.map(({ source, count }) => ({ source, count: Number(count) }))
+			.sort((a, b) => (a.source < b.source ? -1 : 1)),
 	};
 }
 
