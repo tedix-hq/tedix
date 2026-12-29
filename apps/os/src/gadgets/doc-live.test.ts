@@ -118,6 +118,8 @@ function tab(
 		from = undefined as LiveStart | undefined,
 		revision = REVISION,
 		lag = 0,
+		/** What is on screen, when that is not the saved file. */
+		shown = undefined as typeof opened | undefined,
 	} = {},
 ) {
 	const socket = env.socket(userId);
@@ -160,7 +162,7 @@ function tab(
 		stamp: (input) =>
 			void env.send(socket, { t: "live.stamp", outputId, ...input }),
 	};
-	const doc = schema.nodeFromJSON({ type: "doc", content: saved });
+	const doc = schema.nodeFromJSON({ type: "doc", content: shown ?? saved });
 	let state = EditorState.create({ doc });
 	const failed = vi.fn();
 	const sync = new LiveDocSync(
@@ -363,7 +365,7 @@ describe("two people editing one document live", () => {
 			if (which === "the same tab") ada.online(true);
 			else {
 				back = tab(env, "ada", {
-					saved: ada.doc.toJSON().content,
+					shown: ada.doc.toJSON().content,
 					from: ada.sync.draft,
 				});
 				ada.sync.stop();

@@ -89,18 +89,6 @@ const versionKey = (version: number) => String(version).padStart(12, "0");
 const contentOf = (node: DocNode) =>
 	(node.toJSON() as { content?: OsRichTextNode[] }).content ?? [];
 
-/**
- * How much `file` adds to a copy in one place, or null when some of the
- * copy's own text is not in it.
- */
-function added(copy: DocNode, file: DocNode): number | null {
-	const start = copy.content.findDiffStart(file.content);
-	const end = copy.content.findDiffEnd(file.content);
-	if (start === null || !end) return 0;
-	const overlap = Math.max(0, start - Math.min(end.a, end.b));
-	return end.a + overlap > start ? null : end.b + overlap - start;
-}
-
 export class LiveDocuments {
 	readonly #docs = new Map<string, LiveDocument>();
 	readonly #turns = new Map<string, { peer: number; until: number }>();
@@ -218,7 +206,7 @@ export class LiveDocuments {
 		const node = this.#parse(kit, nodes);
 		// Every copy counts from its own start, so that a save made from another
 		// copy, such as one before this, is not taken for a save of this one.
-		const version = Math.floor(Date.now() / 10);
+		const version = 1 + Math.floor(Math.random() * 1e11);
 		return {
 			epoch: crypto.randomUUID(),
 			from: version,
@@ -279,7 +267,7 @@ export class LiveDocuments {
 		const { epoch, version, revision, revisionId, savedVersion } = doc;
 		return {
 			taken,
-			moved,
+			moved: moved || !!taken,
 			view: {
 				epoch,
 				version,
@@ -353,7 +341,7 @@ export class LiveDocuments {
 		if (!doc) return null;
 		const moved = saved.revision > doc.revision;
 		const taken = this.#take(kit, outputId, doc, saved);
-		return { doc, taken, moved };
+		return { doc, taken, moved: moved || !!taken };
 	}
 
 	/**
@@ -367,9 +355,16 @@ export class LiveDocuments {
 		doc: LiveDocument,
 		saved: LiveSavedFile,
 	): LiveSteps | null {
-		if (saved.revision <= doc.revision) return null;
+		if (saved.revision < doc.revision) return null;
 		const { EditorState, Step, schema, steps: tool } = kit;
 		const file = this.#parse(kit, saved.nodes);
+		// A copy that does not read like the file it was marked as saved in would
+		// show, and then save, an older text.
+		if (
+			saved.revision === doc.revision &&
+			(doc.file ?? this.#at(kit, doc, doc.savedVersion)).eq(file)
+		)
+			return null;
 		const { version: from, before, exact } = this.#madeFrom(kit, doc, file);
 		if (exact) {
 			// The file is this copy as it was: a save whose report never came.
@@ -437,13 +432,14 @@ export class LiveDocuments {
 	): { version: number; before: DocNode; exact: boolean } {
 		let version = Math.max(doc.savedVersion, doc.baseVersion);
 		let node = this.#at(kit, doc, version);
-		let least = (added(node, file) ?? Number.POSITIVE_INFINITY) - SHARED_CHARS;
+		let least =
+			(kit.steps.added(node, file) ?? Number.POSITIVE_INFINITY) - SHARED_CHARS;
 		let found = { version, before: doc.file ?? node, exact: node.eq(file) };
 		for (const row of doc.rows) {
 			if (row.version < version) continue;
 			node = this.#apply(kit, node, row.steps);
 			version = row.version + row.steps.length;
-			const size = added(node, file);
+			const size = kit.steps.added(node, file);
 			if (size === null || (size > 0 && (found.exact || size > least)))
 				continue;
 			found = { version, before: node, exact: size === 0 };

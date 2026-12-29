@@ -8,6 +8,7 @@ import {
 } from "@tiptap/pm/state";
 import { Step } from "@tiptap/pm/transform";
 import {
+	added,
 	receiveSteps,
 	restoreSteps,
 	sharedEditing,
@@ -44,6 +45,8 @@ export interface LiveStart {
 	at?: { epoch: string; version: number };
 	/** Edits that were on their way to the room. */
 	unsent?: LiveSteps["steps"];
+	/** The newest saved revision `doc` is known to hold. */
+	revision?: number;
 }
 
 /** How long after a keystroke it is sent. */
@@ -167,8 +170,12 @@ export class LiveDocSync {
 	/**
 	 * Join the room, or join again after the connection came back. `offer` is
 	 * the newest saved file this tab knows.
+	 *
+	 * Resolves to false when the room has another copy than the one this tab
+	 * was on, without all of its text. Nothing is taken over then, or text the
+	 * other copy never got would go from the screen.
 	 */
-	async join(offer: LiveSavedFile): Promise<void> {
+	async join(offer: LiveSavedFile): Promise<boolean> {
 		this.#joining = true;
 		this.#rows.clear();
 		const { epoch, version } = this.#room;
@@ -176,22 +183,32 @@ export class LiveDocSync {
 			offer,
 			epoch ? { epoch, version } : undefined,
 		);
-		if (!this.active) return;
+		if (!this.active) return true;
+		if (epoch && view.epoch !== epoch && view.nodes) {
+			const other = this.#parseDoc(view.nodes);
+			if (added(this.#room.doc, other) === null) return false;
+		}
 		this.#adopt(view);
 		this.#joining = false;
 		this.#drain();
 		this.changed();
+		return true;
+	}
+
+	#parseDoc(nodes: OsRichTextNode[]) {
+		const doc = this.editor.state.schema.nodeFromJSON({
+			type: "doc",
+			content: nodes,
+		});
+		doc.check();
+		return doc;
 	}
 
 	#adopt(view: LiveView): void {
 		if (view.rows)
 			for (const row of view.rows) this.#rows.set(row.version, row);
 		else {
-			const doc = this.editor.state.schema.nodeFromJSON({
-				type: "doc",
-				content: view.nodes as OsRichTextNode[],
-			});
-			doc.check();
+			const doc = this.#parseDoc(view.nodes as OsRichTextNode[]);
 			const steps = stepsBetween(this.#room.doc, doc);
 			this.#room = { epoch: view.epoch, version: view.version, doc };
 			this.#held.push({

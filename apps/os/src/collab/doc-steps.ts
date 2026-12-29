@@ -465,3 +465,15 @@ function pairChildren(before: DocNode, after: DocNode): number[] {
 	}
 	return origins;
 }
+
+/**
+ * How much `file` adds to a copy in one place, or null when some of the
+ * copy's own text is not in it.
+ */
+export function added(copy: DocNode, file: DocNode): number | null {
+	const start = copy.content.findDiffStart(file.content);
+	const end = copy.content.findDiffEnd(file.content);
+	if (start === null || !end) return 0;
+	const overlap = Math.max(0, start - Math.min(end.a, end.b));
+	return end.a + overlap > start ? null : end.b + overlap - start;
+}

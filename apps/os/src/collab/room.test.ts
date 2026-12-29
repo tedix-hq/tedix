@@ -242,6 +242,11 @@ it("does not take a save made from another copy for a save of its own", async ()
 	});
 	expect(late.view.nodes![0]).toMatchObject(p("Saved elsewhere"));
 	expect(late.view.epoch).toBe(view.epoch);
+	// A copy marked as saved in a file it does not hold is put right.
+	const newer = { revision: 5, revisionId: "rev-5" };
+	await live.stamp("doc", { ...newer, seq: view.version });
+	const right = await live.join("doc", { ...newer, nodes: [p("Newer")] });
+	expect(right.view.nodes![0]).toMatchObject(p("Newer"));
 });
 
 describe("CollabRoom messages", () => {

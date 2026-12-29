@@ -110,8 +110,9 @@ export function createDocSessionPresence({
 	async function joinLive(from: () => Promise<LiveStart>) {
 		if (!editable || !session.loaded || !session.editor || session.destroyed)
 			return;
+		let start: LiveStart | undefined;
 		try {
-			const start = await from();
+			start = await from();
 			if (session.destroyed) return;
 			joining = new LiveDocSync(
 				{
@@ -133,8 +134,13 @@ export function createDocSessionPresence({
 				{ onShared, onRemote, onFailure },
 			);
 			const room = joining;
-			await room.join(offer());
+			const same = await room.join(offer());
 			if (!room.active) return;
+			if (!same) {
+				leave();
+				const { revision } = start;
+				return joinLive(() => fromFile(revision));
+			}
 			joining = kept = undefined;
 			failures = 0;
 			live = room;
@@ -142,11 +148,14 @@ export function createDocSessionPresence({
 		} catch {
 			// No room: saving and change notices carry on as before.
 			const since = waiting()?.since ?? Date.now();
-			const start = joining?.draft;
+			const left = joining && {
+				...joining.draft,
+				revision: joining.revision || start?.revision,
+			};
 			leave();
 			// A room this tab was never in has none of its edits.
-			if (start?.at?.epoch && start.unsent?.length && session.loaded)
-				kept = { start, loaded: session.loaded, since };
+			if (left?.at?.epoch && left.unsent?.length && session.loaded)
+				kept = { start: left, loaded: session.loaded, since };
 			// The connection may have come up while this try was failing.
 			if (failures++ < LIVE_RETRIES)
 				retryTimer = setTimeout(
@@ -155,24 +164,32 @@ export function createDocSessionPresence({
 				);
 		}
 	}
+	/**
+	 * Start from the file this tab last knew. All it shows beyond that counts
+	 * as its own, also what another copy in a room had already taken.
+	 */
+	const fromFile = async (revision?: number): Promise<LiveStart> => {
+		const saved = session.loaded!.revision;
+		const older =
+			revision && revision !== saved.revision
+				? await olderCopy(revision)
+				: undefined;
+		return { doc: check(older ?? saved.content) };
+	};
 	const waiting = () => (kept?.loaded === session.loaded ? kept : undefined);
 	/** Pick up a kept draft, or whatever is on screen, on top of the saved copy. */
 	const opened = (retained: Draft | null) => async (): Promise<LiveStart> => {
 		const again = waiting();
 		if (again) return again.start;
-		const saved = session.loaded!.revision;
 		const unsent = retained?.unsent;
 		if (unsent)
 			return {
 				doc: docOf(unsent.nodes),
 				at: { epoch: unsent.epoch, version: unsent.version },
 				unsent: unsent.steps,
+				revision: retained.revision,
 			};
-		const older =
-			retained && retained.revision !== saved.revision
-				? await olderCopy(retained.revision)
-				: undefined;
-		return { doc: check(older ?? saved.content) };
+		return fromFile(retained?.revision);
 	};
 
 	function onShared() {
@@ -204,12 +221,18 @@ export function createDocSessionPresence({
 		clearTimeout(retryTimer);
 		const room = live;
 		if (!room || !downSince || !session.loaded || session.destroyed) return;
+		let same: boolean;
 		try {
-			await room.join(offer());
+			same = await room.join(offer());
 		} catch {
 			return onFailure();
 		}
 		if (live !== room) return;
+		if (!same) {
+			const { revision } = room;
+			leave();
+			return startLive(() => fromFile(revision));
+		}
 		downSince = 0;
 		if (failures > LIVE_RETRIES && !session.editor!.view.composing) {
 			// The room does not take these steps: work out new ones from the

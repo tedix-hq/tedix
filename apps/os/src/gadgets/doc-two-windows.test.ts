@@ -56,34 +56,40 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		}) as DocumentContent,
 	];
 	const read = (revision: number) => structuredClone(revisions[revision - 1]!);
-	const sockets: CollabSocket[] = [];
-	const values = new Map<string, unknown>();
-	const room = new CollabRoom(
-		{
-			storage: {
-				get: async <T>(key: string) => values.get(key) as T | undefined,
-				list: async <T>({ prefix }: { prefix: string }) =>
-					new Map([...values].filter(([key]) => key.startsWith(prefix))) as Map<
-						string,
-						T
-					>,
-				put: async (key, value) => void values.set(key, structuredClone(value)),
-				delete: async (key) => void values.delete(key),
-			},
-			acceptWebSocket: () => {},
-			getWebSockets: () => sockets,
-		} satisfies CollabRoomState,
-		{
-			API_SERVICE: {
-				fetch: async () => Response.json({ roles: { member: "build" } }),
-			},
-		} as never,
-	);
+	const newRoom = () => {
+		const sockets: CollabSocket[] = [];
+		const values = new Map<string, unknown>();
+		const room = new CollabRoom(
+			{
+				storage: {
+					get: async <T>(key: string) => values.get(key) as T | undefined,
+					list: async <T>({ prefix }: { prefix: string }) =>
+						new Map(
+							[...values].filter(([key]) => key.startsWith(prefix)),
+						) as Map<string, T>,
+					put: async (key, value) =>
+						void values.set(key, structuredClone(value)),
+					delete: async (key) => void values.delete(key),
+				},
+				acceptWebSocket: () => {},
+				getWebSockets: () => sockets,
+			} satisfies CollabRoomState,
+			{
+				API_SERVICE: {
+					fetch: async () => Response.json({ roles: { member: "build" } }),
+				},
+			} as never,
+		);
+		return { room, sockets };
+	};
+	let own = newRoom();
+	const moves = new Set<() => void>();
 	const lag = { up: 5, down: 5, commit: 10, notice: 10 };
 
 	async function notify(revision: number, liveSeq?: number) {
 		await wait(lag.notice);
-		await room.fetch(
+		for (const tell of apart) tell(revision);
+		await own.room.fetch(
 			new Request(
 				`https://room.internal${WORKSPACE_ROOM_OUTPUT_REVISION_PATH}`,
 				{
@@ -132,8 +138,19 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		};
 	}
 
-	/** `kept` is what an earlier window left; `early` opens before the room is up. */
-	async function open(name: string, kept: unknown = null, early = false) {
+	const apart = new Set<(revision: number) => void>();
+	/**
+	 * `kept` is what an earlier window left; `early` opens before the room is
+	 * up. `place` is another room than the workspace's: that one hears of saves
+	 * only through the notice that a file changed.
+	 */
+	async function open(
+		name: string,
+		kept: unknown = null,
+		early = false,
+		place?: ReturnType<typeof newRoom>,
+	) {
+		let { room, sockets } = place ?? own;
 		const slot = `${name} ${crypto.randomUUID()}`;
 		let draft = kept;
 		let roomDown = early;
@@ -190,6 +207,20 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			deserializeAttachment: () => attachment,
 		};
 		sockets.push(socket);
+		const tell = (revision: number) =>
+			!closed &&
+			post("tedix/outputs-changed", {
+				outputs: [{ slot, outputId, revision }],
+			});
+		if (place) apart.add(tell);
+		moves.add(() => {
+			post("tedix/output-live", { t: "live.connection", connected: false });
+			for (const reject of rejects.splice(0)) reject();
+			({ room, sockets } = own);
+			sockets.push(socket);
+			attachment = { ...(attachment as object), live: [] };
+			post("tedix/output-live", { t: "live.connection", connected: true });
+		});
 		/** Extra delay on this window alone, as a stalled one has. */
 		const stall = { up: 0, read: 0, stamp: 0 };
 		let sending: Promise<unknown> = Promise.resolve();
@@ -355,7 +386,19 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			return;
 		}
 	}
-	return { lag, agent, open, stored: () => lines(revisions.at(-1)!) };
+	/** Every window comes back to a room that holds no copy yet. */
+	function restart() {
+		own = newRoom();
+		for (const move of moves) move();
+	}
+	return {
+		lag,
+		agent,
+		open,
+		newRoom,
+		restart,
+		stored: () => lines(revisions.at(-1)!),
+	};
 }
 
 async function until(done: () => boolean, ms = 10_000) {
@@ -738,4 +781,90 @@ describe("a window without its room", () => {
 			["Heading", text, "bravo"],
 		]);
 	}, 40_000);
+
+	it.each([1, 2, 3, 4])(
+		"keeps both people's words when one is still in another room and then moves over (%i)",
+		async (round) => {
+			const file = workspace();
+			const a = await file.open("old page", null, false, file.newRoom());
+			const b = await file.open("new page");
+			await wait(60);
+			Object.assign(file.lag, {
+				up: 10 * round,
+				down: 15 * round,
+				commit: 40 * round,
+				notice: 20 * round,
+			});
+			await Promise.all([
+				a.typeLine("alpha one", 40),
+				b.typeLine("bravo one", 55),
+			]);
+			a.editor.commands.insertContentAt(1, "Old ");
+			await Promise.all([
+				a.typeLine("alpha two", 45),
+				b.typeLine("bravo two", 35),
+			]);
+			// The old page closes, at another point of saving in every round.
+			await until(() => JSON.stringify(a.draft).includes("alpha two"));
+			await wait(150 * (round - 1));
+			const left = a.draft;
+			a.close();
+			const c = await file.open("reloaded", left);
+			await b.typeLine("bravo three", 20);
+			const typed = [
+				"Old Heading",
+				"Intro",
+				"alpha one",
+				"alpha two",
+				"bravo one",
+				"bravo two",
+				"bravo three",
+			].sort();
+			const copies = () =>
+				[b.lines, c.lines, file.stored()].map((copy) => copy.sort());
+			await until(() =>
+				copies().every((copy) => String(copy) === String(typed)),
+			);
+			await wait(600);
+			expect(copies()).toEqual([typed, typed, typed]);
+		},
+		30_000,
+	);
+
+	it.each([1, 2, 3, 4])(
+		"keeps the words of both people when their room starts a new copy (%i)",
+		async (round) => {
+			const file = workspace();
+			const a = await file.open("left");
+			const b = await file.open("right");
+			await wait(60);
+			Object.assign(file.lag, {
+				up: 5 * round,
+				down: 10 * round,
+				commit: 60 * round,
+				notice: 20,
+			});
+			const typing = Promise.all([
+				a.typeLine("alpha one two three four", 60),
+				b.typeLine("bravo one two three four", 50),
+			]);
+			await wait(110 * round);
+			file.restart();
+			await typing;
+			const typed = [
+				"Heading",
+				"Intro",
+				"alpha one two three four",
+				"bravo one two three four",
+			];
+			const missing = () =>
+				[a.lines, b.lines, file.stored()].map((copy) =>
+					typed.filter((line) => !copy.includes(line)),
+				);
+			await until(() => missing().every(({ length }) => !length));
+			await wait(600);
+			expect(missing()).toEqual([[], [], []]);
+		},
+		30_000,
+	);
 });
