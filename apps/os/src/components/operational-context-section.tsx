@@ -193,7 +193,7 @@ export function OperationalContextSection({
 						title="Purpose"
 						description={
 							context.data.purpose.access === "restricted"
-								? "Your role is not allowed to read the purpose. One may still have been written."
+								? "Only owners and admins can read this organization's purpose."
 								: context.data.purpose.charter
 									? `${context.data.purpose.charter.status === "superseded" ? "Replaced by a newer version · " : ""}Review due ${absoluteTime(
 											context.data.purpose.charter.reviewDueAt,

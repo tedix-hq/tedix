@@ -40,7 +40,7 @@ export function SitesPage() {
 			width="full"
 			title={surface.label}
 			description={surface.description}
-			actions={<SiteHealthMenu />}
+			actions={canCreateCmsSite ? <SiteHealthMenu /> : undefined}
 		>
 			<ListLayout
 				toolbar={

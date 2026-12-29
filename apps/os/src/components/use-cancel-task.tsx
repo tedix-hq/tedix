@@ -13,19 +13,24 @@ type Task = Pick<WorkItem, "id" | "title">;
 export function useCancelTask() {
 	const client = useQueryClient();
 	const [task, setTask] = useState<Task | null>(null);
+	const [withdraw, setWithdraw] = useState(false);
 	const [open, setOpen] = useState(false);
 	const cancel = useMutation({
 		mutationFn: ({ id }: Task) =>
-			osApi.workItems.cancel({ id, reason: "Cancelled from Work" }),
+			osApi.workItems.cancel({
+				id,
+				reason: withdraw ? "Withdrawn by the proposer" : "Cancelled from Work",
+			}),
 		onSuccess: async () => {
 			setOpen(false);
-			toast.success("Task cancelled");
+			toast.success(withdraw ? "Proposal withdrawn" : "Task cancelled");
 			await client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 	});
 	return {
-		ask: (next: Task) => {
+		ask: (next: Task, ownProposal = false) => {
 			cancel.reset();
+			setWithdraw(ownProposal);
 			setTask(next);
 			setOpen(true);
 		},
@@ -33,14 +38,16 @@ export function useCancelTask() {
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title="Cancel this task?"
+				title={withdraw ? "Withdraw your proposal?" : "Cancel this task?"}
 				description={
 					task
-						? `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.`
+						? withdraw
+							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. An owner or admin can restore it.`
+							: `“${plainWorkText(task.title)}” stops and leaves the open list. Search for its title to see its runs and history.`
 						: ""
 				}
-				confirmLabel="Cancel task"
-				pendingLabel="Cancelling…"
+				confirmLabel={withdraw ? "Withdraw proposal" : "Cancel task"}
+				pendingLabel={withdraw ? "Withdrawing…" : "Cancelling…"}
 				retryLabel="Try again"
 				cancelLabel="Keep it"
 				destructive

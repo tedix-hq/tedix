@@ -35,7 +35,7 @@ export function AppAdaptersSection({
 		: undefined;
 	const adapterNextStep = canManage
 		? "Select Add adapter to get started."
-		: "Ask someone with the Update apps permission to add an adapter.";
+		: "Ask an organization owner or admin to add an adapter.";
 	return (
 		<PageSection aria-labelledby="app-adapters-title">
 			<AppTabHeader

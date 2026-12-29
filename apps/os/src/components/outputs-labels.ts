@@ -102,8 +102,8 @@ export function persistLayout(layout: Layout): void {
 }
 
 export function creatorLabel(item: OsOutputLibraryItem): string {
-	if (item.creatorName) return `Created by ${item.creatorName}`;
 	if (item.scope === "mine") return "Created by you";
+	if (item.creatorName) return `Created by ${item.creatorName}`;
 	if (item.output.createdByKind === "tedi") return "Shared by a tedi";
 	if (item.output.createdByKind === "external_agent")
 		return "Shared by an agent";

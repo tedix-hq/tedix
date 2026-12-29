@@ -54,10 +54,19 @@ const offeredChoicesSchema = z.object({
 });
 export const offeredChoices = offeredChoicesSchema.catch({});
 
+export const connectionAccessLabels = {
+	start: "Approve access",
+	never: "Decline access",
+};
+export const taskHandoffLabels = {
+	start: "Take over",
+	never: "Leave with current owner",
+};
+
 export const taskHandoffActions: readonly DecisionCardAction[] = [
 	{
 		id: "start",
-		label: "Take over",
+		label: taskHandoffLabels.start,
 		intent: "approve",
 		description:
 			"You agree to finish the task; Tedix sends your yes without changing the task's assignee.",
@@ -65,7 +74,7 @@ export const taskHandoffActions: readonly DecisionCardAction[] = [
 	},
 	{
 		id: "never",
-		label: "Leave with current owner",
+		label: taskHandoffLabels.never,
 		intent: "reject",
 		description:
 			"The task stays with its current owner, and the requester gets your decline.",

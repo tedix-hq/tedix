@@ -31,6 +31,7 @@ import {
 	LaneFailureCard,
 } from "@/components/decision-card-states";
 import {
+	connectionAccessLabels,
 	decisionCardActions,
 	manualStep,
 	offeredChoices,
@@ -243,13 +244,13 @@ export function WorkInteractionDecisionContent({
 		? [
 				{
 					id: "start",
-					label: "Approve access",
+					label: connectionAccessLabels.start,
 					intent: "approve" as const,
 					description: connectionGrantEffect(access),
 				},
 				{
 					id: "never",
-					label: "Decline access",
+					label: connectionAccessLabels.never,
 					intent: "reject" as const,
 					description:
 						"Keeps access blocked. Choose this unless you expect this request.",

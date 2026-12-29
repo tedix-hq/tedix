@@ -26,7 +26,14 @@ import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { workCalendarDay } from "@/lib/work-detail";
 
-export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
+export function WorkItemSpecificationEditor({
+	item,
+	mayChangeDueDate = true,
+}: {
+	item: WorkItem;
+	/** Members may change the wording and priority, but not dates. */
+	mayChangeDueDate?: boolean;
+}) {
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
 	const [priority, setPriority] = useState(item.priority);
@@ -130,15 +137,19 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 							))}
 						</SelectContent>
 					</Select>
-					<Label htmlFor={`work-due-date-${item.id}`}>Due date</Label>
-					<DateOnlyPicker
-						id={`work-due-date-${item.id}`}
-						aria-label="Due date"
-						placeholder="No due date"
-						value={dueDate ?? workCalendarDay(savedDueDate)}
-						onChange={setDueDate}
-						disabled={save.isPending}
-					/>
+					{mayChangeDueDate && (
+						<>
+							<Label htmlFor={`work-due-date-${item.id}`}>Due date</Label>
+							<DateOnlyPicker
+								id={`work-due-date-${item.id}`}
+								aria-label="Due date"
+								placeholder="No due date"
+								value={dueDate ?? workCalendarDay(savedDueDate)}
+								onChange={setDueDate}
+								disabled={save.isPending}
+							/>
+						</>
+					)}
 					{changedElsewhere ? (
 						<Alert variant="warning">
 							<AlertDescription>
@@ -155,7 +166,7 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 							<AlertDescription>
 								{errorMessage(
 									save.error,
-									"The specification could not be saved. Try again.",
+									"The task details could not be saved. Try again.",
 								)}
 							</AlertDescription>
 						</Alert>

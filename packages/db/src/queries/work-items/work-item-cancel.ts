@@ -107,11 +107,11 @@ export async function cancelWorkItem(
 	if (
 		params.creatorWithdrawal &&
 		(!params.reason?.trim() ||
-			!["tedi", "external_agent"].includes(params.actor.type))
+			!["user", "tedi", "external_agent"].includes(params.actor.type))
 	)
 		throw new WorkFactoryError(
 			"INVALID_INPUT",
-			"Withdrawing your proposal requires a verified agent and a reason",
+			"Withdrawing your proposal requires a verified person or agent and a reason",
 		);
 	const withdrawalGuard = params.creatorWithdrawal
 		? creatorWithdrawalGuard(params.orgId, params.workItemId, params.actor)
@@ -169,7 +169,8 @@ export async function cancelWorkItem(
 	const markGuard =
 		prior.disposition === "proposed" &&
 		params.reason?.trim() &&
-		["tedi", "external_agent"].includes(params.actor.type)
+		(params.creatorWithdrawal ||
+			["tedi", "external_agent"].includes(params.actor.type))
 			? creatorWithdrawalGuard(
 					params.orgId,
 					params.workItemId,

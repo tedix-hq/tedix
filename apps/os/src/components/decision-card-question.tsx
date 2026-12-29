@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
+import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
 import { computer } from "@/lib/this-computer";
 import {
 	replyOnly,
@@ -98,9 +101,23 @@ export function DecisionCardQuestion({
 	source: string;
 }) {
 	const access = connectionAccessDecision(request);
+	const directory = useContext(WorkActorDirectoryContext);
+	const waitingForAnswerFrom =
+		request.requestedFromType === "user" && request.requestedFromId
+			? `This request is for ${
+					resolveWorkActor(
+						workActorReference("user", request.requestedFromId),
+						"someone else",
+						directory,
+					).label
+				}. Only they can answer it.`
+			: "Someone else needs to answer this request.";
 	const reply = !access && !sourceCopy && replyOnly(request);
 	return (
 		<div className="grid gap-3">
+			{!canRespond && effectiveState === "open" && !ownershipRoute && (
+				<p role="status">{waitingForAnswerFrom}</p>
+			)}
 			{capture?.attention === "fyi" ? (
 				<p>{decisionText("Update: nothing needed from you")}</p>
 			) : capture?.urgency === "now" ? (

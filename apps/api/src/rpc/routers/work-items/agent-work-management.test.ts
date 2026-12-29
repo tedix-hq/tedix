@@ -1722,6 +1722,61 @@ describe("creator proposal withdrawal", () => {
 		).toMatchObject({ disposition: "cancelled" });
 	});
 
+	it("lets a member take back only their own untouched proposal", async () => {
+		const f = await proposal();
+		await f.db.insert(organizationMembers).values({
+			id: "member-row",
+			organizationId: "org",
+			userId: "member",
+			email: "member@example.test",
+			role: "member",
+			status: "active",
+		});
+		await f.db.run(sql.raw(signInIdentities({ member: "member-subject" })));
+		const context = {
+			db: f.db,
+			organizationId: "org",
+			authType: "user",
+			user: { sub: "member-subject" },
+			headers: new Headers(),
+		} as BaseContext;
+		const mine = async () =>
+			createWorkItem(f.db, {
+				id: crypto.randomUUID(),
+				orgId: "org",
+				title: "Buy a kettle",
+				createdBy: { type: "user", id: "member" },
+				accountableOwnerType: "user",
+				accountableOwnerId: "member",
+				createdAt: new Date().toISOString(),
+			});
+		const cancel = (workItemId: string) =>
+			call(cancelFactoryWorkItemProcedure, context, {
+				id: workItemId,
+				reason: "Not needed",
+			});
+		expect(await cancel((await mine()).id)).toMatchObject({
+			disposition: "cancelled",
+		});
+		await expect(cancel(f.item.id)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const discussed = await mine();
+		await addWorkItemComment(f.db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			workItemId: discussed.id,
+			authorType: "user",
+			authorId: "owner",
+			body: "Good idea",
+			createdAt: new Date().toISOString(),
+			recordActivity: true,
+		});
+		await expect(cancel(discussed.id)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+
 	it("refuses another agent's proposal instead of trusting provenance", async () => {
 		const f = await proposal("other-agent");
 		await f.sql.query(

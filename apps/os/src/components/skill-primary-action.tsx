@@ -1,7 +1,6 @@
 import { ArrowCounterClockwise, Play } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import type { SkillActions } from "@/components/use-skill-actions";
-import { TEDIS_MANAGE_DENIED_REASON } from "@/lib/tedi-permissions";
 
 export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 	const {
@@ -52,7 +51,11 @@ export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 		return (
 			<Button
 				disabled={!canRun}
-				title={canRun ? undefined : TEDIS_MANAGE_DENIED_REASON}
+				title={
+					canRun
+						? undefined
+						: "Ask an organization owner or admin to run this skill."
+				}
 				onClick={openRun}
 			>
 				<Play size={15} /> Run now

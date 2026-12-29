@@ -29,6 +29,7 @@ import { WorkItemDescription } from "./work-item-description";
 import { WorkItemEscalatedReviewDecision } from "./work-item-escalated-review";
 import { WorkItemRulesSection } from "./work-item-rules-section";
 import { WorkItemSources } from "./work-item-sources";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
 import {
 	WorkItemApprovalRequest,
@@ -62,6 +63,7 @@ export function WorkItemOverview({
 	latestAttempts: UseQueryResult<ListWorkItemAttemptsResult>;
 	checklistUpdates: readonly WorkChecklistUpdate[];
 }) {
+	const role = useOsOperationalContext().data?.authority?.role;
 	const item = detail.workItem;
 	const resultOutputId = chatTaskResultOutputId(item);
 	const failure = skillRunFailureAlert(item);
@@ -251,7 +253,13 @@ export function WorkItemOverview({
 				!(resultOutputId && item.handedInAt) && (
 					<WorkExecutorChoice item={item} comments={detail.comments} />
 				)}
-			<WorkItemSpecificationEditor key={item.id} item={item} />
+			{detail.canEditDetails !== false && (
+				<WorkItemSpecificationEditor
+					key={item.id}
+					item={item}
+					mayChangeDueDate={role !== "member"}
+				/>
+			)}
 			<WorkItemRulesSection itemId={item.id} />
 			{detail.canRequestCheck ? (
 				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />

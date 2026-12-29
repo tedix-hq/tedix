@@ -39,11 +39,11 @@ export function useCanDeleteTedis(): boolean {
 }
 
 export const TEDIS_CREATE_DENIED_REASON =
-	"To add a tedi, you need the Create tedis permission.";
+	"To add a tedi, ask an organization owner or admin to do it or to allow you to create tedis.";
 export const TEDIS_MANAGE_DENIED_REASON =
-	"To change a tedi's settings, you need the Edit tedis permission.";
+	"You can see these settings but not change them. Ask an organization owner or admin if you need a change.";
 export const TEDIS_DELETE_DENIED_REASON =
-	"To retire a tedi, you need the Delete tedis permission.";
+	"To retire a tedi, ask an organization owner or admin.";
 export const TEDI_SECRETS_UNKNOWN_REASON =
 	"You cannot see which credentials are saved. You need the Manage secrets or Read tools permission.";
 export const TEDI_SECRETS_MANAGE_DENIED_REASON =

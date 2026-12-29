@@ -35,6 +35,26 @@ export function creatorWithdrawalGuard(
 	);
 }
 
+export async function canWithdrawProposal(
+	db: DbQueryClient,
+	orgId: string,
+	workItemId: string,
+	actor: WorkActor,
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: workItems.id })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, orgId),
+				eq(workItems.id, workItemId),
+				creatorWithdrawalGuard(orgId, workItemId, actor),
+			),
+		)
+		.limit(1);
+	return rows.length === 1;
+}
+
 /** The owner/admin router supplies a human actor; metadata cannot grant restoration. */
 export async function restoreCreatorWithdrawnProposal(
 	db: DbQueryClient,

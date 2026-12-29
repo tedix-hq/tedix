@@ -351,14 +351,14 @@ export function WorkItemPage({
 								Reopen task…
 							</DropdownMenuItem>
 						)}
-					{canCancel ? (
+					{canCancel || workDetail.canWithdraw ? (
 						<>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem
 								variant="danger"
-								onClick={() => cancelTask.ask(item)}
+								onClick={() => cancelTask.ask(item, !canCancel)}
 							>
-								Cancel task…
+								{canCancel ? "Cancel task…" : "Withdraw proposal…"}
 							</DropdownMenuItem>
 						</>
 					) : null}
@@ -388,7 +388,15 @@ export function WorkItemPage({
 			summaryLabel="Task summary"
 		>
 			{item.disposition === "proposed" && (
-				<WorkItemAcceptance item={item} recommendation={recommendation} />
+				<WorkItemAcceptance
+					item={item}
+					recommendation={recommendation}
+					onWithdraw={
+						workDetail.canWithdraw
+							? () => cancelTask.ask(item, true)
+							: undefined
+					}
+				/>
 			)}
 			{tab === "overview" ? (
 				<WorkItemOverview

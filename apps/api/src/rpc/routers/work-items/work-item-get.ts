@@ -26,6 +26,8 @@ import {
 	canShowHistoricalCheckRequest,
 	canShowWorkItemCompletion,
 } from "./operator-policy";
+import { canWithdrawOwnProposal } from "./proposal-withdrawal";
+import { canShowSpecificationEditor } from "./specification-policy";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
@@ -172,8 +174,11 @@ export const getByIdProcedure = authOs.getById.handler(
 		const [attempts, readiness] = (await runState) ?? [];
 		const assignee = humanHandInAssignee(workItem);
 		const submitter = workItem.handedInAt && workItem.metadata?.humanHandInBy;
-		const handInMember =
-			(assignee || typeof submitter === "string") &&
+		const open =
+			workItem.disposition === "proposed" ||
+			workItem.disposition === "accepted";
+		const viewer =
+			(open || assignee || typeof submitter === "string") &&
 			context.authType === "user" &&
 			!context.ownerHostSessionId &&
 			!context.tediId &&
@@ -182,6 +187,16 @@ export const getByIdProcedure = authOs.getById.handler(
 						() => null,
 					)
 				: null;
+		const handInMember =
+			assignee || typeof submitter === "string" ? viewer : null;
+		const [canEditDetails, canWithdraw] = await Promise.all([
+			open && canShowSpecificationEditor(context, workItem, viewer),
+			viewer &&
+				canWithdrawOwnProposal(context, workItem, {
+					type: "user",
+					id: viewer.userId,
+				}),
+		]);
 		return {
 			workItem: workItemReadOutput(workItem),
 			...(tediStart ? { tediStart } : {}),
@@ -204,6 +219,8 @@ export const getByIdProcedure = authOs.getById.handler(
 				!!handInMember &&
 				handInMember.userId === assignee &&
 				["member", "owner", "admin"].includes(handInMember.role),
+			canEditDetails,
+			canWithdraw: !!canWithdraw,
 			canComplete: await canShowWorkItemCompletion(
 				context,
 				workItem,

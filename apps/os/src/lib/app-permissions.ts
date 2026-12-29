@@ -31,7 +31,7 @@ export function useCanManageSecrets(): boolean {
 }
 
 export const APPS_MANAGE_DENIED_REASON =
-	"Changing app configuration requires the Update apps permission.";
+	"An organization owner or admin manages this app's settings. Ask them if you need a change.";
 
 export const SECRETS_MANAGE_DENIED_REASON =
-	"Deleting secrets requires the Manage secrets permission.";
+	"An organization owner or admin manages saved secrets. Ask them if you need a change.";

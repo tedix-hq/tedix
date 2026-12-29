@@ -16,7 +16,7 @@ export function workNotBefore(
 }
 
 export function notBeforeDetail(startAt: string) {
-	return `Waits for its start date, ${startAt}. No runner starts it earlier; clear or change the start date to start it sooner.`;
+	return `Waits for its start date, ${startAt}. To start it sooner, clear or change that date.`;
 }
 
 /**

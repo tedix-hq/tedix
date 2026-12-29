@@ -264,7 +264,7 @@ it("explains creation access without sending a member to a blocked form", async 
 				expect(host.textContent).toContain("No tedis yet");
 			});
 			expect(host.querySelector('a[href="/team/new"]')).toBeNull();
-			expect(host.textContent).toContain("Create tedis permission");
+			expect(host.textContent).toContain("ask an organization owner or admin");
 			expect(host.textContent).not.toContain("Choose Add a tedi");
 		});
 	} finally {

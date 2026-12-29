@@ -208,6 +208,18 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.optional()
 		.describe("The chat or start failure for a task accepted with Tedi."),
 	canHandIn: z.boolean().optional(),
+	canEditDetails: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in person may edit this open task's title, description and priority.",
+		),
+	canWithdraw: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in member may take back this untouched proposal of their own.",
+		),
 	handedInByMe: z.boolean().optional(),
 	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
 		"The newest outgoing Work Item relations.",

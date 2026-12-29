@@ -7,11 +7,12 @@ import {
 } from "@/lib/skill-run-failure-alert";
 
 export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
-	const decider = mayDecide ? "You" : "An organization owner or admin";
 	const failure = skillRunFailureAlert(item);
 	if (failure)
 		return {
-			question: `${decider} can decide whether to investigate.`,
+			question: mayDecide
+				? "You can decide whether to investigate."
+				: "Waiting for an organization owner or admin to decide whether to investigate.",
 			effects: SKILL_FAILURE_EFFECTS,
 			recommendation: SKILL_FAILURE_RECOMMENDATION,
 			reason: failure.reason,
@@ -21,7 +22,9 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 		item.executorType !== "human" && item.dispatchState !== "held";
 	const cloudTedi = item.executorType === "tedi" && item.executorId === "tedi";
 	return {
-		question: `${decider} can decide whether to take on this task.`,
+		question: mayDecide
+			? "You can decide whether to take on this task."
+			: "Waiting for an organization owner or admin to accept or decline this task.",
 		effects: {
 			accept: !canQueueAgent
 				? "Adds it to Accepted work."
@@ -36,6 +39,10 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 export function workProposalSummary(item: WorkItem, mayDecide: boolean) {
 	const { question, effects, recommendation, reason } =
 		workProposalPresentation(item, mayDecide);
+	if (!mayDecide)
+		return reason
+			? `${reason}${/[.!?…]$/.test(reason) ? "" : "."} ${question}`
+			: question;
 	const decision = `${question} Accept: ${effects.accept} Decline: ${effects.decline}`;
 	if (recommendation)
 		return `${reason}${/[.!?…]$/.test(reason) ? "" : "."} ${decision} Recommended: ${recommendation}`;

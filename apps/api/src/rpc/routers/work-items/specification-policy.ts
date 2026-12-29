@@ -47,38 +47,10 @@ export async function workItemSpecificationActor(
 			ErrorCodes.FORBIDDEN,
 			"Members may edit only title, description and priority; governance fields remain owner/admin controlled",
 		);
-	if (
-		item.accountableOwnerType === "user" &&
-		item.accountableOwnerId === actor.id
-	)
-		return actor;
-	if (
-		await isWorkItemCreator(context.db, {
-			orgId: item.orgId,
-			workItemId: item.id,
-			userId: actor.id,
-		})
-	)
-		return actor;
-	const project = item.projectId
-		? await getProjectByIdForOrganization(
-				context.db,
-				item.orgId,
-				item.projectId,
-			)
-		: undefined;
-	const grant = WorkSpecificationContributorsSchema.safeParse(
-		project?.metadata?.workSpecificationContributors,
-	);
-	if (
-		grant.success &&
-		project?.status === "active" &&
-		grant.data.userIds.includes(actor.id)
-	)
-		return actor;
+	if (await mayEditAsMember(context, item, actor.id)) return actor;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
-		"Specification edits require the creator, assignee or a granted project contributor",
+		"Only the person who proposed this task, its owner, or an organization owner or admin can edit it.",
 	);
 }
 
@@ -111,4 +83,53 @@ export async function assertSpecificationContributorGrant(
 			ErrorCodes.BAD_REQUEST,
 			"Invalid specification contributor grant",
 		);
+}
+
+async function mayEditAsMember(
+	context: BaseContext,
+	item: WorkItem,
+	userId: string,
+): Promise<boolean> {
+	if (
+		item.accountableOwnerType === "user" &&
+		item.accountableOwnerId === userId
+	)
+		return true;
+	if (
+		await isWorkItemCreator(context.db, {
+			orgId: item.orgId,
+			workItemId: item.id,
+			userId: userId,
+		})
+	)
+		return true;
+	const project = item.projectId
+		? await getProjectByIdForOrganization(
+				context.db,
+				item.orgId,
+				item.projectId,
+			)
+		: undefined;
+	const grant = WorkSpecificationContributorsSchema.safeParse(
+		project?.metadata?.workSpecificationContributors,
+	);
+	return (
+		grant.success &&
+		project?.status === "active" &&
+		grant.data.userIds.includes(userId)
+	);
+}
+
+/** Whether the signed-in person is offered the edit form at all. */
+export async function canShowSpecificationEditor(
+	context: BaseContext,
+	item: WorkItem,
+	membership: { role: string; userId: string } | null,
+): Promise<boolean> {
+	if (!membership) return false;
+	if (membership.role === "owner" || membership.role === "admin") return true;
+	return (
+		membership.role === "member" &&
+		(await mayEditAsMember(context, item, membership.userId))
+	);
 }

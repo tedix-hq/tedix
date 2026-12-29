@@ -97,7 +97,7 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 						<div className="flex flex-wrap gap-2">
 							{missing > 0 && <Badge variant="error">{missing} missing</Badge>}
 							{needsYou > 0 && (
-								<Badge variant="warning">{needsYou} need you</Badge>
+								<Badge variant="warning">{needsYou} to set up</Badge>
 							)}
 						</div>
 						<Text role="label" tone="secondary">
@@ -204,7 +204,7 @@ export function TediSetupChecklist({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Setup</SectionTitle>
 					<SectionDescription>
-						What this tedi’s apps, tools and skills still need from you.
+						What this tedi’s apps, tools and skills still need.
 					</SectionDescription>
 				</SectionHeading>
 				<Button

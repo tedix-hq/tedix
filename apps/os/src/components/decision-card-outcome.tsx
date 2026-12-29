@@ -1,7 +1,12 @@
 import { useContext } from "react";
 import type { WorkInteractionResponseSchema } from "@tedix/api-contract/schemas/work-interactions";
 import type * as z from "zod";
-import { offeredChoices } from "@/components/decision-card-choices";
+import {
+	connectionAccessLabels,
+	offeredChoices,
+	taskHandoffLabels,
+} from "@/components/decision-card-choices";
+import { connectionAccessDecision } from "@/lib/interaction-card-kind";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { absoluteTime } from "@/lib/time";
@@ -13,7 +18,7 @@ export function DecisionCardOutcome({
 	state,
 	response,
 }: {
-	request: { metadata: Record<string, unknown> };
+	request: Parameters<typeof connectionAccessDecision>[0];
 	state: string;
 	response?: z.infer<typeof WorkInteractionResponseSchema>;
 }) {
@@ -51,13 +56,23 @@ export function DecisionCardOutcome({
 				choice.id === response.metadata.cardAction &&
 				choice.body === response.body,
 		);
+	// A handoff saves only "Yes." or "No."; name the button that was pressed.
+	const pressed =
+		request.kind === "handoff" && /^(Yes|No)\.$/.test(response.body)
+			? (connectionAccessDecision(request)
+					? connectionAccessLabels
+					: taskHandoffLabels
+				)[response.body === "Yes." ? "start" : "never"]
+			: undefined;
 	return (
 		<div role="status" data-decision-outcome className="grid min-w-0 gap-1">
 			<p>
 				<strong>{outcome.label}</strong>
 			</p>
 			{option && option.label !== response.body && <p>{option.label}</p>}
-			<p className="whitespace-pre-wrap break-words">{response.body}</p>
+			<p className="whitespace-pre-wrap break-words">
+				{pressed ?? response.body}
+			</p>
 			<p className="type-tedix-caption text-kumo-subtle">
 				{copy.answeredBy(actor.label)} ·{" "}
 				<time dateTime={response.respondedAt}>

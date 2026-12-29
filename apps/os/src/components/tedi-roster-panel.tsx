@@ -186,7 +186,7 @@ export function TediRosterPanel({
 						)}
 						{!canCreate && (
 							<Text className="col-span-2" tone="secondary">
-								Anyone with the Create tedis permission can add a tedi.
+								To add a tedi, ask an organization owner or admin.
 							</Text>
 						)}
 					</>

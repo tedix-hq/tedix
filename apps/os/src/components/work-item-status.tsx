@@ -16,6 +16,7 @@ import { EXIT_LABELS } from "@/components/triage-options";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
+import { formatCardTextDates } from "@/lib/format";
 import { plainWorkText } from "@/lib/work-detail";
 import { ChoiceEffects } from "@/components/choice-effects";
 import { workProposalPresentation } from "@/lib/work-proposal-copy";
@@ -98,7 +99,8 @@ export function WorkItemStatusSummary({
 }) {
 	// Say what is still needed, such as a second person's approval, unless the
 	// reason only names the missing authority.
-	const readinessDetail = readiness?.reasons[0]?.detail;
+	const readinessDetail =
+		readiness?.reasons[0] && formatCardTextDates(readiness.reasons[0].detail);
 	const approvalDetail =
 		readinessDetail && !/^Missing approval \S+$/.test(readinessDetail)
 			? readinessDetail
@@ -280,9 +282,12 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 export function WorkItemAcceptance({
 	item,
 	recommendation,
+	onWithdraw,
 }: {
 	item: WorkItem;
 	recommendation?: string;
+	/** Set when the reader proposed this task and may take it back. */
+	onWithdraw?: () => void;
 }) {
 	const [declining, setDeclining] = useState(false);
 	const role = useOsOperationalContext().data?.authority?.role;
@@ -314,6 +319,17 @@ export function WorkItemAcceptance({
 	const advice =
 		presentation.recommendation ??
 		sanitizeUntrustedText(recommendation ?? "").trim();
+	if (!mayDecide)
+		return (
+			<div className="grid justify-items-start gap-3">
+				<Text as="p">{presentation.question}</Text>
+				{onWithdraw && (
+					<Button variant="secondary" onClick={onWithdraw}>
+						Withdraw proposal
+					</Button>
+				)}
+			</div>
+		);
 	return (
 		<div className="grid gap-3">
 			<Text as="p">{presentation.question}</Text>

@@ -12,6 +12,7 @@ import {
 	canCompleteOwnSucceededAttempt,
 	leadAgentCompletion,
 } from "./attempt-completion-policy";
+import { canWithdrawOwnProposal } from "./proposal-withdrawal";
 import { workItemOperatorAuthor } from "./operator-policy";
 import {
 	hasWorkAcceptanceScope,
@@ -71,6 +72,18 @@ export async function workItemStewardActor(
 			item.reviewerId === actor.id
 		)
 			return actor;
+		if (
+			action === "cancellation" &&
+			allowCreatorWithdrawal &&
+			(await canWithdrawOwnProposal(context, item, actor))
+		) {
+			if (!reason?.trim())
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Say why you are withdrawing this proposal",
+				);
+			return { ...actor, creatorWithdrawal: true };
+		}
 		return {
 			type: "user" as const,
 			id:

@@ -129,7 +129,7 @@ function ExecutionRow({
 						</div>
 					) : (
 						<Text role="label" tone="secondary">
-							To approve or reject this, you need the Edit tedis permission.
+							Ask an organization owner or admin to approve or reject this.
 						</Text>
 					)}
 				</>
