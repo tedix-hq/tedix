@@ -41,6 +41,8 @@ let agentHosts: unknown[] | undefined;
 let agentStatusOutput: string | undefined;
 let tedixMissing = false;
 let codexAccountState = "unknown";
+let openCodeVersion = "opencode v2.6.7";
+const openCodeLists: string[][] = [];
 const enrollOutputs: string[] = [];
 let failingGitCommand: "init" | "commit" | undefined;
 const shell = await import("./shell");
@@ -49,6 +51,16 @@ mock.module("./shell", () => ({
 	configDir: () => folder,
 	findTedix: () => (tedixMissing ? undefined : "/fixture/tedix"),
 	run: async (file: string, args: string[], options: RunOptions) => {
+		if (file === "/fixture/opencode" && args[0] === "--version")
+			return { ok: true, output: openCodeVersion };
+		if (
+			file === "/fixture/opencode" &&
+			args[0] === "mcp" &&
+			args[1] === "list"
+		) {
+			openCodeLists.push(args);
+			return { ok: true, output: "✓ tedix  connected (OAuth)" };
+		}
 		if (file === "/fixture/devin" && args[0] === "mcp" && args[1] === "list") {
 			return {
 				ok: true,
@@ -212,6 +224,7 @@ const { appSignInCode, readSignIn, revokeReplacedSignIns } =
 const { saveSettings, settings, steps } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
+const setupTools = await import("./setup-tools");
 const routingStatus = await import("./setup-routing-status");
 const { readAgentStatus } = routingStatus;
 const { resumeTaskEnrollments } = await import("./setup-tasks");
@@ -326,6 +339,26 @@ test("OpenCode Desktop setup explains what to do when monthly credits are used u
 	);
 	expect(run?.details).toContain(refusal);
 	expect(starts).toBe(0);
+});
+
+test("OpenCode status and pre-sign-in reads use a private server on V2 and still support V1", async () => {
+	try {
+		for (const [version, args] of [
+			["opencode v2.6.7", ["mcp", "list", "--standalone"]],
+			["1.18.29", ["mcp", "list"]],
+		] as const) {
+			openCodeVersion = version;
+			openCodeLists.length = 0;
+			await setupTools.readToolFacts();
+			expect(setupTools.toolFacts.opencode?.connection).toBe("signed-in");
+			expect(await setupTools.checkOpenCode("/fixture/opencode", "test")).toBe(
+				"signed-in",
+			);
+			expect(openCodeLists).toEqual([[...args], [...args]]);
+		}
+	} finally {
+		openCodeVersion = "opencode v2.6.7";
+	}
 });
 
 test("a signed-out agent signs in first, and a waiting approval opens by itself once", async () => {

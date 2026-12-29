@@ -22,7 +22,7 @@ import {
 	serverGrants,
 	signedIn,
 } from "./setup-sign-ins";
-import { TOOLS } from "./setup-tool-specs";
+import { listOpenCodeConnections, TOOLS } from "./setup-tool-specs";
 import { configDir, run } from "./shell";
 import {
 	agentGrant,
@@ -42,9 +42,8 @@ export async function checkOpenCode(
 	command: string,
 	key: string,
 ): Promise<Connection> {
-	// OpenCode 2 can answer before its background service has loaded plugins.
 	for (let attempt = 0; attempt < 4 && !cancelled.has(key); attempt++) {
-		const result = await run(command, ["mcp", "list"], {
+		const result = await listOpenCodeConnections(command, {
 			onStart: (stop) => {
 				stops[key] = stop;
 			},

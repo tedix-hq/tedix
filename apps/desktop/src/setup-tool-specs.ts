@@ -5,7 +5,7 @@ import { codexConnection } from "./codex-account";
 import { checkDevinConnection } from "./devin-connection";
 import type { Harness } from "./harness-target";
 import type { RunEventSource } from "./run-events";
-import { run } from "./shell";
+import { run, type RunOptions } from "./shell";
 import { T3_DESKTOP_SPEC } from "./t3-target";
 import {
 	antigravityConnection,
@@ -14,6 +14,21 @@ import {
 	cursorConnection,
 	opencodeConnection,
 } from "./tool-connection";
+
+export async function listOpenCodeConnections(
+	command: string,
+	options: RunOptions,
+) {
+	const version = await run(command, ["--version"], options);
+	if (!version.ok) return version;
+	// OpenCode 1 has no background service and rejects the standalone flag.
+	const isV1 = /^(?:opencode\s+)?v?1\.\d+\.\d+\b/i.test(version.output.trim());
+	return run(
+		command,
+		isV1 ? ["mcp", "list"] : ["mcp", "list", "--standalone"],
+		options,
+	);
+}
 
 /**
  * One coding tool the checklist knows. Adding a tool is one entry here.
@@ -130,7 +145,9 @@ export const TOOLS: Tool[] = [
 		status: "opencode",
 		add: "--opencode",
 		connection: async (command) => {
-			const result = await run(command, ["mcp", "list"], { timeoutMs: 10_000 });
+			const result = await listOpenCodeConnections(command, {
+				timeoutMs: 10_000,
+			});
 			return result.ok ? opencodeConnection(result.output) : "unknown";
 		},
 		signIn: ["mcp", "auth", "tedix"],
