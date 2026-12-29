@@ -123,25 +123,34 @@ export async function parseOpenApiSpecResponse(
 	}
 }
 
+export function openApiSpecSourceLabel(specUrl: string): string {
+	const url = URL.parse(specUrl);
+	return url && (url.protocol === "https:" || url.protocol === "http:")
+		? `${url.origin}${url.pathname}`
+		: "the configured URL";
+}
+
 export async function fetchOpenApiSpec(
 	specUrl: string,
 	timeoutMs = OPENAPI_SPEC_FETCH_TIMEOUT_MS,
 ): Promise<unknown> {
 	const signal = AbortSignal.timeout(timeoutMs);
+	const source = openApiSpecSourceLabel(specUrl);
 	try {
 		const response = await fetch(specUrl, { signal });
 		if (!response.ok) {
-			throw new OpenApiImportInputError(
-				`Could not read the OpenAPI address (HTTP ${response.status}).`,
-			);
+			throw new OpenApiImportInputError(`HTTP ${response.status}.`);
 		}
 		return await parseOpenApiSpecResponse(response, signal);
 	} catch (error) {
-		if (error instanceof OpenApiImportInputError) throw error;
+		const reason =
+			error instanceof OpenApiImportInputError
+				? `: ${error.message}`
+				: signal.aborted
+					? ": the request timed out."
+					: ".";
 		throw new OpenApiImportInputError(
-			signal.aborted
-				? "Could not read the OpenAPI address: the request timed out."
-				: "Could not read the OpenAPI address.",
+			`Could not read the OpenAPI file at ${source}${reason}`,
 			{ cause: error },
 		);
 	}

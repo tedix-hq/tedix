@@ -64,6 +64,7 @@ import {
 	MAX_OPENAPI_SPEC_BYTES,
 	mergeOpenApiConfigOverlay,
 	OpenApiImportInputError,
+	openApiSpecSourceLabel,
 	parseOpenApiSpecResponse,
 	writeCapabilityForMethod,
 } from "./openapi-tool-import-helpers";
@@ -107,7 +108,7 @@ export async function prepareOpenApiImportSource(
 			const parsed = await fetchOpenApiSpec(specUrl);
 			if (!isOpenApiDescription(parsed)) {
 				throw new OpenApiImportInputError(
-					"The address did not return an OpenAPI description.",
+					`The file at ${openApiSpecSourceLabel(specUrl)} did not contain an OpenAPI description.`,
 				);
 			}
 			parsedSpecs.push(parsed);

@@ -43,7 +43,10 @@ import {
 	updateCatalogAppProcedure,
 } from "./source-administration";
 import { createFromEndpointCatalog } from "./source-import";
-import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
+import {
+	createBaseAppFromCatalogProcedure,
+	reconcileCatalogAppProcedure,
+} from "./source-reconciliation";
 
 vi.mock("../../../lib/mcp-client-scan", async (load) => ({
 	...(await load<typeof import("../../../lib/mcp-client-scan")>()),
@@ -199,15 +202,38 @@ it("creates an OpenAPI app with pending tools and cleans up if creation fails", 
 
 	const handler = new RPCHandler({
 		create: createTenantOpenApiMcpAppProcedure,
+		reconcile: reconcileCatalogAppProcedure,
 	});
+	fetchSpec.mockResolvedValueOnce(new Response(null, { status: 401 }));
+	const { response: failedPreview } = await handler.handle(
+		new Request("https://api.example.test/rpc/reconcile", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				json: { catalogAppId: result.catalogApp.id, dryRun: true },
+			}),
+		}),
+		{
+			prefix: "/rpc",
+			context: { ...context, headers: serviceHeaders("catalog:manage") },
+		},
+	);
+	expect(failedPreview?.status).toBe(400);
+	await expect(failedPreview?.json()).resolves.toMatchObject({
+		json: {
+			code: "BAD_REQUEST",
+			message: `Could not read the OpenAPI file at ${input.specUrl}: HTTP 401.`,
+		},
+	});
+
 	for (const [upstream, message] of [
 		[
 			new Response(null, { status: 404 }),
-			"Could not read the OpenAPI address (HTTP 404).",
+			`Could not read the OpenAPI file at ${input.specUrl}: HTTP 404.`,
 		],
 		[
 			Response.json({ available: 10 }),
-			"The address did not return an OpenAPI description.",
+			`The file at ${input.specUrl} did not contain an OpenAPI description.`,
 		],
 	] as const) {
 		fetchSpec.mockResolvedValueOnce(upstream);

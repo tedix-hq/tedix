@@ -12,6 +12,7 @@ import {
 	getCatalogAppBySlug,
 } from "@tedix/db/queries/catalog/get-app";
 import { previewOpenApiToolImport } from "../../../services/openapi-tool-import";
+import { OpenApiImportInputError } from "../../../services/openapi-tool-import-helpers";
 import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
@@ -119,6 +120,11 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 				const result = await previewOpenApiToolImport(db, {
 					appId: baseApp.id,
 					dryRun: true,
+				}).catch((error: unknown) => {
+					if (error instanceof OpenApiImportInputError) {
+						throw createError(ErrorCodes.BAD_REQUEST, error.message, error);
+					}
+					throw error;
 				});
 				pushReconcileStage(
 					stages,
