@@ -52,11 +52,22 @@ export function CreateOutputAppDialog({
 		...activeWorkspacesQueryOptions(),
 		enabled: !workspaceId,
 	});
+	// The person's own Chats workspace, unless they pick another.
+	const own = useQuery({
+		...osQuery.osWorkspaces.workspaces.personal.queryOptions({
+			input: { create: false, defaultChats: true },
+		}),
+		enabled: !workspaceId,
+	});
 	const [selectedWorkspace, setSelectedWorkspace] = useState("");
 	const targetWorkspace =
 		workspaceId ||
 		selectedWorkspace ||
-		(workspaces.data?.items.length === 1 ? workspaces.data.items[0]!.id : "");
+		(workspaces.data?.items.length === 1
+			? workspaces.data.items[0]!.id
+			: (workspaces.data?.items.find(
+					(row) => row.id === own.data?.workspace?.id,
+				)?.id ?? ""));
 	const label =
 		kind === "document" ? "Doc" : kind === "sheet" ? "Sheet" : "Slides";
 	const placeholder = `Untitled ${kind}`;

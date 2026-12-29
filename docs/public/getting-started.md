@@ -179,7 +179,7 @@ With model calls on, Home can propose local tool actions for your approval, such
 as saving a document.
 
 A coding agent on this computer can use your local tools too, with or without
-model calls. Open **Apps → Gateway details**, choose your AI tool and run the
+model calls. Open **Apps → Connect an AI tool**, choose your AI tool and run the
 command shown there. It needs no login; its demo token only works on this
 computer.
 

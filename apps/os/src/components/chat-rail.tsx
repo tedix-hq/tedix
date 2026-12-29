@@ -370,6 +370,7 @@ export function useChatRail({
 		items: published.chat === chatKey ? published.items : undefined,
 		connections: panelConnections,
 		pullRequests: personBrowser.pullRequests,
+		started: chatKey !== null,
 	};
 	const panel = (
 		<aside

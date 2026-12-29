@@ -307,17 +307,11 @@ export function ActivityOwnerOverview({
 											>
 												{area.project.name}
 											</Link>
-											<Badge
-												variant={
-													area.health
-														? healthVariants[area.health]
-														: "secondary"
-												}
-											>
-												{area.health
-													? PROJECT_HEALTH_LABELS[area.health]
-													: "No health report"}
-											</Badge>
+											{area.health ? (
+												<Badge variant={healthVariants[area.health]}>
+													{PROJECT_HEALTH_LABELS[area.health]}
+												</Badge>
+											) : null}
 										</LayerCardSecondary>
 										<LayerCardPrimary className="grid gap-2">
 											{total > 0 ? (

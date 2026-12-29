@@ -95,14 +95,14 @@ export function useChatPanelConnections(
 				? "Couldn't check your terminal connection."
 				: machines.isPending || profile.isPending
 					? "Checking your terminal connection…"
-					: "Connect a Mac you own that supports live terminals.",
+					: "Needs a computer of yours that runs tasks. Set one up under Computers.",
 		deviceReason: machines.isError
 			? "Couldn't check connected devices."
 			: machines.isPending
 				? "Checking connected devices…"
-				: "Connect a Mac that supports device inspection.",
+				: "Needs a computer that runs tasks. Set one up under Computers.",
 		pullRequestReason: !workspaceId
-			? "Open a workspace chat with a linked repository."
+			? "Works in a workspace chat with a linked GitHub repository."
 			: links.isError
 				? "Couldn't check this workspace's linked repositories."
 				: links.isPending

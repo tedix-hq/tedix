@@ -298,7 +298,7 @@ it("opens the selected subagent from the current chat with the panel shortcut", 
 			/>,
 		),
 	);
-	const group = host.querySelector('[aria-label="Open a surface"]')!;
+	const group = host.querySelector('[aria-label="Open beside this chat"]')!;
 	await act(async () => {
 		group.dispatchEvent(
 			new KeyboardEvent("keydown", { key: "a", bubbles: true }),
@@ -418,6 +418,12 @@ it("explains missing connections and opens only a selected linked device, termin
 		expect(choice(name).disabled).toBe(true);
 		expect(choice(name).getAttribute("aria-description")).toBeTruthy();
 	}
+	const listed = Array.from(host.querySelectorAll("[data-choice]"), (row) =>
+		row.getAttribute("aria-label"),
+	);
+	expect(listed).toHaveLength(9);
+	expect(listed[0]).toBe("Browser");
+	expect(choice("Pull request").textContent).toContain("Update the Tedix app");
 	await act(async () => root.render(picker(true)));
 	await act(async () => choice("Terminal").click());
 	expect(open).not.toHaveBeenCalled();

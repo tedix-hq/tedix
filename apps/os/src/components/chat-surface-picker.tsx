@@ -15,6 +15,7 @@ import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import type { ChatPanelConnections } from "./chat-panel-connections";
+import { computer } from "@/lib/this-computer";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import type {
 	ChatPanel,
@@ -37,6 +38,7 @@ export function ChatSurfacePicker({
 	items,
 	connections,
 	pullRequests = false,
+	started = true,
 }: {
 	visible?: boolean;
 	menu?: boolean;
@@ -47,6 +49,8 @@ export function ChatSurfacePicker({
 	items?: ChatPanelItems;
 	connections?: ChatPanelConnections;
 	pullRequests?: boolean;
+	/** False in a new chat, before its first message. */
+	started?: boolean;
 }) {
 	const group = useRef<HTMLDivElement>(null);
 	const wasVisible = useRef(visible);
@@ -65,6 +69,7 @@ export function ChatSurfacePicker({
 			available: personal || !!browser,
 			expand: personal,
 			action: browser,
+			reason: "Tedi’s cloud browser appears here when it opens a page.",
 		},
 		{
 			label: "Terminal",
@@ -72,8 +77,7 @@ export function ChatSurfacePicker({
 			icon: TerminalWindow,
 			available: !!panel && Boolean(connections?.terminals.length),
 			expand: true,
-			reason:
-				connections?.terminalReason ?? "No person-owned terminal connection.",
+			reason: connections?.terminalReason ?? "Needs a computer linked by you.",
 		},
 		{
 			label: "Files",
@@ -81,6 +85,7 @@ export function ChatSurfacePicker({
 			icon: Files,
 			available: !!panel && files.length > 0,
 			expand: true,
+			reason: "Files made or linked in this chat appear here.",
 		},
 		{
 			label: "Diff",
@@ -88,6 +93,7 @@ export function ChatSurfacePicker({
 			icon: GitDiff,
 			available: !!panel && runs.length > 0,
 			expand: true,
+			reason: "Changes appear here after an agent works on code for this chat.",
 		},
 		{
 			label: "Pull request",
@@ -97,7 +103,9 @@ export function ChatSurfacePicker({
 				!!panel && pullRequests && Boolean(connections?.requests.length),
 			expand: true,
 			reason: !pullRequests
-				? "Open this chat in an up-to-date Tedix Desktop."
+				? personal
+					? `Update the Tedix app on this ${computer} to open pull requests here.`
+					: "Pull requests open in the Tedix desktop app."
 				: (connections?.pullRequestReason ??
 					"Link a GitHub repository and pull request."),
 		},
@@ -107,6 +115,7 @@ export function ChatSurfacePicker({
 			icon: Link,
 			available: !!panel && !!(runs.length + files.length),
 			expand: true,
+			reason: "Files and agent runs from this chat appear here.",
 		},
 		{
 			label: "Device",
@@ -114,7 +123,7 @@ export function ChatSurfacePicker({
 			icon: DeviceMobile,
 			available: !!panel && Boolean(connections?.devices.length),
 			expand: true,
-			reason: connections?.deviceReason ?? "No supported device is connected.",
+			reason: connections?.deviceReason ?? "Needs a linked computer.",
 		},
 		{
 			label: "Subagents",
@@ -122,6 +131,7 @@ export function ChatSurfacePicker({
 			icon: Robot,
 			available: !!panel && runs.length > 0,
 			expand: true,
+			reason: "Agents started from this chat appear here.",
 		},
 		{
 			label: "Side chat",
@@ -129,8 +139,11 @@ export function ChatSurfacePicker({
 			icon: ChatCircleDots,
 			available: !!sideChat,
 			action: sideChat,
+			reason: "Not available in this chat.",
 		},
 	];
+	const ready = choices.filter((choice) => choice.available);
+	const waiting = choices.filter((choice) => !choice.available);
 	function shortcut(event: KeyboardEvent) {
 		if (
 			event.altKey ||
@@ -179,137 +192,147 @@ export function ChatSurfacePicker({
 					: { kind: "run", id, title, executor: run.executor },
 			);
 		}
+	const rows = (listed: typeof choices) =>
+		listed.map(
+			({ label, key, icon: Icon, available, expand, action, reason: why }) => {
+				// One line above the list says it for all of them in a new chat.
+				const reason = started ? why : undefined;
+				const props = {
+					"data-choice": key,
+					disabled: !available,
+					"aria-label": label,
+					"aria-description": available ? undefined : reason,
+					"aria-expanded": expand ? expanded === key : undefined,
+					onClick: expand
+						? () => setExpanded(expanded === key ? "" : key)
+						: action,
+				};
+				const body = (
+					<>
+						<Icon aria-hidden />
+						<span className="min-w-0 flex-1 text-left">
+							{label}
+							{!available && reason ? (
+								<span className="block whitespace-normal text-kumo-subtle type-tedix-caption">
+									{reason}
+								</span>
+							) : null}
+						</span>
+						{expand && available ? (
+							<CaretDown
+								aria-hidden
+								className={expanded === key ? "rotate-180" : ""}
+							/>
+						) : null}
+						<kbd
+							aria-hidden
+							className="rounded bg-kumo-tint px-1.5 type-tedix-caption text-kumo-subtle"
+						>
+							{key}
+						</kbd>
+					</>
+				);
+				return (
+					<div key={key}>
+						{menu ? (
+							<DropdownMenuItem {...props} closeOnClick={!expand}>
+								{body}
+							</DropdownMenuItem>
+						) : (
+							<Button
+								{...props}
+								variant="ghost"
+								className="h-auto min-h-8 w-full justify-start gap-2 py-1"
+							>
+								{body}
+							</Button>
+						)}
+						{key === "B" && personal ? (
+							<div hidden={expanded !== "B"}>
+								{["default", "private"].map((mode) => {
+									const name =
+										mode === "default" ? "Default (saved sign-ins)" : "Private";
+									return menu ? (
+										<DropdownMenuItem
+											key={mode}
+											data-tedix-person-browser-action={mode}
+										>
+											{name}
+										</DropdownMenuItem>
+									) : (
+										<Button
+											key={mode}
+											variant="ghost"
+											className="w-full justify-start pl-8"
+											data-tedix-person-browser-action={mode}
+										>
+											{name}
+										</Button>
+									);
+								})}
+							</div>
+						) : null}
+						{key === "P" && expanded === key && available
+							? connections?.requests.map(({ path, title }) =>
+									menu ? (
+										<DropdownMenuItem
+											key={path}
+											data-tedix-person-browser-action={`pull-request:${path}`}
+										>
+											{title}
+										</DropdownMenuItem>
+									) : (
+										<Button
+											key={path}
+											variant="ghost"
+											className="w-full justify-start pl-8"
+											data-tedix-person-browser-action={`pull-request:${path}`}
+										>
+											{title}
+										</Button>
+									),
+								)
+							: null}
+						{expanded === key && available
+							? targets.map((tab) => {
+									const open = () => panel?.open(tab);
+									const name =
+										tab.kind === "file" ? (
+											<FileLabel tab={tab} />
+										) : (
+											<span className="truncate">{tab.title}</span>
+										);
+									return menu ? (
+										<DropdownMenuItem key={tab.kind + tab.id} onClick={open}>
+											{name}
+										</DropdownMenuItem>
+									) : (
+										<Button
+											key={tab.kind + tab.id}
+											variant="ghost"
+											className="w-full justify-start pl-8"
+											onClick={open}
+										>
+											{name}
+										</Button>
+									);
+								})
+							: null}
+					</div>
+				);
+			},
+		);
 	const content = (
 		<>
-			{choices.map(
-				({ label, key, icon: Icon, available, expand, action, reason }) => {
-					const props = {
-						"data-choice": key,
-						disabled: !available,
-						"aria-label": label,
-						"aria-description": available ? undefined : reason,
-						"aria-expanded": expand ? expanded === key : undefined,
-						onClick: expand
-							? () => setExpanded(expanded === key ? "" : key)
-							: action,
-					};
-					const body = (
-						<>
-							<Icon aria-hidden />
-							<span className="min-w-0 flex-1 text-left">
-								{label}
-								{!available && reason ? (
-									<span className="block whitespace-normal text-kumo-subtle type-tedix-caption">
-										{reason}
-									</span>
-								) : null}
-							</span>
-							{expand && available ? (
-								<CaretDown
-									aria-hidden
-									className={expanded === key ? "rotate-180" : ""}
-								/>
-							) : null}
-							<kbd
-								aria-hidden
-								className="rounded bg-kumo-tint px-1.5 type-tedix-caption text-kumo-subtle"
-							>
-								{key}
-							</kbd>
-						</>
-					);
-					return (
-						<div key={key}>
-							{menu ? (
-								<DropdownMenuItem {...props} closeOnClick={!expand}>
-									{body}
-								</DropdownMenuItem>
-							) : (
-								<Button
-									{...props}
-									variant="ghost"
-									className="h-auto min-h-8 w-full justify-start gap-2 py-1"
-								>
-									{body}
-								</Button>
-							)}
-							{key === "B" && personal ? (
-								<div hidden={expanded !== "B"}>
-									{["default", "private"].map((mode) => {
-										const name =
-											mode === "default"
-												? "Default (saved sign-ins)"
-												: "Private";
-										return menu ? (
-											<DropdownMenuItem
-												key={mode}
-												data-tedix-person-browser-action={mode}
-											>
-												{name}
-											</DropdownMenuItem>
-										) : (
-											<Button
-												key={mode}
-												variant="ghost"
-												className="w-full justify-start pl-8"
-												data-tedix-person-browser-action={mode}
-											>
-												{name}
-											</Button>
-										);
-									})}
-								</div>
-							) : null}
-							{key === "P" && expanded === key && available
-								? connections?.requests.map(({ path, title }) =>
-										menu ? (
-											<DropdownMenuItem
-												key={path}
-												data-tedix-person-browser-action={`pull-request:${path}`}
-											>
-												{title}
-											</DropdownMenuItem>
-										) : (
-											<Button
-												key={path}
-												variant="ghost"
-												className="w-full justify-start pl-8"
-												data-tedix-person-browser-action={`pull-request:${path}`}
-											>
-												{title}
-											</Button>
-										),
-									)
-								: null}
-							{expanded === key && available
-								? targets.map((tab) => {
-										const open = () => panel?.open(tab);
-										const name =
-											tab.kind === "file" ? (
-												<FileLabel tab={tab} />
-											) : (
-												<span className="truncate">{tab.title}</span>
-											);
-										return menu ? (
-											<DropdownMenuItem key={tab.kind + tab.id} onClick={open}>
-												{name}
-											</DropdownMenuItem>
-										) : (
-											<Button
-												key={tab.kind + tab.id}
-												variant="ghost"
-												className="w-full justify-start pl-8"
-												onClick={open}
-											>
-												{name}
-											</Button>
-										);
-									})
-								: null}
-						</div>
-					);
-				},
-			)}
+			{rows(ready)}
+			{waiting.length > 0 ? (
+				<div className="px-2 pt-3 pb-1 type-tedix-caption text-kumo-subtle">
+					{started
+						? "Not ready in this chat yet"
+						: "Send your first message to use these"}
+				</div>
+			) : null}
+			{rows(waiting)}
 		</>
 	);
 	if (menu)
@@ -323,13 +346,13 @@ export function ChatSurfacePicker({
 			<div
 				ref={group}
 				role="group"
-				aria-label="Open a surface"
+				aria-label="Open beside this chat"
 				tabIndex={0}
 				onKeyDownCapture={shortcut}
 				className="m-auto w-full max-w-80"
 			>
 				<div className="mb-3 text-center">
-					<Text role="body">Open a surface</Text>
+					<Text role="body">Open beside this chat</Text>
 				</div>
 				{content}
 			</div>

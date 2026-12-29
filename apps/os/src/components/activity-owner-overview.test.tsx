@@ -25,7 +25,7 @@ it("shows readable health labels and shows when health has not been reported", (
 			name: "Support",
 			health: null,
 			status: "active",
-			label: "No health report",
+			label: "Support",
 		},
 	] as const;
 	const client = new QueryClient();
@@ -77,4 +77,5 @@ it("shows readable health labels and shows when health has not been reported", (
 		expect(progress?.getAttribute("aria-valuenow")).toBe("2");
 		expect(progress?.getAttribute("aria-valuemax")).toBe("3");
 	}
+	expect(host.textContent).not.toContain("No health report");
 });

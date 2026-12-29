@@ -276,13 +276,15 @@ export function AppsPage({
 					)}
 				</ListLayout>
 				{gateway && (
-					<LayerCard render={<aside aria-label="MCP gateway" />}>
+					<LayerCard
+						render={<aside aria-label="Use your apps in other AI tools" />}
+					>
 						<LayerCardPrimary className="grid gap-1">
 							<Text as="p" role="label" tone="secondary" className="m-0">
-								MCP gateway
+								For Claude, ChatGPT and other AI tools
 							</Text>
 							<SectionTitle className="wrap-anywhere">
-								{gateway.name}
+								Use your apps in other AI tools
 							</SectionTitle>
 							<Text as="p" role="body" tone="secondary" className="m-0">
 								{formatCount(includedCount)}{" "}
@@ -290,7 +292,9 @@ export function AppsPage({
 							</Text>
 						</LayerCardPrimary>
 						<LayerCardSecondary>
-							<KumoLink href={`/apps/${gateway.id}`}>Gateway details</KumoLink>
+							<KumoLink href={`/apps/${gateway.id}`}>
+								Connect an AI tool
+							</KumoLink>
 						</LayerCardSecondary>
 					</LayerCard>
 				)}

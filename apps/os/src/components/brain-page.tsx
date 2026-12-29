@@ -131,6 +131,15 @@ export function BrainPage() {
 		: routeSearch;
 	const navigate = brainRoute.useNavigate();
 	const health = useQuery({ ...memoryHealthQueryOptions(), staleTime: 60_000 });
+	// Before the first fact the list above says what will appear; counts say nothing.
+	const empty =
+		health.data !== undefined &&
+		!health.data.totalFacts &&
+		!health.data.totalEdges &&
+		!health.data.totalGaps &&
+		!health.data.totalOpinions &&
+		!health.data.curiosityQueue.queued &&
+		!health.data.curiosityQueue.exploring;
 	return (
 		<PageShell
 			width="full"
@@ -170,13 +179,17 @@ export function BrainPage() {
 					retrying={health.isFetching}
 				/>
 			)}
-			{health.data && <MemoryVitals health={health.data} />}
-			<FactLifecycleChart />
-			<MemoryProducerQuality />
-			<MemoryMaintenanceTasks />
-			<BrainSharedKnowledge />
-			<MemoryEntityList />
-			<MemoryEntityProposals />
+			{empty ? null : (
+				<>
+					{health.data && <MemoryVitals health={health.data} />}
+					<FactLifecycleChart />
+					<MemoryProducerQuality />
+					<MemoryMaintenanceTasks />
+					<BrainSharedKnowledge />
+					<MemoryEntityList />
+					<MemoryEntityProposals />
+				</>
+			)}
 		</PageShell>
 	);
 }

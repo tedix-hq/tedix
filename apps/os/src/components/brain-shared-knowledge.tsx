@@ -79,7 +79,7 @@ export function BrainSharedKnowledge() {
 									<TableHead scope="col">Tedi</TableHead>
 									<TableHead scope="col">Skills used by others</TableHead>
 									<TableHead scope="col">Runs by others</TableHead>
-									<TableHead scope="col">Fact citations by others</TableHead>
+									<TableHead scope="col">Facts used by others</TableHead>
 									<TableHead scope="col">Runs using own skills (%)</TableHead>
 								</TableRow>
 							</TableHeader>
@@ -95,7 +95,7 @@ export function BrainSharedKnowledge() {
 										<TableCell label="Runs by others">
 											{formatCount(repute.executionsByOthers)}
 										</TableCell>
-										<TableCell label="Fact citations by others">
+										<TableCell label="Facts used by others">
 											{formatCount(repute.factCitationsByOthers)}
 										</TableCell>
 										<TableCell label="Runs using own skills (%)">
@@ -142,14 +142,14 @@ export function BrainSharedKnowledge() {
 							</Table>
 						</details>
 					)}
-					<Text role="caption" tone="secondary">
-						Fact citations are attributed to the tedi the fact is scoped to.
-						Organization-wide facts have no tedi attribution.
-					</Text>
-					{report.caveats.length > 0 && (
+					{report.tedis.length > 0 && (
 						<details className="type-tedix-caption text-kumo-subtle">
 							<summary className="cursor-pointer">How use is counted</summary>
 							<ul className="mt-2 list-disc space-y-1 ps-5">
+								<li>
+									A fact counts for the tedi it belongs to. A fact shared by the
+									whole organization counts for no tedi.
+								</li>
 								{report.caveats.map((caveat) => (
 									<li key={caveat}>{caveat}</li>
 								))}
