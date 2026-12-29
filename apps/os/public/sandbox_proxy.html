@@ -213,7 +213,8 @@
 					var permissions = requestedPermissions();
 					var allow = buildAllowAttribute(permissions);
 					if (allow) frame.setAttribute("allow", allow);
-					frame.setAttribute("title", "MCP app");
+					// A title would show as a tooltip over the file or app.
+					frame.setAttribute("aria-label", "Content");
 					frame.addEventListener("load", function () {
 						guestLoaded = true;
 						var queued = pendingForGuest;

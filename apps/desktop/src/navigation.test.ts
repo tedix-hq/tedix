@@ -144,6 +144,17 @@ test("only the open organization's chat pops out into a window", () => {
 	);
 	assert.equal(isChatPopOut(`https://example.com${chat}`, opener), false);
 	assert.equal(isChatPopOut("https://acme.os.tedix.dev/chat", opener), false);
+	// A workspace on this Mac brings its own rule; Tedix Cloud never opens one.
+	const local = "http://personal-1.localhost:3030";
+	assert.equal(isChatPopOut(local + chat, `${local}/chat`), false);
+	assert.equal(
+		isChatPopOut(local + chat, `${local}/chat`, () => true),
+		true,
+	);
+	assert.equal(
+		isChatPopOut(local + chat, opener, () => true),
+		false,
+	);
 });
 
 test("a chat's own window returns only its organization's chat", () => {

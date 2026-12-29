@@ -590,7 +590,9 @@ In the desktop app, choose **Pop out into window** from **Chat actions**. The
 chat opens in its own window. To return it, choose **Bring back to the
 main window** in either window, or close the chat's window. The button in the
 chat's window also opens the main window if you closed it. Text you have not
-sent comes back with it.
+sent comes back with it. Under **Try on this Mac**, a chat's window closes when
+you change the folder, open **Options** or close the workspace; unsent text stays
+in the chat.
 
 ## Related guides
 

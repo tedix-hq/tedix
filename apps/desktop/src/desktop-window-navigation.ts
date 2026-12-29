@@ -25,6 +25,24 @@ export function osPageUrl(path: string): string {
 	return `${origin}${path}`;
 }
 
+/** Tells the page that a chat can have its own window and come back from it. */
+export const CHAT_WINDOW_MARKS = "TedixPopOut/1 TedixBringBack/1";
+
+/** One chat in its own window, in the same session as the page it left. */
+export function allowChatWindow() {
+	return {
+		action: "allow" as const,
+		overrideBrowserWindowOptions: {
+			width: 560,
+			height: 760,
+			minWidth: 400,
+			minHeight: 480,
+			title: desktopName,
+			autoHideMenuBar: true,
+		},
+	};
+}
+
 /** Sign-in pages that refuse to work inside an app window. */
 function refusesAppWindows(url: string): boolean {
 	const host = URL.parse(url)?.hostname;
@@ -122,7 +140,7 @@ export function createWindowNavigation({
 
 	function configureOsNavigation(contents: Electron.WebContents): void {
 		contents.setUserAgent(
-			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1 TedixPopOut/1 TedixBringBack/1`,
+			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1 ${CHAT_WINDOW_MARKS}`,
 		);
 		contents.on("will-navigate", (event, url) => {
 			const page = contents.getURL();
@@ -178,19 +196,7 @@ export function createWindowNavigation({
 				showChat(chat);
 				return { action: "deny" };
 			}
-			// One chat in its own window, in the same signed-in session.
-			if (isChatPopOut(url, contents.getURL()))
-				return {
-					action: "allow",
-					overrideBrowserWindowOptions: {
-						width: 560,
-						height: 760,
-						minWidth: 400,
-						minHeight: 480,
-						title: desktopName,
-						autoHideMenuBar: true,
-					},
-				};
+			if (isChatPopOut(url, contents.getURL())) return allowChatWindow();
 			if (isSignInFinish(url))
 				log("page: sign-in step refused, not opened by this app");
 			else if (url.startsWith("tedix:")) openAppLink(url);

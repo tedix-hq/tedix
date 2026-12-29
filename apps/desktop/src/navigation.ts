@@ -46,15 +46,26 @@ export function reopenableOsPage(url: string): string | undefined {
 	return `${origin}${pathname}${search.size ? `?${search}` : ""}`;
 }
 
-/** The one page the OS view opens as a window of its own: a single chat. */
-export function isChatPopOut(url: string, opener: string): boolean {
-	return isChatPage(url, opener, "1");
+/**
+ * The one page the OS view opens as a window of its own: a single chat.
+ * `allowed` says which pages count; the workspace on this Mac has its own rule.
+ */
+export function isChatPopOut(
+	url: string,
+	opener: string,
+	allowed = isOsPage,
+): boolean {
+	return isChatPage(url, opener, "1", allowed);
 }
 
 /** The page to show in the main window when a chat's own window asks. */
-export function chatReturnPage(url: string, from: string): string | undefined {
+export function chatReturnPage(
+	url: string,
+	from: string,
+	allowed = isOsPage,
+): string | undefined {
 	const chat = URL.parse(url)?.searchParams.get("conversation");
-	if (!chat || !isChatPage(url, from, "back")) return;
+	if (!chat || !isChatPage(url, from, "back", allowed)) return;
 	return `${new URL(url).origin}/chat?conversation=${encodeURIComponent(chat)}`;
 }
 
@@ -71,11 +82,16 @@ export function showsChat(page: string, chat: string): boolean {
 	);
 }
 
-function isChatPage(url: string, opener: string, popout: string): boolean {
+function isChatPage(
+	url: string,
+	opener: string,
+	popout: string,
+	allowed: (url: string) => boolean,
+): boolean {
 	const target = URL.parse(url);
 	return (
 		!!target &&
-		isOsPage(url) &&
+		allowed(url) &&
 		target.origin === URL.parse(opener)?.origin &&
 		target.pathname === "/chat" &&
 		target.searchParams.get("popout") === popout

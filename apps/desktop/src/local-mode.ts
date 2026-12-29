@@ -8,6 +8,10 @@ import {
 } from "electron";
 import { startDesktopBrowser } from "./desktop-browser";
 import { desktopUserAgent } from "./channel";
+import {
+	allowChatWindow,
+	CHAT_WINDOW_MARKS,
+} from "./desktop-window-navigation";
 import { windowState } from "./desktop-window-state";
 import {
 	defaultLocalOrigin,
@@ -55,11 +59,14 @@ import { validModelPort, localModelProviders } from "./local-model-client";
 import { findModelServer, taskSources } from "./local-task-sources";
 import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
+import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
 
 const PARTITION = "persist:tedix-local";
 let window: BrowserWindow | undefined;
 let workspace: WebContentsView | undefined;
+/** Chats of the open workspace in their own windows. They close with it. */
+const chatWindows = new Set<BrowserWindow>();
 let origin = defaultLocalOrigin;
 let guarded = false;
 let bundled = false;
@@ -101,6 +108,8 @@ function showError(
 function hideWorkspace() {
 	clearInterval(memoryCheck);
 	toolbar = undefined;
+	// Another folder can open at the same address, so none may stay behind.
+	for (const chat of chatWindows) chat.webContents.close();
 	if (!workspace) return;
 	window?.contentView.removeChildView(workspace);
 	workspace.webContents.close();
@@ -505,6 +514,45 @@ function showToolbar() {
 	memoryCheck = setInterval(() => void check(), MEMORY_CHECK_MS);
 }
 
+/** Brings the workspace's window forward with this chat in it. */
+function showChat(page: string) {
+	window?.show();
+	window?.focus();
+	const contents = workspace?.webContents;
+	if (contents && !showsChat(contents.getURL(), page))
+		void contents.loadURL(page).catch(() => {});
+}
+
+/** Only pages of the workspace open here; one chat may get its own window. */
+function keepInside(
+	contents: Electron.WebContents,
+	inside: (url: string) => boolean,
+) {
+	const guard = (event: Electron.Event, url: string) => {
+		if (!inside(url)) event.preventDefault();
+	};
+	contents.on("will-navigate", guard);
+	contents.on("will-redirect", guard);
+	contents.setWindowOpenHandler(({ url }) => {
+		const chat = chatReturnPage(url, contents.getURL(), inside);
+		if (chat) showChat(chat);
+		else if (isChatPopOut(url, contents.getURL(), inside))
+			return allowChatWindow();
+		else if (inside(url)) void contents.loadURL(url).catch(() => {});
+		return { action: "deny" };
+	});
+	contents.on("did-create-window", (chat) => {
+		keepInside(chat.webContents, inside);
+		chat.webContents.setUserAgent(contents.getUserAgent());
+		chatWindows.add(chat);
+		windowState.chatWindows.add(chat);
+		chat.once("closed", () => {
+			chatWindows.delete(chat);
+			windowState.chatWindows.delete(chat);
+		});
+	});
+}
+
 function loadWorkspace() {
 	if (!window) return;
 	hideWorkspace();
@@ -523,7 +571,7 @@ function loadWorkspace() {
 	const contents = view.webContents;
 	if (bundled)
 		contents.setUserAgent(
-			desktopUserAgent(contents.getUserAgent(), app.getVersion()),
+			`${desktopUserAgent(contents.getUserAgent(), app.getVersion())} ${CHAT_WINDOW_MARKS}`,
 		);
 	const workspaceOrigin = origin;
 	const inside = (url: string) => localPageAllowed(url, workspaceOrigin);
@@ -538,15 +586,7 @@ function loadWorkspace() {
 		);
 		if (stopDock) contents.once("destroyed", stopDock);
 	}
-	const guard = (event: Electron.Event, url: string) => {
-		if (!inside(url)) event.preventDefault();
-	};
-	contents.on("will-navigate", guard);
-	contents.on("will-redirect", guard);
-	contents.setWindowOpenHandler(({ url }) => {
-		if (inside(url)) void contents.loadURL(url).catch(() => {});
-		return { action: "deny" };
-	});
+	keepInside(contents, inside);
 	contents.on("did-fail-load", (_event, code, _name, url, isMainFrame) => {
 		if (workspace !== view || !isMainFrame || code === -3 || !inside(url))
 			return;
