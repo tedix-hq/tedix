@@ -51,11 +51,14 @@ function buildAppRow({
 	const accounts = accountsAppUses(connectionRows, app);
 	return {
 		app,
-		connection: appConnectionStatus(
-			accounts,
-			connectionsComplete,
-			connectionsLoading,
-		),
+		connection:
+			app.noSignIn && !accounts.length
+				? { label: "No sign-in required", tone: "neutral" as const }
+				: appConnectionStatus(
+						accounts,
+						connectionsComplete,
+						connectionsLoading,
+					),
 		gateway: appGatewayStatus(gatewayState),
 		recovery: appRecovery(app, accounts),
 		needsSetup: appNeedsSetup(app, accounts),
@@ -124,6 +127,7 @@ export function useInstalledApps() {
 				await import("@/lib/api")
 			).osDirectReadApi.mcpHealth.run({
 				appSlug: app.slug,
+				includeTools: app.noSignIn,
 				authStrategy: "auto",
 				tasksExtension: "ignore",
 			});

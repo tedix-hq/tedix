@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { ListChecks } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { installedAppsQueryOptions } from "@/lib/query-options/apps";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { SidebarMenu, SidebarMenuButton } from "@/components/kumo/sidebar";
 import { osApi } from "@/lib/api";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
@@ -58,6 +59,20 @@ export function useGetStartedSteps(): GetStartedStep[] | null {
 	const workspaces = useQuery({ ...activeWorkspacesQueryOptions(), ...read });
 	const context = useQuery({ ...operationalContextQueryOptions(), ...read });
 	const organization = context.data?.organization;
+	const hasAccount = [personalAccounts, sharedAccounts].some(({ data }) =>
+		data?.rows.some((row) => row.hasStoredGrant),
+	);
+	const installed = useInfiniteQuery({
+		...installedAppsQueryOptions(),
+		...read,
+		enabled:
+			enabled &&
+			!hasAccount &&
+			context.data?.authority.permissions.includes("os:author") === true,
+	});
+	const hasPublicApp = installed.data?.pages.some((page) =>
+		page.data.some((app) => app.noSignIn),
+	);
 	// Only someone who can invite people is asked to.
 	const canInvite =
 		organization !== undefined &&
@@ -87,6 +102,9 @@ export function useGetStartedSteps(): GetStartedStep[] | null {
 		(canInvite && members.isPending)
 	)
 		return null;
+	const permissions = context.data?.authority.permissions;
+	if (permissions?.includes("os:read") && !permissions.includes("os:author"))
+		return null;
 	const hasComputer = (computers.data?.data.length ?? 0) > 0;
 	const computerSkipped =
 		!hasComputer && profile.data?.computerStepSkipped === true;
@@ -108,12 +126,9 @@ export function useGetStartedSteps(): GetStartedStep[] | null {
 		{
 			id: "tools",
 			title: "Connect your tools",
-			description:
-				"Add an app and connect your account so agents can work with it.",
+			description: "Add an app. Sign in only if it needs an account.",
 			to: "/explore/apps",
-			done: [personalAccounts, sharedAccounts].some(({ data }) =>
-				data?.rows.some((row) => row.hasStoredGrant),
-			),
+			done: hasAccount || Boolean(hasPublicApp),
 		},
 		...(canInvite
 			? [

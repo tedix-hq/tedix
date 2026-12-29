@@ -44,6 +44,22 @@ export async function getCatalogSlugs(db: Database, ids: string[]) {
 	return slugs;
 }
 
+export async function catalogSignInById(db: Database, ids: string[]) {
+	if (!ids.length)
+		return new Map<
+			string,
+			Pick<CatalogApp, "mcpEndpointNormalized" | "authTypes">
+		>();
+	const rows = await db
+		.select({
+			id: appCatalog.id,
+			mcpEndpointNormalized: appCatalog.mcpEndpointNormalized,
+			authTypes: appCatalog.authTypes,
+		})
+		.from(appCatalog)
+		.where(sql`${appCatalog.id} = ANY(${pgTextArray(ids)}::text[])`);
+	return new Map(rows.map((row) => [row.id, row]));
+}
 export async function getCatalogMcpSignIn(db: Database, id: string) {
 	const [row] = await db
 		.select({

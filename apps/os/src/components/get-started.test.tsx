@@ -4,11 +4,13 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const {
+	listApps,
 	completeWelcome,
 	getConnectionsOverview,
 	getUserConnections,
 	hasChats,
 } = vi.hoisted(() => ({
+	listApps: vi.fn(),
 	completeWelcome: vi.fn(async () => ({ completed: true })),
 	getConnectionsOverview: vi.fn(),
 	getUserConnections: vi.fn(),
@@ -17,6 +19,7 @@ const {
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		apps: { list: listApps },
 		connections: { getConnectionsOverview, getUserConnections },
 		members: { listMembers: async () => ({ data: [] }) },
 		workspaceUnread: { hasChats },
@@ -28,7 +31,7 @@ vi.mock("@/lib/api", () => ({
 		userSettings: {
 			getContext: async () => ({
 				organization: { id: "org-1", type: "personal" },
-				authority: { permissions: [] },
+				authority: { permissions: ["os:read", "os:author"] },
 			}),
 		},
 		dispatcherHealth: { list: async () => ({ data: [] }) },
@@ -65,6 +68,9 @@ const stepMark = (title: string) =>
 		?.getAttribute("aria-label");
 
 beforeEach(() => {
+	listApps
+		.mockReset()
+		.mockResolvedValue({ data: [], pagination: { hasMore: false } });
 	hasChats.mockReset().mockResolvedValue({ hasChats: false });
 	getConnectionsOverview.mockReset().mockResolvedValue({ rows: [], total: 0 });
 });
@@ -114,10 +120,23 @@ it.each([
 		personal: true,
 		done: true,
 	},
+	{
+		name: "a public app",
+		publicApp: true,
+		shared: undefined,
+		personal: false,
+		done: true,
+	},
 	{ name: "no account", shared: undefined, personal: false, done: false },
 ])(
 	"shows Connect your tools from stored accounts with $name",
-	async ({ shared, personal, done }) => {
+	async (fixture) => {
+		const { shared, personal, done } = fixture;
+		if ("publicApp" in fixture)
+			listApps.mockResolvedValue({
+				data: [{ noSignIn: true }],
+				pagination: { hasMore: false },
+			});
 		getConnectionsOverview.mockImplementation(async ({ scope }) => ({
 			rows: [
 				scope === "organization"

@@ -220,6 +220,7 @@ export function AppsTable({
 					width: "10rem",
 					cellClassName: "whitespace-normal text-kumo-subtle",
 					accessor: ({ app }) => {
+						if (app.noSignIn) return "View live tools";
 						const eligibility = eligibilityByAppId[app.id];
 						return eligibility
 							? toolCountLabel(eligibility.result)

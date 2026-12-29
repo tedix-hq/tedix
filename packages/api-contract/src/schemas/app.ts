@@ -221,6 +221,7 @@ export const AppListItemSchema = z.object({
 	logoUrl: z.string().nullable(),
 	/** Logo from the base app or catalog entry when the app has none of its own. */
 	inheritedLogoUrl: z.string().nullable().optional(),
+	noSignIn: z.boolean().optional(),
 	/** The catalog entry this app was added from. */
 	catalogAppId: z.string().nullable().optional(),
 	visibility: AppVisibilitySchema.nullable(),

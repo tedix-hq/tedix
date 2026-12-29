@@ -59,7 +59,12 @@ export function AppTechnicalDetails({
 		...(eligibility
 			? [
 					["Requirements", sentenceCase(BADGE_LABELS[eligibility.badge])],
-					["Tools", toolCountLabel(eligibility.result)],
+					[
+						"Tools",
+						app.noSignIn
+							? "See live tools in the app"
+							: toolCountLabel(eligibility.result),
+					],
 				]
 			: []),
 		["Gateway", gateway.label],

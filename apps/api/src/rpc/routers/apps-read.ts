@@ -1,3 +1,5 @@
+import { catalogSignInById } from "@tedix/db/queries/catalog/get-app";
+import { catalogMcpIsSignInFree } from "@tedix/api-contract/schemas/mcp-health";
 import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import { appToolComposerCommand } from "@tedix/api-contract/schemas/composer-command";
@@ -45,12 +47,35 @@ export const listApps = authedAppsOs.list
 		const apps = await getAppsByOrganization(db, orgId, input?.query);
 		const total = apps.length;
 		const pagedApps = apps.slice(offset, offset + limit);
-		const inheritedLogos = await getInheritedAppLogos(db, pagedApps);
+		const ids = pagedApps.flatMap((a) =>
+			a.sourceAppId && a.catalogAppId ? [a.catalogAppId] : [],
+		);
+		const [inheritedLogos, signIn] = await Promise.all([
+			getInheritedAppLogos(db, pagedApps),
+			catalogSignInById(db, ids),
+		]);
 
 		return {
-			data: pagedApps.map((app) =>
-				toAppListItem(app, inheritedLogos.get(app.id) ?? null),
-			),
+			data: pagedApps.map((app) => {
+				const cfg = app.metadata?.mcpConfig;
+				const link = cfg?.aggregateApps?.[0];
+				const noSignIn = Boolean(
+					app.sourceAppId &&
+					app.catalogAppId &&
+					cfg?.aggregateApps?.length === 1 &&
+					link?.appId === app.sourceAppId &&
+					!cfg.connectionProviderId &&
+					!cfg.tenantMcpBinding &&
+					!cfg.tenantMcpEndpointRequired &&
+					!cfg.codeMode &&
+					!link.connectionProviderId &&
+					catalogMcpIsSignInFree(signIn.get(app.catalogAppId)),
+				);
+				return {
+					...toAppListItem(app, inheritedLogos.get(app.id) ?? null),
+					noSignIn,
+				};
+			}),
 			pagination: {
 				limit,
 				offset,
