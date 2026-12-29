@@ -57,6 +57,7 @@ export function ChatTediThread({
 	visible,
 	onChooseWorkspace,
 	conversationId,
+	searchMessageId,
 	briefRecipient,
 	onOpenList,
 	onLeftDeletedChat,
@@ -83,6 +84,7 @@ export function ChatTediThread({
 	onChooseWorkspace: (workspaceId: string) => void;
 	/** The workspace's own conversation id; null before the first message. */
 	conversationId: string | null;
+	searchMessageId?: string;
 	briefRecipient?: { tediId: string | null | undefined };
 	onOpenList: () => void;
 	onLeftDeletedChat: () => void;
@@ -257,6 +259,7 @@ export function ChatTediThread({
 			<WorkspaceChat
 				workspaceId={workspaceId}
 				conversationId={conversationId}
+				searchMessageId={searchMessageId}
 				listOpen={false}
 				onOpenList={onOpenList}
 				onLeftDeletedChat={onLeftDeletedChat}

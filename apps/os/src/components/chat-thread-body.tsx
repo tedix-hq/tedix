@@ -77,6 +77,7 @@ import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 
 export function useChatThreadTranscript({
 	conversationId,
+	searchMessageId,
 	workspaceId,
 	composerOnly,
 	onConversationCreated,
@@ -104,6 +105,7 @@ export function useChatThreadTranscript({
 	setOlderCursor,
 	loadingEarlier,
 	setLoadingEarlier,
+	loadEarlierError,
 	setLoadEarlierError,
 	setPinnedToBottom,
 	pendingRunId,
@@ -116,6 +118,7 @@ export function useChatThreadTranscript({
 	dispatchProvisional,
 }: {
 	conversationId: string | null;
+	searchMessageId: string | undefined;
 	workspaceId: string | undefined;
 	composerOnly: boolean;
 	onConversationCreated:
@@ -141,10 +144,11 @@ export function useChatThreadTranscript({
 	recoveryRequestRef: RefObject<RecoverableChatSend | null>;
 	messages: HomeMessage[];
 	setMessages: Dispatch<SetStateAction<HomeMessage[]>>;
-	olderCursor: string | null;
-	setOlderCursor: Dispatch<SetStateAction<string | null>>;
+	olderCursor: string | null | undefined;
+	setOlderCursor: Dispatch<SetStateAction<string | null | undefined>>;
 	loadingEarlier: boolean;
 	setLoadingEarlier: Dispatch<SetStateAction<boolean>>;
+	loadEarlierError: unknown;
 	setLoadEarlierError: Dispatch<SetStateAction<unknown>>;
 	setPinnedToBottom: Dispatch<SetStateAction<boolean>>;
 	pendingRunId: string | null;
@@ -358,6 +362,9 @@ export function useChatThreadTranscript({
 
 	const loadEarlier = useCallback(async () => {
 		if (!conversationId || !olderCursor || loadingEarlier) return;
+		const cache = cacheRef.current;
+		const isCurrentPage = () =>
+			isCurrentSend(conversationId) && cacheRef.current === cache;
 		setLoadingEarlier(true);
 		setLoadEarlierError(null);
 		const el = scrollRef.current;
@@ -368,19 +375,40 @@ export function useChatThreadTranscript({
 				limit: MESSAGES_PAGE_LIMIT,
 				cursor: olderCursor,
 			});
+			if (!isCurrentPage()) return;
 			// Older history is not a fresh create: never auto-open its links.
 			for (const id of assistantLinkedOutputIds(page.messages)) {
 				knownOutputIdsRef.current?.add(id);
 			}
-			setMessages(mergeHomeMessages(cacheRef.current, page.messages));
+			setMessages(mergeHomeMessages(cache, page.messages));
 			setOlderCursor(page.nextCursor ?? null);
 		} catch (error) {
+			if (!isCurrentPage()) return;
 			prependAnchorRef.current = null;
 			setLoadEarlierError(error);
 		} finally {
-			setLoadingEarlier(false);
+			if (isCurrentPage()) setLoadingEarlier(false);
 		}
-	}, [conversationId, olderCursor, loadingEarlier]);
+	}, [conversationId, olderCursor, loadingEarlier, isCurrentSend]);
+
+	const visibleSearchMatch = displayMessages.some(
+		(message) => message.id === searchMessageId,
+	);
+	useEffect(() => {
+		if (
+			searchMessageId &&
+			!visibleSearchMatch &&
+			olderCursor &&
+			!loadEarlierError
+		)
+			void loadEarlier();
+	}, [
+		searchMessageId,
+		visibleSearchMatch,
+		olderCursor,
+		loadEarlierError,
+		loadEarlier,
+	]);
 
 	// Scroll maintenance: restore the pre-prepend anchor after "Load earlier",
 	// otherwise follow the tail while the reader is pinned near the bottom.
@@ -412,6 +440,22 @@ export function useChatThreadTranscript({
 		overlays,
 		toolFrameCount,
 		steering.data,
+	]);
+
+	useLayoutEffect(() => {
+		if (!searchMessageId || !visibleSearchMatch) return;
+		const row = scrollRef.current?.querySelector("[data-chat-search-match]");
+		if (!row) return;
+		stickToBottomRef.current = false;
+		setPinnedToBottom(false);
+		row.scrollIntoView({ block: "center", inline: "nearest" });
+	}, [
+		conversationId,
+		searchMessageId,
+		visibleSearchMatch,
+		scrollRef,
+		stickToBottomRef,
+		setPinnedToBottom,
 	]);
 
 	const handleScroll = useCallback(() => {

@@ -71,6 +71,7 @@ export const PLATFORM_CRON_IDS = [
 	"dispatcher-health-alarm",
 	"work-routing",
 	"routing-outcome-snapshots",
+	"output-body-search-backfill",
 	"billing-figure-withholding",
 	"ended-call-settlement",
 	"installation-health",
@@ -115,6 +116,7 @@ const everyTwoMinuteIds = [
 	"unread-lead-question",
 	"closed-work-requests",
 	"routing-outcome-snapshots",
+	"output-body-search-backfill",
 ] as const;
 const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 	id,

@@ -507,6 +507,7 @@ export function CanvasStagePane({
 								<CanvasGadgetTab
 									key={`${workspaceId}:${doc.id}`}
 									active={active}
+									passage={active ? canvasSearch.passage : undefined}
 									workspaceId={workspaceId}
 									doc={doc}
 									gadgetViewOverride={
@@ -558,6 +559,7 @@ export function CanvasStagePane({
 								queryClient={queryClient}
 								workspaceId={workspaceId}
 								selectedDoc={selectedDoc}
+								passage={canvasSearch.passage}
 								workpieceMode={workpieceMode}
 								shownWorkpieceMode={shownWorkpieceMode}
 								selectedSavesAppState={selectedSavesAppState}

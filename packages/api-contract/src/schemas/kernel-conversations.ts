@@ -88,6 +88,7 @@ export const HomeConversationOriginSchema = z.enum(["human", "agent"]);
 
 export const HomeConversationSchema = z.object({
 	match: z.string().optional(),
+	matchMessageId: z.string().optional(),
 	id: z.string(),
 	organizationId: z.string(),
 	title: z.string().nullable().optional(),

@@ -36,6 +36,7 @@ export function CanvasStageWorkpiece({
 	queryClient,
 	workspaceId,
 	selectedDoc,
+	passage,
 	workpieceMode,
 	shownWorkpieceMode,
 	selectedSavesAppState,
@@ -51,6 +52,7 @@ export function CanvasStageWorkpiece({
 	queryClient: QueryClient;
 	workspaceId: string;
 	selectedDoc: CanvasWorkpieceSelection;
+	passage?: string;
 	workpieceMode: CanvasWorkpieceMode;
 	shownWorkpieceMode: CanvasWorkpieceMode;
 	selectedSavesAppState: boolean;
@@ -205,6 +207,7 @@ export function CanvasStageWorkpiece({
 			key={canvasDocKey(selectedDoc)}
 			workspaceId={workspaceId}
 			outputId={selectedDoc.id}
+			passage={passage}
 			mediaKind={selectedMediaKind}
 			onOpenEditor={onOpenEditor}
 			focusMode={focusMode}

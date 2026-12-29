@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "ed7c8370-4b57-47e7-91ef-59b0705f8e9f",
+	"prevIds": ["add224e4-a7d2-4f0e-8aab-81bbde306e05"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"workspace_output_index",
+				"body_search_text"
+			],
+			"writes": [
+				"s|col|public.workspace_output_index.body_search_text",
+				"n|col|public.workspace_output_index.body_search_text",
+				"e|col|public.workspace_output_index.body_search_text"
+			],
+			"reads": ["n|tbl|public.workspace_output_index", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_index",
+				"name": "body_search_text",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

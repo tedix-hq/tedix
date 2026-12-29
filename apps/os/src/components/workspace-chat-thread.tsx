@@ -62,6 +62,7 @@ const STARTER_PROMPTS: readonly Starter[] = [
 export function Thread({
 	workspaceId,
 	conversationId,
+	searchMessageId,
 	createdId = null,
 	emptyText = "Ask about this workspace. The answer streams straight from it.",
 	starters = STARTER_PROMPTS,
@@ -101,6 +102,7 @@ export function Thread({
 }: {
 	workspaceId: string;
 	conversationId: string | null;
+	searchMessageId?: string;
 	/** The id a new chat was just given, before the page's address has it. */
 	createdId?: string | null;
 	emptyText?: string;
@@ -167,10 +169,13 @@ export function Thread({
 	};
 	const unreadTurnId = firstUnread?.turnId;
 	const threadTurns = useMemo(
-		() => groupThreadTurns(turns, unreadTurnId),
-		[turns, unreadTurnId],
+		() => groupThreadTurns(turns, unreadTurnId, searchMessageId),
+		[turns, unreadTurnId, searchMessageId],
 	);
 	const { visibleTurns, repeatedPrompts, unreadIndex, review } = threadTurns;
+	const searchIndex = searchMessageId
+		? visibleTurns.findIndex((turn) => turn.turnId === searchMessageId)
+		: -1;
 	const marks = useMemo(
 		() => ownMessageMarks(visibleTurns, repeatedPrompts, viewerId),
 		[visibleTurns, repeatedPrompts, viewerId],
@@ -211,6 +216,8 @@ export function Thread({
 		unreadIndex,
 		chatApproval,
 		approvalIndex,
+		searchMessageId,
+		searchIndex,
 		hasEarlier,
 		sendConnectionOpen,
 		seen,
@@ -342,6 +349,7 @@ export function Thread({
 								firstUnread,
 								unreadDivider,
 								foldedReplies,
+								searchMessageId,
 								foldReply,
 								readingMode,
 								onStartSideChat,

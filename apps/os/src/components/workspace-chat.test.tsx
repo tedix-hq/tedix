@@ -1688,6 +1688,29 @@ describe("WorkspaceChat", () => {
 		expect(document.activeElement).toBe(mark("t1"));
 	});
 
+	it("opens a Quick search result that takes another page and is outside the drawn turns", () => {
+		const fake = fakeClient("c1");
+		fake.feed(
+			Array.from({ length: 32 }, (_, index) => ({
+				...started,
+				seq: 3 + index,
+				turnId: `later-${index}`,
+			})),
+		);
+		fake.set({
+			state: { ...fake.getSnapshot().state, hasEarlier: true },
+		});
+		mount(fake, undefined, undefined, { searchMessageId: "t1" });
+		expect(fake.calls).toContainEqual(["loadEarlier"]);
+		act(() => fake.feed([{ ...started, at: "2026-11-05T12:00:00.000Z" }]));
+		expect(
+			host
+				.querySelector("[data-chat-search-match]")
+				?.getAttribute("data-chat-turn-id"),
+		).toBe("t1");
+		expect(host.querySelector('[data-chat-turn-id="later-0"]')).not.toBeNull();
+	});
+
 	it("loads and jumps to an older unread reply, leaving its prompt above the divider", () => {
 		const fake = fakeClient("c1");
 		fake.feed(

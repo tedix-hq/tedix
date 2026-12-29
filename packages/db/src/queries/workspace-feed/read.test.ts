@@ -127,3 +127,30 @@ it("finds a sheet by its exact title behind 200 newer ones, except in another pe
 	expect(await find("grace")).toEqual(["old"]);
 	expect(await find("ada")).toEqual(["hidden", "old"]);
 });
+
+it("returns context and the saved passage position beyond the excerpt", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	await db.insert(workspaceOutputIndex).values(
+		(["document", "presentation"] as const).map((outputKind) => ({
+			...indexRow(1, "org:org-1", 1),
+			id: outputKind,
+			outputId: outputKind,
+			revisionId: `${outputKind}-rev`,
+			outputKind,
+			bodySearchText: `${"Filler ".repeat(450)}\n\nThe late Lighthouse passage has context.`,
+		})),
+	);
+	const matches = await listWorkspaceOutputLibrary(
+		db,
+		{ organizationId: "org-1", viewer: { userIds: ["ada"] } },
+		{ search: "lighthouse passage" },
+	);
+	expect(matches.map(({ match }) => match)).toEqual([
+		{ index: 2, snippet: "The late Lighthouse passage has context." },
+		{ index: 2, snippet: "The late Lighthouse passage has context." },
+	]);
+});

@@ -1,6 +1,7 @@
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@/lib/document-formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
+import { parseOutputPassage } from "../lib/output-passage";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
 import { blockSelectionKey } from "./doc-blocks";
@@ -516,6 +517,39 @@ export async function mountDocClient(
 	document.addEventListener("keydown", keydown, true);
 	paint();
 	await session.start();
+	style.append(
+		".tiptap [data-output-search-match]{outline:2px solid var(--pri);border-radius:4px}",
+	);
+	await bridge.onNavigate?.((anchor) => {
+		const passage = parseOutputPassage(anchor);
+		const { loaded, editor, dirty, destroyed } = session;
+		if (
+			destroyed ||
+			!editor ||
+			!loaded ||
+			passage?.outputId !== loaded.output.id
+		)
+			return;
+		editor.view.dom
+			.querySelector("[data-output-search-match]")
+			?.removeAttribute("data-output-search-match");
+		if (dirty || passage.revision !== loaded.revision.revision) {
+			say(
+				"Search again to find this passage in the current saved version.",
+				false,
+				[],
+				true,
+			);
+			return;
+		}
+		editor.state.doc.forEach((_node, position, index) => {
+			if (index !== passage.index) return;
+			const block = editor.view.nodeDOM(position);
+			if (!(block instanceof HTMLElement)) return;
+			block.setAttribute("data-output-search-match", "");
+			block.scrollIntoView({ block: "center" });
+		});
+	});
 	return {
 		get editor() {
 			return session.editor;

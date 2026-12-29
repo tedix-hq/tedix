@@ -141,7 +141,13 @@ function fixture({
 			};
 		},
 	);
-	const bridge = { call: calls } as DocClientBridge;
+	let navigate: ((anchor: string) => void) | undefined;
+	const bridge = {
+		call: calls,
+		onNavigate: async (handler: (anchor: string) => void) => {
+			navigate = handler;
+		},
+	} as DocClientBridge;
 	const mount = async () => {
 		const root = document.createElement("div");
 		root.id = "app";
@@ -158,6 +164,7 @@ function fixture({
 	return {
 		calls,
 		mount,
+		navigate: (anchor: string) => navigate?.(anchor),
 		savedText: () =>
 			content.richText!.content.map((node) =>
 				node.content?.map((child) => child.text).join(""),
@@ -221,6 +228,23 @@ const saveStatus = (root: HTMLElement) =>
 	root.querySelector(".editor-save-status")!.textContent;
 
 describe("portable rich Doc client", () => {
+	it("reveals a late block only in the saved revision the search matched", async () => {
+		const target = "Lighthouse at the end";
+		const doc = fixture({
+			nodes: [
+				...Array.from({ length: 60 }, () => paragraph("Filler paragraph")),
+				paragraph(target),
+			],
+		});
+		const { root } = await doc.mount();
+		doc.navigate(`${outputId}:4:60`);
+		expect(root.querySelector("[data-output-search-match]")?.textContent).toBe(
+			target,
+		);
+		doc.navigate(`${outputId}:3:60`);
+		expect(root.querySelector("[data-output-search-match]")).toBeNull();
+	});
+
 	it("shares one popup between the block grip and More, and dismisses it on pointerdown or Escape", async () => {
 		const { root, editor } = await fixture().mount();
 		const grip = root.querySelector<HTMLButtonElement>(".doc-handle")!;

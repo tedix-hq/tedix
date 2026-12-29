@@ -197,6 +197,9 @@ describe("kernel runtime router: conversations", () => {
 			const { conversations } = await client.listConversations(input);
 			return {
 				ids: conversations.map(({ id }) => id).sort(),
+				matchMessageIds: conversations
+					.map(({ matchMessageId }) => matchMessageId)
+					.sort(),
 				statements: statements.length - before,
 			};
 		};
@@ -208,6 +211,9 @@ describe("kernel runtime router: conversations", () => {
 
 		const search = await read(person, { search: "lighthouse" });
 		expect(search.ids).toEqual(allowed);
+		expect(search.matchMessageIds).toEqual(
+			allowed.map((id) => `${id}:message`).sort(),
+		);
 		const page = await read(person, {});
 		// Outside a search, a chat without a workspace is listed whatever its grants.
 		expect(page.ids).toEqual(

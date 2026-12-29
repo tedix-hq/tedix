@@ -60,6 +60,7 @@ import { useChatThreadSend } from "./use-chat-thread-send";
 
 export function ChatThread({
 	conversationId,
+	searchMessageId,
 	onConversationCreated,
 	onSendStarted,
 	context,
@@ -75,6 +76,7 @@ export function ChatThread({
 }: {
 	/** `null` = fresh conversation not yet created; the first send creates it. */
 	conversationId: string | null;
+	searchMessageId?: string;
 	/** Reveal the transcript without replacing this thread's pending send state. */
 	onSendStarted?: () => void;
 	onConversationCreated?: (
@@ -169,7 +171,9 @@ export function ChatThread({
 	// loaded (plus older pages). Null until that first load: anything linked
 	// later arrived live and is announced through `onOutputCreated`.
 	const knownOutputIdsRef = useRef<Set<string> | null>(null);
-	const [olderCursor, setOlderCursor] = useState<string | null>(null);
+	const [historyCursor, setOlderCursor] = useState<string | null>();
+	const olderCursor =
+		cacheConversationRef.current === conversationId ? historyCursor : undefined;
 	const cursorInitializedRef = useRef(false);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
 	const [loadEarlierError, setLoadEarlierError] = useState<unknown>(null);
@@ -269,7 +273,8 @@ export function ChatThread({
 		recoveryRequestRef.current = null;
 		setFirstSendInFlight(null);
 		setMessages([]);
-		setOlderCursor(null);
+		setOlderCursor(undefined);
+		setLoadingEarlier(false);
 		setLoadEarlierError(null);
 		setPendingRunId(null);
 		setNotice(null);
@@ -351,6 +356,7 @@ export function ChatThread({
 	const { blockingApprovalCards } = approvals;
 	const transcriptState = useChatThreadTranscript({
 		conversationId,
+		searchMessageId,
 		workspaceId,
 		composerOnly,
 		onConversationCreated,
@@ -378,6 +384,7 @@ export function ChatThread({
 		setOlderCursor,
 		loadingEarlier,
 		setLoadingEarlier,
+		loadEarlierError,
 		setLoadEarlierError,
 		setPinnedToBottom,
 		pendingRunId,
@@ -507,6 +514,7 @@ export function ChatThread({
 				runSet={runSet}
 				transcriptProps={{
 					conversationId,
+					searchMessageId,
 					workspaceId,
 					context,
 					hasContent,

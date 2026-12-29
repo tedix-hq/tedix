@@ -19,6 +19,7 @@ import {
 	outputEditorKind,
 } from "@/lib/output-editor-attach";
 import { LoadingArea } from "@/components/loading-area";
+import { outputPassageIndex } from "@/lib/output-passage";
 
 /**
  * An output opened in a Workspace by someone who cannot attach its editor
@@ -29,6 +30,7 @@ import { LoadingArea } from "@/components/loading-area";
 export function CanvasOutputView({
 	workspaceId,
 	outputId,
+	passage,
 	mediaKind,
 	onOpenEditor,
 	focusMode = false,
@@ -37,6 +39,7 @@ export function CanvasOutputView({
 }: {
 	workspaceId: string;
 	outputId: string;
+	passage?: string;
 	mediaKind?: WorkspaceFileMediaKind;
 	onOpenEditor: (gadgetId: string) => void;
 	focusMode?: boolean;
@@ -167,6 +170,11 @@ export function CanvasOutputView({
 				<SavedOutputContentView
 					outputId={currentRevision.outputId}
 					content={currentRevision.content}
+					passageIndex={outputPassageIndex(
+						passage,
+						outputId,
+						currentRevision.revision,
+					)}
 				/>
 			</section>
 			<CanvasProposals

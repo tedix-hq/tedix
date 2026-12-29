@@ -10,6 +10,7 @@ import { TurnView, type StagedReview } from "./workspace-chat-turn";
 export function groupThreadTurns(
 	recorded: readonly ChatTurn[],
 	unreadTurnId: string | undefined,
+	searchMessageId?: string,
 ) {
 	const turns = withCurrentWorkNotices(recorded);
 	const launches = new Set(
@@ -28,6 +29,7 @@ export function groupThreadTurns(
 	const turnsById = new Map(turns.map((turn) => [turn.turnId, turn]));
 	const review = stagedReview(turns);
 	const visibleTurns = turns.filter((turn) => {
+		if (turn.turnId === searchMessageId) return true;
 		if (repeated.has(turn)) return false;
 		const id = turn.runReport?.workItemId;
 		if (!id || !launches.has(id) || !turn.reply || turn.status !== "done")
@@ -115,6 +117,7 @@ type TurnListProps = Pick<
 	firstUnread?: WorkspaceUnreadAnchor;
 	unreadDivider: Ref<HTMLDivElement>;
 	foldedReplies: ReadonlySet<string>;
+	searchMessageId?: string;
 	foldReply: (turnId: string, folded: boolean) => void;
 	readingMode: boolean;
 	models: ReadonlyArray<{ id: string; label: string }>;
@@ -139,6 +142,7 @@ export function renderThreadTurns(
 		firstUnread,
 		unreadDivider,
 		foldedReplies,
+		searchMessageId,
 		foldReply,
 		readingMode,
 		models,
@@ -152,6 +156,7 @@ export function renderThreadTurns(
 	return visibleTurns.slice(firstDrawn).map((turn, drawnIndex) => {
 		const index = firstDrawn + drawnIndex;
 		const last = index === visibleTurns.length - 1;
+		const searchMatch = turn.turnId === searchMessageId;
 		const stopped = turn.status === "cancelled" || turn.status === "error";
 		const offerId = turn.investigationBlock?.offer?.offerId;
 		// The workspace records the search reply as a separate turn for this offer.
@@ -178,7 +183,8 @@ export function renderThreadTurns(
 						.some((later) => later.text && !later.runReport)
 				}
 				investigationReplyStatus={investigationReply?.status}
-				foldedReply={foldedReplies.has(turn.turnId)}
+				searchMatch={searchMatch}
+				foldedReply={!searchMatch && foldedReplies.has(turn.turnId)}
 				onToggleReply={
 					readingMode
 						? () => foldReply(turn.turnId, !foldedReplies.has(turn.turnId))
@@ -189,7 +195,7 @@ export function renderThreadTurns(
 				unreadDivider={divider}
 				unreadPart={foldedUnreadWorkId ? "report" : firstUnread?.part}
 				unreadReportTurnId={firstUnread?.turnId}
-				showPrompt={!repeatedPrompts[index]}
+				showPrompt={searchMatch || !repeatedPrompts[index]}
 				key={turn.turnId}
 				modelLabel={
 					models.find((model) => model.id === turn.model)?.label ?? turn.model

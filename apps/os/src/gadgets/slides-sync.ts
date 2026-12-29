@@ -1,5 +1,6 @@
 import { errorMessage } from "@/lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
+import { parseOutputPassage } from "../lib/output-passage";
 import { savedByAgent } from "../lib/landed-changes";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
@@ -554,6 +555,23 @@ export function createSlidesSync(ctx: SlidesContext) {
 
 	return {
 		message,
+		openSearchPassage(anchor: string) {
+			const passage = parseOutputPassage(anchor);
+			if (state.destroyed || !loaded || passage?.outputId !== loaded.output.id)
+				return;
+			const saved =
+				passage.revision === loaded.revision.revision
+					? loaded.revision.content.deck.slides[passage.index]
+					: undefined;
+			const index = saved
+				? (state.deck?.slides.findIndex((slide) => slide.id === saved.id) ?? -1)
+				: -1;
+			if (index >= 0) ctx.selectSlide(index, true);
+			else
+				message(
+					"Search again to find this slide in the current saved version.",
+				);
+		},
 		markSave,
 		changed,
 		flush,

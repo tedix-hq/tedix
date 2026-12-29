@@ -612,6 +612,7 @@
 		"./queries/workspace-feed/ledger": "./src/queries/workspace-feed/ledger.ts",
 		"./queries/workspace-feed/projection": "./src/queries/workspace-feed/projection.ts",
 		"./queries/workspace-feed/read": "./src/queries/workspace-feed/read.ts",
+		"./queries/workspace-feed/output-body-search": "./src/queries/workspace-feed/output-body-search.ts",
 		"./queries/workspace-feed/output-publication": "./src/queries/workspace-feed/output-publication.ts",
 		"./queries/workspace-feed/document-transfer": "./src/queries/workspace-feed/document-transfer.ts",
 		"./queries/workspace-feed/snapshot": "./src/queries/workspace-feed/snapshot.ts",

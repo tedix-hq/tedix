@@ -20,14 +20,13 @@ import {
 	activeWorkspacesQueryOptions,
 	workspaceDetailQueryOptions,
 } from "@/lib/query-options/workspaces";
-import { workspaceChatSearchKey } from "@/lib/query-options/home";
+import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
 import { useTediProfiles } from "@/lib/use-tedi-names";
 import { ChatCircle } from "@phosphor-icons/react";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import * as z from "zod";
 
 export function useConversationList({
 	activeConversationId,
@@ -87,32 +86,13 @@ export function useConversationList({
 					(row) => row.id === activeConversationId && row.origin === "agent",
 				)
 		: undefined;
-	const messageSearch = useQuery({
-		queryKey: workspaceChatSearchKey(
+	const messageSearch = useQuery(
+		workspaceChatSearchOptions(
 			personalWorkspace?.organizationId,
 			personalWorkspace?.id,
 			normalizedSearch,
 		),
-		enabled: Boolean(personalWorkspace && normalizedSearch),
-		queryFn: async ({ signal }) => {
-			const response = await fetch(
-				`/workspace/${personalWorkspace!.id}/chat?search=${encodeURIComponent(normalizedSearch!)}`,
-				{ signal, credentials: "include" },
-			);
-			if (!response.ok) throw new Error("Could not search workspace messages.");
-			return z
-				.array(
-					z.object({
-						id: z.string(),
-						title: z.string().nullable(),
-						updatedAt: z.string(),
-						pinnedAt: z.string().nullish(),
-						match: z.string().optional(),
-					}),
-				)
-				.parse(await response.json());
-		},
-	});
+	);
 	const merged = useMemo(() => {
 		const byId = new Map<string, HomeConversation>();
 		for (const page of conversations.data?.pages ?? []) {

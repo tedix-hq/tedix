@@ -132,7 +132,7 @@ export async function listKernelConversationsFromIndex(
 				organizationId: input.organizationId,
 				rows: checked,
 			});
-	const matches = new Map<string, string>();
+	const matches = new Map<string, { match: string; matchMessageId: string }>();
 	if (input.list.search) {
 		for (let start = 0; start < rows.length; start += 50) {
 			const conversationIds = rows
@@ -166,7 +166,10 @@ export async function listKernelConversationsFromIndex(
 					).length
 				)
 					continue;
-				matches.set(id, sentence);
+				matches.set(id, {
+					match: sentence,
+					matchMessageId: event.messageId ?? event.id,
+				});
 			}
 		}
 	}
@@ -211,7 +214,7 @@ export async function listKernelConversationsFromIndex(
 			},
 		};
 		const match = matches.get(conversation.id);
-		if (match) conversation.match = match;
+		if (match) Object.assign(conversation, match);
 		if (
 			!kernelConversationMatchesInput(
 				conversation,

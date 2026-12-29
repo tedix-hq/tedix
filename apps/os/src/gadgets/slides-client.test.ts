@@ -53,7 +53,7 @@ function editInspectorText(text: string) {
 	input.dispatchEvent(new Event("change"));
 }
 
-function fixture() {
+function fixture(withLateSlide = false) {
 	let denied = false;
 	let draftGate: Promise<void> | undefined;
 	let revision = 3;
@@ -84,6 +84,27 @@ function fixture() {
 			},
 		],
 	});
+	if (withLateSlide) {
+		const first = content.deck.slides[0]!;
+		content = projectDeck({
+			...content.deck,
+			slides: [
+				first,
+				...Array.from({ length: 30 }, (_, index) => ({
+					...first,
+					id: `later-${index}`,
+					elements: [
+						{
+							...first.elements[0]!,
+							id: `title-${index}`,
+							text: `Later slide ${index}`,
+						},
+					],
+				})),
+			],
+		});
+	}
+	let navigate: ((anchor: string) => void) | undefined;
 	const stored = new Map([[revision, content]]);
 	const save = (next: PresentationContent) => {
 		content = next;
@@ -161,6 +182,9 @@ function fixture() {
 	return {
 		bridge: {
 			call,
+			onNavigate: async (handler: (anchor: string) => void) => {
+				navigate = handler;
+			},
 			format: {
 				...createNumberFormatters(() => "en-US"),
 				date: createDateFormatter(
@@ -170,6 +194,7 @@ function fixture() {
 			},
 		} as SlidesClientBridge,
 		call,
+		navigate: (anchor: string) => navigate?.(anchor),
 		content: () => content,
 		draft: () => draft,
 		holdDraftWrites() {
@@ -223,6 +248,16 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("selects a late search result and rejects positions from other revisions", async () => {
+		const api = await mount(fixture(true));
+		api.navigate(`${output.id}:2:30`);
+		expect(stageElement().textContent).toContain("Original title");
+		api.navigate(`${output.id}:3:30`);
+		expect(document.querySelector(".slides-stage")?.textContent).toContain(
+			"Later slide 29",
+		);
+	});
+
 	it("saves a pasted image uncropped until the author chooses Cover", async () => {
 		const api = await edit();
 		button("add-slide").click();

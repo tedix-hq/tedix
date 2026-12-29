@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { parseOutputPassage } from "@/lib/output-passage";
 import type {
 	OsGadget,
 	OsGadgetManifest,
@@ -78,6 +79,7 @@ export function AppRuntimeSandbox({
 	revision,
 	revisionId,
 	liveRevisionId,
+	passage,
 	draftScopeId,
 	files,
 	callServer,
@@ -95,6 +97,7 @@ export function AppRuntimeSandbox({
 	revisionId?: string;
 	/** The gadget's live revision; when `revisionId` names it, drafts share the live scope. */
 	liveRevisionId?: string;
+	passage?: string;
 	/** Pins in-memory file drafts to a scope other than the live app (code previews). */
 	draftScopeId?: string;
 	files: AppRuntimeFiles;
@@ -352,6 +355,14 @@ export function AppRuntimeSandbox({
 			}
 			html={html}
 			title={title}
+			navigationAnchor={
+				officeEditor &&
+				legacyResource &&
+				parseOutputPassage(passage)?.outputId ===
+					legacyResource.providerResourceId
+					? passage
+					: undefined
+			}
 			onFocusChange={
 				!draftScopeId && revisionId && revisionId === liveRevisionId
 					? reportChatFocus

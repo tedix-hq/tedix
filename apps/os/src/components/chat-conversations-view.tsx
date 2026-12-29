@@ -400,6 +400,7 @@ export function ChatConversations() {
 									autoFocusComposer={!keepDirectoryFocus && !mobileListOpen}
 									visible={!mobileListOpen}
 									conversationId={tediChat?.conversationId ?? null}
+									searchMessageId={search.message}
 									onOpenList={toggleList}
 									onLeftDeletedChat={showPhoneList}
 									onStartSideChat={startSideChat}
@@ -480,6 +481,7 @@ export function ChatConversations() {
 									) : null
 								}
 								conversationId={activeConversationId}
+								searchMessageId={search.message}
 								onStartSideChat={startSideChat}
 								onCarryAnswer={carryAnswer}
 								workspaceId={activeConversation?.workspaceId ?? undefined}

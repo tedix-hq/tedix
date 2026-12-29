@@ -15,6 +15,7 @@ import type { NewSlideLayout } from "./slides-engine";
 export interface SlidesClientBridge {
 	format: AppRuntimeFormatters;
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
+	onNavigate?(handler: (anchor: string) => void): Promise<void>;
 	/** Tells the page a slide show started or ended, so it can fill the screen. */
 	present?(active: boolean): void;
 }

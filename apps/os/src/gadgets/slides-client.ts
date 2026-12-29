@@ -258,6 +258,7 @@ export async function mountSlidesClient(
 	const {
 		message,
 		markSave,
+		openSearchPassage,
 		changed,
 		flush,
 		load,
@@ -431,6 +432,7 @@ export async function mountSlidesClient(
 	};
 	try {
 		await load();
+		await bridge.onNavigate?.(openSearchPassage);
 	} catch (error) {
 		destroy();
 		throw error;

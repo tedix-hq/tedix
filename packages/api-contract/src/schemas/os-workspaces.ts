@@ -331,6 +331,12 @@ export const OsOutputLibraryItemSchema = z.object({
 			"Caller-relative provenance derived from the canonical creator principal; organization means another authorized org principal created it",
 		),
 	preview: OsOutputLibraryPreviewSchema,
+	match: z
+		.object({
+			index: z.number().int().nonnegative(),
+			snippet: z.string(),
+		})
+		.optional(),
 	fileMediaKind: WorkspaceFileMediaKindSchema.optional(),
 	fileKind: WorkspaceUploadKindSchema.optional(),
 });

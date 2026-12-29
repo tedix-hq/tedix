@@ -29,6 +29,8 @@ export function useWorkspaceChatScroll({
 	unreadIndex,
 	chatApproval,
 	approvalIndex,
+	searchMessageId,
+	searchIndex,
 	hasEarlier,
 	sendConnectionOpen,
 	seen,
@@ -45,6 +47,8 @@ export function useWorkspaceChatScroll({
 	unreadIndex: number;
 	chatApproval?: string;
 	approvalIndex: number;
+	searchMessageId?: string;
+	searchIndex: number;
 	hasEarlier: boolean;
 	sendConnectionOpen: boolean;
 	seen: ReadonlySet<number>;
@@ -80,12 +84,14 @@ export function useWorkspaceChatScroll({
 	}>();
 	const [jump, setJump] = useState<{ target: WorkspaceUnreadAnchor }>();
 	const requestedBefore = useRef<{ key: string; before: number } | null>(null);
-	const [openedApproval, setOpenedApproval] = useState<string>();
+	const [openedTarget, setOpenedTarget] = useState<string>();
 	const approvalKey = chatApproval
-		? JSON.stringify([threadKey, chatApproval])
+		? JSON.stringify([threadKey, "approval", chatApproval])
 		: undefined;
-	const openingApproval =
-		approvalKey !== undefined && openedApproval !== approvalKey;
+	const targetKey = searchMessageId
+		? JSON.stringify([threadKey, "search", searchMessageId])
+		: approvalKey;
+	const openingTarget = targetKey !== undefined && openedTarget !== targetKey;
 	const keepPlace = useRef<{ turnId: string; offset: number } | null>(null);
 	const drawEarlier = (node: HTMLDivElement) => {
 		if (firstDrawn === 0 || keepPlace.current) return;
@@ -175,17 +181,22 @@ export function useWorkspaceChatScroll({
 		setMessageJump(undefined);
 	});
 	useLayoutEffect(() => {
-		if (!approvalKey && openedApproval) setOpenedApproval(undefined);
+		if (!targetKey && openedTarget) setOpenedTarget(undefined);
 		const jumpToDivider = jump && jump.target === firstUnread;
-		if ((!openingApproval && !jumpToDivider) || loading) return;
-		const targetIndex = openingApproval ? approvalIndex : unreadIndex;
+		if ((!openingTarget && !jumpToDivider) || loading) return;
+		const targetIndex = openingTarget
+			? searchMessageId
+				? searchIndex
+				: approvalIndex
+			: unreadIndex;
 		if (targetIndex < 0) {
-			if (openingApproval && !hasEarlier) setOpenedApproval(approvalKey);
+			if (openingTarget && !hasEarlier && sendConnectionOpen)
+				setOpenedTarget(targetKey);
 			if (!hasEarlier || !sendConnectionOpen) return;
 			// Ask for one page per cursor, even when it contains no new turns.
 			let before = Infinity;
 			for (const seq of seen) before = Math.min(before, seq);
-			const key = approvalKey ?? threadKey;
+			const key = targetKey ?? threadKey;
 			if (
 				before !== Infinity &&
 				(requestedBefore.current?.key !== key ||
@@ -201,8 +212,10 @@ export function useWorkspaceChatScroll({
 			return;
 		}
 		const node = scroller.current;
-		const target = openingApproval
-			? document.getElementById(`approval-${chatApproval}`)
+		const target = openingTarget
+			? searchMessageId
+				? node?.querySelector<HTMLElement>("[data-chat-search-match]")
+				: document.getElementById(`approval-${chatApproval}`)
 			: unreadDivider.current;
 		if (!node || !target || !node.contains(target)) return;
 		node.scrollTop +=
@@ -210,7 +223,7 @@ export function useWorkspaceChatScroll({
 		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
 		setAtLatest(stick.current);
 		target.focus({ preventScroll: true });
-		if (openingApproval) setOpenedApproval(approvalKey);
+		if (openingTarget) setOpenedTarget(targetKey);
 		setJump(undefined);
 	});
 	// Pictures loading and markdown reflowing change the height after render;
@@ -251,7 +264,7 @@ export function useWorkspaceChatScroll({
 		shownKey === threadKey &&
 		atLatest &&
 		!jump &&
-		!openingApproval;
+		!openingTarget;
 	const reportCaughtUp = useRef(onCaughtUp);
 	reportCaughtUp.current = onCaughtUp;
 	useEffect(() => {

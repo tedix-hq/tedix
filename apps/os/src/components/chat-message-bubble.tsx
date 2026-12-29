@@ -42,6 +42,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
  */
 export function ChatMessageBubble({
 	message,
+	searchMatch,
 	showExecutionLink = true,
 	latest = false,
 	context,
@@ -52,6 +53,7 @@ export function ChatMessageBubble({
 	onStartSideChat,
 }: {
 	message: HomeMessage;
+	searchMatch?: boolean;
 	/** Set only on the latest assistant message; re-sends the prior user message. */
 	onRegenerate?: () => void;
 	regenerateDisabled?: boolean;
@@ -101,8 +103,9 @@ export function ChatMessageBubble({
 		return (
 			<li
 				data-chat-find-id={message.id}
+				data-chat-search-match={searchMatch || undefined}
 				data-role={message.role}
-				className="w-full min-w-0 max-w-full"
+				className="w-full min-w-0 max-w-full data-chat-search-match:rounded-lg data-chat-search-match:outline-2 data-chat-search-match:outline-kumo-brand"
 			>
 				<UserBubble
 					text={decoded.content}
@@ -165,8 +168,9 @@ export function ChatMessageBubble({
 	return (
 		<li
 			data-chat-find-id={message.id}
+			data-chat-search-match={searchMatch || undefined}
 			data-role={message.role}
-			className="group/message flex w-full min-w-0 max-w-full justify-start"
+			className="group/message flex w-full min-w-0 max-w-full justify-start data-chat-search-match:rounded-lg data-chat-search-match:outline-2 data-chat-search-match:outline-kumo-brand"
 		>
 			<div className="flex min-w-0 max-w-full flex-col gap-1 py-0.5">
 				{contextBadge}

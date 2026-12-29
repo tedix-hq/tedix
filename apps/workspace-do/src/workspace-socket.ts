@@ -102,7 +102,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				if (access === "denied")
 					return new Response("Workspace access denied", { status: 403 });
 				if (url.pathname.endsWith("/search"))
-					return chat.searchConversations(scope, url, session.actorId);
+					return chat.searchConversations(session, url);
 				if (url.searchParams.has("messages"))
 					return chat.messagePage(session, url);
 				if (url.pathname.endsWith("/conversations"))

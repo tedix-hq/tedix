@@ -10,6 +10,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	listWorkspaceOutputLibrary,
@@ -152,16 +153,20 @@ export async function buildOsOutputLibrary(
 			limit: params.limit + 1,
 		},
 	);
-	const rows = indexed.map((row) => ({
+	const candidates = params.search ? indexed : indexed.slice(0, params.limit);
+	const rows = candidates.map((row) => ({
 		...outputLibraryRowsFromIndex(row),
 		workspace: row.workspace,
 		uploadedFile: row.uploadedFile,
+		match: row.match,
 	}));
-	return {
-		items: await Promise.all(
-			rows.slice(0, params.limit).map(async (row) => {
+	const matches = (
+		await Promise.all(
+			rows.map(async (row) => {
 				const { output, revision } = row;
 				const canRead = await params.canReadRevision(revision);
+				if (!canRead && params.search && !hasWords(output.title, params.search))
+					return null;
 				const fileKind = canRead
 					? uploadedFileKind(row.uploadedFile)
 					: undefined;
@@ -188,6 +193,7 @@ export async function buildOsOutputLibrary(
 					...(isWorkspaceFileMediaKind(fileKind)
 						? { fileMediaKind: fileKind }
 						: {}),
+					...(canRead && row.match ? { match: row.match } : {}),
 					preview: !canRead
 						? ({
 								kind: "unavailable",
@@ -196,7 +202,10 @@ export async function buildOsOutputLibrary(
 						: ({ kind: "metadata" } as const),
 				};
 			}),
-		),
-		truncated: rows.length > params.limit,
+		)
+	).filter((item) => item !== null);
+	return {
+		items: matches.slice(0, params.limit),
+		truncated: (params.search ? matches.length : indexed.length) > params.limit,
 	};
 }

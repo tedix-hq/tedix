@@ -37,6 +37,7 @@ import type { useChatStream } from "./use-chat-stream";
 
 export function ChatThreadTranscript({
 	conversationId,
+	searchMessageId,
 	workspaceId,
 	context,
 	hasContent,
@@ -73,6 +74,7 @@ export function ChatThreadTranscript({
 	onCarryAnswer,
 }: {
 	conversationId: string | null;
+	searchMessageId?: string;
 	workspaceId: string | undefined;
 	context: ChatContext | undefined;
 	hasContent: boolean;
@@ -81,7 +83,7 @@ export function ChatThreadTranscript({
 	displayMessages: HomeMessage[];
 	messages: HomeMessage[];
 	provisionalSends: ReturnType<typeof listProvisionalSends>;
-	olderCursor: string | null;
+	olderCursor: string | null | undefined;
 	loadingEarlier: boolean;
 	loadEarlier: () => Promise<void>;
 	loadEarlierError: unknown;
@@ -185,6 +187,14 @@ export function ChatThreadTranscript({
 						transcript={transcript}
 						updateDraft={updateDraft}
 					/>
+					{searchMessageId &&
+					transcript.isSuccess &&
+					olderCursor === null &&
+					!displayMessages.some(({ id }) => id === searchMessageId) ? (
+						<p role="status" className="type-tedix-caption text-kumo-subtle">
+							The matching message is no longer available.
+						</p>
+					) : null}
 					{hasContent ? (
 						<ul className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] list-none gap-4 p-0">
 							{olderCursor ? (
@@ -222,7 +232,11 @@ export function ChatThreadTranscript({
 											!!message.runId && activeRunIds.includes(message.runId)
 										}
 										readingMode={readingMode}
-										folded={foldedReplies.has(message.id)}
+										folded={
+											message.id !== searchMessageId &&
+											foldedReplies.has(message.id)
+										}
+										searchMatch={message.id === searchMessageId}
 										onFold={(folded) => foldReply(message.id, folded)}
 										onStartSideChat={onStartSideChat}
 										onCarryAnswer={onCarryAnswer}

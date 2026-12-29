@@ -241,7 +241,7 @@ function outputStatements(
 		// Only one row per output serves the library and search.
 		db
 			.update(workspaceOutputIndex)
-			.set({ isCurrent: 0 })
+			.set({ isCurrent: 0, bodySearchText: null })
 			.where(
 				and(
 					eq(workspaceOutputIndex.organizationId, event.organizationId),

@@ -91,4 +91,25 @@ describe("buildOsOutputLibrary", () => {
 			truncated: false,
 		});
 	});
+
+	it("reveals a body match only to readers of its derived sources", async () => {
+		const match = { index: 75, snippet: "Context for the lighthouse passage." };
+		mocks.list.mockResolvedValue([
+			{ ...indexRow(), match },
+			{ ...indexRow({ title: "Lighthouse", outputId: "out-2" }), match },
+		]);
+		const read = (allowed: boolean) =>
+			buildOsOutputLibrary({} as never, {
+				organizationId: "org-1",
+				viewer: { userIds: [] },
+				creator: { kind: "user", id: "u-1" },
+				search: "lighthouse",
+				limit: 20,
+				canReadRevision: async () => allowed,
+			});
+		expect((await read(true)).items[0]?.match).toEqual(match);
+		const { items } = await read(false);
+		expect(items.map(({ output }) => output.id)).toEqual(["out-2"]);
+		expect(items[0]?.match).toBeUndefined();
+	});
 });

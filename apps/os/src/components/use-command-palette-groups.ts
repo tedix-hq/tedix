@@ -86,6 +86,7 @@ export function useCommandPaletteGroups({
 		outputs,
 		people,
 		recentChats,
+		workspaceChatHits,
 		runs,
 		searchQuery,
 		skills,
@@ -167,10 +168,16 @@ export function useCommandPaletteGroups({
 				item.workspace?.status === "active" ? [item.workspace.id] : [],
 			);
 			const target = primaryOutputNavigationTarget(output, activeWorkspaceIds);
+			const match = filesSearched ? item.match : undefined;
+			const passage = match
+				? `${output.id}:${item.currentRevision.revision}:${match.index}`
+				: undefined;
 			return {
 				id: `output-${output.id}`,
 				title: output.title,
-				description: output.kind,
+				description: match
+					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : "Doc"} · ${match.snippet}`
+					: output.kind,
 				target: target.kind === "workspace" ? item.workspace?.name : undefined,
 				icon: Stack,
 				serverMatch: filesSearched,
@@ -179,13 +186,14 @@ export function useCommandPaletteGroups({
 						void navigate({
 							to: "/workspace/$workspaceId",
 							params: { workspaceId: target.workspaceId },
-							search: target.search,
+							search: { ...target.search, passage },
 						});
 						return;
 					}
 					void navigate({
 						to: "/outputs/$outputId",
 						params: { outputId: target.outputId },
+						search: { passage },
 					});
 				},
 			};
@@ -195,10 +203,11 @@ export function useCommandPaletteGroups({
 		);
 		// A file of the open workspace is listed once, also when only its text matches.
 		const outputCommands = [
-			...workspaceOutputCommands.map((command) => ({
-				...command,
-				serverMatch: filesSearched && matchedFiles.delete(command.id),
-			})),
+			...workspaceOutputCommands.map((command) => {
+				const match = matchedFiles.get(command.id);
+				matchedFiles.delete(command.id);
+				return match ?? command;
+			}),
 			...matchedFiles.values(),
 		];
 		const workspaceAppItems =
@@ -254,7 +263,12 @@ export function useCommandPaletteGroups({
 				run: () => openWorkspaceItem(app.workspaceId, "gadget", app.id),
 			}));
 		const chatCommand = (
-			chat: { id: string; title?: string | null; match?: string },
+			chat: {
+				id: string;
+				title?: string | null;
+				match?: string;
+				matchMessageId?: string;
+			},
 			at: string,
 			place: string,
 		): PaletteCommand => ({
@@ -267,8 +281,16 @@ export function useCommandPaletteGroups({
 			icon: ChatCircle,
 			serverMatch: Boolean(chat.match),
 			run: () =>
-				void navigate({ to: "/chat", search: { conversation: chat.id } }),
+				void navigate({
+					to: "/chat",
+					search: { conversation: chat.id, message: chat.matchMessageId },
+				}),
 		});
+		const foundChats =
+			lookupReady && canSearchChats ? (chats.data?.conversations ?? []) : [];
+		const foundChatIds = new Set(
+			[...foundChats, ...workspaceChatHits].map((chat) => chat.id),
+		);
 		const chatCommands: PaletteCommand[] = !searchWords(searchQuery).length
 			? []
 			: [
@@ -276,22 +298,24 @@ export function useCommandPaletteGroups({
 						recentChats.data?.chats ?? [],
 						"",
 						undefined,
-					).map((chat) =>
-						chatCommand(
-							chat,
-							conversationActivityAt(chat),
-							chat.workspaceName ?? "Chat",
+					)
+						.filter((chat) => !foundChatIds.has(chat.id))
+						.map((chat) =>
+							chatCommand(
+								chat,
+								conversationActivityAt(chat),
+								chat.workspaceName ?? "Chat",
+							),
 						),
-					),
-					...(lookupReady && canSearchChats
-						? (chats.data?.conversations ?? [])
-						: []
-					).map((chat) =>
+					...foundChats.map((chat) =>
 						chatCommand(
 							{ ...chat, title: conversationTitle(chat) },
 							conversationActivityAt(chat),
 							"Chat",
 						),
+					),
+					...workspaceChatHits.map((chat) =>
+						chatCommand(chat, chat.updatedAt, chat.workspaceName),
 					),
 				];
 		const workItems = new Map(
@@ -577,6 +601,7 @@ export function useCommandPaletteGroups({
 		workspaceActions,
 		workspaceName,
 		workspaceApps.data,
+		workspaceChatHits,
 		workspaceOutputs.data,
 		workspaceResources.data,
 		workspaces.data,

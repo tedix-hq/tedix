@@ -78,6 +78,7 @@ export function AppRuntimePreview({
 	workspaceId,
 	gadget,
 	revision: latest,
+	passage,
 	layout = "fill",
 	translation,
 	colorMode,
@@ -86,6 +87,7 @@ export function AppRuntimePreview({
 	workspaceId: string;
 	gadget: OsGadget;
 	revision: OsGadgetRevision;
+	passage?: string;
 	layout?: "content" | "fill";
 	translation?: AppRuntimeTranslationChannel;
 	colorMode?: OsThemeMode;
@@ -178,6 +180,7 @@ export function AppRuntimePreview({
 			}
 			files={code.data.code.files}
 			renderWork={renderWork}
+			passage={passage}
 			callServer={callServer}
 			layout={layout}
 			translation={translation}

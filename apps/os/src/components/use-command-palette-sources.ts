@@ -1,5 +1,5 @@
 import { searchWords } from "@tedix/api-contract/utils/search-words";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
 	PALETTE_CHAT_LIMIT,
@@ -16,6 +16,8 @@ import {
 } from "@/lib/query-options/skills";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { workItemListQueryOptions } from "@/lib/query-options/work";
+import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import {
 	commandPaletteOutputLibraryQueryOptions,
 	commandPaletteWorkspaceAppsQueryOptions,
@@ -146,6 +148,44 @@ export function useCommandPaletteSources({
 		enabled: open,
 		staleTime: 30_000,
 	});
+	const personal = useQuery({
+		...osQuery.osWorkspaces.workspaces.personal.queryOptions({
+			input: { create: false, defaultChats: true },
+		}),
+		enabled: open && !!organizationId,
+	});
+	const personalWorkspace = personal.data?.workspace;
+	const chatWorkspaces = new Map<string, string>();
+	if (currentWorkspaceId) chatWorkspaces.set(currentWorkspaceId, "Workspace");
+	if (personalWorkspace)
+		chatWorkspaces.set(personalWorkspace.id, personalWorkspace.name);
+	for (const chat of recentChats.data?.chats ?? [])
+		chatWorkspaces.set(chat.workspaceId, chat.workspaceName);
+	const searchedWorkspaces =
+		lookupReady && canSearchChats
+			? [...chatWorkspaces].slice(0, PALETTE_LIST_LIMIT)
+			: [];
+	const workspaceChats = useQueries({
+		queries: searchedWorkspaces.map(([workspaceId]) => ({
+			...workspaceChatSearchOptions(organizationId, workspaceId, lookupText),
+			staleTime: 30_000,
+			retry: false,
+		})),
+	});
+	const workspaceChatHits = searchedWorkspaces.flatMap(
+		([workspaceId, workspaceName], index) =>
+			(workspaceChats[index]?.data ?? []).flatMap((hit) =>
+				hit.match
+					? [
+							{
+								...hit,
+								id: tediChatConversationId(workspaceId, hit.id),
+								workspaceName,
+							},
+						]
+					: [],
+			),
+	);
 	// Other chats, by title and by what was said in them.
 	const chats = useQuery({
 		...osQuery.kernelRuntime.listConversations.queryOptions({
@@ -256,7 +296,13 @@ export function useCommandPaletteSources({
 		{ label: "Recent runs", query: runs },
 		{ label: "Recent chats", query: recentChats },
 		...(lookupReady && canSearchChats
-			? [{ label: "Chats", query: chats }]
+			? [
+					{ label: "Chats", query: chats },
+					...workspaceChats.map((query, index) => ({
+						label: `Chats in ${searchedWorkspaces[index]?.[1] ?? "workspace"}`,
+						query,
+					})),
+				]
 			: []),
 		...(lookupReady && canSearchBrain
 			? [
@@ -327,6 +373,7 @@ export function useCommandPaletteSources({
 		decisions,
 		chats,
 		recentChats,
+		workspaceChatHits,
 		isWorkId,
 		workspaces,
 		outputs,

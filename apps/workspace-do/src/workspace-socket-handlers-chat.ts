@@ -5,6 +5,8 @@ import type {
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
+import { searchWords } from "@tedix/api-contract/utils/search-words";
+import type { WireEvent } from "./wire-events";
 import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
 import { ModelReasoningEffortSchema } from "@tedix/api-contract/schemas/model-catalog";
@@ -228,44 +230,65 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		);
 	}
 
-	function searchConversations(
-		scope: WorkspaceScope,
+	async function searchConversations(
+		session: WorkspaceSession,
 		url: URL,
-		viewer: string,
-	): Response {
-		host.bindScope(scope);
+	): Promise<Response> {
+		host.bindScope(session.scope);
 		const search = url.searchParams.get("search")?.trim();
 		if (!search || search.length > 200)
 			return new Response("Invalid search", { status: 400 });
+		const words = searchWords(search);
+		if (!words.length) return Response.json([]);
 		const matches = host.store.exec<{
 			id: string;
 			title: string | null;
 			updatedAt: string;
 			pinnedAt: string | null;
+			text: string;
 			body: string;
+			seq: number;
+			at: string;
+			turnId: string;
 		}>(
 			`
-                    WITH visible AS (
-                      SELECT e.conversation_id, e.seq, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS body
-                      FROM events e WHERE e.type IN ('turn.started','message.read','assistant.done')
+                    WITH messages AS (
+                      SELECT e.*, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS text
+                      FROM events e
+                      WHERE e.turn_id IS NOT NULL AND e.type IN ('turn.started','message.read','assistant.done')
                     )
-                    SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,v.body,max(v.seq) AS latest
-                    FROM visible v JOIN conversations c ON c.id=v.conversation_id
-                    WHERE c.archived_at IS NULL AND instr(lower(v.body),lower(?)) > 0
+                    SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,
+                           m.seq,m.at,m.turn_id AS turnId,m.text,m.body
+                    FROM messages m JOIN conversations c ON c.id=m.conversation_id
+                    WHERE c.archived_at IS NULL AND m.text IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(lower(m.text),term.value) = 0)
                       AND (SELECT actor_kind FROM turns WHERE conversation_id=c.id ORDER BY started_at LIMIT 1)='user'
-                    GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 100
+                    GROUP BY c.id HAVING m.seq = max(m.seq)
+                    ORDER BY c.updated_at DESC LIMIT 100
                 `,
-			search,
+			JSON.stringify(words),
 		);
+		const readable = await host.visibleChatEvents(
+			session,
+			matches.map(({ id, seq, at, turnId, body }) => ({
+				...(JSON.parse(body) as WireEvent),
+				conversationId: id,
+				seq,
+				at,
+				turnId,
+			})),
+		);
+		const readableSeqs = new Set(readable.map(({ seq }) => seq));
 		return Response.json(
 			matches
-				.filter(({ id }) => canReadPrivateMemoryChat(host.store, id, viewer))
-				.map(({ id, title, updatedAt, pinnedAt, body }) => ({
+				.filter(({ seq }) => readableSeqs.has(seq))
+				.map(({ id, title, updatedAt, pinnedAt, text, turnId }) => ({
 					id,
 					title,
 					updatedAt,
 					pinnedAt,
-					match: matchingChatSentence(body, search),
+					match: matchingChatSentence(text, search),
+					matchMessageId: turnId,
 				})),
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);

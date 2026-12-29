@@ -1,4 +1,5 @@
 import { optionalUuidSearchParam } from "@/lib/route-params";
+import { parseOutputPassage } from "./output-passage";
 import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
 import { promptFromLink } from "./chat-links";
@@ -55,6 +56,7 @@ export type CanvasSearch = {
 	chatFile?: string;
 	chatApproval?: string;
 	workpiece?: string;
+	passage?: string;
 	/** The open tab set as doc keys, comma-joined; the selected one is `workpiece`. */
 	workpieces?: string;
 	view?: CanvasWorkpieceMode;
@@ -199,6 +201,7 @@ export function canvasDocsSearchValue(
 export type ChatSearch = CarriedAnswerSearch & {
 	/** Durable Home conversation open on `/chat`; absent = the new-thread state. */
 	conversation?: string;
+	message?: string;
 	workspace?: string;
 	details?: string;
 	branch?: string;
@@ -248,8 +251,12 @@ export function validateChatSearch(
 	const details = optionalRunIdSearchParam(search.details);
 	const workspace = optionalUuidSearchParam(search.workspace);
 	const branch = details ? optionalRunIdSearchParam(search.branch) : undefined;
+	const message = conversation
+		? optionalRunIdSearchParam(search.message)
+		: undefined;
 	return {
 		...(conversation ? { conversation } : {}),
+		...(message ? { message } : {}),
 		...(workspace ? { workspace } : {}),
 		...(details ? { details } : {}),
 		...(branch ? { branch } : {}),
@@ -289,6 +296,11 @@ export function validateWorkspaceSearch(
 			? optionalRunIdSearchParam(search.chatApproval)
 			: undefined,
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
+		...(workpiece &&
+		typeof search.passage === "string" &&
+		parseOutputPassage(search.passage)
+			? { passage: search.passage }
+			: {}),
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),
 		pane: enumSearchParam(search.pane, CANVAS_MOBILE_PANES),

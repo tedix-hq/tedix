@@ -226,4 +226,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229002008_drop-unused-memory-recall-until-index",
 	"20261229034119_work_comment_mentions",
 	"20261229042633_work_comment_body_search",
+	"20261229043207_output-body-search",
 ];

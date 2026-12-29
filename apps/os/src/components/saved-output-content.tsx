@@ -6,13 +6,16 @@ import { useOutputContentWithImages } from "@/lib/use-output-assets";
 export function SavedOutputContentView({
 	outputId,
 	content,
+	passageIndex,
 }: {
 	outputId: string;
 	content: OsOutputContent;
+	passageIndex?: number;
 }) {
 	return (
 		<OutputContentView
 			content={useOutputContentWithImages(outputId, content)}
+			passageIndex={passageIndex}
 		/>
 	);
 }

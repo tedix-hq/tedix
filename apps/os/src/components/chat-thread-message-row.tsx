@@ -20,6 +20,7 @@ import { decodeChatContext } from "@/components/chat-transcript";
  * finished delegation summary, machine activity and agent runs. */
 export function ChatThreadMessageRow({
 	message,
+	searchMatch,
 	runActive,
 	readingMode,
 	folded: foldedReply,
@@ -39,6 +40,7 @@ export function ChatThreadMessageRow({
 	onRunInCloud,
 }: {
 	message: HomeMessage;
+	searchMatch?: boolean;
 	runActive: boolean;
 	readingMode: boolean;
 	folded: boolean;
@@ -92,6 +94,7 @@ export function ChatThreadMessageRow({
 			{folded ? null : (
 				<ChatMessageBubble
 					message={message}
+					searchMatch={searchMatch}
 					latest={latest}
 					showExecutionLink={showExecutionLink}
 					context={context}

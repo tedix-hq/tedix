@@ -5,6 +5,7 @@
 
 import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
+import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { containsWords, pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -127,16 +128,17 @@ export async function listWorkspaceActivity(
 }
 
 export interface WorkspaceOutputLibraryRow {
-	index: WorkspaceOutputIndexRow;
+	index: Omit<WorkspaceOutputIndexRow, "bodySearchText">;
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
+	match?: { index: number; snippet: string };
 }
 
 export interface ListWorkspaceOutputLibraryOptions {
 	workspaceId?: string;
 	kind?: WorkspaceOutputIndexRow["outputKind"];
 	status?: WorkspaceOutputIndexRow["status"];
-	/** Every word occurs in the title or the indexed excerpt, in any order. */
+	/** Every word occurs in the title or searchable body, in any order. */
 	search?: string;
 	/** Exactly this title, ignoring spaces around either one. */
 	title?: string;
@@ -181,17 +183,41 @@ export async function listWorkspaceOutputLibrary(
 		conditions.push(
 			sql`btrim(${workspaceOutputIndex.title}, ${TRIMMED_CHARACTERS}) = ${options.title.trim()}`,
 		);
-	// The index stores the excerpt in lowercase.
+	const words = searchWords(options.search ?? "");
+	const contextWord = words.reduce(
+		(longest, word) => (word.length > longest.length ? word : longest),
+		"",
+	);
+	const passage = sql`search_passage.text`;
+	const body = sql`coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText})`;
 	if (options.search)
 		conditions.push(
 			...containsWords(
-				sql`(lower(${workspaceOutputIndex.title}) || ' ' || ${workspaceOutputIndex.searchText})`,
+				sql`lower(${workspaceOutputIndex.title} || ' ' || replace(${body}, chr(10), ' '))`,
 				options.search,
 			),
 		);
+	const { bodySearchText: _, ...metadata } = prefixedColumns(
+		workspaceOutputIndex,
+		"index",
+	);
 	const rows = await db
 		.select({
-			index: prefixedColumns(workspaceOutputIndex, "index"),
+			index: metadata,
+			match: (contextWord
+				? sql<WorkspaceOutputLibraryRow["match"] | null>`(
+					select jsonb_build_object(
+						'index', search_passage.ordinality - 1,
+						'snippet', substr(${passage}, greatest(1, strpos(lower(${passage}), ${contextWord}) - 72), 280)
+					)
+					from string_to_table(${workspaceOutputIndex.bodySearchText}, chr(10))
+						with ordinality as search_passage(text, ordinality)
+					where ${sql.join(containsWords(sql`lower(${passage})`, words.join(" ")), sql` and `)}
+					order by search_passage.ordinality
+					limit 1
+				)`
+				: sql<null>`null`
+			).as("search_passage_match"),
 			fileName: sql<string | null>`${uploadedFile.name}`.as(
 				"uploaded_file_name",
 			),
@@ -230,7 +256,8 @@ export async function listWorkspaceOutputLibrary(
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
 	return rows.map((row) => ({
-		index: row.index as WorkspaceOutputIndexRow,
+		index: row.index as WorkspaceOutputLibraryRow["index"],
+		...(row.match ? { match: row.match } : {}),
 		uploadedFile:
 			row.fileName && row.fileMetadata
 				? { name: row.fileName, metadata: row.fileMetadata }
@@ -252,7 +279,7 @@ export async function retireWorkspaceOutputIndex(
 ): Promise<void> {
 	await db
 		.update(workspaceOutputIndex)
-		.set({ isCurrent: 0 })
+		.set({ isCurrent: 0, bodySearchText: null })
 		.where(
 			and(
 				eq(workspaceOutputIndex.organizationId, params.organizationId),

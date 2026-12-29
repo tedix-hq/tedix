@@ -143,6 +143,21 @@ export async function dispatchInstallationTick(
 	backgroundPaths.push(snapshots);
 	ctx.waitUntil(snapshots);
 
+	if (env.R2_BUCKET) {
+		const search = trackPlatformCronPath(
+			env,
+			event,
+			"output-body-search-backfill",
+			async () => {
+				const { backfillOutputBodySearch } =
+					await import("./output-body-search-backfill");
+				return backfillOutputBodySearch(env);
+			},
+		);
+		backgroundPaths.push(search);
+		ctx.waitUntil(search);
+	}
+
 	// Its clean-up is finished; hourly runs only pick up stores added since.
 	if (minute < 2) {
 		const withholding = trackPlatformCronPath(

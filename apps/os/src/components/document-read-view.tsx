@@ -1,7 +1,7 @@
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
 	DocumentOutline,
 	type DocumentOutlineItem,
@@ -21,14 +21,24 @@ export function RichDocumentView({
 	onEdit,
 	allowFileEmbeds,
 	changedBlocks,
+	passageIndex,
 }: {
 	allowFileEmbeds: boolean;
 	content: Extract<OsOutputContent, { kind: "document" }>;
 	onEdit?: () => void;
 	changedBlocks?: ReadonlySet<number>;
+	passageIndex?: number;
 }) {
 	const document = content.richText;
 	const [article, setArticle] = useState<HTMLElement | null>(null);
+	useEffect(() => {
+		if (!article || passageIndex === undefined) return;
+		const block = article.querySelector("[data-output-search-match]");
+		const frame = requestAnimationFrame(() =>
+			block?.scrollIntoView({ block: "center" }),
+		);
+		return () => cancelAnimationFrame(frame);
+	}, [article, passageIndex]);
 	const outline = useMemo(
 		() => richTextOutline(document.content),
 		[document.content],
@@ -114,6 +124,17 @@ export function RichDocumentView({
 								allowFileEmbeds={allowFileEmbeds}
 							/>
 						);
+						if (index === passageIndex) {
+							return (
+								<div
+									key={key}
+									data-output-search-match=""
+									className="rounded outline-2 outline-kumo-brand"
+								>
+									{block}
+								</div>
+							);
+						}
 						return changedBlocks?.has(index) ? (
 							<div key={key} data-staged-change="">
 								<span className="sr-only">Changed block</span>

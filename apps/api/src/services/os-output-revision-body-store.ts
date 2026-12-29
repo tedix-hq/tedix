@@ -105,11 +105,20 @@ export async function storeOutputRevisionBody(
  * R2. A row a writer just returned carries its stored bytes back inline and is
  * served from them, after the digest check, without an R2 read.
  */
-export async function readOutputRevisionStorage(
-	row: OsOutputRevisionRow,
+export async function readOutputRevisionStorage<
+	T extends Pick<
+		OsOutputRevisionRow,
+		| "content"
+		| "contentSha256"
+		| "bodyR2Key"
+		| "contentBytes"
+		| "organizationId"
+	>,
+>(
+	row: T,
 	bucket: OutputBodyBucket | undefined = env.R2_BUCKET,
 	lap?: (stage: string) => void,
-): Promise<OsOutputRevisionRow> {
+): Promise<T> {
 	if (!row.contentSha256 || !row.bodyR2Key)
 		throw new Error("Output revision body is unavailable");
 	let content = row.content;

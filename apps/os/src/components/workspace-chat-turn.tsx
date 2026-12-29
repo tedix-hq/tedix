@@ -120,6 +120,7 @@ function createdGadgets(turn: ChatTurn) {
 
 export function TurnView({
 	latest,
+	searchMatch,
 	foldedReply = false,
 	onToggleReply,
 	onStartSideChat,
@@ -156,6 +157,7 @@ export function TurnView({
 	onStopPart,
 }: {
 	latest: boolean;
+	searchMatch?: boolean;
 	foldedReply?: boolean;
 	onToggleReply?: () => void;
 	onStartSideChat?: (text: string) => void;
@@ -245,7 +247,8 @@ export function TurnView({
 		const role = turn.text ? "user" : "assistant";
 		return (
 			<article
-				className="workspace-chat-turn"
+				className="workspace-chat-turn data-chat-search-match:rounded-lg data-chat-search-match:outline-2 data-chat-search-match:outline-kumo-brand"
+				data-chat-search-match={searchMatch || undefined}
 				data-chat-turn-id={turn.turnId}
 				data-chat-find-id={turn.turnId}
 				data-testid="workspace-chat-turn"
@@ -324,7 +327,8 @@ export function TurnView({
 			: null;
 	return (
 		<article
-			className="workspace-chat-turn"
+			className="workspace-chat-turn data-chat-search-match:rounded-lg data-chat-search-match:outline-2 data-chat-search-match:outline-kumo-brand"
+			data-chat-search-match={searchMatch || undefined}
 			data-chat-turn-id={turn.turnId}
 			data-chat-find-id={turn.turnId}
 			data-status={turn.status}

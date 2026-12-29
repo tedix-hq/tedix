@@ -25,13 +25,22 @@ export function DeckReadView({
 	content,
 	onEdit,
 	changedSlides,
+	passageIndex,
 }: {
 	content: Extract<OsOutputContent, { kind: "presentation" }>;
 	onEdit?: () => void;
 	changedSlides?: ReadonlySet<string>;
+	passageIndex?: number;
 }) {
 	const deck = content.deck;
-	const [activeSlideId, setActiveSlideId] = useState(deck.activeSlideId);
+	const passageSlideId =
+		passageIndex === undefined ? undefined : deck.slides[passageIndex]?.id;
+	const [activeSlideId, setActiveSlideId] = useState(
+		passageSlideId ?? deck.activeSlideId,
+	);
+	useEffect(() => {
+		if (passageSlideId) setActiveSlideId(passageSlideId);
+	}, [passageSlideId]);
 	const [presenting, setPresenting] = useState(false);
 	const stageRef = useRef<HTMLDivElement>(null);
 	const slide =

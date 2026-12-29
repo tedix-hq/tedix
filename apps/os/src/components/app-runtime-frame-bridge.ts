@@ -44,6 +44,8 @@ export interface AppRuntimeBridgeOptions {
 	html: string;
 	title: string;
 	onCall: (method: unknown, args: unknown) => Promise<AppRuntimeHostResult>;
+	/** A location to reveal when the running client is ready. */
+	navigationAnchor?: string;
 	/** Fill the pane; otherwise follow the app's reported content height. */
 	layout?: "content" | "fill";
 	/** A proposed app can draw inside the card without taking over the screen. */
@@ -86,6 +88,7 @@ export function useAppRuntimeFrameBridge({
 	html,
 	title,
 	onCall,
+	navigationAnchor,
 	layout = "content",
 	preview = false,
 	translation,
@@ -422,6 +425,15 @@ export function useAppRuntimeFrameBridge({
 			postToAppRuntimeProxy(iframe, data),
 		);
 	}, [html, state]);
+
+	useEffect(() => {
+		if (state !== "ready" || !contentReady || !navigationAnchor) return;
+		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+			jsonrpc: "2.0",
+			method: APP_RUNTIME_NAVIGATE_METHOD,
+			params: { anchor: navigationAnchor },
+		});
+	}, [state, contentReady, html, navigationAnchor]);
 
 	function retry() {
 		autoRetries.current = 0;

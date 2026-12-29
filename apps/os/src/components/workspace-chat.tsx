@@ -59,6 +59,7 @@ export type WorkspaceChatProps = {
 	workspaceId: string;
 	/** `null` = a fresh conversation; the first turn creates it in the object. */
 	conversationId: string | null;
+	searchMessageId?: string;
 	/** The conversation list replaces the thread. */
 	listOpen: boolean;
 	onOpenList: () => void;
@@ -154,6 +155,7 @@ export type WorkspaceChatProps = {
 export function WorkspaceChat({
 	workspaceId,
 	conversationId,
+	searchMessageId,
 	listOpen,
 	onOpenList,
 	onLeftDeletedChat = onOpenList,
@@ -503,6 +505,7 @@ export function WorkspaceChat({
 			<Thread
 				workspaceId={workspaceId}
 				conversationId={conversationId}
+				searchMessageId={searchMessageId}
 				createdId={conversationId === null ? state.conversationId : null}
 				onInput={(text) =>
 					fillComposer.current?.((draft) => draft + text) ?? false

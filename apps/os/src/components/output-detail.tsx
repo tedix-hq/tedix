@@ -46,6 +46,7 @@ import {
 } from "@/lib/query-options/workspaces";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { canEditOutputs, READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
+import { outputPassageIndex } from "@/lib/output-passage";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
@@ -57,11 +58,14 @@ export function OutputDetailPage() {
 	const { outputId } = useParams({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
-	const { view } = useSearch({ from: "/_session/_tenant/outputs_/$outputId" });
+	const { view, passage } = useSearch({
+		from: "/_session/_tenant/outputs_/$outputId",
+	});
 	return (
 		<OutputDetail
 			outputId={outputId}
 			readOnly={view === READ_ONLY_OUTPUT_VIEW}
+			passage={passage}
 			key={outputId}
 		/>
 	);
@@ -76,9 +80,11 @@ export function OutputDetailPage() {
 function OutputDetail({
 	outputId,
 	readOnly,
+	passage,
 }: {
 	outputId: string;
 	readOnly: boolean;
+	passage?: string;
 }) {
 	const detail = useQuery({
 		...outputDetailQueryOptions(outputId),
@@ -104,10 +110,10 @@ function OutputDetail({
 		void navigate({
 			to: "/workspace/$workspaceId",
 			params: { workspaceId: activeWorkspace.id },
-			search: { workpiece: `output:${outputId}`, pane: "workpiece" },
+			search: { workpiece: `output:${outputId}`, pane: "workpiece", passage },
 			replace: true,
 		});
-	}, [activeWorkspace, navigate, openInWorkspace, outputId]);
+	}, [activeWorkspace, navigate, openInWorkspace, outputId, passage]);
 
 	if (detail.isPending) return <OutputDetailPending />;
 
@@ -189,6 +195,11 @@ function OutputDetail({
 					<SavedOutputContentView
 						outputId={outputId}
 						content={revision.content}
+						passageIndex={outputPassageIndex(
+							passage,
+							outputId,
+							revision.revision,
+						)}
 					/>
 				</>
 			)}

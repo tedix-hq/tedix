@@ -24,6 +24,7 @@ export function OutputContentView({
 	renderFile,
 	allowFileEmbeds = !renderFile,
 	stagedMarks,
+	passageIndex,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -35,6 +36,7 @@ export function OutputContentView({
 	renderFile?: (file: DocumentFile) => ReactNode;
 	allowFileEmbeds?: boolean;
 	stagedMarks?: StagedOutputMarks;
+	passageIndex?: number;
 }) {
 	switch (content.kind) {
 		case "document":
@@ -54,6 +56,7 @@ export function OutputContentView({
 						onEdit={onEdit}
 						allowFileEmbeds={allowFileEmbeds}
 						changedBlocks={stagedMarks?.blocks}
+						passageIndex={passageIndex}
 					/>
 				</>
 			);
@@ -69,6 +72,7 @@ export function OutputContentView({
 					content={content}
 					onEdit={onEdit}
 					changedSlides={stagedMarks?.slides}
+					passageIndex={passageIndex}
 				/>
 			);
 		case "video":

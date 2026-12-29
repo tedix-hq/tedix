@@ -44,6 +44,7 @@ import { useCanvasDoc } from "@/components/use-canvas-doc";
 
 export function CanvasDocPanel({
 	active,
+	passage,
 	workspaceId,
 	doc,
 	gadgetViewOverride,
@@ -59,6 +60,7 @@ export function CanvasDocPanel({
 	actionsSlot,
 }: {
 	active: boolean;
+	passage?: string;
 	workspaceId: string;
 	doc: Extract<CanvasDocSelection, { type: "gadget" }>;
 	/**
@@ -369,6 +371,7 @@ export function CanvasDocPanel({
 									workspaceId={workspaceId}
 									gadget={gadgetDetail.data.gadget}
 									revision={gadgetDetail.data.currentRevision}
+									passage={showRuntimePreview ? passage : undefined}
 									translation={translation.channel}
 								/>
 							</GadgetTiming.Provider>

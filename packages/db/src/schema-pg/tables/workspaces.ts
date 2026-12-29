@@ -897,6 +897,7 @@ export const workspaceOutputIndex = pgTable(
 			.$type<NonNullable<WorkspaceChangeSummary["status"]>>()
 			.notNull(),
 		searchText: text("search_text").notNull().default(""),
+		bodySearchText: text("body_search_text"),
 		note: text("note"),
 		outputCreatedByKind: text("output_created_by_kind")
 			.$type<WorkspaceChangeActor["kind"]>()
