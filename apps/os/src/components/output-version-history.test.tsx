@@ -41,7 +41,7 @@ const version = (revision: number) => ({
 	note: null,
 	createdByKind: "user",
 	createdById: "user-1",
-	createdAt: "2026-11-17T10:00:00.000Z",
+	createdAt: `2026-11-17T0${revision}:00:00.000Z`,
 });
 const versions = [version(3), version(2), version(1)];
 const content = (revision: number) => ({

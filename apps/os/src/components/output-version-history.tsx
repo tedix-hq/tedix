@@ -9,6 +9,11 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -26,12 +31,13 @@ import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { isConflictError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 interface VersionRow {
 	revision: number;
 	note: string | null;
 	createdAt: string;
+	createdById: string;
 	createdByKind: "user" | "tedi" | "external_agent" | "service";
 	author?: { name: string; self: boolean };
 	savedBy?: { name: string | null; email: string };
@@ -45,6 +51,30 @@ export function versionSavedBy(version: VersionRow): string {
 	if (version.createdByKind === "user") return "A person";
 	if (version.createdByKind === "service") return "An automation";
 	return "An agent";
+}
+
+function saverKey(version: VersionRow) {
+	if (version.savedBy) return `share:${version.savedBy.email}`;
+	if (version.createdByKind === "user" && version.createdById)
+		return `user:${version.createdById}`;
+	return null;
+}
+
+function groupVersions<T extends VersionRow>(versions: T[]) {
+	const groups: T[][] = [];
+	let previousSaver: string | null = null;
+	let previousTime = NaN;
+	for (const version of versions) {
+		const saver = saverKey(version);
+		const time = Date.parse(normalizeD1Timestamp(version.createdAt));
+		const gap = previousTime - time;
+		if (saver && saver === previousSaver && gap >= 0 && gap <= 5 * 60_000)
+			groups[groups.length - 1]!.push(version);
+		else groups.push([version]);
+		previousSaver = saver;
+		previousTime = time;
+	}
+	return groups;
 }
 
 /**
@@ -181,64 +211,92 @@ export function OutputVersionHistoryDialog({
 							className="m-0 list-none divide-y divide-kumo-hairline p-0"
 							aria-label="Versions"
 						>
-							{versions.map((version) => (
-								<li
-									key={version.revision}
-									data-version={version.revision}
-									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5"
-								>
-									<div className="grid min-w-0 gap-0.5">
-										<span className="flex flex-wrap items-center gap-2">
-											<Text as="span" role="body" className="font-medium">
-												Version {version.revision}
-											</Text>
-											{version.revision === currentRevision?.revision && (
-												<Badge variant="secondary">Current</Badge>
-											)}
-										</span>
-										<Text
-											as="span"
-											role="label"
-											tone="secondary"
-											className="wrap-anywhere"
-										>
-											{versionSavedBy(version)} ·{" "}
-											<time
-												dateTime={version.createdAt}
-												title={absoluteTime(version.createdAt)}
+							{groupVersions(versions).map((group) => {
+								const rows = group.map((version) => (
+									<li
+										key={version.revision}
+										data-version={version.revision}
+										className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5"
+									>
+										<div className="grid min-w-0 gap-0.5">
+											<span className="flex flex-wrap items-center gap-2">
+												<Text as="span" role="body" className="font-medium">
+													Version {version.revision}
+												</Text>
+												{version.revision === currentRevision?.revision && (
+													<Badge variant="secondary">Current</Badge>
+												)}
+											</span>
+											<Text
+												as="span"
+												role="label"
+												tone="secondary"
+												className="wrap-anywhere"
 											>
-												{relativeTime(version.createdAt)}
-											</time>
-										</Text>
-									</div>
-									<div className="flex shrink-0 items-center gap-2">
-										<Button
-											variant="outline"
-											size="sm"
-											aria-label={`View version ${version.revision}`}
-											onClick={() => setViewing(version.revision)}
-										>
-											View
-										</Button>
-										{currentRevision &&
-											version.revision !== currentRevision.revision && (
-												<Button
-													variant="outline"
-													size="sm"
-													aria-label={`Restore version ${version.revision}`}
-													onClick={() =>
-														askRestore({
-															revision: version.revision,
-															base: currentRevision,
-														})
-													}
+												{versionSavedBy(version)} ·{" "}
+												<time
+													dateTime={version.createdAt}
+													title={absoluteTime(version.createdAt)}
 												>
-													Restore this version
-												</Button>
-											)}
-									</div>
-								</li>
-							))}
+													{relativeTime(version.createdAt)}
+												</time>
+											</Text>
+										</div>
+										<div className="flex shrink-0 items-center gap-2">
+											<Button
+												variant="outline"
+												size="sm"
+												aria-label={`View version ${version.revision}`}
+												onClick={() => setViewing(version.revision)}
+											>
+												View
+											</Button>
+											{currentRevision &&
+												version.revision !== currentRevision.revision && (
+													<Button
+														variant="outline"
+														size="sm"
+														aria-label={`Restore version ${version.revision}`}
+														onClick={() =>
+															askRestore({
+																revision: version.revision,
+																base: currentRevision,
+															})
+														}
+													>
+														Restore this version
+													</Button>
+												)}
+										</div>
+									</li>
+								));
+								if (group.length === 1) return rows[0];
+								const newest = group[0]!;
+								const oldest = group[group.length - 1]!;
+								return (
+									<li key={newest.revision}>
+										<Collapsible>
+											<CollapsibleDefaultTrigger className="w-full">
+												{versionSavedBy(newest)} · {group.length} versions
+												<Text
+													as="span"
+													role="label"
+													tone="secondary"
+													className="block"
+												>
+													{absoluteTime(oldest.createdAt)} –{" "}
+													{absoluteTime(newest.createdAt)}
+												</Text>
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<ol className="list-none divide-y divide-kumo-hairline ps-3">
+													{rows}
+												</ol>
+											</CollapsibleDefaultContent>
+										</Collapsible>
+									</li>
+								);
+							})}
 						</ol>
 						{history.hasNextPage && (
 							<Button

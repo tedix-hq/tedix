@@ -1004,7 +1004,7 @@ it("names open document and sheet editors by their file type alongside an app", 
 	});
 });
 
-it.each(["document", "sheet", "app"] as const)(
+it.each(["document", "sheet", "presentation", "app"] as const)(
 	"opens the saved %s versions from the workspace toolbar",
 	async (kind) => {
 		const { gadgets, outputs, resources } = osWorkspacesApi;
@@ -1035,9 +1035,14 @@ it.each(["document", "sheet", "app"] as const)(
 				],
 			});
 			outputs.history.mockResolvedValue({
-				revisions: [3, 2, 1].map((revision) => ({
+				revisions: [5, 4, 3, 2, 1].map((revision) => ({
 					...currentRevision,
 					id: `file-revision-${revision}`,
+					createdById: revision <= 2 ? "user-2" : "user-1",
+					createdAt:
+						revision === 1
+							? "2026-08-10T09:30:00.000Z"
+							: `2026-08-10T10:0${revision}:00.000Z`,
 					outputId: file.id,
 					revision,
 				})),
@@ -1056,11 +1061,27 @@ it.each(["document", "sheet", "app"] as const)(
 			return button!;
 		});
 		click(clock);
+		if (kind !== "app") {
+			const sitting = await vi.waitFor(() => {
+				const button = document.querySelector(
+					'ol[aria-label="Versions"] button',
+				);
+				expect(button?.textContent).toContain("3 versions");
+				expect(button?.getAttribute("aria-expanded")).toBe("false");
+				expect(
+					document.querySelector('ol[aria-label="Versions"]')?.children,
+				).toHaveLength(3);
+				return button!;
+			});
+			click(sitting);
+		}
 		await vi.waitFor(() => {
 			const versions = [...document.querySelectorAll("[data-version]")].map(
 				(row) => row.getAttribute("data-version"),
 			);
-			expect(versions).toEqual(kind === "app" ? ["1"] : ["3", "2", "1"]);
+			expect(versions).toEqual(
+				kind === "app" ? ["1"] : ["5", "4", "3", "2", "1"],
+			);
 		});
 		if (kind === "app") {
 			expect(appRevisions).toHaveBeenCalledWith(
