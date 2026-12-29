@@ -34,13 +34,28 @@ export function parseWorkbookExpression(
 		for (let i = 0; i < source.length;) {
 			if (source[i] === '"') {
 				const start = i++;
+				let escapedQuote = false;
+				let closed = false;
 				while (i < source.length) {
 					if (source[i++] === '"') {
-						if (source[i] !== '"') break;
+						if (source[i] !== '"') {
+							closed = true;
+							break;
+						}
+						escapedQuote = true;
 						i++;
 					}
 				}
-				rewritten += source.slice(start, i);
+				if (escapedQuote && closed) {
+					const key = `TEDIX_STRING_${variable++}`;
+					parser.setVariable(
+						key,
+						source.slice(start + 1, i - 1).replaceAll('""', '"'),
+					);
+					rewritten += key;
+				} else {
+					rewritten += source.slice(start, i);
+				}
 				continue;
 			}
 			const call = /^([A-Za-z_][A-Za-z0-9_.]*)\s*\(/.exec(source.slice(i));

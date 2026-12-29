@@ -331,6 +331,73 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 });
 
 describe("xlsx export", () => {
+	it("recalculates imported TEXT year fields and writes fresh string caches", async () => {
+		const cases = [
+			["d-m-y", "11-10-52", "11-10-y"],
+			["dd-mm-yY", "11-10-52", "11-10-52"],
+			["DdD-mMm-YyY", "Sat-Oct-1952", "Sat-Oct-52Y"],
+			["yYyY", "1952", "1952"],
+			['Y"yYY AM/PM "h:mm \\Y', "52yYY AM/PM 14:35 Y", "stale"],
+			["hh:mm:ss.000 am/pm", "#VALUE!", "02:35:27.000 PM"],
+			["y", "03", "y"],
+		];
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				'<workbook><workbookPr date1904="1"/><sheets><sheet name="Tests" r:id="rId1"/></sheets></workbook>',
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/styles.xml",
+				'<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="22"/></cellXfs></styleSheet>',
+			),
+			xmlPart(
+				"xl/worksheets/sheet1.xml",
+				`<worksheet><sheetData>${cases
+					.map(([pattern, , cache], index) => {
+						const row = index + 2;
+						const formula =
+							index === 0
+								? '<f t="shared" si="0" ref="A2:A8">TEXT(C2,B2)</f>'
+								: index === 4
+									? `<f>TEXT(C${row},"${pattern!.replaceAll('"', '""')}")</f>`
+									: '<f t="shared" si="0"/>';
+						const serial =
+							index === 6 ? 36191.170208437499 : 17816.607951388887;
+						return `<row r="${row}"><c r="A${row}" t="str">${formula}<v>${cache}</v></c><c r="B${row}" t="inlineStr"><is><t>${pattern}</t></is></c><c r="C${row}" s="1"><v>${serial}</v></c></row>`;
+					})
+					.join("")}</sheetData></worksheet>`,
+			),
+		]);
+		const uploaded = await readOfficeFile(source, "xlsx", {
+			forEditableCopy: true,
+		});
+		expect(uploaded.copyLosses).toMatchObject({ textFormats: 1 });
+		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected a workbook");
+		const [sheet] = evaluateWorkbook(copy.workbook).sheets;
+		expect(sheet!.rows.slice(1).map((row) => row[0]?.value)).toEqual(
+			cases.map(([, expected]) => expected),
+		);
+		const exported = await buildOsOutputOfficeExport("xlsx", copy, "Tests");
+		const reopened = await readOfficeFile(exported, "xlsx");
+		if (reopened.kind !== "sheet") throw new Error("Expected a workbook");
+		expect(reopened.sheets[0]?.rows.slice(1).map((row) => row[0])).toEqual(
+			cases.map(([, expected, cache]) =>
+				expected === "#VALUE!" ? cache : expected,
+			),
+		);
+		expect(reopened.sheets[0]?.formulas).toContainEqual({
+			row: 3,
+			column: 0,
+			formula: "TEXT(C4,B4)",
+		});
+	});
+
 	it.each([false, true])(
 		"reopens 5,000 copied dates as numbers (source uses 1904 system: %s)",
 		async (date1904) => {

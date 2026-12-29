@@ -7,6 +7,11 @@ import type {
 	OfficeSheet,
 } from "./office-file-read";
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
+import { offsetFormula } from "./os-workbook-pivot";
+import {
+	TEXT_FORMULA,
+	unsupportedDateTextFormat,
+} from "./workbook-date-text-functions";
 import {
 	attr,
 	childElements,
@@ -116,6 +121,27 @@ function columnIndex(reference: string) {
 		index = index * 26 + (code - 64);
 	}
 	return index - 1;
+}
+
+// The copy preview can inspect literal formats and formats in local cells
+// without running workbook formulas.
+const TEXT_FORMAT_ARGUMENT =
+	/^\s*TEXT\s*\(\s*(?:\$?[a-z]+\$?[1-9]\d*|[+-]?\d+(?:\.\d+)?)\s*,\s*(?:"((?:[^"]|"")*)"|\$?([a-z]+)\$?([1-9]\d*))\s*\)\s*$/i;
+
+function countUnsupportedTextFormats(sheet: OfficeSheet): number {
+	let count = 0;
+	for (const { formula } of sheet.formulas) {
+		const match = TEXT_FORMAT_ARGUMENT.exec(formula);
+		if (!match) continue;
+		const [, literal, column, row] = match;
+		const pattern =
+			literal !== undefined
+				? literal.replaceAll('""', '"')
+				: sheet.rows[Number(row) - 1]?.[columnIndex(column!.toUpperCase())];
+		if (typeof pattern === "string" && unsupportedDateTextFormat(pattern))
+			count += 1;
+	}
+	return count;
 }
 
 async function sharedStrings(zip: ZipReader, part: string | undefined) {
@@ -437,6 +463,7 @@ export async function readXlsx(
 		? { charts: 0, mergedRanges: 0, pictures: 0 }
 		: undefined;
 	const chartWarnings = new Set<string>();
+	let unsupportedTextFormats = 0;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
 	for (const sheet of declared) {
@@ -467,16 +494,22 @@ export async function readXlsx(
 		);
 		if (losses) losses.charts -= charts.length;
 		truncated ||= sheetTruncated;
-		sheets.push({ name, ...read, charts });
+		const imported = { name, ...read, charts };
+		if (losses) unsupportedTextFormats += countUnsupportedTextFormats(imported);
+		sheets.push(imported);
 	}
 	if (sheets.length === 0)
 		sheets.push({ name: "Sheet1", rows: [], formulas: [] });
+	const copyLosses = losses && {
+		...losses,
+		...(unsupportedTextFormats ? { textFormats: unsupportedTextFormats } : {}),
+	};
 	return {
 		kind: "sheet",
 		format: "xlsx",
 		truncated,
 		sheets,
-		...(losses ? { copyLosses: losses } : {}),
+		...(copyLosses ? { copyLosses } : {}),
 		chartWarnings: [...chartWarnings],
 	};
 }
@@ -490,6 +523,7 @@ function readWorksheet(
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
+	const sharedTextFormulas = new Map<string, OfficeSheet["formulas"][number]>();
 	const columnSpans: NonNullable<OfficeSheet["columnSpans"]> = [];
 	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
 	let frozenRows = 0;
@@ -505,6 +539,7 @@ function readWorksheet(
 		value: string;
 		inline: string;
 		formula: string;
+		sharedFormulaId?: string;
 	} | null = null;
 	let capture: "v" | "t" | "f" | null = null;
 	let inSheetData = false;
@@ -561,7 +596,10 @@ function readWorksheet(
 					inline: "",
 					formula: "",
 				};
-			} else if (cell && (local === "v" || local === "f")) capture = local;
+			} else if (cell && local === "f") {
+				capture = "f";
+				if (attrs.t === "shared") cell.sharedFormulaId = attrs.si;
+			} else if (cell && local === "v") capture = "v";
 			else if (cell && local === "t") capture = "t";
 		},
 		close(name) {
@@ -577,6 +615,24 @@ function readWorksheet(
 			if (current.column >= limits.columns) {
 				truncated = true;
 				return;
+			}
+			if (current.sharedFormulaId !== undefined) {
+				const id = current.sharedFormulaId;
+				if (TEXT_FORMULA.test(current.formula)) {
+					sharedTextFormulas.set(id, {
+						row: rowIndex,
+						column: current.column,
+						formula: current.formula,
+					});
+				} else if (!current.formula) {
+					const master = sharedTextFormulas.get(id);
+					if (master)
+						current.formula = offsetFormula(
+							`=${master.formula}`,
+							rowIndex - master.row,
+							current.column - master.column,
+						).slice(1);
+				}
 			}
 			let value = cellValue(current, strings);
 			if (value === null && !current.formula) return;

@@ -50,6 +50,7 @@ const previews = [
 			kind: "sheet",
 			format: "xlsx",
 			truncated: false,
+			copyLosses: { textFormats: 2 },
 			sheets: [
 				{
 					name: "Ledger",
@@ -98,6 +99,7 @@ it.each(previews)(
 	async ({ content, selector, text }) => {
 		const host = document.createElement("div");
 		const root = createRoot(host);
+		const client = new QueryClient();
 		vi.mocked(readOfficeFile).mockResolvedValueOnce(content);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("file")));
@@ -105,19 +107,30 @@ it.each(previews)(
 		try {
 			await act(async () => {
 				root.render(
-					<OfficeFilePreview
-						workspaceId="workspace"
-						resourceId="file"
-						url="/file"
-						filename={`file.${content.format}`}
-						format={content.format}
-						allowEditableCopy={false}
-					/>,
+					<QueryClientProvider client={client}>
+						<OfficeFilePreview
+							workspaceId="workspace"
+							resourceId="file"
+							url="/file"
+							filename={`file.${content.format}`}
+							format={content.format}
+							allowEditableCopy={content.format === "xlsx"}
+						/>
+					</QueryClientProvider>,
 				);
 			});
 			expect(host.querySelector(selector)?.textContent).toBe(text);
+			if (content.format === "xlsx") {
+				const noticeId = host
+					.querySelector("button")
+					?.getAttribute("aria-describedby");
+				expect(host.querySelector(`[id="${noticeId}"]`)?.textContent).toContain(
+					"2 TEXT formulas with unsupported date or time formats",
+				);
+			}
 		} finally {
 			await act(() => root.unmount());
+			client.clear();
 			vi.unstubAllGlobals();
 		}
 	},

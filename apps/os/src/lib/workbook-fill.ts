@@ -3,7 +3,8 @@ import type {
 	OsWorkbook,
 	OsWorkbookCell,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { changeSheet, emptyCell, offsetFormula } from "./workbook-references";
+import { offsetFormula } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { changeSheet, emptyCell } from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
 
 /**

@@ -55,16 +55,43 @@ export function datedif([start, end, rawUnit]: unknown[]): number | Error {
 			return new Error("#NUM!");
 	}
 }
+const DATE_TEXT_TOKEN =
+	/"([^"]*)"|\\(.)|AM\/PM|y+|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s/gi;
+
+export const TEXT_FORMULA = /^\s*TEXT\s*\(/i;
+
+function dateTextFields(pattern: string): string {
+	return pattern.replace(/"[^"]*"|\\./g, " ");
+}
+
+export function unsupportedDateTextFormat(pattern: string): boolean {
+	const fields = dateTextFields(pattern);
+	if (!/[ymdhs]/i.test(fields)) return false;
+	return (
+		/["\\;[\]_*\d#?%@]|y{5}|m{5}|d{5}|h{3}|s{3}/i.test(fields) ||
+		/[a-z]/i.test(fields.replace(DATE_TEXT_TOKEN, ""))
+	);
+}
+
 export function text([rawValue, rawPattern]: unknown[]): string | Error {
 	const value = Number(rawValue),
 		pattern = String(rawPattern);
 	if (!Number.isFinite(value)) return new Error("#VALUE!");
-	if (/[ymdhs]/i.test(pattern.replace(/"[^"]*"/g, ""))) {
+	const fields = dateTextFields(pattern);
+	if (/[ymdhs]/i.test(fields)) {
+		if (unsupportedDateTextFormat(pattern)) return new Error("#VALUE!");
 		const date = spreadsheetDate(value);
+		const twelveHour = /am\/pm/i.test(fields);
 		let previous = "";
 		return pattern.replace(
-			/"([^"]*)"|AM\/PM|yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s/gi,
-			(token, literal: string | undefined, offset: number) => {
+			DATE_TEXT_TOKEN,
+			(
+				token,
+				quoted: string | undefined,
+				escaped: string | undefined,
+				offset: number,
+			) => {
+				const literal = quoted ?? escaped;
 				if (literal !== undefined) return literal;
 				const t = token.toLowerCase();
 				const minute =
@@ -73,8 +100,10 @@ export function text([rawValue, rawPattern]: unknown[]): string | Error {
 						/^\s*:\s*s/i.test(pattern.slice(offset + token.length)));
 				previous = t[0]!;
 				if (t === "am/pm") return date.getUTCHours() < 12 ? "AM" : "PM";
-				if (t === "yyyy") return String(date.getUTCFullYear());
-				if (t === "yy") return String(date.getUTCFullYear()).slice(-2);
+				if (t[0] === "y") {
+					const year = String(date.getUTCFullYear()).padStart(4, "0");
+					return t.length <= 2 ? year.slice(-2) : year;
+				}
 				if (t === "mmmm" || t === "mmm")
 					return Number.isFinite(date.getTime())
 						? new Intl.DateTimeFormat("en", {
@@ -98,7 +127,7 @@ export function text([rawValue, rawPattern]: unknown[]): string | Error {
 								: date.getUTCMonth() + 1
 							: t[0] === "s"
 								? date.getUTCSeconds()
-								: /am\/pm/i.test(pattern)
+								: twelveHour
 									? date.getUTCHours() % 12 || 12
 									: date.getUTCHours();
 				return String(n).padStart(token.length, "0");

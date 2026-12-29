@@ -7,6 +7,7 @@
  * that, which is why the export cannot go through Browser Rendering.
  */
 
+import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { chartXml, drawingXml } from "./xlsx-charts";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import { normalizeSheets, type SheetContent } from "./xlsx-sheet-model";
@@ -16,7 +17,11 @@ import { createZip, relationships, xmlEscape, xmlPart } from "./zip";
 
 /** Build the `.xlsx` bytes for a sheet output's current revision. */
 export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
-	const sheets = normalizeSheets(content);
+	const sheets = normalizeSheets(
+		content.workbook
+			? { ...content, workbook: refreshWorkbookTextCaches(content.workbook) }
+			: content,
+	);
 	const styles = new StyleTable(content.workbook ?? {});
 	const headerRows = new Map(
 		sheets.map((sheet) => [

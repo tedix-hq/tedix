@@ -72,6 +72,10 @@ function copyNotice(
 		count(loss.backgrounds, "slide background"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (loss.textFormats)
+		messages.push(
+			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,
+		);
 	if (
 		content.format === "xlsx" &&
 		content.sheets.some((sheet) =>

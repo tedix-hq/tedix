@@ -37,6 +37,34 @@ const columnName = (index: number) => {
 	return value;
 };
 
+/** Move relative A1 references when copying a formula to a different cell. */
+export function offsetFormula(
+	input: string,
+	rowOffset: number,
+	columnOffset: number,
+): string {
+	if (!input.startsWith("=")) return input;
+	const move = (ref: string) => {
+		const [, absoluteColumn, column, absoluteRow, row] =
+			/^(\$?)([A-Za-z]+)(\$?)(\d+)$/.exec(ref)!;
+		const nextColumn =
+			columnNumber(column!) + (absoluteColumn ? 0 : columnOffset);
+		const nextRow = Number(row) - 1 + (absoluteRow ? 0 : rowOffset);
+		if (nextColumn < 0 || nextRow < 0) return null;
+		return `${absoluteColumn}${columnName(nextColumn)}${absoluteRow}${nextRow + 1}`;
+	};
+	return input.replace(
+		CELL_REFERENCE,
+		(whole, literal, prefix, first, last) => {
+			if (literal) return whole;
+			const a = move(first);
+			const b = last ? move(last) : a;
+			if (a === null || b === null) return "#REF!";
+			return `${prefix ?? ""}${a}${last ? `:${b}` : ""}`;
+		},
+	);
+}
+
 export function workbookRangeText(range: OsWorkbookCellRange): string {
 	const first = `${columnName(range.columnStart)}${range.rowStart + 1}`;
 	const last = `${columnName(range.columnEnd)}${range.rowEnd + 1}`;

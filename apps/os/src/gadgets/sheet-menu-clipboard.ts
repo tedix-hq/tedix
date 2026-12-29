@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/os-output-limits";
 import { formatComputedWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
-import { offsetFormula } from "../lib/workbook-references";
+import { offsetFormula } from "@tedix/api-contract/utils/os-workbook-pivot";
 import type { MenusContext } from "./sheet-menu-context";
 
 export function bindSheetClipboard(ctx: MenusContext) {

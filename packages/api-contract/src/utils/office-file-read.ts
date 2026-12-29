@@ -112,6 +112,7 @@ export type OfficeFileContent = {
 			| "mergedRanges"
 			| "pictures"
 			| "charts"
+			| "textFormats"
 			| "tables"
 			| "backgrounds"
 			| "listItems"

@@ -14,6 +14,7 @@ import {
 } from "./workbook-number-format";
 import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
+import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
 
 type FormulaValue = OsSheetCell | Error;
@@ -124,7 +125,10 @@ function columnIndex(label: string): number {
  * function inventory; hooks resolve A1/range references recursively and a
  * small preprocessor maps cross-sheet references to parser variables.
  */
-function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
+function evaluateWorkbookPass(
+	workbook: OsWorkbook,
+	refreshTextCaches = false,
+): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
 	const evaluating = new Set<string>();
 
@@ -235,6 +239,18 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 			rows: sheet.rows.map((row, rowIndex) =>
 				row.map((current, columnIndex_) => {
 					if (!current) return null;
+					if (refreshTextCaches) {
+						if (
+							current.format?.numberFormat === "text" ||
+							!current.input.startsWith("=") ||
+							!TEXT_FORMULA.test(current.input.slice(1))
+						)
+							return current;
+						const result = evaluateCell(sheet, rowIndex, columnIndex_);
+						return result instanceof Error
+							? current
+							: { ...current, value: result };
+					}
 					const value =
 						current.input.startsWith("=") &&
 						current.format?.numberFormat !== "text"
@@ -251,6 +267,11 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 			),
 		})),
 	};
+}
+
+/** Refresh TEXT strings even when an older revision saved an incorrect cache. */
+export function refreshWorkbookTextCaches(workbook: OsWorkbook): OsWorkbook {
+	return evaluateWorkbookPass(workbook, true);
 }
 
 export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
