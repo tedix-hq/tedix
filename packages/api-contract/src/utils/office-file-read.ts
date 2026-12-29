@@ -83,7 +83,27 @@ export interface OfficeSlide {
 
 export type OfficeFileContent = {
 	truncated: boolean;
-	omittedPictures?: boolean;
+	/** Counts of features that the editable copy cannot retain. */
+	copyLosses?: Partial<
+		Record<
+			| "comments"
+			| "footnotes"
+			| "endnotes"
+			| "insertions"
+			| "deletions"
+			| "headers"
+			| "footers"
+			| "mergedRanges"
+			| "pictures"
+			| "charts"
+			| "tables"
+			| "backgrounds"
+			| "dates"
+			| "listItems"
+			| "animations",
+			number
+		>
+	>;
 } & (
 	| { kind: "sheet"; format: "csv" | "xlsx"; sheets: OfficeSheet[] }
 	| { kind: "document"; format: "docx"; blocks: OfficeDocumentBlock[] }
@@ -140,7 +160,8 @@ export async function readOfficeFile(
 ): Promise<OfficeFileContent> {
 	if (format === "csv") return readCsv(bytes, OFFICE_READ_LIMITS);
 	const zip = new ZipReader(bytes, OFFICE_READ_LIMITS.inflatedBytes);
-	if (format === "xlsx") return readXlsx(zip, OFFICE_READ_LIMITS);
+	if (format === "xlsx")
+		return readXlsx(zip, OFFICE_READ_LIMITS, forEditableCopy);
 	if (format === "docx")
 		return readDocx(zip, OFFICE_READ_LIMITS, forEditableCopy);
 	return readPptx(zip, OFFICE_READ_LIMITS, forEditableCopy);

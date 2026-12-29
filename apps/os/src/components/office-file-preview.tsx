@@ -1,4 +1,5 @@
 import { errorMessage } from "../lib/orpc-error";
+import { formatCount, formatNameList } from "../lib/format";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -33,12 +34,55 @@ const KIND_LABEL = {
 	presentation: "presentation",
 } as const;
 
-const COPY_NOTICE: Record<OfficeFileFormat, string | null> = {
-	csv: null,
-	docx: "Review tracked changes in Word first. The copy shows insertions and hides deletions without marking them. It leaves out comments, footnotes, headers and footers. Layout, list numbering, merged cells, fonts and table styles may change.",
-	xlsx: "The copy may turn dates into text, separate merged cells and leave out charts. Check dates before using them in formulas.",
-	pptx: "The copy keeps plain solid slide colors set directly in PowerPoint. Theme colors and other backgrounds may change, along with the original slide layout and text formatting. The copy turns tables into text and leaves out charts and animations.",
-};
+function copyNotice(content: OfficeFileContent) {
+	const loss = content.copyLosses ?? {};
+	const messages: string[] = [];
+	const count = (n: number | undefined, label: string) =>
+		n ? `${formatCount(n)} ${label}${n === 1 ? "" : "s"}` : "";
+	const list = (...items: string[]) => formatNameList(items.filter(Boolean));
+	const edits = list(
+		count(loss.insertions, "insertion"),
+		count(loss.deletions, "deletion"),
+	);
+	if (edits)
+		messages.push(
+			`Review tracked changes in Word first. The copy applies ${edits} without marking them.`,
+		);
+	const omitted = list(
+		count(loss.comments, "comment"),
+		count(loss.footnotes, "footnote"),
+		count(loss.endnotes, "endnote"),
+		count(loss.headers, "header"),
+		count(loss.footers, "footer"),
+		count(loss.charts, "chart"),
+		count(loss.pictures, "picture"),
+		count(loss.backgrounds, "slide background"),
+	);
+	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (loss.dates)
+		messages.push(`The copy stores ${count(loss.dates, "date")} as text.`);
+	if (loss.mergedRanges)
+		messages.push(
+			`The copy separates cells in ${count(loss.mergedRanges, "merged range")}.`,
+		);
+	if (loss.listItems)
+		messages.push(
+			`Numbering or bullets may change for ${count(loss.listItems, "list item")}.`,
+		);
+	if (loss.tables)
+		messages.push(`The copy turns ${count(loss.tables, "table")} into text.`);
+	if (loss.animations)
+		messages.push(`Animations are lost on ${count(loss.animations, "slide")}.`);
+	if (content.format === "docx")
+		messages.push("Layout, fonts and table styles may change.");
+	if (content.format === "pptx")
+		messages.push(
+			"Theme colors, the original slide layout and text formatting may change.",
+		);
+	if (content.truncated)
+		messages.push("Only the start of this file can be copied.");
+	return messages.join(" ");
+}
 
 /**
  * A read-only look at an uploaded spreadsheet, Word document or slide deck,
@@ -152,7 +196,7 @@ function EditableCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
-	const notice = COPY_NOTICE[content.format];
+	const notice = copyNotice(content);
 	const pending = create.isPending || install.isPending;
 	const makeCopy = async () => {
 		const { output } = await create.mutateAsync({
@@ -189,8 +233,6 @@ function EditableCopy({
 					tone="warning"
 				>
 					{notice}
-					{content.omittedPictures && " Some pictures could not be copied."}
-					{content.truncated && " Only the start of this file can be copied."}
 				</Text>
 			)}
 			<Button

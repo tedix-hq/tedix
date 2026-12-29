@@ -30,7 +30,7 @@ export function officePictureReader(zip: ZipReader) {
 	// Leave space for text and structure in the create request. Its normal
 	// revision writer moves larger data URLs into the copy's own asset store.
 	let remaining = OS_OUTPUT_CONTENT_MAX_BYTES / 2;
-	let omitted = false;
+	let omitted = 0;
 	const images = new Map<string, Omit<OfficePicture, "alt"> | null>();
 
 	async function load(target: string) {
@@ -55,8 +55,8 @@ export function officePictureReader(zip: ZipReader) {
 		get omitted() {
 			return omitted;
 		},
-		skip() {
-			omitted = true;
+		skip(count = 1) {
+			omitted += count;
 		},
 		async read(
 			shape: XmlElement,
@@ -77,7 +77,7 @@ export function officePictureReader(zip: ZipReader) {
 					return { ...image, ...(alt ? { alt } : {}) };
 				}
 			}
-			omitted = true;
+			omitted++;
 			return null;
 		},
 	};

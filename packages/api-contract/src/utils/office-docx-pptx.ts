@@ -167,6 +167,44 @@ function headingLevel(
 	return /^title$/i.test(style) ? 1 : null;
 }
 
+function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
+	const ids = (tag: string) =>
+		new Set(Array.from(descendants(body, tag), (node) => attr(node, "id")))
+			.size;
+	const count = (tag: string) => Array.from(descendants(body, tag)).length;
+	let listItems = 0;
+	for (const properties of descendants(body, "pPr")) {
+		const style = firstChild(properties, "pStyle");
+		if (
+			firstChild(properties, "numPr") ||
+			(style && /^List(Number|Bullet)/i.test(attr(style, "val") ?? ""))
+		)
+			listItems++;
+	}
+	let mergedRanges = 0;
+	for (const cell of descendants(body, "tcPr")) {
+		const vertical = firstChild(cell, "vMerge");
+		const span = firstChild(cell, "gridSpan");
+		if (
+			vertical
+				? attr(vertical, "val") === "restart"
+				: span && Number(attr(span, "val")) > 1
+		)
+			mergedRanges++;
+	}
+	return {
+		comments: ids("commentReference"),
+		footnotes: ids("footnoteReference"),
+		endnotes: ids("endnoteReference"),
+		headers: ids("headerReference"),
+		footers: ids("footerReference"),
+		insertions: count("ins"),
+		deletions: count("del"),
+		listItems,
+		mergedRanges,
+	};
+}
+
 export async function readDocx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "blocks">,
@@ -222,7 +260,10 @@ export async function readDocx(
 					pictures &&
 					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
 				)
-					pictures.skip();
+					pictures.skip(
+						[...descendants(child, "drawing"), ...descendants(child, "pict")]
+							.length,
+					);
 				const rows = childElements(child, "tr").map((row) =>
 					childElements(row, "tc").map((cell) =>
 						[...descendants(cell, "p")]
@@ -242,7 +283,9 @@ export async function readDocx(
 		format: "docx",
 		truncated,
 		blocks,
-		...(pictures?.omitted ? { omittedPictures: true } : {}),
+		...(pictures && body
+			? { copyLosses: { ...wordLosses(body), pictures: pictures.omitted } }
+			: {}),
 	};
 }
 
@@ -288,6 +331,7 @@ export async function readPptx(
 		"ppt/",
 	);
 	const slides: OfficeSlide[] = [];
+	const losses = { charts: 0, tables: 0, backgrounds: 0, animations: 0 };
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
 	for (const id of descendants(parseXml(presentationXml), "sldId")) {
@@ -302,6 +346,12 @@ export async function readPptx(
 		const text: string[] = [];
 		const tree = parseXml(xml);
 		const background = slideBackground(tree);
+		if (forEditableCopy) {
+			losses.charts += [...descendants(tree, "chart")].length;
+			losses.tables += [...descendants(tree, "tbl")].length;
+			if (!background && firstDescendant(tree, "bg")) losses.backgrounds++;
+			if (firstDescendant(tree, "timing")) losses.animations++;
+		}
 		for (const shape of descendants(tree, "sp")) {
 			const type = placeholderType(shape);
 			const lines = shapeParagraphs(shape);
@@ -336,7 +386,7 @@ export async function readPptx(
 			for (const shape of descendants(tree, "pic")) {
 				if (slidePictures.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
 					pictures.skip();
-					break;
+					continue;
 				}
 				const picture = await pictures.read(
 					shape,
@@ -359,6 +409,8 @@ export async function readPptx(
 		format: "pptx",
 		truncated,
 		slides,
-		...(pictures?.omitted ? { omittedPictures: true } : {}),
+		...(pictures
+			? { copyLosses: { ...losses, pictures: pictures.omitted } }
+			: {}),
 	};
 }

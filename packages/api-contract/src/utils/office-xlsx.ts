@@ -366,8 +366,11 @@ async function readSheetCharts(
 	sheetPart: string,
 	sheetXml: string,
 	sheetName: string,
+	losses?: { charts: number; mergedRanges: number; pictures: number },
 ): Promise<OfficeChart[]> {
 	const sheetRoot = parseXml(sheetXml);
+	if (losses)
+		losses.mergedRanges += [...descendants(sheetRoot, "mergeCell")].length;
 	const sheetRels = relationships(
 		await zip.text(relsPath(sheetPart)),
 		sheetPart.slice(0, sheetPart.lastIndexOf("/") + 1),
@@ -379,6 +382,10 @@ async function readSheetCharts(
 		const drawingXml = await zip.text(drawingPart);
 		if (!drawingXml) continue;
 		const drawingRoot = parseXml(drawingXml);
+		if (losses) {
+			losses.charts += [...descendants(drawingRoot, "chart")].length;
+			losses.pictures += [...descendants(drawingRoot, "pic")].length;
+		}
 		const drawingRels = relationships(
 			await zip.text(relsPath(drawingPart)),
 			drawingPart.slice(0, drawingPart.lastIndexOf("/") + 1),
@@ -401,6 +408,7 @@ async function readSheetCharts(
 export async function readXlsx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns" | "sheets">,
+	forEditableCopy = false,
 ): Promise<OfficeFileContent> {
 	const workbookXml = await zip.text("xl/workbook.xml");
 	if (!workbookXml) throw new Error("This file is not a readable spreadsheet.");
@@ -418,6 +426,9 @@ export async function readXlsx(
 		["1", "true"].includes(attr(element, "date1904") ?? ""),
 	);
 	const sheets: OfficeSheet[] = [];
+	const losses = forEditableCopy
+		? { charts: 0, mergedRanges: 0, dates: 0, pictures: 0 }
+		: undefined;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
 	for (const sheet of declared) {
@@ -434,15 +445,23 @@ export async function readXlsx(
 			styles,
 			date1904,
 			limits,
+			losses,
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
-		const charts = await readSheetCharts(zip, target!, xml, name);
+		const charts = await readSheetCharts(zip, target!, xml, name, losses);
+		if (losses) losses.charts -= charts.length;
 		truncated ||= sheetTruncated;
 		sheets.push({ name, ...read, charts });
 	}
 	if (sheets.length === 0)
 		sheets.push({ name: "Sheet1", rows: [], formulas: [] });
-	return { kind: "sheet", format: "xlsx", truncated, sheets };
+	return {
+		kind: "sheet",
+		format: "xlsx",
+		truncated,
+		sheets,
+		...(losses ? { copyLosses: losses } : {}),
+	};
 }
 
 function readWorksheet(
@@ -451,6 +470,7 @@ function readWorksheet(
 	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	losses?: { dates: number },
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
@@ -529,6 +549,15 @@ function readWorksheet(
 			const value = cellValue(current, strings, styles.dates, date1904);
 			if (value === null && !current.formula) return;
 			const format = styles.formats.get(current.style);
+			if (
+				losses &&
+				!current.formula &&
+				typeof value === "string" &&
+				styles.dates.has(current.style) &&
+				current.type === "n" &&
+				format?.numberFormat !== "date"
+			)
+				losses.dates++;
 			const row = (rows[rowIndex] ??= []);
 			while (row.length < current.column) row.push(null);
 			row[current.column] = value;
