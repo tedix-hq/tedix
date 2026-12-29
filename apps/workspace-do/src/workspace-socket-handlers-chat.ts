@@ -7,6 +7,7 @@ import type {
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
+import { ModelReasoningEffortSchema } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	assertWorkspaceGuestTedi,
 	type WorkspaceSession,
@@ -277,6 +278,9 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	) {
 		const { scope } = attachment;
 		const resumeWork = frame.resumeWorkItemId !== undefined;
+		const reasoningEffort = ModelReasoningEffortSchema.optional().parse(
+			frame.reasoningEffort,
+		);
 		if (
 			resumeWork &&
 			(attachment.actorKind !== "user" ||
@@ -348,6 +352,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			text: resumeWork ? "Resume linked task" : frame.text,
 			...(resumeWork ? { resumeWorkItemId: frame.resumeWorkItemId } : {}),
 			modelId: frame.modelId,
+			...(reasoningEffort ? { reasoningEffort } : {}),
 			...(frame.delivery === "queue" ? { delivery: "queue" as const } : {}),
 			attachments: resumeWork ? undefined : frame.attachments,
 			focus: resumeWork ? undefined : frame.focus,

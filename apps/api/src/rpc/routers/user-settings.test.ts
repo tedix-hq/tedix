@@ -149,11 +149,12 @@ describe("preferences", () => {
 			}),
 		);
 
-	it("reloads and resets autonomy only for the opted-in member and organization", async () => {
+	it("reloads and resets chat preferences only for the opted-in member and organization", async () => {
 		const owner = as(ORG_1, "pine");
 		const initial = await owner.getPreferences({});
 		const preferences: OsUserPreferences = {
 			...initial.preferences,
+			conversationReasoningEffort: "high",
 			autonomy: {
 				routineChat: true,
 				backgroundWork: true,
@@ -315,6 +316,7 @@ describe("preferences", () => {
 		const c = as(ORG_1);
 		for (const invalid of [
 			{ conversationModelRef: "acme-labs/whatever" },
+			{ conversationReasoningEffort: "unlimited" },
 			{ timezone: "Mars/Olympus" },
 			{ locale: "not a locale" },
 		]) {

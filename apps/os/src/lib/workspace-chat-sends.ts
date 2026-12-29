@@ -170,6 +170,9 @@ export function sendTurn(
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),
 		...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
+		...(input.reasoningEffort
+			? { reasoningEffort: input.reasoningEffort }
+			: {}),
 		...(input.delivery ? { delivery: input.delivery } : {}),
 		attachments: input.attachments,
 		...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),

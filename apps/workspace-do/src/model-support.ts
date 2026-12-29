@@ -1,4 +1,5 @@
-import type { Context } from "@earendil-works/pi-ai";
+import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { LocalModelEnv } from "@tedix/api-contract/schemas/local-model";
 import { repairJsonUnicode } from "@tedix/chat-transport/repair-json-unicode";
@@ -29,6 +30,20 @@ const PLACEHOLDER = "configured-via-private-overlay";
 export function configured(value: string | undefined): string | undefined {
 	const trimmed = value?.trim();
 	return trimmed && trimmed !== PLACEHOLDER ? trimmed : undefined;
+}
+
+/** Catalog validation is done at intake. Tell pi-ai it can use the chosen level. */
+export function modelWithEffort<T extends Api>(
+	model: Model<T>,
+	effort: ModelReasoningEffort | undefined,
+): Model<T> {
+	return effort
+		? {
+				...model,
+				reasoning: true,
+				thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+			}
+		: model;
 }
 
 export function requestContext(context: Context) {

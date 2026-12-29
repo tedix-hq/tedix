@@ -317,6 +317,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 			if (
 				request.input.denialAcknowledgment ||
 				request.input.modelId ||
+				request.input.reasoningEffort ||
 				isLocalChatModelId(request.selectedModelId ?? request.input.modelId)
 			)
 				break;

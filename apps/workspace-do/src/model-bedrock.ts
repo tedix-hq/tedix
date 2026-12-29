@@ -44,7 +44,7 @@ export function createBedrockKeyModel(
 			const payload = (await request.json()) as Parameters<
 				typeof converseRequestFromChat
 			>[0];
-			const body = JSON.stringify(converseRequestFromChat(payload));
+			const body = JSON.stringify(converseRequestFromChat(payload, modelId));
 			const signed = await signBedrockOwnKey({
 				providerRoot: transport?.providerRoot,
 				suffix: `/model/${encodeURIComponent(modelId)}/converse`,

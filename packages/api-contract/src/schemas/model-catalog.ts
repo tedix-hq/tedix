@@ -145,6 +145,22 @@ export const ModelGovernanceSchema = z.object({
 	routingMode: ModelRoutingModeSchema,
 });
 
+export const ModelReasoningEffortSchema = z.enum([
+	"none",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+]);
+export type ModelReasoningEffort = z.infer<typeof ModelReasoningEffortSchema>;
+
+export interface WorkspaceChatModelChoice {
+	id: string;
+	label: string;
+	reasoningEfforts?: ModelReasoningEffort[];
+}
+
 /**
  * Minimal catalog entry. This is only the cognition-layer selection surface:
  * the canonical ref plus the flags a planner/router needs to pick sensibly.
@@ -164,10 +180,7 @@ export const ModelCatalogEntrySchema = z
 		hidden: z.boolean().optional(),
 		contextTokens: z.number().int().positive().max(100_000_000).optional(),
 		maxOutputTokens: z.number().int().positive().max(128_000).optional(),
-		reasoningEfforts: z
-			.array(z.enum(["none", "low", "medium", "high", "xhigh", "max"]))
-			.min(1)
-			.optional(),
+		reasoningEfforts: z.array(ModelReasoningEffortSchema).min(1).optional(),
 		/**
 		 * Where a `gateway` entry's OpenAI-style calls go (no trailing slash).
 		 * Admission checks it against the organization's providers on each call.

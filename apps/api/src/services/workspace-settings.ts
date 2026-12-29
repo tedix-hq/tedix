@@ -94,6 +94,7 @@ function shownPreferences(
 		accessibility: saved.accessibility,
 		notifications: saved.notifications,
 		conversationModelRef: saved.conversationModelRef,
+		conversationReasoningEffort: saved.conversationReasoningEffort,
 		conversationTediId: saved.conversationTediId ?? null,
 		suggestNextMessage: saved.suggestNextMessage ?? true,
 		favoriteModelRefs: saved.favoriteModelRefs ?? [],

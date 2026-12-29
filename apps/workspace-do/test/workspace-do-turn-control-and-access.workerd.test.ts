@@ -1667,12 +1667,13 @@ describe("managing conversations", () => {
 		await own.got({ ...response, preview: null, requestId: "after-delete" });
 	});
 
-	test("a chat keeps its picked model across a reconnect when a message names none", async () => {
+	test("a chat keeps its picked model across reconnects and saves effort only on the turn that asks for it", async () => {
 		const { ws, privateScope } = await fixture();
 		const send = async (
 			open: Awaited<ReturnType<typeof chat>>,
 			conversationId: string | null,
 			modelId?: string,
+			reasoningEffort?: "high",
 		) => {
 			await ws.scriptModel(privateScope, [{ text: "An answer." }]);
 			const turnId = crypto.randomUUID();
@@ -1682,6 +1683,7 @@ describe("managing conversations", () => {
 				conversationId,
 				text: "A message",
 				...(modelId ? { modelId } : {}),
+				...(reasoningEffort ? { reasoningEffort } : {}),
 			});
 			await open.got({ type: "turn.accepted", turnId });
 			const result = await ws.awaitTurn(privateScope, turnId, 20_000);
@@ -1695,20 +1697,50 @@ describe("managing conversations", () => {
 			return {
 				conversationId: result.conversationId,
 				asked: started?.requestedModelId,
+				effort: started?.reasoningEffort,
 			};
 		};
 		const fresh = await chat(ws, privateScope, null, "u1");
 		onTestFinished(() => fresh.close());
 		const unpicked = await send(fresh, null);
 		expect(unpicked.asked).toBeUndefined();
-		const { conversationId } = await send(fresh, null, "faux");
+		expect(unpicked.effort).toBeUndefined();
+		const picked = await send(fresh, null, "faux", "high");
+		expect(picked.effort).toBe("high");
+		const { conversationId } = picked;
 
 		const reopened = await chat(ws, privateScope, conversationId, "u1");
 		onTestFinished(() => reopened.close());
 		expect(await reopened.hello()).toMatchObject({
 			conversationModel: { conversationId, modelId: "faux" },
 		});
-		expect((await send(reopened, conversationId)).asked).toBe("faux");
+		await reopened.got({
+			type: "hello",
+			models: expect.arrayContaining([
+				expect.objectContaining({
+					id: "faux",
+					reasoningEfforts: ["low", "high"],
+				}),
+			]),
+		});
+		expect(await send(reopened, conversationId)).toMatchObject({
+			asked: "faux",
+			effort: undefined,
+		});
+		const unsupported = crypto.randomUUID();
+		reopened.send({
+			type: "send_turn",
+			clientTurnId: unsupported,
+			conversationId,
+			modelId: "faux",
+			reasoningEffort: "max",
+			text: "This effort is not offered",
+		});
+		await reopened.got({
+			type: "error",
+			clientTurnId: unsupported,
+			message: "This model does not support the selected effort.",
+		});
 
 		const other = await chat(ws, privateScope, unpicked.conversationId, "u1");
 		onTestFinished(() => other.close());

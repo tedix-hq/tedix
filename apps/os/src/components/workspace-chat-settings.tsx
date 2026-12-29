@@ -33,11 +33,28 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { osQueryKeys } from "@/lib/os-query-options";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
+
+export interface ChatEffortSetting {
+	options: readonly ModelReasoningEffort[];
+	value?: ModelReasoningEffort;
+	onSelect: (effort: ModelReasoningEffort | null) => void;
+}
+
+const EFFORT_LABELS: Record<ModelReasoningEffort, string> = {
+	none: "None",
+	low: "Low",
+	medium: "Medium",
+	high: "High",
+	xhigh: "Extra high",
+	max: "Maximum",
+};
 
 /** What a workspace conversation can set: approvals, the model and how it reads. */
 export function WorkspaceChatSettings({
 	workspaceId,
 	modelControl,
+	effort,
 	client,
 	state,
 	disabledReason,
@@ -45,6 +62,7 @@ export function WorkspaceChatSettings({
 }: {
 	workspaceId: string;
 	modelControl: ReactNode;
+	effort?: ChatEffortSetting;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
 	disabledReason: string | null;
@@ -76,7 +94,7 @@ export function WorkspaceChatSettings({
 			.finally(() => setRaisingMode(false));
 	};
 	return (
-		<ChatSettingsPopover>
+		<ChatSettingsPopover effortAvailable={Boolean(effort)}>
 			{conversationId && state.approvalMode && disabledReason === null ? (
 				<>
 					<span className="type-tedix-label text-kumo-subtle">
@@ -164,6 +182,41 @@ export function WorkspaceChatSettings({
 				</>
 			) : null}
 			{modelControl && <ChatModelSetting>{modelControl}</ChatModelSetting>}
+			{effort && (
+				<>
+					<span className="type-tedix-label text-kumo-subtle">Effort</span>
+					<Select
+						value={effort.value ?? "default"}
+						onValueChange={(next) =>
+							effort.onSelect(
+								effort.options.find((option) => option === next) ?? null,
+							)
+						}
+					>
+						<SelectTrigger
+							aria-label="Effort"
+							className="workspace-chat-meta-button"
+							data-chat-effort-picker
+							size="sm"
+						>
+							<SelectValue>
+								{effort.value ? EFFORT_LABELS[effort.value] : "Default"}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="default">Default</SelectItem>
+							{effort.options.map((option) => (
+								<SelectItem key={option} value={option}>
+									{EFFORT_LABELS[option]}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<Text role="caption" tone="secondary">
+						Higher effort uses more credits.
+					</Text>
+				</>
+			)}
 			<SettingSwitch
 				checked={composerFormattingSetting.use() === "on"}
 				label="Format as you type"

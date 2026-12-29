@@ -14,6 +14,7 @@ import {
 import type { ModelPort } from "./model";
 import {
 	configured,
+	modelWithEffort,
 	requestContext,
 	type WorkspaceModelEnv,
 } from "./model-support";
@@ -114,12 +115,28 @@ export function createVendorKeyModel(
 			responseMetadata = { usageReported: false };
 			refusal = null;
 			const maxTokens = options?.maxTokens ?? model.maxTokens;
+			const effort = options?.reasoningEffort;
+			const requestModel = modelWithEffort(model, effort);
+			// Older Claude models use a thinking-token budget. Newer ones
+			// take an effort directly via adaptive thinking.
+			if (
+				effort &&
+				requestModel.api === "anthropic-messages" &&
+				/^claude-(?:(?:opus|sonnet)-4-[6-9]|(?:opus|sonnet|haiku|fable)-[5-9])(?:-|$)/.test(
+					modelId,
+				)
+			)
+				requestModel.compat = {
+					...requestModel.compat,
+					forceAdaptiveThinking: true,
+				};
 			return api.streamSimple(
-				model as Model<"anthropic-messages">,
+				requestModel as Model<"anthropic-messages">,
 				requestContext(context),
 				{
 					// The organization's key replaces this in the admitted fetch.
 					apiKey: "organization-key",
+					reasoning: effort === "none" ? undefined : effort,
 					signal: options?.signal,
 					maxTokens,
 					onProviderStreamEvent(data) {

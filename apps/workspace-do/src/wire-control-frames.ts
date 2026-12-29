@@ -1,4 +1,5 @@
 import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
+import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -56,7 +57,7 @@ export type WireControlFrame =
 			 * Absent on the first hello, which opens the chat at once; a second one
 			 * brings the models and the approval mode.
 			 */
-			models?: Array<{ id: string; label: string }>;
+			models?: WorkspaceChatModelChoice[];
 			/** The whole workspace, archived conversations included, up to `cursor`. */
 			usage?: UsageTotals;
 			/** The person's approval mode in the subscribed conversation. */

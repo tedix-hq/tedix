@@ -15,6 +15,7 @@ import type { ModelPort } from "./model";
 import {
 	type AzureGatewayEnv,
 	configured,
+	modelWithEffort,
 	requestContext,
 } from "./model-support";
 
@@ -122,6 +123,10 @@ export function createAzureGatewayModel(
 				: 0;
 			const streamOptions: SimpleStreamOptions = {
 				apiKey: "cloudflare-ai-gateway-byok",
+				reasoning:
+					options?.reasoningEffort === "none"
+						? undefined
+						: options?.reasoningEffort,
 				onProviderStreamEvent: (data) => {
 					const event = data as {
 						response?: {
@@ -181,7 +186,7 @@ export function createAzureGatewayModel(
 				azureApiVersion: configured(env.AZURE_OPENAI_API_VERSION) ?? "v1",
 			} as SimpleStreamOptions;
 			return azureResponses.streamSimple(
-				model,
+				modelWithEffort(model, options?.reasoningEffort),
 				requestContext(context),
 				streamOptions,
 			);

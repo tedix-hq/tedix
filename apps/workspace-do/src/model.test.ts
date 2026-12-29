@@ -104,6 +104,131 @@ function providerRejection() {
 	);
 }
 
+test.each([
+	{
+		name: "Azure Responses",
+		env: () => configuredEnv,
+		modelId: "azure-openai/fixture-deployment",
+		expected: { reasoning: { effort: "high" } },
+	},
+	{
+		name: "Workers AI",
+		env: () => ({
+			...workersEnv,
+			AI_GATEWAY_AUTO_ALLOWED_MODELS: "@cf/fixture/effort",
+		}),
+		modelId: "@cf/fixture/effort",
+		expected: { reasoning_effort: "high" },
+	},
+	{
+		name: "local OpenAI-compatible",
+		env: {
+			ENVIRONMENT: "development",
+			TEDIX_LOCAL_DEMO_ENABLED: "true",
+			TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+			TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:11434/v1",
+			TEDIX_LOCAL_MODEL_IDS: "effort-model",
+		},
+		modelId: "local-openai/effort-model",
+		expected: { reasoning_effort: "high" },
+	},
+	{
+		name: "organization gateway",
+		env: {},
+		modelId: "gateway/team/effort",
+		expected: { reasoning_effort: "high" },
+	},
+	{
+		name: "OpenAI Responses",
+		env: {},
+		modelId: "openai/gpt-5",
+		expected: { reasoning: { effort: "high" } },
+	},
+	{
+		name: "Anthropic Messages",
+		env: {},
+		modelId: "anthropic/claude-opus-4-8",
+		expected: {
+			thinking: { type: "adaptive" },
+			output_config: { effort: "high" },
+		},
+	},
+	{
+		name: "Gemini",
+		env: {},
+		modelId: "google/gemini-3.8-flash",
+		expected: {
+			generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } },
+		},
+	},
+	{
+		name: "Bedrock Converse",
+		env: {},
+		modelId: "aws-bedrock/openai.gpt-oss-120b-1:0",
+		expected: { additionalModelRequestFields: { reasoning_effort: "high" } },
+	},
+])("$name sends selected effort and omits it for Default", async (row) => {
+	const requests = captureRequests(providerRejection);
+	const ownKey = /^(gateway|openai|anthropic|google|aws-bedrock)\//.test(
+		row.modelId,
+	);
+	const admitted = admission(({ execution }) =>
+		allowed(
+			ownKey
+				? {
+						tenantPaid: true,
+						providerKeyId: "key/effort",
+						providerApiKey: "fixture-key",
+						providerExecution:
+							execution.provider === "aws-bedrock"
+								? {
+										...execution,
+										providerResource: "111122223333",
+										providerOrigin:
+											"https://bedrock-runtime.eu-west-1.amazonaws.com",
+									}
+								: execution,
+						providerAwsCredentials:
+							execution.provider === "aws-bedrock"
+								? {
+										accessKeyId: "AKIAFIXTUREFIXTURE1",
+										secretAccessKey: "fixture-secret-access-key",
+									}
+								: undefined,
+					}
+				: row.modelId.startsWith("local-openai/")
+					? { settlementMode: "disabled", reservationId: null }
+					: {},
+		),
+	);
+	const model = createWorkspaceModel(
+		typeof row.env === "function" ? row.env() : row.env,
+		attribution,
+		admitted.port,
+		row.modelId,
+		false,
+		row.modelId.startsWith("gateway/")
+			? "https://models.example/v1"
+			: undefined,
+	);
+	await model.stream(context).result();
+	await model.stream(context, { reasoningEffort: "high" }).result();
+	expect(requests).toHaveLength(2);
+	const [unchanged, selected] = await Promise.all(
+		requests.map((request) => request.json()),
+	);
+	for (const field of [
+		"reasoning",
+		"reasoning_effort",
+		"thinking",
+		"output_config",
+		"generationConfig.thinkingConfig",
+		"additionalModelRequestFields",
+	])
+		expect(unchanged).not.toHaveProperty(field);
+	expect(selected).toMatchObject(row.expected);
+});
+
 test.each(["azure", "workers"] as const)(
 	"%s repairs tool arguments on every replay without mutating history",
 	async (provider) => {
@@ -517,7 +642,7 @@ test("workspace Azure sends to the admitted tenant deployment and records direct
 	const deployment = "fixture-org-deployment";
 	const ref = `azure-openai/${deployment}`;
 	const entry = modelCatalogEntry(ref, { payer: "tenant" });
-	expect(catalogWorkspaceModels({}, [entry])).toEqual([
+	expect(catalogWorkspaceModels({}, [entry])).toMatchObject([
 		{ id: ref, label: entry.label },
 	]);
 	const admitted = admission(() =>
@@ -648,7 +773,7 @@ test("a local catalog model streams through admission to its loopback server", a
 	};
 	const ref = "local-openai/test-org/test-model";
 	const entry = modelCatalogEntry(ref);
-	expect(catalogWorkspaceModels(env, [entry])).toEqual([
+	expect(catalogWorkspaceModels(env, [entry])).toMatchObject([
 		{ id: ref, label: entry.label },
 	]);
 	expect(
@@ -842,10 +967,13 @@ test("the workspace chat offers the published catalog in its order and names", (
 		catalogWorkspaceModels(env, [
 			modelCatalogEntry("workers-ai/@cf/fixture/model-two", {
 				label: "Model Two",
+				reasoningEfforts: ["low", "high"],
 			}),
 			modelCatalogEntry("cloudflare/auto", { label: "Auto" }),
 			modelCatalogEntry("azure-openai/fixture-deployment", {
 				label: "Fixture Chat",
+				reasoning: false,
+				reasoningEfforts: undefined,
 			}),
 			modelCatalogEntry(`workers-ai/${fixtureModelId}`, {
 				label: "Hidden One",
@@ -860,7 +988,11 @@ test("the workspace chat offers the published catalog in its order and names", (
 			}),
 		]),
 	).toEqual([
-		{ id: "@cf/fixture/model-two", label: "Model Two" },
+		{
+			id: "@cf/fixture/model-two",
+			label: "Model Two",
+			reasoningEfforts: ["low", "high"],
+		},
 		{ id: "azure-openai/fixture-deployment", label: "Fixture Chat" },
 	]);
 	expect(catalogWorkspaceModels(env, [])).toEqual([]);
@@ -1041,7 +1173,7 @@ test("offers every Azure entry of the catalog and runs a tedi turn on the chat d
 		modelCatalogEntry("azure-openai/fixture-deployment", { label: "First" }),
 		modelCatalogEntry("azure-openai/fixture-second", { label: "Second" }),
 	]);
-	expect(offered).toEqual([
+	expect(offered).toMatchObject([
 		{ id: "azure-openai/fixture-deployment", label: "First" },
 		{ id: "azure-openai/fixture-second", label: "Second" },
 	]);
@@ -1127,7 +1259,7 @@ test("workspace Bedrock streams on the tenant key without platform settings and 
 			modelCatalogEntry(modelId, { label: "Tenant Bedrock", payer: "tenant" }),
 			modelCatalogEntry("aws-bedrock/amazon.nova-pro-v1:0", { payer: "tedix" }),
 		]),
-	).toEqual([{ id: modelId, label: "Tenant Bedrock" }]);
+	).toMatchObject([{ id: modelId, label: "Tenant Bedrock" }]);
 	const model = createWorkspaceModel(env, attribution, admitted.port, modelId);
 	const result = await model.stream(context).result();
 	expect(result.stopReason).toBe("stop");
@@ -1306,7 +1438,7 @@ test.each(ownKeyChats)(
 						payer: "tedix",
 					}),
 				]),
-			).toEqual([{ id: workersOwnKeyModelId, label: "Own key" }]);
+			).toMatchObject([{ id: workersOwnKeyModelId, label: "Own key" }]);
 			expect(usage).toEqual([
 				expect.objectContaining({
 					organizationId: "fixture-org",

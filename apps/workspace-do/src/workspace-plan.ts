@@ -302,6 +302,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				findCatalogEntry(`workers-ai/${input.modelId}`, entries))
 			: undefined;
 		const route = {
+			...(input.reasoningEffort
+				? { reasoningEffort: input.reasoningEffort }
+				: {}),
 			...(entry?.gatewayBaseUrl
 				? { gatewayBaseUrl: entry.gatewayBaseUrl }
 				: {}),

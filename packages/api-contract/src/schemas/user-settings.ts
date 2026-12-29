@@ -21,7 +21,7 @@
  */
 
 import * as z from "zod";
-import { ModelRefSchema } from "./model-catalog";
+import { ModelReasoningEffortSchema, ModelRefSchema } from "./model-catalog";
 import { OrganizationOsThemeSchema } from "./os-theme";
 
 // =============================================================================
@@ -268,6 +268,7 @@ export const OsUserPreferencesSchema = z.object({
 	conversationModelRef: ModelRefSchema.nullable().describe(
 		"Preferred model for this operator's own conversations, as `<provider>/<model-id>`. A REQUEST, not a grant: the runtime's admission path still applies the organization and tedi model policy, so a stored ref can be refused at turn time. Null defers to the workspace default.",
 	),
+	conversationReasoningEffort: ModelReasoningEffortSchema.nullable().optional(),
 	suggestNextMessage: z
 		.boolean()
 		.optional()

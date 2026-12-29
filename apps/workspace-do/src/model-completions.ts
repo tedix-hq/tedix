@@ -228,6 +228,14 @@ export function createCompletionsModel({
 				// The transport supplies credentials, if needed.
 				apiKey: "transport-managed",
 				maxRetries: noRetries ? 0 : undefined,
+				// These routes speak OpenAI-compatible chat, including the
+				// request Bedrock translates into Converse.
+				onPayload: options?.reasoningEffort
+					? (payload) => ({
+							...(payload as object),
+							reasoning_effort: options.reasoningEffort,
+						})
+					: undefined,
 				signal: options?.signal,
 				maxTokens,
 				onProviderStreamEvent(data) {

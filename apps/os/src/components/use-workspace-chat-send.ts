@@ -54,6 +54,7 @@ export function useWorkspaceChatSend({
 	loadingRecipient,
 	pinnedTediId,
 	sentModelId,
+	reasoningEffort,
 	extraModelIds = NO_MODELS,
 	onSentToEachModel,
 	embedded,
@@ -73,6 +74,9 @@ export function useWorkspaceChatSend({
 	loadingRecipient: boolean;
 	pinnedTediId: string | null;
 	sentModelId: string | undefined;
+	reasoningEffort?: Parameters<
+		WorkspaceChatClient["sendTurn"]
+	>[0]["reasoningEffort"];
 	embedded: boolean;
 	onSelectConversation: (conversationId: string | null) => void;
 	onSendMessageReady?: (send: (content: string) => void) => void;
@@ -105,6 +109,7 @@ export function useWorkspaceChatSend({
 					newConversation: true,
 					alongside: true,
 					modelId,
+					reasoningEffort: undefined,
 				});
 			const first = client.sendTurn({ ...message, newConversation: true });
 			onSentToEachModel?.();
@@ -141,6 +146,7 @@ export function useWorkspaceChatSend({
 							...(retryOfTurnId ? { retryOfTurnId } : {}),
 							...answererFields(pinnedTediId, tediId),
 							...(sentModelId ? { modelId: sentModelId } : {}),
+							...(reasoningEffort ? { reasoningEffort } : {}),
 						}),
 				...(delivery ? { delivery } : {}),
 				...(attachments?.length ? { attachments } : {}),
@@ -154,6 +160,7 @@ export function useWorkspaceChatSend({
 			conversationId,
 			client,
 			sentModelId,
+			reasoningEffort,
 			sendToEachModel,
 			notePost,
 			pinnedTediId,
@@ -175,6 +182,7 @@ export function useWorkspaceChatSend({
 						text: ask.text,
 						...(fresh ? { newConversation: true } : {}),
 						...(sentModelId ? { modelId: sentModelId } : {}),
+						...(reasoningEffort ? { reasoningEffort } : {}),
 						fromAppId: ask.fromAppId,
 					});
 				}
@@ -230,6 +238,7 @@ export function useWorkspaceChatSend({
 				: {
 						...answererFields(pinnedTediId, tediId),
 						...(sentModelId ? { modelId: sentModelId } : {}),
+						...(reasoningEffort ? { reasoningEffort } : {}),
 					}),
 			...(delivery ? { delivery } : {}),
 			...(attachments?.length ? { attachments } : {}),
@@ -249,6 +258,7 @@ export function useWorkspaceChatSend({
 					: turn.respondingTediId,
 			),
 			...(sentModelId ? { modelId: sentModelId } : {}),
+			...(reasoningEffort ? { reasoningEffort } : {}),
 		});
 
 	return { chatOff, composerOff, send, sendNewConversation, continueTurn };

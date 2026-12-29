@@ -24,6 +24,7 @@ interface ChatRequest {
 	max_tokens?: number;
 	max_completion_tokens?: number;
 	temperature?: number;
+	reasoning_effort?: string;
 }
 
 type ConverseBlock =
@@ -40,6 +41,7 @@ export interface ConverseRequest {
 	messages: Array<{ role: "user" | "assistant"; content: ConverseBlock[] }>;
 	system?: Array<{ text: string }>;
 	inferenceConfig?: { maxTokens?: number; temperature?: number };
+	additionalModelRequestFields?: Record<string, unknown>;
 	toolConfig?: {
 		tools: Array<{
 			toolSpec: {
@@ -78,7 +80,10 @@ function parseArguments(raw: string | undefined): unknown {
  * user turn, so adjacent messages of one role merge. Empty text is dropped:
  * Converse refuses a blank text block.
  */
-export function converseRequestFromChat(body: ChatRequest): ConverseRequest {
+export function converseRequestFromChat(
+	body: ChatRequest,
+	modelId?: string,
+): ConverseRequest {
 	const system: Array<{ text: string }> = [];
 	const messages: ConverseRequest["messages"] = [];
 	const push = (role: "user" | "assistant", block: ConverseBlock) => {
@@ -114,6 +119,19 @@ export function converseRequestFromChat(body: ChatRequest): ConverseRequest {
 		}
 	}
 	const maxTokens = body.max_completion_tokens ?? body.max_tokens;
+	const effort = body.reasoning_effort;
+	const additionalModelRequestFields = effort
+		? modelId?.includes("openai.gpt-") && !modelId.includes("gpt-oss")
+			? { reasoning: { effort } }
+			: modelId?.includes("amazon.nova-2")
+				? {
+						reasoningConfig:
+							effort === "none"
+								? { type: "disabled" }
+								: { type: "enabled", maxReasoningEffort: effort },
+					}
+				: { reasoning_effort: effort }
+		: undefined;
 	const tools = (body.tools ?? []).flatMap((tool) =>
 		tool.function?.name
 			? [
@@ -131,6 +149,7 @@ export function converseRequestFromChat(body: ChatRequest): ConverseRequest {
 	);
 	return {
 		messages,
+		...(additionalModelRequestFields ? { additionalModelRequestFields } : {}),
 		...(system.length ? { system } : {}),
 		...(maxTokens !== undefined || body.temperature !== undefined
 			? {

@@ -202,6 +202,13 @@ export function createWorkspaceTurnIntake(host: Host) {
 						new Error("This model is not configured for workspace chat"),
 						{ code: "model_unavailable" },
 					);
+				if (
+					input.reasoningEffort &&
+					!models
+						.find(({ id }) => id === modelId)
+						?.reasoningEfforts?.includes(input.reasoningEffort)
+				)
+					throw new Error("This model does not support the selected effort.");
 			}
 			const text = input.text.trim();
 			if (!text) throw new Error("A turn needs text");
@@ -418,6 +425,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 					? { checkoutContinuation: true as const }
 					: {}),
 				...(input.modelId ? { requestedModelId: input.modelId } : {}),
+				...(input.reasoningEffort
+					? { reasoningEffort: input.reasoningEffort }
+					: {}),
 			};
 			const started = host.events.append(conversationId, startEvent);
 			host.store.run(
@@ -468,7 +478,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 						imageAttachments: selected.images,
 					},
 					controller,
-					input.modelId !== undefined,
+					input.modelId !== undefined || input.reasoningEffort !== undefined,
 				),
 			);
 			return { turnId, conversationId, seq: started.seq };

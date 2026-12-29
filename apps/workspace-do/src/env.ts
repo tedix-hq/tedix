@@ -1,4 +1,5 @@
 import type { WorkspaceChatCommand } from "@tedix/api-contract/schemas/workspace-chat-commands";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
@@ -50,6 +51,7 @@ export interface TurnRequest {
 	};
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;
+	reasoningEffort?: ModelReasoningEffort;
 	attachments?: WorkspaceChatAttachmentInput[];
 	focus?: WorkspaceChatFocus;
 	backgroundTask?: StartWorkspaceRun;

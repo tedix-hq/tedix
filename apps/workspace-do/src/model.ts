@@ -10,6 +10,7 @@ import {
 	localModelRef,
 } from "@tedix/api-contract/schemas/local-model";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { VendorKeyProvider } from "@tedix/api-contract/schemas/provider-execution";
 import type { InferenceAdmissionPort, WorkspaceModelCall } from "./admission";
 import { azureDeploymentOf, createAzureGatewayModel } from "./model-azure";
@@ -39,7 +40,11 @@ export interface ModelPort {
 	admissionRefusalCode?(): string | null;
 	stream(
 		context: Context,
-		options?: { signal?: AbortSignal; maxTokens?: number },
+		options?: {
+			signal?: AbortSignal;
+			maxTokens?: number;
+			reasoningEffort?: ModelReasoningEffort;
+		},
 	): AssistantMessageEventStream;
 }
 

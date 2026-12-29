@@ -6,6 +6,7 @@ import {
 	findCatalogEntry,
 	type ModelCatalogEntry,
 	offeredInChat,
+	type WorkspaceChatModelChoice,
 } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
@@ -22,10 +23,7 @@ import { bedrockGatewayRoute } from "@tedix/workers-ai/bedrock";
 import { configured, type WorkspaceModelEnv } from "./model-support";
 import { ownKeyWorkersAiEntry, workersAiModels } from "./model-workers-ai";
 
-export interface WorkspaceModelChoice {
-	id: string;
-	label: string;
-}
+export type WorkspaceModelChoice = WorkspaceChatModelChoice;
 
 /** Models this deployment can execute; labels name only where they run. */
 export function configuredWorkspaceModels(
@@ -88,7 +86,15 @@ export function catalogWorkspaceModels(
 	for (const entry of entries) {
 		if (!offeredInChat(entry)) continue;
 		const id = runnableWorkspaceModelId(env, entry, runnable);
-		if (id) models.push({ id, label: entry.label });
+		if (id) {
+			models.push({
+				id,
+				label: entry.label,
+				...(entry.reasoningEfforts?.length
+					? { reasoningEfforts: entry.reasoningEfforts }
+					: {}),
+			});
+		}
 	}
 	return models;
 }

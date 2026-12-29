@@ -96,6 +96,7 @@ export const WorkspacePreferencesPatchSchema = z
 			.strictObject(OsNotificationPreferencesSchema.shape)
 			.partial(),
 		conversationModelRef: preference.conversationModelRef,
+		conversationReasoningEffort: preference.conversationReasoningEffort,
 		conversationTediId: preference.conversationTediId,
 		suggestNextMessage: preference.suggestNextMessage,
 		favoriteModelRefs: preference.favoriteModelRefs,

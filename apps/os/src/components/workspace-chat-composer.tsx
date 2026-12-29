@@ -63,7 +63,10 @@ import {
 	useComposerRecipients,
 	WORKSPACE_AGENT,
 } from "./composer-recipients";
-import { WorkspaceChatSettings } from "./workspace-chat-settings";
+import {
+	WorkspaceChatSettings,
+	type ChatEffortSetting,
+} from "./workspace-chat-settings";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
@@ -113,6 +116,7 @@ export function Composer({
 	onStop,
 	renderFollowUps,
 	modelControl,
+	effort,
 	usage,
 	fillRef,
 	restoreRef,
@@ -176,6 +180,7 @@ export function Composer({
 		shortcutsRef: RefObject<FollowUpShortcuts | null>,
 	) => ReactNode;
 	modelControl: ReactNode;
+	effort?: ChatEffortSetting;
 }) {
 	const appSelection = useWorkspaceChatFocus();
 	const formatting = composerFormattingSetting.use() === "on";
@@ -762,6 +767,7 @@ export function Composer({
 					<WorkspaceChatSettings
 						workspaceId={workspaceId}
 						modelControl={modelControl}
+						effort={effort}
 						client={client}
 						state={state}
 						disabledReason={disabledReason}

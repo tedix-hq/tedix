@@ -69,7 +69,15 @@ export function admittedTurnModel(
 		plan.gatewayBaseUrl,
 		plan.ownKey,
 	);
-	return Object.assign(model, { ownKeyFallback: () => ownKeyFallback });
+	const { reasoningEffort } = plan;
+	return {
+		...model,
+		ownKeyFallback: () => ownKeyFallback,
+		stream: reasoningEffort
+			? (context, options) =>
+					model.stream(context, { ...options, reasoningEffort })
+			: model.stream,
+	};
 }
 
 /**
@@ -86,6 +94,7 @@ export function admittedBackgroundModel(
 	return admittedTurnModel(env, ctx, {
 		...plan,
 		modelId: route.modelId,
+		reasoningEffort: undefined,
 		gatewayBaseUrl: route.gatewayBaseUrl,
 		ownKey: route.ownKey,
 		supportsImages: false,

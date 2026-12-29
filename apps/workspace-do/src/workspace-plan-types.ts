@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { Actor } from "@tedix/agent-governance/types";
 import type { WorkspaceImageAttachment } from "./attachments";
 import type { ActorKind, WorkspaceScope } from "./env";
@@ -27,6 +28,7 @@ export interface TurnPlan {
 	userText: string;
 	imageAttachments?: WorkspaceImageAttachment[];
 	modelId?: string;
+	reasoningEffort?: ModelReasoningEffort;
 	/** Where the organization's own gateway takes this turn's model, if it does. */
 	gatewayBaseUrl?: string;
 	/** The organization's own Workers AI key pays this turn's model. */

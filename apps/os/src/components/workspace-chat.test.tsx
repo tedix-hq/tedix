@@ -70,7 +70,11 @@ import {
 	modelCatalogQueryOptions,
 	runtimeEntitlementsQueryOptions,
 } from "@/lib/query-options/tedis";
-import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import {
+	operationalContextQueryOptions,
+	userPreferencesQueryOptions,
+} from "@/lib/query-options/admin";
+import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -1459,6 +1463,66 @@ describe("WorkspaceChat", () => {
 		);
 		expect(sendTurns(fake)).toEqual([
 			["sendTurn", expect.objectContaining({ modelId: workers })],
+		]);
+	});
+
+	it("opens effort by keyboard, remembers a pick and sends it with the model", async () => {
+		const fake = fakeClient("c1");
+		const modelId = "azure-openai/terra";
+		fake.set({
+			state: {
+				...fake.getSnapshot().state,
+				models: [
+					{ id: modelId, label: "Terra", reasoningEfforts: ["low", "high"] },
+				],
+			},
+		});
+		const preferenceKey = userPreferencesQueryOptions().queryKey;
+		queryClient.setQueryData<unknown>(preferenceKey, {
+			preferences: DEFAULT_OS_USER_PREFERENCES,
+		});
+		sessionStorage.setItem(
+			"tedix.workspace-chat.draft.ws-1.c1",
+			"Think about this",
+		);
+		mount(fake);
+		const settings = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Chat settings"]',
+		)!;
+		vi.spyOn(settings, "getClientRects").mockReturnValue([
+			new DOMRect(),
+		] as unknown as DOMRectList);
+		await act(async () => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "E",
+					ctrlKey: true,
+					shiftKey: true,
+					cancelable: true,
+				}),
+			);
+		});
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="listbox"]')).not.toBeNull(),
+		);
+		expect(document.body.textContent).toContain(
+			"Higher effort uses more credits.",
+		);
+		const high = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		].find((option) => option.textContent === "High")!;
+		await act(async () => high.click());
+		expect(queryClient.getQueryData(preferenceKey)).toMatchObject({
+			preferences: { conversationReasoningEffort: "high" },
+		});
+		await act(async () =>
+			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+		);
+		expect(sendTurns(fake)).toEqual([
+			[
+				"sendTurn",
+				expect.objectContaining({ modelId, reasoningEffort: "high" }),
+			],
 		]);
 	});
 

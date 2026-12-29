@@ -332,17 +332,26 @@ export function ChatRecipientMenu({
 const SETTING_KEYS: Record<string, string> = {
 	m: "[data-chat-model-picker]",
 	a: "[data-chat-approval-mode]",
+	e: "[data-chat-effort-picker]",
 };
 
 /** The gear in the message box: the model and what else this chat can set. */
-export function ChatSettingsPopover({ children }: { children: ReactNode }) {
+export function ChatSettingsPopover({
+	children,
+	effortAvailable = false,
+}: {
+	children: ReactNode;
+	effortAvailable?: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	const settingsId = useId();
 	const trigger = useRef<HTMLButtonElement>(null);
 	const openSetting = useEffectEvent((event: KeyboardEvent) => {
-		const setting = SETTING_KEYS[event.key.toLowerCase()];
+		const key = event.key.toLowerCase();
+		const setting = SETTING_KEYS[key];
 		if (
 			!setting ||
+			(key === "e" && !effortAvailable) ||
 			!event.shiftKey ||
 			event.altKey ||
 			event.metaKey === event.ctrlKey ||

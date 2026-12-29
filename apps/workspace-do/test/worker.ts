@@ -1,4 +1,5 @@
 import { WorkspaceDO as ShippedWorkspace } from "../src/index";
+import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
 import type {
 	WorkspaceChatActionRequest,
 	WorkspaceChatActionResult,
@@ -673,8 +674,14 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return (await this.ctx.storage.get<number>("test:webFetches")) ?? 0;
 	}
 
-	protected override configuredModels() {
-		return [{ id: "faux", label: "Scripted test model" }];
+	protected override configuredModels(): WorkspaceChatModelChoice[] {
+		return [
+			{
+				id: "faux",
+				label: "Scripted test model",
+				reasoningEfforts: ["low", "high"],
+			},
+		];
 	}
 
 	#systemPrompts: string[] = [];

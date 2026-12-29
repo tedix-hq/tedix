@@ -5,6 +5,7 @@
  */
 
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { osApi } from "@/lib/api";
@@ -46,27 +47,37 @@ export function workspaceChatModelId(input: {
 
 // Saves run one at a time and only the newest pick is written, so two quick
 // picks end on the second one however long the server takes over each.
-type ChatPreferenceField = "conversationModelRef" | "conversationTediId";
+const CHAT_PREFERENCE_FIELDS = [
+	"conversationModelRef",
+	"conversationTediId",
+	"conversationReasoningEffort",
+] as const;
+type ChatPreferenceField = (typeof CHAT_PREFERENCE_FIELDS)[number];
+type PendingChatPreferences = Partial<
+	Pick<OsUserPreferences, ChatPreferenceField>
+>;
 const saves = new WeakMap<
 	ReturnType<typeof useQueryClient>,
 	{
 		queue: Promise<void>;
-		pending: Partial<Record<ChatPreferenceField, { value: string | null }>>;
+		pending: Partial<
+			Record<ChatPreferenceField, { patch: PendingChatPreferences }>
+		>;
 	}
 >();
 
-function useChatPreference(field: ChatPreferenceField) {
+function useChatPreference<Field extends ChatPreferenceField>(field: Field) {
 	const queryClient = useQueryClient();
 	const query = useQuery(userPreferencesQueryOptions());
 
 	const save = useCallback(
-		(value: string | null) => {
+		(value: Exclude<OsUserPreferences[Field], undefined>) => {
 			const state = saves.get(queryClient) ?? {
 				queue: Promise.resolve(),
 				pending: {},
 			};
 			saves.set(queryClient, state);
-			const pick = { value };
+			const pick = { patch: { [field]: value } };
 			state.pending[field] = pick;
 			const key = userPreferencesQueryOptions().queryKey;
 			queryClient.setQueryData(
@@ -74,7 +85,7 @@ function useChatPreference(field: ChatPreferenceField) {
 				(current) =>
 					current && {
 						...current,
-						preferences: { ...current.preferences, [field]: value },
+						preferences: { ...current.preferences, ...pick.patch },
 					},
 			);
 			state.queue = state.queue
@@ -89,16 +100,12 @@ function useChatPreference(field: ChatPreferenceField) {
 									: await osApi.userSettings.updatePreferences({
 											expectedRevision: fresh.revision,
 											expectedScope: fresh.scope,
-											preferences: { ...fresh.preferences, [field]: value },
+											preferences: { ...fresh.preferences, ...pick.patch },
 										});
 							if (state.pending[field] === pick) delete state.pending[field];
 							const preferences = { ...saved.preferences };
-							for (const key of [
-								"conversationModelRef",
-								"conversationTediId",
-							] as const) {
-								const latest = state.pending[key];
-								if (latest) preferences[key] = latest.value;
+							for (const key of CHAT_PREFERENCE_FIELDS) {
+								Object.assign(preferences, state.pending[key]?.patch);
 							}
 							queryClient.setQueryData(key, { ...saved, preferences });
 							return;
@@ -139,6 +146,11 @@ export function useChatModelPreference() {
 
 export function useChatTediPreference() {
 	return useChatPreference("conversationTediId");
+}
+
+export function useChatEffortPreference() {
+	const { value, save } = useChatPreference("conversationReasoningEffort");
+	return { value: value ?? undefined, save };
 }
 
 const favoriteSaves = new WeakMap<

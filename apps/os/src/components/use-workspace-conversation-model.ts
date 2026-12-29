@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import {
 	refForWorkspaceModelId,
+	useChatEffortPreference,
 	useChatModelPreference,
 	workspaceChatModelId,
 	workspaceModelIdForRef,
@@ -33,6 +34,7 @@ export function useWorkspaceConversationModel({
 	// A new chat gets its id with the first message, before the pane follows.
 	const conversationId = paneConversationId ?? assignedId;
 	const modelPreference = useChatModelPreference();
+	const effortPreference = useChatEffortPreference();
 	const modelCatalog = useQuery({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
@@ -117,6 +119,13 @@ export function useWorkspaceConversationModel({
 	// model instead of the first offered one.
 	const shownModelId =
 		personChat && !sentModelId && modelCatalog.isPending ? undefined : modelId;
+	const efforts = models.find(
+		({ id }) => id === shownModelId,
+	)?.reasoningEfforts;
+	const reasoningEffort =
+		effortPreference.value && efforts?.includes(effortPreference.value)
+			? effortPreference.value
+			: undefined;
 	// The first pick is the one the box names; a new chat only.
 	const extraModelIds =
 		conversationId === null
@@ -126,7 +135,11 @@ export function useWorkspaceConversationModel({
 			: [];
 	return {
 		shownModelId,
-		sentModelId: extraModelIds.length ? modelId : sentModelId,
+		sentModelId:
+			extraModelIds.length || reasoningEffort ? modelId : sentModelId,
+		efforts,
+		reasoningEffort,
+		selectEffort: effortPreference.save,
 		selectModel,
 		extraModelIds,
 		toggleModel: conversationId === null ? toggleModel : undefined,

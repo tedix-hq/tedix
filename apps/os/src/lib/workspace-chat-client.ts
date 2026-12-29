@@ -1,4 +1,5 @@
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 /**
  * The browser side of a workspace object's chat lane.
  *
@@ -126,6 +127,7 @@ export type WorkspaceChatClient = {
 		/** The person chose the workspace agent over the default tedi. */
 		answerer?: "agent";
 		modelId?: string;
+		reasoningEffort?: ModelReasoningEffort;
 		delivery?: "queue";
 		/** Another chat starts after this one; say so if this one fails. */
 		alongside?: true;

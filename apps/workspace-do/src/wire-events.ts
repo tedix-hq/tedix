@@ -2,6 +2,7 @@ import type {
 	ChatPart,
 	ChatPartStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-part";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type {
 	ChatImportPartLink,
 	ChatImportProvider,
@@ -96,6 +97,7 @@ export type WireEventBody =
 			commandReport?: true;
 			checkoutContinuation?: true;
 			requestedModelId?: string;
+			reasoningEffort?: ModelReasoningEffort;
 			backgroundTask?: true;
 	  }
 	| ({

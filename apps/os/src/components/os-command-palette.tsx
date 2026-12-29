@@ -255,6 +255,7 @@ export function OsCommandPalette({
 						does: "Stop the reply when no menu, dialog, or panel is open",
 					},
 					{ keys: [`${mod}+Shift+M`], does: "Choose the model" },
+					{ keys: [`${mod}+Shift+E`], does: "Choose model effort" },
 					{ keys: [`${mod}+Shift+A`], does: "Choose the approval mode" },
 					{
 						keys: ["/", "$"],

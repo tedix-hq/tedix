@@ -21,6 +21,10 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-part";
 import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type {
+	ModelReasoningEffort,
+	WorkspaceChatModelChoice,
+} from "@tedix/api-contract/schemas/model-catalog";
+import type {
 	WorkspaceChatPersonState,
 	WorkspaceChatStateChange,
 } from "@tedix/api-contract/schemas/workspace-chat-state";
@@ -89,6 +93,7 @@ export type WorkspaceChatClientMessage =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			reasoningEffort?: ModelReasoningEffort;
 			/** Wait for the next turn instead of joining the working one. */
 			delivery?: "queue";
 			attachments?: WorkspaceChatAttachmentInput[];
@@ -346,6 +351,7 @@ export type WorkspaceChatLedgerEvent =
 			fromAppId?: string;
 			/** The model id the message asked for; absent when it named none. */
 			requestedModelId?: string;
+			reasoningEffort?: ModelReasoningEffort;
 	  })
 	| (Stamped & { type: "turn.model"; turnId: string; model: string })
 	| (Stamped & {
@@ -711,7 +717,7 @@ export type WorkspaceChatControlMessage =
 			 * Absent on the first hello, which opens the chat at once; a second one
 			 * brings the models and the approval mode.
 			 */
-			models?: Array<{ id: string; label: string }>;
+			models?: WorkspaceChatModelChoice[];
 			/** The whole workspace, archived conversations included, up to `cursor`. */
 			usage?: UsageTotals;
 			/** The person's approval mode in the subscribed conversation. */

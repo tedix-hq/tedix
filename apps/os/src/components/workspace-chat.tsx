@@ -244,6 +244,9 @@ export function WorkspaceChat({
 	const {
 		shownModelId,
 		sentModelId,
+		efforts,
+		reasoningEffort,
+		selectEffort,
 		selectModel,
 		extraModelIds,
 		toggleModel,
@@ -265,6 +268,7 @@ export function WorkspaceChat({
 			loadingRecipient,
 			pinnedTediId,
 			sentModelId,
+			reasoningEffort,
 			extraModelIds,
 			onSentToEachModel: clearExtraModels,
 			embedded,
@@ -332,6 +336,9 @@ export function WorkspaceChat({
 		draftConversationId: conversationId ?? state.conversationId,
 		state,
 		modelControl,
+		effort: efforts?.length
+			? { options: efforts, value: reasoningEffort, onSelect: selectEffort }
+			: undefined,
 		workspaceId,
 		onBrowseResources,
 		pinnedTediId: pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null),
@@ -557,6 +564,7 @@ export function WorkspaceChat({
 									text: "Resume linked task",
 									resumeWorkItemId: workItemId,
 									modelId: sentModelId,
+									...(reasoningEffort ? { reasoningEffort } : {}),
 								});
 							}
 						: undefined

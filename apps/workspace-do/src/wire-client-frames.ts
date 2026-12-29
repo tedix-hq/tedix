@@ -1,4 +1,5 @@
 import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
+import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
@@ -26,6 +27,7 @@ export type ClientFrame =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			reasoningEffort?: ModelReasoningEffort;
 			delivery?: "queue";
 			attachments?: WorkspaceChatAttachmentInput[];
 			focus?: WorkspaceChatFocus;
