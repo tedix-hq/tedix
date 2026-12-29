@@ -993,6 +993,16 @@ describe("shares.invitees", () => {
 			.update(osWorkspaces)
 			.set({ visibility: "private", ownerUserId: "user-1" })
 			.where(eq(osWorkspaces.id, workspaceId));
+		const space = {
+			resourceType: "workspace" as const,
+			resourceId: workspaceId,
+		};
+		expect(await h.org1.shares.list(space)).toEqual({
+			items: [],
+			connectedData: [],
+		});
+		await rejects(h.org2.shares.list(space), "NOT_FOUND");
+		await rejects(h.org1.shares.create(space), "BAD_REQUEST");
 		const folder = {
 			resourceType: "folder" as const,
 			resourceId: workspaceId,

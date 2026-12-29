@@ -93,7 +93,17 @@ export const sharesList = readOs.shares.list.handler(
 			context,
 			input.resourceType,
 			input.resourceId,
+			undefined,
+			"list",
 		);
+		// Private workspaces allow invite previews but never expose link history.
+		if (input.resourceType === "workspace" && isPrivate) {
+			const { connectedData } = await workspaceShareSummary(queryDb(context), {
+				organizationId: resource.organizationId,
+				workspaceId: resource.id,
+			});
+			return { items: [], connectedData };
+		}
 		const stopped = (row: OsShareLinkRow) =>
 			isPrivate && stoppedByPrivateWorkspace(row, { visibility: "private" });
 		const db = queryDb(context);

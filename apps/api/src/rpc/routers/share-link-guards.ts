@@ -48,6 +48,7 @@ export async function requireResource(
 	resourceType: OsShareResourceType,
 	resourceId: string,
 	folderPath?: string | null,
+	purpose: "link" | "list" = "link",
 ) {
 	const organizationId = requireOrgId(context);
 	const db = queryDb(context);
@@ -90,23 +91,20 @@ export async function requireResource(
 	if (!workspace) {
 		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
 	}
-	const isPrivate = await requireWorkspaceAuthority(
-		context,
-		workspace.id,
-		"OS workspace not found",
-	);
+	const isPrivate = workspace.visibility === "private";
+	if (isPrivate) await assertOsWorkspaceVisible(context, workspace);
 	if (resourceType === "folder")
 		return {
 			resource: workspace,
 			title: outputFolderName(folderPath),
 			isPrivate,
 		};
-	if (isPrivate)
+	if (isPrivate && purpose !== "list")
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"A private workspace has no link of its own. Invite people to it, or share one file or app from it.",
 		);
-	return { resource: workspace, title: workspace.name, isPrivate: false };
+	return { resource: workspace, title: workspace.name, isPrivate };
 }
 
 /** A folder exists while it holds a file, itself or in a folder inside it. */
