@@ -1,4 +1,4 @@
-import { trimRows } from "./office-csv";
+import type { OsWorkbookCellFormat } from "../schemas/os-output-workbook";
 import type {
 	OFFICE_READ_LIMITS,
 	OfficeCell,
@@ -37,10 +37,47 @@ function isDateFormat(code: string) {
 	return /[dmyhs]/i.test(stripped) && !/^general$/i.test(stripped.trim());
 }
 
-async function dateStyles(zip: ZipReader) {
+const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
+	$: "USD",
+	"€": "EUR",
+	"£": "GBP",
+	"¥": "JPY",
+	"₹": "INR",
+	"₩": "KRW",
+};
+
+function currencyFormat(
+	id: number,
+	code: string | undefined,
+): OsWorkbookCellFormat | undefined {
+	if (code === undefined) {
+		if (![5, 6, 7, 8, 42, 44].includes(id)) return undefined;
+		return {
+			numberFormat: "currency",
+			currency: "USD",
+			decimals: [5, 6, 42].includes(id) ? 0 : 2,
+		};
+	}
+	const positive = code.split(";", 1)[0]!;
+	// A locale-only tag such as [$-409] is not a currency symbol.
+	const tagged = /\[\$([^-;\]]+)(?:-[^\]]+)?\]/.exec(positive)?.[1];
+	const withoutTags = positive.replace(/\[[^\]]*\]/g, "");
+	const symbol = tagged ?? /[$€£¥₹₩]/.exec(withoutTags)?.[0];
+	if (!symbol) return undefined;
+	const currency =
+		CURRENCY_SYMBOLS[symbol] ??
+		(/^[A-Z]{3}$/.test(symbol) ? symbol : undefined);
+	const precision = /\.([0#?]+)/.exec(withoutTags)?.[1]?.length ?? 0;
+	return currency
+		? { numberFormat: "currency", currency, decimals: Math.min(precision, 15) }
+		: undefined;
+}
+
+async function workbookStyles(zip: ZipReader) {
 	const xml = await zip.text("xl/styles.xml");
 	const dates = new Set<number>();
-	if (!xml) return dates;
+	const formats = new Map<number, OsWorkbookCellFormat>();
+	if (!xml) return { dates, formats };
 	const root = parseXml(xml);
 	const custom = new Map<number, string>();
 	for (const format of descendants(root, "numFmt"))
@@ -49,14 +86,18 @@ async function dateStyles(zip: ZipReader) {
 			attr(format, "formatCode") ?? "",
 		);
 	const cellXfs = [...descendants(root, "cellXfs")][0];
-	if (!cellXfs) return dates;
+	if (!cellXfs) return { dates, formats };
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
-		if (code === undefined ? BUILT_IN_DATE_FORMATS.has(id) : isDateFormat(code))
+		const format = currencyFormat(id, code);
+		if (format) formats.set(index, format);
+		else if (
+			code === undefined ? BUILT_IN_DATE_FORMATS.has(id) : isDateFormat(code)
+		)
 			dates.add(index);
 	});
-	return dates;
+	return { dates, formats };
 }
 
 function serialDate(serial: number, date1904: boolean) {
@@ -372,7 +413,7 @@ export async function readXlsx(
 		rel.type.endsWith("/sharedStrings"),
 	)?.target;
 	const strings = await sharedStrings(zip, sharedPart);
-	const dates = await dateStyles(zip);
+	const styles = await workbookStyles(zip);
 	const date1904 = [...descendants(workbook, "workbookPr")].some((element) =>
 		["1", "true"].includes(attr(element, "date1904") ?? ""),
 	);
@@ -387,16 +428,17 @@ export async function readXlsx(
 		const target = rels.get(relationshipId(sheet) ?? "")?.target;
 		const xml = target ? await zip.text(target) : null;
 		if (xml === null) continue;
-		const read = readWorksheet(xml, strings, dates, date1904, limits);
+		const { truncated: sheetTruncated, ...read } = readWorksheet(
+			xml,
+			strings,
+			styles,
+			date1904,
+			limits,
+		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
 		const charts = await readSheetCharts(zip, target!, xml, name);
-		truncated ||= read.truncated;
-		sheets.push({
-			name,
-			rows: read.rows,
-			formulas: read.formulas,
-			charts,
-		});
+		truncated ||= sheetTruncated;
+		sheets.push({ name, ...read, charts });
 	}
 	if (sheets.length === 0)
 		sheets.push({ name: "Sheet1", rows: [], formulas: [] });
@@ -406,12 +448,16 @@ export async function readXlsx(
 function readWorksheet(
 	xml: string,
 	strings: string[],
-	dates: Set<number>,
+	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
+	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
+	let frozenRows = 0;
+	let frozenColumns = 0;
+	let inSheetView = false;
 	let truncated = false;
 	let rowIndex = -1;
 	let columnCursor = 0;
@@ -430,6 +476,15 @@ function readWorksheet(
 		open(name, attrs) {
 			if (stopped) return;
 			const local = localName(name);
+			if (local === "sheetView") inSheetView = attrs.workbookViewId === "0";
+			if (
+				inSheetView &&
+				local === "pane" &&
+				(attrs.state === "frozen" || attrs.state === "frozenSplit")
+			) {
+				frozenRows = frozenCount(attrs.ySplit, limits.rows);
+				frozenColumns = frozenCount(attrs.xSplit, limits.columns);
+			}
 			if (local === "sheetData") inSheetData = true;
 			if (!inSheetData) return;
 			if (local === "row") {
@@ -460,6 +515,7 @@ function readWorksheet(
 		close(name) {
 			if (stopped) return;
 			const local = localName(name);
+			if (local === "sheetView") inSheetView = false;
 			if (local === "sheetData") inSheetData = false;
 			if (local === "v" || local === "f" || local === "t") capture = null;
 			if (local !== "c" || !cell) return;
@@ -470,8 +526,9 @@ function readWorksheet(
 				truncated = true;
 				return;
 			}
-			const value = cellValue(current, strings, dates, date1904);
+			const value = cellValue(current, strings, styles.dates, date1904);
 			if (value === null && !current.formula) return;
+			const format = styles.formats.get(current.style);
 			const row = (rows[rowIndex] ??= []);
 			while (row.length < current.column) row.push(null);
 			row[current.column] = value;
@@ -481,6 +538,8 @@ function readWorksheet(
 					column: current.column,
 					formula: current.formula,
 				});
+			if (format)
+				cellFormats.push({ row: rowIndex, column: current.column, format });
 		},
 		text(text) {
 			if (!cell || !capture) return;
@@ -492,7 +551,20 @@ function readWorksheet(
 	const dense: OfficeCell[][] = [];
 	for (let index = 0; index < rows.length; index += 1)
 		dense.push(rows[index] ?? []);
-	return { rows: trimRows(dense), formulas, truncated };
+	// A formula without a cached value still occupies its row and column.
+	return {
+		rows: dense,
+		formulas,
+		cellFormats,
+		frozenRows,
+		frozenColumns,
+		truncated,
+	};
+}
+
+function frozenCount(value: string | undefined, limit: number): number {
+	const count = Number(value);
+	return Number.isInteger(count) && count > 0 ? Math.min(count, limit) : 0;
 }
 
 function cellValue(

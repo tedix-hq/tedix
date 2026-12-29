@@ -107,7 +107,7 @@ export function workbookDecimals(
 		return (
 			new Intl.NumberFormat(context.locale, {
 				style: "currency",
-				currency: workbookCurrency(context),
+				currency: format.currency ?? workbookCurrency(context),
 			}).resolvedOptions().maximumFractionDigits ?? 2
 		);
 	return 2;
@@ -147,7 +147,10 @@ export function formatWorkbookNumber(
 	if (format === "automatic" && decimals === undefined) return String(value);
 	return new Intl.NumberFormat(context.locale, {
 		...(format === "currency"
-			? ({ style: "currency", currency: workbookCurrency(context) } as const)
+			? ({
+					style: "currency",
+					currency: cell?.format?.currency ?? workbookCurrency(context),
+				} as const)
 			: {}),
 		...(format === "percent"
 			? ({ style: "percent", maximumFractionDigits: 2 } as const)
@@ -216,7 +219,7 @@ export function workbookExcelNumberFormat(
 		case "datetime":
 			return `${workbookExcelNumberFormat({ numberFormat: "date" }, context)} ${timeFormat}`;
 		case "currency": {
-			const currency = workbookCurrency(context);
+			const currency = format.currency ?? workbookCurrency(context);
 			const parts = new Intl.NumberFormat(context.locale, {
 				style: "currency",
 				currency,

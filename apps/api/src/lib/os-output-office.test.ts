@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import { projectWorkbook } from "@tedix/api-contract/utils/os-output-content";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
@@ -162,6 +163,85 @@ describe("xlsx export", () => {
 			"@t": "str",
 			f: 'IF(Pipeline!$B$2>1000,"A1 big",LOG10(Pipeline!B2:B3))',
 			v: "A1 big",
+		});
+	});
+
+	it("reads uncached formula cells at the sheet edges along with currency and frozen panes", async () => {
+		const columns = ["A", "B"].map((label) => ({
+			id: label,
+			label,
+			width: 120,
+			gridLabel: true,
+		}));
+		const content = projectWorkbook({
+			activeSheetId: "inventory",
+			currency: "EUR",
+			sheets: [
+				{
+					id: "inventory",
+					name: "Inventory",
+					columns,
+					rows: [
+						[{ input: "Count", value: "Count" }],
+						[
+							{ input: "42", value: 42 },
+							{
+								input: "=A2*5",
+								value: null,
+								format: {
+									numberFormat: "currency",
+									currency: "USD",
+									decimals: 2,
+								},
+							},
+						],
+					],
+					frozenRows: 1,
+					frozenColumns: 0,
+				},
+				{
+					id: "summary",
+					name: "Summary",
+					columns,
+					rows: [[null, { input: "=SUM(Inventory!B2:B2)", value: null }]],
+					frozenRows: 0,
+					frozenColumns: 0,
+				},
+			],
+		});
+		const upload = await buildOsOutputOfficeExport(
+			"xlsx",
+			content,
+			"Inventory",
+		);
+		const read = await readOfficeFile(upload, "xlsx");
+		expect(read).toMatchObject({
+			kind: "sheet",
+			sheets: [
+				{
+					name: "Inventory",
+					rows: [["Count"], [42, null]],
+					formulas: [{ row: 1, column: 1, formula: "A2*5" }],
+					frozenRows: 1,
+					frozenColumns: 0,
+					cellFormats: [
+						{
+							row: 1,
+							column: 1,
+							format: {
+								numberFormat: "currency",
+								currency: "USD",
+								decimals: 2,
+							},
+						},
+					],
+				},
+				{
+					name: "Summary",
+					rows: [[null, null]],
+					formulas: [{ row: 0, column: 1, formula: "SUM(Inventory!B2:B2)" }],
+				},
+			],
 		});
 	});
 

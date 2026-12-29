@@ -6,10 +6,11 @@
  * the platform's own `DecompressionStream("deflate-raw")`, which Workers,
  * browsers and Node all provide, and the XML goes through a small tokenizer
  * so the same code runs in the API, the workspace object and the
- * browser without a parsing dependency. Cell formatting and images are ignored;
- * supported native chart definitions are kept with their source ranges.
+ * browser without a parsing dependency. XLSX keeps frozen panes, supported
+ * currency formats, and supported native charts with their source ranges.
  */
 
+import type { OsWorkbookCellFormat } from "../schemas/os-output-workbook";
 import { readCsv } from "./office-csv";
 import { readDocx, readPptx } from "./office-docx-pptx";
 import { readXlsx } from "./office-xlsx";
@@ -41,6 +42,13 @@ export interface OfficeSheet {
 	rows: OfficeCell[][];
 	/** Formulas as written in the file, without the leading `=`. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
+	cellFormats?: Array<{
+		row: number;
+		column: number;
+		format: OsWorkbookCellFormat;
+	}>;
+	frozenRows?: number;
+	frozenColumns?: number;
 	charts?: OfficeChart[];
 }
 

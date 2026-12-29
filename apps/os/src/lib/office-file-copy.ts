@@ -2,6 +2,7 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-cont
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	OsWorkbookCell,
+	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
@@ -36,7 +37,11 @@ const clip = (text: string, max: number) =>
 	text.length > max ? text.slice(0, max) : text;
 
 /** Text the sheet would read as a number, a boolean or a formula stays text. */
-function workbookCell(value: OfficeCell, formula?: string): OsWorkbookCell {
+function workbookCell(
+	value: OfficeCell,
+	formula?: string,
+	format?: OsWorkbookCellFormat,
+): OsWorkbookCell {
 	if (formula !== undefined)
 		return {
 			input: clip(`=${formula}`, OS_SHEET_CELL_MAX_LENGTH),
@@ -44,11 +49,13 @@ function workbookCell(value: OfficeCell, formula?: string): OsWorkbookCell {
 				typeof value === "string"
 					? clip(value, OS_SHEET_CELL_MAX_LENGTH)
 					: value,
+			format,
 		};
 	if (typeof value !== "string")
 		return {
 			input: value === null ? "" : String(value).toUpperCase(),
 			value,
+			format,
 		};
 	const text = clip(value, OS_SHEET_CELL_MAX_LENGTH);
 	const trimmed = text.trim();
@@ -59,7 +66,7 @@ function workbookCell(value: OfficeCell, formula?: string): OsWorkbookCell {
 	return {
 		input: text,
 		value: text,
-		...(readsAsOther ? { format: { numberFormat: "text" as const } } : {}),
+		format: readsAsOther ? { numberFormat: "text" } : format,
 	};
 }
 
@@ -129,6 +136,12 @@ export function editableCopyContent(
 					entry.formula,
 				]),
 			);
+			const formats = new Map(
+				sheet.cellFormats?.map(({ row, column, format }) => [
+					`${row}:${column}`,
+					format,
+				]),
+			);
 			return {
 				id: `sheet-${index + 1}`,
 				name: uniqueSheetName(sheet.name, used, index),
@@ -143,6 +156,7 @@ export function editableCopyContent(
 						workbookCell(
 							row[column] ?? null,
 							formulas.get(`${rowIndex}:${column}`),
+							formats.get(`${rowIndex}:${column}`),
 						),
 					),
 				),
@@ -154,8 +168,8 @@ export function editableCopyContent(
 							})),
 						}
 					: {}),
-				frozenRows: 0,
-				frozenColumns: 0,
+				frozenRows: Math.min(sheet.frozenRows ?? 0, OS_SHEET_MAX_ROWS),
+				frozenColumns: Math.min(sheet.frozenColumns ?? 0, OS_SHEET_MAX_COLUMNS),
 			};
 		});
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });

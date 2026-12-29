@@ -58,6 +58,7 @@ export class StyleTable {
 			format.wrap ?? false,
 			format.numberFormat ?? "",
 			format.decimals ?? null,
+			format.currency ?? "",
 			format.fontSize ?? null,
 		]);
 		const existing = this.interned.get(key);

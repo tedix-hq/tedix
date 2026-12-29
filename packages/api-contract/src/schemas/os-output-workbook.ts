@@ -70,6 +70,10 @@ export const OsWorkbookCellFormatSchema = z.object({
 		.optional()
 		.describe("Number presentation override; omitted for automatic formatting"),
 	decimals: z.number().int().min(0).max(15).optional(),
+	currency: z
+		.string()
+		.regex(/^[A-Z]{3}$/)
+		.optional(),
 });
 
 export const OsWorkbookCellSchema = z.object({
