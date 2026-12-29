@@ -71,6 +71,8 @@ export interface ConversationFacetTurnInput {
 	modelSurface?: Exclude<ModelPolicySurface, "synthesis">;
 	/** Replaces the surface's model and generation for this turn only. */
 	turnModel?: ChatTurnParams["turnModel"];
+	/** Model approved for a reply with Tedix-paid steps disabled. */
+	ownModelRef?: string;
 }
 
 export interface StreamingConversationFacetTurnInput {
@@ -147,7 +149,7 @@ export function prepareConversationTurnConfiguration(
 	const adaptiveRouting = {
 		surface: modelSurface,
 		authority: input.authorityEnvelope ? "authority-sensitive" : "ordinary",
-		reproducibility: "adaptive",
+		reproducibility: input.ownModelRef ? "fixed-model-required" : "adaptive",
 		sovereignty: "unconstrained",
 	} as const;
 	return {
@@ -166,17 +168,20 @@ export function prepareConversationTurnConfiguration(
 			? generationForSurface(host.runtimeConfigCache.modelPolicy, modelSurface)
 			: (input.turnModel?.generation ?? {}),
 		adaptiveRouting,
-		aigMetadata: host.tediAigMetadata(source, {
-			runId: input.gatewayAttributionRunId ?? input.runId,
-			sessionKey: input.sessionKey,
-			...(input.workItemId ? { workItemId: input.workItemId } : {}),
-			...(input.actingUserId ? { actingUserId: input.actingUserId } : {}),
-		}),
+		aigMetadata: {
+			...host.tediAigMetadata(source, {
+				runId: input.gatewayAttributionRunId ?? input.runId,
+				sessionKey: input.sessionKey,
+				...(input.workItemId ? { workItemId: input.workItemId } : {}),
+				...(input.actingUserId ? { actingUserId: input.actingUserId } : {}),
+			}),
+			...(input.ownModelRef ? { requireOwn: true } : {}),
+		},
 		maxSteps: input.maxSteps,
 		// Per-SURFACE model selection: a scheduled turn can run on
 		// `cronModelRef` while the same tedi keeps `chatModelRef` for
 		// interactive work. No cron ref set → identical to before.
-		modelRef: modelOverride?.modelRef ?? null,
+		modelRef: input.ownModelRef ?? modelOverride?.modelRef ?? null,
 		runId: input.runId,
 		sessionKey: input.sessionKey,
 		system: input.system,

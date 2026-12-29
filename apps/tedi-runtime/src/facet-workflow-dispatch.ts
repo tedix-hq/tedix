@@ -1,4 +1,8 @@
-import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
+import {
+	isBlindVerificationSession,
+	isEphemeralSessionKey,
+	isWorkflowSynthesisSession,
+} from "@tedix/api-contract/utils/runtime-identity";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { billingPolicyDeniedWorkflowResult } from "./billing-policy-denial";
 import { readTurnCredits } from "./billing-usage-client";
@@ -24,6 +28,7 @@ import {
 	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetPaused,
 } from "./facet-budget-log";
+import { facetTurnBudgetClass } from "./inference-guardrails";
 import { tediLogRef, turnTriggerKind } from "./turn-trigger";
 import {
 	workflowRunIsTerminal,
@@ -150,30 +155,45 @@ export const facetWorkflowDispatch = {
 					trigger: turnTriggerKind(input),
 					tediRef: tediLogRef(this.state.tediId),
 				};
-				// While a monthly limit refuses this tedi, a turn no person started
-				// ends here with the same credits-used-up answer, before a facet
-				// opens or a model call is reserved: on the organization's
-				// credits, which every tedi shares, then on this tedi's pause. A
-				// monthly-limit pause lifts as soon as the check finds credits
-				// restored, so a usage reset or top-up takes effect at once.
+				let ownModelRef: string | undefined;
 				if (origin.trigger !== "person") {
 					const kv = this.ctx.storage.kv;
 					const pause = activeBudgetPause(kv, Date.now());
-					const credits =
-						this.state.orgId &&
-						this.state.tediId &&
+					const { orgId, tediId } = this.state;
+					let credits: Awaited<ReturnType<typeof readTurnCredits>> = null;
+					if (
+						this.env.API_SERVICE &&
+						orgId &&
+						tediId &&
 						(!pause || isMonthlyLimitPause(pause))
-							? await readTurnCredits(this.env, {
-									organizationId: this.state.orgId,
-									tediId: this.state.tediId,
-								})
-							: null;
+					) {
+						let modelRef: string | undefined;
+						if (
+							!input.evaluation &&
+							!input.executionRestriction &&
+							!isBlindVerificationSession(input.sessionKey) &&
+							!isWorkflowSynthesisSession(input.sessionKey)
+						) {
+							await this.ensureModelPolicy();
+							modelRef =
+								facetTurnBudgetClass(input) === "maintenance_cycle"
+									? this.modelOverrideForSurface("cron")?.modelRef
+									: (input.turnModel?.modelRef ??
+										this.modelOverrideForSurface("chat")?.modelRef);
+						}
+						credits = await readTurnCredits(this.env, {
+							organizationId: orgId,
+							tediId,
+							modelRef,
+						});
+						if (credits === "own_model_only") ownModelRef = modelRef;
+					}
 					if (pause && credits === "allowed")
 						kv.delete(CRON_BUDGET_SUPPRESSION_STORAGE_KEY);
 					const refusal =
 						credits instanceof Error
 							? credits
-							: pause && credits !== "allowed"
+							: pause && credits !== "allowed" && !ownModelRef
 								? new Error(
 										`Paused until ${new Date(pause.resetAtMs).toISOString()} after ${pause.reason}`,
 									)
@@ -223,6 +243,7 @@ export const facetWorkflowDispatch = {
 										this.runFacetWorkflowTurnImpl(
 											input,
 											prepared?.completionText,
+											ownModelRef,
 										);
 									return platform
 										? withWorkflowTurnLiveness(

@@ -6,6 +6,7 @@ import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import {
 	azureDirectExecutionIdentity,
+	gatewayExecutionIdentity,
 	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 	providerDeploymentScope,
 	vendorKeyExecutionIdentity,
@@ -1188,6 +1189,53 @@ it("returns a retryable RPC 503 within 3 s when replay reads stall", async () =>
 	expect(
 		await f.row("SELECT id FROM provider_execution_attempts"),
 	).toBeUndefined();
+});
+
+it("admits a credit-limited own gateway call without a wallet hold and refuses a platform fallback", async () => {
+	const f = await nativeFixture("managed");
+	const gateway = gatewayExecutionIdentity({
+		ref: "gateway/own-ai/model",
+		model: "model",
+		baseUrl: "https://models.example.com",
+	});
+	mocks.gateway.mockResolvedValue({
+		kind: "key",
+		providerKeyId: "gateway/own-ai",
+		apiKey: "fixture-key",
+		identity: gateway,
+	});
+	const ownOnly = {
+		...request("managed"),
+		tediId: "tedi",
+		metadata: { requireOwn: true },
+	};
+	await expect(
+		authorizeRuntimeInference({
+			...f.input,
+			request: await signNativeRequest(
+				{ ...ownOnly, execution: gateway },
+				zeroOrigin(),
+			),
+		}),
+	).resolves.toMatchObject({
+		allowed: true,
+		providerKeyId: "gateway/own-ai",
+		reservationId: null,
+	});
+	mocks.providerKey.mockResolvedValue({ kind: "none" });
+	await expect(
+		authorizeRuntimeInference({
+			...f.input,
+			request: await signNativeRequest(
+				{ ...ownOnly, idempotencyKey: "platform-fallback" },
+				zeroOrigin(),
+			),
+		}),
+	).resolves.toMatchObject({
+		allowed: false,
+		code: "provider_key_unavailable",
+	});
+	expect(f.wallet.live()).toBe(0);
 });
 
 it("managed retry replays its wallet hold, stays linked and cannot promote legacy provenance", async () => {

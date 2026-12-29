@@ -77,23 +77,28 @@ assert.equal(
 	const logs: Array<Record<string, unknown>> = [];
 	let creditChecks = 0;
 	let creditsRestored = false;
+	let ownModelAvailable = false;
 	let releaseChecks!: () => void;
 	const checksHeld = new Promise<void>((resolve) => {
 		releaseChecks = resolve;
 	});
 	const env = {
 		API_SERVICE: {
-			async fetch() {
+			async fetch(request: Request) {
 				creditChecks += 1;
 				await checksHeld;
+				const body = await request.json<{ json?: { modelRef?: string } }>();
 				return Response.json({
 					json: creditsRestored
 						? { allowed: true }
-						: {
-								allowed: false,
-								code: "monthly_credit_limit_reached",
-								message: "Credits and caps renew on August 1, 2026 (UTC).",
-							},
+						: ownModelAvailable &&
+							  body.json?.modelRef === "gateway/own-ai/model"
+							? { allowed: true, ownModelOnly: true }
+							: {
+									allowed: false,
+									code: "monthly_credit_limit_reached",
+									message: "Credits and caps renew on August 1, 2026 (UTC).",
+								},
 				});
 			},
 		},
@@ -106,10 +111,25 @@ assert.equal(
 			facetWorkflowTurns: { run: (_id: string, run: () => unknown) => run() },
 			keepAliveWhile: (run: () => unknown) => run(),
 			async ensureIdentity() {},
+			async ensureModelPolicy() {},
+			modelOverrideForSurface: () =>
+				tediId === "tedi-1" && ownModelAvailable
+					? { modelRef: "gateway/own-ai/model" }
+					: undefined,
 			async acceptRuntimeTurn() {},
 			sessionRepo: { findTurnByIdempotencyKey: () => null },
-			async runFacetWorkflowTurnImpl(input: { runId: string }) {
+			async runFacetWorkflowTurnImpl(
+				input: { runId: string },
+				_completionText: string | undefined,
+				ownModelRef?: string,
+			) {
 				impl.push(input.runId);
+				if (ownModelRef)
+					return {
+						text: ownModelRef,
+						stopReason: "own_model_only",
+						toolCalls: [],
+					};
 				if (creditsRestored)
 					return { text: "Done.", stopReason: "stop", toolCalls: [] };
 				throw new BillingAdmissionError(
@@ -174,6 +194,13 @@ assert.equal(
 			}),
 			/monthly_credit_limit_reached/,
 		);
+		// A fixed own model can answer during an existing monthly pause.
+		ownModelAvailable = true;
+		assert.equal(
+			(await first.runFacetWorkflowTurn(wake("tedi-1", "wake-own"))).text,
+			"gateway/own-ai/model",
+		);
+		assert.ok(activeBudgetPause(first.ctx.storage.kv, clock));
 		// A usage reset or top-up restores credits inside the pause: the next
 		// wake lifts it and runs.
 		creditsRestored = true;
@@ -186,11 +213,7 @@ assert.equal(
 		console.error = originalError;
 		console.warn = originalWarn;
 	}
-	assert.deepEqual(
-		impl,
-		["person-1", "wake-6"],
-		"only the person's turn opened a facet until credits were restored",
-	);
+	assert.deepEqual(impl, ["person-1", "wake-own", "wake-6"]);
 	assert.deepEqual(
 		logs.map(({ event, trigger, tediRef }) => ({ event, trigger, tediRef })),
 		[

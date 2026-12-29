@@ -51,18 +51,23 @@ export const parentTurnModels = {
 			.catch(() => undefined);
 		const orgId = identityValue(this.state.orgId);
 		const tediId = identityValue(this.state.tediId);
-		if (
-			stored &&
-			shouldSuppressCronForBudget(stored, Date.now()) &&
-			!(
-				isMonthlyLimitPause(stored) &&
-				orgId &&
-				tediId &&
-				(await readTurnCredits(this.env, { organizationId: orgId, tediId })) ===
-					"allowed"
+		if (stored && shouldSuppressCronForBudget(stored, Date.now())) {
+			if (
+				!isMonthlyLimitPause(stored) ||
+				!orgId ||
+				!tediId ||
+				!this.env.API_SERVICE
 			)
-		)
-			return stored;
+				return stored;
+			await this.ensureModelPolicy();
+			const credits = await readTurnCredits(this.env, {
+				organizationId: orgId,
+				tediId,
+				modelRef: this.modelOverrideForSurface("cron")?.modelRef,
+			});
+			if (credits === "own_model_only") return null;
+			if (credits !== "allowed") return stored;
+		}
 		if (stored) {
 			await this.ctx.storage
 				.delete(CRON_BUDGET_SUPPRESSION_STORAGE_KEY)

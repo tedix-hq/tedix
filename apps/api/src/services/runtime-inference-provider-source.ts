@@ -199,18 +199,23 @@ export async function resolveRuntimeInferenceProvider(
 		});
 	if (providerKey?.kind === "denied") return providerKey.response;
 	const ownKey = providerKey?.kind === "key" ? providerKey : null;
-	if (!ownKey && !gatewayCall) {
-		const ref = `${identity.provider === "google-ai-studio" ? "google" : identity.provider}/${identity.requestModel}`;
-		if (
-			input.plane === "workspace_object" &&
-			input.request.metadata?.requireOwn === true
-		)
-			return {
-				allowed: false,
-				code: "provider_key_unavailable",
-				message: ownModelGoneText(ref),
-				entitlement: null,
-			};
+	if (
+		!ownKey &&
+		input.plane !== "organization_kernel" &&
+		input.request.metadata?.requireOwn === true
+	) {
+		const provider =
+			identity.provider === "google-ai-studio" ? "google" : identity.provider;
+		return {
+			allowed: false,
+			code: "provider_key_unavailable",
+			message: ownModelGoneText(
+				gatewayCall
+					? identity.requestModel
+					: `${provider}/${identity.requestModel}`,
+			),
+			entitlement: null,
+		};
 	}
 	if ((pinnedKey || directVendorKey) && !ownKey)
 		return {

@@ -1,4 +1,5 @@
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
+import { OWN_MODEL_ONLY_STOP_REASON } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import {
 	type AudioAttachment,
@@ -431,7 +432,11 @@ export const runtimeFacetTurns = {
 			logTediRuntimeFailure("tedi.runtime.workflow_ledger_mirror_failed", e);
 			if (this.runtimeAdmission()) throw e;
 		}
-		if (inserted && !input.executionRestriction) {
+		if (
+			inserted &&
+			!input.executionRestriction &&
+			input.stopReason !== OWN_MODEL_ONLY_STOP_REASON
+		) {
 			// Stage 3: trigger best-effort compaction after a genuine commit.
 			await this.enqueueCompaction(input.sessionKey);
 		}

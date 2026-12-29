@@ -246,6 +246,10 @@ export class ConversationFacet extends PiAgent<
 		return normalizeConversationFacetWireConfiguration(configuration);
 	}
 	private turnModelRefs(): { turnRef: string; modelRef: string } {
+		if (this.state.aigMetadata?.requireOwn) {
+			const modelRef = this.state.modelRef ?? "";
+			return { turnRef: modelRef, modelRef };
+		}
 		const turnRef =
 			(this.state.finalReportStop?.continueWithTools &&
 			this.state.finalReportStop.modelRef
@@ -385,7 +389,10 @@ export class ConversationFacet extends PiAgent<
 						...conversationCompactionSettings(
 							this.selectedPiModel().contextWindow,
 						),
-						...(this.state.executionRestriction ? { enabled: false } : {}),
+						...(this.state.executionRestriction ||
+						this.state.aigMetadata?.requireOwn
+							? { enabled: false }
+							: {}),
 					}
 				: { enabled: false },
 		};

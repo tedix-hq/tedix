@@ -22,6 +22,7 @@
 
 import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-execution";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { OWN_MODEL_ONLY_STOP_REASON } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { type TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { DurableCodePause } from "./durable-codemode-lifecycle";
@@ -299,7 +300,12 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 			sequence: 2,
 			createdAt: assistantIso,
 			idSuffix: 2,
-			payload: messagePayload(assistantTurn, "assistant"),
+			payload: {
+				...messagePayload(assistantTurn, "assistant"),
+				...(opts.stopReason === OWN_MODEL_ONLY_STOP_REASON
+					? { ownModelOnly: true }
+					: {}),
+			},
 			traceId,
 		}),
 		"message.completed",

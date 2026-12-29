@@ -140,6 +140,8 @@ export interface AigMetadata {
 	actingUserId?: string;
 	/** Internal usage attribution. Excluded from provider headers. */
 	embeddedAttribution?: EmbeddedUsageAttribution;
+	/** Refuse the call if it would use Tedix credits. */
+	requireOwn?: true;
 }
 
 /** OpenAI-shaped token usage (final SSE chunk / JSON body). */
@@ -270,6 +272,7 @@ export function aigMetadataRecord(
 	const {
 		actingUserId: _member,
 		embeddedAttribution: _embedded,
+		requireOwn: _requireOwn,
 		...gatewayMetadata
 	} = metadata;
 	const entries = Object.entries(gatewayMetadata).filter(
