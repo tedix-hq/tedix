@@ -20,7 +20,7 @@ export function skillRunFailureAlert(
 ) {
 	const { metadata, provenance, description, sourceIntentId } = item;
 	const skillFromIntent = sourceIntentId?.startsWith(FAILURE_INTENT_PREFIX)
-		? sourceIntentId.slice(FAILURE_INTENT_PREFIX.length)
+		? sourceIntentId.slice(FAILURE_INTENT_PREFIX.length).split(":after:")[0]
 		: null;
 	if (
 		metadata?.source !== FAILURE_SOURCE &&

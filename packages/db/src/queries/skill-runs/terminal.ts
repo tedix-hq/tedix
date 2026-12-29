@@ -106,7 +106,9 @@ function skillRunErrorClass(errorPreview: string | null): string {
  * skill, and
  * `uniq_work_items_org_source_intent` makes (orgId, sourceIntentId) unique.
  * `createWorkItem` is a plain insert, so an existing item is reused as-is (its
- * status and an operator's triage survive; a resolved item is never reopened)
+ * status and an operator's triage survive; a resolved item is never reopened).
+ * A run that fails after that item was completed is news again and gets its own
+ * item; a cancelled item keeps this skill's failures quiet
  * and a racing insert that loses on the unique index is treated as reuse.
  *
  * Fail-soft: runs inside waitUntil with a catch at the call site — alerting
@@ -132,9 +134,9 @@ export async function createSkillRunFailedWorkItem(
 	// Dedup key is per skill, not per run or error class: a skill that fails on a
 	// cron cadence (or with shifting error text) would otherwise mint many
 	// high-severity items. The latest error class lives in metadata.
-	// All failures of one skill converge on ONE row; reuse it when it exists.
+	// Failures of one skill converge on ONE open row; reuse it when it exists.
 	const errorClass = skillRunErrorClass(input.errorPreview);
-	const sourceIntentId = `skill-run-failed:${input.run.skillId}`;
+	let sourceIntentId = `skill-run-failed:${input.run.skillId}`;
 
 	// Tedix OS is tenant-origin addressed while reconcile scope only has the org
 	// UUID. Fail-soft on the slug lookup — the alert remains useful without the
@@ -162,11 +164,22 @@ export async function createSkillRunFailedWorkItem(
 		skillSlug: input.run.skillSlug ?? null,
 		workflowInstanceId: input.run.workflowInstanceId ?? null,
 	};
-	const existing = await getWorkItemBySourceIntentId(context.db, {
-		orgId: input.orgId,
-		sourceIntentId,
-	});
-	if (existing) return;
+	for (;;) {
+		const existing = await getWorkItemBySourceIntentId(context.db, {
+			orgId: input.orgId,
+			sourceIntentId,
+		});
+		if (!existing) break;
+		// A later read of an old failed run must not raise it again.
+		if (
+			existing.disposition !== "completed" ||
+			!existing.completedAt ||
+			existing.metadata?.skillRunId === input.run.id ||
+			Date.parse(existing.completedAt) >= Date.parse(input.observedAt)
+		)
+			return;
+		sourceIntentId = `skill-run-failed:${input.run.skillId}:after:${existing.id}`;
+	}
 	try {
 		await createWorkItem(context.db, {
 			id: crypto.randomUUID(),

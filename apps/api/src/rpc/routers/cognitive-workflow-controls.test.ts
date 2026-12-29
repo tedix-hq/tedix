@@ -836,6 +836,37 @@ describe("skill run failure alert work item", () => {
 		expect(mocks.createWorkItem).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		[
+			"the alert was completed before this failure",
+			"completed",
+			"another-run",
+			1,
+		],
+		["the completed alert is about this same run", "completed", RUN.id, 0],
+		["the alert was cancelled", "cancelled", "another-run", 0],
+	] as const)(
+		"raises a repeating skill's failure again when %s",
+		async (_name, disposition, alertedRun, created) => {
+			mocks.getWorkItemBySourceIntentId.mockResolvedValueOnce({
+				id: "wi-alert-1",
+				disposition,
+				completedAt: "2026-07-11T03:00:00.000Z",
+				metadata: { skillRunId: alertedRun },
+			});
+			mocks.getSkillRun.mockResolvedValue(RUN);
+			await observeFailure();
+			expect(mocks.createWorkItem).toHaveBeenCalledTimes(created);
+			if (created)
+				expect(mocks.createWorkItem).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						sourceIntentId: `${sourceIntentId}:after:wi-alert-1`,
+					}),
+				);
+		},
+	);
+
 	it("skips alerts for intentionally failing conformance fixtures", async () => {
 		mocks.getSkillRun.mockResolvedValue({
 			...RUN,

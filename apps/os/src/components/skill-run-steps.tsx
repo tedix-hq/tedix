@@ -101,8 +101,8 @@ const failedStep = (step: SkillWorkflowStep) =>
 	step.outcome === "failure" || step.status === "failed";
 
 /**
- * The skill's one open "Skill run failed" item. The alert upserts on
- * `skill-run-failed:<skillId>`, so a closed item for the same skill or an
+ * The skill's one open "Skill run failed" item. The alert is keyed on
+ * `skill-run-failed:<skillId>`, then `…:after:<closed item>`, so a closed item for the same skill or an
  * item for another skill is never the one to link.
  */
 function openSkillRunFailedItem(
@@ -111,7 +111,8 @@ function openSkillRunFailedItem(
 ): SkillRunFailedItem | null {
 	const item = rows.find(
 		(row) =>
-			row.sourceIntentId === `skill-run-failed:${skillId}` &&
+			row.sourceIntentId?.split(":after:")[0] ===
+				`skill-run-failed:${skillId}` &&
 			row.disposition !== "completed" &&
 			row.disposition !== "cancelled",
 	);
