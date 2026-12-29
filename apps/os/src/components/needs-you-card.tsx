@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
@@ -97,7 +98,7 @@ export function NeedsYouCard({
 				row.detail,
 				distinctRun
 					? `Run ${run}`
-					: `${row.type === "proposed" ? "Work" : "Request"} ${recordId}`,
+					: `${row.type === "proposed" ? "Work" : "Request"} ${recordId.slice(0, 8)}`,
 			);
 		}
 		const count = row.blockedWorkItems?.length ?? 0;
@@ -116,6 +117,15 @@ export function NeedsYouCard({
 		list.settling ||
 		chatApprovals.isPending ||
 		(showRules && ruleApprovals.isPending);
+	// Requests come from several reads. Drawing them one read at a time moved the
+	// row under a person's pointer, so the first list waits for all of them.
+	const [settled, setSettled] = useState(false);
+	if (!settled && !pending) setSettled(true);
+	useEffect(() => {
+		// One slow read must not hide what the others found.
+		const timeout = setTimeout(() => setSettled(true), 1_500);
+		return () => clearTimeout(timeout);
+	}, []);
 	const ruleError = showRules ? ruleApprovals.error : null;
 	const failed =
 		list.failed || list.partial || chatApprovals.isError || Boolean(ruleError);
@@ -240,7 +250,15 @@ export function NeedsYouCard({
 						</Button>
 					</div>
 				)}
-				{rows.length > 0 ? (
+				{!settled && !failed ? (
+					<div
+						aria-busy="true"
+						aria-label="Loading requests"
+						className="px-4 py-1"
+					>
+						<ListSkeleton rows={limit} rowClassName="h-9" />
+					</div>
+				) : rows.length > 0 ? (
 					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
 						{rows.map((row) => {
 							const { label, variant } = actions[row.type];
@@ -280,15 +298,7 @@ export function NeedsYouCard({
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Open Work to review the waiting proposals.
 					</Text>
-				) : handIns?.length || rules.length ? null : pending && !failed ? (
-					<div
-						aria-busy="true"
-						aria-label="Loading requests"
-						className="px-4 py-1"
-					>
-						<ListSkeleton rows={Math.min(limit, 5)} rowClassName="h-9" />
-					</div>
-				) : !failed && !more ? (
+				) : handIns?.length || rules.length ? null : !failed && !more ? (
 					<Empty
 						appearance="inline"
 						className="px-4! py-4!"

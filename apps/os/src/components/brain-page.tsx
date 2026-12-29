@@ -24,9 +24,7 @@ import {
 import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { memoryHealthQueryOptions } from "@/lib/query-options/memory";
-import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
-import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
+import { AskMemoryApp } from "@/components/ask-memory-app";
 
 type MemoryVital = {
 	id: string;
@@ -123,7 +121,6 @@ const brainRoute = getRouteApi("/_session/_tenant/brain");
 
 export function BrainPage() {
 	const surface = getOsSurface("brain");
-	const organizationId = useOsOperationalContext().data?.organization.id;
 	const routeSearch = brainRoute.useSearch();
 	const hash = useLocation({ select: (location) => location.hash });
 	const search = hash.startsWith("lesson-")
@@ -141,20 +138,8 @@ export function BrainPage() {
 		!health.data.curiosityQueue.queued &&
 		!health.data.curiosityQueue.exploring;
 	return (
-		<PageShell
-			width="full"
-			title={surface.label}
-			description={surface.description}
-		>
-			{organizationId && (
-				<WorkspaceAppRenderer
-					manifest={{
-						entry: ASK_MEMORY_ENTRY,
-						capabilities: [],
-						config: { organizationId },
-					}}
-				/>
-			)}
+		<PageShell title={surface.label} description={surface.description}>
+			<AskMemoryApp />
 			<MemoryBrowser
 				search={search}
 				onSearch={(patch) =>

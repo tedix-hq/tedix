@@ -1,6 +1,5 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
-import { Text } from "@/components/kumo/text";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import type { ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -99,7 +98,6 @@ export function ListState({
 	isEmpty,
 	empty,
 	errorHelp,
-	loadingLabel,
 	rows = 3,
 	rowClassName,
 	children,
@@ -109,7 +107,6 @@ export function ListState({
 	isEmpty: boolean;
 	empty: ReactNode;
 	errorHelp?: string;
-	loadingLabel?: string;
 	rows?: number;
 	rowClassName?: string;
 	children?: ReactNode | (() => ReactNode);
@@ -122,11 +119,6 @@ export function ListState({
 				aria-label={`Loading ${label}`}
 				data-list-state="loading"
 			>
-				{loadingLabel && (
-					<Text as="p" tone="secondary">
-						{loadingLabel}
-					</Text>
-				)}
 				<ListSkeleton rows={rows} rowClassName={rowClassName} />
 			</div>
 		);

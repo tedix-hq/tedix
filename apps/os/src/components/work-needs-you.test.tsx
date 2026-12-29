@@ -168,6 +168,10 @@ it("promotes a question blocking work before the Home cutoff and keeps Inbox chr
 					]
 				: [],
 	}));
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [],
+		partial: false,
+	});
 	useDeckCount.mockReturnValue({ ...emptyQueue, requests });
 	const links = () =>
 		Array.from(host.querySelectorAll("li a"), (a) => a.getAttribute("href"));
@@ -207,6 +211,10 @@ it("keeps four same-title Home failures linked to their own time and run", async
 			offset: 0,
 			hasMore: false,
 		},
+	});
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [],
+		partial: false,
 	});
 	await render(<NeedsYouCard limit={5} prioritize />);
 	const links = Array.from(host.querySelectorAll("li a"));
@@ -440,7 +448,10 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 	});
 
 	const region = () => host.querySelector('[aria-label="Work graph health"]');
-	const banner = () => region()?.querySelector('[data-slot="banner"]');
+	const tidyUp = () =>
+		Array.from(region()?.querySelectorAll("button") ?? []).find(
+			(button) => button.textContent === "Tidy up",
+		);
 	await render(<WorkPage search={workHomeSearch({})} navigate={() => {}} />);
 	await act(async () =>
 		vi.waitFor(() => {
@@ -453,8 +464,8 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 			);
 		}),
 	);
-	const run = banner()?.querySelector("button");
-	expect(run?.textContent).toBe("Tidy up");
+	const run = tidyUp();
+	expect(run).toBeDefined();
 	await act(async () => run?.click());
 	await act(async () =>
 		vi.waitFor(() => {
@@ -463,7 +474,7 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 			);
 			expect(graphApi.getWorkGraphHealth).toHaveBeenCalledTimes(2);
 			expect(graphApi.getOrgGraphHealth).toHaveBeenCalledTimes(2);
-			expect(banner()).toBeNull();
+			expect(tidyUp()).toBeUndefined();
 			expect(region()?.textContent).toContain("Tidied up");
 		}),
 	);

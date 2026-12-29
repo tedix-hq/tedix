@@ -81,7 +81,7 @@ export function MemoryBrowserPanel({
 				/>
 			)}
 			{activeQuery.isPending ? (
-				<ListSkeleton rows={5} />
+				<ListSkeleton rows={10} />
 			) : activeQuery.isError &&
 			  activeQuery.data === undefined ? null : pageRows.length === 0 ? (
 				<Empty appearance="quiet">

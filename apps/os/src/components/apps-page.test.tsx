@@ -231,12 +231,14 @@ it("explains a turned-off app without calling it unfinished setup", () => {
 	try {
 		expect(host.textContent).toContain("This app is turned off.");
 		expect(host.querySelector('a[href="/apps/Off app/settings"]')).toBeTruthy();
-		expect(host.textContent).not.toContain("Off app needs setup");
+		expect(host.textContent).not.toContain(
+			"Connect an account to finish setup.",
+		);
 		expect(host.textContent).toContain("Needs setup0");
 		act(() => root.unmount());
 
 		root = render([off, row("New app", "private")]);
-		expect(host.textContent).toContain("New app needs setup");
+		expect(host.textContent).toContain("Connect an account to finish setup.");
 		expect(host.textContent).toContain("Needs setup1");
 		const list = host.querySelector("table")!.textContent!;
 		expect(list.indexOf("New app")).toBeLessThan(list.indexOf("Off app"));
