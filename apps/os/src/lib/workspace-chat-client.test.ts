@@ -246,44 +246,57 @@ describe("createWorkspaceChatClient", () => {
 });
 
 describe("a chat opened before its page", () => {
-	it("goes only to the page that asked for it, and closes if none does", () => {
+	it("shares the pointed open with the mounted chat and expires an unused hover", () => {
 		vi.useFakeTimers();
-		const urls: string[] = [];
-		const closed: string[] = [];
+		const sockets: (FakeSocket & { url: string })[] = [];
 		vi.stubGlobal(
 			"WebSocket",
 			class extends FakeSocket {
 				constructor(readonly url: string) {
 					super();
-					urls.push(url);
-				}
-				override close() {
-					closed.push(this.url);
+					sockets.push(this);
 				}
 			},
 		);
 		vi.stubGlobal("window", { location: { origin: "http://localhost" } });
 		try {
-			// Pointing at the link and then pressing it share one connection.
-			openWorkspaceChatEarly("ws-1", null);
-			vi.advanceTimersByTime(9_000);
-			openWorkspaceChatEarly("ws-1", null);
-			vi.advanceTimersByTime(9_000);
-			const other = takeWorkspaceChatClient({
-				workspaceId: "ws-2",
+			openWorkspaceChatEarly("ws-1", "c1");
+			vi.advanceTimersByTime(200);
+			const list = takeWorkspaceChatClient({
+				workspaceId: "ws-1",
 				conversationId: null,
 			});
-			takeWorkspaceChatClient({ workspaceId: "ws-1", conversationId: null });
-			expect(urls).toHaveLength(2);
-			expect(urls[0]).toContain("ws-1");
-			expect(urls[1]).toContain("ws-2");
-			vi.advanceTimersByTime(10_000);
-			expect(closed).toEqual([]);
-			openWorkspaceChatEarly("ws-1", null);
-			vi.advanceTimersByTime(10_000);
-			expect(closed).toEqual([urls[0]]);
-			other.close();
+			const chat = takeWorkspaceChatClient({
+				workspaceId: "ws-1",
+				conversationId: "c1",
+			});
+			try {
+				const opening = sockets[0]!;
+				opening.open();
+				// The navigation's early-open callback can arrive after the pane mounts.
+				openWorkspaceChatEarly("ws-1", "c1");
+				expect(sockets.map(({ url }) => new URL(url).search)).toEqual([
+					"?conversation=c1",
+					"?conversation=",
+				]);
+				expect(opening.sent).toEqual([
+					{ type: "subscribe", conversationId: "c1", cursor: null },
+				]);
+				vi.advanceTimersByTime(10_000);
+				expect(opening.readyState).toBe(1);
+			} finally {
+				chat.close();
+				list.close();
+			}
+
+			openWorkspaceChatEarly("ws-1", "c1");
+			const unused = sockets[2]!;
+			vi.advanceTimersByTime(9_999);
+			expect(unused.readyState).toBe(0);
+			vi.advanceTimersByTime(1);
+			expect(unused.readyState).toBe(3);
 		} finally {
+			vi.runOnlyPendingTimers();
 			vi.unstubAllGlobals();
 			vi.useRealTimers();
 		}

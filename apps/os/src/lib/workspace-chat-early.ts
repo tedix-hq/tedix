@@ -12,6 +12,7 @@ let early: {
 	client: WorkspaceChatClient;
 	timer: ReturnType<typeof setTimeout>;
 } | null = null;
+const mounted = new Map<WorkspaceChatClient, string>();
 
 function closeEarlyChat() {
 	if (!early) return;
@@ -28,6 +29,15 @@ export function openWorkspaceChatEarly(
 	workspaceId: string,
 	conversationId: string | null,
 ): void {
+	// Preload and navigation can finish importing this module on either side of
+	// the pane's mount. Once the pane owns the chat, it also owns reconnects.
+	for (const [client, workspace] of mounted) {
+		if (
+			workspace === workspaceId &&
+			client.getConversationId() === conversationId
+		)
+			return;
+	}
 	const phase = early?.client.getSnapshot().connection.phase;
 	if (
 		early?.options.workspaceId === workspaceId &&
@@ -51,11 +61,25 @@ export function openWorkspaceChatEarly(
 export function takeWorkspaceChatClient(
 	options: WorkspaceChatClientOptions,
 ): WorkspaceChatClient {
+	const client = claimEarlyChat(options) ?? createWorkspaceChatClient(options);
+	mounted.set(client, options.workspaceId);
+	return {
+		...client,
+		close() {
+			mounted.delete(client);
+			client.close();
+		},
+	};
+}
+
+function claimEarlyChat(
+	options: WorkspaceChatClientOptions,
+): WorkspaceChatClient | undefined {
 	if (
 		early?.options.workspaceId !== options.workspaceId ||
 		early.options.conversationId !== options.conversationId
 	)
-		return createWorkspaceChatClient(options);
+		return;
 	const { client, options: opened, timer } = early;
 	clearTimeout(timer);
 	early = null;
