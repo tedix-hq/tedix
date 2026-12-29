@@ -128,6 +128,7 @@ export function openSlidesSpeakerWindow(
 		id: string,
 		frame: z.infer<typeof preview> | undefined,
 		theme: z.infer<typeof speakerFrame>["theme"],
+		slideIndex: number,
 	) {
 		const canvas = find(id);
 		canvas.hidden = !frame;
@@ -137,24 +138,28 @@ export function openSlidesSpeakerWindow(
 		const background = doc.createElement("div");
 		background.className = "background";
 		canvas.append(background);
-		linked.background(background, frame.slide, appearance, frame.logo);
+		const slideAppearance = { ...appearance, slideColors: theme };
+		linked.background(background, frame.slide, slideAppearance, frame.logo, {
+			theme,
+			index: slideIndex,
+		});
 		for (const element of slideConnectorElements(frame.slide.elements)) {
 			const node = doc.createElement("div");
 			Object.assign(
 				node.style,
-				slideElementStyle(element, "canvas", appearance, theme),
+				slideElementStyle(element, "canvas", slideAppearance, theme),
 			);
 			ensureSlideFontLoaded(slideThemeFontFamily(element, theme), doc);
 			canvas.append(node);
-			linked.element(node, element, appearance);
+			linked.element(node, element, slideAppearance);
 		}
 	}
 	return {
 		update(frame: z.infer<typeof speakerFrame>) {
 			if (popup.closed) return;
 			({ index, count } = frame);
-			paint("current", frame.current, frame.theme);
-			paint("up-next", frame.next, frame.theme);
+			paint("current", frame.current, frame.theme, index);
+			paint("up-next", frame.next, frame.theme, index + 1);
 			find("last").hidden = !!frame.next;
 			find("position").textContent = `${index + 1} / ${count}`;
 			find("notes").textContent =

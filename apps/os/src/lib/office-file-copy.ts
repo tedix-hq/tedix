@@ -507,6 +507,8 @@ export function editableCopyContent(
 		})),
 	};
 	const deck = deckFromProjection(outline);
+	deck.theme = content.slideBrand?.theme;
+	deck.logo = content.slideBrand?.logo;
 	for (const [index, slide] of deck.slides.entries()) {
 		const {
 			background,
@@ -516,9 +518,10 @@ export function editableCopyContent(
 		} = content.slides[index]!;
 		if (background) {
 			slide.background = background;
+			slide.backgroundOverride = true;
 			const color = getContrastColor(background);
 			for (const element of slide.elements) element.style.color = color;
-		}
+		} else if (deck.theme?.background) slide.background = deck.theme.background;
 		const visuals = [...charts, ...pictures];
 		const body = slide.elements.find((element) => element.type === "bullet");
 		if (body && visuals.length) body.width = 520;

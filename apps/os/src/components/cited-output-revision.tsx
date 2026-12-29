@@ -36,6 +36,7 @@ function PreviewBody({
 				slide={current}
 				theme={deck.theme}
 				logo={slideDeckLogo(deck, page - 1)}
+				index={page - 1}
 				className="relative aspect-video overflow-hidden rounded-md"
 			/>
 			<div className="flex items-center justify-center gap-3">

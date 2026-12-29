@@ -800,7 +800,7 @@ function placeholderType(shape: XmlElement) {
 }
 
 function slideBackground(tree: XmlElement): string | undefined {
-	const slide = firstChild(tree, "sld");
+	const slide = firstChild(tree, "sld") ?? firstChild(tree, "sldMaster");
 	const common = slide && firstChild(slide, "cSld");
 	const background = common && firstChild(common, "bg");
 	const properties = background && firstChild(background, "bgPr");
@@ -811,6 +811,87 @@ function slideBackground(tree: XmlElement): string | undefined {
 	return value && /^[\da-f]{6}$/i.test(value)
 		? `#${value.toLowerCase()}`
 		: undefined;
+}
+
+async function readSlideBrand(
+	zip: ZipReader,
+	presentation: XmlElement,
+	rels: ReturnType<typeof relationships>,
+	pictures: ReturnType<typeof officePictureReader>,
+): Promise<Extract<OfficeFileContent, { kind: "slides" }>["slideBrand"]> {
+	const masterId = firstDescendant(presentation, "sldMasterId");
+	const masterPath =
+		masterId && rels.get(relationshipId(masterId) ?? "")?.target;
+	if (!masterPath) return undefined;
+	const master = parseXml((await zip.text(masterPath)) ?? "");
+	const masterRels = relationships(
+		await zip.text(relsPath(masterPath)),
+		folder(masterPath),
+	);
+	const themePath = [...masterRels.values()].find((rel) =>
+		rel.type.endsWith("/theme"),
+	)?.target;
+	const themeTree = parseXml((themePath && (await zip.text(themePath))) || "");
+	const scheme = firstDescendant(themeTree, "clrScheme");
+	const color = (key: string) => {
+		const slot = scheme && firstChild(scheme, key);
+		const rgb = slot && childElements(slot)[0];
+		const value = rgb && (attr(rgb, "lastClr") ?? attr(rgb, "val"));
+		return value && /^[\da-f]{6}$/i.test(value)
+			? `#${value.toLowerCase()}`
+			: undefined;
+	};
+	const font = (key: string) => {
+		const group = firstDescendant(themeTree, key);
+		const latin = group && firstChild(group, "latin");
+		return (latin && attr(latin, "typeface")?.slice(0, 120)) || undefined;
+	};
+	const mapping = firstDescendant(master, "clrMap");
+	const theme = {
+		headingFont: font("majorFont"),
+		bodyFont: font("minorFont"),
+		background:
+			slideBackground(master) ??
+			color((mapping && attr(mapping, "bg1")) || "lt1"),
+		foreground: color((mapping && attr(mapping, "tx1")) || "dk1"),
+		accent: color((mapping && attr(mapping, "accent1")) || "accent1"),
+	};
+	const size = firstDescendant(presentation, "sldSz");
+	const width = Number(size && attr(size, "cx"));
+	const height = Number(size && attr(size, "cy"));
+	for (const shape of descendants(master, "pic")) {
+		const description = firstDescendant(shape, "cNvPr");
+		const explicit = description && attr(description, "name") === "deck-logo";
+		const transform = firstDescendant(shape, "xfrm");
+		const offset = transform && firstChild(transform, "off");
+		const extent = transform && firstChild(transform, "ext");
+		const x = Number(offset && attr(offset, "x"));
+		const y = Number(offset && attr(offset, "y"));
+		const w = Number(extent && attr(extent, "cx"));
+		const h = Number(extent && attr(extent, "cy"));
+		if (
+			!explicit &&
+			(!(w > 0 && h > 0 && w <= width * 0.35 && h <= height * 0.25) ||
+				Math.min(x, width - x - w) > width * 0.15 ||
+				Math.min(y, height - y - h) > height * 0.15)
+		)
+			continue;
+		const image = await pictures.read(shape, masterRels, description);
+		if (image) {
+			const vertical = y + h / 2 > height / 2 ? "bottom" : "top";
+			const horizontal = x + w / 2 > width / 2 ? "right" : "left";
+			return {
+				theme,
+				logo: {
+					src: image.src,
+					alt: image.alt?.slice(0, 300),
+					position: `${vertical}-${horizontal}`,
+					showOnCover: true,
+				},
+			};
+		}
+	}
+	return { theme };
 }
 
 function readSlideTables(
@@ -910,7 +991,12 @@ export async function readPptx(
 	const chartWarnings = new Set<string>();
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
-	for (const id of descendants(parseXml(presentationXml), "sldId")) {
+	const presentation = parseXml(presentationXml);
+	const brand = pictures
+		? await readSlideBrand(zip, presentation, rels, pictures)
+		: undefined;
+	let firstShowsMaster = true;
+	for (const id of descendants(presentation, "sldId")) {
 		if (slides.length >= limits.slides) {
 			truncated = true;
 			break;
@@ -921,6 +1007,11 @@ export async function readPptx(
 		let title = "";
 		const text: string[] = [];
 		const tree = parseXml(xml);
+		const slideNode = firstChild(tree, "sld");
+		if (!slides.length && slideNode)
+			firstShowsMaster = !/^(0|false)$/.test(
+				attr(slideNode, "showMasterSp") ?? "",
+			);
 		const background = slideBackground(tree);
 		if (forEditableCopy) {
 			losses.charts += [...descendants(tree, "chart")].length;
@@ -1034,6 +1125,17 @@ export async function readPptx(
 		format: "pptx",
 		truncated,
 		slides,
+		...(brand
+			? {
+					slideBrand: {
+						...brand,
+						logo: brand.logo && {
+							...brand.logo,
+							showOnCover: firstShowsMaster,
+						},
+					},
+				}
+			: {}),
 		chartWarnings: [...chartWarnings],
 		...(pictures
 			? { copyLosses: { ...losses, pictures: pictures.omitted } }

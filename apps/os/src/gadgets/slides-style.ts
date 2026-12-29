@@ -162,11 +162,27 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-inspector[data-open=true]{width:264px;border-left-width:1px;visibility:visible;transition:width .22s var(--ease),visibility 0s}
 .slides-inspector-body{width:263px;height:100%;overflow-y:auto;padding:12px}
 .slides-inspector h2{margin:2px 0 12px;font-size:13px;font-weight:600}
-.slides-inspector label{display:grid;gap:4px;margin-bottom:10px;font-size:12px;color:var(--muted-fg)}
-.slides-inspector input,.slides-inspector select,.slides-inspector textarea{width:100%;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+.slides-inspector label,.slides-brand-panel label{display:grid;gap:4px;margin-bottom:10px;font-size:12px;color:var(--muted-fg)}
+.slides-inspector input,.slides-inspector select,.slides-inspector textarea,.slides-brand-panel input,.slides-brand-panel select{width:100%;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
 .slides-inspector textarea{min-height:68px;resize:vertical}
 .slides-fields{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}
 .slides-fields>.wide{grid-column:1/-1}
+.slides-brand-panel{width:min(690px,calc(100% - 32px));max-height:92%;box-sizing:border-box;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);overflow:auto}
+.slides-brand-panel::backdrop{background:#10182880}
+.slides-brand-panel header,.slides-brand-actions{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.slides-brand-panel header{justify-content:space-between}
+.slides-brand-panel h2,.slides-brand-panel h3{margin:0}
+.slides-brand-panel h3{margin-top:16px;margin-bottom:8px}
+.slides-brand-panel .slides-fields{row-gap:6px}
+.slides-brand-panel .slides-fields label{margin-bottom:2px}
+.slides-brand-panel .slides-brand-actions{flex-wrap:wrap}
+.slides-brand-panel .slides-brand-actions select{width:auto;max-width:100%}
+.slides-brand-panel label.slides-color{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.slides-brand-panel .slides-color .slides-palette{margin:0}
+.slides-brand-preview{position:relative;aspect-ratio:16/9;margin:12px 0 0;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--tint)}
+.slides-brand-preview button{position:absolute;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 6px;border:1px dashed currentColor;border-radius:3px;background:var(--bg);color:var(--fg);text-align:left;cursor:move;touch-action:none}
+.slides-brand-preview button[aria-pressed=true]{border:2px solid var(--primary)}
+.slides-brand-preview .layout-grip{position:absolute;right:0;bottom:0;width:12px;height:12px;background:var(--primary);cursor:nwse-resize;touch-action:none}
 .slides-inspector label.slides-color{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px}
 .slides-swatch{position:relative;width:28px;height:28px;overflow:hidden;border:1px solid var(--line);border-radius:7px;background:repeating-conic-gradient(#d9d9d9 0 25%,#fff 0 50%) 0 0/10px 10px}
 .slides-swatch:focus-within{outline:2px solid var(--primary);outline-offset:2px}
@@ -174,7 +190,7 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-palette{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .slides-app .slides-palette button{width:20px;height:20px;padding:0;border:1px solid var(--line);border-radius:50%}
 .slides-app .slides-palette button[aria-pressed=true]{outline:2px solid var(--primary);outline-offset:1px}
-.slides-inspector .slides-swatch input{position:absolute;inset:-6px;width:calc(100% + 12px);height:calc(100% + 12px);padding:0;border:0;opacity:0;cursor:pointer}
+.slides-inspector .slides-swatch input,.slides-brand-panel .slides-swatch input{position:absolute;inset:-6px;width:calc(100% + 12px);height:calc(100% + 12px);padding:0;border:0;opacity:0;cursor:pointer}
 .slides-app .slides-color button{padding:3px 8px;font-size:12px;border-color:transparent;background:transparent;color:var(--muted-fg)}
 .slides-app .slides-color button:hover:not(:disabled){background:var(--tint);color:var(--fg)}
 .slides-advanced{margin:4px 0 10px;border-top:1px solid var(--line)}

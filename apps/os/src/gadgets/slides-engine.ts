@@ -44,7 +44,6 @@ const heading = (text: string) =>
 	block("title", { x: 35, y: 76, width: 984, height: 80 }, text, {
 		fontSize: 28,
 		fontWeight: "semibold",
-		color: "#000000",
 		lineHeight: 1.2,
 		letterSpacing: -0.8,
 	});
@@ -56,7 +55,6 @@ const body = (
 ) =>
 	block("text", box, text, {
 		fontSize: size,
-		color: "#000000",
 		lineHeight: weight ? 1.3 : 1.6,
 		...(weight ? { fontWeight: weight } : {}),
 	});
@@ -77,7 +75,6 @@ export function newCanvasSlide(
 					block("title", { x: 33, y: 245, width: 760, height: 140 }, "Title", {
 						fontSize: 58,
 						fontWeight: "bold",
-						color: "#171717",
 						lineHeight: 1.1,
 						letterSpacing: -1.7,
 					}),
@@ -137,7 +134,10 @@ export function newCanvasSlide(
 		nameMode: "title",
 		layout,
 		background: "#ffffff",
-		elements,
+		elements: elements.map((element, index) => ({
+			...element,
+			placeholderId: `slot-${index + 1}`,
+		})),
 	};
 }
 

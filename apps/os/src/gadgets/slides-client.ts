@@ -27,6 +27,7 @@ import { createSlidesRail } from "./slides-rail";
 import { createSlidesSelbar } from "./slides-selbar";
 import { createSlidesSheetCharts } from "./slides-sheet-charts";
 import { createSlidesStage } from "./slides-stage";
+import { mountSlidesBrand } from "./slides-brand-panel";
 import { createSlidesSync } from "./slides-sync";
 import { createSlidesTables } from "./slides-tables";
 import { createSlidesTextEdit } from "./slides-text-edit";
@@ -38,6 +39,7 @@ type Context = {
 	role: string;
 	settings: { slot: string };
 	grants: { slot: string; operations: string[] }[];
+	capabilities?: string[];
 	appearance?: PresentationAppearance;
 };
 
@@ -209,7 +211,7 @@ export async function mountSlidesClient(
 		logoOf: (slide) => logoOf(slide),
 		paintCanvas: (container, slide) => paintCanvas(container, slide),
 		stored: (source, apply) => stored(source, apply),
-		updateSlide: (next) => updateSlide(next),
+		updateSlide: (next, inheritLayout) => updateSlide(next, inheritLayout),
 		updateElement: (next) => updateElement(next),
 		mutate: (action, together) => mutate(action, together),
 		chooseImage: (id) => chooseImage(id),
@@ -307,6 +309,11 @@ export async function mountSlidesClient(
 		chooseImage,
 		dispose: disposeImages,
 	} = createSlidesImages(shared);
+	mountSlidesBrand(
+		shared,
+		!visitor &&
+			context.capabilities?.includes("slides.workspaceBrand") === true,
+	);
 	const charts = createSlidesSheetCharts(shared, storeImage, !visitor);
 	const { renderSelbar, stepFontSize } = createSlidesSelbar(
 		shared,

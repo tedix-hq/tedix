@@ -14,6 +14,7 @@ import { pptxChartFrame, pptxChartParts } from "./pptx-charts";
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
+	OsPresentationLayout,
 	OsPresentationTheme,
 	OsSlideConnectorAttachment,
 } from "@tedix/api-contract/schemas/os-output-presentation";
@@ -28,7 +29,7 @@ import {
 	parseSlideText,
 	slideArrowEndpoints,
 	slideBulletLine,
-	slideDeckLogo,
+	slideBrandElements,
 	SLIDE_TABLE_STYLE,
 	slideTone,
 	type PresentationAppearance,
@@ -135,8 +136,9 @@ function runProperties(element: OsPresentationElement): string {
 		? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>`
 		: "";
 	const variant = WEIGHT_VARIANT[weight];
+	const family = firstFontFamily(style.fontFamily) ?? "Arial";
 	const typeface = `<a:latin typeface="${xmlEscape(
-		`${firstFontFamily(style.fontFamily) ?? "Arial"}${variant ? ` ${variant}` : ""}`,
+		`${family}${variant && !family.startsWith("+") ? ` ${variant}` : ""}`,
 	)}"/>`;
 	return `<a:rPr lang="en-US" sz="${size}"${bold}${spacing} dirty="0">${fill}${typeface}</a:rPr>`;
 }
@@ -164,6 +166,11 @@ function paragraphs(
 		);
 	const size =
 		style.fontSize ?? (isBullet ? (element.props?.compact ? 17 : 19) : 24);
+	if (element.id === "brand-slide-number") {
+		const number = element.text ?? "1";
+		const fieldId = `00000000-0000-4000-8000-${number.padStart(12, "0")}`;
+		return `<a:p><a:pPr algn="r"/><a:fld id="{${fieldId}}" type="slidenum">${runProperties(element)}<a:t>${xmlEscape(number)}</a:t></a:fld></a:p>`;
+	}
 	return lines
 		.filter(({ text }) => !isBullet || text)
 		.map(({ level, text: line }) => {
@@ -191,7 +198,10 @@ function paragraphs(
 		.join("");
 }
 
-function shapeProperties(element: OsPresentationElement): string {
+function shapeProperties(
+	element: OsPresentationElement,
+	inheritPosition = false,
+): string {
 	const style = element.style;
 	const arrow = element.type === "arrow";
 	const endpoints = slideArrowEndpoints(element);
@@ -234,7 +244,7 @@ function shapeProperties(element: OsPresentationElement): string {
 		geometry === "roundRect"
 			? `<a:gd name="adj" fmla="val ${Math.min(50000, Math.round((radius / Math.max(1, Math.min(box.width, box.height))) * 100000))}"/>`
 			: "";
-	return `<p:spPr><a:xfrm${rotation}${flip}><a:off x="${Math.round(box.x * EMU_PER_PX)}" y="${Math.round(box.y * EMU_PER_PX)}"/><a:ext cx="${Math.max(1, Math.round(box.width * EMU_PER_PX))}" cy="${Math.max(1, Math.round(box.height * EMU_PER_PX))}"/></a:xfrm><a:prstGeom prst="${geometry}"><a:avLst>${adjust}</a:avLst></a:prstGeom>${fill}${line}</p:spPr>`;
+	return `<p:spPr>${inheritPosition ? "" : `<a:xfrm${rotation}${flip}><a:off x="${Math.round(box.x * EMU_PER_PX)}" y="${Math.round(box.y * EMU_PER_PX)}"/><a:ext cx="${Math.max(1, Math.round(box.width * EMU_PER_PX))}" cy="${Math.max(1, Math.round(box.height * EMU_PER_PX))}"/></a:xfrm>`}<a:prstGeom prst="${geometry}"><a:avLst>${adjust}</a:avLst></a:prstGeom>${fill}${line}</p:spPr>`;
 }
 
 function solidFill(color: string | undefined, opacity = 1): string {
@@ -328,6 +338,7 @@ function shapeXml(
 	element: OsPresentationElement,
 	id: number,
 	organization: PresentationAppearance,
+	placeholder?: { index: number; inheritPosition?: boolean },
 ): string {
 	if (element.type === "table") {
 		const rows = element.props?.rows;
@@ -335,7 +346,7 @@ function shapeXml(
 	}
 	if (element.type === "image" || element.type === "svg") return "";
 	const hasText = (element.text ?? "").length > 0;
-	if (!hasText && TEXT_TYPES.has(element.type)) return "";
+	if (!hasText && !placeholder && TEXT_TYPES.has(element.type)) return "";
 	const inset = Math.round((element.style.padding ?? 0) * EMU_PER_PX);
 	const anchor =
 		element.style.verticalAlign === "middle"
@@ -351,8 +362,8 @@ function shapeXml(
 		: '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>';
 	return (
 		`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(element.type)} ${id}"/>` +
-		`${element.type === "shape" ? "<p:cNvSpPr/>" : '<p:cNvSpPr txBox="1"/>'}<p:nvPr/></p:nvSpPr>` +
-		shapeProperties(element) +
+		`${element.type === "shape" || placeholder ? "<p:cNvSpPr/>" : '<p:cNvSpPr txBox="1"/>'}<p:nvPr>${placeholder ? `<p:ph type="${element.type === "title" ? "title" : element.type === "subtitle" ? "subTitle" : "body"}" idx="${placeholder.index}"/>` : ""}</p:nvPr></p:nvSpPr>` +
+		shapeProperties(element, placeholder?.inheritPosition) +
 		body +
 		"</p:sp>"
 	);
@@ -386,8 +397,14 @@ function slideXml(
 	slide: OsPresentationCanvasSlide & { shapeSites: ShapeSites },
 	organization: PresentationAppearance,
 	images: Map<string, PptxImage>,
+	layout: OsPresentationLayout,
+	hideMaster: boolean,
+	inheritBackground: boolean,
 ): string {
-	const background = presentationFill(slide.background);
+	const background = inheritBackground
+		? ""
+		: `<p:bg><p:bgPr>${presentationFill(slide.background)}<a:effectLst/></p:bgPr></p:bg>`;
+	const used = new Set<string>();
 	const shapes = slide.elements
 		.map((element, index) => {
 			if (element.type === "arrow")
@@ -395,14 +412,33 @@ function slideXml(
 			if (element.type === "chart" && element.props?.chart)
 				return pptxChartFrame(element, index + 2, `chart${index}`, EMU_PER_PX);
 			const image = images.get(element.src ?? "");
+			const slot = layout.placeholders.findIndex(
+				({ id, type }) =>
+					id === element.placeholderId &&
+					(type === element.type ||
+						(type === "sectionLabel" && element.type === "text")),
+			);
+			const placeholder =
+				slot < 0 || used.has(element.placeholderId!)
+					? undefined
+					: {
+							index: slot + 1,
+							inheritPosition:
+								!element.layoutOverrides?.length &&
+								!element.style.rotation &&
+								(["x", "y", "width", "height"] as const).every(
+									(key) => element[key] === layout.placeholders[slot]![key],
+								),
+						};
+			if (placeholder) used.add(element.placeholderId!);
 			return image
 				? pptxPicture(element, index + 2, `image${index}`, image)
-				: shapeXml(element, index + 2, organization);
+				: shapeXml(element, index + 2, organization, placeholder);
 		})
 		.join("");
 	return (
-		`<p:sld xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}"><p:cSld>` +
-		`<p:bg><p:bgPr>${background}<a:effectLst/></p:bgPr></p:bg>` +
+		`<p:sld xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}"${hideMaster ? ' showMasterSp="0"' : ""}><p:cSld>` +
+		background +
 		'<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
 		'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
 		shapes +
@@ -473,10 +509,10 @@ function themeXml(theme: OsPresentationTheme | undefined): string {
 	const body = firstFontFamily(theme?.bodyFont) ?? "Calibri";
 	return (
 		`<a:theme xmlns:a="${DRAWING_NS}" name="Tedix"><a:themeElements>` +
-		'<a:clrScheme name="Tedix"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>' +
-		'<a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>' +
+		`<a:clrScheme name="Tedix"><a:dk1><a:srgbClr val="${srgb(theme?.foreground) ?? "000000"}"/></a:dk1>` +
+		`<a:lt1><a:srgbClr val="${srgb(theme?.background) ?? "FFFFFF"}"/></a:lt1>` +
 		'<a:dk2><a:srgbClr val="1F2933"/></a:dk2><a:lt2><a:srgbClr val="F5F7FA"/></a:lt2>' +
-		'<a:accent1><a:srgbClr val="2F6FED"/></a:accent1><a:accent2><a:srgbClr val="7A5AF8"/></a:accent2>' +
+		`<a:accent1><a:srgbClr val="${srgb(theme?.accent) ?? "2F6FED"}"/></a:accent1><a:accent2><a:srgbClr val="7A5AF8"/></a:accent2>` +
 		'<a:accent3><a:srgbClr val="16A394"/></a:accent3><a:accent4><a:srgbClr val="F79009"/></a:accent4>' +
 		'<a:accent5><a:srgbClr val="D92D20"/></a:accent5><a:accent6><a:srgbClr val="475467"/></a:accent6>' +
 		'<a:hlink><a:srgbClr val="2F6FED"/></a:hlink><a:folHlink><a:srgbClr val="7A5AF8"/></a:folHlink></a:clrScheme>' +
@@ -503,17 +539,33 @@ const EMPTY_SP_TREE =
 const CLR_MAP =
 	'<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
 
-const SLIDE_MASTER_XML =
-	`<p:sldMaster xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}">` +
-	`<p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>${EMPTY_SP_TREE}</p:cSld>` +
-	CLR_MAP +
-	'<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>' +
-	"</p:sldMaster>";
+function slideMasterXml(layoutCount: number, shapes: string) {
+	return (
+		`<p:sldMaster xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}">` +
+		`<p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>${EMPTY_SP_TREE.replace("</p:spTree>", () => `${shapes}</p:spTree>`)}</p:cSld>` +
+		CLR_MAP +
+		`<p:sldLayoutIdLst>${Array.from({ length: layoutCount }, (_, index) => `<p:sldLayoutId id="${2147483649 + index}" r:id="layout${index + 1}"/>`).join("")}</p:sldLayoutIdLst>` +
+		"</p:sldMaster>"
+	);
+}
 
-const SLIDE_LAYOUT_XML =
-	`<p:sldLayout xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}" type="blank" preserve="1">` +
-	`<p:cSld name="Blank">${EMPTY_SP_TREE}</p:cSld>` +
-	"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>";
+function slideLayoutXml(
+	layout: OsPresentationLayout,
+	organization: PresentationAppearance,
+) {
+	const shapes = layout.placeholders
+		.map((element, index) =>
+			shapeXml({ ...element, text: undefined }, index + 2, organization, {
+				index: index + 1,
+			}),
+		)
+		.join("");
+	return (
+		`<p:sldLayout xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}" type="${shapes ? "cust" : "blank"}" preserve="1">` +
+		`<p:cSld name="${xmlEscape(layout.name)}">${EMPTY_SP_TREE.replace("</p:spTree>", () => `${shapes}</p:spTree>`)}</p:cSld>` +
+		"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"
+	);
+}
 
 const NOTES_MASTER_XML =
 	`<p:notesMaster xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}">` +
@@ -528,6 +580,14 @@ export async function buildPptx(
 	rasterizeSvg?: PptxSvgRasterizer,
 ): Promise<Uint8Array> {
 	const theme = content.deck?.theme;
+	organization = { ...organization, slideColors: theme };
+	const logo = content.deck?.logo;
+	const layouts = [
+		{ id: "", name: "Blank", placeholders: [] },
+		...(content.deck?.layouts ?? []),
+	];
+	const hideMaster = (index: number) =>
+		index === 0 && !!logo && !logo.showOnCover;
 	const canvasSlides: OsPresentationCanvasSlide[] =
 		content.deck && content.deck.slides.length > 0
 			? content.deck.slides
@@ -538,16 +598,35 @@ export async function buildPptx(
 		canvasSlides.length > 0
 			? canvasSlides
 			: [canvasFromOutline({ title: "Untitled", bullets: [] }, 0)]
-	).map((slide, index) => ({
-		...slide,
-		...pptxSlideParts(
-			slide,
-			organization,
-			theme,
-			slideDeckLogo(content.deck, index),
+	).map((slide, index) => {
+		const parts = pptxSlideParts(slide, organization, theme);
+		const chrome = slideBrandElements(theme, index).filter(
+			(element) => element.id === "brand-slide-number" || hideMaster(index),
+		);
+		return { ...slide, ...parts, elements: [...parts.elements, ...chrome] };
+	});
+	const logoCanvas = {
+		...slides[0]!,
+		backgroundImage: undefined,
+		dotGridOpacity: undefined,
+		insetSurface: undefined,
+		elements: [],
+	};
+	const masterLogo = pptxSlideParts(logoCanvas, organization, theme, logo)
+		.elements[0];
+	const images = await collectPptxImages(
+		masterLogo
+			? [...slides, { ...logoCanvas, elements: [masterLogo] }]
+			: slides,
+		rasterizeSvg,
+	);
+	const masterImage = masterLogo && images.get(masterLogo.src!);
+	const masterBrand = [
+		...slideBrandElements(theme).map((element) =>
+			shapeXml(element, 2, organization),
 		),
-	}));
-	const images = await collectPptxImages(slides, rasterizeSvg);
+		masterImage ? pptxPicture(masterLogo!, 3, "brandLogo", masterImage) : "",
+	].join("");
 	const themeContent = themeXml(theme);
 	const parts: ZipEntry[] = [
 		...Array.from(images.values()).flatMap((image) => [
@@ -574,29 +653,55 @@ export async function buildPptx(
 		// PowerPoint repairs decks when slide and notes masters share a theme part.
 		xmlPart("ppt/theme/theme1.xml", themeContent),
 		xmlPart("ppt/theme/theme2.xml", themeContent),
-		xmlPart("ppt/slideMasters/slideMaster1.xml", SLIDE_MASTER_XML),
+		xmlPart(
+			"ppt/slideMasters/slideMaster1.xml",
+			slideMasterXml(layouts.length, masterBrand),
+		),
 		xmlPart(
 			"ppt/slideMasters/_rels/slideMaster1.xml.rels",
 			relationships([
-				{
-					id: "rId1",
+				...layouts.map((_, index) => ({
+					id: `layout${index + 1}`,
 					type: `${REL_NS}/slideLayout`,
-					target: "../slideLayouts/slideLayout1.xml",
-				},
-				{ id: "rId2", type: `${REL_NS}/theme`, target: "../theme/theme1.xml" },
+					target: `../slideLayouts/slideLayout${index + 1}.xml`,
+				})),
+				{ id: "theme", type: `${REL_NS}/theme`, target: "../theme/theme1.xml" },
+				...(masterImage
+					? [
+							{
+								id: "brandLogo",
+								type: `${REL_NS}/image`,
+								target: `../media/${masterImage.name}`,
+							},
+						]
+					: []),
+				...(masterImage?.svg
+					? [
+							{
+								id: "brandLogoSvg",
+								type: `${REL_NS}/image`,
+								target: `../media/${masterImage.name.replace(/\.png$/, ".svg")}`,
+							},
+						]
+					: []),
 			]),
 		),
-		xmlPart("ppt/slideLayouts/slideLayout1.xml", SLIDE_LAYOUT_XML),
-		xmlPart(
-			"ppt/slideLayouts/_rels/slideLayout1.xml.rels",
-			relationships([
-				{
-					id: "rId1",
-					type: `${REL_NS}/slideMaster`,
-					target: "../slideMasters/slideMaster1.xml",
-				},
-			]),
-		),
+		...layouts.flatMap((layout, index) => [
+			xmlPart(
+				`ppt/slideLayouts/slideLayout${index + 1}.xml`,
+				slideLayoutXml(layout, organization),
+			),
+			xmlPart(
+				`ppt/slideLayouts/_rels/slideLayout${index + 1}.xml.rels`,
+				relationships([
+					{
+						id: "rId1",
+						type: `${REL_NS}/slideMaster`,
+						target: "../slideMasters/slideMaster1.xml",
+					},
+				]),
+			),
+		]),
 		xmlPart("ppt/notesMasters/notesMaster1.xml", NOTES_MASTER_XML),
 		xmlPart(
 			"ppt/notesMasters/_rels/notesMaster1.xml.rels",
@@ -610,11 +715,15 @@ export async function buildPptx(
 	const chartOverrides: string[] = [];
 	for (const [index, slide] of slides.entries()) {
 		const number = index + 1;
+		const layoutIndex = Math.max(
+			0,
+			layouts.findIndex(({ id }) => id === (slide.layoutId ?? slide.layout)),
+		);
 		const slideRels: Array<{ id: string; type: string; target: string }> = [
 			{
 				id: "rId1",
 				type: `${REL_NS}/slideLayout`,
-				target: "../slideLayouts/slideLayout1.xml",
+				target: `../slideLayouts/slideLayout${layoutIndex + 1}.xml`,
 			},
 		];
 		for (const [elementIndex, element] of slide.elements.entries()) {
@@ -648,7 +757,16 @@ export async function buildPptx(
 		parts.push(
 			xmlPart(
 				`ppt/slides/slide${number}.xml`,
-				slideXml(slide, organization, images),
+				slideXml(
+					slide,
+					organization,
+					images,
+					layouts[layoutIndex]!,
+					hideMaster(index),
+					!!theme?.background &&
+						!slide.backgroundOverride &&
+						slide.background === theme.background,
+				),
 			),
 		);
 
@@ -750,7 +868,12 @@ export async function buildPptx(
 			.join("") +
 		'<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
 		'<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
-		'<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
+		layouts
+			.map(
+				(_, index) =>
+					`<Override PartName="/ppt/slideLayouts/slideLayout${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`,
+			)
+			.join("") +
 		'<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>' +
 		'<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
 		'<Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +

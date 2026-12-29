@@ -2,6 +2,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 	OsPresentationLogo,
+	OsPresentationTheme,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import {
@@ -101,6 +102,7 @@ export function createSlideLinkedImages(
 			slide: OsPresentationCanvasSlide,
 			appearance?: PresentationAppearance,
 			logo?: OsPresentationLogo,
+			brand?: { theme?: OsPresentationTheme; index: number },
 		) {
 			const link = slide.backgroundImage;
 			node.innerHTML = slideBackgroundMarkup(
@@ -108,6 +110,7 @@ export function createSlideLinkedImages(
 				"canvas",
 				appearance,
 				logo && isLink(logo.src) ? { ...logo, src: shown(logo.src) } : logo,
+				brand,
 			);
 			track(node, link, ":scope > img:not([data-slide-logo])");
 			track(node, logo?.src, ":scope > img[data-slide-logo]");

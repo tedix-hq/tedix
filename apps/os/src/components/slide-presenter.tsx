@@ -192,6 +192,8 @@ export function SlidePresenter({
 							<SlideBackground
 								slide={slide}
 								logo={slideDeckLogo(deck, index)}
+								theme={deck.theme}
+								index={index}
 							/>
 							{slideConnectorElements(slide.elements).map((element) => (
 								<ReadOnlyElement

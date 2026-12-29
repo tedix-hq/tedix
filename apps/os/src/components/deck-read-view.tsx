@@ -139,6 +139,7 @@ export function DeckReadView({
 									className="deck-read-thumb-canvas"
 									theme={deck.theme}
 									logo={slideDeckLogo(deck, candidateIndex)}
+									index={candidateIndex}
 								/>
 								<span className="deck-read-thumb-name">
 									<span className="deck-read-thumb-number">
@@ -166,6 +167,7 @@ export function DeckReadView({
 						className="deck-read-canvas relative overflow-hidden rounded-md"
 						theme={deck.theme}
 						logo={slideDeckLogo(deck, index)}
+						index={index}
 					/>
 				</div>
 				<div className="deck-read-footer grid justify-items-center gap-3">

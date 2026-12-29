@@ -7,7 +7,6 @@ import {
 	EDITOR_SAVE_STATUS_CSS,
 } from "./editor-save-status";
 import { ELEMENT_NAMES } from "./slides-context";
-import { NEW_SLIDE_LAYOUTS } from "./slides-engine";
 import { SLIDES_CSS } from "./slides-style";
 import { EXPORTS } from "./slides-export";
 
@@ -66,12 +65,7 @@ export function slidesShellHtml(mac: boolean) {
 	const divider = '<span class="bar-divider" aria-hidden="true"></span>';
 	return `<main class="slides-app" aria-label="Slides gadget" data-loading>
 <header class="slides-bar"><div class="slides-bar-left"><h1>Slides</h1>${EDITOR_SAVE_STATUS}</div>
-<div class="slides-bar-tools" role="toolbar" aria-label="Slide tools">${tool("undo", "Undo", icon("undo"), keys("Z"))}${tool("redo", "Redo", icon("redo"), keys("Z", true))}${divider}${tool("add-slide", "New slide", glyph(GLYPHS.addSlide))}<span class="slides-menu-anchor">${tool("layouts", "New slide layout", glyph(GLYPHS.caret), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="layout-menu" role="menu" aria-label="New slide layout" hidden>${NEW_SLIDE_LAYOUTS.map(
-		([layout, name]) =>
-			`<button role="menuitem" data-layout="${layout}">${name}</button>`,
-	).join(
-		"",
-	)}</div></span><span class="slides-menu-anchor">${tool("insert", "Insert", glyph(GLYPHS.insert), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="insert-menu" role="menu" aria-label="Insert" hidden><input type="search" class="slides-menu-search" placeholder="Search elements" aria-label="Search elements" autocomplete="off">${INSERT_GROUPS.map(
+<div class="slides-bar-tools" role="toolbar" aria-label="Slide tools">${tool("undo", "Undo", icon("undo"), keys("Z"))}${tool("redo", "Redo", icon("redo"), keys("Z", true))}${divider}${tool("add-slide", "New slide", glyph(GLYPHS.addSlide))}<span class="slides-menu-anchor">${tool("layouts", "New slide layout", glyph(GLYPHS.caret), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="layout-menu" role="menu" aria-label="New slide layout" hidden></div></span><span class="slides-menu-anchor">${tool("insert", "Insert", glyph(GLYPHS.insert), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="insert-menu" role="menu" aria-label="Insert" hidden><input type="search" class="slides-menu-search" placeholder="Search elements" aria-label="Search elements" autocomplete="off">${INSERT_GROUPS.map(
 		(group) =>
 			group
 				.map(
@@ -95,7 +89,7 @@ export function slidesShellHtml(mac: boolean) {
 			`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
 	).join(
 		"",
-	)}<hr><button role="menuitem" id="speaker">Speaker view</button><button role="menuitem" id="show-find">Find and replace</button><button role="menuitem" id="copy-slides">Copy slides</button><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
+	)}<hr><button role="menuitem" id="deck-brand">Brand and layouts</button><button role="menuitem" id="speaker">Speaker view</button><button role="menuitem" id="show-find">Find and replace</button><button role="menuitem" id="copy-slides">Copy slides</button><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
 <section class="slides-find" id="slides-find" role="search" aria-label="Find and replace" hidden>
 <div><input id="find-text" aria-label="Find in presentation" placeholder="Find in presentation" autocomplete="off"><button type="button" id="find-previous" aria-label="Previous match">↑</button><button type="button" id="find-next" aria-label="Next match">↓</button><button type="button" id="close-find" aria-label="Close find and replace">×</button></div>
 <div id="replace-row"><input id="replace-text" aria-label="Replace with" placeholder="Replace with" autocomplete="off"><button type="button" id="replace-one">Replace</button><button type="button" id="replace-all">Replace all</button></div>

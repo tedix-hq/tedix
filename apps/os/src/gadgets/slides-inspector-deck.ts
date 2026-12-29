@@ -51,13 +51,23 @@ export function buildDeckFields(
 		basics,
 		"Background",
 		() => slide((row) => row.background),
-		(value) => edit((row) => ({ ...row, background: value }), "background"),
+		(value) =>
+			edit(
+				(row) => ({
+					...row,
+					background: value || state.deck?.theme?.background || "#ffffff",
+					backgroundOverride: !!value,
+				}),
+				"background",
+			),
+		{ label: "Use deck background", value: "" },
 	);
 	field(
 		extras,
 		"Background style",
 		() => slide((row) => row.background),
-		(value) => edit((row) => ({ ...row, background: value })),
+		(value) =>
+			edit((row) => ({ ...row, background: value, backgroundOverride: true })),
 		{ wide: true },
 	);
 	field(

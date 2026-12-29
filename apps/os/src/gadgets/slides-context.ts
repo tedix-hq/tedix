@@ -10,7 +10,6 @@ import type { PresentationAppearance } from "@tedix/api-contract/utils/presentat
 import type { SnapTargets } from "../lib/slide-snap";
 import type { SlideElementAction } from "../lib/slide-element-actions";
 import type { createSlideLinkedImages } from "../lib/slide-linked-images";
-import type { NewSlideLayout } from "./slides-engine";
 
 export interface SlidesClientBridge {
 	format: AppRuntimeFormatters;
@@ -155,7 +154,7 @@ export interface SlidesContext {
 		slide: OsPresentationCanvasSlide | undefined,
 	): void;
 	stored(source: string, apply: (source: string) => void): void;
-	updateSlide(next: OsPresentationCanvasSlide): void;
+	updateSlide(next: OsPresentationCanvasSlide, inheritLayout?: boolean): void;
 	updateElement(next: OsPresentationElement): void;
 	mutate(action: () => void, together?: string): void;
 	chooseImage(id?: string): void;
@@ -176,7 +175,7 @@ export interface SlidesContext {
 	commitText(): void;
 	remember(): void;
 	commitNotes(): void;
-	addSlide(layout?: NewSlideLayout): void;
+	addSlide(layout?: string): void;
 	addElement(element: OsPresentationElement): void;
 	sameType(
 		slide: OsPresentationCanvasSlide,

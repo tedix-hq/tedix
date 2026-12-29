@@ -34,12 +34,23 @@ export function createSlidesStage(ctx: SlidesContext) {
 	let stageSlideId: string | undefined,
 		stageSlide: OsPresentationCanvasSlide | undefined,
 		stageTheme: OsPresentationDeck["theme"],
+		stageIndex: number | undefined,
 		stageLogo: OsPresentationLogo | undefined,
 		stageBackground: HTMLElement | undefined;
 
 	/** The deck logo this slide shows, if any. */
+	const indexOf = (slide: OsPresentationCanvasSlide) =>
+		state.deck?.slides.findIndex(({ id }) => id === slide.id) ?? 0;
 	const logoOf = (slide: OsPresentationCanvasSlide) =>
-		slideDeckLogo(state.deck, state.deck?.slides.indexOf(slide) ?? 0);
+		slideDeckLogo(state.deck, indexOf(slide));
+	const appearance = () => ({
+		...context.appearance,
+		slideColors: state.deck?.theme,
+	});
+	const brandOf = (slide: OsPresentationCanvasSlide) => ({
+		theme: state.deck?.theme,
+		index: indexOf(slide),
+	});
 	const elementLabel = (element: OsPresentationElement) => {
 		const name = element.props?.sheetChartSnapshot
 			? "Sheet chart snapshot (last saved values)"
@@ -53,7 +64,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 		const next = slideElementStyle(
 			element,
 			"canvas",
-			context.appearance,
+			appearance(),
 			state.deck?.theme,
 		) as Record<string, string | number | undefined>;
 		const target = node.style as unknown as Record<string, string>;
@@ -72,14 +83,20 @@ export function createSlidesStage(ctx: SlidesContext) {
 		if (!slide) return;
 		const background = document.createElement("div");
 		background.className = "slides-background";
-		linked.background(background, slide, context.appearance, logoOf(slide));
+		linked.background(
+			background,
+			slide,
+			appearance(),
+			logoOf(slide),
+			brandOf(slide),
+		);
 		container.append(background);
 		for (const element of slideConnectorElements(slide.elements)) {
 			const node = document.createElement("div");
 			node.className = "slides-element";
 			node.dataset.elementId = element.id;
 			cssBox(node, element);
-			linked.element(node, element, context.appearance);
+			linked.element(node, element, appearance());
 			container.append(node);
 		}
 	}
@@ -191,11 +208,23 @@ export function createSlidesStage(ctx: SlidesContext) {
 			stageBackground.className = "slides-background";
 			stage.append(stageBackground, guides, selbar);
 		}
-		if (stageSlide !== slide || stageLogo !== logoOf(slide)) {
-			stageLogo = logoOf(slide);
-			linked.background(stageBackground, slide, context.appearance, stageLogo);
-		}
 		const restyle = stageTheme !== state.deck?.theme;
+		if (
+			stageSlide !== slide ||
+			stageLogo !== logoOf(slide) ||
+			restyle ||
+			stageIndex !== indexOf(slide)
+		) {
+			stageLogo = logoOf(slide);
+			stageIndex = indexOf(slide);
+			linked.background(
+				stageBackground,
+				slide,
+				appearance(),
+				stageLogo,
+				brandOf(slide),
+			);
+		}
 		const keep = new Set<string>();
 		let previous: Element = stageBackground;
 		for (const element of slideConnectorElements(elements ?? slide.elements)) {
@@ -210,7 +239,7 @@ export function createSlidesStage(ctx: SlidesContext) {
 			const typing = state.editingId === element.id;
 			if ((entry.element !== element || restyle) && !typing) {
 				cssBox(node, element);
-				linked.element(node, element, context.appearance);
+				linked.element(node, element, appearance());
 				node.setAttribute("aria-label", elementLabel(element));
 				entry.element = element;
 			}

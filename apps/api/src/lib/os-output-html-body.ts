@@ -122,6 +122,7 @@ function renderDeck(
 	if (!content.deck) return content.slides.map(renderSlide).join("");
 	const safeOrganization = {
 		...organization,
+		slideColors: content.deck.theme,
 		logoUrl:
 			organization.logoUrl && isExportImage(organization.logoUrl)
 				? organization.logoUrl
@@ -131,7 +132,7 @@ function renderDeck(
 	return deck.slides
 		.map((slide, index) => {
 			const logo = slideDeckLogo(deck, index);
-			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined)}${slideConnectorElements(
+			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined, { theme: deck.theme, index })}${slideConnectorElements(
 				slide.elements,
 			)
 				.map((element) =>

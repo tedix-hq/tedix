@@ -200,6 +200,12 @@ const presentationElementObject = z.object({
 			"Image source: an https link, a `tedix-asset:<sha256>` reference to an image stored with the file, or an embedded data:image URL, which a save stores with the file and replaces with its reference. Omitted for non-image elements",
 		),
 	props: OsPresentationElementPropsSchema.optional(),
+	placeholderId: z.string().min(1).max(80).optional(),
+	layoutOverrides: z
+		.enum(["x", "y", "width", "height"])
+		.array()
+		.max(4)
+		.optional(),
 	style: z
 		.object({
 			fontFamily: z
@@ -320,6 +326,8 @@ export const OsPresentationCanvasSlideSchema = z.object({
 	layout: z
 		.enum(["blank", "title", "title-content", "two-column", "four-card"])
 		.default("blank"),
+	layoutId: z.string().min(1).max(80).optional(),
+	backgroundOverride: z.boolean().optional(),
 	background: z.string().max(2_000).default("#ffffff"),
 	backgroundImage: z
 		.string()
@@ -385,6 +393,20 @@ export function presentationSlideTextLength(slide: {
  */
 export const OsPresentationThemeSchema = z
 	.object({
+		background: z
+			.string()
+			.regex(/^#[0-9a-f]{6}$/i)
+			.optional(),
+		foreground: z
+			.string()
+			.regex(/^#[0-9a-f]{6}$/i)
+			.optional(),
+		accent: z
+			.string()
+			.regex(/^#[0-9a-f]{6}$/i)
+			.optional(),
+		footer: z.string().max(300).optional(),
+		slideNumbers: z.boolean().optional(),
 		headingFont: z
 			.string()
 			.max(120)
@@ -423,6 +445,44 @@ export const OsPresentationLogoSchema = z
 	.strict();
 export type OsPresentationLogo = z.infer<typeof OsPresentationLogoSchema>;
 
+export const OS_PRESENTATION_MAX_LAYOUTS = 24;
+export const OsPresentationLayoutSchema = z.object({
+	id: z.string().min(1).max(80),
+	name: z.string().trim().min(1).max(120),
+	placeholders: presentationElementObject
+		.pick({
+			id: true,
+			x: true,
+			y: true,
+			width: true,
+			height: true,
+			text: true,
+			style: true,
+		})
+		.extend({
+			type: z.enum(["title", "text", "sectionLabel", "subtitle", "bullet"]),
+		})
+		.array()
+		.max(16)
+		.refine(
+			(rows) => new Set(rows.map((row) => row.id)).size === rows.length,
+			"Placeholder IDs must be unique",
+		),
+});
+export type OsPresentationLayout = z.infer<typeof OsPresentationLayoutSchema>;
+
+export const OsPresentationBrandSchema = z.object({
+	theme: OsPresentationThemeSchema.optional(),
+	logo: OsPresentationLogoSchema.optional(),
+	layouts: OsPresentationLayoutSchema.array()
+		.max(OS_PRESENTATION_MAX_LAYOUTS)
+		.refine(
+			(rows) => new Set(rows.map((row) => row.id)).size === rows.length,
+			"Layout IDs must be unique",
+		)
+		.optional(),
+});
+
 export const OsPresentationDeckSchema = z.object({
 	width: z.literal(1_200).default(1_200),
 	height: z.literal(675).default(675),
@@ -433,6 +493,7 @@ export const OsPresentationDeckSchema = z.object({
 	logo: OsPresentationLogoSchema.optional().describe(
 		"A logo in one corner of every slide; omitted for none",
 	),
+	layouts: OsPresentationBrandSchema.shape.layouts,
 	slides: z
 		.array(
 			OsPresentationCanvasSlideSchema.refine(

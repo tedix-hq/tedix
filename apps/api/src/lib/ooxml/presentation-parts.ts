@@ -77,7 +77,13 @@ export function pptxSlideParts(
 					? { textAlign: "center", verticalAlign: "middle" }
 					: {}),
 				...element.style,
-				fontFamily: slideThemeFontFamily(element, theme),
+				fontFamily:
+					element.style.fontFamily ??
+					(slideThemeFontFamily(element, theme)
+						? element.type === "title" || element.type === "subtitle"
+							? "+mj-lt"
+							: "+mn-lt"
+						: undefined),
 				background:
 					element.style.background ??
 					(container || pill ? tone.fill : undefined),
@@ -87,7 +93,7 @@ export function pptxSlideParts(
 						? tone.color
 						: section
 							? slideTone("accent", organization).color
-							: undefined),
+							: organization.slideColors?.foreground),
 				...(section
 					? {
 							fontSize: element.style.fontSize ?? 10,

@@ -16,7 +16,11 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookChart,
 } from "../schemas/os-output-workbook";
-import type { OsSlideChart } from "../schemas/os-output-presentation";
+import type {
+	OsPresentationLogo,
+	OsPresentationTheme,
+	OsSlideChart,
+} from "../schemas/os-output-presentation";
 import { readCsv } from "./office-csv";
 import { readDocx, readPptx } from "./office-docx-pptx";
 import { readXlsx } from "./office-xlsx";
@@ -173,7 +177,15 @@ export type OfficeFileContent = {
 				  }
 				| "requiresWord";
 	  }
-	| { kind: "slides"; format: "pptx"; slides: OfficeSlide[] }
+	| {
+			kind: "slides";
+			format: "pptx";
+			slides: OfficeSlide[];
+			slideBrand?: {
+				theme?: OsPresentationTheme;
+				logo?: OsPresentationLogo;
+			};
+	  }
 );
 
 /** Parsing stops here; larger files are read up to the limit and marked truncated. */

@@ -134,7 +134,8 @@ function localEditorDefinition(
 				name: editor.label,
 				manifest: {
 					entry: APP_RUNTIME_ENTRY,
-					capabilities: [],
+					capabilities:
+						kind === "presentation" ? ["slides.workspaceBrand"] : [],
 					config: {
 						version: 1,
 						settings: {

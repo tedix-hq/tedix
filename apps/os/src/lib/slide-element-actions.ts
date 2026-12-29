@@ -84,6 +84,8 @@ function offsetCopy(element: OsPresentationElement): OsPresentationElement {
 	return slideElementGeometry(copy, {
 		...copy,
 		id: createOutputNodeId(copy.type),
+		placeholderId: undefined,
+		layoutOverrides: undefined,
 		x: Math.max(
 			0,
 			Math.min(PRESENTATION_WIDTH - copy.width, copy.x + PASTE_OFFSET),

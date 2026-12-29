@@ -263,6 +263,61 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("saves layout edits across slides without replacing a slide's own position or text", async () => {
+		const api = await edit();
+		button("add-slide").click();
+		openTitleInspectorFromNewSlide(175);
+		button("add-slide").click();
+		button("deck-brand").click();
+		const preview = document.querySelector(".slides-brand-preview")!;
+		preview
+			.querySelector<HTMLButtonElement>('button[aria-label$=": title"]')!
+			.click();
+		const x = field("Placeholder left");
+		x.value = "175";
+		x.dispatchEvent(new Event("change"));
+		x.value = "130";
+		x.dispatchEvent(new Event("change"));
+		const footer = field("Footer");
+		footer.value = "Working studio";
+		footer.dispatchEvent(new Event("change"));
+		await api.app.save();
+		const deck = api.content().deck!;
+		expect(
+			deck.slides
+				.slice(1)
+				.map((slide) =>
+					slide.elements.find((element) => element.type === "title"),
+				),
+		).toMatchObject([{ x: 175, text: "Slide-only title" }, { x: 130 }]);
+		expect(deck.theme?.footer).toBe("Working studio");
+		expect(document.querySelector(".slides-stage")?.textContent).toContain(
+			"Working studio",
+		);
+
+		function openTitleInspectorFromNewSlide(left: number) {
+			const title = document.querySelector<HTMLElement>(
+				'.slides-stage [data-element-id^="title-"]',
+			)!;
+			title.dispatchEvent(
+				new PointerEvent("pointerdown", {
+					bubbles: true,
+					button: 0,
+					pointerId: 1,
+				}),
+			);
+			document
+				.querySelector(".slides-stage")!
+				.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+			button("format").click();
+			const input = field("X");
+			input.value = String(left);
+			input.dispatchEvent(new Event("change"));
+			const text = field("Text");
+			text.value = "Slide-only title";
+			text.dispatchEvent(new Event("change"));
+		}
+	});
 	it("keeps speaker notes in the speaker frame and follows navigation from either window", async () => {
 		const api = fixture(true);
 		const present = vi.fn();

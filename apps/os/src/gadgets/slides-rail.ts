@@ -43,6 +43,7 @@ export function createSlidesRail(ctx: SlidesContext) {
 			caption: HTMLElement;
 			slide?: OsPresentationCanvasSlide;
 			theme?: OsPresentationDeck["theme"];
+			index?: number;
 			logo?: OsPresentationLogo;
 			label?: string;
 			/** In or near the visible part of the slide list. */
@@ -72,21 +73,25 @@ export function createSlidesRail(ctx: SlidesContext) {
 		canvas: HTMLElement;
 		slide?: OsPresentationCanvasSlide;
 		theme?: OsPresentationDeck["theme"];
+		index?: number;
 		logo?: OsPresentationLogo;
 	}) {
 		const slide = state.deck?.slides.find(
 			(row) => row.id === entry.item.dataset.slideId,
 		);
+		const index = slide ? state.deck?.slides.indexOf(slide) : undefined;
 		if (
 			!slide ||
 			(entry.slide === slide &&
 				entry.theme === state.deck?.theme &&
+				entry.index === index &&
 				entry.logo === logoOf(slide))
 		)
 			return;
 		paintCanvas(entry.canvas, slide);
 		entry.slide = slide;
 		entry.theme = state.deck?.theme;
+		entry.index = index;
 		entry.logo = logoOf(slide);
 	}
 	slideSearch.oninput = () => filterRail();

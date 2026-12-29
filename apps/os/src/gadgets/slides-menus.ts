@@ -1,4 +1,5 @@
 import type { SlidesContext } from "./slides-context";
+import { slideLayouts } from "./slides-brand";
 
 /**
  * The bar's drop-down menus (one open at a time), the go-to-slide list, the
@@ -77,7 +78,26 @@ export function createSlidesMenus(ctx: SlidesContext) {
 	const openInsert = menu(button("insert"), find("#insert-menu"));
 	menu(button("more"), find("#more-menu"));
 	menu(button("align"), find("#align-menu"));
-	menu(button("layouts"), find("#layout-menu"));
+	const layoutMenu = find("#layout-menu");
+	const openLayouts = menu(button("layouts"), layoutMenu);
+	button("layouts").onclick = () => {
+		if (!layoutMenu.hidden) {
+			layoutMenu.hidden = true;
+			button("layouts").setAttribute("aria-expanded", "false");
+			return;
+		}
+		layoutMenu.replaceChildren(
+			...slideLayouts(state.deck).map(({ id, name }) => {
+				const item = document.createElement("button");
+				item.setAttribute("role", "menuitem");
+				item.dataset.layout = id;
+				item.textContent = name;
+				item.onclick = () => ctx.addSlide(id);
+				return item;
+			}),
+		);
+		openLayouts();
+	};
 	// Go to slide: the counter opens a list of every slide by number and title.
 	menu(button("slide-count"), gotoMenu);
 	const openGoto = button("slide-count").onclick!;

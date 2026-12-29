@@ -90,7 +90,7 @@ export function buildSlidesBlueprint(
 					entry: "tedix:runtime/v1",
 					description:
 						"Write, arrange and present slides with revision history.",
-					capabilities: [],
+					capabilities: ["slides.workspaceBrand"],
 					config: {
 						version: 1,
 						settings: {

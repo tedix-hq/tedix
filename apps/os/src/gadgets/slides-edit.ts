@@ -18,12 +18,11 @@ import {
 import type { SlidesContext } from "./slides-context";
 import {
 	duplicateCanvasSlide,
-	newCanvasSlide,
-	type NewSlideLayout,
 	newSlideElement,
 	reorderSlide,
 	updateElementGeometry,
 } from "./slides-engine";
+import { LAYOUT_GEOMETRY, slideFromLayout } from "./slides-brand";
 
 /** Repeated nudges within this window undo as one step. */
 const GROUP_MS = 800;
@@ -42,12 +41,33 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		if (state.history.length > OS_EDITOR_UNDO_STEPS) state.history.shift();
 		state.future = [];
 	}
-	function updateSlide(next: OsPresentationCanvasSlide) {
+	function updateSlide(next: OsPresentationCanvasSlide, inheritLayout = false) {
 		state.deck = {
 			...state.deck!,
-			slides: state.deck!.slides.map((slide) =>
-				slide.id === next.id ? next : slide,
-			),
+			slides: state.deck!.slides.map((slide) => {
+				if (slide.id !== next.id) return slide;
+				if (inheritLayout || slide.elements === next.elements) return next;
+				const previous = new Map(slide.elements.map((row) => [row.id, row]));
+				return {
+					...next,
+					elements: next.elements.map((element) => {
+						const old = previous.get(element.id);
+						if (!element.placeholderId || !old || old === element)
+							return element;
+						const changes = LAYOUT_GEOMETRY.filter(
+							(key) => old[key] !== element[key],
+						);
+						return changes.length
+							? {
+									...element,
+									layoutOverrides: [
+										...new Set([...(old.layoutOverrides ?? []), ...changes]),
+									],
+								}
+							: element;
+					}),
+				};
+			}),
 		};
 	}
 	function updateElements(next: OsPresentationElement[]) {
@@ -135,9 +155,10 @@ export function createSlidesEdit(ctx: SlidesContext) {
 			state.lastNav = Date.now();
 		});
 	}
-	function addSlide(layout?: NewSlideLayout) {
-		if ((state.deck?.slides.length ?? 0) < OS_DECK_MAX_SLIDES)
-			placeSlides([newCanvasSlide(layout)], ctx.active()?.id);
+	function addSlide(layout?: string) {
+		if (!state.deck || state.deck.slides.length >= OS_DECK_MAX_SLIDES) return;
+		const previous = state.deck;
+		placeSlides([slideFromLayout(previous, layout)], ctx.active()?.id);
 	}
 	function duplicateSlide(id: string) {
 		const slide = state.deck?.slides.find((row) => row.id === id);
@@ -152,7 +173,7 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		mutate(() => {
 			let slides = state.deck!.slides.filter((slide) => slide.id !== id);
 			// A deck always keeps one slide: the last one gives way to a blank cover.
-			if (!slides.length) slides = [newCanvasSlide("title")];
+			if (!slides.length) slides = [slideFromLayout(state.deck!)];
 			if (current === id) {
 				state.viewedId = slides[Math.min(index, slides.length - 1)]?.id;
 				ctx.selectOnly();
@@ -220,8 +241,6 @@ export function createSlidesEdit(ctx: SlidesContext) {
 	button("undo").onclick = () => travel(state.history, state.future);
 	button("redo").onclick = () => travel(state.future, state.history);
 	button("add-slide").onclick = () => addSlide();
-	for (const item of root.querySelectorAll<HTMLButtonElement>("[data-layout]"))
-		item.onclick = () => addSlide(item.dataset.layout as NewSlideLayout);
 	for (const item of root.querySelectorAll<HTMLButtonElement>("[data-insert]"))
 		item.onclick = () =>
 			insertElement(

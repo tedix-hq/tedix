@@ -23,6 +23,7 @@ export interface PresentationAppearance {
 	name?: string;
 	logoUrl?: string | null;
 	appearance?: OrganizationOsTheme | null;
+	slideColors?: Pick<OsPresentationTheme, "foreground" | "accent">;
 }
 
 export function slideTone(
@@ -31,6 +32,11 @@ export function slideTone(
 ) {
 	const theme = organization.appearance ?? DEFAULT_ORGANIZATION_OS_THEME;
 	const color =
+		(tone === "neutral"
+			? organization.slideColors?.foreground
+			: tone === "accent"
+				? organization.slideColors?.accent
+				: undefined) ??
 		theme.slideTones?.[tone] ??
 		{
 			neutral: theme.light.foreground,
@@ -265,7 +271,7 @@ export function slideElementStyle(
 				? SLIDE_TABLE_STYLE.color
 				: pill || section
 					? tone.color
-					: undefined),
+					: organization.slideColors?.foreground),
 		background: style.background ?? (container || pill ? tone.fill : undefined),
 		borderColor: style.borderColor ?? (container ? tone.border : undefined),
 		borderStyle:
@@ -526,6 +532,41 @@ export function slideDeckLogo(
 	return logo && (index > 0 || logo.showOnCover) ? logo : undefined;
 }
 
+export function slideBrandElements(
+	theme?: OsPresentationTheme,
+	index?: number,
+): OsPresentationElement[] {
+	const text = (
+		id: string,
+		value: string,
+		x: number,
+		width: number,
+		align: "left" | "right",
+	): OsPresentationElement => ({
+		id,
+		type: "text",
+		x,
+		y: 636,
+		width,
+		height: 25,
+		text: value,
+		style: {
+			fontSize: 14,
+			fontFamily: theme?.bodyFont,
+			color: theme?.foreground,
+			textAlign: align,
+		},
+	});
+	return [
+		...(theme?.footer
+			? [text("brand-footer", theme.footer, 32, 1020, "left")]
+			: []),
+		...(theme?.slideNumbers && index !== undefined
+			? [text("brand-slide-number", String(index + 1), 1090, 78, "right")]
+			: []),
+	];
+}
+
 /**
  * A slide's background layers, and the deck logo when given. The logo is
  * drawn above the slide's elements, in its corner.
@@ -535,6 +576,7 @@ export function slideBackgroundMarkup(
 	sizing: "canvas" | "pixels" = "canvas",
 	organization: PresentationAppearance = {},
 	logo?: OsPresentationLogo,
+	brand?: { theme?: OsPresentationTheme; index: number },
 ): string {
 	const length =
 		sizing === "pixels"
@@ -553,6 +595,8 @@ export function slideBackgroundMarkup(
 		const [vertical, horizontal] = (logo.position ?? "top-right").split("-");
 		markup += `<img data-slide-logo alt="${escapeSlideHtml(logo.alt ?? "Logo")}" src="${escapeSlideHtml(logoSource)}" draggable="false" style="${slideCss({ position: "absolute", zIndex: 1, [vertical!]: length(28), [horizontal!]: length(32), height: length(36), maxWidth: length(240), width: "auto", objectFit: "contain", pointerEvents: "none" })}">`;
 	}
+	for (const element of slideBrandElements(brand?.theme, brand?.index))
+		markup += `<div style="${slideCss({ ...slideElementStyle(element, sizing, organization), position: "absolute", zIndex: 1, pointerEvents: "none" })}">${escapeSlideHtml(element.text ?? "")}</div>`;
 	return markup;
 }
 

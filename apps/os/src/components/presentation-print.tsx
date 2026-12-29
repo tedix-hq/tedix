@@ -56,6 +56,7 @@ export function PresentationPrint({
 					className="presentation-print-slide"
 					theme={deck.theme}
 					logo={slideDeckLogo(printable.deck, index)}
+					index={index}
 				/>
 			))}
 		</article>

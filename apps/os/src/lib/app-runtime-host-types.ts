@@ -8,6 +8,7 @@ import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspa
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import type { OsOutputContentPatch } from "@tedix/api-contract/schemas/os-output-patch";
+import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 
 export interface AppRuntimeContext {
 	workspaceId: string;
@@ -49,6 +50,10 @@ export interface AppRuntimeHostDeps {
 	 */
 	refreshResources?: () => Promise<readonly OsWorkspaceResource[]>;
 	readOutput: (outputId: string) => Promise<OsOutputContent>;
+	workspaceBrand?: {
+		list: () => Promise<Array<{ id: string; title: string }>>;
+		save: (title: string, deck: OsPresentationDeck) => Promise<{ id: string }>;
+	};
 	/**
 	 * Read a granted slot where the host cannot see the workspace's resource
 	 * rows (a share-link guest): the server resolves the slot itself.

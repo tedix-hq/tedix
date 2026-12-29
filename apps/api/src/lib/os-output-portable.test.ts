@@ -3,6 +3,7 @@ import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-docum
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { strFromU8, unzipSync } from "fflate";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildPptx } from "./ooxml/pptx";
 import { presentationImageDimensions } from "./ooxml/presentation-image";
@@ -120,6 +121,88 @@ it("uses the same connector endpoints for PDF rendering and native PowerPoint li
 
 describe("PPTX images", () => {
 	afterEach(() => vi.unstubAllGlobals());
+	it("exports one cover crop to HTML and native DrawingML without changing the frame", async () => {
+		const content = deck([
+			`data:image/svg+xml;base64,${btoa('<svg width="400" height="100"></svg>')}`,
+		]);
+		const image = content.deck!.slides[0]!.elements[0]!;
+		image.props = { cropZoom: 2, focalPoint: { x: 0.25, y: 0.8 } };
+		const html = renderOsOutputHtml(
+			{ kind: "presentation", title: "Crop" },
+			{ content, revision: 1, createdAt: "today" },
+		);
+		expect(html).toContain("transform:scale(2);transform-origin:25% 80%");
+		const parts = unzipSync(await buildPptx(content));
+		expect(strFromU8(parts["ppt/slides/slide1.xml"]!)).toContain(
+			'<a:srcRect l="18750" r="56250" t="40000" b="10000"/>',
+		);
+	});
+	it("exports brand as a master with a linked layout and reads it back", async () => {
+		const content = deck([]);
+		const canvas = content.deck!;
+		canvas.theme = {
+			background: "#dff2ef",
+			foreground: "#142c2c",
+			accent: "#257b70",
+			headingFont: "Georgia",
+			bodyFont: "Arial",
+			footer: "Studio & Co",
+			slideNumbers: true,
+		};
+		canvas.logo = {
+			src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=",
+			position: "bottom-left",
+			showOnCover: false,
+		};
+		const title = {
+			id: "heading",
+			type: "title" as const,
+			x: 115,
+			y: 100,
+			width: 800,
+			height: 90,
+			text: "Studio report",
+			style: {},
+		};
+		canvas.layouts = [
+			{ id: "report", name: "Studio & Co", placeholders: [title] },
+		];
+		const slide = canvas.slides[0]!;
+		slide.layoutId = "report";
+		slide.background = canvas.theme.background!;
+		slide.elements = [{ ...title, id: "slide-title", placeholderId: title.id }];
+		const bytes = await buildPptx(content);
+		const parts = unzipSync(bytes);
+		expect(strFromU8(parts["ppt/slideMasters/slideMaster1.xml"]!)).toContain(
+			"Studio &amp; Co",
+		);
+		expect(strFromU8(parts["ppt/slideLayouts/slideLayout2.xml"]!)).toContain(
+			'<p:ph type="title" idx="1"/>',
+		);
+		expect(strFromU8(parts["ppt/slides/_rels/slide1.xml.rels"]!)).toContain(
+			"../slideLayouts/slideLayout2.xml",
+		);
+		const imported = await readOfficeFile(bytes, "pptx", {
+			forEditableCopy: true,
+		});
+		expect(imported).toMatchObject({
+			kind: "slides",
+			slideBrand: {
+				theme: {
+					background: "#dff2ef",
+					foreground: "#142c2c",
+					accent: "#257b70",
+					headingFont: "Georgia",
+					bodyFont: "Arial",
+				},
+				logo: {
+					src: canvas.logo.src,
+					position: "bottom-left",
+					showOnCover: false,
+				},
+			},
+		});
+	});
 	it("reads JPEG dimensions from an arithmetic-coded frame header", () => {
 		// SOI, SOF9 (one 320×240 component), EOI.
 		const jpeg = Uint8Array.of(

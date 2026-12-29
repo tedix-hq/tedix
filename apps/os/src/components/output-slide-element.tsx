@@ -26,16 +26,26 @@ export function useSlideTextColor() {
 export function SlideBackground({
 	slide,
 	logo,
+	theme,
+	index,
 }: {
 	slide: OsPresentationCanvasSlide;
 	logo?: OsPresentationLogo;
+	theme?: OsPresentationTheme;
+	index?: number;
 }) {
 	const organization = usePresentationAppearance();
 	return (
 		<div
 			style={{ display: "contents" }}
 			dangerouslySetInnerHTML={{
-				__html: slideBackgroundMarkup(slide, "canvas", organization, logo),
+				__html: slideBackgroundMarkup(
+					slide,
+					"canvas",
+					{ ...organization, slideColors: theme },
+					logo,
+					{ theme, index: index ?? 0 },
+				),
 			}}
 		/>
 	);
@@ -43,15 +53,20 @@ export function SlideBackground({
 
 export function SlideElementContent({
 	element,
+	theme,
 }: {
 	element: OsPresentationElement;
+	theme?: OsPresentationTheme;
 }) {
 	const organization = usePresentationAppearance();
 	return (
 		<div
 			style={{ display: "contents" }}
 			dangerouslySetInnerHTML={{
-				__html: slideElementMarkup(element, "canvas", organization),
+				__html: slideElementMarkup(element, "canvas", {
+					...organization,
+					slideColors: theme,
+				}),
 			}}
 		/>
 	);
@@ -83,9 +98,14 @@ export function ReadOnlyElement({
 		<div
 			className={SLIDE_ELEMENT_CLASS}
 			data-slide-element={element.id}
-			style={slideElementStyle(element, "canvas", organization, theme)}
+			style={slideElementStyle(
+				element,
+				"canvas",
+				{ ...organization, slideColors: theme },
+				theme,
+			)}
 		>
-			<SlideElementContent element={element} />
+			<SlideElementContent element={element} theme={theme} />
 		</div>
 	);
 }
@@ -95,11 +115,13 @@ export function ReadOnlySlide({
 	className,
 	theme,
 	logo,
+	index,
 }: {
 	slide: OsPresentationCanvasSlide;
 	className: string;
 	theme?: OsPresentationTheme;
 	logo?: OsPresentationLogo;
+	index?: number;
 }) {
 	const color = useSlideTextColor();
 	return (
@@ -111,7 +133,7 @@ export function ReadOnlySlide({
 				containerType: "inline-size",
 			}}
 		>
-			<SlideBackground slide={slide} logo={logo} />
+			<SlideBackground slide={slide} logo={logo} theme={theme} index={index} />
 			{slideConnectorElements(slide.elements).map((element) => (
 				<ReadOnlyElement key={element.id} element={element} theme={theme} />
 			))}

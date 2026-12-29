@@ -136,6 +136,34 @@ export function useAppRuntimeBridge({
 					readOutputImage: async (input) =>
 						(await queryClient.fetchQuery(outputImageQueryOptions(input)))
 							.dataUrl,
+					workspaceBrand: {
+						list: async () => {
+							const items: Array<{ id: string; title: string }> = [];
+							let offset: number | null = 0;
+							while (offset !== null && items.length < 250) {
+								const page = await osApi.osWorkspaces.outputs.list({
+									workspaceId,
+									kind: "presentation",
+									limit: 50,
+									offset,
+								});
+								items.push(
+									...page.items.map(({ id, title }) => ({ id, title })),
+								);
+								offset = page.nextOffset;
+							}
+							return items;
+						},
+						save: async (title, deck) =>
+							(
+								await osApi.osWorkspaces.outputs.create({
+									workspaceId,
+									title,
+									kind: "presentation",
+									content: { kind: "presentation", deck, slides: [] },
+								})
+							).output,
+					},
 					operations,
 					appRevisionId,
 					drafts,
