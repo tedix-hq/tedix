@@ -28,8 +28,9 @@ const handler = new RPCHandler<BatchContext>(
 		plugins: [
 			new BatchHandlerPlugin({
 				maxSize: READ_BATCH_MAX_SIZE,
-				// Cloudflare compresses JSON on the way out, but no batch type. The
-				// client finds the frames by the `standard-server` header.
+				// Cloudflare compresses JSON with status 200, not 207 or the batch
+				// type. The client finds the frames by the `standard-server` header.
+				successStatus: 200,
 				headers: { "content-type": "application/json" },
 			}),
 		],
