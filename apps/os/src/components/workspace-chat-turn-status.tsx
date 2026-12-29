@@ -227,7 +227,7 @@ function refusalLinks(
 							href: `${providers.href}#tedix-credits`,
 						},
 					]
-				: [{ label: "See who can help", href: "/team?tab=members" }];
+				: [{ label: "See who can help", href: "/team?tab=members&role=owner" }];
 		case "tedix_credits_off":
 			return [providers];
 		case "provider_key_unavailable":

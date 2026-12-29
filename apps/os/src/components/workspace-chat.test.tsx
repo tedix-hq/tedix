@@ -2284,7 +2284,7 @@ describe("WorkspaceChat", () => {
 		);
 		expect(
 			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-		).toEqual(["/team?tab=members"]);
+		).toEqual(["/team?tab=members&role=owner"]);
 	});
 	it("gives someone who manages billing a direct link for each way on when a trial runs out", () => {
 		queryClient.setQueryData<unknown>(
