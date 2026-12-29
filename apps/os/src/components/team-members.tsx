@@ -312,7 +312,11 @@ function TeamMembersPanelBody({
 		onSuccess: async (_result, member) => {
 			setMemberToRemove(null);
 			await invalidateMembers();
-			setNotice(`${member.email} was removed from the team`);
+			setNotice(
+				member.status === "invited"
+					? `Invitation withdrawn for ${member.email}`
+					: `${member.email} was removed from the team`,
+			);
 		},
 	});
 
@@ -356,6 +360,7 @@ function TeamMembersPanelBody({
 		memberToAudit !== null &&
 		memberToAudit.role !== "owner" &&
 		memberToAudit.email.toLowerCase() !== identityEmail.trim().toLowerCase();
+	const withdrawingInvitation = memberToRemove?.status === "invited";
 
 	return (
 		<>
@@ -547,14 +552,20 @@ function TeamMembersPanelBody({
 					removeMutation.reset();
 					setMemberToRemove(null);
 				}}
-				title="Remove from the organization?"
+				title={
+					withdrawingInvitation
+						? "Withdraw invitation?"
+						: "Remove from the organization?"
+				}
 				description={
-					memberToRemove?.status === "invited"
+					withdrawingInvitation
 						? `The invitation for ${memberToRemove.email} will no longer work.`
 						: `${memberToRemove?.email ?? ""} will lose access as a member of this organization.`
 				}
-				confirmLabel="Remove member"
-				pendingLabel="Removing…"
+				confirmLabel={
+					withdrawingInvitation ? "Withdraw invitation" : "Remove member"
+				}
+				pendingLabel={withdrawingInvitation ? "Withdrawing…" : "Removing…"}
 				destructive
 				isPending={removeMutation.isPending}
 				confirmDisabled={!memberToRemove}

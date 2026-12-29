@@ -29,6 +29,12 @@ import {
 } from "@/lib/query-options/admin";
 import { osQueryKeys } from "@/lib/os-query-options";
 
+const identityLabels = {
+	human: "Person",
+	external_agent: "External agent",
+	browser_agent: "Browser agent seat",
+} as const;
+
 export function memberIdentityLabel(member: Member): string {
 	const name = member.name || member.email;
 	return isAgentMemberKind(member.kind)
@@ -57,6 +63,12 @@ export function MemberIdentityDialog({
 	);
 	const avatarUrlValid =
 		avatarUrl.trim() === "" || /^https?:\/\/\S+$/.test(avatarUrl.trim());
+	const identityChanged =
+		kind !== (member.kind ?? "human") ||
+		(isAgentMemberKind(kind) &&
+			(displayName !== (member.name ?? "") ||
+				representedUserId !== (member.representedUserId ?? "") ||
+				avatarUrl.trim() !== (member.avatarUrl ?? "").trim()));
 	const [page, setPage] = useState(0);
 	const people = useQuery(
 		membersListQueryOptions({
@@ -105,14 +117,25 @@ export function MemberIdentityDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Member identity</DialogTitle>
+					<DialogTitle>Edit member identity</DialogTitle>
 					<DialogDescription>
-						Choose a display label or a browser agent seat. A browser seat uses
-						its own login with member or viewer access and cannot approve
-						actions or manage the team. Suspend blocks its next API request. A
-						display label keeps existing access.
+						Choose how this account is used on your team.
 					</DialogDescription>
 				</DialogHeader>
+				<ul className="type-tedix-body flex flex-col gap-2">
+					<li>
+						<strong>Person:</strong> A teammate who signs in for themselves.
+					</li>
+					<li>
+						<strong>External agent:</strong> Shows which teammate an agent works
+						for without changing the account’s access.
+					</li>
+					<li>
+						<strong>Browser agent seat:</strong> Lets an agent use its own login
+						with Member or Viewer access. It cannot approve actions or manage
+						the team.
+					</li>
+				</ul>
 				<Select
 					value={kind}
 					onValueChange={(value) => {
@@ -124,19 +147,17 @@ export function MemberIdentityDialog({
 							setKind(value);
 					}}
 				>
-					<SelectTrigger aria-label="Member kind">
-						<SelectValue>
-							{kind === "human"
-								? "Person"
-								: kind === "browser_agent"
-									? "Browser agent seat"
-									: "External agent label"}
-						</SelectValue>
+					<SelectTrigger aria-label="Account type">
+						<SelectValue>{identityLabels[kind]}</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="human">Person</SelectItem>
-						<SelectItem value="external_agent">External agent</SelectItem>
-						<SelectItem value="browser_agent">Browser agent seat</SelectItem>
+						<SelectItem value="human">{identityLabels.human}</SelectItem>
+						<SelectItem value="external_agent">
+							{identityLabels.external_agent}
+						</SelectItem>
+						<SelectItem value="browser_agent">
+							{identityLabels.browser_agent}
+						</SelectItem>
 					</SelectContent>
 				</Select>
 				{isAgentMemberKind(kind) ? (
@@ -247,6 +268,7 @@ export function MemberIdentityDialog({
 						disabled={
 							save.isPending ||
 							suspend.isPending ||
+							!identityChanged ||
 							(isAgentMemberKind(kind) &&
 								(!displayName.trim() || !representedUserId || !avatarUrlValid))
 						}

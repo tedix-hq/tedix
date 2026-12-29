@@ -108,81 +108,88 @@ it("clears the address error on edit and shows an alert if the member list refre
 	}
 });
 
-it("shows the first page after removing the only member on page two", async () => {
-	const firstMember = {
-		id: "first-member",
-		email: "first@example.com",
-		role: "member",
-		status: "active",
-	};
-	const lastMember = {
-		...firstMember,
-		id: "last-member",
-		email: "last@example.com",
-	};
-	listMembers.mockReset().mockImplementation(async ({ offset }) => {
-		const removed = removeMember.mock.calls.length > 0;
-		return {
-			data: offset === 0 ? [firstMember] : removed ? [] : [lastMember],
-			pagination: { total: MEMBERS_PAGE_SIZE + (removed ? 0 : 1) },
+it.each([
+	{ status: "active", action: "Remove member" },
+	{ status: "invited", action: "Withdraw invitation" },
+])(
+	"$action returns to the first page when the last row on page two is gone",
+	async ({ status, action }) => {
+		const firstMember = {
+			id: "first-member",
+			email: "first@example.com",
+			role: "member",
+			status: "active",
 		};
-	});
-	removeMember.mockResolvedValue({});
-
-	function MembersWithPagination() {
-		const [page, setPage] = useState(2);
-		return <TeamMembersPanel page={page} onPageChange={setPage} />;
-	}
-
-	const client = new QueryClient();
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () => {
-			root.render(
-				<QueryClientProvider client={client}>
-					<TooltipProvider>
-						<MembersWithPagination />
-					</TooltipProvider>
-				</QueryClientProvider>,
-			);
+		const lastMember = {
+			...firstMember,
+			id: "last-member",
+			email: "last@example.com",
+			status,
+		};
+		listMembers.mockReset().mockImplementation(async ({ offset }) => {
+			const removed = removeMember.mock.calls.length > 0;
+			return {
+				data: offset === 0 ? [firstMember] : removed ? [] : [lastMember],
+				pagination: { total: MEMBERS_PAGE_SIZE + (removed ? 0 : 1) },
+			};
 		});
+		removeMember.mockReset().mockResolvedValue({});
 
-		const actions = await vi.waitFor(async () => {
-			await act(async () => {});
-			const button = host.querySelector<HTMLButtonElement>(
-				'[aria-label="Actions for last@example.com"]',
-			);
-			expect(button).not.toBeNull();
-			return button!;
-		});
-		await act(async () => actions.click());
-		const remove = [
-			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-		].find((item) => item.textContent?.trim() === "Remove member");
-		await act(async () => remove!.click());
-		const confirm = [
-			...document.querySelectorAll<HTMLButtonElement>(
-				'[role="alertdialog"] button',
-			),
-		].find((button) => button.textContent?.trim() === "Remove member");
-		await act(async () => confirm!.click());
+		function MembersWithPagination() {
+			const [page, setPage] = useState(2);
+			return <TeamMembersPanel page={page} onPageChange={setPage} />;
+		}
 
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(host.textContent).toContain(firstMember.email);
-		});
-		expect(removeMember).toHaveBeenCalledWith({
-			organizationId: "org-1",
-			memberId: lastMember.id,
-		});
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		host.remove();
-	}
-});
+		const client = new QueryClient();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<TooltipProvider>
+							<MembersWithPagination />
+						</TooltipProvider>
+					</QueryClientProvider>,
+				);
+			});
+
+			const actions = await vi.waitFor(async () => {
+				await act(async () => {});
+				const button = host.querySelector<HTMLButtonElement>(
+					'[aria-label="Actions for last@example.com"]',
+				);
+				expect(button).not.toBeNull();
+				return button!;
+			});
+			await act(async () => actions.click());
+			const remove = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((item) => item.textContent?.trim() === action);
+			await act(async () => remove!.click());
+			const confirm = [
+				...document.querySelectorAll<HTMLButtonElement>(
+					'[role="alertdialog"] button',
+				),
+			].find((button) => button.textContent?.trim() === action);
+			await act(async () => confirm!.click());
+
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(host.textContent).toContain(firstMember.email);
+			});
+			expect(removeMember).toHaveBeenCalledWith({
+				organizationId: "org-1",
+				memberId: lastMember.id,
+			});
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+		}
+	},
+);
 
 it("separates member read, management, and platform diagnostic access", async () => {
 	const client = new QueryClient();

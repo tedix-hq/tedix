@@ -121,7 +121,7 @@ export function MemberActionsMenu({
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem onClick={() => onAudit(member, trigger.current)}>
 					<ShieldCheck className="size-4" />
-					View access
+					{canEditMember ? "Change role or access" : "View access"}
 				</DropdownMenuItem>
 				{canEditMember && member.status === "invited" ? (
 					<DropdownMenuItem onClick={() => onInviteAgain(member)}>
@@ -140,7 +140,9 @@ export function MemberActionsMenu({
 						variant="destructive"
 					>
 						<Trash className="size-4" />
-						Remove member
+						{member.status === "invited"
+							? "Withdraw invitation"
+							: "Remove member"}
 					</DropdownMenuItem>
 				) : null}
 			</DropdownMenuContent>
