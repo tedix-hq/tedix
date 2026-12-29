@@ -35,7 +35,7 @@ beforeEach(() => {
 	sessionStorage.clear();
 	held = [];
 	vi.stubGlobal("navigator", {
-		userAgent: "Mozilla/5.0 TedixDesktop/0.1.146",
+		userAgent: "Mozilla/5.0",
 		locks: {
 			query: async () => ({ held: held.map((name) => ({ name })) }),
 			request: async (name: string, ...rest: unknown[]) => {
@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("brings unsaved file edits back after a quit, once", async () => {
+it("brings unsaved file edits back after the tab is closed, once", async () => {
 	(await openPage()).set("file", draft("typed"));
 	quit();
 	const next = await openPage();

@@ -392,6 +392,16 @@ export class LiveDocuments {
 		const { EditorState, Step, schema, steps: tool } = kit;
 		const file = this.#parse(kit, saved.nodes);
 		const from = Math.max(doc.savedVersion, doc.baseVersion);
+		const holds = this.#versionOf(kit, doc, from, file);
+		if (holds !== null) {
+			// The file is this copy as it was: a save whose report never came.
+			doc.revision = saved.revision;
+			doc.revisionId = saved.revisionId;
+			doc.savedVersion = Math.max(doc.savedVersion, holds);
+			this.#setFile(outputId, doc, null);
+			this.#writeMeta(outputId, doc);
+			return null;
+		}
 		const before = doc.file ?? this.#at(kit, doc, from);
 		let state = EditorState.create({
 			doc: before,
@@ -435,6 +445,24 @@ export class LiveDocuments {
 		this.#setFile(outputId, doc, same ? null : file);
 		this.#writeMeta(outputId, doc);
 		return row;
+	}
+
+	/** The newest version from `from` on that reads exactly like `file`. */
+	#versionOf(
+		kit: Tools,
+		doc: LiveDocument,
+		from: number,
+		file: DocNode,
+	): number | null {
+		if (doc.node.eq(file)) return doc.version;
+		let node = this.#at(kit, doc, from);
+		let found = node.eq(file) ? from : null;
+		for (const row of doc.rows) {
+			if (row.version < from) continue;
+			node = this.#apply(kit, node, row.steps);
+			if (node.eq(file)) found = row.version + row.steps.length;
+		}
+		return found;
 	}
 
 	#setFile(outputId: string, doc: LiveDocument, file: DocNode | null): void {

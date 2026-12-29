@@ -38,6 +38,8 @@ const SAVE_IDLE_MS = 220,
 
 /** How long a save someone asked for waits until the room has the last words typed. */
 const LIVE_WAIT_MS = 1000;
+/** While text is unsaved, the copy kept in this browser is at most this old. */
+const DRAFT_MS = 500;
 /** How long the room may be gone before the text on screen is saved without it. */
 const LIVE_GONE_MS = 10_000;
 
@@ -117,6 +119,7 @@ export function createDocSessionSync({
 	const draftArgs = () => ({ slot, outputId: session.loaded!.output.id });
 	const clearDraft = () => {
 		clearTimeout(draftTimer);
+		draftTimer = undefined;
 		if (session.loaded && editable)
 			void bridge.call("app.draft.clear", draftArgs()).catch(() => undefined);
 	};
@@ -128,6 +131,7 @@ export function createDocSessionSync({
 	};
 	function retain() {
 		clearTimeout(draftTimer);
+		draftTimer = undefined;
 		if (
 			!session.loaded ||
 			!session.editor ||
@@ -163,8 +167,7 @@ export function createDocSessionSync({
 		session.dirty = true;
 		mark();
 		schedule();
-		clearTimeout(draftTimer);
-		draftTimer = setTimeout(retain, 1000);
+		draftTimer ??= setTimeout(retain, DRAFT_MS);
 	}
 
 	function saveRemoteChanges() {
@@ -516,9 +519,11 @@ export function createDocSessionSync({
 			failedWhy = lasting || reason(error, "Saving failed");
 			say(
 				lasting ||
-					`${reason(error, "Saving failed")}. Your changes are kept here.`,
+					(navigator.onLine
+						? `${reason(error, "Saving failed")}. Your changes are kept here.`
+						: "You are offline. Your changes are kept in this browser and save when you are back online."),
 				true,
-				lasting ? [] : [["Try again", () => void save()]],
+				lasting || !navigator.onLine ? [] : [["Try again", () => void save()]],
 			);
 		} finally {
 			busy = false;

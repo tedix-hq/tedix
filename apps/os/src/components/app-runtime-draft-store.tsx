@@ -3,7 +3,7 @@ import { FileDrafts } from "@/lib/file-draft-storage";
 
 const Drafts = createContext<FileDrafts | null>(null);
 
-/** Unsaved file edits of the open workspace; the Mac app also keeps a copy. */
+/** Unsaved file edits of the open workspace. */
 export function AppRuntimeDraftProvider({
 	children,
 	scope = "current",

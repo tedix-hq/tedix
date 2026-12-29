@@ -15,11 +15,9 @@ import {
 	canvasDocsFromSearch,
 	canvasDocsSearchValue,
 } from "@/lib/canvas-search";
-import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
-	outputDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -168,15 +166,21 @@ function showArchiveToast(
 				toast.info(`Open ${single.title} from Files`),
 			);
 	};
+	const kept = local ? "" : "Everything written in it is kept. ";
 	const options = canRestore
 		? {
 				duration: 10_000,
 				description: single?.outputId
-					? "You can also restore this file from Files → Archived until it’s permanently deleted."
+					? `${kept}You can also restore ${local ? "this file" : "it"} from Files → Archived until it’s permanently deleted.`
 					: undefined,
 				actions: [{ children: "Undo", onClick: () => void undo() }],
 			}
-		: undefined;
+		: kept && single?.outputId
+			? {
+					duration: 10_000,
+					description: `${kept}Ask someone who can build in this workspace to restore it.`,
+				}
+			: undefined;
 	toastId = failure
 		? toast.error(
 				`Archived ${items.length} of ${items.length + failure.count} items`,
@@ -194,25 +198,30 @@ export async function reportUnavailableWorkspaceItem(
 	item: WorkspaceArchiveTarget,
 	canRestore: boolean,
 ) {
-	const options = { staleTime: 0, retry: false } as const;
+	// Asked directly: the lists refresh at this moment, which would cancel a
+	// read through the shared cache.
 	const status = await (
 		item.outputId !== undefined
-			? queryClient
-					.fetchQuery({
-						...outputDetailQueryOptions(item.outputId),
-						...options,
-					})
-					.then(({ output }) => output.status)
-			: queryClient
-					.fetchQuery({
-						...canvasGadgetDetailQueryOptions(item.workspaceId, item.gadgetId),
-						...options,
-					})
+			? osApi.osWorkspaces.outputs
+					.get({ outputId: item.outputId })
+					.then(({ output }) =>
+						output.status === "active" &&
+						output.workspaceId !== item.workspaceId
+							? "moved"
+							: output.status,
+					)
+			: osApi.osWorkspaces.gadgets
+					.get({ workspaceId: item.workspaceId, gadgetId: item.gadgetId })
 					.then(({ gadget }) => gadget.status)
 	).catch(() => null);
 	if (status === "archived")
 		showArchiveToast(queryClient, [item], { local: false, canRestore });
-	else toast.info(`${item.title} is no longer available`);
+	else
+		toast.info(
+			status === "moved"
+				? `${item.title} was moved to another workspace`
+				: `${item.title} is no longer available`,
+		);
 }
 
 export function reportWorkspaceArchive(

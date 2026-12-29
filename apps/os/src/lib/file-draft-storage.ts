@@ -1,8 +1,4 @@
-import {
-	draftAccount,
-	keepsDraftsAfterQuit,
-	SAVED_FILE_DRAFTS,
-} from "./chat-draft-storage";
+import { draftAccount, SAVED_FILE_DRAFTS } from "./chat-draft-storage";
 import type { AppRuntimeDraft } from "./app-runtime-host-types";
 
 /** This page load. It holds a lock of this name until it is gone. */
@@ -10,20 +6,20 @@ const PAGE = crypto.randomUUID();
 const lockName = (page: string) => `tedix.file-draft.${page}`;
 /** Local storage is small and shared with unsent messages. */
 const MAX_CHARS = 1_500_000;
+/** Edits nobody came back for are removed after this long. */
+const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 const prefix = (account: string) =>
 	`${SAVED_FILE_DRAFTS}${encodeURIComponent(account)}.`;
 
 function ownKey(key: string): string | null {
 	const account = draftAccount();
-	return account && keepsDraftsAfterQuit()
-		? `${prefix(account)}${PAGE}.${key}`
-		: null;
+	return account ? `${prefix(account)}${PAGE}.${key}` : null;
 }
 
 /**
- * File edits not saved yet. In the Mac app a copy in local storage outlives a
- * quit or an update, so opening the file again brings the edits back. Every
+ * File edits not saved yet. A copy in local storage outlives a closed tab, a
+ * crash or a quit, so opening the file again brings the edits back. Every
  * page load writes its own copy and takes over only those of pages that are
  * gone: edits another open window is still saving would land in the file twice.
  */
@@ -65,6 +61,12 @@ export class FileDrafts extends Map<string, AppRuntimeDraft> {
 			const { held = [] } = await navigator.locks.query();
 			const open = new Set(held.map(({ name }) => name));
 			const start = prefix(account);
+			for (const name of Object.keys(localStorage))
+				if (
+					name.startsWith(start) &&
+					Date.now() - parse(localStorage.getItem(name)).at > KEPT_MS
+				)
+					localStorage.removeItem(name);
 			const left = Object.keys(localStorage)
 				.filter((name) => name.startsWith(start) && name.endsWith(`.${key}`))
 				.filter((name) => {

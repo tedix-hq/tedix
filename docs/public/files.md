@@ -68,6 +68,11 @@ Select a file to open it in its workspace, ready to edit. Changes are saved as
 you work, and each save makes a new version. A workspace that is view-only for
 you hides the edit actions.
 
+If the connection drops, keep typing. The editor says you are offline, keeps
+your changes in the browser, and saves them when you are back online. They are
+still there if you close the tab and open the file again in the same browser.
+Signing out removes changes that were not saved.
+
 In a long document, select **Headings** in the toolbar to see its headings and
 jump to one. To move a whole section, point at its heading, select the handle
 beside it and choose **Move section up** or **Move section down**. Everything

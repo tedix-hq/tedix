@@ -402,6 +402,19 @@ describe("two people editing one document live", () => {
 		expect([ada.text, grace.text]).toEqual([expected, expected]);
 	});
 
+	it("adds nothing when a tab offers a save of the room's own copy whose report was lost", async () => {
+		const { env, ada } = await openPair();
+		ada.type(1, " one two");
+		await ada.share();
+		const nodes = ada.doc.content.toJSON() as typeof opened;
+		ada.type(1, " three four");
+		await ada.share();
+		const late = tab(env, "grace", { saved: nodes, revision: 4 });
+		await late.join();
+		expect(late.text[1]).toBe("The quick brown fox one two three four");
+		expect(ada.text).toEqual(late.text);
+	});
+
 	it("refuses a join without file access and lets a read-only follower receive but not write", async () => {
 		const env = setup({
 			viewer: { [OUTPUT]: "use" },
