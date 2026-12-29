@@ -166,6 +166,7 @@ describe("SharedResourcePage", () => {
 			})
 			.mockResolvedValue({ items: [] });
 		sheetReads.get.mockResolvedValue({
+			output: { status: "active" },
 			currentRevision: {
 				content: {
 					kind: "sheet",
