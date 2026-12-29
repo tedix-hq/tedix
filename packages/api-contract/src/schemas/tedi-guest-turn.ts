@@ -201,3 +201,7 @@ export interface GuestBrowserTakeoverInput {
 	organizationId: string;
 	approvalRequestId: string;
 }
+
+/** The API turns a tedi's own memory tools away in a workspace chat, before they run. */
+export const MEMORY_READS_BELONG_TO_CHAT =
+	"Use the chat's organization memory reads. Memory reviews belong in Brain.";

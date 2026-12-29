@@ -4,12 +4,13 @@ sidebar:
 title: "Use Brain to see what your agents know"
 topic: "Working with agents"
 resource_type: guide
-description: "Read what your organization's agents have learned, ask Brain a question, check its cited facts, and correct or remove a fact."
+description: "See what Tedix remembers, where it came from and who can read it, correct or delete it, and choose whether chats are learned from."
 summary: "A guide for members using Brain in Tedix OS"
 read_when:
   - Checking what your organization's agents have learned
   - Asking Brain a question and reading its citations
-  - Correcting or removing a fact that Brain should not use
+  - Correcting or deleting something Tedix remembers
+  - Stopping a workspace's chats from being learned from
 visibility: public
 ---
 
@@ -43,17 +44,30 @@ used often). **Where memory comes from** shows what your tedi learned from,
 such as chats, skill runs or documents, and how many of those facts are still
 kept, looked up and used in decisions.
 
-## Where the facts come from
+## What Tedix remembers
 
-Facts come from agent work. As a tedi works, it can keep a fact it learned.
+Tedix keeps three kinds of memory:
+
+- **Facts and decisions a tedi keeps.** While it works, a tedi can keep a short
+  statement it learned, or a decision and its reason. You find them in Brain.
+- **Notes of a workspace.** Decisions people made in its chats, for everyone who
+  works there. You find them in a chat under **Catch up**, then **Memory**.
+- **Rules.** What your team wrote down for its tedis, under **Rules** in Brain.
+
 Open a fact to see its full text and:
 
 - **Where it came from**: a chat, a task, an email, a schedule or a workflow
   run, with its date. If you can open that chat or task, there is a link to it.
-- **Who can read it**: the whole organization, only people who can open the
-  chat it came from, or only you.
+- **Who can read it.**
 - Related facts and **Earlier versions**. A fact without any shows **No history
   for this fact**.
+
+## Who can see it
+
+- **From a chat:** only people who can open that chat. Owners and admins get no
+  exception.
+- **From your personal tedi:** only you.
+- **From a task or another shared source:** people in your organization.
 
 The numbers at the top of the page count every fact in the organization,
 including facts from chats you cannot open. The list shows only what you can
@@ -63,10 +77,12 @@ read, so it can be shorter.
 
 You can change what was learned in a chat you can open and what your personal
 tedi learned. Only an owner or admin can change a fact the whole organization
-uses.
+uses. For anything else, tell an owner or admin which fact it is and in which
+tab it appears.
 
 - **Correct** replaces the words. Tedis use yours from then on, and a tedi
-  does not go back to the earlier ones by itself.
+  does not go back to the earlier ones by itself. To go back to an earlier
+  text, open **Earlier versions** and choose **Restore version**.
 - **Delete** erases the words and their earlier versions. No tedi uses them
   again, and this cannot be undone. The chat or task the fact came from stays,
   and so do decisions and notes that mention it: delete those separately. The
@@ -74,13 +90,28 @@ uses.
   Tedix can learn it again.
 
 A summary of several facts changes when its facts change, so correct or delete
-those.
+those. After you change a fact, ask the question again to check the new answer.
 
-In a workspace only you can open, you can stop its chats from being learned
-from: open **Catch up**, then **Memory**, and set **How this workspace learns** to **Off**. The setting
-covers the workspace's notes and what a tedi that answers there would keep for
-itself. What was already kept stays until you delete it. On a phone,
-**Catch up** is in the chat's **⋯** menu.
+## Choose whether chats are learned from
+
+In a workspace you manage, open a chat, choose **Catch up**, then **Memory**. On
+a phone, **Catch up** is in the chat's **⋯** menu. **How this workspace learns**
+has three settings:
+
+- **Ask me first:** tedis suggest notes, and a note is used only after you
+  approve it.
+- **Automatically:** tedis save notes from finished tasks and the decisions you
+  state.
+- **Off:** nothing new is remembered from this workspace's chats, neither as a
+  note nor by a tedi that answers there.
+
+What was already kept stays until you delete it.
+
+A tedi keeps facts of its own only from a workspace that nobody but you can
+open. It keeps nothing from a chat in which it read one of your personal
+accounts, such as your mailbox, or your private memory.
+
+## Rules
 
 Your organization's **Rules** tab holds rules you write in plain words. A rule's
 details list the source quotes an agent cited for it. If none were recorded,
@@ -92,7 +123,8 @@ chat and approves the card that shows its text, that is the approval: the rule
 is in use at once. If a member or an agent changes the text of a team rule in use,
 the current text stays in use until an owner or admin chooses **Approve new
 text**. New triggers, the files, commands and words that bring a
-rule up, wait the same way until they choose **Approve new triggers**. Only an owner or admin can retire a team rule. A personal
+rule up, wait the same way until they choose **Approve new triggers**. Only an owner or admin can retire a team rule.
+**Restore** brings a retired rule back. A personal
 rule applies only to you.
 
 Proposed text or triggers that were overwritten or withdrawn before approval
@@ -124,8 +156,8 @@ on. Before you act on an answer:
 
 1. Select a source to open it in **What we know** or **Decisions**.
 2. Check that it says what the answer says, and read its history or reason.
-3. If a fact is old or wrong, correct or remove it (see below) before you rely
-   on the answer again.
+3. If a fact is old or wrong, [correct or delete it](#correct-or-delete-a-fact)
+   before you rely on the answer again.
 
 An answer with no sources is a plain reply, not a sourced one.
 
@@ -175,23 +207,11 @@ your login profile.
 | `tedix capabilities coverage [--json]` | Counts of skills, tedis, objectives, and apps linked to each capability. |
 | `tedix capabilities unmapped [--json]` | Organization skills and active objectives without a capability link.     |
 
-## Correct or remove a fact
+## Fix a duplicate name
 
-Brain does not have a delete button for a single fact. Use the option that
-fits the problem:
-
-- **Wrong wording or an old version:** Open the fact and find **Revisions**.
-  If you see **Restore revision N** on an earlier version, select it and
-  confirm. Brain makes that text current again, and the restored revision
-  starts unreviewed, so someone should check it.
-- **A rule that should no longer apply:** Open **Rules** and select **Retire**.
-  Select **Restore** to bring a retired rule back.
-- **A duplicate or conflicting entity:** In **Suggested changes to entities**, write a
-  note, then select **Accept** or **Reject**. The note is required.
-- **Something you cannot change yourself:** Tell an owner or admin which fact
-  and which tab it appears in, and link the Work Item where it came from.
-
-After you change a fact, ask the question again to check the new answer.
+When Brain finds two names for the same person or thing, it lists them under
+**Suggested changes to entities**. Write a note, then select **Accept** or
+**Reject**. The note is required.
 
 ## Know the limits
 

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import type { GuestTurnLearnInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import {
+	type GuestTurnLearnInput,
+	MEMORY_READS_BELONG_TO_CHAT,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { tool } from "ai";
 import * as z from "zod";
@@ -233,6 +236,21 @@ const personalRefusal = await guestToolRun.call(
 	{ ...turn, tool: "google_gmail_tedix.search_threads" },
 );
 assert.equal(personalRefusal.status, "refused");
+
+// A memory read the API turns away never ran, so nobody is told it may have.
+const memoryRefusal = await guestToolRun.call(
+	{
+		...host,
+		signWorkspaceViewer: async () => "signed",
+		getMcpRuntime: async () => ({
+			executeTool: async () => {
+				throw new Error(`FORBIDDEN: ${MEMORY_READS_BELONG_TO_CHAT}`);
+			},
+		}),
+	},
+	{ ...turn, tool: "tedix.browse_memory" },
+);
+assert.equal(memoryRefusal.status, "refused");
 
 const describePoppy = { ...turn, describe: POPPY_CALL_TOOL_NAME };
 const poppyCall = {

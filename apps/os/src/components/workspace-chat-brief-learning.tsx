@@ -20,8 +20,8 @@ import {
 export function TediKeepsNote({ children }: { children?: ReactNode }) {
 	return (
 		<p className="text-kumo-subtle">
-			A tedi that answers here also keeps facts and decisions of its own. Only
-			people who can open this workspace can read them, in{" "}
+			In a workspace only you can open, a tedi that answers also keeps facts and
+			decisions of its own. You can read, correct and delete them in{" "}
 			<Link href="/brain">Brain</Link>. {children}
 		</p>
 	);

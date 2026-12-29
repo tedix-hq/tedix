@@ -39,6 +39,7 @@ export async function browseMemory(
 		notWaitingRule(),
 		// A fact somebody deleted keeps its row without its words.
 		sql`${memoryFacts.content} <> ''`,
+		sql`NOT ${mentionRow()}`,
 	];
 	if (input.factId) {
 		filters.push(
@@ -60,7 +61,7 @@ export async function browseMemory(
 		filters.push(sql`EXISTS (
 			SELECT 1 FROM memory_edges e JOIN memory_facts target ON target.id = e.target_fact_id
 			WHERE e.source_fact_id = ${memoryFacts.id} AND e.relation_type = 'contradicts'
-			AND target.organization_id = ${input.organizationId}
+			AND target.organization_id = ${input.organizationId} AND target.content <> ''
 			AND (target.visibility IN ('org', 'shared') OR (target.visibility = 'private' AND target.tedi_id = ${input.tediId ?? ""}))
 			AND ${notWaitingRule(sql`target.review_status`, sql`target.topic_key`)}
 		)`);
@@ -70,7 +71,6 @@ export async function browseMemory(
 		else
 			filters.push(
 				sql`${memoryFacts.factType} <> 'gap'`,
-				sql`NOT ${mentionRow()}`,
 				sql`coalesce(CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END, false) = false`,
 			);
 	}

@@ -22,7 +22,12 @@ import {
 	finish,
 	toSample,
 } from "./health-finding-samples";
-import { type FactReader, factIdOpenTo, factOpenTo } from "./readable-by";
+import {
+	type FactReader,
+	factIdOpenTo,
+	factOpenTo,
+	mentionRow,
+} from "./readable-by";
 import { notWaitingRule } from "./recall-query";
 
 /** Orphans are measured over this many most recently updated active facts. */
@@ -77,6 +82,10 @@ export async function getMemoryHealthFindings(
 		isNull(memoryFacts.archivedAt),
 		// Unapproved rules are read on the Rules page only.
 		notWaitingRule(),
+		// A deleted fact keeps its row without its words, and rows that only note
+		// which names came up are not facts to look after.
+		sql`${memoryFacts.content} <> ''`,
+		sql`NOT ${mentionRow()}`,
 		factOpenTo(reader),
 	);
 	// Seekable on idx_memory_facts_flywheel_accessed (org, last_accessed_at): the
@@ -112,6 +121,7 @@ export async function getMemoryHealthFindings(
 		eq(memoryEdges.relationType, "contradicts"),
 		isNull(memoryFacts.archivedAt),
 		isNull(other.archivedAt),
+		sql`${memoryFacts.content} <> '' AND ${other.content} <> ''`,
 		notWaitingRule(),
 		notWaitingRule(other.reviewStatus, other.topicKey),
 		factOpenTo(reader),

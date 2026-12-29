@@ -236,6 +236,8 @@ describe("memory browser reads", () => {
 		await insert("waiting-gap", { ...waiting, factType: "gap" });
 		await insert("approved", { ...waiting, reviewStatus: "confirmed" });
 		await insert("doubted");
+		await insert("deleted", { content: "", summary: null });
+		await insert("names", { source: "entity://lantern" });
 		await pg.insert(memoryEdges).values(
 			[
 				["waiting", "approved"],
@@ -265,9 +267,12 @@ describe("memory browser reads", () => {
 				(row) => row.factId,
 			),
 		).toEqual(["approved"]);
-		const health = JSON.stringify(
-			await getMemoryHealthFindings(db, organization, { userIds: [] }),
-		);
+		const findings = await getMemoryHealthFindings(db, organization, {
+			userIds: [],
+		});
+		const health = JSON.stringify(findings);
+		expect(health).not.toContain('"deleted"');
+		expect(health).not.toContain('"names"');
 		expect(health).toContain("Full text approved");
 		expect(health).not.toContain("Full text waiting");
 	});

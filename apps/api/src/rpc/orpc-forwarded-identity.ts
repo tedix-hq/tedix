@@ -1,3 +1,4 @@
+import { MEMORY_READS_BELONG_TO_CHAT } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { ORPCError } from "@orpc/server";
 import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
@@ -104,10 +105,7 @@ export const withAuth = base.middleware(async (options, input) => {
 				namespace === "memoryEntities" ||
 				namespace === "knowledge")
 		)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Use the chat's organization memory reads. Memory reviews belong in Brain.",
-			);
+			throw createError(ErrorCodes.FORBIDDEN, MEMORY_READS_BELONG_TO_CHAT);
 		const workspaceWork =
 			options.path[0] === "workItems" &&
 			options.path[1] !== "listActivity" &&

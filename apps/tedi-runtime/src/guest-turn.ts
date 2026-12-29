@@ -23,6 +23,7 @@ import {
 	GUEST_TURN_TEXT_CHARS,
 	GuestToolRunInputSchema,
 	GuestTurnLearnInputSchema,
+	MEMORY_READS_BELONG_TO_CHAT,
 	type GuestToolRunResult,
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
@@ -242,6 +243,9 @@ export async function guestToolRun(
 			typeof result === "string" ? result : (JSON.stringify(result) ?? "");
 		if (text.includes(PERSONAL_ACCOUNT_OWN_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
+		// Turned away before it ran, so it is no "may have happened".
+		if (text.includes(MEMORY_READS_BELONG_TO_CHAT))
+			return done({ status: "refused", reason: MEMORY_READS_BELONG_TO_CHAT });
 		return done(
 			approvalNeeded(text, input.tool) ?? {
 				status: "ok",
@@ -261,6 +265,8 @@ export async function guestToolRun(
 		const message = error instanceof Error ? error.message : String(error);
 		if (message.includes(PERSONAL_ACCOUNT_OWN_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
+		if (message.includes(MEMORY_READS_BELONG_TO_CHAT))
+			return done({ status: "refused", reason: MEMORY_READS_BELONG_TO_CHAT });
 		const approval = approvalNeeded(message, input.tool);
 		if (approval) return done(approval);
 		// Reading activity changes nothing, so a failed read reports its reason,
