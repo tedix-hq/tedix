@@ -3,6 +3,7 @@ import { Link } from "@/components/kumo/link";
 import { useDescope } from "@descope/react-sdk/flows";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Text } from "@/components/kumo/text";
 import { clearStoredAppFiles } from "@/shared/app-files-cache";
 import {
 	emailedDesktopAppLink,
@@ -82,7 +83,7 @@ function FinishDesktopSignIn({ token }: { token: string }) {
 			<TedixBrandMark />
 			{failed ? (
 				<>
-					<p role="alert">
+					<p role="alert" className="max-w-sm">
 						The Tedix app could not finish signing in. The step from your
 						browser works once and for two minutes. To try again, choose Sign In
 						with Browser in the Tedix menu.
@@ -113,7 +114,10 @@ function OpenDesktopApp({ appLink }: { appLink: string }) {
 	return (
 		<main className="centered-state">
 			<TedixBrandMark />
-			<p>
+			<Text as="h1" role="title" weight="semibold">
+				Sign in to the Tedix app
+			</Text>
+			<p className="max-w-sm">
 				The Tedix app opens and shows your account. You can then close this tab.
 				If the app did not open, use the button.
 			</p>
