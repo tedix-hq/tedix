@@ -70,7 +70,7 @@ export class FacetTurnAdmission {
 	 *
 	 * `memory` marks a tedi looking back on finished work. It steps aside: it
 	 * starts when no other turn runs or waits, and holds no slot against the
-	 * others, which then share the overflow slot with it. After
+	 * others, so at most one memory run comes on top of their bound. After
 	 * {@link MEMORY_TURN_PATIENCE_MS} on a busy tedi it takes a free slot.
 	 */
 	async run<T>(
@@ -84,7 +84,6 @@ export class FacetTurnAdmission {
 		const others = this.active.size - this.memory.size;
 		if (
 			this.active.has(runId) ||
-			this.active.size >= this.limit + this.directOverflow ||
 			(memory
 				? this.memoryMustWait(runId, others)
 				: others >= this.limit + (direct ? this.directOverflow : 0) ||

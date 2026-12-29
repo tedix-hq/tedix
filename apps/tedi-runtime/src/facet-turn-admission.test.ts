@@ -168,9 +168,10 @@ assert.ok(
 	const held = [
 		hold("memory-1", { memory: true }),
 		hold("schedule"),
-		hold("mention", { person: true }),
+		hold("task", { person: true }),
+		hold("chat", { direct: true }),
 	];
-	assert.equal(finish.length, 3, "all start beside the memory run");
+	assert.equal(finish.length, 4, "all start beside the memory run");
 	finish[0]!();
 	await held[0];
 	finish[1]!();
@@ -179,6 +180,9 @@ assert.ok(
 		gate.run("memory-2", async () => "ran", { memory: true });
 	assert.notEqual(await ask(), "ran", "it waits while another turn runs");
 	nowMs += MEMORY_TURN_PATIENCE_MS;
+	assert.notEqual(await ask(), "ran", "it never adds to a full tedi");
+	finish[3]!();
+	await held[3];
 	assert.equal(await ask(), "ran", "a busy tedi still gets to it");
 	finish[2]!();
 	await held[2];
