@@ -1,29 +1,42 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { SkillScheduleDialog } from "./skill-schedule-controls";
+import { SkillSchedulePage } from "./skill-schedule-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const updateSchedule = vi.hoisted(() => vi.fn());
+const { listWorkflowSchedules, removeSchedule, updateSchedule } = vi.hoisted(
+	() => ({
+		listWorkflowSchedules: vi.fn(),
+		removeSchedule: vi.fn(),
+		updateSchedule: vi.fn(),
+	}),
+);
 vi.mock("@/lib/api", async (load) => {
 	const original = await load<typeof import("@/lib/api")>();
+	const methods = { listWorkflowSchedules, removeSchedule, updateSchedule };
+	const skills = new Proxy(original.osApi.skills, {
+		get: (target, key) => Reflect.get(methods, key) ?? Reflect.get(target, key),
+	});
 	const osApi = new Proxy(original.osApi, {
-		get: (client, key) =>
-			key === "skills"
-				? new Proxy(client.skills, {
-						get: (skills, method) =>
-							method === "updateSchedule"
-								? updateSchedule
-								: Reflect.get(skills, method),
-					})
-				: Reflect.get(client, key),
+		get: (target, key) =>
+			key === "skills" ? skills : Reflect.get(target, key),
 	});
 	return { ...original, osApi };
+});
+vi.mock("@/lib/use-tedi-names", () => ({ useTediNames: () => ({}) }));
+vi.mock("@/lib/use-os-preferences", async (load) => {
+	const original = await load<typeof import("@/lib/use-os-preferences")>();
+	return {
+		...original,
+		useOsOperationalContext: () => ({ data: { authority: { role: "admin" } } }),
+	};
 });
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -71,4 +84,62 @@ it("saves the displayed time and local weekdays when converting a UTC schedule",
 			days: [1, 2, 3, 4, 5],
 		},
 	});
+});
+
+it("keeps a paused schedule until deletion is confirmed, then refetches Settings", async () => {
+	const skill = { id: "skill", title: "Daily digest" } as SkillEntry;
+	const schedule: SkillSchedule = {
+		id: "timer",
+		organizationId: "org",
+		skillId: skill.id,
+		tediId: "tedi",
+		cron: "0 8 * * *",
+		enabled: true,
+		nextFireAt: "2099-01-01T08:00:00Z",
+		params: {},
+	};
+	listWorkflowSchedules.mockResolvedValue({ schedules: [schedule] });
+	updateSchedule.mockImplementation(async () => {
+		listWorkflowSchedules.mockResolvedValue({
+			schedules: [{ ...schedule, enabled: false }],
+		});
+		return { skillId: skill.id, scheduleEnabled: false, changed: true };
+	});
+	removeSchedule.mockImplementation(async () => {
+		listWorkflowSchedules.mockResolvedValue({ schedules: [] });
+		return { skillId: skill.id, removed: true };
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root?.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<SkillSchedulePage skill={skill} />
+			</QueryClientProvider>,
+		),
+	);
+	async function click(label: string, parent: ParentNode = host) {
+		const button = await vi.waitFor(() => {
+			const found = [...parent.querySelectorAll("button")].find(
+				(candidate) => candidate.textContent?.trim() === label,
+			);
+			if (!found) throw new Error(`Missing button: ${label}`);
+			return found;
+		});
+		await act(async () => button.click());
+	}
+	await click("Turn off");
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Off · no runs planned"),
+	);
+	expect(removeSchedule).not.toHaveBeenCalled();
+
+	await click("Delete schedule");
+	await click("Keep schedule", document.body);
+	expect(removeSchedule).not.toHaveBeenCalled();
+	await click("Delete schedule");
+	await click("Delete schedule", document.querySelector('[role="dialog"]')!);
+	expect(removeSchedule).toHaveBeenCalledExactlyOnceWith({ id: skill.id });
+	await vi.waitFor(() => expect(host.textContent).toContain("No schedule"));
 });

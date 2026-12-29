@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
+import { DeleteScheduleDialog } from "@/components/delete-schedule-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -27,6 +28,8 @@ import {
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
 import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
@@ -70,13 +73,19 @@ function scheduleBlocker(skill: SkillEntry, role?: string | null) {
  */
 export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	useOsFormattingPreferences();
+	const queryClient = useQueryClient();
 	const schedules = useQuery(skillSpecificSchedulesQueryOptions(skill.id));
 	const role = useOsOperationalContext().data?.authority.role;
+	const canDelete = role === "owner" || role === "admin";
 	const blocker = scheduleBlocker(skill, role);
 	const [adding, setAdding] = useState(false);
 	const tediNames = useTediNames();
 	const [, tick] = useReducer((value: number) => value + 1, 0);
 	const [editing, setEditing] = useState<SkillSchedule | null>(null);
+	const [deleting, setDeleting] = useState<{
+		skillId: string;
+		name: string;
+	} | null>(null);
 	const [notices, setNotices] = useState<Record<string, string>>({});
 	const now = Date.now();
 	const timezone =
@@ -86,6 +95,23 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 			...current,
 			[result.skillId]: scheduleUpdateConfirmation(result, timezone),
 		}));
+	});
+	const remove = useMutation({
+		mutationFn: (skillId: string) =>
+			osApi.skills.removeSchedule({ id: skillId }),
+		onSuccess: async (_, skillId) => {
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.osWorkspaces.schedules.key(),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.tedis.listSchedules.key(),
+				}),
+			]);
+			setNotices((current) => ({ ...current, [skillId]: "" }));
+			setDeleting(null);
+		},
 	});
 	useEffect(() => {
 		const next = Math.min(
@@ -206,6 +232,22 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 									>
 										Change time
 									</Button>
+									{canDelete ? (
+										<Button
+											size="sm"
+											variant="outline"
+											disabled={update.isPending || remove.isPending}
+											onClick={() => {
+												remove.reset();
+												setDeleting({
+													skillId: schedule.skillId,
+													name: skill.title,
+												});
+											}}
+										>
+											Delete schedule
+										</Button>
+									) : null}
 									{schedule.lastRunId ? (
 										<Link
 											href={`/work/runs/${schedule.lastRunId}`}
@@ -277,6 +319,17 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			) : null}
+			<DeleteScheduleDialog
+				schedule={deleting}
+				changing={remove.isPending}
+				error={
+					remove.isError
+						? errorMessage(remove.error, "The schedule could not be deleted.")
+						: null
+				}
+				onClose={() => setDeleting(null)}
+				onDelete={({ skillId }) => remove.mutate(skillId)}
+			/>
 			{adding ? (
 				<AddSkillScheduleDialog
 					skillId={skill.id}

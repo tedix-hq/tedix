@@ -1,4 +1,3 @@
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -10,18 +9,18 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 
-export function DeleteScheduleDialog({
+export function DeleteScheduleDialog<T extends { name: string }>({
 	schedule,
 	changing,
 	error,
 	onClose,
 	onDelete,
 }: {
-	schedule: OsScheduleRow | null;
+	schedule: T | null;
 	changing: boolean;
 	error: string | null;
 	onClose: () => void;
-	onDelete: (row: OsScheduleRow) => void;
+	onDelete: (schedule: T) => void;
 }) {
 	return (
 		<Dialog
@@ -34,7 +33,7 @@ export function DeleteScheduleDialog({
 				<DialogHeader>
 					<DialogTitle>Delete this schedule?</DialogTitle>
 					<DialogDescription>
-						{schedule?.name} will no longer run.
+						{schedule?.name} will no longer run on this schedule.
 					</DialogDescription>
 				</DialogHeader>
 				{error !== null ? (
