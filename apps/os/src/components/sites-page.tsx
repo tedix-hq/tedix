@@ -19,6 +19,8 @@ import { sitesQueryOptions } from "@/lib/query-options/sites";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
 
+declare const __OS_FIXTURE_API__: boolean;
+
 export function SitesPage() {
 	useOsFormattingPreferences();
 	const surface = getOsSurface("sites");
@@ -64,11 +66,23 @@ export function SitesPage() {
 					</>
 				}
 			>
-				<SiteCreatePanel
-					open={canCreateCmsSite && createOpen}
-					onClose={() => setCreateOpen(false)}
-					cmsSiteQuota={sites.data?.cmsSiteQuota}
-				/>
+				{__OS_FIXTURE_API__ ? (
+					canCreateCmsSite && createOpen ? (
+						<Alert
+							id="create-cms-site"
+							variant="info"
+							role="status"
+							title="Site creation is unavailable in the local sample"
+							description="This sample can’t create or publish websites, import documentation from GitHub, or connect domains."
+						/>
+					) : null
+				) : (
+					<SiteCreatePanel
+						open={canCreateCmsSite && createOpen}
+						onClose={() => setCreateOpen(false)}
+						cmsSiteQuota={sites.data?.cmsSiteQuota}
+					/>
+				)}
 
 				{sites.data?.versionAlerts?.length ? (
 					<Alert>
@@ -101,7 +115,13 @@ export function SitesPage() {
 						sites={sites.data?.sites ?? []}
 						search={siteSearch}
 						isLoading={sites.isPending}
-						canCreateCmsSite={canCreateCmsSite}
+						emptyMessage={
+							__OS_FIXTURE_API__
+								? "No sites are included in this sample."
+								: canCreateCmsSite
+									? "Choose New site to start publishing."
+									: "Ask an organization admin to add a site."
+						}
 					/>
 				) : null}
 			</ListLayout>

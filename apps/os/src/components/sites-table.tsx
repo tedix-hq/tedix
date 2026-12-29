@@ -117,12 +117,12 @@ export function SitesTable({
 	sites,
 	search,
 	isLoading,
-	canCreateCmsSite,
+	emptyMessage,
 }: {
 	sites: SiteSummary[];
 	search: string;
 	isLoading: boolean;
-	canCreateCmsSite: boolean;
+	emptyMessage: string;
 }) {
 	const searchTerm = search.trim().toLowerCase();
 	const filteredSites = sites.filter((site) =>
@@ -139,13 +139,7 @@ export function SitesTable({
 			scrollLabel="Sites"
 			isLoading={isLoading}
 			emptyTitle={sites.length ? "No matching sites" : "No sites yet"}
-			emptyMessage={
-				sites.length
-					? "Try another name or domain."
-					: canCreateCmsSite
-						? "Choose New site to start publishing."
-						: "Ask an organization admin to add a site."
-			}
+			emptyMessage={sites.length ? "Try another name or domain." : emptyMessage}
 			rowActions={siteRowActions}
 			rowActionsLabel={(site) => `More actions for ${site.name}`}
 			collectionItem={(site) => {

@@ -82,6 +82,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	});
 	const withWorker =
 		command === "build" || isPreview || useRemoteWorker || useLocalWorker;
+	const serveFixtureApi = !withWorker && useLocalFixtures;
 	const buildSha = readOsBuildSha(process.env);
 	const iconImports = command === "serve" ? phosphorImports() : undefined;
 	return {
@@ -100,7 +101,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			TanStackRouterVite({ target: "react", autoCodeSplitting: true }),
 			react(),
 			tailwindcss(),
-			...(useLocalFixtures ? [localApiPlugin()] : []),
+			...(serveFixtureApi ? [localApiPlugin()] : []),
 		],
 		// Per spec server (see browserSpecServer): an optimize-deps store
 		// siblings cannot rewrite. In the fixture lane a scan of every fixture
@@ -122,6 +123,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			...(browserSpecServer ? { ignoreOutdatedRequests: true } : {}),
 		},
 		define: {
+			__OS_FIXTURE_API__: JSON.stringify(serveFixtureApi),
 			__LOCAL_MCP_PORT__: JSON.stringify(
 				process.env.TEDIX_LOCAL_MCP_PORT || "3000",
 			),
