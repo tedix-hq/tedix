@@ -8,6 +8,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 import { CardFaceContext } from "./deck-presentation-context";
+import { WorkActorDirectoryContext } from "./work-actor-avatar";
 
 const { get, respond, routeOwnershipRequest } = vi.hoisted(() => ({
 	get: vi.fn(() => new Promise<never>(() => {})),
@@ -102,9 +103,13 @@ const mount = async (
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<CardFaceContext.Provider value={face}>
-					<WorkInteractionDecisionCard {...props} />
-				</CardFaceContext.Provider>
+				<WorkActorDirectoryContext.Provider
+					value={new Map([["user:fictional-person", { name: "Morgan" }]])}
+				>
+					<CardFaceContext.Provider value={face}>
+						<WorkInteractionDecisionCard {...props} />
+					</CardFaceContext.Provider>
+				</WorkActorDirectoryContext.Provider>
 			</QueryClientProvider>,
 		),
 	);
@@ -216,6 +221,95 @@ it.each(["question", "input"] as const)(
 				metadata: expect.objectContaining({ decisionChoice: "reject" }),
 			}),
 		);
+	},
+);
+
+it.each<{
+	responseKind: "answer" | "handoff_declined";
+	body: string;
+	metadata: Record<string, string>;
+	status: string;
+	choice?: string;
+}>([
+	{
+		responseKind: "answer",
+		body: "Use recycled cardstock.",
+		metadata: { cardAction: "paper" },
+		status: "Answered",
+		choice: "Paper badges",
+	},
+	{
+		responseKind: "handoff_declined",
+		body: "No.",
+		metadata: {},
+		status: "Declined",
+	},
+	{
+		responseKind: "answer",
+		body: "No / Not needed.",
+		metadata: { decisionChoice: "reject" },
+		status: "Declined",
+	},
+	{
+		responseKind: "answer",
+		body: "Friday works.\nPlease use the south entrance.",
+		metadata: { cardAction: "answer" },
+		status: "Answered",
+	},
+])(
+	"shows the saved $body response and its author and time on the card",
+	async ({ responseKind, body, metadata, status, choice }) => {
+		const answeredAt = "2026-10-18T09:00:00Z";
+		const request = {
+			...preview.request,
+			state: "resolved" as const,
+			resolvedAt: answeredAt,
+			metadata: {
+				decisionCard: {
+					options: [
+						{
+							id: "paper",
+							label: "Paper badges",
+							body: "Use recycled cardstock.",
+						},
+						{ id: "metal", label: "Metal badges", body: "Use stamped metal." },
+					],
+				},
+			},
+		};
+		await mount({ requestId: request.id }, (client) =>
+			client.setQueryData(
+				workInteractionDetailQueryOptions(request.id).queryKey,
+				{
+					...detail(request),
+					effectiveState: "resolved",
+					canRespond: false,
+					resolvingResponse: {
+						id: "33333333-3333-4333-8333-333333333333",
+						requestId: request.id,
+						responseKind,
+						body,
+						metadata,
+						artifactRef: null,
+						artifactVersion: null,
+						artifactDigest: null,
+						resolvesRequest: true,
+						respondedAt: answeredAt,
+						respondedByType: "user",
+						respondedById: "fictional-person",
+						respondedBySessionId: null,
+					},
+				},
+			),
+		);
+		const outcome = host.querySelector("[data-decision-outcome]");
+		expect(outcome?.querySelector("strong")?.textContent).toBe(status);
+		expect(outcome?.textContent).toContain(body);
+		if (choice) expect(outcome?.textContent).toContain(choice);
+		expect(outcome?.textContent).toContain("By Morgan");
+		const time = outcome?.querySelector("time");
+		expect(time?.dateTime).toBe(answeredAt);
+		expect(time?.textContent).toContain("2026");
 	},
 );
 

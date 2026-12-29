@@ -60,6 +60,7 @@ export async function listWorkInteractionResponses(
 		orgId: string;
 		interactionId: string;
 		resolvedRequestVersion?: number;
+		resolvesRequest?: boolean;
 		limit?: number;
 		afterRespondedAt?: string;
 		afterId?: string;
@@ -78,6 +79,9 @@ export async function listWorkInteractionResponses(
 							workInteractionResponses.resolvedRequestVersion,
 							p.resolvedRequestVersion,
 						),
+				p.resolvesRequest === undefined
+					? undefined
+					: eq(workInteractionResponses.resolvesRequest, p.resolvesRequest),
 				p.afterRespondedAt
 					? sql`(${workInteractionResponses.respondedAt}>${p.afterRespondedAt} OR (${workInteractionResponses.respondedAt}=${p.afterRespondedAt} AND ${workInteractionResponses.id}>${p.afterId ?? ""}))`
 					: undefined,

@@ -2,6 +2,18 @@ import { dayKey, formatDateTime } from "@/lib/time";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import { osTimeZone } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
+import type { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import type * as z from "zod";
+
+type InteractionDetail = z.infer<typeof GetWorkInteractionResultSchema>;
+type ResolvingResponse = InteractionDetail["resolvingResponse"];
+
+export function resolvingResponseOf(detail: InteractionDetail | undefined) {
+	return (
+		detail?.resolvingResponse ??
+		detail?.responses.data.find((response) => response.resolvesRequest)
+	);
+}
 
 type NotUseful = NonNullable<
 	ReturnType<typeof DeckCurationStateSchema.parse>["notUseful"]
@@ -39,7 +51,7 @@ export function answerTime(iso: string, now = new Date()): string {
 export function decisionOutcome(
 	request: { metadata?: unknown },
 	effectiveState: string,
-	now = new Date(),
+	response?: ResolvingResponse,
 ): { label: string; line: string; note?: string } | null {
 	const copy = OS_COPY.decisionDeck.outcome;
 	const notUseful = notUsefulAnswer(request.metadata);
@@ -48,7 +60,7 @@ export function decisionOutcome(
 			label: copy.notNeeded,
 			line: copy.notNeededLine(
 				copy.reasons[notUseful.reason],
-				notUseful.at ? answerTime(notUseful.at, now) : undefined,
+				notUseful.at ? answerTime(notUseful.at) : undefined,
 			),
 			...(notUseful.note ? { note: notUseful.note } : {}),
 		};
@@ -56,6 +68,12 @@ export function decisionOutcome(
 		case "open":
 			return null;
 		case "resolved":
+			if (
+				response?.responseKind === "handoff_declined" ||
+				response?.metadata.decisionChoice === "reject" ||
+				response?.metadata.feedbackSignal === "rejected"
+			)
+				return { label: copy.declined, line: copy.declined };
 			return { label: copy.answered, line: copy.answeredLine };
 		case "expired":
 			return { label: copy.expired, line: copy.expiredLine };

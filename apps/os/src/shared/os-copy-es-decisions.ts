@@ -172,6 +172,9 @@ export const SPANISH_DECISION_DECK_COPY = {
 			"La retiró el agente que preguntó. No hacía falta respuesta.",
 		answered: "Respondida",
 		answeredLine: "Respuesta guardada",
+		declined: "Rechazada",
+		answeredBy: (name: string) => `Por ${name}`,
+		unknownResponder: "Autor de la respuesta desconocido",
 		expired: "Caducada",
 		expiredLine: "Caducó sin respuesta",
 		reasons: {

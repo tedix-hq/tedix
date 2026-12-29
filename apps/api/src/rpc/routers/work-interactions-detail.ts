@@ -80,7 +80,19 @@ export async function readWorkInteractionDetail(
 				requests: [request],
 			}),
 		]);
-	const resolving = rows.find((row) => row.resolvesRequest);
+	const resolving =
+		rows.find((row) => row.resolvesRequest) ??
+		(request.status === "resolved" &&
+		(responseCursor || rows.length > responseLimit)
+			? (
+					await listWorkInteractionResponses(db, {
+						orgId,
+						interactionId: request.id,
+						resolvesRequest: true,
+						limit: 1,
+					})
+				)[0]
+			: undefined);
 	const delivery = resolving
 		? deliveries.find((row) => row.responseId === resolving.id)
 		: undefined;
@@ -184,6 +196,7 @@ export async function readWorkInteractionDetail(
 					gate: storedGate(latestDraft.gate),
 				}
 			: null,
+		resolvingResponse: resolving ? responseOutput(resolving) : undefined,
 		responses: {
 			data: data.map(responseOutput),
 			nextCursor:

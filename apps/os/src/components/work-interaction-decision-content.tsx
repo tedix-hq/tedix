@@ -7,7 +7,8 @@ import {
 	connectorApproval,
 } from "@/lib/interaction-card-kind";
 import { decisionEnvelope, decisionDeadlinePassed } from "@/lib/decision-deck";
-import { decisionOutcome } from "@/lib/decision-outcome";
+import { resolvingResponseOf } from "@/lib/decision-outcome";
+import { DecisionCardOutcome } from "@/components/decision-card-outcome";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type {
 	GetWorkInteractionResultSchema,
@@ -106,6 +107,13 @@ export function WorkInteractionDecisionContent({
 		responses,
 		ownershipRecipients,
 	} = detail;
+	const outcome = (
+		<DecisionCardOutcome
+			request={request}
+			state={effectiveState}
+			response={resolvingResponseOf(detail)}
+		/>
+	);
 	if (
 		request.creatorType === "system" &&
 		request.metadata.source === "lane-failure-limit"
@@ -115,7 +123,12 @@ export function WorkInteractionDecisionContent({
 				request={request}
 				effectiveState={effectiveState}
 				canRespond={canRespond}
-				readNotice={readNotice}
+				readNotice={
+					<>
+						{readNotice}
+						{outcome}
+					</>
+				}
 				onDecision={onDecision}
 				onNext={onNext}
 				onPrevious={onPrevious}
@@ -124,7 +137,6 @@ export function WorkInteractionDecisionContent({
 	const ownershipRoute = z
 		.object({ recipientName: z.string().nullable() })
 		.safeParse(request.metadata.ownershipRoute).data;
-	const outcome = decisionOutcome(request, effectiveState);
 	const rowReview = rowReviewSpec(request.metadata);
 	if (rowReview && effectiveState === "open" && canRespond)
 		return (
@@ -149,20 +161,23 @@ export function WorkInteractionDecisionContent({
 		return createElement(
 			CardFaceContext.Provider,
 			{ value: sourceCopy ? null : face },
-			<OutboundCard
-				workItemId={request.workItemId}
-				preview={preview?.outbound}
-				presentation={
-					sourceCopy
-						? undefined
-						: DecisionCardPresentationSchema.safeParse(
-								request.metadata.cardPresentation,
-							).data
-				}
-				autoFocus={autoFocus}
-				onNext={onNext}
-				onPrevious={onPrevious}
-			/>,
+			<>
+				{outcome}
+				<OutboundCard
+					workItemId={request.workItemId}
+					preview={preview?.outbound}
+					presentation={
+						sourceCopy
+							? undefined
+							: DecisionCardPresentationSchema.safeParse(
+									request.metadata.cardPresentation,
+								).data
+					}
+					autoFocus={autoFocus}
+					onNext={onNext}
+					onPrevious={onPrevious}
+				/>
+			</>,
 		);
 	const choices = offeredChoices.parse(request.metadata ?? {});
 	const access = connectionAccessDecision(request);
@@ -307,13 +322,17 @@ export function WorkInteractionDecisionContent({
 					/>
 				}
 				at={request.requestedAt}
-				faceContent={<DecisionRequestReason request={request} />}
+				faceContent={
+					<>
+						{outcome}
+						<DecisionRequestReason request={request} />
+					</>
+				}
 				content={
 					<DecisionCardQuestion
 						request={request}
 						effectiveState={effectiveState}
 						canRespond={canRespond}
-						outcome={outcome}
 						choices={choices}
 						capture={capture}
 						presentation={presentation}

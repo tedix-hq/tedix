@@ -984,9 +984,20 @@ describe("Work interaction canonical actor projections", () => {
 		const request = await ask(owner);
 		const input = answer(request);
 		await target.respond(input);
-		expect(await owner.get({ requestId: request.id })).toMatchObject({
+		const saved = await owner.get({ requestId: request.id });
+		expect(saved).toMatchObject({
 			effectiveState: "resolved",
 			responses: { data: [{ body: input.body }] },
+		});
+		const response = saved.responses.data[0]!;
+		await expect(
+			owner.get({
+				requestId: request.id,
+				responseCursor: { at: response.respondedAt, id: response.id },
+			}),
+		).resolves.toMatchObject({
+			resolvingResponse: response,
+			responses: { data: [] },
 		});
 	});
 

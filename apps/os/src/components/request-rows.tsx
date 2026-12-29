@@ -148,10 +148,11 @@ export function requestRows(
 export function requestStatus(
 	request: InteractionRow["request"],
 	state: InteractionRow["effectiveState"],
+	response?: Parameters<typeof decisionOutcome>[2],
 ) {
 	return (
 		<Badge variant={state === "open" ? "warning" : "outline"}>
-			{decisionOutcome(request, state)?.label ?? sentenceCase(state)}
+			{decisionOutcome(request, state, response)?.label ?? sentenceCase(state)}
 		</Badge>
 	);
 }

@@ -4,6 +4,7 @@ import {
 } from "@/components/work-surface-primitives";
 import { latestDraftOf } from "@/components/work-interaction-draft";
 import { interactionSubject } from "@/lib/work-interaction-display";
+import { resolvingResponseOf } from "@/lib/decision-outcome";
 import { useQuery } from "@tanstack/react-query";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
 import { Link } from "@/components/kumo/link";
@@ -67,7 +68,14 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 					)
 				) : undefined
 			}
-			status={detail && requestStatus(detail.request, detail.effectiveState)}
+			status={
+				detail &&
+				requestStatus(
+					detail.request,
+					detail.effectiveState,
+					resolvingResponseOf(detail),
+				)
+			}
 			meta={request && <li>{sentenceCase(request.kind)}</li>}
 			menu={request && <CopyRequestLink id={request.id} />}
 			menuLabel="Request actions"

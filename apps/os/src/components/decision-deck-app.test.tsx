@@ -21,6 +21,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { OS_COPY } from "@/shared/os-copy";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	operationalContextQueryOptions,
 	userProfileQueryOptions,
@@ -528,6 +529,65 @@ const linkedRow = (id: string, subject: string, canRespond = true) =>
 		workItem: null,
 		responseCount: 0,
 	});
+
+it("puts the saved response on the history card without opening its details", async () => {
+	await mount({ cardLayout: "compact" });
+	const row = linkedRow("11111111-1111-4111-8111-111111111111", "Pick a badge");
+	const at = "2026-10-17T10:10:00Z";
+	const request = {
+		...row.request,
+		state: "resolved" as const,
+		resolvedAt: at,
+	};
+	const closed = {
+		...row,
+		request,
+		effectiveState: "resolved" as const,
+		canRespond: false,
+	};
+	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
+		...closed,
+		responses: {
+			data: [
+				{
+					id: "33333333-3333-4333-8333-333333333333",
+					requestId: request.id,
+					responseKind: "answer",
+					body: "Paper badges: Use recycled cardstock.",
+					artifactRef: null,
+					artifactVersion: null,
+					artifactDigest: null,
+					resolvesRequest: true,
+					respondedByType: "user",
+					respondedById: "fictional-acme-user",
+					respondedBySessionId: null,
+					respondedAt: at,
+					metadata: { cardAction: "paper", decisionChoice: "approve" },
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		},
+	});
+	writes.listInbox.mockImplementation((input) =>
+		Promise.resolve({
+			data: input.states.includes("expired") ? [closed] : [],
+			hasMore: false,
+			nextCursor: null,
+			observedAt: at,
+		}),
+	);
+	await click("Filter");
+	await click("Decision history");
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		const outcome = host.querySelector("[data-decision-outcome]");
+		expect(outcome?.textContent).toContain(
+			"Paper badges: Use recycled cardstock.",
+		);
+		expect(outcome?.closest("[hidden], details:not([open])")).toBeNull();
+	});
+});
 
 it("closes automatic reminders only after confirmation and refreshes the Inbox", async () => {
 	const decision = linkedRow(

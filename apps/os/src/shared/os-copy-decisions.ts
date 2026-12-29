@@ -210,6 +210,9 @@ export const DECISIONS_COPY = {
 			withdrawnLine: "Withdrawn by the agent that asked. No answer was needed.",
 			answered: "Answered",
 			answeredLine: "Answer saved",
+			declined: "Declined",
+			answeredBy: (name: string) => `By ${name}`,
+			unknownResponder: "Unknown responder",
 			expired: "Expired",
 			expiredLine: "Expired without an answer",
 			reasons: {

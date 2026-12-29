@@ -1,4 +1,5 @@
 import type { ContextType } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import { PROPOSAL_DIGEST_SCHEMA } from "@tedix/api-contract/utils/proposal-digest";
 import { laneRequestHarness } from "@tedix/api-contract/utils/lane-runner-asker";
@@ -15,7 +16,11 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { envelopeAnswer } from "@/lib/decision-deck";
-import { decisionOutcome } from "@/lib/decision-outcome";
+import { resolvingResponseOf } from "@/lib/decision-outcome";
+import { DecisionCardOutcome } from "@/components/decision-card-outcome";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
+import { workRefreshOptions } from "@/lib/work-refresh";
+import { WorkReadNotice } from "@/components/work-read-region";
 import { respondConfirmed } from "@/lib/respond-confirmed";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
@@ -115,6 +120,36 @@ export function DecisionDeckNotices({
 	);
 }
 
+function DecisionHistoryOutcome({
+	row,
+}: {
+	row: NonNullable<SelectedDecision["row"]>;
+}) {
+	const detail = useQuery({
+		...workInteractionDetailQueryOptions(row.request.id),
+		...workRefreshOptions,
+		enabled: row.effectiveState === "resolved",
+	});
+	return (
+		<>
+			<DecisionCardOutcome
+				request={detail.data?.request ?? row.request}
+				state={detail.data?.effectiveState ?? row.effectiveState}
+				response={resolvingResponseOf(detail.data)}
+			/>
+			{detail.isError && (
+				<WorkReadNotice
+					failed
+					partial
+					errors={[detail.error]}
+					retrying={detail.isFetching}
+					retry={detail.refetch}
+				/>
+			)}
+		</>
+	);
+}
+
 export function DecisionDeckSelectedCard({
 	deck,
 	selected,
@@ -147,17 +182,11 @@ export function DecisionDeckSelectedCard({
 						requestSources={request?.metadata.decisionSources}
 					/>
 				}
+				faceContent={row && <DecisionHistoryOutcome row={row} />}
 				why={
-					<>
-						{row && (
-							<p data-decision-outcome>
-								{decisionOutcome(row.request, row.effectiveState)?.line}
-							</p>
-						)}
-						<Link href={`/work/interactions/${id}`}>
-							{decisionText("Read the saved answer and history")}
-						</Link>
-					</>
+					<Link href={`/work/interactions/${id}`}>
+						{decisionText("Read the saved answer and history")}
+					</Link>
 				}
 				disabled
 				onDecision={async () => {}}

@@ -16,7 +16,6 @@ import type {
 	laneHandoffSchema,
 } from "@/components/decision-card-choices";
 import type { InteractionReplyDraft } from "@/components/work-interaction-draft";
-import type { decisionOutcome } from "@/lib/decision-outcome";
 import {
 	connectionAccessDecision,
 	type connectorApproval,
@@ -60,7 +59,6 @@ export function DecisionCardQuestion({
 	request,
 	effectiveState,
 	canRespond,
-	outcome,
 	choices,
 	capture,
 	presentation,
@@ -82,7 +80,6 @@ export function DecisionCardQuestion({
 	request: InteractionRequest;
 	effectiveState: string;
 	canRespond: boolean;
-	outcome: ReturnType<typeof decisionOutcome>;
 	choices: z.infer<typeof offeredChoices>;
 	capture: ReturnType<typeof decisionCaptureSummary>;
 	presentation: z.infer<typeof DecisionCardPresentationSchema> | undefined;
@@ -105,18 +102,6 @@ export function DecisionCardQuestion({
 	const reply = !access && !sourceCopy && replyOnly(request);
 	return (
 		<div className="grid gap-3">
-			{outcome ? (
-				<div role="status" data-decision-outcome>
-					<p>
-						{effectiveState === "resolved" && choices.externalAction
-							? "Request closed"
-							: outcome.line}
-					</p>
-					{outcome.note ? (
-						<p className="text-kumo-subtle">{outcome.note}</p>
-					) : null}
-				</div>
-			) : null}
 			{capture?.attention === "fyi" ? (
 				<p>{decisionText("Update: nothing needed from you")}</p>
 			) : capture?.urgency === "now" ? (

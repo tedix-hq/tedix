@@ -49,6 +49,9 @@ export const GetWorkInteractionResultSchema = z.strictObject({
 		.describe(
 			"Newest tedi-drafted reply proposal, or null when none exists. A `review` draft is never sent automatically: answer with respond_to_work_interaction and cite it in metadata {draftId, draftOutcome: accepted|edited|replaced, editRatio}. An `auto` draft may be sent without review.",
 		),
+	resolvingResponse: WorkInteractionResponseSchema.optional().describe(
+		"The saved response that resolved the request, even if it is outside the response page.",
+	),
 	responses: z.strictObject({
 		data: z.array(WorkInteractionResponseSchema),
 		nextCursor: WorkInteractionCursorSchema.nullable().describe(
