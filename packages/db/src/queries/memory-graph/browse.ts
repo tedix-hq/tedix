@@ -5,7 +5,7 @@ import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import type { DecisionReader } from "../rationale-records/readable-by";
-import { factReadableBy, ownFact } from "./readable-by";
+import { factReadableBy, mentionRow, ownFact } from "./readable-by";
 import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
@@ -70,6 +70,7 @@ export async function browseMemory(
 		else
 			filters.push(
 				sql`${memoryFacts.factType} <> 'gap'`,
+				sql`NOT ${mentionRow()}`,
 				sql`coalesce(CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END, false) = false`,
 			);
 	}

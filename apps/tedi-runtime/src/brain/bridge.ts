@@ -485,7 +485,7 @@ async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 				ENTITY_TYPE_TO_DOMAIN[entity.type] === "__dynamic__"
 					? entity.name.toLowerCase().trim()
 					: ENTITY_TYPE_TO_DOMAIN[entity.type];
-			const content = `Entity of type ${entity.type} mentioned in ${count} observation(s):\n${entity.observationSummaries
+			const content = `${entity.name} (${entity.type}) came up in:\n${entity.observationSummaries
 				.map((s) => `- ${s}`)
 				.join("\n")}`;
 

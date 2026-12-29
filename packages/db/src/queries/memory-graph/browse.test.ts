@@ -83,6 +83,25 @@ describe("memory browser reads", () => {
 			sourceSessionId: "workspace:anas-ws",
 			metadata: { memoryAdapterRevisions: [{ value: "Full text chat" }] },
 		});
+		// Index entries and replaced versions hold the same words.
+		await from("mention", "workspace:anas-ws", {
+			source: "entity://tool/1",
+			content: "Mentioned here:\n- Full text chat",
+		});
+		await from("others-mention", "workspace:other-ws", {
+			source: "entity://tool/2",
+			content: "Mentioned here:\n- Full text chat",
+		});
+		await from("replaced", "workspace:anas-ws", {
+			content: "Earlier words",
+			validTo: "2026-01-01T00:00:00.000Z",
+		});
+		await pg.insert(memoryEdges).values({
+			id: "replaces",
+			sourceFactId: "chat",
+			targetFactId: "replaced",
+			relationType: "supersedes",
+		});
 		await from("unknown-chat", "run-1");
 		await from("task", "work:1", { visibility: "private" });
 		await from("unknown", null, { visibility: "private" });
@@ -119,6 +138,10 @@ describe("memory browser reads", () => {
 			.from(memoryFacts)
 			.where(eq(memoryFacts.id, "chat"));
 		expect(JSON.stringify(row)).not.toContain("Full text chat");
+		const left = (await pg.select().from(memoryFacts))
+			.filter((fact) => /Full text chat|Earlier words/.test(fact.content))
+			.map((fact) => fact.id);
+		expect(left).toEqual(["others-mention"]);
 		// The same sentence finds this row and is not saved again.
 		expect(
 			(

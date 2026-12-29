@@ -30,6 +30,14 @@ import { ListSkeleton } from "./list-skeleton";
 import { memorySourceLabel, memorySourceText } from "./memory-browser-filters";
 import type { MemoryBrowserRow } from "./memory-browser-rows";
 
+/** The title, unless the text below already opens with it. */
+function detailHeading(title: string | null | undefined, body: string) {
+	const heading = memoryText(title, body).title;
+	return heading && !body.trim().startsWith(heading)
+		? heading
+		: "Full text, where it came from and history";
+}
+
 export function MemoryBrowserPanel({
 	search,
 	label,
@@ -211,10 +219,7 @@ export function MemoryBrowserPanel({
 					<SheetHeader>
 						<SheetTitle>Memory details</SheetTitle>
 						<SheetDescription className="pr-8 wrap-anywhere">
-							{selected
-								? (memoryText(selected.title, selected.body).title ??
-									"Full text, supporting records and history")
-								: ""}
+							{selected ? detailHeading(selected.title, selected.body) : ""}
 						</SheetDescription>
 					</SheetHeader>
 					<div className="grid gap-4 px-4 pb-6 sm:px-6">
@@ -222,7 +227,7 @@ export function MemoryBrowserPanel({
 							<Text tone="secondary" className="wrap-anywhere">
 								{sourceText(selected.source)} ·{" "}
 								{selected.updated
-									? absoluteTime(selected.updated)
+									? `Updated ${absoluteTime(selected.updated)}`
 									: "Date not recorded"}
 								{selected.confidence !== null
 									? ` · ${formatPercent(selected.confidence)} confidence`

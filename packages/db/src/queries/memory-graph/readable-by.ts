@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbClient } from "../../client";
 import { memoryFacts, memoryFactVectors } from "../../schema-pg/tables/memory";
@@ -74,30 +74,104 @@ export async function getFactForPerson(
 	return row;
 }
 
+type ErasableFact = Pick<
+	MemoryFact,
+	| "id"
+	| "organizationId"
+	| "content"
+	| "summary"
+	| "tediId"
+	| "sourceSessionId"
+	| "visibility"
+>;
+
+/** A row without its words; it keeps the hash of its first ones. */
+function erased(by: string, now: string) {
+	return {
+		content: "",
+		summary: null,
+		sourceUrl: null,
+		topicKey: null,
+		reviewStatus: "rejected" as const,
+		usePolicy: "do_not_inject_automatically" as const,
+		metadata: { forgotten: { at: now, by } },
+		validTo: now,
+		updatedAt: now,
+	};
+}
+
+/** Index entries that repeat the fact's first sentence, from the same chat. */
+function mentionsOf(fact: ErasableFact): SQL {
+	const sentences = [fact.summary, fact.content.split("\n\n")[0]]
+		.map((text) => text?.trim())
+		.filter((text): text is string => Boolean(text));
+	if (!sentences.length) return sql`false`;
+	return and(
+		eq(memoryFacts.organizationId, fact.organizationId),
+		sql`${memoryFacts.tediId} IS NOT DISTINCT FROM ${fact.tediId}`,
+		sql`${memoryFacts.sourceSessionId} IS NOT DISTINCT FROM ${fact.sourceSessionId}`,
+		mentionRow(),
+		or(
+			...sentences.map(
+				(text) => sql`strpos(${memoryFacts.content}, ${text}) > 0`,
+			),
+		),
+	)!;
+}
+
+/** Rows that only note which tools and names came up; not facts to read. */
+export function mentionRow(): SQL {
+	return sql`coalesce(${memoryFacts.source}, '') LIKE 'entity://%'`;
+}
+
+/** What this fact replaced, from the same place. */
+function earlierVersionsOf(fact: ErasableFact): SQL {
+	return and(
+		eq(memoryFacts.organizationId, fact.organizationId),
+		sql`${memoryFacts.visibility} IS NOT DISTINCT FROM ${fact.visibility}`,
+		sql`${memoryFacts.tediId} IS NOT DISTINCT FROM ${fact.tediId}`,
+		fact.visibility === "workspace"
+			? sql`${memoryFacts.sourceSessionId} IS NOT DISTINCT FROM ${fact.sourceSessionId}`
+			: undefined,
+		sql`${memoryFacts.id} IN (WITH RECURSIVE replaced(id) AS (
+			SELECT target_fact_id FROM memory_edges WHERE source_fact_id = ${fact.id} AND relation_type = 'supersedes'
+			UNION SELECT e.target_fact_id FROM memory_edges e JOIN replaced r ON e.source_fact_id = r.id WHERE e.relation_type = 'supersedes'
+		) SELECT id FROM replaced)`,
+	)!;
+}
+
+/** Erase the index entries that repeat a fact's old words. */
+export async function forgetMentions(
+	db: DbClient,
+	fact: ErasableFact,
+	by: string,
+): Promise<void> {
+	await db
+		.update(memoryFacts)
+		.set(erased(by, new Date().toISOString()))
+		.where(mentionsOf(fact));
+}
+
 /**
- * Erase a fact's words, also from its earlier versions. The row keeps the
- * hash of its first words, so that the same sentence is not learned again.
+ * Erase a fact's words, also from its earlier versions and from the index
+ * entries that repeat them. The row keeps the hash of its first words, so
+ * that the same sentence is not learned again.
  */
 export async function forgetFact(
 	db: DbClient,
-	fact: Pick<MemoryFact, "id" | "organizationId">,
+	fact: ErasableFact,
 	forgottenBy: string,
 ): Promise<boolean> {
-	const now = new Date().toISOString();
+	const values = erased(forgottenBy, new Date().toISOString());
+	const copies = await db
+		.select({ id: memoryFacts.id })
+		.from(memoryFacts)
+		.where(or(mentionsOf(fact), earlierVersionsOf(fact)));
+	const copyIds = copies.map((copy) => copy.id);
 	const [rows] = await db.batch([
 		db
 			.update(memoryFacts)
-			.set({
-				content: "",
-				summary: null,
-				sourceUrl: null,
-				topicKey: null,
-				reviewStatus: "rejected",
-				usePolicy: "do_not_inject_automatically",
-				metadata: { forgotten: { at: now, by: forgottenBy } },
-				validTo: now,
-				updatedAt: now,
-			})
+			.set(values)
 			.where(
 				and(
 					eq(memoryFacts.id, fact.id),
@@ -106,7 +180,18 @@ export async function forgetFact(
 				),
 			)
 			.returning({ id: memoryFacts.id }),
-		db.delete(memoryFactVectors).where(eq(memoryFactVectors.factId, fact.id)),
+		db
+			.update(memoryFacts)
+			.set(values)
+			.where(
+				and(
+					eq(memoryFacts.organizationId, fact.organizationId),
+					anyIds(memoryFacts.id, copyIds),
+				),
+			),
+		db
+			.delete(memoryFactVectors)
+			.where(anyIds(memoryFactVectors.factId, [fact.id, ...copyIds])),
 	]);
 	if (!(rows as unknown[]).length) return false;
 	await refreshConsolidatedForFact(

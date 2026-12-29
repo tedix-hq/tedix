@@ -3,6 +3,7 @@ import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { OrganizationMemoryRevisionError } from "@tedix/db/queries/memory-graph/fact-review";
 import {
 	forgetFact,
+	forgetMentions,
 	getFactForPerson,
 } from "@tedix/db/queries/memory-graph/readable-by";
 import { resolveDecisionReader } from "../../../services/decision-reader";
@@ -81,6 +82,7 @@ export const correct = authed.correct
 				);
 			throw error;
 		}
+		await forgetMentions(context.db, fact, auditActor(context).actorId);
 		return { fact: FactSchema.parse({ ...fact, ...updates }) };
 	});
 
