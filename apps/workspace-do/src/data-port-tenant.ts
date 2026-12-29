@@ -91,6 +91,7 @@ import {
 import {
 	listWork,
 	listOpenWork,
+	searchWorkContent,
 	workInsights,
 	workForChat,
 	getWork,
@@ -356,6 +357,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async workInsights(input: unknown) {
 		return workInsights(this.host, input);
+	}
+
+	async searchWorkContent(input: unknown) {
+		return searchWorkContent(this.host, input);
 	}
 
 	async getWork(workItemId: string): Promise<WorkItemDetail> {

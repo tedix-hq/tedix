@@ -92,6 +92,7 @@ export function useCommandPaletteGroups({
 		tedis,
 		workIds,
 		workTitles,
+		workContent,
 		workspaceApps,
 		workspaceOutputs,
 		workspaceResources,
@@ -316,6 +317,28 @@ export function useCommandPaletteGroups({
 					}),
 			}),
 		);
+		for (const match of lookupReady && canSearchWork
+			? (workContent.data ?? [])
+			: []) {
+			if (!match.commentId && workItems.has(match.workItemId)) continue;
+			workItemCommands.push({
+				id: match.commentId
+					? `work-comment-${match.commentId}`
+					: `work-item-${match.workItemId}`,
+				title: match.title,
+				description: `${match.commentId ? "Comment" : "Description"} · ${match.snippet}`,
+				icon: SURFACE_ICONS.work,
+				serverMatch: true,
+				run: () =>
+					void navigate({
+						to: "/work/items/$workItemId",
+						params: { workItemId: match.workItemId },
+						search: match.commentId
+							? { tab: "activity", comment: match.commentId }
+							: {},
+					}),
+			});
+		}
 		const tediCommands: PaletteCommand[] = (
 			lookupReady && canSearchTerms ? (tedis.data?.data ?? []) : []
 		).map((tedi) => ({
@@ -550,6 +573,7 @@ export function useCommandPaletteGroups({
 		tedis.data,
 		workIds.data,
 		workTitles.data,
+		workContent.data,
 		workspaceActions,
 		workspaceName,
 		workspaceApps.data,

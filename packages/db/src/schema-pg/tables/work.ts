@@ -1150,6 +1150,10 @@ export const workItemComments = pgTable(
 	},
 	(t) => [
 		index("idx_work_item_comments_work_item").on(t.workItemId),
+		index("idx_work_item_comments_find_body").using(
+			"gin",
+			sql`to_tsvector('simple'::regconfig, regexp_replace(body, '[^[:alnum:]]+'::text, ' '::text, 'g'::text))`,
+		),
 		index("idx_work_item_comments_org").on(t.orgId),
 		index("idx_work_item_comments_page").on(
 			t.orgId,

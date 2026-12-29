@@ -94,6 +94,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	insights(...args: unknown[]) {
 		return this.#call("insights", args);
 	}
+	searchContent(...args: unknown[]) {
+		return this.#call("searchContent", args);
+	}
 	listInteractions(...args: unknown[]) {
 		return this.#call("listInteractions", args);
 	}

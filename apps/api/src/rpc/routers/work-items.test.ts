@@ -878,9 +878,20 @@ describe("Work Item router collaboration ledgers", () => {
 			userId: "recipient",
 			userRole: "member",
 		});
+		const hits = await readAsRecipient.searchContent({
+			query: "again inactive",
+		});
+		expect(hits).toEqual([
+			{
+				workItemId: ITEM,
+				title: "Test task",
+				commentId: comment.id,
+				snippet: post.body,
+			},
+		]);
 		const page = await readAsRecipient.listComments({
 			id: ITEM,
-			focusCommentId: comment.id,
+			focusCommentId: hits[0]!.commentId!,
 			limit: 1,
 		});
 		expect(page.comments.map(({ id }) => id)).toEqual([comment.id]);

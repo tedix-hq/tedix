@@ -1673,6 +1673,11 @@ test("Work Insights counts another owner's readable Work and excludes restricted
 		proposedItem(itemId, projectId, "Readable change"),
 		proposedItem(reviewItemId, reviewId, "Restricted change"),
 		fixtureSql(
+			"UPDATE work_items SET description = 'Amethyst narwhal' WHERE id IN (?, ?)",
+			itemId,
+			reviewItemId,
+		),
+		fixtureSql(
 			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'another-person' WHERE id = ?",
 			itemId,
 		),
@@ -1689,6 +1694,7 @@ test("Work Insights counts another owner's readable Work and excludes restricted
 		`
 		export default async ({ work }) => ({
 			report: await work.insights({ project: "Open project", from: "${date}T00:00:00Z", until: "2026-12-27T00:00:00Z", eventTypes: ["work.went_live"] }),
+			hits: (await work.searchContent({query:"amethyst narwhal"})).map(hit => hit.workItemUrl),
 			listed: (await work.list()).map(({ id }) => id).filter((id) => ["${itemId}", "${reviewItemId}"].includes(id)),
 			readable: await work.get("${itemId}").then(({ id }) => id),
 			restricted: await work.get("${reviewItemId}").then(() => false, () => true),
@@ -1707,6 +1713,7 @@ test("Work Insights counts another owner's readable Work and excludes restricted
 			],
 		},
 		listed: [itemId],
+		hits: [`/work/items/${itemId}`],
 		readable: itemId,
 		restricted: true,
 	});

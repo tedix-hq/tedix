@@ -7,6 +7,7 @@ import {
 	PALETTE_RUNS_LIMIT,
 } from "@/components/os-command-palette-search";
 import { osQuery } from "@/lib/os-query-options";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { appListQueryOptions } from "@/lib/query-options/apps";
 import {
@@ -102,6 +103,13 @@ export function useCommandPaletteSources({
 	const foundApps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT, lookupText),
 		enabled: lookupReady && canSearchNames && !currentWorkspaceId,
+	});
+	const workContent = useQuery({
+		...osQuery.workItems.searchContent.queryOptions({
+			input: { query: lookupText, limit: PALETTE_LIST_LIMIT },
+			meta: LIVE_QUERY_META,
+		}),
+		enabled: lookupReady && canSearchWork,
 	});
 	const workTitles = useQuery({
 		...workItemListQueryOptions({
@@ -259,6 +267,7 @@ export function useCommandPaletteSources({
 		...(lookupReady && canSearchWork
 			? [
 					{ label: "Tasks", query: workTitles },
+					{ label: "Task descriptions and comments", query: workContent },
 					...(organizationId ? [{ label: "People", query: people }] : []),
 				]
 			: []),
@@ -324,6 +333,7 @@ export function useCommandPaletteSources({
 		apps,
 		foundApps,
 		workTitles,
+		workContent,
 		workIds,
 		tedis,
 		people,

@@ -3,7 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { organizations } from "../../schema-pg/tables/access";
-import { workItemRelations, workItems } from "../../schema-pg/tables/work";
+import {
+	projects,
+	workItemComments,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/tables/work";
+import { searchWorkItemContent } from "./work-item-search";
 
 describe("Work title search on Postgres", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
@@ -16,6 +22,75 @@ describe("Work title search on Postgres", () => {
 		]);
 	}, 60_000);
 	afterAll(() => fixture?.close());
+
+	it("returns excerpts and exact comment ids only for visible content", async () => {
+		const { db } = fixture;
+		const base = {
+			orgId: "orchard",
+			createdAt: "2026-11-01",
+			admissionSpecRevision: "content-spec",
+			title: "Task",
+			description: `${"background ".repeat(50)}Amethyst: NARWHAL`,
+		};
+		await db.insert(projects).values({
+			id: "private",
+			orgId: base.orgId,
+			key: "PRIVATE",
+			name: "Private",
+			createdAt: base.createdAt,
+		});
+		await db.insert(workItems).values([
+			{ ...base, id: "visible" },
+			{ ...base, id: "private-task", projectId: "private" },
+			{ ...base, id: "other", orgId: "river" },
+		]);
+		const comment = {
+			orgId: base.orgId,
+			authorType: "user" as const,
+			createdAt: base.createdAt,
+			body: "An apricot lighthouse.",
+		};
+		await db.insert(workItemComments).values([
+			{ ...comment, id: "exact", workItemId: "visible" },
+			{ ...comment, id: "hidden", workItemId: "private-task" },
+			{
+				...comment,
+				id: "foreign-comment",
+				workItemId: "other",
+				orgId: "river",
+			},
+			{
+				...comment,
+				id: "billing",
+				workItemId: "visible",
+				body: "Plan usage\n\nCodex\n98765%",
+			},
+		]);
+		const search = (query: string) =>
+			searchWorkItemContent(db, {
+				orgId: base.orgId,
+				excludeProjectId: "private",
+				limit: 10,
+				query,
+			});
+		expect(await search("amethyst narwhal")).toEqual([
+			{
+				workItemId: "visible",
+				commentId: null,
+				title: "Task",
+				snippet: expect.stringMatching(/Amethyst: NARWHAL$/),
+			},
+		]);
+		expect(await search("apricot lighthouse")).toEqual([
+			{
+				workItemId: "visible",
+				commentId: "exact",
+				title: "Task",
+				snippet: comment.body,
+			},
+		]);
+		expect(await search("98765")).toEqual([]);
+	});
 
 	it("matches literal substrings with exact ids and totals inside the organization", async () => {
 		const base = {

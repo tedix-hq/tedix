@@ -410,6 +410,9 @@ export interface WorkspaceRunPort {
 		runs?: number;
 	}): Promise<FactoryHealthReport>;
 	runnerHealth(projectId?: string): Promise<RunnerHealthReport>;
+	searchWorkContent(
+		input: unknown,
+	): ReturnType<typeof import("./data-port-work").searchWorkContent>;
 	workInsights(
 		input: unknown,
 	): ReturnType<typeof import("./data-port-work").workInsights>;

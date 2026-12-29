@@ -48,7 +48,11 @@ import {
 	WorkItemRelationTypeSchema,
 	WorkItemSchema,
 } from "../schemas/work-item-record";
-import { ListWorkItemsInputSchema } from "../schemas/work-item-list-input";
+import {
+	ListWorkItemsInputSchema,
+	SearchWorkItemContentInputSchema,
+	SearchWorkItemContentResultSchema,
+} from "../schemas/work-item-list-input";
 import { ListWorkItemsResultSchema } from "../schemas/work-item-list-result";
 import { WorkItemRelationSchema } from "../schemas/work-item-graph";
 import {
@@ -149,6 +153,18 @@ export const workItemsContract = oc
 			})
 			.input(ListWorkItemsInputSchema.optional())
 			.output(ListWorkItemsResultSchema),
+
+		searchContent: oc
+			.route({
+				method: "GET",
+				path: "/search/content",
+				summary: "Search task descriptions and comments",
+				description:
+					"Find a phrase in accessible task descriptions and comments. Return excerpts and the exact matching comment IDs.",
+				mcp: { tool: "search_work_item_content", scope: "mcp:work.read" },
+			})
+			.input(SearchWorkItemContentInputSchema)
+			.output(SearchWorkItemContentResultSchema),
 
 		listReadinessProjection: oc
 			.route({

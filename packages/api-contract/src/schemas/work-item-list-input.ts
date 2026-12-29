@@ -15,6 +15,26 @@ import {
 	WorkWaitKindSchema,
 } from "./work-readiness";
 
+export const SearchWorkItemContentInputSchema = z
+	.object({
+		query: z.string().trim().min(1).max(200),
+		limit: z
+			.int()
+			.min(1)
+			.max(25)
+			.default(12)
+			.describe("Maximum hits per source (descriptions and comments)."),
+	})
+	.strict();
+export const SearchWorkItemContentResultSchema = z.array(
+	z.object({
+		workItemId: z.string(),
+		title: z.string(),
+		snippet: z.string(),
+		commentId: z.string().nullable(),
+	}),
+);
+
 export const ListWorkItemsInputSchema = z
 	.object({
 		disposition: WorkItemDispositionSchema.optional().describe(

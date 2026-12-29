@@ -30,6 +30,19 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		requiresHydratedTedi: true,
 	},
 	{
+		name: "search_work_item_content",
+		remoteName: "search_work_item_content",
+		description:
+			"Find a phrase in task descriptions and comments. Return matching excerpts and comment IDs.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(workItemsContract.searchContent),
+		),
+		annotations: READ_ONLY,
+		rpcEndpoint: "workItems/searchContent",
+		includeTediIdParam: false,
+		requiresHydratedTedi: true,
+	},
+	{
 		name: "get_work_items_by_id",
 		remoteName: "get_work_items_by_id",
 		description:

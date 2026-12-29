@@ -50,6 +50,10 @@ export const workItemsContractRouter = workItemsOs.router({
 			(await import("./work-items/work-item-list")).listProcedure,
 		),
 	),
+	searchContent: deferred(
+		async () =>
+			(await import("./work-items/work-item-list")).searchContentProcedure,
+	),
 	listComments: deferred(
 		async () =>
 			(await import("./work-items/work-item-get")).listCommentsProcedure,

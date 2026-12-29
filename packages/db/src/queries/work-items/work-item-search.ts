@@ -1,6 +1,9 @@
-import { and, eq, gte, lt, or, sql } from "drizzle-orm";
-import { containsWords } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/tables/work";
+import { and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
+import { anyIds, containsWords } from "../../core-store/pg-sql";
+import type { DbQueryClient } from "../../query-client";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 
 export function workItemIdStartsWith(prefix: string) {
 	const id = sql`${workItems.id} COLLATE "C"`;
@@ -34,6 +37,91 @@ export function titleWordsFilter(titleContains: string | undefined) {
 }
 
 const searchWords = (query: string) => query.match(/[\p{L}\p{N}]+/gu);
+
+export async function searchWorkItemContent(
+	db: DbQueryClient,
+	{
+		orgId,
+		query,
+		limit,
+		excludeProjectId,
+		projectIds,
+	}: {
+		orgId: string;
+		query: string;
+		limit: number;
+		excludeProjectId?: string;
+		projectIds?: readonly string[] | null;
+	},
+) {
+	const words = searchWords(query);
+	if (!words) return [];
+	const visible = and(
+		eq(workItems.orgId, orgId),
+		projectIds ? anyIds(workItems.projectId, projectIds) : undefined,
+		excludeProjectId
+			? sql`${workItems.projectId} IS DISTINCT FROM ${excludeProjectId}`
+			: undefined,
+	);
+	const phrase = words.join(" <-> ");
+	const matches = (
+		field: typeof workItems.description | typeof workItemComments.body,
+	) =>
+		sql`to_tsvector('simple', regexp_replace(${field}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${phrase})`;
+	const item = {
+		workItemId: sql<string>`${workItems.id}`.as("work_item_id"),
+		title: workItems.title,
+	};
+	const [descriptions, comments] = await db.batch([
+		db
+			.select({
+				...item,
+				text: workItems.description,
+				commentId: sql<null>`null`,
+			})
+			.from(workItems)
+			.where(and(visible, matches(workItems.description)))
+			.orderBy(desc(workItems.updatedAt), workItems.id)
+			.limit(limit),
+		db
+			.select({
+				...item,
+				text: workItemComments.body,
+				commentId: workItemComments.id,
+			})
+			.from(workItemComments)
+			.innerJoin(workItems, eq(workItems.id, workItemComments.workItemId))
+			.where(
+				and(
+					visible,
+					eq(workItemComments.orgId, orgId),
+					matches(workItemComments.body),
+				),
+			)
+			.orderBy(desc(workItemComments.createdAt), workItemComments.id)
+			.limit(limit),
+	]);
+	// Apply note visibility to the complete text before matching or cutting it:
+	// the label that withholds a figure may be on a different line.
+	const word = String.raw`[\p{L}\p{N}]`;
+	const pattern = new RegExp(
+		`(?<!${word})${words.join(String.raw`[^\p{L}\p{N}]+`)}(?!${word})`,
+		"iu",
+	);
+	return [...descriptions, ...comments].flatMap(({ text, ...hit }) => {
+		const readable = withoutQuotedAnswers(text ?? "");
+		const shown = publicWorkText(readable);
+		const match = pattern.exec(shown);
+		if (!match) return [];
+		const start = Math.max(0, match.index - 30);
+		return [
+			{
+				...hit,
+				snippet: shown.slice(start, match.index + query.length + 70).trim(),
+			},
+		];
+	});
+}
 
 // A title matches every query word in any order. A long description holds
 // most common words, so it matches only the query as a phrase.

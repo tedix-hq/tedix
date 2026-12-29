@@ -1,0 +1,50 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "3f2526cc-f014-4b26-8d8c-038292735aff",
+	"prevIds": ["add224e4-a7d2-4f0e-8aab-81bbde306e05"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_comments",
+				"idx_work_item_comments_find_body"
+			],
+			"writes": [
+				"s|idx|public.idx_work_item_comments_find_body",
+				"n|idx|public.idx_work_item_comments_find_body",
+				"e|idx|public.idx_work_item_comments_find_body",
+				"n|rel|public.idx_work_item_comments_find_body"
+			],
+			"reads": ["n|tbl|public.work_item_comments", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_comments",
+				"name": "idx_work_item_comments_find_body",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "to_tsvector('simple'::regconfig, regexp_replace(body, '[^[:alnum:]]+'::text, ' '::text, 'g'::text))",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "gin",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

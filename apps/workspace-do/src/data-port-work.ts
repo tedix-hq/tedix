@@ -8,6 +8,8 @@ import {
 	WORK_INSIGHT_METRICS,
 } from "@tedix/api-contract/schemas/work-activity";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
+import { searchWorkItemContent } from "@tedix/db/queries/work-items/work-item-search";
+import { SearchWorkItemContentInputSchema } from "@tedix/api-contract/schemas/work-item-list-input";
 import {
 	publicWorkText,
 	withoutWorkFigures,
@@ -146,6 +148,24 @@ const workspaceInsightsInput = z.strictObject({
 		.max(6)
 		.optional(),
 });
+
+export async function searchWorkContent(host: WorkHost, input: unknown) {
+	const options = parseInput(SearchWorkItemContentInputSchema, input);
+	const hits = await searchWorkItemContent(host.deps.core, {
+		...options,
+		...(await workReadScope(host)),
+		orgId: host.deps.organizationId,
+	});
+	return hits.map((hit) => ({
+		...hit,
+		title: wrapUntrustedInput(hit.title, "work_item"),
+		snippet: wrapUntrustedInput(
+			hit.snippet,
+			hit.commentId ? "work_comment" : "work_item",
+		),
+		workItemUrl: `/work/items/${hit.workItemId}${hit.commentId ? `?tab=activity&comment=${encodeURIComponent(hit.commentId)}` : ""}`,
+	}));
+}
 
 export async function workInsights(host: WorkHost, input: unknown) {
 	const { project, from, until, eventTypes } = parseInput(

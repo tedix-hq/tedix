@@ -10657,6 +10657,36 @@
 			"requiresHydratedTedi": true
 		},
 		{
+			"name": "search_work_item_content",
+			"remoteName": "search_work_item_content",
+			"description": "Find a phrase in task descriptions and comments. Return matching excerpts and comment IDs.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
+					},
+					"limit": {
+						"default": 12,
+						"description": "Maximum hits per source (descriptions and comments).",
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 25
+					}
+				},
+				"required": ["query"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "workItems/searchContent",
+			"includeTediIdParam": false,
+			"requiresHydratedTedi": true
+		},
+		{
 			"name": "get_work_items_by_id",
 			"remoteName": "get_work_items_by_id",
 			"description": "Read Work Item comments, bounded evidence and provider records. Use before evidence review.",

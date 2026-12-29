@@ -186,6 +186,7 @@ export const CURATED_MCP_TOOL_NAMES: readonly string[] = [
 	"search_computer_files",
 	"search_memory",
 	"search_tedi_email",
+	"search_work_item_content",
 	"send_agent_browser_message",
 	"send_skill_workflow_event",
 	"send_tedi_email",

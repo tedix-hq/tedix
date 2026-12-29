@@ -11,7 +11,8 @@ import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relatio
 import { workItemReadOutput } from "./work-item-read-output";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { readWorkListPage } from "../../../services/work-list-readiness";
-import { requireOrgId } from "../../org-scope";
+import { requireOrgId, withOrg } from "../../org-scope";
+import { searchWorkItemContent } from "@tedix/db/queries/work-items/work-item-search";
 import { authOs } from "./work-authorization";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
 
@@ -200,6 +201,20 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 		...(readyByProject ? { readyByProject } : {}),
 	};
 });
+
+export const searchContentProcedure = authOs.searchContent
+	.use(withAuthorization("tedis:read", "mcp:work.read"))
+	.use(withOrg)
+	.handler(async ({ context, input }) =>
+		searchWorkItemContent(context.db, {
+			...input,
+			orgId: context.organizationId,
+			excludeProjectId: await excludedAgentReviewProjectId(
+				context,
+				context.organizationId,
+			),
+		}),
+	);
 
 export const getManyProcedure = authOs.getMany
 	.use(withAuthorization("tedis:read", "mcp:work.read"))
