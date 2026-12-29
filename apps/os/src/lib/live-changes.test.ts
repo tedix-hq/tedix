@@ -122,6 +122,7 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 	const readTasks = vi.fn(async () => tasks);
 	let stopTasks: (() => void) | undefined;
 	let stopDetail: (() => void) | undefined;
+	let stopUnread: (() => void) | undefined;
 	const uninstall = installLiveQueryUpdates(client);
 	const stopLinks = new QueryObserver(client, {
 		...links,
@@ -167,11 +168,26 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 		publish("changed");
 		await vi.advanceTimersByTimeAsync(700);
 		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
+
+		// Neither must a read of the unread counts.
+		stopUnread = new QueryObserver(client, {
+			queryKey: osQuery.workspaceUnread.recentChats.key(),
+			queryFn: async () => [],
+			meta: LIVE_QUERY_META,
+		}).subscribe(() => {});
+		await vi.advanceTimersByTimeAsync(3_000);
+		publish("unread");
+		await vi.advanceTimersByTimeAsync(700);
+		tasks = [{ id: "first-task", disposition: "accepted" }];
+		publish("changed");
+		await vi.advanceTimersByTimeAsync(700);
+		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
 	} finally {
 		uninstall();
 		stopLinks();
 		stopTasks?.();
 		stopDetail?.();
+		stopUnread?.();
 		client.clear();
 		hidden.mockRestore();
 		vi.useRealTimers();

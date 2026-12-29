@@ -172,20 +172,26 @@ export function subscribeLiveChanges(listener: Listener): () => void {
 /**
  * Collect notices and run at most one read at a time, `gapMs` apart, so a busy
  * organization does not make every screen read without pause. A run that
- * answers false read nothing, so the next one need not wait for it.
+ * answers false read nothing, so the next one need not wait for it. The
+ * `awaited` notice waits only for the last run that read it, not for others.
  */
 export function throttledNotices(
 	run: (notices: ReadonlySet<LiveChangeNotice>) => Promise<unknown>,
 	gapMs: number,
+	awaited?: LiveChangeNotice,
 ) {
 	let pending = new Set<LiveChangeNotice>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let running = false;
 	let stopped = false;
 	let startedAt = -Infinity;
+	let awaitedAt = -Infinity;
+	const covers = (notices: ReadonlySet<LiveChangeNotice>) =>
+		awaited !== undefined && notices.has(awaited);
 	function arm() {
 		if (timer || running || stopped || !pending.size) return;
-		const gap = startedAt + gapMs - Date.now();
+		const since = covers(pending) ? awaitedAt : startedAt;
+		const gap = since + gapMs - Date.now();
 		timer = setTimeout(
 			async () => {
 				timer = undefined;
@@ -194,10 +200,11 @@ export function throttledNotices(
 				// The next connection will catch up on everything missed while hidden.
 				if (document.hidden) return;
 				running = true;
-				const previous = startedAt;
+				const previous = [startedAt, awaitedAt] as const;
 				startedAt = Date.now();
+				if (covers(notices) || notices.has("connected")) awaitedAt = startedAt;
 				try {
-					if ((await run(notices)) === false) startedAt = previous;
+					if ((await run(notices)) === false) [startedAt, awaitedAt] = previous;
 				} finally {
 					running = false;
 					arm();
@@ -208,6 +215,11 @@ export function throttledNotices(
 	}
 	return {
 		add(notice: LiveChangeNotice) {
+			// It may be due before the read that is already planned.
+			if (notice === awaited && !pending.has(notice)) {
+				clearTimeout(timer);
+				timer = undefined;
+			}
 			pending.add(notice);
 			arm();
 		},
@@ -365,11 +377,15 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		(notices) => refresh(notices, false),
 		READS_GAP_MS,
 	);
-	const awaited = throttledNotices((notices) => {
-		// The catch-up after connecting covers every change so far.
-		if (notices.has("connected")) reads.postpone();
-		return refresh(notices, true);
-	}, AWAITED_GAP_MS);
+	const awaited = throttledNotices(
+		(notices) => {
+			// The catch-up after connecting covers every change so far.
+			if (notices.has("connected")) reads.postpone();
+			return refresh(notices, true);
+		},
+		AWAITED_GAP_MS,
+		"changed",
+	);
 
 	function reconcile() {
 		const watched = cache
