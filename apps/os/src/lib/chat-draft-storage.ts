@@ -33,7 +33,7 @@ const savedPrefix = (owner: string) => `${SAVED}${encodeURIComponent(owner)}.`;
 /** The key of the copy that outlives the app; a browser tab has none. */
 function savedKey(key: string): string | null {
 	const account = sessionStorage.getItem(OWNER);
-	// App 0.1.144 and older do not name the app in a popped-out chat's window.
+	// A popped-out chat's window does not name the app in its user agent.
 	const inApp =
 		navigator.userAgent.includes("TedixDesktop/") || isPoppedOutWindow();
 	if (!account || !inApp) return null;

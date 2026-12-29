@@ -13,6 +13,9 @@ const BRING_BACK_MARK = "TedixBringBack/1";
 /** The same words in the main window and in the chat's own window. */
 export const BRING_BACK_LABEL = "Bring back to the main window";
 const WINDOW_NAME = "tedix-pop-out";
+/** The name says the app can bring the chat back: the app's marks in the user
+ * agent never reach a window that a page opens. */
+const RETURNING_NAME = `${WINDOW_NAME}-returns`;
 const CLOSED_CHECK_MS = 500;
 
 const windows = new Map<string, Window>();
@@ -65,7 +68,7 @@ export function popOutChat(workspaceId: string, conversationId: string): void {
 	const chat = tediChatConversationId(workspaceId, conversationId);
 	const opened = window.open(
 		`/chat?conversation=${encodeURIComponent(chat)}&popout=1`,
-		`${WINDOW_NAME}:${chat}`,
+		`${navigator.userAgent.includes(BRING_BACK_MARK) ? RETURNING_NAME : WINDOW_NAME}:${chat}`,
 	);
 	if (!opened) return;
 	windows.set(chat, opened);
@@ -82,7 +85,7 @@ export function bringChatBack(chat: string): void {
 
 /** Whether this is a chat's own window in an app that can return it. */
 export function canReturnChat(): boolean {
-	return isPoppedOutWindow() && navigator.userAgent.includes(BRING_BACK_MARK);
+	return isPoppedOutWindow() && window.name.startsWith(RETURNING_NAME);
 }
 
 /**
