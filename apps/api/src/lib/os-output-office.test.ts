@@ -1436,6 +1436,48 @@ describe("document rich formatting and images", () => {
 		expect(text("word/footer2.xml")).toContain(" PAGE ");
 	});
 
+	it("keeps a Word footer and live page field without copying cached numbers or first-page text", async () => {
+		const word = zipSync({
+			"word/document.xml": strToU8(
+				`<w:document><w:body><w:p><w:r><w:t>Proposal</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="h"/><w:footerReference w:type="default" r:id="f"/><w:footerReference w:type="first" r:id="cover"/><w:titlePg/></w:sectPr></w:body></w:document>`,
+			),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships><Relationship Id="h" Type="word/header" Target="header.xml"/><Relationship Id="f" Type="word/footer" Target="terms.xml"/><Relationship Id="cover" Type="word/footer" Target="cover.xml"/></Relationships>`,
+			),
+			"word/header.xml": strToU8(
+				"<w:hdr><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>",
+			),
+			"word/cover.xml": strToU8(
+				"<w:ftr><w:p><w:r><w:t>Cover only</w:t></w:r></w:p></w:ftr>",
+			),
+			"word/terms.xml": strToU8(
+				`<w:ftr><w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Internal note</w:t></w:r><w:r><w:t>Harbor &amp; Co</w:t><w:tab/><w:t>Page </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PA</w:instrText></w:r><w:r><w:instrText>GE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> of </w:t></w:r><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>4</w:t></w:r></w:fldSimple></w:p></w:ftr>`,
+			),
+		});
+		const source = await readOfficeFile(word, "docx", {
+			forEditableCopy: true,
+		});
+		expect(source.copyLosses).toMatchObject({
+			headers: 1,
+			footers: 0,
+			firstPageFooter: 1,
+			pageTotals: 1,
+		});
+		const copy = editableCopyContent(source);
+		const appearance = { footer: "Harbor & Co", pageNumbers: true };
+		expect(copy).toMatchObject({ appearance });
+		const out = await buildOsOutputOfficeExport("docx", copy, "Proposal");
+		const reopened = await readOfficeFile(out, "docx", {
+			forEditableCopy: true,
+		});
+		expect(reopened).toMatchObject({
+			wordAppearance: appearance,
+			copyLosses: { headers: 0, footers: 0 },
+		});
+		expect(reopened.copyLosses).not.toHaveProperty("firstPageFooter");
+		expect(reopened.copyLosses).not.toHaveProperty("pageTotals");
+	});
+
 	it("reads back an editable Word picture inside its paragraph, mixed emphasis and a page break", async () => {
 		const word = await buildOsOutputOfficeExport(
 			"docx",

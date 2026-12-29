@@ -394,6 +394,15 @@ export function editableCopyContent(
 		return {
 			kind: "document",
 			includeTitleInWordExport: false,
+			...(content.wordAppearance
+				? {
+						appearance: {
+							typeface: "sans" as const,
+							wide: false,
+							...content.wordAppearance,
+						},
+					}
+				: {}),
 			blocks: blocksFromRichText(richText),
 			richText,
 		};

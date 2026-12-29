@@ -111,6 +111,9 @@ export type OfficeFileContent = {
 			| "deletions"
 			| "headers"
 			| "footers"
+			| "firstPageFooter"
+			| "pageTotals"
+			| "footerLayout"
 			| "mergedRanges"
 			| "pictures"
 			| "charts"
@@ -131,6 +134,7 @@ export type OfficeFileContent = {
 			kind: "document";
 			format: "docx";
 			blocks: OfficeDocumentBlock[];
+			wordAppearance?: { footer?: string; pageNumbers?: boolean };
 			wordRevisions?:
 				| { previousBlocks: OfficeDocumentBlock[] }
 				| "requiresWord";

@@ -72,6 +72,16 @@ function copyNotice(
 		count(loss.backgrounds, "slide background"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (loss.pageTotals)
+		messages.push("The copy leaves out the total page count.");
+	if (loss.firstPageFooter)
+		messages.push(
+			"The first page changes. Footer text starts on page two. Page numbers, when enabled, start on page one.",
+		);
+	if (loss.footerLayout)
+		messages.push(
+			"The copy uses one plain footer line for all sections. Extra content, layout and custom numbering may change.",
+		);
 	if (loss.hiddenRanges)
 		messages.push(
 			"The copy shows data hidden in Excel. Check hidden rows, columns and sheets before sharing.",

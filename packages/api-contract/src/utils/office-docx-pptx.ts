@@ -15,6 +15,7 @@ import type {
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
+import { wordFooter } from "./office-word-footer";
 import { wordNumbering } from "./office-word-numbering";
 import {
 	inspectWordRevisions,
@@ -384,10 +385,13 @@ export async function readDocx(
 					footnotes,
 				)
 			: undefined;
+	const footer =
+		forEditableCopy && body ? await wordFooter(body, zip, rels) : undefined;
 	const copyLosses =
 		forEditableCopy && body
 			? {
 					...wordLosses(body),
+					...footer?.losses,
 					listItems: Math.max(listItems, previous?.listItems ?? 0),
 					pictures: Math.max(
 						proposedPictures?.omitted ?? 0,
@@ -399,6 +403,7 @@ export async function readDocx(
 		kind: "document",
 		format: "docx",
 		...proposed,
+		...(footer?.appearance ? { wordAppearance: footer.appearance } : {}),
 		...(copyLosses ? { copyLosses } : {}),
 		...(revisions !== "none"
 			? {

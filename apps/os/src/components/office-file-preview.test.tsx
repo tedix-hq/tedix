@@ -289,7 +289,11 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		kind: "document",
 		format: "docx",
 		truncated: false,
+		wordAppearance: { footer: "North dock", pageNumbers: true },
 		copyLosses: {
+			headers: 1,
+			firstPageFooter: 1,
+			pageTotals: 1,
 			comments: 2,
 			endnotes: 1,
 			pictures: 0,
@@ -365,11 +369,13 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(emphasis?.style.textDecoration).toBe("underline line-through");
 		expect(notice?.textContent).toContain("imports 1 open comment");
 		expect(notice?.textContent).toContain(
-			"The copy leaves out 1 comment and 1 endnote.",
+			"The copy leaves out 1 comment, 1 endnote, and 1 header.",
 		);
 		expect(notice?.textContent).toContain(
 			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
+		expect(notice?.textContent).toContain("total page count");
+		expect(notice?.textContent).toContain("first page changes");
 		expect(notice?.textContent).toContain("fonts and table styles");
 		expect(notice?.textContent).toContain(
 			"Comments aren’t included in Word exports.",
@@ -396,6 +402,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 				},
 			],
 			content: {
+				appearance: { footer: "North dock", pageNumbers: true },
 				includeTitleInWordExport: false,
 				richText: {
 					type: "doc",
