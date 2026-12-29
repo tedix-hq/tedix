@@ -476,6 +476,20 @@ export function ChatThread({
 			}),
 		[conversationId],
 	);
+	const parentDraft = onStartSideChat?.parentDraft;
+	useEffect(() => {
+		if (!parentDraft || !conversationId) return;
+		parentDraft.current = (conclusion) => {
+			if (!composerRef.current) return false;
+			updateDraft((previous) =>
+				previous ? previous + "\n\n" + conclusion : conclusion,
+			);
+			return true;
+		};
+		return () => {
+			parentDraft.current = null;
+		};
+	}, [conversationId, parentDraft, updateDraft]);
 	const submit = useCallback(() => {
 		void startSend(draft);
 	}, [draft, startSend]);
@@ -552,16 +566,7 @@ export function ChatThread({
 					agentRuns,
 					finishedDelegations,
 					liveDelegations,
-					onStartSideChat: onStartSideChat
-						? (text) =>
-								onStartSideChat(text, (conclusion) => {
-									if (!composerRef.current) return false;
-									updateDraft((previous) =>
-										previous ? `${previous}\n\n${conclusion}` : conclusion,
-									);
-									return true;
-								})
-						: undefined,
+					onStartSideChat: onStartSideChat?.start,
 					onCarryAnswer:
 						onCarryAnswer &&
 						((answer) =>

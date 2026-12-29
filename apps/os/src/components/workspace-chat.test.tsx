@@ -902,20 +902,25 @@ describe("WorkspaceChat", () => {
 			const fake = fakeClient("c1");
 			fake.feed([started]);
 			writeWorkspaceChatDraft("ws-1", "c1", draft);
-			const onStart =
-				vi.fn<NonNullable<WorkspaceChatProps["onStartSideChat"]>>();
+			const onStart: NonNullable<WorkspaceChatProps["onStartSideChat"]> = {
+				start: vi.fn(),
+				parentDraft: { current: null },
+			};
 			mount(fake, undefined, onStart);
-
-			const start = [...host.querySelectorAll("button")].find(
-				(button) => button.getAttribute("aria-label") === "Start side chat",
-			)!;
-			act(() => start.click());
-			const appendToParent = onStart.mock.calls[0]![1];
+			// A restored side chat can return a draft without another Start click.
+			const appendToParent = onStart.parentDraft.current!;
 			const conclusion = "Side chat conclusion:\nReview the numbers.";
 			act(() => expect(appendToParent(conclusion)).toBe(true));
 
 			expect(host.querySelector("textarea")?.value).toBe(prefix + conclusion);
 			expect(sendTurns(fake)).toEqual([]);
+			const start = host.querySelector<HTMLButtonElement>(
+				'button[aria-label="Start side chat"]',
+			)!;
+			act(() => start.click());
+			expect(onStart.start).toHaveBeenCalledOnce();
+			mount(fake);
+			expect(onStart.parentDraft.current).toBeNull();
 		},
 	);
 

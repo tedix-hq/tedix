@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";
 import type { SideChatSession } from "@/components/chat-side-chat";
 import { toast } from "@/components/kumo/toast";
@@ -91,12 +91,20 @@ export function useChatSideChat({
 				.map((id) => ({ id, parentId, workspaceId, trigger: null })),
 		]);
 	}, [key, parentId, workspaceId]);
+	// A restored tab has no callback from its creation. Route it only to
+	// the composer currently mounted for this parent.
+	const parentDraft = useMemo(
+		() => ({ current: null as null | ((text: string) => boolean) }),
+		[key],
+	);
+	const appendToParent = (text: string) => parentDraft.current?.(text) ?? false;
 	const sessions: SideChatSession[] = local
 		.filter(
 			(tab) => tab.parentId === parentId && tab.workspaceId === workspaceId,
 		)
 		.map((tab) => ({
 			...tab,
+			appendToParent,
 			title: tab.conversationId ? saved.get(tab.conversationId) : null,
 		}));
 	if (parentId && workspaceId)
@@ -106,6 +114,7 @@ export function useChatSideChat({
 					id: conversationId,
 					conversationId,
 					title,
+					appendToParent,
 					parentId,
 					workspaceId,
 					trigger: null,
@@ -159,11 +168,7 @@ export function useChatSideChat({
 		);
 	const startSideChat =
 		parentId && openPrivateWorkspace && !nested
-			? async (
-					text: string,
-					appendToParent?: (text: string) => boolean,
-					options?: { ask: true },
-				) => {
+			? async (text: string, options?: { ask: true }) => {
 					const ask = options?.ask && text ? text : undefined;
 					const trigger =
 						document.activeElement instanceof HTMLElement
@@ -193,7 +198,6 @@ export function useChatSideChat({
 								id,
 								parentId,
 								workspaceId: workspace.id,
-								appendToParent,
 								trigger,
 								...(ask ? { ask } : {}),
 							},
@@ -213,7 +217,9 @@ export function useChatSideChat({
 		sessions,
 		sideOpen,
 		setSideOpen,
-		startSideChat,
+		startSideChat: startSideChat
+			? { start: startSideChat, parentDraft }
+			: undefined,
 		show,
 		close,
 		created,

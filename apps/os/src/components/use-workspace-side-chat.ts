@@ -45,7 +45,7 @@ export function useWorkspaceSideChat({
 				? conversations
 				: privateChats,
 	});
-	const newSideChat = startSideChat && (() => void startSideChat(""));
+	const newSideChat = startSideChat && (() => void startSideChat.start(""));
 	const latest = session ?? sessions[0];
 	return {
 		session,

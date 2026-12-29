@@ -34,7 +34,7 @@ import { isLocalSession } from "@/lib/local-inference";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -388,12 +388,22 @@ export function WorkspaceChat({
 		: null;
 	const poppedOut = useChatPoppedOut(poppedChat);
 	// A side chat hands its conclusion back into this draft.
-	const appendConclusion = (conclusion: string) =>
-		fillComposer.current?.((draft) => {
-			if (!draft.trim()) return conclusion;
-			const parent = draft.replace(/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/, "");
-			return `${parent}\n\n${conclusion}`;
-		}) ?? false;
+	const parentDraft = onStartSideChat?.parentDraft;
+	useEffect(() => {
+		if (!parentDraft || viewOnly || !conversationId) return;
+		parentDraft.current = (conclusion: string) =>
+			fillComposer.current?.((draft) => {
+				if (!draft.trim()) return conclusion;
+				const parent = draft.replace(
+					/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/,
+					"",
+				);
+				return `${parent}\n\n${conclusion}`;
+			}) ?? false;
+		return () => {
+			parentDraft.current = null;
+		};
+	}, [parentDraft, viewOnly, conversationId]);
 	const fork =
 		conversationId && client?.forkConversation && !viewOnly
 			? () =>
@@ -404,8 +414,7 @@ export function WorkspaceChat({
 			: undefined;
 	const askInSideChat =
 		conversationId && onStartSideChat && !viewOnly
-			? (question: string) =>
-					onStartSideChat(question, appendConclusion, { ask: true })
+			? (question: string) => onStartSideChat.start(question, { ask: true })
 			: undefined;
 	const composerProps = {
 		disabledNotice: modelGone ? (
@@ -655,7 +664,7 @@ export function WorkspaceChat({
 				}
 				onStartSideChat={
 					onStartSideChat && !viewOnly
-						? (text) => onStartSideChat(text, appendConclusion)
+						? (text) => onStartSideChat.start(text)
 						: undefined
 				}
 				onUseReply={onUseReply}

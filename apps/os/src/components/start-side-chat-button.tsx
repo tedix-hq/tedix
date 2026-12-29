@@ -1,12 +1,10 @@
 import { ChatCircleDots } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 
-export type StartSideChat = (
-	text: string,
-	appendToParent: (text: string) => boolean,
-	/** `ask`: the text is a question to send, not a passage to discuss. */
-	options?: { ask: true },
-) => void;
+export interface StartSideChat {
+	start(text: string, options?: { ask: true }): void;
+	parentDraft: { current: ((text: string) => boolean) | null };
+}
 
 export function StartSideChatButton({ onClick }: { onClick: () => void }) {
 	return (

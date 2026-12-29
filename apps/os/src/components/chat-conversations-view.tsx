@@ -373,10 +373,12 @@ export function ChatConversations() {
 									)?.running ?? false,
 							})),
 							show,
-							onNew: startSideChat ? () => void startSideChat("") : undefined,
+							onNew: startSideChat
+								? () => void startSideChat.start("")
+								: undefined,
 						}}
 						onNewSideChat={
-							startSideChat ? () => void startSideChat("") : undefined
+							startSideChat ? () => void startSideChat.start("") : undefined
 						}
 						sideChat={
 							wideChat && sessions.length
