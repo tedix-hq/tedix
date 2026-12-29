@@ -167,6 +167,21 @@ it("lets a private chat read and change app tools only as far as its sender may,
 	expect(
 		await ask("admin", "ws-admin", { ...read, tool: "other__search" }),
 	).toMatchObject({ status: "refused" });
+	await engine.exec(`UPDATE catalog.app_catalog SET mcp_endpoint_normalized='https://docs.example.test/mcp' WHERE id='docs';
+ UPDATE app_tools SET config=jsonb_set(config,'{mcpServerId}','"prior-id"') WHERE id='read-docs'`);
+	expect(
+		await ask("admin", "ws-admin", { action: "tools", app: read.app }),
+	).toMatchObject({ result: { tools: [{ tool: "search" }] } });
+	expect(await ask("admin", "ws-admin", read)).toMatchObject({ status: "ok" });
+	await engine.exec(
+		`UPDATE catalog.app_catalog SET mcp_endpoint_normalized='https://other.example.test/mcp' WHERE id='docs'`,
+	);
+	expect(await ask("admin", "ws-admin", read)).toMatchObject({
+		status: "refused",
+	});
+	await engine.exec(
+		`UPDATE catalog.app_catalog SET mcp_endpoint_normalized='https://docs.example.test/mcp' WHERE id='docs'`,
+	);
 	await engine.exec(
 		`UPDATE app_tools SET write_capability = NULL WHERE id = 'read-docs'`,
 	);
@@ -189,5 +204,5 @@ it("lets a private chat read and change app tools only as far as its sender may,
 		status: "refused",
 		message: expect.stringContaining("switched off"),
 	});
-	expect(gateway).toHaveBeenCalledTimes(2);
+	expect(gateway).toHaveBeenCalledTimes(3);
 });

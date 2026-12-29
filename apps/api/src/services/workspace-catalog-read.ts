@@ -109,7 +109,12 @@ export async function workspaceCatalogRead(
 			tool.annotations?.destructiveHint !== true &&
 			tool.annotations?.readOnlyHint !== false &&
 			config?.transport === "mcp" &&
-			config.mcpServerId === catalogAppId &&
+			// Catalog merges can change the ID while the installed source
+			// still serves the same public endpoint. Never follow a changed URL.
+			(catalog.mcpEndpointNormalized
+				? catalog.mcpEndpointNormalized.startsWith("https://") &&
+					config.mcpServerUrl === catalog.mcpEndpointNormalized
+				: config.mcpServerId === catalogAppId) &&
 			!config.auth &&
 			!config.tenantMcpEndpointRequired
 		);
