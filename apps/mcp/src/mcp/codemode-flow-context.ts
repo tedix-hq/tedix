@@ -103,19 +103,22 @@ export function createFlowContext(
 		);
 	};
 
-	// An organization's admin surface (e.g. tedix_unified_tedix) projects the
-	// same run procedures under their contract names and has no tedi of its
-	// own. With an explicit tediSlug naming such a surface, use those names.
+	// A run ID can belong to any tedi in the organization. Prefer the
+	// organization-scoped procedures when no tedi was selected.
 	const resolveRunTool = (
 		input: Record<string, unknown>,
 		tool: string,
 	): { namespace: string; tool: string } => {
 		const alias = ADMIN_SURFACE_RUN_TOOLS[tool];
-		const explicit =
-			typeof input.tediSlug === "string" &&
-			/^[a-z0-9_-]{1,64}$/i.test(input.tediSlug.trim())
-				? sanitizeToolName(input.tediSlug.trim())
-				: "";
+		const selected =
+			typeof input.tediSlug === "string" ? input.tediSlug.trim() : "";
+		if (!selected && alias && namespaceGroups.get("skills")?.fns[alias])
+			return { namespace: "skills", tool: alias };
+
+		// Explicit tedi and admin surfaces keep their existing tool names.
+		const explicit = /^[a-z0-9_-]{1,64}$/i.test(selected)
+			? sanitizeToolName(selected)
+			: "";
 		const group = explicit ? namespaceGroups.get(explicit) : undefined;
 		if (alias && group && !group.fns[tool] && group.fns[alias])
 			return { namespace: explicit, tool: alias };

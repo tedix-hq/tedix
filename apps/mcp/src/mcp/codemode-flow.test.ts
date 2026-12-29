@@ -50,6 +50,39 @@ it.each([
 	},
 );
 
+it("cancels and reads a run owned by a different tedi through the skills tools", async () => {
+	const { groups, dispatch } = makeGroups();
+	const runId = "run-on-another-tedi";
+	let status = "running";
+	const cancel = vi.fn(async () => {
+		status = "canceled";
+		return { runId, status };
+	});
+	groups.get("skills")!.fns.run_workflow_status = async () => ({ status });
+	groups.get("skills")!.fns.run_workflow_cancel = cancel;
+	groups.get("cto")!.fns.get_skill_workflow_status = dispatch;
+	groups.get("cto")!.fns.cancel_skill_workflow = dispatch;
+	const authorize = vi.fn();
+	const flow = tools(groups, authorize);
+
+	await expect(flow.status!.execute({ runId })).resolves.toMatchObject({
+		status: "running",
+	});
+	await expect(
+		flow.cancel!.execute({ runId, reason: "Stop test run" }),
+	).resolves.toEqual({ runId, status: "canceled" });
+	expect(authorize).toHaveBeenCalledWith("skills", "run_workflow_cancel");
+	expect(cancel).toHaveBeenCalledExactlyOnceWith({
+		runId,
+		confirmDestructive: true,
+		reason: "Stop test run",
+	});
+	await expect(flow.status!.execute({ runId })).resolves.toMatchObject({
+		status: "canceled",
+	});
+	expect(dispatch).not.toHaveBeenCalled();
+});
+
 const DAY_INPUTS = {
 	type: "object",
 	properties: {
