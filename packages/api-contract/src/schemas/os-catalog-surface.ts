@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { JsonValueSchema } from "./common";
+import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 
 /**
  * Declarative Kumo trust-catalog entry (`tedix:app/catalog`).

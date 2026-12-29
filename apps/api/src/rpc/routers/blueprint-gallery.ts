@@ -4,6 +4,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import {
 	CATALOG_PREVIEW_APP_LIMIT,
+	findOsBlueprintIdByName,
 	getCatalogOsBlueprint,
 	getOsBlueprintRevision,
 	listCatalogOsBlueprints,
@@ -34,6 +35,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { readGalleryBlueprintPage } from "../../lib/blueprint-landing";
+import { resolveGallerySheets } from "./blueprint-gallery-sheets";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -180,6 +182,31 @@ export const blueprintsInstantiateFromGallery =
 			const definition = parseStoredOsBlueprintDefinition(
 				sourceRevision.definition,
 			);
+			const inputSheets = await resolveGallerySheets(
+				context,
+				definition,
+				input,
+			);
+			const resourceBindings = await verifiedBlueprintResourceBindings(
+				context,
+				definition,
+				input.resourceBindings,
+			);
+			// Preflight checks the slot contract. The actual sheet IDs are made
+			// and bound inside the new workspace.
+			for (const { slot, title } of inputSheets)
+				resourceBindings.push({
+					slot,
+					selection: {
+						providerId: "tedix",
+						connectionScope: "tenant",
+						requiredScopes: [],
+						resourceType: "output",
+						providerResourceId: slot,
+						name: title,
+						metadata: {},
+					},
+				});
 			const creator = resolveCreator(context);
 			const now = new Date().toISOString();
 			const provenance = `Imported from the blueprint gallery: "${source.blueprint.name}" by ${source.organizationName} (blueprint ${source.blueprint.id}, revision ${sourceRevision.revision}).`;
@@ -221,6 +248,11 @@ export const blueprintsInstantiateFromGallery =
 					attempt === 0
 						? source.blueprint.name
 						: `${source.blueprint.name} (${attempt + 1})`;
+				if (
+					inputSheets.length &&
+					(await findOsBlueprintIdByName(db, { organizationId, name }))
+				)
+					continue;
 				const copyBlueprint: OsBlueprintRow = {
 					archivedFrom: null,
 					id: blueprintId,
@@ -273,11 +305,7 @@ export const blueprintsInstantiateFromGallery =
 					stewardTediId: input.stewardTediId ?? null,
 					ownerUserId:
 						context.authType === "user" ? (context.user?.sub ?? null) : null,
-					resourceBindings: await verifiedBlueprintResourceBindings(
-						context,
-						definition,
-						input.resourceBindings,
-					),
+					resourceBindings,
 				});
 				requireInstantiablePreflight(preflight);
 				try {
@@ -291,7 +319,7 @@ export const blueprintsInstantiateFromGallery =
 						input.workspaceName,
 						null,
 						input.stewardTediId,
-						{ blueprint: copyBlueprint, revision: copyRevision },
+						{ blueprint: copyBlueprint, revision: copyRevision, inputSheets },
 					);
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) throw error;

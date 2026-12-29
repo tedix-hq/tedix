@@ -115,6 +115,9 @@ export function InstantiateForm({
 	nameFieldLabel = "Workspace name",
 	successNote,
 	additions,
+	inputs,
+	inputsReady = true,
+	describeFailure,
 }: {
 	request: (
 		workspaceName: string,
@@ -128,6 +131,9 @@ export function InstantiateForm({
 	nameFieldLabel?: string;
 	successNote?: string;
 	additions?: BlueprintAdditions;
+	inputs?: ReactNode;
+	inputsReady?: boolean;
+	describeFailure?: (error: unknown) => string;
 }) {
 	useOsFormattingPreferences();
 	const [success, setSuccess] = useState<InstantiateSuccess | null>(null);
@@ -241,6 +247,12 @@ export function InstantiateForm({
 			setCalendarSelections({});
 		},
 	});
+	const canSubmit =
+		Boolean(workspaceName.trim()) &&
+		resourcesComplete &&
+		!preflightBlocksInstantiation &&
+		inputsReady &&
+		!instantiate.isPending;
 
 	return (
 		<form
@@ -248,10 +260,18 @@ export function InstantiateForm({
 			onSubmit={(event) => {
 				event.preventDefault();
 				event.stopPropagation();
-				void form.handleSubmit();
+				if (canSubmit) void form.handleSubmit();
 			}}
 		>
 			{additions && <BlueprintWillAdd additions={additions} />}
+			{inputs && (
+				<fieldset
+					className="grid min-w-0 gap-2"
+					disabled={instantiate.isPending}
+				>
+					{inputs}
+				</fieldset>
+			)}
 			{blueprintId && (
 				<div className="grid gap-2" aria-live="polite">
 					<EditorLabel>Setup check</EditorLabel>
@@ -340,16 +360,7 @@ export function InstantiateForm({
 						<FormInput field={field} {...meta} aria-label={nameFieldLabel} />
 					)}
 				</FormField>
-				<Button
-					size="sm"
-					disabled={
-						!workspaceName.trim() ||
-						!resourcesComplete ||
-						preflightBlocksInstantiation ||
-						instantiate.isPending
-					}
-					type="submit"
-				>
+				<Button size="sm" disabled={!canSubmit} type="submit">
 					{instantiate.isPending ? "Creating…" : "Create workspace"}
 				</Button>
 			</div>
@@ -362,10 +373,11 @@ export function InstantiateForm({
 					<Alert variant="destructive">
 						<AlertTitle>Couldn't create workspace</AlertTitle>
 						<AlertDescription>
-							{errorMessage(
-								instantiate.error,
-								"Could not create a workspace from this template.",
-							)}
+							{describeFailure?.(instantiate.error) ??
+								errorMessage(
+									instantiate.error,
+									"Could not create a workspace from this template.",
+								)}
 						</AlertDescription>
 					</Alert>
 				))}

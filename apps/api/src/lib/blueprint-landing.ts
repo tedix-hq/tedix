@@ -15,6 +15,7 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { gallerySheetInputs } from "@tedix/api-contract/utils/os-app-starter";
 import {
 	getCatalogOsBlueprint,
 	getOsBlueprintRevision,
@@ -72,6 +73,13 @@ export async function readGalleryBlueprintPage(
 			})),
 		},
 		organizationName: source.organizationName,
+		sheetInputs: gallerySheetInputs(definition).map(
+			({ slot, label, columns }) => ({
+				slot,
+				label,
+				sampleAvailable: columns.length > 0,
+			}),
+		),
 	};
 }
 
@@ -79,7 +87,11 @@ export async function readGalleryBlueprintPage(
 function toPublicBlueprintPage(
 	page: OsBlueprintGalleryPage,
 ): OsBlueprintPublicPage | undefined {
-	const { organizationName: _publisher, ...rest } = page;
+	const {
+		organizationName: _publisher,
+		sheetInputs: _sheetInputs,
+		...rest
+	} = page;
 	try {
 		return OsBlueprintPublicPageSchema.parse(rest);
 	} catch {

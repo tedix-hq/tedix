@@ -203,6 +203,144 @@ describe("blueprints", () => {
 		c = await clients();
 	});
 
+	it("binds sample and copied sheets from the gallery without leaving a workspace on refusal", async () => {
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
+			"Sheet dashboard",
+			{
+				gadgets: [
+					{
+						name: "Dashboard",
+						manifest: {
+							entry: "dashboard.ts",
+							capabilities: [],
+							config: {
+								settings: { columns: { date: "Date", count: "Count" } },
+							},
+							resourceGrants: ["activity_sheet", "snapshots_sheet"].map(
+								(slot) => ({
+									slot,
+									operations: ["outputs.read"],
+								}),
+							),
+						},
+					},
+				],
+				requirements: {
+					...NO_REQUIREMENTS,
+					resources: [
+						{ slot: "activity_sheet", label: "Activity sheet" },
+						{ slot: "snapshots_sheet", label: "Snapshots sheet" },
+					].map((resource) => ({
+						...resource,
+						providerId: "tedix",
+						resourceType: "output",
+						tokenScope: "tenant" as const,
+						scopes: [],
+					})),
+				},
+			},
+			"catalog",
+		);
+		expect(
+			(await c.org1.blueprints.galleryPage({ blueprintId: blueprint.id }))
+				.blueprint.sheetInputs,
+		).toEqual([
+			{
+				slot: "activity_sheet",
+				label: "Activity sheet",
+				sampleAvailable: true,
+			},
+			{
+				slot: "snapshots_sheet",
+				label: "Snapshots sheet",
+				sampleAvailable: true,
+			},
+		]);
+		const sourceWorkspace = await c.org1.workspaces.create({ name: "Source" });
+		const foreignWorkspace = await c.org2.workspaces.create({
+			name: "Foreign",
+		});
+		const content = {
+			kind: "sheet" as const,
+			columns: ["Date", "Count"],
+			rows: [["2026-10-01", 5]],
+		};
+		const source = await c.org1.outputs.create({
+			workspaceId: sourceWorkspace.workspace.id,
+			kind: "sheet",
+			title: "October",
+			content,
+		});
+		const foreign = await c.org2.outputs.create({
+			workspaceId: foreignWorkspace.workspace.id,
+			kind: "sheet",
+			title: "Other",
+			content,
+		});
+		const install = (source: string, workspaceName = "Dashboard workspace") =>
+			c.org1.blueprints.instantiateFromGallery({
+				blueprintId: blueprint.id,
+				workspaceName,
+				sheetInputs: [
+					{ slot: "activity_sheet", source: "sample" },
+					{ slot: "snapshots_sheet", source },
+				],
+			});
+		await expect(
+			c.org1.blueprints.instantiateFromGallery({
+				blueprintId: blueprint.id,
+				workspaceName: "Missing sheets",
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("Activity sheet"),
+		});
+		await expect(install(foreign.output.id)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("Snapshots sheet"),
+		});
+		await expect(install(source.output.id, "Source")).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(
+			(await c.org1.workspaces.list({})).items.map(({ name }) => name),
+		).toEqual(["Source"]);
+		expect(
+			(await c.org1.blueprints.list({})).items.map(({ name }) => name),
+		).not.toContain("Sheet dashboard");
+
+		const made = await install(source.output.id);
+		const activity = made.resources.find(
+			({ slot }) => slot === "activity_sheet",
+		)!;
+		const snapshots = made.resources.find(
+			({ slot }) => slot === "snapshots_sheet",
+		)!;
+		const sample = await c.org1.outputs.get({
+			outputId: activity.providerResourceId,
+		});
+		const copy = await c.org1.outputs.get({
+			outputId: snapshots.providerResourceId,
+		});
+		expect(sample.output).toMatchObject({
+			workspaceId: made.workspace.id,
+			title: "Activity sheet (sample)",
+		});
+		expect(sample.currentRevision.content).toMatchObject({
+			kind: "sheet",
+			columns: ["Date", "Count"],
+			rows: expect.arrayContaining([expect.any(Array)]),
+		});
+		expect(copy.output).toMatchObject({
+			workspaceId: made.workspace.id,
+			title: "October",
+		});
+		expect(copy.output.id).not.toBe(source.output.id);
+		expect(copy.currentRevision.content).toMatchObject(content);
+		expect(made.revision.definition.requirements?.outputs).toEqual([]);
+	});
+
 	it("creates declared outputs and tenant-bound slots when installing from the gallery", async () => {
 		const outputs = [
 			{

@@ -12,7 +12,10 @@ import {
 	isAppRuntimeManifest,
 } from "@tedix/api-contract/utils/app-runtime";
 import { instantiateOsBlueprint } from "../../services/os-workspace-outputs";
-import { buildBlueprintOutputRows } from "../../services/blueprint-outputs";
+import {
+	buildBlueprintOutputRows,
+	type BlueprintInputSheet,
+} from "../../services/blueprint-outputs";
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
@@ -72,6 +75,7 @@ export async function materializeBlueprintWorkspace(
 	blueprintCopy?: {
 		blueprint: OsBlueprintRow;
 		revision: OsBlueprintRevisionRow;
+		inputSheets: BlueprintInputSheet[];
 	},
 ) {
 	if (definition.provisioning)
@@ -181,6 +185,7 @@ export async function materializeBlueprintWorkspace(
 			updatedAt: now,
 		},
 		gadgetRows,
+		blueprintCopy?.inputSheets,
 	);
 	const result = await instantiateOsBlueprint(queryDb(context), {
 		blueprintCopy,

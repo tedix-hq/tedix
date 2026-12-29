@@ -10,7 +10,19 @@ import type {
 } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
+import {
+	gallerySheetInputs,
+	singleAppStarter,
+} from "@tedix/api-contract/utils/os-app-starter";
+import { starterSampleSheet } from "@tedix/api-contract/utils/os-app-starter-columns";
+import type { instantiateGalleryBlueprintInput } from "@tedix/api-contract/schemas/os-blueprint-installation";
+import type { instantiateBlueprintOutput } from "@tedix/api-contract/schemas/os-blueprint-installation";
+import type {
+	OsOutput,
+	OsOutputRevision,
+} from "@tedix/api-contract/schemas/os-output-content";
+import type { z } from "zod";
+import { outputHandlers } from "./outputs-handlers";
 import {
 	APP_RUNTIME_ENTRY,
 	nextId,
@@ -514,11 +526,9 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		});
 		return { workspace, blueprint, revision, preflight, resources, gadgets };
 	},
-	"osWorkspaces/blueprints/instantiateFromGallery": (input: {
-		blueprintId: string;
-		workspaceName: string;
-		tediId?: string;
-	}) => {
+	"osWorkspaces/blueprints/instantiateFromGallery": (
+		input: z.input<typeof instantiateGalleryBlueprintInput>,
+	) => {
 		const source = findBlueprint(input.blueprintId);
 		if (source.status !== "published" || source.visibility !== "catalog") {
 			throw new RpcError("NOT_FOUND", "OS blueprint not found");
@@ -529,6 +539,44 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		if (!sourceRevision) {
 			throw new RpcError("NOT_FOUND", "OS blueprint not found");
 		}
+		if (
+			state.workspaces.some(
+				(workspace) => workspace.name === input.workspaceName,
+			)
+		)
+			throw new RpcError("CONFLICT", "Workspace name already taken");
+		const choices = new Map(
+			input.sheetInputs?.map(({ slot, source }) => [slot, source]),
+		);
+		const sheets = gallerySheetInputs(sourceRevision.definition).map(
+			({ slot, label, columns }) => {
+				const choice = choices.get(slot);
+				if (choice === "sample" && columns.length)
+					return {
+						slot,
+						title: `${label} (sample)`,
+						content: starterSampleSheet(columns, new Date()),
+					};
+				const source = state.outputs.find(
+					(output) => output.id === choice && output.status === "active",
+				);
+				const revision = state.outputRevisions.find(
+					({ id }) => id === source?.currentRevisionId,
+				);
+				if (
+					source &&
+					revision?.content.kind === "sheet" &&
+					state.workspaces.some(
+						(workspace) =>
+							workspace.id === source.workspaceId &&
+							workspace.visibility === "org" &&
+							workspace.status === "active",
+					)
+				)
+					return { slot, title: source.title, content: revision.content };
+				throw new RpcError("BAD_REQUEST", `Choose a sheet for “${label}”.`);
+			},
+		);
 		const createdAt = now();
 		const blueprintId = nextId();
 		const revisionId = nextId();
@@ -552,9 +600,43 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		};
 		state.blueprints.push(blueprint);
 		state.blueprintRevisions.push(revision);
-		return blueprintHandlers["osWorkspaces/blueprints/instantiate"]!({
+		const result = blueprintHandlers["osWorkspaces/blueprints/instantiate"]!({
 			blueprintId,
 			workspaceName: input.workspaceName,
-		} as never);
+			resourceBindings: input.resourceBindings,
+		} as never) as z.output<typeof instantiateBlueprintOutput>;
+		for (const { slot, title, content } of sheets) {
+			const { output } = outputHandlers["osWorkspaces/outputs/create"]!({
+				kind: "sheet",
+				workspaceId: result.workspace.id,
+				title,
+				content,
+			} as never) as { output: OsOutput; revision: OsOutputRevision };
+			const resource: OsWorkspaceResource = {
+				id: nextId(),
+				organizationId: ORG_ID,
+				workspaceId: result.workspace.id,
+				slot,
+				providerId: "tedix",
+				connectionScope: "tenant",
+				personalOwnerUserId: null,
+				connectionInstanceId: null,
+				requiredScopes: [],
+				providerAccess: null,
+				resourceType: "output",
+				providerResourceId: output.id,
+				name: output.title,
+				metadata: { kind: "sheet" },
+				status: "active",
+				createdByKind: "user",
+				createdById: "dev-operator",
+				createdAt,
+				updatedAt: createdAt,
+				removedAt: null,
+			};
+			state.workspaceResources.push(resource);
+			result.resources.push(resource);
+		}
+		return result;
 	},
 };

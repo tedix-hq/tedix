@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { OsAppStarterSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
+import {
+	OsAppStarterSlotSchema,
+	OsWorkspaceResourceSlotSchema,
+} from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsBlueprintGadgetSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { OsBlueprintSchema } from "@tedix/api-contract/schemas/os-blueprints";
 
@@ -103,6 +106,15 @@ export const OsBlueprintGalleryPageSchema = OsBlueprintPublicPageSchema.extend({
 	organizationName: z
 		.string()
 		.describe("Display name of the organization that published the blueprint"),
+	sheetInputs: z
+		.array(
+			z.strictObject({
+				slot: OsWorkspaceResourceSlotSchema,
+				label: z.string(),
+				sampleAvailable: z.boolean(),
+			}),
+		)
+		.default([]),
 });
 export type OsBlueprintGalleryPage = z.infer<
 	typeof OsBlueprintGalleryPageSchema

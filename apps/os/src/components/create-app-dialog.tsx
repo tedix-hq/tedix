@@ -50,7 +50,7 @@ import { osApi } from "@/lib/api";
 import {
 	starterSampleSheet,
 	starterSlotColumns,
-} from "@/lib/app-starter-columns";
+} from "@tedix/api-contract/utils/os-app-starter-columns";
 import {
 	blueprintDetailQueryOptions,
 	blueprintGalleryQueryOptions,

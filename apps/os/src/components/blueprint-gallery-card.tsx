@@ -1,6 +1,6 @@
 import type { OsBlueprintGalleryItem } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -10,13 +10,15 @@ import {
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { blueprintShareUrl } from "@/components/blueprint-landing-page";
 import { IconFrame } from "@/components/kumo/icon-frame";
+import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -132,6 +134,46 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 		retry: false,
 	});
 	const blueprint = page.data?.blueprint;
+	const sheetInputs = blueprint?.sheetInputs ?? [];
+	const [choices, setChoices] = useState<Record<string, string>>({});
+	const sheets = useQuery({
+		...osQuery.osWorkspaces.outputs.library.queryOptions({
+			input: { kind: "sheet", status: "active", limit: 200 },
+		}),
+		enabled: sheetInputs.length > 0,
+	});
+	const workspaces = useQuery({
+		...activeWorkspacesQueryOptions(),
+		enabled: sheetInputs.length > 0,
+	});
+	const organizationWorkspaces = new Set(
+		workspaces.data?.items
+			.filter(({ visibility }) => visibility === "org")
+			.map(({ id }) => id),
+	);
+	const sheetOptions = (sheets.data?.items ?? []).flatMap(
+		({ output, workspace, preview }) =>
+			workspace &&
+			organizationWorkspaces.has(workspace.id) &&
+			preview.kind !== "unavailable"
+				? [{ value: output.id, label: `${output.title} · ${workspace.name}` }]
+				: [],
+	);
+	const sheetFields = sheetInputs.map((field) => ({
+		...field,
+		source: choices[field.slot] ?? (field.sampleAvailable ? "sample" : ""),
+	}));
+	const sheetsReady = sheetFields.every(({ source, sampleAvailable }) =>
+		source === "sample"
+			? sampleAvailable
+			: sheetOptions.some(({ value }) => value === source),
+	);
+	const missingResources =
+		blueprint?.needs.resources.filter(
+			({ label, providerId }) =>
+				providerId !== "tedix" ||
+				!sheetInputs.some((sheet) => sheet.label === label),
+		) ?? [];
 	return (
 		<>
 			{page.isError && (
@@ -143,6 +185,75 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 				/>
 			)}
 			<InstantiateForm
+				inputsReady={
+					Boolean(blueprint) && sheetsReady && missingResources.length === 0
+				}
+				inputs={
+					<>
+						{sheetInputs.length > 0 && (
+							<Text role="label" tone="secondary">
+								Use sample data or copy an existing sheet into the new
+								workspace. Changes to the original will not update the copy.
+							</Text>
+						)}
+						{sheetFields.map(({ slot, label, sampleAvailable, source }) => (
+							<KumoSelect
+								key={slot}
+								id={`gallery-${item.id}-${slot}`}
+								label={label}
+								value={source || null}
+								placeholder="Choose a sheet"
+								items={[
+									...(sampleAvailable
+										? [{ value: "sample", label: "Use sample data" }]
+										: []),
+									...sheetOptions,
+								]}
+								onValueChange={(value) => {
+									if (value)
+										setChoices((current) => ({ ...current, [slot]: value }));
+								}}
+								disabled={!sampleAvailable && sheetOptions.length === 0}
+							/>
+						))}
+						{sheetInputs.length > 0 &&
+							(sheets.isError || workspaces.isError) && (
+								<LoadError
+									title="Existing sheets could not be loaded."
+									error={sheets.error ?? workspaces.error}
+									onRetry={() => {
+										if (sheets.isError) void sheets.refetch();
+										if (workspaces.isError) void workspaces.refetch();
+									}}
+									retrying={sheets.isFetching || workspaces.isFetching}
+								/>
+							)}
+						{sheetInputs.length > 0 &&
+							sheets.isSuccess &&
+							workspaces.isSuccess &&
+							sheetOptions.length === 0 && (
+								<Text role="label" tone="secondary">
+									No active sheets were found in organization workspaces you can
+									access.
+								</Text>
+							)}
+						{missingResources.length > 0 && (
+							<Text role="label" tone="error">
+								This template also needs{" "}
+								{missingResources.map(({ label }) => label).join(", ")}. Ask the
+								publisher for a version you can set up from Explore.
+							</Text>
+						)}
+					</>
+				}
+				describeFailure={(error) =>
+					orpcErrorCode(error) === "UNPROCESSABLE_CONTENT"
+						? "This template needs resources that aren't ready in your organization. Ask the publisher which resources to set up, then try again."
+						: errorMessage(
+								error,
+								"Could not create a workspace from this template.",
+							)
+				}
 				additions={
 					blueprint
 						? {
@@ -161,9 +272,19 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 						await osApi.osWorkspaces.blueprints.instantiateFromGallery({
 							blueprintId: item.id,
 							workspaceName,
+							sheetInputs: sheetFields.map(({ slot, source }) => ({
+								slot,
+								source,
+							})),
 						});
-					queryClient.invalidateQueries({
+					void queryClient.invalidateQueries({
 						queryKey: osQueryKeys.blueprints(),
+					});
+					void queryClient.invalidateQueries({
+						queryKey: osQueryKeys.workspaces(),
+					});
+					void queryClient.invalidateQueries({
+						queryKey: osQueryKeys.outputs(),
 					});
 					return result;
 				}}

@@ -1,7 +1,7 @@
 import {
 	sheetColumnMatch,
 	type StarterColumn,
-} from "@/lib/app-starter-columns";
+} from "@tedix/api-contract/utils/os-app-starter-columns";
 import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 /**

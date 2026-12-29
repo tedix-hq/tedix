@@ -173,7 +173,7 @@ export function starterSampleRows(
 export function starterSampleSheet(
 	columns: readonly StarterColumn[],
 	today: Date,
-): OsOutputContent {
+): Extract<OsOutputContent, { kind: "sheet" }> {
 	const headers = columns.map(({ name }) => name);
 	const grid = {
 		kind: "sheet" as const,

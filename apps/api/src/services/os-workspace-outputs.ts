@@ -4,10 +4,13 @@ import {
 	prepareOsBlueprintWorkspace,
 } from "@tedix/db/queries/os-workspaces/instantiate";
 import { env } from "cloudflare:workers";
+import { getOsBlueprint } from "@tedix/db/queries/os-workspaces/blueprints";
 import {
 	createInitializedWorkspace,
+	initializeWorkspaceDocumentOwner,
 	workspaceDocumentRuntime,
 } from "./workspace-document-owner";
+import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import {
 	INLINE_BODY_OFFLOADED,
 	storeRevisionBody,
@@ -87,39 +90,51 @@ export async function instantiateOsBlueprint(
 		throw new Error("Output revision scope mismatch");
 	if (!pairs.length && !params.resources?.length)
 		return createInitializedWorkspace(() => instantiateBlueprint(db, params));
-	const workspace = await createInitializedWorkspace(() =>
-		prepareOsBlueprintWorkspace(db, params.workspace),
-	);
-	if (params.resources?.length) {
-		for (const resource of params.resources)
+	const workspace = await prepareOsBlueprintWorkspace(db, params.workspace);
+	try {
+		await initializeWorkspaceDocumentOwner(workspace);
+		for (const resource of params.resources ?? [])
 			await workspaceDocumentRuntime().outputQuery(scope, {
 				op: "resources",
 				query: { operation: "ensure", params: resource },
 			});
-	}
-	const stored = [];
-	for (const { output, revision } of pairs)
-		stored.push({
-			output,
-			revision: {
-				...revision,
-				...(await storeRevisionBody(bucket, revision)).body,
-				content: INLINE_BODY_OFFLOADED,
+		const stored = [];
+		for (const { output, revision } of pairs)
+			stored.push({
+				output,
+				revision: {
+					...revision,
+					...(await storeRevisionBody(bucket, revision)).body,
+					content: INLINE_BODY_OFFLOADED,
+				},
+			});
+		for (const { output, revision } of stored)
+			await outputs.ensureOsOutput(db, scope, output, revision);
+		// A failed object write must never leave a successful replay receipt.
+		return await instantiateBlueprint(
+			db,
+			{
+				...params,
+				outputs: [],
+				outputRevisions: [],
+				provisioning: params.provisioning
+					? { ...params.provisioning, outputs: [], outputRevisions: [] }
+					: undefined,
 			},
-		});
-	for (const { output, revision } of stored)
-		await outputs.ensureOsOutput(db, scope, output, revision);
-	// A failed object write must never leave a successful D1 replay receipt.
-	return instantiateBlueprint(
-		db,
-		{
-			...params,
-			outputs: [],
-			outputRevisions: [],
-			provisioning: params.provisioning
-				? { ...params.provisioning, outputs: [], outputRevisions: [] }
-				: undefined,
-		},
-		workspace,
-	);
+			workspace,
+		);
+	} catch (error) {
+		// Gallery requests use fresh workspace IDs on retry, unlike instance-key
+		// apply. Remove an uncommitted gallery workspace before releasing its name.
+		const copy = params.blueprintCopy;
+		if (
+			copy &&
+			!(await getOsBlueprint(db, {
+				organizationId: scope.organizationId,
+				blueprintId: copy.blueprint.id,
+			}))
+		)
+			await deleteWorkspaceWithDocuments(db, workspace, env.SKILL_ARTIFACTS);
+		throw error;
+	}
 }

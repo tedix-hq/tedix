@@ -1,8 +1,38 @@
 import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import { starterSlotColumns } from "@tedix/api-contract/utils/os-app-starter-columns";
 
 export type OsAppStarterApp = OsBlueprintDefinition["gadgets"][number];
+
+export function gallerySheetInputs(definition: OsBlueprintDefinition) {
+	const columnsByApp = definition.gadgets.map(({ manifest }) =>
+		starterSlotColumns(manifest),
+	);
+	return (definition.requirements?.resources ?? []).flatMap((requirement) => {
+		if (
+			requirement.providerId !== "tedix" ||
+			requirement.resourceType !== "output" ||
+			requirement.tokenScope === "user" ||
+			requirement.scopes.length
+		)
+			return [];
+		const columns = new Map(
+			columnsByApp.flatMap((app) =>
+				(app.get(requirement.slot) ?? []).map(
+					(column) => [column.name, column] as const,
+				),
+			),
+		);
+		return [
+			{
+				slot: requirement.slot,
+				label: requirement.label,
+				columns: [...columns.values()],
+			},
+		];
+	});
+}
 
 /** Entry prefixes of the built-in Doc, Sheet and Slides output editors. */
 const OUTPUT_EDITOR_ENTRY_PREFIXES = [

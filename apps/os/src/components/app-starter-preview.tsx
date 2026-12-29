@@ -14,7 +14,7 @@ import {
 	starterSampleRows,
 	starterSampleSheet,
 	starterSlotColumns,
-} from "@/lib/app-starter-columns";
+} from "@tedix/api-contract/utils/os-app-starter-columns";
 import { useOsTheme } from "@/lib/theme";
 
 /** The width a starter is laid out at before it is scaled into its card. */

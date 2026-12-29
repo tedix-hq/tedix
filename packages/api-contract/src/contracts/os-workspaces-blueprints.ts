@@ -340,7 +340,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprint-gallery/{blueprintId}",
 			summary: "Read one gallery blueprint's landing page",
 			description:
-				"What one catalog-visible published blueprint does and needs: its apps, the connected accounts, resources and skills an installer must bring, the deliverables it produces, whether it is Featured, and the publisher's display name. Built from an allowlist: no organization id, creator, revision or skill ids, policy or steward pins, or app source. A private, unpublished or missing id fails NOT_FOUND identically. The same page minus the publisher's name is served signed-out at GET /public/blueprints/{blueprintId}.",
+				"What one catalog-visible published blueprint does and needs: apps, resources, skills, deliverables, the publisher's display name, and which sheet slots support sample data. Built from an allowlist: no organization id, creator, revision or skill ids, policy or steward pins, or app source. A private, unpublished or missing id fails NOT_FOUND identically. The signed-out page omits the publisher's name and sheet slot details.",
 		})
 		.route({
 			mcp: {
@@ -392,7 +392,7 @@ export const blueprintsContract = oc.router({
 			path: "/blueprint-gallery/{blueprintId}/instantiate",
 			summary: "Instantiate a gallery blueprint into the caller's organization",
 			description:
-				"Copies the gallery blueprint's current published revision into the caller's organization as a new published blueprint — recording gallery provenance in its description — then instantiates that copy as a workspace exactly like blueprints.instantiate. The copy and the workspace are written in ONE D1 batch, so a taken workspace name fails CONFLICT with nothing created, not even an orphan blueprint. The source resolves only while it is catalog-visible and published (NOT_FOUND otherwise, indistinguishable from a missing id). Preflight runs against the CALLER's organization: pinned skill ids and org-scoped policy packs from the publishing organization are not reachable here and fail UNPROCESSABLE_CONTENT rather than binding to a same-slug local row. Skills and a steward the blueprint carries as source are installed in the caller's organization exactly as blueprints.instantiate does.",
+				"Copies the gallery blueprint's published revision into the caller's organization, then uses it to create a workspace. Use sheetInputs for each slot returned by galleryPage: choose sample when supported, or copy an active sheet from an organization workspace you can read. The copy keeps the sheet revision's source access restrictions. A taken workspace name fails CONFLICT before creation. A private, unpublished or missing blueprint fails NOT_FOUND. Preflight runs in the caller's organization, so a publisher's pinned skills or policy packs cannot resolve to same-named local resources. Carried skills and stewards are installed as with blueprints.instantiate.",
 		})
 		.route({
 			mcp: {

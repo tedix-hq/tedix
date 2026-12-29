@@ -4,6 +4,7 @@
  */
 
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
+import { gallerySheetInputs } from "@tedix/api-contract/utils/os-app-starter";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
@@ -373,6 +374,15 @@ export function localGalleryPage(blueprintId: string) {
 			})),
 		},
 		organizationName: "Tedix local",
+		sheetInputs: revision
+			? gallerySheetInputs(revision.definition).map(
+					({ slot, label, columns }) => ({
+						slot,
+						label,
+						sampleAvailable: columns.length > 0,
+					}),
+				)
+			: [],
 	};
 }
 

@@ -22,6 +22,7 @@ import {
 import {
 	OsBlueprintResourceBindingSchema,
 	OsWorkspaceResourceSchema,
+	OsWorkspaceResourceSlotSchema,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsWorkspaceSchema } from "@tedix/api-contract/schemas/os-workspaces";
 
@@ -77,6 +78,19 @@ export const instantiateBlueprintInput = blueprintIdInput.extend({
 
 export const instantiateGalleryBlueprintInput = blueprintIdInput.extend({
 	workspaceName,
+	sheetInputs: z
+		.array(
+			z.strictObject({
+				slot: OsWorkspaceResourceSlotSchema,
+				source: z
+					.union([z.literal("sample"), z.string().uuid()])
+					.describe(
+						"Create sample rows or copy the current revision of this organization-visible sheet into the new workspace",
+					),
+			}),
+		)
+		.max(25)
+		.default([]),
 	tediId: z
 		.string()
 		.uuid()

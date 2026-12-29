@@ -4,11 +4,19 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 import type { InstantiateOsBlueprintParams } from "@tedix/db/queries/os-workspaces/instantiate";
 import { canonicalDigest } from "../lib/blueprint-digest";
 
+export interface BlueprintInputSheet {
+	slot: string;
+	title: string;
+	content: Extract<OsOutputContent, { kind: "sheet" }>;
+	accessEnvelope: string | null;
+}
+
 /** Stable identities let instance-key apply retries use the same output bindings. */
 export async function buildBlueprintOutputRows(
 	definition: OsBlueprintDefinition,
 	workspace: InstantiateOsBlueprintParams["workspace"],
 	gadgets: InstantiateOsBlueprintParams["gadgets"],
+	inputSheets: BlueprintInputSheet[] = [],
 ) {
 	const outputs: NonNullable<InstantiateOsBlueprintParams["outputs"]> = [];
 	const outputRevisions: NonNullable<
@@ -37,8 +45,6 @@ export async function buildBlueprintOutputRows(
 		const gadget = gadgets.find((app) => app.name === output.gadget);
 		if (!gadget) throw new Error(`Unknown producing app: ${output.gadget}`);
 		const slot = output.slot ?? `output_${index + 1}`;
-		const id = await identity(slot, "output");
-		const revisionId = await identity(slot, "revision");
 		const content: OsOutputContent = canonicalizeOutputContent(
 			output.kind === "document"
 				? { kind: "document", blocks: [] }
@@ -50,12 +56,33 @@ export async function buildBlueprintOutputRows(
 						}
 					: { kind: "presentation", slides: [] },
 		);
+		await add(
+			slot,
+			output.title,
+			content,
+			JSON.stringify({ version: 1, sources: [] }),
+			{ gadgetId: gadget.id },
+		);
+	}
+	for (const { slot, title, content, accessEnvelope } of inputSheets)
+		await add(slot, title, content, accessEnvelope, {});
+	return { outputs, outputRevisions, resources };
+
+	async function add(
+		slot: string,
+		title: string,
+		content: OsOutputContent,
+		accessEnvelope: string | null,
+		metadata: { gadgetId?: string },
+	) {
+		const id = await identity(slot, "output");
+		const revisionId = await identity(slot, "revision");
 		outputs.push({
 			...creator,
 			id,
 			workspaceId: workspace.id,
-			kind: output.kind,
-			title: output.title,
+			kind: content.kind,
+			title,
 			currentRevisionId: revisionId,
 			updatedAt: workspace.updatedAt,
 		});
@@ -65,7 +92,7 @@ export async function buildBlueprintOutputRows(
 			outputId: id,
 			revision: 1,
 			content: JSON.stringify(content),
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+			accessEnvelope,
 		});
 		resources.push({
 			...creator,
@@ -76,10 +103,9 @@ export async function buildBlueprintOutputRows(
 			connectionScope: "tenant",
 			resourceType: "output",
 			providerResourceId: id,
-			name: output.title,
-			metadata: JSON.stringify({ gadgetId: gadget.id, kind: output.kind }),
+			name: title,
+			metadata: JSON.stringify({ ...metadata, kind: content.kind }),
 			updatedAt: workspace.updatedAt,
 		});
 	}
-	return { outputs, outputRevisions, resources };
 }
