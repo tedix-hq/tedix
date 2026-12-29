@@ -16,13 +16,16 @@ import {
 } from "@/components/kumo/dialog";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import { Text } from "@/components/kumo/text";
 import { WorkspaceIconField } from "@/components/workspace-icon-field";
 import { WorkspaceChatsField } from "@/components/workspace-chats-field";
 import { WorkspaceDefaultTediField } from "@/components/workspace-default-tedi-field";
 import { WorkspaceAgentAccessField } from "@/components/workspace-agent-access-field";
+import { EveryoneRow, SectionHeading } from "@/components/workspace-share-rows";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const workspaceSaveFallback = "The workspace could not be saved.";
 
@@ -46,6 +49,8 @@ export function WorkspaceFormDialog({
 	onSaved: (workspace: OsWorkspace) => void;
 }) {
 	const queryClient = useQueryClient();
+	const organization =
+		useOsOperationalContext().data?.organization.name ?? "your organization";
 	const mutation = useMutation({
 		mutationFn: (value: z.output<typeof workspaceFormSchema>) => {
 			return mode === "create"
@@ -135,6 +140,18 @@ export function WorkspaceFormDialog({
 							/>
 						)}
 					</FormField>
+					{mode === "create" ? (
+						<section aria-label="People with access" className="grid gap-1">
+							<SectionHeading>People with access</SectionHeading>
+							<ul className="m-0 grid list-none p-0">
+								<EveryoneRow organization={organization} />
+							</ul>
+							<Text role="label" tone="secondary">
+								They can open this workspace, use its chats and change its
+								files.
+							</Text>
+						</section>
+					) : null}
 					{mode === "edit" && workspace ? (
 						<>
 							<WorkspaceIconField workspace={workspace} />

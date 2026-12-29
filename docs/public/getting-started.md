@@ -57,6 +57,7 @@ organization is separate.
 
 Choose **Workspaces → New workspace**. Name it **Supplier review**, describe
 what you need to check before ordering again and choose **Create workspace**.
+Everyone in your organization can open this workspace and build in it.
 Refresh the page and reopen it from **Workspaces**. You have saved a
 workspace without calling an AI model.
 
