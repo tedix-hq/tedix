@@ -136,7 +136,7 @@ export async function scanAgentReadiness(
 	fetchImpl: FetchLike = fetch,
 	managedOrigin?: string,
 ) {
-	// The site lookup authorizes one CMS origin. Every discovered URL and
+	// The site lookup authorizes one site origin. Every discovered URL and
 	// redirect still goes through the guard, including other Tedix hosts.
 	const validate = (raw: string) => {
 		const url = URL.parse(raw);

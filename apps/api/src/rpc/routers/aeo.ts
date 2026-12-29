@@ -58,12 +58,23 @@ export const scanHostname = authedOs.scanHostname
 			if (site.status !== "active")
 				throw createError(ErrorCodes.CONFLICT, "Site is not active.");
 			url = site.url;
-			if (site.type === "cms" && isSurfaceSlug(site.slug)) {
-				const defaultOrigin = buildSurfaceUrl("cms", site.slug, {
-					platformDomain: platformDomain(context.env),
-				});
-				if (defaultOrigin && URL.parse(url)?.origin === defaultOrigin)
-					managedOrigin = defaultOrigin;
+			const domain = platformDomain(context.env);
+			const origin = URL.parse(url)?.origin;
+			if (isSurfaceSlug(site.slug)) {
+				const defaultOrigin =
+					site.type === "docs"
+						? `https://${site.slug}.docs.${domain}`
+						: buildSurfaceUrl("cms", site.slug, { platformDomain: domain });
+				if (origin === defaultOrigin) managedOrigin = origin;
+			}
+			// The CMS field is set by domain activation or platform routing.
+			// A Docs canonical URL alone does not establish a routing assignment.
+			if (
+				site.type === "cms" &&
+				site.customDomain &&
+				origin === `https://${site.customDomain}`
+			) {
+				managedOrigin = origin;
 			}
 		}
 		if (!url)

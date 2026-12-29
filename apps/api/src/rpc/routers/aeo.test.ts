@@ -20,6 +20,8 @@ vi.mock("../../services/site-versions", () => ({
 
 const scanUrl = "https://example.com/";
 const cmsUrl = "https://example.cms.tedix.dev/";
+const docsUrl = "https://example.docs.tedix.dev/";
+const customCmsUrl = "https://tedix.dev/";
 const siteId = "055aef25-feb9-42dc-a1d7-f511ba49e404";
 const client = createRouterClient(aeoContractRouter, {
 	context: {
@@ -47,7 +49,11 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function mockSites(activeVersion: number | null) {
+function mockSites(
+	activeVersion: number | null,
+	canonicalUrl = cmsUrl,
+	customDomain: string | null = null,
+) {
 	vi.mocked(getOrganizationById).mockResolvedValue({
 		slug: "test",
 	} as NonNullable<Awaited<ReturnType<typeof getOrganizationById>>>);
@@ -59,8 +65,8 @@ function mockSites(activeVersion: number | null) {
 			name: "Example",
 			description: null,
 			status: "active",
-			canonicalUrl: cmsUrl,
-			customDomain: null,
+			canonicalUrl,
+			customDomain,
 			updatedAt: "2026-12-29T00:00:00.000Z",
 			mcpAppId: null,
 			authoringAppId: null,
@@ -72,36 +78,74 @@ function mockSites(activeVersion: number | null) {
 	});
 }
 
+function mockDocsSite(canonicalUrl: string) {
+	mockSites(null);
+	vi.mocked(listCmsSitesByOrganization).mockResolvedValue([]);
+	vi.mocked(listDocsSites).mockResolvedValue([
+		{
+			id: siteId,
+			slug: "example",
+			title: "Example Docs",
+			status: "active",
+			canonicalUrl,
+			accessMode: "public",
+			activeBuildId: "build-1",
+		} as Awaited<ReturnType<typeof listDocsSites>>[number],
+	]);
+}
+
 describe("aeo.scanHostname", () => {
-	it("scans the selected published CMS site and keeps discovered internal origins blocked", async () => {
-		mockSites(1);
-		const sitemapUrl = "https://another.cms.tedix.dev/sitemap.xml";
-		const fetchMock = vi.fn(async (url: string) => {
-			if (url === cmsUrl) return Response.redirect(`${cmsUrl}en/`);
-			if (url === `${cmsUrl}en/`)
-				return new Response("# Site", {
-					headers: { "Content-Type": "text/markdown" },
-				});
-			if (url === `${cmsUrl}robots.txt`)
-				return new Response(`Sitemap: ${sitemapUrl}`);
-			return new Response(null, { status: 404 });
-		});
+	it.each([
+		["default CMS site", cmsUrl, () => mockSites(1)],
+		["default Docs site", docsUrl, () => mockDocsSite(docsUrl)],
+		[
+			"CMS site with a platform-assigned custom domain",
+			customCmsUrl,
+			() => mockSites(1, customCmsUrl, "tedix.dev"),
+		],
+	])(
+		"scans the published %s and keeps discovered internal origins blocked",
+		async (_label, siteUrl, setup) => {
+			setup();
+			const sitemapUrl = "https://another.docs.tedix.dev/sitemap.xml";
+			const fetchMock = vi.fn(async (url: string) => {
+				if (url === siteUrl) return Response.redirect(`${siteUrl}en/`);
+				if (url === `${siteUrl}en/`)
+					return new Response("# Site", {
+						headers: { "Content-Type": "text/markdown" },
+					});
+				if (url === `${siteUrl}robots.txt`)
+					return new Response(`Sitemap: ${sitemapUrl}`);
+				return new Response(null, { status: 404 });
+			});
+			vi.stubGlobal("fetch", fetchMock);
+
+			const result = await client.scanHostname({ siteId, url: scanUrl });
+
+			expect(listCmsSitesByOrganization).toHaveBeenCalledWith(
+				expect.anything(),
+				"org-test",
+			);
+			expect(result.hostname).toBe(new URL(siteUrl).hostname);
+			expect(result.summary.pass).toBeGreaterThan(0);
+			expect(result.summary.fail).toBeGreaterThan(0);
+			expect(
+				fetchMock.mock.calls.every(
+					([url]) => new URL(url).origin === new URL(siteUrl).origin,
+				),
+			).toBe(true);
+		},
+	);
+
+	it("does not treat a Docs canonical URL as an assignment of another Tedix hostname", async () => {
+		mockDocsSite("https://another.docs.tedix.dev/");
+		const fetchMock = vi.fn();
 		vi.stubGlobal("fetch", fetchMock);
 
-		const result = await client.scanHostname({ siteId, url: scanUrl });
-
-		expect(listCmsSitesByOrganization).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-test",
-		);
-		expect(result.hostname).toBe("example.cms.tedix.dev");
-		expect(result.summary.pass).toBeGreaterThan(0);
-		expect(result.summary.fail).toBeGreaterThan(0);
-		expect(
-			fetchMock.mock.calls.every(
-				([url]) => new URL(url).origin === new URL(cmsUrl).origin,
-			),
-		).toBe(true);
+		await expect(client.scanHostname({ siteId })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("does not follow a CMS redirect to a Tedix service", async () => {
@@ -181,6 +225,8 @@ describe("aeo.scanHostname", () => {
 		"invalid URL",
 		"https://127.0.0.1/",
 		cmsUrl,
+		docsUrl,
+		customCmsUrl,
 		"https://api.tedix.dev/",
 	])("rejects %s as BAD_REQUEST before fetching", async (url) => {
 		const fetchMock = vi.fn();
