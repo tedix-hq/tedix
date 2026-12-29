@@ -42,6 +42,28 @@ export interface CoreStoreStats {
 	/** Longest single statement once sent, and where it read from. */
 	slowestStatementMs?: number;
 	slowestStatement?: string;
+	/** The statements sent more than twice, most often first. */
+	repeated?: () => string[];
+}
+
+type SentStatement = { sql: string; ms: number };
+
+const SENT_LIMIT = 500;
+
+/** What one request sent more than twice: `12x 340ms from "work_items" ...`. */
+function repeatedStatements(sent: SentStatement[]) {
+	const shapes = new Map<string, { times: number; ms: number }>();
+	for (const { sql, ms } of sent) {
+		const shape = statementShape(sql);
+		if (!shape) continue;
+		const seen = shapes.get(shape) ?? { times: 0, ms: 0 };
+		shapes.set(shape, { times: seen.times + 1, ms: seen.ms + ms });
+	}
+	return [...shapes]
+		.filter(([, { times }]) => times > 2)
+		.sort(([, a], [, b]) => b.times - a.times)
+		.slice(0, 4)
+		.map(([shape, { times, ms }]) => `${times}x ${ms}ms ${shape}`);
 }
 
 export function createPostgresStore(
@@ -57,7 +79,13 @@ export function createPostgresStore(
 	// waited for a Describe of each statement first. The pool connects on first
 	// use and discards a client whose connection died: pg.Client marks it
 	// non-queryable forever, while the pool checks out a fresh client next.
-	const stats: CoreStoreStats = { queries: 0, calls: 0, statementMs: 0 };
+	const sent: SentStatement[] = [];
+	const stats: CoreStoreStats = {
+		queries: 0,
+		calls: 0,
+		statementMs: 0,
+		repeated: () => repeatedStatements(sent),
+	};
 	class CountingPgClient extends pg.Client {
 		constructor(config?: pg.ClientConfig) {
 			super(config);
@@ -98,6 +126,18 @@ export function createPostgresStore(
 				if (!counted) {
 					counted = true;
 					stats.statementMs += ms;
+					// A batch is one round trip, so its statements share its time.
+					const texts =
+						config instanceof AtomicBatch
+							? config.statements.map(({ sql }) => sql)
+							: [
+									typeof config === "string"
+										? config
+										: ((config as pg.QueryConfig | undefined)?.text ?? ""),
+								];
+					if (sent.length < SENT_LIMIT)
+						for (const sql of texts)
+							sent.push({ sql, ms: Math.round(ms / texts.length) });
 				}
 				if (ms <= (stats.slowestStatementMs ?? -1)) return;
 				stats.slowestStatementMs = ms;

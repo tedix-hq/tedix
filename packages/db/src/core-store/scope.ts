@@ -142,6 +142,7 @@ export async function withCoreStore<T>(
 				connectHedges: store.stats?.connectHedges,
 				slowestStatementMs: store.stats?.slowestStatementMs,
 				slowestStatement: store.stats?.slowestStatement,
+				repeated: store.stats?.repeated?.(),
 				...(requestWallMs !== undefined && {
 					requestWallMs,
 					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,
