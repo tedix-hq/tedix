@@ -172,8 +172,9 @@ export function createDesktopUpdates({
 		if (applying || windowState.quitting || !newerCli() || !(await toolIdle()))
 			return;
 		await updateCli(toolIdle);
-		quietUpdate = cliProgress().last?.ok === false ? "failed" : undefined;
+		// The old version is still on record until this ends: no button before.
 		await refreshSetup(false, cloudWaits());
+		quietUpdate = cliProgress().last?.ok === false ? "failed" : undefined;
 	}
 
 	/** Where the app makes no request by itself, an old version says so. */
@@ -560,6 +561,9 @@ export function createDesktopUpdates({
 	}
 
 	function checkOnFocus(): void {
+		// Until the runners are up, nobody can tell that no task runs, and the
+		// update would ask for a click. The first scheduled check comes soon.
+		if (runnersStarting()) return;
 		if (Date.now() - (lastCheckAt ?? 0) > FOCUS_CHECK_MS)
 			void checkForUpdates(false);
 	}
