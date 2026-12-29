@@ -374,6 +374,13 @@ export const osSharesContract = oc
 				.output(
 					z.object({
 						items: z.array(OsShareLinkSchema),
+						publicFileSenderName: z
+							.string()
+							.nullable()
+							.optional()
+							.describe(
+								"For files: the name a public link shows, or null when it shows the organization instead.",
+							),
 						guestRefusal: OsShareGuestRefusalSchema.nullable()
 							.optional()
 							.describe(

@@ -116,6 +116,7 @@
 	"share_no_access_hint": "Tu cuenta no tiene acceso. Pide a quien te lo envió que te invite.",
 	"share_opening_link": "Abriendo el enlace…",
 	"share_shared_by": "Compartido por {{name}}",
+	"share_shared_from": "Compartido desde {{name}}",
 	"share_someone": "alguien",
 	"share_dark_mode": "Oscuro",
 	"share_light_mode": "Claro",

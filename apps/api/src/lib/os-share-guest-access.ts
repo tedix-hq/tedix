@@ -14,6 +14,7 @@ import {
 	isAppRuntimeManifest,
 } from "@tedix/api-contract/utils/app-runtime";
 import {
+	getOsShareCreatorName,
 	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
 } from "@tedix/db/queries/os-share-guests";
@@ -40,6 +41,22 @@ const ROLE_RANK: Record<OsShareRole, number> = {
 	edit: 2,
 	build: 3,
 };
+
+/** Anonymous attribution uses a display name only, never an address stored as a name. */
+export async function publicShareSenderName(
+	db: DbQueryClient,
+	link: Pick<
+		OsShareLinkRow,
+		"organizationId" | "createdByKind" | "createdById"
+	>,
+): Promise<string | null> {
+	const name = (
+		await getOsShareCreatorName(db, link, {
+			personOnly: link.createdByKind === "user",
+		})
+	)?.trim();
+	return name && !name.includes("@") ? name : null;
+}
 
 export function isActive(link: OsShareLinkRow, now: string): boolean {
 	return (

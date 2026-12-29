@@ -294,9 +294,14 @@ export function GuestApp({
 							className="m-0 shrink-0 max-sm:hidden"
 							data-shared-by
 						>
-							{t("share_shared_by", {
-								name: share.share.sharedByName ?? t("share_someone"),
-							})}
+							{!share.share.sharedByName &&
+							share.share.access === "anyone_with_link"
+								? t("share_shared_from", {
+										name: share.organization?.name ?? "Tedix",
+									})
+								: t("share_shared_by", {
+										name: share.share.sharedByName ?? t("share_someone"),
+									})}
 							{share.share.createdAt
 								? ` · ${sharedOn(share.share.createdAt, locale)}`
 								: ""}

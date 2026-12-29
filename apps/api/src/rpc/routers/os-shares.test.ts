@@ -176,6 +176,40 @@ describe("shares.create", () => {
 		input = await seedOutput(h);
 	});
 
+	it.each([
+		["Maya Chen", "Maya Chen"],
+		[null, null],
+		["Maya <maya@example.test>", null],
+	])(
+		"previews the public sender and returns the same attribution signed out for %s",
+		async (name, expected) => {
+			await h.db.insert(organizationMembers).values({
+				id: "sender",
+				organizationId: "org-1",
+				userId: "user-1",
+				email: "maya@example.test",
+				name,
+				role: "member",
+				kind: "human",
+				status: "active",
+			});
+			expect((await h.org1.shares.list(input)).publicFileSenderName).toBe(
+				expected,
+			);
+			const { share } = await h.org1.shares.create({
+				...input,
+				access: "anyone_with_link",
+			});
+			const opened = await handleOsShareOpen(h.db, share.publicId, "tenant-1");
+			const body = await opened.json();
+			expect(body).toMatchObject({
+				organization: { name: "First Org" },
+				share: { sharedByName: expected, effectiveRole: "viewer" },
+			});
+			expect(JSON.stringify(body)).not.toContain("maya@example.test");
+		},
+	);
+
 	it("mints a viewer link, returns the plaintext once, persists only the hash", async () => {
 		const { share, token } = await h.org1.shares.create(input);
 		expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);

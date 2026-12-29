@@ -35,6 +35,7 @@ export type GuestShare = {
 		copy?: Record<string, Record<string, string>>;
 	} | null;
 	share: {
+		access?: "anyone_with_link" | "organization" | "invited";
 		note: string | null;
 		policyReason: string | null;
 		/** The link's permanent id; an old `#token=` link moves to `/s/<id>`. */

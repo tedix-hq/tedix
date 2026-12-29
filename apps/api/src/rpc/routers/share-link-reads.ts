@@ -15,11 +15,13 @@ import {
 	guestAppRefusalForApp,
 	isActive,
 	linkWorkspaceId,
+	publicShareSenderName,
 	stoppedByPrivateWorkspace,
 } from "../../lib/os-share-guest-access";
 import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
 import { listWorkspaceAccessHolders } from "../../services/workspace-collaborator-access";
 import { requireLink, requireResource } from "./share-link-guards";
+import { resolveCreator } from "./workspace-request-context";
 import {
 	authorOs,
 	mapShareLink,
@@ -85,18 +87,25 @@ export const sharesList = readOs.shares.list.handler(
 				})),
 			};
 		}
-		if (
-			input.resourceType !== "gadget" ||
-			!("currentRevisionId" in resource) ||
-			!resource.workspaceId
-		)
-			return { items };
 		const now = new Date().toISOString();
 		const primaryLink = rows.find(
 			(row) =>
 				!row.revokedAt &&
 				(row.disabledAt || stopped(row) || isActive(row, now)),
 		);
+		if (input.resourceType === "output") {
+			const creator = primaryLink
+				? { kind: primaryLink.createdByKind, id: primaryLink.createdById }
+				: resolveCreator(context);
+			const publicFileSenderName = await publicShareSenderName(db, {
+				organizationId: resource.organizationId,
+				createdByKind: creator.kind,
+				createdById: creator.id,
+			});
+			return { items, publicFileSenderName };
+		}
+		if (!("currentRevisionId" in resource) || !resource.workspaceId)
+			return { items };
 		const revisionId =
 			primaryLink?.pinnedRevisionId ?? resource.currentRevisionId;
 		const recipientAccounts = await appRecipientAccounts(

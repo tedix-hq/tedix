@@ -1,4 +1,5 @@
 import { sharePayloadRequest } from "@/components/share-payload-checks";
+import { publicShareAttribution } from "./share-link-labels";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { ArrowRight } from "@phosphor-icons/react";
 import type {
@@ -233,7 +234,13 @@ export function SharedResourceView({
 			))}
 		</section>
 	);
-	const sharedBy = payload.share.sharedByName ?? "someone";
+	const attribution =
+		payload.share.access === "anyone_with_link"
+			? publicShareAttribution(
+					payload.share.sharedByName,
+					payload.organization?.name ?? "Tedix",
+				)
+			: `Shared by ${payload.share.sharedByName ?? "someone"}`;
 	const shareResource =
 		resource.type === "output"
 			? {
@@ -283,7 +290,7 @@ export function SharedResourceView({
 						className="m-0"
 						data-shared-by
 					>
-						Shared by {sharedBy}
+						{attribution}
 						{payload.share.createdAt
 							? ` · ${absoluteTime(payload.share.createdAt)}`
 							: ""}

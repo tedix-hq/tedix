@@ -116,6 +116,7 @@
 	"share_no_access_hint": "Your account doesn't have access. Ask the person who sent it to invite you.",
 	"share_opening_link": "Opening link…",
 	"share_shared_by": "Shared by {{name}}",
+	"share_shared_from": "Shared from {{name}}",
 	"share_someone": "someone",
 	"share_dark_mode": "Dark",
 	"share_light_mode": "Light",

@@ -89,11 +89,21 @@ export function accessLabel(
 	return "Only people you invite";
 }
 
+export function publicShareAttribution(
+	name: string | null | undefined,
+	organization: string,
+) {
+	return name ? `Shared by ${name}` : `Shared from ${organization}`;
+}
+
 /** The one line under the dialog: what the chosen audience means. */
 export function accessHint(
 	access: OsShareAccess,
 	organization: string,
+	publicFileSenderName?: string | null,
 ): string {
+	if (access === "anyone_with_link" && publicFileSenderName !== undefined)
+		return `Anyone with the link can read this file without signing in, but can’t edit it. They see “${publicShareAttribution(publicFileSenderName, organization)}”.`;
 	if (access === "anyone_with_link")
 		return "Anyone who has the address can open it, without signing in.";
 	if (access === "organization")

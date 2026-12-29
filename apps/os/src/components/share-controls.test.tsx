@@ -174,6 +174,27 @@ afterEach(() => {
 });
 
 describe("ShareControls", () => {
+	it.each([
+		["Maya", "Shared by Maya"],
+		[null, "Shared from Acme Fictional"],
+	])(
+		"shows public attribution before publishing: %s",
+		async (name, attribution) => {
+			sharesApi.list.mockResolvedValue({
+				items: [],
+				publicFileSenderName: name,
+			});
+			const container = await openDialog();
+			click(accessOption(container, "Anyone with the link"));
+			await flush();
+			const hint = container.querySelector(
+				"[data-share-explainer]",
+			)?.textContent;
+			expect(hint).toContain(attribution);
+			expect(hint).toContain("can’t edit");
+			expect(sharesApi.create).not.toHaveBeenCalled();
+		},
+	);
 	it("retries a failed link load and disables Retry until it finishes", async () => {
 		const retry = Promise.withResolvers<{ items: OsShareLink[] }>();
 		sharesApi.list

@@ -1,3 +1,4 @@
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -98,6 +99,48 @@ afterEach(() => {
 });
 
 describe("SharedResourcePage", () => {
+	it.each([
+		[
+			canonicalizeOutputContent({ kind: "document", blocks: [] }),
+			"Maya",
+			"Shared by Maya",
+		],
+		[
+			canonicalizeOutputContent({
+				kind: "presentation",
+				slides: [{ title: "Brief", bullets: [] }],
+			}),
+			null,
+			"Shared from Example",
+		],
+	] as const)(
+		"shows the attribution on a public file (%s)",
+		async (content, name, label) => {
+			const original = payload();
+			vi.mocked(fetch).mockResolvedValueOnce(
+				Response.json({
+					...original,
+					share: {
+						...original.share,
+						resourceType: "output",
+						access: "anyone_with_link",
+						role: "viewer",
+						effectiveRole: "viewer",
+						sharedByName: name,
+					},
+					resource: {
+						type: "output",
+						output: { id: "file", title: "Public file" },
+						revision: { id: "revision", revision: 1, content },
+					},
+				}),
+			);
+			const page = await renderPage();
+			expect(page.querySelector("[data-shared-by]")?.textContent).toBe(label);
+			expect(page.textContent).toContain("You can read");
+		},
+	);
+
 	it("redeems the fragment without retaining the token and removes the widget on revocation", async () => {
 		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 		vi.mocked(fetch)

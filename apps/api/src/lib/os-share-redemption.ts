@@ -36,6 +36,7 @@ import {
 	effectiveRole,
 	type IdentifyOsShareRecipient,
 	isActive,
+	publicShareSenderName,
 	recipientMayOpen,
 	shareableOutputRevision,
 } from "./os-share-guest-access";
@@ -225,7 +226,10 @@ async function sessionResponse(
 		organization: await guestOrganization(db, link.organizationId),
 		share: {
 			...shareEnvelope(link),
-			sharedByName: await getOsShareCreatorName(db, link),
+			sharedByName:
+				link.access === "anyone_with_link"
+					? await publicShareSenderName(db, link)
+					: await getOsShareCreatorName(db, link),
 			slug: osShareTitleSlug(resourceTitle(resource)),
 		},
 		canManage: mayManage ? await mayManage(link) : false,

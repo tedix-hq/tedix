@@ -220,7 +220,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						className="m-0 wrap-anywhere"
 						data-share-explainer
 					>
-						{accessHint(access, organization)}
+						{accessHint(access, organization, shares.data.publicFileSenderName)}
 					</Text>
 				</div>
 			)}
