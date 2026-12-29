@@ -69,6 +69,8 @@ export function useCodingModels(onSaved: () => void) {
 	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
 	const [offerChatDefault, setOfferChatDefault] = useState(false);
+	/** The own model that answered the last test, so the offer names one that works. */
+	const [testedModel, setTestedModel] = useState<string | null>(null);
 	// A new key passed its test before its provider was saved, so show that
 	// until the server has checked the saved provider.
 	const [manualChecks, setManualChecks] = useState<
@@ -350,6 +352,7 @@ export function useCodingModels(onSaved: () => void) {
 			organizationId,
 			canImport,
 			offerChatDefault,
+			testedModel,
 			closeChatDefaultOffer: () => setOfferChatDefault(false),
 			message,
 			setMessage,
@@ -366,12 +369,18 @@ export function useCodingModels(onSaved: () => void) {
 			keyFor,
 			saveKey: async (...args: Parameters<typeof saveKey>) => {
 				const saved = await saveKey(...args);
-				if (saved.ok && saved.id) recordPassed(saved.id);
+				if (saved.ok && saved.id) {
+					recordPassed(saved.id);
+					setTestedModel(saved.model ?? null);
+				}
 				return saved;
 			},
 			saveGateway: async (...args: Parameters<typeof saveGateway>) => {
 				const saved = await saveGateway(...args);
-				if (saved.test.call.ok) recordPassed(saved.id);
+				if (saved.test.call.ok) {
+					recordPassed(saved.id);
+					setTestedModel(saved.test.call.model);
+				}
 				return saved;
 			},
 			remove,

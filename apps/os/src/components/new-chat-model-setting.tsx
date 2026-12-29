@@ -37,6 +37,7 @@ export function NewChatModelSetting({ models }: { models: CodingModels }) {
 		canImport,
 		chatCatalog,
 		offerChatDefault,
+		testedModel,
 		closeChatDefaultOffer,
 	} = models;
 	const queryClient = useQueryClient();
@@ -81,7 +82,10 @@ export function NewChatModelSetting({ models }: { models: CodingModels }) {
 			model.ref === savedRef && (!ownRef || runsOnOwnAi(model.ref, model)),
 	);
 	const gone = savedRef !== null && !selected;
-	const own = choices.find((model) => runsOnOwnAi(model.ref, model));
+	const ownChoices = choices.filter((model) => runsOnOwnAi(model.ref, model));
+	const own =
+		ownChoices.find((model) => model.ref.endsWith(`/${testedModel}`)) ??
+		ownChoices[0];
 	const label = (value: unknown) =>
 		value === TEDIX_DEFAULT || typeof value !== "string"
 			? "Tedix’s default"
