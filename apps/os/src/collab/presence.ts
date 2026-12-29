@@ -84,6 +84,8 @@ export interface CollabParticipant extends CollabVerifiedIdentity {
 	clientIds: number[];
 	location: CollabLocation | null;
 	selection: CollabSelection | null;
+	/** Where this person is in their other tabs, when they have several. */
+	otherSelections?: CollabSelection[];
 	sessions: number;
 	/** A different socket with the same verified identity as this tab. */
 	isSelf?: true;
@@ -308,7 +310,11 @@ export function collabParticipantsFromStates(
 				);
 				current.location = decisionAt ? { ...location, decisionAt } : location;
 			}
-			if (selection) current.selection = selection;
+			if (selection) {
+				if (current.selection)
+					(current.otherSelections ??= []).push(current.selection);
+				current.selection = selection;
+			}
 		} else {
 			participants.set(identity.key, {
 				...identity,

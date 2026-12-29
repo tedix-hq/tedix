@@ -45,22 +45,30 @@ export const placeSelection = (
 	space: "rich-text",
 });
 
-/** Everyone else's place, in whichever files they are. */
+/** Everyone else's place, one in each file they have open. */
 export function placesOf(
 	participants: readonly CollabParticipant[],
 ): PersonPlace[] {
-	return participants.flatMap(({ key, displayName, isSelf, selection }) => {
-		if (isSelf || !selection?.path.startsWith(PREFIX)) return [];
-		const [outputId = "", ...target] = selection.path
-			.slice(PREFIX.length)
-			.split(":");
-		return {
-			outputId,
-			key,
-			name: displayName,
-			target: target.join(":"),
-			anchor: selection.anchor,
-			head: selection.head,
-		};
+	return participants.flatMap((person) => {
+		if (person.isSelf) return [];
+		const places = new Map<string, PersonPlace>();
+		for (const selection of [
+			...(person.otherSelections ?? []),
+			person.selection,
+		]) {
+			if (!selection?.path.startsWith(PREFIX)) continue;
+			const [outputId = "", ...target] = selection.path
+				.slice(PREFIX.length)
+				.split(":");
+			places.set(outputId, {
+				outputId,
+				key: person.key,
+				name: person.displayName,
+				target: target.join(":"),
+				anchor: selection.anchor,
+				head: selection.head,
+			});
+		}
+		return [...places.values()];
 	});
 }

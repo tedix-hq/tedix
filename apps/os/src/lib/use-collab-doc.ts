@@ -134,6 +134,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 					const present = value.map((person) => ({
 						...person,
 						selection: null,
+						otherSelections: undefined,
 					}));
 					setParticipants((current) =>
 						JSON.stringify(current) === JSON.stringify(present)
