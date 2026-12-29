@@ -31,6 +31,12 @@ async function editor({
 	readOnly = false,
 	withChart = false,
 	blank = false,
+	rows,
+}: {
+	readOnly?: boolean;
+	withChart?: boolean;
+	blank?: boolean;
+	rows?: Sheet["rows"];
 } = {}) {
 	document.body.innerHTML = '<div id="app"></div>';
 	const calculate = (
@@ -42,7 +48,7 @@ async function editor({
 	let saved = calculate({
 		kind: "sheet",
 		columns: blank ? [] : ["Amount", "Rate", "Total"],
-		rows: blank ? [] : [[1, 2, "=SUM(A1:B1)"]],
+		rows: rows ?? (blank ? [] : [[1, 2, "=SUM(A1:B1)"]]),
 	});
 	if (!blank) {
 		const sheet = saved.workbook!.sheets[0]!;
@@ -532,6 +538,60 @@ describe("Portable Sheet grid", () => {
 
 		const rows = app.saved().workbook.sheets[0]!.rows;
 		expect(rows.map((row) => row.map((cell) => cell?.input))).toEqual(expected);
+	});
+
+	it("reviews and replaces matches in a range of a 500-row sheet, with one undo for Replace All", async () => {
+		const app = await editor({
+			rows: Array.from({ length: 500 }, (_, index) => [
+				index === 1 ? '="Sample."' : "Sample.",
+				"Sample.",
+			]),
+		});
+		const type = (selector: string, value: string) => {
+			const input = q<HTMLInputElement>(selector);
+			input.value = value;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		};
+		range("A1:A499");
+		key("f", { metaKey: true });
+		type("#find-value", "sample.");
+		click("#find-replace-toggle");
+		expect(q<HTMLInputElement>("#find-range").value).toBe("A1:A499");
+		expect(q("#find-count").textContent).toBe("1 of 498");
+		type("#find-range", "invalid");
+		expect(q<HTMLButtonElement>("#find-replace-all").disabled).toBe(true);
+		type("#find-range", "A1:A499");
+		click("#find-next");
+		expect(q<HTMLInputElement>("#range").value).toBe("A3");
+		type("#find-replacement", "$& quoted");
+		click("#find-replace-one");
+		expect(q("#find-replace-status").textContent).toBe("1 cell replaced");
+		expect(q<HTMLInputElement>("#range").value).toBe("A4");
+		type("#find-replacement", "Final");
+		click("#find-replace-all");
+		expect(q("#find-replace-status").textContent).toBe("497 cells replaced");
+		await saved();
+		const [active, archive] = app.saved().workbook.sheets;
+		expect(active!.rows[0]![0]).toMatchObject({
+			input: "Final",
+			format: { bold: true, numberFormat: "currency" },
+		});
+		expect(active!.rows[1]![0]!.input).toBe('="Sample."');
+		expect(active!.rows[2]![0]!.input).toBe("$& quoted");
+		expect(active!.rows[498]![0]!.input).toBe("Final");
+		expect(active!.rows[499]![0]!.input).toBe("Sample.");
+		expect(active!.rows.every((row) => row[1]?.input === "Sample.")).toBe(true);
+		expect(archive!.rows[0]![0]!.input).toBe("Sample.");
+
+		click("#undo");
+		await saved();
+		const restored = app.saved().workbook.sheets[0]!;
+		expect(restored.rows.map((row) => row[0]?.input)).toEqual(
+			Array.from({ length: 500 }, (_, index) =>
+				index === 1 ? '="Sample."' : index === 2 ? "$& quoted" : "Sample.",
+			),
+		);
+		expect(q("#find-count").textContent).toBe("497 found");
 	});
 
 	it("saves and reloads a blank Sheet's cells without turning grid letters into export headers", async () => {

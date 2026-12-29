@@ -53,8 +53,10 @@ export function createSheetDraft(
 		input: string,
 		format?: OsWorkbookCellFormat,
 	) {
-		ensure(row, column);
-		const cells = sheet().rows[row]!;
+		const target = sheet();
+		if (target.rows[row]?.[column] === undefined || !target.columns[column])
+			ensure(row, column);
+		const cells = target.rows[row]!;
 		const previous = cells[column],
 			value = input.slice(0, 8192),
 			kept = format ?? previous?.format;

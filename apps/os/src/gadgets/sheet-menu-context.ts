@@ -47,6 +47,7 @@ export interface MenusContext {
 	choose: (row: number, column: number, extend?: boolean) => void;
 	commitCell: () => void;
 	clear: () => void;
+	openReplace: () => void;
 	toggleFilter: () => void;
 	download: (
 		kind: "csv" | "xlsx" | "pdf",

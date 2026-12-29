@@ -1,5 +1,15 @@
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
-import { filteredRows } from "../lib/sheet-grid";
+import {
+	OS_SHEET_CELL_MAX_LENGTH,
+	OS_SHEET_MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
+	filteredRows,
+	parseRangeLabel,
+	rangeLabel,
+	selectedBounds,
+} from "../lib/sheet-grid";
 import type { Coordinate } from "../lib/sheet-grid";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { SheetState } from "./sheet-state";
@@ -8,6 +18,7 @@ interface FindContext {
 	state: Pick<
 		SheetState,
 		| "draft"
+		| "loaded"
 		| "selection"
 		| "tabBounds"
 		| "slots"
@@ -23,6 +34,9 @@ interface FindContext {
 	selectionChanged: (rebuildGrid?: boolean) => void;
 	reveal: (point?: Coordinate) => void;
 	switchTab: (id: string) => void;
+	editable: () => boolean;
+	edit: (change: () => void) => void;
+	put: (row: number, column: number, input: string) => void;
 	popover: (
 		at: HTMLElement | { x: number; y: number },
 		label: string,
@@ -48,6 +62,13 @@ export function createSheetFind(ctx: FindContext) {
 		findInput = q<HTMLInputElement>("#find-value"),
 		findCount = q("#find-count"),
 		findOptions = q<HTMLButtonElement>("#find-options");
+	const replacePanel = q("#find-replace"),
+		replaceToggle = q<HTMLButtonElement>("#find-replace-toggle"),
+		replaceInput = q<HTMLInputElement>("#find-replacement"),
+		rangeInput = q<HTMLInputElement>("#find-range"),
+		replaceOne = q<HTMLButtonElement>("#find-replace-one"),
+		replaceAll = q<HTMLButtonElement>("#find-replace-all"),
+		replaceStatus = q("#find-replace-status");
 	const findState = {
 		matchCase: false,
 		wholeCell: false,
@@ -57,6 +78,20 @@ export function createSheetFind(ctx: FindContext) {
 	let matches: Array<{ sheet: string; row: number; column: number }> = [],
 		matchAt = -1,
 		filteredMatches = 0;
+	let openingRange: {
+		label: string;
+		sheetId: string;
+		outputId?: string;
+	} | null = null;
+	let replaceTarget: { sheetId: string; outputId: string | undefined } | null =
+		null;
+	let invalidRange = false;
+
+	function replacementPattern(flags = "") {
+		const literal = findInput.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const pattern = findState.wholeCell ? `^${literal}(?![\\s\\S])` : literal;
+		return new RegExp(pattern, `${findState.matchCase ? "" : "i"}u${flags}`);
+	}
 
 	function findTest() {
 		const query = findState.matchCase
@@ -68,28 +103,48 @@ export function createSheetFind(ctx: FindContext) {
 		};
 	}
 	/** Every match in reading order: sheet order, then rows, then columns. */
-	function search() {
+	function collectMatches() {
 		const query = findInput.value;
 		matches = [];
 		filteredMatches = 0;
+		const range = replaceTarget && rangeInput.value.trim();
+		const parsed = range
+			? parseRangeLabel(range, OS_SHEET_MAX_ROWS, OS_SHEET_MAX_COLUMNS)
+			: null;
+		invalidRange = Boolean(range && !parsed);
+		rangeInput.setAttribute("aria-invalid", String(invalidRange));
+		if (invalidRange) return;
+		const bounds = parsed ? selectedBounds(parsed) : null;
 		if (query && state.draft?.workbook) {
 			const test = findTest();
-			const sheets = findState.allSheets
-				? state.draft.workbook.sheets
-				: state.draft.workbook.sheets.filter((item) => item.id === sheet().id);
+			const replacePattern = replaceTarget ? replacementPattern() : null;
+			const sheets =
+				!replaceTarget && findState.allSheets
+					? state.draft.workbook.sheets
+					: state.draft.workbook.sheets.filter(
+							(item) => item.id === sheet().id,
+						);
 			for (const item of sheets) {
 				const hidden =
 					item.id === sheet().id ? state.hiddenRows : filteredRows(item);
 				item.rows.forEach((line, row) =>
 					line?.forEach((cell, column) => {
 						if (!cell) return;
+						if (
+							bounds &&
+							(row < bounds.rowStart ||
+								row > bounds.rowEnd ||
+								column < bounds.columnStart ||
+								column > bounds.columnEnd)
+						)
+							return;
 						const input = cell.input ?? "";
-						const shown = formatWorkbookNumber(cell, state.draft!.workbook);
 						const formula = input.startsWith("=");
-						const hit =
-							test(shown) ||
-							(!formula && test(input)) ||
-							(formula && findState.formulas && test(input));
+						const hit = replacePattern
+							? !formula && replacePattern.test(input)
+							: test(formatWorkbookNumber(cell, state.draft!.workbook)) ||
+								(!formula && test(input)) ||
+								(formula && findState.formulas && test(input));
 						if (!hit) return;
 						if (hidden.has(row)) filteredMatches++;
 						else matches.push({ sheet: item.id, row, column });
@@ -97,28 +152,39 @@ export function createSheetFind(ctx: FindContext) {
 				);
 			}
 		}
+	}
+	function search(fromStart = false) {
+		replaceStatus.textContent = "";
+		collectMatches();
 		// Typing goes to the first match at or after the active cell.
 		const here = state.selection.focus;
-		const next = matches.findIndex(
-			(match) =>
-				(match.sheet === sheet().id &&
-					(match.row > here.row ||
-						(match.row === here.row && match.column >= here.column))) ||
-				(findState.allSheets &&
-					state.draft!.workbook!.sheets.findIndex(
-						(item) => item.id === match.sheet,
-					) >
-						state.draft!.workbook!.sheets.findIndex(
-							(item) => item.id === sheet().id,
-						)),
-		);
+		const next = fromStart
+			? 0
+			: matches.findIndex(
+					(match) =>
+						(match.sheet === sheet().id &&
+							(match.row > here.row ||
+								(match.row === here.row && match.column >= here.column))) ||
+						(!replaceTarget &&
+							findState.allSheets &&
+							state.draft!.workbook!.sheets.findIndex(
+								(item) => item.id === match.sheet,
+							) >
+								state.draft!.workbook!.sheets.findIndex(
+									(item) => item.id === sheet().id,
+								)),
+				);
 		matchAt = -1;
 		if (matches.length) showMatch(0, next < 0 ? 0 : next);
-		else countFind();
-		paintFind();
+		else {
+			countFind();
+			paintFind();
+		}
 	}
 	function countFind() {
 		const query = findInput.value;
+		replaceOne.disabled = !ctx.editable() || !matches[matchAt];
+		replaceAll.disabled = !ctx.editable() || !matches.length;
 		findCount.removeAttribute("data-bad");
 		findCount.title =
 			filteredMatches === 0
@@ -126,7 +192,10 @@ export function createSheetFind(ctx: FindContext) {
 				: matches.length
 					? `${filteredMatches} more ${filteredMatches === 1 ? "match is" : "matches are"} in rows hidden by a filter`
 					: `${filteredMatches} ${filteredMatches === 1 ? "result is" : "results are"} in rows hidden by a filter`;
-		if (!query) findCount.textContent = "";
+		if (invalidRange) {
+			findCount.textContent = "Enter a valid range (e.g. A1:C10)";
+			findCount.setAttribute("data-bad", "");
+		} else if (!query) findCount.textContent = "";
 		else if (!matches.length) {
 			findCount.textContent = filteredMatches
 				? "Hidden by filter"
@@ -181,28 +250,133 @@ export function createSheetFind(ctx: FindContext) {
 		paintFind();
 	}
 	function openFind() {
+		if (findBar.hidden) {
+			const label = rangeLabel(state.selection);
+			openingRange = label.includes(":")
+				? { label, sheetId: sheet().id, outputId: state.loaded?.output.id }
+				: null;
+		}
 		findBar.hidden = false;
+		replaceToggle.hidden = !ctx.editable();
 		findInput.select();
 		findInput.focus();
-		if (findInput.value) search();
+		search();
 	}
 	function closeFind() {
 		findBar.hidden = true;
+		setReplaceMode(false);
 		matches = [];
 		paintFind();
 		grid.focus();
+	}
+	function setReplaceMode(open: boolean) {
+		replaceTarget = open
+			? { sheetId: sheet().id, outputId: state.loaded?.output.id }
+			: null;
+		replacePanel.hidden = !open;
+		replaceToggle.setAttribute("aria-expanded", String(open));
+		syncFindOptions();
+	}
+	function openReplace() {
+		if (!ctx.editable()) return;
+		if (!replaceTarget) {
+			const label = rangeLabel(state.selection);
+			rangeInput.value = label.includes(":")
+				? label
+				: !findBar.hidden &&
+					  openingRange?.sheetId === sheet().id &&
+					  openingRange.outputId === state.loaded?.output.id
+					? openingRange.label
+					: "";
+			replaceInput.value = "";
+			setReplaceMode(true);
+		}
+		findBar.hidden = false;
+		replaceToggle.hidden = false;
+		search(true);
+		findInput.focus();
+	}
+	function canReplace() {
+		return (
+			replaceTarget &&
+			ctx.editable() &&
+			replaceTarget.sheetId === sheet().id &&
+			replaceTarget.outputId === state.loaded?.output.id
+		);
+	}
+	function refreshReplace() {
+		if (findBar.hidden) return;
+		replaceToggle.hidden = !ctx.editable();
+		if (!replaceTarget) return;
+		if (!canReplace()) {
+			setReplaceMode(false);
+			openingRange = null;
+			replaceStatus.textContent = "";
+		}
+		const current = matches[matchAt];
+		collectMatches();
+		matchAt = current
+			? matches.findIndex(
+					(match) =>
+						match.sheet === current.sheet &&
+						match.row === current.row &&
+						match.column === current.column,
+				)
+			: -1;
+		countFind();
+		paintFind();
+	}
+	function replace(all: boolean) {
+		if (!canReplace()) return;
+		refreshReplace();
+		const current = matches[matchAt];
+		const targets = all ? matches : current ? [current] : [];
+		if (!targets.length) return;
+		const pattern = replacementPattern("g");
+		const replacement = replaceInput.value;
+		const changes: Array<Coordinate & { input: string }> = [];
+		for (const { row, column } of targets) {
+			const input = sheet().rows[row]![column]!.input;
+			// Check the length before allocating the replacement text.
+			let length = input.length;
+			for (const hit of input.matchAll(pattern))
+				length += replacement.length - hit[0].length;
+			if (length > OS_SHEET_CELL_MAX_LENGTH) {
+				replaceStatus.textContent = `A replacement would exceed ${OS_SHEET_CELL_MAX_LENGTH} characters in a cell. No cells changed.`;
+				return;
+			}
+			const next = input.replace(pattern, () => replacement);
+			if (next !== input) changes.push({ row, column, input: next });
+		}
+		if (changes.length)
+			ctx.edit(() => {
+				for (const { row, column, input } of changes)
+					ctx.put(row, column, input);
+			});
+		if (!all && current && matches.length) {
+			const next = matches.findIndex(
+				(match) =>
+					match.row > current.row ||
+					(match.row === current.row && match.column > current.column),
+			);
+			showMatch(0, next < 0 ? 0 : next);
+		}
+		replaceStatus.textContent = changes.length
+			? `${changes.length} ${changes.length === 1 ? "cell" : "cells"} replaced`
+			: "No cells changed";
+		if ((all ? replaceAll : replaceOne).disabled) replaceInput.focus();
 	}
 	function syncFindOptions() {
 		findOptions.toggleAttribute(
 			"data-on",
 			findState.matchCase ||
 				findState.wholeCell ||
-				findState.formulas ||
-				findState.allSheets,
+				(!replaceTarget && (findState.formulas || findState.allSheets)),
 		);
-		findInput.placeholder = findState.allSheets
-			? "Find in all sheets"
-			: "Find in sheet";
+		findInput.placeholder =
+			!replaceTarget && findState.allSheets
+				? "Find in all sheets"
+				: "Find in sheet";
 	}
 	findOptions.onclick = () =>
 		ctx.popover(findOptions, "Search options", "menu", (panel, close) => {
@@ -231,6 +405,7 @@ export function createSheetFind(ctx: FindContext) {
 				findState.wholeCell,
 				() => (findState.wholeCell = !findState.wholeCell),
 			);
+			if (replaceTarget) return;
 			option(
 				"Also search formulas",
 				findState.formulas,
@@ -248,21 +423,36 @@ export function createSheetFind(ctx: FindContext) {
 				() => (findState.allSheets = true),
 			);
 		});
-	findInput.oninput = search;
+	findInput.oninput = () => search();
 	findInput.onkeydown = (event) => {
-		event.stopPropagation();
+		if (event.isComposing) return;
 		const mod = event.ctrlKey || event.metaKey;
 		if (event.key === "Enter" || (mod && event.key.toLowerCase() === "g")) {
 			event.preventDefault();
 			showMatch(event.shiftKey ? -1 : 1);
-		} else if (event.key === "Escape") {
-			event.preventDefault();
-			closeFind();
 		}
 	};
+	findBar.addEventListener("keydown", (event) => {
+		if (event.key === "Escape" && !event.isComposing) {
+			event.preventDefault();
+			event.stopPropagation();
+			closeFind();
+		}
+	});
+	replaceToggle.onclick = () => {
+		if (replaceTarget) {
+			setReplaceMode(false);
+			search();
+			findInput.focus();
+		} else openReplace();
+	};
+	rangeInput.oninput = () => search(true);
+	replaceInput.oninput = () => (replaceStatus.textContent = "");
+	replaceOne.onclick = () => replace(false);
+	replaceAll.onclick = () => replace(true);
 	q("#find-next").onclick = () => showMatch(1);
 	q("#find-previous").onclick = () => showMatch(-1);
 	q("#find-close").onclick = closeFind;
 
-	return { findBar, showMatch, openFind };
+	return { findBar, showMatch, openFind, openReplace, refreshReplace };
 }

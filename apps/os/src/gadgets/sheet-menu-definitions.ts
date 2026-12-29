@@ -143,6 +143,13 @@ export function createSheetMenuDefinitions(
 			: []),
 		...overflowItems(),
 		"-",
+		{
+			label: "Find and replace",
+			action: "find-and-replace",
+			run: () => ctx.openReplace(),
+			disabled: !ctx.editable(),
+		},
+		"-",
 		...rowItems(),
 		...columnItems(),
 		"-",
