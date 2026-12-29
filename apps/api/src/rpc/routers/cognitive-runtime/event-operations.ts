@@ -1,5 +1,6 @@
 import { listReadableRationaleIds } from "@tedix/db/queries/rationale-records/reads";
 import {
+	closedGeneralRuns,
 	closedTediChats,
 	readsAsTediRuntime,
 	resolveDecisionReader,
@@ -87,12 +88,13 @@ async function withoutClosedChatText(
 			? optionalString(event.payload.rationaleRecordId)
 			: undefined;
 	const decisionIds = events.flatMap((event) => decisionOf(event) ?? []);
-	const [closed, readable] = await Promise.all([
+	const [closed, closedRuns, readable] = await Promise.all([
 		closedTediChats(
 			context,
 			tedi,
 			events.map((event) => event.conversationId),
 		),
+		closedGeneralRuns(context, tedi, events),
 		decisionIds.length
 			? listReadableRationaleIds(
 					context.db,
@@ -103,7 +105,10 @@ async function withoutClosedChatText(
 			: new Set<string>(),
 	]);
 	return events.map((event) => {
-		if (event.conversationId && closed.has(event.conversationId)) {
+		if (
+			(event.conversationId && closed.has(event.conversationId)) ||
+			(event.runId && closedRuns.has(event.runId))
+		) {
 			const { payload: _payload, delta: _delta, ...rest } = event;
 			return rest;
 		}

@@ -1,4 +1,9 @@
-import { closedTediChats } from "../../../services/decision-reader";
+import {
+	closedGeneralRuns,
+	closedTediChats,
+	isGeneralConversation,
+	readsAsTediRuntime,
+} from "../../../services/decision-reader";
 import { AUTHZ } from "../../orpc-authorization";
 import { encodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import {
@@ -44,16 +49,22 @@ export const listConversationsRoute = authed.listConversations
 			before: decodeRuntimeListCursor(input.cursor),
 			limit: scanLimit,
 		});
-		const closed = await closedTediChats(
-			context,
-			tedi,
-			rows.map((row) => row.conversationId),
-		);
+		const [closed, closedRuns] = await Promise.all([
+			closedTediChats(
+				context,
+				tedi,
+				rows.map((row) => row.conversationId),
+			),
+			closedGeneralRuns(context, tedi, rows),
+		]);
 		const conversations: TediConversation[] = [];
 		let nextCursor = nextRuntimeEventCursor(rows, scanLimit);
 		for (const [index, row] of rows.entries()) {
 			if (!row.conversationId || closed.has(row.conversationId)) continue;
-			const payload = nonNullRecord(row.payload);
+			const payload =
+				row.runId && closedRuns.has(row.runId)
+					? undefined
+					: nonNullRecord(row.payload);
 			const conversationPayload = nonNullRecord(payload?.conversation);
 			const title =
 				optionalString(conversationPayload?.title) ??
@@ -135,7 +146,12 @@ export const readMessagesRoute = authed.readMessages
 			}),
 		]);
 		let compaction: TediConversationCompaction | null = null;
-		if (compactionRow) {
+		// A summary of the general conversation does not say which chats it quotes.
+		if (
+			compactionRow &&
+			(!isGeneralConversation(conversationId) ||
+				readsAsTediRuntime(context, tedi.id))
+		) {
 			const payload = nonNullRecord(compactionRow.payload);
 			const parsed = TediConversationCompactionSchema.safeParse({
 				summary: payload?.summary,
@@ -147,7 +163,10 @@ export const readMessagesRoute = authed.readMessages
 			if (parsed.success) compaction = parsed.data;
 		}
 		const nextCursor = nextRuntimeEventCursor(rows, limit);
-		const orderedRows = rows.reverse();
+		const closedRuns = await closedGeneralRuns(context, tedi, rows);
+		const orderedRows = rows
+			.filter((row) => !row.runId || !closedRuns.has(row.runId))
+			.reverse();
 		const completedRuns = new Map<string, string>();
 		const runsWithCompletedMessage = new Set<string>();
 		const deltasByRun = new Map<string, (typeof orderedRows)[number][]>();

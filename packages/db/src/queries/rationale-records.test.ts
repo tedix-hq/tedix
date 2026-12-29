@@ -6,7 +6,9 @@ import {
 	listRationaleRecords,
 } from "./rationale-records/list";
 import {
+	anotherPersonsChatSessions,
 	closedChatSessions,
+	closedHomeRuns,
 	EVERYONE_READER,
 } from "./rationale-records/readable-by";
 import {
@@ -314,7 +316,8 @@ it("reads a decision from a workspace chat as that workspace is read", async () 
 			('own', 'owner-org', 'Own', 'own', 'personal', 'ana');
 		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id) VALUES
 			('private-ws', 'owner-org', 'Private', 'private', 'ana', 'user', 'ana'),
-			('team-ws', 'owner-org', 'Team', 'org', 'ana', 'user', 'ana');
+			('team-ws', 'owner-org', 'Team', 'org', 'ana', 'user', 'ana'),
+			('bens-ws', 'owner-org', 'Ben', 'private', 'ben', 'user', 'ben');
 	`);
 	const add = (
 		id: string,
@@ -340,6 +343,9 @@ it("reads a decision from a workspace chat as that workspace is read", async () 
 	await add("named-schedule", "agent:main:main", { runId: "t:cron:1" });
 	await add("reminder", "workspace-reminder:1", { runId: "t:cron:2" });
 	await add("personal", "work:1", { tediId: "own" });
+	await add("personal-unknown", "something-new:1", { tediId: "own" });
+	await add("personal-own-chat", "workspace:private-ws", { tediId: "own" });
+	await add("personal-other-chat", "workspace:bens-ws", { tediId: "own" });
 
 	const readBy = async (
 		reader: Parameters<typeof listRationaleRecords>[1]["reader"],
@@ -353,7 +359,14 @@ it("reads a decision from a workspace chat as that workspace is read", async () 
 	expect(await readBy(EVERYONE_READER)).toEqual(everyone);
 	expect(await readBy({ userIds: ["ben"] })).toEqual(everyone);
 	expect(await readBy({ userIds: ["ana"] })).toEqual(
-		[...everyone, "personal", "private", "private-task"].sort(),
+		[
+			...everyone,
+			"personal",
+			"personal-own-chat",
+			"personal-unknown",
+			"private",
+			"private-task",
+		].sort(),
 	);
 	expect(
 		await readBy({ userIds: ["ben"], workspaceIds: ["private-ws"] }),
@@ -391,4 +404,48 @@ it("closes a tedi's saved chats to people who were not in them", async () => {
 	expect(await closedFor(["ben"])).toEqual(
 		[conversations[0], conversations[2], conversations[3]].sort(),
 	);
+	// The owner of a personal tedi keeps all of it but another person's chat.
+	const ownerReads = async (userIds: string[]) =>
+		[
+			...(await anotherPersonsChatSessions(
+				db,
+				[...conversations, "tedi:workspace:gone-ws", "agent:main:chat-0f"],
+				{ userIds },
+			)),
+		].sort();
+	expect(await ownerReads(["ana"])).toEqual([]);
+	expect(await ownerReads(["ben"])).toEqual(
+		[conversations[0], conversations[2]].sort(),
+	);
+});
+
+it("closes a run that another person's Home chat handed over", async () => {
+	const { db, engine } = await fixture();
+	await engine.exec(`
+		INSERT INTO kernel_conversations (id, organization_id, conversation_id, origin, last_message_at) VALUES
+			('c1', 'owner-org', 'home-1', 'human', '2026-01-01'),
+			('c2', 'owner-org', 'home-2', 'human', '2026-01-01'),
+			('c3', 'owner-org', 'agent-chat', 'agent', '2026-01-01');
+		INSERT INTO kernel_conversation_grants (id, organization_id, conversation_id, grantee_descope_user_id, access) VALUES
+			('grant', 'owner-org', 'home-1', 'ana', 'owner');
+		INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, child_run_id) VALUES
+			('r1', 'owner-org', 'home-1', 'from-home'),
+			('r2', 'owner-org', 'home-2', 'from-unowned-home'),
+			('r3', 'owner-org', 'agent-chat', 'from-agent');
+	`);
+	const runs = ["from-home", "from-unowned-home", "from-agent", "schedule"];
+	const closed = async (userId: string, owner?: boolean) =>
+		[
+			...(await closedHomeRuns(
+				db,
+				"owner-org",
+				[...runs, null],
+				{ userIds: [userId] },
+				owner,
+			)),
+		].sort();
+	expect(await closed("ana")).toEqual(["from-unowned-home"]);
+	expect(await closed("ben")).toEqual(["from-home", "from-unowned-home"]);
+	expect(await closed("ben", true)).toEqual(["from-home"]);
+	expect(await closed("ana", true)).toEqual([]);
 });

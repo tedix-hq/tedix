@@ -110,6 +110,24 @@ for (const [prefix, normalized, expectedFiles] of [
 	assert.deepEqual(result.files, expectedFiles);
 }
 
+// A personal tedi that was never shared keeps its earlier daily logs.
+for (const alwaysPersonal of [true, false]) {
+	const { files: listed } =
+		(await runtimeRepositoryArtifacts.listArtifactFilesTool.call(
+			{
+				...host,
+				getPlatformClient: async () => ({
+					getMemoryOwnership: async () => ({ alwaysPersonal }),
+				}),
+			} as unknown as RuntimeRepositoryHost,
+			{ prefix: "workspace/" },
+		)) as { files: string[] };
+	assert.deepEqual(
+		listed,
+		alwaysPersonal ? ["workspace/daily/2026-12-01.md"] : [],
+	);
+}
+
 // Oversized writes are refused before any commit. 600k "é" passes the
 // character bound in the schema but is 1.2 MB of UTF-8.
 const writeHost = {

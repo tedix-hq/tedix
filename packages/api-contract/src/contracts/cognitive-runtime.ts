@@ -296,6 +296,18 @@ export const cognitiveRuntimeContract = {
 			.input(GetArtifactInputSchema)
 			.output(z.object({ artifact: TediArtifactSchema })),
 
+		getMemoryOwnership: oc
+			.route({
+				method: "GET",
+				path: "/memory-ownership",
+				summary: "Read whether a tedi's memory was always one person's",
+				description:
+					"True when the tedi is personal and was never shared with its organization.",
+				mcp: { hidden: true },
+			})
+			.input(z.object({ tediId: z.string() }))
+			.output(z.object({ alwaysPersonal: z.boolean() })),
+
 		createArtifactShareLink: oc
 			.route({
 				method: "POST",

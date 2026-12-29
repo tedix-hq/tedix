@@ -21,6 +21,7 @@ import {
 	listArtifactsRoute,
 	recordArtifactRoute,
 	getArtifactRoute,
+	getMemoryOwnershipRoute,
 	createArtifactShareLinkRoute,
 } from "./cognitive-runtime/artifacts";
 import { cognitiveRuntimeOs } from "./cognitive-runtime/events-policy";
@@ -52,6 +53,7 @@ export const cognitiveRuntimeContractRouter = cognitiveRuntimeOs.router({
 	listArtifacts: listArtifactsRoute,
 	recordArtifact: recordArtifactRoute,
 	getArtifact: getArtifactRoute,
+	getMemoryOwnership: getMemoryOwnershipRoute,
 	createArtifactShareLink: createArtifactShareLinkRoute,
 	createRedactedArtifactRevision: createRedactedArtifactRevisionRoute,
 	getArtifactReleaseReview: getArtifactReleaseReviewRoute,

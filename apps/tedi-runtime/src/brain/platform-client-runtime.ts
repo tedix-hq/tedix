@@ -31,6 +31,7 @@ export interface PlatformClientRuntime {
 		forConversationId?: string;
 		limit?: number;
 	}): Promise<{ artifacts: TediArtifact[]; nextCursor?: string | null }>;
+	getMemoryOwnership(): Promise<{ alwaysPersonal: boolean }>;
 	listRuntimeEvents(params: {
 		runId?: string;
 		kind?: TediRuntimeEvent["kind"];
@@ -126,6 +127,14 @@ export const runtimeMethods = {
 		return this.rpc("cognitiveRuntime", "getArtifact", {
 			tediId: this.tediId,
 			...params,
+		});
+	},
+
+	async getMemoryOwnership(
+		this: PlatformClientRequest,
+	): Promise<{ alwaysPersonal: boolean }> {
+		return this.rpc("cognitiveRuntime", "getMemoryOwnership", {
+			tediId: this.tediId,
 		});
 	},
 

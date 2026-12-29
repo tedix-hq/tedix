@@ -1,4 +1,8 @@
-import { closedTediChats } from "../../../services/decision-reader";
+import {
+	closedGeneralRuns,
+	closedTediChats,
+	wasAlwaysPersonal,
+} from "../../../services/decision-reader";
 import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { fencedOrganizationBucket } from "../../../services/organization-storage-write";
@@ -57,14 +61,19 @@ export const listArtifactsRoute = authed.listArtifacts
 			before: decodeRuntimeListCursor(input.cursor),
 			limit,
 		});
-		const closed = await closedTediChats(
-			context,
-			tedi,
-			rows.map((row) => row.conversationId),
-			input.forConversationId,
-		);
+		const [closed, closedRuns] = await Promise.all([
+			closedTediChats(
+				context,
+				tedi,
+				rows.map((row) => row.conversationId),
+				input.forConversationId,
+			),
+			closedGeneralRuns(context, tedi, rows, input.forConversationId),
+		]);
 		const open = rows.filter(
-			(row) => !row.conversationId || !closed.has(row.conversationId),
+			(row) =>
+				(!row.conversationId || !closed.has(row.conversationId)) &&
+				(!row.runId || !closedRuns.has(row.runId)),
 		);
 		return {
 			artifacts: open.map((row) =>
@@ -77,6 +86,13 @@ export const listArtifactsRoute = authed.listArtifacts
 			),
 			nextCursor: nextRuntimeEventCursor(rows, limit),
 		};
+	});
+
+export const getMemoryOwnershipRoute = authed.getMemoryOwnership
+	.use(AUTHZ.tedisRead)
+	.handler(async ({ context, input }) => {
+		const tedi = await requireTediAccess(context, input.tediId);
+		return { alwaysPersonal: await wasAlwaysPersonal(context, tedi) };
 	});
 
 export const recordArtifactRoute = authed.recordArtifact
@@ -505,14 +521,22 @@ export const getArtifactRoute = authed.getArtifact
 			artifactId: input.artifactId,
 		});
 		const closed = artifact
-			? await closedTediChats(
-					context,
-					requester,
-					[artifact.conversationId],
-					input.forConversationId,
-				)
-			: undefined;
-		if (!artifact || closed?.size) {
+			? await Promise.all([
+					closedTediChats(
+						context,
+						requester,
+						[artifact.conversationId],
+						input.forConversationId,
+					),
+					closedGeneralRuns(
+						context,
+						requester,
+						[artifact],
+						input.forConversationId,
+					),
+				])
+			: [];
+		if (!artifact || closed.some((ids) => ids.size)) {
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi artifact not found");
 		}
 		return {
@@ -532,10 +556,11 @@ export const createArtifactShareLinkRoute = authed.createArtifactShareLink
 			...input,
 			organizationId: tedi.organizationId,
 		});
-		const closed = await closedTediChats(context, tedi, [
-			artifact?.conversationId,
+		const closed = await Promise.all([
+			closedTediChats(context, tedi, [artifact?.conversationId]),
+			closedGeneralRuns(context, tedi, artifact ? [artifact] : []),
 		]);
-		if (!artifact || closed.size) {
+		if (!artifact || closed.some((ids) => ids.size)) {
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi artifact not found");
 		}
 		// Only reviewed runtime-private releases mint share links; unversioned

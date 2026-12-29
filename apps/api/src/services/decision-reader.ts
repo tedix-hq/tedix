@@ -6,10 +6,14 @@ import { isTrustedRuntimeBridgeCaller } from "../rpc/routers/cognitive-runtime/e
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	type DecisionReader,
+	anotherPersonsChatSessions,
 	closedChatSessions,
+	closedHomeRuns,
 	EVERYONE_READER,
 } from "@tedix/db/queries/rationale-records/readable-by";
 import { getRationaleRecordById } from "@tedix/db/queries/rationale-records/reads";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
+import { listPrivateWorkspaceIdsSharedWith } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveOsWorkspaceContentViewer } from "./os-workspace-visibility";
@@ -37,9 +41,31 @@ export async function resolveDecisionReader(
 		tediId,
 		context.organizationId,
 	);
-	return tedi?.scope === "personal" && tedi.ownerUserId
-		? { userIds: [tedi.ownerUserId] }
+	return tedi && isPersonal(tedi)
+		? personalOwnerReader(context, tedi)
 		: EVERYONE_READER;
+}
+
+type TediAccess = Pick<Tedi, "id" | "organizationId" | "scope" | "ownerUserId">;
+
+const isPersonal = <T extends TediAccess>(
+	tedi: T,
+): tedi is T & { ownerUserId: string } =>
+	tedi.scope === "personal" && Boolean(tedi.ownerUserId);
+
+/** A personal tedi reads what its owner can open, also what they were given. */
+async function personalOwnerReader(
+	context: BaseContext,
+	tedi: TediAccess & { ownerUserId: string },
+): Promise<DecisionReader> {
+	return {
+		userIds: [tedi.ownerUserId],
+		workspaceIds: await listPrivateWorkspaceIdsSharedWith(
+			context.db,
+			tedi.organizationId,
+			tedi.ownerUserId,
+		),
+	};
 }
 
 /** A record the caller may change: its own tedi's, or one it can read. */
@@ -79,34 +105,102 @@ const chatOf = (conversationId: string) =>
  */
 export async function closedTediChats(
 	context: BaseContext,
-	tedi: Pick<Tedi, "id" | "scope" | "ownerUserId">,
+	tedi: TediAccess,
 	conversationIds: readonly (string | null | undefined)[],
 	/** The conversation the tedi's own runtime answers in, when a tool reads. */
 	forConversationId?: string,
 ): Promise<Set<string>> {
-	if (readsAsTediRuntime(context, tedi.id)) {
-		if (
-			forConversationId === undefined ||
-			(tedi.scope === "personal" && tedi.ownerUserId)
-		)
-			return new Set();
+	const runtime = readsAsTediRuntime(context, tedi.id);
+	if (runtime && forConversationId === undefined) return new Set();
+	if (runtime && isPersonal(tedi))
+		return anotherPersonsChatSessions(
+			context.db,
+			conversationIds,
+			await personalOwnerReader(context, tedi),
+		);
+	if (runtime) {
 		const closed = await closedChatSessions(
 			context.db,
 			conversationIds,
 			EVERYONE_READER,
 		);
-		const chat = chatOf(forConversationId);
+		const chat = chatOf(forConversationId!);
 		for (const id of closed) if (chat && chatOf(id) === chat) closed.delete(id);
 		return closed;
 	}
 	const reader = await resolveDecisionReader(context, tedi.id);
-	if (
-		tedi.scope === "personal" &&
-		tedi.ownerUserId &&
-		reader.userIds.includes(tedi.ownerUserId)
-	)
+	return ownsTedi(tedi, reader)
+		? anotherPersonsChatSessions(context.db, conversationIds, reader)
+		: closedChatSessions(context.db, conversationIds, reader);
+}
+
+const ownsTedi = (tedi: TediAccess, reader: DecisionReader) =>
+	isPersonal(tedi) && reader.userIds.includes(tedi.ownerUserId);
+
+type ConversationRow = {
+	conversationId?: string | null;
+	runId?: string | null;
+};
+
+/**
+ * Of these rows, the runs a Home chat the caller cannot open handed to the
+ * tedi's general conversation, whose name does not say where a run came from.
+ */
+export async function closedGeneralRuns(
+	context: BaseContext,
+	tedi: TediAccess,
+	rows: readonly ConversationRow[],
+	forConversationId?: string,
+): Promise<Set<string>> {
+	const runtime = readsAsTediRuntime(context, tedi.id);
+	const runIds = rows.flatMap((row) =>
+		row.runId && isGeneralConversation(row.conversationId) ? row.runId : [],
+	);
+	if (!runIds.length || (runtime && forConversationId === undefined))
 		return new Set();
-	return closedChatSessions(context.db, conversationIds, reader);
+	const reader =
+		runtime && isPersonal(tedi)
+			? await personalOwnerReader(context, tedi)
+			: runtime
+				? EVERYONE_READER
+				: await resolveDecisionReader(context, tedi.id);
+	return closedHomeRuns(
+		context.db,
+		tedi.organizationId,
+		runIds,
+		reader,
+		ownsTedi(tedi, reader),
+	);
+}
+
+export const isGeneralConversation = (conversationId?: string | null) =>
+	/(?:^|:)agent:main:main$/.test(conversationId ?? "");
+
+/**
+ * Whether everything the tedi wrote down is its owner's: it is personal and
+ * was never anything else. Its audit history says when that was changed.
+ */
+export async function wasAlwaysPersonal(
+	context: BaseContext,
+	tedi: TediAccess,
+): Promise<boolean> {
+	if (!isPersonal(tedi)) return false;
+	const changes = await getAuditEventsByResource(
+		context.db,
+		tedi.organizationId,
+		"tedi",
+		tedi.id,
+		1000,
+		["tedi.config_change"],
+	);
+	return (
+		changes.length < 1000 &&
+		!changes.some(
+			(change) =>
+				Array.isArray(change.metadata?.fields) &&
+				change.metadata.fields.includes("scope"),
+		)
+	);
 }
 
 /**

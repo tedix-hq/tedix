@@ -637,6 +637,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"cognitiveRuntime/listArtifacts": { scope: "mcp:memory.read" },
 	"cognitiveRuntime/recordArtifact": { scope: "mcp:memory.write" },
 	"cognitiveRuntime/getArtifact": { scope: "mcp:memory.read" },
+	"cognitiveRuntime/getMemoryOwnership": { hidden: true },
 	"cognitiveRuntime/createArtifactShareLink": {
 		hidden: true,
 		retired: true,

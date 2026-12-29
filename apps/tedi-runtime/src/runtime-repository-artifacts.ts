@@ -30,6 +30,22 @@ import {
 
 export { ARTIFACT_READ_MAX_CHARS };
 
+/**
+ * An earlier daily log may quote any of the tedi's chats. All of them are its
+ * owner's when it was never shared; without an answer the logs stay closed.
+ */
+async function readsEarlierDailyLogs(
+	host: RuntimeRepositoryHost,
+): Promise<boolean> {
+	try {
+		const platform =
+			host.activeTurnBinding?.platform ?? (await host.getPlatformClient());
+		return (await platform?.getMemoryOwnership())?.alwaysPersonal === true;
+	} catch {
+		return false;
+	}
+}
+
 export const runtimeRepositoryArtifacts = {
 	async listArtifactFilesTool(
 		this: RuntimeRepositoryHost,
@@ -57,7 +73,11 @@ export const runtimeRepositoryArtifacts = {
 			TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			tediId,
 		);
-		const files = result.files.filter((path) => !isEarlierDailyLog(path));
+		const files =
+			result.files.some(isEarlierDailyLog) &&
+			!(await readsEarlierDailyLogs(this))
+				? result.files.filter((path) => !isEarlierDailyLog(path))
+				: result.files;
 		return {
 			ok: result.repoFound && result.cloneOk && !result.error,
 			repoFound: result.repoFound,
@@ -127,15 +147,16 @@ export const runtimeRepositoryArtifacts = {
 		const path = normalizePortablePath(input.path);
 		if (!path) return { ok: false, error: "path must be a safe repo path" };
 		const { readFileFromExistingRepo } = await import("./artifacts-git-read");
-		const content = isEarlierDailyLog(path)
-			? null
-			: await readFileFromExistingRepo(
-					this.env.ARTIFACTS,
-					this.env.CF_ACCOUNT_ID,
-					TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
-					tediId,
-					path,
-				);
+		const content =
+			isEarlierDailyLog(path) && !(await readsEarlierDailyLogs(this))
+				? null
+				: await readFileFromExistingRepo(
+						this.env.ARTIFACTS,
+						this.env.CF_ACCOUNT_ID,
+						TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
+						tediId,
+						path,
+					);
 		if (content == null) {
 			return {
 				ok: false,

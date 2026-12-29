@@ -243,6 +243,10 @@ export class HttpPlatformClient implements PlatformClient {
 		return runtimeMethods.getArtifact.apply(this.request, args);
 	}
 
+	async getMemoryOwnership() {
+		return runtimeMethods.getMemoryOwnership.apply(this.request);
+	}
+
 	async listArtifacts(
 		...args: Parameters<typeof runtimeMethods.listArtifacts>
 	) {

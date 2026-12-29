@@ -2,7 +2,11 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { TEDI_MEMORY_REFLECTION_SESSION_PREFIX } from "@tedix/api-contract/schemas/tedi-memory";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbClient } from "../../client";
-import { kernelConversationGrants } from "../../schema-pg/tables/kernel";
+import {
+	kernelConversationGrants,
+	kernelConversations,
+	kernelRuntimeRuns,
+} from "../../schema-pg/tables/kernel";
 import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import {
@@ -28,9 +32,103 @@ const ORGANIZATION_ORIGIN =
  * after the hash of its chat, as `delegationSessionKeyForDispatch` makes it.
  */
 function openChatSessions(reader: DecisionReader): SQL {
-	const grants = kernelConversationGrants;
+	return chatSessions(grantedTo(reader));
+}
+
+function grantedTo(reader: DecisionReader): SQL {
 	const userIds = [...new Set(reader.userIds)];
-	return sql`(SELECT 'agent:main:chat-' || left(encode(sha256(convert_to(${grants.conversationId}, 'UTF8')), 'hex'), 32) FROM ${grants} WHERE ${userIds.length ? anyIds(grants.granteeDescopeUserId, userIds) : sql`false`})`;
+	return userIds.length
+		? anyIds(kernelConversationGrants.granteeDescopeUserId, userIds)
+		: sql`false`;
+}
+
+function chatSessions(granted: SQL): SQL {
+	const grants = kernelConversationGrants;
+	return sql`(SELECT 'agent:main:chat-' || left(encode(sha256(convert_to(${grants.conversationId}, 'UTF8')), 'hex'), 32) FROM ${grants} WHERE ${granted})`;
+}
+
+/**
+ * Whether a session is known to be a chat this reader cannot open. A personal
+ * tedi's records are its owner's, except those from another person's chat: it
+ * may have answered others before it was made personal.
+ */
+function anotherPersonsSession(session: SQL, reader: DecisionReader): SQL {
+	return sql`CASE
+		WHEN ${session} LIKE 'workspace:%' THEN split_part(${session}, ':', 2) IN (SELECT ${osWorkspaces.id} FROM ${osWorkspaces} WHERE NOT coalesce(${osWorkspaceVisibleToPredicate(reader)}, false))
+		WHEN ${session} LIKE 'agent:main:chat-%' THEN ${session} NOT IN ${openChatSessions(reader)} AND ${session} IN ${chatSessions(sql`true`)}
+		ELSE false
+	END`;
+}
+
+/**
+ * Of a personal tedi's conversations, the ones known to be somebody else's
+ * chat. Everything else is its owner's.
+ */
+export async function anotherPersonsChatSessions(
+	db: DbClient,
+	conversationIds: readonly (string | null | undefined)[],
+	owner: DecisionReader,
+): Promise<Set<string>> {
+	const ids = [
+		...new Set(
+			conversationIds.filter((id) =>
+				/workspace:|agent:main:chat-/.test(id ?? ""),
+			),
+		),
+	] as string[];
+	if (!ids.length) return new Set();
+	const session = sql`substring(c.id from '(?:^|:)((?:workspace:|agent:main:chat-).*)$')`;
+	const rows = await db
+		.select({ id: sql<string>`c.id`.as("id") })
+		.from(sql`unnest(${sql.param(ids)}::text[]) AS c(id)`)
+		.where(anotherPersonsSession(session, owner));
+	return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * Of these runs, the ones a Home chat the reader cannot open handed to the
+ * tedi. Such a run can sit in the tedi's general conversation, whose name does
+ * not say so. A run that cannot be traced to a person's chat is not returned.
+ */
+export async function closedHomeRuns(
+	db: DbClient,
+	organizationId: string,
+	runIds: readonly (string | null | undefined)[],
+	reader: DecisionReader,
+	/** The reader owns the personal tedi: only another person's chat closes. */
+	owner = false,
+): Promise<Set<string>> {
+	const ids = [...new Set(runIds.filter((id): id is string => Boolean(id)))];
+	if (!ids.length) return new Set();
+	const grants = kernelConversationGrants;
+	const granted = (to: SQL) =>
+		sql`EXISTS (SELECT 1 FROM ${grants} WHERE ${grants.organizationId} = ${kernelRuntimeRuns.organizationId} AND ${grants.conversationId} = ${kernelRuntimeRuns.conversationId} AND ${to})`;
+	const rows = await db
+		.select({ childRunId: kernelRuntimeRuns.childRunId })
+		.from(kernelRuntimeRuns)
+		.innerJoin(
+			kernelConversations,
+			and(
+				eq(
+					kernelConversations.organizationId,
+					kernelRuntimeRuns.organizationId,
+				),
+				eq(
+					kernelConversations.conversationId,
+					kernelRuntimeRuns.conversationId,
+				),
+			),
+		)
+		.where(
+			and(
+				eq(kernelRuntimeRuns.organizationId, organizationId),
+				anyIds(kernelRuntimeRuns.childRunId, ids),
+				eq(kernelConversations.origin, "human"),
+				sql`NOT ${granted(grantedTo(reader))}`,
+				owner ? granted(sql`true`) : undefined,
+			),
+		);
+	return new Set(rows.flatMap((row) => row.childRunId ?? []));
 }
 
 /**
@@ -87,7 +185,8 @@ export async function closedChatSessions(
 /**
  * A decision is read by the people who can open where it came from. One from
  * a workspace chat follows that workspace, also after it is shared, made
- * private or deleted. One from a personal tedi is its owner's. An origin this
+ * private or deleted. One from a personal tedi is its owner's, unless it came
+ * from somebody else's chat. An origin this
  * does not know is read by nobody else, so a new kind of chat starts hidden.
  */
 export function decisionReadableBy(reader: DecisionReader): SQL {
@@ -98,7 +197,7 @@ export function decisionReadableBy(reader: DecisionReader): SQL {
 		sql`(SELECT ${tedis.id} FROM ${tedis} WHERE ${and(eq(tedis.scope, "personal"), owned)})`;
 	return or(
 		userIds.length
-			? sql`${record.tediId} IN ${personalTedis(anyIds(tedis.ownerUserId, userIds))}`
+			? sql`${record.tediId} IN ${personalTedis(anyIds(tedis.ownerUserId, userIds))} AND NOT coalesce(${anotherPersonsSession(origin, reader)}, false)`
 			: undefined,
 		and(
 			sql`${record.tediId} NOT IN ${personalTedis(isNotNull(tedis.ownerUserId))}`,
