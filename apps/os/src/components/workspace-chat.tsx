@@ -1,3 +1,4 @@
+import { ChatSetting } from "./chat-message-box";
 import { LocalFolderNote } from "@/components/local-folder";
 import { ChatTopbar } from "./chat-topbar";
 import { ChatMoveDialog } from "./chat-move-dialog";
@@ -346,20 +347,22 @@ export function WorkspaceChat({
 	const shownModel = state.models.find(({ id }) => id === shownModelId);
 	const usesOwnAi =
 		shownModel !== undefined && runsOnOwnAi(shownModel.id, shownModel);
+	const modelHint = [
+		shownModel && !isLocalSession()
+			? usesOwnAi
+				? "Runs on your own AI."
+				: "Uses Tedix credits."
+			: "",
+		state.models.some(({ id }) => isOwnComputerModelId(id))
+			? `A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`
+			: "",
+	]
+		.filter(Boolean)
+		.join(" ");
 	const modelControl = state.models.length ? (
-		<>
+		<ChatSetting label="Model" hint={modelHint}>
 			{modelPicker}
-			{shownModel && !isLocalSession() && (
-				<Text role="caption" tone="secondary" data-model-payer>
-					{usesOwnAi ? "Runs on your own AI" : "Uses Tedix credits"}
-				</Text>
-			)}
-			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
-				<Text role="caption" tone="secondary" className="w-0 min-w-full">
-					{`A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`}
-				</Text>
-			)}
-		</>
+		</ChatSetting>
 	) : null;
 	const unreadElsewhere = [...(unreadByConversation ?? [])].reduce(
 		(sum, [id, count]) => (id === conversationId ? sum : sum + count),

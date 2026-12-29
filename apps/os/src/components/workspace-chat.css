@@ -1167,6 +1167,24 @@
 	outline-offset: 1px;
 }
 
+/* In the settings these are choices, so they look like ones. */
+.workspace-chat-setting
+	.workspace-chat-meta-button.workspace-chat-meta-button:not(:disabled) {
+	border: 1px solid var(--color-kumo-line, var(--border));
+	background: var(--color-kumo-base, var(--background));
+	color: var(--text-color-kumo-default);
+}
+
+.workspace-chat-setting .workspace-chat-meta-button.workspace-chat-meta-button {
+	padding-inline: 8px;
+}
+
+.workspace-chat-setting
+	.workspace-chat-meta-button.workspace-chat-meta-button
+	svg {
+	display: block;
+}
+
 .workspace-chat-list {
 	display: flex;
 	min-width: 0;

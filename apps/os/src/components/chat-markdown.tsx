@@ -194,6 +194,42 @@ function fencedCode(
 	};
 }
 
+/** How a block names its language to a reader. */
+const CODE_LABELS: Record<string, string> = {
+	bash: "Shell",
+	css: "CSS",
+	csv: "CSV",
+	diff: "Changes",
+	html: "HTML",
+	js: "JavaScript",
+	javascript: "JavaScript",
+	json: "JSON",
+	jsonc: "JSON",
+	jsx: "JSX",
+	markdown: "Markdown",
+	md: "Markdown",
+	mermaid: "Diagram",
+	py: "Python",
+	python: "Python",
+	sh: "Shell",
+	shell: "Shell",
+	sql: "SQL",
+	text: "Text",
+	toml: "TOML",
+	ts: "TypeScript",
+	tsx: "TSX",
+	typescript: "TypeScript",
+	xml: "XML",
+	yaml: "YAML",
+	yml: "YAML",
+	zsh: "Shell",
+};
+
+function codeLabel(lang: string): string {
+	const key = lang.toLowerCase();
+	return Object.hasOwn(CODE_LABELS, key) ? CODE_LABELS[key]! : lang;
+}
+
 /** A raw dump longer than this many lines starts folded. */
 const FOLD_ABOVE_LINES = 24;
 /** How many lines a folded block shows. */
@@ -263,7 +299,7 @@ function ChatCodeBlock({
 			data-folded={folded ? "true" : undefined}
 		>
 			<div className="chat-markdown-code-header">
-				<span className="chat-markdown-code-lang">{lang}</span>
+				<span className="chat-markdown-code-lang">{codeLabel(lang)}</span>
 				{diagram && drawn === "failed" ? (
 					<Text as="span" role="caption" tone="secondary">
 						This diagram could not be drawn

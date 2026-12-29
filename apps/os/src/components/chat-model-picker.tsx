@@ -18,7 +18,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 
-import { Check, Plus, Star } from "@phosphor-icons/react";
+import { CaretDown, Check, Plus, Star } from "@phosphor-icons/react";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
@@ -238,6 +238,7 @@ export function ChatModelPicker({
 			<span className="truncate">
 				{formatLabel ? formatLabel(label) : label}
 			</span>
+			{inactive ? null : <CaretDown aria-hidden size={14} />}
 		</Button>
 	);
 	if (inactive) return trigger;

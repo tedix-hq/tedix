@@ -24,6 +24,7 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/kumo/popover";
+import { Text } from "@/components/kumo/text";
 import {
 	Tooltip,
 	TooltipContent,
@@ -408,7 +409,7 @@ export function ChatSettingsPopover({
 			<PopoverContent
 				align="end"
 				side="top"
-				className="grid min-w-48 gap-2 p-3"
+				className="grid w-80 max-w-[calc(100vw-1rem)] gap-3 p-3"
 			>
 				<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
 				<div id={settingsId} className="contents">
@@ -419,11 +420,27 @@ export function ChatSettingsPopover({
 	);
 }
 
-export function ChatModelSetting({ children }: { children: ReactNode }) {
+/** One line of the chat settings: what it sets on the left, the choice on the right. */
+export function ChatSetting({
+	label,
+	hint,
+	children,
+}: {
+	label: string;
+	hint?: ReactNode;
+	children: ReactNode;
+}) {
 	return (
-		<>
-			<span className="type-tedix-label text-kumo-subtle">Model</span>
-			{children}
-		</>
+		<div className="workspace-chat-setting grid gap-1">
+			<div className="flex min-w-0 items-center justify-between gap-3">
+				<span className="type-tedix-label shrink-0">{label}</span>
+				{children}
+			</div>
+			{hint ? (
+				<Text role="caption" tone="secondary">
+					{hint}
+				</Text>
+			) : null}
+		</div>
 	);
 }

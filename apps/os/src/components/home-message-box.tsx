@@ -23,7 +23,7 @@ import type { useActiveTedis, usePickableTedis } from "@/lib/use-tedi-names";
 import { ChatComposerMenu } from "./chat-composer-menu";
 import {
 	ChatMessageBox,
-	ChatModelSetting,
+	ChatSetting,
 	ChatRecipientMenu,
 	ChatSettingsPopover,
 } from "./chat-message-box";
@@ -201,7 +201,7 @@ export function HomeMessageBox({
 				settings={
 					localWorkersAi ? null : (
 						<ChatSettingsPopover>
-							<ChatModelSetting>{modelPicker}</ChatModelSetting>
+							<ChatSetting label="Model">{modelPicker}</ChatSetting>
 						</ChatSettingsPopover>
 					)
 				}

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { isLocalSession } from "@/lib/local-inference";
 import { type ReactNode, useId, useState } from "react";
-import { ChatModelSetting, ChatSettingsPopover } from "./chat-message-box";
+import { ChatSetting, ChatSettingsPopover } from "./chat-message-box";
 import { Button } from "@/components/kumo/button";
 import { Switch } from "@/components/kumo/switch";
 import {
@@ -102,17 +102,14 @@ export function WorkspaceChatSettings({
 	return (
 		<ChatSettingsPopover effortAvailable={Boolean(effort)}>
 			{conversationId && state.approvalMode && disabledReason === null ? (
-				<>
-					<span className="type-tedix-label text-kumo-subtle">
-						Approval mode
-					</span>
+				<ChatSetting label="Approval mode">
 					<ApprovalModePicker
 						state={state.approvalMode}
 						onChange={(mode) => client?.setApprovalMode(conversationId, mode)}
 						onRaise={raiseApprovalMode}
 						disabled={client === null || raisingMode}
 					/>
-				</>
+				</ChatSetting>
 			) : null}
 			{state.commandRules.length > 0 && disabledReason === null ? (
 				<Collapsible>
@@ -157,10 +154,19 @@ export function WorkspaceChatSettings({
 				</Collapsible>
 			) : null}
 			{disabledReason === null ? (
-				<>
-					<span className="type-tedix-label text-kumo-subtle">
-						Enter while the agent works
-					</span>
+				<ChatSetting
+					label="Enter while the agent works"
+					hint={
+						<>
+							{followUp === "queue"
+								? "Your message waits for the running reply to finish."
+								: "Your message reaches the running reply."}
+							<span className="coarse:hidden">
+								{" Ctrl or ⌘+Enter does the other."}
+							</span>
+						</>
+					}
+				>
 					<Select
 						value={followUp}
 						onValueChange={(next) =>
@@ -181,18 +187,20 @@ export function WorkspaceChatSettings({
 							<SelectItem value="queue">Queue</SelectItem>
 						</SelectContent>
 					</Select>
-					<Text role="caption" tone="secondary">
-						Send now reaches the running reply; Queue waits for it to finish.
-						<span className="coarse:hidden">
-							{" Ctrl or ⌘+Enter does the other."}
-						</span>
-					</Text>
-				</>
+				</ChatSetting>
 			) : null}
-			{modelControl && <ChatModelSetting>{modelControl}</ChatModelSetting>}
+			{modelControl}
 			{effort && (
-				<>
-					<span className="type-tedix-label text-kumo-subtle">Effort</span>
+				<ChatSetting
+					label="Effort"
+					hint={
+						isLocalSession()
+							? "Higher effort can take longer."
+							: effort.usesOwnAi
+								? "Higher effort uses more of your own AI."
+								: "Higher effort uses more credits."
+					}
+				>
 					<Select
 						value={effort.value ?? "default"}
 						onValueChange={(next) =>
@@ -220,14 +228,7 @@ export function WorkspaceChatSettings({
 							))}
 						</SelectContent>
 					</Select>
-					<Text role="caption" tone="secondary">
-						{isLocalSession()
-							? "Higher effort can take longer."
-							: effort.usesOwnAi
-								? "Higher effort uses more of your own AI."
-								: "Higher effort uses more credits."}
-					</Text>
-				</>
+				</ChatSetting>
 			)}
 			<SettingSwitch
 				checked={composerFormattingSetting.use() === "on"}
@@ -271,7 +272,7 @@ function SettingSwitch({
 	const id = useId();
 	return (
 		<label className="flex items-center justify-between gap-3 coarse:min-h-11">
-			<span className="type-tedix-label text-kumo-subtle" id={id}>
+			<span className="type-tedix-label" id={id}>
 				{label}
 			</span>
 			<Switch
