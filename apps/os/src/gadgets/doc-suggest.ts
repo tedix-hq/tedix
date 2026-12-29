@@ -35,6 +35,9 @@ export const DOC_SUGGEST_CSS = `
 .tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest]::before{content:"";position:absolute;left:-10px;top:.25em;bottom:.25em;width:2px;border-radius:2px;background:var(--who)}
 .tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest~=delete]::before{background:repeating-linear-gradient(var(--who) 0 3px,transparent 3px 6px)}
 .tiptap :is(p,h1,h2,h3,h4,pre)[data-suggest=format]::before{background:radial-gradient(circle,var(--who) 1px,transparent 1.2px) 0 0/2px 5px}
+.tiptap li>p[data-suggest]::before{left:-1.75em}
+.tiptap :is(td,th)[data-suggest]{box-shadow:inset 0 0 0 2px var(--who)}
+.tiptap :is(td,th)[data-suggest~=delete]{box-shadow:none;outline:2px dashed var(--who);outline-offset:-2px;color:color-mix(in srgb,currentColor 50%,transparent)}
 .tiptap :is(table,tr,img,hr,div,details)[data-suggest]{outline:2px solid var(--who);outline-offset:2px}
 .tiptap :is(table,tr,img,hr,div,details)[data-suggest~=delete]{outline-style:dashed;opacity:.5}
 .doc-suggest-count{font-size:12px;font-weight:600}
@@ -199,6 +202,7 @@ const quote = (text: string) => {
 const PARTS: Record<string, string> = {
 	table: "a table",
 	tableRow: "a table row",
+	tableCell: "a table column",
 	image: "a picture",
 	horizontalRule: "a divider",
 	pageBreak: "a page break",
@@ -224,9 +228,12 @@ export function describeSuggestion({
 		if (words) return [verb, words];
 		return [`${verb} ${text.includes("\n") ? "a line break" : "a space"}`, ""];
 	};
+	const part = PARTS[/^\[(\w+)\]$/.exec(formatted)?.[1] ?? ""];
 	const format: [string, string][] = styles.length
 		? [
-				["Format", quote(formatted) || "an empty line"],
+				part
+					? [`Format ${part}`, ""]
+					: ["Format", quote(formatted) || "an empty line"],
 				[`as ${new Intl.ListFormat("en").format(styles)}`, ""],
 			]
 		: [];
@@ -469,8 +476,10 @@ export function mountDocSuggestions({
 		draw();
 		const item =
 			list.find(({ from, to }) => from <= at.pos && at.pos <= to) ??
-			list.find(
-				({ moved }) => moved && moved.from <= at.pos && at.pos <= moved.to,
+			list.find(({ moved, cells = [] }) =>
+				(moved ? [moved, ...cells] : cells).some(
+					({ from, to }) => from <= at.pos && at.pos <= to,
+				),
 			) ??
 			(at.inside >= 0
 				? list.find(({ from, to }) => from <= at.inside && at.inside < to)

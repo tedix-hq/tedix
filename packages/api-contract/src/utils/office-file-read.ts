@@ -119,6 +119,12 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			columnSpans?: number[][];
 			/** Rows that are new or go; a whole table says it in `change`. */
 			rowChanges?: Array<{ row: number; change: OfficeWordChange }>;
+			/** The same for the cells of a column. */
+			cellChanges?: Array<{
+				row: number;
+				column: number;
+				change: OfficeWordChange;
+			}>;
 			richCells?: Array<{
 				row: number;
 				column: number;

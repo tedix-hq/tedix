@@ -68,11 +68,7 @@ describe("a text an agent wants, as suggestions in the saved document", () => {
 	});
 
 	it("says when suggestions cannot hold the change", () => {
-		const table = (...rows: string[]) => file([PLAN, "", ...rows].join("\n"));
-		const [two, three] = [
-			table("| a | b |", "| - | - |", "| 1 | 2 |"),
-			table("| a | b | c |", "| - | - | - |", "| 1 | 2 | 3 |"),
-		];
-		expect(withTextSuggested(two, three, AGENT)).toBeNull();
+		const [one, five] = ["1. first", "5. first"].map((line) => file(line));
+		expect(withTextSuggested(one!, five!, AGENT)).toBeNull();
 	});
 });

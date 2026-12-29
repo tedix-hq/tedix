@@ -114,7 +114,8 @@ If the Word file has tracked changes, the copy keeps them as suggested changes
 that you accept or refuse, each under the name it has in the file. This also
 works the other way: a Word export of a document with open suggestions has them
 as tracked changes. Tedix tells you when a file has changes it cannot keep, such
-as added or removed table columns; decide on those in Word first.
+as merged cells; decide on those in Word first. Word cannot track that a checkbox
+was ticked, so an export shows it as it was.
 
 Some things cannot be copied, such as certain charts or merged cells. Tedix
 lists what the copy leaves out before you make it. Open comments from a Word
@@ -190,8 +191,8 @@ directions.
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,
 what you type is underlined and what you delete is crossed out, in your color
 and with your name. Words you format, such as in bold, get a dotted line, and a
-line you turn into a heading gets one beside it. A paragraph you move is one
-suggestion. The text itself stays as it was until someone accepts the
+line you turn into a heading or a list gets one beside it. A paragraph you move
+is one suggestion. The text itself stays as it was until someone accepts the
 change. Choose **Suggesting** to edit directly again.
 
 Select a suggestion to see who made it, then choose **Accept** or **Refuse**.
@@ -200,9 +201,10 @@ from there **Accept all** and **Refuse all** settle them together. Undo brings
 a settled suggestion back.
 
 Everyone who can edit the document can suggest, accept and refuse, also at the
-same time. Some changes cannot be suggested yet: turning text into a list, the
-size of a picture, ticking a checkbox, table columns, and deleting across the
-cells of a table. Switch off **Suggesting** to make them directly.
+same time. Lists work too: turning lines into a list or back, moving an item in
+or out, and ticking a checkbox. So do table rows and columns, and the size and
+place of a picture. Some changes cannot be suggested yet, such as merging cells
+or deleting across them. Switch off **Suggesting** to make them directly.
 
 Someone you share the document with as **Can comment** can suggest changes too,
 and take back their own. They cannot change the text, settle suggestions, or

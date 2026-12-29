@@ -87,7 +87,7 @@ export function plainMoves(element: XmlElement): XmlElement {
 
 /**
  * Whether every tracked change is an insertion or deletion of text, lines or
- * table rows, or formatting, which a document can keep as suggestions.
+ * table rows and columns, or formatting, which a document can keep as suggestions.
  */
 export async function inspectWordRevisions(
 	body: XmlElement,
@@ -110,10 +110,11 @@ export async function inspectWordRevisions(
 			}
 			if (isRevision(name)) {
 				if (
-					(name !== "ins" && name !== "del") ||
 					insideTextBox ||
+					!/^(ins|del|cellIns|cellDel)$/.test(name) ||
 					!(
 						parent === "trPr" ||
+						parent === "tcPr" ||
 						(parent === "rPr" && around === "pPr") ||
 						(/^(p|hyperlink|ins|del)$/.test(parent) && onlyRuns(child))
 					)
@@ -169,11 +170,13 @@ function properties(element: XmlElement, previous: boolean): XmlElement {
 	};
 }
 
-/** The tracked change of the mark that ends a paragraph, or of a table row. */
+/** The tracked change of the mark that ends a paragraph, or of a table row or cell. */
 export function markedChange(
 	element: XmlElement,
 	kind: "ins" | "del",
 ): XmlElement | undefined {
+	if (localName(element.name) === "tc")
+		return hasMarker(element, "tcPr", kind === "ins" ? "cellIns" : "cellDel");
 	const properties = firstChild(
 		element,
 		localName(element.name) === "tr" ? "trPr" : "pPr",
@@ -222,7 +225,8 @@ export function projectWordRevisions(
 			(name === "tr" && hasMarker(child, "trPr", previous ? "ins" : "del")) ||
 			(name === "tc" &&
 				hasMarker(child, "tcPr", previous ? "cellIns" : "cellDel")) ||
-			(kept.test(name) && (within === "rPr" || within === "trPr"))
+			(kept.test(name) && (within === "rPr" || within === "trPr")) ||
+			/^cell(Ins|Del)$/.test(name)
 		) {
 			changed = true;
 			continue;
@@ -267,5 +271,5 @@ export function projectWordRevisions(
 
 function hasMarker(element: XmlElement, properties: string, marker: string) {
 	const props = firstChild(element, properties);
-	return props && firstChild(props, marker);
+	return props ? firstChild(props, marker) : undefined;
 }

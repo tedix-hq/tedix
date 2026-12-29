@@ -93,6 +93,74 @@ function paragraphProperties(options: ParagraphOptions): string {
 const around = (line: OsRichTextNode, assets: DocumentAssets) =>
 	line.attrs?.suggest ? undefined : assets.changes.get(line)?.all;
 
+const suggestOf = (node: OsRichTextNode) =>
+	(node.attrs?.suggest ?? {}) as BlockSuggestions;
+
+/** How a line was before someone suggested other formatting or a list for it. */
+function formatChange(
+	format: NonNullable<BlockSuggestions["format"]>,
+	now: ParagraphOptions,
+	outer: ParagraphOptions,
+	assets: DocumentAssets,
+): string {
+	const { type, attrs, list } = format.was;
+	const places = list?.filter((level) => level.list !== "taskList");
+	const last = list?.at(-1);
+	let before = list ? {} : outer;
+	if (places?.length && last?.list !== "taskList") {
+		const level = Math.min(places.length - 1, 8);
+		let numId = BULLET_NUM_ID;
+		if (last!.list === "orderedList") {
+			// It goes on counting where the list before it stopped.
+			const lists = assets.orderedLists;
+			let index =
+				last!.starts === 2
+					? -1
+					: lists.findLastIndex((one) => one.level === level);
+			if (index < 0)
+				index =
+					lists.push({ level, start: Number(last!.attrs.start) || 1 }) - 1;
+			numId = FIRST_ORDERED_NUM_ID + index;
+		}
+		before = { style: "ListParagraph", numId, level };
+	}
+	const was = paragraphProperties(lineOptions(type, attrs, before));
+	return was === paragraphProperties(now)
+		? ""
+		: changedFormat("pPr", format, was, assets);
+}
+function taskChange(
+	line: OsRichTextNode,
+	now: ParagraphOptions,
+	assets: DocumentAssets,
+): string {
+	const { format } = suggestOf(line);
+	return format ? formatChange(format, now, now, assets) : "";
+}
+
+/**
+ * The checkbox of a line. Word cannot track that one was ticked, so it is as
+ * it was until someone accepts that.
+ */
+function checkboxRuns(
+	item: OsRichTextNode,
+	line: OsRichTextNode,
+	assets: DocumentAssets,
+): string {
+	const { format } = suggestOf(line);
+	const was = format?.was.list?.at(-1);
+	const before = was?.list === "taskList" ? was : undefined;
+	return changedRuns(
+		checkboxXml(
+			++assets.checkboxCount,
+			(before?.item ?? item.attrs)?.checked === true,
+		),
+		assets.changes.get(line)?.all ??
+			(format?.was.list && !before ? { insert: format } : undefined),
+		assets,
+	);
+}
+
 const field = (type: "begin" | "separate" | "end", more = "") =>
 	`<w:r><w:fldChar w:fldCharType="${type}"${more}/></w:r>`;
 const instruction = (text: string) =>
@@ -137,16 +205,9 @@ export function richTextParagraphs(
 ): string[] {
 	const outer = inherited;
 	inherited = lineOptions(node.type, node.attrs, outer);
-	const { format } = (node.attrs?.suggest ?? {}) as BlockSuggestions;
-	if (format)
-		inherited.change = changedFormat(
-			"pPr",
-			format,
-			paragraphProperties(
-				lineOptions(format.was.type, format.was.attrs, outer),
-			),
-			assets,
-		);
+	const { format } = suggestOf(node);
+	if (format && node.type !== "image")
+		inherited.change = formatChange(format, inherited, outer, assets);
 	const changes = assets.changes.get(node);
 	const end = () => ({ end: changedEnd(changes?.end, assets) });
 	switch (node.type) {
@@ -188,7 +249,7 @@ export function richTextParagraphs(
 							const body = (cell.content ?? []).flatMap((child) =>
 								richTextParagraphs(child, assets),
 							);
-							return `${before}<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
+							return `${before}<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}${changedEnd(suggestOf(cell), assets).replace(/<w:(ins|del) /g, (_tag, kind: string) => `<w:cell${kind === "ins" ? "Ins" : "Del"} `)}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
 						})
 						.join("")
 						.concat(continued());
@@ -211,16 +272,11 @@ export function richTextParagraphs(
 					child.type === "paragraph" && index === 0
 						? [
 								paragraphXml(
-									changedRuns(
-										checkboxXml(
-											++assets.checkboxCount,
-											item.attrs?.checked === true,
-										),
-										assets.changes.get(child)?.all,
-										assets,
-									) + inlineRuns(child.content, assets, around(child, assets)),
+									checkboxRuns(item, child, assets) +
+										inlineRuns(child.content, assets, around(child, assets)),
 									{
 										...inherited,
+										change: taskChange(child, inherited, assets),
 										end: changedEnd(assets.changes.get(child)?.end, assets),
 									},
 								),

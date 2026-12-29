@@ -97,6 +97,8 @@ const Suggestions = Extension.create({
 				"details",
 				"table",
 				"tableRow",
+				"tableCell",
+				"tableHeader",
 				"horizontalRule",
 				"pageBreak",
 				"tableOfContents",

@@ -1016,6 +1016,57 @@ describe("suggested changes in two windows", () => {
 		c.close();
 	}, 40_000);
 
+	it("turn a line into a list and add a column while someone else writes there", async () => {
+		const file = workspace("The first plan");
+		const a = await file.open("ana");
+		const b = await file.open("bo");
+		await until(() => !!a.editor.storage.suggesting.me);
+		b.editor.commands.insertContentAt(b.editor.state.doc.content.size, {
+			type: "table",
+			content: ["one", "two"].map((value) => ({
+				type: "tableRow",
+				content: [
+					{
+						type: "tableCell",
+						content: [
+							{ type: "paragraph", content: [{ type: "text", text: value }] },
+						],
+					},
+				],
+			})),
+		});
+		await until(() => a.editor.getText().includes("two"));
+		a.editor.storage.suggesting.on = true;
+		a.editor.commands.setTextSelection(14);
+		b.editor.commands.setTextSelection(24);
+		const typed = b.type(" for May", 20);
+		a.editor.commands.toggleBulletList();
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 6);
+		a.editor.commands.addColumnAfter();
+		await typed;
+		const kinds = (tab: typeof a) =>
+			suggestionsIn(tab.editor.state.doc).map(
+				({ added, styles }) => added + styles.join(),
+			);
+		const both = ["a bulleted list", "[tableCell]"];
+		await until(
+			() =>
+				kinds(b).length === 2 && a.editor.getText().includes("plan for May"),
+		);
+		expect(kinds(a)).toEqual(both);
+		expect(kinds(b)).toEqual(both);
+		await until(() => file.stored()[1] === "The first plan for May");
+		const text = () => JSON.stringify(file.last().richText);
+		expect(text()).not.toContain("bulletList");
+		expect(text().match(/tableCell/g)).toHaveLength(2);
+		b.editor.view.dispatch(decideSuggestions(b.editor.state.tr, false));
+		await until(() => !kinds(a).length && !file.last().suggested);
+		expect(a.editor.getJSON()).toEqual(b.editor.getJSON());
+		expect(a.editor.getHTML()).not.toContain("<ul");
+		a.close();
+		b.close();
+	}, 40_000);
+
 	it("come from someone who may only comment, and change nothing else", async () => {
 		const file = workspace("The first plan");
 		const a = await file.open("ana");

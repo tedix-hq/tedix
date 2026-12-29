@@ -141,6 +141,14 @@ function documentTable(
 		const node = table?.content?.[row === 0 ? 0 : ((row - 1) % 1_000) + 1];
 		if (node) node.attrs = { ...node.attrs, suggest: suggested(change).block };
 	}
+	for (const { row, column, change } of block.cellChanges ?? []) {
+		const table = nodes[row === 0 ? 0 : Math.floor((row - 1) / 1_000)];
+		const node =
+			table?.content?.[row === 0 ? 0 : ((row - 1) % 1_000) + 1]?.content?.[
+				column
+			];
+		if (node) node.attrs = { ...node.attrs, suggest: suggested(change).block };
+	}
 	if (spans) {
 		for (const [tableIndex, table] of nodes.entries()) {
 			for (const [index, row] of (table.content ?? []).entries()) {

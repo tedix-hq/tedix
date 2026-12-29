@@ -762,6 +762,17 @@ async function wordBlocks(
 				before = {};
 				let change: OfficeWordChange = {};
 				const rowChanges: { row: number; change: OfficeWordChange }[] = [];
+				const cellChanges: NonNullable<
+					Extract<OfficeDocumentBlock, { type: "table" }>["cellChanges"]
+				> = [];
+				const changeOf = (part: XmlElement) => {
+					let found: OfficeWordChange | undefined;
+					for (const [kind, tag] of CHANGES) {
+						const marked = markedChange(part, tag);
+						if (marked) found = wordChange(kind, marked, found);
+					}
+					return found;
+				};
 				if (
 					pictures &&
 					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
@@ -779,6 +790,13 @@ async function wordBlocks(
 					const cells: string[] = [];
 					const spans: number[] = [];
 					for (const cell of childElements(row, "tc")) {
+						const comes = changeOf(cell);
+						if (comes)
+							cellChanges.push({
+								row: rows.length,
+								column: cells.length,
+								change: comes,
+							});
 						const properties = firstChild(cell, "tcPr");
 						const gridSpan = properties && firstChild(properties, "gridSpan");
 						const span = gridSpan ? Number(attr(gridSpan, "val")) : 1;
@@ -832,12 +850,8 @@ async function wordBlocks(
 								.join("\n"),
 						);
 					}
-					let rowChange: OfficeWordChange = {};
-					for (const [kind, tag] of CHANGES) {
-						const marked = markedChange(row, tag);
-						if (marked) rowChange = wordChange(kind, marked, rowChange);
-					}
-					if (rowChange.insert || rowChange.delete)
+					const rowChange = changeOf(row);
+					if (rowChange)
 						rowChanges.push({ row: rows.length, change: rowChange });
 					rows.push(cells);
 					columnSpans.push(spans);
@@ -857,6 +871,7 @@ async function wordBlocks(
 						rows,
 						...changed(change),
 						...(rowChanges.length ? { rowChanges } : {}),
+						...(cellChanges.length ? { cellChanges } : {}),
 						...(richCells.length ? { richCells } : {}),
 						...(columnSpans.some((row) => row.some((span) => span > 1))
 							? { columnSpans }

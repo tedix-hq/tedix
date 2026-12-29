@@ -5,6 +5,7 @@ import {
 	type Schema,
 } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
+import { type ListPlace, putInPlace } from "./list-places";
 
 /**
  * Suggested changes in a document.
@@ -14,11 +15,11 @@ import { Transform } from "@tiptap/pm/transform";
  * block has no letters to mark, so it says it in its `suggest` attribute:
  * - on a line of text it is about the break before that line. An added line is
  *   joined to the one before when refused, a deleted one when accepted;
- * - on a table, a table row, a picture or another whole part it is about that
- *   part.
+ * - on a table, its row or cell, a picture or another whole part it is about
+ *   that part. A column is the cells that say the same.
  *
  * Other formatting is there already; `suggestFormat`, or `format` in a line's
- * attribute, holds how it `was`.
+ * attribute, holds how it `was`. A line also holds where it was in a list.
  *
  * `withoutSuggestions` is the document with every open suggestion refused. It
  * is the document's text: what is saved, exported and searched.
@@ -35,6 +36,8 @@ export type SuggestionKind = "insert" | "delete" | "format";
 export interface LineFormat {
 	type: string;
 	attrs: Attrs;
+	/** Where it was in lists, when that is another place now. */
+	list?: ListPlace;
 }
 export type BlockSuggestions = Partial<
 	Record<"insert" | "delete", Suggester>
@@ -52,6 +55,8 @@ export const plainMarks = (marks: readonly Mark[]) =>
 	marks.filter(({ type }) => !NAMES.has(type.name));
 /** As it is kept in the mark: text, so two alike are one. */
 export const marksText = (marks: readonly Mark[]) => JSON.stringify(marks);
+export const isCell = (node: DocNode) =>
+	/^(tableCell|tableHeader)$/.test(node.type.name);
 /** Parts that are added and removed as one, whatever is in them. */
 export const isWhole = (node: DocNode) =>
 	node.isBlock &&
@@ -95,8 +100,9 @@ export function hasSuggestions(doc: DocNode): boolean {
 	if (found === undefined) {
 		// Parts that did not change are the same objects, already looked at.
 		found =
-			KINDS.some((kind) => suggestedBy(doc, kind)) ||
-			doc.children.some(hasSuggestions);
+			(doc.isInline
+				? KINDS.some((kind) => markOf(doc, kind))
+				: !!blockOf(doc)) || doc.children.some(hasSuggestions);
 		known.set(doc, found);
 	}
 	return found;
@@ -274,6 +280,7 @@ export function settle(tr: Transform, decide: Decide): void {
 		return empty;
 	};
 	let gone = { from: -1, to: -1 };
+	let moves = false;
 	doc.descendants((node, pos) => {
 		if (!hasSuggestions(node)) return false;
 		const line = node.isTextblock;
@@ -291,9 +298,16 @@ export function settle(tr: Transform, decide: Decide): void {
 		if (restyle) kept.push("format");
 		const keep = () => {
 			const at = now(pos);
+			// The last cell of a row takes the row with it.
+			if (!line && moved.mapResult(pos).deletedAfter) return;
 			const suggest = without(blockOf(tr.doc.nodeAt(at)!), kept);
-			const was = restyle && blockOf(node)?.format?.was;
-			if (was)
+			const format = restyle ? blockOf(node)?.format : undefined;
+			const was = format?.was;
+			if (was?.list) {
+				// Its place in a list is settled last, when all other lines are.
+				moves = true;
+				tr.setNodeAttribute(at, "suggest", { ...suggest, back: format });
+			} else if (was)
 				tr.setNodeMarkup(at, doc.type.schema.nodes[was.type], {
 					...was.attrs,
 					suggest,
@@ -333,6 +347,34 @@ export function settle(tr: Transform, decide: Decide): void {
 	for (const step of parts.reverse()) step();
 	moved = tr.mapping.slice(before);
 	for (const step of [...added, ...lines.reverse()]) step();
+	while (moves) {
+		const line = lineToMove(tr.doc);
+		if (!line) break;
+		const { back, ...rest } = line.node.attrs.suggest as BackSuggestions;
+		const { type, attrs, list } = back.was;
+		const style = (pos: number) =>
+			tr.setNodeMarkup(pos, doc.type.schema.nodes[type], {
+				...attrs,
+				suggest: Object.keys(rest).length ? rest : null,
+			});
+		// A heading is never in a list: it becomes a line before it goes there.
+		if (type === "paragraph") style(line.pos);
+		const place = putInPlace(tr, line.pos, list!);
+		if (type !== "paragraph") style(place);
+	}
+}
+
+type BackSuggestions = BlockSuggestions & {
+	back: NonNullable<BlockSuggestions["format"]>;
+};
+function lineToMove(doc: DocNode) {
+	let found: { node: DocNode; pos: number } | undefined;
+	doc.descendants((node, pos) => {
+		if (found || !hasSuggestions(node)) return false;
+		if ((blockOf(node) as BackSuggestions | null)?.back) found = { node, pos };
+		return !found;
+	});
+	return found;
 }
 
 export const refuse =

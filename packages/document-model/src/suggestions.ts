@@ -7,12 +7,14 @@ import {
 	type Transaction,
 } from "@tiptap/pm/state";
 import {
+	Mapping,
 	ReplaceAroundStep,
 	ReplaceStep,
 	type Step,
 	Transform,
 } from "@tiptap/pm/transform";
 import { collab, receiveTransaction } from "prosemirror-collab";
+import { type ListPlace, listPlace, samePlace } from "./list-places";
 import { editsBetween, stepsBetween } from "./steps";
 import {
 	blockOf,
@@ -20,6 +22,7 @@ import {
 	type Decide,
 	formatAs,
 	hasSuggestions,
+	isCell,
 	isWhole,
 	joinLine,
 	KINDS,
@@ -53,6 +56,10 @@ export interface Suggestion extends Suggester {
 	styles: string[];
 	/** Where the words it adds were before, when it only moves them. */
 	moved?: { from: number; to: number };
+	/** Whether it is about the place of lines in lists. */
+	lists?: boolean;
+	/** The other cells of a table column that comes or goes. */
+	cells?: { from: number; to: number }[];
 }
 
 const LABELS: Record<string, string> = {
@@ -91,12 +98,32 @@ function wordStyles(node: DocNode): string[] {
 					: [`${NOUNS.has(name) ? "no" : "not"} ${LABELS[name]}`],
 	);
 }
-function lineStyles(was: LineFormat, { type, attrs }: DocNode): string[] {
+const LISTS: Record<string, string> = {
+	bulletList: "a bulleted list",
+	orderedList: "a numbered list",
+	taskList: "a to-do list",
+};
+function listStyles(was: ListPlace, now: ListPlace): string[] {
+	const [before, after] = [was.at(-1), now.at(-1)];
+	if (!after) return ["normal text"];
+	if (before?.list !== after.list) return [LISTS[after.list]!];
+	if (!before.item.checked !== !after.item.checked)
+		return [after.item.checked ? "done" : "not done"];
+	if (now.length !== was.length)
+		return [now.length > was.length ? "one level in" : "one level out"];
+	return [after.starts ? "an item of its own" : "part of the item before"];
+}
+function lineStyles(
+	was: LineFormat,
+	{ type, attrs }: DocNode,
+	place: () => ListPlace,
+): string[] {
 	const differs = (name: string) =>
 		(attrs[name] ?? null) !== (was.attrs[name] ?? null);
-	const styles: string[] = [];
+	const styles: string[] = was.list ? listStyles(was.list, place()) : [];
+	if (type.name === "image" && differs("width")) styles.push("another size");
 	if (
-		type.name !== was.type ||
+		(type.name !== was.type && !(was.list && type.name === "paragraph")) ||
 		differs("level") ||
 		differs("variant") ||
 		differs("caption")
@@ -129,6 +156,7 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 	const list: Suggestion[] = [];
 	// Where the line before the current one ended.
 	let end = -1;
+	let lastLine: Suggestion | undefined;
 	const add = (
 		who: Suggester,
 		kind: SuggestionKind,
@@ -169,12 +197,21 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 				end = node.isTextblock ? pos + 1 + node.content.size : -1;
 			return false;
 		}
-		const whole = isWhole(node);
+		const whole = isWhole(node) || (isCell(node) && !!blockOf(node));
 		if (!node.isTextblock && !whole) return true;
 		for (const kind of KINDS) {
 			const who = suggestedBy(node, kind);
 			if (!who || kind === "format") continue;
 			const last = list.findLast(({ by }) => by === who.by);
+			const column = `[${node.type.name}]`.replace("Header", "Cell");
+			if (
+				isCell(node) &&
+				last?.at === who.at &&
+				last[kind === "insert" ? "added" : "removed"] === column
+			) {
+				(last.cells ??= []).push({ from: pos, to: pos + node.nodeSize });
+				continue;
+			}
 			// The break goes with what this person changed right before it.
 			if (last && !whole && last.to === end) last.to = pos;
 			add(
@@ -182,24 +219,43 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 				kind,
 				pos,
 				whole ? pos + node.nodeSize : pos + 1,
-				whole ? `[${node.type.name}]` : "\n",
+				whole ? column : "\n",
 			);
 		}
-		if (whole && KINDS.some((kind) => suggestedBy(node, kind))) {
+		const format = blockOf(node)?.format;
+		if (whole && blockOf(node)) {
+			if (format)
+				add(
+					format,
+					"format",
+					pos,
+					pos + node.nodeSize,
+					`[${node.type.name}]`,
+					lineStyles(format.was, node, () => []),
+				);
 			end = -1;
 			return false;
 		}
 		if (!node.isTextblock) return true;
-		const format = blockOf(node)?.format;
-		if (format)
-			add(
-				format,
-				"format",
-				pos,
-				pos + 1,
-				node.textContent,
-				lineStyles(format.was, node),
-			);
+		if (format) {
+			const styles = lineStyles(format.was, node, () => listPlace(doc, pos));
+			const last = list.findLast(({ by }) => by === format.by);
+			// Several lines turned into a list are one change.
+			if (
+				format.was.list &&
+				last?.at === format.at &&
+				last === lastLine &&
+				`${last.styles}` === `${styles}`
+			) {
+				last.to = pos + 1;
+				last.formatted += `\n${node.textContent}`;
+			} else add(format, "format", pos, pos + 1, node.textContent, styles);
+			lastLine = undefined;
+			if (format.was.list) {
+				lastLine = list.findLast(({ by }) => by === format.by)!;
+				lastLine.lists = true;
+			}
+		} else lastLine = undefined;
 		node.forEach((child, offset) => {
 			const from = pos + 1 + offset;
 			for (const kind of KINDS) {
@@ -242,11 +298,14 @@ export function suggestionsIn(doc: DocNode): Suggestion[] {
 	});
 }
 
-type Place = Pick<Suggestion, "by" | "from" | "to" | "moved">;
+type Place = Pick<Suggestion, "by" | "from" | "to" | "moved" | "cells">;
 const chosen = (accept: boolean, list?: readonly Place[]): Decide => {
-	const places = list?.flatMap((item) =>
-		item.moved ? [item, { by: item.by, ...item.moved }] : [item],
-	);
+	const places = list?.flatMap((item) => [
+		item,
+		...[...(item.moved ? [item.moved] : []), ...(item.cells ?? [])].map(
+			(place) => ({ by: item.by, ...place }),
+		),
+	]);
 	return (kind, who, from, to) =>
 		!places ||
 		places.some(
@@ -264,8 +323,36 @@ export function decideSuggestions(
 	accept: boolean,
 	list?: readonly Place[],
 ): Transaction {
-	settle(tr, chosen(accept, list));
+	const { doc } = tr;
+	const those = accept || !list ? list : refusable(doc, list);
+	settle(tr, chosen(accept, those));
 	return tr;
+}
+
+/**
+ * These suggestions, with those they cannot be refused without: where a line
+ * was in a nested list means nothing while the line around it is elsewhere.
+ */
+function refusable(doc: DocNode, list: readonly Place[]): readonly Place[] {
+	const moves: Suggestion[][] = [];
+	for (const item of suggestionsIn(doc))
+		if (item.lists) {
+			const last = moves.at(-1);
+			if (last && lineBefore(doc, item.from)?.pos === last.at(-1)!.to - 1)
+				last.push(item);
+			else moves.push([item]);
+		}
+	if (!moves.length) return list;
+	const text = withoutSuggestions(doc);
+	const near = moves.filter((group) =>
+		group.some((item) => list.some(({ from }) => from === item.from)),
+	);
+	for (const more of [[], near.flat()]) {
+		const tr = new Transform(doc);
+		settle(tr, chosen(false, [...list, ...more]));
+		if (withoutSuggestions(tr.doc).eq(text)) return [...list, ...more];
+	}
+	return [...list, ...moves.flat()];
 }
 
 /** What is copied: the words as they would be, without those to be deleted. */
@@ -402,7 +489,21 @@ function suggestInsertion(
 		const whole = isWhole(node);
 		if (whole || node.isTextblock)
 			tr.setNodeAttribute(pos, "suggest", { insert: me });
+		if (node.type.name === "tableRow") alignCells(tr, pos);
 		return !whole;
+	});
+}
+
+/** A new row is part of the columns someone suggests to add or delete. */
+function alignCells(tr: Transform, pos: number): void {
+	const row = tr.doc.nodeAt(pos)!;
+	const other = tr.doc
+		.resolve(pos)
+		.parent.children.find((one) => one !== row && !suggestedBy(one, "insert"));
+	if (other?.childCount !== row.childCount) return;
+	row.forEach((cell, offset, index) => {
+		const suggest = blockOf(other.child(index));
+		if (suggest) tr.setNodeAttribute(pos + 1 + offset, "suggest", suggest);
 	});
 }
 
@@ -479,6 +580,9 @@ export function suggestEdit(
 ): Transaction | null {
 	const formatted = typed ? undefined : suggestFormat(state, edit, person);
 	if (formatted !== undefined) return formatted;
+	const structure =
+		suggestColumns(state, edit, person) ?? suggestPlaces(state, edit, person);
+	if (structure) return structure;
 	if (
 		(typed || edit.steps.some((step) => !(step instanceof ReplaceStep))) &&
 		withoutThoseOf(edit.doc, person.by).eq(withoutThoseOf(state.doc, person.by))
@@ -570,6 +674,151 @@ export function suggestEdit(
 	return tr.setMeta("skipTrailingNode", true).setMeta("preventAutolink", true);
 }
 
+/** What a change of structure looks like as a suggestion, once it says so. */
+function checked(
+	state: EditorState,
+	tr: Transaction,
+	edit: Transaction,
+	me: Suggester,
+): Transaction | null {
+	try {
+		tr.doc.check();
+		if (
+			!withoutThoseOf(tr.doc, me.by).eq(withoutThoseOf(state.doc, me.by)) ||
+			!withoutSuggestions(tr.doc).eq(withoutSuggestions(state.doc))
+		)
+			return null;
+	} catch {
+		return null;
+	}
+	if (edit.scrolledIntoView) tr.scrollIntoView();
+	return tr;
+}
+
+/** Lines that become a list or none, move in or out, or are ticked. */
+function suggestPlaces(
+	state: EditorState,
+	edit: Transaction,
+	me: Suggester,
+): Transaction | null {
+	if (edit.steps.every((step) => step instanceof ReplaceStep)) return null;
+	const linesOf = (doc: DocNode) => {
+		const lines: { node: DocNode; pos: number }[] = [];
+		doc.descendants((node, pos) => {
+			if (node.isBlock && (node.isTextblock || node.isAtom))
+				lines.push({ node, pos });
+			return !node.isTextblock;
+		});
+		return lines;
+	};
+	const [before, after] = [linesOf(state.doc), linesOf(edit.doc)];
+	if (before.length !== after.length) return null;
+	const start = state.doc.content.findDiffStart(edit.doc.content);
+	const end = state.doc.content.findDiffEnd(edit.doc.content);
+	if (start === null || !end) return null;
+	const { tr } = state;
+	for (const step of edit.steps) tr.step(step);
+	let found = false;
+	for (const [index, { node, pos }] of after.entries()) {
+		const old = before[index]!;
+		// Lines before and after what the edit touched stand where they were.
+		if (
+			old.pos + old.node.nodeSize < Math.min(start, end.a) ||
+			old.pos > Math.max(start, end.a)
+		)
+			continue;
+		const [from, to] = [listPlace(state.doc, old.pos), listPlace(tr.doc, pos)];
+		const { suggest, ...attrs } = old.node.attrs as Attrs & {
+			suggest?: BlockSuggestions | null;
+		};
+		const moved = !samePlace(from, to);
+		if (!moved && sameLine(old.node, node)) {
+			// Lines joined or split on the way may have lost what was suggested.
+			if (blockOf(node) !== blockOf(old.node) && blockOf(old.node))
+				tr.setNodeAttribute(pos, "suggest", blockOf(old.node));
+			continue;
+		}
+		if (!node.isTextblock) return null;
+		found = true;
+		const open = suggest?.format;
+		if (open && open.by !== me.by) return null;
+		const list = open?.was.list ?? from;
+		const was: LineFormat = {
+			...(open?.was ?? { type: old.node.type.name, attrs }),
+			list,
+		};
+		if (samePlace(list, to)) delete was.list;
+		const back =
+			!was.list &&
+			sameLine(node.type.schema.nodes[was.type]!.create(was.attrs), node);
+		const rest = without(suggest ?? null, ["format"]);
+		tr.setNodeAttribute(
+			pos,
+			"suggest",
+			back ? rest : { ...rest, format: { ...me, was } },
+		);
+	}
+	if (!found) return null;
+	tr.setSelection(Selection.fromJSON(tr.doc, edit.selection.toJSON()));
+	return checked(state, tr, edit, me);
+}
+
+/** A table column that comes or goes: its cells say so, one in every row. */
+function suggestColumns(
+	state: EditorState,
+	edit: Transaction,
+	me: Suggester,
+): Transaction | null {
+	const { tr } = state;
+	for (const [index, step] of edit.steps.entries()) {
+		const doc = edit.docs[index]!;
+		if (
+			!(step instanceof ReplaceStep) ||
+			doc.resolve(step.from).parent.type.name !== "tableRow"
+		)
+			return null;
+		// Where that is with the columns still there that go.
+		const at = (pos: number, side: number) =>
+			tr.mapping.map(
+				new Mapping(edit.mapping.maps.slice(0, index)).invert().map(pos, side),
+				side,
+			);
+		if (step.from === step.to) {
+			const cells: DocNode[] = [];
+			step.slice.content.forEach((cell) =>
+				cells.push(
+					cell.type.create(
+						{ ...cell.attrs, suggest: { insert: me } },
+						cell.content,
+					),
+				),
+			);
+			tr.insert(at(step.from, 1), cells);
+		} else if (!step.slice.size) {
+			const [from, to] = [at(step.from, 1), at(step.to, -1)];
+			const cells: { node: DocNode; pos: number }[] = [];
+			tr.doc.nodesBetween(from, to, (node, pos) => {
+				if (!isCell(node)) return true;
+				if (pos >= from && pos + node.nodeSize <= to) cells.push({ node, pos });
+				return false;
+			});
+			for (const { node, pos } of cells.reverse())
+				if (suggestedBy(node, "insert")?.by === me.by)
+					tr.delete(pos, pos + node.nodeSize);
+				else
+					tr.setNodeAttribute(pos, "suggest", {
+						...blockOf(node),
+						delete: suggestedBy(node, "delete") ?? me,
+					});
+		} else return null;
+	}
+	return tr.docChanged ? checked(state, tr, edit, me) : null;
+}
+
+/** Whether two lines look alike, whatever is suggested about them. */
+const sameLine = (a: DocNode, b: DocNode) =>
+	a.hasMarkup(b.type, { ...b.attrs, suggest: blockOf(a) });
+
 /**
  * An edit that only formats, as a suggestion. Undefined when it does more, or
  * nothing at all; null when it cannot be suggested, such as other formatting
@@ -595,10 +844,8 @@ function suggestFormat(
 				const open = suggest?.format;
 				if (open && open.by !== me.by) possible = false;
 				const was = open?.was ?? { type: a.type.name, attrs };
-				const back = schema.nodes[was.type]!.create(was.attrs).hasMarkup(
-					b.type,
-					next,
-				);
+				const back =
+					!was.list && sameLine(schema.nodes[was.type]!.create(was.attrs), b);
 				// Text that stays may end up in this line, and keeps how it was.
 				const mine =
 					suggest?.insert?.by === me.by &&
@@ -647,6 +894,26 @@ function suggestFormat(
 				});
 			});
 			return matches;
+		}
+		if (a.type.name === "image" && b.type === a.type) {
+			const { suggest, ...attrs } = a.attrs as LineFormat["attrs"] & {
+				suggest?: BlockSuggestions;
+			};
+			const open = suggest?.format;
+			if (open && open.by !== me.by) possible = false;
+			if (suggest?.insert?.by === me.by)
+				work.push(() => tr.setNodeMarkup(pos, b.type, b.attrs));
+			else
+				work.push(() =>
+					tr.setNodeMarkup(pos, b.type, {
+						...b.attrs,
+						suggest: {
+							...suggest,
+							format: { ...me, was: open?.was ?? { type: "image", attrs } },
+						},
+					}),
+				);
+			return true;
 		}
 		if (!a.sameMarkup(b) || a.childCount !== b.childCount || a.isLeaf)
 			return false;

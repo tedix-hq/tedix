@@ -1381,6 +1381,21 @@ describe("document rich formatting and images", () => {
 					],
 				})),
 			},
+			line(null, text("Columns next.")),
+			// One column of a table is new and one goes.
+			{
+				type: "table",
+				content: ["tableHeader", "tableCell"].map((type, row) => ({
+					type: "tableRow",
+					content: [null, { insert: ada }, { delete: ben }].map(
+						(suggest, column) => ({
+							type,
+							...(suggest ? { attrs: { suggest } } : {}),
+							content: [line(null, text(`Cell ${row}${column}`))],
+						}),
+					),
+				})),
+			},
 			line(null, text("After it.")),
 			table({ insert: ben }, line(null, text("New table"))),
 			// The last line of a document.
@@ -1423,7 +1438,7 @@ describe("document rich formatting and images", () => {
 			[documentPart]: strToU8(
 				wordBody(
 					body +
-						`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Kept cell</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:cellDel w:id="3"/></w:tcPr><w:p><w:r><w:t>Deleted cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+						`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Kept cell</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:cellMerge w:id="4" w:vMerge="rest"/><w:cellDel w:id="3"/></w:tcPr><w:p><w:r><w:t>Deleted cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
 				),
 			),
 		});

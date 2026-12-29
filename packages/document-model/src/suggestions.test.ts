@@ -1,5 +1,12 @@
 import type { Node as DocNode } from "@tiptap/pm/model";
-import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+	type Command,
+	EditorState,
+	TextSelection,
+	type Transaction,
+} from "@tiptap/pm/state";
+import { liftListItem, sinkListItem, wrapInList } from "@tiptap/pm/schema-list";
+import { addColumnAfter, deleteColumn } from "@tiptap/pm/tables";
 import { canSplit } from "@tiptap/pm/transform";
 import { describe, expect, it } from "vite-plus/test";
 import { documentSchema } from "./schema";
@@ -38,6 +45,14 @@ const sample = () =>
 				item(p("second")),
 			],
 		},
+		{
+			type: "taskList",
+			content: ["call", "write"].map((value, index) => ({
+				type: "taskItem",
+				attrs: { checked: !index },
+				content: [p(value)],
+			})),
+		},
 		{ type: "codeBlock", content: text("const a = 1;") },
 		{
 			type: "table",
@@ -61,6 +76,17 @@ function random(seed: number) {
 const at = (doc: DocNode, pos: number) =>
 	TextSelection.near(doc.resolve(Math.min(pos, doc.content.size))).head;
 
+/** What one of the editor's commands does with the caret at `pos`. */
+function command(state: EditorState, pos: number, run: Command) {
+	const placed = EditorState.create({
+		doc: state.doc,
+		selection: TextSelection.create(state.doc, pos),
+	});
+	let made: Transaction | null = null;
+	run(placed, (tr) => (made = tr));
+	return made;
+}
+
 /** One edit like the keyboard makes them. */
 function edit(
 	state: EditorState,
@@ -68,7 +94,7 @@ function edit(
 ): Transaction | null {
 	const { doc, tr } = state;
 	const a = at(doc, pick(doc.content.size));
-	const kind = pick(9);
+	const kind = pick(12);
 	if (kind < 2)
 		return tr
 			.setSelection(TextSelection.create(tr.doc, a))
@@ -104,6 +130,30 @@ function edit(
 					}),
 				)
 			: tr.delete(row.pos, end);
+	}
+	if (kind > 8) {
+		const $a = doc.resolve(a);
+		const place = $a.node(-1)?.type;
+		if (kind === 9 && place?.name === "taskItem")
+			return tr.setNodeAttribute(
+				$a.before(-1),
+				"checked",
+				!$a.node(-1).attrs.checked,
+			);
+		const { bulletList, orderedList, taskList } = schema.nodes;
+		return command(
+			state,
+			a,
+			kind === 11
+				? pick(2)
+					? addColumnAfter
+					: deleteColumn
+				: place && /Item$/.test(place.name)
+					? pick(2)
+						? liftListItem(place)
+						: sinkListItem(place)
+					: wrapInList([bulletList, orderedList, taskList][pick(3)]!),
+		);
 	}
 	const b = at(doc, a + 1 + pick(kind === 3 ? 4 : 40));
 	if (doc.resolve(a).node(1) !== doc.resolve(b).node(1) && pick(2)) return null;
