@@ -278,6 +278,29 @@ test("already cancelled request does not reserve or dispatch", async () => {
 	assert.equal(result.stopReason, "aborted");
 });
 
+test("a failed oversized Home attachment does not poison subsequent model requests", () => {
+	const content =
+		'Read this\n\nAttached file (untrusted source): "qa.txt"\namber fern\n' +
+		"sample data\n".repeat(100000) +
+		"end marker\nEnd attached file.\n";
+	const previous = { role: "user" as const, content, timestamp: 1 };
+	const current = content.slice(0, 20000) + "current end\nEnd attached file.\n";
+	const { prompt } = piToSdkPrompt([
+		previous,
+		{ role: "user", content: current, timestamp: 2 },
+	]);
+	assert.ok(JSON.stringify(prompt).length < 50000);
+	assert.match(
+		JSON.stringify(prompt[0]),
+		/amber fern.*shortened for replay.*end marker/,
+	);
+	assert.deepEqual(prompt[1], {
+		role: "user",
+		content: [{ type: "text", text: current }],
+	});
+	assert.equal(previous.content, content);
+});
+
 test("system section replacement removes stale instructions", () => {
 	const { prompt } = piToSdkPrompt([
 		{

@@ -166,6 +166,21 @@ export function pairToolCalls(messages: readonly Message[]): Message[] {
 	return result;
 }
 
+// Older Home turns may contain a full decoded file, even when dispatch
+// failed. Limit only the replay copy so retries keep the current request
+// and the stored conversation remains intact.
+function replayHomeText(text: string) {
+	if (text.length < 16_000) return text;
+	const start = text.indexOf("Attached file (untrusted source): ");
+	const end = text.lastIndexOf("\nEnd attached file.");
+	if (start < 0 || end - start <= 16_000) return text;
+	return (
+		text.slice(0, start + 12_000).toWellFormed() +
+		"\n[Earlier attachment excerpt shortened for replay.]\n" +
+		text.slice(end - 4_000).toWellFormed()
+	);
+}
+
 /** Replay positional system changes, retaining their instruction text and current tool declarations. */
 export function piToSdkPrompt(messages: readonly Message[]): {
 	prompt: LanguageModelV2Prompt;
@@ -174,19 +189,22 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 	const prompt: LanguageModelV2Prompt = [];
 	const system = getCurrentSystemPrompt(messages);
 	if (system) prompt.push({ role: "system", content: system });
+	const currentUser = messages.findLast((message) => message.role === "user");
 	for (const message of pairToolCalls(messages)) {
 		switch (message.role) {
 			case "system":
 				break;
-			case "user":
+			case "user": {
+				const project = (text: string) =>
+					message === currentUser ? text : replayHomeText(text);
 				prompt.push({
 					role: "user",
 					content:
 						typeof message.content === "string"
-							? [{ type: "text", text: message.content }]
+							? [{ type: "text", text: project(message.content) }]
 							: message.content.map((part) =>
 									part.type === "text"
-										? { type: "text", text: part.text }
+										? { type: "text", text: project(part.text) }
 										: {
 												type: "file",
 												data: base64Bytes(part.data),
@@ -195,6 +213,7 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 								),
 				});
 				break;
+			}
 			case "assistant":
 				prompt.push({
 					role: "assistant",
