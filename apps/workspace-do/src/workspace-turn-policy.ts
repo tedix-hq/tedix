@@ -302,18 +302,23 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 			personSent && turn
 				? pickedApprovalMode(turn.conversation_id, turn.actor_id)
 				: undefined;
+		// A connection confirmation never grants permission to repeat actions.
+		const resumeRead =
+			started?.type === "turn.started" && !!started.resumeReadOfTurnId;
 		const policy: TurnPolicy = {
 			personSent,
-			machineAccess: settings?.machineAccess ?? false,
-			backgroundMode: defaults?.backgroundMode,
-			mode: capApprovalMode(
-				picked ??
-					defaults?.mode ??
-					(personSent
-						? defaultApprovalMode(!shared, settings?.defaultApprovalMode)
-						: DEFAULT_APPROVAL_MODE),
-				settings?.highestApprovalMode ?? DEFAULT_APPROVAL_MODE,
-			),
+			machineAccess: !resumeRead && (settings?.machineAccess ?? false),
+			backgroundMode: resumeRead ? "read_only" : defaults?.backgroundMode,
+			mode: resumeRead
+				? "read_only"
+				: capApprovalMode(
+						picked ??
+							defaults?.mode ??
+							(personSent
+								? defaultApprovalMode(!shared, settings?.defaultApprovalMode)
+								: DEFAULT_APPROVAL_MODE),
+						settings?.highestApprovalMode ?? DEFAULT_APPROVAL_MODE,
+					),
 			shared,
 			// Only the sender's own message in their private workspace.
 			...(shared || !settings

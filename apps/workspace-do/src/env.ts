@@ -29,6 +29,7 @@ export interface TurnRequest {
 	retryOfTurnId?: string;
 	continueOfTurnId?: string;
 	resumeWorkItemId?: string;
+	resumeReadOfTurnId?: string;
 	/** Conversation to continue; null or absent creates one. */
 	conversationId?: string | null;
 	/** With no `conversationId`: the id a new chat takes, or the chat that has it. */

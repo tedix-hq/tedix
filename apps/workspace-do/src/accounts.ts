@@ -127,6 +127,12 @@ export function workspaceAccounts(deps: {
 						...(result.reason === "expired"
 							? {
 									reconnect: true,
+									...(operation === "read" &&
+									result.scope === "user" &&
+									result.connectionInstanceId &&
+									!deps.approvalRequestId
+										? { resumeRead: true as const }
+										: {}),
 									connectionInstanceId: result.connectionInstanceId,
 								}
 							: {}),

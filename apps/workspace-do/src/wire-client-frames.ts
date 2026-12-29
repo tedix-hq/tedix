@@ -21,6 +21,7 @@ export type ClientFrame =
 			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 			newConversationId?: string;
 			resumeWorkItemId?: string;
+			resumeReadOfTurnId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;

@@ -676,6 +676,31 @@ export function WorkspaceChat({
 						? (offerId) => client.selectInvestigationOffer(offerId)
 						: undefined
 				}
+				onResumeRead={
+					!viewOnly && !chatOff && client && !isOwnComputerModelId(chosenPlan)
+						? (turn) => {
+								const current = client.getSnapshot();
+								if (
+									client.getConversationId() !== turn.conversationId ||
+									current.connection.phase !== "open" ||
+									current.catchingUp ||
+									current.state.pendingSend ||
+									activeTurn(current.state) ||
+									current.state.turns.at(-1)?.turnId !== turn.turnId
+								)
+									return false;
+								client.sendTurn({
+									text: "The account is reconnected. Retry only the blocked read from my last request. Do not repeat any other actions.",
+									resumeReadOfTurnId: turn.turnId,
+									modelId: sentModelId,
+									...(turn.respondingTediId
+										? { tediId: turn.respondingTediId }
+										: { answerer: "agent" as const }),
+								});
+								return true;
+							}
+						: undefined
+				}
 				onResumeWork={
 					!viewOnly &&
 					!chatOff &&

@@ -123,6 +123,7 @@ export type WorkspaceChatClient = {
 		retryOfTurnId?: string;
 		continueOfTurnId?: string;
 		resumeWorkItemId?: string;
+		resumeReadOfTurnId?: string;
 		text: string;
 		/** The id a new chat takes, or the chat that already has it. */
 		newConversationId?: string;

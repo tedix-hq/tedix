@@ -142,7 +142,13 @@ export function workspaceResourceBindingDeps(
 				userId: accountActor.id,
 				data,
 				api: host.accountService(),
-				requestConnection,
+				requestConnection: ({ resumeRead, ...request }) =>
+					requestConnection({
+						...request,
+						...(resumeRead && policy.personSent && !policy.shared
+							? { resumeRead }
+							: {}),
+					}),
 				approvalRequestId,
 			}),
 		...(accountActor && policy.personSent && !policy.shared

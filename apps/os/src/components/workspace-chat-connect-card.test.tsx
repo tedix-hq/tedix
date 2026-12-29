@@ -57,7 +57,7 @@ const personal: ChatConnectionRequest = {
 	connectionScope: "personal",
 	reason: "To check the dates of the open challenges.",
 };
-function render(request: ChatConnectionRequest) {
+function render(request: ChatConnectionRequest, onResumeRead?: () => boolean) {
 	client.setQueryData(connectionProvidersQueryOptions().queryKey, {
 		data: [
 			{
@@ -82,7 +82,7 @@ function render(request: ChatConnectionRequest) {
 	act(() =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<ConnectionRequestCard request={request} />
+				<ConnectionRequestCard request={request} onResumeRead={onResumeRead} />
 			</QueryClientProvider>,
 		),
 	);
@@ -93,9 +93,67 @@ function render(request: ChatConnectionRequest) {
 	return card;
 }
 
-import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { osApi } from "@/lib/api";
+import {
+	connectionProvidersQueryOptions,
+	connectionsOverviewQueryOptions,
+} from "@/lib/query-options/connections";
 
 describe("the Connect card in workspace chat", () => {
+	it.each(["external", "popup"])(
+		"resumes a read once after exact confirmation via %s",
+		async (mode) => {
+			const resume = vi.fn(() => true);
+			const inventory = (id: string) => ({
+				rows: [
+					{
+						provider: { appId: personal.providerId },
+						connectionInstanceId: id,
+						connection: { status: "connected", tokenScope: "user" },
+					},
+				],
+			});
+			const key = connectionsOverviewQueryOptions({
+				scope: "personal",
+				providerId: personal.providerId,
+			}).queryKey;
+			const save = (id: string) => client.setQueryData([...key], inventory(id));
+			save("requested");
+			(
+				osApi.connections.getConnectionsOverview as ReturnType<typeof vi.fn>
+			).mockResolvedValue(inventory("other"));
+			oauth.start.mockResolvedValueOnce(
+				mode === "external" ? "external" : undefined,
+			);
+			const card = render(
+				{
+					...personal,
+					reconnect: true,
+					resumeRead: true,
+					connectionInstanceId: "requested",
+				},
+				resume,
+			);
+			await act(async () => card.querySelector("button")!.click());
+			await act(async () => {
+				await vi.waitFor(() =>
+					expect(client.getQueryData(key)).toEqual(inventory("other")),
+				);
+			});
+			expect(resume).not.toHaveBeenCalled();
+			await act(async () => {
+				save("requested");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(resume).toHaveBeenCalledTimes(1);
+			await act(async () => {
+				save("requested");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(resume).toHaveBeenCalledTimes(1);
+		},
+	);
+
 	it("reconnects the exact expired account and updates the same card after confirmation", async () => {
 		const completion = Promise.withResolvers<void>();
 		oauth.start.mockReturnValueOnce(completion.promise);

@@ -346,6 +346,10 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		await assertWorkspaceGuestTedi(host.env, attachment, tediId ?? undefined);
 		const started = await host.sendTurn(scope, {
 			turnId: frame.clientTurnId,
+			...(typeof frame.resumeReadOfTurnId === "string" &&
+			frame.resumeReadOfTurnId
+				? { resumeReadOfTurnId: frame.resumeReadOfTurnId }
+				: {}),
 			...(attachment.actorKind === "user" &&
 			attachment.scopes === null &&
 			!frame.conversationId &&

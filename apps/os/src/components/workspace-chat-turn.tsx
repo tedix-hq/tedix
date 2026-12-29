@@ -129,6 +129,7 @@ export function TurnView({
 	showPrompt,
 	onTrackWork,
 	onResumeWork,
+	onResumeRead,
 	onSelectInvestigationOffer,
 	investigationReplyStatus,
 	questionAnswered,
@@ -167,6 +168,7 @@ export function TurnView({
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	onResumeWork?: (conversationId: string, workItemId: string) => void;
+	onResumeRead?: (turn: ChatTurn) => boolean;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	investigationReplyStatus?: ChatTurn["status"];
 	/** A message after this reply answered its question. */
@@ -625,7 +627,19 @@ export function TurnView({
 					</Suspense>
 				))}
 				{turn.connectionRequests?.map((request) => (
-					<ConnectionRequestCard request={request} key={request.requestId} />
+					<ConnectionRequestCard
+						request={request}
+						key={request.requestId}
+						onResumeRead={
+							latest &&
+							turn.status === "done" &&
+							viewerId === turn.authorId &&
+							turn.connectionRequests?.length === 1 &&
+							onResumeRead
+								? () => onResumeRead(turn)
+								: undefined
+						}
+					/>
 				))}
 				{turn.tediApprovals?.map((request) => (
 					<TediApprovalCard request={request} key={request.approvalId} />

@@ -87,6 +87,7 @@ export type WorkspaceChatClientMessage =
 			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
 			newConversationId?: string;
 			resumeWorkItemId?: string;
+			resumeReadOfTurnId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;
@@ -347,6 +348,7 @@ export type WorkspaceChatLedgerEvent =
 			/** The person started a background task; no chat recipient answered. */
 			backgroundTask?: true;
 			resumedWork?: true;
+			resumeReadOfTurnId?: string;
 			authorId: string;
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */
@@ -633,6 +635,7 @@ export type WorkspaceChatLedgerEvent =
 			connectionScope: "personal" | "organization";
 			reason?: string;
 			reconnect?: true;
+			resumeRead?: true;
 			connectionInstanceId?: string;
 	  })
 	| (Stamped & {

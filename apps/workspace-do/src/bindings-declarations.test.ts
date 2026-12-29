@@ -1,3 +1,4 @@
+import { workspaceAccounts } from "./accounts";
 import { workspaceChatBindingDeps } from "./workspace-bindings-chat";
 import { bindingIndex } from "./env-declarations";
 import { expect, mock, test } from "bun:test";
@@ -307,30 +308,74 @@ test("steps only a person takes come back as a page and a control, never as an a
 		await expect(handoff(bad)).rejects.toThrow();
 });
 
-test("Connect cards are only offered in chat for sources that need an account", async () => {
-	const source = (
-		id: string,
-		connectedForYou: boolean | null,
-		connectionScope: ResourceSummary["connectionScope"] = "personal",
-	): ResourceSummary => ({
-		id,
-		name: `Source ${id}`,
-		kind: "folder",
-		status: "active",
-		slot: null,
-		providerId: "drive",
-		service: "Example Drive",
-		connectionScope,
-		connectionInstanceId: connectedForYou === null ? null : `account-${id}`,
-		providerAccess: null,
-		connectedForYou,
+const connectionSource = (
+	id: string,
+	connectedForYou: boolean | null,
+	connectionScope: ResourceSummary["connectionScope"] = "personal",
+): ResourceSummary => ({
+	id,
+	name: `Source ${id}`,
+	kind: "folder",
+	status: "active",
+	slot: null,
+	providerId: "drive",
+	service: "Example Drive",
+	connectionScope,
+	connectionInstanceId: connectedForYou === null ? null : `account-${id}`,
+	providerAccess: null,
+	connectedForYou,
+});
+
+test("only an expired personal read can automatically resume after connecting", async () => {
+	const requestConnection =
+		mock<NonNullable<BindingDeps["requestConnection"]>>();
+	const accounts = workspaceAccounts({
+		scope: { organizationId: "org", workspaceId: "workspace" },
+		conversationId: "chat",
+		userId: "sender",
+		data: {
+			listResources: async () => [
+				connectionSource("personal", false),
+				connectionSource("shared", false, "organization"),
+			],
+			describeAccount: unexpectedCall,
+		},
+		api: {
+			readLinkedDrive: unexpectedCall,
+			decideLinkedAccountApproval: unexpectedCall,
+			readLinkedAccount: async ({ resourceId }) => ({
+				status: "not_connected",
+				scope: resourceId === "personal" ? "user" : "tenant",
+				reason: "expired",
+				connectionInstanceId: "account-" + resourceId,
+				providerId: "drive",
+				connectPath: "/connect",
+			}),
+		},
+		requestConnection,
 	});
+	await expect(accounts.read("personal", "list", {})).rejects.toThrow(
+		"Reconnect",
+	);
+	await expect(accounts.write("personal", "create", {})).rejects.toThrow(
+		"Reconnect",
+	);
+	await expect(accounts.read("shared", "list", {})).rejects.toThrow(
+		"Reconnect",
+	);
+	expect(requestConnection.mock.calls.map(([r]) => r.resumeRead)).toEqual([
+		true,
+		undefined,
+		undefined,
+	]);
+});
+test("Connect cards are only offered in chat for sources that need an account", async () => {
 	const data = fakeData({
 		listResources: async () => [
-			source("personal", false),
-			source("shared", false, "organization"),
-			source("connected", true),
-			source("file", null),
+			connectionSource("personal", false),
+			connectionSource("shared", false, "organization"),
+			connectionSource("connected", true),
+			connectionSource("file", null),
 		],
 	});
 	const requestConnection =

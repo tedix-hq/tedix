@@ -256,6 +256,7 @@ export interface ConnectionRequest {
 	connectionScope: "personal" | "organization";
 	reason?: string;
 	reconnect?: true;
+	resumeRead?: true;
 	connectionInstanceId?: string;
 }
 

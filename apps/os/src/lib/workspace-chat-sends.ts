@@ -140,7 +140,11 @@ export function sendTurn(
 			cursor: core.state.cursor,
 		});
 	}
-	const clientTurnId = core.newId();
+	// Both windows can receive the same reconnect confirmation. The object
+	// deduplicates sends by turn id, including after a socket reconnect.
+	const clientTurnId = input.resumeReadOfTurnId
+		? `resume-read:${input.resumeReadOfTurnId}`
+		: core.newId();
 	core.state = markPendingSend(core.state, {
 		clientTurnId,
 		text: input.text,
@@ -159,6 +163,9 @@ export function sendTurn(
 		...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 		...(input.continueOfTurnId
 			? { continueOfTurnId: input.continueOfTurnId }
+			: {}),
+		...(input.resumeReadOfTurnId
+			? { resumeReadOfTurnId: input.resumeReadOfTurnId }
 			: {}),
 		...(input.resumeWorkItemId
 			? { resumeWorkItemId: input.resumeWorkItemId }

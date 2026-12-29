@@ -1,7 +1,7 @@
 import { Plugs } from "@phosphor-icons/react";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -42,8 +42,10 @@ function connectionRequestHref(
  */
 export function ConnectionRequestCard({
 	request,
+	onResumeRead,
 }: {
 	request: ChatConnectionRequest;
+	onResumeRead?: () => boolean;
 }) {
 	const personal = request.connectionScope === "personal";
 	const scope = personal ? "user" : "tenant";
@@ -67,7 +69,14 @@ export function ConnectionRequestCard({
 	const [opening, setOpening] = useState(false);
 	const [popupCompleted, setPopupCompleted] = useState(false);
 	const [failure, setFailure] = useState<string>();
-	const [externalStartedAt, setExternalStartedAt] = useState(0);
+	const [verifySince, setVerifySince] = useState(0);
+	const handled = useRef(false);
+	const [resumed, setResumed] = useState(false);
+	const resumeRead =
+		request.resumeRead &&
+		request.reconnect &&
+		personal &&
+		request.connectionInstanceId;
 	const connect = async () => {
 		setOpening(true);
 		setFailure(undefined);
@@ -79,7 +88,7 @@ export function ConnectionRequestCard({
 				registrationMode: provider?.registrationMode,
 				stayOnPage: true,
 			});
-			if (result === "external") setExternalStartedAt(Date.now());
+			if (result === "external" || resumeRead) setVerifySince(Date.now());
 			else setPopupCompleted(true);
 		} catch (error) {
 			setFailure(errorMessage(error, "Could not open the connection window."));
@@ -94,19 +103,28 @@ export function ConnectionRequestCard({
 			scope: personal ? "personal" : "organization",
 			providerId: request.providerId,
 		}),
-		enabled: externalStartedAt > 0,
+		enabled: verifySince > 0,
+		staleTime: 0,
 		refetchOnWindowFocus: "always",
 	});
 	const connected =
 		popupCompleted ||
-		(externalStartedAt > 0 &&
-			inventory.dataUpdatedAt >= externalStartedAt &&
+		(verifySince > 0 &&
+			!inventory.isFetching &&
+			inventory.isSuccess &&
+			inventory.dataUpdatedAt >= verifySince &&
 			inventory.data?.rows.some(
 				(row) =>
 					row.provider.appId === request.providerId &&
 					row.connectionInstanceId === request.connectionInstanceId &&
-					row.connection?.status === "connected",
+					row.connection?.status === "connected" &&
+					row.connection.tokenScope === scope,
 			));
+	useEffect(() => {
+		if (!connected || !resumeRead || handled.current || !onResumeRead) return;
+		handled.current = true;
+		setResumed(onResumeRead());
+	}, [connected, resumeRead, onResumeRead]);
 	return (
 		<ChatCard
 			data-testid="workspace-chat-connect"
@@ -134,15 +152,22 @@ export function ConnectionRequestCard({
 				) : null
 			}
 		>
+			{resumeRead && onResumeRead && !connected ? (
+				<Text role="caption" tone="secondary">
+					After you reconnect, chat will retry the read only.
+				</Text>
+			) : null}
 			{request.reason ? <Text role="body">{request.reason}</Text> : null}
 			<Text role="caption" tone="secondary">
 				{connected
-					? `You can try ${request.resourceName} again.`
+					? resumed
+						? "Requested the read again."
+						: `You can try ${request.resourceName} again.`
 					: personal
 						? `${request.resourceName} is read through each person's own ${request.service} account. ${verb} yours to use it here.`
 						: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin ${request.reconnect ? "can reconnect" : "connects"} it.`}
 			</Text>
-			{!connected && externalStartedAt ? (
+			{!connected && verifySince ? (
 				<Text role="caption" tone="secondary">
 					Finish signing in in your browser, then return here.
 				</Text>

@@ -482,6 +482,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 				...(continueOfTurnId ? { continueOfTurnId } : {}),
 				...(input.resumeWorkItemId ? { resumedWork: true as const } : {}),
+				...(input.resumeReadOfTurnId
+					? { resumeReadOfTurnId: input.resumeReadOfTurnId }
+					: {}),
 				turnId,
 				text,
 				...(displayText ? { displayText } : {}),

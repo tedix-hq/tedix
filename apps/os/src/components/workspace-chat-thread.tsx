@@ -79,6 +79,7 @@ export function Thread({
 	models,
 	onTrackWork,
 	onResumeWork,
+	onResumeRead,
 	onSelectInvestigationOffer,
 	pendingSend,
 	sendConnectionOpen,
@@ -126,6 +127,7 @@ export function Thread({
 	models: ReadonlyArray<{ id: string; label: string }>;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	onResumeWork?: (conversationId: string, workItemId: string) => void;
+	onResumeRead?: (turn: ChatTurn) => boolean;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
@@ -365,6 +367,7 @@ export function Thread({
 								onCarryAnswer,
 								onTrackWork,
 								onResumeWork,
+								onResumeRead,
 								onSelectInvestigationOffer,
 								workspaceId,
 								canSaveFiles,

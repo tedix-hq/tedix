@@ -100,6 +100,7 @@ type TurnListProps = Pick<
 	| "onCarryAnswer"
 	| "onTrackWork"
 	| "onResumeWork"
+	| "onResumeRead"
 	| "onSelectInvestigationOffer"
 	| "workspaceId"
 	| "canSaveFiles"

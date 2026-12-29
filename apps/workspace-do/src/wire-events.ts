@@ -75,6 +75,7 @@ export type WireEventBody =
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
 			resumedWork?: true;
+			resumeReadOfTurnId?: string;
 			text: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];
@@ -394,6 +395,7 @@ export type WireEventBody =
 			connectionScope: "personal" | "organization";
 			reason?: string;
 			reconnect?: true;
+			resumeRead?: true;
 			connectionInstanceId?: string;
 	  }
 	| {

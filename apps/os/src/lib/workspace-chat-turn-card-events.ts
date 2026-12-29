@@ -279,7 +279,12 @@ export function reduceTurnCardEvent(
 				const existing = requests.find(
 					(request) => request.requestId === event.requestId,
 				);
-				if (existing && (!event.reconnect || existing.reconnect)) return turn;
+				if (
+					existing &&
+					(!event.reconnect || existing.reconnect) &&
+					(!event.resumeRead || existing.resumeRead)
+				)
+					return turn;
 				const request: ChatConnectionRequest = {
 					requestId: event.requestId,
 					resourceId: event.resourceId,
@@ -289,6 +294,7 @@ export function reduceTurnCardEvent(
 					connectionScope: event.connectionScope,
 					reason: event.reason ?? existing?.reason,
 					reconnect: event.reconnect,
+					resumeRead: event.resumeRead,
 					connectionInstanceId: event.connectionInstanceId,
 				};
 				return {
