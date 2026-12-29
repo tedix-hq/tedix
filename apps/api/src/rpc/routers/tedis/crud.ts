@@ -2,7 +2,7 @@ import { listTediRoster } from "@tedix/db/queries/tedi-roster";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
-import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
+import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { tediPrimaryModel } from "../../../lib/tedi-model-overrides";
 import {
 	AUTHZ,
@@ -17,14 +17,19 @@ import { requireOrgId } from "../../org-scope";
 // CRUD procedures
 // =============================================================================
 
-async function readPrimaryModels(db: DbClient, tedis: Tedi[]) {
+/** Read from the organization's own catalog: only that one has its own AI. */
+async function readPrimaryModels(
+	db: DbClient,
+	organizationId: string,
+	tedis: Tedi[],
+) {
 	const profileIds = new Set(
 		tedis.flatMap((tedi) =>
 			tedi.runtimeProfileId ? [tedi.runtimeProfileId] : [],
 		),
 	);
 	const [catalog, profiles] = await Promise.all([
-		getPublishedModelCatalog(db),
+		getModelCatalogConfig(db, organizationId),
 		Promise.all(
 			[...profileIds].map(
 				async (id) => [id, await getRuntimeProfileById(db, id)] as const,
@@ -81,7 +86,7 @@ export const listTedis = authedTedisOs.list
 		// timeout when containers are sleeping. Live probing is done in getTedi.
 		const primaryModels =
 			includePrimaryModel && paged.length > 0
-				? await readPrimaryModels(context.db, paged)
+				? await readPrimaryModels(context.db, orgId, paged)
 				: undefined;
 		const enriched = paged.map((t, index) =>
 			toTediDto(t, {
@@ -110,7 +115,7 @@ export const getTedi = authedTedisOs.get
 
 		const [liveRuntime, [primaryModel]] = await Promise.all([
 			fetchLiveTediRuntime(tedi, context.env),
-			readPrimaryModels(context.db, [tedi]),
+			readPrimaryModels(context.db, tedi.organizationId, [tedi]),
 		]);
 
 		return toTediDto(tedi, {
