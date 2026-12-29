@@ -1,6 +1,5 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Collection,
@@ -29,6 +28,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 import { workCaseDetailQueryOptions } from "@/lib/query-options/work";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
+import { useKeptText } from "@/lib/use-kept-text";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import type { WorkCaseTab } from "@/lib/work-route-search";
 import { WorkCaseItems, useWorkCaseItems } from "./work-case-items";
@@ -79,7 +79,9 @@ export function WorkCasePage({
 	});
 	const authority = useOsOperationalContext().data?.authority;
 	const canManage = authority?.role === "owner" || authority?.role === "admin";
-	const [comment, setComment] = useState("");
+	const [comment, setComment] = useKeptText(
+		`tedix.work-comment.draft.${caseId}`,
+	);
 	const addComment = useMutation({
 		mutationFn: (body: string) =>
 			osApi.workItems.addCaseComment({ caseId, body }),
