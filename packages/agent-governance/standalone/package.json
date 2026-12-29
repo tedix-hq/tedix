@@ -20,6 +20,6 @@
 		"@modelcontextprotocol/server-memory": "2.2.4"
 	},
 	"devDependencies": {
-		"typescript": "^7.0.2"
+		"typescript": "^7.1.2"
 	}
 }

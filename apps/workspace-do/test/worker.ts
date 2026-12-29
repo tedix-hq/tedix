@@ -159,6 +159,15 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	#nextModelError: string | undefined;
 	#projectionFailures = 0;
 	#loseTransferReply = false;
+	#interruptedSave: Promise<void> | undefined;
+	/** The crash comes before the answer, as when the real save is cut off. */
+	override async beginWorkspacePiModelCall(
+		...args: Parameters<ProductionWorkspaceDO["beginWorkspacePiModelCall"]>
+	) {
+		const queued = await super.beginWorkspacePiModelCall(...args);
+		await this.#interruptedSave;
+		return queued;
+	}
 	override saveTurnProgress(
 		...args: Parameters<ProductionWorkspaceDO["saveTurnProgress"]>
 	): void | Promise<void> {
@@ -172,9 +181,10 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		// Once: the recovered turn saves the same result again.
 		this.ctx.storage.kv.delete("test:interruptTranscript");
 		if (interrupt === "after") super.saveTurnProgress(...args);
-		return this.ctx.storage
+		this.#interruptedSave = this.ctx.storage
 			.sync()
 			.then(() => this.ctx.abort("Interrupted while saving a tool result"));
+		return this.#interruptedSave;
 	}
 	failTransferReply(scope: WorkspaceScope) {
 		this.bindScope(scope);

@@ -25,7 +25,7 @@
 	},
 	"dependencies": {
 		"@astrojs/cloudflare": "^14.4.11",
-		"@astrojs/react": "^7.1.10",
+		"@astrojs/react": "^7.1.11",
 		"@fontsource-variable/comfortaa": "^6.0.1",
 		"@fontsource-variable/raleway": "^6.0.1",
 		"@json-render/core": "catalog:",
@@ -40,7 +40,7 @@
 		"@tedix/auth": "workspace:*",
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/widget-ui": "workspace:*",
-		"astro": "^7.5.0",
+		"astro": "^7.5.4",
 		"dompurify": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",

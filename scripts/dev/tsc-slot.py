@@ -209,7 +209,12 @@ def compiler():
     paths = os.path.join(paths, "getExePath.js")
     if not os.path.exists(paths):
         return launcher  # A compiler written in JavaScript keeps the lock.
-    ask = "process.stdout.write((await import(process.argv[1])).default())"
+    ask = (
+        'import fs from "node:fs"; import module from "node:module";'
+        'import path from "node:path"; import url from "node:url";'
+        "const { default: find } = await import(process.argv[1]);"
+        "process.stdout.write(find({ fs, module, path, url }));"
+    )
     return output("node", "--input-type=module", "-e", ask, os.path.realpath(paths))
 
 

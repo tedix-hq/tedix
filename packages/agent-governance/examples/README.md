@@ -78,7 +78,7 @@ Copy `standalone/package.json` as `package.json`, `tsconfig.build.json` and
 into an independent directory, keeping the `src/` directory.
 The extraction manifest has no workspace or catalog dependency versions.
 The build config is self-contained and the modules have no runtime dependencies.
-With TypeScript 7.0.2 installed, run:
+With TypeScript 7.1.2 installed, run:
 
 ```sh
 tsc -p tsconfig.build.json

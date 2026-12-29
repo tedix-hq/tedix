@@ -82,7 +82,7 @@
 		"esbuild": "0.28.2",
 		"fast-xml-parser": "catalog:",
 		"fflate": "catalog:",
-		"rolldown": "1.4.0",
+		"rolldown": "1.6.0",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",
 		"vitest": "catalog:"
