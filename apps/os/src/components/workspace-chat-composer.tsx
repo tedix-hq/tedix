@@ -96,7 +96,6 @@ export type RestoredMessage = Pick<ChatQueuedMessage, "text" | "attachments">;
 export function Composer({
 	client,
 	draftConversationId,
-	draftScope,
 	newDraftScope,
 	initialDraft,
 	isolateNewDraftFiles,
@@ -142,7 +141,6 @@ export function Composer({
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: (canChooseWorkspace: boolean) => ReactNode;
-	draftScope?: string;
 	newDraftScope?: string;
 	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
@@ -220,11 +218,9 @@ export function Composer({
 		| null
 	>(null);
 	// An unsent message survives a reload and a switch to another conversation.
-	const conversationScope = draftScope ?? workspaceId;
+	// Every page that shows this conversation shows the same unsent message.
 	const textScope =
-		draftConversationId === null
-			? (newDraftScope ?? conversationScope)
-			: conversationScope;
+		draftConversationId === null ? (newDraftScope ?? workspaceId) : workspaceId;
 	const [draft, setDraftText] = useState(
 		() =>
 			readWorkspaceChatDraft(textScope, draftConversationId) ||
@@ -248,7 +244,7 @@ export function Composer({
 		workspaceId,
 		draftConversationId,
 		disabledReason,
-		isolateNewDraftFiles ? textScope : conversationScope,
+		isolateNewDraftFiles ? textScope : workspaceId,
 	);
 	const {
 		attachmentKey,

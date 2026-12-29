@@ -57,9 +57,36 @@ function removeKeys(storage: Storage, matches: (key: string) => boolean) {
 const isDraft = (key: string) =>
 	DRAFTS.some((prefix) => key.startsWith(prefix));
 
+/** The name every page uses for a draft the Chat page kept under its own. */
+function sharedDraftKey(key: string): string | undefined {
+	const [, start, kind, name] =
+		/^(.*tedix\.workspace-chat\.(draft|attachments)\.)(.+)$/.exec(key) ?? [];
+	if (!start || !name) return;
+	if (kind === "draft") {
+		const [, scope, chat] = /^chat:(\[.*?\])\.(.+)$/.exec(name) ?? [];
+		if (!scope || chat === "new") return;
+		return `${start}${JSON.parse(scope)[1]}.${chat}`;
+	}
+	const [scope, chat] = JSON.parse(name) as [string, string | null];
+	if (!chat || !/^chat:\[.*\]$/.test(scope)) return;
+	return `${start}${JSON.stringify([JSON.parse(scope.slice(5))[1], chat])}`;
+}
+
+/** Up to Desktop 0.1.147 the Chat page and a workspace kept separate drafts. */
+function shareChatPageDrafts(storage: Storage) {
+	for (const key of Object.keys(storage)) {
+		const shared = sharedDraftKey(key);
+		if (!shared || storage.getItem(shared)) continue;
+		storage.setItem(shared, storage.getItem(key) ?? "");
+		storage.removeItem(key);
+	}
+}
+
 /** Says whose drafts this window shows; drafts of anyone else are removed. */
 export function openChatDrafts(next: string) {
 	try {
+		shareChatPageDrafts(sessionStorage);
+		shareChatPageDrafts(localStorage);
 		const owner = sessionStorage.getItem(OWNER);
 		if (owner === next) return;
 		if (owner !== null) removeKeys(sessionStorage, isDraft);

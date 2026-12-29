@@ -73,6 +73,7 @@ export function ChatTediThread({
 	onConversations,
 }: {
 	workspaceId: string;
+	/** Keeps a new chat's draft apart from the one on the workspace page. */
 	draftScope: string;
 	autoFocusComposer: boolean;
 	visible: boolean;
@@ -302,18 +303,15 @@ export function ChatTediThread({
 				// Outside a workspace: nothing here is "this workspace".
 				starters={draftSkill ? [] : CHAT_STARTERS}
 				composerLabel="Message Tedix"
-				draftScope={draftScope}
 				newDraftScope={
 					draftSkill
 						? `${draftScope}:new-skill`
 						: prompt
 							? `${draftScope}:prompt:${prompt}`
-							: carried?.draftScope
+							: (carried?.draftScope ?? draftScope)
 				}
 				initialDraft={draftSkill ? NEW_SKILL_PROMPT : prompt}
-				isolateNewDraftFiles={
-					draftSkill || prompt !== undefined || carried !== undefined
-				}
+				isolateNewDraftFiles
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker

@@ -102,3 +102,28 @@ it("returns text typed in a chat's own window to the window it left", async () =
 	expect([...left.values()]).toEqual([""]);
 	vi.unstubAllGlobals();
 });
+
+it("shows a draft the Chat page kept under its own name", async () => {
+	const saved = "tedix.workspace-chat.saved.ana.";
+	const chat = JSON.stringify(["ana", "ws"]);
+	localStorage.setItem(
+		`${saved}tedix.workspace-chat.draft.chat:${chat}.c1`,
+		"Typed before the update",
+	);
+	localStorage.setItem(
+		`${saved}tedix.workspace-chat.draft.chat:${chat}.new`,
+		"A new chat",
+	);
+	localStorage.setItem(
+		`${saved}tedix.workspace-chat.attachments.${JSON.stringify([`chat:${chat}`, "c1"])}`,
+		"[]",
+	);
+	const window = await new Window().open("ana");
+	expect(window.read("c1")).toBe("Typed before the update");
+	expect(window.read(null)).toBe("");
+	expect(Object.keys(localStorage).sort()).toEqual([
+		`${saved}tedix.workspace-chat.attachments.${JSON.stringify(["ws", "c1"])}`,
+		`${saved}tedix.workspace-chat.draft.chat:${chat}.new`,
+		`${saved}tedix.workspace-chat.draft.ws.c1`,
+	]);
+});
