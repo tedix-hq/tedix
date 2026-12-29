@@ -1,5 +1,10 @@
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
-import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
+import {
+	isNearBottom,
+	observeScrollResize,
+	scrollToLatest,
+	shouldFollowAfterScroll,
+} from "@tedix/chat-transport/composer-semantics";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { whenIdle } from "@/lib/when-idle";
 
@@ -52,6 +57,7 @@ const READY_TURNS_STEP = 2;
 
 /** Turns added each time the person nears the top. */
 const DRAWN_TURNS_PAGE = 10;
+const LATEST_THRESHOLD = 48;
 
 export function useWorkspaceChatScroll({
 	workspaceId,
@@ -95,6 +101,7 @@ export function useWorkspaceChatScroll({
 }) {
 	const scroller = useRef<HTMLDivElement | null>(null);
 	const stick = useRef(true);
+	const followPosition = useRef(0);
 	const [atLatest, setAtLatest] = useState(true);
 	const threadKey = JSON.stringify([workspaceId, conversationId]);
 	const positioned = useRef<HTMLDivElement | null>(null);
@@ -200,7 +207,7 @@ export function useWorkspaceChatScroll({
 			threadPositions.delete(threadKey);
 			setAtLatest(true);
 		}
-		if (stick.current) node.scrollTop = node.scrollHeight;
+		if (stick.current) scrollToLatest(node, followPosition);
 		if (!incomplete && shownKey !== threadKey) setShownKey(threadKey);
 	});
 	// Short turns may not fill the screen: add more before paint, so none
@@ -230,8 +237,8 @@ export function useWorkspaceChatScroll({
 					row.getBoundingClientRect().top -
 					node.getBoundingClientRect().top -
 					16;
-				stick.current =
-					node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+				stick.current = isNearBottom(node, LATEST_THRESHOLD);
+				followPosition.current = node.scrollTop;
 				setAtLatest(stick.current);
 			}
 		}
@@ -277,7 +284,8 @@ export function useWorkspaceChatScroll({
 		if (!node || !target || !node.contains(target)) return;
 		node.scrollTop +=
 			target.getBoundingClientRect().top - node.getBoundingClientRect().top;
-		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+		stick.current = isNearBottom(node, LATEST_THRESHOLD);
+		followPosition.current = node.scrollTop;
 		setAtLatest(stick.current);
 		target.focus({ preventScroll: true });
 		if (openingTarget) setOpenedTarget(targetKey);
@@ -288,13 +296,15 @@ export function useWorkspaceChatScroll({
 	useEffect(() => {
 		const node = scroller.current;
 		if (!node) return;
-		const stopResize = observeScrollResize(node, () => stick.current);
+		const stopResize = observeScrollResize(node, () => stick.current, {
+			position: followPosition,
+		});
 		let observer: ResizeObserver | undefined;
 		let mutations: MutationObserver | undefined;
 		if (typeof ResizeObserver !== "undefined") {
 			const watched = new Set<Element>();
 			observer = new ResizeObserver(() => {
-				if (stick.current) node.scrollTop = node.scrollHeight;
+				if (stick.current) scrollToLatest(node, followPosition);
 			});
 			const watch = () => {
 				for (const child of Array.from(node.children)) {
@@ -349,7 +359,13 @@ export function useWorkspaceChatScroll({
 
 	const onScroll = (node: HTMLDivElement) => {
 		if (positioned.current !== node) return;
-		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+		stick.current = shouldFollowAfterScroll(
+			node,
+			stick.current,
+			followPosition.current,
+			LATEST_THRESHOLD,
+		);
+		if (stick.current) followPosition.current = node.scrollTop;
 		setAtLatest(stick.current);
 		if (node.scrollTop < 400) drawEarlier(node);
 		if (stick.current) {

@@ -19,7 +19,8 @@ import { osApi } from "@/lib/api";
 import { tedixDocsUrl } from "@/lib/public-links-config";
 import {
 	observeScrollResize,
-	isNearBottom,
+	scrollToLatest,
+	shouldFollowAfterScroll,
 } from "@tedix/chat-transport/composer-semantics";
 import { offeredWorkflowFromRuns } from "@/components/chat-cards";
 import {
@@ -410,6 +411,7 @@ export function useChatThreadTranscript({
 		loadEarlier,
 	]);
 
+	const followPosition = useRef(0);
 	// Scroll maintenance: restore the pre-prepend anchor after "Load earlier",
 	// otherwise follow the tail while the reader is pinned near the bottom.
 	useLayoutEffect(() => {
@@ -419,10 +421,11 @@ export function useChatThreadTranscript({
 		if (anchor !== null) {
 			prependAnchorRef.current = null;
 			el.scrollTop = el.scrollHeight - anchor;
+			followPosition.current = el.scrollTop;
 			return;
 		}
 		if (stickToBottomRef.current) {
-			el.scrollTop = el.scrollHeight;
+			scrollToLatest(el, followPosition);
 		}
 		// Every source of transcript height belongs here, not just the durable
 		// rows. The thread also renders provisional sends (`provisional`),
@@ -461,7 +464,12 @@ export function useChatThreadTranscript({
 	const handleScroll = useCallback(() => {
 		const el = scrollRef.current;
 		if (!el) return;
-		const near = isNearBottom(el);
+		const near = shouldFollowAfterScroll(
+			el,
+			stickToBottomRef.current,
+			followPosition.current,
+		);
+		if (near) followPosition.current = el.scrollTop;
 		stickToBottomRef.current = near;
 		setPinnedToBottom(near);
 	}, []);
@@ -469,7 +477,11 @@ export function useChatThreadTranscript({
 	useLayoutEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
-		return observeScrollResize(el, () => stickToBottomRef.current);
+		// The reading column grows when a card loads; the viewport may not resize.
+		return observeScrollResize(el, () => stickToBottomRef.current, {
+			content: el.firstElementChild,
+			position: followPosition,
+		});
 	}, [composerOnly, conversationId]);
 
 	const jumpToLatest = useCallback(() => {
@@ -477,7 +489,7 @@ export function useChatThreadTranscript({
 		if (!el) return;
 		stickToBottomRef.current = true;
 		setPinnedToBottom(true);
-		el.scrollTop = el.scrollHeight;
+		scrollToLatest(el, followPosition);
 	}, []);
 
 	// Resolve the running indicator: once the pending run reports a terminal

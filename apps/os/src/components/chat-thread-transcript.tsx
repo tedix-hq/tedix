@@ -172,6 +172,7 @@ export function ChatThreadTranscript({
 				ref={scrollRef}
 				data-slot="conversation-transcript"
 				onScroll={handleScroll}
+				style={{ overflowAnchor: pinnedToBottom ? "none" : undefined }}
 				role="log"
 				aria-label="Chat"
 				aria-live="polite"

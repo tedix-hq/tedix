@@ -57,6 +57,31 @@ export function isNearBottom(
 	);
 }
 
+type FollowPosition = { current: number };
+
+export function scrollToLatest(
+	element: HTMLElement,
+	position?: FollowPosition,
+) {
+	element.scrollTop = element.scrollHeight;
+	if (position) position.current = element.scrollTop;
+}
+
+export function shouldFollowAfterScroll(
+	metrics: ScrollMetrics,
+	wasFollowing: boolean,
+	lastFollowTop: number,
+	threshold?: number,
+): boolean {
+	// A scroll event can arrive after a new card has grown the transcript.
+	// Retain follow mode if the reader hasn't moved up from the last pinned
+	// position. Check the current end too: a shrink can clamp scrollTop down.
+	return (
+		isNearBottom(metrics, threshold) ||
+		(wasFollowing && metrics.scrollTop >= lastFollowTop)
+	);
+}
+
 /**
  * Reflow changes transcript geometry without changing its messages. Preserve
  * the reader's existing follow intent rather than deriving it from the newly
@@ -65,13 +90,18 @@ export function isNearBottom(
 export function observeScrollResize(
 	element: HTMLElement,
 	shouldFollow: () => boolean,
+	{
+		content,
+		position,
+	}: { content?: Element | null; position?: FollowPosition } = {},
 ): () => void {
 	if (typeof ResizeObserver === "undefined") return () => {};
 	let disposed = false;
 	const observer = new ResizeObserver(() => {
-		if (!disposed && shouldFollow()) element.scrollTop = element.scrollHeight;
+		if (!disposed && shouldFollow()) scrollToLatest(element, position);
 	});
 	observer.observe(element);
+	if (content) observer.observe(content);
 	return () => {
 		disposed = true;
 		observer.disconnect();
