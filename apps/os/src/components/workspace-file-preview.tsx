@@ -247,10 +247,10 @@ function FilePreviewContent({
 						allowEditableCopy={allowEditableCopy}
 					/>
 				</Suspense>
-			) : file.size <= TEXT_PREVIEW_MAX_BYTES &&
-			  !officeFileFormat(file.filename, file.mimeType) &&
+			) : !officeFileFormat(file.filename, file.mimeType) &&
 			  isTextFile(file.filename, file.mimeType) ? (
 				<TextFilePreview
+					partial={file.size > TEXT_PREVIEW_MAX_BYTES}
 					workspaceId={workspaceId}
 					resourceId={resourceId}
 					url={src}

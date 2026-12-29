@@ -3,7 +3,7 @@ import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 
-/** Larger text files are offered as a download; one long block would stall the page. */
+/** Read only the start of larger files; one long block would stall the page. */
 export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
 
 type Loaded =
@@ -18,10 +18,12 @@ type Loaded =
 export function TextFilePreview({
 	workspaceId,
 	resourceId,
+	partial,
 	url,
 }: {
 	workspaceId: string;
 	resourceId: string;
+	partial: boolean;
 	url: string;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
@@ -29,16 +31,29 @@ export function TextFilePreview({
 	const latestUrl = useRef(url);
 	latestUrl.current = url;
 	useEffect(() => {
-		let cancelled = false;
+		const controller = new AbortController();
 		setLoaded({ status: "loading" });
 		void (async () => {
 			let next: Loaded;
 			try {
-				const response = await fetch(latestUrl.current);
-				if (!response.ok) throw new Error("download failed");
-				const text = decodeTextFile(
-					new Uint8Array(await response.arrayBuffer()),
-				);
+				const response = await fetch(latestUrl.current, {
+					signal: controller.signal,
+					headers: partial
+						? { Range: `bytes=0-${TEXT_PREVIEW_MAX_BYTES - 1}` }
+						: undefined,
+				});
+				if (!response.ok || (partial && response.status !== 206)) {
+					await response.body?.cancel();
+					throw new Error("Preview unavailable");
+				}
+				const bytes = new Uint8Array(await response.arrayBuffer());
+				// A range can end inside a UTF-8 character. Leave that character buffered.
+				const text =
+					partial && !bytes.includes(0)
+						? new TextDecoder("utf-8", { fatal: true }).decode(bytes, {
+								stream: true,
+							})
+						: decodeTextFile(bytes);
 				next =
 					text === null
 						? { status: "error", message: "This file is not readable text." }
@@ -46,12 +61,12 @@ export function TextFilePreview({
 			} catch {
 				next = { status: "error", message: "The file could not be read." };
 			}
-			if (!cancelled) setLoaded(next);
+			if (!controller.signal.aborted) setLoaded(next);
 		})();
 		return () => {
-			cancelled = true;
+			controller.abort();
 		};
-	}, [workspaceId, resourceId]);
+	}, [workspaceId, resourceId, partial]);
 
 	if (loaded.status === "loading")
 		return (
@@ -65,24 +80,31 @@ export function TextFilePreview({
 				{loaded.message} Download it to open it.
 			</Text>
 		);
-	if (!loaded.text.trim())
+	if (!partial && !loaded.text.trim())
 		return (
 			<Text as="p" role="body" tone="secondary">
 				This file is empty.
 			</Text>
 		);
 	return (
-		<Surface
-			render={
-				<pre
-					data-text-preview
-					// A scrolling block must be reachable by keyboard.
-					tabIndex={0}
-				/>
-			}
-			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
-		>
-			{loaded.text}
-		</Surface>
+		<>
+			{partial && (
+				<Text as="p" role="body" tone="secondary">
+					Showing the first 512 KiB. Download the file to read the rest.
+				</Text>
+			)}
+			<Surface
+				render={
+					<pre
+						data-text-preview
+						// A scrolling block must be reachable by keyboard.
+						tabIndex={0}
+					/>
+				}
+				className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
+			>
+				{loaded.text}
+			</Surface>
+		</>
 	);
 }
