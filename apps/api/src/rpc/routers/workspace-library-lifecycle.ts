@@ -148,7 +148,7 @@ export const deleteWorkspace = adminOs.workspaces.delete.handler(
 		if (!removed) {
 			throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
 		}
-		return { deleted: true as const };
+		return { deleted: true as const, name: workspace.name };
 	},
 );
 

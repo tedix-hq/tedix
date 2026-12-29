@@ -200,6 +200,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.archived",
 		resourceType: "os_workspace",
 		resourceId: outputWorkspaceId,
+		metadata: ({ output }) => ({ name: fields(output.workspace).name }),
 	},
 	"workspaces.rehearseStorageRecovery": {
 		action: "os.workspace.storage_recovery_rehearsed",
@@ -215,11 +216,13 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.restored",
 		resourceType: "os_workspace",
 		resourceId: outputWorkspaceId,
+		metadata: ({ output }) => ({ name: fields(output.workspace).name }),
 	},
 	"workspaces.delete": {
 		action: "os.workspace.deleted",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
+		metadata: ({ output }) => ({ name: output.name }),
 	},
 	// One summary row per call; each deleted item gets its own row from the
 	// purge itself, keyed by the item and carrying this purgeId.

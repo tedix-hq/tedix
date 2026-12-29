@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActivityFeedConfig } from "@tedix/api-contract/schemas/os-activity-feed";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
@@ -9,15 +9,20 @@ import {
 	focusSelection,
 	rankFocusFeed,
 } from "@tedix/api-contract/utils/focus-feed";
+import { feedStoryActor } from "@tedix/api-contract/utils/feed-story";
 import type { ActivityWho } from "@/lib/feed-timeline";
 import { osQuery } from "@/lib/os-query-options";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { projectNameQueryOptions } from "@/lib/query-options/projects";
 import { useDecisionInbox } from "@/lib/use-decision-inbox";
+import { useTediNames } from "@/lib/use-tedi-names";
 import { useVisibleCardSources } from "@/lib/use-visible-card-sources";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type { FeedSourceState } from "./activity-feed-sources";
-import type { ActivityFeedFilter } from "./focus-feed-filters";
+import {
+	FeedBesideNeedsYou,
+	type ActivityFeedFilter,
+} from "./focus-feed-filters";
 import {
 	filterChronologicalFeed,
 	groupFocusFeed,
@@ -34,6 +39,7 @@ export function useFocusFeedData({
 	day,
 	filter,
 	who,
+	actor,
 	cardSource,
 	overview,
 	timeline,
@@ -44,11 +50,14 @@ export function useFocusFeedData({
 	day?: string;
 	filter: ActivityFeedFilter;
 	who: ActivityWho;
+	actor: string;
 	cardSource: string;
 	overview: boolean;
 	timeline: boolean;
 }) {
 	const cache = useQueryClient();
+	const names = useTediNames();
+	const besideNeedsYou = useContext(FeedBesideNeedsYou);
 	const [sources, setSources] = useState<Record<string, FeedSourceState>>({});
 	const [request, setRequest] = useState(0);
 	const [now, setNow] = useState(() => new Date());
@@ -153,7 +162,11 @@ export function useFocusFeedData({
 		decisions.approvals?.data?.data ?? [],
 		now,
 	);
-	const { items, all, rankable } = normalizeFocusFeedItems({
+	const {
+		items,
+		all,
+		rankable: everything,
+	} = normalizeFocusFeedItems({
 		sources,
 		sourceIds,
 		factoryOrigins,
@@ -162,12 +175,23 @@ export function useFocusFeedData({
 		projectId,
 		config,
 	});
+	const rankable = besideNeedsYou
+		? everything.filter(
+				(item) =>
+					!item.needsAction ||
+					(item.kind !== "decision" && item.kind !== "approval"),
+			)
+		: everything;
+	const actors = [
+		...new Set(all.map((item) => feedStoryActor(item, names))),
+	].sort((a, b) => a.localeCompare(b));
 	const timeZone =
 		config.today?.timeZone ?? model.data?.config.timezone ?? "UTC";
 	const chronological = filterChronologicalFeed(
 		all,
 		filter,
 		who,
+		actor ? (item) => feedStoryActor(item, names) === actor : undefined,
 		day,
 		timeZone,
 	);
@@ -189,6 +213,7 @@ export function useFocusFeedData({
 	);
 	const {
 		budgetReady,
+		problems,
 		needs,
 		updates,
 		selectedIds,
@@ -196,7 +221,7 @@ export function useFocusFeedData({
 		handled,
 		waiting,
 		posts,
-	} = groupFocusFeed(ranked, selection, prefs);
+	} = groupFocusFeed(ranked, selection, prefs, now);
 	const states = sourceIds.map((id) => sources[id]);
 	const loading =
 		factories.pending ||
@@ -232,6 +257,7 @@ export function useFocusFeedData({
 					factors: {},
 				}))
 			: [
+					...problems,
 					...needs,
 					...visibleUpdates,
 					...(heldOpen ? waiting : []),
@@ -307,7 +333,9 @@ export function useFocusFeedData({
 				}),
 		},
 		list: {
+			actors,
 			visible,
+			problems,
 			needs,
 			visibleUpdates,
 			hasUpdates: updates.length > 0,

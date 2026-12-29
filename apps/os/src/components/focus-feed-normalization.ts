@@ -18,7 +18,11 @@ import {
 	type focusSelection,
 } from "@tedix/api-contract/utils/focus-feed";
 import { matchesCardSource, type CardOrigin } from "@/lib/card-source-filter";
-import { matchesActivityWho, type ActivityWho } from "@/lib/feed-timeline";
+import {
+	matchesActivityWho,
+	stalledCauses,
+	type ActivityWho,
+} from "@/lib/feed-timeline";
 import { OS_COPY } from "@/shared/os-copy";
 import type { FeedSourceState } from "./activity-feed-sources";
 import type { ActivityFeedFilter } from "./focus-feed-filters";
@@ -109,12 +113,15 @@ export function filterChronologicalFeed(
 	all: readonly ActivityFeedItem[],
 	filter: ActivityFeedFilter,
 	who: ActivityWho,
+	/** Keeps one actor's rows; undefined keeps everyone's. */
+	byActor: ((item: ActivityFeedItem) => boolean) | undefined,
 	day: string | undefined,
 	timeZone: string,
 ) {
 	return all.filter((item) => {
 		if (day && focusDay(item.at, timeZone) !== day) return false;
-		if (!matchesActivityWho(item, who)) return false;
+		if (!matchesActivityWho(item, who) || byActor?.(item) === false)
+			return false;
 		switch (filter) {
 			case "history":
 				return item.done;
@@ -164,11 +171,45 @@ function overviewPosts(
 	return posts;
 }
 
+const PROBLEM_DAYS = 7;
+const PROBLEM_LIMIT = 5;
+
+/**
+ * This week's work that ended badly or stopped and has not finished since.
+ * It always shows, one row per cause: a failure is not a low-priority update.
+ */
+function recentProblems(ranked: readonly FocusItem[], now: Date) {
+	const since = new Date(now.getTime() - PROBLEM_DAYS * 86_400_000);
+	const recovered = (item: FocusItem) =>
+		item.workItemId !== null &&
+		ranked.some(
+			(later) =>
+				later.done &&
+				later.workItemId === item.workItemId &&
+				later.at > item.at,
+		);
+	return stalledCauses(
+		ranked.filter(
+			(item) =>
+				item.stalled &&
+				!item.needsAction &&
+				item.resultOutcome !== "cancelled" &&
+				Date.parse(item.at) >= since.getTime() &&
+				!recovered(item),
+		),
+	)
+		.slice(0, PROBLEM_LIMIT)
+		.flatMap((cause) => cause.items);
+}
+
 export function groupFocusFeed(
 	ranked: readonly FocusItem[],
 	selection: ReturnType<typeof focusSelection>,
 	prefs: FeedPreferences,
+	now: Date,
 ) {
+	const problems = recentProblems(ranked, now);
+	const problemIds = new Set(problems.map((i) => i.id));
 	const budgetReady = selection.selected.every(
 		(i) =>
 			i.importance === "critical" ||
@@ -180,15 +221,19 @@ export function groupFocusFeed(
 		(i) => i.importance === "critical" || budgetReady,
 	);
 	const updates = selection.updates.filter(
-		(i) => (i.importance === "critical" || budgetReady) && outcomes.has(i.id),
+		(i) =>
+			(i.importance === "critical" || budgetReady) &&
+			outcomes.has(i.id) &&
+			!problemIds.has(i.id),
 	);
 	const selectedIds = new Set([...needs, ...updates].map((i) => i.id));
 	const held = ranked.filter((i) => !selectedIds.has(i.id));
 	const handled = held.filter((i) => i.done);
-	const waiting = held.filter((i) => !i.done);
+	const waiting = held.filter((i) => !i.done && !problemIds.has(i.id));
 	const posts = overviewPosts(ranked, outcomes);
 	return {
 		budgetReady,
+		problems,
 		needs,
 		updates,
 		selectedIds,

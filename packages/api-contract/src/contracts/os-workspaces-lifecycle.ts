@@ -72,7 +72,12 @@ export const workspaceLifecycleContract = oc.router({
 				),
 			}),
 		)
-		.output(z.object({ deleted: z.literal(true) })),
+		.output(
+			z.object({
+				deleted: z.literal(true),
+				name: z.string().optional().describe("The deleted workspace's name."),
+			}),
+		),
 	purgeArchived: oc
 		.route({
 			method: "POST",

@@ -2,7 +2,7 @@ import { OS_WORKSPACE_INSPECTION_ACTION } from "@tedix/api-contract/schemas/os-w
 import type { AuditFilterValues } from "@/lib/audit-search";
 import { AUDIT_ALL_RESOURCES, hasAuditFilters } from "@/lib/audit-search";
 import type { osApi } from "@/lib/api";
-import { sentenceCase } from "@/lib/format";
+import { humanize, sentenceCase } from "@/lib/format";
 import type { ActorDirectory } from "@/lib/work-actor";
 
 // ---------------------------------------------------------------------------
@@ -50,14 +50,102 @@ export const ACTOR_TYPE_LABELS: Partial<Record<AuditActorType, string>> = {
 	m2m: "M2M",
 };
 
+/** Words for the parts of Tedix whose stored names people never see. */
+const RESOURCE_WORDS: Record<string, string> = {
+	os_output: "file",
+	os_gadget: "app",
+	os_gadget_execution: "app run",
+	os_blueprint: "template",
+	os_collaboration_proposal: "suggested change",
+};
+
+export function auditResourceLabel(resourceType: string): string {
+	return sentenceCase(
+		RESOURCE_WORDS[resourceType] ?? resourceType.replace(/^os_/, ""),
+	);
+}
+
+const ACTION_LABELS: Record<string, string> = {
+	"os.output.patched": "File changed",
+	"os.output.document_patched": "File changed",
+	"os.output.slides_patched": "File changed",
+	"os.output.sheet_range_written": "File changed",
+	"os.output.revised": "File changed",
+	"os.output.duplicated": "File copied",
+	"os.output.commented": "Comment added to a file",
+	"tedi.config_change": "Tedi settings changed",
+	"tedi.provision": "Tedi created",
+	"tedi.retire": "Tedi retired",
+	"tedi.wake": "Tedi started",
+	"member.invitation_created": "Member invited",
+	"member.permissions_set": "Member permissions changed",
+};
+
+/** One written value from the event's open metadata field. */
+function recorded(event: AuditEvent, key: string): string | undefined {
+	const metadata = event.metadata as Record<string, unknown> | null | undefined;
+	const value = metadata?.[key];
+	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** What happened, with the new state when the event recorded one. */
+export function auditEventLabel(event: AuditEvent): string {
+	const status =
+		event.action === "tedi.config_change" && recorded(event, "status");
+	if (status === "paused") return "Tedi paused";
+	return status
+		? `Tedi set to ${humanize(status)}`
+		: auditActionLabel(event.action);
+}
+
+/**
+ * The name of what an event is about: recorded with it, or read from another
+ * loaded event on the same record (a deleted file keeps no name of its own).
+ */
+export function auditTargetName(
+	event: AuditEvent,
+	events: readonly AuditEvent[] = [],
+	tediNames: Record<string, string> = {},
+): string | undefined {
+	const own = (one: AuditEvent) =>
+		recorded(one, "title") ?? recorded(one, "name");
+	return (
+		own(event) ??
+		(event.resourceId && event.resourceType === "tedi"
+			? tediNames[event.resourceId]
+			: undefined) ??
+		(event.action.startsWith("member.")
+			? recorded(event, "email")
+			: undefined) ??
+		(event.resourceId
+			? events
+					.filter(
+						(other) =>
+							other.resourceType === event.resourceType &&
+							other.resourceId === event.resourceId,
+					)
+					.map(own)
+					.find(Boolean)
+			: undefined)
+	);
+}
+
 export function auditActionLabel(action: string): string {
+	if (ACTION_LABELS[action]) return ACTION_LABELS[action];
 	if (action === "home.tool_write" || action === "home_tool_write")
 		return "Chat action";
 	if (action === OS_WORKSPACE_INSPECTION_ACTION)
 		return "An organization admin inspected a workspace";
 	if (action.split(".").at(-1)?.toLowerCase() === "createmany")
 		return "Created multiple records";
-	return sentenceCase(action.replaceAll(".", " "));
+	return sentenceCase(
+		action
+			.replace(/^os\./, "")
+			.replace(/^output(?=\.)/, "file")
+			.replace(/^gadget(?=\.)/, "app")
+			.replace(/^blueprint(?=\.)/, "template")
+			.replaceAll(".", " "),
+	);
 }
 
 export function actorTypeLabel(actorType: AuditActorType): string {

@@ -31,7 +31,7 @@ export function FocusFeed({
 	navigation?: ActivityFeedNavigation;
 }) {
 	const filters = useFocusFeedFilters(navigation);
-	const { overview, timeline, filter, who, cardSource } = filters;
+	const { overview, timeline, filter, who, actor, cardSource } = filters;
 	const {
 		status,
 		request,
@@ -48,6 +48,7 @@ export function FocusFeed({
 		day: navigation?.day,
 		filter,
 		who,
+		actor,
 		cardSource,
 		overview,
 		timeline,
@@ -111,6 +112,7 @@ export function FocusFeed({
 			)}
 			<FocusFeedFilters
 				filters={filters}
+				actors={list.actors}
 				sourceOptions={cardSourceOptions(
 					factories.sources.map((f) => f.source),
 					factories.workspaceName,

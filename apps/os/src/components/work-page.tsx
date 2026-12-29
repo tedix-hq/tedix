@@ -1,5 +1,6 @@
 import { Plus } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	Collapsible,
@@ -40,6 +41,7 @@ import { ConfiguredApp } from "./configured-app";
 import { useInstalledApp } from "@/lib/use-work-apps";
 import { useInProgress, WorkInProgress } from "./work-in-progress";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
+import { FeedBesideNeedsYou } from "./focus-feed-filters";
 import { WorkGraphHealth } from "./work-graph-health";
 import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
@@ -353,18 +355,23 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 					/>
 					<WorkBlockers progress={progress} search={search} />
 					{showOverview && (
-						<WorkGraphHealth>
+						<>
+							<WorkGraphHealth />
 							<ActivityOwnerOverview
 								projectIds={search.project ? [search.project] : undefined}
 							/>
-						</WorkGraphHealth>
+						</>
 					)}
 				</ListLayout>
 			) : tab === "updates" ? (
 				<ListLayout>
-					<WorkGraphHealth>
+					<FeedBesideNeedsYou.Provider value>
 						<WorkRoleApp role="feed" />
-					</WorkGraphHealth>
+					</FeedBesideNeedsYou.Provider>
+					<Text role="caption" tone="secondary">
+						Deleted files, new members and settings changes are in the{" "}
+						<Link href="/audit">activity log</Link>.
+					</Text>
 				</ListLayout>
 			) : tab === "needs-you" ? (
 				<WorkNeedsYou

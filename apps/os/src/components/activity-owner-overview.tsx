@@ -4,7 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
-import { plainFeedText } from "@tedix/api-contract/utils/activity-feed-text";
+import { OS_COPY } from "@/shared/os-copy";
+import {
+	plainFeedText,
+	plainReceipt,
+} from "@tedix/api-contract/utils/activity-feed-text";
 import { formatCount } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";
@@ -291,9 +295,11 @@ export function ActivityOwnerOverview({
 								area.report && Date.parse(area.report.observedAt) >= today
 									? area.report
 									: undefined;
-							const update = plainFeedText(
-								todayReport?.changed ?? latest?.note ?? latest?.title ?? "",
-							);
+							const update =
+								plainReceipt(
+									todayReport?.changed ?? latest?.note,
+									OS_COPY.feed,
+								) || plainFeedText(latest?.title ?? "");
 							const finished = area.byDisposition.completed ?? 0;
 							const total = finished + (area.byDisposition.accepted ?? 0);
 							return (

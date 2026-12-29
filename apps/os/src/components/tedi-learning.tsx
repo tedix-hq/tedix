@@ -52,6 +52,26 @@ function tokens(value: number | null): string {
 	return value === null ? "—" : formatCount(Math.round(value));
 }
 
+/** The change in the reader's own units, for example "About 6 s before, 19 s now." */
+function alertText(alert: {
+	metric: keyof typeof METRIC_LABELS;
+	baseline: number;
+	recent: number;
+}): string {
+	const before = alert.baseline;
+	const now = alert.recent;
+	switch (alert.metric) {
+		case "success_rate":
+			return `${formatPercent(before, 0)} of runs succeeded before, ${formatPercent(now, 0)} now.`;
+		case "steps":
+			return `About ${tokens(before)} steps before, ${tokens(now)} now.`;
+		case "duration":
+			return `About ${seconds(before)} before, ${seconds(now)} now.`;
+		case "token_cost":
+			return `About ${tokens(before)} tokens before, ${tokens(now)} now.`;
+	}
+}
+
 export function TediLearning({ tediId }: { tediId: string }) {
 	useOsFormattingPreferences();
 	const query = useQuery(
@@ -99,7 +119,7 @@ export function TediLearning({ tediId }: { tediId: string }) {
 										· {alert.severity === "critical" ? "Critical" : "Warning"}
 									</Text>
 									<Text role="caption" tone="secondary">
-										{alert.message}
+										{alertText(alert)}
 									</Text>
 								</li>
 							))}

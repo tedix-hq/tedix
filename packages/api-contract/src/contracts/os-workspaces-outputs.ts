@@ -720,5 +720,10 @@ export const outputsContract = oc.router({
 				),
 			}),
 		)
-		.output(z.object({ deleted: z.literal(true) })),
+		.output(
+			z.object({
+				deleted: z.literal(true),
+				title: z.string().optional().describe("The deleted file's name."),
+			}),
+		),
 });

@@ -1,6 +1,5 @@
 import { Warning } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, type ReactNode } from "react";
 import type {
 	OrgGraphHealthReportOutput,
 	WorkGraphHealthReportOutput,
@@ -167,20 +166,7 @@ function BlockerRanking({
 	);
 }
 
-const WorkGraphHealthPresent = createContext(false);
-
-/** Work and its embedded feed share one report. A standalone feed shows its own. */
-export function WorkGraphHealth({ children }: { children?: ReactNode }) {
-	if (useContext(WorkGraphHealthPresent)) return <>{children}</>;
-	return (
-		<WorkGraphHealthPresent.Provider value>
-			<WorkGraphHealthReport />
-			{children}
-		</WorkGraphHealthPresent.Provider>
-	);
-}
-
-function WorkGraphHealthReport() {
+export function WorkGraphHealth() {
 	const client = useQueryClient();
 	const context = useOsOperationalContext();
 	const isAdmin = context.data?.authority
@@ -226,14 +212,13 @@ function WorkGraphHealthReport() {
 						variant="alert"
 						icon={<Warning aria-hidden size={18} weight="fill" />}
 						title={`${total} ${total === 1 ? "problem" : "problems"} in your work`}
-						description={issues.map((issue) => issue.label).join(" · ")}
 						action={
 							isAdmin ? (
 								<BannerAction
 									loading={steward.isPending}
 									onClick={() => steward.mutate()}
 								>
-									Run steward
+									Tidy up
 								</BannerAction>
 							) : undefined
 						}
@@ -243,13 +228,13 @@ function WorkGraphHealthReport() {
 			)}
 			{steward.isError && (
 				<Text role="body" tone="error" aria-live="polite">
-					{errorMessage(steward.error, "The steward could not run. Try again.")}
+					{errorMessage(steward.error, "Could not tidy up. Try again.")}
 				</Text>
 			)}
 			{steward.data && (
 				<Text role="caption" tone="secondary" aria-live="polite">
-					Steward finished: linked{" "}
-					{steward.data.actions.linkedDuplicateRelations} duplicates and flagged{" "}
+					Tidied up: linked {steward.data.actions.linkedDuplicateRelations}{" "}
+					duplicates and flagged{" "}
 					{steward.data.actions.flaggedNaming +
 						steward.data.actions.flaggedExpiredAttempts}{" "}
 					tasks.

@@ -199,7 +199,7 @@ const deleteOutput = adminOs.outputs.delete.handler(
 		});
 		if (!removed)
 			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
-		return { deleted: true as const };
+		return { deleted: true as const, title: output.title };
 	},
 );
 

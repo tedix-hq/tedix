@@ -18,8 +18,9 @@ import { ListState } from "@/components/list-state";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import {
 	type AuditEvent,
-	auditActionLabel,
+	auditEventLabel,
 	auditActorOptions,
+	auditResourceLabel,
 	resourceTypeFacets,
 } from "@/components/audit-labels";
 import {
@@ -39,11 +40,7 @@ import {
 	hasAuditFilters,
 	isDefaultAuditSearch,
 } from "@/lib/audit-search";
-import {
-	useOsFormattingPreferences,
-	formatCount,
-	sentenceCase,
-} from "@/lib/format";
+import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { auditSearchQueryOptions } from "@/lib/query-options/admin";
 import { absoluteTime } from "@/lib/time";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
@@ -152,7 +149,7 @@ export function AuditPage({
 									{ value: AUDIT_ALL_RESOURCES, label: "All" },
 									...facetTabs.map((type) => ({
 										value: type,
-										label: sentenceCase(type),
+										label: auditResourceLabel(type),
 									})),
 								]}
 							/>
@@ -202,6 +199,7 @@ export function AuditPage({
 											<AuditEventRow
 												key={event.id}
 												event={event}
+												events={data.data}
 												tediNames={tediNames}
 												onInspect={setInspectedEvent}
 											/>
@@ -267,7 +265,7 @@ export function AuditPage({
 						<DialogHeader>
 							<DialogTitle>Audit event</DialogTitle>
 							<DialogDescription>
-								{auditActionLabel(inspectedEvent.action)} ·{" "}
+								{auditEventLabel(inspectedEvent)} ·{" "}
 								<time dateTime={inspectedEvent.timestamp}>
 									{absoluteTime(inspectedEvent.timestamp)}
 								</time>

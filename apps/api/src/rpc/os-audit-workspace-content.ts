@@ -45,6 +45,14 @@ const outputMutationIds: OsAuditSpec["resourceId"] = (frame) =>
 			})
 		: outputRecordId(frame);
 
+/** The file's name, so the log still says what it was after it is gone. */
+const outputMutationTitle: OsAuditSpec["metadata"] = ({ output }, id) => {
+	const applied = Array.isArray(output.applied)
+		? output.applied.find((entry) => fields(fields(entry).output).id === id)
+		: output;
+	return { title: fields(fields(applied).output).title };
+};
+
 /** Gadget, output, collaboration and blueprint verbs of `OS_WORKSPACES_AUDIT`. */
 export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.installWorkDefaults": {
@@ -166,6 +174,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 					)
 				: output;
 			return {
+				title: fields(move.output).title,
 				workspaceId: fields(move.output).workspaceId,
 				previousWorkspaceId: move.previousWorkspaceId ?? null,
 			};
@@ -241,16 +250,19 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 		action: "os.output.archived",
 		resourceType: "os_output",
 		resourceId: outputMutationIds,
+		metadata: outputMutationTitle,
 	},
 	"outputs.restore": {
 		action: "os.output.restored",
 		resourceType: "os_output",
 		resourceId: outputMutationIds,
+		metadata: outputMutationTitle,
 	},
 	"outputs.delete": {
 		action: "os.output.deleted",
 		resourceType: "os_output",
 		resourceId: ({ input }) => optionalString(input.outputId),
+		metadata: ({ output }) => ({ title: output.title }),
 	},
 	"outputs.pin": {
 		action: "os.output.pinned",

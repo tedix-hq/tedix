@@ -31,6 +31,7 @@ export function FocusFeedList({
 	hasFilters,
 	list: {
 		visible,
+		problems,
 		needs,
 		visibleUpdates,
 		hasUpdates,
@@ -161,6 +162,17 @@ export function FocusFeedList({
 					days(visible)
 				) : (
 					<>
+						{problems.length > 0 && (
+							<PageSection
+								aria-label={OS_COPY.feed.timeline.wentWrong}
+								className="ft-day"
+							>
+								<h3 className="ft-day-label">
+									{OS_COPY.feed.timeline.wentWrong}
+								</h3>
+								{causes(problems)}
+							</PageSection>
+						)}
 						{days([...needs, ...visibleUpdates], true)}
 						{waiting.length > 0 && (
 							<Collapsible

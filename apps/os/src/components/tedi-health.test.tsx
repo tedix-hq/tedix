@@ -88,7 +88,7 @@ it("shows a read failure without reporting zero counts, then renders the retried
 			formatDateTime(traceTime),
 		);
 		expect(entry?.firstElementChild?.textContent).not.toContain("trace-recent");
-		expect(entry?.textContent).toContain("2 failures");
+		expect(entry?.textContent).toContain("2 failed");
 		const advanced = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Advanced: activity IDs",
 		);

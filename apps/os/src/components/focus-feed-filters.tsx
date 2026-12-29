@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useState, type ReactNode } from "react";
 import { CardSourceFilter } from "@/components/card-source-filter";
+import { DecisionFilterChip } from "@/components/decision-context-toolbar";
 import { SectionHeader, SectionTitle } from "@/components/kumo/page";
 import type { cardSourceOptions } from "@/lib/card-source-filter";
 import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
@@ -17,6 +18,9 @@ import { useCardSourceFilter } from "./use-card-source-filter";
 
 export type ActivityFeedFilter = keyof typeof OS_COPY.feed.filters;
 
+/** Work lists what waits for you in the tab beside its feed, so the feed does not repeat it. */
+export const FeedBesideNeedsYou = createContext(false);
+
 export interface ActivityFeedNavigation {
 	filter?: ActivityFeedFilter;
 	projectId?: string;
@@ -28,10 +32,13 @@ export interface ActivityFeedNavigation {
 
 export function useFocusFeedFilters(navigation?: ActivityFeedNavigation) {
 	const [who, setWho] = useState<ActivityWho>("all");
+	/** One person, tedi or agent by the name their rows show; empty is everyone. */
+	const [actor, setActor] = useState("");
 	const filter = navigation?.filter ?? "all";
 	const filtered = filter !== "all";
 	// "All" is the ranked, budgeted view; any narrower choice is the full timeline.
-	const timeline = filtered || who !== "all" || !!navigation?.day;
+	const timeline =
+		filtered || who !== "all" || actor !== "" || !!navigation?.day;
 	const filterLabel =
 		filter === "history"
 			? OS_COPY.feed.timeline.finished
@@ -47,7 +54,7 @@ export function useFocusFeedFilters(navigation?: ActivityFeedNavigation) {
 	const feedLabel = filtered
 		? filterLabel
 		: timeline
-			? OS_COPY.feed.timeline.whoRegion(OS_COPY.feed.timeline.who[who])
+			? OS_COPY.feed.timeline.whoRegion(actor || OS_COPY.feed.timeline.who[who])
 			: OS_COPY.feed.timeline.forYou;
 	return {
 		filter,
@@ -59,6 +66,8 @@ export function useFocusFeedFilters(navigation?: ActivityFeedNavigation) {
 		overview,
 		who,
 		setWho,
+		actor,
+		setActor,
 		cardSource,
 		setCardSource,
 	};
@@ -68,17 +77,22 @@ export function FocusFeedFilters({
 	filters: {
 		who,
 		setWho,
+		actor,
+		setActor,
 		cardSource,
 		setCardSource,
 		filtered,
 		filterLabel,
 		overview,
 	},
+	actors,
 	sourceOptions,
 	onFilterChange,
 	today,
 }: {
 	filters: ReturnType<typeof useFocusFeedFilters>;
+	/** Everyone with a row in the loaded activity. */
+	actors: readonly string[];
 	sourceOptions: ReturnType<typeof cardSourceOptions>;
 	onFilterChange?: ActivityFeedNavigation["onFilterChange"];
 	today: ReactNode;
@@ -88,6 +102,19 @@ export function FocusFeedFilters({
 			value={cardSource}
 			onValueChange={setCardSource}
 			options={sourceOptions}
+		/>
+	);
+	const names = actor && !actors.includes(actor) ? [actor, ...actors] : actors;
+	const actorFilter = names.length > 1 && (
+		<DecisionFilterChip
+			label={actor || OS_COPY.feed.timeline.everyone}
+			ariaLabel={OS_COPY.feed.timeline.actorFilter}
+			value={actor}
+			onValueChange={setActor}
+			options={[
+				{ value: "", label: OS_COPY.feed.timeline.everyone },
+				...names.map((name) => ({ value: name, label: name })),
+			]}
 		/>
 	);
 	const chips = (
@@ -101,6 +128,7 @@ export function FocusFeedFilters({
 					label: OS_COPY.feed.timeline.who[value],
 				}))}
 			/>
+			{actorFilter}
 			{sourceFilter}
 		</div>
 	);
@@ -108,12 +136,14 @@ export function FocusFeedFilters({
 		return (
 			<SectionHeader className="items-center">
 				<SectionTitle>{filterLabel}</SectionTitle>
+				{actorFilter}
 				{sourceFilter}
 				{onFilterChange ? (
 					<Button
 						variant="ghost"
 						onClick={() => {
 							setWho("all");
+							setActor("");
 							onFilterChange("all");
 						}}
 					>

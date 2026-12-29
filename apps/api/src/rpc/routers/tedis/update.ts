@@ -233,7 +233,10 @@ export const updateTediProcedure = authedTedisOs.update
 			action: "tedi.config_change",
 			resourceType: "tedi",
 			resourceId: tediId,
-			metadata: { fields: Object.keys(data) },
+			metadata: {
+				fields: Object.keys(data),
+				...(data.status === undefined ? {} : { status: data.status }),
+			},
 		}).catch((err) => {
 			console.error(
 				"[Tedis] Failed to emit audit event for tedi.config_change",

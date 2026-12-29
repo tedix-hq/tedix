@@ -444,8 +444,8 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 	await render(<WorkPage search={workHomeSearch({})} navigate={() => {}} />);
 	await act(async () =>
 		vi.waitFor(() => {
-			expect(banner()?.textContent).toContain("Likely duplicate tasks");
-			expect(banner()?.textContent).toContain("Stale tasks");
+			expect(region()?.textContent).toContain("Likely duplicate tasks");
+			expect(region()?.textContent).toContain("Stale tasks");
 			expect(
 				region()?.querySelector('[aria-label="Top blockers"]')?.textContent,
 			).toContain(
@@ -453,14 +453,8 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 			);
 		}),
 	);
-	await render(
-		<WorkPage
-			search={workHomeSearch({ tab: "updates" })}
-			navigate={() => {}}
-		/>,
-	);
 	const run = banner()?.querySelector("button");
-	expect(run?.textContent).toBe("Run steward");
+	expect(run?.textContent).toBe("Tidy up");
 	await act(async () => run?.click());
 	await act(async () =>
 		vi.waitFor(() => {
@@ -470,7 +464,7 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 			expect(graphApi.getWorkGraphHealth).toHaveBeenCalledTimes(2);
 			expect(graphApi.getOrgGraphHealth).toHaveBeenCalledTimes(2);
 			expect(banner()).toBeNull();
-			expect(region()?.textContent).toContain("Steward finished");
+			expect(region()?.textContent).toContain("Tidied up");
 		}),
 	);
 });

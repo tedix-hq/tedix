@@ -96,14 +96,16 @@ export function TediHealth({ tediId }: { tediId: string }) {
 										</time>
 									</Text>
 									<Text role="caption" tone="secondary">
-										{formatCount(trace.eventCount)}{" "}
-										{trace.eventCount === 1 ? "event" : "events"}
-										{" · "}
-										{formatCount(trace.invocationCount)}{" "}
-										{trace.invocationCount === 1 ? "tool call" : "tool calls"}
-										{" · "}
-										{formatCount(trace.failureCount)}{" "}
-										{trace.failureCount === 1 ? "failure" : "failures"}
+										{[
+											trace.invocationCount > 0
+												? `${formatCount(trace.invocationCount)} tool ${trace.invocationCount === 1 ? "call" : "calls"}`
+												: "No tools used",
+											trace.failureCount > 0
+												? `${formatCount(trace.failureCount)} failed`
+												: "",
+										]
+											.filter(Boolean)
+											.join(" · ")}
 									</Text>
 								</li>
 							))}

@@ -25,10 +25,12 @@ import {
 	actorLabel,
 	actorTone,
 	actorTypeLabel,
-	auditActionLabel,
+	auditEventLabel,
+	auditResourceLabel,
+	auditTargetName,
 	formatAuditMetadata,
 } from "@/components/audit-labels";
-import { humanize, useOsFormattingPreferences } from "@/lib/format";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 export const ACTOR_TONE_BADGE_VARIANTS: Record<ActorTone, BadgeVariant> = {
@@ -91,14 +93,18 @@ export function AuditActorChip({ actorType }: { actorType: AuditActorType }) {
 
 export function AuditEventRow({
 	event,
+	events,
 	tediNames = {},
 	onInspect,
 }: {
 	event: AuditEvent;
+	/** The other loaded events, which may name what this one is about. */
+	events?: readonly AuditEvent[];
 	tediNames?: Record<string, string>;
 	onInspect?: (event: AuditEvent) => void;
 }) {
 	useOsFormattingPreferences();
+	const target = auditTargetName(event, events, tediNames) ?? event.resourceId;
 	return (
 		<li className="relative flex min-w-0 items-start gap-3 px-3 py-3 has-[button]:hover:bg-kumo-tint has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-kumo-focus">
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -112,11 +118,11 @@ export function AuditEventRow({
 					truncate
 					title={event.action}
 				>
-					{auditActionLabel(event.action)}
+					{auditEventLabel(event)}
 				</Text>
 				<Text role="label" tone="secondary" as="span" truncate>
-					{humanize(event.resourceType)}
-					{event.resourceId ? ` · ${event.resourceId}` : ""}
+					{auditResourceLabel(event.resourceType)}
+					{target ? ` · ${target}` : ""}
 					{" · "}
 					<time
 						dateTime={event.timestamp}
@@ -173,6 +179,8 @@ export function AuditEventTable({
 				</TableHeader>
 				<TableBody>
 					{events.map((event) => {
+						const target =
+							auditTargetName(event, events, tediNames) ?? event.resourceId;
 						return (
 							<TableRow
 								key={event.id}
@@ -190,7 +198,7 @@ export function AuditEventTable({
 										className="block"
 										title={event.action}
 									>
-										{auditActionLabel(event.action)}
+										{auditEventLabel(event)}
 									</Text>
 								</TableCell>
 								<TableCell className="max-w-60">
@@ -202,8 +210,8 @@ export function AuditEventTable({
 										className="block"
 										title={event.resourceId ?? undefined}
 									>
-										{humanize(event.resourceType)}
-										{event.resourceId ? ` · ${event.resourceId}` : ""}
+										{auditResourceLabel(event.resourceType)}
+										{target ? ` · ${target}` : ""}
 									</Text>
 								</TableCell>
 								<TableCell className="max-w-40 text-kumo-subtle">
