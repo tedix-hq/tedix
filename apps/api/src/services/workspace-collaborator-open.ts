@@ -132,10 +132,10 @@ export async function openWorkspaceAsCollaborator(
 		context.authType === "user" ? "user" : "tedi",
 	);
 	if (!access.role) throw createError(ErrorCodes.FORBIDDEN, ACCESS_DENIED);
-	if (input.appId) {
+	const requireApp = async (gadgetId: string) => {
 		const gadget = await getOsGadget(database, {
 			organizationId: workspace.organizationId,
-			gadgetId: input.appId,
+			gadgetId,
 		});
 		if (
 			!gadget ||
@@ -143,8 +143,12 @@ export async function openWorkspaceAsCollaborator(
 			gadget.status !== "active"
 		)
 			throw createError(ErrorCodes.NOT_FOUND, "App not found");
-	}
-	const owner = await ownerName(database, workspace);
+	};
+	const [owner, apps] = await Promise.all([
+		ownerName(database, workspace),
+		openedApps(database, workspace),
+		input.appId ? requireApp(input.appId) : null,
+	]);
 	if (!access.isRoot) {
 		await recordOsWorkspaceCollaboratorOpen(database, {
 			organizationId: workspace.organizationId,
@@ -168,7 +172,7 @@ export async function openWorkspaceAsCollaborator(
 		role: access.role,
 		isOwner: access.isRoot,
 		capability,
-		apps: await openedApps(database, workspace),
+		apps,
 	};
 }
 

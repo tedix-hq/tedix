@@ -28,6 +28,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/kumo/empty";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	canvasDocKey,
@@ -152,6 +153,7 @@ export function CanvasStagePane({
 	openAgentRun,
 	selectWorkpieceMode,
 	unresolvedWorkpiece,
+	itemLoadError,
 	simpleMode,
 	canvasView,
 	stageOpen,
@@ -233,6 +235,8 @@ export function CanvasStagePane({
 	openAgentRun: (conversationId: string) => void;
 	selectWorkpieceMode: (mode: CanvasWorkpieceMode) => void;
 	unresolvedWorkpiece: CanvasWorkpieceSelection | null;
+	/** The lists a linked item opens from could not be read. */
+	itemLoadError: { error: Error | null; retry: () => void } | null;
 	simpleMode: boolean;
 	canvasView: ReturnType<typeof canvasColumnView>;
 	stageOpen: boolean;
@@ -602,6 +606,14 @@ export function CanvasStagePane({
 								</div>
 							</EmptyContent>
 						</Empty>
+					) : itemLoadError ? (
+						<div className="p-4">
+							<LoadError
+								title="This item couldn't be opened"
+								error={itemLoadError.error}
+								onRetry={itemLoadError.retry}
+							/>
+						</div>
 					) : /* A document-less workspace has nothing to show yet: the
 		       stage stays blank (and, in simpleMode, collapsed). */ null}
 				</div>

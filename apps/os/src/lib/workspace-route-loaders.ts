@@ -1,9 +1,4 @@
-import type {
-	QueryClient,
-	QueryFunction,
-	QueryFunctionContext,
-	QueryKey,
-} from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { loadAppRuntimeCode } from "@/lib/app-runtime-code-store";
@@ -130,9 +125,9 @@ type OpenedItem = Awaited<
 
 /**
  * A link to a file or an app: one reply carries what its page needs, so one
- * slow server cannot hold it up eight times. Every read keeps its own cache
- * entry. A part the reply lacks is read on its own, which also shows its real
- * error. The server checks access before it answers.
+ * slow server cannot hold it up eight times. Every part keeps the cache entry
+ * the page reads it from. When the reply fails, the lists fail with it and the
+ * page offers Try again. The server checks access before it answers.
  */
 export function prefetchWorkspaceItem(
 	queryClient: QueryClient,
@@ -147,19 +142,22 @@ export function prefetchWorkspaceItem(
 		if (data && !(state?.data && state.dataUpdatedAt > startedAt))
 			queryClient.setQueryData(queryKey, data);
 	};
+	const input = {
+		workspaceId,
+		itemType: doc.type,
+		itemId: doc.id,
+		limit: CANVAS_RESOURCE_LIST_LIMIT,
+	};
 	const read = async () => {
 		let item: OpenedItem | undefined;
 		const code = await loadAppRuntimeCode(async (knownFilesSha256) => {
 			item = await osApi.osWorkspaces.workspaces.openItem({
-				workspaceId,
-				itemType: doc.type,
-				itemId: doc.id,
-				limit: CANVAS_RESOURCE_LIST_LIMIT,
+				...input,
 				knownFilesSha256,
 			});
 			return item.code ?? { code: null };
 		});
-		if (!item) return null;
+		if (!item) throw new Error("The file reply is missing");
 		const { access, workspace, output, gadget, opened } = item;
 		// The page asks for these two itself as well; the first answer counts.
 		fill(
@@ -183,34 +181,24 @@ export function prefetchWorkspaceItem(
 		}
 		return item;
 	};
-	const reply = read().catch(() => null);
-	const wait = <Data, Key extends QueryKey>(
-		options: {
-			queryKey: Key;
-			queryFn?: unknown;
-		},
-		pick: (item: OpenedItem) => Data | null,
+	// Asked through the cache for the usual retries after a network failure.
+	const reply = queryClient.fetchQuery({
+		queryKey: osQuery.osWorkspaces.workspaces.openItem.queryKey({ input }),
+		queryFn: read,
+		staleTime: 0,
+		gcTime: 0,
+	});
+	const wait = <Data>(
+		options: { queryKey: QueryKey },
+		pick: (item: OpenedItem) => Data,
 	) =>
 		void queryClient.prefetchQuery({
-			...options,
-			queryFn: async (context: QueryFunctionContext) => {
-				const item = await reply;
-				return (
-					(item && pick(item)) ??
-					(options.queryFn as QueryFunction<Data>)(context)
-				);
-			},
+			queryKey: options.queryKey,
+			queryFn: async () => pick(await reply),
+			retry: false,
 		});
 	wait(canvasGadgetsQueryOptions(workspaceId), (item) => item.gadgets);
 	wait(canvasOutputsQueryOptions(workspaceId), (item) => item.outputs);
 	wait(workspaceResourcesQueryOptions(workspaceId), (item) => item.resources);
-	if (doc.type === "output")
-		wait(outputDetailQueryOptions(doc.id), (item) => item.output);
-	else {
-		wait(
-			canvasGadgetDetailQueryOptions(workspaceId, doc.id),
-			(item) => item.gadget,
-		);
-		wait(workspaceOpenQueryOptions(workspaceId, doc.id), (item) => item.opened);
-	}
+	reply.catch(() => undefined);
 }

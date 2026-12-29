@@ -141,7 +141,13 @@ export function useCanvasStageLayout({
 		openStagePane,
 		closeStagedPreview,
 	} = stage;
-	const { workspaceDetail, workspaceId, documentsLoaded, documentCount } = data;
+	const {
+		workspaceDetail,
+		workspaceId,
+		documentsLoaded,
+		documentCount,
+		itemLoadError,
+	} = data;
 
 	const showCanvasResources = () => {
 		setTransitionEnabled(true);
@@ -206,7 +212,7 @@ export function useCanvasStageLayout({
 		panelTabs,
 		libraryOpen: resourceRailOpen,
 		hasSelection: selectedDoc !== null,
-		unresolvedWorkpiece: unresolvedWorkpiece !== null,
+		unresolvedWorkpiece: unresolvedWorkpiece !== null || itemLoadError !== null,
 		workspaceMissing,
 	});
 	/*
@@ -222,6 +228,7 @@ export function useCanvasStageLayout({
 				stagePaneOpen ||
 				focusMode ||
 				workspaceMissing ||
+				itemLoadError !== null ||
 				unresolvedWorkpiece !== null));
 	const {
 		chatCollapsedActive,

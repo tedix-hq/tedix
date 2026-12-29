@@ -308,6 +308,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			openAgentRun: chatPanel.openAgentRun,
 			selectWorkpieceMode: docs.selectWorkpieceMode,
 			unresolvedWorkpiece: stageLayout.unresolvedWorkpiece,
+			itemLoadError: data.itemLoadError,
 			simpleMode: stageLayout.simpleMode,
 			canvasView: stageLayout.canvasView,
 			stageOpen: stageLayout.stageOpen,

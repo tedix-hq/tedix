@@ -760,6 +760,18 @@ it("offers recovery when the workspace fails before the chat can open", async ()
 	expect(container.querySelector(".canvas-workbench")).not.toBeNull();
 });
 
+it("says a linked file could not be opened and opens it after Try again", async () => {
+	osWorkspacesApi.outputs.list.mockRejectedValueOnce(new Error("Offline"));
+	routing.search = { workpiece: `output:${OUTPUT_ID}` };
+	const container = renderPage();
+	await flush();
+	const stage = container.querySelector("#workspace-stage-pane") ?? container;
+	expect(stage.textContent).toContain("This item couldn't be opened");
+	click(findButton(stage, "Try again"));
+	await flush();
+	expect(container.textContent).not.toContain("This item couldn't be opened");
+});
+
 it("lets people retry a failed connected sources read", () => {
 	const refetch = vi.fn();
 	const { container } = createPageHarness(

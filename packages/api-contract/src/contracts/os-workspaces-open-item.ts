@@ -17,14 +17,12 @@ import { gadgetsContract } from "./os-workspaces-gadgets";
 import { outputsContract } from "./os-workspaces-outputs";
 import { resourcesContract } from "./os-workspaces-resources";
 
-/** What another read answers, or null when that read failed. */
+/** What another read answers. */
 function answerOf<Contract extends AnyProcedureContract>(contract: Contract) {
 	const [schema] = contract["~orpc"].outputSchemas ?? [];
-	return z.nullable(
-		(schema ?? z.never()) as unknown as z.ZodType<
-			InferRouterContractOutputs<Contract>
-		>,
-	);
+	return (schema ?? z.never()) as unknown as z.ZodType<
+		InferRouterContractOutputs<Contract>
+	>;
 }
 
 export const workspaceOpenItemContract = {
@@ -34,7 +32,7 @@ export const workspaceOpenItemContract = {
 			path: "/workspaces/{workspaceId}/open-item",
 			summary: "Read what a workspace page needs to show one file or app",
 			description:
-				"One reply with the answers of the separate reads the page would make: your access, the workspace, its first files, apps and sources, and the opened file with its app, session and code. Without access it returns FORBIDDEN. A part that could not be read is null; read it on its own.",
+				"One reply with the answers of the separate reads the page would make: your access, the workspace, its first files, apps and sources, and the opened file with its app, session and code. Without access it returns FORBIDDEN. The file or an app part that could not be read is null.",
 			// The page's own shortcut. Each part has its own read tool.
 			mcp: { hidden: true },
 		})
@@ -54,20 +52,18 @@ export const workspaceOpenItemContract = {
 		)
 		.output(
 			z.object({
-				access: answerOf(osCollaboratorsContract.access).unwrap(),
-				workspace: z
-					.object({
-						workspace: OsWorkspaceSchema,
-						url: z.string().url().nullable(),
-					})
-					.nullable(),
+				access: answerOf(osCollaboratorsContract.access),
+				workspace: z.object({
+					workspace: OsWorkspaceSchema,
+					url: z.string().url().nullable(),
+				}),
 				gadgets: answerOf(gadgetsContract.list),
 				outputs: answerOf(outputsContract.list),
 				resources: answerOf(resourcesContract.list),
-				output: answerOf(outputsContract.get),
-				gadget: answerOf(gadgetsContract.get),
-				opened: answerOf(osCollaboratorsContract.open),
-				code: answerOf(gadgetsContract.getCode),
+				output: answerOf(outputsContract.get).nullable(),
+				gadget: answerOf(gadgetsContract.get).nullable(),
+				opened: answerOf(osCollaboratorsContract.open).nullable(),
+				code: answerOf(gadgetsContract.getCode).nullable(),
 			}),
 		),
 };

@@ -242,12 +242,13 @@ export function useCanvasDocuments({
 				gadgets.isPending ||
 				resources.isPending ||
 				outputLibrary.isPending),
-		error: outputs.isError || gadgets.isError,
+		error: outputs.isError || gadgets.isError || resources.isError,
 		onRetry: () => {
 			if (outputs.isError) void outputs.refetch();
 			if (gadgets.isError) void gadgets.refetch();
+			if (resources.isError) void resources.refetch();
 		},
-		retrying: outputs.isFetching || gadgets.isFetching,
+		retrying: outputs.isFetching || gadgets.isFetching || resources.isFetching,
 		selectedDoc: selectedDoc?.type === "repository" ? null : selectedDoc,
 	};
 	const openOutputsPanelItem = (doc: CanvasDocSelection) => {

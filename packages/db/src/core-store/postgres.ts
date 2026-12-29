@@ -18,6 +18,7 @@ import {
 } from "./postgres-pool";
 import { RAW_TYPES } from "./postgres-types";
 import { currentQuerySignal } from "./query-signal";
+import { shareRead } from "./shared-reads";
 
 export interface CoreStoreStats {
 	queries: number;
@@ -130,6 +131,25 @@ export function createPostgresStore(
 	const queuedAtByQuery = new WeakMap<object, number>();
 	class ObservedPgPool extends ScopePool {
 		override query(...args: unknown[]): never {
+			const [read, values] = args;
+			// Only rows as arrays, which is how the query builders ask, are shared.
+			if (
+				typeof args.at(-1) !== "function" &&
+				typeof read === "object" &&
+				read &&
+				!(read instanceof AtomicBatch) &&
+				(read as { rowMode?: string }).rowMode === "array"
+			) {
+				const { text, values: own, types } = read as pg.QueryArrayConfig;
+				return shareRead(
+					types === RAW_TYPES ? "raw" : "decoded",
+					[{ sql: text, params: values ?? own }],
+					() => this.dispatch(...args) as Promise<pg.QueryResult>,
+				) as never;
+			}
+			return this.dispatch(...args);
+		}
+		private dispatch(...args: unknown[]): never {
 			const signal = currentQuerySignal();
 			signal?.throwIfAborted();
 			if (typeof args[0] === "object" && args[0])
@@ -214,15 +234,17 @@ export function createPostgresStore(
 		}
 		try {
 			// Only a batch that never reached Postgres is resent.
-			return await client.track(
-				queryWithConnectRetry(
-					() =>
-						client.query(
-							new AtomicBatch(statements) as unknown as pg.QueryConfig,
-						) as unknown as Promise<BatchResult[]>,
-					undefined,
-					() => !client.ending && !signal?.aborted,
-					false,
+			return await shareRead("batch", statements, () =>
+				client.track(
+					queryWithConnectRetry(
+						() =>
+							client.query(
+								new AtomicBatch(statements) as unknown as pg.QueryConfig,
+							) as unknown as Promise<BatchResult[]>,
+						undefined,
+						() => !client.ending && !signal?.aborted,
+						false,
+					),
 				),
 			);
 		} catch (error) {

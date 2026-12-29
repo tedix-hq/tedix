@@ -25,6 +25,7 @@
 		"./core-store/client-kind": "./src/core-store/client-kind.ts",
 		"./core-store/scope": "./src/core-store/scope.ts",
 		"./core-store/query-signal": "./src/core-store/query-signal.ts",
+		"./core-store/shared-reads": "./src/core-store/shared-reads.ts",
 		"./utils/query-failure": "./src/utils/query-failure.ts",
 		"./utils/unified-gateway": "./src/utils/unified-gateway.ts",
 		"./core-store/work-change": "./src/core-store/work-change.ts",

@@ -294,6 +294,22 @@ export function useCanvasWorkspaceData({
 		(resources.data?.truncated === false ||
 			outputLibrary.data !== undefined ||
 			outputLibrary.isError);
+	// A linked item opens from these lists. Without them the stage says so.
+	const failedLists = [gadgetPage, outputPage, resources].filter(
+		(list) => list.isError && list.data === undefined,
+	);
+	const itemLoadError =
+		requestedDoc !== null &&
+		requestedDoc.type !== "repository" &&
+		selectedDoc === null &&
+		failedLists[0]
+			? {
+					error: failedLists[0].error,
+					retry: () => {
+						for (const list of failedLists) void list.refetch();
+					},
+				}
+			: null;
 	const selectedAppId = selectedWorkspaceAppId(selectedDoc);
 	const appTitlesPending = resources.isPending || outputs.isPending;
 	const namedApps = useMemo(
@@ -415,6 +431,7 @@ export function useCanvasWorkspaceData({
 		linkedOutputEditors,
 		outputEditors,
 		outputEditorsReady,
+		itemLoadError,
 		namedApps,
 		selectedApp,
 		openingOutputId,

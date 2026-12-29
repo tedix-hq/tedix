@@ -236,7 +236,8 @@ describe("private OS workspaces", () => {
 				limit: 50,
 			} as const;
 			await expect(other.workspaces.openItem(link)).rejects.toMatchObject({
-				code: "FORBIDDEN",
+				// Its reads run together; each one refuses on its own.
+				code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/),
 			});
 			await expect(
 				member(env, OWNER).workspaces.openItem(link),
