@@ -3,6 +3,7 @@ import {
 	countActiveFactsUpTo,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 
@@ -52,6 +53,24 @@ export function readsPrivateMemoryOf(
 		tedi.scope === "personal" &&
 		!!tedi.ownerUserId &&
 		tedi.ownerUserId === context.user?.sub
+	);
+}
+
+/** The tedi whose private facts this caller reads, when they name it. */
+export async function privateMemoryTedi(
+	context: BaseContext,
+	organizationId: string,
+	inputTediId: string | undefined,
+): Promise<string | undefined> {
+	callerTediScope(inputTediId, context);
+	const named = inputTediId
+		? await getTediByIdForOrganization(context.db, inputTediId, organizationId)
+		: undefined;
+	if (inputTediId && !named)
+		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	return (
+		context.tediId ??
+		(named && readsPrivateMemoryOf(named, context) ? named.id : undefined)
 	);
 }
 

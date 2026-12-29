@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getRelatedFactsForFacts } from "@tedix/db/queries/memory-graph/edges";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { AUTHZ } from "../../orpc-authorization";
-import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
+import { skipOutputValidation } from "../../orpc";
 import {
 	type FactType,
 	findCurrentFactsByTopicKey,
@@ -22,7 +22,6 @@ import {
 } from "@tedix/db/queries/memory-graph/hybrid-recall";
 import { episodeTraceId } from "../../episode-trace";
 import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
 import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-normalize";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
@@ -34,9 +33,8 @@ import {
 	measureSearchPhase,
 } from "./memory-search-logging";
 import {
-	callerTediScope,
 	lastFactCount,
-	readsPrivateMemoryOf,
+	privateMemoryTedi,
 	recentFactCount,
 } from "./memory-search-scope";
 import { authed } from "./policy-operations";
@@ -60,15 +58,7 @@ const searchProcedure = authed.search
 		// An authenticated tedi principal is its own visibility scope. Everyone
 		// else gets the least-privileged org + shared read, plus the private
 		// facts of their own personal tedi.
-		callerTediScope(inputTediId, context);
-		const named = inputTediId
-			? await getTediByIdForOrganization(context.db, inputTediId, orgId)
-			: undefined;
-		if (inputTediId && !named)
-			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		const tediId =
-			context.tediId ??
-			(named && readsPrivateMemoryOf(named, context) ? named.id : undefined);
+		const tediId = await privateMemoryTedi(context, orgId, inputTediId);
 		const chatReader = await chatMemoryReader(context, inputTediId);
 		const topicKey = rawTopicKey?.trim() || undefined;
 		const query = rawQuery?.trim() || topicKey || "";

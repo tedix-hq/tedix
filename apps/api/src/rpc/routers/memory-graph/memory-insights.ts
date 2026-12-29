@@ -9,6 +9,7 @@ import {
 } from "@tedix/db/queries/memory-graph/domains";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
+import { privateMemoryTedi } from "./memory-search-scope";
 import { authed } from "./policy-operations";
 
 const listDomainsProcedure = authed.listDomains
@@ -49,7 +50,7 @@ const assembleProcedure = authed.assemble
 		return assembleContext(context.db, {
 			query: input.query,
 			orgId,
-			tediId: input.tediId,
+			tediId: await privateMemoryTedi(context, orgId, input.tediId),
 			maxTokens: input.maxTokens,
 			domains: input.domains,
 			factTypes: input.factTypes,

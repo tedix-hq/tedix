@@ -12,7 +12,8 @@ import { recallContextMemoryFacts } from "./memory-context-recall";
 export interface AssembleParams {
 	query: string;
 	orgId: string;
-	tediId: string;
+	/** Whose private facts may be used, if any. */
+	tediId?: string;
 	domains?: string[];
 	factTypes?: string[];
 	maxTokens?: number;
@@ -27,7 +28,7 @@ export interface AssembleResult {
 		provenance: RecallProvenance;
 	}>;
 }
-function section(fact: MemoryFact, tediId: string): string {
+function section(fact: MemoryFact, tediId: string | undefined): string {
 	if (fact.visibility === "org") return "Org Knowledge";
 	if (fact.visibility === "shared") return "Shared Knowledge";
 	return fact.tediId === tediId ? "Your Knowledge" : "Expert Insights";
