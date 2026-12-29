@@ -241,7 +241,10 @@ function putBack(state: EditorState, parts: PutBack[]): Transaction {
 		const $at = tr.doc.resolve(at);
 		const follows = mine && tr.selection.empty && tr.selection.head === at;
 		let end = at + text.length;
-		if ($at.parent.inlineContent && !text.includes("\n"))
+		if (
+			$at.parent.inlineContent &&
+			(!text.includes("\n") || !schema.nodes.paragraph)
+		)
 			tr.insertText(text, at);
 		else {
 			const place = $at.depth ? $at.after(1) : at;
@@ -261,7 +264,8 @@ function putBack(state: EditorState, parts: PutBack[]): Transaction {
 export function stepsBetween(before: DocNode, after: DocNode): Step[] {
 	const tr = new Transform(before);
 	try {
-		changeChildren(tr, before, after, 0);
+		if (before.inlineContent) changeText(tr, before, after, 0);
+		else changeChildren(tr, before, after, 0);
 		if (tr.doc.eq(after)) return tr.steps;
 	} catch {
 		// A change these small steps cannot express: replace the content.

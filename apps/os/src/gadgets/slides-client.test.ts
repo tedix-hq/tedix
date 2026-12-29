@@ -350,29 +350,6 @@ describe("portable Slides canvas", () => {
 		},
 	);
 
-	it("keeps inline text through someone else's save and asks before overwriting the same part", async () => {
-		const api = await edit();
-		stageElement().dispatchEvent(new Event("dblclick"));
-		const input = field("Edit canvas text");
-		input.value = "My uncommitted draft";
-		input.dispatchEvent(new Event("input"));
-		api.external();
-		api.notify();
-		await Promise.resolve();
-		expect(field("Edit canvas text").value).toBe("My uncommitted draft");
-		input.dispatchEvent(new FocusEvent("blur"));
-		const updates = document.querySelector<HTMLElement>(".slides-updates")!;
-		await vi.waitFor(() =>
-			expect(updates.textContent).toContain("same parts you are editing"),
-		);
-		expect(api.content().slides[0]?.title).toBe("External title");
-		Array.from(updates.querySelectorAll("button"))
-			.find((option) => option.textContent === "Keep mine")!
-			.click();
-		await vi.waitFor(() =>
-			expect(api.content().slides[0]?.title).toBe("My uncommitted draft"),
-		);
-	});
 	it("merges after a save is refused because someone else saved first", async () => {
 		const api = await edit();
 		const notes = document.querySelector<HTMLTextAreaElement>("#notes")!;

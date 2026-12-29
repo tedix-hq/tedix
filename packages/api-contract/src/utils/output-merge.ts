@@ -152,27 +152,3 @@ export function projectSheet(workbook: OsWorkbook) {
 		),
 	};
 }
-
-/**
- * Three-way merge of one document block (a paragraph, heading, list, table
- * and so on) by the same rules as a whole document: different words of one
- * paragraph both land, formatting included. A change both sides made to the
- * same words fails the merge.
- */
-export function mergeRichTextBlock<Node extends object>(
-	base: Node,
-	mine: Node,
-	theirs: Node,
-): { ok: true; node: Node } | { ok: false; conflicts: string[] } {
-	const conflicts: Conflicts = [];
-	const merged = mergeJson(
-		base as unknown as Json,
-		mine as unknown as Json,
-		theirs as unknown as Json,
-		"",
-		conflicts,
-	);
-	return conflicts.length > 0 || merged === undefined
-		? { ok: false, conflicts: [...conflicts] }
-		: { ok: true, node: merged as unknown as Node };
-}

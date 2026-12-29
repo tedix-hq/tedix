@@ -1,5 +1,6 @@
 import { slideTone } from "@tedix/api-contract/utils/presentation-style";
 import type { SlidesContext } from "./slides-context";
+import { mergeSlideText } from "./slides-text-merge";
 
 export type FieldOptions = {
 	type?: string;
@@ -52,19 +53,25 @@ export function createInspectorFields(
 			if (options.max !== undefined) input.max = String(options.max);
 			if (options.step) input.step = options.step;
 		}
-		input.value = String(get());
+		let shown = (input.value = String(get()));
 		// A field someone is typing in keeps what they typed.
 		syncs.push(() => {
+			if (document.activeElement === input && input.value !== shown) return;
 			const value = String(get());
-			if (document.activeElement !== input && input.value !== value)
-				input.value = value;
+			if (input.value !== value) input.value = value;
+			shown = input.value;
 		});
 		input.onchange = () => {
 			if (input instanceof HTMLInputElement && !input.checkValidity()) {
 				message(`${label} is outside the allowed range.`, true, 5000);
 				return;
 			}
-			set(input.value);
+			// Someone else may have written in the same text meanwhile.
+			set(
+				options.multiline
+					? mergeSlideText(shown, input.value, String(get()))
+					: input.value,
+			);
 		};
 		wrapper.append(input);
 		parent.append(wrapper);

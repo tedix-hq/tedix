@@ -95,6 +95,8 @@ export function createSlidesState() {
 		words: new Map<string, OsPresentationElement>(),
 		editing: undefined as HTMLTextAreaElement | undefined,
 		editingId: undefined as string | undefined,
+		// Which text of the element is being written.
+		editingField: "text" as CardPart | "text",
 		inspectorOpen: false,
 		lit: new Map<string, Set<string>>(),
 		// Elements that just arrived on the stage and play their entrance.

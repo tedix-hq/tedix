@@ -2,8 +2,8 @@ import { errorMessage } from "@/lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
+import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import { showEditorSaveStatus } from "./editor-save-status";
-import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
 import { errorMessage as thrownMessage } from "@tedix/worker-kit/error-message";
 import type { SlidesContext } from "./slides-context";
 import { isSlidesAccessDenied } from "./slides-errors";
@@ -20,6 +20,11 @@ import {
 	mergeSlidesContent,
 	type SavedPresentation,
 } from "./slides-sync-patch";
+import {
+	createSlideTexts,
+	type OpenSlideText,
+	slideTextKey,
+} from "./slides-text-merge";
 
 /**
  * A save sends only what changed, so it follows a short pause in editing and
@@ -34,6 +39,7 @@ const SAVE_IDLE_MS = 220,
 export function createSlidesSync(ctx: SlidesContext) {
 	const {
 		state,
+		active,
 		root,
 		bridge,
 		slot,
@@ -62,8 +68,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 	let basis = 0;
 	let dirty = false,
 		pendingRevision = 0,
-		// A newer saved revision that overlaps the unsaved edits, waiting for a choice.
-		choice = 0,
 		// Unsaved edits restored from an earlier visit that predate the saved
 		// presentation; there is no shared starting point to merge from.
 		stale = false;
@@ -79,6 +83,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		saveError = "",
 		reading = false;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	const texts = createSlideTexts();
 	const sync = createSlidesRevisionSync(ctx);
 	const draft = createSlidesRecoveryDraft(ctx, {
 		target: () => ({ slot, outputId: loaded!.output.id }),
@@ -127,7 +132,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 			state.destroyed ||
 			state.exporting ||
 			reading ||
-			choice ||
 			stale ||
 			// A drag or resize is one change: its save waits for it to end.
 			state.pointer ||
@@ -151,6 +155,9 @@ export function createSlidesSync(ctx: SlidesContext) {
 		changes.clearLanded();
 		dirty = true;
 		edits++;
+		// What was written stays apart from what others write at the same place.
+		if (loaded && basis === loaded.revision.revision && !stale)
+			texts.note(loaded.revision.content.deck, state.deck!);
 		// Text that grows with its content records its new height once drawn.
 		state.measureAuto = true;
 		markSave();
@@ -173,7 +180,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 			!canWrite() ||
 			!state.deck ||
 			reading ||
-			choice ||
 			stale ||
 			(state.pointer && !asked) ||
 			stuck === edits
@@ -192,9 +198,12 @@ export function createSlidesSync(ctx: SlidesContext) {
 	}
 	async function send(asked: boolean) {
 		const sent = edits;
+		const content = projectDeck(state.deck!);
+		const stored = texts.sending();
 		try {
-			const result = await sync.save(state.deck!, basis, asked);
+			const result = await sync.save(content, basis, asked);
 			if (state.destroyed) return false;
+			stored();
 			loaded = result;
 			basis = result.revision.revision;
 			main.dataset.revision = String(basis);
@@ -208,20 +217,18 @@ export function createSlidesSync(ctx: SlidesContext) {
 				dirty = false;
 				unsavedSince = 0;
 				await draft.clear(() => !dirty);
-				// Show exactly what was stored, unless someone is mid-gesture.
-				if (!dirty && !state.pointer && !state.editing && state.deck) {
-					const stored = deckOf(result.revision.content);
-					if (JSON.stringify(stored) !== JSON.stringify(state.deck)) {
-						const before = state.deck;
-						state.deck = stored;
-						changes.light(before, dirty);
-						render();
-					}
-				}
 			} else {
 				// Newer edits are waiting: keep them recoverable against this save.
 				unsavedSince = Date.now();
 				void draft.write();
+			}
+			// The stored copy also holds what others changed elsewhere meanwhile.
+			const { deck } = result.revision.content;
+			if (JSON.stringify(deck) !== JSON.stringify(content.deck)) {
+				const before = state.deck!;
+				take(content, result);
+				changes.light(before, dirty);
+				render();
 			}
 			quiet();
 			return true;
@@ -253,6 +260,53 @@ export function createSlidesSync(ctx: SlidesContext) {
 			quiet();
 			return false;
 		}
+	}
+	/** The text field being written in, which a merge must not disturb. */
+	function openText():
+		| (OpenSlideText & { input: HTMLTextAreaElement })
+		| undefined {
+		const slide = active();
+		const input =
+			state.editing ?? (document.activeElement === notes ? notes : undefined);
+		if (!slide || !input) return undefined;
+		return {
+			input,
+			key: state.editing
+				? slideTextKey(slide.id, state.editingId!, state.editingField)
+				: slideTextKey(slide.id, "", "notes"),
+			start: input.selectionStart,
+			end: input.selectionEnd,
+		};
+	}
+	/**
+	 * Bring `latest` into the canvas, which was edited from `base`. Both sides'
+	 * changes stay: text people wrote in one place stands one after the other,
+	 * and of one position or color the later change counts.
+	 */
+	function take(base: PresentationContent, latest: SavedPresentation) {
+		const open = openText();
+		const mine = projectDeck(state.deck!);
+		texts.note(base.deck, state.deck!);
+		const { content } = latest.revision;
+		const merged = texts.merge(
+			base.deck,
+			content.deck,
+			mergeSlidesContent(base, mine, content),
+			open,
+		);
+		state.deck = merged.deck;
+		if (!open || !merged.open) return;
+		const slide = active();
+		const element = slide?.elements.find(({ id }) => id === state.editingId);
+		const value = !state.editing
+			? slide?.notes
+			: state.editingField === "text"
+				? element?.text
+				: element?.props?.[state.editingField];
+		if (value === undefined || value === open.input.value) return;
+		open.input.value = value;
+		open.input.setSelectionRange(merged.open.start, merged.open.end);
+		open.input.dispatchEvent(new Event("slides-merged"));
 	}
 	/** Save now rather than after the usual pause. */
 	function flush(asked = false) {
@@ -295,6 +349,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			state.deck = deckOf(retained?.content ?? value.revision.content);
 			basis = retained?.revision ?? value.revision.revision;
 			dirty = !!retained;
+			texts.clear();
 			// Unsaved edits from an earlier visit open where they were made.
 			if (dirty && editable) setMode(true, false);
 			// Edits kept from an older revision are merged into the newer saved
@@ -328,25 +383,15 @@ export function createSlidesSync(ctx: SlidesContext) {
 					["Use the saved version", () => resolveStale(false)],
 				],
 			);
-		if (dirty && choice > basis)
-			return changes.showChoice(
-				`choice:${choice}`,
-				"Someone else changed some of the same parts you are editing. Choose which version to keep there; all other changes from both of you are kept.",
-				[
-					["Keep mine", () => void mergeLatest("mine")],
-					["Use theirs", () => void mergeLatest("theirs")],
-				],
-			);
 		if (!changes.canUndoLanded()) changes.clearNotice();
 		if (pendingRevision <= basis) {
 			pendingRevision = 0;
 			return;
 		}
-		// Nothing changes under an active drag, text edit or save; each of them
-		// comes back here when it ends.
-		if (reading || saving || state.pointer || state.editing) return;
-		if (dirty) void mergeLatest();
-		else void pull();
+		// Nothing changes under an active drag or save; each of them comes back
+		// here when it ends.
+		if (reading || saving || state.pointer) return;
+		void catchUp();
 	}
 	function resolveStale(keepMine: boolean) {
 		stale = false;
@@ -358,6 +403,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			return;
 		}
 		dirty = false;
+		texts.clear();
 		state.deck = deckOf(loaded!.revision.content);
 		basis = loaded!.revision.revision;
 		state.history = [];
@@ -367,61 +413,9 @@ export function createSlidesSync(ctx: SlidesContext) {
 		render();
 		refreshExternal();
 	}
-	/** Show someone else's save. Nothing here is unsaved, so it simply replaces the canvas. */
-	async function pull() {
-		reading = true;
-		try {
-			const latest = await sync.latest();
-			if (state.destroyed) return;
-			if (latest.revision.revision <= basis) {
-				pendingRevision = 0;
-				return;
-			}
-			// An edit or gesture began while reading: the merge takes over later.
-			if (dirty || state.pointer || state.editing) return;
-			pendingRevision = 0;
-			const before = state.deck;
-			loaded = latest;
-			basis = latest.revision.revision;
-			state.deck = deckOf(latest.revision.content);
-			changes.land(
-				before,
-				savedByAgent(latest.revision),
-				dirty,
-				!!choice || stale,
-			);
-			find("h1").textContent = latest.output.title;
-			main.dataset.revision = String(basis);
-			keepSelection();
-			render();
-		} catch (error) {
-			pendingRevision = 0;
-			await unavailable(error);
-		} finally {
-			reading = false;
-			controls();
-			scheduleSave();
-			if (!state.destroyed && (dirty || pendingRevision > basis))
-				refreshExternal();
-		}
-	}
-	/**
-	 * Bring someone else's newer save into the unsaved canvas. Both sides'
-	 * changes are kept; where they touch the same part, the person chooses.
-	 */
-	async function mergeLatest(prefer?: OutputMergePreference) {
-		if (
-			!loaded ||
-			!state.deck ||
-			!dirty ||
-			reading ||
-			saving ||
-			state.destroyed ||
-			state.pointer ||
-			state.editing ||
-			stale
-		)
-			return;
+	/** Bring someone else's newer save into the canvas, with any unsaved edits on top. */
+	async function catchUp() {
+		if (!loaded || !state.deck) return;
 		reading = true;
 		let done = false;
 		try {
@@ -431,49 +425,35 @@ export function createSlidesSync(ctx: SlidesContext) {
 				pendingRevision = 0;
 				return;
 			}
-			// A gesture began while reading; it comes back here when it ends.
-			if (state.pointer || state.editing) return;
+			const base = await sync.baseContent(loaded, basis);
+			// A gesture began while reading, or an input method is composing: it
+			// comes back here when that ends.
+			if (state.destroyed || state.pointer || composing) return;
 			// Never retry in a loop: the next change notice or save tries again.
 			pendingRevision = 0;
-			const base = await sync.baseContent(loaded, basis);
-			if (state.destroyed) return;
 			if (!base) {
 				// The revision these edits started from is gone: only a choice
 				// between the two whole versions is left.
 				stale = true;
 				return;
 			}
-			const result = mergeSlidesContent(
-				base,
-				state.deck,
-				latest.revision.content,
-				prefer,
-			);
-			if (!result.ok) {
-				choice = latest.revision.revision;
-				clearTimeout(saveTimer);
-				return;
-			}
-			choice = 0;
 			const before = state.deck;
+			take(base, latest);
 			loaded = latest;
 			basis = latest.revision.revision;
-			state.deck = deckOf(result.content as PresentationContent);
-			changes.land(
-				before,
-				savedByAgent(latest.revision),
-				dirty,
-				!!choice || stale,
-			);
+			changes.land(before, savedByAgent(latest.revision), dirty, stale);
+			find("h1").textContent = latest.output.title;
 			main.dataset.revision = String(basis);
 			keepSelection();
-			done = true;
-			edits++;
+			done = dirty;
+			if (dirty) edits++;
 			render();
-			void draft.write();
+			// The element being written in may be gone.
+			if (state.editing && !state.editing.isConnected) commitText();
+			if (dirty) void draft.write();
 		} catch (error) {
 			pendingRevision = 0;
-			if (isSlidesAccessDenied(error)) await unavailable(error);
+			if (!dirty || isSlidesAccessDenied(error)) await unavailable(error);
 			else
 				message(
 					errorMessage(
@@ -486,9 +466,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 			reading = false;
 			controls();
 			if (!state.destroyed) {
-				refreshExternal();
 				if (done) void save();
-				else scheduleSave();
+				else {
+					scheduleSave();
+					if (pendingRevision > basis && !composing) refreshExternal();
+				}
 			}
 		}
 	}
@@ -520,6 +502,13 @@ export function createSlidesSync(ctx: SlidesContext) {
 		refreshExternal();
 	};
 	window.addEventListener("message", onMessage);
+	let composing = false;
+	const onCompose = (event: Event) => {
+		composing = event.type === "compositionstart";
+		if (!composing) refreshExternal();
+	};
+	main.addEventListener("compositionstart", onCompose);
+	main.addEventListener("compositionend", onCompose);
 	const onHide = () => {
 		if (document.visibilityState === "hidden") void flush();
 	};

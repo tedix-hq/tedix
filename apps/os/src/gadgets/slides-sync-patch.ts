@@ -1,10 +1,7 @@
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
-import {
-	mergeOutputContent,
-	type OutputMergePreference,
-} from "@tedix/api-contract/utils/output-merge";
+import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { createOutputSync } from "../lib/output-sync";
 import type { SlidesContext } from "./slides-context";
 import { isSlidesAccessDenied } from "./slides-errors";
@@ -22,16 +19,19 @@ export function deckOf(content: PresentationContent) {
 	return structuredClone(content.deck);
 }
 
+/** Both people's changes; where both set one property, `mine` came later. */
 export function mergeSlidesContent(
 	base: PresentationContent,
-	deck: OsPresentationDeck,
+	mine: PresentationContent,
 	latest: PresentationContent,
-	prefer?: OutputMergePreference,
-) {
-	return mergeOutputContent(base, projectDeck(deck), latest, {
+): OsPresentationDeck {
+	const merged = mergeOutputContent(base, mine, latest, {
 		...slidesProjections,
-		prefer,
+		prefer: "mine",
 	});
+	return structuredClone(
+		(merged.ok ? (merged.content as PresentationContent) : mine).deck,
+	);
 }
 
 /** Keep the saved copy in sync using revision patches and full reads as needed. */
@@ -93,8 +93,8 @@ export function createSlidesRevisionSync({
 		async latest() {
 			return parse(await sync.latest(read));
 		},
-		async save(deck: OsPresentationDeck, basis: number, asked: boolean) {
-			return parse(await sync.save(projectDeck(deck), basis, read, asked));
+		async save(content: PresentationContent, basis: number, asked: boolean) {
+			return parse(await sync.save(content, basis, read, asked));
 		},
 		baseContent,
 	};

@@ -59,6 +59,7 @@ export function createSlidesTextEdit(ctx: SlidesContext) {
 		entry.node.replaceChildren(input);
 		entry.element = undefined;
 		state.editing = input;
+		state.editingField = key;
 		input.focus();
 		input.select();
 		let remembered = false;
@@ -71,6 +72,8 @@ export function createSlidesTextEdit(ctx: SlidesContext) {
 			input.style.height = `${input.scrollHeight}px`;
 		};
 		input.addEventListener("input", grow);
+		// Someone else's text just joined this one.
+		input.addEventListener("slides-merged", grow);
 		grow();
 		input.oninput = () => {
 			const current = ctx

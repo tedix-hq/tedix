@@ -187,6 +187,16 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		if (slide && ctx.canWrite() && notes.value !== (slide.notes ?? ""))
 			mutate(() => updateSlide({ ...ctx.active()!, notes: notes.value }));
 	}
+	/** Notes are part of the presentation as they are written, as one undo step. */
+	function writeNotes() {
+		const slide = ctx.active();
+		if (!slide || !ctx.canWrite()) return;
+		if (state.group !== `notes:${slide.id}`) remember();
+		state.group = `notes:${slide.id}`;
+		updateSlide({ ...slide, notes: notes.value });
+		ctx.changed(true);
+		ctx.controls();
+	}
 	/** Line up or evenly space the selection, as one change. */
 	function alignSelection(mode: SlideAlignMode) {
 		const chosen = ctx.selectedElements();
@@ -220,7 +230,7 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		button(id).onclick = () => elementAction(action);
 	for (const item of root.querySelectorAll<HTMLButtonElement>("[data-align]"))
 		item.onclick = () => alignSelection(item.dataset.align as SlideAlignMode);
-	notes.onchange = commitNotes;
+	notes.oninput = writeNotes;
 
 	return {
 		remember,
