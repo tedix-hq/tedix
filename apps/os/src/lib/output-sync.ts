@@ -131,6 +131,8 @@ export function createOutputSync<
 			 * it with a newer revision, whose text it may already hold.
 			 */
 			liveSeq?: number,
+			/** Only this person's suggestions changed; it needs no right to edit. */
+			suggesting = false,
 		): Promise<Saved> {
 			if (!known) remember(await readFull());
 			// `forget()` may run while this save awaits the server, so work from
@@ -158,6 +160,7 @@ export function createOutputSync<
 				patch,
 				...(explicit ? { explicit: true } : {}),
 				...(liveSeq === undefined ? {} : { liveSeq }),
+				...(suggesting ? { suggesting } : {}),
 			});
 			const stored = answer.catchUp
 				? applyOutputPatch(content, answer.catchUp, projections)

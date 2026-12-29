@@ -57,13 +57,22 @@ function documentContent(
 function fixture({
 	role = "owner",
 	nodes = [paragraph("Original"), formattedParagraph],
-}: { role?: string; nodes?: OsRichTextDocument["content"] } = {}) {
+	kept,
+}: {
+	role?: string;
+	nodes?: OsRichTextDocument["content"];
+	/** Text an earlier visit left unsaved. */
+	kept?: string;
+} = {}) {
 	let revision = 4;
 	let content = documentContent(nodes);
 	let denied = false;
 	let refusal: string | undefined;
 	let gate: Promise<void> | undefined;
-	let retained: { revision: number; content: DocumentContent } | null = null;
+	let retained: { revision: number; content: DocumentContent } | null =
+		kept === undefined
+			? null
+			: { revision, content: documentContent([paragraph(kept)]) };
 	const stored = new Map<number, DocumentContent>();
 	const output = {
 		id: outputId,
@@ -829,14 +838,16 @@ describe("portable rich Doc client", () => {
 			},
 		});
 	});
-	it("lets read-only users export without opening their tab draft", async () => {
-		const test = fixture({ role: "use" }),
+	it("lets read-only users export, without the edits from when they could still write", async () => {
+		const test = fixture({
+				role: "use",
+				kept: "Mine",
+			}),
 			{ root, editor } = await test.mount();
 		expect(editor.isEditable).toBe(false);
 		expect(find(root, "Export as PDF")).toBeDefined();
-		expect(
-			test.calls.mock.calls.some(([method]) => method === "app.draft.read"),
-		).toBe(false);
+		expect(editor.getText()).toContain("Original");
+		expect(test.retained()).toBeNull();
 	});
 	it("keeps edits after a save refusal and offers retry only for recoverable errors", async () => {
 		const test = fixture(),

@@ -87,6 +87,10 @@ export interface OsOutputPatchSave {
 	creator: { kind: OsCreatedByKind; id: string };
 	producer: { skillRunId: string | null; skillId: string | null };
 	accessEnvelope: string | null;
+	/** Refuses, by throwing, a change this caller may not make. */
+	check?: (before: OsOutputContent, after: OsOutputContent) => Promise<void>;
+	/** Told what the file held before and after it was saved. */
+	saved?: (before: OsOutputContent, after: OsOutputContent) => void;
 }
 
 export async function saveOsOutputPatch(
@@ -157,6 +161,7 @@ export async function saveOsOutputPatch(
 				`The change does not fit this file: ${issue?.path.join("/") ?? ""} ${issue?.message ?? "invalid"}`.trim(),
 			);
 		}
+		await input.check?.(theirs, checked.data);
 		// An editor's own save a moment after an edit. It continues a burst
 		// when the revision it builds on is the same person's auto-save from
 		// a few minutes ago at most; anything else starts a new entry.
@@ -198,6 +203,7 @@ export async function saveOsOutputPatch(
 			const stored = OsOutputContentSchema.parse(
 				JSON.parse(result.revision.content),
 			);
+			input.saved?.(theirs, stored);
 			return {
 				output: mapOsOutputRow(advanced ?? output),
 				revision: {

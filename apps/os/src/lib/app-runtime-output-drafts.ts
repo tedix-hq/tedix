@@ -1,5 +1,8 @@
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
-import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
+import {
+	appRuntimeMaySuggest,
+	appRuntimePermission,
+} from "@tedix/api-contract/utils/app-runtime";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
@@ -32,12 +35,13 @@ export async function handleDraftCall(
 	// find the unsaved changes it wrote before the upgrade.
 	const key = `${context.workspaceId}:${context.gadget.id}:${deps.appRevisionId ?? "current"}:${outputId}`;
 	if (
-		!appRuntimePermission({
+		(!appRuntimePermission({
 			role: context.role,
 			operation: "outputs.write",
 			grants: context.grants,
 			slot: args.slot,
-		}).allowed ||
+		}).allowed &&
+			!appRuntimeMaySuggest({ ...context, slot: args.slot })) ||
 		!appRuntimePermission({
 			role: context.role,
 			operation: "outputs.read",
@@ -86,6 +90,7 @@ export async function handleDraftCall(
 		content: canonicalizeOutputContent(content.data),
 		...(isRecord(args.unsent) ? { unsent: args.unsent } : {}),
 		...(isRecord(args.sent) ? { sent: args.sent } : {}),
+		...(isRecord(args.suggesting) ? { suggesting: args.suggesting } : {}),
 	});
 	return { ok: true, value: null };
 }

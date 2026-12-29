@@ -1,3 +1,4 @@
+import type { LivePerson } from "../collab/live-document";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import { createDocSessionCommands } from "./doc-session-commands";
@@ -18,6 +19,8 @@ export type Draft = {
 	unsent?: UnsentEdits;
 	/** Saves of this copy made without a room. One may have arrived unanswered. */
 	sent?: { basis: number; texts: string[] };
+	/** Who suggests these changes, when they may do no more than that. */
+	suggesting?: LivePerson;
 };
 
 export type DocSessionState = {
@@ -36,6 +39,7 @@ export function createDocSession({
 	slot,
 	workspaceId,
 	editable,
+	suggestOnly,
 	page,
 	toolbar,
 	saveStatus,
@@ -53,6 +57,8 @@ export function createDocSession({
 	slot: string;
 	workspaceId: string;
 	editable: boolean;
+	/** They cannot edit, but may be allowed to suggest changes. */
+	suggestOnly: boolean;
 	page: HTMLElement;
 	toolbar: HTMLElement;
 	saveStatus: HTMLElement;
@@ -111,6 +117,7 @@ export function createDocSession({
 		slot,
 		workspaceId,
 		editable,
+		suggestOnly,
 		page,
 		toolbar,
 		saveStatus,

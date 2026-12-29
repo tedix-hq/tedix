@@ -17,6 +17,8 @@ import {
 	isNull,
 	lt,
 	ne,
+	not,
+	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
@@ -35,12 +37,18 @@ const inOutput = (scope: OutputScope) =>
 		eq(outputComments.outputId, scope.outputId),
 	);
 
+/**
+ * That someone suggested changes to a document is kept like a comment about
+ * nothing in particular: it only carries the notice and is never listed.
+ */
+const isSuggestionNote = sql<boolean>`(${outputComments.anchor} is null and ${outputComments.threadId} = ${outputComments.id})`;
+
 /** Every comment of one file, oldest first. */
 export function listOutputComments(db: DbQueryClient, scope: OutputScope) {
 	return db
 		.select()
 		.from(outputComments)
-		.where(inOutput(scope))
+		.where(and(inOutput(scope), not(isSuggestionNote)))
 		.orderBy(asc(outputComments.createdAt), asc(outputComments.id))
 		.limit(10_000);
 }
@@ -90,6 +98,47 @@ export async function addOutputComment(
 	]);
 	for (const { userId } of notices)
 		announceUnreadChange(comment.organizationId, { userId });
+}
+
+/** Tells `userId` that someone suggested changes, unless they still have to look. */
+export async function noteOutputSuggestions(
+	db: DbQueryClient,
+	scope: OutputScope,
+	from: { authorType: "user"; authorId: string },
+	userId: string,
+): Promise<void> {
+	const [waiting] = await db
+		.select({ id: outputComments.id })
+		.from(outputComments)
+		.innerJoin(
+			outputCommentNotices,
+			eq(outputCommentNotices.commentId, outputComments.id),
+		)
+		.where(
+			and(
+				inOutput(scope),
+				isSuggestionNote,
+				eq(outputComments.authorId, from.authorId),
+				eq(outputCommentNotices.userId, userId),
+				isNull(outputCommentNotices.readAt),
+			),
+		)
+		.limit(1);
+	if (waiting) return;
+	const id = crypto.randomUUID();
+	await addOutputComment(
+		db,
+		{
+			...scope,
+			...from,
+			id,
+			threadId: id,
+			body: "Suggested changes",
+			createdAt: new Date().toISOString(),
+			anchor: null,
+		},
+		[{ userId, mentioned: false }],
+	);
 }
 
 /** First-revision imports are recorded together, without creating any notices. */
@@ -233,6 +282,7 @@ export function listUnreadOutputCommentNotices(
 		.select({
 			id: notice.commentId,
 			mentioned: notice.mentioned,
+			suggestion: isSuggestionNote.as("is_suggestion"),
 			occurredAt: notice.createdAt,
 			outputId: outputComments.outputId,
 			actorType: outputComments.authorType,

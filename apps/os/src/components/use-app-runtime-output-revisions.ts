@@ -180,6 +180,7 @@ export function useAppRuntimeOutputRevisions(
 					baseRevision: input.baseRevision,
 					patch: input.patch,
 					...(input.liveSeq === undefined ? {} : { liveSeq: input.liveSeq }),
+					...(input.suggesting ? { suggesting: true } : {}),
 					// The editor's own saves are grouped into one activity
 					// entry per burst and thinned later; a save someone
 					// asked for is a version of its own.

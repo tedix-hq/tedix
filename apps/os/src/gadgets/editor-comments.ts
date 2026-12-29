@@ -25,6 +25,8 @@ export interface EditorCommentThread {
 /** What Tedix, which holds the comments, tells an editor about them. */
 export interface EditorCommentsState {
 	canComment: boolean;
+	/** Who this person is on a change they suggest, when they may suggest one. */
+	you?: { by: string; name: string };
 	threads: EditorCommentThread[];
 	/** The thread the person is looking at. */
 	active: string | null;

@@ -54,6 +54,7 @@ import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { sharedFileRole } from "../../lib/os-share-guest-access";
 import { requireDerivedRevisionAccess } from "./os-output-access";
+import { suggesterOf } from "../../services/suggested-changes";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
 import { mentionedTedisIn } from "./work-items/comment-helpers";
 import type { z } from "zod";
@@ -147,8 +148,11 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			hasRequiredScope(context, "apps:write") &&
 			(context.authType !== "user" ||
 				userHoldsPermission(context, "os:author"));
-		const [listed, me] = await Promise.all([
+		const [listed, you, me] = await Promise.all([
 			listOutputComments(db, scope),
+			canComment && output.kind === "document"
+				? suggesterOf(context)
+				: undefined,
 			canComment
 				? author(context, output.organizationId).catch(() => null)
 				: null,
@@ -207,7 +211,11 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 				...(me && wrote(row, me) ? { own: true as const } : {}),
 			});
 		}
-		return { threads: [...threads.values()], canComment };
+		return {
+			threads: [...threads.values()],
+			canComment,
+			...(you ? { you } : {}),
+		};
 	},
 );
 

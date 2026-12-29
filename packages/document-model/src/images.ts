@@ -6,7 +6,14 @@ import { Image } from "@tiptap/extension-image";
  * while loading or after a failure.
  */
 const embedded = new Map<string, string>();
-let linkedRoot: HTMLElement | undefined,
+/** What is needed of the page the images are drawn on. */
+export interface ImagePage {
+	querySelectorAll(tag: "img"): Iterable<{
+		dataset: Record<string, string | undefined>;
+		src: string;
+	}>;
+}
+let linkedRoot: ImagePage | undefined,
 	readLinked: ((url: string) => Promise<string>) | undefined;
 
 function requestLinked(link: string) {
@@ -26,7 +33,7 @@ export function retryLinkedImages() {
 }
 
 export function createLinkedImage(
-	element?: HTMLElement,
+	element?: ImagePage,
 	readImage?: (url: string) => Promise<string>,
 	inline = false,
 ) {
@@ -54,7 +61,7 @@ export function createLinkedImage(
 				// The document keeps the link or reference; only what is drawn changes.
 				src: {
 					default: null,
-					parseHTML: (element: HTMLElement) =>
+					parseHTML: (element: { getAttribute(name: string): string | null }) =>
 						element.getAttribute("data-linked-image") ??
 						element.getAttribute("src"),
 					// The frame may not load web or stored images: draw the

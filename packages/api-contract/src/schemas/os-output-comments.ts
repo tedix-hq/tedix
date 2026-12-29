@@ -110,6 +110,8 @@ export const ListOsOutputCommentsResultSchema = z.object({
 	threads: z.array(OsOutputCommentThreadSchema),
 	/** Whether the caller may comment, answer and resolve. */
 	canComment: z.boolean(),
+	/** Who the caller is on a change they suggest, when they may suggest one. */
+	you: z.object({ by: z.string(), name: z.string() }).optional(),
 });
 export type OsOutputCommentList = z.infer<
 	typeof ListOsOutputCommentsResultSchema

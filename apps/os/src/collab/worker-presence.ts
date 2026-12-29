@@ -7,7 +7,7 @@ import type {
 	CollabParticipantRole,
 	CollabVerifiedIdentity,
 } from "./presence";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { opaqueKey, personKey } from "@tedix/api-contract/utils/person-key";
 
 type PresencePayload = Record<string, unknown>;
 
@@ -67,10 +67,6 @@ function participantRole(
 	return "member";
 }
 
-async function opaqueKey(input: string): Promise<string> {
-	return `p_${(await sha256Hex(input)).slice(0, 32)}`;
-}
-
 export async function collabIdentityFromPayload(
 	payload: PresencePayload,
 	hostTenantId: string,
@@ -107,7 +103,7 @@ export async function collabIdentityFromPayload(
 	}
 
 	return {
-		key: await opaqueKey(`${hostTenantId}:${kind}:${rawId}`),
+		key: await personKey(hostTenantId, kind, rawId),
 		displayName: displayName(payload, kind),
 		kind,
 		role: participantRole(payload, kind),

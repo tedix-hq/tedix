@@ -798,6 +798,7 @@
 		"./utils/credit-notice-copy": "./src/utils/credit-notice-copy.ts",
 		"./utils/half-character-path": "./src/utils/half-character-path.ts",
 		"./utils/is-record": "./src/utils/is-record.ts",
+		"./utils/person-key": "./src/utils/person-key.ts",
 		"./utils/live-observation": "./src/utils/live-observation.ts",
 		"./utils/stable-json": "./src/utils/stable-json.ts",
 		"./utils/action-receipt": "./src/utils/action-receipt.ts",

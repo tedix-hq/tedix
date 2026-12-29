@@ -178,11 +178,19 @@ export function useOutputComments({
 		if (seen) markRead({ commentId: seen });
 	}, [seen, markRead]);
 
+	// A notice of suggested changes names no comment; the file itself shows them.
+	const suggested =
+		linkedCommentId && list.data && !linked ? linkedCommentId : undefined;
+	useEffect(() => {
+		if (suggested) markRead({ commentId: suggested });
+	}, [suggested, markRead]);
+
 	const message = useMemo<EditorCommentsState | undefined>(
 		() =>
 			ready && list.data
 				? {
 						canComment,
+						you: list.data.you,
 						threads: threads.map(
 							({ id, anchor, present, revision, resolvedAt }) => {
 								const { kind: _kind, ...about } = anchor;

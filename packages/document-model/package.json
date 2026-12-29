@@ -12,6 +12,7 @@
 		"./indent": "./src/indent.ts",
 		"./person-color": "./src/person-color.ts",
 		"./steps": "./src/steps.ts",
+		"./suggestion-marks": "./src/suggestion-marks.ts",
 		"./suggestions": "./src/suggestions.ts"
 	},
 	"scripts": {

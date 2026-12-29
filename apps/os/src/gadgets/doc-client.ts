@@ -2,7 +2,7 @@ import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { parseOutputPassage } from "../lib/output-passage";
-import { withoutSuggestions } from "@tedix/document-model/suggestions";
+import { withoutSuggestions } from "@tedix/document-model/suggestion-marks";
 import { isReceived } from "@tedix/document-model/steps";
 import { mountDocAppearance } from "./doc-appearance";
 import { mountDocBlockHandles } from "./doc-block-handles";
@@ -91,6 +91,14 @@ export async function mountDocClient(
 			(grant) =>
 				grant.slot === slot && grant.operations.includes("outputs.write"),
 		);
+	// Someone who may only comment can suggest changes. Whether they may is known
+	// once Tedix says who they are on a suggestion.
+	const suggestOnly =
+		context.role === "use" &&
+		!!context.grants?.some(
+			(grant) =>
+				grant.slot === slot && grant.operations.includes("outputs.patch"),
+		);
 
 	let frame = 0;
 	const buttons: {
@@ -107,6 +115,7 @@ export async function mountDocClient(
 		slot,
 		workspaceId: context.workspaceId,
 		editable,
+		suggestOnly,
 		page,
 		toolbar,
 		saveStatus,
@@ -164,11 +173,21 @@ export async function mountDocClient(
 				reason,
 			});
 		}
-		if (editor && available && editable && !visitor) {
+		if (editor && available && (editable || suggestOnly) && !visitor) {
 			if (suggestedEditor !== editor) {
 				suggestions?.stop();
 				suggestedEditor = editor;
-				suggestions = mountDocSuggestions({ editor, toolbar, page, say });
+				suggestions = mountDocSuggestions({
+					editor,
+					toolbar,
+					page,
+					only: suggestOnly,
+					say,
+					turned() {
+						mark();
+						controls();
+					},
+				});
 			}
 			suggestions!.draw();
 		}
@@ -190,7 +209,10 @@ export async function mountDocClient(
 				.catch(() => undefined);
 		}
 		if (find.open) find.refresh();
-		const on = !!editor && editable && available;
+		const on =
+			!!editor &&
+			available &&
+			(editable || (suggestOnly && editor.storage.suggesting.on));
 		if (editor && editor.isEditable !== on) editor.setEditable(on, false);
 		for (const { node, active, can } of buttons) {
 			const off = !on || (can ? !can() : false);

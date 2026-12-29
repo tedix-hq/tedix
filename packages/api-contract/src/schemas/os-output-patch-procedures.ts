@@ -53,6 +53,12 @@ export const patchOutputInput = outputIdInput.extend({
 		.describe(
 			"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and are thinned out of history later (one kept per ten minutes after the first hour). Leave it out for a save a person or an agent means as a version.",
 		),
+	suggesting: z
+		.boolean()
+		.optional()
+		.describe(
+			"True to only add or take back the caller's own suggested changes in a document (its `suggested` body). Being allowed to comment on the file is then enough, and a patch that changes anything else is refused.",
+		),
 	liveSeq: z
 		.number()
 		.int()

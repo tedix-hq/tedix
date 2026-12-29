@@ -1,6 +1,9 @@
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { OsOutputContentPatchSchema } from "@tedix/api-contract/schemas/os-output-patch";
-import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
+import {
+	appRuntimeMaySuggest,
+	appRuntimePermission,
+} from "@tedix/api-contract/utils/app-runtime";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { OS_OUTPUT_ASSET_MAX_BYTES } from "@tedix/api-contract/utils/os-output-assets";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -101,7 +104,11 @@ export async function patchOutput(
 			}),
 		)
 		.sort((a, b) => Number(b.allowed) - Number(a.allowed))[0]!;
-	if (!permission.allowed)
+	const suggesting = args.suggesting === true;
+	if (
+		!permission.allowed &&
+		!(suggesting && appRuntimeMaySuggest({ ...context, slot }))
+	)
 		return { ok: false, error: "not_permitted", detail: permission.reason };
 	const outputId = await slotOutputId(deps, slot);
 	if (outputId === null) return { ok: false, error: "slot_unbound" };
@@ -115,6 +122,7 @@ export async function patchOutput(
 			baseRevision: Number(args.baseRevision),
 			patch: patch.data,
 			explicit: args.explicit === true,
+			...(suggesting ? { suggesting } : {}),
 			...(args.liveSeq === undefined ? {} : { liveSeq: Number(args.liveSeq) }),
 		});
 	} catch (error) {

@@ -166,6 +166,11 @@ Everyone who can edit the document can suggest, accept and refuse, also at the
 same time. Formatting, and deleting across the cells of a table, cannot be
 suggested yet; switch off **Suggesting** to change them directly.
 
+Someone you share the document with as **Can comment** can suggest changes too,
+and take back their own. They cannot change the text, settle suggestions, or
+touch what others suggested. When somebody else starts to suggest changes in a
+document you made, you get one notice in your **Inbox**, not one for each edit.
+
 Open suggestions are not part of the text. Read-only links, exports, print and
 search show the document as it is without them.
 

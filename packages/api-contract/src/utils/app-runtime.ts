@@ -152,6 +152,23 @@ export function appRuntimePermission(
 }
 
 /**
+ * Whether someone who may only use an app may suggest changes to a file it
+ * edits. The API still asks whether they may comment on that file, and saves
+ * nothing but their own suggestions.
+ */
+export function appRuntimeMaySuggest(
+	input: Omit<AppRuntimePermissionInput, "operation">,
+): boolean {
+	return (
+		appRuntimePermission({ ...input, operation: "outputs.read" }).allowed &&
+		input.grants.some(
+			({ slot, operations }) =>
+				slot === input.slot && operations.includes("outputs.patch"),
+		)
+	);
+}
+
+/**
  * What a granted slot is bound to, as far as a guest is concerned. `output`
  * is a Tedix Output; `shareable` is true when it carries no data from
  * connected accounts (its access envelope names no sources). Anything else

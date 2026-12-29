@@ -299,7 +299,8 @@ export function AppRuntimeSandbox({
 		if (
 			(role === "viewer" &&
 				(!opened.isError || isWorkspaceAccessDenied(opened.error))) ||
-			role === "use" ||
+			// An editor keeps the suggestions of someone who may not edit.
+			(role === "use" && !officeEditor) ||
 			sourceDenied ||
 			(resources.isError && isWorkspaceAccessDenied(resources.error)) ||
 			(officeEditor && resources.isSuccess && !docResourceAvailable)

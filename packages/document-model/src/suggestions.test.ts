@@ -3,13 +3,12 @@ import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { describe, expect, it } from "vite-plus/test";
 import { documentSchema } from "./schema";
+import { withoutSuggestions, withoutThoseOf } from "./suggestion-marks";
 import {
 	carrySuggestions,
 	decideSuggestions,
 	suggestEdit,
 	suggestionsIn,
-	withoutSuggestions,
-	withoutThoseOf,
 } from "./suggestions";
 
 const schema = documentSchema();

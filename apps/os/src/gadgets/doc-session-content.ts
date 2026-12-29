@@ -4,10 +4,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-document";
 import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document-colors";
 import {
-	carrySuggestions,
 	hasSuggestions,
 	withoutSuggestions,
-} from "@tedix/document-model/suggestions";
+} from "@tedix/document-model/suggestion-marks";
+import { carrySuggestions } from "@tedix/document-model/suggestions";
 import { stepsBetween } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";

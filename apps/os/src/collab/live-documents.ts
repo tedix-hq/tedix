@@ -50,7 +50,7 @@ interface Tools {
 	Step: typeof import("@tiptap/pm/transform").Step;
 	EditorState: typeof import("@tiptap/pm/state").EditorState;
 	steps: typeof import("@tedix/document-model/steps");
-	hasSuggestions: typeof import("@tedix/document-model/suggestions").hasSuggestions;
+	hasSuggestions: typeof import("@tedix/document-model/suggestion-marks").hasSuggestions;
 }
 let tools: Promise<Tools> | undefined;
 const loadTools = () =>
@@ -59,7 +59,7 @@ const loadTools = () =>
 		import("@tiptap/pm/transform"),
 		import("@tiptap/pm/state"),
 		import("@tedix/document-model/steps"),
-		import("@tedix/document-model/suggestions"),
+		import("@tedix/document-model/suggestion-marks"),
 	]).then(
 		([
 			{ documentSchema },

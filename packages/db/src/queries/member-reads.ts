@@ -235,6 +235,30 @@ export async function getMembersByAnyUserId(
 	);
 }
 
+/** Every active person of an organization, with the id they sign in with. */
+export async function listActiveMemberSubjects(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<{ userId: string; subject: string }[]> {
+	const rows = await db
+		.select({
+			userId: organizationMembers.userId,
+			subject: memberSubject(organizationMembers.userId).as("member_subject"),
+		})
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, organizationId),
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
+			),
+		)
+		.limit(5_000);
+	return rows.flatMap(({ userId, subject }) =>
+		userId ? [{ userId, subject: subject ?? userId }] : [],
+	);
+}
+
 /** Names are resolved inside the same organization, including off-page people. */
 export async function listMemberRepresentatives(
 	db: DbClient,

@@ -5,6 +5,7 @@ import { sameAppearance } from "./doc-appearance";
 import { blockSelectionPlugin } from "./doc-blocks";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import { retryLinkedImages } from "@tedix/document-model/images";
+import { onlyTheirs } from "@tedix/document-model/suggestions";
 import { blocksFromRichText, createDocEngine } from "./doc-engine";
 import type { createDocSessionCommands } from "./doc-session-commands";
 import {
@@ -63,6 +64,7 @@ export function createDocSessionSync({
 	slot,
 	workspaceId,
 	editable,
+	suggestOnly,
 	page,
 	toolbar,
 	saveStatus,
@@ -82,6 +84,8 @@ export function createDocSessionSync({
 	slot: string;
 	workspaceId: string;
 	editable: boolean;
+	/** They cannot edit, but may be allowed to suggest changes. */
+	suggestOnly: boolean;
 	page: HTMLElement;
 	toolbar: HTMLElement;
 	saveStatus: HTMLElement;
@@ -94,6 +98,8 @@ export function createDocSessionSync({
 	removeSkeleton: () => void;
 }) {
 	const { say, changed, land } = commands;
+	const writes = editable || suggestOnly;
+	const suggesting = () => session.editor?.storage.suggesting;
 	const pace = draftPace(DRAFT_MS);
 	let waiting: Promise<void> | undefined,
 		tail: Promise<unknown> = Promise.resolve();
@@ -112,7 +118,10 @@ export function createDocSessionSync({
 	/** The steady save state: there is no Save button, so this always answers "is it saved?". */
 	function mark() {
 		showEditorSaveStatus(saveStatus, {
-			active: !!session.loaded && editable && session.available,
+			active:
+				!!session.loaded &&
+				session.available &&
+				(editable || session.dirty || !!suggesting()?.on),
 			dirty: session.dirty || presence.ahead,
 			saving: busy,
 			error: failedWhy,
@@ -135,7 +144,7 @@ export function createDocSessionSync({
 	const clearDraft = (lost = false) => {
 		clearTimeout(draftTimer);
 		draftTimer = undefined;
-		if (session.loaded && editable)
+		if (session.loaded && writes)
 			void bridge
 				.call("app.draft.clear", { ...draftArgs(), lost })
 				.catch(() => undefined);
@@ -153,7 +162,7 @@ export function createDocSessionSync({
 			!session.loaded ||
 			!session.editor ||
 			!session.dirty ||
-			!editable ||
+			!writes ||
 			session.destroyed
 		)
 			return;
@@ -168,6 +177,7 @@ export function createDocSessionSync({
 					content: { ...session.draft!, ...text },
 					unsent: presence.unsent,
 					sent: sentAlone,
+					suggesting: suggestOnly ? suggesting()?.me : undefined,
 					words: unsavedWords(loaded.revision.content.richText, text.richText),
 				}),
 			)
@@ -234,7 +244,15 @@ export function createDocSessionSync({
 			const mine = snapshot();
 			content = reconcileDocContent(base, mine, saved, check);
 		}
-		const next = check(content);
+		let next = check(content);
+		const me = suggesting()?.me;
+		if (suggestOnly && session.dirty && me) {
+			next = onlyTheirs(next, check(saved), {
+				...me,
+				at: new Date().toISOString(),
+			});
+			content = asSuggested(saved, next);
+		}
 		session.dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
 		const before = session.editor!.state.doc;
 		session.loaded = latest;
@@ -255,6 +273,11 @@ export function createDocSessionSync({
 		}
 		mark();
 	}
+	/** The saved copy exactly as it is, with the suggestions of `doc`. */
+	const asSuggested = (saved: DocumentContent, doc: DocNode) => ({
+		...saved,
+		suggested: savedText(doc, saved).suggested,
+	});
 	/** Stop showing a document this person may no longer read. */
 	function close(error: unknown) {
 		session.available = false;
@@ -386,9 +409,19 @@ export function createDocSessionSync({
 				return;
 			}
 			toolbar.hidden = false;
-			const retained = editable
+			let retained = editable
 				? await bridge.call<Draft | null>("app.draft.read", draftArgs())
-				: null;
+				: suggestOnly
+					? // A page that shows the file to visitors keeps no drafts.
+						await bridge
+							.call<Draft | null>("app.draft.read", draftArgs())
+							.catch(() => null)
+					: null;
+			if (suggestOnly && retained && !retained.suggesting) {
+				// Edits from when they could still edit; they can no longer be saved.
+				clearDraft(true);
+				retained = null;
+			}
 			if (session.destroyed) return;
 			if (
 				retained &&
@@ -416,6 +449,8 @@ export function createDocSessionSync({
 					slashSync();
 				});
 			}
+			if (suggestOnly && retained)
+				Object.assign(suggesting()!, { me: retained.suggesting, on: true });
 			const content = structuredClone(
 				retained?.content ?? value.revision.content,
 			);
@@ -455,7 +490,7 @@ export function createDocSessionSync({
 			!session.loaded ||
 			!session.editor ||
 			!session.dirty ||
-			!editable ||
+			!writes ||
 			!session.available ||
 			session.destroyed;
 		if (nothingToSave()) return;
@@ -495,7 +530,16 @@ export function createDocSessionSync({
 		if (live) basis = session.loaded!.revision.revision;
 		const sentDraft = session.draft;
 		const sent = room && !alone ? room.doc : session.editor!.state.doc;
-		const content = withText(sent);
+		if (suggestOnly && basis !== session.loaded!.revision.revision) {
+			// Suggestions are made on the newest text: bring that in first.
+			await refresh().catch(() => false);
+			if (session.dirty && basis !== session.loaded!.revision.revision)
+				saveTimer = setTimeout(() => void save(false), LIVE_WAIT_MS);
+			return;
+		}
+		const content = suggestOnly
+			? asSuggested(session.loaded!.revision.content, sent)
+			: withText(sent);
 		busy = true;
 		mark();
 		if (!live) {
@@ -511,6 +555,7 @@ export function createDocSessionSync({
 					read,
 					asked,
 					beside ? undefined : room?.version,
+					suggestOnly,
 				),
 				workspaceId,
 				session.loaded,
@@ -569,7 +614,10 @@ export function createDocSessionSync({
 				return;
 			}
 			// A refusal that would repeat has no "Try again"; the next change does.
-			const lasting = lastingSaveFailure(error);
+			const lasting =
+				suggestOnly && (error as { code?: unknown })?.code === "not_permitted"
+					? "Your suggestions could not be saved. You may no longer comment on this file."
+					: lastingSaveFailure(error);
 			// A passing failure is tried again quietly before anyone is told.
 			if (!lasting) {
 				saveTimer = setTimeout(
@@ -585,12 +633,24 @@ export function createDocSessionSync({
 						? `${reason(error, "Saving failed")}. Your changes are kept here.`
 						: "You are offline. Your changes are kept in this browser and save when you are back online."),
 				true,
-				lasting || !navigator.onLine ? [] : [["Try again", () => void save()]],
+				lasting && suggestOnly
+					? [["Discard them", discard]]
+					: lasting || !navigator.onLine
+						? []
+						: [["Try again", () => void save()]],
 			);
 		} finally {
 			busy = false;
 			mark();
 		}
+	}
+	/** Go back to the saved copy, without suggestions that cannot be saved. */
+	function discard() {
+		clearTimeout(saveTimer);
+		session.dirty = false;
+		failedWhy = "";
+		clearDraft();
+		void queue(load);
 	}
 	/** Save now. Edits made while a save is running are saved right after it. */
 	function save(asked = true): Promise<void> {

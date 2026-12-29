@@ -1,6 +1,6 @@
 import { hunks } from "@tedix/api-contract/utils/output-merge-diff";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { type Mark, type Node as DocNode, Slice } from "@tiptap/pm/model";
+import { Fragment, Mark, type Node as DocNode, Slice } from "@tiptap/pm/model";
 import {
 	EditorState,
 	Plugin,
@@ -16,6 +16,7 @@ import {
 	Transform,
 } from "@tiptap/pm/transform";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
+import { withoutNewLines } from "./suggestion-marks";
 
 /**
  * Several people editing one document at once, on ProseMirror's own
@@ -36,6 +37,8 @@ import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
  * The room uses the same code to take in a file saved outside it.
  */
 
+/** The marks of suggested changes. */
+const SUGGESTED = new Set(["suggestInsert", "suggestDelete"]);
 const ME = "me";
 const THEM = "them";
 
@@ -330,6 +333,29 @@ export function mergeDocs(
 
 /** The steps that turn one copy of a document into another, as small as they come. */
 export function stepsBetween(before: DocNode, after: DocNode): Step[] {
+	try {
+		const joined = withoutNewLines(before, after);
+		if (joined) {
+			const [from, to] = joined;
+			const steps = [
+				...from.steps,
+				...editsBetween(from.doc, to.doc),
+				...to.steps
+					.map((step, index) => step.invert(to.docs[index]!))
+					.reverse(),
+			];
+			const tr = new Transform(before);
+			for (const step of steps) tr.step(step);
+			if (tr.doc.eq(after)) return steps;
+		}
+	} catch {
+		// As below, without knowing which lines were split.
+	}
+	return editsBetween(before, after);
+}
+
+/** The same, from the end of the document to its start. */
+export function editsBetween(before: DocNode, after: DocNode): Step[] {
 	const tr = new Transform(before);
 	try {
 		if (before.inlineContent) changeText(tr, before, after, 0);
@@ -389,69 +415,132 @@ function changeNode(tr: Transform, node: DocNode, next: DocNode, pos: number) {
 	}
 	if (node.isTextblock) changeText(tr, node, next, pos + 1);
 	else changeChildren(tr, node, next, pos + 1);
-	if (!node.sameMarkup(next))
-		tr.setNodeMarkup(pos, next.type, next.attrs, next.marks);
+	if (node.sameMarkup(next)) return;
+	const { suggest } = next.attrs;
+	// Deciding on a suggestion leaves the line itself alone.
+	if (node.hasMarkup(next.type, { ...next.attrs, suggest: node.attrs.suggest }))
+		tr.setNodeAttribute(pos, "suggest", suggest);
+	else tr.setNodeMarkup(pos, next.type, next.attrs, next.marks);
 }
 
 /** A textblock as words, spaces and other inline parts, with their formatting. */
 function words(node: DocNode): { key: JsonValue; from: number; to: number }[] {
 	const parts: ReturnType<typeof words> = [];
+	const runs: { text: string; marks: readonly Mark[]; from: number }[] = [];
 	node.forEach((child, offset) => {
-		const marks = child.marks.map((mark) => mark.toJSON()) as JsonValue;
-		if (!child.isText) {
-			parts.push({
-				key: child.toJSON() as JsonValue,
-				from: offset,
-				to: offset + child.nodeSize,
-			});
-			return;
-		}
-		for (const word of child.text!.matchAll(/\s+|\S+/g))
-			parts.push({
-				key: [word[0], marks],
-				from: offset + word.index,
-				to: offset + word.index + word[0].length,
-			});
+		// Suggestions are compared on their own, see `changeSuggestions`.
+		const marks = child.marks.filter(({ type }) => !SUGGESTED.has(type.name));
+		const last = runs.at(-1);
+		if (!child.isText) runs.push({ text: "", marks, from: offset });
+		else if (
+			last?.text &&
+			last.from + last.text.length === offset &&
+			Mark.sameSet(last.marks, marks)
+		)
+			last.text += child.text;
+		else runs.push({ text: child.text!, marks, from: offset });
 	});
+	for (const { text, marks, from } of runs) {
+		if (!text) {
+			const child = node.nodeAt(from)!;
+			parts.push({
+				key: child.mark(marks).toJSON() as JsonValue,
+				from,
+				to: from + child.nodeSize,
+			});
+			continue;
+		}
+		const format = marks.map((mark) => mark.toJSON()) as JsonValue;
+		for (const word of text.matchAll(/\s+|\S+/g))
+			parts.push({
+				key: [word[0], format],
+				from: from + word.index,
+				to: from + word.index + word[0].length,
+			});
+	}
 	return parts;
 }
 
-function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
-	const a = words(node);
-	const b = words(next);
-	const place = (parts: typeof a, index: number, size: number) =>
-		parts[index]?.from ?? size;
-	const changes = hunks(
-		a.map(({ key }) => key),
-		b.map(({ key }) => key),
-	) ?? [{ start: 0, end: a.length, items: b.map(({ key }) => key) }];
-	let shift = 0;
-	const edits = changes.map(({ start, end, items }) => {
-		const from = start + shift;
-		shift += items.length - (end - start);
-		return {
-			from: place(a, start, node.content.size),
-			to: place(a, end, node.content.size),
-			slice: next.slice(
-				place(b, from, next.content.size),
-				place(b, from + items.length, next.content.size),
-			),
-		};
+/** Inline content without what is suggested about it. */
+function unsuggested(content: Fragment): Fragment {
+	const nodes: DocNode[] = [];
+	content.forEach((child) => {
+		nodes.push(
+			child.mark(child.marks.filter(({ type }) => !SUGGESTED.has(type.name))),
+		);
 	});
-	for (const { from, to, slice } of edits.reverse()) {
+	return Fragment.fromArray(nodes);
+}
+
+/** Where two pieces of a line differ, or null when they read the same. */
+function difference(before: Fragment, after: Fragment) {
+	const [a, b] = [unsuggested(before), unsuggested(after)];
+	const start = a.findDiffStart(b);
+	const ends = a.findDiffEnd(b);
+	if (start === null || !ends) return null;
+	const overlap = Math.max(0, start - Math.min(ends.a, ends.b));
+	return { start, a: ends.a + overlap, b: ends.b + overlap };
+}
+
+function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
+	const replace = (from: number, to: number, start: number, end: number) => {
 		// Only the letters that differ: text added to a word is an addition, so
 		// a caret at the end of that word stays there.
-		const old = node.content.cut(from, to);
-		const start = old.findDiffStart(slice.content);
-		const ends = old.findDiffEnd(slice.content);
-		if (start === null || !ends) continue;
-		const overlap = Math.max(0, start - Math.min(ends.a, ends.b));
-		tr.replace(
-			at + from + start,
-			at + from + ends.a + overlap,
-			new Slice(slice.content.cut(start, ends.b + overlap), 0, 0),
+		const found = difference(
+			node.content.cut(from, to),
+			next.content.cut(start, end),
 		);
+		if (!found) return;
+		tr.replace(
+			at + from + found.start,
+			at + from + found.a,
+			new Slice(next.content.cut(start + found.start, start + found.b), 0, 0),
+		);
+	};
+	const whole = difference(node.content, next.content);
+	if (whole && (whole.start === whole.a || whole.start === whole.b))
+		// Something was only added, or only removed, at one place.
+		replace(0, node.content.size, 0, next.content.size);
+	else if (whole) {
+		const a = words(node);
+		const b = words(next);
+		const place = (parts: typeof a, index: number, size: number) =>
+			parts[index]?.from ?? size;
+		const changes = hunks(
+			a.map(({ key }) => key),
+			b.map(({ key }) => key),
+		) ?? [{ start: 0, end: a.length, items: b.map(({ key }) => key) }];
+		let shift = 0;
+		const edits = changes.map(({ start, end, items }) => {
+			const from = start + shift;
+			shift += items.length - (end - start);
+			return [
+				place(a, start, node.content.size),
+				place(a, end, node.content.size),
+				place(b, from, next.content.size),
+				place(b, from + items.length, next.content.size),
+			] as const;
+		});
+		for (const edit of edits.reverse()) replace(...edit);
 	}
+	changeSuggestions(tr, next, at);
+}
+
+/**
+ * Suggest, or no longer suggest, words that stay. Written as a change of the
+ * mark alone, it says nothing about the words: someone may delete them at the
+ * same moment.
+ */
+function changeSuggestions(tr: Transform, next: DocNode, at: number) {
+	next.forEach((child, offset) => {
+		const from = at + offset;
+		const to = from + child.nodeSize;
+		for (const name of SUGGESTED) {
+			const mark = child.marks.find(({ type }) => type.name === name);
+			if (mark) tr.addMark(from, to, mark);
+			else tr.removeMark(from, to, next.type.schema.marks[name]);
+		}
+	});
 }
 
 /**

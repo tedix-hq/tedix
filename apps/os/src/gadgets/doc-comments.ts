@@ -7,7 +7,7 @@ import {
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { isAddition } from "@tedix/document-model/suggestions";
+import { isAddition } from "@tedix/document-model/suggestion-marks";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import {
@@ -341,6 +341,11 @@ export function mountDocComments({
 	const receive = (next: EditorCommentsState, first: boolean) => {
 		const ids = new Set(next.threads.map(({ id }) => id));
 		if (next.writing) ids.add(NEW);
+		// The live room says the same; without one, this is how it is known.
+		const { suggesting } = editor.storage;
+		if (suggesting.only && !next.you)
+			Object.assign(suggesting, { me: undefined, on: false });
+		else suggesting.me ??= next.you;
 		find(ids);
 		if (first) {
 			document.head.append(style);

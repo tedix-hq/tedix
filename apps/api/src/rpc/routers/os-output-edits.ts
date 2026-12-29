@@ -16,6 +16,11 @@ import {
 	osOutputChangesSince,
 	saveOsOutputPatch,
 } from "../../services/os-output-patch";
+import {
+	announceSuggestions,
+	onlySuggests,
+	suggesterOf,
+} from "../../services/suggested-changes";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -51,7 +56,9 @@ const authorOs = authed.use(AUTHZ.osAuthor);
 export const outputsPatch = authorOs.outputs.patch.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
-		const output = await requireSharedOutput(context, input.outputId, "edit");
+		// Suggesting a change is a remark on the file, like a comment.
+		const need = input.suggesting ? "comment" : "edit";
+		const output = await requireSharedOutput(context, input.outputId, need);
 		if (
 			input.expectedWorkspaceId !== undefined &&
 			input.expectedWorkspaceId !== output.workspaceId
@@ -65,9 +72,34 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 				ErrorCodes.BAD_REQUEST,
 				`The patch is for a ${input.patch.kind} but the output is a ${output.kind}`,
 			);
+		const me = input.suggesting ? await suggesterOf(context) : undefined;
+		if (input.suggesting && !me)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a signed-in person can suggest changes this way",
+			);
 		return saveOsOutputPatch(queryDb(context), {
+			check: me
+				? async (before, after) => {
+						if (!(await onlySuggests(before, after, me)))
+							throw createError(
+								ErrorCodes.FORBIDDEN,
+								"You can suggest changes to this document, but not change its text or what others suggested",
+							);
+					}
+				: undefined,
+			saved(before, after) {
+				const told = announceSuggestions(context, output, before, after).catch(
+					(error: unknown) =>
+						console.warn("suggested changes notice failed", {
+							outputId: output.id,
+							error: error instanceof Error ? error.name : "unknown",
+						}),
+				);
+				context.waitUntil?.(told);
+			},
 			output,
-			reloadOutput: () => requireSharedOutput(context, input.outputId, "edit"),
+			reloadOutput: () => requireSharedOutput(context, input.outputId, need),
 			currentRevision: (row) => requireCurrentOutputRevision(context, row),
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
 			baseRevision: input.baseRevision,

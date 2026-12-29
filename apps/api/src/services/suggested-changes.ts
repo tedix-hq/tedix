@@ -1,0 +1,147 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { personKey } from "@tedix/api-contract/utils/person-key";
+import {
+	getMembersByAnyUserId,
+	listActiveMemberSubjects,
+} from "@tedix/db/queries/member-reads";
+import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
+import { noteOutputSuggestions } from "@tedix/db/queries/output-comments";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
+import type { BaseContext } from "../rpc/orpc";
+
+type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
+type Person = { by: string; name: string };
+
+const tenantOf = (context: BaseContext) =>
+	context.headers.get("X-Tedix-Tenant-Id") ?? context.user?.dct;
+
+/** Who a signed-in person is on the changes they suggest, as in the live room. */
+export async function suggesterOf(
+	context: BaseContext,
+): Promise<Person | undefined> {
+	const id = context.authType === "user" ? context.user?.sub : undefined;
+	const tenantId = tenantOf(context);
+	if (!id || !tenantId) return undefined;
+	const [by, [person]] = await Promise.all([
+		personKey(tenantId, "human", id),
+		listTedixPeople(context.db, [id]),
+	]);
+	return { by, name: person?.name?.trim() || "Teammate" };
+}
+
+/** Everyone with an open suggestion in a document, and the names they carry. */
+function suggesters(content: OsOutputContent): Map<string, Set<string>> {
+	const found = new Map<string, Set<string>>();
+	const note = (value: unknown) => {
+		const { by, name } = (value ?? {}) as Partial<Person>;
+		if (by) found.set(by, (found.get(by) ?? new Set()).add(name ?? ""));
+	};
+	const visit = (node: OsRichTextNode) => {
+		for (const mark of node.marks ?? [])
+			if (mark.type === "suggestInsert" || mark.type === "suggestDelete")
+				note(mark.attrs);
+		for (const one of Object.values(node.attrs?.suggest ?? {})) note(one);
+		node.content?.forEach(visit);
+	};
+	if (content?.kind === "document") content.suggested?.content.forEach(visit);
+	return found;
+}
+
+/**
+ * Whether `after` differs from `before` only in what `me` suggests: the text
+ * and everyone else's suggestions are as they were.
+ */
+export async function onlySuggests(
+	before: OsOutputContent,
+	after: OsOutputContent,
+	me: Person,
+): Promise<boolean> {
+	if (before.kind !== "document" || after.kind !== "document") return false;
+	const rest = ({ suggested: _suggested, ...content }: DocumentContent) =>
+		JSON.stringify(content);
+	if (rest(before) !== rest(after)) return false;
+	// Under their own name, or the one they had when they suggested it.
+	const names = (content: DocumentContent) =>
+		suggesters(content).get(me.by) ?? new Set();
+	const earlier = names(before);
+	for (const name of names(after))
+		if (name !== me.name && !earlier.has(name)) return false;
+	const [
+		{ documentSchema },
+		{ carrySuggestions },
+		{ withoutSuggestions, withoutThoseOf },
+	] = await Promise.all([
+		import("@tedix/document-model/schema"),
+		import("@tedix/document-model/suggestions"),
+		import("@tedix/document-model/suggestion-marks"),
+	]);
+	const schema = documentSchema();
+	try {
+		const parse = (content: DocumentContent) => {
+			const text = schema.nodeFromJSON(content.richText);
+			if (!content.suggested) return text;
+			const suggested = schema.nodeFromJSON(content.suggested);
+			suggested.check();
+			return carrySuggestions(suggested, text);
+		};
+		const text = schema.nodeFromJSON(after.richText);
+		// Beside the text there is nothing but suggestions on it.
+		const { suggested } = after;
+		if (
+			suggested &&
+			!withoutSuggestions(schema.nodeFromJSON(suggested)).eq(text)
+		)
+			return false;
+		return withoutThoseOf(parse(after), me.by).eq(
+			withoutThoseOf(parse(before), me.by),
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Tells the person who made a document that someone has started to suggest
+ * changes in it: once per person until they have looked, not per edit.
+ */
+export async function announceSuggestions(
+	context: BaseContext,
+	output: OsOutputRow,
+	before: OsOutputContent,
+	after: OsOutputContent,
+): Promise<void> {
+	const { organizationId, createdById } = output;
+	const tenantId = tenantOf(context);
+	const known = suggesters(before);
+	const started = [...suggesters(after).keys()].filter((by) => !known.has(by));
+	if (!started.length || output.createdByKind !== "user" || !tenantId) return;
+	const maker = (
+		await getMembersByAnyUserId(context.db, organizationId, [createdById])
+	).get(createdById);
+	if (maker?.status !== "active" || maker.kind !== "human" || !maker.userId)
+		return;
+	// In a live document one person's save also holds what others suggested.
+	const members = await listActiveMemberSubjects(context.db, organizationId);
+	const people = new Map(
+		await Promise.all(
+			members.map(
+				async (member) =>
+					[
+						await personKey(tenantId, "human", member.subject),
+						member.userId,
+					] as const,
+			),
+		),
+	);
+	for (const by of started) {
+		const userId = people.get(by);
+		if (userId && userId !== maker.userId)
+			await noteOutputSuggestions(
+				context.db,
+				{ organizationId, outputId: output.id },
+				{ authorType: "user", authorId: userId },
+				maker.userId,
+			);
+	}
+}

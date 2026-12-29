@@ -91,7 +91,11 @@ function commentItem(
 ): WorkspaceUnreadItem {
 	return {
 		id: comment.id,
-		kind: comment.mentioned ? "file_mention" : "file_comment",
+		kind: comment.mentioned
+			? "file_mention"
+			: comment.suggestion
+				? "file_suggestion"
+				: "file_comment",
 		byAgent: comment.actorType !== "user",
 		actorId: comment.actorId,
 		occurredAt: comment.occurredAt,

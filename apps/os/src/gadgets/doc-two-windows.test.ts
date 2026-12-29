@@ -17,10 +17,12 @@ import {
 import { CollabRoom } from "@/collab/room";
 import { editableCopyContent } from "@/lib/office-file-copy";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { withoutThoseOf } from "@tedix/document-model/suggestion-marks";
 import {
 	decideSuggestions,
 	suggestionsIn,
 } from "@tedix/document-model/suggestions";
+import { documentSchema } from "@tedix/document-model/schema";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";
 
@@ -36,6 +38,10 @@ const lines = (content: DocumentContent) =>
 	content.richText!.content.map((node) =>
 		(node.content ?? []).map((part) => part.text).join(""),
 	);
+
+/** A saved document with its suggestions. */
+const parsed = ({ suggested, richText }: DocumentContent) =>
+	documentSchema().nodeFromJSON(suggested ?? richText!);
 
 const cleanups: (() => void)[] = [];
 afterAll(() => {
@@ -113,6 +119,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		baseRevision: number;
 		patch: OutputPatch;
 		liveSeq?: number;
+		suggesting?: boolean;
 	}) {
 		await wait(lag.commit);
 		const current = revisions.length;
@@ -131,6 +138,20 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 				});
 			next = merged.content;
 		}
+		if (input.suggesting) {
+			// The API saves nothing else for someone who may only comment.
+			const { suggested: _before, ...text } = read(current);
+			const { suggested: _after, ...now } = next as DocumentContent;
+			const others = (content: unknown) =>
+				withoutThoseOf(parsed(content as DocumentContent), "cy").toJSON();
+			try {
+				expect(now).toEqual(text);
+				expect(others(next)).toEqual(others(read(current)));
+			} catch (error) {
+				refusals.push(error);
+				throw Object.assign(new Error("refused"), { code: "not_permitted" });
+			}
+		}
 		revisions.push(next as DocumentContent);
 		const revision = revisions.length;
 		await notify(revision, input.liveSeq);
@@ -142,6 +163,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		};
 	}
 
+	const refusals: unknown[] = [];
 	const apart = new Set<(revision: number) => void>();
 	/**
 	 * `kept` is what an earlier window left; `early` opens before the room is
@@ -153,6 +175,8 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		kept: unknown = null,
 		early = false,
 		place?: ReturnType<typeof newRoom>,
+		/** They may only comment. */
+		only = false,
 	) {
 		let { room, sockets } = place ?? own;
 		const slot = `${name} ${crypto.randomUUID()}`;
@@ -245,7 +269,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 				if (method === "context")
 					return {
 						workspaceId,
-						role: "owner",
+						role: only ? "use" : "owner",
 						gadget: { revision: 3 },
 						settings: { slot },
 						grants: [
@@ -255,6 +279,15 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 							},
 						],
 					};
+				if (method === "doc.comments") {
+					if (only && input.action === "ready")
+						post("tedix/comments", {
+							threads: [],
+							canComment: true,
+							you: { by: name, name },
+						});
+					return null;
+				}
 				if (method === "app.draft.read") return draft;
 				if (method === "app.draft.write")
 					return void (draft = structuredClone(input));
@@ -401,6 +434,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		open,
 		newRoom,
 		restart,
+		refusals,
 		stored: () => lines(revisions.at(-1)!),
 		last: () => revisions.at(-1)!,
 	};
@@ -949,5 +983,70 @@ describe("suggested changes in two windows", () => {
 		expect(said(c)).toEqual(all);
 		expect(c.lines[0]).toBe("My HeXYading");
 		c.close();
+	}, 40_000);
+
+	it("come from someone who may only comment, and change nothing else", async () => {
+		const file = workspace("The first plan");
+		const a = await file.open("ana");
+		const c = await file.open("cy", null, false, undefined, true);
+		const mode = () =>
+			c.root.querySelector<HTMLButtonElement>(".doc-suggest-mode");
+		await until(() => mode()?.hidden === false);
+		expect(c.editor.isEditable).toBe(false);
+		mode()!.click();
+		expect(c.editor.isEditable).toBe(true);
+		c.editor.commands.setTextSelection({ from: 14, to: 19 });
+		await c.type("second", 5);
+		await until(() => said(a).length === 1);
+		expect(said(a)).toEqual(["cy|second|first"]);
+		expect(file.stored()).toEqual(["Heading", "The first plan"]);
+		// Both write on, also in the same line.
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		c.editor.commands.setTextSelection(10);
+		await Promise.all([
+			a.type(" for the whole of May", 12),
+			(async () => {
+				await c.type("Really ", 25);
+				c.editor.commands.splitBlock();
+				await c.type("so ", 25);
+			})(),
+		]);
+		const all = ["cy|Really \nso |", "cy|second|first"];
+		await until(() => said(a).length === 2 && c.lines.join().includes("May"));
+		await until(() => c.status !== "Saving…");
+		expect(said(a)).toEqual(all);
+		expect(said(c)).toEqual(all);
+		expect(file.stored()).toEqual([
+			"Heading",
+			"The first plan for the whole of May",
+		]);
+		// What Ana accepted is text now: Cy cannot take that back.
+		a.editor.view.dispatch(
+			decideSuggestions(a.editor.state.tr, true, [
+				suggestionsIn(a.editor.state.doc)[1]!,
+			]),
+		);
+		await until(() => said(c).length === 1);
+		for (let count = 0; count < 12; count++) c.editor.commands.undo();
+		await wait(600);
+		expect(file.stored()).toEqual([
+			"Heading",
+			"The second plan for the whole of May",
+		]);
+		expect(file.refusals).toEqual([]);
+		// Words that were not saved are there again, as suggestions.
+		c.offline(true);
+		c.editor.commands.setTextSelection(1);
+		await c.type("Kept ", 5);
+		await until(() => !!c.draft);
+		const { draft } = c;
+		c.close();
+		const back = await file.open("cy", draft, false, undefined, true);
+		await until(() => said(a).some((one) => one.startsWith("cy|Kept |")));
+		expect(back.editor.isEditable).toBe(true);
+		expect(file.stored()[0]).toBe("Heading");
+		expect(file.refusals).toEqual([]);
+		back.close();
+		a.close();
 	}, 40_000);
 });

@@ -30,6 +30,8 @@ export type AppRuntimeDraft = {
 	unsent?: Record<string, unknown>;
 	/** The saves the editor had no answer to when this was kept. */
 	sent?: Record<string, unknown>;
+	/** Who is suggesting these changes, when they may do no more than that. */
+	suggesting?: Record<string, unknown>;
 };
 
 export interface AppRuntimeHostDeps {
@@ -82,6 +84,8 @@ export interface AppRuntimeHostDeps {
 		explicit: boolean;
 		/** The live room state this content is; such a save is never merged. */
 		liveSeq?: number;
+		/** Only what this person suggests changed; they need not be an editor. */
+		suggesting?: boolean;
 	}) => Promise<unknown>;
 	/**
 	 * Live editing of the bound Output through the workspace room: join,

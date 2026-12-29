@@ -18,11 +18,11 @@ import { documentFootnoteLabel } from "@tedix/api-contract/utils/os-document";
 import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
 import type { Schema } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
-import { allowSuggestions, type BlockSuggestions } from "./suggestions";
+import { allowSuggestions, type BlockSuggestions } from "./suggestion-marks";
 import { personColor } from "./person-color";
 import { DocumentFormatting } from "./formatting";
 import { DocumentColor, DocumentHighlight } from "./colors";
-import { createLinkedImage } from "./images";
+import { createLinkedImage, type ImagePage } from "./images";
 
 const suggestionMark = (name: string, tag: string) =>
 	Mark.create({
@@ -90,7 +90,7 @@ const Suggestions = Extension.create({
 
 /** Everything a document can hold. The editor and the workspace's room share it. */
 export const documentExtensions = (
-	element?: HTMLElement,
+	element?: ImagePage,
 	readImage?: (url: string) => Promise<string>,
 ) => [
 	StarterKit.configure({

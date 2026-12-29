@@ -21,7 +21,8 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { listUnreadOutputCommentNotices } from "@tedix/db/queries/output-comments";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	handleOsShareOpen,
 	handleOsShareRedemption,
@@ -1002,9 +1003,76 @@ describe("shares.invitees", () => {
 		await allow("comment");
 		expect((await kai.get({ outputId })).output.title).toBe("Launch brief");
 		await rejects(save(), "NOT_FOUND");
+		// Commenting includes suggesting: their own suggestions and nothing else.
+		const { you } = await kai.listComments({ outputId });
+		const line = (...content: object[]) => ({
+			type: "doc",
+			content: [{ type: "paragraph", content }],
+		});
+		const added = (text: string, who: object) => ({
+			type: "text",
+			text,
+			marks: [
+				{
+					type: "suggestInsert",
+					attrs: { ...who, at: "2026-12-01T10:00:00Z" },
+				},
+			],
+		});
+		const plain = { type: "text", text: "Ship" };
+		await h.outputs.outputs.revise({
+			outputId,
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Ship" }],
+				richText: line(plain),
+			} as never,
+		});
+		const suggest = (value: object, baseRevision: number, suggesting = true) =>
+			kai.patch({
+				outputId,
+				baseRevision,
+				suggesting,
+				patch: {
+					kind: "document",
+					ops: [{ op: "set", path: ["suggested"], value }],
+				} as never,
+			});
+		const soon = line(plain, added(" soon", you!));
+		await rejects(suggest(soon, 2, false), "NOT_FOUND");
+		for (const refused of [
+			line({ type: "text", text: "Ship" }, { ...plain, text: " it" }),
+			line(plain, added(" soon", { by: "someone else", name: "Bo" })),
+			line(plain, added(" soon", { ...you, name: "The boss" })),
+		])
+			await rejects(suggest(refused, 2), "FORBIDDEN");
+		const maker = { organizationId: "org-1", userId: "user-1" };
+		await h.db.insert(organizationMembers).values({
+			id: "m-maker",
+			...maker,
+			email: "maker@example.test",
+			name: "Mira",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const notices = () => listUnreadOutputCommentNotices(h.db, maker, 10);
+		expect(await notices()).toEqual([]);
+		expect((await suggest(soon, 2)).revision.revision).toBe(3);
+		await suggest(line(plain, added(" soon!", you!)), 3);
+		const { currentRevision } = await kai.get({ outputId });
+		expect(currentRevision.content).toMatchObject({
+			richText: line(plain),
+			suggested: line(plain, added(" soon!", you!)),
+		});
+		await vi.waitFor(
+			async () =>
+				expect(await notices()).toMatchObject([{ suggestion: true, outputId }]),
+			{ timeout: 10_000 },
+		);
 
 		await allow("edit");
-		expect((await save()).revision.revision).toBe(2);
+		expect((await save()).revision.revision).toBe(5);
 		await rejects(kai.get({ outputId: other.id }), "NOT_FOUND");
 		await rejects(save(other.id), "NOT_FOUND");
 		await rejects(kai.archive({ outputId }), "NOT_FOUND");

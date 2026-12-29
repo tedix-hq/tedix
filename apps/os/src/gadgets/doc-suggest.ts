@@ -8,8 +8,11 @@ import {
 } from "@tiptap/pm/state";
 import type { LivePerson } from "../collab/live-document";
 import {
-	decideSuggestions,
 	hasSuggestions,
+	withoutThoseOf,
+} from "@tedix/document-model/suggestion-marks";
+import {
+	decideSuggestions,
 	plainSlice,
 	suggestEdit,
 	type Suggestion,
@@ -35,7 +38,7 @@ export const DOC_SUGGEST_CSS = `
 .doc-suggestion{position:fixed;z-index:6;width:min(300px,calc(100vw - 16px));padding:10px;border:1px solid var(--edge);border-radius:10px;background:var(--card);box-shadow:0 6px 22px #0002;font-size:13px;line-height:1.45}
 .doc-suggestion header{display:flex;align-items:baseline;gap:6px;font-weight:600}.doc-suggestion header::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--who)}.doc-suggestion header small{margin-left:auto;font-weight:400;color:var(--mut);white-space:nowrap}
 .doc-suggestion p{margin:6px 0 9px;overflow-wrap:anywhere;max-height:8em;overflow-y:auto}.doc-suggestion b{font-weight:550}
-.doc-suggestion div{display:flex;align-items:center;gap:4px}
+.doc-suggestion div{display:flex;align-items:center;gap:4px}.doc-suggestion div:empty{display:none}
 .doc-suggestion button{height:29px;padding:0 10px;border:0;border-radius:6px;background:var(--hov);cursor:pointer}.doc-suggestion button.yes{background:var(--pri);color:var(--tedix-on-primary,HighlightText)}
 .doc-suggestion footer{display:flex;align-items:center;gap:2px;margin:9px -4px -4px;padding-top:7px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}.doc-suggestion footer button{background:none;padding:0 6px;color:var(--fg)}.doc-suggestion footer span{margin-right:auto;font-variant-numeric:tabular-nums}
 @media(pointer:coarse){.doc-suggestion button{min-height:44px;padding:0 14px}}
@@ -48,6 +51,8 @@ interface Suggesting {
 	me?: LivePerson;
 	/** What they write becomes a suggestion. */
 	on: boolean;
+	/** This person may not change the text itself. */
+	only?: boolean;
 	/** An edit that cannot be suggested was not made. */
 	refused?: () => void;
 }
@@ -87,8 +92,23 @@ export const DocSuggesting = Extension.create<object, Suggesting>({
 	priority: 10_000,
 	addStorage: () => ({ on: false }),
 	dispatchTransaction({ transaction, next }) {
-		const { me, on, refused } = this.storage;
+		const { me, on, only, refused } = this.storage;
 		const { state } = this.editor.view;
+		if (
+			only &&
+			transaction.docChanged &&
+			!transaction.getMeta("preventUpdate") &&
+			(!on ||
+				!me ||
+				transaction.getMeta(decided) ||
+				transaction.getMeta("history$"))
+		) {
+			// Undoing what someone accepted meanwhile would change the text.
+			const rest = (doc: DocNode) => (me ? withoutThoseOf(doc, me.by) : doc);
+			if (rest(transaction.doc).eq(rest(state.doc))) next(transaction);
+			else refused?.();
+			return;
+		}
 		if (
 			!on ||
 			!me ||
@@ -206,14 +226,21 @@ export function mountDocSuggestions({
 	editor,
 	toolbar,
 	page,
+	only,
 	say,
+	turned,
 }: {
 	editor: Editor;
 	toolbar: HTMLElement;
 	page: HTMLElement;
+	/** This person may suggest, not edit: the file is read-only until they do. */
+	only: boolean;
+	/** Suggesting was switched on or off. */
+	turned: () => void;
 	say: (text?: string, error?: boolean, actions?: [], brief?: boolean) => void;
 }) {
 	const { suggesting } = editor.storage;
+	suggesting.only = only;
 	const style = document.createElement("style");
 	style.textContent = DOC_SUGGEST_CSS;
 	document.head.append(style);
@@ -244,23 +271,32 @@ export function mountDocSuggestions({
 
 	function setOn(on: boolean) {
 		suggesting.on = on;
+		if (only) editor.setEditable(on, false);
 		draw();
-		editor.commands.focus();
+		turned();
+		if (editor.isEditable) editor.commands.focus();
 		if (on) say("Your changes are now suggestions others can accept.");
 	}
 	suggesting.refused = () =>
 		say(
-			"This can't be suggested yet. Switch off Suggesting to change it directly.",
+			only
+				? "This can't be suggested yet. You can leave a comment instead."
+				: "This can't be suggested yet. Switch off Suggesting to change it directly.",
 		);
 
 	function draw() {
 		mode.innerHTML = editorIcon("suggest");
 		mode.append(suggesting.on ? "Suggesting" : "Suggest");
 		mode.title = suggesting.on
-			? "Your changes are suggestions. Click to edit directly."
+			? only
+				? "Your changes are suggestions. Click to stop."
+				: "Your changes are suggestions. Click to edit directly."
 			: "Suggest changes instead of making them";
 		mode.setAttribute("aria-pressed", String(suggesting.on));
-		mode.disabled = !suggesting.me || !editor.isEditable;
+		mode.disabled = !suggesting.me || (!only && !editor.isEditable);
+		mode.hidden = only && !suggesting.me;
+		const note = only && toolbar.querySelector(".doc-readonly");
+		if (note) note.textContent = suggesting.me ? "Can comment" : "Read only";
 		const { doc } = editor.state;
 		if (seen !== doc) {
 			seen = doc;
@@ -302,7 +338,10 @@ export function mountDocSuggestions({
 			}
 		}
 		const actions = document.createElement("div");
-		if (editor.isEditable)
+		const mine = item.by === suggesting.me?.by;
+		if (only && editor.isEditable && mine)
+			actions.append(button("Take back", () => decide(false, item)));
+		else if (!only && editor.isEditable)
 			actions.append(
 				button("Accept", () => decide(true, item), "yes"),
 				button("Refuse", () => decide(false, item)),
@@ -317,7 +356,7 @@ export function mountDocSuggestions({
 			const after = button("›", () => step(1));
 			after.setAttribute("aria-label", "Next suggestion");
 			foot.append(before, after);
-			if (editor.isEditable)
+			if (!only && editor.isEditable)
 				foot.append(
 					button("Accept all", () => decide(true)),
 					button("Refuse all", () => decide(false)),

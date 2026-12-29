@@ -6,11 +6,14 @@ import { getStyleProperty, isValidCSSStyleValue } from "@tiptap/core";
 import { Color } from "@tiptap/extension-color";
 import { Highlight } from "@tiptap/extension-highlight";
 
+// The API builds the same schema and knows no browser types of its own.
+type StyledElement = Parameters<typeof getStyleProperty>[0];
+
 function colorAttribute(kind: "text" | "highlight") {
 	const property = kind === "text" ? "color" : "background-color";
 	return {
 		default: null,
-		parseHTML: (element: HTMLElement) => {
+		parseHTML: (element: StyledElement) => {
 			const color =
 				element.getAttribute("data-color") ||
 				getStyleProperty(element, property) ||

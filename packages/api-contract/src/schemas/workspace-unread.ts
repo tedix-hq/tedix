@@ -34,6 +34,8 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file_mention",
 	/** Someone commented on the reader's file, or answered in a thread they wrote in. */
 	"file_comment",
+	/** Someone suggested changes to the reader's document. */
+	"file_suggestion",
 	"task_comment",
 	"task_completed",
 	"task_cancelled",
