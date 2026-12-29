@@ -241,16 +241,21 @@ export async function currentOutputSources(
 		revisionId: output.currentRevisionId,
 	});
 	if (!revision || revision.outputId !== output.id) return null;
-	let envelope: unknown = null;
-	try {
-		envelope = JSON.parse(revision.accessEnvelope ?? "null");
-	} catch {}
-	const parsed = OsDerivedAccessEnvelopeSchema.safeParse(envelope);
 	return {
 		output,
 		revision,
-		sources: parsed.success ? parsed.data.sources : null,
+		sources: readOutputSources(revision.accessEnvelope),
 	};
+}
+
+/** Missing or malformed envelopes cannot establish guest access. */
+export function readOutputSources(accessEnvelope: string | null) {
+	let envelope: unknown = null;
+	try {
+		envelope = JSON.parse(accessEnvelope ?? "null");
+	} catch {}
+	const parsed = OsDerivedAccessEnvelopeSchema.safeParse(envelope);
+	return parsed.success ? parsed.data.sources : null;
 }
 
 /** The current revision of an Output, when it is active in the workspace and carries no connected data. */

@@ -68,6 +68,7 @@ export interface OutputQueryInputs {
 	snapshot: { outputId: string };
 	import: { snapshot: OutputTransferSnapshot };
 	list: { options?: outputs.ListOsOutputsOptions };
+	listSummaries: { options?: outputs.ListWorkspaceOutputSummariesOptions };
 	activeSheet: { title: string };
 	get: { outputId: string; hideRemovedFile?: boolean };
 	current: { outputId: string };
@@ -113,6 +114,7 @@ export interface OutputQueryResults {
 	snapshot: Awaited<ReturnType<typeof revisions.snapshotOutput>>;
 	import: Awaited<ReturnType<typeof revisions.importOutput>>;
 	list: Awaited<ReturnType<typeof outputs.listOsOutputs>>;
+	listSummaries: ReturnType<typeof outputs.listWorkspaceOutputSummaries>;
 	activeSheet: Awaited<ReturnType<typeof outputs.getActiveSheetByTitle>>;
 	get: Awaited<ReturnType<typeof outputs.getOsOutput>>;
 	current: { output: OsOutputRow; revision: OsOutputRevisionRow } | undefined;
@@ -220,6 +222,8 @@ async function execute(
 				{ userIds: [], workspaceIds: [scope.workspaceId] },
 				{ ...query.options, workspaceId: scope.workspaceId },
 			);
+		case "listSummaries":
+			return outputs.listWorkspaceOutputSummaries(db, scope, query.options);
 		case "get":
 			return owned(query.outputId, query.hideRemovedFile);
 		case "current": {

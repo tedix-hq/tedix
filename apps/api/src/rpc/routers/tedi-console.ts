@@ -13,7 +13,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspacesByIds } from "@tedix/db/queries/os-workspaces/workspaces";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
-import { listOsOutputs } from "../../services/workspace-output-storage-reads";
+import { listWorkspaceOutputSummaries } from "../../services/workspace-output-storage-reads";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import {
 	AUTHZ,
@@ -205,14 +205,13 @@ const read = os.read.use(AUTHZ.osRead).handler(async ({ context, input }) => {
 				description: workspace.description,
 			});
 	}
-	const outputs = input.workspaceId
-		? await listOsOutputs(
-				context.db,
-				{ workspaceId: input.workspaceId, organizationId: organizationId },
-				{ userIds: [], workspaceIds: ids },
-				{},
-			)
-		: [];
+	const outputs =
+		input.workspaceId && granted.has(input.workspaceId)
+			? await listWorkspaceOutputSummaries(context.db, {
+					workspaceId: input.workspaceId,
+					organizationId,
+				})
+			: [];
 	await emitAuditEvent(context.db, {
 		organizationId,
 		actorId: tedi.id,

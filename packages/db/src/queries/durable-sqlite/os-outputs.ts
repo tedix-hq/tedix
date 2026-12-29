@@ -118,6 +118,11 @@ export interface ListOsOutputsOptions {
 	offset?: number;
 }
 
+export type ListWorkspaceOutputSummariesOptions = Pick<
+	ListOsOutputsOptions,
+	"status"
+> & { includeSources?: boolean };
+
 export interface UpdateOsOutputPatch {
 	title?: string;
 	status?: OsOutputRow["status"];
@@ -251,13 +256,56 @@ export async function listOsOutputs(
 		.select()
 		.from(osOutputs)
 		.where(and(...conditions))
-		.orderBy(
-			desc(sql`${osOutputs.pinnedAt} is not null`),
-			desc(osOutputs.updatedAt),
-			desc(osOutputs.id),
-		)
+		.orderBy(...outputListOrder)
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
+}
+
+const outputListOrder = [
+	desc(sql`${osOutputs.pinnedAt} is not null`),
+	desc(osOutputs.updatedAt),
+	desc(osOutputs.id),
+];
+
+/** Read the whole workspace list and, when requested, each current revision's
+ * access envelope in the same snapshot. No revision bodies are selected. */
+export function listWorkspaceOutputSummaries(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+	options: ListWorkspaceOutputSummariesOptions = {},
+) {
+	const files = db
+		.select({
+			id: osOutputs.id,
+			title: osOutputs.title,
+			kind: osOutputs.kind,
+			updatedAt: osOutputs.updatedAt,
+			accessEnvelope: options.includeSources
+				? osOutputRevisions.accessEnvelope
+				: sql<null>`null`.as("access_envelope"),
+		})
+		.from(osOutputs);
+	const query = options.includeSources
+		? files.leftJoin(
+				osOutputRevisions,
+				and(
+					eq(osOutputRevisions.id, osOutputs.currentRevisionId),
+					eq(osOutputRevisions.organizationId, osOutputs.organizationId),
+					eq(osOutputRevisions.outputId, osOutputs.id),
+				),
+			)
+		: files;
+	return query
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				options.status ? eq(osOutputs.status, options.status) : undefined,
+				outputFileNotRemoved(),
+			),
+		)
+		.orderBy(...outputListOrder)
+		.all();
 }
 
 export async function updateOsOutput(

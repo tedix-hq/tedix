@@ -5,11 +5,11 @@ import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadg
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { listOsOutputs } from "../services/workspace-output-storage-reads";
+import { listWorkspaceOutputSummaries } from "../services/workspace-output-storage-reads";
 import {
 	appRunsForGuests,
 	grantedSlotResources,
-	currentOutputSources,
+	readOutputSources,
 	type WorkspaceScope,
 } from "./os-share-guest-access";
 
@@ -23,33 +23,21 @@ export async function workspaceShareableFiles(
 	db: DbQueryClient,
 	scope: WorkspaceScope,
 ) {
-	const outputs = await listOsOutputs(
-		db,
-		{ workspaceId: scope.workspaceId, organizationId: scope.organizationId },
-		{ userIds: [], workspaceIds: [scope.workspaceId] },
-		{ status: "active", limit: 200 },
-	);
-	const checked = await Promise.all(
-		outputs.map((output) => currentOutputSources(db, scope, output.id)),
-	);
-	const files = checked.flatMap((current) =>
-		current?.sources?.length === 0
-			? [
-					{
-						id: current.output.id,
-						title: current.output.title,
-						kind: current.output.kind,
-						updatedAt: current.output.updatedAt,
-					},
-				]
-			: [],
-	);
+	const outputs = await listWorkspaceOutputSummaries(db, scope, {
+		status: "active",
+		includeSources: true,
+	});
+	const files = [];
+	const hiddenSources = [];
+	for (const { accessEnvelope, ...file } of outputs) {
+		const sources = readOutputSources(accessEnvelope);
+		if (sources?.length === 0) files.push(file);
+		else if (sources?.length) hiddenSources.push(sources);
+	}
 	return {
 		files,
 		hiddenCount: outputs.length - files.length,
-		hiddenSources: checked.flatMap((current) =>
-			current?.sources?.length ? [current.sources] : [],
-		),
+		hiddenSources,
 	};
 }
 

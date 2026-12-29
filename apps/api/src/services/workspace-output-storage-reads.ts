@@ -1,5 +1,8 @@
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
-import type { ListOsOutputsOptions } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type {
+	ListOsOutputsOptions,
+	ListWorkspaceOutputSummariesOptions,
+} from "@tedix/db/queries/durable-sqlite/os-outputs";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,
@@ -109,16 +112,38 @@ export async function listOsOutputs(
 				b.id.localeCompare(a.id),
 		)
 		.slice(0, options.limit ?? 100);
+	markOutputListRead(db, scope.organizationId, rows);
+	return rows;
+}
+
+/** Caller has already authorized the workspace; return lightweight file metadata. */
+export async function listWorkspaceOutputSummaries(
+	db: DbQueryClient,
+	scope: OsWorkspaceScopeParams,
+	options?: ListWorkspaceOutputSummariesOptions,
+) {
+	const rows = await getWorkspaceOutputRuntime().outputQuery(scope, {
+		op: "listSummaries",
+		options,
+	});
+	markOutputListRead(db, scope.organizationId, rows);
+	return rows;
+}
+
+function markOutputListRead(
+	db: DbQueryClient,
+	organizationId: string,
+	rows: readonly { id: string }[],
+) {
 	// The list does not wait for its read marks.
 	const marked = markRowsRead(
 		db,
-		scope.organizationId,
+		organizationId,
 		"output",
-		rows.map((row) => row.id),
+		rows.map(({ id }) => id),
 	);
 	trackCoreStoreWork(marked);
 	waitUntil(marked);
-	return rows;
 }
 
 /** One saved revision, by its id or by its number within a file. */

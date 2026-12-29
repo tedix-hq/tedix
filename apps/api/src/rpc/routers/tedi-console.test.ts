@@ -13,6 +13,7 @@ import {
 } from "@tedix/db/schema-pg/tables/access";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
+import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext } from "../orpc";
 import { implement } from "@orpc/server";
@@ -30,7 +31,7 @@ const otherWorkspaceId = "33333333-3333-4333-8333-333333333333";
 const secret = "fictional-test-master-key-not-a-credential";
 async function fixture() {
 	const { db, engine, url } = await createWorkspaceTestCore();
-	workspaceOutputFixture(db);
+	const { tenant } = workspaceOutputFixture(db);
 	const env = {
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
@@ -149,7 +150,7 @@ async function fixture() {
 		).tediConsole;
 	const grant = () =>
 		human().setGrant({ tediId, enabled: true, workspaceIds: [workspaceId] });
-	return { engine, db, base, human, machine, consoleClient, grant };
+	return { engine, db, tenant, base, human, machine, consoleClient, grant };
 }
 describe("tedi-owned console authority", () => {
 	it("defaults disabled and denies minting without a grant", async () => {
@@ -187,6 +188,32 @@ describe("tedi-owned console authority", () => {
 			["tedi", tediId],
 			["tedi", tediId],
 		]);
+	});
+	it("lists all 250 files in the granted workspace", async () => {
+		const f = await fixture();
+		const added = Array.from({ length: 249 }, (_, index) => ({
+			id: `file-${index}`,
+			organizationId: "org-acme",
+			workspaceId,
+			title: `File ${index}`,
+			kind: "document" as const,
+			createdByKind: "user" as const,
+			createdById: "human-acme",
+		}));
+		await f.tenant
+			.insert(osOutputs)
+			.values([
+				...added,
+				{ ...added[0]!, id: "outside-grant", workspaceId: otherWorkspaceId },
+			]);
+		await f.grant();
+		const { sessionToken } = await f.machine().createSession({});
+		const { outputs } = await f
+			.consoleClient(sessionToken)
+			.read({ workspaceId });
+		expect(outputs.map(({ id }) => id).sort()).toEqual(
+			["output-acme", ...added.map(({ id }) => id)].sort(),
+		);
 	});
 	it("never permits self-grant even with administrator machine scopes", async () => {
 		const f = await fixture();

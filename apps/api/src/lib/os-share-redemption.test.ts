@@ -29,6 +29,7 @@ import {
 	saveNewOutput,
 	saveOutputRevision,
 } from "../services/workspace-output-revisions";
+import { getWorkspaceOutputRuntime } from "../services/workspace-output-storage-runtime";
 import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -234,6 +235,63 @@ describe("handleOsShareOpen", () => {
 				],
 			},
 		});
+	});
+
+	it("lists older shareable files and counts hidden files in a 250-file workspace", async () => {
+		const db = await fixture();
+		await seedGadget(db);
+		const scope = {
+			organizationId: accountability.organizationId,
+			workspaceId: "workspace-1",
+		};
+		const ids = Array.from(
+			{ length: 250 },
+			(_, index) => `workspace-file-${String(index).padStart(3, "0")}`,
+		);
+		const runtime = getWorkspaceOutputRuntime();
+		for (const [index, id] of ids.entries()) {
+			const revisionId = `${id}-revision`;
+			await runtime.outputQuery(scope, {
+				op: "create",
+				output: {
+					...accountability,
+					id,
+					workspaceId: scope.workspaceId,
+					title: id,
+					kind: "document",
+					currentRevisionId: revisionId,
+					updatedAt: accountability.createdAt,
+				},
+				revision: {
+					...accountability,
+					id: revisionId,
+					outputId: id,
+					revision: 1,
+					content: "",
+					bodyR2Key: `${id}/body`,
+					accessEnvelope:
+						index === 0
+							? JSON.stringify(protectedEnvelope)
+							: index === 1
+								? "{"
+								: JSON.stringify({ version: 1, sources: [] }),
+				},
+			});
+		}
+		await seedShare(db, {
+			resourceType: "workspace",
+			resourceId: scope.workspaceId,
+			access: "anyone_with_link",
+		});
+		const read = vi.spyOn(runtime, "outputQuery");
+		const response = await openById(db);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(response.status).toBe(200);
+		const { resource } = (await response.json()) as {
+			resource: { files: Array<{ id: string }>; hiddenFileCount: number };
+		};
+		expect(resource.files.map(({ id }) => id)).toEqual(ids.slice(2).reverse());
+		expect(resource.hiddenFileCount).toBe(2);
 	});
 
 	it("returns not found for a standalone share with a corrupt app manifest", async () => {
