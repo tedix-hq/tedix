@@ -40,7 +40,7 @@ import { describeBinding } from "./binding-declarations";
 import {
 	describeForSmallModel,
 	moduleForSmallModel,
-	withCurrentTime,
+	withTurnNotes,
 } from "./prompt-small-model";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
@@ -400,9 +400,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			systemPrompt: plan.systemPrompt,
 			priorSummary: plan.priorSummary,
 			history: closeOpenToolCalls(plan.history),
-			turn: plan.smallModel
-				? withCurrentTime(turn, plan.smallModel.currentTime)
-				: turn,
+			turn: plan.smallModel ? withTurnNotes(turn, plan.smallModel) : turn,
 			recovering,
 		});
 		const messages = port.takesFileReferences

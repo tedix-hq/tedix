@@ -115,18 +115,27 @@ export function describeForSmallModel(name: string): string | null {
 }
 
 /**
- * Adds the current time to the person's message instead of the instructions.
- * A server on this computer keeps what it already read as long as the start
- * of a request is unchanged, so an earlier time would cost the whole chat.
+ * After one wrong "I changed it", a small model believed itself and never made
+ * the change. Next to the question this stops it; in the instructions, far
+ * above a long chat, it did not.
  */
-export function withCurrentTime(
+const CHANGE_REMINDER =
+	"If this asks to change something here, do it now with run_code, even if an earlier answer says it is done. Only that changes it. Otherwise answer as usual.";
+
+/**
+ * Adds the current time and, with tools, the reminder above to the person's
+ * message instead of the instructions. A server on this computer keeps what it
+ * already read as long as the start of a request is unchanged, so an earlier
+ * time would cost the whole chat.
+ */
+export function withTurnNotes(
 	messages: Message[],
-	currentTime: string,
+	{ currentTime, chatOnly }: { currentTime: string; chatOnly: boolean },
 ): Message[] {
 	const at = messages.findIndex((message) => message.role === "user");
 	return messages.map((message, index) => {
 		if (index !== at || message.role !== "user") return message;
-		const note = `\n\n(${currentTime})`;
+		const note = `\n\n(${currentTime}${chatOnly ? "" : `\n${CHANGE_REMINDER}`})`;
 		return {
 			...message,
 			content:

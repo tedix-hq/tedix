@@ -466,7 +466,7 @@ export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 function dynamicPromptParts(input: DynamicPromptInput) {
 	const parts = [
 		`Workspace: ${input.workspaceName}${input.workspaceDescription ? ` — ${input.workspaceDescription}` : ""}`,
-		// See withCurrentTime: before the history it would make a model on this
+		// See withTurnNotes: before the history it would make a model on this
 		// computer read the whole chat again for every message.
 		...(input.smallModel ? [] : [currentTime(input.nowIso, input.timeZone)]),
 	];
