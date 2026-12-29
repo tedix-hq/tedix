@@ -177,6 +177,8 @@ export const AppCatalogMcpMetadataSchema = z.object({
 export const AppWithToolsSchema = z.object({
 	app: AppSchema.nullable(),
 	tools: z.array(AppToolSchema),
+	/** Same-organization app where this OpenAPI install's tools are reviewed. */
+	openApiToolSourceAppId: z.uuid().optional(),
 	cmsSite: z
 		.string()
 		.nullable()

@@ -54,6 +54,16 @@ export function appMcpHost(app: AppListItem): string {
 	return mcpEndpointHost(app);
 }
 
+export function visibleInstalledApps(
+	apps: readonly AppListItem[],
+	gatewayId?: string,
+): AppListItem[] {
+	const openApiSources = new Set(apps.map((app) => app.openApiToolSourceAppId));
+	return apps.filter(
+		(app) => app.id !== gatewayId && !openApiSources.has(app.id),
+	);
+}
+
 export function filterInstalledApps(
 	apps: readonly AppListItem[],
 	query: string,

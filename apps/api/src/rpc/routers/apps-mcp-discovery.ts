@@ -3,6 +3,7 @@ import { appsContract } from "@tedix/api-contract/contracts/apps";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getAppByDomain,
+	getAppByIdForOrganization,
 	getAppByIdWithToolsForOrganization,
 	getAppByUniqueSlugWithTools,
 	getAppMetadataJson,
@@ -14,7 +15,12 @@ import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { base, type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { toAppDto, toAppToolDto, toCatalogMcpSurfaceDto } from "./app-dto";
+import {
+	openApiToolSourceAppId,
+	toAppDto,
+	toAppToolDto,
+	toCatalogMcpSurfaceDto,
+} from "./app-dto";
 import { normalizeAppMetadata } from "./app-metadata";
 
 const appsOs = implement(appsContract).$context<BaseContext>();
@@ -240,7 +246,12 @@ export const getByIdWithToolsProcedure = mcpAppsOs.getByIdWithTools.handler(
 			catalogPrompts,
 		} = result;
 		const metadata = normalizeAppMetadata(getAppMetadataJson(app));
-		const inheritedLogos = await getInheritedAppLogos(db, [app]);
+		const [inheritedLogos, source] = await Promise.all([
+			getInheritedAppLogos(db, [app]),
+			app.sourceAppId && app.catalogAppId
+				? getAppByIdForOrganization(db, app.sourceAppId, orgId)
+				: null,
+		]);
 
 		return {
 			app: {
@@ -248,6 +259,7 @@ export const getByIdWithToolsProcedure = mcpAppsOs.getByIdWithTools.handler(
 				inheritedLogoUrl: inheritedLogos.get(app.id) ?? null,
 			},
 			tools: tools.map(toAppToolDto),
+			openApiToolSourceAppId: openApiToolSourceAppId(app, source),
 			catalogMcp,
 			catalogResources: catalogResources.map(toCatalogMcpSurfaceDto),
 			catalogResourceTemplates: catalogResourceTemplates.map(

@@ -63,6 +63,7 @@ import {
 	jsonEqual,
 	MAX_OPENAPI_SPEC_BYTES,
 	mergeOpenApiConfigOverlay,
+	OpenApiImportInputError,
 	parseOpenApiSpecResponse,
 	writeCapabilityForMethod,
 } from "./openapi-tool-import-helpers";
@@ -80,12 +81,21 @@ export const openApiToolImportTestInternals = {
 	MAX_OPENAPI_SPEC_BYTES,
 };
 
-export async function executeOpenApiToolImport(
-	db: DbClient,
-	input: OpenApiImportInput,
-): Promise<OpenApiImportResult> {
-	const { appMetadata, importInput } = await resolveImportInput(db, input);
+function isOpenApiDescription(spec: unknown): spec is JsonObject {
+	if (!isRecord(spec)) return false;
+	if (spec.swagger === "2.0") return isRecord(spec.paths);
+	return (
+		typeof spec.openapi === "string" &&
+		/^3\.\d+\.\d+(?:[-+]\S+)?$/.test(spec.openapi) &&
+		(spec.paths === undefined
+			? isRecord(spec.components) || isRecord(spec.webhooks)
+			: isRecord(spec.paths))
+	);
+}
 
+export async function prepareOpenApiImportSource(
+	importInput: OpenApiImportInput,
+) {
 	let spec: unknown = importInput.spec;
 	if (!spec && importInput.specUrl) {
 		const specUrls = [
@@ -95,19 +105,38 @@ export async function executeOpenApiToolImport(
 		const parsedSpecs: JsonObject[] = [];
 		for (const specUrl of specUrls) {
 			const parsed = await fetchOpenApiSpec(specUrl);
-			if (!isRecord(parsed)) {
-				throw new Error(`OpenAPI spec must be a JSON object: ${specUrl}`);
+			if (!isOpenApiDescription(parsed)) {
+				throw new OpenApiImportInputError(
+					"The address did not return an OpenAPI description.",
+				);
 			}
 			parsedSpecs.push(parsed);
 		}
 		spec = mergeOpenApiSpecs(parsedSpecs);
 	}
-	if (!isRecord(spec)) throw new Error("OpenAPI spec must be a JSON object");
+	if (!isOpenApiDescription(spec)) {
+		throw new OpenApiImportInputError(
+			"The supplied document is not an OpenAPI description.",
+		);
+	}
 	const baseUrl =
 		importInput.baseUrl ?? openApiServerUrl(spec, importInput.specUrl);
 	if (!baseUrl) {
-		throw new Error("Provide an API base URL or a valid OpenAPI server URL.");
+		throw new OpenApiImportInputError(
+			"Provide an API base URL or a valid OpenAPI server URL.",
+		);
 	}
+	return { spec, baseUrl };
+}
+
+export async function executeOpenApiToolImport(
+	db: DbClient,
+	input: OpenApiImportInput,
+	source?: Awaited<ReturnType<typeof prepareOpenApiImportSource>>,
+): Promise<OpenApiImportResult> {
+	const { appMetadata, importInput } = await resolveImportInput(db, input);
+	const { spec, baseUrl } =
+		source ?? (await prepareOpenApiImportSource(importInput));
 	const resolved = { ...importInput, baseUrl };
 
 	const include = resolved.includeOperationIds

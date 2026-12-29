@@ -8,6 +8,8 @@ const OPENAPI_CONFIG_OVERLAY_KEYS = ["layoutId", "layoutSpec"] as const;
 export const MAX_OPENAPI_SPEC_BYTES = 5 * 1024 * 1024;
 const OPENAPI_SPEC_FETCH_TIMEOUT_MS = 30_000;
 
+export class OpenApiImportInputError extends Error {}
+
 export function jsonEqual(a: unknown, b: unknown): boolean {
 	return stableStringify(a ?? null) === stableStringify(b ?? null);
 }
@@ -68,13 +70,17 @@ export async function parseOpenApiSpecResponse(
 		Number.isFinite(declaredBytes) &&
 		declaredBytes > MAX_OPENAPI_SPEC_BYTES
 	) {
-		throw new Error(
+		throw new OpenApiImportInputError(
 			`OpenAPI spec is ${declaredBytes} bytes; maximum is ${MAX_OPENAPI_SPEC_BYTES}. Publish a service-specific or pre-filtered spec before enabling scheduled sync.`,
 		);
 	}
 
 	const reader = response.body?.getReader();
-	if (!reader) throw new Error("OpenAPI spec response has no body");
+	if (!reader) {
+		throw new OpenApiImportInputError(
+			"The address did not return an OpenAPI description.",
+		);
+	}
 	const decoder = new TextDecoder();
 	let receivedBytes = 0;
 	let text = "";
@@ -84,11 +90,12 @@ export async function parseOpenApiSpecResponse(
 		while (true) {
 			signal?.throwIfAborted();
 			const { done, value } = await reader.read();
+			signal?.throwIfAborted();
 			if (done) break;
 			receivedBytes += value.byteLength;
 			if (receivedBytes > MAX_OPENAPI_SPEC_BYTES) {
 				await reader.cancel();
-				throw new Error(
+				throw new OpenApiImportInputError(
 					`OpenAPI spec exceeded ${MAX_OPENAPI_SPEC_BYTES} bytes while downloading. Publish a service-specific or pre-filtered spec before enabling scheduled sync.`,
 				);
 			}
@@ -99,14 +106,21 @@ export async function parseOpenApiSpecResponse(
 	}
 	text += decoder.decode();
 	const contentType = response.headers.get("content-type") ?? "";
-	if (
-		contentType.includes("json") ||
-		response.url.endsWith(".json") ||
-		text.trimStart().startsWith("{")
-	) {
-		return JSON.parse(text);
+	try {
+		if (
+			contentType.includes("json") ||
+			response.url.endsWith(".json") ||
+			text.trimStart().startsWith("{")
+		) {
+			return JSON.parse(text);
+		}
+		return parseYaml(text);
+	} catch (cause) {
+		throw new OpenApiImportInputError(
+			"The address did not return an OpenAPI description.",
+			{ cause },
+		);
 	}
-	return parseYaml(text);
 }
 
 export async function fetchOpenApiSpec(
@@ -117,17 +131,18 @@ export async function fetchOpenApiSpec(
 	try {
 		const response = await fetch(specUrl, { signal });
 		if (!response.ok) {
-			throw new Error(
-				`OpenAPI spec fetch failed for ${specUrl}: HTTP ${response.status}`,
+			throw new OpenApiImportInputError(
+				`Could not read the OpenAPI address (HTTP ${response.status}).`,
 			);
 		}
 		return await parseOpenApiSpecResponse(response, signal);
 	} catch (error) {
-		if (signal.aborted) {
-			throw new Error(
-				`OpenAPI spec fetch failed for ${specUrl}: timed out after ${timeoutMs}ms`,
-			);
-		}
-		throw error;
+		if (error instanceof OpenApiImportInputError) throw error;
+		throw new OpenApiImportInputError(
+			signal.aborted
+				? "Could not read the OpenAPI address: the request timed out."
+				: "Could not read the OpenAPI address.",
+			{ cause: error },
+		);
 	}
 }

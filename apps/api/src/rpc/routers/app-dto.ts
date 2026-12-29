@@ -18,6 +18,24 @@ type AppWithToolsResult = NonNullable<
 >;
 type AppToolRecord = AppWithToolsResult["tools"][number];
 
+/** Existing tenant OpenAPI installs store their reviewable tools on this source. */
+export function openApiToolSourceAppId(
+	app: AppRecord,
+	source: AppRecord | null | undefined,
+): string | undefined {
+	if (
+		source &&
+		source.id === app.sourceAppId &&
+		source.organizationId === app.organizationId &&
+		!source.sourceAppId &&
+		app.catalogAppId &&
+		source.catalogAppId === app.catalogAppId &&
+		source.metadata?.mcpConfig?.openApiSync
+	) {
+		return source.id;
+	}
+}
+
 export function toAppListItem(app: AppRecord, inheritedLogoUrl: string | null) {
 	return {
 		id: app.id,

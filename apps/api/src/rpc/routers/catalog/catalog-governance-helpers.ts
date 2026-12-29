@@ -15,7 +15,9 @@ import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	previewOpenApiToolImport,
 	executeOpenApiToolImport,
+	prepareOpenApiImportSource,
 } from "../../../services/openapi-tool-import";
+import { OpenApiImportInputError } from "../../../services/openapi-tool-import-helpers";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { upsertConnectionProviderWithId } from "@tedix/auth/connection-providers";
@@ -75,10 +77,21 @@ export const createTenantOpenApiMcpAppProcedure =
 			);
 			let catalogApp = existingCatalog;
 			let catalogCreated = false;
+			let catalogSyncStarted = false;
 			let baseCreated = false;
 			let proxyInstallStarted = false;
 			try {
+				const plannedImportInput = tenantOpenApiImportInput(
+					input,
+					plannedBaseAppId,
+					namespace,
+					openApiInputOverrides,
+				);
+				const source = dryRun
+					? undefined
+					: await prepareOpenApiImportSource(plannedImportInput);
 				if (!catalogApp && !dryRun) {
+					catalogSyncStarted = true;
 					const syncResult = await syncCatalogAppFromStore(
 						db,
 						{
@@ -178,12 +191,10 @@ export const createTenantOpenApiMcpAppProcedure =
 							}
 						: null;
 				let baseApp = existingSlugOwner ?? null;
-				const importInput = tenantOpenApiImportInput(
-					input,
-					baseApp?.id ?? plannedBaseAppId,
-					namespace,
-					openApiInputOverrides,
-				);
+				const importInput = {
+					...plannedImportInput,
+					appId: baseApp?.id ?? plannedBaseAppId,
+				};
 				const baseMetadata = openApiSyncMetadataFromInput(
 					importInput,
 					baseApp?.metadata,
@@ -245,7 +256,11 @@ export const createTenantOpenApiMcpAppProcedure =
 				// Write the generated definitions before installing the proxy.
 				// The catalog projection includes only tools that are already live.
 				if (!dryRun) {
-					const initialImport = await executeOpenApiToolImport(db, importInput);
+					const initialImport = await executeOpenApiToolImport(
+						db,
+						importInput,
+						source,
+					);
 					if (initialImport.failed > 0) {
 						throw createError(
 							ErrorCodes.BAD_REQUEST,
@@ -434,11 +449,14 @@ export const createTenantOpenApiMcpAppProcedure =
 							deleteApp(db, plannedBaseAppId),
 						);
 					}
-					if (!existingCatalog) {
+					if (catalogSyncStarted) {
 						await cleanup(plannedCatalogId, () =>
 							deleteUnusedCatalogApp(db, plannedCatalogId),
 						);
 					}
+				}
+				if (error instanceof OpenApiImportInputError) {
+					throw createError(ErrorCodes.BAD_REQUEST, error.message, error);
 				}
 				throw error;
 			}

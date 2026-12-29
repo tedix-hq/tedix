@@ -27,7 +27,11 @@ import {
 import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
 import { listAppTools } from "../app-tool-reads";
-import { getBySlugWithToolsProcedure } from "../apps-mcp-discovery";
+import {
+	getByIdWithToolsProcedure,
+	getBySlugWithToolsProcedure,
+} from "../apps-mcp-discovery";
+import { listApps } from "../apps-read";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { listRoute } from "./catalog-browse";
 import { getBySlugRoute } from "./catalog-detail";
@@ -158,11 +162,23 @@ it("creates an OpenAPI app with pending tools and cleans up if creation fails", 
 	const discovery = createRouterClient(getBySlugWithToolsProcedure, {
 		context: { ...context, headers: serviceHeaders("apps:read") },
 	});
+	const readContext = { ...context, headers: serviceHeaders("apps:read") };
+	const listInstalled = createRouterClient(listApps, { context: readContext });
+	const loadApp = createRouterClient(getByIdWithToolsProcedure, {
+		context: readContext,
+	});
 	expect(result.created).toMatchObject({
 		catalogApp: true,
 		baseApp: true,
 		proxyApp: true,
 	});
+	const { data: installed } = await listInstalled({ limit: 100 });
+	expect(
+		installed.find((app) => app.id === result.proxyInstall.proxyApp.id),
+	).toMatchObject({ openApiToolSourceAppId: result.baseApp.id });
+	const proxy = await loadApp({ appId: result.proxyInstall.proxyApp.id! });
+	expect(proxy.openApiToolSourceAppId).toBe(result.baseApp.id);
+	expect(proxy.tools).toEqual([]);
 	expect((await list({ appId: result.baseApp.id! })).data).toMatchObject([
 		{ toolId: "list_pets", reviewState: "pending", enabled: false },
 	]);
@@ -179,6 +195,42 @@ it("creates an OpenAPI app with pending tools and cleans up if creation fails", 
 			reviewExistingTools: true,
 		}),
 	});
+
+	const handler = new RPCHandler({
+		create: createTenantOpenApiMcpAppProcedure,
+	});
+	for (const [upstream, message] of [
+		[
+			new Response(null, { status: 404 }),
+			"Could not read the OpenAPI address (HTTP 404).",
+		],
+		[
+			Response.json({ available: 10 }),
+			"The address did not return an OpenAPI description.",
+		],
+	] as const) {
+		fetchSpec.mockResolvedValueOnce(upstream);
+		const { response } = await handler.handle(
+			new Request("https://api.example.test/rpc/create", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: { ...input, name: "Refused rename" } }),
+			}),
+			{
+				prefix: "/rpc",
+				context: { ...context, headers: serviceHeaders("apps:write") },
+			},
+		);
+		expect(response?.status).toBe(400);
+		await expect(response?.json()).resolves.toMatchObject({
+			json: { code: "BAD_REQUEST", message },
+		});
+	}
+	expect((await loadApp({ appId: result.baseApp.id! })).app?.name).toBe(
+		input.name,
+	);
+	expect((await getCatalogAppBySlug(db, "pet-api"))?.name).toBe(input.name);
+	expect(queue).toHaveBeenCalledTimes(2);
 });
 
 const publicListing = {

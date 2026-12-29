@@ -222,6 +222,8 @@ export const AppListItemSchema = z.object({
 	/** Logo from the base app or catalog entry when the app has none of its own. */
 	inheritedLogoUrl: z.string().nullable().optional(),
 	noSignIn: z.boolean().optional(),
+	/** Same-organization app where this OpenAPI install's tools are reviewed. */
+	openApiToolSourceAppId: z.uuid().optional(),
 	/** The catalog entry this app was added from. */
 	catalogAppId: z.string().nullable().optional(),
 	visibility: AppVisibilitySchema.nullable(),

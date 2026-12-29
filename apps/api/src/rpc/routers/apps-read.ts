@@ -15,7 +15,7 @@ import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
-import { toAppDto, toAppListItem } from "./app-dto";
+import { openApiToolSourceAppId, toAppDto, toAppListItem } from "./app-dto";
 import { normalizeAppMetadata } from "./app-metadata";
 
 const authedAppsOs = implement(appsContract)
@@ -45,6 +45,7 @@ export const listApps = authedAppsOs.list
 
 		// The primary: the OS refetches this list right after an app write.
 		const apps = await getAppsByOrganization(db, orgId, input?.query);
+		const appsById = new Map(apps.map((app) => [app.id, app]));
 		const total = apps.length;
 		const pagedApps = apps.slice(offset, offset + limit);
 		const ids = pagedApps.flatMap((a) =>
@@ -77,6 +78,9 @@ export const listApps = authedAppsOs.list
 				return {
 					...toAppListItem(app, inheritedLogos.get(app.id) ?? null),
 					noSignIn,
+					openApiToolSourceAppId: app.sourceAppId
+						? openApiToolSourceAppId(app, appsById.get(app.sourceAppId))
+						: undefined,
 				};
 			}),
 			pagination: {

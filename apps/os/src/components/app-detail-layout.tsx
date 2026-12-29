@@ -21,8 +21,14 @@ import {
 	AppDetailNotFound,
 	AppDetailPending,
 } from "@/components/app-detail-states";
-import { LoadError } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Link as KumoLink } from "@/components/kumo/link";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
 import { useIsOrganizationGateway } from "@/components/use-is-organization-gateway";
@@ -81,6 +87,7 @@ export function AppDetailLayout() {
 	const { appId } = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const detail = useQuery(appDetailQueryOptions(appId));
 	const app = detail.data?.app;
+	const toolSourceId = detail.data?.openApiToolSourceAppId;
 	const isGateway = useIsOrganizationGateway(
 		detail.data?.catalogMcp ? null : (app ?? null),
 	);
@@ -139,6 +146,17 @@ export function AppDetailLayout() {
 			stickyTabs
 		>
 			{loadError}
+			{toolSourceId && (
+				<Alert>
+					<AlertTitle>Imported tools</AlertTitle>
+					<AlertDescription>
+						<KumoLink href={`/apps/${toolSourceId}/tools`} variant="prose">
+							Open imported tools
+						</KumoLink>
+						. New or changed tools wait for review before they become available.
+					</AlertDescription>
+				</Alert>
+			)}
 			<Outlet />
 		</AppDetailFrame>
 	);

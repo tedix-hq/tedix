@@ -14,6 +14,7 @@ import {
 	appGatewayStatus,
 	appServiceStatus,
 	completedServiceCheck,
+	visibleInstalledApps,
 	type AppServiceCheck,
 } from "@/components/apps-page-model";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
@@ -85,12 +86,14 @@ export function useInstalledApps() {
 		...appGatewayMembershipsQueryOptions(),
 		staleTime: 60_000,
 	});
+	const gatewayId = gatewayMemberships.data?.gateway?.id;
 	const installedApps = useMemo(
 		() =>
-			(apps.data?.pages.flatMap((page) => page.data) ?? []).filter(
-				(app) => app.id !== gatewayMemberships.data?.gateway?.id,
+			visibleInstalledApps(
+				apps.data?.pages.flatMap((page) => page.data) ?? [],
+				gatewayId,
 			),
-		[apps.data, gatewayMemberships.data?.gateway?.id],
+		[apps.data, gatewayId],
 	);
 	const organizationConnections = useInfiniteQuery(
 		installedAppConnectionsQueryOptions("organization"),

@@ -127,3 +127,16 @@ it("lets Retry load the imported tools and shows which ones are pending review",
 	await advance(9000);
 	expect(getTools).toHaveBeenCalledTimes(2);
 });
+
+it("shows the reason from a refused import", async () => {
+	createOpenApiApp.mockRejectedValueOnce(
+		new Error("The address did not return an OpenAPI description."),
+	);
+	await createApp();
+
+	expect(host.textContent).toContain("App not created");
+	expect(host.textContent).toContain(
+		"The address did not return an OpenAPI description.",
+	);
+	expect(getTools).not.toHaveBeenCalled();
+});

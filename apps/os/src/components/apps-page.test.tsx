@@ -19,6 +19,7 @@ import {
 	appNeedsSetup,
 	appRecovery,
 	filterInstalledApps,
+	visibleInstalledApps,
 } from "./apps-page-model";
 
 const installed = vi.hoisted(() => ({ rows: [] as InstalledAppRow[] }));
@@ -51,6 +52,24 @@ vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 	useCanManageConnections: () => false,
 	useCanManagePersonalConnections: () => true,
 }));
+
+it("shows the OpenAPI install once without hiding unrelated apps of the same name", () => {
+	const source = { id: "source", name: "Pet API" } as AppListItem;
+	const installed = {
+		...source,
+		id: "proxy",
+		openApiToolSourceAppId: source.id,
+	};
+	const unrelated = { ...source, id: "unrelated" };
+	expect(visibleInstalledApps([source, installed, unrelated])).toEqual([
+		installed,
+		unrelated,
+	]);
+	expect(visibleInstalledApps([source, unrelated])).toEqual([
+		source,
+		unrelated,
+	]);
+});
 
 it("routes recovery to the affected account unless the app itself is off", () => {
 	const row = {
