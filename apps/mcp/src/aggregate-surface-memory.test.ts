@@ -466,6 +466,8 @@ describe("aggregate snapshot memory", () => {
 		const head = r2.bucket.head.getMockImplementation()!;
 		let publishedAtProbe: boolean | undefined;
 		clearKnownAggregateR2Snapshots();
+		const compress = vi.fn();
+		vi.stubGlobal("CompressionStream", compress);
 		r2.bucket.head.mockImplementationOnce(async (key) => {
 			publishedAtProbe = published;
 			return head(key);
@@ -481,7 +483,9 @@ describe("aggregate snapshot memory", () => {
 			colo.cache.match.mock.calls.filter(
 				([request]) => !request.url.includes("/revalidation-lease/"),
 			),
-		).toHaveLength(1);
+		).toHaveLength(2);
+		// The unchanged snapshot is stored again without compressing it again.
+		expect(compress).not.toHaveBeenCalled();
 		expect(publishedAtProbe).toBe(true);
 		expect(r2.bucket.put).not.toHaveBeenCalled();
 

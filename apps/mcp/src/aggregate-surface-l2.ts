@@ -193,6 +193,33 @@ export async function readAggregateL2(
 		return null;
 	}
 }
+/**
+ * The gzip bytes L2 already holds for this generation. Most rebuilds change
+ * nothing, and compressing a root snapshot again takes about 0.4 s of CPU on
+ * the thread that serves every other request in the isolate.
+ */
+async function storedSnapshotBytes(
+	cacheKey: string,
+	generation: string,
+): Promise<ArrayBuffer | null> {
+	try {
+		const hit = await caches.default.match(aggregateL2Request(cacheKey));
+		if (!hit) return null;
+		if (
+			hit.headers.get(AGGREGATE_GENERATION_HEADER) === generation &&
+			hit.headers.get(AGGREGATE_ENCODING_HEADER) === "gzip"
+		) {
+			const bytes = await hit.arrayBuffer();
+			console.log(JSON.stringify({ _cm: "aggregate", event: "l2_copied" }));
+			return bytes;
+		}
+		cancelSnapshotBody(() => hit.body?.cancel());
+	} catch {
+		// Fall back to compressing the snapshot.
+	}
+	return null;
+}
+
 export async function writeAggregateL2(
 	cacheKey: string,
 	snapshot: Pick<SerializedAggregateSnapshot, "generation" | "cachedAt"> & {
@@ -202,21 +229,32 @@ export async function writeAggregateL2(
 		encoding?: AggregateSnapshotEncoding;
 	},
 	ctx?: object,
+	/** A rebuild whose L2 entry may already hold the same generation. */
+	rebuild = false,
 ): Promise<void> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return;
 		await runCacheWrite(
 			"aggregate_l2_write",
-			() => {
+			async () => {
+				const stored = rebuild
+					? await storedSnapshotBytes(cacheKey, snapshot.generation)
+					: null;
 				const body =
-					typeof snapshot.body === "function" ? snapshot.body() : snapshot.body;
+					stored ??
+					(typeof snapshot.body === "function"
+						? snapshot.body()
+						: snapshot.body);
 				const gzip =
+					stored !== null ||
 					snapshot.encoding === "gzip" ||
 					typeof CompressionStream !== "undefined";
 				return caches.default.put(
 					aggregateL2Request(cacheKey),
 					new Response(
-						gzip && snapshot.encoding !== "gzip"
+						gzip &&
+							snapshot.encoding !== "gzip" &&
+							body instanceof ReadableStream
 							? body.pipeThrough(new CompressionStream("gzip"))
 							: body,
 						{
