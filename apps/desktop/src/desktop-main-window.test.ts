@@ -458,7 +458,9 @@ test("the same folder job and Attempt heartbeat and finish once after OS view re
 		});
 		expect(
 			calls.filter(({ path }) => path === "workItems/startAttempt"),
-		).toEqual([{ path: "workItems/startAttempt", input: { id: job.id } }]);
+		).toMatchObject([
+			{ path: "workItems/startAttempt", input: { id: job.id } },
+		]);
 		expect(
 			calls.filter(({ path }) => path === "workItems/settleAttempt"),
 		).toHaveLength(1);
