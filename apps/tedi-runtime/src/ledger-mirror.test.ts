@@ -57,9 +57,9 @@ for (const runId of [turn.runId, `${TEDI}:isolate:client-turn`]) {
 	assert.deepEqual(
 		first.events.map(({ kind, id }) => [kind, id]),
 		[
+			["message.completed", `${runId}:2`],
 			["message.received", `${runId}:0`],
 			["run.started", `${runId}:1`],
-			["message.completed", `${runId}:2`],
 			["run.completed", `${runId}:3`],
 		],
 	);

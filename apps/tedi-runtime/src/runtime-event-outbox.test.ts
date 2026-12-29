@@ -642,6 +642,39 @@ for (const failed of [false, true]) {
 	assert.equal(h.storage.rows.size, 0);
 }
 
+// A stuck step row delays the run's end, across a restart, but not its answer.
+{
+	let stuck = true;
+	const accepted: string[] = [];
+	const sink = {
+		async recordRuntimeEvent(e: TediRuntimeEvent) {
+			if (stuck && e.kind === "step.completed") throw new Error("unavailable");
+			accepted.push(e.kind);
+		},
+	};
+	const runId = "answer-first";
+	const h = harness(sink);
+	await h.outbox.publish(event(runId, "step", "step.completed"));
+	await mirrorTurnToLedger({
+		platform: h.outbox.orderedSink(sink) as HttpPlatformClient,
+		tediId: "tedi-1",
+		conversationId: "tedi-1:workflow:judge",
+		runId,
+		userTurn: { content: "question", ts: 1000 },
+		assistantTurn: { content: "answer", ts: 2000 },
+		drainObservations: () => h.outbox.flush(runId),
+	});
+	await h.settle();
+	const beforeEnd = ["message.completed", "message.received", "run.started"];
+	assert.deepEqual(accepted, beforeEnd);
+	stuck = false;
+	const cold = harness(sink, { storage: h.storage }).outbox;
+	await cold.redrive();
+	await cold.redrive();
+	assert.deepEqual(accepted, [...beforeEnd, "step.completed", "run.completed"]);
+	assert.equal(h.storage.rows.size, 0);
+}
+
 // Saturation retains the answer and durably fences a run that lost evidence.
 {
 	const h = harness(null, { fail: true });

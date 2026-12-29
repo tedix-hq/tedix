@@ -292,9 +292,9 @@ export const parentTurnLedger = {
 			// background (see `runtime-event-outbox.ts`); the kernel reconstructs a
 			// delegated child's answer from its `tool.completed` rows as soon as it
 			// sees `run.completed`, so drain the run before writing the lifecycle
-			// chain. Off the answer's hot path — this mirror is queued (chat/MCP)
-			// or runs inside the workflow commit, never between model rounds.
-			await this.eventOutbox.flush(payload.runId);
+			// boundary (`drainObservations`). Only the answer goes ahead of them. Off
+			// the answer's hot path — this mirror is queued (chat/MCP) or runs inside
+			// the workflow commit, never between model rounds.
 			let terminalDropped = false;
 			await mirrorTurnToLedger({
 				platform: this.eventOutbox.orderedSink(platform),
@@ -302,6 +302,7 @@ export const parentTurnLedger = {
 				organizationId: orgId || undefined,
 				conversationId,
 				runId: payload.runId,
+				drainObservations: () => this.eventOutbox.flush(payload.runId),
 				traceId: payload.traceId,
 				userTurn: ledgerUserTurn(payload.user),
 				assistantTurn: ledgerAssistantTurn(payload.assistant),

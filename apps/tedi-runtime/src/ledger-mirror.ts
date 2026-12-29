@@ -14,6 +14,9 @@
  *   seq 2  message.completed  role=assistant payload.content = assistant text
  *   seq 3  run.completed
  *
+ * seq 2 is sent first so the answer does not wait for the other records;
+ * seq 3 is always sent last.
+ *
  * Per-call failures are caught individually so one bad write does not lose
  * the rest of the sequence. Every event carries the same deterministic
  * (tediId, runId, sequence) tuple so the API's conflict-do-nothing on
@@ -79,6 +82,11 @@ export interface MirrorTurnOpts {
 	usage?: BodyExecutionUsage | null;
 	/** Structured early-stop reason for continuation-required partial turns. */
 	stopReason?: string;
+	/**
+	 * Delivers the run's queued step and tool rows. Runs after the answer is
+	 * queued and before the run boundary, so `run.completed` still follows both.
+	 */
+	drainObservations?: () => Promise<unknown>;
 	/** When present, the turn parks instead of emitting run.completed. */
 	durableCodePause?: DurableCodePause;
 	/**
@@ -286,9 +294,9 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 
 	const userIso = isoFromTs(userTurn.ts);
 	const assistantIso = isoFromTs(assistantTurn.ts);
-	await recordTurnStart(opts, userIso);
-
-	// seq 2 — message.completed (assistant turn; full text, no delta promotion)
+	// seq 2 — message.completed (assistant turn; full text, no delta promotion).
+	// Sent first because a task shows this answer as a comment as soon as it is
+	// recorded. Readers order a run by its timestamps and sequence, not arrival.
 	await safeRecord(
 		platform,
 		buildEvent({
@@ -304,6 +312,8 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 		}),
 		"message.completed",
 	);
+	await opts.drainObservations?.();
+	await recordTurnStart(opts, userIso);
 
 	if (durableCodePause) {
 		await safeRecord(
