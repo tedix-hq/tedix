@@ -198,7 +198,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 		rememberWorkQueue({ ...search, tab });
 	}, [search, tab]);
 	const counts: Partial<Record<WorkTab, string>> = {
-		...(needsYou.ready && (scoped || needsYou.total > 0)
+		...(needsYou.ready && !needsYou.settling && (scoped || needsYou.total > 0)
 			? { "needs-you": `${needsYou.total}${needsYou.more ? "+" : ""}` }
 			: {}),
 		...(progress.rows && (scoped || progress.rows.length)
@@ -272,7 +272,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 		needsYou.ready &&
 		!needsYou.partial &&
 		!needsYou.failed &&
-		needsYou.total === 0;
+		needsYou.total + needsYou.counts.proposed === 0;
 	return (
 		<PageShell
 			className="max-sm:gap-4"

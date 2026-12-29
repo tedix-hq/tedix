@@ -8,6 +8,7 @@ import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/wor
 import {
 	unreadListQueryOptions,
 	unreadSummaryQueryOptions,
+	workspaceChatApprovalsQueryOptions,
 } from "@/lib/workspace-unread";
 import { WORK_ITEMS } from "../../dev/local-fixtures/work";
 import { runtimeApprovalItem } from "./approval-inbox-items";
@@ -35,8 +36,13 @@ vi.mock("./approval-inbox", () => ({
 		retryReads,
 	}),
 }));
-vi.mock("@/lib/use-work-apps", () => ({ useWorkApps: () => ({ apps: [] }) }));
-vi.mock("@/lib/use-deck-count", () => ({ useDeckCount: () => ({ count: 0 }) }));
+vi.mock("@/lib/use-work-apps", async (original) => ({
+	...(await original<typeof import("@/lib/use-work-apps")>()),
+	useWorkApps: () => ({ apps: [] }),
+}));
+vi.mock("@/lib/use-deck-count", () => ({
+	useDeckCount: () => ({ requests: [], work: [], factoryCount: 0 }),
+}));
 vi.mock("@/components/kumo/toast", () => ({ toast: { error: vi.fn() } }));
 
 const sourceWork = "9267ea73-c374-4c50-8418-38cf342a4e9f";
@@ -146,6 +152,10 @@ async function renderApprovalSurface(
 		host.remove();
 		vi.unstubAllGlobals();
 	});
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [],
+		partial: false,
+	});
 	seed?.(client);
 	await act(async () =>
 		root.render(
@@ -215,7 +225,7 @@ it("counts no decision as an unread notice in Activity and Inbox", async () => {
 	const trigger = host.querySelector<HTMLButtonElement>(
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
-	expect(trigger.getAttribute("aria-label")).toContain("2 to review");
+	expect(trigger.getAttribute("aria-label")).toContain("2 need you");
 	expect(trigger.getAttribute("aria-label")).not.toContain("unread");
 	const inbox = host.querySelector('[aria-label="Unread notices"]')!;
 	expect(inbox.textContent).toContain("No unread notices");
@@ -296,7 +306,7 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
 	expect(trigger.getAttribute("aria-label")).toBe(
-		"Activity and approvals: 1 to review in your decision inbox, 2 unread notices",
+		"Activity and approvals: 1 needs you, 2 unread notices",
 	);
 	await act(async () => trigger.click());
 	const panel = document.querySelector("[data-approvals-popover]")!;
@@ -310,7 +320,7 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 	});
 	await vi.waitFor(() => expect(panel.querySelector(link)).toBeNull());
 	expect(trigger.getAttribute("aria-label")).toBe(
-		"Activity and approvals: 0 to review in your decision inbox, 2 unread notices",
+		"Activity and approvals: nothing needs you, 2 unread notices",
 	);
 });
 

@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
 import { CaretRight, CheckCircle } from "@phosphor-icons/react";
 import { errorMessage } from "@/lib/orpc-error";
 import { type ReactNode, useState } from "react";
@@ -7,7 +9,7 @@ import { WorkspaceActivity } from "@/components/workspace-activity";
 import { UnreadBadge } from "@/components/unread-badge";
 import { UnreadList } from "@/components/unread-list";
 import { useUnreadNoticeCount } from "@/lib/workspace-unread";
-import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
+import { needsYouLabel, needsYouText, useNeedsYou } from "@/lib/use-needs-you";
 import { useApprovalInbox } from "@/components/approval-inbox";
 import {
 	groupApprovalItems,
@@ -71,7 +73,8 @@ export function ActivityPanel({
 		workspaceId: here ? workspaceId : null,
 	});
 	const { count } = inbox;
-	const { count: waiting, more, handIns } = useNeedsYou();
+	const { count: waiting, more } = useNeedsYou();
+	const handIns = useQuery(workItemsAwaitingMyApprovalQueryOptions());
 	const unread = useUnreadNoticeCount();
 	const shown = inbox.workspace ?? {
 		items: inbox.items,
@@ -86,8 +89,7 @@ export function ActivityPanel({
 		if (inbox.readError) void inbox.retryReads();
 		if (!here && handIns.isError) void handIns.refetch();
 	};
-	const elsewhere =
-		Math.max(0, count - shown.count) + (handIns.data?.pagination.total ?? 0);
+	const elsewhere = Math.max(0, waiting - shown.count);
 	const now = useNow(tab === "review" && shown.items.length > 0, 5_000);
 	const { urgent, routine } = partitionApprovalDigest(shown.items, now);
 	const renderRow = (row: typeof shown.items) => (
@@ -121,7 +123,7 @@ export function ActivityPanel({
 											: loading
 												? "Checking for approval requests…"
 												: waitingHere > 0 && !here
-													? `${needsYouLabel(waitingHere, more)} need you`
+													? needsYouText(waitingHere, more)
 													: readError
 														? "Approvals could not be loaded."
 														: shown.count === 0
@@ -133,7 +135,7 @@ export function ActivityPanel({
 					</div>
 					<TabsList aria-label="Activity and approvals sections" variant="line">
 						<TabsTrigger className="px-2!" value="review">
-							To review
+							Needs you
 							{waitingHere > 0 ? (
 								<Badge className="ml-1.5 tabular-nums" variant="secondary">
 									{needsYouLabel(waitingHere, !here && more)}

@@ -2,7 +2,11 @@ import {
 	hasOsApprovalAuthority,
 	isActionableRuntimeApproval,
 } from "./chat-approval-authority";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
+import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
+import { pendingRuleApprovalsQueryOptions } from "@/lib/query-options/rules";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { useOmitRefused } from "@/lib/use-omit-refused";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { useMemo } from "react";
@@ -97,9 +101,11 @@ export function needsYouPriority(row: NeedsYouRow, now: Date) {
 			: "Due " + relativeTime(row.dueAt, now);
 	else if (soon && row.expiresAt)
 		reason = "Expires " + relativeTime(row.expiresAt, now);
-	// An imminent deadline outranks a newly arrived urgent request.
+	// An imminent deadline outranks a newly arrived urgent request. Nobody is
+	// held up by a proposal, so it always comes last.
 	let rank = 4;
-	if (remaining <= 3600000) rank = 0;
+	if (row.type === "proposed") rank = 5;
+	else if (remaining <= 3600000) rank = 0;
 	else if (row.urgency === "now") rank = 1;
 	else if (row.blockedWorkItems?.length) rank = 2;
 	else if (soon) rank = 3;
@@ -124,8 +130,20 @@ function needsYouSortTime(at: NeedsYouRow["at"]): number {
 	return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER;
 }
 
-/** Needs you includes the full approval inbox, even requests routed to the feed. */
-export function useNeedsYouList(search: WorkHomeSearch = {}) {
+/**
+ * Everything waiting for this person now: decisions, questions and approvals,
+ * wherever they were asked (the full approval inbox, chats and team rules).
+ * `total` is the one "Needs you" number; every screen shows this one. Proposed
+ * work holds nobody up, so it has its own count and is not part of it.
+ *
+ * `badge` is for the numbers on every page. It leaves out proposed work and
+ * project names, and reads the chats once: that read asks each of the person's
+ * workspaces, so only the screens that list the requests keep it fresh.
+ */
+export function useNeedsYouList(
+	search: WorkHomeSearch = {},
+	{ badge = false }: { badge?: boolean } = {},
+) {
 	const { apps, pending, failed, truncated, retry: retryApps } = useWorkApps();
 	const installed = apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(
@@ -138,7 +156,8 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const queue = useDeckCount(config.success ? config.data : undefined);
 	const authority = useOsOperationalContext().data?.authority;
 	const role = authority?.role;
-	const mayDecideProposed = role === "owner" || role === "admin";
+	const administers = role === "owner" || role === "admin";
+	const mayDecideProposed = administers && !badge;
 	const title = workTitleFilter(search.q)?.toLowerCase();
 	const inGroupOrProject = Boolean(search.group || search.project);
 	const scoped = Boolean(inGroupOrProject || title);
@@ -153,6 +172,24 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		}),
 	);
 	const handInRows = handIns.data?.data;
+	// Chats and rules belong to no project or work group.
+	const chatApprovals = useOmitRefused()(
+		useQuery({
+			...workspaceChatApprovalsQueryOptions(),
+			enabled: (query) => !scoped && (!badge || query.state.data === undefined),
+		}),
+	);
+	const ruleApprovals = useInfiniteQuery({
+		...pendingRuleApprovalsQueryOptions(),
+		enabled: administers && !scoped,
+	});
+	const chats = scoped ? undefined : chatApprovals.data?.chats;
+	const rulePages =
+		administers && !scoped ? ruleApprovals.data?.pages : undefined;
+	const rules = useMemo(
+		() => rulePages?.flatMap((page) => page.rules) ?? [],
+		[rulePages],
+	);
 	/** The Work in the chosen group and project. */
 	const scope = useQuery({
 		...workMapQueryOptions(12, groupScope),
@@ -174,11 +211,11 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const proposedRows = scoped ? scopedProposed.data?.data : proposed.data?.data;
 	const proposalsQuery = scoped ? scopedProposed : proposed;
 	const projectIds = new Set<string>();
-	for (const row of queue.requests) {
+	for (const row of badge ? [] : queue.requests) {
 		const id = row.workItem?.projectId ?? row.request.projectId;
 		if (id) projectIds.add(id);
 	}
-	for (const row of queue.work) {
+	for (const row of badge ? [] : queue.work) {
 		if (row.workItem.projectId) projectIds.add(row.workItem.projectId);
 	}
 	if (mayDecideProposed) {
@@ -310,6 +347,34 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 				}),
 			});
 		}
+		for (const chat of chats ?? [])
+			list.push({
+				key: `chat-approval:${chat.workspaceId}:${chat.conversationId}`,
+				type: "approvals",
+				title: sanitizeUntrustedText(chat.title),
+				detail: [
+					sanitizeUntrustedText(chat.conversationTitle || "Untitled chat"),
+					sanitizeUntrustedText(chat.workspaceName),
+					...(chat.count > 1 ? [`${chat.count} changes waiting`] : []),
+				].join(" · "),
+				at: chat.at,
+				href: `/workspace/${chat.workspaceId}?${new URLSearchParams({
+					pane: "chat",
+					conversation: chat.conversationId,
+					chatApproval: chat.approvalId,
+				})}`,
+			});
+		for (const rule of rules)
+			list.push({
+				key: `rule:${rule.id}`,
+				type: "approvals",
+				title: `Rule waiting: ${sanitizeUntrustedText(rule.text)}`,
+				detail: rule.authorName
+					? `Written by ${sanitizeUntrustedText(rule.authorName)}`
+					: null,
+				at: null,
+				href: "/inbox",
+			});
 		if (!scoped && queue.factoryCount > 0)
 			list.push({
 				key: "factory-cards",
@@ -358,6 +423,8 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		authority,
 		queue.factoryCount,
 		handInRows,
+		chats,
+		rules,
 		proposedRows,
 		scope.data,
 		search.group,
@@ -383,11 +450,12 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	for (const row of rows)
 		if (row.type !== "proposed" && !row.handIn)
 			counts[row.type] += row.key === "factory-cards" ? queue.factoryCount : 1;
-	const total =
-		counts.decisions + counts.approvals + counts.questions + counts.proposed;
+	const total = counts.decisions + counts.approvals + counts.questions;
 	return {
 		rows,
 		handInRows,
+		rules,
+		ruleApprovals,
 		counts,
 		/** Proposed work in the count that has no row, such as a project's queue. */
 		unlistedProposed: Math.max(
@@ -399,9 +467,16 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		more:
 			queue.more ||
 			(inGroupOrProject && scope.data?.truncated === true) ||
-			(scoped &&
-				mayDecideProposed &&
-				scopedProposed.data?.pagination.hasMore === true),
+			(!scoped &&
+				(chatApprovals.data?.partial === true ||
+					(administers && ruleApprovals.hasNextPage))),
+		/** Not every matching proposal is in the count. */
+		moreProposed:
+			scoped &&
+			mayDecideProposed &&
+			scopedProposed.data?.pagination.hasMore === true,
+		/** Some workspaces could not say whether a chat waits. */
+		chatsPartial: !scoped && chatApprovals.data?.partial === true,
 		ready:
 			config.success &&
 			!queue.queuePending &&
@@ -418,6 +493,10 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		error:
 			queue.queueError ??
 			handIns.error ??
+			(scoped
+				? null
+				: (chatApprovals.error ??
+					(administers ? ruleApprovals.error : null))) ??
 			(inGroupOrProject ? scope.error : null) ??
 			(mayDecideProposed ? proposalsQuery.error : null),
 		failed:
@@ -426,14 +505,24 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			handIns.isError ||
 			(inGroupOrProject && scope.isError) ||
 			(mayDecideProposed && proposalsQuery.isError),
-		/** Results from scheduled work and card routing load after the queue. */
-		settling: !scoped && Boolean(queue.pending),
-		partial: !scoped && Boolean(queue.failed),
+		/** Results from scheduled work, chats and rules load after the queue. */
+		settling:
+			!scoped &&
+			(Boolean(queue.pending) ||
+				chatApprovals.isLoading ||
+				ruleApprovals.isLoading),
+		partial:
+			!scoped &&
+			(Boolean(queue.failed) ||
+				chatApprovals.isError ||
+				(administers && ruleApprovals.isError)),
 		retry: () => {
 			if (!config.success) retryApps();
 			return Promise.all([
 				config.success ? queue.refetch() : undefined,
 				handIns.refetch(),
+				scoped ? undefined : chatApprovals.refetch(),
+				administers && !scoped ? ruleApprovals.refetch() : undefined,
 				inGroupOrProject ? scope.refetch() : undefined,
 				mayDecideProposed ? proposalsQuery.refetch() : undefined,
 			]);

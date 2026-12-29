@@ -246,20 +246,20 @@ export function WorkNeedsYou({
 					rows: type ? list.rows.filter((row) => row.type === type) : list.rows,
 				}
 			: undefined;
+	const elsewhere = list.rows.filter((row) =>
+		/^(chat-approval|rule):/.test(row.key),
+	);
 	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("priority");
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	const types: Record<NeedsYouType | "all", string> = {
-		all:
-			type === "decisions"
-				? decisionText("Everything")
-				: `Everything${count(list.total, list.more)}`,
+		all: decisionText("Everything"),
 		...(Object.fromEntries(
 			NEEDS_YOU_TYPES.map((value) => [
 				value,
 				type === "decisions"
 					? decisionText(NEEDS_YOU_LABELS[value])
-					: `${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
+					: `${NEEDS_YOU_LABELS[value]}${count(list.counts[value], value === "proposed" && list.moreProposed)}`,
 			]),
 		) as Record<NeedsYouType, string>),
 	};
@@ -408,6 +408,10 @@ export function WorkNeedsYou({
 				<NeedsYouTable list={scopedList} sort={sort} />
 			) : type === "approvals" ? (
 				<Suspense fallback={<ListSkeleton rows={4} />}>
+					{/* These are decided in their chat or the Inbox, not here. */}
+					{!search.approvals && elsewhere.length ? (
+						<NeedsYouTable list={{ ...list, rows: elsewhere }} sort={sort} />
+					) : null}
 					<WorkApprovalsPage
 						focusProposalId={search.proposal}
 						focusApprovalId={search.approval}

@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
 import { ChoiceEffects } from "@/components/choice-effects";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -15,10 +13,6 @@ import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { needsYouLabel } from "@/lib/use-needs-you";
-import { LIVE_QUERY_META } from "@/lib/live-meta";
-import { osQuery } from "@/lib/os-query-options";
-import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { useOmitRefused } from "@/lib/use-omit-refused";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workHref, type NeedsYouType } from "@/lib/work-home-search";
 import { formatCount } from "@/lib/format";
@@ -51,31 +45,15 @@ export function NeedsYouCard({
 	inlineRuleApprovals?: boolean;
 }) {
 	const list = useNeedsYouList();
-	const chatApprovals = useOmitRefused()(
-		useQuery(workspaceChatApprovalsQueryOptions()),
-	);
-	const chats = chatApprovals.data?.chats ?? [];
-	const role = useOsOperationalContext().data?.authority.role;
-	const showRules =
-		inlineRuleApprovals && (role === "owner" || role === "admin");
-	const ruleApprovals = useInfiniteQuery({
-		...osQuery.rules.listPendingApprovals.infiniteOptions({
-			input: (offset: number) => ({ limit, offset }),
-			initialPageParam: 0,
-			getNextPageParam: (page) => page.nextOffset ?? undefined,
-		}),
-		enabled: showRules,
-		meta: LIVE_QUERY_META,
-		staleTime: 0,
-	});
-	const rules = showRules
-		? (ruleApprovals.data?.pages.flatMap((page) => page.rules) ?? [])
-		: [];
+	const { ruleApprovals } = list;
+	const rules = inlineRuleApprovals ? list.rules : [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));
 	const handIns = inlineHandIns ? list.handInRows : undefined;
-	const requests = inlineHandIns
-		? list.rows.filter((row) => !row.handIn)
-		: list.rows;
+	const requests = list.rows.filter(
+		(row) =>
+			!(inlineHandIns && row.handIn) &&
+			!(inlineRuleApprovals && row.key.startsWith("rule:")),
+	);
 	// The queue is newest first. Stable sorting preserves recency within a rank.
 	const ranked = (prioritize ? requests : requests.slice(0, limit)).map((row) =>
 		needsYouPriority(row, now),
@@ -100,6 +78,9 @@ export function NeedsYouCard({
 					? `Run ${run}`
 					: `${row.type === "proposed" ? "Work" : "Request"} ${recordId.slice(0, 8)}`,
 			);
+		} else if (/^(chat-approval|rule):/.test(row.key)) {
+			// The title says what is asked, not which chat or person asks.
+			context.push(row.detail);
 		}
 		const count = row.blockedWorkItems?.length ?? 0;
 		const blocks = count
@@ -110,13 +91,7 @@ export function NeedsYouCard({
 			detail: [reason, blocks, ...context].filter(Boolean).join(" · "),
 		};
 	});
-	const first = prioritize ? visible.filter((item) => item.priority).length : 0;
-	const total = list.total + chats.length + rules.length;
-	const pending =
-		!list.ready ||
-		list.settling ||
-		chatApprovals.isPending ||
-		(showRules && ruleApprovals.isPending);
+	const pending = !list.ready || list.settling;
 	// Requests come from several reads. Drawing them one read at a time moved the
 	// row under a person's pointer, so the first list waits for all of them.
 	const [settled, setSettled] = useState(false);
@@ -126,34 +101,10 @@ export function NeedsYouCard({
 		const timeout = setTimeout(() => setSettled(true), 1_500);
 		return () => clearTimeout(timeout);
 	}, []);
-	const ruleError = showRules ? ruleApprovals.error : null;
-	const failed =
-		list.failed || list.partial || chatApprovals.isError || Boolean(ruleError);
-	const more =
-		list.more ||
-		chatApprovals.data?.partial ||
-		(showRules && ruleApprovals.hasNextPage);
-	const rows = [
-		...shown.slice(0, first),
-		...chats.map((chat) => ({
-			key: `chat-approval:${chat.workspaceId}:${chat.conversationId}`,
-			title: chat.title,
-			detail: [
-				chat.conversationTitle || "Untitled chat",
-				chat.workspaceName,
-				...(chat.count > 1 ? [`${chat.count} changes waiting`] : []),
-			].join(" · "),
-			href: `/workspace/${chat.workspaceId}?${new URLSearchParams({
-				pane: "chat",
-				conversation: chat.conversationId,
-				chatApproval: chat.approvalId,
-			})}`,
-			type: "approvals" as const,
-		})),
-		...shown.slice(first),
-	];
+	const failed = list.failed || list.partial;
+	const { total, more } = list;
 	// One kind of request needs no pill on every row; the heading says it.
-	const mixed = new Set(rows.map((row) => row.type)).size > 1;
+	const mixed = new Set(shown.map((row) => row.type)).size > 1;
 	return (
 		<LayerCard data-needs-you="">
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -163,10 +114,10 @@ export function NeedsYouCard({
 					</Text>
 					{total > 0 && (
 						<Badge variant="warning" className="tabular-nums">
-							{needsYouLabel(total, Boolean(more) || failed || pending)}
+							{needsYouLabel(total, more || failed || pending)}
 						</Badge>
 					)}
-					{pending && !failed && (rows.length > 0 || rules.length > 0) && (
+					{pending && !failed && (shown.length > 0 || rules.length > 0) && (
 						<Text
 							as="span"
 							role="caption"
@@ -186,17 +137,11 @@ export function NeedsYouCard({
 				{failed && (
 					<LoadError
 						title="Some requests could not be loaded"
-						error={chatApprovals.error ?? ruleError ?? list.error}
-						onRetry={() =>
-							Promise.all([
-								list.retry(),
-								chatApprovals.refetch(),
-								showRules ? ruleApprovals.refetch() : undefined,
-							])
-						}
+						error={list.error}
+						onRetry={list.retry}
 					/>
 				)}
-				{chatApprovals.data?.partial && (
+				{list.chatsPartial && (
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Some chat approvals may be missing.
 					</Text>
@@ -239,7 +184,7 @@ export function NeedsYouCard({
 						))}
 					</ul>
 				)}
-				{showRules && ruleApprovals.hasNextPage && (
+				{inlineRuleApprovals && ruleApprovals.hasNextPage && (
 					<div className="px-4 py-2">
 						<Button
 							variant="secondary"
@@ -258,9 +203,9 @@ export function NeedsYouCard({
 					>
 						<ListSkeleton rows={limit} rowClassName="h-9" />
 					</div>
-				) : rows.length > 0 ? (
+				) : shown.length > 0 ? (
 					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
-						{rows.map((row) => {
+						{shown.map((row) => {
 							const { label, variant } = actions[row.type];
 							return (
 								<li key={row.key} className="min-w-0">
@@ -294,7 +239,7 @@ export function NeedsYouCard({
 							);
 						})}
 					</ul>
-				) : list.total > 0 && !handIns?.length ? (
+				) : list.counts.proposed > 0 && !total ? (
 					<Text as="p" className="px-4 py-3" tone="secondary">
 						Open Work to review the waiting proposals.
 					</Text>

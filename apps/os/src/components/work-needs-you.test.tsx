@@ -23,6 +23,7 @@ import {
 } from "../../dev/local-fixtures/work";
 import { NeedsYouCard } from "./needs-you-card";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
+import { WorkNeedsYouCount } from "./work-needs-you-count";
 import { WorkPage } from "./work-page";
 
 const { access, listProjects, useDeckCount, useWorkApps } = vi.hoisted(() => ({
@@ -103,6 +104,10 @@ let root: Root;
 beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	useDeckCount.mockReturnValue(emptyQueue);
+	rulesApi.listPendingApprovals.mockResolvedValue({
+		rules: [],
+		nextOffset: null,
+	});
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -217,8 +222,10 @@ it("keeps four same-title Home failures linked to their own time and run", async
 		partial: false,
 	});
 	await render(<NeedsYouCard limit={5} prioritize />);
+	await vi.waitFor(() => expect(host.querySelectorAll("li a")).toHaveLength(4));
+	// A proposal holds nobody up, so it is listed but not counted.
+	expect(host.querySelector("h2 + *")).toBeNull();
 	const links = Array.from(host.querySelectorAll("li a"));
-	expect(links).toHaveLength(4);
 	for (const [index, failure] of failures.reverse().entries()) {
 		const link = links[index]!;
 		expect(link.getAttribute("href")).toBe(`/work/items/${failure.id}`);
@@ -240,6 +247,51 @@ it("keeps four same-title Home failures linked to their own time and run", async
 	expect(host.querySelector("tbody")?.textContent).toContain(
 		"Access to a tool it needs was refused.",
 	);
+});
+
+it("shows the same number in the sidebar, on Home and in the Work list", async () => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	useDeckCount.mockReturnValue({
+		...emptyQueue,
+		requests: [
+			{
+				request: {
+					id: "ask",
+					kind: "question",
+					subject: "Which pier opens first?",
+					metadata: {},
+					requestedAt: "2026-12-28T12:00:00Z",
+				},
+			},
+		],
+	});
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [
+			{
+				workspaceId: "ws",
+				workspaceName: "Harbour",
+				conversationId: "chat",
+				conversationTitle: "Opening plan",
+				approvalId: "approval",
+				title: "Send the plan",
+				count: 1,
+				at: "2026-12-28T13:00:00Z",
+			},
+		],
+		partial: false,
+	});
+	await render(
+		<>
+			<WorkNeedsYouCount />
+			<NeedsYouCard limit={5} />
+			<NeedsYou />
+		</>,
+	);
+	expect(host.querySelector('[aria-label="2 need you"]')?.textContent).toBe(
+		"2",
+	);
+	expect(host.querySelector("[data-needs-you] h2 + *")?.textContent).toBe("2");
+	expect(rowTitles()).toEqual(["Send the plan", "Which pier opens first?"]);
 });
 
 function rowTitles() {
@@ -266,7 +318,6 @@ it("lists a handed-in result once in Work and keeps the Inbox review actions", a
 	});
 	await render(<NeedsYou />);
 	expect(rowTitles()).toEqual([item.title]);
-	expect(host.textContent).toContain("Everything 1");
 	await render(<NeedsYouCard limit={10} inlineHandIns />);
 	expect(host.querySelectorAll("[data-approval-card]")).toHaveLength(1);
 	expect(host.querySelector("[data-needs-you] > *")?.textContent).toContain(

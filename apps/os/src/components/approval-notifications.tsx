@@ -3,7 +3,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import { lazy, type RefObject, Suspense, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import { useUnreadNoticeCount } from "@/lib/workspace-unread";
-import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
+import { needsYouLabel, needsYouText, useNeedsYou } from "@/lib/use-needs-you";
 import { ListSkeleton } from "@/components/list-skeleton";
 import type { ActivityTab } from "@/components/approval-notifications-scope";
 import { Badge } from "@/components/kumo/badge";
@@ -53,12 +53,12 @@ export function ApprovalNotifications({
 		<PopoverRoot open={overflow?.open ?? open} onOpenChange={openPanel}>
 			{!overflow && (
 				<WithTooltip
-					label={`Activity and approvals: ${needsYouLabel(count, needsYou.more)} to review`}
+					label={`Activity and approvals: ${needsYouText(count, needsYou.more)}`}
 				>
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${needsYouLabel(count, needsYou.more)} to review in your decision inbox${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
+								aria-label={`Activity and approvals: ${needsYouText(count, needsYou.more)}${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}
@@ -70,7 +70,7 @@ export function ApprovalNotifications({
 									weight={count > 0 ? "bold" : "regular"}
 								/>
 								{count > 0 ? (
-									<Badge className="absolute -right-1 -top-1 max-sm:top-1 max-sm:right-1 coarse:top-1 coarse:right-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
+									<Badge className="absolute left-4 -top-1.5 max-sm:top-1 max-sm:left-auto max-sm:right-1 coarse:top-1 coarse:left-auto coarse:right-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
 										{needsYouLabel(count, needsYou.more)}
 									</Badge>
 								) : hasUnread ? (

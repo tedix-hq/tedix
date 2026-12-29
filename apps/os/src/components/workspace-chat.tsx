@@ -1,3 +1,4 @@
+import { useRefreshChatApprovals } from "@/lib/workspace-unread";
 import { ChatSetting } from "./chat-message-box";
 import { LocalFolderNote } from "@/components/local-folder";
 import { ChatTopbar } from "./chat-topbar";
@@ -347,6 +348,7 @@ export function WorkspaceChat({
 	const shownModel = state.models.find(({ id }) => id === shownModelId);
 	const usesOwnAi =
 		shownModel !== undefined && runsOnOwnAi(shownModel.id, shownModel);
+	useRefreshChatApprovals(conversationId, waiting.length);
 	const modelHint = [
 		shownModel && !isLocalSession()
 			? usesOwnAi

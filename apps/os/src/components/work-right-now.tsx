@@ -161,14 +161,15 @@ export function WorkRightNow({
 				: undefined;
 	const needsYouDetail =
 		// Kinds load one by one, so the split waits for the whole count.
+		// Proposals are named, but the number leaves them out: nobody is waiting.
 		NEEDS_YOU_TYPES.filter((type) => needsYouCount && needsYou.counts[type] > 0)
 			.map((type) => {
 				const count = needsYou.counts[type];
 				const label =
 					type === "proposed"
 						? count === 1
-							? "proposal"
-							: "proposals"
+							? "proposal can wait"
+							: "proposals can wait"
 						: (count === 1
 								? TYPE_LABELS[type]
 								: NEEDS_YOU_LABELS[type]

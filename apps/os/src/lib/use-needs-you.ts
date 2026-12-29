@@ -1,28 +1,20 @@
-import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { useQuery } from "@tanstack/react-query";
-import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work-detail";
-import { useDeckCount } from "@/lib/use-deck-count";
-import { useWorkApps } from "@/lib/use-work-apps";
+import { useNeedsYouList } from "@/components/use-needs-you-list";
 
-/**
- * The sidebar and Activity count decisions and results awaiting this person's
- * approval. Ordinary unread notices have their own count.
- */
+/** The "Needs you" number for the sidebar and the shield, as Work lists it. */
 export function useNeedsYou() {
-	const workApps = useWorkApps();
-	const deck = workApps.apps.find((app) => app.role === "deck");
-	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config).data;
-	const queue = useDeckCount(config);
-	const handIns = useQuery(workItemsAwaitingMyApprovalQueryOptions());
-	const deckReady = !!config && !queue.pending && !queue.failed;
+	const list = useNeedsYouList({}, { badge: true });
 	return {
-		handIns,
-		count:
-			(deckReady ? queue.count : 0) + (handIns.data?.pagination.total ?? 0),
-		more: deckReady && queue.more,
+		count: list.loading || list.settling ? 0 : list.total,
+		more: list.more || list.failed || list.partial,
 	};
 }
 
 export function needsYouLabel(count: number, more: boolean): string {
 	return `${count > 99 ? "99+" : count}${more && count <= 99 ? "+" : ""}`;
+}
+
+/** The same number as a sentence, such as "2 need you". */
+export function needsYouText(count: number, more: boolean): string {
+	if (count === 0) return more ? "some may need you" : "nothing needs you";
+	return `${needsYouLabel(count, more)} ${count === 1 && !more ? "needs" : "need"} you`;
 }

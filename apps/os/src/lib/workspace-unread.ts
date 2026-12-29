@@ -57,6 +57,31 @@ export const workspaceUnreadQueryOptions = (workspaceId: string) => ({
 export const workspaceChatApprovalsQueryOptions = () =>
 	osQuery.workspaceUnread.chatApprovals.queryOptions({ input: {} });
 
+/** After this person decided or was asked in a chat, so every count agrees. */
+export function useRefreshChatApprovals(
+	conversationId: string | null,
+	waiting: number,
+) {
+	const queryClient = useQueryClient();
+	const known = useRef({ conversationId, waiting });
+	useEffect(() => {
+		const before = known.current;
+		known.current = { conversationId, waiting };
+		// Opening another chat is not a change in what waits.
+		if (before.conversationId !== conversationId || before.waiting === waiting)
+			return;
+		const { queryKey } = workspaceChatApprovalsQueryOptions();
+		// Only where a count already uses it; the sidebar does not refetch alone.
+		if (queryClient.getQueryData(queryKey) !== undefined)
+			void queryClient
+				.fetchQuery({
+					...workspaceChatApprovalsQueryOptions(),
+					staleTime: 0,
+				})
+				.catch(() => undefined);
+	}, [queryClient, conversationId, waiting]);
+}
+
 export const unreadListQueryOptions = () => ({
 	...osQuery.workspaceUnread.list.queryOptions({
 		input: { today: readerToday() },
