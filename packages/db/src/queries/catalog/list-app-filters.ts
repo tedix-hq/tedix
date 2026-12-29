@@ -34,6 +34,7 @@ export interface ListCatalogAppsOptions {
 	healthStatus?: string;
 	/** If true, only apps with a prepared base app that can be added now. */
 	installable?: boolean;
+	noSignIn?: boolean;
 	region?: string;
 	/** Filter by tag in the categories JSON array */
 	tag?: string;
@@ -104,6 +105,7 @@ export function buildCatalogListCriteria(
 		hasWrites,
 		healthStatus,
 		installable,
+		noSignIn,
 		region,
 		tag,
 		sortBy,
@@ -208,7 +210,12 @@ export function buildCatalogListCriteria(
 	}
 
 	// Base apps are few, so they narrow the catalog before its rows are read.
-	if (installable) {
+	if (noSignIn) {
+		conditions.push(
+			sql`${appCatalog.authTypes} = '["NONE"]'::jsonb AND ${appCatalog.healthStatus} IS DISTINCT FROM 'requires_auth'`,
+		);
+	}
+	if (installable || noSignIn) {
 		conditions.push(catalogPreparedSql(appCatalog));
 	}
 
@@ -317,6 +324,7 @@ export function buildCatalogListCriteria(
 		hasWrites === undefined &&
 		!healthStatus &&
 		!installable &&
+		!noSignIn &&
 		!region &&
 		!tag;
 

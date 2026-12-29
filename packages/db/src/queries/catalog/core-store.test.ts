@@ -214,8 +214,11 @@ describe("catalog core store", () => {
 	it("reads the browse page with its primary listing and base app in one round trip", async () => {
 		const { db } = fixture;
 		await seedCatalog(
-			catalogApp("page-app", { baseUrl: "https://page.example/mcp" }),
-			catalogApp("page-tenant-only"),
+			catalogApp("page-app", {
+				authTypes: ["NONE"],
+				baseUrl: "https://page.example/mcp",
+			}),
+			catalogApp("page-tenant-only", { authTypes: ["NONE"] }),
 			catalogApp("page-hidden", { isDiscoverable: false }),
 		);
 		await db.insert(appCatalogStoreListings).values([
@@ -294,6 +297,19 @@ describe("catalog core store", () => {
 			installable: true,
 		});
 		expect(ready).toMatchObject({ total: 1, apps: [{ id: "page-app" }] });
+		const noSignIn = { ...options, noSignIn: true };
+		expect(await listCatalogBrowsePage(db, noSignIn)).toMatchObject({
+			total: 1,
+			apps: [{ id: "page-app" }],
+		});
+		await db
+			.update(appCatalog)
+			.set({ authTypes: ["NONE", "OAUTH"] })
+			.where(eq(appCatalog.id, "page-app"));
+		expect(await listCatalogBrowsePage(db, noSignIn)).toMatchObject({
+			total: 0,
+			apps: [],
+		});
 	});
 
 	it("searches app text and active tools alike", async () => {

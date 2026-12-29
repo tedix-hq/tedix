@@ -101,6 +101,27 @@ async function mountChat(queryClient: QueryClient, path: string) {
 	return { host, router, click };
 }
 
+it("explains read-only access before a Viewer starts a private chat", async () => {
+	onlineManager.setOnline(false);
+	onTestFinished(() => onlineManager.setOnline(true));
+	const cache = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	cache.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+		authority: { permissions: ["os:read"] },
+	});
+	cache.setQueryData<unknown>(
+		osQuery.osWorkspaces.workspaces.personal.queryKey({
+			input: { create: false, defaultChats: true },
+		}),
+		{ workspace: null },
+	);
+	const { host } = await mountChat(cache, "/chat");
+	expect(host.textContent).toContain("read-only access");
+	expect(host.querySelector('[aria-label="New chat"]')).toBeNull();
+	expect(cache.getMutationCache().getAll()).toHaveLength(0);
+});
+
 it("waits for the private chat list before declaring Recent chats empty", async () => {
 	onlineManager.setOnline(false);
 	onTestFinished(() => onlineManager.setOnline(true));

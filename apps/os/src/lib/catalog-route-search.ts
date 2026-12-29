@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 export const catalogSearchSchema = z.object({
+	noSignIn: z.literal(true).optional().catch(undefined),
 	search: z.string().optional().catch(undefined),
 	category: z.string().optional().catch(undefined),
 	connectorType: z

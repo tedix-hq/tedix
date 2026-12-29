@@ -72,6 +72,7 @@ export type CatalogAppVariant = z.infer<typeof CatalogAppVariantSchema>;
  * (Used by landing page catalog grid)
  */
 export const CatalogAppListItemSchema = z.object({
+	noSignIn: z.boolean().optional(),
 	id: z.string(),
 	source: SourceSchema.nullable(),
 	sourceAppId: z.string().nullable(),
@@ -257,6 +258,9 @@ export const ListCatalogAppsInputSchema = z.strictObject({
 	hasInteractive: QueryBooleanSchema.optional(),
 	hasWrites: QueryBooleanSchema.optional(),
 	healthStatus: HealthStatusSchema.optional(),
+	noSignIn: QueryBooleanSchema.optional().describe(
+		"Only apps ready to add without an account or API key.",
+	),
 	installable: QueryBooleanSchema.optional().describe(
 		"Pass true for only the apps an organization can add now.",
 	),

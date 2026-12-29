@@ -65,6 +65,7 @@ const SORT_OPTIONS = {
 
 const hasCatalogFilters = (search: CatalogRouteSearch) =>
 	Boolean(
+		search.noSignIn ||
 		search.category ||
 		search.connectorType ||
 		search.healthStatus ||
@@ -152,6 +153,7 @@ export function AppStorePage({
 		submittedSearch.current = "";
 		updateSearch({
 			search: undefined,
+			noSignIn: undefined,
 			category: undefined,
 			connectorType: undefined,
 			healthStatus: undefined,
@@ -237,6 +239,19 @@ export function AppStorePage({
 						>
 							More filters
 							{advancedFilterCount ? ` (${advancedFilterCount})` : ""}
+						</Button>
+						<Button
+							className="col-span-full justify-self-start"
+							variant={search.noSignIn ? "default" : "outline"}
+							aria-pressed={Boolean(search.noSignIn)}
+							onClick={() =>
+								updateSearch({
+									noSignIn: search.noSignIn ? undefined : true,
+									offset: 0,
+								})
+							}
+						>
+							No sign-in required
 						</Button>
 					</>
 				}

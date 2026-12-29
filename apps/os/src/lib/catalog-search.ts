@@ -20,6 +20,7 @@ export function everydayAppsFirst<T extends { name: string }>(apps: T[]): T[] {
 }
 
 export interface CatalogRouteSearch {
+	noSignIn?: true;
 	search?: string;
 	category?: string;
 	connectorType?: "MCP" | "SERVICE" | "FIRST_PARTY_ECOSYSTEM" | "NATIVE";
@@ -41,6 +42,7 @@ export function catalogListInput(
 	return {
 		limit: CATALOG_PAGE_SIZE,
 		offset: search.offset,
+		noSignIn: search.noSignIn,
 		search: search.search || undefined,
 		category: search.category || undefined,
 		connectorType: search.connectorType,

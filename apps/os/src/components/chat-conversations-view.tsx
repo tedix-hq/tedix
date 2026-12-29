@@ -35,6 +35,8 @@ import {
 	tediChatConversationId,
 } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
+import { ConversationsEmpty } from "@/components/conversations-empty";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 
 const ignoreConversations = () => {};
@@ -44,6 +46,11 @@ export function ChatConversations() {
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });
 	const activeConversationId = search.conversation ?? null;
 	const identity = useContext(OsIdentityContext);
+	const access = useOsOperationalContext();
+	const permissions = access.data?.authority.permissions;
+	const readOnly = Boolean(
+		permissions?.includes("os:read") && !permissions.includes("os:author"),
+	);
 	const [temporaryAccount] = useState(() => crypto.randomUUID());
 	useChatWebMcpTools();
 	// The phone's list, or the chat it closes on leaving. Closing it any sooner
@@ -95,7 +102,11 @@ export function ChatConversations() {
 	const showTediChat = activeConversationId === null || tediChat !== null;
 	const { personal, personalWorkspace, ensurePersonal, openPrivateWorkspace } =
 		useChatPersonalWorkspace({
-			needsFreshChat: activeConversationId === null && !search.workspace,
+			needsFreshChat:
+				!access.isPending &&
+				!readOnly &&
+				activeConversationId === null &&
+				!search.workspace,
 		});
 	const {
 		listRows,
@@ -316,6 +327,7 @@ export function ChatConversations() {
 			>
 				<h1 className="sr-only">Chat</h1>
 				<ChatDirectoryPanel
+					readOnly={readOnly}
 					mobileListOpen={mobileListOpen}
 					desktopListOpen={desktopListOpen && !isPoppedOutWindow()}
 					onCloseMobileList={closeMobileList}
@@ -399,7 +411,12 @@ export function ChatConversations() {
 							}}
 						/>
 						{showTediChat ? (
-							tediWorkspaceId && !(carriedFrom && personal.isPending) ? (
+							readOnly && !activeConversationId && !search.workspace ? (
+								<ConversationsEmpty
+									title="You have read-only access"
+									description="You can read chats shared with you. To start a chat, ask an owner or admin for Member access."
+								/>
+							) : tediWorkspaceId && !(carriedFrom && personal.isPending) ? (
 								<ChatTediThread
 									key={draftInstance}
 									workspaceId={tediWorkspaceId}

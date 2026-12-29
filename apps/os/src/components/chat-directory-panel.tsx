@@ -8,6 +8,7 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 
 export function ChatDirectoryPanel({
+	readOnly,
 	mobileListOpen,
 	desktopListOpen,
 	onCloseMobileList,
@@ -23,6 +24,7 @@ export function ChatDirectoryPanel({
 	showTediListFeed,
 	onTediConversations,
 }: {
+	readOnly?: boolean;
 	mobileListOpen: boolean;
 	desktopListOpen: boolean;
 	onCloseMobileList: () => void;
@@ -75,6 +77,7 @@ export function ChatDirectoryPanel({
 				<ArrowLeft aria-hidden />
 			</Button>
 			<ChatSidebar
+				readOnly={readOnly}
 				activeConversationId={activeConversationId}
 				onSelect={onSelect}
 				topicId={topicId}

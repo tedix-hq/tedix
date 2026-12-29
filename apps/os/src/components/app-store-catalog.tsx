@@ -73,6 +73,11 @@ export function AppCard({
 							<CardTitle className="min-w-0 [overflow-wrap:anywhere]">
 								{app.name}
 							</CardTitle>
+							{app.noSignIn &&
+							app.installability.installable &&
+							app.healthStatus !== "requires_auth" ? (
+								<Badge>No sign-in required</Badge>
+							) : null}
 							{app.healthStatus && app.healthStatus !== "unknown" ? (
 								<CatalogHealthBadge status={app.healthStatus} />
 							) : null}

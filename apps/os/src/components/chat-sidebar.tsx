@@ -1,3 +1,4 @@
+import { ConversationsEmpty } from "@/components/conversations-empty";
 import { useConversationActions } from "@/components/chat-sidebar-actions";
 import { useConversationList } from "@/components/chat-sidebar-list";
 import { EndOfList } from "@/components/end-of-list";
@@ -36,6 +37,7 @@ import { type ReactNode, useState } from "react";
 export const CHAT_CONVERSATIONS_QUERY_KEY = homeConversationsQueryKey();
 
 export function ChatSidebar({
+	readOnly,
 	activeConversationId,
 	onSelect,
 	workspaceId,
@@ -48,6 +50,7 @@ export function ChatSidebar({
 	older,
 	onShowArchived,
 }: {
+	readOnly?: boolean;
 	importAction?: ReactNode;
 	/** Chats past the newest ones, read as the end of the list comes into view. */
 	older?: OlderChats;
@@ -165,6 +168,11 @@ export function ChatSidebar({
 
 	return (
 		<ConversationListView
+			empty={
+				readOnly ? (
+					<ConversationsEmpty description="Chats shared with you will appear here." />
+				) : undefined
+			}
 			chatGroups={{
 				control: chatGroups,
 				fullId: (id) => id,
@@ -264,16 +272,23 @@ export function ChatSidebar({
 									</DropdownMenuItem>
 								</DropdownMenuContent>
 							</DropdownMenu>
-							{importAction}
-							<Button
-								size="sm"
-								variant="ghost"
-								icon={<Plus size={14} />}
-								aria-label={topicName ? `New chat in ${topicName}` : "New chat"}
-								onClick={() => onSelect(null)}
-							>
-								New
-							</Button>
+							{!readOnly && (
+								<>
+									{" "}
+									{importAction}
+									<Button
+										size="sm"
+										variant="ghost"
+										icon={<Plus size={14} />}
+										aria-label={
+											topicName ? `New chat in ${topicName}` : "New chat"
+										}
+										onClick={() => onSelect(null)}
+									>
+										New
+									</Button>
+								</>
+							)}
 						</div>
 					</div>
 				</>
