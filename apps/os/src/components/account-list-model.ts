@@ -122,6 +122,13 @@ export function accountStatus(
 		return attention("Sign-in required");
 	if (row.connection?.status === "revoked") return attention("Access revoked");
 	if (row.accountState === "present" && row.connection) {
+		if (isApiKey && !row.accountEmail)
+			return {
+				kind: "unchecked",
+				label: "Key saved",
+				reason:
+					"The API key is saved. The provider hasn't confirmed that it works.",
+			};
 		if (missingPermissions(row).length) return attention(LIMITED_ACCESS);
 		return { kind: "connected", label: "Connected" };
 	}

@@ -86,12 +86,14 @@ export function AccountDetails({
 							disabled={props.isChecking}
 							onClick={props.onCheck}
 						>
-							Check now
+							Refresh account list
 						</Button>
 					</div>
 				</div>
 				<Text role="label" tone="secondary">
-					{checked ? `Last checked ${checked}` : "Not checked yet"}
+					{checked
+						? `Account list refreshed ${checked}`
+						: "Account list not refreshed yet"}
 				</Text>
 				{status.kind === "unchecked" && (
 					<Text tone="secondary">{status.reason}</Text>

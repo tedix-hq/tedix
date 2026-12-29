@@ -100,24 +100,21 @@ it("lets people close and reopen Available to connect with no connected accounts
 			).toContain("1 compatible app");
 		}
 
-		await render(
-			groupAccounts([
-				{
-					...availableAccount,
-					accountState: "present",
-					connection: {
-						appId: "calendar",
-						providerName: "Calendar",
-						status: "connected",
-						connectedAt: null,
-						tokenExpiresAt: null,
-						scopes: [],
-						tokenScope: "tenant",
-					},
-					references,
-				},
-			]),
-		);
+		const signedIn: ConnectionInventoryRow = {
+			...availableAccount,
+			accountState: "present",
+			connection: {
+				appId: "calendar",
+				providerName: "Calendar",
+				status: "connected",
+				connectedAt: null,
+				tokenExpiresAt: null,
+				scopes: [],
+				tokenScope: "tenant",
+			},
+			references,
+		};
+		await render(groupAccounts([signedIn]));
 		for (const selector of [
 			"tr:has([data-account-row])",
 			"li[data-account-row]",
@@ -126,6 +123,29 @@ it("lets people close and reopen Available to connect with no connected accounts
 				"Used by 1 app",
 			);
 		}
+
+		const savedKey: ConnectionInventoryRow = {
+			...signedIn,
+			provider: { ...signedIn.provider, connectionType: "api_key" },
+		};
+		await render(groupAccounts([savedKey]));
+		for (const selector of [
+			"tr:has([data-account-row])",
+			"li[data-account-row]",
+		]) {
+			expect(container.querySelector(selector)?.textContent).toContain(
+				"Key saved",
+			);
+		}
+		expect(container.textContent).not.toContain("Connected accounts");
+		expect(
+			groupAccounts([{ ...savedKey, refusedAt: "2026-01-01" }])[0]?.status
+				.label,
+		).toBe("Provider refused the key");
+		expect(
+			groupAccounts([{ ...savedKey, accountEmail: "user@example.com" }])[0]
+				?.status.label,
+		).toBe("Connected");
 
 		await render();
 		expect(container.textContent).not.toContain("Status not verified");

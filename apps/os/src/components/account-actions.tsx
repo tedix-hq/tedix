@@ -85,7 +85,7 @@ export function AccountActionItems({
 				<DropdownMenuLabel>{props.deniedReason(row)}</DropdownMenuLabel>
 			)}
 			<DropdownMenuItem disabled={props.isChecking} onClick={props.onCheck}>
-				Check now
+				Refresh account list
 			</DropdownMenuItem>
 			{canAdd && (
 				<DropdownMenuItem

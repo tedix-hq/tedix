@@ -482,7 +482,7 @@ export function AdminConnectionsPage({
 							disabled={providersQuery.isFetching}
 							onClick={() => void providersQuery.refetch()}
 						>
-							Check now
+							Refresh account list
 						</Button>
 					}
 				>
