@@ -79,8 +79,6 @@ export const WORK_COPY = {
 			completed: "Completed",
 			cancelled: "Cancelled",
 		},
-		needsAcceptance: (name: string) =>
-			`Not started yet · ${name} needs to accept this`,
 		accept: "Accept",
 		accepting: "Accepting…",
 		acceptError: "Could not accept this task. Please try again.",

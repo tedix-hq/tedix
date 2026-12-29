@@ -321,6 +321,70 @@ it("shows the member's hand-in and send-back without a directory or stale Check 
 	}
 });
 
+it.each([
+	{
+		reason: "There is no active project.",
+		recommendation: "File this proposal under an active project.",
+		expected: "No recommendation to accept or decline.",
+	},
+	{
+		reason: "Declared risk is high.",
+		recommendation: "Review the risk before accepting.",
+		expected: "Recommended: Review the risk before accepting.",
+	},
+])(
+	"explains a member's proposal before the owner decides ($reason)",
+	async ({ reason, recommendation, expected }) => {
+		const id = "44444444-4444-4444-8444-444444444444";
+		api.reads["userSettings.getContext"] = {
+			organization: { id: "org" },
+			authority: { role: "owner" },
+		};
+		api.reads["externalAgentIdentity.listPrincipals"] = [];
+		api.reads["workItems.getReadiness"] = { reasons: [] };
+		api.reads["workItems.matchRules"] = { rules: [] };
+		api.reads["workItems.getProposalVerdict"] = {
+			status: "current",
+			verdict: { decision: "hold", reason, recommendation },
+			reversible: true,
+		};
+		api.reads["workItems.getById"] = {
+			comments: [],
+			workItem: {
+				id,
+				orgId: "org",
+				title: "Review the member's proposal",
+				disposition: "proposed",
+				workKind: "task",
+				priority: "normal",
+				createdAt: "2026-12-01T00:00:00Z",
+				version: 2,
+				requiredCapabilities: [],
+				requiredAuthorities: [],
+				accountableOwnerType: "user",
+				accountableOwnerId: "member",
+			},
+		};
+		const { host, unmount } = await mount(<WorkItemPage itemId={id} />);
+		try {
+			const accept = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Accept",
+			);
+			const copy = accept?.parentElement?.previousElementSibling;
+			expect(copy?.textContent).toBe(expected);
+			expect(copy?.previousElementSibling?.textContent).toBe(
+				"You can decide whether to take on this task: Accept adds it to Accepted work and may send it to an agent; Decline cancels it and shares any reason you give with the proposer.",
+			);
+			expect(accept?.parentElement?.textContent).toContain("Decline");
+			expect(host.textContent).not.toMatch(
+				/needs to accept this|Reverse verdict|Held for review|File this proposal/,
+			);
+		} finally {
+			await unmount();
+		}
+	},
+);
+
 it("explains a saved skill failure proposal without exposing the error until details are opened", async () => {
 	const id = "44444444-4444-4444-8444-444444444444";
 	const diagnostic =

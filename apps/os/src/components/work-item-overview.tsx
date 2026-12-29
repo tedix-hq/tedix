@@ -18,10 +18,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
-import {
-	SKILL_FAILURE_RECOMMENDATION,
-	skillRunFailureAlert,
-} from "@/lib/skill-run-failure-alert";
+import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import type { WorkChecklistUpdate } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -32,7 +29,6 @@ import { WorkItemRulesSection } from "./work-item-rules-section";
 import { WorkItemSources } from "./work-item-sources";
 import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
 import {
-	type PrincipalNames,
 	WorkItemApprovalRequest,
 	WorkItemCheckLine,
 	WorkItemLaneRetry,
@@ -48,7 +44,6 @@ import { WorkRequestCheck } from "./work-request-check";
 export function WorkItemOverview({
 	humanStepShown,
 	detail,
-	principalNames,
 	readiness,
 	proposalVerdict,
 	latestAttempts,
@@ -56,7 +51,6 @@ export function WorkItemOverview({
 }: {
 	humanStepShown: boolean;
 	detail: GetWorkItemResult;
-	principalNames: PrincipalNames;
 	readiness:
 		| Awaited<ReturnType<typeof osApi.workItems.getReadiness>>
 		| undefined;
@@ -83,14 +77,9 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			<WorkItemStatusSummary
-				humanStepShown={
-					humanStepShown || (!!failure && item.disposition === "proposed")
-				}
+				humanStepShown={humanStepShown}
 				showStatus={false}
 				disposition={item.disposition}
-				accountableOwnerType={item.accountableOwnerType}
-				accountableOwnerId={item.accountableOwnerId}
-				principalNames={principalNames}
 				readiness={readiness}
 				requirements={item}
 				needsExecutor={
@@ -160,7 +149,7 @@ export function WorkItemOverview({
 					)?.runtimeState
 				}
 			/>
-			{proposalVerdict && (
+			{proposalVerdict && item.disposition !== "proposed" && (
 				<PageSection aria-label="Proposal decision">
 					<SectionHeader>
 						<SectionHeading>
@@ -192,11 +181,6 @@ export function WorkItemOverview({
 						</SectionHeading>
 					</SectionHeader>
 					<Text as="p">{failure.reason}</Text>
-					{item.disposition === "proposed" && (
-						<Text as="p">
-							<strong>Recommended:</strong> {SKILL_FAILURE_RECOMMENDATION}
-						</Text>
-					)}
 					<div className="flex flex-wrap gap-3 empty:hidden">
 						{failure.runHref && (
 							<Link href={failure.runHref}>Open failed run</Link>

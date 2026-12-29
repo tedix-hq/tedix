@@ -31,7 +31,7 @@ import {
 	useListShortcuts,
 } from "@/components/use-list-shortcuts";
 import { plainWorkText, workDate } from "@/lib/work-detail";
-import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
+import { workProposalSummary } from "@/lib/work-proposal-copy";
 import { OS_COPY } from "@/shared/os-copy";
 
 const PRIORITY_LABELS: Record<WorkItem["priority"], string> = {
@@ -95,7 +95,6 @@ export function TriageTable({
 				<TableBody>
 					{items.map((item) => {
 						const title = plainWorkText(item.title);
-						const failure = skillRunFailureAlert(item);
 						const project = item.projectId
 							? projectNames.get(item.projectId)
 							: undefined;
@@ -114,11 +113,9 @@ export function TriageTable({
 									>
 										<span className="line-clamp-2">{title}</span>
 									</Link>
-									{failure && (
-										<Text as="p" role="caption" tone="secondary">
-											{failure.summary}
-										</Text>
-									)}
+									<Text as="p" role="caption" tone="secondary">
+										{workProposalSummary(item, Boolean(onExit))}
+									</Text>
 								</TableCell>
 								<TableCell
 									className="py-2! sm:truncate"

@@ -8,7 +8,6 @@ it("explains the executor wait alongside the required capabilities and authoriti
 	const html = renderToStaticMarkup(
 		<WorkItemStatusSummary
 			disposition="accepted"
-			accountableOwnerId={null}
 			needsExecutor
 			readiness={{
 				state: "capability_blocked",
@@ -47,7 +46,6 @@ it("uses the returned task revision while readiness still describes its hand-in"
 		<WorkItemStatusSummary
 			humanStepShown={!!step}
 			disposition="accepted"
-			accountableOwnerId={null}
 			readiness={{
 				state: "evaluation_required",
 				ready: false,

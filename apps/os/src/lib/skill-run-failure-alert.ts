@@ -6,7 +6,7 @@ const FAILURE_SOURCE = "skills.reconcile.skillRunFailed";
 const FAILURE_INTENT_PREFIX = "skill-run-failed:";
 
 export const SKILL_FAILURE_DECISION =
-	"Decide whether to investigate: Accept adds the task to Accepted work; Decline closes the alert. Neither reruns the skill.";
+	"Accept adds the task to Accepted work; Decline closes the alert. Neither reruns the skill.";
 export const SKILL_FAILURE_RECOMMENDATION =
 	"Review the failed run before deciding.";
 
@@ -39,7 +39,6 @@ export function skillRunFailureAlert(
 	);
 	return {
 		reason,
-		summary: `${reason}${/[.!?…]$/.test(reason) ? "" : "."} ${SKILL_FAILURE_DECISION} Recommended: ${SKILL_FAILURE_RECOMMENDATION}`,
 		details: sanitizeUntrustedText(description || error || ""),
 		skillHref:
 			typeof skillId === "string" && skillId

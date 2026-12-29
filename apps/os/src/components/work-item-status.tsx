@@ -13,9 +13,9 @@ import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { plainWorkText } from "@/lib/work-detail";
 import {
-	SKILL_FAILURE_DECISION,
-	skillRunFailureAlert,
-} from "@/lib/skill-run-failure-alert";
+	NO_PROPOSAL_RECOMMENDATION,
+	workProposalPresentation,
+} from "@/lib/work-proposal-copy";
 import { Link } from "@/components/kumo/link";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -32,11 +32,7 @@ import {
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import {
-	type PrincipalNames,
-	workOwnerName,
-	workStatusDetail,
-} from "@/lib/work-display";
+import { workStatusDetail } from "@/lib/work-display";
 
 export { type PrincipalNames, workOwnerName } from "@/lib/work-display";
 
@@ -56,14 +52,10 @@ export function dispositionVariant(disposition: WorkItem["disposition"]) {
 export function WorkItemStatusSummary({
 	humanStepShown,
 	disposition,
-	accountableOwnerType,
-	accountableOwnerId,
-	principalNames,
 	readiness,
 	requirements: { requiredCapabilities, requiredAuthorities },
 	needsExecutor,
 	readyForRunner,
-	acceptAction,
 	laneRetryAction,
 	approvalAction,
 	completeAction,
@@ -84,9 +76,6 @@ export function WorkItemStatusSummary({
 	latestRunOutcome?: string | null;
 	delegationStop?: ReactNode;
 	disposition: WorkItem["disposition"];
-	accountableOwnerType?: string | null;
-	accountableOwnerId: string | null;
-	principalNames?: PrincipalNames;
 	readiness?: {
 		state: string;
 		ready: boolean;
@@ -95,7 +84,6 @@ export function WorkItemStatusSummary({
 	requirements: Pick<WorkItem, "requiredCapabilities" | "requiredAuthorities">;
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
-	acceptAction?: ReactNode;
 	laneRetryAction?: ReactNode;
 	/** The item's open approval request; defaults to a link to the queue. */
 	approvalAction?: ReactNode;
@@ -103,15 +91,6 @@ export function WorkItemStatusSummary({
 	escalatedReviewAction?: ReactNode;
 	checkLine?: ReactNode;
 }) {
-	const owner = workOwnerName(
-		accountableOwnerType,
-		accountableOwnerId,
-		principalNames,
-	);
-	const firstName =
-		owner === OS_COPY.work.ownerUnavailable || owner === OS_COPY.work.unassigned
-			? "The owner"
-			: owner.split(/\s+/)[0]!;
 	// Say what is still needed, such as a second person's approval, unless the
 	// reason only names the missing authority.
 	const readinessDetail = readiness?.reasons[0]?.detail;
@@ -136,14 +115,7 @@ export function WorkItemStatusSummary({
 				</Text>
 			) : null}
 			{checkLine}
-			{humanStepShown ? null : disposition === "proposed" ? (
-				<div className="flex flex-wrap items-center gap-3">
-					<Text as="p" tone="secondary">
-						{OS_COPY.work.needsAcceptance(firstName)}
-					</Text>
-					{acceptAction}
-				</div>
-			) : disposition === "accepted" && laneRetryAction ? (
+			{humanStepShown ? null : disposition === "accepted" && laneRetryAction ? (
 				laneRetryAction
 			) : disposition === "accepted" &&
 			  readiness?.state === "approval_blocked" ? (
@@ -298,7 +270,13 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 	);
 }
 
-export function WorkItemAcceptance({ item }: { item: WorkItem }) {
+export function WorkItemAcceptance({
+	item,
+	recommendation,
+}: {
+	item: WorkItem;
+	recommendation?: string;
+}) {
 	const [declining, setDeclining] = useState(false);
 	const role = useOsOperationalContext().data?.authority?.role;
 	const client = useQueryClient();
@@ -316,34 +294,39 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 				queryKey: osQuery.workItems.key(),
 			}),
 	});
-	// The API accepts for an organization owner or admin, whoever owns the
-	// Work: a tedi's proposal needs a person who may accept it.
-	if (!role) return null;
-	if (role !== "owner" && role !== "admin")
-		return (
-			<Text role="label" tone="secondary">
-				An owner or admin accepts or declines this task.
-			</Text>
-		);
+	const mayDecide = role === "owner" || role === "admin";
+	const presentation = workProposalPresentation(item, mayDecide);
+	const advice =
+		presentation.recommendation ??
+		sanitizeUntrustedText(recommendation ?? "").trim();
 	return (
 		<div className="grid gap-1">
-			{skillRunFailureAlert(item) && (
-				<Text as="p" role="caption" tone="secondary">
-					{SKILL_FAILURE_DECISION}
-				</Text>
+			<Text as="p" role="caption" tone="secondary">
+				{presentation.decision}
+			</Text>
+			<Text as="p" role="caption" tone="secondary">
+				{advice ? (
+					<>
+						<strong>Recommended:</strong> {advice}
+					</>
+				) : (
+					NO_PROPOSAL_RECOMMENDATION
+				)}
+			</Text>
+			{mayDecide && (
+				<div className="flex flex-wrap gap-2">
+					<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
+						{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
+					</Button>
+					<Button
+						variant="outline"
+						disabled={accept.isPending}
+						onClick={() => setDeclining(true)}
+					>
+						{EXIT_LABELS.decline}
+					</Button>
+				</div>
 			)}
-			<div className="flex flex-wrap gap-2">
-				<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
-					{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
-				</Button>
-				<Button
-					variant="outline"
-					disabled={accept.isPending}
-					onClick={() => setDeclining(true)}
-				>
-					{EXIT_LABELS.decline}
-				</Button>
-			</div>
 			{declining ? (
 				<Suspense fallback={null}>
 					<TriageDialog

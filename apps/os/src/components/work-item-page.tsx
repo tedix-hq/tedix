@@ -221,12 +221,19 @@ export function WorkItemPage({
 			)?.text ??
 			runNextStep ??
 			OS_COPY.work.noNextStep);
+	const verdict =
+		proposalVerdict.data?.status === "current"
+			? proposalVerdict.data.verdict
+			: undefined;
+	// Older holds required a project for automatic triage. A person can accept
+	// without one, so that stored instruction does not apply to this decision.
+	const recommendation =
+		verdict?.decision === "hold" &&
+		verdict.reason !== "There is no active project."
+			? verdict.recommendation
+			: undefined;
 	const primaryAction =
-		item.disposition === "proposed" ? (
-			<WorkItemAcceptance item={item} />
-		) : workDetail.canHandIn &&
-		  latestAttempts.isSuccess &&
-		  !hasActiveAttempt ? (
+		workDetail.canHandIn && latestAttempts.isSuccess && !hasActiveAttempt ? (
 			<WorkHumanHandIn
 				key={`${item.id}:${item.version}`}
 				id={item.id}
@@ -380,11 +387,13 @@ export function WorkItemPage({
 			}
 			summaryLabel="Task summary"
 		>
+			{item.disposition === "proposed" && (
+				<WorkItemAcceptance item={item} recommendation={recommendation} />
+			)}
 			{tab === "overview" ? (
 				<WorkItemOverview
 					humanStepShown={!!humanStep}
 					detail={workDetail}
-					principalNames={principalNames}
 					readiness={readiness.data}
 					proposalVerdict={proposalVerdict.data}
 					latestAttempts={latestAttempts}
