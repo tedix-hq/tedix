@@ -219,6 +219,12 @@ it("keeps the Summary column chart on the workbook’s original rows", async () 
 	);
 	const file = await readOfficeFile(bytes, "xlsx", { forEditableCopy: true });
 	if (file.kind !== "sheet") throw new Error("Ledger must be a sheet");
+	const plot = readPart(unzipSync(bytes), "xl/charts/chart1.xml")[
+		"c:chartSpace"
+	]["c:chart"]["c:plotArea"];
+	expect(
+		plot["c:barChart"]["c:ser"]["c:spPr"]["a:solidFill"]["a:srgbClr"]["@val"],
+	).toMatch(/^[0-9A-F]{6}$/);
 	expect(file.chartWarnings).toEqual([]);
 	expect(file.sheets[0]?.charts).toEqual([
 		expect.objectContaining({

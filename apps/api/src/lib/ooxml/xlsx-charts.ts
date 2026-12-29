@@ -158,18 +158,23 @@ function chartSeriesXml(
 		sheet.name,
 		`$${columnName(column)}$${firstDataRow + rowOffset}:$${columnName(column)}$${lastDataRow + rowOffset}`,
 	);
-	const dataPoints =
+	// Readers without a workbook theme can render the default series white.
+	const fill = (index: number) =>
+		`<a:solidFill><a:srgbClr val="${CHART_COLORS[index % CHART_COLORS.length]}"/></a:solidFill>`;
+	const seriesStyle =
 		chart.type === "pie"
 			? values
 					.map(
 						(_value, index) =>
-							`<c:dPt><c:idx val="${index}"/><c:spPr><a:solidFill><a:srgbClr val="${CHART_COLORS[index % CHART_COLORS.length]}"/></a:solidFill></c:spPr></c:dPt>`,
+							`<c:dPt><c:idx val="${index}"/><c:spPr>${fill(index)}</c:spPr></c:dPt>`,
 					)
 					.join("")
-			: "";
+			: chart.type === "line"
+				? `<c:spPr><a:ln>${fill(order)}</a:ln></c:spPr>`
+				: `<c:spPr>${fill(order)}</c:spPr>`;
 	return (
 		`<c:ser><c:idx val="${order}"/><c:order val="${order}"/>${titleCell}` +
-		`${dataPoints}${categoryXml}<c:val><c:numRef><c:f>${xmlEscape(formula)}</c:f>${cacheXml("num", values)}</c:numRef></c:val></c:ser>`
+		`${seriesStyle}${categoryXml}<c:val><c:numRef><c:f>${xmlEscape(formula)}</c:f>${cacheXml("num", values)}</c:numRef></c:val></c:ser>`
 	);
 }
 
