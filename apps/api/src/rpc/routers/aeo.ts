@@ -20,9 +20,11 @@
  * procedures. Read-only research; no app/tenant resource is mutated.
  */
 
-import { implement } from "@orpc/server";
+import { call, implement } from "@orpc/server";
 import { aeoContract } from "@tedix/api-contract/contracts/aeo";
 import { isUserToken } from "@tedix/auth/jwt";
+import { buildSurfaceUrl, isSurfaceSlug } from "@tedix/tenant-directory";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	InvalidReadinessUrlError,
@@ -44,9 +46,33 @@ const authedOs = aeoOs.use(withAuth);
 export const scanHostname = authedOs.scanHostname
 	.use(AUTHZ.appsRead)
 	.use(withOrg)
-	.handler(async ({ input }) => {
+	.handler(async ({ input, context, errors }) => {
+		let url = input.url;
+		let managedOrigin: string | undefined;
+		if (input.siteId) {
+			const { sitesContractRouter } = await import("./sites");
+			const { sites } = await call(sitesContractRouter.list, {}, { context });
+			const site = sites.find((site) => site.id === input.siteId);
+			if (!site) throw createError(ErrorCodes.NOT_FOUND, "Site not found");
+			if (site.activeRevisionId === null) throw errors.PRECONDITION_FAILED();
+			if (site.status !== "active")
+				throw createError(ErrorCodes.CONFLICT, "Site is not active.");
+			url = site.url;
+			if (site.type === "cms" && isSurfaceSlug(site.slug)) {
+				const defaultOrigin = buildSurfaceUrl("cms", site.slug, {
+					platformDomain: platformDomain(context.env),
+				});
+				if (defaultOrigin && URL.parse(url)?.origin === defaultOrigin)
+					managedOrigin = defaultOrigin;
+			}
+		}
+		if (!url)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Choose a site or enter a URL to scan.",
+			);
 		try {
-			return await scanAgentReadiness(input.url, input.profile);
+			return await scanAgentReadiness(url, input.profile, fetch, managedOrigin);
 		} catch (error) {
 			if (error instanceof InvalidReadinessUrlError) {
 				throw createError(ErrorCodes.BAD_REQUEST, error.message);

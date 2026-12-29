@@ -110,12 +110,29 @@ export const aeoContract = oc
 				path: "/scan-hostname",
 				summary: "Scan hostname agent readiness",
 				description:
-					"Fetch a public HTTPS hostname as an agent would and return pass, fail, or neutral checks with bounded request and response evidence. Redirect targets are revalidated before every request.",
+					"Scan a published site by site ID or a public HTTPS URL. Returns pass, fail, or neutral checks with bounded evidence. Redirect targets are revalidated before every request.",
 				mcp: { scope: "mcp:apps.write" },
+			})
+			.errors({
+				PRECONDITION_FAILED: {
+					message: "Publish this site before running a scan.",
+				},
 			})
 			.input(
 				z.object({
-					url: z.string().url().max(2048),
+					siteId: z
+						.string()
+						.min(1)
+						.optional()
+						.describe(
+							"ID of a site you can open. If given, the scan uses the site's saved URL.",
+						),
+					url: z
+						.string()
+						.url()
+						.max(2048)
+						.optional()
+						.describe("Public HTTPS URL to scan when no site ID is given."),
 					profile: z.enum(["all", "content"]).default("all"),
 				}),
 			)

@@ -3,6 +3,7 @@ import { validateUrl } from "@tedix/ssrf-guard";
 export class InvalidReadinessUrlError extends Error {}
 
 type FetchLike = typeof fetch;
+type UrlValidator = (url: string) => string | null;
 type Status = "pass" | "fail" | "neutral";
 type Category = "discoverability" | "content" | "bot_access" | "capabilities";
 
@@ -61,10 +62,11 @@ async function evidenceFetch(
 	rawUrl: string,
 	headers: Record<string, string>,
 	fetchImpl: FetchLike,
+	validate: UrlValidator,
 ): Promise<FetchEvidence> {
 	let url = rawUrl;
 	for (let redirects = 0; redirects <= 3; redirects += 1) {
-		const unsafe = validateUrl(url);
+		const unsafe = validate(url);
 		if (unsafe) throw new Error(unsafe);
 		const response = await fetchImpl(url, {
 			method: "GET",
@@ -97,9 +99,10 @@ async function safeEvidenceFetch(
 	rawUrl: string,
 	headers: Record<string, string>,
 	fetchImpl: FetchLike,
+	validate: UrlValidator,
 ): Promise<FetchEvidence> {
 	try {
-		return await evidenceFetch(rawUrl, headers, fetchImpl);
+		return await evidenceFetch(rawUrl, headers, fetchImpl, validate);
 	} catch {
 		return {
 			request: { method: "GET", url: rawUrl, headers },
@@ -131,18 +134,37 @@ export async function scanAgentReadiness(
 	rawUrl: string,
 	profile: "all" | "content",
 	fetchImpl: FetchLike = fetch,
+	managedOrigin?: string,
 ) {
-	const unsafeInput = validateUrl(rawUrl);
+	// The site lookup authorizes one CMS origin. Every discovered URL and
+	// redirect still goes through the guard, including other Tedix hosts.
+	const validate = (raw: string) => {
+		const url = URL.parse(raw);
+		return validateUrl(raw, {
+			allowTedixHosts:
+				url !== null &&
+				url.origin === managedOrigin &&
+				!url.username &&
+				!url.password,
+		});
+	};
+	const unsafeInput = validate(rawUrl);
 	if (unsafeInput) throw new InvalidReadinessUrlError(unsafeInput);
 	const input = new URL(rawUrl);
 	input.hash = "";
 	const origin = input.origin;
 	const [home, robots] = await Promise.all([
-		evidenceFetch(input.toString(), { Accept: "text/markdown" }, fetchImpl),
+		evidenceFetch(
+			input.toString(),
+			{ Accept: "text/markdown" },
+			fetchImpl,
+			validate,
+		),
 		safeEvidenceFetch(
 			`${origin}/robots.txt`,
 			{ Accept: "text/plain" },
 			fetchImpl,
+			validate,
 		),
 	]);
 	if (home.response.status >= 500) {
@@ -155,6 +177,7 @@ export async function scanAgentReadiness(
 		sitemapUrl,
 		{ Accept: "application/xml,text/xml" },
 		fetchImpl,
+		validate,
 	);
 
 	const checks: ReadinessCheck[] = [
@@ -245,6 +268,7 @@ export async function scanAgentReadiness(
 					`${origin}${path}`,
 					{ Accept: "application/json,text/markdown" },
 					fetchImpl,
+					validate,
 				);
 				const present =
 					evidence.response.status >= 200 && evidence.response.status < 300;

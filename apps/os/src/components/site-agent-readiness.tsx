@@ -6,7 +6,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { parseSiteUrl } from "@/lib/site-url";
 
 const STATUS_BADGE = {
@@ -19,17 +19,20 @@ const STATUS_LABEL = { pass: "Pass", fail: "Fail", neutral: "Not applicable" };
 
 /** Shows how ready a site is for AI agents: a hostname scan and a brand-mention check. */
 export function SiteAgentReadiness({
+	siteId,
 	url,
 	brand,
 }: {
+	siteId: string;
 	url: string;
 	brand: string;
 }) {
 	const siteUrl = parseSiteUrl(url);
 	const [open, setOpen] = useState<string>();
 	const scan = useMutation({
-		mutationFn: () => osApi.aeo.scanHostname({ url, profile: "all" }),
+		mutationFn: () => osApi.aeo.scanHostname({ siteId, profile: "all" }),
 	});
+	const needsPublication = orpcErrorCode(scan.error) === "PRECONDITION_FAILED";
 	const mention = useMutation({
 		mutationFn: () => osApi.aeo.measureCitationRate({ targetBrand: brand }),
 	});
@@ -56,8 +59,9 @@ export function SiteAgentReadiness({
 				<LoadError
 					title="Scan failed"
 					error={scan.error}
+					help={needsPublication ? errorMessage(scan.error) : undefined}
 					retrying={scan.isPending}
-					onRetry={() => scan.mutate()}
+					onRetry={needsPublication ? undefined : () => scan.mutate()}
 				/>
 			) : null}
 			{scan.data ? (

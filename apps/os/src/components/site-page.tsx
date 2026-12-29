@@ -178,7 +178,12 @@ export function SitePage({ siteId }: { siteId: string }) {
 					/>
 				</TabsContent>
 				<TabsContent value="readiness">
-					<SiteAgentReadiness url={site.url} brand={site.name} />
+					<SiteAgentReadiness
+						key={site.id}
+						siteId={site.id}
+						url={site.url}
+						brand={site.name}
+					/>
 				</TabsContent>
 				<TabsContent value="domain">
 					<PageSection>

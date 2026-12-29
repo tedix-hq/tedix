@@ -278,13 +278,12 @@ async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 			break;
 		}
 		case "sites.readiness": {
-			// Only the organization's own sites: a free address would let a chat
-			// send a request to any host without the web page approval.
-			const { siteId, ...options } = input;
-			const site = await ownSite(call, siteId);
-			if (!site) throw createError(ErrorCodes.NOT_FOUND, "Site not found");
+			// Chat can scan a site it can open, using the site's stored URL.
+			const { siteId, profile } = input;
+			if (typeof siteId !== "string" || !siteId)
+				throw createError(ErrorCodes.BAD_REQUEST, "Choose a site to scan.");
 			const { aeoContractRouter } = await import("../rpc/routers/aeo");
-			return run(aeoContractRouter.scanHostname, { ...options, url: site.url });
+			return run(aeoContractRouter.scanHostname, { siteId, profile });
 		}
 		case "sites.contentSources":
 		case "sites.addContentSource":
