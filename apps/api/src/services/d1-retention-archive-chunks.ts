@@ -15,7 +15,7 @@ import {
 	d1RetentionCursor,
 	type D1RetentionRow,
 	listSettledCallCostsToArchive,
-	readD1RetentionPage,
+	readD1RetentionPageWithEnd,
 } from "@tedix/db/queries/d1-retention-rows";
 import { filterD1RetentionReferencedRows } from "@tedix/db/queries/d1-retention-guards";
 import {
@@ -134,8 +134,8 @@ export async function readExpiredChunk(
 	after: D1RetentionCursor | null,
 	deadline: number,
 ): Promise<ExpiredChunk> {
-	const page = await withOverloadBackoff(
-		() => readD1RetentionPage(db, tableSpec, after, limit, cutoff),
+	const { rows: page, reachedEnd } = await withOverloadBackoff(
+		() => readD1RetentionPageWithEnd(db, tableSpec, after, limit, cutoff),
 		deadline,
 	);
 	const expired = page.filter((row) =>
@@ -153,7 +153,7 @@ export async function readExpiredChunk(
 	return {
 		...filtered,
 		after: page.length ? d1RetentionCursor(page[page.length - 1]!) : after,
-		reachedEnd: page.length < limit,
+		reachedEnd,
 	};
 }
 

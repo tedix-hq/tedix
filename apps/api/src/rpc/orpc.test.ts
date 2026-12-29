@@ -316,6 +316,41 @@ it("returns a generic 401 and logs the procedure and safe reasons for rejected c
 	}
 });
 
+it("answers busy, not signed out, when the signing keys could not be read", async () => {
+	const request = new Request("https://api/rpc/run", {
+		method: "POST",
+		headers: {
+			Authorization: "Bearer unjudged-token",
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ json: {} }),
+	});
+	const context = {
+		url: new URL(request.url),
+		env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "P2fictional" },
+		headers: request.headers,
+		db: {},
+	} as unknown as BaseContext;
+	const handler = new RPCHandler({ run: withTestAuth.handler(ok) });
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		await jwtMocks.validateToken.withImplementation(
+			async () => {
+				throw new TokenValidationError("keys", "KEYS_UNAVAILABLE");
+			},
+			async () => {
+				const { response } = await handler.handle(request, {
+					prefix: "/rpc",
+					context,
+				});
+				expect(response?.status).toBe(503);
+			},
+		);
+	} finally {
+		warn.mockRestore();
+	}
+});
+
 it("returns 401 for a burst of credential-free requests without auth warnings", async () => {
 	const handler = new RPCHandler({ run: withTestAuth.handler(ok) });
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

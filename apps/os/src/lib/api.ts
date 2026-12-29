@@ -86,10 +86,16 @@ export const osApi: RouterContractClient<ApiContract> =
 		getHeaders: osProductHeaders,
 		// The local fixtures and the launcher's sign-in calls answer one by one.
 		// `openItem` is already the combined answer for a file or app link, and
-		// the page shows nothing before it arrives.
+		// the page shows nothing before it arrives. The unread count belongs to
+		// the frame around the page, so the page never waits for it.
 		batchReads:
 			tenant.kind === "tenant" || (useLocalDemo && !useLocalFixtures)
-				? { alone: ["osWorkspaces/workspaces/openItem"] }
+				? {
+						alone: [
+							"osWorkspaces/workspaces/openItem",
+							"workspaceUnread/summary",
+						],
+					}
 				: undefined,
 	});
 

@@ -41,8 +41,8 @@ export function d1RetentionCursor(row: D1RetentionRow): D1RetentionCursor {
 	return { timestamp: row.__timestamp as string | number, id: String(row.id) };
 }
 
-/** Native stored columns in stable order, evaluated again by the delete fence. */
-export function rowFingerprint(tableSpec: D1RetentionTableSpec): SQL {
+/** Native stored columns in stable order. */
+function rowContent(tableSpec: D1RetentionTableSpec): SQL {
 	const values = sql.join(
 		tableColumnNames(tableSpec).map(
 			(name) => sql`${tableSpec.core}.${sql.identifier(name)}`,
@@ -51,6 +51,23 @@ export function rowFingerprint(tableSpec: D1RetentionTableSpec): SQL {
 	);
 	return sql`jsonb_build_array(${values})::text`;
 }
+
+const contentHash = (content: SQL) =>
+	sql`encode(sha256(convert_to(${content}, 'UTF8')), 'hex')`;
+
+/**
+ * A hash of the stored row, evaluated again by the delete fence. The row's
+ * whole content would double what a page holds, and travel back to Postgres.
+ */
+export function rowFingerprint(tableSpec: D1RetentionTableSpec): SQL {
+	return contentHash(rowContent(tableSpec));
+}
+
+/**
+ * A page also ends at this much row content. It is held several times over
+ * while it is copied and archived, next to everything else the isolate runs.
+ */
+const PAGE_CONTENT_BYTES = 4 * 1024 * 1024;
 
 /**
  * One indexed age probe; audit telemetry also checks the action. A negative result
@@ -79,8 +96,17 @@ export async function hasD1RetentionExpiredRows(
 	return rows.length > 0;
 }
 
-/** Read in timestamp/primary-key order, without an insertion-order assumption. */
 export async function readD1RetentionPage(
+	...args: Parameters<typeof readD1RetentionPageWithEnd>
+): Promise<D1RetentionRow[]> {
+	return (await readD1RetentionPageWithEnd(...args)).rows;
+}
+
+/**
+ * Read in timestamp/primary-key order, without an insertion-order assumption.
+ * A page ends at `limit` rows or at PAGE_CONTENT_BYTES, with one row at least.
+ */
+export async function readD1RetentionPageWithEnd(
 	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	after: D1RetentionCursor | null,
@@ -88,7 +114,7 @@ export async function readD1RetentionPage(
 	cutoff?: D1RetentionPolicyCutoff,
 	/** Read only this primary key, whatever its age. */
 	onlyId?: string,
-): Promise<D1RetentionRow[]> {
+): Promise<{ rows: D1RetentionRow[]; reachedEnd: boolean }> {
 	const bounded = Math.max(
 		1,
 		Math.min(D1_RETENTION_PAGE_ROWS, Math.floor(limit)),
@@ -120,9 +146,22 @@ export async function readD1RetentionPage(
 		)})`;
 	}
 	if (onlyId !== undefined) candidates = sql`${id} = ${onlyId}`;
-	return await db.all<D1RetentionRow>(sql`SELECT ${retentionRowColumns(tableSpec)}
-		FROM ${tableSpec.core} WHERE ${candidates}
-		ORDER BY ${timestamp}, ${id} LIMIT ${bounded}`);
+	const page = await db.all<D1RetentionRow>(sql`
+		SELECT ${retentionColumnNames(tableSpec)}, ${contentHash(sql`__content`)} AS __fingerprint,
+			__timestamp, __found FROM (
+			SELECT page.*, count(*) OVER () AS __found,
+				sum(octet_length(__content)) OVER (ORDER BY __position, id ROWS UNBOUNDED PRECEDING)
+					- octet_length(__content) AS __before
+			FROM (SELECT ${retentionProjection(tableSpec)}, ${rowContent(tableSpec)} AS __content,
+				${retentionTimestampText(tableSpec)} AS __timestamp, ${timestamp} AS __position
+				FROM ${tableSpec.core} WHERE ${candidates}
+				ORDER BY ${timestamp}, ${id} LIMIT ${bounded}) AS page
+		) AS sized WHERE __before < ${PAGE_CONTENT_BYTES} ORDER BY __position, id`);
+	const found = Number(page[0]?.__found ?? 0);
+	return {
+		rows: page.map(({ __found: _, ...row }) => row),
+		reachedEnd: found < bounded && page.length === found,
+	};
 }
 
 /**
@@ -204,14 +243,26 @@ export async function acknowledgeSettledCallCostArchive(
 }
 
 /** Retention row projection plus its source fingerprint and exact timestamp cursor. */
-function retentionRowColumns(tableSpec: D1RetentionTableSpec): SQL {
-	const timestamp = tableSpec.timestamp;
+const retentionRowColumns = (tableSpec: D1RetentionTableSpec): SQL =>
+	sql`${retentionProjection(tableSpec)}, ${rowFingerprint(tableSpec)} AS __fingerprint,
+		${retentionTimestampText(tableSpec)} AS __timestamp`;
+
+const retentionTimestampText = ({ format, timestamp }: D1RetentionTableSpec) =>
+	format === "epoch_seconds" ? sql`${timestamp}::text` : sql`${timestamp}`;
+
+const retentionColumnNames = (tableSpec: D1RetentionTableSpec): SQL =>
+	sql.join(
+		tableColumnNames(tableSpec).map((name) => sql`${sql.identifier(name)}`),
+		sql`, `,
+	);
+
+function retentionProjection(tableSpec: D1RetentionTableSpec): SQL {
 	const columns = Object.values(
 		getColumns(tableSpec.table),
 	) as AnySQLiteColumn[];
 	// LOGS_DB uses the SQLite representation: JSON text, integer booleans and
 	// epoch seconds. The source fingerprint still covers the native values.
-	const projection = sql.join(
+	return sql.join(
 		columns
 			.filter((c) => !c.generated)
 			.map((c) => {
@@ -230,8 +281,6 @@ function retentionRowColumns(tableSpec: D1RetentionTableSpec): SQL {
 			}),
 		sql`, `,
 	);
-	return sql`${projection}, ${rowFingerprint(tableSpec)} AS __fingerprint,
-		${tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp`;
 }
 
 /** Whether rows name their tenant in `organization_id`, as tenant history readers filter them. */

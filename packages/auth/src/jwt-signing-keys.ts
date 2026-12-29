@@ -17,6 +17,12 @@ function normalizeDescopeBaseUrl(baseUrl?: string): string | undefined {
  * so a fetch still pending after this is stuck, not slow.
  */
 const VALIDATION_BUDGET_MS = 3_000;
+/**
+ * The last part of the budget. A starting isolate can be too busy to look at
+ * an answer that has arrived, and then the timer fires first. Ending the
+ * budget with a second timer lets that answer be read before giving up.
+ */
+const VALIDATION_LAST_LOOK_MS = 250;
 /** Refresh a key set this old on the next validation that finds it. */
 const KEYS_TTL_MS = 10 * 60_000;
 /** Never verify with a key set this old, even when refreshing it fails. */
@@ -53,10 +59,12 @@ class KeyFetchBudgetExceeded extends Error {}
 function withValidationBudget<T>(promise: Promise<T>): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const deadline = new Promise<never>((_, reject) => {
-		timer = setTimeout(
-			() => reject(new KeyFetchBudgetExceeded()),
-			VALIDATION_BUDGET_MS,
-		);
+		timer = setTimeout(() => {
+			timer = setTimeout(
+				() => reject(new KeyFetchBudgetExceeded()),
+				VALIDATION_LAST_LOOK_MS,
+			);
+		}, VALIDATION_BUDGET_MS - VALIDATION_LAST_LOOK_MS);
 	});
 	promise.catch(() => {});
 	return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
@@ -67,15 +75,9 @@ function withValidationBudget<T>(promise: Promise<T>): Promise<T> {
  * The fetch belongs to the calling request and is never shared with another.
  */
 async function fetchSigningKeys(
-	scope: string,
+	client: DescopeValidationClient,
 	projectId: string,
-	baseUrl: string | undefined,
 ): Promise<Map<string, string>> {
-	let client = keyFetchClients.get(scope);
-	if (!client) {
-		client = await createDescopeClient(projectId, baseUrl);
-		keyFetchClients.set(scope, client);
-	}
 	const fetchFrom = async (version: string): Promise<unknown[]> => {
 		const response = await client.httpClient.get(
 			`${version}/keys/${projectId}`,
@@ -159,8 +161,14 @@ export async function validationClientFor(
 	if (shouldFetch) {
 		set.refreshStartedAt = now;
 		try {
+			// Loading the SDK is our own work, not a stuck fetch.
+			let client = keyFetchClients.get(scope);
+			if (!client) {
+				client = await createDescopeClient(projectId, normalizedBaseUrl);
+				keyFetchClients.set(scope, client);
+			}
 			const jwks = await withValidationBudget(
-				fetchSigningKeys(scope, projectId, normalizedBaseUrl),
+				fetchSigningKeys(client, projectId),
 			);
 			set.jwks = jwks;
 			set.fetchedAt = Date.now();

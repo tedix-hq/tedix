@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import {
@@ -260,6 +261,19 @@ export const withAuth = base.middleware(async (options, input) => {
 								strategies,
 							});
 						}
+						// The credential was never judged: a 401 would tell the page
+						// its sign-in ended, and pages retry only a 503.
+						if (
+							[userJwtError, m2mJwtError, tediJwtError].some(
+								(error) =>
+									error instanceof TokenValidationError &&
+									error.code === "KEYS_UNAVAILABLE",
+							)
+						)
+							throw createError(
+								ErrorCodes.SERVICE_UNAVAILABLE,
+								"Token validation temporarily unavailable",
+							);
 						throw createError(
 							ErrorCodes.UNAUTHORIZED,
 							"Authentication failed: No valid credentials provided",

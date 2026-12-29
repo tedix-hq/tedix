@@ -30,6 +30,7 @@ import {
 	d1RetentionCursor,
 	hasD1RetentionExpiredRows,
 	readD1RetentionPage,
+	readD1RetentionPageWithEnd,
 } from "./d1-retention-rows";
 import {
 	deleteD1RetentionRows,
@@ -225,6 +226,32 @@ describe("d1 retention statements", () => {
 		await deleteD1RetentionRows(db, table, rows, cutoff, observation);
 		expect(observation.deleted.sort()).toEqual(ids.slice(0, 610).sort());
 		expect(observation.remaining.sort()).toEqual(ids.slice(610).sort());
+	});
+
+	it("ends a page by size and reads the rest on the next one", async () => {
+		const { db, run } = await coreFixture();
+		const runtime = getD1RetentionTableSpec("tedi_runtime_events")!;
+		const large = JSON.stringify({ text: "x".repeat(3 * 1024 * 1024) });
+		for (const index of [0, 1, 2])
+			await run(
+				`INSERT INTO tedi_runtime_events(id, organization_id, tedi_id, kind, runtime_backend, payload, created_at)
+				VALUES ($1, 'fictional-lighthouse', 'tedi-1', 'message', 'custom', $2, $3)`,
+				[`event-${index}`, large, `2026-07-0${index + 1}T10:00:00.000Z`],
+			);
+		const cutoff = d1RetentionCutoff(runtime, NOW, 30);
+		const first = await readD1RetentionPageWithEnd(db, runtime, null);
+		expect(first.rows.map((row) => row.id)).toEqual(["event-0", "event-1"]);
+		expect(first.reachedEnd).toBe(false);
+		await expect(
+			deleteD1RetentionRows(db, runtime, first.rows, cutoff),
+		).resolves.toBe(2);
+		const last = await readD1RetentionPageWithEnd(
+			db,
+			runtime,
+			d1RetentionCursor(first.rows[1]!),
+		);
+		expect(last.rows.map((row) => row.id)).toEqual(["event-2"]);
+		expect(last.reachedEnd).toBe(true);
 	});
 
 	it("keeps a row that changed after it was read", async () => {
