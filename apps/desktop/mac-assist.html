@@ -13,15 +13,19 @@
 			}
 			body {
 				margin: 8px 10px;
-				color: #0c2437;
+				color-scheme: light dark;
+				--surface: light-dark(#fff, #202124);
+				--subtle: light-dark(#51545b, #c2c4cd);
+				--line: light-dark(#0002, #fff3);
+				color: light-dark(#202124, #f8f8fa);
 				font: 14px/1.45 system-ui;
 				user-select: none;
 				overflow: hidden;
 			}
 			header,
 			section {
-				background: #f8fbff;
-				border: 1px solid #fff9;
+				background: var(--surface);
+				border: 1px solid var(--line);
 				border-radius: 22px;
 				box-shadow:
 					0 3px 9px #0e294c30,
@@ -34,7 +38,7 @@
 				align-items: center;
 				gap: 6px;
 				padding: 6px 7px 6px 17px;
-				background: linear-gradient(112deg, #b6f2ff, #98dcff 60%, #c9eeff);
+				justify-content: center;
 				-webkit-app-region: drag;
 			}
 			#label {
@@ -47,7 +51,7 @@
 			button {
 				color: inherit;
 				border: 0;
-				background: #deebf6;
+				background: light-dark(#eceef1, #393b40);
 				font: 600 13px system-ui;
 				cursor: pointer;
 				border-radius: 22px;
@@ -70,13 +74,13 @@
 				background: transparent;
 			}
 			header button:hover:enabled {
-				background: #ffffff80;
+				background: var(--line);
 			}
 			#stop,
 			#run,
 			#start,
 			#allow {
-				background: #0b2232;
+				background: #3058c8;
 				color: white;
 			}
 			#stop:after {
@@ -118,8 +122,8 @@
 				padding: 8px;
 				margin: 0 0 8px;
 				resize: none;
-				background: white;
-				color: #132739;
+				background: var(--surface);
+				color: inherit;
 			}
 			#status {
 				overflow: auto;
@@ -163,33 +167,147 @@
 				padding: 12px;
 			}
 			#run {
-				background: #deebf6;
-				color: #10273c;
+				background: light-dark(#eceef1, #393b40);
+				color: inherit;
 			}
 			#status,
 			#settings p {
 				font-size: 13px;
-				color: #395471;
+				color: var(--subtle);
 			}
 			#status {
 				margin-bottom: 0;
+			}
+			#signal {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				gap: 2px;
+				width: 22px;
+				height: 22px;
+				flex: none;
+				color: light-dark(#087b60, #65e4bf);
+			}
+			#signal i {
+				width: 3px;
+				height: 6px;
+				border-radius: 3px;
+				background: currentColor;
+				transform: scaleY(calc(1 + var(--level, 0) * 0.6));
+				transition: transform 80ms linear;
+			}
+			#signal i:nth-child(even) {
+				height: 10px;
+			}
+			#signal i:nth-child(3) {
+				height: 14px;
+			}
+			[data-state="thinking"] #signal {
+				color: light-dark(#7447cf, #c1a6ff);
+			}
+			[data-state="thinking"] #signal i {
+				width: 4px;
+				height: 4px;
+				animation: pulse 900ms ease-in-out infinite alternate;
+			}
+			[data-state="thinking"] #signal i:nth-child(3) {
+				animation-delay: -300ms;
+			}
+			[data-state="thinking"] #signal i:nth-child(4) {
+				animation-delay: -600ms;
+			}
+			[data-state="thinking"] #signal i:nth-child(4n + 1),
+			:is([data-state="acting"], [data-state="needs-you"]) #signal i {
+				display: none;
+			}
+			@keyframes pulse {
+				to {
+					transform: translateY(-3px);
+					opacity: 0.45;
+				}
+			}
+			[data-state="acting"] #signal::before {
+				content: "";
+				width: 13px;
+				height: 13px;
+				border: 2px solid light-dark(#315ce0, #91baff);
+				border-right-color: transparent;
+				border-radius: 50%;
+				animation: turn 1s linear infinite;
+			}
+			@keyframes turn {
+				to {
+					transform: rotate(1turn);
+				}
+			}
+			[data-state="needs-you"] #signal::before {
+				content: "!";
+				text-align: center;
+				font: 700 14px/19px system-ui;
+				width: 19px;
+				border-radius: 50%;
+				background: #ffbf47;
+				color: #301f00;
+			}
+			body[data-state] header {
+				width: fit-content;
+				max-width: 100%;
+				margin-inline: auto;
+				height: 44px;
+				padding: 3px 4px 3px 13px;
+				-webkit-app-region: no-drag;
+			}
+			body[data-state] #label {
+				flex: 0 1 auto;
+				padding: 7px 5px;
+				font-size: 13px;
+			}
+			body[data-state] #signal {
+				-webkit-app-region: drag;
+			}
+			@media (hover: hover) {
+				body[data-state]:not([data-state="needs-you"])
+					header:not(:hover, :focus-within)
+					button {
+					width: 0;
+					margin-left: -6px;
+					opacity: 0;
+					overflow: hidden;
+				}
+			}
+			/* Keep review actions reachable in the fixed-height approval window. */
+			body:has(section:not([hidden])) #caption {
+				display: none;
+			}
+			#caption:not(:empty) {
+				margin: 8px auto 0;
+				padding: 11px 15px;
+				max-height: 180px;
+				overflow: auto;
+				overflow-wrap: anywhere;
+				white-space: pre-wrap;
+				user-select: text;
+				background: var(--surface);
+				border: 1px solid var(--line);
+				border-radius: 16px;
+				box-shadow: 0 3px 8px #0002;
+			}
+			@media (prefers-reduced-motion: reduce) {
+				#signal i,
+				#signal::before {
+					animation: none !important;
+					transition: none;
+					transform: none;
+				}
 			}
 		</style>
 		<script defer src="out/mac-assist-ui.js"></script>
 	</head>
 	<body>
 		<header>
-			<svg
-				width="20"
-				height="20"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2.4"
-				stroke-linecap="round"
-			>
-				<path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />
-			</svg>
+			<span id="signal" aria-hidden="true"
+				><i></i><i></i><i></i><i></i><i></i
+			></span>
 			<span id="label" role="status">Control Mac</span>
 			<button
 				id="revise"
@@ -237,6 +355,7 @@
 				aria-label="Stop sharing"
 			></button>
 		</header>
+		<div id="caption" role="status" dir="auto"></div>
 		<section id="setup">
 			<div id="home">
 				<div class="line">
@@ -330,7 +449,7 @@
 			></div>
 			<div
 				id="scope"
-				style="font-size: 12px; color: #395471; margin-bottom: 6px"
+				style="font-size: 12px; color: var(--subtle); margin-bottom: 6px"
 			></div>
 			<p id="description"></p>
 			<footer>
