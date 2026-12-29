@@ -17,7 +17,7 @@ export interface SlidesClientBridge {
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
 	onNavigate?(handler: (anchor: string) => void): Promise<void>;
 	/** Tells the page a slide show started or ended, so it can fill the screen. */
-	present?(active: boolean): void;
+	present?(active: boolean, speaker?: "open" | "update", frame?: unknown): void;
 }
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 /** The ends of an arrow, which drag on their own. */

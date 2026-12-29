@@ -259,6 +259,43 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("keeps speaker notes in the speaker frame and follows navigation from either window", async () => {
+		const api = fixture(true);
+		const present = vi.fn();
+		await mount({ ...api, bridge: { ...api.bridge, present } });
+		button("speaker").click();
+		expect(present).toHaveBeenNthCalledWith(1, true, "open");
+		expect(present).toHaveBeenLastCalledWith(
+			true,
+			"update",
+			expect.objectContaining({
+				index: 0,
+				notes: "Preserved notes",
+				next: expect.objectContaining({
+					slide: expect.objectContaining({ id: "later-0" }),
+				}),
+			}),
+		);
+		expect(document.querySelector("#presenter")?.textContent).not.toContain(
+			"Preserved notes",
+		);
+		button("next").click();
+		expect(present).toHaveBeenLastCalledWith(
+			true,
+			"update",
+			expect.objectContaining({ index: 1 }),
+		);
+		window.dispatchEvent(
+			new MessageEvent("message", {
+				source: window.parent,
+				data: { jsonrpc: "2.0", method: "tedix/present", params: { index: 0 } },
+			}),
+		);
+		expect(document.querySelector("#position")?.textContent).toBe("1 / 31");
+		button("exit").click();
+		expect(present).toHaveBeenLastCalledWith(false);
+	});
+
 	it("pastes a slide range across workspaces with its own images and unlinked chart snapshots", async () => {
 		const source = fixture();
 		const original = source.content().deck!;

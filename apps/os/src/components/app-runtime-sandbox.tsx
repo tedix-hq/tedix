@@ -442,6 +442,14 @@ export function AppRuntimeSandbox({
 			}
 			html={html}
 			title={title}
+			speaker={
+				officeEditor &&
+				boundContent?.kind === "presentation" &&
+				!sourceDenied &&
+				typeof context.settings.slot === "string"
+					? { slot: context.settings.slot, appearance: context.appearance }
+					: undefined
+			}
 			navigationAnchor={
 				officeEditor &&
 				legacyResource &&

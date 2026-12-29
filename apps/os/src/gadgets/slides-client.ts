@@ -418,7 +418,8 @@ export async function mountSlidesClient(
 		for (const id of ["backward", "forward"])
 			button(id).disabled = !write || !selected();
 		button("format").disabled = !state.available;
-		button("present").disabled = !state.available || !slide;
+		button("speaker").disabled = button("present").disabled =
+			!state.available || !slide;
 		button("more").disabled = !state.available || state.exporting;
 		button("copy-slides").disabled = !state.available || state.loading;
 		notes.disabled = !write || !slide;

@@ -10,8 +10,8 @@ import {
 export function useAppRuntimePresentation(
 	frameRoot: RefObject<HTMLDivElement | null>,
 	container: RefObject<HTMLDivElement | null>,
-	presenting: boolean,
-	setPresenting: (presenting: boolean) => void,
+	presenting: false | "full" | "windowed",
+	setPresenting: (presenting: false) => void,
 ) {
 	useEffect(() => {
 		const root = frameRoot.current;
@@ -51,17 +51,18 @@ export function useAppRuntimePresentation(
 			if (!window.history.state?.tedixPresent) end();
 		};
 		const onFullscreen = () => {
-			if (!document.fullscreenElement) end();
+			if (presenting === "full" && !document.fullscreenElement) end();
 		};
 		window.addEventListener("popstate", onPopState);
 		document.addEventListener("fullscreenchange", onFullscreen);
 		const orientation = screen.orientation as ScreenOrientation & {
 			lock?: (orientation: string) => Promise<void>;
 		};
-		void root
-			.requestFullscreen?.({ navigationUI: "hide" })
-			.then(() => orientation?.lock?.("landscape"))
-			.catch(() => {});
+		if (presenting === "full")
+			void root
+				.requestFullscreen?.({ navigationUI: "hide" })
+				.then(() => orientation?.lock?.("landscape"))
+				.catch(() => {});
 		return () => {
 			window.removeEventListener("popstate", onPopState);
 			document.removeEventListener("fullscreenchange", onFullscreen);
@@ -72,7 +73,7 @@ export function useAppRuntimePresentation(
 			try {
 				orientation?.unlock?.();
 			} catch {}
-			if (document.fullscreenElement)
+			if (document.fullscreenElement === root)
 				void document.exitFullscreen?.().catch(() => {});
 			// Ended by the app: drop the entry Back would otherwise land on.
 			if (window.history.state?.tedixPresent) window.history.back();

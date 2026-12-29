@@ -150,6 +150,23 @@ function localEditorDefinition(
 							operations: ["outputs.read", "outputs.write", "outputs.patch"],
 						},
 					],
+					...(kind === "presentation"
+						? {
+								operations: [
+									{
+										name: "readPresentation",
+										description: "Read the current presentation.",
+										input: {
+											type: "object",
+											properties: {},
+											additionalProperties: false,
+										},
+										effect: "read" as const,
+										outputSlot: slot,
+									},
+								],
+							}
+						: {}),
 				},
 				files: {
 					"client.js":

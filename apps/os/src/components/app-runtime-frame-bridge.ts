@@ -52,11 +52,15 @@ import {
 	readAppRuntimeProxyMessage,
 } from "./app-runtime-frame-resource";
 import { useAppRuntimePresentation } from "./app-runtime-frame-presentation";
+import { openSlidesSpeakerWindow, speakerFrame } from "./slides-speaker-window";
+import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 
 export interface AppRuntimeBridgeOptions {
 	html: string;
 	title: string;
 	onCall: (method: unknown, args: unknown) => Promise<AppRuntimeHostResult>;
+	/** Only the Slides editor may open the private companion to its show. */
+	speaker?: { slot: string; appearance?: PresentationAppearance };
 	/** A location to reveal when the running client is ready. */
 	navigationAnchor?: string;
 	/** Fill the pane; otherwise follow the app's reported content height. */
@@ -132,6 +136,7 @@ export function useAppRuntimeFrameBridge({
 	html,
 	title,
 	onCall,
+	speaker,
 	navigationAnchor,
 	layout = "content",
 	preview = false,
@@ -149,6 +154,7 @@ export function useAppRuntimeFrameBridge({
 	const latest = useRef({
 		html,
 		onCall,
+		speaker,
 		translation,
 		colorMode,
 		outputRevisions,
@@ -158,6 +164,7 @@ export function useAppRuntimeFrameBridge({
 	latest.current = {
 		html,
 		onCall,
+		speaker,
 		translation,
 		colorMode,
 		outputRevisions,
@@ -168,7 +175,9 @@ export function useAppRuntimeFrameBridge({
 	const outputRevisionKey = JSON.stringify(outputRevisions);
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	const [attempt, setAttempt] = useState(0);
-	const [presenting, setPresenting] = useState(false);
+	const [presenting, setPresenting] = useState<false | "full" | "windowed">(
+		false,
+	);
 	const frameRoot = useRef<HTMLDivElement>(null);
 	/** The running app, with the calls and files of the page that shows it. */
 	const running = useRef<
@@ -265,6 +274,13 @@ export function useAppRuntimeFrameBridge({
 			} else setState("failed");
 		}, START_TIMEOUT_MS);
 		const post = (data: unknown) => postToAppRuntimeProxy(iframe, data);
+		let speakerWindow: ReturnType<typeof openSlidesSpeakerWindow>;
+		const closeSpeaker = () => {
+			speakerWindow?.close();
+			speakerWindow = undefined;
+		};
+		const sendPresentation = (params: unknown) =>
+			post({ jsonrpc: "2.0", method: APP_RUNTIME_PRESENT_METHOD, params });
 		const onMessage = (event: MessageEvent) => {
 			const data = readAppRuntimeProxyMessage(
 				event,
@@ -336,13 +352,53 @@ export function useAppRuntimeFrameBridge({
 				return;
 			}
 			if (data.method === APP_RUNTIME_PRESENT_METHOD) {
-				if (preview) return;
-				const active =
-					(data.params as { active?: unknown } | null)?.active === true;
+				if (preview || !alive) return;
+				const params = data.params as {
+					active?: unknown;
+					speaker?: unknown;
+					frame?: unknown;
+				} | null;
+				if (params?.speaker === "update") {
+					if (speakerWindow) {
+						const frame = speakerFrame.safeParse(params.frame);
+						if (frame.success) speakerWindow.update(frame.data);
+					}
+					return;
+				}
+				const active = params?.active === true;
 				// Covering the whole page needs the person's own tap, so an app
 				// cannot take over the screen on its own.
-				if (active && navigator.userActivation?.isActive === false) return;
-				if (alive) setPresenting(active);
+				if (active && navigator.userActivation?.isActive === false) {
+					if (params?.speaker === "open")
+						sendPresentation({ active: false, speaker: "blocked" });
+					return;
+				}
+				closeSpeaker();
+				if (active && params?.speaker === "open") {
+					const config = latest.current.speaker;
+					if (config) {
+						speakerWindow = openSlidesSpeakerWindow(
+							sendPresentation,
+							config.appearance,
+							async (url) => {
+								const result = await latest.current.onCall("outputs.image", {
+									slot: config.slot,
+									url,
+								});
+								const image = result.ok
+									? (result.value as { dataUrl?: string } | null)?.dataUrl
+									: undefined;
+								if (!image) throw new Error("Could not open slide image");
+								return image;
+							},
+						);
+					}
+					if (!speakerWindow) {
+						sendPresentation({ active: false, speaker: "blocked" });
+						return;
+					}
+					setPresenting("windowed");
+				} else setPresenting(active ? "full" : false);
 				return;
 			}
 			if (data.method === APP_RUNTIME_UNSAVED_METHOD) {
@@ -436,6 +492,7 @@ export function useAppRuntimeFrameBridge({
 		).href;
 		return () => {
 			alive = false;
+			closeSpeaker();
 			setPresenting(false);
 			latest.current.translation?.attach(null);
 			clearTimeout(timer);
@@ -571,6 +628,7 @@ export function useAppRuntimeFrameBridge({
 	useEffect(() => {
 		const iframe = container.current?.querySelector("iframe");
 		if (!iframe || state !== "ready" || sentHtml.current === html) return;
+		if (presenting === "windowed") return;
 		sentHtml.current = html;
 		if (running.current) running.current.unsaved = false;
 		postToAppRuntimeProxy(
@@ -588,7 +646,7 @@ export function useAppRuntimeFrameBridge({
 		latest.current.translation?.attach((data) =>
 			postToAppRuntimeProxy(iframe, data),
 		);
-	}, [html, state]);
+	}, [html, state, presenting]);
 
 	useEffect(() => {
 		if (state !== "ready" || !contentReady || !navigationAnchor) return;
@@ -608,7 +666,7 @@ export function useAppRuntimeFrameBridge({
 		frameRoot,
 		container,
 		state,
-		presenting,
+		presenting: !!presenting,
 		contentReady,
 		contentEmpty,
 		contentHeight,

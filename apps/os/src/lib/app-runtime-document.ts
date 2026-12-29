@@ -317,7 +317,7 @@ ${importMapTag}</head>
 			return function(){stateHandlers.delete(entry);};
 		},
 		resize:function(height){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/resize",params:{height:height,empty:drawsNothing()}},"*");},
-		present:function(active){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/present",params:{active:active===true}},"*");}
+		present:function(active,speaker,frame){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/present",params:{active:active===true,speaker:speaker,frame:frame}},"*");}
 	};
 	// An app that only asks Tedix to draw a view leaves its own page empty. The
 	// host then gives the frame no space, where no size change would be reported,

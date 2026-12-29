@@ -387,8 +387,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		resetRail();
 		resetInspector();
 		notes.value = "";
-		if (!presenter.hidden) bridge.present?.(false);
-		presenter.hidden = true;
+		if (!presenter.hidden) button("exit").click();
 		presentStage.replaceChildren();
 		render();
 		message(errorMessage(error, "Could not open this presentation."), true);
@@ -530,16 +529,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 		}
 	}
 	const onMessage = (event: MessageEvent) => {
-		// The page ended the show: system Back or leaving full screen.
-		if (
-			event.source === window.parent &&
-			event.data?.jsonrpc === "2.0" &&
-			event.data.method === "tedix/present" &&
-			event.data.params?.active === false
-		) {
-			if (!presenter.hidden) button("exit").click();
-			return;
-		}
 		if (
 			event.source !== window.parent ||
 			event.data?.jsonrpc !== "2.0" ||
