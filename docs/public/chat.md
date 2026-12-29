@@ -278,7 +278,8 @@ Only you see them, and only in chats nobody else can open. In a shared
 workspace the answer uses area goals instead. You can add a priority from a
 shared chat, but what you write there is visible to the people in it.
 
-To change or remove your priorities, ask in a private chat.
+To change or remove your priorities, ask in a private chat, or open **Settings**,
+then **What Tedix knows**.
 
 ## Change your settings by asking
 

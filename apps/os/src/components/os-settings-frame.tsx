@@ -9,6 +9,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import {
 	Bell,
+	Brain,
 	Buildings,
 	CaretDown,
 	Code,
@@ -109,6 +110,7 @@ function settingsGroups({
 				pageItem("/account/profile", UserCircle),
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
+				...(local ? [] : [settingsItem("memory", Brain)]),
 				...(local ? [] : [settingsItem("organizations", Buildings)]),
 			],
 		},

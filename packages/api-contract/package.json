@@ -31,6 +31,7 @@
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./utils/capability-match": "./src/utils/capability-match.ts",
 		"./utils/runner-requirements": "./src/utils/runner-requirements.ts",
+		"./schemas/own-priorities": "./src/schemas/own-priorities.ts",
 		"./schemas/saved-result-counts": "./src/schemas/saved-result-counts.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
 		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",

@@ -26,6 +26,8 @@ import { userSettingsContract } from "@tedix/api-contract/contracts/user-setting
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { McpGranularCapabilityScopeName } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import {
+	CURRENT_PRIORITIES_NAMESPACE,
+	CurrentPrioritiesSchema,
 	DEFAULT_OS_USER_PREFERENCES,
 	type OsCallerAuthority,
 	type OsPurposeStatus,
@@ -33,6 +35,7 @@ import {
 	OsUserPreferencesSchema,
 	OS_PREFERENCES_NAMESPACE,
 } from "@tedix/api-contract/schemas/user-settings";
+import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { OrganizationOsThemeSchema } from "@tedix/api-contract/schemas/os-theme";
 import {
 	BROWSER_MCP_POLICY_VERSION,
@@ -77,7 +80,7 @@ function requirePreferenceUserId(context: BaseContext): string {
 	);
 }
 
-async function canSetAgentDefaults(
+async function isSignedInMember(
 	context: BaseContext,
 	organizationId: string,
 	userId: string,
@@ -235,7 +238,7 @@ const getPreferences = os.getPreferences
 		}
 		if (
 			stored.autonomy &&
-			!(await canSetAgentDefaults(context, organizationId, userId))
+			!(await isSignedInMember(context, organizationId, userId))
 		)
 			delete stored.autonomy;
 		return {
@@ -278,7 +281,7 @@ const updatePreferences = os.updatePreferences
 					?.autonomy
 			: undefined;
 		if (preferences.autonomy || (prior && input.expectedScope)) {
-			if (!(await canSetAgentDefaults(context, organizationId, userId))) {
+			if (!(await isSignedInMember(context, organizationId, userId))) {
 				throw createError(
 					ErrorCodes.FORBIDDEN,
 					"Agent defaults require a signed-in member of this organization.",
@@ -309,6 +312,62 @@ const updatePreferences = os.updatePreferences
 			revision: result.row.revision,
 			updatedAt: result.row.updatedAt ?? null,
 		};
+	});
+
+/** Theirs alone: no agent, key or other session reads them through here. */
+async function ownPrioritiesKey(context: BaseContext, organizationId: string) {
+	const userId = requirePreferenceUserId(context);
+	if (!(await isSignedInMember(context, organizationId, userId)))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the signed-in person can open their priorities.",
+		);
+	return {
+		userId,
+		namespace: CURRENT_PRIORITIES_NAMESPACE,
+		key: organizationId,
+	};
+}
+
+const getPriorities = os.getPriorities
+	.use(withAuth)
+	.use(AUTHZ.osRead)
+	.use(withOrg)
+	.handler(async ({ context }) => {
+		const key = await ownPrioritiesKey(context, context.organizationId);
+		const row = await getUserConfig(context.db, key);
+		const saved = CurrentPrioritiesSchema.safeParse(row?.value).data;
+		return {
+			text: saved?.text ?? "",
+			confirmedAt: saved?.confirmedAt ?? null,
+			revision: row?.revision ?? 0,
+		};
+	});
+
+const savePriorities = os.savePriorities
+	.use(withAuth)
+	.use(AUTHZ.osRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const key = await ownPrioritiesKey(context, context.organizationId);
+		const { text, expectedRevision } = input;
+		if (containsCardSecret(text))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Priorities never hold a password, key or token.",
+			);
+		const confirmedAt = text ? new Date().toISOString() : null;
+		const result = await putUserConfig(context.db, {
+			...key,
+			value: confirmedAt ? { text, confirmedAt, confirmedBy: key.userId } : {},
+			expectedRevision,
+		});
+		if (!result.ok)
+			throw baseErrorConstructors.CONFLICT({
+				message: "Your priorities changed in the meantime. Reload the page.",
+				data: { expectedRevision, currentRevision: result.currentRevision },
+			});
+		return { text, confirmedAt, revision: result.row.revision };
 	});
 
 const getContext = os.getContext
@@ -359,6 +418,8 @@ const getBrowserMcpAuthorization = os.getBrowserMcpAuthorization
 export const userSettingsContractRouter = os.router({
 	getPreferences,
 	updatePreferences,
+	getPriorities,
+	savePriorities,
 	getContext,
 	getBrowserMcpAuthorization,
 });

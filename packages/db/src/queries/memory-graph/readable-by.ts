@@ -11,6 +11,7 @@ import { anyIds } from "../../core-store/pg-sql";
 import type { DbClient } from "../../client";
 import { memoryFacts, memoryFactVectors } from "../../schema-pg/tables/memory";
 import { tedis } from "../../schema-pg/tables/tedis";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import type { MemoryFact } from "../../schema/memory-facts";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import { openWorkspaceIds } from "../os-workspaces/workspaces";
@@ -64,6 +65,21 @@ export function factIdOpenTo(factId: SQLWrapper, reader: FactReader): SQL {
 /** It came from a chat this person can open, or from their personal tedi. */
 export function ownFact(reader: DecisionReader): SQL<boolean> {
 	return sql<boolean>`coalesce(${learnedInReadableChat(reader)} OR (${memoryFacts.visibility} = 'private' AND ${ownPersonalTedi(reader)}), false)`;
+}
+
+/**
+ * What was learned from this person: in a chat of a private workspace they
+ * own, in a Home chat of theirs, or by their personal tedi.
+ */
+export function learnedFrom(reader: DecisionReader): SQL {
+	const userIds = [...new Set(reader.userIds)];
+	if (!userIds.length) return sql`false`;
+	const { visibility, sourceSessionId } = memoryFacts;
+	return sql`coalesce((${visibility} = 'private' AND ${ownPersonalTedi(reader)}) OR (${visibility} = 'workspace' AND CASE
+		WHEN ${sourceSessionId} LIKE 'workspace:%' THEN split_part(${sourceSessionId}, ':', 2) IN (SELECT ${osWorkspaces.id} FROM ${osWorkspaces} WHERE ${osWorkspaces.visibility} = 'private' AND ${anyIds(osWorkspaces.ownerUserId, userIds)})
+		WHEN ${sourceSessionId} LIKE 'agent:main:chat-%' THEN ${sourceSessionId} IN ${openChatSessions(reader)}
+		ELSE false
+	END), false)`;
 }
 
 /**

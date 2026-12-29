@@ -8,6 +8,11 @@ export const SETTINGS_PAGES = {
 		description:
 			"Manage your profile, appearance, language, time zone, and saved sign-ins.",
 	},
+	memory: {
+		label: "What Tedix knows",
+		description:
+			"See what Tedix remembers about you, and correct or delete it. Only you can open this page.",
+	},
 	notifications: {
 		label: "Notifications",
 		description: "Choose how Tedix notifies you in this browser or app.",

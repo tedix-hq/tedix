@@ -9,6 +9,7 @@ interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
 	/** Unused here: this store holds one owner's memory. */
 	reader?: DecisionReader;
+	mine?: boolean;
 	view: "observations" | "stale" | "contradictions" | "gaps";
 	factId?: string;
 	search?: string;

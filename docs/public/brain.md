@@ -64,15 +64,20 @@ Open a fact to see its full text and:
 
 ## See what Tedix knows about you
 
-There are three places to look:
+Open **Settings**, then **What Tedix knows**. Only you can see this
+page. It shows:
 
-- **Brain**, tab **What we know**: facts from your own chats and your personal
-  tedi, next to what the whole organization shares.
-- **Your personal tedi's page**, under **Memory**: the notes it carries into
-  every chat with you. You can edit them there.
-- **Your priorities:** ask "What are my priorities?" in a chat only you can open.
-  [Keep your current priorities](./chat.md#keep-your-current-priorities) says how
-  to change or remove them.
+- **Your priorities:** what you said matters most now, with the date you
+  confirmed it. You can edit or remove it.
+- **Learned from your chats:** facts from your private workspaces and from your
+  personal tedi. Under each one, choose **Correct or delete**.
+- **Notes your personal tedi carries:** a link to what it reads in every chat
+  with you.
+- **Where agents learn from you:** the learning setting of each of your private
+  workspaces.
+
+Facts from tasks and shared work are in **Brain**, tab **What we know**. In a
+chat only you can open, you can also ask "What are my priorities?".
 
 ## Who can see it
 

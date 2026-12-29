@@ -5,13 +5,15 @@ import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import type { DecisionReader } from "../rationale-records/readable-by";
-import { factOpenTo, mentionRow, ownFact } from "./readable-by";
+import { factOpenTo, learnedFrom, mentionRow, ownFact } from "./readable-by";
 import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
 	/** The signed-in person: adds what was learned where they can look. */
 	reader?: DecisionReader;
+	/** Only what was learned from the reader. */
+	mine?: boolean;
 	view: "observations" | "stale" | "contradictions" | "gaps";
 	factId?: string;
 	search?: string;
@@ -41,6 +43,7 @@ export async function browseMemory(
 		sql`${memoryFacts.content} <> ''`,
 		sql`NOT ${mentionRow()}`,
 	];
+	if (input.mine) filters.push(learnedFrom(input.reader ?? { userIds: [] }));
 	if (input.factId) {
 		filters.push(
 			eq(memoryFacts.id, input.factId),

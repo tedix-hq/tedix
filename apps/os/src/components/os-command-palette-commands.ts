@@ -80,6 +80,7 @@ export function pageCommands(
 	});
 	for (const section of [
 		"notifications",
+		"memory",
 		"workspace",
 		"routing",
 		"models",
@@ -94,7 +95,9 @@ export function pageCommands(
 			searchContext:
 				section === "models"
 					? "ai api key keys openai anthropic claude google gemini azure amazon bedrock cloudflare openrouter gateway subscription model"
-					: undefined,
+					: section === "memory"
+						? "remember forget personal data privacy priorities facts"
+						: undefined,
 			icon: GearSix,
 			run: () => open(settingsPagePath(section)),
 		});

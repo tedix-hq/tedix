@@ -4174,6 +4174,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"personalAgentInbound/revoke": { scope: "mcp:apps.write" },
 	"userSettings/getPreferences": { scope: "mcp:settings.read" },
 	"userSettings/updatePreferences": { scope: "mcp:settings.write" },
+	"userSettings/getPriorities": { hidden: true },
+	"userSettings/savePriorities": { hidden: true },
 	"userSettings/getContext": { scope: "mcp:settings.read" },
 	"userSettings/getBrowserMcpAuthorization": { scope: "mcp:settings.read" },
 	"userProfile/completeWelcome": {

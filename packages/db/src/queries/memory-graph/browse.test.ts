@@ -115,6 +115,19 @@ describe("memory browser reads", () => {
 		expect(await list("ana")).toEqual(["chat", "own-tedi", "task", "team"]);
 		expect(await list("ben")).toEqual(["task", "team"]);
 
+		const mine = async (userId: string) =>
+			(
+				await read({
+					view: "observations",
+					reader: { userIds: [userId] },
+					mine: true,
+				})
+			).facts
+				.map((fact) => fact.id)
+				.sort();
+		expect(await mine("ana")).toEqual(["chat", "own-tedi"]);
+		expect(await mine("ben")).toEqual([]);
+
 		const scope = { organizationId: "orchard" };
 		const get = (id: string, userId: string) =>
 			getFactForPerson(db, scope, id, { userIds: [userId] });

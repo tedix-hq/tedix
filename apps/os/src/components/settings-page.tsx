@@ -26,6 +26,7 @@ import {
 } from "@/components/operational-context-section";
 import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollments";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
+import { PersonalMemory } from "@/components/personal-memory";
 import { PersonalPreferences } from "@/components/personal-preferences";
 import { SavedSignInsSection } from "@/components/saved-sign-ins-section";
 import { desktopShell } from "@/lib/desktop-shell";
@@ -88,6 +89,12 @@ export function SettingsPage({
 					{localEvaluation ? null : <SavedSignInsSection />}
 				</>
 			)}
+			{section === "memory" &&
+				(localEvaluation ? (
+					<Text tone="secondary">This page is available in Tedix Cloud.</Text>
+				) : (
+					<PersonalMemory />
+				))}
 			{section === "notifications" &&
 				(localEvaluation ? (
 					<Text tone="secondary">

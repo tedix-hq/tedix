@@ -6,6 +6,12 @@ export const MemoryBrowseInputSchema = z.strictObject({
 	factId: z.string().min(1).optional(),
 	search: z.string().max(500).optional(),
 	domainId: z.string().optional(),
+	mine: z
+		.boolean()
+		.optional()
+		.describe(
+			"Only what was learned from you: in chats of private workspaces you own, and by your personal tedi",
+		),
 	minConfidence: z.number().min(0).max(1).optional(),
 	orderBy: z.enum(["updated", "confidence"]).default("updated"),
 	limit: z.number().int().min(1).max(25).default(20),

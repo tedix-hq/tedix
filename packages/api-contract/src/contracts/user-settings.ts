@@ -5,6 +5,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	OwnPrioritiesSchema,
+	SaveOwnPrioritiesInputSchema,
+} from "../schemas/own-priorities";
+import {
 	BrowserMcpAuthorizationSchema,
 	OsOperationalContextSchema,
 	OsUserPreferencesSchema,
@@ -92,6 +96,29 @@ export const userSettingsContract = oc
 				}),
 			)
 			.output(OsUserPreferencesStateSchema),
+
+		getPriorities: oc
+			.route({
+				method: "GET",
+				path: "/priorities",
+				summary: "Get the signed-in person's own current priorities",
+				description:
+					"Answers only the person themself. An agent reads and changes them in a chat nobody else can open, with `person.savePriorities`.",
+				mcp: { hidden: true },
+			})
+			.input(z.object({}))
+			.output(OwnPrioritiesSchema),
+
+		savePriorities: oc
+			.route({
+				method: "PUT",
+				path: "/priorities",
+				summary: "Replace or remove the signed-in person's own priorities",
+				mcp: { hidden: true },
+			})
+			.errors(preferencesConflictErrors)
+			.input(SaveOwnPrioritiesInputSchema)
+			.output(OwnPrioritiesSchema),
 
 		getContext: oc
 			.route({

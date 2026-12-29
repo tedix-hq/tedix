@@ -550,6 +550,16 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 					revision: 0,
 					updatedAt: null,
 				},
+	"userSettings/getPriorities": () => ({
+		text: "Finish the pilot with the first three customers\nHire a support lead",
+		confirmedAt: "2026-07-10T09:00:00.000Z",
+		revision: 1,
+	}),
+	"userSettings/savePriorities": (input: { text: string }) => ({
+		text: input.text,
+		confirmedAt: input.text ? new Date().toISOString() : null,
+		revision: 2,
+	}),
 	"userSettings/updatePreferences": (input: {
 		preferences: OsUserPreferences;
 		expectedRevision: number;
