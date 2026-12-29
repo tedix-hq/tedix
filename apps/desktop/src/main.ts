@@ -216,6 +216,7 @@ const macAssist = createMacAssist(
 		if (user.state !== "in" || !view || view.isDestroyed()) return "signed-out";
 		return { session: view.session, page: view.getURL(), email: user.email };
 	},
+	reopenTedix,
 );
 const desktopMenu = createDesktopMenu({
 	root,

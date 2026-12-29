@@ -52,6 +52,7 @@ export function createMacAssist(
 	root: string,
 	draft?: (text: string) => Promise<string>,
 	account: () => MacAccount = () => "local",
+	openTedix?: () => void,
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: (() => void) | undefined;
@@ -194,6 +195,11 @@ export function createMacAssist(
 				return handler(value);
 			});
 		}
+		handle("openTedix", () => {
+			if (!cloud || cloud.ready || !openTedix) return;
+			close();
+			openTedix();
+		});
 		contents.on("will-navigate", (event) => event.preventDefault());
 		contents.setWindowOpenHandler(() => ({ action: "deny" }));
 		const allowed = (permission: string) =>

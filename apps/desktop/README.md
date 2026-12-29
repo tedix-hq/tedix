@@ -44,35 +44,30 @@ Tedix Nightly and Tedix Local Build each have their own macOS profile and
 browser sign-in link. They run the CLI bundled in the app for desktop
 commands. The shared shell CLI and background runners are managed by Tedix.
 
-### Azure Mac voice preview
+### Control Mac in Nightly and Local Build
 
-Use a local source build on a Mac with the Xcode command line tools. Set
-`TEDIX_AZURE_MAC_VOICE=1`, `AZURE_OPENAI_ENDPOINT` (the HTTPS resource
-origin), `AZURE_OPENAI_DEPLOYMENT` (an image-capable GPT Realtime deployment)
-and `AZURE_OPENAI_API_KEY` in the launch environment. Run
-`bun run --cwd apps/desktop dev`.
+Open **File → Talk to your Mac** or press Option+Shift+Space. Select
+**Start voice** or type a task and choose **Run text**. To share one window
+instead of the main display, choose it in **Settings** before starting.
+Use **Teach me** to get pointers without allowing clicks.
 
-Click the Tedix menu bar icon and choose **Talk to your Mac**. Select a
-display, then start sharing. Azure receives microphone audio and a display
-image after each spoken turn. **Mute** stops new audio and image sharing
-until you unmute; **Stop** closes the session.
+When you sign in to Tedix Cloud, Control Mac uses your account. It sends
+your request and screenshots to Cloud. Voice also sends recorded speech.
+Your Mac speaks the reply. Workspace permissions and credit limits apply.
 
-To act, say one action at a time. Review the action shown on the floating
-toolbar, then press Option–Shift–Return while the target window stays focused.
-Speaking again, choosing **Interrupt actions**, muting or stopping clears
-the pending approval. macOS controls Microphone, Screen & System Audio
-Recording and Accessibility in **System Settings → Privacy & Security**;
-Accessibility is needed for mouse and keyboard input.
+If you chose **On This Mac**, open Control Mac settings to choose a running
+local vision model or configure your own Azure resource with Azure CLI.
+Local voice also needs whisper.cpp on port 8081 and a Mac voice.
+Choosing Azure sends requests to that provider.
+
+Allow screen recording, microphone access for voice, and Accessibility for
+mouse and keyboard input when macOS asks. Review proposed actions in the
+floating panel. **Mute** pauses voice input. **Stop** ends sharing.
+
+For fast local testing, run `DESKTOP_CHANNEL=local bun run --cwd apps/desktop dev:watch`
+from the repository root with Tedix Local Build closed. They share a profile.
 
 ## What you can do
-
-- **Talk to your Mac.** Open **File → Talk to your Mac** or press Option+Shift+Space.
-  Choose a window, then select **Start sharing** to send that window and your
-  microphone to OpenAI. Ask Tedix to open Downloads or show its most recently
-  modified PDF in Finder. Use **Interrupt actions** before giving a new instruction,
-  or **Stop** to end sharing and stop further actions. Voice needs an OpenAI API key
-  in **Settings → This Mac → Models and API keys**, plus macOS microphone and screen
-  recording permission.
 
 - **Keep Tedix in the menu bar.** Closing the window leaves Tedix running
   with its icon in the menu bar; it leaves the Dock until a window opens

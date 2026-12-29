@@ -8,6 +8,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 	);
 } else
 	contextBridge.exposeInMainWorld("macVoice", {
+		openTedix: () => ipcRenderer.invoke("mac-assist:openTedix"),
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),
 		compact: () => ipcRenderer.invoke("mac-assist:compact"),

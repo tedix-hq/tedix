@@ -1,5 +1,6 @@
 import { listenLocally } from "./mac-audio";
 declare const macVoice: {
+	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	share: (config: object) => Promise<boolean>;
 	settings: (visible: boolean) => Promise<void>;
@@ -722,9 +723,16 @@ window.addEventListener("focus", () => {
 });
 void macVoice.options().then((options) => {
 	if (options.needsSignIn) {
-		start.hidden = prompt.hidden = customize.hidden = true;
+		statusMessage.hidden =
+			start.hidden =
+			prompt.hidden =
+			customize.hidden =
+				true;
+		run.hidden = run.disabled = false;
+		run.textContent = "Open Tedix";
+		run.onclick = () => void macVoice.openTedix();
 		document.getElementById("info")!.textContent =
-			"Open Tedix Cloud and sign in, then reopen Control Mac.";
+			"Sign in to Tedix Cloud or choose On This Mac, then reopen Control Mac.";
 		return;
 	}
 	cloud = options.cloud;
