@@ -3,19 +3,30 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { WorkspacePaneHeader } from "@/components/workspace-pane";
-import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
+import { WORK_PROGRESS } from "@/lib/workspace-work-progress";
 import { Picker } from "./workspace-work-pickers";
 import { label } from "./workspace-work-timeline";
 
-const VIEWS = [
+export const VIEWS = [
 	{ value: "list", label: "List" },
 	{ value: "board", label: "Board" },
 	{ value: "timeline", label: "Timeline" },
 ] as const;
 export type WorkView = (typeof VIEWS)[number]["value"];
 const STATUSES = WORK_PROGRESS;
+export const WORK_SORT_OPTIONS = [
+	{ value: "default", label: "Default order" },
+	{ value: "priority", label: "Highest priority first" },
+	{ value: "deadline", label: "Earliest due date first" },
+];
+export const WORK_GROUP_OPTIONS = [
+	{ value: "status", label: "Group by status" },
+	{ value: "epic", label: "Group by work group" },
+	{ value: "owner", label: "Group by owner" },
+];
 
 export function WorkspaceWorkToolbar({
+	workspaceName,
 	linked,
 	projectName,
 	effectiveProjectId,
@@ -31,13 +42,19 @@ export function WorkspaceWorkToolbar({
 	setStatus,
 	overdue,
 	setOverdue,
+	sort,
+	setSort,
+	blockedOnly,
+	setBlockedOnly,
 	boardGrouping,
 	setBoardGrouping,
 	hideEmpty,
 	setHideEmpty,
 	openNewTask,
 	openProjectManager,
+	savedViews,
 }: {
+	workspaceName?: string;
 	linked: readonly { projectId: string }[];
 	projectName: (id: string | null) => string;
 	effectiveProjectId: string;
@@ -53,16 +70,21 @@ export function WorkspaceWorkToolbar({
 	setStatus: (status: string) => void;
 	overdue: boolean;
 	setOverdue: (overdue: boolean) => void;
+	sort: string;
+	setSort: (sort: string) => void;
+	blockedOnly: boolean;
+	setBlockedOnly: (blocked: boolean) => void;
 	boardGrouping: string;
 	setBoardGrouping: (grouping: string) => void;
 	hideEmpty: boolean;
 	setHideEmpty: (hide: boolean) => void;
 	openNewTask: () => void;
 	openProjectManager: () => void;
+	savedViews: React.ReactNode;
 }) {
 	return (
 		<WorkspacePaneHeader
-			title="Work"
+			title={workspaceName ? `Work in ${workspaceName}` : "Work"}
 			actions={
 				<>
 					{linked.length ? (
@@ -114,6 +136,7 @@ export function WorkspaceWorkToolbar({
 						size="sm"
 						aria-label="Search work"
 						placeholder="Search work…"
+						maxLength={200}
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 					/>
@@ -142,27 +165,43 @@ export function WorkspaceWorkToolbar({
 				>
 					Overdue
 				</Button>
+				<Button
+					variant={blockedOnly ? "secondary" : "outline"}
+					size="sm"
+					aria-pressed={blockedOnly}
+					onClick={() => setBlockedOnly(!blockedOnly)}
+				>
+					Blocked by tasks
+				</Button>
+				{view !== "timeline" && (
+					<Picker
+						name="Work sort"
+						value={sort}
+						onChange={setSort}
+						options={WORK_SORT_OPTIONS}
+					/>
+				)}
 				{view === "board" ? (
 					<>
 						<Picker
 							name="Board grouping"
 							value={boardGrouping}
 							onChange={setBoardGrouping}
-							options={[
-								{ value: "status", label: "Group by status" },
-								{ value: "epic", label: "Group by work group" },
-							]}
+							options={WORK_GROUP_OPTIONS}
 						/>
-						<Button
-							size="sm"
-							variant="ghost"
-							aria-pressed={hideEmpty}
-							onClick={() => setHideEmpty(!hideEmpty)}
-						>
-							{hideEmpty ? "Show empty groups" : "Hide empty groups"}
-						</Button>
+						{boardGrouping !== "owner" && (
+							<Button
+								size="sm"
+								variant="ghost"
+								aria-pressed={hideEmpty}
+								onClick={() => setHideEmpty(!hideEmpty)}
+							>
+								{hideEmpty ? "Show empty groups" : "Hide empty groups"}
+							</Button>
+						)}
 					</>
 				) : null}
+				{savedViews}
 			</div>
 		</WorkspacePaneHeader>
 	);

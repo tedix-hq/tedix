@@ -6,6 +6,8 @@ import { LoadError } from "@/components/kumo/alert";
 import { Empty } from "@/components/kumo/empty";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
+import { SavedWorkViews } from "@/components/work-view-controls";
 import { WorkspacePaneSkeleton } from "@/components/workspace-pane";
 import {
 	projectActiveAttemptsQueryOptions,
@@ -15,6 +17,7 @@ import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { dayKey } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
+import { WORK_PROGRESS } from "@/lib/workspace-work-progress";
 import { useWorkspaceWorkItems } from "./use-workspace-work-items";
 import {
 	filterWorkspaceWork,
@@ -29,7 +32,13 @@ import { WorkspaceWorkBulkDialog } from "./workspace-work-bulk-dialog";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 import { WorkspaceWorkTimeline } from "./workspace-work-timeline-view";
 import { DAY, TIMELINE_HISTORY_DAYS, utcDay } from "./workspace-work-timeline";
-import { WorkspaceWorkToolbar, type WorkView } from "./workspace-work-toolbar";
+import {
+	VIEWS,
+	WORK_GROUP_OPTIONS,
+	WORK_SORT_OPTIONS,
+	WorkspaceWorkToolbar,
+	type WorkView,
+} from "./workspace-work-toolbar";
 
 const NewTaskDialog = lazy(() =>
 	import("./new-task-dialog").then((module) => ({
@@ -44,11 +53,13 @@ const NewTaskDialog = lazy(() =>
  */
 export function WorkspaceWorkPanel({
 	workspaceId,
+	workspaceName,
 	view: addressView,
 	projectId: addressProjectId,
 	onAddressChange,
 }: {
 	workspaceId: string;
+	workspaceName?: string;
 	view?: WorkView;
 	projectId?: string;
 	onAddressChange?: (next: {
@@ -70,30 +81,57 @@ export function WorkspaceWorkPanel({
 	const projectId = onAddressChange
 		? (addressProjectId ?? "all")
 		: localProjectId;
-	const setView = (next: WorkView) => {
+	const setScope = (next: WorkView, nextProjectId: string) => {
 		setLocalView(next);
+		setLocalProjectId(nextProjectId);
 		onAddressChange?.({
 			workView: next === "list" ? undefined : next,
-			workProject: addressProjectId,
+			workProject: nextProjectId === "all" ? undefined : nextProjectId,
 		});
 	};
-	const setProjectId = (next: string) => {
-		setLocalProjectId(next);
-		onAddressChange?.({
-			workView: addressView,
-			workProject: next === "all" ? undefined : next,
-		});
-	};
+	const setProjectId = (next: string) => setScope(view, next);
 	const [search, setSearch] = useState("");
 	const [status, setStatus] = useState("all");
 	const [overdue, setOverdue] = useState(false);
 	useOsFormattingPreferences();
 	const now = useNow(overdue, 60_000);
+	const [sort, setSort] = useState("default");
+	const [blockedOnly, setBlockedOnly] = useState(false);
 	const [hideEmpty, setHideEmpty] = useState(true);
 	const [scheduledItem, setScheduledItem] = useState<WorkItem | null>(null);
 	const effectiveProjectId = linked.some((link) => link.projectId === projectId)
 		? projectId
 		: "all";
+	const restoreView = (saved: Record<string, string>) => {
+		const project = saved.project ?? "all";
+		if (
+			project !== "all" &&
+			!linked.some((link) => link.projectId === project)
+		) {
+			toast.warning(
+				"This view’s project is no longer linked to the workspace.",
+			);
+			return;
+		}
+		setScope(
+			VIEWS.find(({ value }) => value === saved.view)?.value ?? "list",
+			project,
+		);
+		setEpicId(saved.epic ?? "all");
+		setSearch(saved.q?.slice(0, 200) ?? "");
+		setStatus(WORK_PROGRESS.find((value) => value === saved.status) ?? "all");
+		setSort(
+			WORK_SORT_OPTIONS.find(({ value }) => value === saved.sort)?.value ??
+				"default",
+		);
+		setBoardGrouping(
+			WORK_GROUP_OPTIONS.find(({ value }) => value === saved.grouping)?.value ??
+				"status",
+		);
+		setBlockedOnly(saved.blocked === "true");
+		setOverdue(saved.overdue === "true");
+		setHideEmpty(saved.hideEmpty !== "false");
+	};
 	const visibleIds = linked
 		.filter(
 			(link) =>
@@ -141,6 +179,8 @@ export function WorkspaceWorkPanel({
 			status,
 			search,
 			overdueBefore: overdue ? dayKey(new Date(now).toISOString()) : undefined,
+			blockedOnly,
+			sort,
 		},
 	);
 	const selectionScope = JSON.stringify([
@@ -150,6 +190,7 @@ export function WorkspaceWorkPanel({
 		status,
 		search,
 		overdue,
+		blockedOnly,
 		view === "timeline",
 	]);
 	const [selection, setSelection] = useState({
@@ -173,6 +214,7 @@ export function WorkspaceWorkPanel({
 		.filter(
 			(epic) =>
 				!overdue &&
+				!blockedOnly &&
 				epic.targetResolutionAt &&
 				epic.stage !== "closed" &&
 				(effectiveEpicId === "all" || epic.id === effectiveEpicId),
@@ -184,6 +226,7 @@ export function WorkspaceWorkPanel({
 			className="min-h-0 min-w-0 flex-1 overflow-auto"
 		>
 			<WorkspaceWorkToolbar
+				workspaceName={workspaceName}
 				linked={linked}
 				projectName={projectName}
 				effectiveProjectId={effectiveProjectId}
@@ -192,19 +235,44 @@ export function WorkspaceWorkPanel({
 				effectiveEpicId={effectiveEpicId}
 				setEpicId={setEpicId}
 				view={view}
-				setView={setView}
+				setView={(next) => setScope(next, projectId)}
 				search={search}
 				setSearch={setSearch}
 				status={status}
 				setStatus={setStatus}
 				overdue={overdue}
 				setOverdue={setOverdue}
+				sort={sort}
+				setSort={setSort}
+				blockedOnly={blockedOnly}
+				setBlockedOnly={setBlockedOnly}
 				boardGrouping={boardGrouping}
 				setBoardGrouping={setBoardGrouping}
 				hideEmpty={hideEmpty}
 				setHideEmpty={setHideEmpty}
 				openNewTask={() => setCreatingTask(true)}
 				openProjectManager={openProjectManager}
+				savedViews={
+					links.isSuccess &&
+					linked.length > 0 && (
+						<SavedWorkViews
+							workspaceId={workspaceId}
+							search={{
+								view,
+								project: effectiveProjectId,
+								epic: epicId,
+								q: search,
+								status,
+								sort,
+								grouping: boardGrouping,
+								blocked: String(blockedOnly),
+								overdue: String(overdue),
+								hideEmpty: String(hideEmpty),
+							}}
+							onRestore={restoreView}
+						/>
+					)
+				}
 			/>
 			<div className="grid gap-5 p-4 md:p-6">
 				{view !== "timeline" && selected.length > 0 ? (
@@ -310,6 +378,7 @@ export function WorkspaceWorkPanel({
 							setStatus("all");
 							setSearch("");
 							setOverdue(false);
+							setBlockedOnly(false);
 						}}
 					/>
 				) : view === "timeline" ? (
@@ -327,18 +396,20 @@ export function WorkspaceWorkPanel({
 						epics={epics}
 						effectiveEpicId={effectiveEpicId}
 						boardGrouping={boardGrouping}
+						sort={sort}
 						hideEmpty={hideEmpty}
-						hasMoreFinished={!overdue && reads.hasMoreFinished}
-						showProjectNames={
-							effectiveProjectId === "all" && visibleIds.length > 1
-						}
+						hasMoreFinished={!overdue && !blockedOnly && reads.hasMoreFinished}
+						showProjectNames={effectiveProjectId === "all"}
 						projectName={projectName}
 						selectedIds={selection.ids}
 						onToggleTask={toggleTask}
 						setScheduledItem={setScheduledItem}
 					/>
 				)}
-				{!overdue && !reads.loadingOpen && reads.hasMoreFinished ? (
+				{!overdue &&
+				!blockedOnly &&
+				!reads.loadingOpen &&
+				reads.hasMoreFinished ? (
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 						<Text role="caption" tone="secondary">
 							Only the newest finished work is shown.

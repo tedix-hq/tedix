@@ -1,5 +1,8 @@
 import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
-import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import {
+	WorkItemPrioritySchema,
+	type WorkItem,
+} from "@tedix/api-contract/schemas/work-item-record";
 import type { z } from "zod";
 import { WorkspaceListRow } from "./workspace-list-row";
 import { Button } from "@/components/kumo/button";
@@ -10,7 +13,9 @@ import { Collection, SectionTitle } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { workCalendarDay } from "@/lib/work-detail";
+import { workOwnerName } from "@/lib/work-display";
 import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
+import { useWorkPrincipalNames } from "./work-operations-hooks";
 import { ItemLink } from "./workspace-work-pickers";
 import { WorkDueDate } from "./work-due-date";
 import {
@@ -23,6 +28,12 @@ import type { WorkView } from "./workspace-work-toolbar";
 
 type WorkItemListRow = z.infer<typeof WorkItemListRowSchema>;
 
+const priorityOrder = WorkItemPrioritySchema.options;
+const dueAt = (item: WorkItem) => {
+	const due = Date.parse(item.dueDate ?? item.deadline ?? "");
+	return Number.isFinite(due) ? due : Infinity;
+};
+
 export function filterWorkspaceWork(
 	items: WorkItemListRow[],
 	attempts: Parameters<typeof workProgress>[1],
@@ -33,12 +44,16 @@ export function filterWorkspaceWork(
 		status,
 		search,
 		overdueBefore,
+		blockedOnly,
+		sort,
 	}: {
 		projectId: string;
 		epicId: string;
 		status: string;
 		search: string;
 		overdueBefore?: string;
+		blockedOnly: boolean;
+		sort: string;
 	},
 ) {
 	const epics = [
@@ -57,15 +72,29 @@ export function filterWorkspaceWork(
 		effectiveEpicId !== "all" ||
 		status !== "all" ||
 		Boolean(overdueBefore) ||
+		blockedOnly ||
 		searchTerm !== "";
 	const work = items.filter(
 		(item) =>
 			(effectiveEpicId === "all" ||
 				item.epics?.some((epic) => epic.id === effectiveEpicId)) &&
 			(status === "all" || workProgress(item, attempts) === status) &&
+			(!blockedOnly || Boolean(item.blockers?.length)) &&
 			item.title.toLocaleLowerCase().includes(searchTerm) &&
 			(!overdueBefore || (canSchedule(item) && isOverdue(item, overdueBefore))),
 	);
+	if (sort === "priority") {
+		work.sort(
+			(a, b) =>
+				priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority),
+		);
+	} else if (sort === "deadline") {
+		work.sort((a, b) => {
+			const first = dueAt(a);
+			const second = dueAt(b);
+			return first === second ? 0 : first - second;
+		});
+	}
 	return { work, epics, effectiveEpicId, hasFilters };
 }
 
@@ -110,6 +139,7 @@ export function WorkspaceWorkList({
 	epics,
 	effectiveEpicId,
 	boardGrouping,
+	sort,
 	hideEmpty,
 	hasMoreFinished,
 	showProjectNames,
@@ -124,6 +154,7 @@ export function WorkspaceWorkList({
 	epics: readonly { id: string; title: string }[];
 	effectiveEpicId: string;
 	boardGrouping: string;
+	sort: string;
 	hideEmpty: boolean;
 	hasMoreFinished: boolean;
 	showProjectNames: boolean;
@@ -132,6 +163,9 @@ export function WorkspaceWorkList({
 	selectedIds: ReadonlySet<string>;
 	onToggleTask: (id: string) => void;
 }) {
+	const principalNames = useWorkPrincipalNames(
+		view === "board" && boardGrouping === "owner" ? work[0]?.orgId : undefined,
+	);
 	// Finished Work is loaded a page at a time, so its count can be partial.
 	const count = (items: WorkItem[]) =>
 		hasMoreFinished && items.some((item) => !canSchedule(item))
@@ -166,11 +200,33 @@ export function WorkspaceWorkList({
 							]
 						: []),
 				]
-			: groups.map((group) => ({
-					id: group.disposition,
-					title: label(group.disposition),
-					items: group.items,
-				}));
+			: boardGrouping === "owner"
+				? [
+						...Map.groupBy(work, (item) =>
+							item.accountableOwnerId
+								? `${item.accountableOwnerType}:${item.accountableOwnerId}`
+								: "unassigned",
+						),
+					]
+						.map(([id, items]) => ({
+							id,
+							title: workOwnerName(
+								items[0]!.accountableOwnerType,
+								items[0]!.accountableOwnerId,
+								principalNames,
+							),
+							items,
+						}))
+						.sort(
+							(a, b) =>
+								Number(a.id === "unassigned") - Number(b.id === "unassigned") ||
+								a.title.localeCompare(b.title),
+						)
+				: groups.map((group) => ({
+						id: group.disposition,
+						title: label(group.disposition),
+						items: group.items,
+					}));
 	const selectTask = (item: WorkItem) => (
 		<Checkbox
 			aria-label={`Select ${item.title}`}
@@ -178,17 +234,37 @@ export function WorkspaceWorkList({
 			onCheckedChange={() => onToggleTask(item.id)}
 		/>
 	);
-	const row = (item: WorkItem) => (
+	const rowDetails = (item: WorkItemListRow) => (
+		<>
+			<ItemLink item={item} />
+			{showProjectNames ? (
+				<Text role="label" tone="secondary" className="mt-0.5">
+					{projectName(item.projectId)}
+				</Text>
+			) : null}
+			{item.blockers?.map((blocker) => (
+				<Text key={blocker.id} role="caption" tone="secondary">
+					Blocked by{" "}
+					<Link
+						href={`/work/items/${blocker.id}`}
+						className="[overflow-wrap:anywhere]"
+					>
+						{blocker.title}
+					</Link>
+				</Text>
+			))}
+		</>
+	);
+	const statusLabel = (item: WorkItem) => (
+		<Text role="caption" tone="secondary">
+			{label(workProgress(item, attempts))}
+		</Text>
+	);
+	const row = (item: WorkItemListRow) => (
 		<WorkspaceListRow key={item.id} className="flex-wrap gap-y-1">
 			{selectTask(item)}
-			<div className="min-w-0 flex-1 basis-48">
-				<ItemLink item={item} />
-				{showProjectNames ? (
-					<Text role="label" tone="secondary" className="mt-0.5">
-						{projectName(item.projectId)}
-					</Text>
-				) : null}
-			</div>
+			<div className="min-w-0 flex-1 basis-48">{rowDetails(item)}</div>
+			{sort !== "default" && statusLabel(item)}
 			<Text role="label" tone="secondary" className="w-16">
 				{label(item.priority)}
 			</Text>
@@ -209,6 +285,10 @@ export function WorkspaceWorkList({
 			)}
 		</WorkspaceListRow>
 	);
+
+	if (view === "list" && sort !== "default") {
+		return <Collection aria-label="Sorted work">{work.map(row)}</Collection>;
+	}
 
 	return view === "list" ? (
 		groups
@@ -248,20 +328,12 @@ export function WorkspaceWorkList({
 									<CardContent className="grid gap-3">
 										<div className="flex items-start gap-2">
 											{selectTask(item)}
-											<ItemLink item={item} />
+											<div className="min-w-0">
+												{rowDetails(item)}
+												{boardGrouping === "owner" && statusLabel(item)}
+											</div>
 										</div>
 										<WorkDueDate item={item} />
-										{item.blockers?.map((blocker) => (
-											<Text key={blocker.id} role="caption" tone="secondary">
-												Blocked by{" "}
-												<Link
-													href={`/work/items/${blocker.id}`}
-													className="[overflow-wrap:anywhere]"
-												>
-													{blocker.title}
-												</Link>
-											</Text>
-										))}
 										<div className="flex items-center justify-between gap-2">
 											<Text role="label" tone="secondary">
 												{label(item.priority)}

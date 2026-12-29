@@ -1,4 +1,9 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import {
+	DEFAULT_OS_USER_PREFERENCES,
+	OsUserPreferencesSchema,
+	type OsUserPreferences,
+} from "@tedix/api-contract/schemas/user-settings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +25,8 @@ const {
 	getWork,
 	attachGroup,
 	detachGroup,
+	getPreferences,
+	updatePreferences,
 } = vi.hoisted(() => ({
 	listWork: vi.fn(
 		async (_input: {
@@ -51,6 +58,8 @@ const {
 	attachGroup: vi.fn(),
 	detachGroup: vi.fn(),
 	getProject: vi.fn(async ({ id }: { id: string }) => ({ id, name: id })),
+	getPreferences: vi.fn(),
+	updatePreferences: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -61,6 +70,8 @@ vi.mock("@/lib/api", () => ({
 			},
 		},
 		userSettings: {
+			getPreferences,
+			updatePreferences,
 			getContext: async () => ({
 				authority: { role: "owner", permissions: ["tedis:update"] },
 			}),
@@ -81,9 +92,191 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
+vi.mock("./work-operations-hooks", () => ({
+	useWorkPrincipalNames: () =>
+		new Map([
+			["user:ada", "Ada"],
+			["user:lee", "Lee"],
+		]),
+}));
+
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("sorts a 15-task project, isolates two dependency links and reopens an owner board in the same scope", async () => {
+	const plan = Array.from({ length: 15 }, (_, index) => ({
+		id: `task-${index}`,
+		title: `Task ${index}`,
+		disposition: index === 4 ? "accepted" : "proposed",
+		priority: index === 4 ? "urgent" : "normal",
+		deadline: index === 4 ? "2099-02-01T00:00:00Z" : null,
+		dueDate: index === 9 ? "2020-01-10" : null,
+		accountableOwnerType: index === 9 ? null : "user",
+		accountableOwnerId: index === 9 ? null : index % 2 ? "lee" : "ada",
+		projectId: "failed",
+		blockers:
+			index === 4 || index === 9
+				? [{ id: `task-${index - 1}`, title: `Task ${index - 1}` }]
+				: [],
+	}));
+	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
+	listWork.mockImplementation(async ({ projectId, openOnly }) => {
+		const data = !openOnly
+			? []
+			: projectId === "failed"
+				? plan
+				: [
+						{
+							...plan[0],
+							id: "other",
+							projectId,
+							title: "Another project’s task",
+						},
+					];
+		return { data, pagination: { total: data.length } };
+	});
+	let preferences: OsUserPreferences = DEFAULT_OS_USER_PREFERENCES;
+	let revision = 0;
+	const preferenceState = () => ({ preferences, revision });
+	getPreferences.mockImplementation(async () => preferenceState());
+	updatePreferences.mockImplementation(async ({ preferences: next }) => {
+		preferences = OsUserPreferencesSchema.parse(next);
+		revision += 1;
+		return preferenceState();
+	});
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const render = (workspaceId: string) =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel
+						key={workspaceId}
+						workspaceId={workspaceId}
+						workspaceName="Launch"
+					/>
+				</QueryClientProvider>,
+			),
+		);
+	const button = (text: string) =>
+		[...document.querySelectorAll("button")].find(
+			(node) => node.textContent?.trim() === text,
+		);
+	const click = async (element: HTMLElement | undefined | null) => {
+		expect(element).toBeTruthy();
+		await act(async () => element?.click());
+	};
+	const choose = async (control: string, label: string) => {
+		await click(host.querySelector(`[aria-label="${control}"]`));
+		const option = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		].find((node) => node.textContent?.trim() === label);
+		await click(option);
+	};
+	const tasks = () =>
+		[
+			...host.querySelectorAll(
+				'a[href^="/work/items/"][data-link-role="record"]',
+			),
+		].map((node) => node.textContent);
+	const waitForTasks = (count: number) =>
+		vi.waitFor(async () => {
+			await act(async () => {});
+			expect(tasks()).toHaveLength(count);
+		});
+
+	try {
+		await render("workspace-1");
+		await waitForTasks(16);
+		await choose("Work project", "First project");
+		await waitForTasks(15);
+		expect(host.textContent).toContain("Work in Launch");
+		await choose("Work sort", "Highest priority first");
+		expect(tasks()[0]).toBe("Task 4");
+		await choose("Work sort", "Earliest due date first");
+		expect(tasks().slice(0, 2)).toEqual(["Task 9", "Task 4"]);
+		await click(button("Board"));
+		await choose("Board grouping", "Group by owner");
+		const hiddenTask = host.querySelector<HTMLElement>(
+			'[aria-label="Select Task 0"]',
+		);
+		await click(hiddenTask);
+		expect(hiddenTask?.getAttribute("aria-checked")).toBe("true");
+		await click(button("Blocked by tasks"));
+		expect(tasks()).toEqual(["Task 4", "Task 9"]);
+		expect(
+			host.querySelector('section[aria-label="Ada"]')?.textContent,
+		).toContain("Blocked by Task 3");
+		expect(
+			host.querySelector('section[aria-label="Unassigned"]')?.textContent,
+		).toContain("Blocked by Task 8");
+		await click(button("Overdue"));
+		expect(tasks()).toEqual(["Task 9"]);
+		await click(button("Overdue"));
+		expect(tasks()).toEqual(["Task 4", "Task 9"]);
+		await click(button("Blocked by tasks"));
+		expect(
+			host
+				.querySelector('[aria-label="Select Task 0"]')
+				?.getAttribute("aria-checked"),
+		).toBe("false");
+		await click(button("Blocked by tasks"));
+		await click(button("Views"));
+		const input = document.querySelector<HTMLInputElement>(
+			'[role="dialog"] input',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, "Blocked plan");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await click(button("Save current view"));
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(preferences.workViews?.[0]?.search).toMatchObject({
+				workspaceId: "workspace-1",
+				project: "failed",
+				sort: "deadline",
+				grouping: "owner",
+				blocked: "true",
+			});
+		});
+
+		await render("workspace-2");
+		await waitForTasks(16);
+		await click(button("Views"));
+		expect(button("Blocked plan")).toBeUndefined();
+		await act(async () => root.render(null));
+		client.clear();
+		await render("workspace-1");
+		await waitForTasks(16);
+		await click(button("Views"));
+		await vi.waitFor(() => expect(button("Blocked plan")).toBeTruthy());
+		await click(button("Blocked plan"));
+		await waitForTasks(2);
+		expect(host.querySelector('[aria-label="Work project"]')?.textContent).toBe(
+			"First project",
+		);
+		expect(host.querySelector('[aria-label="Work sort"]')?.textContent).toBe(
+			"Earliest due date first",
+		);
+		expect(
+			host.querySelector('section[aria-label="Unassigned"]')?.textContent,
+		).toContain("Task 9");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		listWork.mockReset();
+		getPreferences.mockReset();
+		updatePreferences.mockReset();
+	}
+});
 
 it("waits for the first project page and caps detail reads for 150 off-page links", async () => {
 	const projectPage =
@@ -253,6 +446,14 @@ it("shows saved due dates and keeps only yesterday's open tasks when filtering",
 	setOsFormattingPreferences({
 		locale: "en-US",
 		timezone: "America/Los_Angeles",
+	});
+	getPreferences.mockResolvedValueOnce({
+		preferences: {
+			...DEFAULT_OS_USER_PREFERENCES,
+			locale: "en-US",
+			timezone: "America/Los_Angeles",
+		},
+		revision: 0,
 	});
 	const rows = [
 		{

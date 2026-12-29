@@ -420,7 +420,9 @@ export function CanvasStagePane({
 					>
 						<Suspense fallback={<CanvasStagePending />}>
 							<WorkspaceWorkPanel
+								key={workspaceId}
 								workspaceId={workspaceId}
+								workspaceName={selectedWorkspace?.name}
 								view={canvasSearch.workView}
 								projectId={canvasSearch.workProject}
 								onAddressChange={(next) =>

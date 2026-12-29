@@ -26,11 +26,6 @@ export function WorkViewControls({
 	search: WorkHomeSearch;
 	navigate: (search: WorkHomeSearch) => void;
 }) {
-	const { query, save } = useOsPreferences();
-	const [name, setName] = useState("");
-	const [open, setOpen] = useState(false);
-	const preferences = query.data?.preferences;
-	const views = preferences?.workViews ?? [];
 	const changeScope = (next: Partial<WorkHomeSearch>) =>
 		navigate({
 			...search,
@@ -39,25 +34,6 @@ export function WorkViewControls({
 			proposal: undefined,
 			approval: undefined,
 		});
-	const saveView = () => {
-		const trimmed = name.trim();
-		if (!preferences || !trimmed || views.length >= 30 || save.isPending)
-			return;
-		save.mutate(
-			{
-				...preferences,
-				workViews: [
-					...views,
-					{
-						id: crypto.randomUUID(),
-						name: trimmed,
-						search: workHomeSearch(search),
-					},
-				],
-			},
-			{ onSuccess: () => setName("") },
-		);
-	};
 	return (
 		<div
 			aria-label="Work view controls"
@@ -81,20 +57,65 @@ export function WorkViewControls({
 					</div>
 				</>
 			)}
-			<Popover open={open} onOpenChange={setOpen}>
-				<PopoverTrigger render={<Button variant="outline" />}>
-					Views
-				</PopoverTrigger>
-				<PopoverContent align="start" className="grid w-80 gap-3 p-3">
+			<SavedWorkViews
+				search={workHomeSearch(search)}
+				onRestore={(saved) => navigate(workHomeSearch(saved))}
+				href={workHref(search)}
+			/>
+		</div>
+	);
+}
+
+export function SavedWorkViews({
+	search,
+	onRestore,
+	workspaceId,
+	href,
+}: {
+	search: Record<string, string>;
+	onRestore: (search: Record<string, string>) => void;
+	workspaceId?: string;
+	href?: string;
+}) {
+	const { query, save } = useOsPreferences();
+	const [name, setName] = useState("");
+	const [open, setOpen] = useState(false);
+	const preferences = query.data?.preferences;
+	const allViews = preferences?.workViews ?? [];
+	const views = allViews.filter(
+		(view) => view.search.workspaceId === workspaceId,
+	);
+	const saveView = () => {
+		const trimmed = name.trim();
+		if (!preferences || !trimmed || allViews.length >= 30 || save.isPending)
+			return;
+		save.mutate(
+			{
+				...preferences,
+				workViews: [
+					...allViews,
+					{
+						id: crypto.randomUUID(),
+						name: trimmed,
+						search: workspaceId ? { ...search, workspaceId } : search,
+					},
+				],
+			},
+			{ onSuccess: () => setName("") },
+		);
+	};
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger render={<Button variant="outline" />}>
+				Views
+			</PopoverTrigger>
+			<PopoverContent align="start" className="grid w-80 gap-3 p-3">
+				{href && (
 					<Button
 						variant="ghost"
 						className="justify-start"
 						onClick={async () => {
-							if (
-								await copyText(
-									new URL(workHref(search), window.location.origin).href,
-								)
-							) {
+							if (await copyText(new URL(href, window.location.origin).href)) {
 								toast.success("View link copied");
 								setOpen(false);
 							} else {
@@ -104,96 +125,96 @@ export function WorkViewControls({
 					>
 						Copy view link
 					</Button>
-					{views.length > 0 ? (
-						<ul className="grid max-h-64 gap-1 overflow-y-auto">
-							{views.map((view) => (
-								<li
-									key={view.id}
-									className="flex min-w-0 items-center justify-between gap-2"
-								>
-									<Button
-										variant="ghost"
-										className="min-w-0"
-										onClick={() => {
-											navigate(workHomeSearch(view.search));
-											setOpen(false);
-										}}
-									>
-										<span className="truncate">{view.name}</span>
-									</Button>
-									<Button
-										variant="ghost"
-										size="sm"
-										aria-label={`Remove saved view ${view.name}`}
-										disabled={save.isPending}
-										onClick={() => {
-											if (preferences)
-												save.mutate({
-													...preferences,
-													workViews: views.filter((row) => row.id !== view.id),
-												});
-										}}
-									>
-										Remove
-									</Button>
-								</li>
-							))}
-						</ul>
-					) : null}
-					<form
-						className="grid gap-2"
-						onSubmit={(event) => {
-							event.preventDefault();
-							saveView();
-						}}
-					>
-						<Input
-							label="View name"
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							maxLength={80}
-						/>
-						<Button
-							type="submit"
-							disabled={
-								!preferences ||
-								!name.trim() ||
-								views.length >= 30 ||
-								save.isPending
-							}
-							loading={save.isPending}
-						>
-							Save current view
-						</Button>
-					</form>
-					{views.length >= 30 ? (
-						<Text tone="secondary">Remove a saved view to make room.</Text>
-					) : null}
-					{query.isError ? (
-						<div className="flex items-center justify-between gap-2">
-							<Text role="caption" tone="secondary" aria-live="polite">
-								Saved views could not be loaded.
-							</Text>
-							<Button
-								variant="outline"
-								size="sm"
-								loading={query.isFetching}
-								onClick={() => void query.refetch()}
+				)}
+				{views.length > 0 ? (
+					<ul className="grid max-h-64 gap-1 overflow-y-auto">
+						{views.map((view) => (
+							<li
+								key={view.id}
+								className="flex min-w-0 items-center justify-between gap-2"
 							>
-								Try again
-							</Button>
-						</div>
-					) : null}
-					{save.isError ? (
+								<Button
+									variant="ghost"
+									className="min-w-0"
+									onClick={() => {
+										onRestore(view.search);
+										setOpen(false);
+									}}
+								>
+									<span className="truncate">{view.name}</span>
+								</Button>
+								<Button
+									variant="ghost"
+									size="sm"
+									aria-label={`Remove saved view ${view.name}`}
+									disabled={save.isPending}
+									onClick={() => {
+										if (preferences)
+											save.mutate({
+												...preferences,
+												workViews: allViews.filter((row) => row.id !== view.id),
+											});
+									}}
+								>
+									Remove
+								</Button>
+							</li>
+						))}
+					</ul>
+				) : null}
+				<form
+					className="grid gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						saveView();
+					}}
+				>
+					<Input
+						label="View name"
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+						maxLength={80}
+					/>
+					<Button
+						type="submit"
+						disabled={
+							!preferences ||
+							!name.trim() ||
+							allViews.length >= 30 ||
+							save.isPending
+						}
+						loading={save.isPending}
+					>
+						Save current view
+					</Button>
+				</form>
+				{allViews.length >= 30 ? (
+					<Text tone="secondary">Remove a saved view to make room.</Text>
+				) : null}
+				{query.isError ? (
+					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" tone="secondary" aria-live="polite">
-							{errorMessage(
-								save.error,
-								"The change could not be saved. Try again.",
-							)}
+							Saved views could not be loaded.
 						</Text>
-					) : null}
-				</PopoverContent>
-			</Popover>
-		</div>
+						<Button
+							variant="outline"
+							size="sm"
+							loading={query.isFetching}
+							onClick={() => void query.refetch()}
+						>
+							Try again
+						</Button>
+					</div>
+				) : null}
+				{save.isError ? (
+					<Text role="caption" tone="secondary" aria-live="polite">
+						{errorMessage(
+							save.error,
+							"The change could not be saved. Try again.",
+						)}
+					</Text>
+				) : null}
+			</PopoverContent>
+		</Popover>
 	);
 }
