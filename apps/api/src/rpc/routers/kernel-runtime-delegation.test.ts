@@ -583,6 +583,12 @@ describe("kernel runtime router: delegation", () => {
 		const conversationId = `ws:${workspaceId}:${runId}`;
 		const db = await createKernelRuntimeDb();
 		const now = "2026-06-06T08:00:00.000Z";
+		// A task runs on the tedi's own model, so it starts even while the
+		// person's chat default is a model that is gone.
+		await db
+			.update(organizations)
+			.set({ metadata: { chatModels: { defaultRef: "gateway/offline/chat" } } })
+			.where(eq(organizations.id, ORG_ID));
 		await db.insert(osWorkspaces).values({
 			id: workspaceId,
 			organizationId: ORG_ID,

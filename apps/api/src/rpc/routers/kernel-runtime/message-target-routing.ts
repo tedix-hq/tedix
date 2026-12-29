@@ -4,6 +4,7 @@ import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catal
 import { ownChatDefaultRef } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import { getOrganizationChatModelPreferences } from "@tedix/db/queries/model-catalog";
 import { ErrorCodes, createError } from "../../orpc";
+import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";
 import { deriveEmbodiedCapability } from "../kernel/tedi-availability";
 import { errorMessage, predictAgentRunId } from "../kernel/runtime-shared";
@@ -35,7 +36,10 @@ export async function resolveMessageTargetRouting(
 	// allows it; any other turn, or a catalog without it, keeps the model
 	// it had. A tedi the person picked runs the same model when that tedi
 	// may use it, and its own model otherwise or when the pick is Auto.
+	// A task's run has its chat in a workspace. The tedi does it on its own
+	// model, as the task page says, not on the person's chat default.
 	const personChat =
+		!(input.conversationId && chatWorkspaceId(input.conversationId)) &&
 		context.authType === "user" &&
 		resolveKernelConversationOrigin(context) === "human";
 	let chatModelRef = input.modelRef;

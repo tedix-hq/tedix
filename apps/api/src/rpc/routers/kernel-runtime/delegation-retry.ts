@@ -3,6 +3,7 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-enqueue";
+import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { auditActor } from "../../audit-helpers";
@@ -432,7 +433,10 @@ async function retryDelegationWorkItem(
 				}),
 			delegateToTediId: delegatedTediId,
 			pickedByPerson,
-			chatModelRef: optionalString(homeRunMetadata.modelRef),
+			// A task runs on the tedi's own model, which may have changed since.
+			chatModelRef: chatWorkspaceId(homeRun.conversationId)
+				? undefined
+				: optionalString(homeRunMetadata.modelRef),
 			metadata: {
 				source: "kernelRuntime.retryDelegation",
 				...(pickedByPerson
