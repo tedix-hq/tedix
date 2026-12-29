@@ -67,7 +67,8 @@ const LABELS: Record<string, string> = {
 	fontSize: "font size",
 	fontFamily: "font",
 };
-/** What words were not before: "bold", "no link", "font size". */
+const NOUNS = new Set(["link", "highlight", "color", "fontSize", "fontFamily"]);
+/** What words were not before: "bold", "not italic", "font size". */
 function wordStyles(node: DocNode): string[] {
 	const styles = (marks: readonly Mark[]) =>
 		new Map(
@@ -78,10 +79,14 @@ function wordStyles(node: DocNode): string[] {
 			),
 		);
 	const [was, now] = [styles(wasMarks(node)), styles(plainMarks(node.marks))];
-	return [...new Set([...was.keys(), ...now.keys()])].flatMap((name) =>
+	return [...new Set([...now.keys(), ...was.keys()])].flatMap((name) =>
 		was.get(name) === now.get(name)
 			? []
-			: [`${now.has(name) ? "" : "no "}${LABELS[name] ?? "other formatting"}`],
+			: !LABELS[name]
+				? ["other formatting"]
+				: now.has(name)
+					? [LABELS[name]]
+					: [`${NOUNS.has(name) ? "no" : "not"} ${LABELS[name]}`],
 	);
 }
 function lineStyles(was: LineFormat, { type, attrs }: DocNode): string[] {
