@@ -23,7 +23,11 @@ import {
 	reopenLocalPage,
 	showLocalUpdate,
 } from "./local-mode";
-import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
+import {
+	bundledLocalAvailable,
+	bundledLocalStarting,
+	removeOldRuntimes,
+} from "./local-service";
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
 import { isOsPage } from "./navigation";
@@ -296,7 +300,10 @@ else {
 		createMainWindow();
 		// Another app can become active while Tedix is closed for the swap.
 		if (clicked && process.platform === "darwin") app.focus({ steal: true });
-		if (!isolatedDesktop) void removeOldRuntimes();
+		if (!isolatedDesktop)
+			setTimeout(() => {
+				if (!bundledLocalStarting()) void removeOldRuntimes().catch(() => {});
+			}, 60_000);
 		if (localLaunch) openLocalTedix(process.argv);
 		else if (first) {
 			log("start: first run; the setup opens first");

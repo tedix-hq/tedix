@@ -129,11 +129,13 @@ const childProcess = await import("node:child_process");
 mock.module("node:child_process", () => ({
 	...childProcess,
 	execFile: (
-		_file: string,
+		file: string,
 		args: string[],
 		_options: unknown,
 		callback: (error: Error | null) => void,
 	) => {
+		// Only unpacking makes files; the new app also runs once.
+		if (!file.endsWith("ditto")) return callback(null);
 		const contents = join(args[3]!, "Tedix.app", "Contents");
 		mkdirSync(contents, { recursive: true });
 		writeFileSync(join(contents, "Info.plist"), "");

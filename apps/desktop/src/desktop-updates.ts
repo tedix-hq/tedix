@@ -16,6 +16,7 @@ import { createDesktopQuestion } from "./desktop-question";
 import { createUpdateEntry } from "./desktop-update-entry";
 import { tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
+import { discardNextRuntime, prepareNextRuntime } from "./local-service";
 import {
 	runnersRunning,
 	runnersStarting,
@@ -28,6 +29,7 @@ import {
 	discardOutdatedUpdate,
 	downloadPercent,
 	downloadUpdate,
+	preparingUpdate,
 	readyVersion,
 	restartToUpdate,
 } from "./update";
@@ -207,7 +209,9 @@ export function createDesktopUpdates({
 			};
 		const percent = downloadPercent();
 		if (percent !== undefined && !readyVersion()) {
-			const text = `Downloading update… ${percent}%`;
+			const text = preparingUpdate()
+				? "Preparing update…"
+				: `Downloading update… ${percent}%`;
 			return { ...view, kind: "working", text, label: text };
 		}
 		// Check for Updates… shows on the entry at once, not only in the menu.
@@ -378,7 +382,7 @@ export function createDesktopUpdates({
 		fetchFailure = undefined;
 		try {
 			// The menus and the entry show how far it is, about ten times a second.
-			await downloadUpdate(found, publishUpdate);
+			await downloadUpdate(found, publishUpdate, prepareNextRuntime);
 			publishUpdate();
 			return true;
 		} catch (error) {
@@ -438,6 +442,8 @@ export function createDesktopUpdates({
 				if (!applying && !windowState.quitting) {
 					found = result.kind === "found" ? result.update : undefined;
 					discardOutdatedUpdate(found);
+					if (!readyVersion() && downloadPercent() === undefined)
+						await discardNextRuntime().catch(() => {});
 					const recorded = recordedAppFailure();
 					if (recorded && result.kind !== "unavailable")
 						if (found?.version === pendingApp?.version) failure ??= recorded;

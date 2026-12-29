@@ -39,7 +39,7 @@ import { settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import type { Status } from "./status";
 import { bindTrayMenu, trayStatus } from "./tray-menu";
-import { downloadPercent, readyVersion } from "./update";
+import { downloadPercent, preparingUpdate, readyVersion } from "./update";
 
 const NOT_RECEIVING = `This ${computer} isn’t receiving work`;
 
@@ -195,6 +195,7 @@ export function createDesktopMenu({
 		if (cliOffer())
 			return [{ label: "Update Tedix", click: () => void applyUpdate() }];
 		const percent = downloadPercent();
+		if (preparingUpdate()) return busy("Preparing Update…");
 		if (percent !== undefined) return busy(`Downloading Update… ${percent}%`);
 		if (updates.updateCheck?.requestedFrom)
 			return busy("Checking for Updates…");

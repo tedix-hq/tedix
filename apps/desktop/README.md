@@ -171,6 +171,13 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     SHA-256 differs from the manifest. After Check for Updates…, the sidebar
     entry and the menus show "Checking for updates…" and then
     "Downloading update… 40%".
+  - It then says "Preparing update…" and does the slow parts of the first
+    start while the current version keeps running. It runs the new app once
+    without opening it, because macOS checks a new app when it first runs.
+    Where Tedix on this Mac was opened in this version, it also unpacks the
+    new version's workspace files beside the ones in use. If that is
+    interrupted, or there is no room for it, the new version unpacks them
+    when it opens. A newer update replaces the prepared files.
   - Then **Restart to update** appears at the bottom of the Tedix OS sidebar,
     above the account row (in the bottom-left corner without a sidebar). The
     app draws it over the page and moves the account row up while it is

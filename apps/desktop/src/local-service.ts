@@ -9,15 +9,17 @@ import {
 import {
 	constants,
 	copyFile,
+	glob,
 	mkdir,
 	mkdtemp,
 	readFile,
 	readdir,
 	rename,
 	rm,
+	statfs,
 } from "node:fs/promises";
 import { constants as osConstants, setPriority } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
 import { log } from "./log";
@@ -35,18 +37,26 @@ function yieldToTheMac(child: ChildProcess) {
 		// It already exited.
 	}
 }
-const payload = () => join(process.resourcesPath, "local-workspace.tar.gz");
+const ARCHIVE = "local-workspace.tar.gz";
+const payload = () => join(process.resourcesPath, ARCHIVE);
+/** Unpacked, a runtime takes about four times its archive. */
+const UNPACKED_TIMES = 5;
+const NEXT_RUNTIME_TIMEOUT_MS = 5 * 60_000;
 let processOwner: ChildProcess | undefined;
 let ready = false;
 let startup: Promise<void> | undefined;
 let preparingRuntime: Promise<string> | undefined;
 const shutdown = new AbortController();
 const localData = () => join(app.getPath("userData"), "Local Workspace");
+/** The runtime of a downloaded update that waits for its restart. */
+let nextRuntime: string | undefined;
+/** Folders an unpack is still filling. */
+const filling = new Set<string>();
 
-function runtimeName(): string {
+function runtimeName(source = payload(), appVersion = app.getVersion()) {
 	// Local Builds can carry newer workspace code without changing app version.
-	const archive = statSync(payload(), { throwIfNoEntry: false });
-	const version = `runtime-${app.getVersion()}`;
+	const archive = statSync(source, { throwIfNoEntry: false });
+	const version = `runtime-${appVersion}`;
 	return archive
 		? `${version}-${archive.size}-${Math.trunc(archive.mtimeMs)}`
 		: version;
@@ -89,18 +99,21 @@ function runtimeUnpacked(): boolean {
 async function unpack(
 	directory: string,
 	onPercent?: (percent: number) => void,
+	source = payload(),
+	signal = shutdown.signal,
 ) {
 	if (existsSync(join(directory, "bin", "bun"))) return;
 	const temporary = await mkdtemp(join(directory, "..", "install-"));
+	filling.add(basename(temporary));
 	try {
-		const size = statSync(payload()).size;
+		const size = statSync(source).size;
 		await new Promise<void>((resolve, reject) => {
 			const child = spawn("/usr/bin/tar", ["-xf", "-", "-C", temporary], {
 				stdio: ["pipe", "ignore", "ignore"],
-				signal: shutdown.signal,
+				signal,
 			});
 			yieldToTheMac(child);
-			const archive = createReadStream(payload());
+			const archive = createReadStream(source);
 			let read = 0;
 			let reported = 0;
 			archive.on("data", (chunk) => {
@@ -128,42 +141,145 @@ async function unpack(
 		await rename(temporary, directory);
 	} finally {
 		await rm(temporary, { recursive: true, force: true });
+		filling.delete(basename(temporary));
 	}
+}
+
+/** The programs a start runs. macOS checks each when it first runs. */
+const PROGRAMS = [
+	"bin/bun",
+	"postgres/bin/postgres",
+	"postgres/bin/initdb",
+	"postgres/bin/pg_ctl",
+	"node_modules/.bun/@cloudflare+workerd-darwin-*/node_modules/@cloudflare/workerd-darwin-*/bin/workerd",
+	"node_modules/.bun/@esbuild+darwin-*/node_modules/@esbuild/darwin-*/bin/esbuild",
+];
+/** Loads every library they use; one that is no Node module still loads. */
+const LOAD_LIBRARIES = `
+const { globSync } = require("node:fs");
+const { resolve } = require("node:path");
+for (const file of globSync(["postgres/lib/**/*.dylib", "node_modules/.bun/*darwin*/**/*.{node,dylib}"]))
+	try { process.dlopen({ exports: {} }, resolve(file)); } catch {}
+`;
+
+/** Has macOS check new programs now, which otherwise slows their first start. */
+async function runOnce(runtime: string, signal: AbortSignal): Promise<void> {
+	const once = async (program: string, args: string[]) => {
+		const check = run(join(runtime, program), args, {
+			cwd: runtime,
+			timeout: 60_000,
+			signal,
+		});
+		yieldToTheMac(check.child);
+		await check.catch(() => {});
+	};
+	await once("bin/node", ["-e", LOAD_LIBRARIES]);
+	for await (const program of glob(PROGRAMS, { cwd: runtime }))
+		await once(program, ["--version"]);
+}
+
+/**
+ * Unpacks the runtime of a downloaded update while this version still runs, so
+ * the start after the restart is as quick as any other. Only where this version
+ * has opened Tedix on this Mac, and only a finished unpack gets its name.
+ * Without it the new version unpacks when it opens.
+ */
+export async function prepareNextRuntime(
+	bundle: string,
+	version: string,
+	stop: AbortSignal,
+): Promise<void> {
+	const source = join(bundle, "Contents", "Resources", ARCHIVE);
+	const archive = statSync(source, { throwIfNoEntry: false });
+	if (!archive || !runtimeUnpacked()) return;
+	const name = runtimeName(source, version);
+	const started = Date.now();
+	try {
+		if (!(await roomToUnpack(source)))
+			return log("local: no room to unpack the update before the restart");
+		nextRuntime = name;
+		await unpack(
+			join(localData(), name),
+			undefined,
+			source,
+			AbortSignal.any([
+				stop,
+				shutdown.signal,
+				AbortSignal.timeout(NEXT_RUNTIME_TIMEOUT_MS),
+			]),
+		);
+		log(`local: unpacked ${name} in ${Date.now() - started} ms`);
+		await runOnce(
+			join(localData(), name),
+			AbortSignal.any([stop, shutdown.signal]),
+		);
+		log(`local: ${name} is ready after ${Date.now() - started} ms`);
+	} catch (error) {
+		nextRuntime = undefined;
+		log(`local: could not unpack ${name} (${String(error)})`);
+	}
+}
+
+/** Removes the unpacked runtime of an update that was withdrawn or replaced. */
+export async function discardNextRuntime(): Promise<void> {
+	const name = nextRuntime;
+	nextRuntime = undefined;
+	if (name && name !== runtimeName())
+		await rm(join(localData(), name), { recursive: true, force: true });
+}
+
+/** Whether the disk has room to unpack this archive. */
+async function roomToUnpack(source: string): Promise<boolean> {
+	const { bavail, bsize } = await statfs(localData());
+	return bavail * bsize >= statSync(source).size * UNPACKED_TIMES;
 }
 
 /**
  * Releases before 0.1.133 kept the key that decrypts stored secrets inside the
- * runtime, so save it beside the data before that runtime goes.
+ * runtime, so save it beside the data before this version starts.
  */
-async function removeRuntime(name: string): Promise<void> {
+async function keepOldKey(): Promise<void> {
 	const state = localData();
 	const workspace = join(state, "workspace");
-	if (name.startsWith("runtime-") && existsSync(workspace))
-		await copyFile(
-			join(state, name, "apps/api/.wrangler/local-master-key"),
-			join(workspace, "local-master-key"),
-			constants.COPYFILE_EXCL,
-		).catch((error: NodeJS.ErrnoException) => {
-			// No key was made, or a newer one is already in place.
-			if (error.code !== "ENOENT" && error.code !== "EEXIST") throw error;
-		});
-	await rm(join(state, name), { recursive: true, force: true });
+	if (!existsSync(workspace)) return;
+	for (const name of await readdir(state))
+		if (name.startsWith("runtime-"))
+			await copyFile(
+				join(state, name, "apps/api/.wrangler/local-master-key"),
+				join(workspace, "local-master-key"),
+				constants.COPYFILE_EXCL,
+			).catch((error: NodeJS.ErrnoException) => {
+				// No key was made, or a newer one is already in place.
+				if (error.code !== "ENOENT" && error.code !== "EEXIST") throw error;
+			});
 }
 
 /**
- * Deletes the Local Workspace runtimes of earlier builds (gigabytes
- * each). Runs once at every start, so an update frees the space even when
- * Local Workspace is never opened again.
+ * Deletes the runtimes of earlier builds (gigabytes each) and what an
+ * interrupted unpack left behind. That is slow work for the disk, so it waits
+ * until Tedix on this Mac has opened. The app also calls it a while after every
+ * start, so an update frees the space even when nobody opens it again.
  */
 export async function removeOldRuntimes(): Promise<void> {
 	const state = localData();
 	const current = runtimeName();
-	for (const name of await readdir(state).catch(() => []))
-		if (name.startsWith("runtime-") && name !== current) {
-			await removeRuntime(name);
-			log(`local: removed the old runtime ${name}`);
-		}
+	const old = (await readdir(state).catch(() => [])).filter(
+		(name) =>
+			(name.startsWith("runtime-") &&
+				name !== current &&
+				name !== nextRuntime) ||
+			(name.startsWith("install-") && !filling.has(name)),
+	);
+	if (!old.length) return;
+	await keepOldKey();
+	for (const name of old) {
+		await rm(join(state, name), { recursive: true, force: true });
+		log(`local: removed the old files ${name}`);
+	}
 }
+
+/** Whether Tedix on this Mac is opening; it removes old files itself then. */
+export const bundledLocalStarting = () => startup !== undefined;
 
 function prepareRuntime(
 	onPercent?: (percent: number) => void,
@@ -171,25 +287,12 @@ function prepareRuntime(
 	return (preparingRuntime ??= (async () => {
 		const state = localData();
 		await mkdir(state, { recursive: true, mode: 0o700 });
-		const current = runtimeName();
-		const runtime = join(state, current);
+		await keepOldKey();
+		const runtime = join(state, runtimeName());
+		if (!runtimeUnpacked() && !(await roomToUnpack(payload())))
+			await removeOldRuntimes();
 		await unpack(runtime, onPercent);
 		shutdown.signal.throwIfAborted();
-		// Each version unpacks to gigabytes. Drop earlier versions and anything
-		// an interrupted unpack left behind, without holding up the start.
-		void readdir(state)
-			.then((names) =>
-				Promise.all(
-					names
-						.filter(
-							(name) =>
-								(name.startsWith("runtime-") && name !== current) ||
-								name.startsWith("install-"),
-						)
-						.map(removeRuntime),
-				),
-			)
-			.catch(() => {});
 		return runtime;
 	})().finally(() => {
 		preparingRuntime = undefined;
@@ -509,6 +612,9 @@ export function startBundledLocal(
 			await exited;
 		}
 		await start(progress, inference);
+		void removeOldRuntimes().catch((error) =>
+			log(`local: could not remove old files (${String(error)})`),
+		);
 	})().finally(() => {
 		startup = undefined;
 	}));

@@ -22,7 +22,16 @@ export interface DownloadProgress {
 	version: string;
 	received: number;
 	total: number;
+	/** Downloaded and checked; it gets ready for the restart. */
+	preparing?: boolean;
 }
+
+/** Makes the unpacked app's first start quick. It must not throw. */
+export type PrepareUpdate = (
+	bundle: string,
+	version: string,
+	stop: AbortSignal,
+) => Promise<void>;
 
 /** A downloaded, checked and unpacked newer app, waiting for a restart. */
 let ready: { version: string; sha256: string; bundle: string } | undefined;
@@ -51,11 +60,32 @@ function ditto(
 	);
 }
 
+/**
+ * macOS checks a new app when it first runs, about ten seconds on a small Mac.
+ * Running its program as plain Node, without opening the app, does that before
+ * the restart. A failure only leaves the check to the restart.
+ */
+function runAppOnce(bundle: string, signal: AbortSignal): Promise<void> {
+	return new Promise((done) =>
+		execFile(
+			join(bundle, "Contents", "MacOS", desktopName),
+			["-e", "0"],
+			{
+				env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+				timeout: 60_000,
+				signal,
+			},
+			() => done(),
+		),
+	);
+}
+
 async function fetchApp(
 	update: FoundUpdate,
 	progress: DownloadProgress,
 	stop: AbortController,
 	changed: () => void,
+	prepare?: PrepareUpdate,
 ): Promise<void> {
 	const { version, name, sha256, size } = update;
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-update-"));
@@ -105,6 +135,10 @@ async function fetchApp(
 		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
 			throw new Error(`The download holds no ${desktopName}.app`);
+		progress.preparing = true;
+		changed();
+		await runAppOnce(bundle, signal);
+		await prepare?.(bundle, version, signal);
 		ready = { version, sha256, bundle };
 		log(`update: ${version} is downloaded, checked and ready`);
 	} catch (error) {
@@ -120,6 +154,7 @@ async function fetchApp(
 export function downloadUpdate(
 	update: FoundUpdate,
 	changed: () => void,
+	prepare?: PrepareUpdate,
 ): Promise<void> {
 	if (ready?.version === update.version && ready.sha256 === update.sha256)
 		return Promise.resolve();
@@ -131,10 +166,12 @@ export function downloadUpdate(
 	};
 	const stop = new AbortController();
 	log(`update: downloading ${update.version}`);
-	const done = fetchApp(update, progress, stop, changed).finally(() => {
-		downloading = undefined;
-		changed();
-	});
+	const done = fetchApp(update, progress, stop, changed, prepare).finally(
+		() => {
+			downloading = undefined;
+			changed();
+		},
+	);
 	downloading = { progress, done };
 	changed();
 	return done;
@@ -145,6 +182,11 @@ export function downloadPercent(): number | undefined {
 	if (!downloading) return undefined;
 	const { received, total } = downloading.progress;
 	return total > 0 ? Math.min(99, Math.floor((received / total) * 100)) : 0;
+}
+
+/** Whether a downloaded update still gets ready for its restart. */
+export function preparingUpdate(): boolean {
+	return Boolean(downloading?.progress.preparing);
 }
 
 /** A successful check can withdraw or replace a staged release. */
