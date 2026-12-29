@@ -111,6 +111,7 @@ export function AppRuntimeSandbox({
 	const queryClient = useQueryClient();
 	const {
 		resources,
+		resourcesUnavailable,
 		missingSlotResources,
 		resourceRows,
 		appDrafts,
@@ -119,6 +120,7 @@ export function AppRuntimeSandbox({
 		context,
 		boundOutputs,
 		outputReads,
+		passingOutputs,
 		outputRevisions,
 		onCall,
 	} = useAppRuntimeHost({
@@ -235,7 +237,12 @@ export function AppRuntimeSandbox({
 		(read) => read.isSuccess && read.data.output.workspaceId !== workspaceId,
 	);
 	const sourceUnavailable =
-		movedSource || outputReads.some((read) => read.isError);
+		movedSource ||
+		outputReads.some(
+			(read, index) =>
+				read.isError &&
+				!passingOutputs.has(boundOutputs[index]!.providerResourceId),
+		);
 	const sourceDenied =
 		movedSource ||
 		outputReads.some(
@@ -313,7 +320,7 @@ export function AppRuntimeSandbox({
 	}
 	if (
 		officeEditor &&
-		(resources.isError ||
+		(resourcesUnavailable ||
 			role === "viewer" ||
 			!legacyResource ||
 			sourceUnavailable)

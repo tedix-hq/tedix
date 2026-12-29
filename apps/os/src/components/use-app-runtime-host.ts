@@ -1,15 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { AppRuntimeRole } from "@tedix/api-contract/schemas/os-app-runtime";
 import { useAppRuntimeDrafts } from "@/components/app-runtime-draft-store";
 import { useAppRuntimeBridge } from "@/components/use-app-runtime-bridge";
+import {
+	readAnswer,
+	usePassingFailures,
+} from "@/components/use-passing-failures";
 import { useAppRuntimeOutputRevisions } from "@/components/use-app-runtime-output-revisions";
 import { appRuntimeContextFromManifest } from "@/lib/app-runtime-context";
 import { usePresentationAppearance } from "@/lib/presentation-appearance";
 import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+
+/** How often access is asked for again while an open file's reads fail. */
+const RECHECK_MS = 5_000;
 
 // The collaborator graph recomputes the role on every open. A viewer has
 // no runtime grants.
@@ -46,7 +53,14 @@ export function useAppRuntimeHost({
 	const resources = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	const appDrafts = useAppRuntimeDrafts();
 	const opened = useQuery(workspaceOpenQueryOptions(workspaceId, gadgetId));
-	const role = roleFromOpen(opened.data, opened.isError);
+	const passing = usePassingFailures(`${workspaceId}:${gadgetId}`, [
+		{ id: "opened", answer: readAnswer(opened) },
+		{ id: "resources", answer: readAnswer(resources) },
+	]);
+	const role = roleFromOpen(
+		opened.data,
+		opened.isError && !passing.has("opened"),
+	);
 	const appearance = usePresentationAppearance();
 	const context = useMemo(
 		() =>
@@ -104,11 +118,31 @@ export function useAppRuntimeHost({
 	);
 	const {
 		outputReads,
+		passing: passingOutputs,
 		outputRevisions,
 		getKnownRevision,
 		patchOutput,
 		readOutputChanges,
 	} = useAppRuntimeOutputRevisions(workspaceId, role, boundOutputs);
+	// Ask again until there is an answer, and once more for everything when
+	// there is: access may have changed meanwhile.
+	const interrupted = passing.size + passingOutputs.size > 0;
+	const recheck = useRef(() => {});
+	recheck.current = () => {
+		for (const read of [opened, resources, ...outputReads])
+			void read.refetch({ cancelRefetch: false });
+	};
+	const wasInterrupted = useRef(false);
+	useEffect(() => {
+		if (!interrupted) {
+			if (wasInterrupted.current) recheck.current();
+			wasInterrupted.current = false;
+			return;
+		}
+		wasInterrupted.current = true;
+		const timer = setInterval(() => recheck.current(), RECHECK_MS);
+		return () => clearInterval(timer);
+	}, [interrupted]);
 	const onCall = useAppRuntimeBridge({
 		context,
 		callServer,
@@ -124,6 +158,7 @@ export function useAppRuntimeHost({
 	});
 	return {
 		resources,
+		resourcesUnavailable: resources.isError && !passing.has("resources"),
 		missingSlotResources,
 		resourceRows,
 		appDrafts,
@@ -132,6 +167,7 @@ export function useAppRuntimeHost({
 		context,
 		boundOutputs,
 		outputReads,
+		passingOutputs,
 		outputRevisions,
 		onCall,
 	};

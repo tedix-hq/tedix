@@ -2,6 +2,10 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppRuntimeRole } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
+import {
+	readAnswer,
+	usePassingFailures,
+} from "@/components/use-passing-failures";
 import { osApi } from "@/lib/api";
 import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host-types";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
@@ -24,6 +28,18 @@ export function useAppRuntimeOutputRevisions(
 			enabled: role !== null && role !== "viewer",
 		})),
 	});
+	const passing = usePassingFailures(
+		workspaceId,
+		boundOutputs.map((resource, index) => {
+			const read = outputReads[index]!;
+			const moved =
+				read.isSuccess && read.data.output.workspaceId !== workspaceId;
+			return {
+				id: resource.providerResourceId,
+				answer: moved ? "none" : readAnswer(read),
+			};
+		}),
+	);
 	// The newest revision of each bound file this tab has heard of: from a
 	// change notice, from its own save, or from a re-check after reconnecting.
 	// The file's content is not read again for any of them; the app fetches
@@ -61,8 +77,8 @@ export function useAppRuntimeOutputRevisions(
 		return role !== null &&
 			role !== "viewer" &&
 			resource?.slot &&
-			read.isSuccess &&
-			read.data.output.workspaceId === workspaceId &&
+			(read.isSuccess || passing.has(resource.providerResourceId)) &&
+			read.data?.output.workspaceId === workspaceId &&
 			current
 			? [
 					{
@@ -209,6 +225,8 @@ export function useAppRuntimeOutputRevisions(
 
 	return {
 		outputReads,
+		/** The files whose re-read fails for the moment; they stay open. */
+		passing,
 		outputRevisions,
 		getKnownRevision,
 		patchOutput,

@@ -1,6 +1,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	hashKey,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type {
 	OsGadget,
@@ -13,6 +17,7 @@ import {
 	useAppRuntimeDrafts,
 } from "./app-runtime-draft-store";
 import type { AppRuntimeDraft } from "@/lib/app-runtime-host-types";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	canvasOutputsQueryOptions,
@@ -24,16 +29,21 @@ import {
 	workspaceOpenQueryOptions,
 } from "@/lib/query-options/workspace-apps";
 
+const OTHER_WORKSPACE = "44444444-4444-4444-8444-444444444444";
 const lifecycle = vi.hoisted(() => ({
+	outputRevisions: [] as readonly unknown[],
 	onCall: null as null | ((method: unknown, args: unknown) => Promise<unknown>),
 }));
 vi.mock("./app-runtime-frame", () => ({
 	AppRuntimeFrame: ({
 		onCall,
+		outputRevisions,
 	}: {
 		onCall: (method: unknown, args: unknown) => Promise<unknown>;
+		outputRevisions: readonly unknown[];
 	}) => {
 		lifecycle.onCall = onCall;
+		lifecycle.outputRevisions = outputRevisions;
 		return <div data-office-frame />;
 	},
 }));
@@ -102,43 +112,48 @@ function setup(
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
-	act(() =>
+	const render = (inWorkspace = workspaceId, subject = "ada") =>
 		root.render(
-			<QueryClientProvider client={client}>
-				<AppRuntimeDraftProvider scope="person:workspace">
-					<Capture />
-					<AppRuntimeSandbox
-						workspaceId={workspaceId}
-						gadget={{ id: gadgetId, name: "Office" }}
-						revision={2}
-						revisionId="app-revision"
-						manifest={{
-							entry: "tedix:runtime/v1",
-							capabilities: [],
-							config: { version: 1, settings: { slot: "file", editor } },
-							resourceGrants: [
-								{ slot: "file", operations: ["outputs.read", "outputs.write"] },
-							],
-							operations: [
-								{
-									name: read,
-									outputSlot: "file",
-									effect: "read",
-									description: read,
-									input: {
-										type: "object",
-										properties: {},
-										additionalProperties: false,
+			<OsIdentityContext.Provider value={{ name: "Ada", email: "", subject }}>
+				<QueryClientProvider client={client}>
+					<AppRuntimeDraftProvider scope="person:workspace">
+						<Capture />
+						<AppRuntimeSandbox
+							workspaceId={inWorkspace}
+							gadget={{ id: gadgetId, name: "Office" }}
+							revision={2}
+							revisionId="app-revision"
+							manifest={{
+								entry: "tedix:runtime/v1",
+								capabilities: [],
+								config: { version: 1, settings: { slot: "file", editor } },
+								resourceGrants: [
+									{
+										slot: "file",
+										operations: ["outputs.read", "outputs.write"],
 									},
-								},
-							],
-						}}
-						files={{ "client.js": "document.body.textContent='Office'" }}
-					/>
-				</AppRuntimeDraftProvider>
-			</QueryClientProvider>,
-		),
-	);
+								],
+								operations: [
+									{
+										name: read,
+										outputSlot: "file",
+										effect: "read",
+										description: read,
+										input: {
+											type: "object",
+											properties: {},
+											additionalProperties: false,
+										},
+									},
+								],
+							}}
+							files={{ "client.js": "document.body.textContent='Office'" }}
+						/>
+					</AppRuntimeDraftProvider>
+				</QueryClientProvider>
+			</OsIdentityContext.Provider>,
+		);
+	act(() => render());
 	const draftKey = `${workspaceId}:${gadgetId}:app-revision:${outputId}`;
 	drafts!.set(draftKey, {
 		revision: 7,
@@ -152,6 +167,9 @@ function setup(
 		client,
 		workspaceId,
 		gadgetId,
+		render,
+		resourcesKey,
+		resource,
 		host,
 		outputKey,
 		openKey,
@@ -202,26 +220,93 @@ it("uses the open Doc's live text for print and removes it when the bound source
 	expect(view.host.querySelector(".document-print")).toBeNull();
 });
 
-it("suspends a temporary source failure while retaining the scoped draft for an authorized retry", async () => {
-	const view = setup();
-	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
-	await settle(() =>
+// An open file used to be suspended here on purpose (e44e3d35a6, Work
+// c0da54f0). Work 72aeb9a2 decided that a passing failure leaves it: taking the
+// editor away loses what the person types next. The tests below hold the
+// conditions of that decision.
+type View = ReturnType<typeof setup>;
+type ReadKey = "outputKey" | "openKey" | "resourcesKey";
+const frameOf = (view: View) => view.host.querySelector("[data-office-frame]");
+const fail = (view: View, key: ReadKey, error: object) =>
+	settle(() =>
 		view.client
 			.getQueryCache()
-			.find({ queryKey: view.outputKey })!
+			.find({ queryKey: view[key] })!
 			.setState({
 				status: "error",
-				error: Object.assign(new Error("Unavailable"), { status: 503 }),
+				error: Object.assign(new Error("Failed"), error),
 			}),
 	);
-	expect(view.host.querySelector("[data-office-frame]")).toBeNull();
-	expect(view.drafts.has(view.draftKey)).toBe(true);
-	await settle(() =>
-		view.client.setQueryData<unknown>(view.outputKey, view.detail),
-	);
-	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
-	expect(view.drafts.has(view.draftKey)).toBe(true);
-});
+
+it.each(["outputKey", "openKey", "resourcesKey"] as const)(
+	"keeps an open file through a passing failure of %s and then checks access again",
+	async (key) => {
+		const view = setup();
+		const frame = frameOf(view);
+		await fail(view, key, { status: 503 });
+		expect(frame).not.toBeNull();
+		expect(frameOf(view)).toBe(frame);
+		expect(lifecycle.outputRevisions).toHaveLength(1);
+		expect(view.drafts.has(view.draftKey)).toBe(true);
+		const answer = {
+			outputKey: view.detail,
+			openKey: { role: "build", isOwner: true },
+			resourcesKey: { items: [view.resource], truncated: false },
+		}[key];
+		const asked = new Set<string>();
+		cleanups.push(
+			view.client.getQueryCache().subscribe((event) => {
+				if (event.type === "updated" && event.action.type === "fetch")
+					asked.add(event.query.queryHash);
+			}),
+		);
+		await settle(() => view.client.setQueryData<unknown>(view[key], answer));
+		expect(frameOf(view)).toBe(frame);
+		for (const read of [view.outputKey, view.openKey, view.resourcesKey])
+			expect(asked).toContain(hashKey(read));
+	},
+);
+
+it.each([
+	["a refusal", (view: View) => fail(view, "outputKey", { code: "FORBIDDEN" })],
+	[
+		"a moved file",
+		(view: View) =>
+			settle(() =>
+				view.client.setQueryData<unknown>(view.outputKey, {
+					...view.detail,
+					output: { ...view.detail.output, workspaceId: OTHER_WORKSPACE },
+				}),
+			),
+	],
+	["a lost role", (view: View) => fail(view, "openKey", { code: "FORBIDDEN" })],
+])(
+	"removes the file and its draft on %s after an interruption, also when later reads fail",
+	async (_, refuse) => {
+		const view = setup();
+		await fail(view, "outputKey", { status: 503 });
+		await refuse(view);
+		expect(frameOf(view)).toBeNull();
+		expect(view.drafts.has(view.draftKey)).toBe(false);
+		await fail(view, "outputKey", { status: 503 });
+		await fail(view, "openKey", { status: 503 });
+		expect(frameOf(view)).toBeNull();
+	},
+);
+
+it.each([
+	["workspace", OTHER_WORKSPACE, "ada"],
+	["person", undefined, "grace"],
+])(
+	"does not keep a file for another %s while the connection is down",
+	async (_, workspaceId, subject) => {
+		const view = setup();
+		await fail(view, "outputKey", { status: 503 });
+		expect(frameOf(view)).not.toBeNull();
+		act(() => view.render(workspaceId, subject));
+		expect(frameOf(view)).toBeNull();
+	},
+);
 
 it.each(["readDocument", "readSheet", "readPresentation"])(
 	"%s removes the visible client and its retained draft on source denial",
