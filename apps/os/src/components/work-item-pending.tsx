@@ -1,3 +1,4 @@
+import { useSearch } from "@tanstack/react-router";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageBack } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
@@ -6,6 +7,10 @@ import { WORK_ITEM_TABS } from "@/lib/work-route-search";
 import { WorkListSkeleton } from "./work-surface-primitives";
 
 export function WorkItemBack() {
+	const { news } = useSearch({ strict: false }) as { news?: string };
+	// Opened from a notice: back to the list of notices, not to all work.
+	if (news)
+		return <PageBack render={<OsRouterLink href="/inbox" />}>Inbox</PageBack>;
 	return (
 		<PageBack render={<OsRouterLink href="/work?tab=planned" />}>
 			All work

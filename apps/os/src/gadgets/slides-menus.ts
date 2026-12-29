@@ -106,6 +106,8 @@ export function createSlidesMenus(ctx: SlidesContext) {
 		ctx.fit();
 	}
 	button("toggle-rail").onclick = toggleRail;
+	// On a phone the slide itself gets the room; the count and arrows move on.
+	if (window.matchMedia?.("(max-width:600px)").matches) toggleRail();
 	function showShortcuts(show: boolean) {
 		if (show === !shortcuts.hidden) return;
 		shortcuts.hidden = !show;

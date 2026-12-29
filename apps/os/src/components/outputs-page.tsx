@@ -35,7 +35,7 @@ import {
 } from "@/components/outputs-scope-select";
 import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { ShareDialog } from "@/components/share-controls";
-import { SharedWithMe } from "@/components/shared-with-me";
+import { SharedWithMe, useSharedWithMe } from "@/components/shared-with-me";
 import { WorkspaceAppCard } from "@/components/workspace-app-cards";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { getOsSurface } from "@/lib/os-surfaces";
@@ -299,6 +299,14 @@ export function OutputsPage() {
 		...(activeOutputs.data?.items ?? []).map(({ output }) => output.id),
 		...apps.items.map(({ gadget }) => gadget.id),
 	]);
+	const showShared =
+		kind !== "archived" && scope !== "mine" && !maker && !selecting;
+	const shared = useSharedWithMe({
+		kind,
+		search: normalizedQuery,
+		listed: listedIds,
+		shown: showShared,
+	});
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
 	const sharingItems = remoteMaker
 		? (library.data?.items ?? []).filter(
@@ -539,13 +547,7 @@ export function OutputsPage() {
 						]}
 					/>
 				)}
-				{kind !== "archived" && scope !== "mine" && !maker && !selecting ? (
-					<SharedWithMe
-						kind={kind}
-						search={normalizedQuery}
-						listed={listedIds}
-					/>
-				) : null}
+				{showShared ? <SharedWithMe {...shared} /> : null}
 				{showApps && apps.failed && (
 					<LoadError
 						title={
@@ -584,39 +586,42 @@ export function OutputsPage() {
 							!searchFailed
 						}
 						empty={
-							<ListEmpty
-								icon={<EmptyIcon size={20} />}
-								title={
-									hasFilters
-										? "No matching files"
-										: kind === "archived"
-											? "No archived files"
-											: kind === "all"
-												? "No files yet"
-												: `No ${kindLabel(kind).toLowerCase()} yet`
-								}
-								description={
-									hasFilters
-										? "Try a different search or file filter."
-										: kind === "archived"
-											? "Files you archive appear here."
-											: "Use New to create a file, or open a workspace to browse what’s there."
-								}
-								action={
-									hasFilters ? (
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={() => {
-												setQuery("");
-												setScope("all");
-											}}
-										>
-											Clear filters
-										</Button>
-									) : null
-								}
-							/>
+							// What someone shared is a match too, and it is listed above.
+							shared.items.length > 0 ? null : (
+								<ListEmpty
+									icon={<EmptyIcon size={20} />}
+									title={
+										hasFilters
+											? "No matching files"
+											: kind === "archived"
+												? "No archived files"
+												: kind === "all"
+													? "No files yet"
+													: `No ${kindLabel(kind).toLowerCase()} yet`
+									}
+									description={
+										hasFilters
+											? "Try a different search or file filter."
+											: kind === "archived"
+												? "Files you archive appear here."
+												: "Use New to create a file, or open a workspace to browse what’s there."
+									}
+									action={
+										hasFilters ? (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => {
+													setQuery("");
+													setScope("all");
+												}}
+											>
+												Clear filters
+											</Button>
+										) : null
+									}
+								/>
+							)
 						}
 					>
 						{visibleOutputs.length > 0 || visibleApps.length > 0 ? (

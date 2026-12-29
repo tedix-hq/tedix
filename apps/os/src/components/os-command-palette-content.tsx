@@ -129,7 +129,7 @@ export function OsCommandPaletteContent({
 				resultCount === 0 &&
 				searchQuery.trim() ? (
 					<div role="status" className="grid gap-1 px-2 py-3">
-						<Text as="p" weight="medium">
+						<Text as="p" weight="medium" className="wrap-anywhere">
 							Nothing found for “{searchQuery.trim()}”
 						</Text>
 						<Text as="p" role="label" tone="secondary">
@@ -188,7 +188,7 @@ export function OsCommandPaletteContent({
 												<Icon size={16} className="shrink-0 text-kumo-subtle" />
 											)}
 											<div className="min-w-0 flex-1">
-												<div className="font-medium text-kumo-default">
+												<div className="wrap-anywhere font-medium text-kumo-default">
 													<Highlighted
 														text={item.title}
 														query={searchQuery}

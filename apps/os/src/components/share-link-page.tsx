@@ -58,9 +58,12 @@ const SIGN_IN_PARAM = "sign-in";
  */
 export function ShareLinkPage({
 	id,
+	back,
 	preview = false,
 }: {
 	id: string;
+	/** Set when the person came here from another Tedix page. */
+	back?: () => void;
 	/**
 	 * Shown inside the workspace to the person sharing. The link is opened the
 	 * way a recipient opens it, so every read uses the link's access, and the
@@ -284,6 +287,7 @@ export function ShareLinkPage({
 				sessionToken={state.sessionToken}
 				subtitle={subtitle(state.payload.access ?? state.payload.share.access)}
 				onOpenApp={(appId) => void openWorkspaceApp(appId)}
+				back={back}
 				embedded={preview}
 			/>
 		</Suspense>

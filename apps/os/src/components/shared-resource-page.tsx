@@ -1,7 +1,7 @@
 import { sharePayloadRequest } from "@/components/share-payload-checks";
 import { publicShareAttribution } from "./share-link-labels";
 import { OrganizationMark } from "@/shared/organization-mark";
-import { ArrowRight } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import type {
 	OsShareAccess,
 	OsShareFileRole,
@@ -241,12 +241,15 @@ export function SharedResourceView({
 	subtitle = "Shared with you · opened with your own Tedix sign-in",
 	onOpenApp,
 	appView,
+	back,
 	embedded = false,
 }: {
 	payload: SharePayload;
 	sessionToken: string;
 	subtitle?: string;
 	appView?: ReactNode;
+	/** Set when the person came here from another Tedix page. */
+	back?: () => void;
 	/** Inside a dialog: the surrounding surface sets the size and scrolls. */
 	embedded?: boolean;
 	/** Opens one of a shared workspace's apps in the guest sandbox. */
@@ -336,6 +339,17 @@ export function SharedResourceView({
 			}
 		>
 			<header className="flex shrink-0 flex-wrap items-start gap-3 border-b border-kumo-line pb-3">
+				{back && !embedded ? (
+					<Button
+						aria-label="Back"
+						className="-my-1 -ms-2"
+						onClick={back}
+						size="icon-sm"
+						variant="ghost"
+					>
+						<ArrowLeft aria-hidden size={18} />
+					</Button>
+				) : null}
 				<OrganizationMark
 					name={payload.organization?.name ?? "Tedix"}
 					logoUrl={payload.organization?.logoUrl}

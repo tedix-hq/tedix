@@ -60,6 +60,11 @@
 		margin-inline-start: auto;
 	}
 
+	/* A long title gives way instead of pushing the menu to a second row. */
+	.workspace-chat-header:not(:has(.workspace-chat-connection)) {
+		flex-wrap: nowrap;
+	}
+
 	.workspace-chat-header-actions .workspace-chat-connection {
 		margin-inline-end: auto;
 	}

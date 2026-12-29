@@ -234,10 +234,11 @@ export function SkillsPage({
 										trailing={
 											resultCount == null ? undefined : (
 												<span
-													aria-label={`${resultCount} results`}
+													aria-label={`${resultCount} ${resultCount === 1 ? "result" : "results"}`}
 													className="whitespace-nowrap text-kumo-subtle type-tedix-label"
 												>
-													{formatCount(resultCount)} results
+													{formatCount(resultCount)}{" "}
+													{resultCount === 1 ? "result" : "results"}
 												</span>
 											)
 										}

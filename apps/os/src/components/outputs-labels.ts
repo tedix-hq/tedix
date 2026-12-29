@@ -91,9 +91,10 @@ export function fileTypeOfKind(kind: OsOutputKind) {
 export function initialLayout(): Layout {
 	if (typeof window === "undefined") return "grid";
 	try {
-		return window.localStorage?.getItem(LAYOUT_STORAGE_KEY) === "list"
-			? "list"
-			: "grid";
+		const chosen = window.localStorage?.getItem(LAYOUT_STORAGE_KEY);
+		if (chosen === "list" || chosen === "grid") return chosen;
+		// A preview card fills a phone's screen; a list shows what is there.
+		return window.matchMedia?.("(max-width: 639px)").matches ? "list" : "grid";
 	} catch {
 		return "grid";
 	}

@@ -30,14 +30,39 @@ export function sharedItemType(share: OsShareReceived) {
  * the page lists what is in their workspaces, so a file that is already there
  * is not repeated here.
  */
-export function SharedWithMe(props: {
+export function useSharedWithMe(props: {
 	kind: KindFilter;
 	/** Lower-case words typed in the page's search field. */
 	search: string;
 	/** Ids of files and apps the page lists already. */
 	listed: ReadonlySet<string>;
+	/** False while the page shows a list these do not belong in. */
+	shown: boolean;
 }) {
-	const received = useQuery(sharesReceivedQueryOptions());
+	const received = useQuery({
+		...sharesReceivedQueryOptions(),
+		enabled: props.shown,
+	});
+	const items = props.shown
+		? (received.data?.items ?? []).filter(
+				(share) =>
+					!props.listed.has(share.resourceId) &&
+					(props.kind === "all" ||
+						props.kind ===
+							(share.outputKind ??
+								(share.resourceType === "gadget" ? "app" : null))) &&
+					`${share.title} ${share.sharedByName ?? ""}`
+						.toLocaleLowerCase()
+						.includes(props.search),
+			)
+		: [];
+	return { received, items };
+}
+
+export function SharedWithMe({
+	received,
+	items,
+}: ReturnType<typeof useSharedWithMe>) {
 	const [all, setAll] = useState(false);
 	if (received.isLoadingError)
 		return (
@@ -47,17 +72,6 @@ export function SharedWithMe(props: {
 				retrying={received.isFetching}
 			/>
 		);
-	const items = (received.data?.items ?? []).filter(
-		(share) =>
-			!props.listed.has(share.resourceId) &&
-			(props.kind === "all" ||
-				props.kind ===
-					(share.outputKind ??
-						(share.resourceType === "gadget" ? "app" : null))) &&
-			`${share.title} ${share.sharedByName ?? ""}`
-				.toLocaleLowerCase()
-				.includes(props.search),
-	);
 	if (items.length === 0) return null;
 	return (
 		<section className="grid gap-2" aria-label="Shared with you">

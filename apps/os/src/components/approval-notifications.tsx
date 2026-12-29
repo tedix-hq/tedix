@@ -71,12 +71,12 @@ export function ApprovalNotifications({
 									weight={count > 0 ? "bold" : "regular"}
 								/>
 								{count > 0 ? (
-									<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
+									<Badge className="absolute -right-1 -top-1 max-sm:top-1 max-sm:right-1 coarse:top-1 coarse:right-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
 										{needsYouLabel(count, needsYou.more)}
 									</Badge>
 								) : hasUnread ? (
 									// Notices ask nothing of the person: a quiet dot, never a count.
-									<span className="absolute -right-0.5 -top-0.5">
+									<span className="absolute -right-0.5 -top-0.5 max-sm:top-1.5 max-sm:right-1.5 coarse:top-1.5 coarse:right-1.5">
 										<UnreadDot label="Unread notices" />
 									</span>
 								) : null}

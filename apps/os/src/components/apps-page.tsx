@@ -161,7 +161,7 @@ export function AppsPage({
 									trailing={
 										apps.hasNextPage ? undefined : (
 											<span
-												aria-label={`${filteredRows.length} results`}
+												aria-label={`${filteredRows.length} ${filteredRows.length === 1 ? "result" : "results"}`}
 												className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
 											>
 												{formatCount(filteredRows.length)}{" "}
