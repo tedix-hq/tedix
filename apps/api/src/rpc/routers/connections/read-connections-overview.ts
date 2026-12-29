@@ -134,31 +134,35 @@ export async function readConnectionsOverview(
 				provider.supportedScopes.includes(scope),
 		);
 	const tenantId = org?.descopeTenantId;
-	const { defaultRows, defaultTokenIds } = await readDefaultInventoryAccounts(
-		context,
-		{
-			organizationId,
-			userId,
-			tenantId,
-			client,
-			providers,
-			references,
-			instances,
-			providerId: input.providerId,
-			providerIds,
-			check,
-			// Accounts with a recorded problem are enough for this list.
-			readRecord: check || input.status !== "attention",
-			problems,
-			limited,
-			refused,
-			everyProvider:
-				!input.providerId &&
-				!input.providerTemplateId &&
-				!providerIds &&
-				!appId,
-		},
-	);
+	// Scope live credential reads before calling the provider. Stored listings
+	// still use both kinds of rows to resolve personal account adoption.
+	const checkedAccount = check ? input.connectionInstanceId : undefined;
+	const { defaultRows, defaultTokenIds } =
+		typeof checkedAccount === "string"
+			? { defaultRows: [], defaultTokenIds: new Map<string, string>() }
+			: await readDefaultInventoryAccounts(context, {
+					organizationId,
+					userId,
+					tenantId,
+					client,
+					providers,
+					references,
+					instances,
+					providerId: input.providerId,
+					providerIds,
+					check,
+					onlyDefaultAccounts: checkedAccount === null,
+					// Accounts with a recorded problem are enough for this list.
+					readRecord: check || input.status !== "attention",
+					problems,
+					limited,
+					refused,
+					everyProvider:
+						!input.providerId &&
+						!input.providerTemplateId &&
+						!providerIds &&
+						!appId,
+				});
 
 	// App id -> the provider and account slot its MCP config pins, read once.
 	const appPins = new Map<string, Promise<AppPin>>();
@@ -185,7 +189,10 @@ export async function readConnectionsOverview(
 		organizationMetadata: org?.metadata,
 		providers,
 		references,
-		instances,
+		instances:
+			checkedAccount === undefined
+				? instances
+				: instances.filter(({ id }) => id === checkedAccount),
 		templateByAppId,
 		appPin,
 		check,

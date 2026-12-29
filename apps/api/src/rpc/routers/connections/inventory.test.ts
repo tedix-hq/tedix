@@ -14,6 +14,7 @@ import {
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import type { BaseContext } from "../../orpc";
 import { apiKeyContext, userContext } from "../../test-context";
+import * as connectionCandidates from "./connection-candidates";
 import { readConnectionProviders } from "./provider-read";
 import { getConnectionsOverview } from "./inventory";
 import { foldDefaultAccounts } from "./inventory-accounts";
@@ -434,6 +435,61 @@ it("reports stored grants without checking the sign-in provider", async () => {
 	]);
 	expect(mocks.fetchToken).not.toHaveBeenCalled();
 	expect(mocks.connectedApps).not.toHaveBeenCalled();
+});
+
+it("checks only the selected shared account at the provider", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const first = "00000000-0000-4000-8000-000000000001";
+	const second = "00000000-0000-4000-8000-000000000002";
+	mocks.instances.mockResolvedValue(
+		[first, second].map((id) => ({
+			id,
+			providerId: "present",
+			label: id,
+			tokenIds: ["fictional-grant"],
+		})),
+	);
+	const fetchNamed = vi
+		.spyOn(connectionCandidates, "fetchNamedConnection")
+		.mockResolvedValue(null);
+	onTestFinished(() => fetchNamed.mockRestore());
+
+	const check = (connectionInstanceId: string | null) =>
+		call(
+			getConnectionsOverview,
+			ConnectionInventoryInputSchema.parse({
+				scope: "organization",
+				providerId: "present",
+				connectionInstanceId,
+			}),
+			{ context },
+		);
+
+	const defaultAccount = await check(null);
+	expect(defaultAccount.rows.map((row) => row.connectionInstanceId)).toEqual([
+		undefined,
+	]);
+	expect(mocks.fetchToken).toHaveBeenCalledExactlyOnceWith(
+		"present",
+		"tenant-1",
+		{ forceRefresh: false },
+	);
+	expect(fetchNamed).not.toHaveBeenCalled();
+
+	mocks.fetchToken.mockClear();
+	const namedAccount = await check(first);
+	expect(namedAccount.rows.map((row) => row.connectionInstanceId)).toEqual([
+		first,
+	]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(fetchNamed).toHaveBeenCalledExactlyOnceWith(
+		expect.anything(),
+		{ organizationId: "org-1", tenantId: "tenant-1" },
+		"present",
+		first,
+		undefined,
+		"inventory",
+	);
 });
 
 it("lists unnamed personal sign-ins from the record, asking once to start it", async () => {

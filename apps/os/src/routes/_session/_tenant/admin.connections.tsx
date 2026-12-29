@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminConnectionsPage } from "@/components/admin-connections-page";
 import {
+	connectionsAccountTarget,
 	updateConnectionsSearch,
 	validateAdminConnectionsSearch,
 } from "@/lib/admin-connections-search";
@@ -9,7 +10,9 @@ import { ListPending } from "@/routes/-pending";
 
 export const Route = createFileRoute("/_session/_tenant/admin/connections")({
 	validateSearch: validateAdminConnectionsSearch,
-	loader: ({ context }) => prefetchAdminConnectionsRoute(context.queryClient),
+	loaderDeps: ({ search }) => connectionsAccountTarget(search),
+	loader: ({ context, deps }) =>
+		prefetchAdminConnectionsRoute(context.queryClient, "organization", deps),
 	component: AdminConnectionsRoute,
 	pendingComponent: ListPending,
 });

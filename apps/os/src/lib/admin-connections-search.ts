@@ -58,6 +58,18 @@ export type AdminConnectionsSearch = z.infer<
 	typeof adminConnectionsSearchSchema
 >;
 
+export function connectionsAccountTarget({
+	check,
+	connect,
+	connectionInstanceId,
+}: AdminConnectionsSearch) {
+	const providerId = check ?? connect;
+	return {
+		...(providerId ? { providerId } : {}),
+		...(check ? { connectionInstanceId: connectionInstanceId ?? null } : {}),
+	};
+}
+
 /**
  * Function form with the `SearchSchemaInput` marker so links may omit every
  * field (`<Link to="/admin/connections" />`) while readers still get the

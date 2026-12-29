@@ -172,6 +172,7 @@ export async function readDefaultInventoryAccounts(
 		providerId,
 		providerIds,
 		check,
+		onlyDefaultAccounts,
 		readRecord,
 		problems,
 		limited,
@@ -190,6 +191,8 @@ export async function readDefaultInventoryAccounts(
 		providerIds?: ReadonlySet<string>;
 		/** False lists the accounts as unknown without asking Descope. */
 		check: boolean;
+		/** An explicit default-account check does not list the owner's other grants. */
+		onlyDefaultAccounts: boolean;
 		/** False skips the record of connected accounts. */
 		readRecord: boolean;
 		/** What the last checks of the person's accounts found. */
@@ -208,7 +211,9 @@ export async function readDefaultInventoryAccounts(
 		!client || !readRecord
 			? null
 			: userId
-				? readOrListPersonalConnections(context, client, userId, instances)
+				? onlyDefaultAccounts
+					? readPersonalConnections(context.db, userId)
+					: readOrListPersonalConnections(context, client, userId, instances)
 				: tenantId
 					? readSharedConnections(context.db, organizationId)
 					: null;
@@ -220,7 +225,9 @@ export async function readDefaultInventoryAccounts(
 						`${scope}:${account}`,
 						MISSING_SECONDS[scope],
 					),
-					userId ? listUserConnectedAppIds(client, userId) : null,
+					userId && !onlyDefaultAccounts
+						? listUserConnectedAppIds(client, userId)
+						: null,
 				])
 			: [undefined, null];
 	const recorded = await recordedRead;

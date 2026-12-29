@@ -3,6 +3,7 @@ import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import { ComputersApp, UsageApp } from "@/components/sidebar-page-code";
 import { isLocalSession } from "@/lib/local-inference";
 import { notFound } from "@tanstack/react-router";
+import type { connectionsAccountTarget } from "@/lib/admin-connections-search";
 import {
 	AUDIT_DEFAULT_SEARCH,
 	AUDIT_PAGE_SIZE,
@@ -107,12 +108,17 @@ export async function prefetchAdminApiKeysRoute(
 
 export async function prefetchAdminConnectionsRoute(
 	queryClient: QueryClient,
-	scope: "organization" | "personal" = "organization",
+	scope: "organization" | "personal",
+	target: ReturnType<typeof connectionsAccountTarget>,
 ) {
-	const input = connectionsPageInput(scope);
+	const input = { ...connectionsPageInput(scope), ...target };
 	const checked = queryClient.ensureQueryData(
 		connectionsOverviewQueryOptions(input),
 	);
+	if (target.providerId) {
+		await checked.catch(() => undefined);
+		return;
+	}
 	// The page opens on whichever answers first and fills in the rest.
 	await Promise.any([
 		checked,

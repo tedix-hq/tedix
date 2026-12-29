@@ -53,7 +53,10 @@ import {
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
-import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
+import {
+	connectionsAccountTarget,
+	type AdminConnectionsSearch,
+} from "@/lib/admin-connections-search";
 import {
 	startOauthConnect,
 	startNamedOauthConnect,
@@ -122,7 +125,8 @@ export function AdminConnectionsPage({
 	const queryClient = useQueryClient();
 	const operationalContext = useOsOperationalContext();
 	const { q, status: statusFilter } = search;
-	const providerId = search.check ?? search.connect;
+	const target = connectionsAccountTarget(search);
+	const { providerId } = target;
 	const authority = operationalContext.data?.authority;
 	const connectionTabs: ConnectionsTab[] =
 		authority && canAccessAdminSection(authority)
@@ -147,10 +151,7 @@ export function AdminConnectionsPage({
 	const providersQuery = useQuery(
 		connectionsOverviewQueryOptions({
 			...connectionsPageInput(scope),
-			...(providerId ? { providerId } : {}),
-			...(search.check
-				? { connectionInstanceId: search.connectionInstanceId ?? null }
-				: {}),
+			...target,
 		}),
 	);
 	// Checking every sign-in takes seconds, so the accounts are listed first. A
