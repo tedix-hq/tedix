@@ -1,6 +1,7 @@
 {
 	"extends": "@tedix/tsconfig/base.json",
 	"compilerOptions": {
+		"lib": ["ESNext", "DOM"],
 		"noEmit": true,
 		"types": ["node"]
 	},
