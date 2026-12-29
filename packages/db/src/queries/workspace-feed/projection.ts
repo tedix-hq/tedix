@@ -155,12 +155,8 @@ export async function applyWorkspaceChangeEvents(
 	// Only file and run rows can be unread; see `workspace-unread.ts`.
 	if (run.some(({ kind }) => kind === "output" || kind === "run"))
 		announceUnreadChange(last.organizationId, { inWorkspaceId: workspaceId });
-	// An autosave that continues a burst changes no file list.
-	if (
-		run.some(
-			({ kind, summary }) => kind === "output" && !summary.continuesBurst,
-		)
-	)
+	// Burst saves share an activity entry, but open readers still need the latest revision.
+	if (run.some(({ kind }) => kind === "output"))
 		await announceOsWorkspaceChange(db, workspaceId, "files");
 	cursor = last.seq;
 	return { outcomes, applied: run.length, lastSeq: cursor };

@@ -17,6 +17,10 @@ import {
 	workspaceActivity,
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
+import {
+	getLatestOsWorkspaceEventCursor,
+	listOsWorkspaceEventsAfter,
+} from "../os-workspace-events";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import { publishOutputProjection } from "./output-publication";
 import {
@@ -580,7 +584,7 @@ describe("workspace feed", () => {
 		});
 	});
 
-	it("indexes burst saves without activity and keeps sequence replay idempotent", async () => {
+	it("notifies open readers of burst saves without adding activity or replaying hints", async () => {
 		const db = await fixture();
 		const saves = [
 			event(1, { revision: 1 }),
@@ -588,8 +592,19 @@ describe("workspace feed", () => {
 			event(3, { revision: 3, summary: { continuesBurst: true } }),
 			event(4, { revision: 4 }),
 		];
+		await applyWorkspaceChangeEvents(db, saves.slice(0, 1));
+		const after = await getLatestOsWorkspaceEventCursor(db, scope);
+		await applyWorkspaceChangeEvents(db, saves.slice(1, 3));
+		const hints = await listOsWorkspaceEventsAfter(db, {
+			...scope,
+			after,
+			limit: 10,
+		});
+		expect(hints.map(({ kind }) => kind)).toEqual(["files"]);
 		await applyWorkspaceChangeEvents(db, saves);
+		const latest = await getLatestOsWorkspaceEventCursor(db, scope);
 		await applyWorkspaceChangeEvents(db, saves);
+		expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBe(latest);
 		expect(
 			(await db.select().from(workspaceActivity)).map((row) => row.revision),
 		).toEqual([1, 4]);
