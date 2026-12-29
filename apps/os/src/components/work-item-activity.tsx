@@ -8,7 +8,8 @@ import { Button } from "@/components/kumo/button";
 import { osQuery } from "@/lib/os-query-options";
 import type { WorkItemCommentPageSchema } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
-import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
+import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
+import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 import type * as z from "zod";
 import { LoadError } from "@/components/kumo/alert";
 import {
@@ -39,7 +40,14 @@ import { PageControls, type useCursorPaging } from "./work-operations-shared";
 /** The dispatcher's own note, without its executor key and exact time. */
 function plainDispatchNote(body: string): string {
 	const executor = /^Dispatched to (\S+) at \S+$/.exec(body)?.[1];
-	return executor ? `Sent to ${workExecutorAgents(executor)}.` : body;
+	if (!executor) return body;
+	if (executor === "human") return "Given to a person.";
+	if (executor === "any-local") return "Sent to a connected computer.";
+	const app = WorkExecutorSchema.safeParse(executor);
+	// A tedi chosen by name is recorded by its id.
+	return app.success && app.data !== "tedi"
+		? `Sent to ${workExecutorLabel(app.data)}.`
+		: "Given to a tedi.";
 }
 
 type WorkCommentPage = z.infer<typeof WorkItemCommentPageSchema>;
