@@ -59,8 +59,13 @@ export async function listCommitmentChanges(
 	const statements = [
 		sql`
 		WITH recent_work_events AS MATERIALIZED (
-			SELECT * FROM work_events
+			SELECT e.id, e.org_id, e.work_item_id, e.event_type, e.actor_type, e.actor_id, e.occurred_at,
+				CASE WHEN e.event_type = 'attempt.settled' THEN ${outcome} ELSE e.event_type END AS state
+			FROM work_events e
 			WHERE occurred_at > ${after} AND occurred_at <= ${through} AND ${sourceFilter("work_event", "org_id")}
+				AND e.event_type IN ('work.accepted', 'work.specification_updated', 'attempt.expired', 'lane.stale', 'attempt.settled')
+				AND (e.event_type <> 'attempt.settled' OR ${outcome} = 'failed'
+					OR (e.actor_type = 'external_agent' AND ${outcome} = 'succeeded'))
 		), resolved_work_approvals AS MATERIALIZED (
 			SELECT * FROM work_approval_proposals WHERE resolved_at > ${after} AND resolved_at <= ${through} AND ${sourceFilter("work_approval", "org_id")}
 		), resolved_tedi_approvals AS MATERIALIZED (
@@ -68,7 +73,7 @@ export async function listCommitmentChanges(
 		), changes AS (
 			SELECT 'work:' || e.id AS key, w.org_id AS "orgId", t.id AS "tediId", t.slug,
 				'work' AS kind, w.id AS "objectId",
-				CASE WHEN e.event_type = 'attempt.settled' THEN ${outcome} ELSE e.event_type END AS state,
+				e.state,
 				e.occurred_at AS "changedAt"
 			FROM recent_work_events e JOIN work_items w ON w.id = e.work_item_id AND w.org_id = e.org_id
 			JOIN tedis t ON t.organization_id = w.org_id AND t.status = 'active'
@@ -83,10 +88,6 @@ export async function listCommitmentChanges(
 					WHERE a.org_id = w.org_id AND a.work_item_id = w.id
 						AND a.runtime_state = 'running' AND a.expires_at > ${through}
 						AND a.heartbeat_at > e.occurred_at))
-				AND (e.event_type IN ('work.accepted', 'work.specification_updated', 'attempt.expired', 'lane.stale')
-					OR (e.event_type = 'attempt.settled' AND (
-						${outcome} = 'failed'
-						OR (e.actor_type = 'external_agent' AND ${outcome} = 'succeeded'))))
 			UNION ALL
 			SELECT 'approval:' || p.id || ':' || p.version, p.org_id, t.id, t.slug,
 				'approval', p.id, p.status, p.resolved_at

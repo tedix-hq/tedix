@@ -11,10 +11,14 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import * as commitmentChanges from "@tedix/db/queries/work-items/commitment-change-list";
 import { advanceCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-wake-cursor";
 import { listDueCommitmentWakes } from "@tedix/db/queries/work-items/commitment-wakes";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { dispatchCommitmentWakes } from "../jobs/commitment-wakes";
+import {
+	CommitmentWakeTimeoutError,
+	dispatchCommitmentWakes,
+} from "../jobs/commitment-wakes";
 import { handleAutomationEventMessage } from "../jobs/automation-event-dispatch";
 
 const after = "2026-10-22T08:00:00.000Z";
@@ -247,7 +251,7 @@ describe("commitment writer outbox", () => {
 		expect(f.fetch).toHaveBeenCalledOnce();
 	});
 
-	it("folds Work events a busy session missed past the age limit into one wake delivered when it is idle", async () => {
+	it("keeps both folded Work events pending through a session wake read timeout", async () => {
 		// Runtime events stay in the D1 logs store beside the Postgres core.
 		const logs = createMigratedSqlite({ foreignKeys: false });
 		onTestFinished(() => logs.close());
@@ -307,7 +311,25 @@ describe("commitment writer outbox", () => {
 		await logDb
 			.insert(tediRuntimeEvents)
 			.values({ ...started, id: "active-end", kind: "run.completed" });
-		const [resend] = await f.publish(now + 4_800_000);
+		const timeoutLog = vi.spyOn(console, "info").mockImplementation(() => {});
+		vi.spyOn(commitmentChanges, "listCommitmentChanges").mockRejectedValueOnce(
+			new CommitmentWakeTimeoutError(),
+		);
+		const [timedOut] = await f.publish(now + 4_800_000);
+		expect(timedOut).toEqual(sessionWakes[0]);
+		expect(await f.handle(timedOut)).toBe("ack");
+		expect(timeoutLog).toHaveBeenCalledWith("commitment.wake.timeout", {
+			...timedOut,
+			step: "changes",
+		});
+		expect(console.warn).not.toHaveBeenCalledWith(
+			"commitment.wake.failed",
+			expect.anything(),
+		);
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await f.publish(now + 4_920_000)).not.toContainEqual(timedOut);
+
+		const [resend] = await f.publish(now + 5_400_000);
 		expect(resend).toEqual(sessionWakes[0]);
 		expect(await f.handle(resend)).toBe("ack");
 		expect(f.fetch).toHaveBeenCalledOnce();
@@ -317,7 +339,7 @@ describe("commitment writer outbox", () => {
 		expect(text).toContain(
 			`"state":"work.specification_updated","changedAt":"${later}"`,
 		);
-		expect(await f.publish(now + 5_400_000)).not.toContainEqual(resend);
+		expect(await f.publish(now + 6_000_000)).not.toContainEqual(resend);
 		expect(prepare).not.toHaveBeenCalledWith(
 			expect.stringContaining('from "log_partition"'),
 		);

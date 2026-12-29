@@ -53,7 +53,7 @@ const RUN_BUDGET_MS = 40_000;
 const DELIVERY_TIMEOUT_MS = 15_000;
 const OPERATION_TIMEOUT_MS = 5_000;
 
-class CommitmentWakeTimeoutError extends Error {
+export class CommitmentWakeTimeoutError extends Error {
 	constructor() {
 		super("Commitment wake timed out");
 		this.name = "CommitmentWakeTimeoutError";
@@ -61,6 +61,7 @@ class CommitmentWakeTimeoutError extends Error {
 }
 
 type CommitmentWakeStep =
+	| "changes"
 	| "readable"
 	| "run_state"
 	| "followup"
@@ -322,7 +323,9 @@ export async function processCommitmentWakePage(
 				source,
 				signal,
 			}),
-		);
+		).catch((error: unknown) => {
+			throw new CommitmentWakeStepError("changes", error);
+		});
 		if (observed + changes.length > MAX_COMMITMENT_CHANGES_PER_RUN) {
 			budgetExhausted = 1;
 			break;
@@ -435,7 +438,11 @@ export async function processCommitmentWakePage(
 				try {
 					receipt = await deliver();
 				} catch (error) {
-					if (Date.now() >= deliveryDeadline) throw error;
+					if (
+						error instanceof CommitmentWakeTimeoutError ||
+						Date.now() >= deliveryDeadline
+					)
+						throw error;
 					retried++;
 					receipt = await deliver();
 				}

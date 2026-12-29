@@ -16,7 +16,6 @@ import {
 	retainCommitmentWakeChanges,
 	pruneCommitmentWakeReceipts,
 } from "@tedix/db/queries/work-items/commitment-wakes";
-import { PlatformCronPathError } from "../jobs/platform-cron-receipts";
 
 // Private queue messages cannot be submitted through the public automation schema.
 const CommitmentWakeQueueSchema = z.discriminatedUnion("kind", [
@@ -64,23 +63,9 @@ export async function handleCommitmentWakeMessage(
 	const {
 		processCommitmentWakePage,
 		CommitmentWakeStepError,
+		CommitmentWakeTimeoutError,
 		MAX_WAKE_AGE_MS,
 	} = await import("../jobs/commitment-wakes");
-	function logFailure(error: unknown) {
-		// The aggregate's cause is its first failure, so log that step and cause.
-		const first = error instanceof AggregateError ? error.errors[0] : error;
-		const cause =
-			first instanceof CommitmentWakeStepError ? first.cause : first;
-		console.warn("commitment.wake.failed", {
-			...parsed.data,
-			failures: error instanceof AggregateError ? error.errors.length : 1,
-			step: first instanceof CommitmentWakeStepError ? first.step : undefined,
-			cause: {
-				...safeExceptionTopology(cause),
-				...safeErrorClassification(cause),
-			},
-		});
-	}
 	try {
 		if (parsed.data.kind === "commitment_wake_catchup") {
 			const counts = await processCommitmentWakePage(
@@ -111,11 +96,6 @@ export async function handleCommitmentWakeMessage(
 		const counts = await processCommitmentWakePage(env, Date.now(), {
 			source,
 			onBusy: (first) => busy.push(first),
-		}).catch((error: unknown) => {
-			if (!(error instanceof PlatformCronPathError) || !error.counts.deferred)
-				throw error;
-			logFailure(error);
-			return error.counts;
 		});
 		const receipt = { id: source.id, dueAt: source.dueAt, ...counts };
 		if (counts.deferred) {
@@ -168,7 +148,37 @@ export async function handleCommitmentWakeMessage(
 		}
 		return "ack";
 	} catch (error) {
-		logFailure(error);
+		const errors: unknown[] =
+			error instanceof AggregateError && error.errors.length
+				? error.errors
+				: [error];
+		const causeOf = (stepError: unknown) =>
+			stepError instanceof CommitmentWakeStepError
+				? stepError.cause
+				: stepError;
+		const firstFailure = errors.findIndex(
+			(entry) => !(causeOf(entry) instanceof CommitmentWakeTimeoutError),
+		);
+		const timedOut = firstFailure === -1;
+		const reported = errors[timedOut ? 0 : firstFailure];
+		const step =
+			reported instanceof CommitmentWakeStepError ? reported.step : undefined;
+		if (timedOut) {
+			console.info("commitment.wake.timeout", { ...parsed.data, step });
+			// The resend lease retries outbox wakes without advancing or expiring
+			// their page. Catch-up messages have no outbox row of their own.
+			return parsed.data.kind === "commitment_wake" ? "ack" : "retry";
+		}
+		const cause = causeOf(reported);
+		console.warn("commitment.wake.failed", {
+			...parsed.data,
+			failures: errors.length,
+			step,
+			cause: {
+				...safeExceptionTopology(cause),
+				...safeErrorClassification(cause),
+			},
+		});
 		return "retry";
 	}
 }
