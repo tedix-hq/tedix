@@ -61,6 +61,7 @@ export function parseAction(value: unknown): Action | undefined {
 		return;
 	if (
 		action === "press" &&
+		text !== "cmd+[" &&
 		!/^(?:(?:cmd|command|option|alt|shift|ctrl|control)\+){0,4}[a-z0-9.,/=;'-]+$/i.test(
 			text,
 		)

@@ -30,40 +30,41 @@ export async function listenLocally(
 	stream: MediaStream,
 	paused: () => boolean,
 	turn: (wav: Uint8Array) => Promise<void>,
+	speechStarted: () => void,
+	level: (value: number) => void,
 ) {
 	const audio = new AudioContext({ sampleRate: 16000 });
 	const source = audio.createMediaStreamSource(stream),
 		processor = audio.createScriptProcessor(1024, 1, 1);
 	let chunks: Float32Array[] = [],
 		quiet = 0,
-		voiced = 0,
-		busy = false;
+		voiced = 0;
 	const reset = () => {
 		chunks = [];
 		quiet = voiced = 0;
 	};
 	processor.onaudioprocess = (event) => {
-		if (busy || paused()) {
+		if (paused()) {
 			reset();
 			return;
 		}
 		const chunk = event.inputBuffer.getChannelData(0).slice();
 		let energy = 0;
 		for (const sample of chunk) energy += sample * sample;
-		if (Math.sqrt(energy / chunk.length) > 0.015) {
+		const rms = Math.sqrt(energy / chunk.length);
+		level(Math.min(1, rms * 10));
+		if (rms > 0.015) {
+			if (!voiced) speechStarted();
 			voiced++;
 			quiet = 0;
 		} else quiet++;
 		chunks.push(chunk);
 		if (!voiced && chunks.length > 4) chunks.shift();
-		if (quiet < 12 && chunks.length < 310) return;
+		if (quiet < 8 && chunks.length < 310) return;
 		if (voiced >= 3) {
 			const samples = new Float32Array(chunks.length * chunk.length);
 			chunks.forEach((part, i) => samples.set(part, i * chunk.length));
-			busy = true;
-			void turn(encodeSpeech(samples)).finally(() => {
-				busy = false;
-			});
+			void turn(encodeSpeech(samples));
 		}
 		reset();
 	};

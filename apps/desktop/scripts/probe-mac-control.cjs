@@ -120,6 +120,7 @@ async function check({ name, pcm, words }, running, initial) {
 		share: () => true,
 		connect: () => ({ ready: true }),
 		compact: () => {},
+		height: () => {},
 		done: () => {},
 		end: () => {},
 		listen: () => {

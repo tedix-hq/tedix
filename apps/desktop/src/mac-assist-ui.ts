@@ -1,3 +1,4 @@
+import { macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 declare const macVoice: {
 	desktopName: string;
@@ -15,6 +16,7 @@ declare const macVoice: {
 	listen: (wav: Uint8Array) => Promise<string>;
 
 	compact: () => Promise<void>;
+	height: (pixels: number) => void;
 	planStep: (
 		input: unknown,
 		revision: number,
@@ -49,6 +51,23 @@ declare const macVoice: {
 
 const setup = document.getElementById("setup")!;
 const label = document.getElementById("label")!;
+const caption = document.getElementById("caption")!;
+function state(name: "listening" | "thinking" | "acting" | "needs-you") {
+	document.body.dataset.state = name;
+}
+function clearCaption() {
+	delete caption.dataset.finished;
+	caption.textContent = "";
+}
+caption.addEventListener("animationend", (event) => {
+	if (event.animationName === "dismissCaption" && caption.dataset.finished)
+		clearCaption();
+});
+new ResizeObserver(() => {
+	if (!stopped && setup.hidden && review.hidden && lesson.hidden)
+		macVoice.height(document.body.offsetHeight + 16);
+}).observe(document.body);
+
 const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
 let muted = false;
@@ -86,7 +105,12 @@ mute.onclick = () => {
 	label.textContent = muted
 		? "Muted · Screen shared"
 		: "Listening · Screen shared";
-	if (muted) void interrupt();
+	state(muted ? "needs-you" : "listening");
+	if (muted) {
+		clearCaption();
+		document.body.style.setProperty("--level", "0");
+		void interrupt();
+	}
 };
 const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
@@ -188,6 +212,7 @@ macVoice.takeover((v) => {
 	revision = Math.max(v, revision);
 	heardRequest = false;
 	decide?.(false);
+	state("needs-you");
 	label.textContent = "You took control · Paused";
 });
 macVoice.notice((text) => {
@@ -218,6 +243,8 @@ function finish(message?: string) {
 		return;
 	}
 	stopped = true;
+	clearCaption();
+	delete document.body.dataset.state;
 	cleanup?.();
 	nextStep?.();
 	settings.hidden = home.hidden = true;
@@ -258,9 +285,12 @@ function interrupt() {
 	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
-	advancing = advancing.then(async () => {
-		await macVoice.cancelActions();
-	});
+	advancing = macVoice.cancelActions().then(
+		() => {},
+		() => {
+			if (!stopped) finish("Could not interrupt the task. Sharing stopped.");
+		},
+	);
 	return advancing;
 }
 
@@ -365,23 +395,28 @@ async function receive(event: LiveEvent) {
 
 const monitor = document.createElement("video");
 monitor.muted = true;
-let driving = false;
+let previous = Promise.resolve("");
 const conversation: string[] = [];
 async function drive(task: string, version: number) {
-	if (driving) return "A task is already running.";
-	goal = task;
-	answer = "";
-	answer = await execute(task, version);
-	return answer;
+	// Wait for the old task's done IPC before starting the replacement.
+	previous = previous.then(async () => {
+		if (version !== revision || stopped || muted) return "Task cancelled.";
+		goal = task;
+		answer = "";
+		const result = await execute(task, version);
+		if (version === revision) answer = result;
+		return result;
+	});
+	return previous;
 }
 async function execute(task: string, version: number) {
-	driving = true;
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
 	const history: string[] = conversation.slice();
 	const canvas = document.createElement("canvas");
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
+			state("thinking");
 			label.textContent = "Checking screen · Step " + (i + 1);
 			if (i)
 				await new Promise<void>((resolve, reject) => {
@@ -425,6 +460,7 @@ async function execute(task: string, version: number) {
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
+				state("needs-you");
 				label.textContent = "Teach me · Your turn";
 				document.getElementById("guide")!.textContent = request.guide;
 				lesson.hidden = false;
@@ -448,6 +484,7 @@ async function execute(task: string, version: number) {
 				history.push("waited");
 				continue;
 			}
+			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
 				? request.description
 				: "Review action · Sharing";
@@ -479,7 +516,6 @@ async function execute(task: string, version: number) {
 			: "Task cancelled.";
 	} finally {
 		await macVoice.done().catch(() => {});
-		driving = false;
 	}
 }
 function waitForIce(peer: RTCPeerConnection) {
@@ -572,18 +608,23 @@ async function share(task?: string) {
 			revise.disabled = revise.hidden = mute.hidden = false;
 			await macVoice.compact();
 			label.textContent = cloud ? "Listening" : "Listening locally";
+			state("listening");
+			let speechRevision = revision;
 			cleanup = await listenLocally(
 				microphone,
 				() => stopped || muted,
 				async (wav) => {
-					const v = revision;
+					const v = speechRevision;
+					await advancing;
+					if (stopped || muted || revision !== v) return;
 					try {
+						state("thinking");
 						label.textContent = cloud
 							? "Transcribing…"
 							: "Transcribing locally…";
 						const words = await macVoice.listen(wav);
 						if (stopped || muted || revision !== v) return;
-						if (/^(stop|cancel)[.!?]?$/i.test(words)) {
+						if (words && macCommand(words, { apps: [] })?.type === "stop") {
 							finish();
 							return;
 						}
@@ -595,20 +636,11 @@ async function share(task?: string) {
 							);
 							if (conversation.length > 4) conversation.shift();
 							const result = response.replace(/^(done|blocked):\s*/, "");
-							label.textContent = label.title = result;
-							setTimeout(() => {
-								if (
-									!stopped &&
-									!muted &&
-									revision === v &&
-									label.textContent === result
-								)
-									label.textContent = cloud ? "Listening" : "Listening locally";
-							}, 6500);
-							return;
+							caption.textContent = result;
+							caption.dataset.finished = "true";
 						}
-						if (!stopped && !muted && revision === v)
-							label.textContent = cloud ? "Listening" : "Listening locally";
+						state("listening");
+						label.textContent = cloud ? "Listening" : "Listening locally";
 					} catch {
 						if (!stopped && !muted && revision === v)
 							finish(
@@ -618,6 +650,14 @@ async function share(task?: string) {
 							);
 					}
 				},
+				() => {
+					void interrupt();
+					speechRevision = revision;
+					clearCaption();
+					state("listening");
+					label.textContent = cloud ? "Listening" : "Listening locally";
+				},
+				(level) => document.body.style.setProperty("--level", String(level)),
 			);
 			if (stopped) cleanup();
 			return;

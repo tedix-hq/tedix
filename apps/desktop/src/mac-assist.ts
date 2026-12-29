@@ -1,3 +1,6 @@
+import { macCommands } from "./mac-commands";
+import { installedMacApps } from "./mac-installed-apps";
+import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
 import { OsCallError } from "./os-call";
 import { recognizeSpeech } from "./mac-speech";
@@ -390,6 +393,16 @@ export function createMacAssist(
 				.catch(clearInk);
 		});
 		let compacted = false;
+		handle("height", (pixels) => {
+			if (
+				compacted &&
+				!pending &&
+				!teach &&
+				typeof pixels === "number" &&
+				Number.isFinite(pixels)
+			)
+				resize(Math.min(264, Math.max(60, Math.ceil(pixels))));
+		});
 		handle("compact", async () => {
 			clearInk();
 			clearMarkers();
@@ -406,6 +419,8 @@ export function createMacAssist(
 		let initial: typeof targetApp;
 		let autoRoutine = false;
 		let startedTask: string | undefined;
+		const commands = macCommands();
+		const apps = installedMacApps();
 		const eligible = (bundle: string | undefined) =>
 			bundle &&
 			bundle !== "-" &&
@@ -417,8 +432,8 @@ export function createMacAssist(
 		function clearMarkers() {
 			for (const marker of markers.splice(0)) marker.destroy();
 		}
-		function mark(x: number, y: number, color: string) {
-			const marker = new BrowserWindow({
+		function mark(x: number, y: number, color: string, label = "") {
+			const dot = {
 				x:
 					display.bounds.x + Math.round((x * display.bounds.width) / 1000) - 18,
 				y:
@@ -427,6 +442,10 @@ export function createMacAssist(
 					18,
 				width: 36,
 				height: 36,
+			};
+			const callout = macCallout(dot, label, area, window.getBounds());
+			const marker = new BrowserWindow({
+				...(callout?.bounds ?? dot),
 				frame: false,
 				transparent: true,
 				show: false,
@@ -448,12 +467,13 @@ export function createMacAssist(
 			});
 			void marker
 				.loadURL(
-					"data:text/html," +
-						encodeURIComponent(
-							"<style>body{margin:4px;width:22px;height:22px;border:3px solid " +
-								color +
-								";box-shadow:0 0 0 2px white,0 1px 5px #0007;border-radius:100%}</style>",
-						),
+					callout?.url ??
+						"data:text/html," +
+							encodeURIComponent(
+								"<style>body{margin:4px;width:22px;height:22px;border:3px solid " +
+									color +
+									";box-shadow:0 0 0 2px white,0 1px 5px #0007;border-radius:100%}</style>",
+							),
 				)
 				.catch(() => {});
 		}
@@ -466,6 +486,7 @@ export function createMacAssist(
 					window: number;
 					taskId: string;
 					ticket: string;
+					localCommand?: string;
 					fingerprint: string;
 					frontWindow: number;
 					bounds?: string;
@@ -533,35 +554,46 @@ export function createMacAssist(
 				return { message: "Keep the shared window visible and try again." };
 			// Pin the first plan to the foreground window before model latency.
 			// Never renew an expired or interrupted grant on a later step.
-			if (
-				!job &&
-				autoRoutine &&
-				!teach &&
-				command.input.taskId !== startedTask
-			) {
+			const first = !job && !teach && command.input.taskId !== startedTask;
+			if (first) {
 				startedTask = command.input.taskId;
-				initial = before;
+				if (autoRoutine) initial = before;
 			}
-			const next = await plan(command.input, signal).catch(
-				(error: unknown) => ({
-					action: undefined,
-					routineEdit: false,
-					message:
-						error instanceof Error && error.name === "TimeoutError"
-							? "Screen analysis timed out. Check the screen before retrying."
-							: cloud
-								? error instanceof OsCallError &&
-									error.code === "TOO_MANY_REQUESTS"
-									? "Screen analysis is busy. Try again shortly."
-									: error instanceof OsCallError &&
-										  error.code === "UNAUTHORIZED"
-										? "Sign in to Tedix and reopen Control Mac."
-										: error instanceof OsCallError && error.code === "FORBIDDEN"
-											? "Your workspace did not allow screen analysis."
-											: "Tedix Cloud couldn’t read the screen. Try again."
-								: "The model could not read the screen or returned an invalid action.",
-				}),
-			);
+			const heard =
+				first && typeof command.input.task === "string"
+					? commands.hear(command.input.taskId, command.input.task, true, {
+							apps: await apps,
+							bundle: before.bundle,
+						})
+					: undefined;
+			if (signal.aborted) return;
+			const local = heard?.do === "run" ? heard.command : undefined;
+			if (local?.type === "stop") return { message: "Stopped." };
+			const next = local
+				? {
+						action: parseAction(local.action),
+						routineEdit: local.action.action === "scroll",
+						message: "Unsupported command.",
+					}
+				: await plan(command.input, signal).catch((error: unknown) => ({
+						action: undefined,
+						routineEdit: false,
+						message:
+							error instanceof Error && error.name === "TimeoutError"
+								? "Screen analysis timed out. Check the screen before retrying."
+								: cloud
+									? error instanceof OsCallError &&
+										error.code === "TOO_MANY_REQUESTS"
+										? "Screen analysis is busy. Try again shortly."
+										: error instanceof OsCallError &&
+											  error.code === "UNAUTHORIZED"
+											? "Sign in to Tedix and reopen Control Mac."
+											: error instanceof OsCallError &&
+												  error.code === "FORBIDDEN"
+												? "Your workspace did not allow screen analysis."
+												: "Tedix Cloud couldn’t read the screen. Try again."
+									: "The model could not read the screen or returned an invalid action.",
+					}));
 			if (signal.aborted) return;
 			if (!next.action) return { message: next.message };
 			const action = selected
@@ -590,7 +622,7 @@ export function createMacAssist(
 			clearMarkers();
 			if (teach) {
 				if (!["open_app", "press", "type"].includes(action.action)) {
-					mark(action.x, action.y, "#037dff");
+					mark(action.x, action.y, "#037dff", action.text);
 					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
 				}
 				resize(245);
@@ -646,6 +678,7 @@ export function createMacAssist(
 			)
 				grant = undefined;
 			pending = {
+				localCommand: local?.name,
 				fingerprint,
 				frontWindow: target,
 				bounds,
@@ -735,8 +768,11 @@ export function createMacAssist(
 					selected || grant?.window,
 				);
 				last = { taskId: request.taskId, action: a };
+				if (request.localCommand)
+					return "done: Requested " + request.localCommand + ".";
 				return "Action sent. Check the latest screen before continuing.";
 			} catch {
+				commands.failed();
 				return "Action failed. Check the active app and Accessibility permission.";
 			}
 		});

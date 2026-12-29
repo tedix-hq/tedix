@@ -14,6 +14,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),
 		compact: () => ipcRenderer.invoke("mac-assist:compact"),
+		height: (pixels: number) =>
+			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
 		planStep: (input: unknown, revision: number) =>
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		approve: (ticket: string, allowTask: boolean) =>
