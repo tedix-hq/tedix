@@ -76,6 +76,7 @@ export type OfficeDocumentBlock =
 export interface OfficeSlide {
 	title: string;
 	text: string[];
+	background?: string;
 	notes?: string;
 	pictures?: OfficePicture[];
 }

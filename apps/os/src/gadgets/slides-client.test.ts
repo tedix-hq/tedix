@@ -1,4 +1,5 @@
 import { createNumberFormatters } from "@/lib/format";
+import { editableCopyContent } from "@/lib/office-file-copy";
 import * as slideImageUpload from "@/lib/slide-image-upload";
 import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -253,6 +254,47 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it.each([
+		["#cdebe4", "#000000"],
+		["#182230", "#FFFFFF"],
+	])(
+		"opens an editable PowerPoint copy with background %s and readable text",
+		async (background, foreground) => {
+			const content = editableCopyContent({
+				kind: "slides",
+				format: "pptx",
+				truncated: false,
+				slides: [
+					{
+						title: "PowerPoint title",
+						text: ["PowerPoint body"],
+						background,
+					},
+				],
+			});
+			const api = fixture();
+			const call = api.call.getMockImplementation()!;
+			api.call.mockImplementation(async (method, args) =>
+				method === "outputs.readRevision"
+					? { output, revision: { revision: 3, content } }
+					: call(method, args),
+			);
+			await mount(api);
+			button("mode").click();
+			const stage = document.querySelector<HTMLElement>(".slides-stage")!;
+			expect(stage.style.backgroundColor).toBe(background);
+			for (const type of ["title", "bullets"]) {
+				const element = stage.querySelector<HTMLElement>(
+					`[data-element-id="legacy-slide-1-${type}"]`,
+				)!;
+				expect(element.style.color).toBe(foreground);
+				expect(element.textContent).toContain(
+					type === "title" ? "PowerPoint title" : "PowerPoint body",
+				);
+			}
+		},
+	);
+
 	it("saves a contained Sheet chart, refreshes in place, and keeps the last copy on access loss", async () => {
 		const api = fixture();
 		const call = api.call.getMockImplementation()!;

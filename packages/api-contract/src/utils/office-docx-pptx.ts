@@ -261,6 +261,20 @@ function placeholderType(shape: XmlElement) {
 	return null;
 }
 
+function slideBackground(tree: XmlElement): string | undefined {
+	const slide = firstChild(tree, "sld");
+	const common = slide && firstChild(slide, "cSld");
+	const background = common && firstChild(common, "bg");
+	const properties = background && firstChild(background, "bgPr");
+	const fill = properties && firstChild(properties, "solidFill");
+	const rgb = fill && firstChild(fill, "srgbClr");
+	if (!rgb || childElements(rgb).length > 0) return undefined;
+	const value = attr(rgb, "val");
+	return value && /^[\da-f]{6}$/i.test(value)
+		? `#${value.toLowerCase()}`
+		: undefined;
+}
+
 export async function readPptx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "slides">,
@@ -287,6 +301,7 @@ export async function readPptx(
 		let title = "";
 		const text: string[] = [];
 		const tree = parseXml(xml);
+		const background = slideBackground(tree);
 		for (const shape of descendants(tree, "sp")) {
 			const type = placeholderType(shape);
 			const lines = shapeParagraphs(shape);
@@ -334,6 +349,7 @@ export async function readPptx(
 		slides.push({
 			title,
 			text,
+			...(background ? { background } : {}),
 			...(notes ? { notes } : {}),
 			...(slidePictures.length ? { pictures: slidePictures } : {}),
 		});

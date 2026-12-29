@@ -37,7 +37,7 @@ const COPY_NOTICE: Record<OfficeFileFormat, string | null> = {
 	csv: null,
 	docx: "Review tracked changes in Word first. The copy shows insertions and hides deletions without marking them. It leaves out comments, footnotes, headers and footers. Layout, list numbering, merged cells, fonts and table styles may change.",
 	xlsx: "The copy may turn dates into text, separate merged cells and leave out charts. Check dates before using them in formulas.",
-	pptx: "The copy turns tables into text and leaves out charts and animations. It may change the original slide layout, backgrounds and text formatting.",
+	pptx: "The copy keeps plain solid slide colors set directly in PowerPoint. Theme colors and other backgrounds may change, along with the original slide layout and text formatting. The copy turns tables into text and leaves out charts and animations.",
 };
 
 /**

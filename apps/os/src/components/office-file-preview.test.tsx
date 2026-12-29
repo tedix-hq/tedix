@@ -186,7 +186,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 	}
 });
 
-it("copies a PowerPoint picture onto the correct editable slide and warns about layout", async () => {
+it("previews and copies PowerPoint backgrounds, keeps the picture on its slide, and warns about layout", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
@@ -197,8 +197,14 @@ it("copies a PowerPoint picture onto the correct editable slide and warns about 
 		format: "pptx",
 		truncated: false,
 		slides: [
-			{ title: "First", text: ["Body"] },
-			{ title: "Second", text: [], notes: "Notes", pictures: [picture] },
+			{ title: "First", text: ["Body"], background: "#cdebe4" },
+			{
+				title: "Second",
+				text: ["White text"],
+				background: "#182230",
+				notes: "Notes",
+				pictures: [picture],
+			},
 		],
 	});
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -224,17 +230,35 @@ it("copies a PowerPoint picture onto the correct editable slide and warns about 
 		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
 		expect(warning?.textContent).toContain("original slide layout");
 		expect(warning?.textContent).not.toMatch(/pictures/i);
+		const previewSlides = host.querySelectorAll<HTMLElement>("ol > li");
+		expect(
+			Array.from(previewSlides, ({ style }) => [
+				style.backgroundColor,
+				style.color,
+			]),
+		).toEqual([
+			["#cdebe4", "#000000"],
+			["#182230", "#FFFFFF"],
+		]);
 		await act(async () => button?.click());
 		expect(createCopy.mock.calls[0]?.[0]).toMatchObject({
 			kind: "presentation",
 			content: {
 				deck: {
 					slides: [
-						{ elements: [{ type: "title" }, { type: "bullet" }] },
 						{
+							background: "#cdebe4",
+							elements: [
+								{ type: "title", style: { color: "#000000" } },
+								{ type: "bullet", style: { color: "#000000" } },
+							],
+						},
+						{
+							background: "#182230",
 							notes: "Notes",
 							elements: [
-								{ type: "title" },
+								{ type: "title", style: { color: "#FFFFFF" } },
+								{ type: "bullet", style: { color: "#FFFFFF" } },
 								{ type: "image", src: picture.src, text: picture.alt },
 							],
 						},

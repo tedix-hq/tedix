@@ -4,6 +4,7 @@ import {
 	spreadsheetColumnLabel,
 } from "@tedix/api-contract/utils/office-file-blocks";
 import type { OfficeFileContent } from "@tedix/api-contract/utils/office-file-read";
+import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { KumoTabs } from "@/components/kumo/tabs";
 import {
 	Table,
@@ -172,32 +173,42 @@ export function SlidesPreview({
 		);
 	return (
 		<ol className="m-0 grid list-none gap-2 p-0" aria-label="Slides">
-			{content.slides.map((slide, index) => (
-				<Surface key={index} render={<li />} className="grid gap-1 p-3">
-					<Text as="span" role="caption" tone="secondary">
-						Slide {index + 1}
-					</Text>
-					<Text as="h3" role="section" weight="semibold">
-						{slide.title || "Untitled slide"}
-					</Text>
-					{slide.text.length > 0 && (
-						<ul className="m-0 grid gap-0.5 pl-5">
-							{slide.text.map((line, lineIndex) => (
-								<li key={lineIndex}>
-									<Text as="span" role="body">
-										{line}
-									</Text>
-								</li>
-							))}
-						</ul>
-					)}
-					{slide.notes && (
-						<Text as="p" role="caption" tone="secondary">
-							Speaker notes: {slide.notes}
+			{content.slides.map((slide, index) => {
+				const color = slide.background
+					? getContrastColor(slide.background)
+					: undefined;
+				return (
+					<Surface
+						key={index}
+						render={<li />}
+						className={`grid gap-1 p-3${color ? " [&_[data-slot=text]]:text-inherit" : ""}`}
+						style={{ backgroundColor: slide.background, color }}
+					>
+						<Text as="span" role="caption" tone="secondary">
+							Slide {index + 1}
 						</Text>
-					)}
-				</Surface>
-			))}
+						<Text as="h3" role="section" weight="semibold">
+							{slide.title || "Untitled slide"}
+						</Text>
+						{slide.text.length > 0 && (
+							<ul className="m-0 grid gap-0.5 pl-5">
+								{slide.text.map((line, lineIndex) => (
+									<li key={lineIndex}>
+										<Text as="span" role="body">
+											{line}
+										</Text>
+									</li>
+								))}
+							</ul>
+						)}
+						{slide.notes && (
+							<Text as="p" role="caption" tone="secondary">
+								Speaker notes: {slide.notes}
+							</Text>
+						)}
+					</Surface>
+				);
+			})}
 		</ol>
 	);
 }

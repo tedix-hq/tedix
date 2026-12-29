@@ -28,6 +28,7 @@ import {
 	deckFromProjection,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/os-output-content";
+import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { columnLabel } from "./workbook-references";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
@@ -241,7 +242,12 @@ export function editableCopyContent(
 	};
 	const deck = deckFromProjection(outline);
 	for (const [index, slide] of deck.slides.entries()) {
-		const pictures = content.slides[index]?.pictures;
+		const { background, pictures } = content.slides[index]!;
+		if (background) {
+			slide.background = background;
+			const color = getContrastColor(background);
+			for (const element of slide.elements) element.style.color = color;
+		}
 		if (!pictures?.length) continue;
 		const body = slide.elements.find((element) => element.type === "bullet");
 		if (body) body.width = 520;

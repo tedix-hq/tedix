@@ -619,6 +619,46 @@ describe("document rich formatting and images", () => {
 		]);
 	});
 
+	it("writes explicit light and dark PowerPoint backgrounds and readable text on each slide", async () => {
+		const presentation = normalizeOsOutputInput({
+			kind: "presentation",
+			slides: [
+				{ title: "Light slide", bullets: ["Dark text"] },
+				{ title: "Dark slide", bullets: ["Light text"] },
+			],
+		});
+		if (presentation.kind !== "presentation" || !presentation.deck)
+			throw new Error("Expected a slide deck");
+		const colors = [
+			{ background: "CDEBE4", text: "000000" },
+			{ background: "182230", text: "FFFFFF" },
+		];
+		for (const [index, slide] of presentation.deck.slides.entries()) {
+			const color = colors[index]!;
+			slide.background = `#${color.background.toLowerCase()}`;
+			for (const element of slide.elements)
+				element.style.color = `#${color.text}`;
+		}
+		const pptx = await buildOsOutputOfficeExport("pptx", presentation, "Fills");
+		const parts = unzipSync(pptx);
+		for (const [index, color] of colors.entries()) {
+			const xml = new TextDecoder().decode(
+				parts[`ppt/slides/slide${index + 1}.xml`],
+			);
+			expect(
+				xml.match(
+					new RegExp(
+						`<a:rPr[^>]+><a:solidFill><a:srgbClr val="${color.text}"/>`,
+						"g",
+					),
+				),
+			).toHaveLength(2);
+		}
+		expect(await readOfficeFile(pptx, "pptx")).toMatchObject({
+			slides: [{ background: "#cdebe4" }, { background: "#182230" }],
+		});
+	});
+
 	it("exports a native PowerPoint table and a matching grid for PDF", async () => {
 		const presentation = normalizeOsOutputInput({
 			kind: "presentation",
