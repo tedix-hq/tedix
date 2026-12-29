@@ -46,6 +46,25 @@ const previews = [
 	},
 	{
 		content: {
+			kind: "sheet",
+			format: "xlsx",
+			truncated: false,
+			sheets: [
+				{
+					name: "Ledger",
+					rows: [[46024]],
+					formulas: [],
+					cellFormats: [
+						{ row: 0, column: 0, format: { numberFormat: "date" } },
+					],
+				},
+			],
+		},
+		selector: "td",
+		text: "2026-01-02",
+	},
+	{
+		content: {
 			kind: "document",
 			format: "docx",
 			truncated: false,

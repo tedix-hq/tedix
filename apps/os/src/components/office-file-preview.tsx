@@ -60,8 +60,18 @@ function copyNotice(content: OfficeFileContent, importedComments: number) {
 		count(loss.backgrounds, "slide background"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
-	if (loss.dates)
-		messages.push(`The copy stores ${count(loss.dates, "date")} as text.`);
+	if (
+		content.format === "xlsx" &&
+		content.sheets.some((sheet) =>
+			sheet.cellFormats?.some(
+				({ format }) =>
+					format.numberFormat === "date" || format.numberFormat === "datetime",
+			),
+		)
+	)
+		messages.push(
+			"Dates stay usable in formulas, but their display format may change.",
+		);
 	if (loss.mergedRanges)
 		messages.push(
 			`The copy separates cells in ${count(loss.mergedRanges, "merged range")}.`,

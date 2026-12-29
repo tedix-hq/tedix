@@ -4,7 +4,7 @@ import {
 	type WorkspaceUploadKind,
 } from "../schemas/workspace-files";
 import {
-	officeCellText,
+	officeSheetCellText,
 	oneLine,
 	spreadsheetColumnLabel,
 	tableLine,
@@ -184,8 +184,12 @@ function* officeFileLines(content: OfficeFileContent): Generator<string> {
 					spreadsheetColumnLabel(column),
 				),
 			]);
+			const cellText = officeSheetCellText(sheet);
 			for (const [index, row] of sheet.rows.entries())
-				yield tableLine([String(index + 1), ...row.map(officeCellText)]);
+				yield tableLine([
+					String(index + 1),
+					...row.map((_, column) => cellText(index, column)),
+				]);
 			yield "";
 		}
 	} else if (content.kind === "document") {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-	officeCellText,
+	officeSheetCellText,
 	spreadsheetColumnLabel,
 } from "@tedix/api-contract/utils/office-file-blocks";
 import type { OfficeFileContent } from "@tedix/api-contract/utils/office-file-read";
@@ -31,6 +31,7 @@ export function SheetPreview({
 	const rows = sheet.rows.slice(0, PREVIEW_ROWS);
 	const widest = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
 	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest));
+	const cellText = officeSheetCellText(sheet);
 	return (
 		<div className="grid min-w-0 gap-2">
 			{content.sheets.length > 1 && (
@@ -86,7 +87,7 @@ export function SheetPreview({
 													: "max-w-[24rem] whitespace-pre-wrap wrap-anywhere"
 											}
 										>
-											{officeCellText(cell)}
+											{cellText(rowIndex, column)}
 										</TableCell>
 									);
 								})}

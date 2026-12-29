@@ -7,7 +7,7 @@
  * browsers and Node all provide, and the XML goes through a small tokenizer
  * so the same code runs in the API, the workspace object and the
  * browser without a parsing dependency. XLSX keeps frozen panes, supported
- * currency formats, and supported native charts with their source ranges.
+ * date and currency formats, and supported native charts with source ranges.
  * Editable copies can opt into Word runs and embedded pictures; text extracts
  * do not inflate picture parts.
  */
@@ -28,7 +28,7 @@ export type OfficeChart = Omit<OsWorkbookChart, "id">;
 
 export interface OfficeSheet {
 	name: string;
-	/** Row-major values; row 0 is spreadsheet row 1, column 0 is column A. */
+	/** Row-major values from A1. Numeric dates use Excel's 1900 date system. */
 	rows: OfficeCell[][];
 	/** Formulas as written in the file, without the leading `=`. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
@@ -103,7 +103,6 @@ export type OfficeFileContent = {
 			| "charts"
 			| "tables"
 			| "backgrounds"
-			| "dates"
 			| "listItems"
 			| "animations",
 			number

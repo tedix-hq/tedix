@@ -330,6 +330,100 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 });
 
 describe("xlsx export", () => {
+	it.each([false, true])(
+		"reopens 5,000 copied dates as numbers (source uses 1904 system: %s)",
+		async (date1904) => {
+			const firstDate = 46024; // 2026-01-02 in the 1900 system.
+			const sourceDate = firstDate - (date1904 ? 1462 : 0);
+			const dateRows = Array.from({ length: 5000 }, (_, index) => {
+				const row = index + 2;
+				const otherCells =
+					index === 0
+						? '<c r="B2" s="1" t="inlineStr"><is><t>2026-01-02</t></is></c>' +
+							'<c r="C2" s="2"><v>12.5</v></c><c r="D2" s="3"><v>0.5</v></c>'
+						: "";
+				return `<row r="${row}"><c r="A${row}" s="1"><v>${sourceDate + index}</v></c>${otherCells}</row>`;
+			});
+			const source = await createZip([
+				xmlPart(
+					"xl/workbook.xml",
+					`<workbook><workbookPr date1904="${Number(date1904)}"/><sheets><sheet name="Ledger" r:id="rId1"/><sheet name="Summary" r:id="rId2"/></sheets></workbook>`,
+				),
+				xmlPart(
+					"xl/_rels/workbook.xml.rels",
+					'<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+				),
+				xmlPart(
+					"xl/styles.xml",
+					'<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="7"/><xf numFmtId="20"/><xf numFmtId="22"/></cellXfs></styleSheet>',
+				),
+				xmlPart(
+					"xl/worksheets/sheet1.xml",
+					`<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c></row>${dateRows.join("")}</sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>`,
+				),
+				xmlPart(
+					"xl/worksheets/sheet2.xml",
+					`<worksheet><sheetData><row r="1"><c r="A1" s="2"><f>Ledger!C2*2</f></c><c r="B1" s="4"><f>Ledger!A2+Ledger!D2</f><v>${sourceDate + 0.5}</v></c><c r="C1"><f>Ledger!A5001-Ledger!A2</f></c></row></sheetData></worksheet>`,
+				),
+			]);
+			const upload = await readOfficeFile(source, "xlsx", {
+				forEditableCopy: true,
+			});
+			expect(upload.copyLosses).toEqual({
+				charts: 0,
+				pictures: 0,
+				mergedRanges: 1,
+			});
+			const copy = normalizeOsOutputInput(editableCopyContent(upload));
+			if (copy.kind !== "sheet" || !copy.workbook)
+				throw new Error("Expected an editable workbook");
+			expect(copy.workbook.sheets[1]?.rows[0]?.[1]?.value).toBe(
+				firstDate + 0.5,
+			);
+			const workbook = evaluateWorkbook(copy.workbook);
+			const exported = await buildOsOutputOfficeExport(
+				"xlsx",
+				projectWorkbook(workbook),
+				"Ledger",
+			);
+			const reopened = await readOfficeFile(exported, "xlsx");
+			if (reopened.kind !== "sheet") throw new Error("Expected a workbook");
+			const [ledger, summary] = reopened.sheets;
+			expect(ledger!.rows.slice(1).map((row) => row[0])).toEqual(
+				Array.from({ length: 5000 }, (_, index) => firstDate + index),
+			);
+			expect(
+				ledger!.cellFormats
+					?.filter(({ column }) => column === 0)
+					.map(({ row, format }) => [row, format.numberFormat]),
+			).toEqual(
+				Array.from({ length: 5000 }, (_, index) => [index + 1, "date"]),
+			);
+			expect(ledger!.rows[1]).toEqual([firstDate, "2026-01-02", 12.5, 0.5]);
+			expect(ledger!.cellFormats).toContainEqual({
+				row: 1,
+				column: 2,
+				format: { numberFormat: "currency", currency: "USD", decimals: 2 },
+			});
+			expect(summary).toMatchObject({
+				rows: [[25, firstDate + 0.5, 4999]],
+				formulas: [
+					{ row: 0, column: 0, formula: "Ledger!C2*2" },
+					{ row: 0, column: 1, formula: "Ledger!A2+Ledger!D2" },
+					{ row: 0, column: 2, formula: "Ledger!A5001-Ledger!A2" },
+				],
+				cellFormats: [
+					{
+						row: 0,
+						column: 0,
+						format: { numberFormat: "currency", currency: "USD", decimals: 2 },
+					},
+					{ row: 0, column: 1, format: { numberFormat: "datetime" } },
+				],
+			});
+		},
+	);
+
 	it("exports conditional totals and pivot totals for 500 expense rows", async () => {
 		const categories = ["Travel", "Meals", "Supplies", "Lodging", "Events"];
 		const formulas = categories.map((category, index) => {

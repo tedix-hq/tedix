@@ -75,6 +75,7 @@ function workbookCell(
 	const text = clip(value, OS_SHEET_CELL_MAX_LENGTH);
 	const trimmed = text.trim();
 	const readsAsOther =
+		format?.numberFormat === "date" ||
 		text.startsWith("=") ||
 		/^(true|false)$/i.test(trimmed) ||
 		(trimmed !== "" && Number.isFinite(Number(trimmed)));

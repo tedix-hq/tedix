@@ -25,16 +25,27 @@ import {
 import type { ZipReader } from "./office-zip";
 
 const BUILT_IN_DATE_FORMATS = new Set([
-	14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-	45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+	14, 15, 16, 17, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56,
+	57, 58,
 ]);
+const BUILT_IN_TIME_FORMATS = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47]);
 
-function isDateFormat(code: string) {
-	const stripped = code
-		.replace(/"[^"]*"/g, "")
+function dateNumberFormat(id: number, code: string | undefined) {
+	if (code === undefined) {
+		if (id === 22) return "datetime";
+		if (BUILT_IN_DATE_FORMATS.has(id)) return "date";
+		if (BUILT_IN_TIME_FORMATS.has(id)) return "time";
+		return undefined;
+	}
+	const tokens = code
+		.replace(/"[^"]*"|[\\_*]./g, "")
+		.replace(/\[([hms]+)\]/gi, "$1")
 		.replace(/\[[^\]]*\]/g, "")
-		.replace(/\\./g, "");
-	return /[dmyhs]/i.test(stripped) && !/^general$/i.test(stripped.trim());
+		.split(";", 1)[0]!;
+	const time = /[hs]|AM\/PM|A\/P/i.test(tokens);
+	if (time) return /[dy]/i.test(tokens) ? "datetime" : "time";
+	if (/[dmy]/i.test(tokens)) return "date";
+	return undefined;
 }
 
 const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
@@ -75,9 +86,8 @@ function currencyFormat(
 
 async function workbookStyles(zip: ZipReader) {
 	const xml = await zip.text("xl/styles.xml");
-	const dates = new Set<number>();
 	const formats = new Map<number, OsWorkbookCellFormat>();
-	if (!xml) return { dates, formats };
+	if (!xml) return formats;
 	const root = parseXml(xml);
 	const custom = new Map<number, string>();
 	for (const format of descendants(root, "numFmt"))
@@ -86,29 +96,16 @@ async function workbookStyles(zip: ZipReader) {
 			attr(format, "formatCode") ?? "",
 		);
 	const cellXfs = [...descendants(root, "cellXfs")][0];
-	if (!cellXfs) return { dates, formats };
+	if (!cellXfs) return formats;
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
-		const format = currencyFormat(id, code);
+		const numberFormat = dateNumberFormat(id, code);
+		const format =
+			currencyFormat(id, code) ?? (numberFormat ? { numberFormat } : undefined);
 		if (format) formats.set(index, format);
-		else if (
-			code === undefined ? BUILT_IN_DATE_FORMATS.has(id) : isDateFormat(code)
-		)
-			dates.add(index);
 	});
-	return { dates, formats };
-}
-
-function serialDate(serial: number, date1904: boolean) {
-	const days = date1904 ? serial + 1462 : serial;
-	// Day 60 is the leap day 1900 never had; later serials count it.
-	const epoch = Date.UTC(1899, 11, days < 60 ? 31 : 30);
-	const ms = Math.round(days * 86_400) * 1000;
-	const iso = new Date(epoch + ms).toISOString();
-	return serial % 1 === 0
-		? iso.slice(0, 10)
-		: iso.slice(0, 19).replace("T", " ");
+	return formats;
 }
 
 function columnIndex(reference: string) {
@@ -437,7 +434,7 @@ export async function readXlsx(
 	);
 	const sheets: OfficeSheet[] = [];
 	const losses = forEditableCopy
-		? { charts: 0, mergedRanges: 0, dates: 0, pictures: 0 }
+		? { charts: 0, mergedRanges: 0, pictures: 0 }
 		: undefined;
 	const chartWarnings = new Set<string>();
 	let truncated = false;
@@ -456,7 +453,6 @@ export async function readXlsx(
 			styles,
 			date1904,
 			limits,
-			losses,
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
 		const charts = await readSheetCharts(
@@ -491,7 +487,6 @@ function readWorksheet(
 	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
-	losses?: { dates: number },
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
@@ -567,18 +562,17 @@ function readWorksheet(
 				truncated = true;
 				return;
 			}
-			const value = cellValue(current, strings, styles.dates, date1904);
+			let value = cellValue(current, strings);
 			if (value === null && !current.formula) return;
-			const format = styles.formats.get(current.style);
+			const format = styles.get(current.style);
+			// Sheets use Excel's 1900 system. Clock times are fractions of a day
+			// independent of the workbook epoch, so only shift calendar dates.
 			if (
-				losses &&
-				!current.formula &&
-				typeof value === "string" &&
-				styles.dates.has(current.style) &&
-				current.type === "n" &&
-				format?.numberFormat !== "date"
+				date1904 &&
+				typeof value === "number" &&
+				(format?.numberFormat === "date" || format?.numberFormat === "datetime")
 			)
-				losses.dates++;
+				value += 1462;
 			const row = (rows[rowIndex] ??= []);
 			while (row.length < current.column) row.push(null);
 			row[current.column] = value;
@@ -618,10 +612,8 @@ function frozenCount(value: string | undefined, limit: number): number {
 }
 
 function cellValue(
-	cell: { type: string; style: number; value: string; inline: string },
+	cell: { type: string; value: string; inline: string },
 	strings: string[],
-	dates: Set<number>,
-	date1904: boolean,
 ): OfficeCell {
 	switch (cell.type) {
 		case "s":
@@ -636,8 +628,7 @@ function cellValue(
 		default: {
 			if (cell.value === "") return null;
 			const number = Number(cell.value);
-			if (!Number.isFinite(number)) return cell.value;
-			return dates.has(cell.style) ? serialDate(number, date1904) : number;
+			return Number.isFinite(number) ? number : cell.value;
 		}
 	}
 }

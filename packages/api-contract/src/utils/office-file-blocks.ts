@@ -1,5 +1,10 @@
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
-import type { OfficeCell, OfficeFileContent } from "./office-file-read";
+import type {
+	OfficeCell,
+	OfficeFileContent,
+	OfficeSheet,
+} from "./office-file-read";
+import { spreadsheetDate } from "./workbook-number-format";
 
 /**
  * How much of an uploaded file is kept as readable text beside it. Agents and
@@ -24,6 +29,30 @@ export function officeCellText(cell: OfficeCell): string {
 	if (cell === null) return "";
 	if (typeof cell === "boolean") return cell ? "TRUE" : "FALSE";
 	return String(cell);
+}
+
+/** Present dates as readable text without changing the underlying cell value. */
+export function officeSheetCellText(sheet: OfficeSheet) {
+	const dateFormats = new Map<string, "date" | "time" | "datetime">();
+	for (const { row, column, format } of sheet.cellFormats ?? []) {
+		const type = format.numberFormat;
+		if (type === "date" || type === "time" || type === "datetime")
+			dateFormats.set(`${row}:${column}`, type);
+	}
+	return (row: number, column: number): string => {
+		const value = sheet.rows[row]?.[column] ?? null;
+		if (typeof value !== "number") return officeCellText(value);
+		const format = dateFormats.get(`${row}:${column}`);
+		if (!format) return officeCellText(value);
+		const date = spreadsheetDate(value);
+		if (!Number.isFinite(date.getTime())) return officeCellText(value);
+		const [isoDay, isoTime] = date.toISOString().split("T");
+		const day = Math.floor(value) === 60 ? "1900-02-29" : isoDay!;
+		const time = isoTime!.slice(0, 8);
+		if (format === "date") return day;
+		if (format === "time") return time;
+		return `${day} ${time}`;
+	};
 }
 
 function clip(text: string, max: number) {
@@ -81,11 +110,12 @@ export function officeExtractBlocks(
 			);
 			const width = Math.min(OFFICE_EXTRACT_LIMITS.columns, widest);
 			const shown = sheet.rows.slice(0, OFFICE_EXTRACT_LIMITS.rowsPerSheet);
+			const cellText = officeSheetCellText(sheet);
 			const rows = tableRows(
-				shown.map((row, index) => [
+				shown.map((_, index) => [
 					String(index + 1),
 					...Array.from({ length: width }, (_, column) =>
-						clip(officeCellText(row[column] ?? null), 4_000),
+						clip(cellText(index, column), 4_000),
 					),
 				]),
 			);
