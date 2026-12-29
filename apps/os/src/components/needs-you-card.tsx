@@ -49,11 +49,16 @@ export function NeedsYouCard({
 	const rules = inlineRuleApprovals ? list.rules : [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));
 	const handIns = inlineHandIns ? list.handInRows : undefined;
-	const requests = list.rows.filter(
+	const listed = list.rows.filter(
 		(row) =>
 			!(inlineHandIns && row.handIn) &&
 			!(inlineRuleApprovals && row.key.startsWith("rule:")),
 	);
+	// Proposals can wait, so they follow what the number counts.
+	const requests = [
+		...listed.filter((row) => row.type !== "proposed"),
+		...listed.filter((row) => row.type === "proposed"),
+	];
 	// The queue is newest first. Stable sorting preserves recency within a rank.
 	const ranked = (prioritize ? requests : requests.slice(0, limit)).map((row) =>
 		needsYouPriority(row, now),
@@ -103,6 +108,7 @@ export function NeedsYouCard({
 	}, []);
 	const failed = list.failed || list.partial;
 	const { total, more } = list;
+	const firstProposed = shown.find((row) => row.type === "proposed")?.key;
 	// One kind of request needs no pill on every row; the heading says it.
 	const mixed = new Set(shown.map((row) => row.type)).size > 1;
 	return (
@@ -209,6 +215,16 @@ export function NeedsYouCard({
 							const { label, variant } = actions[row.type];
 							return (
 								<li key={row.key} className="min-w-0">
+									{row.key === firstProposed && (
+										<Text
+											as="h3"
+											role="caption"
+											tone="secondary"
+											className="px-4 pt-2.5"
+										>
+											Can wait · {formatCount(list.counts.proposed)} proposed
+										</Text>
+									)}
 									<Link
 										className="flex w-full min-w-0 items-center gap-3 rounded-none px-4 py-2.5"
 										href={row.href}
