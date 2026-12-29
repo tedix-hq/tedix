@@ -307,8 +307,11 @@ export async function handleBindingFailure(
 				target,
 				mayRead,
 				change,
+				// The person who wrote, also when a tedi answers them.
 				timeZone:
-					host.store.get<string>(personTimeZoneKey(turn.actor.id)) ?? null,
+					host.store.get<string>(
+						personTimeZoneKey(host.turn(turn.turnId)?.actor_id ?? ""),
+					) ?? null,
 			},
 		);
 		host.events.append(turn.conversationId, approvalEvent);

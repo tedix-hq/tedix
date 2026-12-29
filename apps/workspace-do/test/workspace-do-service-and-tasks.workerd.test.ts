@@ -329,6 +329,36 @@ test.each([
 	},
 );
 
+test("a card for a task a tedi schedules names the time on the asking person's clock", async () => {
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	await scriptTool(
+		ws,
+		scope,
+		`export default (env) => env.chat.scheduleTask({ text: "Check the count.", at: "2099-01-05T09:00" })`,
+		"Scheduled.",
+	);
+	const { turnId, conversationId } = await sendUserTurn(
+		ws,
+		scope,
+		"Check the count on 5 January 2099 at 9:00.",
+		{ tediId: "tedi1", timeZone: "Asia/Tokyo" },
+	);
+	await ws.awaitTurn(scope, turnId, 20_000);
+	const [card] = ofType(
+		await ws.readEvents(scope, { conversationId }),
+		"approval.requested",
+	);
+	expect(card?.reviewExplanation).toContain(
+		"5 January 2099 at 9:00: “Check the count.”",
+	);
+	await ws.cancelTurn(scope, turnId);
+});
+
 test("the 51st reminder in a chat throws and leaves 50 stored reminders", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();
