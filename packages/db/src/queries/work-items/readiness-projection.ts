@@ -308,8 +308,20 @@ export async function listWorkItemReadinessProjection(
 			? [item.id]
 			: [],
 	);
-	const [attempts, dependencies, resources, envelopes, approvals, history] =
-		await readTogether([
+	// One batch is one round trip; the policy read needs its own decoding.
+	const [
+		[
+			attempts,
+			dependencies,
+			resources,
+			envelopes,
+			approvals,
+			history,
+			spentCreditEnvelope,
+		],
+		approvalPolicy,
+	] = await readTogether([
+		db.batch([
 			db
 				.select({
 					workItemId: workAttempts.workItemId,
@@ -396,10 +408,23 @@ export async function listWorkItemReadinessProjection(
 					),
 				),
 			readApprovals(itemIds),
-			historyIds.length
-				? buildWorkDeferralHistoryStatement(db, params.orgId, historyIds)
-				: Promise.resolve([]),
-		]);
+			buildWorkDeferralHistoryStatement(db, params.orgId, historyIds),
+			db
+				.select({ one: sql`1` })
+				.from(workBudgetEnvelopes)
+				.where(
+					and(
+						eq(workBudgetEnvelopes.orgId, params.orgId),
+						sql`${workBudgetEnvelopes.enabled}`,
+						eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
+						eq(workBudgetEnvelopes.mode, "stop"),
+						sql`${workBudgetEnvelopes.alertedPercent}>=100`,
+					),
+				)
+				.limit(1),
+		]),
+		getOrganizationApprovalPolicy(db, params.orgId),
+	]);
 	const historyByItem = new Map<string, (typeof history)[number][]>();
 	for (const attempt of history) {
 		const itemHistory = historyByItem.get(attempt.workItemId);
@@ -449,24 +474,7 @@ export async function listWorkItemReadinessProjection(
 	const executorIds = [
 		...new Set(items.flatMap((item) => runnerExecutorId(item) ?? [])),
 	];
-	const [approvalPolicy, spentCreditEnvelope] = await readTogether([
-		getOrganizationApprovalPolicy(db, params.orgId),
-		db
-			.select({ one: sql`1` })
-			.from(workBudgetEnvelopes)
-			.where(
-				and(
-					eq(workBudgetEnvelopes.orgId, params.orgId),
-					sql`${workBudgetEnvelopes.enabled}`,
-					eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
-					eq(workBudgetEnvelopes.mode, "stop"),
-					sql`${workBudgetEnvelopes.alertedPercent}>=100`,
-				),
-			)
-			.limit(1)
-			.execute(),
-	]);
-	const [changes, reviewExecutors] = await readTogether([
+	const [changes, reviewExecutors, openChecks] = await readTogether([
 		deferredIds.length
 			? db
 					.select({
@@ -482,9 +490,9 @@ export async function listWorkItemReadinessProjection(
 					)
 			: Promise.resolve([]),
 		currentReviewExecutors(db, params.orgId, items, observedAt),
+		openWorkChecks(db, params.orgId, items, observedAt),
 	]);
 	const changedAt = new Map(changes.map((row) => [row.workItemId, row.at]));
-	const openChecks = await openWorkChecks(db, params.orgId, items, observedAt);
 	const runnerOwners = await workRunnerOwnerIdsByExecutor(
 		db,
 		params.orgId,

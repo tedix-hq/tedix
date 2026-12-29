@@ -177,7 +177,20 @@ export async function workContext(
 			"Provide a Work Item ID. Use `tedix work find <query>` to find one.",
 		);
 	id = await resolveWorkItemId(ctx, id);
-	const call = await getWorkItem(ctx, id);
+	// The newest Attempt carries the reason a run failed; the brief still
+	// renders when this read fails. Readiness names waits such as an
+	// unanswered run question that the item row alone does not show.
+	const [call, attempts, readiness] = await Promise.all([
+		getWorkItem(ctx, id),
+		listLedgerPage(
+			ctx,
+			"work.list_work_item_attempts",
+			{ id, limit: 1 },
+			"data",
+			"nextCursor",
+		),
+		boardCall(ctx, "work.get_work_item_readiness", { id }),
+	]);
 	if (call.error) {
 		return renderWorkItemReadError(
 			ctx,
@@ -198,19 +211,6 @@ export async function workContext(
 		}
 	}
 	if (isRecord(parsed)) {
-		// The newest Attempt carries the reason a run failed; the brief still
-		// renders when this read fails. Readiness names waits such as an
-		// unanswered run question that the item row alone does not show.
-		const [attempts, readiness] = await Promise.all([
-			listLedgerPage(
-				ctx,
-				"work.list_work_item_attempts",
-				{ id, limit: 1 },
-				"data",
-				"nextCursor",
-			),
-			boardCall(ctx, "work.get_work_item_readiness", { id }),
-		]);
 		parsed = {
 			...parsed,
 			lastAttempt: itemsFromList(attempts.value)[0],

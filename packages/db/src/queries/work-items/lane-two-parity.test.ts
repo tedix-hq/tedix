@@ -284,11 +284,17 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		let inFlight = 0;
 		let peak = 0;
 		let historyQueries = 0;
+		// The store sends a batch as one query; this session queues its
+		// statements between BEGIN and COMMIT in one tick.
+		let queuingBatch = false;
 		const spy = vi
 			.spyOn(postgresClient, "query")
 			.mockImplementation(async (...args) => {
 				const text = typeof args[0] === "string" ? args[0] : args[0].text;
 				if (text.includes("readiness_attempt_history")) historyQueries++;
+				if (text === "BEGIN") queuingBatch = true;
+				if (text === "COMMIT") queuingBatch = false;
+				if (queuingBatch) return query(...args);
 				inFlight++;
 				peak = Math.max(peak, inFlight);
 				try {

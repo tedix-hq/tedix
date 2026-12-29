@@ -63,6 +63,9 @@ const result = await Bun.build({
 		__TEDIX_T3_MODULE__: JSON.stringify(t3ModulePath()),
 	},
 	minify: true,
+	// Compile ahead of time so each command starts without parsing the program.
+	bytecode: true,
+	format: "esm",
 });
 if (!result.success) {
 	for (const log of result.logs) console.error(log);
