@@ -183,7 +183,7 @@ export function ChatGroupHeading({
 		return (
 			<div className="mb-1 flex min-w-0 px-1">
 				<RenameField
-					label="Group name"
+					label="Folder name"
 					maxLength={CHAT_GROUP_NAME_LIMIT}
 					onCancel={doneRenaming}
 					onSave={(name) => {
@@ -242,7 +242,7 @@ export function ChatGroupHeading({
 						{count}
 					</Text>
 					{group.folded ? (
-						<UnreadBadge count={unread} label="unread in this group" />
+						<UnreadBadge count={unread} label="unread in this folder" />
 					) : null}
 				</Button>
 			</h3>
@@ -281,7 +281,7 @@ export function ChatGroupHeading({
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => remove(group)}>
 						<FolderMinus aria-hidden size={14} />
-						Remove group
+						Remove folder
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

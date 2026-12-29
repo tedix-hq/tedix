@@ -268,7 +268,7 @@ export function useChatActions({
 			...(selected.length
 				? [
 						{
-							label: `${label("Add", selected.length)} to group…`,
+							label: `${label("Add", selected.length)} to folder…`,
 							icon: <FolderPlus aria-hidden size={14} />,
 							opens: true as const,
 							onSelect: () => setGrouping({ targets: selected, clear }),
@@ -278,7 +278,7 @@ export function useChatActions({
 			...(inGroup.length
 				? [
 						{
-							label: `${label("Remove", inGroup.length)} from group`,
+							label: `${label("Remove", inGroup.length)} from folder`,
 							icon: <FolderMinus aria-hidden size={14} />,
 							onSelect: () => {
 								clear();

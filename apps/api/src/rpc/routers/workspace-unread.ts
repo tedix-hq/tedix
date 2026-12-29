@@ -489,7 +489,7 @@ export const workspaceUnreadRouter = os.router({
 		const userId = context.user?.sub;
 		const runtime = workspaceRuntime(env);
 		if (!userId || !runtime)
-			return { groups: [], refused: "Chat groups are not available here." };
+			return { groups: [], refused: "Chat folders are not available here." };
 		return runtime.changePersonChatGroups(
 			{ organizationId: scope.organizationId, userId },
 			input,

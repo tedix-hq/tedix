@@ -584,7 +584,7 @@ export function workspaceChatBindingDeps(
 						async groups() {
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
 								throw new CallNotApplied(
-									"Chat groups require a private workspace.",
+									"Chat folders require a private workspace.",
 								);
 							const owner = {
 								organizationId: scope.organizationId,
@@ -599,7 +599,7 @@ export function workspaceChatBindingDeps(
 							const change = parseInput(ChatGroupsChangeSchema, input);
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
 								throw new CallNotApplied(
-									"Chat groups require a private workspace.",
+									"Chat folders require a private workspace.",
 								);
 							const owner = {
 								organizationId: scope.organizationId,

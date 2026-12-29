@@ -59,7 +59,7 @@ export function useChatGroups() {
 				});
 		},
 		onError: (error) => {
-			toast.error(errorMessage(error, "Could not change your chat groups."));
+			toast.error(errorMessage(error, "Could not change your chat folders."));
 			void queryClient.invalidateQueries({ queryKey });
 		},
 	});
@@ -70,7 +70,7 @@ export function useChatGroups() {
 		change: (change: ChatGroupsChange) => mutate(change),
 		remove: (group: ChatGroup) => {
 			mutate({ action: "remove", groupId: group.id });
-			offerUndo("Group removed. Its chats are still in your list.", () =>
+			offerUndo("Folder removed. Its chats are still in your list.", () =>
 				mutate({
 					action: "create",
 					name: group.name,

@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import type { ChatGroupsControl } from "@/lib/chat-groups";
 
-/** Picks a group for chats or names a new one; without chats, only the latter. */
+/** Picks a folder for chats or names a new one; without chats, only the latter. */
 export function ChatGroupDialog({
 	chatIds,
 	control: { groups, change },
@@ -62,9 +62,9 @@ export function ChatGroupDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>{adding ? "Add to group" : "New group"}</DialogTitle>
+						<DialogTitle>{adding ? "Add to folder" : "New folder"}</DialogTitle>
 						<DialogDescription>
-							Groups are only in your own chat list. They don’t change who can
+							Folders are only in your own chat list. They don’t change who can
 							open a chat.
 						</DialogDescription>
 					</DialogHeader>
@@ -92,7 +92,7 @@ export function ChatGroupDialog({
 					) : null}
 					<Input
 						autoFocus
-						label={adding && groups.length > 0 ? "Or a new group" : "Name"}
+						label={adding && groups.length > 0 ? "Or a new folder" : "Name"}
 						maxLength={CHAT_GROUP_NAME_LIMIT}
 						onChange={(event) => setName(event.target.value)}
 						value={name}
@@ -102,7 +102,7 @@ export function ChatGroupDialog({
 							Cancel
 						</Button>
 						<Button disabled={!name.trim()} type="submit">
-							Create group
+							Create folder
 						</Button>
 					</DialogFooter>
 				</form>

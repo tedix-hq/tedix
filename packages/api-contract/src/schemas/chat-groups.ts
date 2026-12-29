@@ -92,7 +92,7 @@ export function applyChatGroupsChange(
 		});
 		return next.reduce((sum, group) => sum + group.chatIds.length, 0) >
 			GROUPED_CHATS_LIMIT
-			? refuse(`Groups can hold ${GROUPED_CHATS_LIMIT} chats together.`)
+			? refuse(`Folders can hold ${GROUPED_CHATS_LIMIT} chats together.`)
 			: { groups: next };
 	};
 
@@ -100,7 +100,7 @@ export function applyChatGroupsChange(
 		const existing = named(change.name);
 		if (existing) return put(groups, change.chatIds ?? [], existing.id);
 		if (groups.length >= CHAT_GROUPS_LIMIT)
-			return refuse(`You can have ${CHAT_GROUPS_LIMIT} groups.`);
+			return refuse(`You can have ${CHAT_GROUPS_LIMIT} folders.`);
 		const id = newId();
 		return put(
 			[...groups, { id, name: change.name, folded: false, chatIds: [] }],
@@ -111,7 +111,7 @@ export function applyChatGroupsChange(
 	if (change.action === "place" && change.groupId === null)
 		return put(groups, change.chatIds, null);
 	const group = groups.find((entry) => entry.id === change.groupId);
-	if (!group) return refuse("This group no longer exists.");
+	if (!group) return refuse("This folder no longer exists.");
 	const replaced = (next: ChatGroup): ChatGroups => ({
 		groups: groups.map((entry) => (entry.id === group.id ? next : entry)),
 	});
@@ -121,7 +121,7 @@ export function applyChatGroupsChange(
 		case "rename": {
 			const other = named(change.name);
 			return other && other.id !== group.id
-				? refuse(`You already have a group named “${other.name}”.`)
+				? refuse(`You already have a folder named “${other.name}”.`)
 				: replaced({ ...group, name: change.name });
 		}
 		case "fold":

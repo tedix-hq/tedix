@@ -253,7 +253,7 @@ export function ChatSidebar({
 									<DropdownMenuItem
 										onClick={() => afterMenuCloses(() => setNamingGroup(true))}
 									>
-										New group…
+										New folder…
 									</DropdownMenuItem>
 									<DropdownMenuItem
 										onClick={() => {

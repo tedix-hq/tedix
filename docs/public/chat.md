@@ -550,18 +550,18 @@ you to your other devices:
   new activity brings it back.
 - **Mark unread** puts a dot on a chat until you open it again.
 
-You can also put chats into your own groups:
+You can also put chats into your own folders:
 
-- Choose **Add to group…** in a chat's menu, then pick a group or name a new
-  one. With a mouse you can drag a chat onto a group, and out of it again.
-- Until you have a group, **New group** is above your chats. After that, it is
+- Choose **Add to folder…** in a chat's menu, then pick a folder or name a new
+  one. With a mouse you can drag a chat onto a folder, and out of it again.
+- Until you have a folder, **New folder** is above your chats. After that, it is
   under **Chat list options**.
-- Select a group's name to fold it. Its menu has **Rename**, **Move up**,
-  **Move down** and **Remove group**. You can also drag the name, or press
+- Select a folder's name to fold it. Its menu has **Rename**, **Move up**,
+  **Move down** and **Remove folder**. You can also drag the name, or press
   Alt+Up or Alt+Down on it.
 
-Groups are yours alone. They follow you to your other devices and do not change
-who can open a chat. Removing a group keeps its chats. In a private workspace
+Folders are yours alone. They follow you to your other devices and do not change
+who can open a chat. Removing a folder keeps its chats. In a private workspace
 that only you can open, you can ask the agent to do all of this for you.
 
 After you settle, snooze, archive or unpin a chat, **Undo** is offered for five

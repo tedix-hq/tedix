@@ -478,7 +478,7 @@ export function ConversationListView({
 					size="sm"
 					variant="ghost"
 				>
-					<span>New group</span>
+					<span>New folder</span>
 					<span className="min-w-0 truncate text-kumo-subtle">
 						Only you see it
 					</span>
