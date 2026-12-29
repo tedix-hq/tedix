@@ -40,6 +40,7 @@ const api: PanelApi = {
 	questionSize: (height) => ipcRenderer.invoke("question-size", height),
 	newChat: (text) => ipcRenderer.invoke("new-chat", text),
 	openLocalChat: () => ipcRenderer.invoke("open-local-chat"),
+	macVoiceLauncher: (open) => ipcRenderer.invoke("mac-voice-launcher", open),
 	closeInputBar: () => ipcRenderer.invoke("input-close"),
 };
 contextBridge.exposeInMainWorld("tedixShell", api);

@@ -328,6 +328,7 @@ else {
 			panel,
 			runners,
 			inputBar,
+			macVoice,
 			windows: {
 				backToSetup,
 				closeSettings,

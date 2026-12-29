@@ -1,4 +1,7 @@
-declare const macVoice: {
+import { type AzureVoiceBridge, startAzureVoice } from "./mac-voice-azure-ui";
+
+declare const macVoice: AzureVoiceBridge & {
+	mode: () => Promise<"azure" | "openai">;
 	windows: () => Promise<Array<{ id: string; name: string }>>;
 	share: (id: string) => Promise<boolean>;
 	connect: (sdp: string) => Promise<{ sdp?: string; error?: string }>;
@@ -16,6 +19,8 @@ const reply = document.querySelector<HTMLAudioElement>("#reply")!;
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
 let stopped = false;
+let azure = false;
+let stopAzure: (() => void) | undefined;
 let revision = 0;
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
@@ -28,9 +33,10 @@ function send(event: object) {
 
 function finish(message?: string) {
 	stopped = true;
+	stopAzure?.();
 	for (const stream of streams)
 		for (const track of stream.getTracks()) track.stop();
-	send({ type: "session.close" });
+	if (!azure) send({ type: "session.close" });
 	connection?.close();
 	reply.srcObject = null;
 	revise.disabled = true;
@@ -148,24 +154,26 @@ function waitForIce(peer: RTCPeerConnection) {
 }
 
 async function share() {
-	status.textContent = "Connecting microphone and window…";
+	status.textContent = azure
+		? "Connecting microphone and display…"
+		: "Connecting microphone and window…";
 	start.disabled = true;
 	picker.disabled = true;
 	try {
 		if (!(await macVoice.share(picker.value)))
-			throw new Error("Choose an open window.");
+			throw new Error(azure ? "Choose a display." : "Choose an open window.");
 		const screen = await navigator.mediaDevices.getDisplayMedia({
 			video: { frameRate: { max: 10 } },
 			audio: false,
 		});
 		streams.push(screen);
-		if (stopped) return finish();
+		if (stopped) return screen.getTracks().forEach((track) => track.stop());
 		const microphone = await navigator.mediaDevices.getUserMedia({
 			audio: { echoCancellation: true },
 			video: false,
 		});
 		streams.push(microphone);
-		if (stopped) return finish();
+		if (stopped) return microphone.getTracks().forEach((track) => track.stop());
 		for (const stream of streams)
 			for (const track of stream.getTracks())
 				track.addEventListener("ended", () =>
@@ -180,38 +188,57 @@ async function share() {
 			if (peer.connectionState === "failed")
 				finish("The voice connection ended. Reopen the window to try again.");
 		});
-		peer.addTransceiver(microphone.getAudioTracks()[0]!, {
+		const mic = microphone.getAudioTracks()[0]!;
+		peer.addTransceiver(mic, {
 			direction: "sendrecv",
 			streams: [microphone],
 		});
-		const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
-			direction: "sendonly",
-			streams: [screen],
-		});
-		const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
-			(codec) => codec.mimeType.toLowerCase() === "video/h264",
-		);
-		if (h264?.length) video.setCodecPreferences(h264);
 		events = peer.createDataChannel("oai-events");
-		events.addEventListener("message", ({ data }) => {
-			if (typeof data !== "string") return;
-			void Promise.resolve()
-				.then(() => receive(JSON.parse(data) as LiveEvent))
-				.catch(() => finish("The voice session ended unexpectedly."));
-		});
+		if (azure) {
+			stopAzure = startAzureVoice({
+				bridge: macVoice,
+				events,
+				maxMessageSize: () => peer.sctp?.maxMessageSize || 64_000,
+				display: screen,
+				mic,
+				reply,
+				status,
+				interruptButton: revise,
+				finish,
+			});
+		} else {
+			const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
+				direction: "sendonly",
+				streams: [screen],
+			});
+			const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+				(codec) => codec.mimeType.toLowerCase() === "video/h264",
+			);
+			if (h264?.length) video.setCodecPreferences(h264);
+			events.addEventListener("message", ({ data }) => {
+				if (typeof data !== "string") return;
+				void Promise.resolve()
+					.then(() => receive(JSON.parse(data) as LiveEvent))
+					.catch(() => finish("The voice session ended unexpectedly."));
+			});
+		}
 		await peer.setLocalDescription(await peer.createOffer());
 		await waitForIce(peer);
 		const result = await macVoice.connect(peer.localDescription?.sdp ?? "");
 		if (!result.sdp)
-			throw new Error(result.error ?? "Could not connect to OpenAI.");
+			throw new Error(result.error ?? "Could not start the voice connection.");
 		if (stopped) return;
 		await peer.setRemoteDescription({ type: "answer", sdp: result.sdp });
-		setTimeout(() => {
-			if (!stopped && revise.disabled)
-				finish("OpenAI did not start the voice session.");
-		}, 15_000);
+		if (!azure)
+			setTimeout(() => {
+				if (!stopped && revise.disabled)
+					finish("OpenAI did not start the voice session.");
+			}, 15_000);
 	} catch (error) {
-		finish(error instanceof Error ? error.message : "Could not start sharing.");
+		if (!stopped)
+			finish(
+				error instanceof Error ? error.message : "Could not start sharing.",
+			);
 	}
 }
 
@@ -220,6 +247,7 @@ document.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") finish();
 });
 revise.addEventListener("click", () => {
+	if (azure) return;
 	void interrupt().then(() => {
 		status.textContent = "Actions interrupted. Say what you want to do next.";
 	});
@@ -228,17 +256,31 @@ start.addEventListener("click", () => {
 	void share();
 });
 void macVoice
-	.windows()
+	.mode()
+	.then((mode) => {
+		azure = mode === "azure";
+		if (azure) {
+			document.querySelector("#intro")!.textContent =
+				"Share your microphone and one display with Azure. One display image is sent when you finish speaking. Each Mac action needs your local approval.";
+			document.querySelector("label[for=window]")!.textContent =
+				"Display to share";
+			document.querySelector<HTMLButtonElement>("#mute")!.hidden = false;
+			status.textContent = "Finding displays…";
+		}
+		return macVoice.windows();
+	})
 	.then((windows) => {
 		for (const window of windows)
 			picker.add(new Option(window.name, window.id));
 		picker.disabled = start.disabled = !windows.length;
 		status.textContent = windows.length
-			? "Choose a window, then start sharing."
-			: "Open a window and allow Screen Recording in System Settings, then reopen Talk to your Mac.";
+			? `Choose a ${azure ? "display" : "window"}, then start sharing.`
+			: "Allow Screen & System Audio Recording in macOS System Settings, then reopen Talk to your Mac.";
 	})
-	.catch(() =>
+	.catch((error: unknown) =>
 		finish(
-			"Tedix could not list windows. Check Screen Recording in System Settings.",
+			error instanceof Error
+				? error.message
+				: "Tedix could not list what you can share.",
 		),
 	);

@@ -154,6 +154,7 @@ export interface PanelApi {
 	/** For the New Chat launcher only. */
 	newChat(text: string): Promise<NewChatOutcome | undefined>;
 	openLocalChat(): Promise<void>;
+	macVoiceLauncher(open?: boolean): Promise<boolean>;
 	closeInputBar(): Promise<void>;
 }
 

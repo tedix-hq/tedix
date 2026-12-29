@@ -62,6 +62,7 @@ export function registerDesktopIpc({
 	panel,
 	runners,
 	inputBar,
+	macVoice,
 	windows,
 	updates,
 	signIn,
@@ -72,6 +73,7 @@ export function registerDesktopIpc({
 	panel: DesktopPanel;
 	runners: DesktopRunners;
 	inputBar: DesktopInputBar;
+	macVoice?: { azure: boolean; open: () => void };
 	windows: Pick<
 		ReturnType<typeof createDesktopWindows>,
 		"backToSetup" | "closeSettings" | "openOsPage" | "openSetup" | "showMain"
@@ -335,6 +337,16 @@ export function registerDesktopIpc({
 		if (!fromInputBar(event)) throw new Error("Not allowed");
 		inputBar.window?.hide();
 		openLocalTedix([], undefined, "chat");
+	});
+	ipcMain.handle("mac-voice-launcher", (event, open: unknown) => {
+		if (!fromInputBar(event) || event.senderFrame !== event.sender.mainFrame)
+			throw new Error("Not allowed");
+		if (!macVoice?.azure) return false;
+		if (open === true) {
+			inputBar.window?.hide();
+			macVoice.open();
+		}
+		return true;
 	});
 	ipcMain.handle("input-close", (event) => {
 		if (!fromInputBar(event)) throw new Error("Not allowed");

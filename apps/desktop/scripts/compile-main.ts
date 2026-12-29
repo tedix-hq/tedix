@@ -48,4 +48,20 @@ const proc = Bun.spawnSync(
 	],
 	{ cwd: appRoot, stdout: "inherit", stderr: "inherit" },
 );
-process.exit(proc.exitCode);
+if (proc.exitCode !== 0) process.exit(proc.exitCode);
+if (
+	process.platform === "darwin" &&
+	process.env.TEDIX_AZURE_MAC_VOICE === "1"
+) {
+	const input = Bun.spawnSync(
+		[
+			"xcrun",
+			"swiftc",
+			"scripts/mac-voice-input.swift",
+			"-o",
+			"out/mac-voice-input",
+		],
+		{ cwd: appRoot, stdout: "inherit", stderr: "inherit" },
+	);
+	process.exit(input.exitCode);
+}

@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src data:"
 		/>
 		<title>Talk to your Mac</title>
 		<style>
@@ -30,21 +30,63 @@
 			button {
 				margin-right: 6px;
 			}
+			#review-description {
+				overflow-wrap: anywhere;
+				font-weight: 600;
+			}
+			#review-picture {
+				display: inline-block;
+				position: relative;
+			}
+			#review-image {
+				display: block;
+				max-width: 390px;
+				max-height: 105px;
+			}
+			#review-marker {
+				position: absolute;
+				width: 12px;
+				height: 12px;
+				border-radius: 50%;
+				border: 2px solid white;
+				background: #c21940;
+				transform: translate(-50%, -50%);
+			}
+			#input-permission:empty {
+				display: none;
+			}
 		</style>
 		<script defer src="out/mac-voice-ui.js"></script>
 	</head>
 	<body>
 		<h1>Talk to your Mac</h1>
-		<p>
-			Share one window and your microphone with OpenAI. You can ask Tedix to
-			open Downloads or show its newest PDF in Finder.
-		</p>
-		<label for="window">Window to share</label>
-		<select id="window" disabled></select>
-		<button id="start" disabled>Start sharing</button>
+		<div id="setup">
+			<p id="intro">
+				Share one window and your microphone with OpenAI. You can ask Tedix to
+				open Downloads or show its newest PDF in Finder.
+			</p>
+			<label for="window">Window to share</label>
+			<select id="window" disabled></select>
+			<button id="start" disabled>Start sharing</button>
+		</div>
 		<button id="revise" disabled>Interrupt actions</button>
+		<button id="mute" type="button" aria-pressed="false" hidden disabled>
+			Mute
+		</button>
 		<button id="stop">Stop</button>
 		<p id="status" role="status">Finding open windows…</p>
+		<section id="review" aria-label="Approve Mac action" hidden>
+			<p id="review-description"></p>
+			<div id="review-picture">
+				<img
+					id="review-image"
+					alt="Shared display when Tedix proposed the action"
+				/>
+				<span id="review-marker" aria-hidden="true" hidden></span>
+			</div>
+			<p>Press Option–Shift–Return to approve, or choose Interrupt actions.</p>
+		</section>
+		<p id="input-permission" role="status"></p>
 		<audio id="reply" autoplay></audio>
 	</body>
 </html>

@@ -10,6 +10,7 @@ const form = document.getElementById("bar") as HTMLFormElement;
 const message = document.getElementById("message") as HTMLInputElement;
 const send = document.getElementById("send") as HTMLButtonElement;
 const local = document.getElementById("local") as HTMLButtonElement;
+const voice = document.getElementById("voice") as HTMLButtonElement;
 
 message.addEventListener("input", () => {
 	send.disabled = !message.value.trim();
@@ -38,6 +39,13 @@ if (computer === "Mac") {
 	local.textContent = `On This ${Computer}`;
 	local.hidden = false;
 	local.addEventListener("click", () => void tedixShell.openLocalChat());
+	void tedixShell
+		.macVoiceLauncher()
+		.then((available) => {
+			voice.hidden = !available;
+		})
+		.catch(() => {});
+	voice.addEventListener("click", () => void tedixShell.macVoiceLauncher(true));
 }
 // The window is reused: each time it opens, the field is ready to type in.
 window.addEventListener("focus", () => message.focus());

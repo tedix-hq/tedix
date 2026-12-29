@@ -44,6 +44,26 @@ Tedix Nightly and Tedix Local Build each have their own macOS profile and
 browser sign-in link. They run the CLI bundled in the app for desktop
 commands. The shared shell CLI and background runners are managed by Tedix.
 
+### Azure Mac voice preview
+
+Use a local source build on a Mac with the Xcode command line tools. Set
+`TEDIX_AZURE_MAC_VOICE=1`, `AZURE_OPENAI_ENDPOINT` (the HTTPS resource
+origin), `AZURE_OPENAI_DEPLOYMENT` (an image-capable GPT Realtime deployment)
+and `AZURE_OPENAI_API_KEY` in the launch environment. Run
+`bun run --cwd apps/desktop dev`.
+
+Click the Tedix menu bar icon and choose **Talk to your Mac**. Select a
+display, then start sharing. Azure receives microphone audio and a display
+image after each spoken turn. **Mute** stops new audio and image sharing
+until you unmute; **Stop** closes the session.
+
+To act, say one action at a time. Review the action shown on the floating
+toolbar, then press Option–Shift–Return while the target window stays focused.
+Speaking again, choosing **Interrupt actions**, muting or stopping clears
+the pending approval. macOS controls Microphone, Screen & System Audio
+Recording and Accessibility in **System Settings → Privacy & Security**;
+Accessibility is needed for mouse and keyboard input.
+
 ## What you can do
 
 - **Talk to your Mac.** Open **File → Talk to your Mac** or press Option+Shift+Space.

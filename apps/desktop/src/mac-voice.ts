@@ -8,10 +8,17 @@ import {
 	globalShortcut,
 	ipcMain,
 	powerMonitor,
+	screen,
 	session,
 	shell,
+	systemPreferences,
 } from "electron";
 import { keychainKey } from "./local-api-keys";
+import {
+	connectAzureMacVoice,
+	macVoiceAzureConfig,
+} from "./mac-voice-azure-connect";
+import { createMacVoiceReview } from "./mac-voice-review";
 
 const shortcut = "Alt+Shift+Space";
 const finderTool = {
@@ -30,6 +37,10 @@ const finderTool = {
 };
 
 export function createMacVoice(root: string) {
+	const azure =
+		process.platform === "darwin" &&
+		!app.isPackaged &&
+		process.env.TEDIX_AZURE_MAC_VOICE === "1";
 	let panel: BrowserWindow | undefined;
 	let endSession: (() => void) | undefined;
 	function install() {
@@ -52,15 +63,17 @@ export function createMacVoice(root: string) {
 	}
 
 	function open() {
+		if (process.platform !== "darwin") return;
 		if (panel) return close();
 		const isolation = session.fromPartition("mac-voice");
 		const page = join(root, "mac-voice.html");
 		const url = pathToFileURL(page).href;
 		const window = new BrowserWindow({
-			width: 400,
-			height: 285,
+			width: azure ? 440 : 400,
+			height: azure ? 360 : 285,
 			resizable: false,
 			alwaysOnTop: true,
+			acceptFirstMouse: azure,
 			webPreferences: {
 				session: isolation,
 				preload: join(root, "out", "mac-voice-preload.cjs"),
@@ -94,6 +107,35 @@ export function createMacVoice(root: string) {
 				return handler(value);
 			});
 		}
+		if (azure) {
+			const review = createMacVoiceReview(
+				window,
+				join(root, "out", "mac-voice-input"),
+				() => (connected ? source?.display_id : undefined),
+				active,
+			);
+			controller.signal.addEventListener(
+				"abort",
+				() => review.invalidate(true),
+				{ once: true },
+			);
+			screen.on("display-removed", close);
+			screen.on("display-metrics-changed", close);
+			window.once("closed", () => {
+				screen.off("display-removed", close);
+				screen.off("display-metrics-changed", close);
+			});
+			window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+			handle("interrupt-azure", (muted) => review.invalidate(muted === true));
+			handle("target", review.target);
+			handle("review", review.review);
+			handle("float", () => {
+				window.blur();
+				window.setFocusable(false);
+			});
+			handle("input-permission", review.permission);
+		}
+		handle("mode", () => (azure ? "azure" : "openai"));
 		contents.on("will-navigate", (event) => event.preventDefault());
 		contents.setWindowOpenHandler(() => ({ action: "deny" }));
 		const allowed = (permission: string) =>
@@ -140,18 +182,36 @@ export function createMacVoice(root: string) {
 		contents.once("render-process-gone", close);
 
 		handle("windows", async () => {
+			if (azure && !macVoiceAzureConfig())
+				throw new Error(
+					"Set AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT and AZURE_OPENAI_API_KEY for the local preview.",
+				);
 			const sources = await desktopCapturer.getSources({
-				types: ["window"],
+				types: azure ? ["screen"] : ["window"],
 				thumbnailSize: { width: 0, height: 0 },
 			});
 			if (!active()) return [];
-			choices = sources.filter(
-				({ name }) => name && name !== "Talk to your Mac",
-			);
+			choices = azure
+				? sources.filter(({ display_id }) => display_id)
+				: sources.filter(({ name }) => name && name !== "Talk to your Mac");
 			return choices.map(({ id, name }) => ({ id, name }));
 		});
 		handle("share", (id) => {
 			if (connecting || source) return false;
+			if (
+				azure &&
+				systemPreferences.getMediaAccessStatus("screen") === "denied"
+			)
+				throw new Error(
+					"Allow Screen & System Audio Recording for the preview in macOS System Settings, then restart it.",
+				);
+			if (
+				azure &&
+				systemPreferences.getMediaAccessStatus("microphone") === "denied"
+			)
+				throw new Error(
+					"Allow Microphone for the preview in macOS System Settings, then restart it.",
+				);
 			source = choices.find((choice) => choice.id === id);
 			return Boolean(source);
 		});
@@ -167,6 +227,18 @@ export function createMacVoice(root: string) {
 			)
 				return { error: "Start sharing a window again." };
 			connecting = true;
+			if (azure) {
+				const config = macVoiceAzureConfig();
+				if (!config)
+					return { error: "Azure is not configured for this preview." };
+				const result = await connectAzureMacVoice(
+					config,
+					sdp,
+					AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+				).catch(() => ({ error: "Could not connect to Azure Realtime." }));
+				connected = active() && "sdp" in result && Boolean(result.sdp);
+				return result;
+			}
 			const key =
 				process.env.OPENAI_API_KEY?.trim() || (await keychainKey("openai"));
 			if (!key)
@@ -220,6 +292,7 @@ export function createMacVoice(root: string) {
 				: { error: "OpenAI did not return a voice connection." };
 		});
 		handle("finder", async (value) => {
+			if (azure) return "That Finder action belongs to the OpenAI session.";
 			const command = value as { action?: string; revision?: number } | null;
 			const current = () =>
 				active() && connected && command?.revision === revision;
@@ -254,5 +327,5 @@ export function createMacVoice(root: string) {
 		void window.loadFile(page).catch(close);
 	}
 
-	return { install, open };
+	return { install, open, azure };
 }
