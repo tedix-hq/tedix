@@ -10,6 +10,11 @@ import {
 } from "@tedix/api-contract/schemas/tool-gateway";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
+const PublishableModelCatalogSchema = ModelCatalogConfigSchema.refine(
+	(catalog) => catalog.entries.length > 0,
+	{ path: ["entries"], message: "At least one model is required" },
+);
+
 /**
  * The model catalog fails closed: one invalid entry stops every model call
  * (20 Nov 2026, a Workers AI entry with image input). Refuse it at publish.
@@ -19,7 +24,7 @@ export function assertValidModelCatalog(
 	definition: unknown,
 ): void {
 	if (slug !== "model-catalog" || definition === undefined) return;
-	const parsed = ModelCatalogConfigSchema.safeParse(
+	const parsed = PublishableModelCatalogSchema.safeParse(
 		(definition as { modelCatalog?: unknown } | null)?.modelCatalog,
 	);
 	if (parsed.success) return;

@@ -114,8 +114,8 @@ function systemPack(slug: string, name: string, definition: unknown) {
 
 /**
  * Local installation setup only; never replaces an operator's existing
- * publication. With inference on, it also publishes a model catalog: without
- * one every chat turn fails because no model is configured.
+ * publication. Publish an empty catalog when inference is off so model reads
+ * work without making any models available.
  */
 export function localInstallationSeedSql(
 	options: { workersAi?: boolean; localModelIds?: readonly string[] } = {},
@@ -127,21 +127,20 @@ export function localInstallationSeedSql(
 	const modelCatalog =
 		options.workersAi || options.localModelIds?.length
 			? localModelCatalog(options.localModelIds)
-			: null;
+			: ModelCatalogConfigSchema.parse({
+					version: 1,
+					entries: [],
+					fallback: { version: 1, maxTransitions: 0, ladder: {} },
+				});
 	return (
 		systemPack("work-onboarding", "Local Work onboarding", { workOnboarding }) +
 		systemPack(RUNNER_RULES_SLUG, "Local runner rules", {
 			runnerRules: RunnerRulesSchema.parse({ content: LOCAL_RUNNER_RULES }),
 		}) +
-		(modelCatalog
-			? systemPack("model-catalog", "Local model catalog", {
-					modelCatalog,
-				}) +
-				// Keep the launcher's own catalog on the current local model, so a
-				// retired model does not leave an existing install without chat.
-				`UPDATE policy_packs SET definition=${q(JSON.stringify({ modelCatalog }))}
+		systemPack("model-catalog", "Local model catalog", { modelCatalog }) +
+		// Keep the launcher's catalog in sync when switching inference modes.
+		`UPDATE policy_packs SET definition=${q(JSON.stringify({ modelCatalog }))}
  WHERE scope='system' AND slug='model-catalog' AND published_by='local-development' AND name='Local model catalog';\n`
-			: "")
 	);
 }
 

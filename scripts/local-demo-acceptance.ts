@@ -111,6 +111,16 @@ assert(
 		: "First-run organization bootstrap did not create a local tedi",
 );
 
+if (demo && process.env.TEDIX_LOCAL_INFERENCE_ENABLED !== "true") {
+	const tediId = LOCAL_DEMO_TEDI_ID;
+	const [tedi, catalog] = await Promise.all([
+		osClient.tedis.get({ tediId }),
+		osClient.modelCatalog.list({ tediId, includeDenied: true }),
+	]);
+	assert(tedi.primaryModel === null, "The offline demo tedi has a model set");
+	assert(catalog.models.length === 0, "Offline Settings offers model choices");
+}
+
 const workspaces = await osClient.osWorkspaces.workspaces.list({
 	status: "active",
 	limit: 50,

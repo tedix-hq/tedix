@@ -227,7 +227,6 @@ export type ModelCatalogEntry = z.infer<typeof ModelCatalogEntrySchema>;
 
 export const ModelCatalogEntriesSchema = z
 	.array(ModelCatalogEntrySchema)
-	.min(1)
 	.max(256)
 	.superRefine((entries, ctx) => {
 		const refs = new Set<string>();

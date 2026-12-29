@@ -566,6 +566,18 @@ describe("control-plane list organization scope", () => {
 });
 
 describe("model catalog publication", () => {
+	it("refuses to publish an empty platform catalog", () => {
+		expect(() =>
+			assertValidModelCatalog("model-catalog", {
+				modelCatalog: {
+					version: 1,
+					entries: [],
+					fallback: { version: 1, maxTransitions: 0, ladder: {} },
+				},
+			}),
+		).toThrow(/modelCatalog\.entries: At least one model is required/);
+	});
+
 	// An invalid catalog stops every model call, so publish must refuse it.
 	it("refuses a Workers AI entry with image input and leaves other packs alone", () => {
 		const entry = {
