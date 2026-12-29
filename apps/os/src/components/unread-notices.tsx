@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
@@ -74,21 +73,11 @@ function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 	);
 }
 
-function NoticeContext({ row }: { row: UnreadRow }) {
-	return (
-		<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-			{unreadRowPreview(row)}
-			{row.item.byAgent && row.item.kind !== "file" ? (
-				<Badge variant="secondary">Agent</Badge>
-			) : null}
-		</span>
-	);
-}
-
 function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 	return [
 		{
 			header: "Notice",
+			cellClassName: "whitespace-normal",
 			accessor: ({ item }) => (
 				<Link
 					variant="record"
@@ -102,9 +91,12 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			),
 		},
 		{
-			header: "Source",
-			headerClassName: "md:w-56",
-			accessor: (row) => <NoticeContext row={row} />,
+			header: "What happened",
+			headerClassName: "md:w-80",
+			cellClassName: "whitespace-normal",
+			accessor: (row) => (
+				<span className="wrap-anywhere">{unreadRowPreview(row)}</span>
+			),
 		},
 		{
 			header: "Received",
@@ -152,7 +144,7 @@ function NoticeTable({
 							tone="secondary"
 							className="flex flex-wrap items-center gap-x-2 gap-y-1"
 						>
-							<NoticeContext row={row} />
+							{unreadRowPreview(row)}
 							<NoticeTime item={row.item} />
 						</Text>
 					</Link>

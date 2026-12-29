@@ -147,24 +147,30 @@ export function SchedulesTable({
 				{items.map((row) => (
 					<TableRow key={rowKey(row)}>
 						<TableCell>
-							<Text as="p" className="max-w-prose break-words" weight="medium">
-								{row.kind === "skill" ? (
-									<Link variant="record" href={`/skills/${row.id}`}>
-										{row.name}
-									</Link>
-								) : (
-									row.name
-								)}
-							</Text>
-							<Text as="p" tone="secondary">
-								{[
-									scheduleKinds[row.kind],
-									row.kind === "skill" ? null : row.source,
-									row.kind === "event" ? row.filter : null,
-								]
-									.filter(Boolean)
-									.join(" · ")}
-							</Text>
+							<div className="min-w-0">
+								<Text
+									as="p"
+									className="max-w-prose break-words"
+									weight="medium"
+								>
+									{row.kind === "skill" ? (
+										<Link variant="record" href={`/skills/${row.id}`}>
+											{row.name}
+										</Link>
+									) : (
+										row.name
+									)}
+								</Text>
+								<Text as="p" tone="secondary">
+									{[
+										scheduleKinds[row.kind],
+										row.kind === "skill" ? null : row.source,
+										row.kind === "event" ? row.filter : null,
+									]
+										.filter(Boolean)
+										.join(" · ")}
+								</Text>
+							</div>
 						</TableCell>
 						<TableCell label="Runs" className="whitespace-normal">
 							{eventDriven(row)
