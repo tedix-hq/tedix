@@ -1,5 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+	type QueryKey,
+	type UseQueryOptions,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -12,8 +18,13 @@ import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { canvasDocFromSearch } from "@/lib/canvas-search";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { outputIdFromHref } from "@/lib/output-navigation";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
+import { isUuidRouteParam } from "@/lib/route-params";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
 function parseSourceUrl(value: string): URL | null {
 	try {
@@ -22,6 +33,85 @@ function parseSourceUrl(value: string): URL | null {
 	} catch {
 		return null;
 	}
+}
+
+function internalSourceTarget(href: string) {
+	const url = parseSourceUrl(href);
+	if (url?.origin !== window.location.origin) return null;
+	const pathname = url.pathname.replace(/\/$/, "");
+	const workspaceId = pathname.match(/^\/workspace\/([^/]+)$/)?.[1];
+	if (isUuidRouteParam(workspaceId)) {
+		const workpiece = canvasDocFromSearch(url.searchParams.get("workpiece"));
+		return {
+			workspaceId,
+			outputId: workpiece?.type === "output" ? workpiece.id : null,
+		};
+	}
+	const outputId = outputIdFromHref(pathname);
+	return outputId ? { outputId } : null;
+}
+
+function SourceLink({ href, title }: { href: string; title: string | null }) {
+	const target = internalSourceTarget(href);
+	const link = (
+		<Link
+			variant="record"
+			href={href}
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			{title || href}
+		</Link>
+	);
+	if (target?.outputId) {
+		return (
+			<VerifiedSourceLink
+				options={osQuery.osWorkspaces.outputs.get.queryOptions({
+					input: { outputId: target.outputId, workspaceId: target.workspaceId },
+				})}
+			>
+				{link}
+			</VerifiedSourceLink>
+		);
+	}
+	if (target?.workspaceId) {
+		return (
+			<VerifiedSourceLink
+				options={workspaceDetailQueryOptions(target.workspaceId)}
+			>
+				{link}
+			</VerifiedSourceLink>
+		);
+	}
+	return link;
+}
+
+function VerifiedSourceLink<TData, TKey extends QueryKey>({
+	options,
+	children,
+}: {
+	options: UseQueryOptions<TData, Error, TData, TKey>;
+	children: ReactNode;
+}) {
+	const access = useQuery({
+		...options,
+		staleTime: 0,
+		refetchOnMount: "always",
+		retry: false,
+	});
+	if (access.isError) {
+		return (
+			<Text tone="secondary">
+				{isWorkspaceAccessDenied(access.error)
+					? "Source unavailable"
+					: "Could not check source"}
+			</Text>
+		);
+	}
+	if (!access.isFetchedAfterMount || !access.isSuccess) {
+		return <Text tone="secondary">Checking source…</Text>;
+	}
+	return children;
 }
 
 export function WorkItemSources({ itemId }: { itemId: string }) {
@@ -66,14 +156,7 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 					{list.map((source) => (
 						<li className="min-w-0 truncate" key={source.id}>
 							{source.externalUrl ? (
-								<Link
-									variant="record"
-									href={source.externalUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{source.title || source.externalUrl}
-								</Link>
+								<SourceLink href={source.externalUrl} title={source.title} />
 							) : (
 								<Text>{source.title || `${source.provider} source`}</Text>
 							)}

@@ -73,9 +73,10 @@ export function WorkspaceDeleteDialog({
 		onSuccess: async () => {
 			onDeleted(workspace.id);
 			onOpenChange(false);
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.workspaces(),
-			});
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.workspaces() }),
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
+			]);
 		},
 	});
 	const checking =

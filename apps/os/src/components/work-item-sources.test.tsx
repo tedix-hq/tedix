@@ -3,16 +3,24 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { listWorkItemSources, attachWorkItemSource } = vi.hoisted(() => ({
-	listWorkItemSources: vi.fn(),
-	attachWorkItemSource: vi.fn(),
-}));
+const { listWorkItemSources, attachWorkItemSource, getWorkspace, getOutput } =
+	vi.hoisted(() => ({
+		listWorkItemSources: vi.fn(),
+		attachWorkItemSource: vi.fn(),
+		getWorkspace: vi.fn(),
+		getOutput: vi.fn(),
+	}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: { listWorkItemSources, attachWorkItemSource },
+		osWorkspaces: {
+			workspaces: { get: getWorkspace },
+			outputs: { get: getOutput },
+		},
 	},
 }));
 
+import { osQueryKeys } from "@/lib/os-query-options";
 import { WorkItemSources } from "./work-item-sources";
 
 (
@@ -95,6 +103,84 @@ it("identifies an untitled, URL-less source by provider without exposing its ext
 		host.remove();
 	}
 });
+
+const workspaceId = "96c21f10-2186-4266-8f8f-3b938589bf9d";
+const outputId = "d84b8824-2e37-4ad8-8430-72844de76408";
+
+it.each([
+	{
+		path: `/workspace/${workspaceId}`,
+		read: getWorkspace,
+		input: { workspaceId },
+		key: osQueryKeys.workspaces,
+		code: "NOT_FOUND",
+	},
+	{
+		path: `/workspace/${workspaceId}?workpiece=output%3A${outputId}&pane=workpiece`,
+		read: getOutput,
+		input: { workspaceId, outputId },
+		key: osQueryKeys.outputs,
+		code: "NOT_FOUND",
+	},
+	{
+		path: `/outputs/${outputId}?view=read`,
+		read: getOutput,
+		input: { outputId },
+		key: osQueryKeys.outputs,
+		code: "FORBIDDEN",
+	},
+])(
+	"keeps $path in history without a link or title when the source becomes unavailable",
+	async ({ path, read, input, key, code }) => {
+		const href = new URL(path, window.location.origin).href;
+		const externalHref = new URL(path, "https://example.com").href;
+		listWorkItemSources.mockResolvedValueOnce({
+			data: [
+				{ id: "internal", externalUrl: href, title: "Launch plan" },
+				{ id: "external", externalUrl: externalHref, title: "External source" },
+			],
+			pagination: { hasMore: false },
+		});
+		read.mockResolvedValueOnce({});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const client = new QueryClient();
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkItemSources itemId="completed-task" />
+					</QueryClientProvider>,
+				),
+			);
+			const links = () => [...host.querySelectorAll<HTMLAnchorElement>("li a")];
+			await vi.waitFor(() =>
+				expect(links().map((link) => link.href)).toEqual([href, externalHref]),
+			);
+			expect(read.mock.calls.map(([request]) => request)).toEqual([input]);
+
+			read.mockRejectedValueOnce({
+				code,
+				message: "private workspace details",
+			});
+			await act(async () => client.invalidateQueries({ queryKey: key() }));
+			await vi.waitFor(() => {
+				expect(
+					[...host.querySelectorAll("li")].map((row) => row.textContent),
+				).toEqual(["Source unavailable", "External source"]);
+			});
+			expect(links().map((link) => link.href)).toEqual([externalHref]);
+			expect(host.textContent).not.toContain("private workspace details");
+			expect(attachWorkItemSource).not.toHaveBeenCalled();
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+			read.mockReset();
+		}
+	},
+);
 
 it("clears the attachment confirmation when either source field is edited", async () => {
 	listWorkItemSources.mockResolvedValue({
