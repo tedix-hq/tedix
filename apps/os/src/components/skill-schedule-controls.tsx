@@ -1,4 +1,9 @@
-import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import {
+	type SkillReportDelivery,
+	WorkspaceSkillRunsAtSchema,
+	type WorkspaceSkillRunsAt,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 /**
  * Console controls for a manifest-owned skill schedule: turn it off and on,
  * and change when it fires. Both write through `skills.updateSchedule`,
@@ -21,6 +26,10 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
+import {
+	SkillReportDeliveryFields,
+	useReportRecipients,
+} from "@/components/skill-report-delivery-fields";
 import { osApi } from "@/lib/api";
 import { osLocale } from "@/lib/format";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -31,7 +40,7 @@ import {
 	scheduleInWords,
 	scheduleText,
 } from "@/lib/skill-schedule-words";
-import { absoluteTime } from "@/lib/time";
+import { absoluteTime, formatDateTime } from "@/lib/time";
 
 export type SkillScheduleUpdateResult = {
 	runsAt?: WorkspaceSkillRunsAt;
@@ -48,12 +57,8 @@ export function useUpdateSkillSchedule(
 ) {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (input: {
-			id: string;
-			cron?: string;
-			enabled?: boolean;
-			runsAt?: WorkspaceSkillRunsAt;
-		}) => osApi.skills.updateSchedule(input),
+		mutationFn: (input: Parameters<typeof osApi.skills.updateSchedule>[0]) =>
+			osApi.skills.updateSchedule(input),
 		onSuccess: (result) => onSuccess?.(result),
 		onSettled: () => {
 			void queryClient.invalidateQueries({
@@ -65,9 +70,6 @@ export function useUpdateSkillSchedule(
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });
 			void queryClient.invalidateQueries({
 				queryKey: osQuery.tedis.listSchedules.key(),
-			});
-			void queryClient.invalidateQueries({
-				queryKey: osQuery.osWorkspaces.schedules.key(),
 			});
 		},
 	});
@@ -110,6 +112,41 @@ export function scheduleUpdateConfirmation(
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
+export function SkillSchedulePreview({
+	cron,
+	runsAt,
+}: {
+	cron: string;
+	runsAt?: WorkspaceSkillRunsAt;
+}) {
+	const timeZone = runsAt?.timeZone ?? "UTC";
+	let next: string | null = null;
+	try {
+		if (cron) next = nextSkillScheduleFireAt(cron, Date.now(), runsAt);
+	} catch {
+		// An incomplete or invalid schedule has no preview.
+	}
+	return (
+		<Text as="p" role="label" tone="secondary" aria-live="polite">
+			{next ? (
+				<>
+					Next run:{" "}
+					<time dateTime={next}>
+						{formatDateTime(next, {
+							dateStyle: "full",
+							timeStyle: "short",
+							timeZone,
+						})}
+					</time>{" "}
+					({timeZone})
+				</>
+			) : (
+				"Enter a valid schedule to preview its next run."
+			)}
+		</Text>
+	);
+}
+
 /**
  * Edit saved local slots or convert a simple UTC schedule. Custom UTC
  * schedules still use the five-field editor.
@@ -117,14 +154,16 @@ const pad = (value: number) => String(value).padStart(2, "0");
 export function SkillScheduleDialog({
 	schedule,
 	timeZone,
+	canEditDelivery = false,
 	close,
 }: {
-	schedule: SkillSchedule;
+	schedule: SkillSchedule & { reportDelivery?: SkillReportDelivery };
 	/**
 	 * The person's time zone. A schedule that runs at one time on every day or
 	 * on named weekdays is read and set as a local time.
 	 */
 	timeZone: string;
+	canEditDelivery?: boolean;
 	close: () => void;
 }) {
 	const fixed = cronFixedTime(schedule.cron);
@@ -143,13 +182,32 @@ export function SkillScheduleDialog({
 			(fixed ? [`${pad(fixed.hour)}:${pad(fixed.minute)}`] : []),
 	);
 	const [cron, setCron] = useState(schedule.cron);
+	const [zone, setZone] = useState(local?.timeZone ?? timeZone);
+	const [startDate, setStartDate] = useState(local?.startDate ?? "");
+	const [delivery, setDelivery] = useState(schedule.reportDelivery ?? null);
+	const [deliveryChanged, setDeliveryChanged] = useState(false);
+	const recipients = useReportRecipients(
+		delivery?.workspaceId ?? "",
+		schedule.tediId,
+		canEditDelivery,
+	);
 	const update = useUpdateSkillSchedule(close);
-	const runsAt = local ? { ...local, times } : undefined;
+	const runsAt = local
+		? WorkspaceSkillRunsAtSchema.safeParse({
+				...local,
+				times,
+				timeZone: zone,
+				startDate: startDate || undefined,
+			}).data
+		: undefined;
 	const [hour, minute] = (times[0] ?? "").split(":").map(Number);
 	const draft = fixed
 		? retimedCron(schedule.cron, hour ?? 0, minute ?? 0)
 		: cron.trim();
-	const timeMissing = times.some((time) => !time);
+	const invalidTime = times.some((time) => !time) || (!!local && !runsAt);
+	const invalid =
+		invalidTime ||
+		(deliveryChanged && !!delivery && !recipients.query.isSuccess);
 	const utcWords = (value: string) => {
 		const { text, zone } = scheduleInWords(value, "UTC", {
 			locale: osLocale(),
@@ -159,10 +217,13 @@ export function SkillScheduleDialog({
 			: "Custom schedule";
 	};
 	const submit = () => {
-		if (update.isPending || timeMissing) return;
-		if (runsAt) update.mutate({ id: schedule.skillId, runsAt });
-		else if (draft === schedule.cron) close();
-		else update.mutate({ id: schedule.skillId, cron: draft });
+		if (update.isPending || invalid) return;
+		if (!runsAt && draft === schedule.cron && !deliveryChanged) return close();
+		update.mutate({
+			id: schedule.skillId,
+			...(runsAt ? { runsAt } : draft !== schedule.cron ? { cron: draft } : {}),
+			...(deliveryChanged ? { reportDelivery: delivery } : {}),
+		});
 	};
 	return (
 		<Dialog
@@ -181,7 +242,7 @@ export function SkillScheduleDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4"
+					className="grid max-h-[70dvh] gap-4 overflow-y-auto"
 					onSubmit={(event) => {
 						event.preventDefault();
 						submit();
@@ -211,9 +272,26 @@ export function SkillScheduleDialog({
 									autoFocus={index === 0}
 								/>
 							))}
+							{local ? (
+								<>
+									<Input
+										label="Time zone"
+										value={zone}
+										onChange={(event) => setZone(event.target.value)}
+										disabled={update.isPending}
+									/>
+									<Input
+										label="Run on or after (optional)"
+										type="date"
+										value={startDate}
+										onChange={(event) => setStartDate(event.target.value)}
+										disabled={update.isPending}
+									/>
+								</>
+							) : null}
 							<Text role="label" tone="secondary">
-								{timeMissing
-									? "Enter a time."
+								{invalidTime
+									? "Enter a valid time, time zone and first date."
 									: `${runsAt ? localScheduleText(runsAt) : utcWords(draft)}.`}
 							</Text>
 						</div>
@@ -234,6 +312,22 @@ export function SkillScheduleDialog({
 							</Text>
 						</div>
 					)}
+					<SkillSchedulePreview
+						cron={invalidTime ? "" : draft}
+						runsAt={runsAt}
+					/>
+					{canEditDelivery ? (
+						<SkillReportDeliveryFields
+							open
+							value={delivery}
+							onChange={(next) => {
+								setDelivery(next);
+								setDeliveryChanged(true);
+							}}
+							recipients={recipients}
+							disabled={update.isPending}
+						/>
+					) : null}
 					{update.isError && (
 						<Alert variant="destructive">
 							<AlertTitle>Schedule not updated</AlertTitle>
@@ -251,7 +345,7 @@ export function SkillScheduleDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={update.isPending || timeMissing}>
+						<Button type="submit" disabled={update.isPending || invalid}>
 							{update.isPending ? "Saving…" : "Save"}
 						</Button>
 					</DialogFooter>

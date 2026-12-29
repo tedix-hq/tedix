@@ -37,6 +37,7 @@ import {
 } from "./control-log";
 import { listWorkflowCallReceiptStorage } from "./db-artifacts";
 import { finishWorkflowExecution } from "./workflow-finish";
+import { deliverScheduledReport } from "./scheduled-report";
 import { bindWatchFinishedNotifier } from "./watch-finished";
 import { loadSkillRunSnapshot } from "./db-runs";
 import {
@@ -85,6 +86,7 @@ interface SkillWorkflowEnv extends CoreStoreEnv {
 	SKILL_ARTIFACTS: R2Bucket;
 	VIDEO_BUCKET: R2Bucket;
 	MCP_SERVICE: Fetcher;
+	API_SERVICE?: Fetcher;
 	PLATFORM_SERVICE_TOKEN: string;
 	WORKER_VERSION: WorkerVersionMetadata;
 	ENVIRONMENT: "development" | "staging" | "production";
@@ -414,7 +416,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 										// Crossing the Dynamic Worker RPC boundary happens before this
 										// point. Normalize once more to the JSON output contract before
 										// asserting completion at the static dispatcher boundary.
-										const output = normalizeWorkflowResult(
+										const workflowOutput = normalizeWorkflowResult(
 											await tenantRunner.run(event, step),
 										);
 										const refusedStep = await nativeStep.do(
@@ -515,6 +517,41 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 													"GroundingPolicyViolationError",
 												);
 											}
+										}
+										const reportOutputId =
+											snapshot.createdBy === "schedule"
+												? await nativeStep.do(
+														`tedix epoch ${snapshot.executionEpoch} report delivery`,
+														{
+															retries: { limit: 2, delay: "5 seconds" },
+															timeout: "2 minutes",
+														},
+														() =>
+															withCoreStore(env, () =>
+																deliverScheduledReport(
+																	skillRuntimeDb(),
+																	env,
+																	{
+																		runId: meta.runId!,
+																		orgId: snapshot.orgId,
+																		tediId: snapshot.tediId,
+																		skillId: snapshot.skillId,
+																		executionEpoch: snapshot.executionEpoch,
+																	},
+																	workflowOutput,
+																),
+															),
+													)
+												: null;
+										let output = workflowOutput;
+										if (reportOutputId) {
+											// Keep the document body behind the workspace's output access checks.
+											const {
+												report: _report,
+												summary: _summary,
+												...details
+											} = isRecord(workflowOutput) ? workflowOutput : {};
+											output = { ...details, reportOutputId };
 										}
 										const terminalFingerprint =
 											await fingerprintWorkflowOutput(output);

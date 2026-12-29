@@ -34,9 +34,21 @@ export const FactoryRunsAtSchema = localSlots.refine(
 export const WorkspaceSkillRunsAtSchema = localSlots
 	.extend({
 		days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+		startDate: z.iso.date().optional(),
 	})
 	.refine(({ timeZone }) => isNamedTimeZone(timeZone), validZone);
 export type WorkspaceSkillRunsAt = z.infer<typeof WorkspaceSkillRunsAtSchema>;
+
+export const SkillReportDeliverySchema = z.strictObject({
+	workspaceId: z.uuid(),
+	recipientIds: z.array(z.string().trim().min(1).max(128)).max(20),
+});
+export type SkillReportDelivery = z.infer<typeof SkillReportDeliverySchema>;
+
+export type AuthorizedSkillReportDelivery = SkillReportDelivery & {
+	authorizedBy: string;
+	authorizedAt: string;
+};
 
 export const SCHEDULES_APP_ENTRY = "tedix:app/schedules";
 export const SchedulesAppConfigSchema = z.strictObject({

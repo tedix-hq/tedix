@@ -100,6 +100,7 @@ export const CATALOG_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> =
 		get_skill: "mcp:skills",
 		get_skill_run_artifact: "mcp:skills",
 		get_skill_workflow_reliability: "mcp:skills",
+		list_skill_report_recipients: "mcp:skills",
 		list_skill_workflow_schedules: "mcp:skills",
 		list_schedules: "mcp:apps",
 		propose_skill_workflow_improvement: "mcp:skills",

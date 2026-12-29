@@ -116,6 +116,10 @@ import {
 } from "./cognitive-skill-runs/watch";
 import { skillsRunWorkflow } from "./cognitive-skill-runs/run-start";
 import {
+	skillsListReportRecipients,
+	skillsSaveScheduledReport,
+} from "./cognitive-skill-report";
+import {
 	skillsClearRunSensitiveDataLatch,
 	skillsGetRunSensitiveDataLatch,
 } from "./cognitive-skill-runs/sensitive-data-latch";
@@ -215,6 +219,8 @@ export const skillsContractRouter = skillsOs.router({
 	pauseSchedule: skillsPauseSchedule,
 	resumeSchedule: skillsResumeSchedule,
 	updateSchedule: skillsUpdateSchedule,
+	listReportRecipients: skillsListReportRecipients,
+	saveScheduledReport: skillsSaveScheduledReport,
 	restartWorkflow: skillsRestartWorkflow,
 	retireUnstartedWorkflow: skillsRetireUnstartedWorkflow,
 	approveWorkflow: skillsApproveWorkflow,

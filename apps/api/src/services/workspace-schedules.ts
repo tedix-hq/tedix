@@ -6,6 +6,7 @@
 
 import {
 	type OsWorkspaceSchedule,
+	type AuthorizedSkillReportDelivery,
 	type WorkspaceSkillRunsAt,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
@@ -27,8 +28,11 @@ export function readRunsAt(
 }
 
 export function scheduleWithLocalSlots<
-	T extends { skillContent: string | null },
->({ skillContent, ...schedule }: T) {
+	T extends {
+		skillContent: string | null;
+		reportDelivery?: AuthorizedSkillReportDelivery | null;
+	},
+>({ skillContent, reportDelivery: _delivery, ...schedule }: T) {
 	const runsAt = readRunsAt({}, skillContent ?? "");
 	return { ...schedule, ...(runsAt ? { runsAt } : {}) };
 }
@@ -52,9 +56,9 @@ export function scheduleRunTimes(
 	try {
 		for (let index = 0; index < MAX_FIRES; index++) {
 			const fire = new Date(nextSkillScheduleFireAt(cron, cursor, runsAt));
+			nextRunAt ??= fire.toISOString();
 			if (fire.getTime() > horizon) break;
 			cursor = fire;
-			nextRunAt ??= fire.toISOString();
 			if (!daily) break;
 			if (fire.getTime() - now.getTime() >= DAY_MS) break;
 			dailyTimes.push(fire.toISOString());

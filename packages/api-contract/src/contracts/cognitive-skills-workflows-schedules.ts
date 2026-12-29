@@ -4,6 +4,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { SkillLifecycleStateSchema } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import { SkillScheduleSchema } from "@tedix/api-contract/schemas/skill-run-schemas";
+import { SkillReportDeliverySchema } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	SkillScheduleControlInputSchema,
 	SkillScheduleControlResultSchema,
@@ -49,6 +50,7 @@ export function createSkillWorkflowScheduleListProcedures() {
 						SkillScheduleSchema.extend({
 							skillTitle: z.string().nullable(),
 							lifecycleState: SkillLifecycleStateSchema.nullable(),
+							reportDelivery: SkillReportDeliverySchema.optional(),
 						}),
 					),
 					total: z.number().int().nonnegative(),
@@ -67,6 +69,42 @@ export function createSkillWorkflowScheduleListProcedures() {
 
 export function createSkillWorkflowScheduleControlProcedures() {
 	return {
+		listReportRecipients: oc
+			.route({
+				method: "GET",
+				tags: ["cognitive"],
+				summary: "List permitted recipients for a scheduled report",
+				mcp: { tool: "list_skill_report_recipients", kind: "read" },
+			})
+			.input(
+				z.strictObject({
+					tediId: z.string().min(1),
+					workspaceId: z.uuid(),
+					search: z.string().trim().max(120).optional(),
+				}),
+			)
+			.output(
+				z.object({
+					items: z.array(z.object({ id: z.string(), name: z.string() })),
+				}),
+			),
+
+		saveScheduledReport: oc
+			.route({
+				method: "POST",
+				tags: ["internal"],
+				summary: "Save a scheduled workflow's report from the internal runtime",
+				mcp: { hidden: true },
+			})
+			.input(
+				z.strictObject({
+					runId: z.uuid(),
+					executionEpoch: z.number().int().nonnegative(),
+					markdown: z.string().trim().min(1).max(25_000),
+				}),
+			)
+			.output(z.object({ outputId: z.uuid().nullable() })),
+
 		removeSchedule: oc
 			.route({
 				mcp: { tool: "remove_skill_schedule", kind: "write" },

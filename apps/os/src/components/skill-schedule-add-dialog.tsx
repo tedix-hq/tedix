@@ -1,6 +1,14 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type SkillReportDelivery,
+	WorkspaceSkillRunsAtSchema,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import {
 	Dialog,
 	DialogContent,
@@ -10,10 +18,32 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import { useUpdateSkillSchedule } from "@/components/skill-schedule-controls";
+import { Textarea } from "@/components/kumo/textarea";
+import {
+	SkillReportDeliveryFields,
+	useReportRecipients,
+} from "@/components/skill-report-delivery-fields";
+import {
+	SkillSchedulePreview,
+	useUpdateSkillSchedule,
+} from "@/components/skill-schedule-controls";
+import { osApi } from "@/lib/api";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import { inputLabel } from "@/lib/skill-anatomy-labels";
+import {
+	skillCatalogQueryOptions,
+	skillDetailQueryOptions,
+	skillSpecificSchedulesQueryOptions,
+} from "@/lib/query-options/skills";
+import { workspaceWorkProjectsQueryOptions } from "@/lib/query-options/workspaces";
+import { scheduledReportSkill } from "@/lib/scheduled-report-skill";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { skillRunFields } from "@/lib/skill-run-fields";
+import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-workflow-source";
 import {
 	cronForLocalDays,
 	localScheduleText,
@@ -30,50 +60,298 @@ const DAYS: { value: string; label: string; days: number[] | null }[] = [
 	})),
 ];
 
-/** Gives a skill its first schedule, in the person's own time zone. */
+export function skillScheduleBlocker(skill: SkillEntry) {
+	if (
+		!["active", "proven", "crystallized"].includes(skill.lifecycleState ?? "")
+	)
+		return "Turn the skill on first, then add a schedule.";
+	if (!skill.tediId) return "Assign a tedi to run this skill first.";
+	if (!skill.files?.[WORKFLOW_SOURCE_PATH])
+		return "Choose a skill that has an executable workflow.";
+	const needed = skillRunFields(skill.inputSchema)
+		.filter((field) => field.required && field.defaultValue == null)
+		.map((field) => inputLabel(field.name));
+	return needed.length > 0
+		? `This skill needs inputs for every run: ${needed.join(", ")}.`
+		: null;
+}
+
+/** The same setup in Schedules and on a skill's Settings page. */
 export function AddSkillScheduleDialog({
-	skillId,
-	timeZone,
+	skill,
+	open,
+	initialTimeZone,
 	close,
 }: {
-	skillId: string;
-	timeZone: string;
+	skill?: SkillEntry;
+	open: boolean;
+	initialTimeZone: string;
 	close: () => void;
 }) {
-	const [choice, setChoice] = useState("every");
+	const [choice, setChoice] = useState(skill ? "every" : "1");
 	const [time, setTime] = useState("09:00");
+	const [timeZone, setTimeZone] = useState(initialTimeZone);
+	const [startDate, setStartDate] = useState("");
+	const [search, setSearch] = useState("");
+	const [selectedId, setSelectedId] = useState("");
+	const [mode, setMode] = useState<"existing" | "write">("existing");
+	const [title, setTitle] = useState("");
+	const [instructions, setInstructions] = useState("");
+	const [tediId, setTediId] = useState("");
+	const [projectId, setProjectId] = useState("");
+	const [delivery, setDelivery] = useState<SkillReportDelivery | null>(null);
+	const [writtenDraftId, setWrittenDraftId] = useState<string | null>(null);
+	const queryClient = useQueryClient();
+	const writing = !skill && mode === "write";
+	const workspaceId = delivery?.workspaceId ?? "";
+	const catalog = useQuery({
+		...skillCatalogQueryOptions({
+			limit: 50,
+			query: search.trim() || undefined,
+			excludeArchived: true,
+			excludeImprovements: true,
+		}),
+		enabled: open && !skill && !writing,
+	});
+	const skillDetails = useQuery({
+		...skillDetailQueryOptions(selectedId),
+		enabled: open && !skill && !writing && !!selectedId,
+	});
+	const schedules = useQuery({
+		...skillSpecificSchedulesQueryOptions(selectedId),
+		enabled: open && !skill && !writing && !!selectedId,
+	});
+	const selected = skill ?? skillDetails.data?.entry;
+	const existing = !skill && !!schedules.data?.schedules.length;
+	const tedis = useQuery({
+		...tediRosterQueryOptions(100, { status: "active" }),
+		enabled: open && writing,
+	});
+	const recipients = useReportRecipients(
+		workspaceId,
+		writing ? tediId : selected?.tediId,
+		open,
+	);
+	const links = useQuery({
+		...workspaceWorkProjectsQueryOptions(workspaceId),
+		enabled: open && writing && !!workspaceId,
+	});
+	const projectIds = (links.data?.items ?? []).map((link) => link.projectId);
+	const projects = useQuery({
+		...osQuery.projects.list.queryOptions({
+			input: {
+				ids: projectIds.length ? projectIds : undefined,
+				limit: 100,
+				status: "active",
+			},
+		}),
+		enabled: open && writing && projectIds.length > 0,
+	});
+	const ready = !!selected && !!(skill || schedules.isSuccess) && !existing;
+	const blocker = selected ? skillScheduleBlocker(selected) : null;
 	const add = useUpdateSkillSchedule(close);
 	const days = DAYS.find((option) => option.value === choice)?.days ?? null;
-	const runsAt = { timeZone, times: [time], ...(days ? { days } : {}) };
+	const slots = WorkspaceSkillRunsAtSchema.safeParse({
+		timeZone,
+		times: [time],
+		...(days ? { days } : {}),
+		...(startDate ? { startDate } : {}),
+	});
+	const runsAt = slots.data;
 	// The manifest still has a UTC cron. The scheduler uses the local slots.
-	const cron = cronForLocalDays(days, time, timeZone);
+	const cron = runsAt ? cronForLocalDays(days, time, runsAt.timeZone) : null;
+	const save = useMutation({
+		mutationFn: async ({
+			cron,
+			runsAt,
+		}: {
+			cron: string;
+			runsAt: NonNullable<typeof slots.data>;
+		}) => {
+			let id = selected?.id;
+			if (writing) {
+				id = writtenDraftId ?? undefined;
+				if (!id) {
+					const { entry } = await osApi.skills.record(
+						scheduledReportSkill({
+							title,
+							instructions,
+							tediId,
+							workspaceId,
+							projectId,
+							cron,
+						}),
+					);
+					id = entry.id;
+					setWrittenDraftId(id);
+					void queryClient.invalidateQueries({
+						queryKey: osQueryKeys.skills(),
+					});
+				}
+			}
+			if (!id) throw new Error("Choose a skill first.");
+			return add.mutateAsync({
+				id,
+				cron,
+				runsAt,
+				createOnly: true,
+				...(writing ? { activateDraft: true } : {}),
+				...(delivery ? { reportDelivery: delivery } : {}),
+			});
+		},
+	});
+	const saving = save.isPending;
+	const deliveryReady =
+		!delivery || (!!workspaceId && recipients.query.isSuccess);
+	const reportReady =
+		!!skillSlug(title) &&
+		!!instructions.trim() &&
+		!!tediId &&
+		!!workspaceId &&
+		projects.data?.data.some((row) => row.id === projectId);
+	const canSave =
+		(writing ? reportReady : ready && !blocker) &&
+		deliveryReady &&
+		cron &&
+		runsAt &&
+		!saving;
+	const reportLocked = saving || !!writtenDraftId;
+	const changeDelivery = (next: SkillReportDelivery | null) => {
+		if (next?.workspaceId !== workspaceId) setProjectId("");
+		setDelivery(next);
+	};
 	return (
 		<Dialog
-			open
+			open={open}
 			onOpenChange={(open) => {
-				if (!open && !add.isPending) close();
+				if (!open && !saving) close();
 			}}
 		>
-			<DialogContent showCloseButton={!add.isPending}>
+			<DialogContent showCloseButton={!saving}>
 				<DialogHeader>
-					<DialogTitle>Add schedule</DialogTitle>
+					<DialogTitle>
+						{skill ? "Add schedule" : "Schedule a skill"}
+					</DialogTitle>
 					<DialogDescription>
-						The skill then runs on its own at this time.
+						Choose what should run, when, and where the result should go.
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4"
+					className="grid max-h-[70dvh] gap-4 overflow-y-auto"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (cron && !add.isPending)
-							add.mutate({ id: skillId, cron, runsAt });
+						if (canSave) save.mutate({ cron, runsAt });
 					}}
 				>
+					{!skill ? (
+						<KumoSelect<"existing" | "write">
+							label="What should run?"
+							value={mode}
+							items={[
+								{ value: "existing", label: "Choose an existing skill" },
+								{ value: "write", label: "Write a project report skill" },
+							]}
+							disabled={reportLocked}
+							onValueChange={(next) => {
+								if (!next) return;
+								setMode(next);
+								changeDelivery(null);
+							}}
+						/>
+					) : null}
+					{writing ? (
+						<>
+							<Input
+								label="Report name"
+								value={title}
+								maxLength={150}
+								placeholder="Monday report"
+								disabled={reportLocked}
+								onChange={(event) => setTitle(event.target.value)}
+							/>
+							<Label className="grid gap-1">
+								Report instructions
+								<Textarea
+									value={instructions}
+									maxLength={12_000}
+									rows={4}
+									placeholder="Summarize what moved last week, what's blocked, and what needs attention."
+									disabled={reportLocked}
+									onChange={(event) => setInstructions(event.target.value)}
+								/>
+							</Label>
+							<KumoSelect<string>
+								label="Tedi that runs the report"
+								value={tediId || null}
+								items={(tedis.data?.data ?? []).map((tedi) => ({
+									value: tedi.id,
+									label: tedi.displayName ?? tedi.name,
+								}))}
+								loading={tedis.isFetching}
+								disabled={reportLocked}
+								onValueChange={(next) => {
+									setTediId(next ?? "");
+									changeDelivery(null);
+								}}
+							/>
+							{tedis.isError ? (
+								<Text role="label" tone="error">
+									Could not load tedis.
+								</Text>
+							) : null}
+						</>
+					) : !skill ? (
+						<>
+							<Input
+								label="Find a skill"
+								value={search}
+								onChange={(event) => setSearch(event.target.value)}
+								disabled={saving}
+							/>
+							<KumoSelect<string>
+								label="Skill"
+								value={selectedId || null}
+								items={(catalog.data?.entries ?? [])
+									.filter(
+										(entry) =>
+											entry.tediId &&
+											entry.lifecycleState !== "draft" &&
+											entry.lifecycleState !== "stale",
+									)
+									.map((entry) => ({ value: entry.id, label: entry.title }))}
+								placeholder="Choose an active skill"
+								loading={catalog.isFetching}
+								disabled={saving}
+								onValueChange={(value) => {
+									setSelectedId(value ?? "");
+									changeDelivery(null);
+								}}
+							/>
+							{catalog.isError || skillDetails.isError || schedules.isError ? (
+								<Text role="label" tone="error">
+									Could not check the skills or their schedules. Reopen the form
+									to try again.
+								</Text>
+							) : null}
+							{existing && selected ? (
+								<Text role="label">
+									This skill already has a schedule.{" "}
+									<Link href={`/skills/${selected.id}/settings`}>
+										Open its settings
+									</Link>
+								</Text>
+							) : blocker ? (
+								<Text role="label" tone="secondary">
+									{blocker}
+								</Text>
+							) : null}
+						</>
+					) : null}
 					<KumoSelect<string>
 						label="Days"
 						value={choice}
 						items={DAYS}
-						disabled={add.isPending}
+						disabled={saving}
 						onValueChange={(value) => {
 							if (value) setChoice(value);
 						}}
@@ -83,16 +361,80 @@ export function AddSkillScheduleDialog({
 						type="time"
 						value={time}
 						onChange={(event) => setTime(event.target.value)}
-						disabled={add.isPending}
+						disabled={saving}
 					/>
-					<Text role="label" tone="secondary">
-						{cron ? `${localScheduleText(runsAt)}.` : "Enter a time."}
-					</Text>
-					{add.isError ? (
+					<Input
+						label="Time zone"
+						value={timeZone}
+						placeholder="Europe/Berlin"
+						onChange={(event) => setTimeZone(event.target.value)}
+						disabled={saving}
+					/>
+					<Input
+						label="Run on or after (optional)"
+						type="date"
+						value={startDate}
+						onChange={(event) => setStartDate(event.target.value)}
+						disabled={saving}
+					/>
+					{runsAt ? (
+						<Text role="label" tone="secondary">
+							{localScheduleText(runsAt)}.
+						</Text>
+					) : null}
+					<SkillSchedulePreview cron={cron ?? ""} runsAt={runsAt} />
+					{writing || selected ? (
+						<SkillReportDeliveryFields
+							value={delivery}
+							onChange={changeDelivery}
+							recipients={recipients}
+							open={open}
+							required={writing}
+							disabled={saving}
+							lockWorkspace={!!writtenDraftId}
+						/>
+					) : null}
+					{writing && workspaceId ? (
+						<>
+							<KumoSelect<string>
+								label="Source project"
+								value={projectId || null}
+								items={(projects.data?.data ?? []).map((project) => ({
+									value: project.id,
+									label: project.name,
+								}))}
+								placeholder="Choose a project linked to the workspace"
+								loading={links.isFetching || projects.isFetching}
+								disabled={reportLocked}
+								onValueChange={(id) => setProjectId(id ?? "")}
+							/>
+							{links.isError || projects.isError ? (
+								<Text role="label" tone="error">
+									Could not load linked projects.
+								</Text>
+							) : null}
+							{links.isSuccess && !projectIds.length ? (
+								<Text role="label" tone="secondary">
+									This workspace has no linked Work projects.
+								</Text>
+							) : null}
+						</>
+					) : null}
+					{save.isError ? (
 						<Alert variant="destructive">
 							<AlertTitle>Schedule not added</AlertTitle>
 							<AlertDescription>
-								{errorMessage(add.error, "The schedule could not be saved.")}
+								{errorMessage(save.error, "The schedule could not be saved.")}
+								{writtenDraftId ? (
+									<>
+										{" "}
+										Your{" "}
+										<Link href={`/skills/${writtenDraftId}`}>
+											draft skill
+										</Link>{" "}
+										was saved. Retry to schedule it.
+									</>
+								) : null}
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -100,13 +442,17 @@ export function AddSkillScheduleDialog({
 						<Button
 							type="button"
 							variant="outline"
-							disabled={add.isPending}
+							disabled={saving}
 							onClick={close}
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={add.isPending || !cron}>
-							{add.isPending ? "Saving…" : "Add schedule"}
+						<Button type="submit" disabled={!canSave}>
+							{saving
+								? "Saving…"
+								: writing
+									? "Save report schedule"
+									: "Add schedule"}
 						</Button>
 					</DialogFooter>
 				</form>

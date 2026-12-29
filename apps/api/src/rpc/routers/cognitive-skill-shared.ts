@@ -234,6 +234,9 @@ export async function syncSkillScheduleProjection(
 			schedule.enabled &&
 			!["draft", "archived"].includes(entry.lifecycleState ?? ""),
 		nextFireAt,
+		...(context.skillReportDelivery?.skillId === entry.id
+			? { reportDelivery: context.skillReportDelivery.delivery }
+			: {}),
 	});
 }
 

@@ -15,6 +15,7 @@ import {
 	MUSCLE_ORIGIN,
 } from "@tedix/api-contract/constants/enums";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
+import type { AuthorizedSkillReportDelivery } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { sql } from "drizzle-orm";
@@ -569,7 +570,9 @@ export const skillSchedules = sqliteTable(
 	],
 );
 
-export type SkillSchedule = typeof skillSchedules.$inferSelect;
+export type SkillSchedule = typeof skillSchedules.$inferSelect & {
+	reportDelivery?: AuthorizedSkillReportDelivery | null;
+};
 export type NewSkillSchedule = typeof skillSchedules.$inferInsert;
 
 export type TediMuscleMemoryItem = typeof tediMuscleMemory.$inferSelect;

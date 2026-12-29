@@ -3,7 +3,16 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({ listAll: vi.fn() }));
+const mocks = vi.hoisted(() => ({ listAll: vi.fn(), role: "member" }));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({
+		data: { authority: { role: mocks.role } },
+	}),
+}));
+vi.mock("./skill-schedule-add-dialog", () => ({
+	AddSkillScheduleDialog: ({ open }: { open: boolean }) =>
+		open ? <div role="dialog">Schedule setup</div> : null,
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: { schedules: { listAll: mocks.listAll } },
@@ -30,7 +39,10 @@ const row = {
 	canManage: false,
 };
 
-beforeEach(() => mocks.listAll.mockReset());
+beforeEach(() => {
+	mocks.listAll.mockReset();
+	mocks.role = "member";
+});
 
 async function mount(items: (typeof row)[]) {
 	mocks.listAll.mockResolvedValue({ items, nextPage: null, warnings: [] });
@@ -91,6 +103,18 @@ describe("Schedules empty state", () => {
 		expect(view.node.textContent).toContain("No schedules yet");
 		expect(view.button("Clear filters")).toBeUndefined();
 		expect(view.node.querySelector('a[href="/skills"]')).not.toBeNull();
+		await view.close();
+	});
+
+	it("opens the setup from Schedules for an owner", async () => {
+		mocks.role = "owner";
+		const view = await mount([row]);
+		const button = view.button("Schedule a skill");
+		expect(button).toBeDefined();
+		await act(async () => button?.click());
+		expect(view.node.querySelector('[role="dialog"]')?.textContent).toBe(
+			"Schedule setup",
+		);
 		await view.close();
 	});
 });

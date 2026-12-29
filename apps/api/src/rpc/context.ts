@@ -84,6 +84,13 @@ export interface BaseContext {
 	workspaceFileSourceId?: string;
 	/** Set only after an exact saved human factory approval is verified server-side. */
 	factoryOperatorApproval?: { requestId: string; userId: string };
+	/** Set only by the owner/admin schedule handler after checking the destination. */
+	skillReportDelivery?: {
+		skillId: string;
+		delivery:
+			| import("@tedix/api-contract/schemas/os-workspace-schedules").AuthorizedSkillReportDelivery
+			| null;
+	};
 	/** Stable Tedix user id resolved from the external identity mapping. */
 	userId?: string;
 	/** Active membership kind read during this request's JWT authentication. */

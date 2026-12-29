@@ -3653,6 +3653,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		nameScopes: { resume_skill_workflow: "mcp:skills" },
 	},
+	"skills/listReportRecipients": {
+		tool: "list_skill_report_recipients",
+		kind: "read",
+	},
+	"skills/saveScheduledReport": { hidden: true },
 	"skills/removeSchedule": { tool: "remove_skill_schedule", kind: "write" },
 	"skills/pauseSchedule": { tool: "pause_skill_schedule", kind: "write" },
 	"skills/resumeSchedule": { tool: "resume_skill_schedule", kind: "write" },

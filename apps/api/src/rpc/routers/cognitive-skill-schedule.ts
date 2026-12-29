@@ -111,21 +111,40 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 		if (!skill) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
 		const before = await getSkillSchedule(context.db, skill.id, orgId);
 		const cron = input.cron?.trim();
-		if (!before) {
-			if (cron === undefined || input.enabled === false)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"This skill has no schedule yet. Give a cron to add one.",
-					{ code: "SKILL_SCHEDULE_NOT_FOUND", skillId: skill.id },
-				);
-			// A new recurring run is a person's decision, like removing one.
-			await requireOwnerAdminWorkItemAuthor(
-				context,
-				orgId,
-				"Adding a skill schedule",
+		const activateDraft =
+			input.activateDraft === true && skill.lifecycleState === "draft";
+		if (before && (input.createOnly || input.activateDraft))
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This skill already has a schedule.",
 			);
+		if (!before && (cron === undefined || input.enabled === false))
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"This skill has no schedule yet. Give a cron to add one.",
+				{ code: "SKILL_SCHEDULE_NOT_FOUND", skillId: skill.id },
+			);
+		if (
+			input.reportDelivery !== undefined &&
+			(context.tediId ||
+				context.externalAgentPrincipalId ||
+				context.browserAgentSeat)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Changing report delivery requires a direct human decision.",
+			);
+		const scheduler =
+			!before || input.reportDelivery !== undefined
+				? await requireOwnerAdminWorkItemAuthor(
+						context,
+						orgId,
+						"Setting up a skill schedule",
+					)
+				: undefined;
+		if (!before) {
 			if (
-				skill.lifecycleState === "draft" ||
+				(skill.lifecycleState === "draft" && !activateDraft) ||
 				skill.lifecycleState === "stale" ||
 				skill.lifecycleState === "archived"
 			)
@@ -134,6 +153,28 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 					"Turn the skill on before you add a schedule.",
 					{ code: "SKILL_NOT_ACTIVE", skillId: skill.id },
 				);
+			if (!skill.files?.["scripts/workflow.ts"])
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"This skill needs an executable workflow before it can run on a schedule.",
+				);
+		}
+		let delivery: BaseContext["skillReportDelivery"];
+		if (input.reportDelivery !== undefined && scheduler) {
+			const { authorizeSkillReportDelivery } =
+				await import("../../services/skill-report-delivery");
+			delivery = {
+				skillId: skill.id,
+				delivery: input.reportDelivery
+					? await authorizeSkillReportDelivery(
+							context,
+							orgId,
+							skill.tediId,
+							scheduler,
+							input.reportDelivery,
+						)
+					: null,
+			};
 		}
 		if (cron !== undefined) {
 			try {
@@ -177,7 +218,13 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			before !== undefined &&
 			input.enabled !== undefined &&
 			input.enabled !== before.enabled;
-		if (before && !cronChanged && !slotsChanged && !enabledChanged) {
+		if (
+			before &&
+			!cronChanged &&
+			!slotsChanged &&
+			!enabledChanged &&
+			delivery === undefined
+		) {
 			return result(false, before);
 		}
 		let content: string;
@@ -202,11 +249,20 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			cronChanged ? `cron ${before?.cron ?? "none"} -> ${cron}` : null,
 			slotsChanged ? "local run times" : null,
 			enabledChanged ? (input.enabled ? "enabled" : "disabled") : null,
+			delivery !== undefined ? "report delivery" : null,
 		].filter(Boolean);
-		const client = createRouterClient({ improve: skillsImprove }, { context });
+		const client = createRouterClient(
+			{ improve: skillsImprove },
+			{
+				context: delivery
+					? { ...context, skillReportDelivery: delivery }
+					: context,
+			},
+		);
 		await client.improve({
 			id: skill.id,
 			content,
+			...(activateDraft ? { lifecycleState: "active", force: true } : {}),
 			revisionReasoning: `Update the schedule of ${skill.slug}; changed ${changes.join(", ")}.`,
 		});
 		const after =

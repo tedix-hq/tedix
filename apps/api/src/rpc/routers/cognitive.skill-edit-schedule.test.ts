@@ -36,7 +36,22 @@ const mocks = vi.hoisted(() => ({
 	getSkillSchedule: vi.fn(),
 	upsertSkillSchedule: vi.fn(),
 	listFactoryHealth: vi.fn(),
+	workspaceRole: vi.fn(),
 }));
+
+vi.mock("./workspace-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./workspace-guards")>()),
+	requireWorkspace: vi.fn(),
+}));
+vi.mock(
+	"@tedix/db/queries/os-workspace-access/roles",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/os-workspace-access/roles")
+		>()),
+		readWorkspaceRuntimeRole: mocks.workspaceRole,
+	}),
+);
 
 vi.mock(
 	"@tedix/db/queries/cognitive/skill-lookups",
@@ -270,12 +285,17 @@ describe("skills.improve keeps a scheduled skill running", () => {
 			}),
 		);
 		mocks.getSkillSchedule.mockResolvedValue(undefined);
-		const runsAt = { timeZone: "Europe/Berlin", times: ["09:00"] };
+		const runsAt = {
+			timeZone: "Europe/Berlin",
+			times: ["09:00"],
+			days: [1],
+			startDate: "2026-04-13",
+		};
 		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-03-28T08:00:00Z"));
 		const add = (context: BaseContext) =>
 			skillsClient(context).updateSchedule({
 				id: "skill-1",
-				cron: "0 8 * * *",
+				cron: "0 8 * * 1",
 				runsAt,
 			});
 		await expect(
@@ -291,15 +311,15 @@ describe("skills.improve keeps a scheduled skill running", () => {
 		});
 		expect(await add((await humanContext("owner")).context)).toMatchObject({
 			changed: true,
-			cron: "0 8 * * *",
+			cron: "0 8 * * 1",
 			scheduleEnabled: true,
 			runsAt,
 		});
 		expectScheduleSaved({
 			skillId: "skill-1",
-			cron: "0 8 * * *",
+			cron: "0 8 * * 1",
 			enabled: true,
-			nextFireAt: "2026-03-29T07:00:00.000Z",
+			nextFireAt: "2026-04-13T07:00:00.000Z",
 		});
 	});
 
@@ -479,8 +499,8 @@ async function useStoredSkill(scheduleEnabled = true) {
 	await h.core.engine.exec(`
 		INSERT INTO policy_packs (id, organization_id, name, slug, scope, target, status, version, published_at, published_by, definition)
 		VALUES ('policy-1', 'org-1', 'Policy', 'policy', 'organization', 'shared', 'active', 1, '2026-01-01T00:00:00Z', 'operator', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
-		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug)
-		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner');
+		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug, status)
+		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner', 'active');
 	`);
 	await h.core.pg
 		.insert(skillEntries)
@@ -545,6 +565,44 @@ it("converts an existing schedule without changing its UTC cron and reads the sa
 		client.updateSchedule({ id: "skill-1", cron: "0 17 * * *" }),
 	).rejects.toThrow("Give runsAt");
 	expect(await schedule()).toMatchObject({ nextFireAt });
+});
+
+it("stores report delivery as a JSON object and preserves it when pausing", async () => {
+	const { client, schedule, h } = await useStoredSkill();
+	const workspaceId = "00000000-0000-4000-8000-000000000001";
+	const reportDelivery = { workspaceId, recipientIds: ["human-1"] };
+	const setDelivery = () =>
+		client.updateSchedule({ id: "skill-1", reportDelivery });
+	await expect(
+		skillsClient({ ...ownerContext(), db: h.context.db }).updateSchedule({
+			id: "skill-1",
+			reportDelivery,
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	mocks.workspaceRole
+		.mockResolvedValueOnce("build")
+		.mockResolvedValueOnce("view");
+	await expect(setDelivery()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	mocks.workspaceRole.mockResolvedValue("build");
+	await expect(
+		client.updateSchedule({
+			id: "skill-1",
+			reportDelivery: { workspaceId, recipientIds: ["missing-user"] },
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect((await schedule())?.reportDelivery).toBeNull();
+	await expect(setDelivery()).resolves.toMatchObject({ changed: true });
+	const authorized = { ...reportDelivery, authorizedBy: "human-1" };
+	expect((await schedule())?.reportDelivery).toMatchObject(authorized);
+	const { rows } = await h.core.engine.query(
+		"SELECT jsonb_typeof(report_delivery) AS type FROM skill_schedules WHERE skill_id = 'skill-1'",
+	);
+	expect(rows).toEqual([{ type: "object" }]);
+	await client.updateSchedule({ id: "skill-1", enabled: false });
+	expect(await schedule()).toMatchObject({
+		enabled: false,
+		reportDelivery: authorized,
+	});
 });
 
 type StoredSkill = Awaited<ReturnType<typeof useStoredSkill>>;

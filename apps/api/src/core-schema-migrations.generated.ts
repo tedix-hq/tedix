@@ -228,4 +228,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229042633_work_comment_body_search",
 	"20261229043207_output-body-search",
 	"20261229044755_sheet_cell_search",
+	"20261229050136_scheduled_skill_report_delivery",
 ];

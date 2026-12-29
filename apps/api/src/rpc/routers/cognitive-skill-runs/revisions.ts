@@ -6,6 +6,7 @@ import {
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { scheduleWithLocalSlots } from "../../../services/workspace-schedules";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { parseSkillWorkflowRecordsByRun } from "../../../services/skill-workflow-inspection";
 import { aggregateSkillWorkflowReliability } from "../../../services/skill-workflow-metrics";
 import { AUTHZ } from "../../orpc-authorization";
@@ -281,7 +282,35 @@ export const skillsListWorkflowSchedules = authedSkills.listWorkflowSchedules
 		const nextOffset = input.offset + page.schedules.length;
 		return {
 			...page,
-			schedules: page.schedules.map(scheduleWithLocalSlots),
+			schedules: await Promise.all(
+				page.schedules.map(async (row) => {
+					const schedule = scheduleWithLocalSlots(row);
+					const delivery = row.reportDelivery;
+					const user =
+						context.authType === "user" ? context.user?.sub : undefined;
+					if (
+						!input.skillId ||
+						!delivery ||
+						!user ||
+						(await readWorkspaceRuntimeRole(
+							context.db,
+							{
+								organizationId: orgId,
+								workspaceId: delivery.workspaceId,
+							},
+							{ actorKind: "user", actorId: user },
+						)) !== "build"
+					)
+						return schedule;
+					return {
+						...schedule,
+						reportDelivery: {
+							workspaceId: delivery.workspaceId,
+							recipientIds: delivery.recipientIds,
+						},
+					};
+				}),
+			),
 			offset: input.offset,
 			limit: input.limit,
 			nextOffset: nextOffset < page.total ? nextOffset : null,

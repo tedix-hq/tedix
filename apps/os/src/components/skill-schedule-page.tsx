@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useState } from "react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
+import type { SkillReportDelivery } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { DeleteScheduleDialog } from "@/components/delete-schedule-dialog";
 import { Badge } from "@/components/kumo/badge";
@@ -21,7 +22,10 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { AddSkillScheduleDialog } from "@/components/skill-schedule-add-dialog";
+import {
+	AddSkillScheduleDialog,
+	skillScheduleBlocker,
+} from "@/components/skill-schedule-add-dialog";
 import {
 	SkillScheduleDialog,
 	scheduleUpdateConfirmation,
@@ -34,7 +38,6 @@ import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
-import { skillRunFields } from "@/lib/skill-run-fields";
 import { scheduleText } from "@/lib/skill-schedule-words";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -48,26 +51,6 @@ function startValues(params: SkillSchedule["params"]): string[] {
 	);
 }
 
-/** What a person has to do before this skill can get a schedule; null when nothing. */
-function scheduleBlocker(skill: SkillEntry, role?: string | null) {
-	if (role !== "owner" && role !== "admin")
-		return "Ask an owner or admin to add a schedule.";
-	if (
-		skill.lifecycleState === "draft" ||
-		skill.lifecycleState === "stale" ||
-		skill.lifecycleState === "archived"
-	)
-		return "Turn the skill on first, then add a schedule.";
-	if (!skill.tediId)
-		return "Choose an owner below first. That tedi does the runs.";
-	const needed = skillRunFields(skill.inputSchema)
-		.filter((field) => field.required && field.defaultValue == null)
-		.map((field) => inputLabel(field.name));
-	return needed.length > 0
-		? `Every run has to be told: ${needed.join(", ")}. Ask its tedi in a chat to schedule it with that.`
-		: null;
-}
-
 /**
  * Show the saved recurrence and the next run in the viewer's time zone.
  */
@@ -77,11 +60,16 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	const schedules = useQuery(skillSpecificSchedulesQueryOptions(skill.id));
 	const role = useOsOperationalContext().data?.authority.role;
 	const canDelete = role === "owner" || role === "admin";
-	const blocker = scheduleBlocker(skill, role);
+	const blocker = canDelete
+		? skillScheduleBlocker(skill)
+		: "Ask an owner or admin to add a schedule.";
 	const [adding, setAdding] = useState(false);
+	const [skillForm, resetSkillForm] = useState(0);
 	const tediNames = useTediNames();
 	const [, tick] = useReducer((value: number) => value + 1, 0);
-	const [editing, setEditing] = useState<SkillSchedule | null>(null);
+	const [editing, setEditing] = useState<
+		(SkillSchedule & { reportDelivery?: SkillReportDelivery }) | null
+	>(null);
 	const [deleting, setDeleting] = useState<{
 		skillId: string;
 		name: string;
@@ -147,7 +135,14 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 						description={`This skill runs only when someone starts it.${blocker && role ? ` ${blocker}` : ""}`}
 						action={
 							blocker ? undefined : (
-								<Button onClick={() => setAdding(true)}>Add schedule</Button>
+								<Button
+									onClick={() => {
+										resetSkillForm((current) => current + 1);
+										setAdding(true);
+									}}
+								>
+									Add schedule
+								</Button>
 							)
 						}
 					/>
@@ -330,17 +325,18 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				onClose={() => setDeleting(null)}
 				onDelete={({ skillId }) => remove.mutate(skillId)}
 			/>
-			{adding ? (
-				<AddSkillScheduleDialog
-					skillId={skill.id}
-					timeZone={timezone}
-					close={() => setAdding(false)}
-				/>
-			) : null}
+			<AddSkillScheduleDialog
+				key={skillForm}
+				open={adding && canDelete}
+				skill={skill}
+				initialTimeZone={timezone}
+				close={() => setAdding(false)}
+			/>
 			{editing ? (
 				<SkillScheduleDialog
 					schedule={editing}
 					timeZone={timezone}
+					canEditDelivery={canDelete}
 					close={() => setEditing(null)}
 				/>
 			) : null}

@@ -12,7 +12,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { OsRouterLink } from "@/components/kumo/link-provider";
+import { NewSkillDialog } from "@/components/new-skill-dialog";
 import { KumoSelect } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -102,6 +102,7 @@ export function SkillsPage({
 	});
 	const [archiving, setArchiving] = useState<SkillEntry | null>(null);
 	const [showImport, setShowImport] = useState(false);
+	const [showNewSkill, setShowNewSkill] = useState(false);
 	const [duplicating, setDuplicating] = useState<SkillEntry | null>(null);
 	useSkillsWebMcpTools();
 	const input = {
@@ -286,12 +287,7 @@ export function SkillsPage({
 												</Button>
 												<Button
 													variant="default"
-													render={
-														<OsRouterLink
-															to="/chat"
-															search={{ draftSkill: true }}
-														/>
-													}
+													onClick={() => setShowNewSkill(true)}
 												>
 													<Plus size={14} /> New skill in Chat
 												</Button>
@@ -499,6 +495,10 @@ export function SkillsPage({
 					</PageSection>
 				) : null}
 			</ListLayout>
+			<NewSkillDialog
+				open={showNewSkill}
+				close={() => setShowNewSkill(false)}
+			/>
 			{showImport ? (
 				<SkillBundleImportDialog onClose={() => setShowImport(false)} />
 			) : null}

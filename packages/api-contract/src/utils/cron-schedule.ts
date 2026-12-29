@@ -122,7 +122,10 @@ function nextLocalFireAt(start: number, runsAt: WorkspaceSkillRunsAt): string {
 		const [hour, minute] = time.split(":").map(Number);
 		return (hour! * 60 + minute!) * MINUTE_MS;
 	});
-	const firstDay = Math.floor(wallClock(start) / DAY_MS) * DAY_MS;
+	const today = Math.floor(wallClock(start) / DAY_MS) * DAY_MS;
+	const firstDay = runsAt.startDate
+		? Math.max(today, Date.parse(`${runsAt.startDate}T00:00:00Z`))
+		: today;
 	// Look beyond one week so a weekly slot can survive a skipped civil date.
 	for (let day = firstDay; day <= firstDay + 14 * DAY_MS; day += DAY_MS) {
 		if (runsAt.days && !runsAt.days.includes(new Date(day).getUTCDay()))

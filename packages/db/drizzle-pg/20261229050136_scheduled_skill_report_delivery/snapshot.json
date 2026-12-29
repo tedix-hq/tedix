@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "7ceb2460-566d-4008-a6b3-10c69b8343a6",
+	"prevIds": ["898eac98-b2c6-4814-bd02-62cb1476f7db"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"skill_schedules",
+				"report_delivery"
+			],
+			"writes": [
+				"s|col|public.skill_schedules.report_delivery",
+				"n|col|public.skill_schedules.report_delivery",
+				"e|col|public.skill_schedules.report_delivery"
+			],
+			"reads": ["n|tbl|public.skill_schedules", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_schedules",
+				"name": "report_delivery",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

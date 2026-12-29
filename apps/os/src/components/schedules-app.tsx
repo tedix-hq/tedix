@@ -13,10 +13,13 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { osTimeZone } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { DeleteScheduleDialog } from "./delete-schedule-dialog";
 import { NewTriggerDialog } from "./new-trigger-dialog";
+import { AddSkillScheduleDialog } from "./skill-schedule-add-dialog";
 import {
 	scheduleKinds,
 	scheduleStatus,
@@ -29,6 +32,14 @@ type StatusFilter = "all" | keyof typeof scheduleStatuses;
 
 export function SchedulesApp() {
 	const queryClient = useQueryClient();
+	const role = useOsOperationalContext().data?.authority.role;
+	const canSchedule = role === "owner" || role === "admin";
+	const [addingSkill, setAddingSkill] = useState(false);
+	const [skillForm, resetSkillForm] = useState(0);
+	const openSkillForm = () => {
+		resetSkillForm((current) => current + 1);
+		setAddingSkill(true);
+	};
 	const [kindFilter, setKindFilter] = useState<KindFilter>("all");
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
@@ -132,12 +143,11 @@ export function SchedulesApp() {
 					</Text>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					<Button
-						variant="secondary"
-						render={<Link href="/skills" variant="plain" />}
-					>
-						Choose a skill to schedule
-					</Button>
+					{canSchedule ? (
+						<Button variant="secondary" onClick={openSkillForm}>
+							Schedule a skill
+						</Button>
+					) : null}
 					<Button variant="secondary" onClick={() => setCreating(true)}>
 						Add event trigger
 					</Button>
@@ -150,6 +160,14 @@ export function SchedulesApp() {
 					</Button>
 				</div>
 			</div>
+			<AddSkillScheduleDialog
+				key={skillForm}
+				open={addingSkill && canSchedule}
+				initialTimeZone={
+					osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+				}
+				close={() => setAddingSkill(false)}
+			/>
 			<NewTriggerDialog
 				open={creating}
 				onClose={() => setCreating(false)}
@@ -227,11 +245,19 @@ export function SchedulesApp() {
 				) : (
 					<ListEmpty
 						title="No schedules yet"
-						description="To run a skill every morning, open it and add a schedule under Settings."
+						description={
+							canSchedule
+								? "Choose a skill and when it should run."
+								: "An owner or admin can schedule skills to run automatically."
+						}
 						action={
-							<Button render={<Link href="/skills" variant="plain" />}>
-								Open Skills
-							</Button>
+							canSchedule ? (
+								<Button onClick={openSkillForm}>Schedule a skill</Button>
+							) : (
+								<Button render={<Link href="/skills" variant="plain" />}>
+									Open Skills
+								</Button>
+							)
 						}
 					/>
 				)

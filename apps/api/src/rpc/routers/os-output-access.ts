@@ -52,7 +52,7 @@ type RevisionAccess = Pick<
  * producer: a run id this organization and environment do not know, or an
  * envelope that no longer parses.
  */
-async function resolveRunAccessEnvelope(
+export async function resolveRunAccessEnvelope(
 	context: BaseContext,
 	input: { organizationId: string; skillRunId: string },
 ): Promise<string | null> {

@@ -16,6 +16,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
+import type { AuthorizedSkillReportDelivery } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { sql } from "drizzle-orm";
 import {
 	bigint,
@@ -394,6 +395,8 @@ export const skillSchedules = pgTable(
 		tediId: text("tedi_id").notNull(),
 		cron: text("cron").notNull(),
 		params: jsonb("params").$type<Record<string, JsonValue>>().notNull(),
+		reportDelivery:
+			jsonb("report_delivery").$type<AuthorizedSkillReportDelivery>(),
 		enabled: boolean("enabled").notNull().default(true),
 		nextFireAt: text("next_fire_at").notNull(),
 		lastFireAt: text("last_fire_at"),

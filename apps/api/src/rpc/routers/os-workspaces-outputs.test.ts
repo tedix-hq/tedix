@@ -7,6 +7,7 @@ import {
 } from "@tedix/db/schema-pg/tables/kernel";
 import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
 import { skillRuns } from "@tedix/db/schema-pg/tables/skills";
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	osCollaborationProposals,
@@ -23,6 +24,7 @@ import {
 } from "@tedix/db/tenant-store/outputs-schema";
 import { env as workerEnv } from "cloudflare:workers";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
+import { saveScheduledSkillReport } from "../../services/skill-report-delivery";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
 import {
@@ -87,6 +89,93 @@ describe("outputs", () => {
 	beforeEach(async () => {
 		mocks.authorizeDerivedOutputSources.mockReset().mockResolvedValue(true);
 		c = await clients();
+	});
+
+	it("delivers a scheduled run once with its source access and stops after permission is revoked", async () => {
+		const { db, engine } = c.env;
+		const workspaceId = await homeWorkspaceId(c.env);
+		const runId = crypto.randomUUID();
+		const tediId = crypto.randomUUID();
+		await engine.exec(signInIdentities({ "user-1": "user-1" }));
+		await engine.exec(
+			"UPDATE organization_members SET role = 'owner' WHERE id = 'member-1'",
+		);
+		await db.insert(tedis).values({
+			id: tediId,
+			organizationId: "org-1",
+			name: "Reporter",
+			slug: "reporter",
+			runtimeProfileId: "fixture-runtime",
+			status: "active",
+		});
+		await db.insert(osWorkspaceAccessEdges).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId,
+			kind: "tedi",
+			targetUserId: tediId,
+			edgeKey: `tedi:${tediId}`,
+			sharerUserId: "user-1",
+			role: "build",
+		});
+		await engine.query(
+			"INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('weekly-report','org-1',$1,'Weekly report','Test workflow')",
+			[tediId],
+		);
+		await engine.query(
+			"INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, next_fire_at, params, report_delivery) VALUES ('report-schedule','org-1','weekly-report',$1,'0 9 * * 1','2099-12-28T09:00:00Z','{}',$2)",
+			[
+				tediId,
+				{
+					workspaceId,
+					authorizedBy: "user-1",
+					authorizedAt: "2026-01-01T00:00:00Z",
+					recipientIds: [],
+				},
+			],
+		);
+		const envelope = { version: 1 as const, sources: [protectedSource] };
+		await db.insert(skillRuns).values({
+			id: runId,
+			organizationId: "org-1",
+			skillId: "weekly-report",
+			tediId,
+			workflowInstanceId: `wf-${runId}`,
+			skillRevision: 1,
+			runtimeEnvironment: c.env.ENVIRONMENT,
+			status: "running",
+			createdBy: "schedule",
+			executionEpoch: 2,
+			resourceAccessEnvelope: envelope,
+		});
+		const context = {
+			...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+			organizationId: "org-1",
+			authType: "service-binding" as const,
+			tediId,
+		};
+		const deliver = (executionEpoch: number) =>
+			withCoreStore(c.env, () =>
+				saveScheduledSkillReport(context, {
+					runId,
+					executionEpoch,
+					markdown: "# Weekly report",
+				}),
+			);
+		await expect(deliver(1)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const result = await deliver(2);
+		expect(result.outputId).toBeTruthy();
+		await expect(deliver(2)).resolves.toEqual(result);
+		const revisions = await c.outputDb
+			.select()
+			.from(osOutputRevisions)
+			.where(eq(osOutputRevisions.outputId, result.outputId!));
+		expect(revisions).toHaveLength(1);
+		expect(JSON.parse(revisions[0]!.accessEnvelope!)).toEqual(envelope);
+		await engine.exec(
+			"UPDATE organization_members SET role = 'member' WHERE id = 'member-1'",
+		);
+		await expect(deliver(2)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("rejects a folder rename that would make a descendant path too long without moving any files", async () => {

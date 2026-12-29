@@ -18,6 +18,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
+import { Link } from "@/components/kumo/link";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
@@ -104,16 +105,27 @@ function resultSummary(result: unknown): string | null {
 /** What a finished run produced, first on its page. */
 export function RunResultSection({ result }: { result: unknown }) {
 	const summary = resultSummary(result);
+	const reportOutputId =
+		isRecord(result) && typeof result.reportOutputId === "string"
+			? result.reportOutputId
+			: null;
 	return (
 		<PageSection>
 			<SectionTitle>Result</SectionTitle>
-			<Text
-				as="p"
-				tone={summary ? undefined : "secondary"}
-				className="m-0 max-w-prose whitespace-pre-line wrap-anywhere"
-			>
-				{summary ?? "The run finished without writing a summary."}
-			</Text>
+			{reportOutputId ? (
+				<Link href={`/outputs/${encodeURIComponent(reportOutputId)}`}>
+					Open saved report
+				</Link>
+			) : null}
+			{summary || !reportOutputId ? (
+				<Text
+					as="p"
+					tone={summary ? undefined : "secondary"}
+					className="m-0 max-w-prose whitespace-pre-line wrap-anywhere"
+				>
+					{summary ?? "The run finished without writing a summary."}
+				</Text>
+			) : null}
 			{isRecord(result) || Array.isArray(result) ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="w-fit">

@@ -1,0 +1,1 @@
+ALTER TABLE "skill_schedules" ADD COLUMN "report_delivery" jsonb;

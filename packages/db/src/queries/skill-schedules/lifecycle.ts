@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { AuthorizedSkillReportDelivery } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	readSkillRunsAt,
 	validateSkillSchedulePolicy,
@@ -38,6 +39,7 @@ export async function upsertSkillSchedule(
 		params: Record<string, JsonValue>;
 		enabled: boolean;
 		nextFireAt: string;
+		reportDelivery?: AuthorizedSkillReportDelivery | null;
 	},
 ): Promise<SkillSchedule> {
 	const now = new Date().toISOString();
@@ -58,6 +60,7 @@ export async function upsertSkillSchedule(
 				params: input.params,
 				enabled: input.enabled,
 				nextFireAt: input.nextFireAt,
+				reportDelivery: input.reportDelivery,
 				lastError: null,
 				lastBudgetBlockedAt: null,
 				lastBudgetBlockedReason: null,
