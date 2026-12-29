@@ -51,6 +51,7 @@ import {
 	type PrincipalNames,
 } from "./work-item-status";
 import { useCancelTask } from "./use-cancel-task";
+import { WorkDueDate } from "./work-due-date";
 import { listRowProps, useListShortcuts } from "./use-list-shortcuts";
 
 type WorkItemSummary = Pick<
@@ -385,6 +386,7 @@ function WorkRow({
 							<UpdatedTime item={item} />
 							{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
 						</Text>
+						<WorkDueDate item={item} />
 					</span>
 				</Link>
 				{context.planned && item.readiness && !item.readiness.ready && (

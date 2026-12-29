@@ -9,6 +9,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import { Label } from "@/components/kumo/label";
 import {
 	Select,
@@ -23,11 +24,14 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import { workCalendarDay } from "@/lib/work-detail";
 
 export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
 	const [priority, setPriority] = useState(item.priority);
+	const [savedDueDate, setSavedDueDate] = useState(item.dueDate);
+	const [dueDate, setDueDate] = useState<string>();
 	// The version the field values came from. Saves send it, not item.version,
 	// so a refetch after someone else's edit cannot make stale values pass the
 	// server's compare-and-swap.
@@ -40,10 +44,13 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 				title: title.trim(),
 				description,
 				priority,
+				...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
 				expectedWorkItemVersion: baseVersion,
 			}),
 		onSuccess: (updated) => {
 			setBaseVersion(updated.version);
+			setSavedDueDate(updated.dueDate);
+			setDueDate(undefined);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			});
@@ -54,6 +61,8 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 		setTitle(item.title);
 		setDescription(item.description ?? "");
 		setPriority(item.priority);
+		setSavedDueDate(item.dueDate);
+		setDueDate(undefined);
 		setBaseVersion(item.version);
 		save.reset();
 	};
@@ -121,6 +130,15 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 							))}
 						</SelectContent>
 					</Select>
+					<Label htmlFor={`work-due-date-${item.id}`}>Due date</Label>
+					<DateOnlyPicker
+						id={`work-due-date-${item.id}`}
+						aria-label="Due date"
+						placeholder="No due date"
+						value={dueDate ?? workCalendarDay(savedDueDate)}
+						onChange={setDueDate}
+						disabled={save.isPending}
+					/>
 					{changedElsewhere ? (
 						<Alert variant="warning">
 							<AlertDescription>

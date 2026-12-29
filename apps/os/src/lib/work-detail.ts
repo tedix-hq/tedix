@@ -1,4 +1,4 @@
-import { formatDateTime } from "@/lib/time";
+import { dayKey, formatDateTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 
 const UUID =
@@ -35,15 +35,18 @@ export function workDate(value: string, withTime = false): string {
 	}).replaceAll(",", "");
 }
 
+export function workCalendarDay(value: string | null): string {
+	if (!value) return "";
+	if (/^\d{4}-\d{2}-\d{2}$/.test(value))
+		return dayKey(value, "UTC") === value ? value : "";
+	return /^\d{4}-\d{2}-\d{2}T/.test(value) ? dayKey(value) : "";
+}
+
 export function workDue(value: string, now = new Date()): string {
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) return OS_COPY.work.noDue;
-	const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-	const dueDay =
-		value.length === 10
-			? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-			: day(date);
-	const days = Math.round((dueDay - day(now)) / 86_400_000);
+	const dueDay = workCalendarDay(value);
+	if (!dueDay) return OS_COPY.work.noDue;
+	const today = dayKey(now.toISOString());
+	const days = (Date.parse(dueDay) - Date.parse(today)) / 86_400_000;
 	if (days === 0) return "due today";
 	if (days === 1) return "due tomorrow";
 	return days > 0

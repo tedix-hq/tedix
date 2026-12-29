@@ -562,6 +562,43 @@ it("selects high-priority and due Work before paging", async () => {
 	});
 });
 
+it("keeps only overdue open Work before paging, using the viewer's calendar day", async () => {
+	const { db, insert } = await fixture();
+	for (const row of [
+		{ id: "yesterday", dueDate: "2026-12-28" },
+		{ id: "today", dueDate: "2026-12-29" },
+		{ id: "undated", priority: "urgent" },
+		{ id: "old-text", dueDate: "immediately" },
+		{ id: "invalid-date", dueDate: "2026-11-99" },
+		{ id: "finished", disposition: "completed", dueDate: "2026-12-28" },
+		{ id: "cancelled", disposition: "cancelled", dueDate: "2026-12-28" },
+		{ id: "another-org", orgId: OTHER_ORG, dueDate: "2026-12-28" },
+		{ id: "deadline", deadline: "2026-12-28", disposition: "accepted" },
+		{
+			id: "due-takes-precedence",
+			dueDate: "2026-12-29",
+			deadline: "2026-12-28",
+		},
+		{ id: "still-yesterday", dueDate: "2026-12-29T07:59:59Z" },
+		{ id: "at-midnight", dueDate: "2026-12-29T08:00Z" },
+	]) {
+		await insert(row);
+	}
+	const filters = {
+		orgId: ORG,
+		overdueBefore: { day: "2026-12-29", instant: "2026-12-29T08:00:00.000Z" },
+	};
+	const first = await listWorkItemsPage(db, { ...filters, limit: 2 });
+	const last = await listWorkItemsPage(db, { ...filters, limit: 2, offset: 2 });
+	expect(first.total).toBe(3);
+	expect(first.data).toHaveLength(2);
+	expect([...first.data, ...last.data].map(({ id }) => id).sort()).toEqual([
+		"deadline",
+		"still-yesterday",
+		"yesterday",
+	]);
+});
+
 it("filters recent completed Work to the epic before taking the newest completion", async () => {
 	const { db, insert, engine } = await fixture();
 	await engine.exec(`

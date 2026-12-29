@@ -8,6 +8,7 @@ import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ItemLink } from "./workspace-work-pickers";
+import { WorkDueDate } from "./work-due-date";
 import {
 	canSchedule,
 	dateLabel,
@@ -76,6 +77,9 @@ export function WorkspaceWorkTimeline({
 								<Text role="caption" tone="secondary">
 									{dates}
 								</Text>
+								<div>
+									<WorkDueDate item={item} />
+								</div>
 								{canSchedule(item) ? (
 									<Button
 										variant="ghost"

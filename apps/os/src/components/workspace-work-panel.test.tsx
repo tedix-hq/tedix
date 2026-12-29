@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { WorkspaceWorkPanel } from "./workspace-work-panel";
 import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
+import { setOsFormattingPreferences } from "@/lib/format";
 
 const {
 	listAttemptProjection,
@@ -227,6 +228,86 @@ it("keeps the project ID out of Manage projects when its details cannot load", a
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+	}
+});
+
+it("shows saved due dates and keeps only yesterday's open tasks when filtering", async () => {
+	const now = vi
+		.spyOn(Date, "now")
+		.mockReturnValue(Date.parse("2026-12-29T07:30:00Z"));
+	setOsFormattingPreferences({
+		locale: "en-US",
+		timezone: "America/Los_Angeles",
+	});
+	const rows = [
+		{
+			id: "yesterday",
+			title: "Yesterday task",
+			dueDate: "2026-12-27",
+			disposition: "proposed",
+		},
+		{
+			id: "today",
+			title: "Today task",
+			dueDate: "2026-12-28",
+			disposition: "accepted",
+		},
+		{
+			id: "undated",
+			title: "Undated task",
+			dueDate: null,
+			disposition: "accepted",
+		},
+		{
+			id: "finished",
+			title: "Finished task",
+			dueDate: "2026-12-27",
+			disposition: "completed",
+		},
+	].map((row) => ({ priority: "normal", projectId: "failed", ...row }));
+	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
+	listWork.mockImplementation(async ({ projectId, openOnly }) => {
+		const data =
+			projectId === "failed"
+				? rows.filter(
+						(row) => (row.disposition !== "completed") === Boolean(openOnly),
+					)
+				: [];
+		return { data, pagination: { total: data.length } };
+	});
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(host.textContent).toContain("Finished task"));
+		expect(
+			host.querySelector('time[datetime="2026-12-28"]')?.textContent,
+		).toContain("Dec 28");
+		const overdue = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Overdue",
+		)!;
+		await act(async () => overdue.click());
+		expect(host.textContent).toContain("Yesterday task");
+		expect(host.textContent).not.toMatch(
+			/Today task|Undated task|Finished task/,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		listWork.mockImplementation(async () => ({
+			data: [],
+			pagination: { total: 0 },
+		}));
+		now.mockRestore();
+		setOsFormattingPreferences({ locale: null, timezone: null });
 	}
 });
 

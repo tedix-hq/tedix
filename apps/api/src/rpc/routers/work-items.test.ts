@@ -283,6 +283,52 @@ describe("Work Item router canonical specification reads and writes", () => {
 		},
 	);
 
+	it("persists planning dates without starting Work and lists only overdue open tasks", async () => {
+		const owner = client("owner");
+		const yesterday = await owner.create({
+			...PURPOSE,
+			title: "Yesterday",
+			dueDate: "2026-12-28",
+		});
+		await owner.create({ ...PURPOSE, title: "Today", dueDate: "2026-12-29" });
+		const undated = await owner.create({ ...PURPOSE, title: "Undated" });
+		const projectList = await owner.list({ objectiveId: OBJECTIVE_ID });
+		expect(
+			projectList.data.find(({ id }) => id === yesterday.id),
+		).toMatchObject({
+			dueDate: "2026-12-28",
+			disposition: "proposed",
+			startAt: null,
+			durationDays: null,
+		});
+		const overdue = () =>
+			owner.list({
+				objectiveId: OBJECTIVE_ID,
+				overdueBefore: {
+					day: "2026-12-29",
+					instant: "2026-12-29T08:00:00.000Z",
+				},
+			});
+		expect((await overdue()).data.map(({ id }) => id)).toEqual([yesterday.id]);
+		await owner.updateSpecification({
+			id: yesterday.id,
+			expectedWorkItemVersion: yesterday.version,
+			dueDate: null,
+		});
+		await owner.updateSpecification({
+			id: undated.id,
+			expectedWorkItemVersion: undated.version,
+			dueDate: "2026-12-28",
+		});
+		expect((await owner.getById({ id: yesterday.id })).workItem).toMatchObject({
+			dueDate: null,
+			disposition: "proposed",
+			startAt: null,
+			durationDays: null,
+		});
+		expect((await overdue()).data.map(({ id }) => id)).toEqual([undated.id]);
+	});
+
 	it("returns strict MCP Work schemas and reports intervening changes on a stale update", async () => {
 		const c = client();
 		const owner = client("owner");
@@ -554,8 +600,12 @@ describe("tedi Work stewardship", () => {
 					id: item.id,
 					description: "Verified report",
 					priority: "high",
+					dueDate: "2026-12-29",
 				}),
 			).resolves.toMatchObject({ description: "Verified report" });
+			expect(
+				(await client("owner").getById({ id: item.id })).workItem.dueDate,
+			).toBe("2026-12-29");
 			await expect(tedi.complete({ id: item.id })).resolves.toMatchObject({
 				disposition: "completed",
 			});

@@ -90,6 +90,7 @@ export const workItemPagesQueryOptions = (
 		| "includeWaitingFor"
 		| "titleContains"
 		| "priority"
+		| "overdueBefore"
 		| "accountableOwnerId"
 		| "workKind"
 		| "includeCost"

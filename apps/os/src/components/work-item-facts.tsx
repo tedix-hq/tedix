@@ -45,7 +45,7 @@ export function WorkItemFacts({
 		enabled: Boolean(item.parentWorkItemId),
 	}).data?.workItem;
 	const doneWhen = item.acceptanceContract?.doneLooksLike;
-	const dueOn = item.deadline || item.dueDate;
+	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
 	const executor = item.executorId
 		? workPrincipalTooltip(
@@ -139,6 +139,13 @@ export function WorkItemFacts({
 					</Text>
 				)}
 			</DetailFact>
+			{item.deadline ? (
+				<DetailFact label="Deadline">
+					<time dateTime={item.deadline}>
+						{workDate(item.deadline)} · {workDue(item.deadline)}
+					</time>
+				</DetailFact>
+			) : null}
 			{item.disposition !== "completed" ||
 			nextStep !== OS_COPY.work.noNextStep ? (
 				<DetailFact label={OS_COPY.work.nextStep}>

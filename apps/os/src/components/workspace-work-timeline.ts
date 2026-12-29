@@ -24,21 +24,15 @@ export function timelineBar(
 	today: number,
 ) {
 	const plannedStart = timelineDay(item.startAt);
-	const target = timelineDay(item.dueDate) ?? timelineDay(item.deadline);
-	const planned = plannedStart ?? target;
-	if (planned !== undefined) {
-		const duration =
-			item.durationDays ??
-			(plannedStart !== undefined && target !== undefined
-				? Math.max(1, (target - plannedStart) / DAY + 1)
-				: 1);
+	if (plannedStart !== undefined) {
+		const duration = item.durationDays ?? 1;
 		return {
 			item,
-			start: planned,
-			end: planned + duration * DAY,
+			start: plannedStart,
+			end: plannedStart + duration * DAY,
 			actual: false,
 			attemptStart: undefined,
-			dates: `Planned · ${dateLabel(planned)} · ${duration} ${duration === 1 ? "day" : "days"}`,
+			dates: `Planned · ${dateLabel(plannedStart)} · ${duration} ${duration === 1 ? "day" : "days"}`,
 		};
 	}
 

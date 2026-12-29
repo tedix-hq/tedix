@@ -29,6 +29,8 @@ export function WorkspaceWorkToolbar({
 	setSearch,
 	status,
 	setStatus,
+	overdue,
+	setOverdue,
 	boardGrouping,
 	setBoardGrouping,
 	hideEmpty,
@@ -49,6 +51,8 @@ export function WorkspaceWorkToolbar({
 	setSearch: (search: string) => void;
 	status: string;
 	setStatus: (status: string) => void;
+	overdue: boolean;
+	setOverdue: (overdue: boolean) => void;
 	boardGrouping: string;
 	setBoardGrouping: (grouping: string) => void;
 	hideEmpty: boolean;
@@ -120,9 +124,24 @@ export function WorkspaceWorkToolbar({
 					onChange={setStatus}
 					options={[
 						{ value: "all", label: "All statuses" },
-						...STATUSES.map((value) => ({ value, label: label(value) })),
+						...STATUSES.filter(
+							(value) =>
+								!overdue || (value !== "completed" && value !== "cancelled"),
+						).map((value) => ({ value, label: label(value) })),
 					]}
 				/>
+				<Button
+					variant={overdue ? "secondary" : "outline"}
+					size="sm"
+					aria-pressed={overdue}
+					onClick={() => {
+						if (!overdue && (status === "completed" || status === "cancelled"))
+							setStatus("all");
+						setOverdue(!overdue);
+					}}
+				>
+					Overdue
+				</Button>
 				{view === "board" ? (
 					<>
 						<Picker

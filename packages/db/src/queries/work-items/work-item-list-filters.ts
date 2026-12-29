@@ -58,6 +58,7 @@ export interface ListWorkItemsPageOptions {
 	customerVisiblePreFilter?: boolean;
 	/** Critical or high priority, or own due date or deadline no later than this instant. */
 	mattersThrough?: string;
+	overdueBefore?: { day: string; instant: string };
 	/** Only work marked as unfiled that still has no project. */
 	needsProject?: boolean;
 	/** Accepted Work handed in for this user's approval. */
@@ -113,7 +114,7 @@ export function buildWorkItemListFilters(
 		options.excludeDisposition
 			? ne(storeWorkItems.disposition, options.excludeDisposition)
 			: undefined,
-		options.openOnly
+		options.openOnly || options.overdueBefore
 			? inArray(storeWorkItems.disposition, ["proposed", "accepted"])
 			: undefined,
 		options.goalId

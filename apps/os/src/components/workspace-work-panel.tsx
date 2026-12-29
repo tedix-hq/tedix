@@ -12,6 +12,9 @@ import {
 	workCaseListQueryOptions,
 } from "@/lib/query-options/work";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
+import { useOsFormattingPreferences } from "@/lib/format";
+import { dayKey } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
 import { useWorkspaceWorkItems } from "./use-workspace-work-items";
 import {
 	filterWorkspaceWork,
@@ -82,6 +85,9 @@ export function WorkspaceWorkPanel({
 	};
 	const [search, setSearch] = useState("");
 	const [status, setStatus] = useState("all");
+	const [overdue, setOverdue] = useState(false);
+	useOsFormattingPreferences();
+	const now = useNow(overdue, 60_000);
 	const [hideEmpty, setHideEmpty] = useState(true);
 	const [scheduledItem, setScheduledItem] = useState<WorkItem | null>(null);
 	const effectiveProjectId = linked.some((link) => link.projectId === projectId)
@@ -93,7 +99,7 @@ export function WorkspaceWorkPanel({
 				effectiveProjectId === "all" || link.projectId === effectiveProjectId,
 		)
 		.map((link) => link.projectId);
-	const today = utcDay(Date.now());
+	const today = utcDay(now);
 	const openOrFinishedSince = new Date(
 		today - TIMELINE_HISTORY_DAYS * DAY,
 	).toISOString();
@@ -128,13 +134,20 @@ export function WorkspaceWorkPanel({
 		allItems,
 		attempts,
 		epicQueries.flatMap((query) => query.data?.data ?? []),
-		{ projectId: effectiveProjectId, epicId, status, search },
+		{
+			projectId: effectiveProjectId,
+			epicId,
+			status,
+			search,
+			overdueBefore: overdue ? dayKey(new Date(now).toISOString()) : undefined,
+		},
 	);
 	// An open epic with a target date is the dated checkpoint on the timeline.
 	const datedEpics = epicQueries
 		.flatMap((query) => query.data?.data ?? [])
 		.filter(
 			(epic) =>
+				!overdue &&
 				epic.targetResolutionAt &&
 				epic.stage !== "closed" &&
 				(effectiveEpicId === "all" || epic.id === effectiveEpicId),
@@ -159,6 +172,8 @@ export function WorkspaceWorkPanel({
 				setSearch={setSearch}
 				status={status}
 				setStatus={setStatus}
+				overdue={overdue}
+				setOverdue={setOverdue}
 				boardGrouping={boardGrouping}
 				setBoardGrouping={setBoardGrouping}
 				hideEmpty={hideEmpty}
@@ -209,7 +224,7 @@ export function WorkspaceWorkPanel({
 				) : null}
 				{links.isError ? null : links.isPending ||
 				  reads.loadingOpen ||
-				  (!work.length && reads.loadingFinished) ? (
+				  (!overdue && !work.length && reads.loadingFinished) ? (
 					<WorkspacePaneSkeleton label="Loading work" />
 				) : !linked.length ? (
 					<Empty
@@ -247,6 +262,7 @@ export function WorkspaceWorkPanel({
 							setEpicId("all");
 							setStatus("all");
 							setSearch("");
+							setOverdue(false);
 						}}
 					/>
 				) : view === "timeline" ? (
@@ -265,7 +281,7 @@ export function WorkspaceWorkPanel({
 						effectiveEpicId={effectiveEpicId}
 						boardGrouping={boardGrouping}
 						hideEmpty={hideEmpty}
-						hasMoreFinished={reads.hasMoreFinished}
+						hasMoreFinished={!overdue && reads.hasMoreFinished}
 						showProjectNames={
 							effectiveProjectId === "all" && visibleIds.length > 1
 						}
@@ -273,7 +289,7 @@ export function WorkspaceWorkPanel({
 						setScheduledItem={setScheduledItem}
 					/>
 				)}
-				{!reads.loadingOpen && reads.hasMoreFinished ? (
+				{!overdue && !reads.loadingOpen && reads.hasMoreFinished ? (
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 						<Text role="caption" tone="secondary">
 							Only the newest finished work is shown.

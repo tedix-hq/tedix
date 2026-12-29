@@ -165,6 +165,12 @@ export const ListWorkItemsInputSchema = z
 			.describe(
 				"Server-side Work-home filter: keep critical or high-priority Work, or Work whose own due date or deadline falls on or before this instant.",
 			),
+		overdueBefore: z
+			.object({ day: z.iso.date(), instant: z.iso.datetime() })
+			.optional()
+			.describe(
+				"Open Work due before today. Pass the local calendar day and the UTC instant at its start. A deadline is used when no due date is set.",
+			),
 		needsProject: z
 			.literal(true)
 			.optional()

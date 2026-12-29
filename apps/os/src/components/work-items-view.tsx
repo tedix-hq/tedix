@@ -23,6 +23,8 @@ import { TitleSearch } from "@/components/work-item-filter-controls";
 import { WorkTable } from "@/components/work-items-table";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
+import { useOsFormattingPreferences } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import {
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
@@ -34,7 +36,7 @@ import {
 } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
-const due = (item: WorkItemRow) => item.deadline || item.dueDate;
+const due = (item: WorkItemRow) => item.dueDate ?? item.deadline;
 
 /** Urgent first; within one priority the nearest due date, undated last. */
 function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
@@ -102,10 +104,13 @@ export function WorkItemsView({
 	capabilityLinks?: Record<string, string>;
 	sharedFilters?: boolean;
 }) {
+	useOsFormattingPreferences();
+	const now = useNow(!done && requested.due === "overdue", 60_000);
 	const filters = done
 		? {
 				...requested,
 				waitingFor: undefined,
+				due: undefined,
 				status:
 					requested.status === "cancelled"
 						? ("cancelled" as const)
@@ -116,7 +121,7 @@ export function WorkItemsView({
 		workItemPagesQueryOptions({
 			...(done
 				? { ...workListFilters(filters), includeCost: true }
-				: plannedWorkListInput(filters)),
+				: plannedWorkListInput(filters, new Date(now))),
 		}),
 	);
 	const readinessCounts = done
@@ -124,6 +129,7 @@ export function WorkItemsView({
 		: pages.data?.pages[0]?.readinessCounts;
 	const showTriage =
 		!done &&
+		!filters.due &&
 		!filters.status &&
 		!filters.group &&
 		!filters.goal &&
@@ -153,6 +159,7 @@ export function WorkItemsView({
 			executor: filters.executor,
 			readiness: filters.readiness,
 			waitingFor: filters.waitingFor,
+			due: filters.due,
 			q: filters.q,
 			priority: filters.priority,
 			owner: filters.owner,
@@ -181,7 +188,11 @@ export function WorkItemsView({
 				]),
 		);
 	}, [loaded, filters.owner, principalNames]);
-	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
+	const statuses = done
+		? DONE_STATUSES
+		: filters.due
+			? (["proposed", "accepted"] as const)
+			: WorkItemDispositionSchema.options;
 	const filtered = Boolean(
 		(done ? filters.status === "cancelled" : filters.status) ||
 		workTitleFilter(filters.q) ||
@@ -193,7 +204,8 @@ export function WorkItemsView({
 		filters.group ||
 		filters.executor ||
 		filters.readiness ||
-		filters.waitingFor,
+		filters.waitingFor ||
+		filters.due,
 	);
 	const summary = [
 		pages.hasNextPage

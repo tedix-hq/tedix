@@ -214,3 +214,35 @@ it("keeps the loaded version when another edit refetches the Work, then loads th
 		view.host.querySelector('[aria-live="polite"]')?.textContent,
 	).toBeTruthy();
 });
+
+it("clears the saved due date without writing the schedule or hard deadline", async () => {
+	const value = {
+		...item,
+		disposition: "proposed" as const,
+		dueDate: "2026-12-28",
+		deadline: "2027-01-02",
+		startAt: "2026-12-25T00:00:00Z",
+		durationDays: 2,
+	};
+	const view = await mount(value);
+	const clear = view.host.querySelector<HTMLButtonElement>(
+		'[aria-label="Clear Due date"]',
+	)!;
+	expect(clear).toBeTruthy();
+	await act(async () => clear.click());
+	updateSpecification.mockResolvedValueOnce({
+		...value,
+		version: 38,
+		dueDate: null,
+	});
+	await submit(view.host);
+	expect(updateSpecification).toHaveBeenCalledExactlyOnceWith({
+		id: item.id,
+		title: item.title,
+		description: item.description,
+		priority: item.priority,
+		dueDate: null,
+		expectedWorkItemVersion: 37,
+	});
+	expect(view.host.textContent).toContain("No due date");
+});

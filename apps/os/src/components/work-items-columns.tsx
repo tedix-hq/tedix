@@ -7,6 +7,7 @@ import { dispositionVariant } from "@/components/work-item-status";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
+import { WorkDueDate } from "./work-due-date";
 import {
 	PRIORITY_LABELS,
 	rowFacts,
@@ -111,6 +112,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 						{OS_COPY.work.kinds[item.workKind]} ·{" "}
 						{PRIORITY_LABELS[item.priority]}
 					</Text>
+					<WorkDueDate item={item} />
 				</span>
 			),
 		},

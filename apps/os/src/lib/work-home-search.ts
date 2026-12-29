@@ -12,6 +12,7 @@ import {
 	WorkWaitKindSchema,
 	type WorkWaitKind,
 } from "@tedix/api-contract/schemas/work-readiness";
+import { dayKey, startOfToday } from "@/lib/time";
 
 const periods = [
 	"visit",
@@ -94,6 +95,7 @@ export type WorkHomeSearch = {
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
 	waitingFor?: WorkWaitKind;
+	due?: "overdue";
 	/** All work and Done: title text (2+ characters filter), one priority, one owner. */
 	q?: string;
 	priority?: WorkItem["priority"];
@@ -163,6 +165,7 @@ export function workHomeSearch(
 			: undefined,
 		readiness: oneOf(["ready", "not_ready"] as const, search.readiness),
 		waitingFor: oneOf(WorkWaitKindSchema.options, search.waitingFor),
+		due: oneOf(["overdue"] as const, search.due),
 		q:
 			typeof search.q === "string" && search.q.trim()
 				? search.q.slice(0, 200)
@@ -236,9 +239,23 @@ export function workListFilters(filters: Omit<WorkHomeSearch, "tab">) {
 }
 
 /** What Planned's list reads, so the page can start it before the list draws. */
-export function plannedWorkListInput(filters: Omit<WorkHomeSearch, "tab">) {
+export function plannedWorkListInput(
+	filters: Omit<WorkHomeSearch, "tab">,
+	now = new Date(),
+) {
+	const overdue = filters.due === "overdue";
 	return {
-		...workListFilters(filters),
+		...workListFilters(
+			overdue ? { ...filters, status: filters.status ?? "open" } : filters,
+		),
+		...(overdue
+			? {
+					overdueBefore: {
+						day: dayKey(now.toISOString()),
+						instant: startOfToday(now),
+					},
+				}
+			: {}),
 		includeCost: true,
 		includeReadiness: true,
 		includeWaitingFor: true,

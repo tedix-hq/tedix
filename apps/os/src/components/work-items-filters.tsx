@@ -125,6 +125,7 @@ export function MoreFilters({
 		sharedFilters ? undefined : filters.group,
 		done ? undefined : filters.readiness,
 		done ? undefined : filters.waitingFor,
+		done ? undefined : filters.due,
 	].filter(Boolean).length;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -157,6 +158,24 @@ export function MoreFilters({
 					}
 					onChange={(status) => change({ status })}
 				/>
+				{!done && (
+					<FilterSelect
+						showLabel
+						label="Due date"
+						value={filters.due}
+						options={{ overdue: "Overdue" }}
+						onChange={(due) =>
+							change({
+								due,
+								...(due &&
+								(filters.status === "completed" ||
+									filters.status === "cancelled")
+									? { status: undefined }
+									: {}),
+							})
+						}
+					/>
+				)}
 				{sharedFilters ? null : (
 					<WorkGroupSelect
 						value={filters.group}

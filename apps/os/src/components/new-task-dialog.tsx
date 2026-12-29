@@ -4,6 +4,8 @@ import { useState } from "react";
 import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
+import { Label } from "@/components/kumo/label";
 import {
 	Dialog,
 	DialogContent,
@@ -67,6 +69,7 @@ export function NewTaskDialog({
 	const canCreateProject = useCanManageTedis();
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
+	const [dueDate, setDueDate] = useState("");
 	const [projectName, setProjectName] = useState("");
 	// Fixed when the form opens: linking a first project must not change it.
 	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
@@ -119,6 +122,7 @@ export function NewTaskDialog({
 			return osApi.workItems.create({
 				title: title.trim(),
 				...(description.trim() ? { description: description.trim() } : {}),
+				...(dueDate ? { dueDate } : {}),
 				projectId: target,
 			});
 		},
@@ -169,6 +173,16 @@ export function NewTaskDialog({
 						placeholder="What the result should look like, and anything to know first."
 						value={description}
 					/>
+					<div className="grid gap-1">
+						<Label htmlFor="new-task-due-date">Due date (optional)</Label>
+						<DateOnlyPicker
+							id="new-task-due-date"
+							aria-label="Due date"
+							value={dueDate}
+							onChange={setDueDate}
+							disabled={create.isPending}
+						/>
+					</div>
 					{linked?.length === 1 ? (
 						<Text role="label" tone="secondary">
 							Project: {linked[0]!.name}

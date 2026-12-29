@@ -26,6 +26,7 @@ export type WorkItemsFilters = Pick<
 	| "executor"
 	| "readiness"
 	| "waitingFor"
+	| "due"
 	| "q"
 	| "priority"
 	| "owner"

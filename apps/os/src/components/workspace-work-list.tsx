@@ -8,8 +8,10 @@ import { Empty } from "@/components/kumo/empty";
 import { Collection, SectionTitle } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { workCalendarDay } from "@/lib/work-detail";
 import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
 import { ItemLink } from "./workspace-work-pickers";
+import { WorkDueDate } from "./work-due-date";
 import {
 	canSchedule,
 	dateLabel,
@@ -29,7 +31,14 @@ export function filterWorkspaceWork(
 		epicId,
 		status,
 		search,
-	}: { projectId: string; epicId: string; status: string; search: string },
+		overdueBefore,
+	}: {
+		projectId: string;
+		epicId: string;
+		status: string;
+		search: string;
+		overdueBefore?: string;
+	},
 ) {
 	const epics = [
 		...new Map(
@@ -46,15 +55,22 @@ export function filterWorkspaceWork(
 		projectId !== "all" ||
 		effectiveEpicId !== "all" ||
 		status !== "all" ||
+		Boolean(overdueBefore) ||
 		searchTerm !== "";
 	const work = items.filter(
 		(item) =>
 			(effectiveEpicId === "all" ||
 				item.epics?.some((epic) => epic.id === effectiveEpicId)) &&
 			(status === "all" || workProgress(item, attempts) === status) &&
-			item.title.toLocaleLowerCase().includes(searchTerm),
+			item.title.toLocaleLowerCase().includes(searchTerm) &&
+			(!overdueBefore || (canSchedule(item) && isOverdue(item, overdueBefore))),
 	);
 	return { work, epics, effectiveEpicId, hasFilters };
+}
+
+function isOverdue(item: WorkItem, today: string) {
+	const due = workCalendarDay(item.dueDate ?? item.deadline);
+	return due !== "" && due < today;
 }
 
 export function WorkspaceWorkEmpty({
@@ -163,6 +179,7 @@ export function WorkspaceWorkList({
 			<Text role="label" tone="secondary" className="w-16">
 				{label(item.priority)}
 			</Text>
+			<WorkDueDate item={item} />
 			{canSchedule(item) ? (
 				<Button
 					size="sm"
@@ -217,6 +234,7 @@ export function WorkspaceWorkList({
 								<Card key={item.id} size="sm">
 									<CardContent className="grid gap-3">
 										<ItemLink item={item} />
+										<WorkDueDate item={item} />
 										{item.blockers?.map((blocker) => (
 											<Text key={blocker.id} role="caption" tone="secondary">
 												Blocked by{" "}
