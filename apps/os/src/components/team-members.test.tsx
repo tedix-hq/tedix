@@ -41,7 +41,7 @@ vi.mock("@/components/membership-reconciliation-summary", () => ({
 	MembershipReconciliationSummary: () => null,
 }));
 
-it("keeps the invite dialog open and shows an alert when the member list refresh fails", async () => {
+it("clears the address error on edit and shows an alert if the member list refresh fails", async () => {
 	listMembers
 		.mockResolvedValueOnce({ data: [], pagination: { total: 0 } })
 		.mockRejectedValue(new Error("Failed to fetch"));
@@ -75,19 +75,25 @@ it("keeps the invite dialog open and shows an alert when the member list refresh
 
 		const input =
 			document.querySelector<HTMLInputElement>("#invite-recipients")!;
-		await act(async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)!.set!.call(input, "new@example.com");
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await act(async () => {
-			const submit = input
-				.closest('[role="dialog"]')!
-				.querySelector<HTMLButtonElement>('[type="submit"]')!;
-			submit.click();
-		});
+		const dialog = input.closest('[role="dialog"]')!;
+		const submit = dialog.querySelector<HTMLButtonElement>('[type="submit"]')!;
+		const editAddress = (address: string) =>
+			act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(input, address);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+
+		await editAddress("not-an-address");
+		await act(async () => submit.click());
+		expect(dialog.textContent).toContain("Check this address: not-an-address");
+		expect(inviteMember).not.toHaveBeenCalled();
+
+		await editAddress("new@example.com");
+		expect(dialog.querySelector('[role="alert"]')).toBeNull();
+		await act(async () => submit.click());
 
 		await vi.waitFor(async () => {
 			await act(async () => {});

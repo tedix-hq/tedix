@@ -247,7 +247,9 @@ export function InviteMemberDialog({
 								}}
 								inputValue={draft}
 								onInputValueChange={(text, details) => {
-									if (details.reason === "input-change") setDraft(text);
+									if (details.reason !== "input-change") return;
+									setDraft(text);
+									setComposerError(null);
 								}}
 							>
 								<Combobox.TriggerMultipleWithInput
