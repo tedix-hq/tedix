@@ -113,7 +113,10 @@ function OpenDesktopApp({ appLink }: { appLink: string }) {
 	return (
 		<main className="centered-state">
 			<TedixBrandMark />
-			<p>Open the Tedix app to finish signing in.</p>
+			<p>
+				The Tedix app opens and shows your account. You can then close this tab.
+				If the app did not open, use the button.
+			</p>
 			<Button
 				className="max-w-full justify-center"
 				onClick={() => window.location.assign(appLink)}
