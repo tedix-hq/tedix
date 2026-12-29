@@ -19,7 +19,7 @@ import {
 	viewMenu,
 } from "./desktop-menu-items";
 import type { DesktopRunners } from "./desktop-runners";
-import type { createDesktopUpdates } from "./desktop-updates";
+import { type createDesktopUpdates, noTasksRun } from "./desktop-updates";
 import { windowState } from "./desktop-window-state";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
@@ -123,18 +123,10 @@ export function createDesktopMenu({
 			if (scheduled?.version !== version || readyVersion() !== version) return;
 			const current = scheduled;
 			if (idle()) {
-				const { loadStatus } = await import("./status");
-				const snapshot = await loadStatus(true).catch(() => undefined);
+				const free = await noTasksRun();
 				// The user may cancel or return to the Mac during the scan.
 				if (scheduled !== current || readyVersion() !== version) return;
-				if (
-					snapshot?.cliFound &&
-					!snapshot.runnerFileProblem &&
-					!snapshot.notes.length &&
-					snapshot.runners.every((row) => !row.enabled || row.key) &&
-					snapshot.activeRuns === 0 &&
-					idle()
-				) {
+				if (free && idle()) {
 					cancelIdleInstall();
 					refreshMenu();
 					return applyUpdate();

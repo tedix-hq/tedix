@@ -41,7 +41,7 @@ let cli: SetupState["cli"] = {
 	canRestore: false,
 };
 let menuItems: MenuItemConstructorOptions[] = [];
-const updateCli = mock(async (_unused?: () => boolean) => {});
+const updateCli = mock(async (_idle?: () => Promise<boolean>) => {});
 /** Whether an app on this Mac is switched on for tasks. */
 let worksHere = true;
 const showRestarting = mock(async () => {
@@ -200,6 +200,7 @@ mock.module("./runner-state", () => ({
 	runnersRetrying: () => runners.retrying,
 	runnersRunning: () => runners.running,
 	runnersStarting: () => runners.starting,
+	supervisorWatchesUpdates: () => true,
 }));
 
 const platform = { ...(await import("./platform")) };
@@ -410,6 +411,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(next.updateView().kind).toBe("hidden");
 	expect(next.recordedAppFailure).toBe(failure);
 
+	activeRuns = 1;
 	cli = { ...cli, offer: "1.1.0" };
 	cliProblem = "The command-line tool check failed.";
 	await next.checkForUpdates(true, true);
@@ -419,25 +421,28 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(updateCli).toHaveBeenCalledTimes(1);
 	expect(updateCli.mock.lastCall).toEqual([]);
 
-	// Without agent work here, the tool is replaced without a button or a click.
+	// While no task runs, the tool is replaced without a button or a click.
 	cliProblem = undefined;
 	release = "1.0.0";
 	await next.checkForUpdates(false);
 	expect(next.updateView().kind).toBe("ready");
 	expect(updateCli).toHaveBeenCalledTimes(1);
 	worksHere = false;
-	updateCli.mockImplementationOnce(async (unused) => {
+	updateCli.mockImplementationOnce(async (idle) => {
 		expect(next.updateView().kind).toBe("hidden");
-		expect(unused?.()).toBe(true);
+		expect(await idle?.()).toBe(true);
 		worksHere = true;
-		expect(unused?.()).toBe(false);
+		expect(await idle?.()).toBe(false);
 	});
 	await next.checkForUpdates(false);
 	expect(updateCli).toHaveBeenCalledTimes(2);
-	// Work was switched on meanwhile, so the update waits for a click again.
+	// A task started meanwhile, so the update waits for a click again.
 	expect(next.updateView().kind).toBe("ready");
 	await next.checkForUpdates(false);
 	expect(updateCli).toHaveBeenCalledTimes(2);
+	activeRuns = 0;
+	await next.checkForUpdates(false);
+	expect(updateCli).toHaveBeenCalledTimes(3);
 
 	release = "2.0.0";
 	brokenDownload = true;

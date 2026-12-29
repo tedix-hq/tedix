@@ -476,10 +476,10 @@ export async function lookForCliUpdate(): Promise<string | undefined> {
  * of the copy inside the app and the published one in place, keeps the one
  * in use as `tedix.other-app`, and restarts this Mac's runners.
  *
- * `unused` is for the update without a click, on a Mac that does no agent
- * work: it is asked again after the download, and nothing is restarted.
+ * `idle` is for the update without a click, while no task runs here: it is
+ * asked again after the download, and running runners are not restarted.
  */
-export function updateCli(unused?: () => boolean): Promise<void> {
+export function updateCli(idle?: () => Promise<boolean>): Promise<void> {
 	return track(async (say) => {
 		if (!linkedToApp())
 			throw new Error("Tedix no longer manages the command-line tool in use.");
@@ -503,12 +503,13 @@ export function updateCli(unused?: () => boolean): Promise<void> {
 		}
 		if (!linkedToApp())
 			throw new Error("Tedix no longer manages the command-line tool in use.");
-		if (unused && !unused()) return `Version ${version} is ready to install.`;
+		if (idle && !(await idle()))
+			return `Version ${version} is ready to install.`;
 		say(`Putting version ${version} in place…`);
 		await install(bytes, version);
-		if (unused) return `Updated to ${version}; version ${have} is kept.`;
 		if (linkedToApp() && supervisorWatchesUpdates())
 			return `Updated to ${version}. You can switch back to ${have}. Tedix will reconnect your apps after current tasks finish.`;
+		if (idle) return `Updated to ${version}; version ${have} is kept.`;
 		const { runners } = linkedToApp() ? await reload(say) : { runners: "" };
 		return `Updated to ${version}; version ${have} is kept.${runners}`;
 	});

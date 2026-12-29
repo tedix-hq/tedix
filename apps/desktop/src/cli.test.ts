@@ -118,7 +118,7 @@ test("says the tool is the newest only after a check that worked", async () => {
 	// A newer copy inside the app needs no release list.
 	have = "1.2.3";
 	// Agent work started here during an update without a click: nothing changes.
-	await updateCli(() => false);
+	await updateCli(async () => false);
 	expect(install).not.toHaveBeenCalled();
 	expect(await update()).toMatchObject({
 		ok: true,

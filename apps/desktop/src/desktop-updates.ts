@@ -16,7 +16,11 @@ import { createDesktopQuestion } from "./desktop-question";
 import { createUpdateEntry } from "./desktop-update-entry";
 import { tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
-import { runnersRunning, runnersStarting } from "./runner-state";
+import {
+	runnersRunning,
+	runnersStarting,
+	supervisorWatchesUpdates,
+} from "./runner-state";
 import { readRunnerFile } from "./runners-file";
 import { saveSettings, settings } from "./setup-runtime";
 import { refreshSetup, setupState } from "./setup-state";
@@ -30,6 +34,19 @@ import {
 import { type FoundUpdate, findUpdate } from "./update-feed";
 import { DOWNLOAD_PAGE, downloadsByHand } from "./update-install-location";
 import { isNewer, isNewerNightly, oldVersionReminder } from "./version";
+
+/** Whether every runner here was read and none of them runs a task. */
+export async function noTasksRun(): Promise<boolean> {
+	const { loadStatus } = await import("./status");
+	const status = await loadStatus(true).catch(() => undefined);
+	return Boolean(
+		status?.cliFound &&
+		!status.runnerFileProblem &&
+		!status.notes.length &&
+		status.runners.every((row) => !row.enabled || row.key) &&
+		status.activeRuns === 0,
+	);
+}
 
 export function createDesktopUpdates({
 	root,
@@ -114,14 +131,10 @@ export function createDesktopUpdates({
 	let updatedTo: string | undefined;
 	let pageDark = nativeTheme.shouldUseDarkColors;
 
-	/** The update without a click failed, so the button offers it instead. */
-	let quietFailed = false;
+	/** The update without a click: under way, or failed so the button offers it. */
+	let quietUpdate: "trying" | "failed" | undefined;
 
-	/**
-	 * Whether this computer does no agent work. Where it does, a new
-	 * command-line tool waits for a click: it reconnects the runners, and macOS
-	 * can ask again for folder access because the tool's signature changes.
-	 */
+	/** Whether this computer does no agent work. */
 	function toolUnused(): boolean {
 		const { entries, problem } = readRunnerFile();
 		return (
@@ -130,6 +143,14 @@ export function createDesktopUpdates({
 			!runnersRunning() &&
 			!runnersStarting()
 		);
+	}
+
+	/**
+	 * Whether the command-line tool can change without a click: nothing here
+	 * uses it, or its runners are idle and move to the new version themselves.
+	 */
+	async function toolIdle(): Promise<boolean> {
+		return toolUnused() || (supervisorWatchesUpdates() && (await noTasksRun()));
 	}
 
 	function newerCli(): string | undefined {
@@ -142,15 +163,16 @@ export function createDesktopUpdates({
 	 * `~/.local/bin/tedix` is the app's copy.
 	 */
 	function cliOffer(): string | undefined {
-		return quietFailed || !toolUnused() ? newerCli() : undefined;
+		if (quietUpdate === "trying") return;
+		return quietUpdate === "failed" || !toolUnused() ? newerCli() : undefined;
 	}
 
-	/** Puts a newer command-line tool in place while nothing here uses it. */
-	async function updateUnusedTool(): Promise<void> {
-		if (applying || windowState.quitting || !newerCli() || !toolUnused())
+	/** Puts a newer command-line tool in place while no task runs here. */
+	async function updateIdleTool(): Promise<void> {
+		if (applying || windowState.quitting || !newerCli() || !(await toolIdle()))
 			return;
-		await updateCli(toolUnused);
-		quietFailed = cliProgress().last?.ok === false;
+		await updateCli(toolIdle);
+		quietUpdate = cliProgress().last?.ok === false ? "failed" : undefined;
 		await refreshSetup(false, cloudWaits());
 	}
 
@@ -369,7 +391,7 @@ export function createDesktopUpdates({
 
 	/**
 	 * Looks for a newer app and command-line tool and downloads a newer app in
-	 * the background. It applies only a command-line tool nothing here uses;
+	 * the background. It applies only a command-line tool while no task runs;
 	 * any other newer version brings up the update entry. `asked`: the person
 	 * chose Check for Updates…, so it updates like a click on the entry, or says
 	 * Tedix is up to date.
@@ -401,6 +423,8 @@ export function createDesktopUpdates({
 		let toDownload: string | undefined;
 		let checkProblem: string | undefined;
 		let fetched = Promise.resolve(true);
+		// A button already on screen stays until the update is done.
+		if (!cliOffer()) quietUpdate = "trying";
 		try {
 			let found: FoundUpdate | undefined;
 			try {
@@ -448,7 +472,8 @@ export function createDesktopUpdates({
 			checkProblem ??= `Could not check for updates: ${error instanceof Error ? error.message : String(error)}. Try again later.`;
 		}
 		const downloadFailed = !(await fetched);
-		await updateUnusedTool();
+		await updateIdleTool();
+		if (quietUpdate === "trying") quietUpdate = undefined;
 		updateCheck = undefined;
 		checkFailure = checkProblem;
 		const failed = Boolean(checkProblem || downloadFailed);
@@ -572,7 +597,7 @@ export function createDesktopUpdates({
 	 * The app and the command-line tool have their own releases. By itself
 	 * the app at most asks, downloads a newer app and reads which
 	 * command-line tool is published. Applying either takes a click, except a
-	 * command-line tool on a computer that does no agent work (`toolUnused`).
+	 * command-line tool while no task runs here (`toolIdle`).
 	 */
 	function scheduleUpdateChecks(): void {
 		setTimeout(() => void checkForUpdates(false), 10_000);
