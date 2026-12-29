@@ -31,15 +31,20 @@ export function outputBodySearchText(value: unknown): string | undefined {
 			? data.richText.content.map(documentText)
 			: data.kind === "presentation"
 				? data.deck.slides.map((slide) =>
+						// A slide's name is often its title: list the same words once.
 						[
-							slide.name,
-							...slide.elements.flatMap(({ text, props }) => [
-								text,
-								props?.eyebrow,
-								props?.title,
-								props?.body,
-								props?.label,
-							]),
+							...new Set(
+								[
+									slide.name,
+									...slide.elements.flatMap(({ text, props }) => [
+										text,
+										props?.eyebrow,
+										props?.title,
+										props?.body,
+										props?.label,
+									]),
+								].map((part) => part?.trim()),
+							),
 						].join(" "),
 					)
 				: undefined;

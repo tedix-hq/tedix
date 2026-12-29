@@ -25,6 +25,8 @@ export function useChatMentionPeople(enabled: boolean) {
 		)
 		.flatMap((member) => {
 			const id = member.userId ?? member.descopeUserId;
-			return id ? [{ id, name: member.name || member.email }] : [];
+			return id
+				? [{ id, name: member.name || member.email, email: member.email }]
+				: [];
 		});
 }

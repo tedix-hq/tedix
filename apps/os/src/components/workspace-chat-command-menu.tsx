@@ -32,20 +32,21 @@ export type ChatMentionFile = {
 	updatedAt: string;
 };
 
-/** Best match first: the title's start, then a word's start, then any part. */
+/** Best match first: the name's start, then a word's start, then any part. */
+function nameRank(name: string, text: string) {
+	const lower = name.toLowerCase();
+	const at = lower.indexOf(text);
+	if (at <= 0) return at;
+	return lower
+		.split(/[^\p{L}\p{M}\p{N}]+/u)
+		.some((word) => word.startsWith(text))
+		? 1
+		: 2;
+}
+
 function matchingFiles(files: readonly ChatMentionFile[], text: string) {
-	const rank = (name: string) => {
-		const at = name.toLowerCase().indexOf(text);
-		if (at <= 0) return at;
-		return name
-			.toLowerCase()
-			.split(/[^\p{L}\p{M}\p{N}]+/u)
-			.some((word) => word.startsWith(text))
-			? 1
-			: 2;
-	};
 	return files
-		.map((file) => ({ file, rank: rank(file.name) }))
+		.map((file) => ({ file, rank: nameRank(file.name, text) }))
 		.filter((match) => match.rank >= 0)
 		.sort(
 			(a, b) =>
@@ -58,31 +59,55 @@ function matchingFiles(files: readonly ChatMentionFile[], text: string) {
 export function chatMentionMatches(
 	query: string,
 	tedis: readonly { id: string; name: string }[],
-	people: readonly { id: string; name: string }[],
+	people: readonly { id: string; name: string; email?: string }[],
 	chats: readonly ChatMentionChoice[] = [],
 	projects: readonly { id: string; name: string }[] = [],
 	models: readonly { id: string; name: string }[] = [],
 	files: readonly ChatMentionFile[] = [],
 ) {
 	const prefix = query.toLowerCase();
-	const matchesPrefix = (recipient: { name: string }) =>
-		recipient.name.toLowerCase().startsWith(prefix);
-	const namedTedis = tedis.filter(matchesPrefix).slice(0, 6);
-	const namedPeople = people.filter(matchesPrefix).slice(0, 6);
+	const named = <T extends { name: string; email?: string }>(
+		recipients: readonly T[],
+	) =>
+		recipients
+			.map((recipient) => {
+				const rank = nameRank(recipient.name, prefix);
+				// The start of an address counts like the start of a last name.
+				return {
+					recipient,
+					rank:
+						(rank < 0 || rank > 1) &&
+						recipient.email?.split("@")[0]!.toLowerCase().startsWith(prefix)
+							? 1
+							: rank,
+				};
+			})
+			.filter(({ rank }) => rank >= 0)
+			.sort((a, b) => a.rank - b.rank)
+			.slice(0, 6);
+	const namedTedis = named(tedis);
+	const namedPeople = named(people);
 	const tediCount = Math.min(
 		namedTedis.length,
 		6 - Math.min(3, namedPeople.length),
 	);
-	// Any part of a title finds it; names match from their start.
+	const recipients = [
+		...namedTedis.slice(0, tediCount).map(({ recipient, rank }) => ({
+			rank,
+			choice: { ...recipient, kind: "tedi" as const },
+		})),
+		...namedPeople
+			.slice(0, 6 - tediCount)
+			.map(({ recipient: { id, name }, rank }) => ({
+				rank,
+				choice: { id, name, kind: "person" as const },
+			})),
+	].sort((a, b) => a.rank - b.rank);
+	// Any part of a title finds it.
 	const titled = <T extends { name: string }>(items: readonly T[]) =>
 		items.filter(({ name }) => name.toLowerCase().includes(prefix));
 	return [
-		...namedTedis
-			.slice(0, tediCount)
-			.map((tedi) => ({ ...tedi, kind: "tedi" as const })),
-		...namedPeople
-			.slice(0, 6 - tediCount)
-			.map((person) => ({ ...person, kind: "person" as const })),
+		...recipients.map(({ choice }) => choice),
 		...matchingFiles(files, prefix)
 			.slice(0, 5)
 			.map((file) => ({ ...file, fileKind: file.kind, kind: "file" as const })),
