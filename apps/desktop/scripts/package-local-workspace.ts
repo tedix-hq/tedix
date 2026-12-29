@@ -182,6 +182,10 @@ async function buildSource(runtime: string) {
 		runtime,
 		"--exclude",
 		"packages/db/*drizzle*/*/snapshot.json",
+		// About 4,100 test files and old CLI release notes nothing there reads.
+		...["*.test.ts", "*.test.tsx", "*.test.js", ".changeset"].flatMap(
+			(pattern) => ["--exclude", pattern],
+		),
 	]);
 	const sha = execFileSync("git", ["rev-parse", "HEAD"], {
 		cwd: root,
