@@ -12,7 +12,6 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { SkillConnectionsList } from "@/components/skill-connections-list";
-import { formatCount } from "@/lib/format";
 import { installedAppEligibilityQueryOptions } from "@/lib/query-options/apps";
 import { deriveSkillDocumentUse } from "@/lib/skill-documents";
 
@@ -60,29 +59,6 @@ export function SkillUsesSection({ skill }: { skill: SkillEntry }) {
 					No documents or sheets are named in this skill.
 				</Text>
 			)}
-		</PageSection>
-	);
-}
-
-export function SkillFeedbackSection({
-	successCount,
-	failureCount,
-}: {
-	successCount: number;
-	failureCount: number;
-}) {
-	return (
-		<PageSection aria-labelledby="skill-feedback-title">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle id="skill-feedback-title">Feedback</SectionTitle>
-				</SectionHeading>
-			</SectionHeader>
-			<Text role="body" className="m-0">
-				{successCount + failureCount > 0
-					? `${formatCount(successCount)} found it helpful · ${formatCount(failureCount)} found it unhelpful`
-					: "No feedback yet."}
-			</Text>
 		</PageSection>
 	);
 }

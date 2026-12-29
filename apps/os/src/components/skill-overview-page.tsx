@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { ListSkeleton } from "@/components/list-skeleton";
-import {
-	SkillFeedbackSection,
-	SkillUsesSection,
-} from "@/components/skill-overview-metadata";
+import { SkillUsesSection } from "@/components/skill-overview-metadata";
 import {
 	SkillMetricsSection,
 	SkillRetrievalOutcomes,
@@ -41,10 +38,6 @@ export function SkillOverviewPage() {
 			{skill.files?.["scripts/workflow.ts"] && (
 				<SkillToolPermissions key={skill.id} skill={skill} />
 			)}
-			<SkillFeedbackSection
-				successCount={skill.successCount}
-				failureCount={skill.failureCount}
-			/>
 		</div>
 	);
 }
