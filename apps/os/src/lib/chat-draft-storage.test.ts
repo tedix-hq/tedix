@@ -84,6 +84,7 @@ it("saves no copy outside the window in a browser", async () => {
 
 it("returns text typed in a chat's own window to the window it left", async () => {
 	const left = new Map<string, string>();
+	userAgent("Mozilla/5.0");
 	vi.stubGlobal("name", "tedix-pop-out:c1");
 	vi.stubGlobal("opener", {
 		closed: false,
@@ -94,6 +95,9 @@ it("returns text typed in a chat's own window to the window it left", async () =
 	const own = await new Window().open("ana");
 	own.write("c1", "Typed in its own window");
 	expect([...left.values()]).toEqual(["Typed in its own window"]);
+	expect(Object.values({ ...localStorage })).toEqual([
+		"Typed in its own window",
+	]);
 	own.write("c1", "");
 	expect([...left.values()]).toEqual([""]);
 	vi.unstubAllGlobals();

@@ -1,4 +1,4 @@
-import { popOutOpener } from "./desktop-pop-out";
+import { isPoppedOutWindow, popOutOpener } from "./desktop-pop-out";
 
 /**
  * Where a chat's unsent text and attached files are kept. Every window has its
@@ -32,7 +32,10 @@ const savedPrefix = (owner: string) => `${SAVED}${encodeURIComponent(owner)}.`;
 /** The key of the copy that outlives the app; a browser tab has none. */
 function savedKey(key: string): string | null {
 	const account = sessionStorage.getItem(OWNER);
-	if (!account || !navigator.userAgent.includes("TedixDesktop/")) return null;
+	// App 0.1.144 and older do not name the app in a popped-out chat's window.
+	const inApp =
+		navigator.userAgent.includes("TedixDesktop/") || isPoppedOutWindow();
+	if (!account || !inApp) return null;
 	// A side chat not yet started cannot be opened again after a restart.
 	if (key.includes("side:")) return null;
 	return savedPrefix(account) + key;

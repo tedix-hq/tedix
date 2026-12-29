@@ -33,9 +33,11 @@ function refusesAppWindows(url: string): boolean {
 export function createWindowNavigation({
 	openAppLink,
 	signIn,
+	updateDock,
 }: {
 	openAppLink: (link: string | undefined) => void;
 	signIn: () => Promise<void>;
+	updateDock: () => void;
 }) {
 	function leaveOsForBrowser(event: Electron.Event, url: string): void {
 		if (isSignInFinish(url)) {
@@ -192,6 +194,14 @@ export function createWindowNavigation({
 		contents.on("did-create-window", (window) => {
 			configureOsNavigation(window.webContents);
 			configureWindowOpen(window.webContents);
+			// Its page must know it runs in this app, like the page it left.
+			window.webContents.setUserAgent(contents.getUserAgent());
+			// While it is open, Tedix stays in the Dock.
+			windowState.chatWindows.add(window);
+			window.once("closed", () => {
+				windowState.chatWindows.delete(window);
+				updateDock();
+			});
 		});
 	}
 

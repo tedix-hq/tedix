@@ -57,7 +57,11 @@ export function createDesktopWindows({
 	updates: MainWindowUpdates;
 }) {
 	const { findSidebar } = updates;
-	const navigation = createWindowNavigation({ openAppLink, signIn });
+	const navigation = createWindowNavigation({
+		openAppLink,
+		signIn,
+		updateDock,
+	});
 	const restartOverlay = createRestartOverlay(root, localPage);
 	const { showRestarting, hideRestarting, pageBack } = restartOverlay;
 
@@ -153,6 +157,7 @@ export function createDesktopWindows({
 			windowState.mainWindow,
 			windowState.setupWindow,
 			windowState.localSettings,
+			...windowState.chatWindows,
 		].some((window) => window && !window.isDestroyed() && window.isVisible());
 		if (!shown) app.dock?.hide();
 	}

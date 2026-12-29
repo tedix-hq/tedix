@@ -19,6 +19,8 @@ export const windowState: {
 	/** Settings without Tedix Cloud: before sign-in, in setup and on this Mac. */
 	localSettings?: BrowserWindow;
 	setupWindow?: BrowserWindow;
+	/** Chats popped out into windows of their own. */
+	chatWindows: Set<BrowserWindow>;
 	/** The person chose Try it on this Mac in the first-run setup. */
 	localChosen: boolean;
 	/** The Tedix OS page the main window loads once it is first shown. */
@@ -28,7 +30,12 @@ export const windowState: {
 	/** This start follows a click to update: what it reopens and how it looks. */
 	restoring?: UpdateClick;
 	layoutMain: () => void;
-} = { localChosen: false, quitting: false, layoutMain: () => {} };
+} = {
+	chatWindows: new Set(),
+	localChosen: false,
+	quitting: false,
+	layoutMain: () => {},
+};
 
 /**
  * Tedix OS lives at `os.tedix.dev`, where the sign-in picks the organization,
