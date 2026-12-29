@@ -303,6 +303,9 @@ export function CanvasStagePane({
 				ref={setStagedPreviewTarget}
 			/>
 			<ChatOutputLinkContext.Provider value={stageOutputLinks}>
+				{stageOpen && canvasView === null && !closeStagedPreview ? (
+					<CanvasStagePending />
+				) : null}
 				{canvasView !== null ? (
 					<div
 						className="canvas-workpiece-bar @container/file-bar"

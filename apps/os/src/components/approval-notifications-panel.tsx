@@ -133,7 +133,7 @@ export function ActivityPanel({
 					</div>
 					<TabsList aria-label="Activity and approvals sections" variant="line">
 						<TabsTrigger className="px-2!" value="review">
-							Needs you
+							To review
 							{waitingHere > 0 ? (
 								<Badge className="ml-1.5 tabular-nums" variant="secondary">
 									{needsYouLabel(waitingHere, !here && more)}

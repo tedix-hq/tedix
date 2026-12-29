@@ -215,6 +215,9 @@ export function useCanvasStageLayout({
 		unresolvedWorkpiece: unresolvedWorkpiece !== null || itemLoadError !== null,
 		workspaceMissing,
 	});
+	// A linked file already has a place in the layout, even before the lists
+	// resolve it to a tab. Keep the chat the same width across that handoff.
+	const linkedFilePending = requestedDoc !== null && canvasView === null;
 	/*
 	 * One closed state for the side panel: nothing to show in it, or a panel
 	 * the person closed. A phone shows one pane at a time instead, and a notice
@@ -223,7 +226,7 @@ export function useCanvasStageLayout({
 	const stageOpen =
 		closeStagedPreview !== null ||
 		(!simpleMode &&
-			canvasView !== null &&
+			(canvasView !== null || linkedFilePending) &&
 			(narrow ||
 				stagePaneOpen ||
 				focusMode ||

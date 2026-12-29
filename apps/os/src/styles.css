@@ -480,25 +480,18 @@ html:has(.canvas-route-shell) {
 	overscroll-behavior: none;
 }
 
+/* Keep the launcher outside the scrollport so it can't cover a row at any
+   scroll position. Use the bottom edge where horizontal space is limited. */
 :root[data-quick-chat-launcher] .route-content {
-	--quick-chat-clearance: calc(5rem + env(safe-area-inset-bottom, 0px));
+	width: auto;
+	margin-right: 4.5rem;
 }
 
-/* Settings can scroll in the frame or the page. Reserve space once, but
-   keep focus and scrollIntoView clear of the launcher in either container. */
-:root[data-quick-chat-launcher]
-	.route-content
-	:is(
-		[data-slot="settings-scroll"],
-		[data-slot="page"]:not([data-full-height])
-	) {
-	scroll-padding-bottom: var(--quick-chat-clearance);
-}
-
-:root[data-quick-chat-launcher]
-	.route-content
-	[data-slot="page"]:not([data-full-height]) {
-	padding-bottom: var(--quick-chat-clearance);
+@media (width < 820px) {
+	:root[data-quick-chat-launcher] .route-content {
+		margin-right: 0;
+		margin-bottom: 4.5rem;
+	}
 }
 
 /*
@@ -510,12 +503,6 @@ html:has(.canvas-route-shell) {
 .fd-work-shell [data-slot="page"]:not([data-full-height]) {
 	padding-bottom: calc(1.5rem + var(--viewport-tedix-bottom, 0px));
 }
-:root[data-quick-chat-launcher] .route-content .fd-work-shell {
-	--quick-chat-clearance: calc(
-		5rem + env(safe-area-inset-bottom, 0px) + var(--viewport-tedix-bottom, 0px)
-	);
-}
-
 /*
  * A one-line text link that must still be a 44px touch target. The padding
  * grows the hit area and the negative margin gives the space back, so the

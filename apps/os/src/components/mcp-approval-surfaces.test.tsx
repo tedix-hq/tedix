@@ -215,7 +215,7 @@ it("counts no decision as an unread notice in Activity and Inbox", async () => {
 	const trigger = host.querySelector<HTMLButtonElement>(
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
-	expect(trigger.getAttribute("aria-label")).toContain("2 need you");
+	expect(trigger.getAttribute("aria-label")).toContain("2 to review");
 	expect(trigger.getAttribute("aria-label")).not.toContain("unread");
 	const inbox = host.querySelector('[aria-label="Unread notices"]')!;
 	expect(inbox.textContent).toContain("No unread notices");
@@ -296,7 +296,7 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 		'button[aria-label^="Activity and approvals:"]',
 	)!;
 	expect(trigger.getAttribute("aria-label")).toBe(
-		"Activity and approvals: 1 needs you, 2 unread notices",
+		"Activity and approvals: 1 to review in your decision inbox, 2 unread notices",
 	);
 	await act(async () => trigger.click());
 	const panel = document.querySelector("[data-approvals-popover]")!;
@@ -310,7 +310,7 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 	});
 	await vi.waitFor(() => expect(panel.querySelector(link)).toBeNull());
 	expect(trigger.getAttribute("aria-label")).toBe(
-		"Activity and approvals: none need you, 2 unread notices",
+		"Activity and approvals: 0 to review in your decision inbox, 2 unread notices",
 	);
 });
 

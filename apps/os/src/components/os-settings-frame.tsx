@@ -20,6 +20,7 @@ import {
 	PlugsConnected,
 	Path,
 	ShieldCheck,
+	UserCircle,
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
@@ -104,6 +105,7 @@ function settingsGroups({
 		{
 			label: isDesktop ? "Account" : "Personal",
 			items: [
+				pageItem("/account/profile", UserCircle),
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
 				settingsItem("organizations", Buildings),

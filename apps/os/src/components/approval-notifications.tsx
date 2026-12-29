@@ -15,7 +15,6 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/kumo/popover";
-import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
 
 const loadPanel = () => import("@/components/approval-notifications-panel");
 const ActivityPanel = lazy(async () => ({
@@ -54,12 +53,12 @@ export function ApprovalNotifications({
 		<PopoverRoot open={overflow?.open ?? open} onOpenChange={openPanel}>
 			{!overflow && (
 				<WithTooltip
-					label={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
+					label={`Activity and approvals: ${needsYouLabel(count, needsYou.more)} to review`}
 				>
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} ${count === 1 && !needsYou.more ? "needs" : "need"} you${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
+								aria-label={`Activity and approvals: ${needsYouLabel(count, needsYou.more)} to review in your decision inbox${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}

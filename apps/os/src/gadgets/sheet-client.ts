@@ -113,17 +113,16 @@ const css = [
 	`@keyframes menu{from{opacity:0;transform:scale(.96)}}.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .1s var(--ease)}`,
 	`.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--hover);outline:none}.menu button:disabled{opacity:.4;cursor:default}.menu button.danger{color:var(--danger)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}`,
 	`.menu.keys{padding:10px 12px;font-size:12px;line-height:1.5}.keys h2{margin:0 0 6px;font-size:12px;font-weight:600}.keys dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}.keys dt{color:var(--muted-fg);white-space:nowrap}.keys dd{margin:0}`,
-	`@media(max-width:600px),(pointer:coarse){
-		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 4px;height:auto;padding-block:2px}
+	`@media(pointer:coarse){
+		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:0 4px;height:auto;padding-block:2px}
 		.toolbar{flex-wrap:wrap;overflow:visible}
 		.bar-end{display:contents}
-		.sheet-comments-button{grid-row:1;grid-column:2}
-		#download{grid-row:1;grid-column:3}
-		.bar-end .status,.bar-end .editor-save-status{grid-column:1/-1;min-width:0;max-width:100%}
+		.bar-end .editor-save-status{grid-row:1;grid-column:2}
+		.sheet-comments-button{grid-row:1;grid-column:3}
+		#download{grid-row:1;grid-column:4}
+		.bar-end .status{grid-column:1/-1;min-width:0;max-width:100%}
 		.bar[data-view-only]{grid-template-columns:auto minmax(0,1fr) auto auto}
 		.bar[data-view-only] .status{grid-row:1;grid-column:2}
-		.bar[data-view-only] .sheet-comments-button{grid-column:3}
-		.bar[data-view-only] #download{grid-column:4}
 		.group+.group{margin-left:0;padding-left:0;border-left:0}
 		.toolbar .group:not([data-priority="1"]),.bar [data-secondary]{display:none}
 		.bar button.icon,.strip button.icon,#tab-buttons button{min-width:44px;height:44px}

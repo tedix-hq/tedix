@@ -1,5 +1,4 @@
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
-import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
 import { Badge } from "@/components/kumo/badge";
 
 /** A request from your own agent session that waits on you. */
@@ -17,15 +16,16 @@ export function isRequestWaitingOnYou(row: {
 export function WorkNeedsYouCount() {
 	const { count, more } = useNeedsYou();
 	if (count === 0) return null;
+	const label = needsYouLabel(count, more);
 	return (
 		<span className="ml-auto group-data-[state=collapsed]/sidebar:hidden">
 			<Badge
 				variant="warning"
 				className="tabular-nums"
-				aria-label={`${needsYouLabel(count, more)} need you`}
-				title={WORK_COUNT_DEFINITIONS.approvals}
+				aria-label={`${label} to review in your decision inbox`}
+				title="Items in your decision inbox"
 			>
-				{needsYouLabel(count, more)}
+				{label} to review
 			</Badge>
 		</span>
 	);

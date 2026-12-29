@@ -38,6 +38,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
 import { SettingsSection } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -48,7 +49,7 @@ import {
 	uploadUserAvatar,
 } from "./profile-avatar";
 
-export function ProfilePage() {
+export function ProfilePage({ inSettings = false }: { inSettings?: boolean }) {
 	const queryClient = useQueryClient();
 	const brokerIdentity = useOsIdentity();
 	const localEvaluation =
@@ -146,17 +147,24 @@ export function ProfilePage() {
 		uploadAvatar.mutate(file);
 	};
 
-	const frame = (children: ReactNode) => (
-		<AccountFrame
-			activePath="/account/profile"
-			email={currentEmail}
-			signOut={!localEvaluation}
-			title="Profile"
-			description="Your name and photo show in every Tedix organization you belong to."
-		>
-			{children}
-		</AccountFrame>
-	);
+	const description =
+		"Your name and photo show in every Tedix organization you belong to.";
+	const frame = (children: ReactNode) =>
+		inSettings ? (
+			<PageShell title="Profile" description={description}>
+				{children}
+			</PageShell>
+		) : (
+			<AccountFrame
+				activePath="/account/profile"
+				email={currentEmail}
+				signOut={!localEvaluation}
+				title="Profile"
+				description={description}
+			>
+				{children}
+			</AccountFrame>
+		);
 
 	if (!localEvaluation && profile.isLoading) {
 		return frame(
