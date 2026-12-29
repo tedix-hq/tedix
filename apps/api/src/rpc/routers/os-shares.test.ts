@@ -391,6 +391,7 @@ describe("shares.revoke", () => {
 		await h.outputs.outputs.archive({ outputId });
 		await expect(h.outputs.outputs.delete({ outputId })).resolves.toEqual({
 			deleted: true,
+			title: "Launch brief",
 		});
 	});
 });

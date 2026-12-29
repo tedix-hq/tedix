@@ -161,7 +161,10 @@ it("permanent delete clears only the owning workspace's rows and R2 objects", as
 	await f.seed("foreign", "org-2");
 	const expectNeighbor = await f.seedR2(`${workspaceId}-other`);
 	const expectForeign = await f.seedR2(workspaceId, "org-2");
-	await expect(f.remove()).resolves.toEqual({ deleted: true });
+	await expect(f.remove()).resolves.toEqual({
+		deleted: true,
+		name: workspaceId,
+	});
 	await f.expectAssets(false);
 	await expectNeighbor(true);
 	await expectForeign(true);
@@ -185,7 +188,10 @@ it.each(["images", "files"] as const)(
 		expect(
 			f.fileObjects.has(workspaceFileKey("org-1", workspaceId, "upload")),
 		).toBe(true);
-		await expect(f.remove()).resolves.toEqual({ deleted: true });
+		await expect(f.remove()).resolves.toEqual({
+			deleted: true,
+			name: workspaceId,
+		});
 		await f.expectDocuments();
 		await f.expectAssets(false);
 		await expectNeighbor(true);

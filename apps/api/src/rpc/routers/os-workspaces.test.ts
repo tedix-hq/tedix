@@ -441,7 +441,7 @@ describe("workspaces", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			c.org1.workspaces.delete({ workspaceId: workspace.id }),
-		).resolves.toEqual({ deleted: true });
+		).resolves.toEqual({ deleted: true, name: "Ready to delete" });
 		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });

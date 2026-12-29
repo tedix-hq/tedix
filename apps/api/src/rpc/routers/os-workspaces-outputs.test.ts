@@ -1030,7 +1030,7 @@ describe("outputs", () => {
 		await c.org1.outputs.archive({ outputId: output.id });
 		await expect(
 			c.org1.outputs.delete({ outputId: output.id }),
-		).resolves.toEqual({ deleted: true });
+		).resolves.toEqual({ deleted: true, title: "Board deck" });
 		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
