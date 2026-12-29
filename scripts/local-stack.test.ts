@@ -1,10 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
-import {
-	LOCAL_API_URL,
-	LOCAL_MCP_URL,
-	LOCAL_OS_URL,
-	waitForLocalDemo,
-} from "./run-local";
+import { LOCAL_API_URL, LOCAL_MCP_URL, LOCAL_OS_URL } from "./lib/local-ports";
+import { waitForLocalDemo } from "./local-stack";
 
 test("a slow gateway does not delay the first OS probe, but must be healthy before launch", async () => {
 	const gateway = Promise.withResolvers<Response>();

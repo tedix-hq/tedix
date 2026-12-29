@@ -74,9 +74,12 @@ also requires signing in and choosing permissions.
 
 The local demo needs no account. Install these first:
 
-- Git and [Bun](https://bun.sh)
+- Git and [Bun](https://bun.sh) 1.4 or newer
 - [Node.js](https://nodejs.org) 22.23.4+, 24.22+ or 26.12+ (within those majors)
 - [Docker](https://docs.docker.com/get-started/get-docker/), running
+
+If one is missing or too old, `bun run-local` tells you which. Tedix uses about
+4 GB of memory while it runs and 4 GB of disk space.
 
 ```sh
 git clone https://github.com/tedix-hq/tedix.git
@@ -84,10 +87,11 @@ cd tedix
 bun run-local --demo
 ```
 
-The first start takes a few minutes. Then open the address printed as
-`Tedix OS`, normally `http://localhost:3030`, and explore a fictional company
-with sample tasks and decisions. To start with an empty organization of your
-own, run `bun run-local` without `--demo`. [Getting started](docs/public/getting-started.md#run-tedix-locally)
+The first start takes a few minutes, most of it downloads. Then open the
+address printed as `Tedix OS`, normally `http://localhost:3030`, and explore a
+fictional company with sample tasks and decisions. To start with an empty
+organization of your own, run `bun run-local` without `--demo`.
+[Getting started](docs/public/getting-started.md#run-tedix-locally)
 has a first task and every option.
 
 Chat is off by default. You can [use a model on your computer](docs/public/getting-started.md#use-a-model-on-your-computer)

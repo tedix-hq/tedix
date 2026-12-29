@@ -8,7 +8,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeLocalCorePostgres } from "./lib/local-core-postgres";
-import { LOCAL_API_URL, LOCAL_OS_URL } from "./run-local";
+import { LOCAL_API_URL, LOCAL_OS_URL } from "./lib/local-ports";
 
 type RestartPhase = "write" | "read";
 

@@ -150,6 +150,7 @@
 		"release/plan-cli-release.ts",
 		"release/plan-cli-release.test.ts",
 		"run-local.ts",
+		"local-stack.ts",
 		"local-workspace-seed.ts",
 		"local-file-acceptance.ts",
 		"secrets/rotate-master-key.ts",

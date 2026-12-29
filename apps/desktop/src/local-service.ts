@@ -425,25 +425,21 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				"database",
 				"Starting the database on this Mac",
 			],
-			["Installing the core schema", "database", "Preparing your workspace"],
+			["Preparing the database", "database", "Preparing your workspace"],
 			[
-				"Seeding the optional deterministic demo workspace",
+				"Adding the sample company",
 				"database",
 				"Adding a sample project and files",
 			],
 			[
-				"Building the Tedix OS Worker and assets",
+				"Building the screens",
 				// Only a start that needs other screens than the app ships.
 				"database",
 				"Building the screens Tedix shows",
 			],
+			["→ Starting Tedix", "services", "Starting Tedix on this Mac"],
 			[
-				"Starting the API, MCP gateway and Tedix OS",
-				"services",
-				"Starting Tedix on this Mac",
-			],
-			[
-				"Provisioning seeded workspace file storage",
+				"Adding the sample files",
 				"services",
 				"Putting the sample files in place",
 			],

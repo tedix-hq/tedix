@@ -90,7 +90,17 @@ function AccountOrganizationsRoute() {
 		[localEvaluation, items, nextPath, osPlatformDomain, records],
 	);
 
-	const isOpening = directoryReady && returnTarget && returnAuthorized;
+	// One organization on this computer is nothing to choose from.
+	const onlyLocalOs =
+		localEvaluation && !returnTarget && workspaces.length === 1
+			? workspaces[0]?.surfaces[0]?.href
+			: undefined;
+	useEffect(() => {
+		if (onlyLocalOs) window.location.replace(onlyLocalOs);
+	}, [onlyLocalOs]);
+
+	const isOpening =
+		(directoryReady && returnTarget && returnAuthorized) || onlyLocalOs;
 	const isPending =
 		isLoading || (!localEvaluation && directory.isLoading) || isOpening;
 	const directoryFailed = organizations.isError || directory.isError;

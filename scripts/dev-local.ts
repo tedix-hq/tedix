@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
 	existsSync,
@@ -574,6 +574,49 @@ export function resolveLocalPersistPath(
 		: resolve(cwd, "../../.wrangler/state");
 }
 
+/**
+ * Builds a Worker now and points its generated config at the finished file.
+ * `wrangler dev` otherwise keeps esbuild running to rebuild on every edit, and
+ * that holds about 1.5 GB for the API and as much for the tedi runtime.
+ */
+function buildWorkerOnce(configPath: string): void {
+	const directory = dirname(configPath);
+	const output = join(directory, ".wrangler/local-build");
+	rmSync(output, { recursive: true, force: true });
+	const built = spawnSync(
+		"bunx",
+		[
+			"wrangler",
+			"deploy",
+			"--dry-run",
+			"--outdir",
+			output,
+			"--config",
+			configPath,
+		],
+		{
+			cwd: directory,
+			stdio: "inherit",
+			// The same build `wrangler dev` makes, and never a real account.
+			env: {
+				...process.env,
+				...LOCAL_PROCESS_ENV,
+				CLOUDFLARE_ENV: "",
+				NODE_ENV: "development",
+			},
+		},
+	);
+	if (built.status !== 0)
+		throw new Error(`Building ${basename(directory)} failed`);
+	const config = JSON.parse(readFileSync(configPath, "utf8")) as JsonObject;
+	config.main = join(output, "index.js");
+	config.no_bundle = true;
+	config.find_additional_modules = false;
+	delete config.minify;
+	delete config.keep_names;
+	writeFileSync(configPath, `${JSON.stringify(config, null, "\t")}\n`);
+}
+
 async function run(): Promise<void> {
 	const rawArguments = process.argv.slice(2);
 	const requested =
@@ -636,6 +679,9 @@ async function run(): Promise<void> {
 			args.splice(index, 2);
 			index = args.indexOf("--config");
 		}
+		if (args[1] === "dev" && process.env.TEDIX_LOCAL_BUILD_ONCE === "1")
+			for (const path of [configPath, ...coHosted])
+				if (path !== "--config") buildWorkerOnce(path);
 		args.push("--config", configPath, ...coHosted);
 		if (args[1] === "dev" || args[1] === "d1") {
 			// `--local` disables Wrangler's remote-binding proxy wholesale. Omit it
@@ -700,6 +746,11 @@ async function run(): Promise<void> {
 				: {}),
 			...(configPath ? { TEDIX_WRANGLER_CONFIG: configPath } : {}),
 			CLOUDFLARE_ENV: "",
+			// Wrangler still reads a finished Worker with esbuild once, and esbuild
+			// then keeps what it no longer needs unless it is told to be frugal.
+			...(process.env.TEDIX_LOCAL_BUILD_ONCE === "1"
+				? { GOMEMLIMIT: "400MiB" }
+				: {}),
 			WRANGLER_REGISTRY_PATH: resolveLocalRegistryPath(),
 			CLOUDFLARE_DEV_REGISTRY_PATH: resolveLocalRegistryPath(),
 		},

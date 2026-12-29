@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	assertDockerAvailable,
+	docker,
+	LOCAL_POSTGRES_IMAGE,
 	startLocalPostgres,
 } from "@tedix/db/test/local-postgres";
+import { run, step } from "./local-progress";
 import { startNativePostgres, stopNativePostgres } from "./native-postgres";
 
 /** Set by `bun run-local`; the local Workers read the core store from it. */
@@ -60,9 +62,16 @@ export function localCorePostgresName(statePath: string): string {
 const nativeInstallation = () => process.env[LOCAL_POSTGRES_DIR_ENV]?.trim();
 const nativeData = (statePath: string) => join(resolve(statePath), "postgres");
 
-/** Fails before the long install when nothing here can run Postgres. */
-export function assertLocalCorePostgresPossible(): void {
-	if (!localCoreDatabaseUrl() && !nativeInstallation()) assertDockerAvailable();
+/**
+ * Gets the database image when it is not here yet, as its own step: it can take
+ * minutes on a slow connection, longer than starting a container may take.
+ */
+export async function downloadLocalCorePostgres(): Promise<void> {
+	if (nativeInstallation()) return;
+	if (docker(["image", "inspect", LOCAL_POSTGRES_IMAGE]).status === 0) return;
+	await step("Downloading PostgreSQL (about 150 MB, once)", () =>
+		run("docker", ["pull", "--quiet", LOCAL_POSTGRES_IMAGE]),
+	);
 }
 
 /** Starts, or restarts, the state directory's Postgres server. */

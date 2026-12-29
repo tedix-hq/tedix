@@ -30,11 +30,14 @@ your browser. The default setup needs no account and makes no model calls.
 
 Install these first:
 
-- Git and [Bun](https://bun.sh)
+- Git and [Bun](https://bun.sh) 1.4 or newer. On Linux, Bun's installer needs `unzip`.
 - [Node.js](https://nodejs.org) 22.23.4+, 24.22+ or 26.12+ (within those majors)
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. Tedix starts
   its own PostgreSQL 17 database in it. You can also
   [run without Docker](#run-without-docker).
+
+If one is missing or too old, `bun run-local` tells you which. Tedix uses about
+4 GB of memory while it runs and 4 GB of disk space.
 
 ```bash
 git clone https://github.com/tedix-hq/tedix.git && cd tedix
