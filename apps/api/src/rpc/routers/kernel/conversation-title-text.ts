@@ -31,6 +31,9 @@ function isCodeLikeConversationTitle(
 const REQUEST_PREAMBLE_RE =
 	/^(?:please|pls|hey|hi|hello|hallo|bitte|can you|could you|would you|kannst du|könntest du)\b[\s,:]*/i;
 
+/** Characters without a letter shape, which a screen shows as a box. */
+const UNPRINTABLE_RE = /[\p{Noncharacter_Code_Point}\p{Co}\p{Cs}\p{Cc}]/gu;
+
 /** Context envelopes are references, not the conversation's topic. */
 export function stripConversationTitleContext(value: string): string {
 	return value
@@ -52,6 +55,7 @@ export function sanitizeConversationTitle(
 			.split(/\r?\n/)
 			.map((line) => line.trim())
 			.find((line) => line.length > 0) ?? "";
+	title = title.replace(UNPRINTABLE_RE, " ").trim();
 	// Strip leading markdown/list decoration ("# ", "> ", "- ", "* ").
 	title = title.replace(/^[#>*\-\s]+/, "");
 	// Strip a leading "Title:" style prefix some models add.

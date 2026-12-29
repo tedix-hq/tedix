@@ -33,6 +33,7 @@ vi.mock("../../../lib/traced-ai", () => ({ tracedAi: { generateText } }));
 vi.mock("./llm", () => ({ configuredKernelRouteModel: configuredModel }));
 
 it.each([
+	["Ready \u{5ffff}", "Ready"],
 	[
 		"[[tedix-context:workspace:abc:Supplier%20review]]\nA304. Please draft the reply to that thread today.",
 		"Draft the reply to that thread",
