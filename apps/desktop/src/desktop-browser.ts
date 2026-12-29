@@ -287,6 +287,18 @@ export function startDesktopBrowser(
 	let crampedChecks = 0;
 
 	let miniBefore = "";
+	/** Where the tabs were placed when the OS page last answered. */
+	let placed: {
+		agentSlot: Electron.Rectangle | null;
+		agentMini: boolean;
+		personSlot: Electron.Rectangle | null;
+		personMini: boolean;
+	} = {
+		agentSlot: null,
+		agentMini: false,
+		personSlot: null,
+		personMini: false,
+	};
 	let timer: ReturnType<typeof setTimeout>;
 	async function layout() {
 		const parent = state.mainWindow;
@@ -329,18 +341,30 @@ export function startDesktopBrowser(
 				// The page names its chat only while a tab needs it.
 				floating: snapshot.length < personTabs.size,
 			};
-			const data = (await contents
-				.executeJavaScriptInIsolatedWorld(102, [
-					{
-						code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${JSON.stringify(dock)})})`,
-					},
-				])
-				.catch(() => null)) as
+			// A page that is reloading may never answer, and then no later check
+			// would run. Give up on the read, as the chat read does.
+			const data = (await Promise.race([
+				contents
+					.executeJavaScriptInIsolatedWorld(102, [
+						{
+							code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${JSON.stringify(dock)})})`,
+						},
+					])
+					.catch(() => null),
+				new Promise((resolve) => setTimeout(resolve, 2000, null)),
+			])) as
 				| (ReturnType<typeof readBrowserDock> & {
 						chat: ReturnType<typeof readBrowserChat>;
 						workspace: ReturnType<typeof readBrowserWorkspace>;
 				  })
 				| null;
+			// Unreadable for now, such as during a reload: the tabs stay where they were.
+			if (!data) {
+				agentSlot = placed.agentSlot;
+				agentMini = placed.agentMini;
+				personSlot = placed.personSlot;
+				personMini = placed.personMini;
+			}
 			if (
 				data &&
 				!parent.isDestroyed() &&
@@ -426,6 +450,7 @@ export function startDesktopBrowser(
 			}
 		}
 		crampedChecks = cramped ? crampedChecks + 1 : 0;
+		placed = { agentSlot, agentMini, personSlot, personMini };
 		const latest = frontTab();
 		for (const tab of tabs.values()) {
 			tab.browser.place(tab === latest ? agentSlot : null, agentMini);
