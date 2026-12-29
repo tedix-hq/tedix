@@ -73,7 +73,8 @@ export function screenRequest(
 							previousSteps: history,
 						}),
 					},
-					{ type: "input_image", image_url: frame, detail: "high" },
+					// "high" shrinks the picture, and a click then lands beside its target.
+					{ type: "input_image", image_url: frame, detail: "original" },
 				],
 			},
 		],
