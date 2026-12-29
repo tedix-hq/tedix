@@ -3,7 +3,6 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import {
 	activeWorkspacesQueryOptions,
-	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
 	workspaceCollaboratorsQueryOptions,
@@ -103,7 +102,6 @@ export function publishLiveWorkspaceEvent(event: RuntimeStreamEvent): void {
 function workspaceQueryKeys(scope: LiveWorkspaceScope): QueryKey[] {
 	const keys: QueryKey[] = [
 		activeWorkspacesQueryOptions().queryKey,
-		canvasGadgetsQueryOptions(scope.workspaceId).queryKey,
 		canvasOutputsQueryOptions(scope.workspaceId).queryKey,
 	];
 	if (scope.gadgetId) {
@@ -120,13 +118,14 @@ function workspaceQueryKeys(scope: LiveWorkspaceScope): QueryKey[] {
 
 /**
  * Reads whose inputs vary (document, status filter, limit), so they match by
- * prefix: the Work and sidebar apps, the caller's own role, the access list,
- * proposals and drafts, and gadget runs.
+ * prefix: app lists (including Files), the Work and sidebar apps, the
+ * caller's own role, the access list, proposals and drafts, and gadget runs.
  */
 function workspacePrefixQueryKeys(workspaceId: string): QueryKey[] {
 	const input = { workspaceId };
 	return [
 		osQueryKeys.workApps(),
+		osQuery.osWorkspaces.gadgets.list.key({ type: "query", input }),
 		osQuery.osWorkspaces.gadgets.get.key({ type: "query", input }),
 		osQuery.osCollaborators.access.key({ type: "query", input }),
 		workspaceCollaboratorsQueryOptions(workspaceId).queryKey,

@@ -1,4 +1,7 @@
-import { listOsWorkspaceOutputResourcesForApp } from "@tedix/db/queries/os-workspaces/resources";
+import {
+	listOsWorkspaceOutputBindings,
+	listOsWorkspaceOutputResourcesForApp,
+} from "@tedix/db/queries/os-workspaces/resources";
 import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import type { queryDb } from "../rpc/routers/workspace-request-context";
@@ -45,6 +48,15 @@ export async function boundOutputEditor(resource: {
 		kind,
 	});
 	return expected === gadgetId ? { gadgetId, kind } : null;
+}
+
+export async function listBoundOutputEditorIds(
+	db: ReturnType<typeof queryDb>,
+	scope: { organizationId: string; workspaceId: string },
+): Promise<string[]> {
+	const resources = await listOsWorkspaceOutputBindings(db, scope);
+	const bindings = await Promise.all(resources.map(boundOutputEditor));
+	return bindings.flatMap((binding) => (binding ? [binding.gadgetId] : []));
 }
 
 export async function bindInstalledOutputEditor(

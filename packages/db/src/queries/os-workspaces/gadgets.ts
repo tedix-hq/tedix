@@ -1,5 +1,14 @@
-import { and, asc, desc, eq, isNotNull, notExists, sql } from "drizzle-orm";
-import { containsText, jsonRead } from "../../core-store/pg-sql";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	isNotNull,
+	not,
+	notExists,
+	sql,
+} from "drizzle-orm";
+import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { osGadgetRevisions, osGadgets } from "../../schema-pg/tables/os-apps";
 import {
@@ -21,6 +30,7 @@ export interface OsGadgetScopeParams {
 export interface ListOsGadgetsOptions {
 	workspaceId?: string;
 	status?: OsGadgetRow["status"];
+	excludeIds?: readonly string[];
 	limit?: number;
 	offset?: number;
 }
@@ -90,6 +100,9 @@ export async function listOsGadgets(
 	}
 	if (options.status) {
 		conditions.push(eq(osGadgets.status, options.status));
+	}
+	if (options.excludeIds?.length) {
+		conditions.push(not(anyIds(osGadgets.id, options.excludeIds)));
 	}
 	return db
 		.select()

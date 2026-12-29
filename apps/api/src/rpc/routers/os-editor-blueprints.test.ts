@@ -45,6 +45,19 @@ async function seedOutputWithoutEditor(
 	return outputId;
 }
 
+async function boundEditorId(
+	c: Awaited<ReturnType<typeof clients>>,
+	workspaceId: string,
+	outputId: string,
+) {
+	const resources = await c.org1.resources.list({ workspaceId });
+	const binding = resources.items.find(
+		(item) =>
+			item.resourceType === "output" && item.providerResourceId === outputId,
+	);
+	return (binding?.metadata as { gadgetId?: string } | undefined)?.gadgetId;
+}
+
 describe("workspace editor blueprints", () => {
 	it.each(["document", "sheet", "presentation"] as const)(
 		"creates a reusable %s blueprint with its own output",
@@ -71,8 +84,63 @@ describe("workspace editor blueprints", () => {
 				kind,
 			});
 			expect(reopened.gadget.id).toBe(clone.gadgets[0]!.gadget.id);
+			const apps = await c.org1.gadgets.list({
+				workspaceId: clone.workspace.id,
+				excludeOutputEditors: true,
+			});
+			expect(apps.items.map((app) => app.id)).toEqual([reopened.gadget.id]);
 		},
 	);
+
+	it("lists renamed files and their copies without counting the backing editors as apps", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
+		const workspaceId = workspace.id;
+		const titles = ["Juniper plan", "Juniper inventory", "Juniper briefing"];
+		for (const [index, kind] of (
+			["document", "sheet", "presentation"] as const
+		).entries()) {
+			const { output } = await c.org1.outputs.create({
+				workspaceId,
+				kind,
+				title: "Untitled",
+			});
+			await c.org1.outputs.rename({
+				outputId: output.id,
+				title: titles[index]!,
+			});
+			if (kind === "document")
+				await c.org1.outputs.duplicate({ outputId: output.id });
+			const gadgetId = await boundEditorId(c, workspaceId, output.id);
+			if (!gadgetId) throw new Error("editor not attached");
+			await expect(
+				c.org1.gadgets.get({ workspaceId, gadgetId }),
+			).resolves.toMatchObject({
+				gadget: { id: gadgetId },
+			});
+		}
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId,
+			name: "Team dashboard",
+		});
+		const files = await c.org1.outputs.library({
+			workspaceId,
+			status: "active",
+		});
+		expect(files.items.map(({ output }) => output.title).sort()).toEqual(
+			[...titles, "Juniper plan copy"].sort(),
+		);
+		const apps = await c.org1.gadgets.list({
+			workspaceId,
+			status: "active",
+			excludeOutputEditors: true,
+			limit: 1,
+		});
+		expect(apps).toMatchObject({
+			items: [{ id: gadget.id }],
+			truncated: false,
+		});
+	});
 
 	it("upgrades the pinned editor with CAS and retains the document identity and history", async () => {
 		const c = await clients();
@@ -246,19 +314,6 @@ describe("workspace editor blueprints", () => {
 });
 
 describe("editor gadget attach on create", () => {
-	async function boundEditorId(
-		c: Awaited<ReturnType<typeof clients>>,
-		workspaceId: string,
-		outputId: string,
-	) {
-		const resources = await c.org1.resources.list({ workspaceId });
-		const binding = resources.items.find(
-			(item) =>
-				item.resourceType === "output" && item.providerResourceId === outputId,
-		);
-		return (binding?.metadata as { gadgetId?: string } | undefined)?.gadgetId;
-	}
-
 	it("archives and restores the editor app together with its file", async () => {
 		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Office" });

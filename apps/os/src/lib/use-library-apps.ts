@@ -10,7 +10,7 @@ export function useLibraryApps() {
 	const profile = useQuery(userProfileQueryOptions());
 	const lists = useQueries({
 		queries: (workspaces.data?.items ?? []).map((workspace) =>
-			canvasGadgetsQueryOptions(workspace.id),
+			canvasGadgetsQueryOptions(workspace.id, { excludeOutputEditors: true }),
 		),
 	});
 	return {

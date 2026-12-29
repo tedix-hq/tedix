@@ -181,6 +181,12 @@ export const gadgetsContract = oc.router({
 				status: OsGadgetStatusSchema.optional().describe(
 					"Filter by lifecycle status; omitted returns all statuses",
 				),
+				excludeOutputEditors: z
+					.boolean()
+					.optional()
+					.describe(
+						"Omit the dedicated editor apps installed for individual files.",
+					),
 				limit: listLimitSchema,
 				offset: z.coerce.number().int().nonnegative().optional(),
 			}),

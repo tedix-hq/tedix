@@ -151,7 +151,7 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 		],
 	});
 	let missing = false;
-	apps.mockImplementation(async ({ workspaceId }) => {
+	apps.mockImplementation(async ({ workspaceId, excludeOutputEditors }) => {
 		if (missing && workspaceId === "a")
 			throw Object.assign(new Error("Missing"), { code: "NOT_FOUND" });
 		return {
@@ -160,6 +160,9 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 					id: workspaceId,
 					name: workspaceId === "a" ? "Old dashboard" : "Active dashboard",
 				},
+				...(!excludeOutputEditors
+					? [{ id: "editor", name: "Doc · Untitled" }]
+					: []),
 			],
 		};
 	});
@@ -184,6 +187,7 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 			);
 		});
 		await wait("Old dashboard");
+		expect(host.textContent).not.toContain("Doc · Untitled");
 		missing = true;
 		await act(async () => {
 			await client.invalidateQueries();

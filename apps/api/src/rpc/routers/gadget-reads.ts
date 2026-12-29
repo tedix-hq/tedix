@@ -1,3 +1,4 @@
+import { listBoundOutputEditorIds } from "../../services/os-output-editor-binding";
 import { upgradeStaleOutputEditor } from "../../services/os-output-editor-upgrade";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
@@ -42,13 +43,22 @@ export const gadgetsList = readOs.gadgets.list.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		const db = queryDb(context);
-		const [rows, defaultAppId] = await Promise.all([
-			listOsGadgets(db, workspace.organizationId, {
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+		};
+		const list = async () =>
+			listOsGadgets(db, scope.organizationId, {
 				workspaceId: workspace.id,
 				status: input.status,
+				excludeIds: input.excludeOutputEditors
+					? await listBoundOutputEditorIds(db, scope)
+					: undefined,
 				limit: input.limit + 1,
 				offset: input.offset,
-			}),
+			});
+		const [rows, defaultAppId] = await Promise.all([
+			list(),
 			getOsWorkspaceDefaultAppId(db, workspace.organizationId, workspace.id),
 		]);
 		return {

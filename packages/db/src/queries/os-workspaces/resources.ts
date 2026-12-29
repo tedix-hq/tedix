@@ -331,6 +331,31 @@ export function listOsWorkspaceSkillResources(
 	);
 }
 
+/** Output binding metadata, including removed references whose editor may still exist. */
+export function listOsWorkspaceOutputBindings(
+	db: DbQueryClient,
+	scope: OsWorkspaceResourceScope,
+) {
+	return db
+		.select({
+			organizationId: osWorkspaceResources.organizationId,
+			workspaceId: osWorkspaceResources.workspaceId,
+			resourceType: osWorkspaceResources.resourceType,
+			providerResourceId: osWorkspaceResources.providerResourceId,
+			metadata: osWorkspaceResources.metadata,
+		})
+		.from(osWorkspaceResources)
+		.where(
+			and(
+				eq(osWorkspaceResources.organizationId, scope.organizationId),
+				eq(osWorkspaceResources.workspaceId, scope.workspaceId),
+				eq(osWorkspaceResources.providerId, "tedix"),
+				eq(osWorkspaceResources.connectionScope, "tenant"),
+				eq(osWorkspaceResources.resourceType, "output"),
+			),
+		);
+}
+
 /**
  * Output references that hold the slot or whose metadata mentions the app.
  * Metadata is free text that may not parse, so the caller confirms the link.

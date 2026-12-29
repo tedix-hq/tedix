@@ -87,12 +87,16 @@ export const outputImageQueryOptions = (input: {
 });
 
 /** Canonical Canvas requests shared by the route loader and mounted surface. */
-export const canvasGadgetsQueryOptions = (workspaceId: string) =>
+export const canvasGadgetsQueryOptions = (
+	workspaceId: string,
+	options?: { excludeOutputEditors: true },
+) =>
 	osQuery.osWorkspaces.gadgets.list.queryOptions({
 		input: {
 			workspaceId,
 			status: "active",
 			limit: CANVAS_RESOURCE_LIST_LIMIT,
+			...options,
 		},
 	});
 
