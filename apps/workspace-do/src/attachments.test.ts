@@ -329,13 +329,17 @@ test("a reply on the person's own computer gets whole files, and names what it m
 		readFileText: async ({ resourceId }: { resourceId: string }) =>
 			resourceId === "long"
 				? { status: "text" as const, text: long }
-				: resourceId === "scan"
-					? { status: "no_text" as const, text: "" }
-					: null,
+				: resourceId === "note"
+					? { status: "text" as const, text: "Call Mia." }
+					: resourceId === "scan"
+						? { status: "no_text" as const, text: "" }
+						: null,
 	} as WorkspaceDataPort;
-	const request = ["photo", "doc", "scan", "clip", "long"].map((outputId) => ({
-		outputId,
-	}));
+	const request = ["photo", "doc", "scan", "clip", "long", "note"].map(
+		(outputId) => ({
+			outputId,
+		}),
+	);
 	const resolve = (plan?: "claude-code" | "codex") =>
 		resolveAttachments(
 			data,
@@ -351,7 +355,7 @@ test("a reply on the person's own computer gets whole files, and names what it m
 			undefined,
 			plan,
 		);
-	const missed = [undefined, undefined, "scan", "all", "rest"];
+	const missed = [undefined, undefined, "scan", "all", "rest", undefined];
 	const claude = await resolve("claude-code");
 	expect(claude.attachments.map((file) => file.ownPlanMisses)).toEqual(
 		missed as never,
@@ -364,6 +368,7 @@ test("a reply on the person's own computer gets whole files, and names what it m
 	expect(entries[1].contentText).toContain("x".repeat(20_000));
 	expect(entries[4].fileText.length).toBeGreaterThan(60_000);
 	expect(entries[4].fileTextNote).toContain("only the start");
+	expect(entries[5].fileText).toBe("Call Mia.");
 	expect(claude.context).not.toContain("env.outputs");
 	// Codex takes no PDF, and a Tedix model sees the same warnings beforehand.
 	for (const plan of ["codex", undefined] as const) {

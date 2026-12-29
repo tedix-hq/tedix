@@ -37,6 +37,9 @@ export const OWN_PLAN_FILE_TYPES: Record<
 	"claude-code": new Set([...IMAGE_MIME_TYPES, PDF]),
 	codex: IMAGE_MIME_TYPES,
 };
+/** Room a long file leaves for each file after it. */
+const OWN_TEXT_KEPT_PER_FILE = 5_000;
+
 /** A text's length as it is written into the queued call. */
 const queuedLength = (text: string) =>
 	JSON.stringify(JSON.stringify(text)).length;
@@ -269,16 +272,22 @@ export async function resolveAttachments(
 		files: IMAGE_COUNT,
 		bytes: IMAGE_BYTES,
 	};
-	/** How much of a text fits a reply on the person's own computer. */
-	const takeOwnText = (text: string): number => {
-		const start = text.slice(0, own.text);
+	/**
+	 * How much of a text fits a reply on the person's own computer. A long one
+	 * leaves room for the files after it, so a short note is still read whole.
+	 */
+	const takeOwnText = (text: string, later: number): number => {
+		const room = Math.floor(
+			own.text - Math.min(later * OWN_TEXT_KEPT_PER_FILE, own.text / 2),
+		);
+		const start = text.slice(0, room);
 		const length = queuedLength(start);
 		const fits =
-			length <= own.text
+			length <= room
 				? start.length
-				: Math.floor((own.text * start.length) / length);
+				: Math.floor((room * start.length) / length);
 		if (fits < Math.min(text.length, FILE_TEXT_MIN_INLINE_CHARS)) return 0;
-		own.text = fits < text.length ? 0 : own.text - length;
+		own.text -= fits < text.length ? room : length;
 		return fits;
 	};
 	const takeOwnFile = (size: number) => {
@@ -348,7 +357,10 @@ export async function resolveAttachments(
 					: content.kind === "video"
 						? undefined
 						: JSON.stringify(content);
-		const ownFits = text === undefined ? 0 : takeOwnText(text);
+		const ownFits =
+			text === undefined
+				? 0
+				: takeOwnText(text, unique.length - attachments.length - 1);
 		const start =
 			file && !stored && !image ? officeExtractText(file.extract ?? []) : "";
 		const scan = image?.mimeType === PDF;
