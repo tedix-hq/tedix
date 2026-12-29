@@ -710,8 +710,51 @@ describe("Portable Sheet grid", () => {
 		key("Escape", {}, q(".cell-edit"));
 		select("D12");
 		key("F2");
-		key("ArrowUp", {}, q(".cell-edit"));
+		const input = q<HTMLInputElement>(".cell-edit");
+		expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
+		key("ArrowUp", {}, input);
 		expect(q(".cell-edit")).not.toBeNull();
+	});
+
+	it("returns to the first field after tabbing across a record and selects whole axes", async () => {
+		await editor();
+		const address = () => q<HTMLInputElement>("#range").value;
+		select("C3");
+		key("x");
+		key("Tab", {}, q(".cell-edit"));
+		key("y");
+		key("Tab", {}, q(".cell-edit"));
+		key("z");
+		key("Enter", {}, q(".cell-edit"));
+		expect(address()).toBe("C4");
+		key(" ", { shiftKey: true });
+		expect(address()).toMatch(/^A4:[A-Z]+4$/);
+		select("C3");
+		key(" ", { ctrlKey: true });
+		expect(address()).toMatch(/^C1:C[0-9]+$/);
+	});
+
+	it("jumps and extends across a pasted block, fills down and undoes the range", async () => {
+		await editor();
+		select("C3");
+		clipboard("paste", "11\t12\r\n21\t22\r\n");
+		select("C3");
+		key("ArrowRight", { metaKey: true });
+		expect(q<HTMLInputElement>("#range").value).toBe("D3");
+		key("ArrowDown", { shiftKey: true });
+		key("d", { metaKey: true });
+		await vi.waitFor(() => expect(display("D4")).toBe("12"));
+		key("z", { metaKey: true });
+		expect(display("D4")).toBe("22");
+		range("C3:D4");
+		expect(clipboard("copy").replaceAll("\r", "").trim()).toBe(
+			"11\t12\n21\t22",
+		);
+		key("Delete");
+		expect(display("C3")).toBeFalsy();
+		key("z", { metaKey: true });
+		expect(display("C3")).toBe("11");
+		expect(display("D4")).toBe("22");
 	});
 
 	it("inserts a function from the picker into the selected cell", async () => {

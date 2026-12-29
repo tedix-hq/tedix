@@ -337,6 +337,7 @@ export async function mountSheetClient(
 		);
 	}
 	function selectionChanged(rebuildGrid = false) {
+		state.tabStartColumn = undefined;
 		if (rebuildGrid) syncGrid();
 		else {
 			paintSelection();
@@ -596,6 +597,8 @@ export async function mountSheetClient(
 		choose,
 		reveal,
 		selectAll,
+		selectColumn,
+		selectRow,
 		syncChrome,
 		syncGrid,
 		sync: sheetSync,

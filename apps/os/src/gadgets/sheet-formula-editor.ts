@@ -17,7 +17,12 @@ import type { SheetState } from "./sheet-state";
 interface FormulaEditorContext {
 	state: Pick<
 		SheetState,
-		"selection" | "editing" | "tabBounds" | "formulaDirty" | "picking"
+		| "selection"
+		| "editing"
+		| "tabBounds"
+		| "tabStartColumn"
+		| "formulaDirty"
+		| "picking"
 	>;
 	root: HTMLElement;
 	grid: HTMLElement;
@@ -487,7 +492,8 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		input.onblur = () => commitCell();
 		input.focus();
 		if (initial !== undefined) ctx.retainSoon();
-		if (initial === undefined) input.select();
+		if (initial === undefined)
+			input.setSelectionRange(input.value.length, input.value.length);
 	}
 	function commitCell() {
 		if (!state.editing) return;
@@ -531,10 +537,13 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			selectionChanged();
 		} else {
 			const p = state.selection.focus;
+			// Enter after tabbing across a record starts the next record in its first column.
+			const start = state.tabStartColumn ?? p.column;
 			choose(
 				p.row + (axis === "vertical" ? direction : 0),
-				p.column + (axis === "horizontal" ? direction : 0),
+				axis === "horizontal" ? p.column + direction : start,
 			);
+			if (axis === "horizontal") state.tabStartColumn = start;
 		}
 		reveal();
 		grid.focus();

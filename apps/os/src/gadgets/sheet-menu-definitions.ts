@@ -9,7 +9,11 @@ const SHORTCUTS: [string, string][] = [
 	["F2 or typing", "Edit the cell; Escape cancels"],
 	["Tab / Shift+Tab", "Leave the grid when not editing a cell"],
 	["Tab / Shift+Tab while editing", "Save and move right or left"],
-	["Enter / Shift+Enter", "Move down or up; save first if editing"],
+	[
+		"Enter / Shift+Enter",
+		"Move down or up, returning to the starting column after Tab",
+	],
+	["Shift+Space / Ctrl+Space", "Select the row or column"],
 	["Ctrl/⌘ C, X, V", "Copy, cut and paste"],
 	["Ctrl/⌘ Z, Shift Z", "Undo and redo"],
 	["Ctrl/⌘ B, I, U", "Bold, italic and underline"],

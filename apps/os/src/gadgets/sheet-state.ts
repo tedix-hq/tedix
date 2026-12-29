@@ -18,6 +18,7 @@ export interface SheetState {
 	selection: Selection;
 	editing: HTMLInputElement | undefined;
 	tabBounds: Bounds | undefined;
+	tabStartColumn?: number;
 	formulaDirty: boolean;
 	copied:
 		| { data: CopiedCells; row: number; column: number; cut?: boolean }

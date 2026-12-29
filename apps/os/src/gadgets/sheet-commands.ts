@@ -58,6 +58,8 @@ interface CommandsContext {
 	choose: (row: number, column: number, extend?: boolean) => void;
 	reveal: (point?: Coordinate) => void;
 	selectAll: () => void;
+	selectRow: (row: number) => void;
+	selectColumn: (column: number) => void;
 	syncChrome: () => void;
 	syncGrid: () => void;
 	sync: Pick<
@@ -237,6 +239,18 @@ export function createSheetCommands(ctx: CommandsContext) {
 				rangeWorkbook((w) =>
 					fillRange(w, sheet().id, bounds(), key === "d" ? "down" : "right"),
 				);
+			return;
+		}
+		if (
+			event.key === " " &&
+			!event.altKey &&
+			!event.metaKey &&
+			(event.ctrlKey || event.shiftKey)
+		) {
+			event.preventDefault();
+			if (event.ctrlKey && event.shiftKey) selectAll();
+			else if (event.ctrlKey) ctx.selectColumn(state.selection.focus.column);
+			else ctx.selectRow(state.selection.focus.row);
 			return;
 		}
 		const delta = arrows[event.key];
