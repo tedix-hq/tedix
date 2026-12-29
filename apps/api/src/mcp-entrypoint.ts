@@ -10,8 +10,7 @@ export class McpEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		// on Postgres schema readiness for a write that uses neither.
 		if (
 			request.method === "POST" &&
-			new URL(request.url).pathname === "/rpc/audit/appendChangeRecord" &&
-			this.env.CORE_WRITE_FREEZE !== "1"
+			new URL(request.url).pathname === "/rpc/audit/appendChangeRecord"
 		) {
 			return import("./rpc/gateway-change-record-append").then(
 				({ serveGatewayChangeRecordAppend }) =>
