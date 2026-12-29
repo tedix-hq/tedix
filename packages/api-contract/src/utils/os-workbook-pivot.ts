@@ -94,17 +94,25 @@ function pivotCell(value: string | number | null): OsWorkbookCell {
 export function osWorkbookPivotFields(
 	sheet: OsWorkbookSheet,
 	range: OsWorkbookCellRange,
+	firstRowHeaders = false,
 ) {
 	const seen = new Map<string, number>();
 	return sheet.columns
 		.slice(range.columnStart, range.columnEnd + 1)
 		.map((column, i) => {
-			const base = column.label.trim() || `Column ${range.columnStart + i + 1}`;
+			const index = range.columnStart + i;
+			const base = column.label.trim() || `Column ${index + 1}`;
 			const occurrence = (seen.get(base.toLowerCase()) ?? 0) + 1;
 			seen.set(base.toLowerCase(), occurrence);
+			const name = occurrence === 1 ? base : `${base} (${occurrence})`;
+			const header = firstRowHeaders
+				? display(sheet.rows[range.rowStart]?.[index]).trim()
+				: "";
 			return {
-				name: occurrence === 1 ? base : `${base} (${occurrence})`,
-				column: range.columnStart + i,
+				id: column.id,
+				name,
+				label: (header || name).slice(0, 200),
+				column: index,
 			};
 		});
 }
@@ -173,13 +181,14 @@ export function buildOsWorkbookPivotRows(
 			MAX_PIVOT_SOURCE_CELLS
 	)
 		return null;
-	const fields = osWorkbookPivotFields(source, range);
-	const rowField = fields.find((field) => field.name === pivot.rowField);
-	const columnField = pivot.columnField
-		? fields.find((field) => field.name === pivot.columnField)
-		: undefined;
-	const valueField = fields.find((field) => field.name === pivot.valueField);
-	const filterField = fields.find((field) => field.name === pivot.filterField);
+	const fields = osWorkbookPivotFields(source, range, pivot.firstRowHeaders);
+	const key = pivot.fieldKey === "columnId" ? "id" : "name";
+	const findField = (value: string) =>
+		fields.find((field) => field[key] === value);
+	const rowField = findField(pivot.rowField);
+	const columnField = findField(pivot.columnField);
+	const valueField = findField(pivot.valueField);
+	const filterField = findField(pivot.filterField);
 	if (
 		!rowField ||
 		!valueField ||
@@ -193,7 +202,8 @@ export function buildOsWorkbookPivotRows(
 	const rowTotals = new Map<string, PivotAggregate>();
 	const columnTotals = new Map<string, PivotAggregate>();
 	const grandTotal = emptyAggregate();
-	for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex++) {
+	const dataStart = range.rowStart + Number(pivot.firstRowHeaders === true);
+	for (let rowIndex = dataStart; rowIndex <= range.rowEnd; rowIndex++) {
 		const row = source.rows[rowIndex] ?? [];
 		const rowKey = display(row[rowField.column]) || "(Blank)";
 		const columnKey = columnField
@@ -237,7 +247,7 @@ export function buildOsWorkbookPivotRows(
 			)
 		: [pivot.aggregate[0]!.toUpperCase() + pivot.aggregate.slice(1)];
 	const columns = [
-		pivot.rowField,
+		rowField.label,
 		...sortedColumns,
 		...(columnField && pivot.showRowTotals ? ["Grand Total"] : []),
 	];

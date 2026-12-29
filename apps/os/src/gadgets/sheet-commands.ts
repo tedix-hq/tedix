@@ -12,6 +12,7 @@ import {
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
 import {
+	columnLabel,
 	jumpToDataEdge,
 	type Bounds,
 	type Coordinate,
@@ -423,55 +424,115 @@ export function createSheetCommands(ctx: CommandsContext) {
 		workbook((w) => insertColumns(w, sheet().id, sheet().columns.length, 1));
 	};
 	q("#add-sheet").onclick = () => ctx.structure("add-sheet");
-	q("#add-pivot").onclick = () => {
+	const pivotButton = q("#add-pivot");
+	const pivotDialog = q<HTMLDialogElement>("#pivot-dialog");
+	const pivotForm = q<HTMLFormElement>("#pivot-form");
+	const pivotHeaders = q<HTMLInputElement>("#pivot-headers");
+	const pivotRow = q<HTMLSelectElement>("#pivot-row");
+	const pivotColumn = q<HTMLSelectElement>("#pivot-column");
+	const pivotValue = q<HTMLSelectElement>("#pivot-value");
+	const pivotAggregate = q<HTMLSelectElement>("#pivot-aggregate");
+	const pivotError = q("#pivot-error");
+	pivotButton.setAttribute("aria-haspopup", "dialog");
+	q("#pivot-cancel").onclick = () => pivotDialog.close();
+	pivotButton.onclick = () => {
 		if (!editable()) return;
-		const current = sheet(),
-			selected = bounds();
-		ensure(selected.rowEnd, selected.columnEnd);
-		const fields = osWorkbookPivotFields(current, selected);
-		if (fields.length < 2) {
-			note("Select a row label and at least one value column.", true);
+		commitCell();
+		commitFormula();
+		const source = sheet();
+		const selected = bounds();
+		if (selected.columnStart >= source.columns.length) {
+			note("Select some source data first.", true);
 			return;
 		}
 		if (state.draft!.workbook!.sheets.length >= 32) {
 			note("A workbook can hold up to 32 sheets.", true);
 			return;
 		}
-		const pivot: OsWorkbookPivot = {
-			sourceSheetId: current.id,
-			sourceRange: workbookRangeText(selected),
-			rowField: fields[0]!.name,
-			columnField: fields.length >= 3 ? fields[1]!.name : "",
-			valueField: fields.length >= 3 ? fields[2]!.name : fields[1]!.name,
-			aggregate: "sum",
-			showRowTotals: true,
-			showColumnTotals: true,
-			filterField: "",
-			filterValues: [],
+		const sourceRange = workbookRangeText(selected);
+		q("#pivot-source").textContent = `${source.name} · ${sourceRange}`;
+		pivotHeaders.disabled = selected.rowStart === selected.rowEnd;
+		pivotHeaders.checked = !pivotHeaders.disabled;
+		pivotAggregate.value = "sum";
+		pivotError.hidden = true;
+		const fillFields = (preserve: boolean) => {
+			const fields = osWorkbookPivotFields(
+				source,
+				selected,
+				pivotHeaders.checked,
+			);
+			for (const [select, placeholder] of [
+				[pivotRow, "Choose a field"],
+				[pivotColumn, "None"],
+				[pivotValue, "Choose a field"],
+			] as const) {
+				const previous = preserve ? select.value : "";
+				select.replaceChildren(
+					new Option(placeholder, ""),
+					...fields.map((field) => {
+						const letter = columnLabel(field.column);
+						const label =
+							field.label === letter ? letter : `${field.label} · ${letter}`;
+						return new Option(label, field.id);
+					}),
+				);
+				select.value = previous;
+			}
 		};
-		let name = "Pivot",
-			suffix = 2;
-		while (
-			state.draft!.workbook!.sheets.some(
-				(item) => item.name.toLowerCase() === name.toLowerCase(),
+		fillFields(false);
+		pivotHeaders.onchange = () => fillFields(true);
+		pivotForm.onsubmit = (event) => {
+			event.preventDefault();
+			const showError = (message: string) => {
+				pivotError.textContent = message;
+				pivotError.hidden = false;
+			};
+			if (!editable() || sheet().id !== source.id) {
+				showError(
+					"The source sheet changed. Close this dialog and select the data again.",
+				);
+				return;
+			}
+			const sheets = state.draft!.workbook!.sheets;
+			if (sheets.length >= 32) {
+				showError("A workbook can hold up to 32 sheets.");
+				return;
+			}
+			const pivot: OsWorkbookPivot = {
+				sourceSheetId: source.id,
+				sourceRange,
+				firstRowHeaders: pivotHeaders.checked,
+				fieldKey: "columnId",
+				rowField: pivotRow.value,
+				columnField: pivotColumn.value,
+				valueField: pivotValue.value,
+				aggregate: pivotAggregate.value as OsWorkbookPivot["aggregate"],
+				showRowTotals: true,
+				showColumnTotals: true,
+				filterField: "",
+				filterValues: [],
+			};
+			let name = "Pivot",
+				suffix = 2;
+			while (
+				sheets.some((item) => item.name.toLowerCase() === name.toLowerCase())
 			)
-		)
-			name = `Pivot ${suffix++}`;
-		const next = refreshPivotSheet(
-			current,
-			pivot,
-			`pivot-${crypto.randomUUID()}`,
-			name,
-		);
-		if (!next) {
-			note("This selection is too large or does not fit a pivot table.", true);
-			return;
-		}
-		workbook((value) => ({
-			...value,
-			activeSheetId: next.id,
-			sheets: [...value.sheets, next],
-		}));
+				name = `Pivot ${suffix++}`;
+			const next = refreshPivotSheet(sheet(), pivot, undefined, name);
+			if (!next) {
+				showError(
+					"These fields or this range do not fit a pivot table. Try a smaller range or choose different fields.",
+				);
+				return;
+			}
+			pivotDialog.close();
+			workbook((value) => ({
+				...value,
+				activeSheetId: next.id,
+				sheets: [...value.sheets, next],
+			}));
+		};
+		pivotDialog.showModal();
 	};
 	tabs.onchange = () => switchTab(tabs.value);
 	q("#sum").onclick = () => workbook((w) => autoSum(w, sheet().id, bounds()));

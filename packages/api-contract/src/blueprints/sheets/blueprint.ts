@@ -75,8 +75,10 @@ have up to 32 tabs. Each tab can have 50,000 rows and 702 columns, from A to
 ZZ.
 
 Select cells and choose Chart to add a line, area, pie, or stacked bar chart
-beside the grid. Choose Pivot to create a read-only summary tab from the
-selected columns. Pivot results refresh when their source cells change. Charts
+beside the grid. Choose Pivot, then pick a row field, an optional column field,
+a value field, and how to summarize it. Leave First row contains headers
+checked to name the fields from that row and exclude it from the summary.
+The summary opens in a read-only tab and refreshes when source cells change. Charts
 and pivot summaries are saved with the workbook; Excel downloads keep charts as
 native chart objects and pivots as editable summary cells.
 

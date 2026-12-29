@@ -118,6 +118,11 @@ export const OsWorkbookChartSchema = z.object({
 export const OsWorkbookPivotSchema = z.object({
 	sourceSheetId: z.string().min(1).max(80),
 	sourceRange: z.string().min(1).max(8_192),
+	firstRowHeaders: z.boolean().optional(),
+	fieldKey: z
+		.literal("columnId")
+		.optional()
+		.describe("Omitted for legacy field names"),
 	rowField: z.string().min(1).max(200),
 	columnField: z.string().max(200).default(""),
 	valueField: z.string().min(1).max(200),
