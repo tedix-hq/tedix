@@ -16,15 +16,15 @@ import { join } from "node:path";
  * so a build takes only the one file it ships, by its pinned checksum.
  * Its license is in LICENSES/third-party/earendil-pi-MIT.txt.
  */
-const VERSION = "1.11.0";
+const VERSION = "1.12.0";
 const PACKAGE = {
 	url: `https://registry.npmjs.org/@earendil-works/pi-env/-/pi-env-${VERSION}.tgz`,
 	sha512:
-		"ti0A3TBF1Ihuay76Lz1RXu9r0Cx/D+hXUlM39VQg7Jq/TXbjQo7mf/PrVIcsKtqTGBBcGhMg0I2q3L+rUpofRw==",
+		"g1i+gRxSFqPMsupkKV0UPrKIAI86Ot1TB5340Kc6RBfwCtZmFOcfybwbnsd+i8c3paByTs/ySMSdc3LxO7IT6w==",
 };
 const PROGRAMS: Record<string, string> = {
-	arm64: "d5712f5a81bb1282f81fb9b85864f074b8abbfd3bab5b497a7a31c2875b21c26",
-	x64: "cfbdd46df88e2f1e4d9e2caa8f811dbf013e6b31c3d21a520adf670a625ee3fc",
+	arm64: "4f3b2839f9543c6b2c323bf583739a719c719f3e859d80250351fa2ebfeea0f8",
+	x64: "1007795f89e8b4916ad3b64000891fc8e08dd57830ba1765a08203f0efe38867",
 };
 
 const digest = (algorithm: string, encoding: "hex" | "base64", path: string) =>

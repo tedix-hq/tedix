@@ -36,7 +36,8 @@ read those fields for the complete package list and current versions.
 | `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
 Upgrade `agents`, `@cloudflare/ai-chat` and the Pi packages together. AI Chat
-0.13.0 requires Agents 0.37.0 or later, and Agents 0.38.1 requires Pi 1.11. Do not
+0.13.0 requires Agents 0.37.0 or later. Agents 0.38.1 names Pi 1.11 as its peer
+but runs unchanged on the Pi 1.12 used here. Do not
 roll a deployed Pi upgrade back: an earlier Pi cannot always read what a later
 one stored, so fix a bad deploy with a new commit.
 

@@ -36,13 +36,13 @@ License: Apache-2.0 (`LICENSES/third-party/cloudflare-os-Apache-2.0.txt`)
 
 ## earendil-chord-delta
 
-Includes a bundled copy of the delta module of @earendil-works/chord 1.11.0, unchanged, which workspace apps import as `tedix:delta`, Copyright (c) 2026 Earendil Inc., under the MIT License.
+Includes a bundled copy of the delta module of @earendil-works/chord 1.12.0, unchanged, which workspace apps import as `tedix:delta`, Copyright (c) 2026 Earendil Inc., under the MIT License.
 
 License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
 
 ## earendil-pi-env
 
-The macOS builds of the Tedix CLI include the unmodified `pi-env` program of @earendil-works/pi-env 1.11.0, which keeps live terminals open, Copyright (c) 2026 Earendil Inc., under the MIT License.
+The macOS builds of the Tedix CLI include the unmodified `pi-env` program of @earendil-works/pi-env 1.12.0, which keeps live terminals open, Copyright (c) 2026 Earendil Inc., under the MIT License.
 
 License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
 
