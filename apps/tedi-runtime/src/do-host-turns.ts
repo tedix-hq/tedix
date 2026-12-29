@@ -291,12 +291,14 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 		input: FacetWorkflowTurnInput,
 		completionText?: string,
 		ownModelRef?: string,
+		terminal?: Promise<boolean> | null,
 	): Promise<FacetWorkflowTurnResult> {
 		return runtimeFacetTurns.runFacetWorkflowTurnImpl.call(
 			this.facetTurnsHost(),
 			input,
 			completionText,
 			ownModelRef,
+			terminal,
 		);
 	}
 

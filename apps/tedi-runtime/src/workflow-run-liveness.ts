@@ -10,6 +10,13 @@ const HEARTBEAT_DRAIN_TIMEOUT_MS = 1_000;
 /** Clock skew allowance below the run's arrival time; partitions span days. */
 const TERMINAL_READ_SKEW_MS = 24 * 60 * 60_000;
 
+/** What a redelivered turn returns when its run already ended. */
+export const RUN_TERMINAL_RESULT = {
+	text: "",
+	stopReason: "run_terminal",
+	toolCalls: [],
+};
+
 /**
  * Filter at the API so a terminal cannot hide behind days of retry rows.
  * `userTs` bounds the read, so sealed log partitions older than the run are

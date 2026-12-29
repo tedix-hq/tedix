@@ -92,7 +92,15 @@ function workflowProbe(
 	const { agent, storage } = workflowProbe(client, {
 		liveWorkItemSlots: new Map(),
 		cleanupChatWorkflowImages: async () => {},
-		runFacetWorkflowTurnImpl: () => assert.fail("terminal run reached model"),
+		ensureModelPolicy: async () => {},
+		logDanglingTurnIfAny: () => {},
+		sessionHarness: { appendTurn: async () => {} },
+		prepareMcpFacetTurn: async () => ({
+			tools: {},
+			system: "",
+			turnBinding: null,
+		}),
+		runConversationFacetTurn: () => assert.fail("terminal run reached model"),
 		restartWorkflow: () => assert.fail("terminal run restarted"),
 		recordWorkflowRetryOwnership: () => assert.fail("terminal run wrote retry"),
 		settleWorkflowFailure: () => assert.fail("existing outcome overwritten"),

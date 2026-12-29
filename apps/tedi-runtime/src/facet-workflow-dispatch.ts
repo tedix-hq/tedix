@@ -31,6 +31,7 @@ import {
 import { facetTurnBudgetClass } from "./inference-guardrails";
 import { tediLogRef, turnTriggerKind } from "./turn-trigger";
 import {
+	RUN_TERMINAL_RESULT,
 	workflowRunIsTerminal,
 	withWorkflowTurnLiveness,
 } from "./workflow-run-liveness";
@@ -133,12 +134,21 @@ export const facetWorkflowDispatch = {
 				const checkLedger =
 					input.workflowInstanceId && !isEphemeralSessionKey(input.sessionKey);
 				const platform = checkLedger ? await this.getPlatformClient() : null;
-				if (
-					checkLedger &&
-					(await workflowRunIsTerminal(platform, input.runId, input.userTs))
-				) {
-					return { text: "", stopReason: "run_terminal", toolCalls: [] };
-				}
+				const terminal = checkLedger
+					? workflowRunIsTerminal(platform, input.runId, input.userTs)
+					: null;
+				terminal?.catch(() => undefined);
+				// A chat turn prepares its context while the ledger answers and reads
+				// the answer before it calls the model. Every other turn can act
+				// during preparation, so it waits here.
+				const checkBeforeModel =
+					!input.workItemId &&
+					!input.homeRunId &&
+					!input.evaluation &&
+					!isBlindVerificationSession(input.sessionKey) &&
+					!isWorkflowSynthesisSession(input.sessionKey);
+				if (!checkBeforeModel && (await terminal))
+					return { ...RUN_TERMINAL_RESULT };
 				const settled = readSettled();
 				if (settled) {
 					return {
@@ -205,6 +215,7 @@ export const facetWorkflowDispatch = {
 									)
 								: null;
 					if (refusal) {
+						if (await terminal) return { ...RUN_TERMINAL_RESULT };
 						recordBudgetPause(kv, refusal, Date.now());
 						logBudgetRefusal(kv, refusal, origin);
 						throw refusal;
@@ -250,6 +261,7 @@ export const facetWorkflowDispatch = {
 											input,
 											prepared?.completionText,
 											ownModelRef,
+											checkBeforeModel ? terminal : null,
 										);
 									return platform
 										? withWorkflowTurnLiveness(

@@ -28,6 +28,7 @@ import { facetToolCallOutcomes, type FacetTurnUsage } from "./step-telemetry";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { markTurnStartFailure } from "./turn-start-failure";
 import { trustedTurnMemoryEffects } from "./turn-trust";
+import { RUN_TERMINAL_RESULT } from "./workflow-run-liveness";
 
 /**
  * Effective ceiling for a wake turn: the smaller of the governed ceiling and
@@ -88,6 +89,7 @@ export const facetWorkflowTurns = {
 		input: FacetWorkflowTurnInput,
 		completionText?: string,
 		ownModelRef?: string,
+		terminal?: Promise<boolean> | null,
 	): Promise<FacetWorkflowTurnResult> {
 		// A turn with its own time limit is stopped by that limit alone.
 		const workflowDeadlineAt = input.delegationBudget?.closing
@@ -259,6 +261,7 @@ export const facetWorkflowTurns = {
 			stopReason?: FacetBudgetStopReason;
 		};
 		try {
+			if (await terminal) return { ...RUN_TERMINAL_RESULT };
 			facetTurn = await this.runConversationFacetTurn({
 				freshHistory,
 				// Wakes and other workflow turns can use the chat model while still
