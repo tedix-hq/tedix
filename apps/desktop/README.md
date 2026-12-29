@@ -68,6 +68,14 @@ Allow screen recording, microphone access for voice, and Accessibility for
 mouse and keyboard input when macOS asks. Review proposed actions in the
 floating panel. **Mute** pauses voice input. **Stop** ends sharing.
 
+For fewer prompts, choose **Settings → Auto-approve routine actions**.
+This stays on for voice and typed tasks until you turn it off. For each request,
+Tedix can perform actions the model classifies as routine in the starting
+window for up to two minutes. Review is still required for app launches,
+repeated clicks, and actions classified as sensitive. The model can make
+mistakes. Use a single shared window when possible. Agent requests keep
+their own approval choice. Teach me always disables input.
+
 For fast local testing, run `DESKTOP_CHANNEL=local bun run --cwd apps/desktop dev:watch`
 from the repository root with Tedix Local Build closed. They share a profile.
 

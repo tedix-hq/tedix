@@ -33,6 +33,7 @@ declare const macVoice: {
 		resource: string;
 		model: string;
 		teach: boolean;
+		routine: boolean;
 		app?: string;
 	}>;
 	connect: (
@@ -94,6 +95,7 @@ const model = document.querySelector<HTMLSelectElement>("#model")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
+const routine = document.querySelector<HTMLInputElement>("#routine")!;
 const lesson = document.getElementById("lesson")!;
 const draw = document.getElementById("draw")!;
 const handoff = document.querySelector<HTMLTextAreaElement>("#handoff")!;
@@ -141,6 +143,7 @@ save.onclick = async () => {
 				model: model.value,
 				resource: resource.value.trim(),
 				teach: teach.checked,
+				routine: routine.checked,
 			}))
 		) {
 			hint.textContent = model.value
@@ -685,6 +688,7 @@ async function access(request: boolean) {
 	updateRun();
 	prompt.oninput = updateRun;
 	model.onchange = teach.onchange = () => void access(false);
+	routine.disabled = teach.checked;
 	run.onclick = () => void share(prompt.value.trim());
 	start.textContent = allowed
 		? model.value
@@ -720,7 +724,9 @@ async function access(request: boolean) {
 			? "Only run requests you trust. The caller receives the result."
 			: teach.checked
 				? "Follow the highlights, then choose Next step."
-				: "Mute keeps sharing your screen. Stop ends sharing.";
+				: routine.checked
+					? "Auto-approve is on for routine actions. Stop ends sharing."
+					: "Mute keeps sharing your screen. Stop ends sharing.";
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {
@@ -748,6 +754,8 @@ void macVoice.options().then((options) => {
 	}
 	resource.value = options.resource;
 	teach.checked = options.teach;
+	routine.checked = options.routine;
+	document.getElementById("routineSettings")!.hidden = !!options.task;
 	customize.disabled = false;
 	for (const id of options.models) model.add(new Option(id, id));
 	if (options.model) {

@@ -404,6 +404,8 @@ export function createMacAssist(
 					.catch(() => undefined);
 		});
 		let initial: typeof targetApp;
+		let autoRoutine = false;
+		let startedTask: string | undefined;
 		const eligible = (bundle: string | undefined) =>
 			bundle &&
 			bundle !== "-" &&
@@ -529,6 +531,17 @@ export function createMacAssist(
 						!before.rect.height))
 			)
 				return { message: "Keep the shared window visible and try again." };
+			// Pin the first plan to the foreground window before model latency.
+			// Never renew an expired or interrupted grant on a later step.
+			if (
+				!job &&
+				autoRoutine &&
+				!teach &&
+				command.input.taskId !== startedTask
+			) {
+				startedTask = command.input.taskId;
+				initial = before;
+			}
 			const next = await plan(command.input, signal).catch(
 				(error: unknown) => ({
 					action: undefined,
@@ -736,6 +749,7 @@ export function createMacAssist(
 			const config = value as {
 				resource: string;
 				model: string;
+				routine: boolean;
 				teach: boolean;
 			};
 			if (
@@ -744,6 +758,7 @@ export function createMacAssist(
 				typeof config.resource !== "string" ||
 				typeof config.model !== "string" ||
 				typeof config.teach !== "boolean" ||
+				typeof config.routine !== "boolean" ||
 				(!cloud &&
 					(config.model
 						? !models.has(config.model)
@@ -755,9 +770,11 @@ export function createMacAssist(
 				JSON.stringify({
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
+					routine: job ? autoRoutine : config.routine,
 				}),
 				{ mode: 0o600 },
 			);
+			if (!job) autoRoutine = config.routine;
 			return true;
 		});
 		handle("options", async () => {
@@ -773,6 +790,7 @@ export function createMacAssist(
 						port: server.port,
 						model,
 					});
+			autoRoutine = saved?.routine === true;
 			const front = targetApp;
 			return {
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
@@ -782,6 +800,7 @@ export function createMacAssist(
 				resource: cloud ? "" : resourceName,
 				model: !cloud && typeof saved?.model === "string" ? saved.model : "",
 				teach: saved?.teach === true,
+				routine: autoRoutine,
 				models: [...models.keys()],
 			};
 		});
