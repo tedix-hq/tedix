@@ -72,6 +72,8 @@ export async function onCronFire(
 	// orphan, never the live fleet.
 	try {
 		const cleanup = await host.cleanupOrphanSchedules();
+		if (cleanup.skippedReason === "tedi_paused")
+			return { status: "skipped", reason: "tedi_paused" };
 		if (cleanup.orphaned) {
 			console.warn(
 				`[isolate.cron] orphaned DO self-heal: own=${cleanup.doName} is not the canonical isolate; cancelled ${cleanup.cancelledScheduleIds.length} schedule(s), failed ${cleanup.failedScheduleIds.length}, remaining ${cleanup.remainingScheduleIds.length}; skipping fire`,

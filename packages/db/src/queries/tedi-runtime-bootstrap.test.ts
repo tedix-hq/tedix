@@ -112,11 +112,13 @@ describe("runtime bootstrap", () => {
 			exists: true,
 			isolateAgentId: null,
 			retired: true,
+			paused: false,
 		});
 		expect(await getTediRuntimeCanonicalIsolateId(db, "missing")).toEqual({
 			exists: false,
 			isolateAgentId: null,
 			retired: false,
+			paused: false,
 		});
 	});
 

@@ -2,7 +2,10 @@ import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
+import {
+	isWorkspaceGuestTediAllowed,
+	workspaceGuestTediAccess,
+} from "@tedix/db/queries/os-workspace-access/tedi";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
@@ -54,20 +57,28 @@ export function createWorkspaceGuestProfile(
 		if (!tediId) return null;
 		try {
 			const db = coreDb(host.env);
-			const [tedi, allowed] = await Promise.all([
+			const [tedi, access] = await Promise.all([
 				getTediById(db, tediId),
-				isWorkspaceGuestTediAllowed(
+				workspaceGuestTediAccess(
 					coreQueryDb(host.env),
 					scope.organizationId,
 					{ actorKind: "user", actorId },
 					tediId,
 				),
 			]);
-			if (!tedi || tedi.organizationId !== scope.organizationId || !allowed)
+			if (
+				!tedi ||
+				tedi.organizationId !== scope.organizationId ||
+				access === "denied"
+			)
 				return fallback(
 					"You can’t select the default tedi. Choose another in Chat settings.",
 				);
 			const name = tedi.displayName ?? tedi.name;
+			if (access === "paused")
+				return fallback(
+					`${name} is paused. Resume it in Team or choose another tedi in Chat settings.`,
+				);
 			if (tedi.retiredAt)
 				return fallback(
 					`${name} has been retired. Choose another tedi in Chat settings.`,

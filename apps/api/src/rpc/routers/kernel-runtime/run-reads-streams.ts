@@ -25,6 +25,12 @@ export async function resolveKernelDelegateTarget(
 	if (!target) {
 		throw createError(ErrorCodes.NOT_FOUND, "Delegated tedi not found");
 	}
+	if (target.status === "paused") {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This tedi is paused. Resume it in Team before sending another task or message.",
+		);
+	}
 	return target;
 }
 

@@ -27,6 +27,7 @@ export type CronFireOutcome =
 				| "empty_message"
 				| "expired"
 				| "orphaned_runtime"
+				| "tedi_paused"
 				| "conversation_unstable"
 				| "previous_run_open"
 				| "schedule_changed";
@@ -81,13 +82,12 @@ export interface RuntimeCronHost {
 	) => Promise<CronFireOutcome>;
 	name: string;
 	ctx: DurableObjectState<{}>;
-	isOrphanedIsolateForCron: () => Promise<boolean>;
 	cleanupOrphanSchedules: (input?: { expectedSlugs?: string[] }) => Promise<{
 		doName: string;
 		tediId: string;
 		slug: string;
 		orphaned: boolean;
-		skippedReason?: "identity_missing" | "slug_mismatch";
+		skippedReason?: "identity_missing" | "slug_mismatch" | "tedi_paused";
 		cancelledScheduleIds: string[];
 		failedScheduleIds: string[];
 		remainingScheduleIds: string[];

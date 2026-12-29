@@ -262,15 +262,18 @@ export async function getTediRuntimeCanonicalIsolateId(
 	exists: boolean;
 	isolateAgentId: string | null;
 	retired: boolean;
+	paused: boolean;
 }> {
 	const row = await db.get<{
 		isolateAgentId: string | null;
 		retiredAt: string | null;
+		status: string | null;
 	}>(sql`
-  SELECT isolate_agent_id AS "isolateAgentId", retired_at AS "retiredAt" FROM ${tedis} WHERE id = ${tediId} LIMIT 1`);
+  SELECT isolate_agent_id AS "isolateAgentId", retired_at AS "retiredAt", status FROM ${tedis} WHERE id = ${tediId} LIMIT 1`);
 	return {
 		exists: row != null,
 		isolateAgentId: row?.isolateAgentId ?? null,
 		retired: row?.retiredAt != null,
+		paused: row?.status === "paused",
 	};
 }

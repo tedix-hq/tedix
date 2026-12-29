@@ -9,16 +9,20 @@ import {
 } from "@/lib/query-options/tedis";
 import { TediRosterPanel } from "./tedi-roster-panel";
 
-const { listTedis, getEntitlement } = vi.hoisted(() => ({
+const { listTedis, updateTedi, getEntitlement } = vi.hoisted(() => ({
 	listTedis: vi.fn(),
+	updateTedi: vi.fn(),
 	getEntitlement: vi.fn(),
 }));
 
 const canCreate = vi.hoisted(() => vi.fn(() => true));
-vi.mock("@/lib/tedi-permissions", () => ({ useCanCreateTedis: canCreate }));
+vi.mock("@/lib/tedi-permissions", () => ({
+	useCanCreateTedis: canCreate,
+	useCanManageTedis: () => true,
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		tedis: { list: listTedis },
+		tedis: { list: listTedis, update: updateTedi },
 		runtimeEntitlements: { get: getEntitlement },
 		userSettings: {
 			getContext: async () => ({
@@ -95,6 +99,53 @@ it("renders the tedi link, role and actions in both roster layouts", async () =>
 			}
 			expect(host.textContent).not.toContain("Tedis cannot run");
 		});
+	});
+});
+
+it("pauses and resumes the same tedi from its row menu", async () => {
+	const tedi = { id: "scout", name: "Scout", status: "active" };
+	listTedis.mockImplementation(async () => ({
+		data: [{ ...tedi }],
+		pagination: { total: 1 },
+	}));
+	updateTedi.mockImplementation(async ({ status }) => {
+		tedi.status = status;
+		return { ...tedi };
+	});
+	getEntitlement.mockResolvedValue({ entitlement: { active: true } });
+	await mountRoster(async (host) => {
+		for (const [label, status, badge] of [
+			["Pause", "paused", "Paused"],
+			["Resume", "active", "Active"],
+		] as const) {
+			const trigger = await vi.waitFor(() => {
+				const button = host.querySelector<HTMLButtonElement>(
+					'button[aria-label="Actions for Scout"]',
+				);
+				expect(button).not.toBeNull();
+				return button!;
+			});
+			await act(async () =>
+				trigger.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+				),
+			);
+			const item = await vi.waitFor(() => {
+				const action = [
+					...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+				].find((el) => el.textContent?.startsWith(label));
+				expect(action).toBeDefined();
+				return action!;
+			});
+			await act(async () => item.click());
+			await vi.waitFor(() =>
+				expect(host.querySelector("tbody tr")?.textContent).toContain(badge),
+			);
+			expect(updateTedi.mock.calls.at(-1)?.[0]).toEqual({
+				tediId: tedi.id,
+				status,
+			});
+		}
 	});
 });
 

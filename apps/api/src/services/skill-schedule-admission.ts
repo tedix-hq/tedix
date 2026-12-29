@@ -3,6 +3,7 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import type { DbClient } from "@tedix/db/client";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
+import { readWorkspaceTedi } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
 	advanceSkillScheduleToSlot,
 	recordSkillScheduleDispatch,
@@ -108,6 +109,28 @@ export async function admitScheduledRun(
 		};
 	}
 	const runsAt = readRunsAt({}, skill.content ?? "");
+	const owner = await readWorkspaceTedi(
+		db,
+		schedule.organizationId,
+		schedule.tediId,
+	);
+	if (!owner)
+		throw new PermanentScheduleAdmissionError(
+			"Scheduled tedi no longer exists",
+			runsAt,
+		);
+	if (owner.status === "paused") {
+		if (!input.retryOf)
+			await advanceSkillScheduleToSlot(
+				db,
+				schedule,
+				nextSkillScheduleFireAt(schedule.cron, input.scheduledTime, runsAt),
+			);
+		return {
+			status: "suppressed",
+			error: "Tedi is paused. Resume it in Team to run its schedules again.",
+		};
+	}
 	const nextFireAt = () =>
 		nextSkillScheduleFireAt(
 			schedule.cron,

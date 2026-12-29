@@ -2,7 +2,6 @@ import { AgentTediDOTurnMethods } from "./do-host-turns";
 import { streamChatTurn } from "./runtime-chat-channel";
 import { resumeChatStream, sseControllerSink } from "./runtime-chat-sse";
 import { runtimeEmailChannel } from "./runtime-email-channel";
-import { isOrphanedIsolateForCron } from "./orphan-schedules";
 import { cronTool } from "./cron-tool";
 import { stampCronExecution } from "./cron-fire";
 import { runtimeMemory } from "./runtime-memory";
@@ -154,10 +153,6 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		scheduledBy?: string,
 	): Promise<unknown> {
 		return cronTool(this.cronHost(), input, boundSessionKey, { scheduledBy });
-	}
-
-	protected async isOrphanedIsolateForCron(): Promise<boolean> {
-		return isOrphanedIsolateForCron(this.cronHost());
 	}
 
 	protected async stampCronExecution(stamp: {

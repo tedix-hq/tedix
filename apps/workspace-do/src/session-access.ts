@@ -2,7 +2,7 @@ import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { getAgentTestChatWorkspaceId } from "@tedix/db/queries/organizations/policy";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
+import { workspaceGuestTediAccess } from "@tedix/db/queries/os-workspace-access/tedi";
 import { hasActiveOsWorkspaceInspection } from "@tedix/db/queries/os-workspace-inspections";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
@@ -105,16 +105,19 @@ export async function assertWorkspaceGuestTedi(
 	tediId?: string,
 ) {
 	if (!tediId) return;
-	if (
-		!(await withCoreStore(env, () =>
-			isWorkspaceGuestTediAllowed(
-				coreQueryDb(env),
-				session.scope.organizationId,
-				session,
-				tediId,
-			),
-		))
-	)
+	const access = await withCoreStore(env, () =>
+		workspaceGuestTediAccess(
+			coreQueryDb(env),
+			session.scope.organizationId,
+			session,
+			tediId,
+		),
+	);
+	if (access === "paused")
+		throw new WorkspaceGuestTediDeniedError(
+			"Your message was not sent: this tedi is paused. Resume it in Team or choose another tedi.",
+		);
+	if (access !== "allowed")
 		throw new WorkspaceGuestTediDeniedError(
 			"Your message was not sent: you cannot pick that tedi here. Pick an organization tedi or one of your own.",
 		);

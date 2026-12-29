@@ -612,7 +612,11 @@ for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
 // --- orphaned-DO self-heal ---
 function orphanProbe(options: {
 	state?: Record<string, unknown>;
-	canonical?: { isolateAgentId: string; retiredAt?: string } | null;
+	canonical?: {
+		isolateAgentId: string;
+		retiredAt?: string;
+		status?: string;
+	} | null;
 	cancel?: (id: string) => Promise<boolean>;
 }) {
 	const cancelled: string[] = [];
@@ -659,6 +663,20 @@ function orphanProbe(options: {
 	const result = await probe.agent.cleanupOrphanSchedules();
 	assert.equal(result.orphaned, false);
 	assert.deepEqual(probe.cancelled, []);
+}
+{
+	const canonical = { isolateAgentId: "isolate-acme", status: "paused" };
+	const probe = orphanProbe({ canonical });
+	assert.deepEqual(await probe.agent.onCronFire(payload, row), {
+		status: "skipped",
+		reason: "tedi_paused",
+	});
+	assert.deepEqual(probe.cancelled, []);
+	canonical.status = "active";
+	assert.equal(
+		(await probe.agent.cleanupOrphanSchedules()).skippedReason,
+		undefined,
+	);
 }
 // A deletion, rebind or retirement each clears both schedule classes.
 for (const canonical of [

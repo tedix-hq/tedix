@@ -202,7 +202,7 @@ export abstract class AgentTediDOLifecycle extends AgentTediDOToolGroups {
 		tediId: string;
 		slug: string;
 		orphaned: boolean;
-		skippedReason?: "identity_missing" | "slug_mismatch";
+		skippedReason?: "identity_missing" | "slug_mismatch" | "tedi_paused";
 		cancelledScheduleIds: string[];
 		failedScheduleIds: string[];
 		remainingScheduleIds: string[];

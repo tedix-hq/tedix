@@ -20,17 +20,27 @@ export async function readWorkspaceTedi(
 }
 
 /** Selecting a guest cannot impersonate another person's personal tedi. */
-export async function isWorkspaceGuestTediAllowed(
+export async function workspaceGuestTediAccess(
 	database: DbQueryClient,
 	organizationId: string,
 	principal: { actorId: string; actorKind: string },
 	tediId: string,
-): Promise<boolean> {
+): Promise<"allowed" | "paused" | "denied"> {
 	const tedi = await readWorkspaceTedi(database, organizationId, tediId);
-	if (!tedi || tedi.status !== "active") return false;
-	if (principal.actorKind === "tedi") return principal.actorId === tediId;
-	return (
-		principal.actorKind === "user" &&
-		(tedi.scope === "organization" || tedi.ownerUserId === principal.actorId)
-	);
+	if (!tedi) return "denied";
+	const selectable =
+		principal.actorKind === "tedi"
+			? principal.actorId === tediId
+			: principal.actorKind === "user" &&
+				(tedi.scope === "organization" ||
+					tedi.ownerUserId === principal.actorId);
+	if (!selectable) return "denied";
+	if (tedi.status === "paused") return "paused";
+	return tedi.status === "active" ? "allowed" : "denied";
+}
+
+export async function isWorkspaceGuestTediAllowed(
+	...args: Parameters<typeof workspaceGuestTediAccess>
+) {
+	return (await workspaceGuestTediAccess(...args)) === "allowed";
 }

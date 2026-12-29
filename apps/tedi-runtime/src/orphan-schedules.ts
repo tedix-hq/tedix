@@ -44,18 +44,10 @@ export function isOrphanedIsolateDo(
 	return own !== canonical;
 }
 
-/**
- * Whether THIS DO is an orphaned (zombie) isolate — its own DO name is no
- * longer the tedi's canonical `isolate_agent_id` in D1. Fail-safe: resolves
- * the tediId from persisted DO state (a zombie keeps its own SQLite across a
- * rebind), reads the canonical id from D1, and only reports orphan on a
- * definite mismatch. A successful lookup with no row proves the tedi was
- * deleted, and a retired row proves it is out of service; both are definitive. Missing local identity, a present row with
- * no canonical id, and lookup errors remain fail-safe (`false`).
- */
-export async function isOrphanedIsolateForCron(
+/** Only an orphan cancels its schedules. A paused canonical isolate keeps them for resume. */
+async function cronRuntimeState(
 	host: RuntimeCronHost,
-): Promise<boolean> {
+): Promise<"orphaned" | "paused" | "active"> {
 	const tediId = host.identityValue(host.state.tediId);
 	if (!tediId) throw new Error("Canonical runtime identity is missing");
 	const row = await readRuntimeReplicaFirst(host.env, (db) =>
@@ -63,13 +55,12 @@ export async function isOrphanedIsolateForCron(
 	);
 	// A retired tedi keeps its row, but nothing should wake it: five retired
 	// tedis still ran maintenance every five minutes on 22 Nov 2026.
-	if (row.retired) return true;
+	if (row.retired) return "orphaned";
 	if (row.exists && !row.isolateAgentId)
 		throw new Error("Canonical runtime custody is unresolved");
-	// A successful query with no row proves this persisted DO outlived a hard
-	// delete. A present row with no canonical isolate remains ambiguous and
-	// therefore fail-safe (fire normally).
-	return isOrphanedIsolateDo(host.name, row.isolateAgentId, row.exists);
+	if (isOrphanedIsolateDo(host.name, row.isolateAgentId, row.exists))
+		return "orphaned";
+	return row.paused ? "paused" : "active";
 }
 
 /**
@@ -90,7 +81,7 @@ export async function cleanupOrphanSchedules(
 	tediId: string;
 	slug: string;
 	orphaned: boolean;
-	skippedReason?: "identity_missing" | "slug_mismatch";
+	skippedReason?: "identity_missing" | "slug_mismatch" | "tedi_paused";
 	cancelledScheduleIds: string[];
 	failedScheduleIds: string[];
 	remainingScheduleIds: string[];
@@ -126,12 +117,14 @@ export async function cleanupOrphanSchedules(
 			remainingScheduleIds: [],
 		};
 	}
-	if (!(await host.isOrphanedIsolateForCron())) {
+	const state = await cronRuntimeState(host);
+	if (state !== "orphaned") {
 		return {
 			doName,
 			tediId,
 			slug,
 			orphaned: false,
+			...(state === "paused" ? { skippedReason: "tedi_paused" as const } : {}),
 			cancelledScheduleIds: [],
 			failedScheduleIds: [],
 			remainingScheduleIds: [],

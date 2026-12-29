@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import type { ReactNode } from "react";
 import {
@@ -25,9 +25,12 @@ import { TediLastActive } from "@/components/tedi-last-active";
 import { TediStatusBadge } from "@/components/tedi-status-badge";
 import { copyText } from "@/hooks/use-copy-text";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { planHasEnded } from "@/lib/plan-ended";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import { tediRoleLabel } from "@/lib/tedi-description";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 /**
  * One roster row on phones: a link into the tedi's page and its '⋯' menu. Everything it shows
@@ -138,6 +141,20 @@ export const ROSTER_COLUMNS: TableColumn<TediType>[] = [
 
 export function TediRowActions({ tedi }: { tedi: TediType }) {
 	const params = { tediId: tedi.id };
+	const canManage = useCanManageTedis();
+	const client = useQueryClient();
+	const paused = tedi.status === "paused";
+	const update = useMutation({
+		...osQuery.tedis.update.mutationOptions(),
+		onSuccess: async (saved) => {
+			toast.success(
+				`${saved.displayName ?? saved.name} ${saved.status === "paused" ? "paused" : "resumed"}`,
+			);
+			await client.invalidateQueries({ queryKey: osQueryKeys.tedis() });
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Could not change tedi status")),
+	});
 	return (
 		<>
 			<DropdownMenuLinkItem
@@ -155,6 +172,24 @@ export function TediRowActions({ tedi }: { tedi: TediType }) {
 			>
 				Settings
 			</DropdownMenuLinkItem>
+			{canManage &&
+				tedi.runtimeState !== "archived" &&
+				(paused || tedi.status === "active") && (
+					<DropdownMenuItem
+						className="flex-col items-start gap-0"
+						disabled={update.isPending}
+						onClick={() =>
+							update.mutate({ ...params, status: paused ? "active" : "paused" })
+						}
+					>
+						{paused ? "Resume" : "Pause"}
+						<Text as="span" role="caption" tone="secondary">
+							{paused
+								? "Allow chats, schedules and new tasks again."
+								: "Stop chats, schedules and new tasks."}
+						</Text>
+					</DropdownMenuItem>
+				)}
 			<DropdownMenuSeparator />
 			<DropdownMenuItem
 				onClick={async () => {

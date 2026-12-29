@@ -50,8 +50,30 @@ async function schedulerFixture(owners: string[]) {
 		);
 	}
 	const bindings = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
-	return { db, bindings, seedSchedule };
+	return { db, engine, bindings, seedSchedule };
 }
+
+it("skips a paused tedi's slot and dispatches its next slot after resume", async () => {
+	const { engine, bindings, seedSchedule } = await schedulerFixture(["owner"]);
+	await seedSchedule("skill", "owner", "owner", "2026-12-16T04:00:00.000Z");
+	const fetch = vi.fn(async () =>
+		Response.json({ runId: "run", workflowInstanceId: "workflow" }),
+	);
+	const env = {
+		...bindings,
+		SKILL_RUNTIME: { fetch },
+	} as unknown as CloudflareEnv;
+	const dispatch = (hour: number) =>
+		withCoreStore(env, () =>
+			dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, hour)),
+		);
+	await engine.exec("UPDATE tedis SET status='paused' WHERE id='owner'");
+	expect(await dispatch(4)).toMatchObject({ suppressed: 1, dispatched: 0 });
+	expect(fetch).not.toHaveBeenCalled();
+	await engine.exec("UPDATE tedis SET status='active' WHERE id='owner'");
+	expect(await dispatch(4)).toMatchObject({ due: 0 });
+	expect(await dispatch(5)).toMatchObject({ dispatched: 1 });
+});
 
 it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
 	const { db, bindings, seedSchedule } = await schedulerFixture([
