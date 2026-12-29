@@ -80,46 +80,13 @@ export async function listWorkItemsPage(
 	maxLimit = 100,
 ): Promise<ListWorkItemsPageResult> {
 	const storeWorkItems = workItems;
-	const storeWorkItemOrgCounts = workItemOrgCounts;
 	const limit = Math.min(
 		Math.max(Math.trunc(options.limit ?? 50), 1),
 		maxLimit,
 	);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
-	const { where, filtered, defaultLane } = buildWorkItemListFilters(
-		db,
-		options,
-	);
-	const listOrder = buildWorkItemListOrder(db, options);
-	// Triggers keep the unfiltered total in one row. Read it in the page
-	// statement so the total and the IDs share a snapshot and a round trip.
-	const orgCount = db
-		.select({ total: storeWorkItemOrgCounts.total })
-		.from(storeWorkItemOrgCounts)
-		.where(eq(storeWorkItemOrgCounts.orgId, options.orgId));
-	// A filtered page carries its exact total in a windowed count over the
-	// matching set, computed before LIMIT/OFFSET: the page and the count used
-	// to run the same scan as two statements (each read ~34,000 rows per call
-	// on Postgres, 29 Nov 2026). The windowed form reads the set once; only an
-	// out-of-range page returns no row to carry it and pays a second count.
-	// Keep descriptions, metadata and contracts out of the window and sort.
-	// Fetch the stored columns only for the IDs on this page.
-	const page = db
-		.select({
-			id: storeWorkItems.id,
-			pageTotal: (filtered
-				? sql<number>`count(*) over ()`
-				: sql<number>`(${orgCount})`
-			)
-				.mapWith(Number)
-				.as("page_total"),
-		})
-		.from(storeWorkItems)
-		.where(where)
-		.orderBy(...listOrder)
-		.limit(limit)
-		.offset(offset)
-		.as("page");
+	const { page, listOrder, filtered, defaultLane, where, orgCount } =
+		buildWorkListPageIds(db, options, limit, offset);
 	const rows = await db
 		.select({
 			...selectedStoredColumns(workItems, workItemStoredColumns),
@@ -163,6 +130,41 @@ export async function listWorkItemsPage(
 		}),
 		total,
 	};
+}
+
+/** Count and order narrow rows before fetching descriptions, contracts or readiness. */
+export function buildWorkListPageIds(
+	db: DbQueryClient,
+	options: ListWorkItemsPageOptions,
+	limit: number,
+	offset = 0,
+) {
+	const { where, filtered, defaultLane } = buildWorkItemListFilters(
+		db,
+		options,
+	);
+	const listOrder = buildWorkItemListOrder(db, options);
+	const orgCount = db
+		.select({ total: workItemOrgCounts.total })
+		.from(workItemOrgCounts)
+		.where(eq(workItemOrgCounts.orgId, options.orgId));
+	const page = db
+		.select({
+			id: workItems.id,
+			pageTotal: (filtered
+				? sql<number>`count(*) over ()`
+				: sql<number>`(${orgCount})`
+			)
+				.mapWith(Number)
+				.as("page_total"),
+		})
+		.from(workItems)
+		.where(where)
+		.orderBy(...listOrder)
+		.limit(limit)
+		.offset(offset)
+		.as("page");
+	return { page, listOrder, filtered, defaultLane, where, orgCount };
 }
 
 /**

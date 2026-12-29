@@ -29,33 +29,13 @@ import {
 	workWriteSchemas,
 } from "./work-write";
 
-/**
- * Validate a result against the live output schema before retaining or
- * publishing it. Fields the schema does not declare are ignored: the API can
- * return a new field before the tool's schema is synced.
- */
-function validateNativeOutput(
-	callable: string,
-	schema: unknown,
-	value: unknown,
-): void {
-	if (!isRecord(schema)) throw new Error("Native Work schema is absent");
-	// Zod's converter rejects unsupported schemas instead of silently ignoring them.
-	parseServerResponse(
-		z.fromJSONSchema(schema),
-		value,
-		`Native Work schema validation failed: the ${callable} response`,
-	);
-}
-
 /** Refuse an input the live tool schema rejects, naming each field. */
 function validateNativeInput(
 	callable: string,
-	schema: unknown,
+	schema: z.ZodType,
 	input: Record<string, unknown>,
 ): void {
-	if (!isRecord(schema)) throw new Error("Native Work schema is absent");
-	const result = z.fromJSONSchema(schema).safeParse(input);
+	const result = schema.safeParse(input);
 	if (result.success) return;
 	let contractDiffers = false;
 	const problems = result.error.issues.map((issue) => {
@@ -114,58 +94,51 @@ export async function boardCall(
 				))
 		)
 			throw projectionInput.error;
-		const { descriptor, detail } = await resolveNativeTool(
+		const { descriptor, parameters, outputSchema } = await resolveNativeTool(
 			ctx,
 			callable,
 			expectedEndpoint,
 		);
-		if (!isRecord(detail.parameters))
-			throw new Error("Native Work schema is absent");
-		await boundedWorkWrite(
-			schemas,
-			input,
-			z.fromJSONSchema(detail.parameters),
-			async (fields) => {
-				const id = typeof input.id === "string" ? input.id : input.workItemId;
-				const attemptId =
-					typeof input.attemptId === "string"
-						? input.attemptId
-						: typeof id === "string" && "attemptStore" in ctx
-							? cachedAttemptId(ctx as WorkContext, id)
-							: null;
-				if (typeof id !== "string" || !attemptId)
-					throw new WorkWriteClientBug(
-						Object.keys(fields).join(", "),
-						"full text needs this session's cached Attempt for evidence",
-					);
-				const origin =
-					process.env.TEDIX_OS_URL?.trim() || "https://os.tedix.dev";
-				const uri = new URL(`/work/items/${id}?attempt=${attemptId}`, origin)
-					.href;
-				const result = await boardCall(ctx, "work.submit_work_evidence", {
-					id,
-					attemptId,
-					claimKey: "cli_write_overflow",
-					kind: "text",
-					uri,
-					mediaType: "application/json",
-					label: "Full CLI Work write text",
-					metadata: { endpoint: expectedEndpoint, fields },
-				});
-				if (result.error)
-					throw new WorkWriteClientBug(
-						Object.keys(fields).join(", "),
-						`could not preserve full text: ${result.error.message}`,
-					);
-				if (!isRecord(result.value) || typeof result.value.id !== "string")
-					throw new WorkWriteClientBug(
-						Object.keys(fields).join(", "),
-						"evidence submission returned no record ID",
-					);
-				return `${uri}#evidence-${result.value.id}`;
-			},
-		);
-		validateNativeInput(callable, detail.parameters, input);
+		const inputSchema = z.fromJSONSchema(parameters);
+		await boundedWorkWrite(schemas, input, inputSchema, async (fields) => {
+			const id = typeof input.id === "string" ? input.id : input.workItemId;
+			const attemptId =
+				typeof input.attemptId === "string"
+					? input.attemptId
+					: typeof id === "string" && "attemptStore" in ctx
+						? cachedAttemptId(ctx as WorkContext, id)
+						: null;
+			if (typeof id !== "string" || !attemptId)
+				throw new WorkWriteClientBug(
+					Object.keys(fields).join(", "),
+					"full text needs this session's cached Attempt for evidence",
+				);
+			const origin = process.env.TEDIX_OS_URL?.trim() || "https://os.tedix.dev";
+			const uri = new URL(`/work/items/${id}?attempt=${attemptId}`, origin)
+				.href;
+			const result = await boardCall(ctx, "work.submit_work_evidence", {
+				id,
+				attemptId,
+				claimKey: "cli_write_overflow",
+				kind: "text",
+				uri,
+				mediaType: "application/json",
+				label: "Full CLI Work write text",
+				metadata: { endpoint: expectedEndpoint, fields },
+			});
+			if (result.error)
+				throw new WorkWriteClientBug(
+					Object.keys(fields).join(", "),
+					`could not preserve full text: ${result.error.message}`,
+				);
+			if (!isRecord(result.value) || typeof result.value.id !== "string")
+				throw new WorkWriteClientBug(
+					Object.keys(fields).join(", "),
+					"evidence submission returned no record ID",
+				);
+			return `${uri}#evidence-${result.value.id}`;
+		});
+		validateNativeInput(callable, inputSchema, input);
 		if (isWrite) projectionSchema?.input.parse(input);
 		recordNativeTool(ctx, callable, descriptor.name);
 		const callOptions = {
@@ -211,7 +184,11 @@ export async function boardCall(
 			// report an unsaved decision before validating against that schema.
 			if (!isRecord(decision) || decision.saved !== true) return { value };
 		}
-		validateNativeOutput(callable, detail.outputSchema, value);
+		parseServerResponse(
+			outputSchema,
+			value,
+			`Native Work schema validation failed: the ${callable} response`,
+		);
 		// The bundled projection names the fields this CLI reads; a field the
 		// server added since this release is ignored instead of refused.
 		if (projectionSchema)

@@ -1,4 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
+import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import {
 	workApprovalDecisions,
 	workApprovalProposals,
@@ -25,13 +26,19 @@ import type { DbQueryClient } from "../../query-client";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { workItemStoredColumns } from "../../schema/work-items";
+import type { ListWorkItemsPageOptions } from "./work-item-list-filters";
+import { buildWorkListPageIds } from "./work-item-lists";
 import { chunkForBoundParams } from "../../utils/batch";
-import { getOrganizationApprovalPolicy } from "../os-approval-rules";
+import {
+	buildOrganizationApprovalPolicyRows,
+	decodeOrganizationApprovalPolicy,
+} from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
 import { workRunnerOwnerIdsByExecutor } from "./runner-owners";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,
+	laneRetryGrants,
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
@@ -128,8 +135,6 @@ export async function listWorkItemReadinessProjection(
 	const limit = params.workItemIds
 		? params.workItemIds.length
 		: Math.min(Math.max(1, Math.trunc(params.limit ?? 25)), 50);
-	// Postgres `enabled` is a real boolean; D1 stores it as 1/0.
-	const enabledPredicate = sql`envelope.enabled`;
 	const priorityRank = (priority: SQL) =>
 		sql`CASE ${priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 	const cursor = params.workItemIds ? undefined : params.cursor;
@@ -159,100 +164,164 @@ export async function listWorkItemReadinessProjection(
 					),
 				)
 			: timelineAfter;
-	async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
-		reads: T,
-	): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
-		const concurrency = PG_READINESS_CONCURRENCY;
-		const results: unknown[] = [];
-		for (let offset = 0; offset < reads.length; offset += concurrency) {
-			const group = reads
-				.slice(offset, offset + concurrency)
-				.map((read) => Promise.resolve(read));
-			try {
-				results.push(...(await Promise.all(group)));
-			} catch (error) {
-				// Drain sibling reads before the request closes the pool.
-				await Promise.allSettled(group);
-				throw error;
-			}
-		}
-		// The groups preserve the order and types of the input queries.
-		return results as { -readonly [K in keyof T]: Awaited<T[K]> };
-	}
-
-	const readRows = (ids: string[] | undefined, take: number) =>
-		db
-			.select({
-				...selectedStoredColumns(workItems, workItemStoredColumns),
-				waitsForChildren: workWaitsForChildren(db, workItems).as(
-					"waits_for_children",
-				),
-				runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
-				checkRequestTarget: checkRequestTarget(observedAt).as(
-					"check_request_target",
-				),
-				reassignmentWait: reassignmentWait(db, observedAt).as(
-					"reassignment_wait",
-				),
-				laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
-				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
-				unverifiedLandingAttemptId: heldLandingAttemptId(
-					db,
-					workItems.orgId,
-					workItems.id,
-				).as("unverified_landing_attempt_id"),
-				settledResultFree: laneDispatchHasNoSettledResult(db).as(
-					"settled_result_free",
-				),
-				humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
-					"human_wait",
-				),
-				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
-					"attempt_limit_available",
-				),
-				// Nested SQL preserves outer-column qualification in SELECT projections.
-				hasDelegatedWork:
-					sql<boolean>`${hasDelegatedWork(workItems.orgId, workItems.id)}`.as(
-						"has_delegated_work",
-					),
-				ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
-					"owner_delegated",
-				),
-			})
-			.from(workItems)
-			.where(
-				and(
-					eq(workItems.orgId, params.orgId),
-					eq(workItems.disposition, "accepted"),
-					params.excludeProjectId
-						? or(
-								isNull(workItems.projectId),
-								ne(workItems.projectId, params.excludeProjectId),
-							)
-						: undefined,
-					params.projectId
-						? eq(workItems.projectId, params.projectId)
-						: undefined,
-					params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
-					ids ? anyIds(workItems.id, ids) : undefined,
-					after,
-				),
-			)
-			.orderBy(
-				...(params.chronological
-					? []
-					: [priorityRank(sql`${workItems.priority}`)]),
-				desc(workItems.createdAt),
-				desc(workItems.id),
-			)
-			.limit(take);
 	const ids = params.workItemIds && [...new Set(params.workItemIds)];
-	const rows = await readRows(ids, ids ? ids.length : limit + 1);
+	const rows = await db
+		.select(readinessColumns(db, observedAt))
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, params.orgId),
+				eq(workItems.disposition, "accepted"),
+				params.excludeProjectId
+					? or(
+							isNull(workItems.projectId),
+							ne(workItems.projectId, params.excludeProjectId),
+						)
+					: undefined,
+				params.projectId
+					? eq(workItems.projectId, params.projectId)
+					: undefined,
+				params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
+				ids ? anyIds(workItems.id, ids) : undefined,
+				after,
+			),
+		)
+		.orderBy(
+			...(params.chronological
+				? []
+				: [priorityRank(sql`${workItems.priority}`)]),
+			desc(workItems.createdAt),
+			desc(workItems.id),
+		)
+		.limit(ids ? ids.length : limit + 1);
 	const hasMore = rows.length > limit;
-	const items = rows.slice(0, limit).map(normalizeWorkItemRow);
-	if (items.length === 0)
-		return { data: [], nextCursor: null, hasMore: false, observedAt };
+	const data = await evaluateRows(db, params, rows.slice(0, limit), observedAt);
+	const last = data.at(-1)?.workItem;
+	return {
+		data,
+		hasMore,
+		nextCursor:
+			hasMore && last
+				? {
+						createdAt: last.createdAt,
+						id: last.id,
+						...(params.chronological ? {} : { priority: last.priority }),
+					}
+				: null,
+		observedAt,
+	};
+}
 
+async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
+	reads: T,
+): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+	const concurrency = PG_READINESS_CONCURRENCY;
+	const results: unknown[] = [];
+	for (let offset = 0; offset < reads.length; offset += concurrency) {
+		const group = reads
+			.slice(offset, offset + concurrency)
+			.map((read) => Promise.resolve(read));
+		try {
+			results.push(...(await Promise.all(group)));
+		} catch (error) {
+			// Drain sibling reads before the request closes the pool.
+			await Promise.allSettled(group);
+			throw error;
+		}
+	}
+	// The groups preserve the order and types of the input queries.
+	return results as { -readonly [K in keyof T]: Awaited<T[K]> };
+}
+
+function readinessColumns(db: DbQueryClient, observedAt: string) {
+	return {
+		item: selectedStoredColumns(workItems, workItemStoredColumns),
+		waitsForChildren: workWaitsForChildren(db, workItems).as(
+			"waits_for_children",
+		),
+		runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
+		checkRequestTarget: checkRequestTarget(observedAt).as(
+			"check_request_target",
+		),
+		reassignmentWait: reassignmentWait(db, observedAt).as("reassignment_wait"),
+		laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
+		latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
+		unverifiedLandingAttemptId: heldLandingAttemptId(
+			db,
+			workItems.orgId,
+			workItems.id,
+		).as("unverified_landing_attempt_id"),
+		settledResultFree: laneDispatchHasNoSettledResult(db).as(
+			"settled_result_free",
+		),
+		humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
+			"human_wait",
+		),
+		attemptLimitAvailable: workAttemptLimitAvailable(db).as(
+			"attempt_limit_available",
+		),
+		// Nested SQL preserves outer-column qualification in SELECT projections.
+		hasDelegatedWork:
+			sql<boolean>`${hasDelegatedWork(workItems.orgId, workItems.id)}`.as(
+				"has_delegated_work",
+			),
+		ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
+			"owner_delegated",
+		),
+	};
+}
+
+/** The list and its readiness facts share the same filtered, ordered rows. */
+export async function readAcceptedListReadinessPage(
+	db: DbQueryClient,
+	options: ListWorkItemsPageOptions,
+	observedAt: string,
+	limit: number,
+) {
+	const { page, listOrder, defaultLane } = buildWorkListPageIds(
+		db,
+		{
+			...options,
+			disposition: "accepted",
+			excludeDisposition: undefined,
+		},
+		limit,
+	);
+	const rows = await db
+		.select({
+			...readinessColumns(db, observedAt),
+			pageTotal: page.pageTotal,
+			...(options.dispatchReadyOnly
+				? {
+						attemptGrantCount: laneRetryGrants(db)
+							.mapWith(Number)
+							.as("attempt_grant_count"),
+					}
+				: {}),
+		})
+		.from(page)
+		.innerJoin(workItems, eq(workItems.id, page.id))
+		.orderBy(...listOrder);
+	const data = await evaluateRows(db, options, rows, observedAt);
+	const items = rows.map(({ item, attemptGrantCount }) => ({
+		...normalizeWorkItemRow(item),
+		...(defaultLane && !item.executorType && !item.executorId
+			? { executorType: "external_agent" as const, executorId: "any-local" }
+			: {}),
+		...(attemptGrantCount === undefined ? {} : { attemptGrantCount }),
+	}));
+	return { firstPage: { data: items, total: rows[0]?.pageTotal ?? 0 }, data };
+}
+
+async function evaluateRows(
+	db: DbQueryClient,
+	params: { orgId: string },
+	rows: SelectResultFields<ReturnType<typeof readinessColumns>>[],
+	observedAt: string,
+) {
+	const enabledPredicate = sql`envelope.enabled`;
+	const items = rows.map(({ item }) => normalizeWorkItemRow(item));
+	if (!items.length) return [];
 	const itemIds = items.map((item) => item.id);
 	const approvalCap = 5000;
 	const readApprovals = (ids: string[]) =>
@@ -302,86 +371,84 @@ export async function listWorkItemReadinessProjection(
 			? [item.id]
 			: [],
 	);
-	// One batch is one round trip; the policy read needs its own decoding.
+	// The policy belongs to the same read snapshot; don't open a second
+	// database connection alongside the batch just to read it.
 	const [
-		[
-			attempts,
-			dependencies,
-			resources,
-			envelopes,
-			approvals,
-			history,
-			spentCreditEnvelope,
-		],
-		approvalPolicy,
-	] = await readTogether([
-		db.batch([
-			db
-				.select({
-					workItemId: workAttempts.workItemId,
-					id: workAttempts.id,
-				})
-				.from(workAttempts)
-				.where(
-					and(
-						eq(workAttempts.orgId, params.orgId),
-						anyIds(workAttempts.workItemId, itemIds),
-						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-						sql`${workAttempts.expiresAt}>${observedAt}`,
-						sql`NOT ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, observedAt)}`,
+		attempts,
+		dependencies,
+		resources,
+		envelopes,
+		approvals,
+		history,
+		spentCreditEnvelope,
+		policyRows,
+	] = await db.batch([
+		db
+			.select({
+				workItemId: workAttempts.workItemId,
+				id: workAttempts.id,
+			})
+			.from(workAttempts)
+			.where(
+				and(
+					eq(workAttempts.orgId, params.orgId),
+					anyIds(workAttempts.workItemId, itemIds),
+					inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+					sql`${workAttempts.expiresAt}>${observedAt}`,
+					sql`NOT ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, observedAt)}`,
+				),
+			),
+		db
+			.select({
+				workItemId: workItemRelations.toWorkItemId,
+				blockingDependencyId: workItems.id,
+			})
+			.from(workItemRelations)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.orgId, workItemRelations.orgId),
+					eq(workItems.id, workItemRelations.fromWorkItemId),
+				),
+			)
+			.where(
+				and(
+					eq(workItemRelations.orgId, params.orgId),
+					anyIds(workItemRelations.toWorkItemId, itemIds),
+					eq(workItemRelations.relationType, "blocks"),
+					dependencyBlocks(
+						db,
+						{
+							orgId: workItemRelations.orgId,
+							fromId: workItemRelations.fromWorkItemId,
+							toId: workItemRelations.toWorkItemId,
+							metadata: workItemRelations.metadata,
+						},
+						{
+							disposition: workItems.disposition,
+							handedInAt: workItems.handedInAt,
+							reviewPolicy: workItems.reviewPolicy,
+						},
 					),
 				),
-			db
-				.select({
-					workItemId: workItemRelations.toWorkItemId,
-					blockingDependencyId: workItems.id,
-				})
-				.from(workItemRelations)
-				.innerJoin(
-					workItems,
-					and(
-						eq(workItems.orgId, workItemRelations.orgId),
-						eq(workItems.id, workItemRelations.fromWorkItemId),
-					),
-				)
-				.where(
-					and(
-						eq(workItemRelations.orgId, params.orgId),
-						anyIds(workItemRelations.toWorkItemId, itemIds),
-						eq(workItemRelations.relationType, "blocks"),
-						dependencyBlocks(
-							db,
-							{
-								orgId: workItemRelations.orgId,
-								fromId: workItemRelations.fromWorkItemId,
-								toId: workItemRelations.toWorkItemId,
-								metadata: workItemRelations.metadata,
-							},
-							{
-								disposition: workItems.disposition,
-								handedInAt: workItems.handedInAt,
-								reviewPolicy: workItems.reviewPolicy,
-							},
-						),
-					),
+			),
+		db
+			.select({ workItemId: workResourceRequirements.workItemId })
+			.from(workResourceRequirements)
+			.where(
+				and(
+					eq(workResourceRequirements.orgId, params.orgId),
+					anyIds(workResourceRequirements.workItemId, itemIds),
 				),
-			db
-				.select({ workItemId: workResourceRequirements.workItemId })
-				.from(workResourceRequirements)
-				.where(
-					and(
-						eq(workResourceRequirements.orgId, params.orgId),
-						anyIds(workResourceRequirements.workItemId, itemIds),
-					),
-				),
-			db
-				.select({ workItemId: workItems.id })
-				.from(workItems)
-				.where(
-					and(
-						eq(workItems.orgId, params.orgId),
-						anyIds(workItems.id, itemIds),
-						sql`EXISTS (
+			),
+		db
+			.select({ workItemId: workItems.id })
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.orgId, params.orgId),
+					anyIds(workItems.id, itemIds),
+					sql`EXISTS (
 							SELECT 1 FROM ${workBudgetEnvelopes} envelope
 							WHERE envelope.org_id=${params.orgId}
 								AND ${enabledPredicate}
@@ -399,26 +466,29 @@ export async function listWorkItemReadinessProjection(
 									))
 								)
 						)`,
-					),
 				),
-			readApprovals(itemIds),
-			buildWorkDeferralHistoryStatement(db, params.orgId, historyIds),
-			db
-				.select({ one: sql`1` })
-				.from(workBudgetEnvelopes)
-				.where(
-					and(
-						eq(workBudgetEnvelopes.orgId, params.orgId),
-						sql`${workBudgetEnvelopes.enabled}`,
-						eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
-						eq(workBudgetEnvelopes.mode, "stop"),
-						sql`${workBudgetEnvelopes.alertedPercent}>=100`,
-					),
-				)
-				.limit(1),
-		]),
-		getOrganizationApprovalPolicy(db, params.orgId),
+			),
+		readApprovals(itemIds),
+		buildWorkDeferralHistoryStatement(db, params.orgId, historyIds),
+		db
+			.select({ one: sql`1` })
+			.from(workBudgetEnvelopes)
+			.where(
+				and(
+					eq(workBudgetEnvelopes.orgId, params.orgId),
+					sql`${workBudgetEnvelopes.enabled}`,
+					eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
+					eq(workBudgetEnvelopes.mode, "stop"),
+					sql`${workBudgetEnvelopes.alertedPercent}>=100`,
+				),
+			)
+			.limit(1),
+		buildOrganizationApprovalPolicyRows(db, params.orgId),
 	]);
+	const approvalPolicy = decodeOrganizationApprovalPolicy(
+		params.orgId,
+		policyRows,
+	);
 	const historyByItem = new Map<string, (typeof history)[number][]>();
 	for (const attempt of history) {
 		const itemHistory = historyByItem.get(attempt.workItemId);
@@ -572,18 +642,5 @@ export async function listWorkItemReadinessProjection(
 			)),
 		);
 	}
-	const last = data.at(-1)?.workItem;
-	return {
-		data,
-		hasMore,
-		nextCursor:
-			hasMore && last
-				? {
-						createdAt: last.createdAt,
-						id: last.id,
-						...(params.chronological ? {} : { priority: last.priority }),
-					}
-				: null,
-		observedAt,
-	};
+	return data;
 }

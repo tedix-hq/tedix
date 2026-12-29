@@ -33,7 +33,6 @@ import {
 	runGatewayUsage,
 } from "./cli-gateway-org-commands";
 import { runStatusCommand } from "./cli-status-command";
-import { runWorkCommand } from "./cli-work-command";
 import { findCommand } from "./commands";
 import { reportSendResult } from "./commands-run-result";
 import type { parseEventWebhook } from "./events";
@@ -179,17 +178,6 @@ export async function dispatchGatewayCommand({
 	if (command === "factory") return runGatewayFactory(client, options, color);
 	if (command === "observer") return runGatewayObserver(client, options, color);
 	if (command === "workflow") return runGatewayWorkflow(client, options, color);
-	if (command === "work")
-		return runWorkCommand(
-			client,
-			options,
-			color,
-			workspaceName,
-			targetWorkspace,
-			auth,
-			canRecordScope,
-			signal,
-		);
 	if (command === "tedis") {
 		process.exitCode = await runTedisCommand(options.prompt, ctx, options);
 		return;

@@ -239,7 +239,7 @@ export async function resolveNativeTool(
 		// Prove the output schema is supported before invoking a mutation.
 		if (!isRecord(detail.outputSchema))
 			throw new Error("Native Work output schema is absent");
-		z.fromJSONSchema(detail.outputSchema);
+		const outputSchema = z.fromJSONSchema(detail.outputSchema);
 		if (!cachedResolution && key && entry) {
 			// Other commands may have resolved another callable during our reads.
 			const latest = ctx.bootstrapCache!.read(key);
@@ -262,11 +262,8 @@ export async function resolveNativeTool(
 		}
 		return {
 			descriptor,
-			detail: {
-				...detail,
-				parameters: detail.parameters,
-				outputSchema: detail.outputSchema,
-			},
+			parameters: detail.parameters,
+			outputSchema,
 		};
 	};
 	const resolveFresh = async () => {

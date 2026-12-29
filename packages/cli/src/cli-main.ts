@@ -36,7 +36,7 @@ import {
 import { runAgentCommand } from "./cli-agent-command";
 import { runLoginCommand } from "./cli-login-command";
 import { prepareCliThread } from "./cli-threads-command";
-import { dispatchGatewayCommand } from "./cli-gateway-commands";
+import { resolveColorMode } from "./format-colors";
 import { personTerminalHeaders } from "./person-terminal";
 import { requireCommitCheckout } from "./local-context";
 
@@ -302,6 +302,21 @@ export async function dispatchParsedCommand(
 				readWorkspaceCredentials(workspaceName)?.mcpUrl ?? options.url,
 			);
 		if (await prepareCliThread(command, client, options)) return;
+		if (command === "work") {
+			const { runWorkCommand } = await import("./cli-work-command");
+			await runWorkCommand(
+				client,
+				options,
+				resolveColorMode(options),
+				workspaceName,
+				organizationContext.workspace,
+				auth,
+				canRecordScope,
+				commandAbort.signal,
+			);
+			return;
+		}
+		const { dispatchGatewayCommand } = await import("./cli-gateway-commands");
 		await dispatchGatewayCommand({
 			command,
 			options,

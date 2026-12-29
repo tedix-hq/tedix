@@ -130,7 +130,16 @@ export function buildWorkDeferralHistoryStatement(
 					"attempt_history_rank",
 				),
 				outcome: workAttempts.outcome,
-				metadata: workAttempts.metadata,
+				// Only cancelled runs can leave a deferral or a question. Keep
+				// telemetry and evidence out of the readiness history response.
+				metadata:
+					sql`CASE WHEN ${workAttempts.outcome} = 'cancelled' THEN jsonb_build_object(
+					'laneResult', ${jsonRead(workAttempts.metadata, ["laneResult"], "json")},
+					'runQuestion', ${jsonRead(workAttempts.metadata, ["runQuestion"], "json")},
+					'dispatchVersion', ${jsonRead(workAttempts.metadata, ["dispatchVersion"], "json")}
+				) ELSE '{}'::jsonb END`
+						.mapWith(workAttempts.metadata)
+						.as("metadata"),
 				startedAt: workAttempts.startedAt,
 				finishedAt: workAttempts.finishedAt,
 				workItemVersion: workAdmissions.workItemVersion,

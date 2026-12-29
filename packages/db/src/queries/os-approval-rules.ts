@@ -47,7 +47,7 @@ export function approvalPolicyRevisionFence(
 	return sql`COALESCE((SELECT ${osApprovalPolicyRevisions.revision} FROM ${osApprovalPolicyRevisions} WHERE ${osApprovalPolicyRevisions.organizationId}=${organizationId}),0)=${revision}`;
 }
 
-function buildOrganizationApprovalPolicyRows(
+export function buildOrganizationApprovalPolicyRows(
 	db: DbQueryClient,
 	organizationId: string | SQLWrapper,
 ) {

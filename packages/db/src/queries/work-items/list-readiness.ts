@@ -10,9 +10,12 @@ import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemReadiness } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import type { WorkItemReadinessProjectionRow } from "./readiness";
 import { type ListWorkItemsPageOptions } from "@tedix/db/queries/work-items/work-item-list-filters";
-import { listWorkItemReadinessProjection } from "./readiness-projection";
+import {
+	listWorkItemReadinessProjection,
+	readAcceptedListReadinessPage,
+} from "./readiness-projection";
 
 export interface WorkListReadiness {
 	state: WorkItemReadiness;
@@ -126,12 +129,19 @@ export async function readWorkListReadiness(
 	},
 ) {
 	const ids = [...new Set(params.workItemIds)];
-	const result = new Map<string, WorkListReadinessEntry>();
 	const { data } = await listWorkItemReadinessProjection(db, {
 		orgId: params.orgId,
 		workItemIds: ids,
 		observedAt: params.observedAt,
 	});
+	return listEntries(data, params.includeWaitingFor);
+}
+
+function listEntries(
+	data: WorkItemReadinessProjectionRow[],
+	includeWaitingFor?: boolean,
+) {
+	const result = new Map<string, WorkListReadinessEntry>();
 	for (const { workItem, readiness } of data) {
 		const summaryReason = readiness.listReason ?? readiness.state;
 		const reason = readiness.ready
@@ -142,7 +152,7 @@ export async function readWorkListReadiness(
 				state: readiness.state,
 				ready: readiness.ready,
 				reason,
-				...(params.includeWaitingFor && reason
+				...(includeWaitingFor && reason
 					? { waitingFor: waitKind(summaryReason, reason) }
 					: {}),
 			},
@@ -236,24 +246,15 @@ export async function scanWorkListReadiness(
 		options.excludeDisposition === "accepted"
 	)
 		return { rows: [], counts };
-	const first = await listWorkItemsPage(
+	const { firstPage: first, data } = await readAcceptedListReadinessPage(
 		db,
-		{
-			...options,
-			disposition: "accepted",
-			excludeDisposition: undefined,
-			limit: WORK_LIST_READINESS_LIMIT,
-		},
+		options,
+		observedAt,
 		WORK_LIST_READINESS_LIMIT,
 	);
 	const items = first.data;
 	counts.truncated = first.total > items.length;
-	const readiness = await readWorkListReadiness(db, {
-		orgId: options.orgId,
-		workItemIds: items.map((item) => item.id),
-		observedAt,
-		includeWaitingFor,
-	});
+	const readiness = listEntries(data, includeWaitingFor);
 	const rows = items.flatMap((item) => {
 		const entry = readiness.get(item.id);
 		if (!entry) return [];
