@@ -276,7 +276,11 @@ function tableXml(
 		.join("");
 	const { paddingX, paddingY, color, fontSize, borderColor, background } =
 		SLIDE_TABLE_STYLE;
-	const style = { color, fontSize, ...element.style };
+	const style = {
+		fontSize,
+		...element.style,
+		color: srgb(element.style.color) ?? color,
+	};
 	const run = runProperties({ ...element, style });
 	const align =
 		style.textAlign === "center"

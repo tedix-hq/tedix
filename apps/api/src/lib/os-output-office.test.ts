@@ -1489,13 +1489,15 @@ describe("document rich formatting and images", () => {
 		);
 		const table = graphicData["a:tbl"];
 		expect(table["a:tblGrid"]["a:gridCol"]).toHaveLength(2);
+		const cellRuns = table["a:tr"].map((row: XmlNode) =>
+			row["a:tc"].map((cell: XmlNode) => cell["a:txBody"]["a:p"]["a:r"]),
+		);
 		expect(
-			table["a:tr"].map((row: XmlNode) =>
-				row["a:tc"].map(
-					(cell: XmlNode) => cell["a:txBody"]["a:p"]["a:r"]["a:t"],
-				),
-			),
+			cellRuns.map((row: XmlNode[]) => row.map((run) => run["a:t"])),
 		).toEqual(rows);
+		for (const run of cellRuns.flat()) {
+			expect(run["a:rPr"]["a:solidFill"]["a:srgbClr"]["@val"]).toBe("171717");
+		}
 		const html = renderOsOutputHtml(
 			{ kind: "presentation", title: "Expenses" },
 			{
