@@ -1,6 +1,7 @@
 // AUTO-GENERATED — do not edit manually.
 // Regenerate: bun run --cwd packages/api-contract generate:mcp-routes
 import type { McpRouteMeta } from "../utils/mcp-route-meta";
+import type { SignedInRole } from "../utils/signed-in-route";
 
 const ROUTES: Record<string, McpRouteMeta> = {
 	"tenantBehavioralEvals/create": { hidden: true },
@@ -4167,6 +4168,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:work.admin",
 	},
+	"workItems/searchContent": {
+		tool: "search_work_item_content",
+		scope: "mcp:work.read",
+	},
 	"workItems/listReadinessProjection": {
 		tool: "list_work_queue_readiness",
 		renameFrom: "list_readiness_projection",
@@ -4989,4 +4994,21 @@ const ROUTES: Record<string, McpRouteMeta> = {
 /** The `mcp` block of every contract route that declares one, by endpoint path. */
 export const CONTRACT_MCP_ROUTES: ReadonlyMap<string, McpRouteMeta> = new Map(
 	Object.entries(ROUTES),
+);
+
+/** The role each route tagged `signedInOnly` needs, by endpoint path. */
+export const SIGNED_IN_ONLY_ROUTES: ReadonlyMap<string, SignedInRole> = new Map(
+	Object.entries({
+		"dispatcherHealth/importOpenCodeGateways": "admin_or_owner",
+		"dispatcherHealth/listProviderKeyModels": "owner",
+		"dispatcherHealth/refreshAzureCredits": "owner",
+		"dispatcherHealth/restoreRunnerProviders": "admin_or_owner",
+		"dispatcherHealth/setRunnerPolicy": "admin_or_owner",
+		"dispatcherHealth/testProviderKey": "admin_or_owner",
+		"dispatcherHealth/testRunnerGateway": "owner",
+		"externalAgentIdentity/retireAbandonedSession": "admin_or_owner",
+		"mcpGovernance/issueSkillToolConsent": "admin_or_owner",
+		"mcpGovernance/listSkillToolConsents": "admin_or_owner",
+		"mcpGovernance/revokeSkillToolConsent": "admin_or_owner",
+	} as const),
 );

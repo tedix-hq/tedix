@@ -1,7 +1,5 @@
-import {
-	signedInOnlyRole,
-	type SignedInRole,
-} from "@tedix/api-contract/utils/signed-in-route";
+import { SIGNED_IN_ONLY_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
+import type { SignedInRole } from "@tedix/api-contract/utils/signed-in-route";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
@@ -89,20 +87,21 @@ function ownerApprovalRefusal(error: unknown): string | null {
  * The role a signed-in person needs for a call that no approval card can run.
  * The kernel replay of an approved card is not a signed-in person. Routes
  * declare this with a `signedInOnly` tag in their contract; certification
- * runs of a skill are the one case decided by an argument.
+ * runs of a skill are the one case decided by an argument. The generated list
+ * stands in for the contract, which takes about 60 MB and 0.3 s to load.
  */
-async function signedInRoleNeeded(
+function signedInRoleNeeded(
 	tool: ApprovalTool,
 	args: Record<string, unknown> | undefined,
-): Promise<SignedInRole | undefined> {
+): SignedInRole | undefined {
 	if (tool.config?.transport !== "rpc") return undefined;
 	const endpoint = tool.config.endpoint;
 	if (typeof endpoint !== "string") return undefined;
 	if (endpoint === "skills/runWorkflow" && args?.certification === true)
 		return "admin_or_owner";
-	const { resolveContractEndpoint } =
-		await import("@tedix/api-contract/utils/contract-routers");
-	return signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags);
+	return SIGNED_IN_ONLY_ROUTES.get(
+		endpoint.split("/").filter(Boolean).join("/"),
+	);
 }
 
 function signedInOnlyFailure(
@@ -168,7 +167,7 @@ export async function ownerToolApproval(
 			!identity?.ownerHostSessionId &&
 			!identity?.externalAgentPrincipalId)
 			? undefined
-			: await signedInRoleNeeded(tool, options?.args);
+			: signedInRoleNeeded(tool, options?.args);
 	if (signedInRole) return signedInOnlyFailure(tool, signedInRole);
 	const requestingAgent =
 		identity?.authType === "external_agent" &&

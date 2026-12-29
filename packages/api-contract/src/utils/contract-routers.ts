@@ -123,6 +123,7 @@ import {
 } from "./procedure-schemas";
 import { isRecord } from "./is-record";
 import type { McpRouteMeta } from "./mcp-route-meta";
+import { signedInOnlyRole, type SignedInRole } from "./signed-in-route";
 
 /**
  * Top-level oRPC routers, keyed by the camelCase name used in
@@ -374,6 +375,18 @@ export function listContractMcpRoutes(): Map<string, McpRouteMeta> {
 	};
 	visit(ROUTERS, []);
 	return routes;
+}
+
+/** The role each route tagged `signedInOnly` needs, by endpoint path. */
+export function listSignedInOnlyRoutes(): Map<string, SignedInRole> {
+	return new Map(
+		listContractEndpoints({ includeInternal: true }).flatMap((endpoint) => {
+			const role = signedInOnlyRole(endpoint.route?.tags);
+			return role
+				? [[`${endpoint.router}/${endpoint.procPath}`, role] as const]
+				: [];
+		}),
+	);
 }
 
 function walkContractRouter(
