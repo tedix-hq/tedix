@@ -292,6 +292,9 @@ function Sidebar({
 					OS_SIDEBAR_PEEK_INTENT_MS,
 				);
 			}}
+			// Opening between press and release moves the row away from under the
+			// pointer, and the click is lost.
+			onPointerDown={() => clearTimeout(intentTimer.current)}
 			onPointerLeave={disarm}
 			onClick={(event) => {
 				// After navigating from the flyout, the pointer usually heads for the
