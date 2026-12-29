@@ -40,11 +40,11 @@ function stepRequest(
 }
 
 /**
- * What went wrong in a failed step: the plain line, and the error as it was
- * recorded. Older events carry only the recorded error. The step's row
- * already says "Didn't work", so that line is not repeated here.
+ * What went wrong in a failed step: the plain line, shown under its row, and
+ * the error as it was recorded. Older events carry only the recorded error.
+ * The row itself already says "Didn't work".
  */
-function stepError(step: ChatStep): { plain?: string; raw?: string } {
+export function stepError(step: ChatStep): { plain?: string; raw?: string } {
 	if (step.status !== "error") return {};
 	if (!step.detail) return { raw: step.error };
 	return step.error && step.error !== "Didn't work"
@@ -101,7 +101,6 @@ export function StepDetail({ step }: { step: ChatStep }) {
 			className="workspace-chat-step-detail"
 			data-testid="workspace-chat-step-detail"
 		>
-			{error.plain ? <Text role="caption">{error.plain}</Text> : null}
 			{request ? <RawText label={request.label} text={request.text} /> : null}
 			{step.result ? <RawText label="Result" text={step.result} /> : null}
 			{error.raw ? <RawText label="Error" text={error.raw} /> : null}

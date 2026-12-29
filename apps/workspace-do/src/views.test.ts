@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { buildWorkspaceBindings } from "./bindings";
+import { CHAT_BINDING_DECLARATIONS } from "./chat-binding-declarations";
 import type { WorkspaceDataPort } from "./data-port";
 import { buildView, MAX_VIEW_BYTES } from "./views";
 import type { ToolImage } from "./tool-images";
@@ -37,6 +38,17 @@ describe("workspace views", () => {
 			},
 		});
 		expect(view.toolResult.rows).toHaveLength(2);
+	});
+
+	test("the chart shown to the model as an example works, with its numbers in the layout", async () => {
+		const call = CHAT_BINDING_DECLARATIONS.views
+			.replaceAll("\n *", "\n")
+			.match(/await env\.views\.show\(([\s\S]*?)\);\n/)?.[1];
+		const input = new Function(`return (${call})`)();
+		const { toolResult } = buildView(input, "v1", "acme-unified");
+		expect(toolResult.layoutSpec).toMatchObject({
+			elements: { chart: { type: "DataChart" } },
+		});
 	});
 
 	test("skips metadata and escapes the table key as a JSON Pointer", () => {

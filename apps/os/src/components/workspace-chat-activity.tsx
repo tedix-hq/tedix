@@ -18,6 +18,7 @@ import { nameFiles } from "@/lib/workspace-chat-selectors";
 import { type ChatApproval, type ChatStep } from "@/lib/workspace-chat-state";
 import {
 	StepDetail,
+	stepError,
 	stepHasDetail,
 } from "@/components/workspace-chat-step-detail";
 import { approvalBadge, approvalStatus } from "./workspace-chat-approval";
@@ -283,6 +284,7 @@ export function Activity({
 							: refused(step)
 								? "Waiting for approval"
 								: null;
+						const reason = approvalLabel ? undefined : stepError(step).plain;
 						const row = (
 							<div
 								className="workspace-chat-step"
@@ -322,17 +324,26 @@ export function Activity({
 								) : null}
 							</div>
 						);
+						const reasonLine = reason ? (
+							<Text role="caption" className="workspace-chat-step-reason">
+								{reason}
+							</Text>
+						) : null;
 						return (
 							<li key={step.stepId}>
 								{stepHasDetail(step) ? (
 									<Collapsible>
 										{row}
+										{reasonLine}
 										<CollapsibleContent>
 											<StepDetail step={step} />
 										</CollapsibleContent>
 									</Collapsible>
 								) : (
-									row
+									<>
+										{row}
+										{reasonLine}
+									</>
 								)}
 							</li>
 						);

@@ -23,7 +23,8 @@ import { CallNotApplied, callFailureText } from "./call-failure";
 import { chatActionGate } from "./chat-actions";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
-import { stepFailure } from "./turn-failure";
+import { workspaceLog } from "./log";
+import { stepFailure, turnFailureReason } from "./turn-failure";
 import { commandFollowupOwnsApproval } from "./workspace-command-summary";
 import { organizedChatTarget } from "./workspace-chat-management";
 import { workspaceCardTarget } from "./workspace-management";
@@ -54,6 +55,15 @@ export async function handleBindingFailure(
 ) {
 	const { binding, method, args, stepId, started, label, policy, decided } =
 		call;
+	const notAccepted = error instanceof CallNotApplied;
+	// The error's text can hold what people wrote, so it stays in the chat.
+	if (!(error instanceof CallRefusedError || error instanceof AccountReadHeld))
+		workspaceLog.info("Workspace chat step failed", {
+			event: "workspace.step_failed",
+			turnId: turn.turnId,
+			step: `${binding}.${method}`,
+			reason: notAccepted ? "not_accepted" : turnFailureReason(error),
+		});
 	let message =
 		error instanceof CallRefusedError &&
 		error.decision.reason === READ_ONLY_REASON
@@ -345,7 +355,7 @@ export async function handleBindingFailure(
 		stepId,
 		status: "error",
 		durationMs: Date.now() - started,
-		...stepFailure(message),
+		...stepFailure(message, notAccepted),
 	});
 	return {
 		ok: false as const,

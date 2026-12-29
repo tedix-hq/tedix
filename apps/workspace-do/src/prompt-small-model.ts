@@ -67,7 +67,10 @@ await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets 
 Both take repeatMinutes only when the person wants it repeated. listSchedules() and cancelSchedule({ id }) are there too.
 Web:
 await env.web.fetch("https://…") → { title, text }: one page by its address. You cannot search the web.
-More in env, after describe_binding: apps (build and change small apps), views (show a table or chart), memory (lasting facts of this workspace), sharing, workspaces, resources (linked sources).`;
+A chart or table under your answer:
+await env.views.show({ title: "Sales", layoutSpec: { root: "chart", elements: { chart: { type: "DataChart", props: { variant: "bar", xKey: "month", series: [{ key: "sold", label: "Sold" }], data: [{ month: "Jan", sold: 12 }] }, children: [] } } } }) shows a bar chart; variant "line" is for values over time
+await env.views.show({ title: "Sales", data: [{ month: "Jan", sold: 12 }] }) shows a table
+More in env, after describe_binding: apps (build and change small apps), views (other visuals), memory (lasting facts of this workspace), sharing, workspaces, resources (linked sources).`;
 
 const WORKSPACE_AGENT =
 	"You are the agent of one Tedix workspace on the person's computer. You answer their questions and work with this workspace's files and tasks when asked. You have no name of your own.";

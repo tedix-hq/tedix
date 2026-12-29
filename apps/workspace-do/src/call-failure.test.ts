@@ -172,3 +172,13 @@ test("a step awaiting approval stays identifiable", () => {
 	expect(error).toMatch(/approval/i);
 	expect(error).not.toContain("deleting a file");
 });
+
+test("a step the assistant filled in wrongly says so, without the raw error", () => {
+	const raw = 'Invalid layoutSpec: Unknown layout element "chart".';
+	const step = stepFailure(raw, true);
+	expect(step.detail).toBe(raw);
+	expect(step.error).toMatch(/assistant.*Nothing was changed/);
+	expect(stepFailure("Failed query: select 1").error).not.toMatch(
+		/Nothing was changed/,
+	);
+});

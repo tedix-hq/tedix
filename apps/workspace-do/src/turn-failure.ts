@@ -198,7 +198,11 @@ const STEP_DETAIL_CHARS = 4_000;
  * as `detail` for the step's own detail. The model reads the recorded error
  * from the call itself.
  */
-export function stepFailure(error: string): { error: string; detail: string } {
+export function stepFailure(
+	error: string,
+	/** The call was refused before it did anything, for what it contained. */
+	notAccepted = false,
+): { error: string; detail: string } {
 	// The refusal lists projects for the model. The person only needs the question.
 	if (error.includes(WHICH_PROJECT)) {
 		const question = `${WHICH_PROJECT} Answer in the chat to continue.`;
@@ -220,6 +224,8 @@ export function stepFailure(error: string): { error: string; detail: string } {
 			? error
 			: turnErrorKind(error) === "service"
 				? "A Tedix service was busy"
-				: "Didn't work";
+				: notAccepted
+					? "The assistant filled in this step wrongly. Nothing was changed."
+					: "Didn't work";
 	return { error: plain, detail };
 }

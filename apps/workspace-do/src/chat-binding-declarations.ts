@@ -354,6 +354,10 @@ interface Workspaces {
  * - DataTable { columns:[{ field, header, format?:"text"|"number" }], data, compact? }
  *   shows exact values. StatGrid { title?, stats:[{ label, value, unit?, description?, progress? }] }
  *   shows headline metrics; progress is 0–100.
+ * A chart in full; the other components go in elements the same way:
+ *   await env.views.show({ title: "Signups", summary: "Up from 12 to 18", layoutSpec: { root: "chart", elements: {
+ *     chart: { type: "DataChart", props: { variant: "bar", xKey: "month", series: [{ key: "signups", label: "Signups" }],
+ *       data: [{ month: "Jan", signups: 12 }, { month: "Feb", signups: 18 }] }, children: [] } } } });
  * For a custom diagram that these components cannot express, pass html instead of
  * layoutSpec and include a meaningful summary. Use self-contained HTML/CSS or inline
  * SVG, with accessible labels and host colors like var(--foreground) and var(--card).
@@ -362,6 +366,6 @@ interface Workspaces {
  * run scripts, submit forms or load remote assets.
  */
 interface Views {
-  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> } | { title: string; summary: string; html: string; interactive?: boolean; data?: Record<string, unknown> | Array<Record<string, unknown>> }): Promise<{ viewId: string; shown: true }>;
+  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> } | { title: string; summary?: string; layoutSpec: Record<string, unknown> } | { title: string; summary: string; html: string; interactive?: boolean; data?: Record<string, unknown> | Array<Record<string, unknown>> }): Promise<{ viewId: string; shown: true }>;
 }`.trim(),
 };

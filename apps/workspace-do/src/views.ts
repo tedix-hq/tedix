@@ -62,7 +62,9 @@ export function buildView(
 			: null
 		: isRecord(input.data)
 			? input.data
-			: input.html !== undefined && input.data === undefined
+			: // Custom HTML and a layout can hold their own values.
+				input.data === undefined &&
+				  (input.html !== undefined || input.layoutSpec !== undefined)
 				? {}
 				: null;
 	if (!data)

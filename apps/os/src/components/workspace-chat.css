@@ -491,6 +491,11 @@
 	text-underline-offset: 3px;
 }
 
+.workspace-chat-step-reason {
+	margin: 0 0 4px 22px;
+	overflow-wrap: anywhere;
+}
+
 .workspace-chat-step-detail {
 	display: grid;
 	min-width: 0;

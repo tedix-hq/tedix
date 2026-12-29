@@ -11,6 +11,9 @@ export type WorkspaceLogFields = {
 	workspaceId: string;
 	/** The reference shown under Details in chat. */
 	traceId: string;
+	turnId: string;
+	/** The tool a failed chat step called, such as `views.show`. */
+	step: string;
 	/** The code path that wrote the line. */
 	where: string;
 	/** A closed reason class, never free text from a person or a model. */
