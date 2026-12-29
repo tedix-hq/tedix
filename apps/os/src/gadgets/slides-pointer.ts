@@ -129,12 +129,25 @@ export function createSlidesPointer(ctx: SlidesContext) {
 				original,
 			}),
 		);
+		const image = state.croppingId === elementId && node.querySelector("img");
+		if (
+			state.croppingId === elementId &&
+			(!image || !image.naturalWidth || image.dataset.linkedState)
+		)
+			return;
 		state.pointer = {
 			id: event.pointerId,
 			x: event.clientX,
 			y: event.clientY,
 			box: stage.getBoundingClientRect(),
 			handle,
+			crop:
+				image && image.naturalWidth && image.naturalHeight
+					? {
+							ratio: image.naturalWidth / image.naturalHeight,
+							zoom: element.props?.cropZoom ?? 1,
+						}
+					: undefined,
 			moving,
 			moved: false,
 			collapse,
@@ -189,7 +202,45 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		if (!slide) return;
 		const originals = moving.map((member) => member.original);
 		let nexts: OsPresentationElement[];
-		if (handle === "from" || handle === "to") {
+		if (gesture.crop) {
+			const original = originals[0]!;
+			const { width, height } = original;
+			const { ratio, zoom } = gesture.crop;
+			const angle = ((original.style.rotation ?? 0) * Math.PI) / 180;
+			const x = dx * Math.cos(angle) + dy * Math.sin(angle);
+			const y = dy * Math.cos(angle) - dx * Math.sin(angle);
+			const clamp = (value: number) => Math.min(1, Math.max(0, value));
+			const focal = original.props?.focalPoint ?? { x: 0.5, y: 0.5 };
+			const slackX = Math.max(width, height * ratio) * zoom - width;
+			const slackY = Math.max(height, width / ratio) * zoom - height;
+			const growX = handle?.includes("e")
+				? x / width
+				: handle?.includes("w")
+					? -x / width
+					: 0;
+			const growY = handle?.includes("s")
+				? y / height
+				: handle?.includes("n")
+					? -y / height
+					: 0;
+			nexts = [
+				{
+					...original,
+					props: {
+						...original.props,
+						cropZoom: handle
+							? Math.max(1, Math.min(5, zoom * (1 + growX + growY)))
+							: zoom,
+						focalPoint: handle
+							? focal
+							: {
+									x: slackX > 0 ? clamp(focal.x - x / slackX) : focal.x,
+									y: slackY > 0 ? clamp(focal.y - y / slackY) : focal.y,
+								},
+					},
+				},
+			];
+		} else if (handle === "from" || handle === "to") {
 			const point = {
 				x: ((event.clientX - gesture.box.left) * 1200) / gesture.box.width,
 				y: ((event.clientY - gesture.box.top) * 675) / gesture.box.height,

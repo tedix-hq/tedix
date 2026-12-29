@@ -99,24 +99,13 @@ export function pptxImageFrame(
 	// same fractions `object-position` applies in the viewer and HTML exports.
 	const focalX = element.props?.focalPoint?.x ?? 0.5,
 		focalY = element.props?.focalPoint?.y ?? 0.5;
-	if (element.style.fit === "cover") {
-		const crop =
-			imageRatio > frameRatio
-				? {
-						l: (1 - frameRatio / imageRatio) * focalX * 100000,
-						r: (1 - frameRatio / imageRatio) * (1 - focalX) * 100000,
-						t: 0,
-						b: 0,
-					}
-				: {
-						l: 0,
-						r: 0,
-						t: (1 - imageRatio / frameRatio) * focalY * 100000,
-						b: (1 - imageRatio / frameRatio) * (1 - focalY) * 100000,
-					};
+	const zoom = element.props?.cropZoom;
+	if (zoom || element.style.fit === "cover") {
+		const x = 100000 * (1 - Math.min(1, frameRatio / imageRatio) / (zoom ?? 1));
+		const y = 100000 * (1 - Math.min(1, imageRatio / frameRatio) / (zoom ?? 1));
 		return {
 			element,
-			crop: `<a:srcRect l="${Math.round(crop.l)}" r="${Math.round(crop.r)}" t="${Math.round(crop.t)}" b="${Math.round(crop.b)}"/>`,
+			crop: `<a:srcRect l="${Math.round(x * focalX)}" r="${Math.round(x * (1 - focalX))}" t="${Math.round(y * focalY)}" b="${Math.round(y * (1 - focalY))}"/>`,
 		};
 	}
 	const scale = Math.min(

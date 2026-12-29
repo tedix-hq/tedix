@@ -114,6 +114,9 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-stage .slides-element:not(.selected):hover{outline:1px dashed var(--tedix-primary,#3669e8);outline-offset:1px}
 .slides-stage .slides-element.selected{outline:1.5px solid var(--tedix-primary,#3669e8);outline-offset:1px;overflow:visible}
 .slides-stage .slides-element.selected>img{overflow:hidden}
+.slides-stage .slides-element.cropping{cursor:grab;outline:2px dashed #172033}
+.slides-stage .slides-element.cropping:active{cursor:grabbing}
+.slides-element.cropping .slides-resize{border:2px solid #fff;background:#172033;border-radius:1px}
 .slides-stage .slides-element:focus-visible{outline:2px solid var(--tedix-primary,#3669e8);outline-offset:2px}
 .slides-stage.switching>.slides-element,.slides-stage.switching>.slides-background{animation:slides-swap .22s var(--ease)}
 @keyframes slides-land{0%,30%{box-shadow:0 0 0 3px var(--primary),0 0 0 7px color-mix(in srgb,var(--primary) 28%,transparent)}to{box-shadow:0 0 0 3px transparent,0 0 0 7px transparent}}

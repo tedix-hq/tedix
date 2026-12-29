@@ -92,6 +92,7 @@ export function createSlideLinkedImages(
 					: element.type === "image" || element.type === "svg"
 						? element.src
 						: undefined,
+				element.props?.cropZoom ? "[data-picture-crop] > img" : undefined,
 			);
 		},
 		/** Draw a slide's background layers into their node. */

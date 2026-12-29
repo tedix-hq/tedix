@@ -451,8 +451,17 @@ export function slideElementMarkup(
 		return `<div role="table" style="box-sizing:border-box;width:100%;height:100%;display:grid;grid-template-rows:repeat(${rows.length},minmax(0,1fr));background:${background};border-top:1px solid ${borderColor};border-left:1px solid ${borderColor}">${rows.map((row, rowIndex) => `<div role="row" style="${rowCss}">${row.map((cell, columnIndex) => `<div role="cell" data-table-cell="${rowIndex},${columnIndex}" style="${cellCss}">${escapeSlideHtml(cell)}</div>`).join("")}</div>`).join("")}</div>`;
 	}
 	const focal = slideFocalPosition(element);
-	const image = (source: string, alt: string) =>
-		`<img src="${escapeSlideHtml(source)}" alt="${escapeSlideHtml(alt)}" draggable="false" class="h-full w-full object-${element.style.fit === "cover" ? "cover" : "contain"}" style="width:100%;height:100%;object-fit:${element.style.fit === "cover" ? "cover" : "contain"}${focal ? `;object-position:${escapeSlideHtml(focal)}` : ""}">`;
+	const image = (source: string, alt: string) => {
+		const zoom = props?.cropZoom;
+		const fit = zoom || element.style.fit === "cover" ? "cover" : "contain";
+		const transform = zoom
+			? `;transform:scale(${Number(zoom)});transform-origin:${focal ?? "50% 50%"}`
+			: "";
+		const markup = `<img src="${escapeSlideHtml(source)}" alt="${escapeSlideHtml(alt)}" draggable="false" class="h-full w-full object-${fit}" style="width:100%;height:100%;object-fit:${fit}${focal ? `;object-position:${escapeSlideHtml(focal)}` : ""}${transform}">`;
+		return zoom
+			? `<div data-picture-crop style="width:100%;height:100%;overflow:hidden;border-radius:inherit">${markup}</div>`
+			: markup;
+	};
 	if (element.type === "logo") {
 		const source = slideImageSource(element.src ?? organization.logoUrl);
 		return source

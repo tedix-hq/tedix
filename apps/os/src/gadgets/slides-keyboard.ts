@@ -156,7 +156,10 @@ export function createSlidesKeyboard(ctx: SlidesContext, showFind: () => void) {
 			return;
 		}
 		if (event.key === "Escape") {
-			if (state.selection.size) {
+			if (state.croppingId) {
+				state.croppingId = undefined;
+				ctx.render();
+			} else if (state.selection.size) {
 				ctx.selectOnly();
 				ctx.render();
 			} else if (state.inspectorOpen) ctx.setInspector(false);

@@ -141,6 +141,14 @@ export const OsPresentationElementPropsSchema = z.object({
 		.boolean()
 		.optional()
 		.describe("A card's colored stripe along its top edge; omitted for none"),
+	cropZoom: z
+		.number()
+		.min(1)
+		.max(5)
+		.optional()
+		.describe(
+			"Manual picture crop: zoom relative to cover fit, with focalPoint positioning the visible area",
+		),
 	focalPoint: z
 		.object({
 			x: z.number().min(0).max(1),

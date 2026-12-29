@@ -186,7 +186,54 @@ export function createSlidesSelbar(
 		parts.push(
 			tool("Delete", editorIcon("trash"), () => ctx.elementAction("delete")),
 		);
-		selbar.replaceChildren(...parts);
+		if (one?.src && ["image", "svg", "logo"].includes(one.type)) {
+			if (state.croppingId === one.id) {
+				const zoom = document.createElement("input");
+				zoom.type = "range";
+				zoom.min = "1";
+				zoom.max = "5";
+				zoom.step = "0.05";
+				zoom.value = String(one.props?.cropZoom ?? 1);
+				zoom.setAttribute("aria-label", "Crop zoom");
+				const resumeZoom =
+					document.activeElement?.getAttribute("aria-label") === "Crop zoom";
+				zoom.onchange = () =>
+					ctx.mutate(
+						() =>
+							ctx.updateElement({
+								...one,
+								props: { ...one.props, cropZoom: Number(zoom.value) },
+							}),
+						"crop-zoom",
+					);
+				const reset = tool("Reset crop", "Reset crop", () =>
+					ctx.mutate(() => {
+						const props = { ...one.props };
+						delete props.cropZoom;
+						delete props.focalPoint;
+						ctx.updateElement({ ...one, props });
+						ctx.stage.focus();
+					}),
+				);
+				reset.disabled = !one.props?.cropZoom && !one.props?.focalPoint;
+				const done = tool("Done cropping", "Done", () => {
+					state.croppingId = undefined;
+					ctx.render();
+					ctx.stage.focus();
+				});
+				selbar.replaceChildren(zoom, reset, done);
+				if (resumeZoom) zoom.focus({ preventScroll: true });
+			} else {
+				selbar.replaceChildren(
+					tool("Crop picture", "Crop", () => {
+						state.croppingId = one.id;
+						ctx.render();
+						ctx.stage.focus();
+					}),
+					...parts,
+				);
+			}
+		} else selbar.replaceChildren(...parts);
 		// Above the selection, or below it when it touches the top of the slide.
 		const box = groupBox(chosen);
 		const below = box.y < 70;

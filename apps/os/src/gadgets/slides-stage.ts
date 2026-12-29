@@ -92,6 +92,17 @@ export function createSlidesStage(ctx: SlidesContext) {
 		node.setAttribute("role", "button");
 		node.onpointerdown = (event) => ctx.beginPointer(event, id, null);
 		node.ondblclick = (event) => {
+			const element = ctx.active()?.elements.find((row) => row.id === id);
+			if (
+				element?.src &&
+				["image", "svg", "logo"].includes(element.type) &&
+				ctx.canWrite()
+			) {
+				ctx.selectOnly(id);
+				state.croppingId = id;
+				ctx.render();
+				return;
+			}
 			const cell = (event.target as HTMLElement).closest<HTMLElement>(
 				"[data-table-cell]",
 			);
@@ -104,7 +115,11 @@ export function createSlidesStage(ctx: SlidesContext) {
 			if (event.key === "F2") {
 				event.preventDefault();
 				event.stopPropagation();
-				if (node.querySelector("[data-table-cell]")) ctx.editTable(id);
+				if (node.querySelector("img") && ctx.canWrite()) {
+					ctx.selectOnly(id);
+					state.croppingId = id;
+					ctx.render();
+				} else if (node.querySelector("[data-table-cell]")) ctx.editTable(id);
 				else ctx.beginText(id);
 			} else if (
 				(event.key === "Enter" || event.key === " ") &&
@@ -205,6 +220,9 @@ export function createSlidesStage(ctx: SlidesContext) {
 				// Resize handles belong to a single selected element.
 				resizable = chosen && state.selection.size === 1 && !typing;
 			node.classList.toggle("selected", chosen);
+			const cropping =
+				resizable && ctx.canWrite() && state.croppingId === element.id;
+			node.classList.toggle("cropping", cropping);
 			node.setAttribute("aria-pressed", String(chosen));
 			const grips = node.querySelector(":scope > .slides-resize");
 			if (resizable && !grips) addHandles(node, element);
@@ -212,6 +230,12 @@ export function createSlidesStage(ctx: SlidesContext) {
 				node
 					.querySelectorAll(":scope > .slides-resize")
 					.forEach((grip) => grip.remove());
+			if (resizable && element.type !== "arrow")
+				for (const grip of node.querySelectorAll(".slides-resize"))
+					grip.setAttribute(
+						"aria-label",
+						cropping ? "Zoom picture crop" : "Resize element",
+					);
 			if (state.fresh.delete(element.id)) node.classList.add("fresh");
 		}
 		for (const [id, entry] of stageNodes)

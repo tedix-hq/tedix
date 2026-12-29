@@ -32,6 +32,7 @@ type PointerGesture = {
 	y: number;
 	box: DOMRect;
 	handle: Grip | null;
+	crop?: { ratio: number; zoom: number };
 	moving: Array<{
 		original: OsPresentationElement;
 		next?: OsPresentationElement;
@@ -98,6 +99,7 @@ export function createSlidesState() {
 		words: new Map<string, OsPresentationElement>(),
 		editing: undefined as HTMLTextAreaElement | undefined,
 		editingId: undefined as string | undefined,
+		croppingId: undefined as string | undefined,
 		// Which text of the element is being written.
 		editingField: "text" as CardPart | "text",
 		inspectorOpen: false,

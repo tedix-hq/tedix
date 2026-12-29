@@ -144,9 +144,11 @@ export async function mountSlidesClient(
 		active()?.elements.filter((element) => state.selection.has(element.id)) ??
 		[];
 	const selectOnly = (id?: string) => {
+		if (state.croppingId !== id) state.croppingId = undefined;
 		state.selection = new Set(id ? [id] : []);
 	};
 	const toggleSelected = (id: string) => {
+		state.croppingId = undefined;
 		state.selection = new Set(state.selection);
 		if (!state.selection.delete(id)) state.selection.add(id);
 	};
