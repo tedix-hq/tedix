@@ -5,12 +5,13 @@ import { memoryStorage, tediDo } from "../test/tedi-do";
 import type { ChatTurnStepRunner } from "./chat-turn-steps";
 import { providerErrorWorkflowResult } from "./provider-error-settlement";
 import {
+	CHOSEN_MODEL_GONE_MESSAGE,
 	isTerminalFailureWorkflowResult,
 	runtimeErrorWorkflowResult,
 } from "./runtime-error-settlement";
 
 const configurationAndMigrationFences = [
-	"Requested model is not configured or its provider is unavailable",
+	CHOSEN_MODEL_GONE_MESSAGE,
 	"Default model is not configured in the trusted model catalog",
 	"Pending Pi submission lost its original run configuration",
 ];

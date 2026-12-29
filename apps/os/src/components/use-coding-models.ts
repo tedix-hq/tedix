@@ -15,7 +15,10 @@ import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-re
 import { useState } from "react";
 import { osApi } from "@/lib/api";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import {
+	modelCatalogQueryOptions,
+	tediRosterQueryOptions,
+} from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
@@ -132,14 +135,29 @@ export function useCodingModels(onSaved: () => void) {
 					offset += limit;
 				}
 			};
-			const [accepted, proposed] = await Promise.all([
+			const readTedis = async () => {
+				const tedis = [];
+				for (let offset = 0; ; offset += 100) {
+					const page = await queryClient.fetchQuery({
+						...tediRosterQueryOptions(100, {
+							offset,
+							includePrimaryModel: true,
+						}),
+						staleTime: 0,
+					});
+					tedis.push(...page.data);
+					if (!page.pagination.hasMore) return tedis;
+				}
+			};
+			const [accepted, proposed, tedis] = await Promise.all([
 				readWork("accepted"),
 				readWork("proposed"),
+				readTedis(),
 				chatCatalog.refetch({ throwOnError: true }),
 				healthQuery.refetch({ throwOnError: true }),
 				policyQuery.refetch({ throwOnError: true }),
 			]);
-			return { id, work: [...accepted, ...proposed] };
+			return { id, work: [...accepted, ...proposed], tedis };
 		},
 	});
 

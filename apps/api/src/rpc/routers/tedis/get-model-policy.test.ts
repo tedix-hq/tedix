@@ -5,7 +5,10 @@ import {
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
 import type { BaseContext } from "../../orpc";
-const records = vi.hoisted(() => ({ profile: vi.fn() }));
+const records = vi.hoisted(() => ({
+	profile: vi.fn(),
+	overrides: {} as Record<string, unknown>,
+}));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
 	getModelCatalogConfig: async () =>
 		modelCatalogConfig([
@@ -24,7 +27,7 @@ vi.mock("./helpers", async (original) => ({
 		id: "11111111-1111-4111-8111-111111111111",
 		organizationId: "org-caller",
 		runtimeProfileId: "profile-example",
-		runtimeOverrides: {},
+		runtimeOverrides: records.overrides,
 	}),
 }));
 import { getModelPolicy } from "./config";
@@ -38,6 +41,25 @@ const context = {
 } as unknown as BaseContext;
 const client = createRouterClient({ read: getModelPolicy }, { context });
 describe("runtime profile model ownership", () => {
+	it("keeps a tedi on its own gateway's model when that model is gone", async () => {
+		const gone = "gateway/team/example-model";
+		records.profile.mockResolvedValue(null);
+		records.overrides = {
+			agents: { defaults: { model: { primary: gone } } },
+		};
+		try {
+			expect(
+				await client.read({ tediId: "11111111-1111-4111-8111-111111111111" }),
+			).toEqual({
+				chatModelRef: gone,
+				cronModelRef: gone,
+				observerModelRef: gone,
+			});
+		} finally {
+			records.overrides = {};
+		}
+	});
+
 	it.each([undefined, "cloudflare/auto"])(
 		"uses the default only for an unchosen model (%s)",
 		async (chosen) => {

@@ -144,6 +144,7 @@ export function CodingModelsList({
 					policy,
 					chatCatalog: chatCatalog.data,
 					work: removalPreview.data.work,
+					tedis: removalPreview.data.tedis,
 					machines: summaries.get(removing.id)?.machines ?? [],
 				})
 			: null;

@@ -1,3 +1,4 @@
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 
 type PickerModel = Pick<ModelCatalogModel, "allowed" | "ref" | "selectable">;
@@ -49,6 +50,13 @@ export function chatModelFilter(query: string) {
 			model.presentation?.note,
 		);
 	};
+}
+
+/** What answering with this model costs whom, for a list that shows one line. */
+export function modelPayerLabel(
+	model: Pick<ModelCatalogModel, "ref" | "payer">,
+): string {
+	return runsOnOwnAi(model.ref, model) ? "your own AI" : "uses Tedix credits";
 }
 
 /** Models whose catalog lifecycle still permits a new selection. */

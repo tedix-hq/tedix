@@ -1,3 +1,5 @@
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import {
 	type OrganizationRunnerPolicy,
@@ -182,9 +184,13 @@ export function providerRemovalUses(input: {
 		models: readonly ModelCatalogModel[];
 	};
 	work: readonly Pick<WorkItem, "id" | "title" | "metadata">[];
+	tedis: readonly Pick<
+		TediType,
+		"id" | "name" | "displayName" | "primaryModel"
+	>[];
 	machines: readonly Pick<ProviderSummary["machines"][number], "source">[];
 }) {
-	const { id, policy, chatCatalog, work, machines } = input;
+	const { id, policy, chatCatalog, work, tedis, machines } = input;
 	const providers = Object.fromEntries(
 		orderedProviders(effectiveProviders(policy), policy.sourceOrder),
 	);
@@ -192,21 +198,26 @@ export function providerRemovalUses(input: {
 	if (!provider) return [];
 
 	const uses: { key: string; label: string }[] = [];
-	for (const [purpose, ref] of [
-		["Chat default model", chatCatalog.personChatModelRef],
-		["Background model", policy.backgroundModelRef],
-	] as const) {
+	/** The model behind a ref, when this provider is the one that serves it. */
+	const served = (ref: string | null | undefined) => {
 		const model = chatCatalog.models.find((model) => model.ref === ref);
-		if (!model || !provider.enabled) continue;
+		if (!model || !provider.enabled) return undefined;
 		const vendor = provider.apiKey?.vendor;
-		const servesModel =
+		const serves =
 			provider.kind === "gateway"
 				? gatewayForModelRef(providers, model.ref)?.id === id
 				: vendor
 					? vendor === model.provider &&
 						providerKeyFor(providers, vendor, model.modelId)?.id === id
 					: provider.chatProviders?.includes(model.provider);
-		if (servesModel)
+		return serves ? model : undefined;
+	};
+	for (const [purpose, ref] of [
+		["Chat default model", chatCatalog.personChatModelRef],
+		["Background model", policy.backgroundModelRef],
+	] as const) {
+		const model = served(ref);
+		if (model)
 			uses.push({
 				key: `${purpose}:${model.ref}`,
 				label: `${purpose}: ${model.presentation?.displayName ?? model.label}. ${
@@ -215,6 +226,18 @@ export function providerRemovalUses(input: {
 						: "Schedules and chats where nobody picked a model then use Tedix’s default model, paid with Tedix credits."
 				}`,
 			});
+	}
+
+	for (const tedi of tedis) {
+		const model = served(tedi.primaryModel?.ref);
+		if (!model) continue;
+		const after = runsOnOwnAi(model.ref)
+			? "It stops answering until someone chooses another model for it."
+			: "It then uses Tedix credits if Tedix offers this model, or stops answering.";
+		uses.push({
+			key: `tedi:${tedi.id}`,
+			label: `Tedi ${tedi.displayName ?? tedi.name}: ${model.label}. ${after}`,
+		});
 	}
 
 	const usesProvider = (executor: string, model?: string) =>

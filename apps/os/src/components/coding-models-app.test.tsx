@@ -343,6 +343,16 @@ it("names the chat default and requires confirmation of every use before removal
 					},
 				],
 			},
+			"tedis.list": {
+				data: [
+					{
+						id: "tedi-id",
+						name: "Scout",
+						primaryModel: { ref: modelRef, label: "Example model" },
+					},
+				],
+				pagination: { hasMore: false },
+			},
 			"workItems.list": ({
 				disposition,
 				offset,
@@ -383,6 +393,7 @@ it("names the chat default and requires confirmation of every use before removal
 	);
 	const uses = [
 		"Chat default model: Team chat model. Schedules and chats where nobody picked a model then use Tedix’s default model, paid with Tedix credits.",
+		"Tedi Scout: Example model. It stops answering until someone chooses another model for it.",
 		`Routing rule Coding: ${modelRef}`,
 		`Pinned Work Draft a report: ${modelRef}`,
 		"Reported by Example Mac (Any computer)",

@@ -20,6 +20,10 @@ export interface RuntimeErrorWorkflowResult {
 	error: string;
 }
 
+/** Said instead of answering with another model, which could use Tedix credits. */
+export const CHOSEN_MODEL_GONE_MESSAGE =
+	"The chosen model is not available any more, and Tedix did not switch to another. Choose a model in this tedi's settings, then try again.";
+
 export function runtimeErrorWorkflowResult(
 	error: unknown,
 ): RuntimeErrorWorkflowResult | null {
@@ -31,8 +35,7 @@ export function runtimeErrorWorkflowResult(
 		message !==
 			"Interrupted tool effects require reconciliation before recovery" &&
 		message !== "Paid inference requires private native origin capture" &&
-		message !==
-			"Requested model is not configured or its provider is unavailable" &&
+		message !== CHOSEN_MODEL_GONE_MESSAGE &&
 		message !==
 			"Default model is not configured in the trusted model catalog" &&
 		message !== "Pending Pi submission lost its original run configuration" &&

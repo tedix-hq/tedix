@@ -190,6 +190,7 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 						}
 					: null,
 				tediName: worker ? (worker.displayName ?? worker.name) : null,
+				tediId: worker?.id ?? null,
 				hasWorkflow: Boolean(
 					(skill.files as Record<string, string> | null)?.[
 						"scripts/workflow.ts"

@@ -528,6 +528,10 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	const dueAt = Date.now();
 	await runInDurableObject(ws, (_instance, state) => {
 		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", dueAt);
+		// The chat runs on the organization's own key, so its task does too.
+		state.storage.sql.exec(
+			"UPDATE events SET body = json_set(body, '$.requestedModelId', 'faux', '$.ownModel', json('true')) WHERE type = 'turn.started'",
+		);
 	});
 	expect(await runDurableObjectAlarm(ws)).toBe(true);
 	const [schedule] = await ws.listPersonSchedules(scope, "u1");
@@ -547,6 +551,14 @@ test("a repeating chat task runs as the workspace service and only its owner can
 				.exec("SELECT actor_kind FROM turns WHERE turn_id = ?", scheduledTurn)
 				.one().actor_kind,
 		).toBe("service");
+		expect(
+			state.storage.sql
+				.exec(
+					"SELECT json_extract(body, '$.requestedModelId') AS model FROM events WHERE type = 'turn.started' AND turn_id = ?",
+					scheduledTurn,
+				)
+				.one().model,
+		).toBe("faux");
 	});
 	expect(await ws.listPersonSchedules(scope, "u2")).toEqual([]);
 	expect(

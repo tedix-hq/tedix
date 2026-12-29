@@ -9,6 +9,7 @@ import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { useTediModelLine } from "./tedi-model-line";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import {
 	lastRunFailure,
@@ -44,6 +45,7 @@ export function WorkspaceScheduleRow({
 		schedule.lastRun?.status === "failed"
 			? lastRunFailure(schedule.lastRun, schedule)
 			: null;
+	const modelLine = useTediModelLine(schedule.tediId);
 	const titleId = `workspace-schedule-${schedule.resourceId}`;
 	return (
 		<Surface
@@ -85,6 +87,7 @@ export function WorkspaceScheduleRow({
 					data-schedule-runs-by
 				>
 					{runsByLine(schedule)}
+					{modelLine && !schedule.hasWorkflow ? ` · ${modelLine}` : null}
 				</Text>
 				<Text
 					as="p"

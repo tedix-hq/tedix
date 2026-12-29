@@ -6,13 +6,16 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
-import { modelsForSettings } from "@/lib/model-selection";
+import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { modelPayerLabel, modelsForSettings } from "@/lib/model-selection";
 import { modelSettingsSchema } from "./tedi-settings-validation";
 
 export function ModelSettingsForm({
 	value,
 	currentLabel,
 	models,
+	loading = false,
 	disabled,
 	onSave,
 }: {
@@ -23,20 +26,28 @@ export function ModelSettingsForm({
 		label: string;
 		allowed: boolean;
 		selectable: boolean;
+		payer?: ModelPayer;
 	}>;
+	/** The models are still being read, so nothing is missing yet. */
+	loading?: boolean;
 	disabled: boolean;
 	onSave: (value: z.output<typeof modelSettingsSchema>) => void;
 }) {
 	const options = modelsForSettings(models, value).map((model) => ({
 		...model,
 		value: model.ref,
-		label: `${model.ref === "cloudflare/auto" ? "Auto" : model.label}${!model.selectable ? " — superseded" : model.allowed ? "" : " — unavailable"}`,
+		label: `${model.ref === "cloudflare/auto" ? "Auto" : model.label}${!model.selectable ? " — superseded" : model.allowed ? ` — ${modelPayerLabel(model)}` : " — unavailable"}`,
 	}));
+	// This tedi's own model never gives way to one that uses Tedix credits.
+	const missing =
+		!loading &&
+		value !== "" &&
+		!options.some((option) => option.value === value);
 	if (value && !options.some((option) => option.value === value)) {
 		options.unshift({
 			ref: value,
 			value,
-			label: currentLabel ?? value,
+			label: `${currentLabel ?? value} — unavailable`,
 			allowed: false,
 			selectable: false,
 		});
@@ -61,6 +72,15 @@ export function ModelSettingsForm({
 				void form.handleSubmit();
 			}}
 		>
+			{missing && (
+				<Alert variant="warning" role="status">
+					<AlertTitle>{`${currentLabel ?? value} is not available`}</AlertTitle>
+					<AlertDescription>
+						This tedi cannot answer until you choose another model. Tedix does
+						not switch to one by itself.
+					</AlertDescription>
+				</Alert>
+			)}
 			<FormField
 				form={form}
 				name="model"

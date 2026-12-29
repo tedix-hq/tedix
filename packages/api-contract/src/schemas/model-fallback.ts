@@ -274,8 +274,8 @@ export class OwnProviderFailedError extends Error {
 				"Ask an organization owner to check or replace it in Settings > Providers, then send your message again.",
 			],
 			balance_exhausted: [
-				`the ${provider} account behind your organization's key has no credit or quota left.`,
-				`Ask an organization owner to add credit with ${provider}, then send your message again.`,
+				`${provider} says your organization's account has no credit or quota left.`,
+				"Ask an organization owner to add credit there, then send your message again.",
 			],
 			rate_limited: [
 				`${provider} reached the rate limit on your organization's key.`,

@@ -20,6 +20,8 @@ import {
 	findCatalogEntry,
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
+import { ownModelName } from "@tedix/api-contract/schemas/model-fallback";
+import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
@@ -42,14 +44,19 @@ export function tediPrimaryModel(
 	tedi: Pick<Tedi, "organizationId" | "runtimeOverrides">,
 	profile: RuntimeProfile | null,
 	catalog: readonly ModelCatalogEntry[],
-): ModelCatalogEntry | undefined {
+): Pick<ModelCatalogEntry, "ref" | "label"> | undefined {
 	const override = chatModelRefFromRuntimeOverrides(
 		tedi.runtimeOverrides,
 		catalog,
 	);
 	const inherited = tediProfileModelPolicy(tedi, profile)?.chatModelRef;
 	return (
-		(override ? findCatalogEntry(override, catalog) : undefined) ??
+		(override
+			? (findCatalogEntry(override, catalog) ?? {
+					ref: override,
+					label: ownModelName(override),
+				})
+			: undefined) ??
 		(inherited ? findCatalogEntry(inherited, catalog) : undefined) ??
 		findCatalogEntry(PLATFORM_DEFAULT_MODEL_REF, catalog)
 	);
@@ -61,7 +68,9 @@ export function tediPrimaryModel(
  * ModelSection and `tedis.update` write). Returns a canonical catalog ref, or
  * `null` when the override is absent or does not name a known catalog model —
  * an invalid override falls back to the profile policy instead of steering
- * the runtime at a deployment the environment can't serve.
+ * the runtime at a deployment the environment can't serve. A model on the
+ * organization's own gateway is kept when it is gone: the turn then stops and
+ * says so, instead of moving to a model that uses Tedix credits.
  */
 export function chatModelRefFromRuntimeOverrides(
 	runtimeOverrides: Record<string, unknown> | null | undefined,
@@ -76,8 +85,9 @@ export function chatModelRefFromRuntimeOverrides(
 	const slash = primary.indexOf("/");
 	if (slash <= 0 || slash === primary.length - 1) return null;
 	if (!parseModelRef(primary)) return null;
-	if (!findCatalogEntry(primary, catalog)) return null;
-	return primary;
+	return findCatalogEntry(primary, catalog) || gatewayProviderOfRef(primary)
+		? primary
+		: null;
 }
 
 /**
@@ -118,7 +128,14 @@ export async function tediChatTurnModel(
 		(typeof policy?.chatModelRef === "string" && policy.chatModelRef
 			? policy.chatModelRef
 			: null);
-	if (!modelRef || !findCatalogEntry(modelRef, catalog.entries)) return null;
+	if (
+		!modelRef ||
+		!(
+			findCatalogEntry(modelRef, catalog.entries) ||
+			gatewayProviderOfRef(modelRef)
+		)
+	)
+		return null;
 	const parsed = TurnModelSelectionSchema.safeParse({
 		modelRef,
 		generation: policy?.generation?.chat,

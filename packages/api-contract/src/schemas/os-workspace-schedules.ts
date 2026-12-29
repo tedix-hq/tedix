@@ -480,6 +480,10 @@ export const OsWorkspaceScheduleSchema = z
 			.string()
 			.nullable()
 			.describe("The tedi that runs the skill; null when it has no owner"),
+		tediId: z
+			.string()
+			.nullable()
+			.describe("The id of that tedi, for the model it answers with"),
 		hasWorkflow: z
 			.boolean()
 			.describe(

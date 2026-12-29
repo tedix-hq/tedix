@@ -1,3 +1,4 @@
+import { CHOSEN_MODEL_GONE_MESSAGE } from "./runtime-error-settlement";
 import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /**
@@ -89,9 +90,7 @@ function chatModelChoice(
 	)
 		throw new Error("Cloudflare model requires the Auto Router adapter");
 	if (modelOverride?.modelRef && !sanitized)
-		throw new Error(
-			"Requested model is not configured or its provider is unavailable",
-		);
+		throw new Error(CHOSEN_MODEL_GONE_MESSAGE);
 	if (
 		!overrideRef &&
 		!findCatalogEntry(`azure-openai/${deployment}`, catalog?.entries)

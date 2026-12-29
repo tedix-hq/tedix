@@ -30,6 +30,8 @@ vi.mock("@/lib/api", () => ({
 				linkFactorySkills: mocks.linkFactorySkills,
 			},
 		},
+		tedis: { get: vi.fn() },
+		modelCatalog: { list: vi.fn() },
 		personalResourceDelegations: { list: vi.fn(), revoke: mocks.revoke },
 		skills: {
 			listByOrg: mocks.skills,
@@ -59,6 +61,7 @@ function schedule(
 		lastRun: null,
 		personalRead,
 		tediName: "Inbox Tedi",
+		tediId: null,
 		hasWorkflow: true,
 	};
 }

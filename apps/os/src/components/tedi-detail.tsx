@@ -1,3 +1,4 @@
+import { useTediModelLine } from "./tedi-model-line";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -76,6 +77,7 @@ function tediOwnerLabel(tedi: TediType) {
 function TediSummary({ tedi }: { tedi: TediType }) {
 	useOsFormattingPreferences();
 	const local = isLocalSession();
+	const modelLine = useTediModelLine(tedi.id);
 	return (
 		<DetailFacts>
 			<DetailFact label="Status">
@@ -87,7 +89,7 @@ function TediSummary({ tedi }: { tedi: TediType }) {
 			</DetailFact>
 			<DetailFact label="Owner">{tediOwnerLabel(tedi)}</DetailFact>
 			<DetailFact label="Model">
-				{tedi.primaryModel?.label ?? "Default model"}
+				{modelLine ?? tedi.primaryModel?.label ?? "Default model"}
 			</DetailFact>
 			<DetailFact label="Last activity">
 				{local ? "Does not run in local mode" : <TediLastActive tedi={tedi} />}

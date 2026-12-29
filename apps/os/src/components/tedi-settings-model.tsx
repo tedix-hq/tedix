@@ -17,6 +17,7 @@ export function TediModelSettings({
 			value={tedi.primaryModel?.ref ?? ""}
 			currentLabel={tedi.primaryModel?.label}
 			models={models.data?.models ?? []}
+			loading={!models.isSuccess}
 			disabled={disabled}
 			onSave={(value) =>
 				onSave({

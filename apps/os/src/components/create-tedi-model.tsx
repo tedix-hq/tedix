@@ -12,7 +12,11 @@ import {
 	modelDenialText,
 	type CreateTediForm,
 } from "@/components/create-tedi-form";
-import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
+import {
+	initialModelRef,
+	modelPayerLabel,
+	modelsForNewSelection,
+} from "@/lib/model-selection";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 
 export function useCreateTediModels(form: CreateTediForm, modelRef: string) {
@@ -31,7 +35,7 @@ export function useCreateTediModels(form: CreateTediForm, modelRef: string) {
 			models.map((model) => ({
 				...model,
 				value: model.ref,
-				label: `${model.label}${model.allowed ? "" : " — unavailable"}`,
+				label: `${model.label}${model.allowed ? ` — ${modelPayerLabel(model)}` : " — unavailable"}`,
 			})),
 		[models],
 	);

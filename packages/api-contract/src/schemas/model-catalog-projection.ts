@@ -51,6 +51,7 @@ import {
 	type ModelProviderId,
 	ModelProviderIdSchema,
 	offeredInChat,
+	ModelPayerSchema,
 } from "./model-catalog";
 import { ChatModelPresentationSchema } from "./model-catalog-preferences";
 import { ModelsDevProviderIdSchema } from "./models-dev";
@@ -137,6 +138,9 @@ export const ModelCatalogModelSchema = z.object({
 	provider: ModelProviderIdSchema,
 	modelId: z.string().min(1),
 	label: z.string().min(1),
+	payer: ModelPayerSchema.optional().describe(
+		"Whose account pays for its replies: the organization's own provider, or Tedix credits.",
+	),
 	presentation: ChatModelPresentationSchema.optional(),
 	contextTokens: z.number().int().positive().optional(),
 	/** Catalog identity for a gateway route or deployment whose public ref differs. */
@@ -636,6 +640,7 @@ export function evaluateModelCatalogEntry(
 		provider: entry.provider,
 		modelId: entry.modelId,
 		label: entry.label,
+		...(entry.payer ? { payer: entry.payer } : {}),
 		...(entry.contextTokens !== undefined
 			? { contextTokens: entry.contextTokens }
 			: {}),

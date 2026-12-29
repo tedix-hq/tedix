@@ -625,7 +625,7 @@ for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 assert.throws(
 	() =>
 		selectChatModelForTurn(azureEnv, { modelRef: "azure-openai/unregistered" }),
-	/Requested model is not configured/,
+	/chosen model is not available any more/,
 );
 assert.throws(
 	() =>

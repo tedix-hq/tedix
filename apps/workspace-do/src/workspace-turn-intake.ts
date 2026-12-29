@@ -219,6 +219,20 @@ export function createWorkspaceTurnIntake(host: Host) {
 					if (kept && (await isOffered(kept.modelId)))
 						input = { ...input, modelId: kept.modelId };
 				}
+				// A task set in a chat runs on that chat's own key or gateway too. If
+				// it is gone, the turn fails and says so instead of using credits. A
+				// model on someone's computer answers only what they send themselves.
+				if (!input.modelId && input.scheduledTask && input.conversationId) {
+					const kept = host.conversations.conversationModel(
+						input.conversationId,
+					);
+					if (
+						kept &&
+						!isOwnComputerModelId(kept.modelId) &&
+						(kept.ownModel || runsOnOwnAi(kept.modelId))
+					)
+						input = { ...input, modelId: kept.modelId };
+				}
 				if (
 					input.modelId &&
 					(input.ownModel || (input.memberChat && runsOnOwnAi(input.modelId)))
@@ -247,7 +261,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 						new Error("No model is configured for workspace chat"),
 						{ code: "model_unavailable" },
 					);
-				if (!(await isOffered(modelId)))
+				if (!input.scheduledTask && !(await isOffered(modelId)))
 					throw Object.assign(
 						new Error("This model is not configured for workspace chat"),
 						{ code: "model_unavailable" },
