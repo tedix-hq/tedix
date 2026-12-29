@@ -6,6 +6,7 @@ import { lazy, Suspense, useContext, useState } from "react";
 import { ConfiguredApp } from "@/components/configured-app";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import { PageAction } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { WorkAppearance } from "@/components/work-appearance";
@@ -83,9 +84,9 @@ function StandardWorkApp({
 			{slots
 				? slots.filters && createPortal(customize, slots.filters)
 				: customize && (
-						<div className="mx-auto flex w-full max-w-[44rem] justify-end">
-							{customize}
-						</div>
+						<PageAction>
+							<div className="order-first">{customize}</div>
+						</PageAction>
 					)}
 			<ConfiguredApp
 				lookup={{ installed, complete, pending, retry }}

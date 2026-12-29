@@ -364,7 +364,10 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 			) : tab === "updates" ? (
 				<ListLayout>
 					<FeedBesideNeedsYou.Provider value>
-						<WorkRoleApp role="feed" />
+						{/* Holds the line below in place while the updates load. */}
+						<div className="min-h-[70svh] min-w-0">
+							<WorkRoleApp role="feed" />
+						</div>
 					</FeedBesideNeedsYou.Provider>
 					<Text role="caption" tone="secondary">
 						Deleted files, new members and settings changes are in the{" "}
