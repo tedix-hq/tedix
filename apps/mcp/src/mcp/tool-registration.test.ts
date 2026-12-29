@@ -3,6 +3,32 @@ import { enforceMcpAccess } from "../mcp-access";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { AppTool, ServerContext } from "./server-context";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
+import { matchesPublicCatalogRead } from "./tool-registration";
+
+it("refuses stale, shadowed and account-backed public Chat reads", () => {
+	const config = {
+		transport: "mcp",
+		_sourceAppId: "base",
+		_sourceVisibility: "public",
+	};
+	const tool = plainTool({ config, writeCapability: "read" });
+	const expected = {
+		rowId: tool.id,
+		sourceAppId: "base",
+		updatedAt: tool.updatedAt,
+	};
+	expect(matchesPublicCatalogRead(tool, expected)).toBe(true);
+	for (const change of [
+		{ id: "shadow" },
+		{ updatedAt: "newer" },
+		{ writeCapability: null },
+		{ config: { ...config, auth: { type: "connection" } } },
+		{ config: { ...config, _sourceAppId: "other" } },
+	])
+		expect(matchesPublicCatalogRead({ ...tool, ...change }, expected)).toBe(
+			false,
+		);
+});
 
 const HOME_TOOLS = buildHomeSurfaceTools();
 const byId = new Map(HOME_TOOLS.map((tool) => [tool.toolId, tool]));

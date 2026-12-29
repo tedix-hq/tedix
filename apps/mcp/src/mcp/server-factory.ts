@@ -15,6 +15,7 @@ import type { AppMetadata } from "@tedix/api-contract/schemas/app";
 import type { AppCapabilities } from "@tedix/api-contract/schemas/app-capabilities";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolvedMcpServerInfo } from "../json-rpc-envelope";
+import { matchesPublicCatalogRead } from "./tool-registration";
 import { toolResponseTimeoutMs } from "../tool-response-timeout";
 import type { McpResultCacheHint } from "@tedix/mcp-shared/transport-options";
 import { createMcpLogger } from "../log";
@@ -435,6 +436,9 @@ export async function buildMcpServer(
 		callerIdentity,
 		allowSet,
 	);
+	const publicRead = requestMeta?.["tedix/publicCatalogRead"];
+	if (publicRead !== undefined && !directToolAllowSet)
+		throw new Error("A public catalog read requires a named tool.");
 
 	if (allowSet) {
 		console.log(
@@ -541,6 +545,13 @@ export async function buildMcpServer(
 						? await serverCtx.loadDiscoveryTool?.(selected)
 						: selected;
 				if (!full) throw new Error("Discovery schema loader is unavailable");
+				if (
+					publicRead !== undefined &&
+					!matchesPublicCatalogRead(full, publicRead)
+				)
+					throw new Error(
+						"The public catalog tool changed or is no longer available.",
+					);
 				serverCtx.loadedTools.set(full.toolId, full);
 				await registerDynamicTool(serverCtx, full);
 			}

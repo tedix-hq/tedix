@@ -360,6 +360,7 @@ export function stepLabel(
 			accounts: "Checking connected accounts",
 			apps: "Looking up installed apps",
 			tools: "Looking up an app's tools",
+			readTool: "Reading from an installed app",
 			serverStatus: "Checking an app's MCP server",
 			catalog: "Searching the app catalog",
 			secretNames: "Listing secret names",

@@ -23,6 +23,7 @@ import { connectionsContractRouter } from "../rpc/routers/connections";
 import { mcpServerContractRouter } from "../rpc/routers/mcp-server";
 import { listOrgSecrets } from "../rpc/routers/organization-secrets";
 import { workspaceSenderContext } from "./workspace-sender";
+import { workspaceCatalogRead } from "./workspace-catalog-read";
 
 const PAGE = 50;
 
@@ -171,8 +172,27 @@ async function run(
 				hasMore: page.pagination.hasMore,
 			};
 		}
+		case "readTool":
 		case "tools": {
 			const app = await requireApp(request.app);
+			if (
+				request.action === "readTool" ||
+				(app.sourceAppId && app.catalogAppId)
+			) {
+				const result = await workspaceCatalogRead(
+					context,
+					organizationId,
+					app,
+					request,
+					PAGE,
+				);
+				if (result) return result;
+				if (request.action === "readTool")
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"This tool is unavailable for public reads.",
+					);
+			}
 			const page = await call(
 				appToolsContractRouter.list,
 				{

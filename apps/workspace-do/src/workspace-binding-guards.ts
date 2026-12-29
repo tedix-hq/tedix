@@ -41,6 +41,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"accounts",
 		"apps",
 		"tools",
+		"readTool",
 		"serverStatus",
 		"catalog",
 		"secretNames",

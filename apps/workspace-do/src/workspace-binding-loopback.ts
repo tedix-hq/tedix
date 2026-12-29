@@ -424,6 +424,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	tools(...args: unknown[]) {
 		return this.#call("tools", args);
 	}
+	readTool(...args: unknown[]) {
+		return this.#call("readTool", args);
+	}
 	serverStatus(...args: unknown[]) {
 		return this.#call("serverStatus", args);
 	}

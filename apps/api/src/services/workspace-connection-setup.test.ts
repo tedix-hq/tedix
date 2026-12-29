@@ -105,4 +105,77 @@ it("lets a private chat read and change app tools only as far as its sender may,
 		result: { app: "orchard-mail", tool: "send-mail", enabled: true },
 	});
 	expect(await enabled()).toBe(true);
+
+	const gateway = vi.fn(async (_url: string, init: RequestInit) => {
+		const message = JSON.parse(String(init.body));
+		return Response.json({
+			jsonrpc: "2.0",
+			id: message.id,
+			result: {
+				resultType: "complete",
+				content: [{ type: "text", text: "GET /messages" }],
+			},
+		});
+	});
+	Object.assign(env, {
+		MCP_URL: "https://mcp.example.test",
+		MCP_SERVICE: { fetch: gateway },
+	});
+	const proxy = "66666666-6666-4666-8666-666666666666";
+	const host = "77777777-7777-4777-8777-777777777777";
+	const base = "88888888-8888-4888-8888-888888888888";
+	await engine.exec(`
+		INSERT INTO catalog.app_catalog (id, name, connector_type, auth_types, last_synced_at)
+		VALUES ('docs', 'Documentation', 'MCP', '["NONE"]', '2026-12-01');
+		INSERT INTO apps (id, organization_id, name, slug, catalog_app_id, source_app_id, metadata) VALUES
+			('${base}', '${ORG}', 'Docs', 'docs', 'docs', NULL, '{}'),
+			('${proxy}', '${ORG}', 'Docs installed', 'docs-test', 'docs', '${base}', '{"mcpConfig":{"aggregateApps":[{"appId":"${base}","slug":"docs"}]}}'),
+			('${host}', '${ORG}', 'Gateway', 'test-unified', NULL, NULL, '{"mcpConfig":{"authMode":"authenticated","codeMode":true,"aggregateApps":[{"appId":"${proxy}","slug":"docs-test","prefix":"manual"}]}}');
+		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, enabled, write_capability, config)
+		VALUES ('read-docs', 'mcp', 'Search', '${base}', 'search', true, 'read', '{"transport":"mcp","mcpServerId":"docs","mcpToolName":"search","mcpServerUrl":"https://docs.example.test/mcp"}');
+	`);
+	const read = {
+		action: "readTool",
+		app: "docs-test",
+		tool: "search",
+		args: { query: "messages" },
+	} as const;
+	expect(
+		await ask("admin", "ws-admin", { action: "tools", app: read.app }),
+	).toMatchObject({
+		result: { tools: [{ tool: "search", publicRead: true }] },
+	});
+	expect(await ask("admin", "ws-admin", read)).toMatchObject({
+		status: "ok",
+		result: { content: [{ text: "GET /messages" }] },
+	});
+	const init = gateway.mock.calls[0]![1];
+	expect(new Headers(init.headers).get("X-Tedix-Host")).toBe(
+		"test-unified.mcp.example.test",
+	);
+	expect(JSON.parse(String(init.body))).toMatchObject({
+		method: "tools/call",
+		params: {
+			name: "manual__search",
+			arguments: read.args,
+			_meta: { "tedix/publicCatalogRead": { rowId: "read-docs" } },
+		},
+	});
+	await engine.exec(
+		`UPDATE app_tools SET write_capability = NULL WHERE id = 'read-docs'`,
+	);
+	expect(await ask("admin", "ws-admin", read)).toMatchObject({
+		status: "refused",
+	});
+	await engine.exec(
+		`UPDATE app_tools SET write_capability = 'read' WHERE id = 'read-docs'`,
+	);
+	await engine.exec(
+		`UPDATE apps SET metadata = '{"mcpConfig":{"authMode":"authenticated","codeMode":true,"aggregateApps":[]}}' WHERE id = '${host}'`,
+	);
+	expect(await ask("admin", "ws-admin", read)).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("switched off"),
+	});
+	expect(gateway).toHaveBeenCalledTimes(1);
 });
