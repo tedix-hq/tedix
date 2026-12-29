@@ -65,7 +65,7 @@ import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { ForkFromHereButton } from "./fork-from-here-button";
 import { ForkedFromMarker } from "./workspace-chat-forked-from";
 import { StartSideChatButton } from "./start-side-chat-button";
-import { goalEndText } from "./workspace-chat-goal";
+import { goalEndText, isSilentGoalClear } from "./workspace-chat-goal";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
 import { WorkspaceChatNotice } from "./workspace-chat-notice";
@@ -306,7 +306,7 @@ export function TurnView({
 			</article>
 		);
 	}
-	if (turn.cleared)
+	if (turn.cleared || isSilentGoalClear(turn))
 		return (
 			<article
 				className="workspace-chat-turn"
@@ -315,7 +315,7 @@ export function TurnView({
 				data-testid="workspace-chat-turn"
 			>
 				{unreadDivider}
-				<NewSessionMarker />
+				{turn.cleared ? <NewSessionMarker /> : null}
 				{turn.goalEnd ? (
 					<Text role="caption" tone="secondary">
 						{goalEndText(turn.goalEnd)}
@@ -352,7 +352,7 @@ export function TurnView({
 			{unreadPart === "message" ? unreadDivider : null}
 			<TurnPrompt
 				turn={turn}
-				showPrompt={showPrompt}
+				showPrompt={showPrompt && !turn.goalClear}
 				workspaceId={workspaceId}
 				canSaveFiles={canSaveFiles}
 				viewerId={viewerId}

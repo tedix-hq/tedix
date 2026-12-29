@@ -488,6 +488,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					: {}),
 				turnId,
 				text,
+				...(goalClear ? { goalClear: true as const } : {}),
 				...(displayText ? { displayText } : {}),
 				...(focus ? { focus } : {}),
 				...(selected.attachments.length

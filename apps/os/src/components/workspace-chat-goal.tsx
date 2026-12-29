@@ -1,10 +1,28 @@
 import { Target } from "@phosphor-icons/react";
 import {
+	parseWorkspaceChatCommand,
 	type WorkspaceChatGoal,
 	type WorkspaceChatGoalEnd,
 	WORKSPACE_GOAL_TURN_LIMIT,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { Button } from "@/components/kumo/button";
+import type { ChatTurn } from "@/lib/workspace-chat-state";
+
+export function isGoalClearCommand(text: string): boolean {
+	const command = parseWorkspaceChatCommand(text);
+	return command?.name === "goal" && command.argument === "clear";
+}
+
+export function isSilentGoalClear(turn: ChatTurn): boolean {
+	return (
+		!turn.reply &&
+		turn.status !== "cancelled" &&
+		turn.status !== "error" &&
+		// Older clear turns recorded an empty workspace-authored reply.
+		(turn.goalClear === true ||
+			(turn.model === "workspace-chat" && isGoalClearCommand(turn.text)))
+	);
+}
 
 /** The goal being worked toward, above the message box. */
 export function WorkspaceChatGoalStrip({

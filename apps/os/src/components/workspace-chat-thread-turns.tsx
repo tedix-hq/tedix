@@ -3,6 +3,7 @@ import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspac
 import type { ComponentProps, Ref } from "react";
 import { groupRepeatedRunUpdates } from "@/lib/workspace-chat-run-updates";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
+import { isSilentGoalClear } from "./workspace-chat-goal";
 import { launchedRuns } from "./workspace-chat-linked-work";
 import { withCurrentWorkNotices } from "./workspace-chat-notice";
 import { TurnView, type StagedReview } from "./workspace-chat-turn";
@@ -29,6 +30,7 @@ export function groupThreadTurns(
 	const turnsById = new Map(turns.map((turn) => [turn.turnId, turn]));
 	const review = stagedReview(turns);
 	const visibleTurns = turns.filter((turn) => {
+		if (isSilentGoalClear(turn) && !turn.goalEnd) return false;
 		if (turn.turnId === searchMessageId) return true;
 		if (repeated.has(turn)) return false;
 		const id = turn.runReport?.workItemId;

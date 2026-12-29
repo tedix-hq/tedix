@@ -488,20 +488,21 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								}
 							: null;
 						persist(conversationId, turnId, {
-							text: reply.text,
+							text: reply.text ?? "",
 							model: reply.model,
 							appended: [],
 							usage: null,
 							stopReason: "answered",
 						});
-						host.events.append(conversationId, {
-							type: "assistant.done",
-							turnId,
-							messageId: turnId,
-							text: reply.text,
-							model: reply.model,
-							...(usage ? { usage } : {}),
-						});
+						if (reply.text !== undefined)
+							host.events.append(conversationId, {
+								type: "assistant.done",
+								turnId,
+								messageId: turnId,
+								text: reply.text,
+								model: reply.model,
+								...(usage ? { usage } : {}),
+							});
 						host.events.append(conversationId, {
 							type: "turn.finished",
 							turnId,

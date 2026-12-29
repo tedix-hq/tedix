@@ -12,6 +12,7 @@ import { Empty, EmptyTitle } from "@/components/kumo/empty";
 import { PendingChatFiles } from "@/components/workspace-chat-message-files";
 import { isImeComposing } from "@/lib/keyboard";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
+import { isGoalClearCommand } from "./workspace-chat-goal";
 import { useTediNames } from "@/lib/use-tedi-names";
 import {
 	type ChatTurn,
@@ -385,7 +386,7 @@ export function Thread({
 								onOpenChat,
 								onStopPart,
 							})}
-					{pendingSend ? (
+					{pendingSend && !isGoalClearCommand(pendingSend.text) ? (
 						<div className="workspace-chat-turn" data-pending="true">
 							{(!pendingSend.retryOfTurnId ||
 								pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (

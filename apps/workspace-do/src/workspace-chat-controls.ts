@@ -25,7 +25,8 @@ interface Host {
 }
 
 export interface ChatControlReply {
-	text: string;
+	/** Omitted when the control's own event is the confirmation. */
+	text?: string;
 	/** `workspace-chat` when no model wrote the reply. */
 	model: string;
 	/** Set when a model was called: what to price. */
@@ -82,7 +83,7 @@ export async function runChatControl(
 				turn.goalClearedAtIntake ||
 				host.goals.end(conversationId, turnId, "cleared")
 			)
-				return reply("");
+				return { model: NO_MODEL };
 			return reply("No goal is set.");
 		}
 		const goal = host.goals.read(conversationId);

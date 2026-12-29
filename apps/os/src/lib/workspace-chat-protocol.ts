@@ -337,6 +337,7 @@ export type WorkspaceChatLedgerEvent =
 			attachments?: WorkspaceChatAttachment[];
 			focus?: WorkspaceChatFocus;
 			text: string;
+			goalClear?: true;
 			respondingTediId?: string | null;
 			/** Why the workspace agent answers instead of the default tedi. */
 			answererNote?: string;

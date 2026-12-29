@@ -105,6 +105,7 @@ export function startChatTurn(
 			startedAt: event.at,
 			retryOfTurnId: event.retryOfTurnId,
 			text: chatCaption(event),
+			goalClear: event.goalClear,
 			...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
 			requestedModelId: event.requestedModelId,
 			ownModel: event.ownModel,

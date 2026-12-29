@@ -77,6 +77,7 @@ export type WireEventBody =
 			resumedWork?: true;
 			resumeReadOfTurnId?: string;
 			text: string;
+			goalClear?: true;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];
 			focus?: WorkspaceChatFocus;

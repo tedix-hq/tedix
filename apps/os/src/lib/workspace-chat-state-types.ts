@@ -203,6 +203,7 @@ export type ChatTurn = {
 	commandReport?: true;
 	resumedWork?: true;
 	text: string;
+	goalClear?: true;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;
 	focus?: WorkspaceChatFocus;

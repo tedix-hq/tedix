@@ -2286,10 +2286,15 @@ describe("chat controls", () => {
 				ofType(log, "goal.updated").filter((event) => event.ended),
 			).toEqual([expect.objectContaining({ goal: null, ended: "cleared" })]);
 			expect(
-				ofType(log, "assistant.done").find(
+				ofType(log, "assistant.done").some(
 					(event) => event.turnId === cleared.turnId,
-				)?.text,
-			).toBe("");
+				),
+			).toBe(false);
+			expect(
+				ofType(log, "turn.started").find(
+					(event) => event.turnId === cleared.turnId,
+				),
+			).toMatchObject({ goalClear: true });
 		},
 	);
 

@@ -239,6 +239,74 @@ function mount(
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
+it.each([
+	{ working: true, legacy: false },
+	{ working: false, legacy: false },
+	{ working: true, legacy: true },
+	{ working: false, legacy: true },
+])(
+	"shows only the goal clear confirmation ($working, legacy: $legacy)",
+	({ working, legacy }) => {
+		const fake = fakeClient("c1");
+		const clearStarted: WorkspaceChatLedgerEvent = {
+			...started,
+			seq: 3,
+			turnId: "clear",
+			text: "/goal clear",
+			respondingTediId: "my-tedi",
+			...(legacy ? {} : { goalClear: true }),
+		};
+		const goalCleared: WorkspaceChatLedgerEvent = {
+			type: "goal.updated",
+			seq: working ? 2 : 4,
+			at,
+			conversationId: "c1",
+			turnId: working ? "t1" : "clear",
+			goal: null,
+			ended: "cleared",
+		};
+		const events: WorkspaceChatLedgerEvent[] = [
+			started,
+			...(working ? [goalCleared, clearStarted] : [clearStarted, goalCleared]),
+		];
+		if (legacy)
+			events.push({
+				type: "assistant.done",
+				seq: 5,
+				at,
+				conversationId: "c1",
+				turnId: "clear",
+				messageId: "clear",
+				text: "",
+				model: "workspace-chat",
+			});
+		events.push({
+			type: "turn.finished",
+			seq: 6,
+			at,
+			conversationId: "c1",
+			turnId: "clear",
+			status: "done",
+			durationMs: 0,
+		});
+		if (!legacy) {
+			mount(fake);
+			for (const event of events) {
+				act(() => fake.feed([event]));
+				expect(host.textContent).not.toContain("/goal clear");
+			}
+		} else {
+			fake.feed(events);
+			mount(fake);
+		}
+		expect(host.textContent?.match(/Goal cleared\./g)).toHaveLength(1);
+		expect(host.textContent).not.toContain("/goal clear");
+		expect(
+			host.querySelector('[data-chat-turn-id="clear"] .workspace-chat-reply'),
+		).toBeNull();
+	},
+);
+
 it("formats as you type and sends the Markdown exactly as typed", async () => {
 	composerFormattingSetting.set("on");
 	// Browsers queue selection changes. happy-dom reports them in the middle
