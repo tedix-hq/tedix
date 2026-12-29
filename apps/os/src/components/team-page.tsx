@@ -71,7 +71,6 @@ export function TeamPage({
 			}}
 		>
 			<PageShell
-				width="full"
 				title={surface.label}
 				description={surface.description}
 				tabs={

@@ -164,12 +164,8 @@ export function AppStorePage({
 
 	return (
 		<PageShell
-			width="lg"
-			divided
 			above={
-				<PageBack render={<Link variant="plain" href="/apps" />}>
-					Installed apps
-				</PageBack>
+				<PageBack render={<Link variant="plain" href="/apps" />}>Apps</PageBack>
 			}
 			title="Browse apps"
 			description="Find apps to add to your organization."
@@ -385,7 +381,7 @@ export function AppStorePage({
 						onRetry={refetch}
 						retrying={isFetching}
 					/>
-				) : isPending && !data ? (
+				) : (isPending && !data) || (browsing && ready.isPending) ? (
 					<CatalogGridSkeleton />
 				) : apps.length ? (
 					<div className={catalogGridClass}>

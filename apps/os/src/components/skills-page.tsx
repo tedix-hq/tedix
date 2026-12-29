@@ -192,9 +192,20 @@ export function SkillsPage({
 
 	return (
 		<PageShell
-			width="full"
 			title={surface.label}
 			description="Reusable instructions and workflows your tedis can run, and what runs on its own."
+			actions={
+				section === "skills" && canManage ? (
+					<>
+						<Button variant="outline" onClick={() => setShowImport(true)}>
+							<UploadSimple size={14} /> Import bundle
+						</Button>
+						<Button onClick={() => setShowNewSkill(true)}>
+							<Plus size={14} /> New skill
+						</Button>
+					</>
+				) : undefined
+			}
 			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
@@ -277,22 +288,6 @@ export function SkillsPage({
 											<CollapsibleDefaultTrigger>
 												List options
 											</CollapsibleDefaultTrigger>
-										) : null}
-										{canManage ? (
-											<>
-												<Button
-													variant="outline"
-													onClick={() => setShowImport(true)}
-												>
-													<UploadSimple size={14} /> Import bundle
-												</Button>
-												<Button
-													variant="default"
-													onClick={() => setShowNewSkill(true)}
-												>
-													<Plus size={14} /> New skill
-												</Button>
-											</>
 										) : null}
 									</>
 								) : null}

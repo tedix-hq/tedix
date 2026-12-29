@@ -1,6 +1,8 @@
 import {
+	createContext,
 	useContext,
 	useId,
+	useState,
 	type ComponentProps,
 	type ReactNode,
 	type Ref,
@@ -28,6 +30,21 @@ import {
 import { Skeleton } from "@/components/kumo/skeleton";
 import { cn } from "@/lib/utils";
 
+const PageActionTargetContext = createContext<HTMLElement | null | undefined>(
+	undefined,
+);
+
+/**
+ * Puts a tab's main button in the page header, where every other page has it,
+ * while the tab keeps the state the button needs. Outside a `PageShell` the
+ * button stays where it is written.
+ */
+function PageAction({ children }: { children: ReactNode }) {
+	const target = useContext(PageActionTargetContext);
+	if (target === undefined) return children;
+	return target && createPortal(children, target);
+}
+
 /**
  * The one frame for a top-level OS page: an optional trail above, a title with
  * a short description and the main action, then tabs, then the page body.
@@ -43,9 +60,8 @@ function PageShell({
 	actions,
 	above,
 	tabs,
-	divided = false,
 	isPending = false,
-	width = "xl",
+	width = "full",
 	className,
 	children,
 	...props
@@ -62,15 +78,15 @@ function PageShell({
 	above?: ReactNode;
 	/** Tabs that switch what the page shows, under the title. */
 	tabs?: ReactNode;
-	divided?: boolean;
 	/** Draw the header as a skeleton while the page loads. */
 	isPending?: boolean;
 }) {
+	const [actionTarget, setActionTarget] = useState<HTMLElement | null>(null);
 	return (
 		<Page width={width} className={cn("type-tedix-body", className)} {...props}>
 			{above}
 			{isPending ? (
-				<PageHeader divided={divided}>
+				<PageHeader>
 					<div
 						data-slot="page-header-skeleton"
 						role="status"
@@ -83,7 +99,7 @@ function PageShell({
 					</div>
 				</PageHeader>
 			) : (
-				<PageHeader divided={divided}>
+				<PageHeader>
 					<PageHeading>
 						<PageTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
 							{title}
@@ -97,13 +113,18 @@ function PageShell({
 							</PageDescription>
 						) : null}
 					</PageHeading>
-					{actions ? (
-						<PageActions className="max-sm:ms-0">{actions}</PageActions>
-					) : null}
+					<PageActions
+						ref={setActionTarget}
+						className="empty:hidden max-sm:ms-0"
+					>
+						{actions}
+					</PageActions>
 				</PageHeader>
 			)}
-			{tabs}
-			{children}
+			<PageActionTargetContext value={actionTarget}>
+				{tabs}
+				{children}
+			</PageActionTargetContext>
 		</Page>
 	);
 }
@@ -204,7 +225,7 @@ function DetailLayout({
 	summaryLabel = "Summary",
 	isPending = false,
 	error,
-	width = "xl",
+	width = "full",
 	children,
 	...props
 }: Omit<ComponentProps<typeof Page>, "title"> & {
@@ -352,7 +373,7 @@ function DetailFact({
 			className="grid min-w-0 content-start gap-0.5 py-2.5 max-lg:py-1.5"
 		>
 			<dt className="text-kumo-subtle type-tedix-label">{label}</dt>
-			<dd className="m-0 min-w-0 break-words text-kumo-default type-tedix-body">
+			<dd className="m-0 min-w-0 wrap-anywhere text-kumo-default type-tedix-body">
 				{children}
 			</dd>
 		</div>
@@ -383,6 +404,7 @@ export {
 	DetailFacts,
 	DetailLayout,
 	ListLayout,
+	PageAction,
 	PageShell,
 	ShellPageChrome,
 };

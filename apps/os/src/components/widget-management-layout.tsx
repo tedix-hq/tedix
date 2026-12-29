@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 
 export function WidgetLoading() {
 	return (
-		<PageShell isPending width="full">
+		<PageShell isPending>
 			<div
 				role="status"
 				aria-label="Loading website chat settings"

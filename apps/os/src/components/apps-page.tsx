@@ -1,9 +1,8 @@
 import { LIMITED_ACCESS } from "@/components/account-list-model";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
-import { AppWindow, MagnifyingGlass, Plugs } from "@phosphor-icons/react";
+import { AppWindow, MagnifyingGlass } from "@phosphor-icons/react";
 import { useState } from "react";
-import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import {
@@ -67,7 +66,6 @@ export function AppsPage({
 		includedCount,
 	} = useInstalledApps();
 	const setupRows = appRows.filter((row) => row.needsSetup);
-	const setupApp = setupRows[0];
 	const searchIds = new Set(
 		filterInstalledApps(installedApps, search.q).map((app) => app.id),
 	);
@@ -98,8 +96,7 @@ export function AppsPage({
 	return (
 		<PageShell
 			className="max-sm:gap-5"
-			divided
-			title="Installed apps"
+			title="Apps"
 			description="Connect accounts and manage the tools your organization uses."
 			actions={
 				<Button
@@ -110,20 +107,6 @@ export function AppsPage({
 				</Button>
 			}
 		>
-			{setupApp && setupApp.recovery != null && (
-				<Banner
-					variant="alert"
-					icon={<Plugs aria-hidden />}
-					title={`${setupApp.app.name} needs setup`}
-					description={setupApp.recovery.message}
-					action={
-						<BannerAction variant="secondary" href={setupApp.recovery.href}>
-							{setupApp.recovery.label}
-						</BannerAction>
-					}
-				/>
-			)}
-
 			<div
 				className={
 					gateway
@@ -133,8 +116,7 @@ export function AppsPage({
 			>
 				<ListLayout
 					toolbar={
-						apps.data &&
-						installedApps.length > 0 && (
+						(apps.isPending || installedApps.length > 0) && (
 							<>
 								<SegmentedControl
 									ariaLabel="Filter installed apps"
@@ -145,9 +127,11 @@ export function AppsPage({
 										label: (
 											<span className="flex items-center gap-1.5">
 												{label}
-												<span className="tabular-nums text-kumo-subtle">
-													{formatCount(rowsByFilter[value].length)}
-												</span>
+												{apps.data && (
+													<span className="tabular-nums text-kumo-subtle">
+														{formatCount(rowsByFilter[value].length)}
+													</span>
+												)}
 											</span>
 										),
 									}))}
@@ -159,7 +143,7 @@ export function AppsPage({
 									value={search.q}
 									onChange={(event) => changeSearch(event.target.value)}
 									trailing={
-										apps.hasNextPage ? undefined : (
+										apps.hasNextPage || !apps.data ? undefined : (
 											<span
 												aria-label={`${filteredRows.length} ${filteredRows.length === 1 ? "result" : "results"}`}
 												className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
@@ -180,7 +164,7 @@ export function AppsPage({
 								? { ...apps, refetch: apps.fetchNextPage }
 								: apps
 						}
-						loadingLabel="Loading installed apps…"
+						rows={6}
 						label={apps.isFetchNextPageError ? "some apps" : "apps"}
 						isEmpty={!apps.hasNextPage && filteredRows.length === 0}
 						empty={

@@ -57,7 +57,6 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 	if (!project.data)
 		return (
 			<DetailLayout
-				width="full"
 				back={<ProjectBack />}
 				error={
 					<WorkReadFailure
@@ -72,7 +71,6 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 
 	return (
 		<DetailLayout
-			width="full"
 			back={<ProjectBack />}
 			title={project.data.name}
 			description={

@@ -83,7 +83,6 @@ export function HomeExecutionDetailPage({
 		if (!run) {
 			return (
 				<DetailLayout
-					width="lg"
 					back={<PageBack render={<Link href="/chat" />}>Chat</PageBack>}
 					isPending={runQuery.isPending}
 					error={
@@ -136,7 +135,7 @@ export function HomeExecutionDetailPage({
 		(runQuery.data && traceQuery.isPending)
 	) {
 		return (
-			<Page width="lg">
+			<Page width="full">
 				{runQuery.data ? (
 					<PageSection aria-label="Saved run">
 						<Text as="h2" weight="medium">
@@ -185,7 +184,7 @@ export function HomeExecutionDetailPage({
 	}
 	if (runQuery.isPending || traceQuery.isPending) {
 		return (
-			<Page width="lg">
+			<Page width="full">
 				<LoadingArea className="h-64" label="Loading Home run" />
 			</Page>
 		);

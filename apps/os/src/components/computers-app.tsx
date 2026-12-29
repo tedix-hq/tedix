@@ -100,7 +100,6 @@ function ComputersPageShell({
 	useDocumentTitle(section === "limits" ? "Limits · Computers" : "Computers");
 	return (
 		<PageShell
-			width="full"
 			title="Computers"
 			description={
 				isLocalSession()

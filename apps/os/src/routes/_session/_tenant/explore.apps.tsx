@@ -20,7 +20,7 @@ export const Route = createFileRoute("/_session/_tenant/explore/apps")({
 
 function ExploreAppsPending() {
 	return (
-		<PageShell width="lg" divided aria-busy isPending>
+		<PageShell aria-busy isPending>
 			<CatalogGridSkeleton />
 		</PageShell>
 	);

@@ -146,7 +146,6 @@ function OpenedApproval({ search, navigate }: WorkPageProps) {
 	useDocumentTitle("Approval · Needs you");
 	return (
 		<PageShell
-			width="full"
 			className="max-sm:gap-4"
 			above={<WorkQueueBack />}
 			title="Approval"
@@ -276,7 +275,6 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 		needsYou.total === 0;
 	return (
 		<PageShell
-			width="full"
 			className="max-sm:gap-4"
 			title="Work"
 			description={
@@ -297,7 +295,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 					<Button
 						icon={<Plus aria-hidden size={14} />}
 						onClick={() => setNewTask(true)}
-						variant={showFirstTask ? "default" : "outline"}
+						variant="default"
 					>
 						New task
 					</Button>
@@ -356,10 +354,10 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 					<WorkBlockers progress={progress} search={search} />
 					{showOverview && (
 						<>
-							<WorkGraphHealth />
 							<ActivityOwnerOverview
 								projectIds={search.project ? [search.project] : undefined}
 							/>
+							<WorkGraphHealth />
 						</>
 					)}
 				</ListLayout>

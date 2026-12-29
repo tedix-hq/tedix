@@ -162,7 +162,6 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 	return (
 		<PageShell
 			aria-label="Host agent"
-			width="full"
 			title="Host agent"
 			actions={
 				<Badge variant={live === "live" ? "success" : "warning"}>

@@ -11,7 +11,7 @@ import { Pagination } from "@/components/kumo/pagination";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { DataTable, type DataTableSort } from "@/components/kumo/data-table";
 import { toast } from "@/components/kumo/toast";
-import { ListLayout } from "@/components/kumo/page-shell";
+import { ListLayout, PageAction } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
@@ -124,6 +124,20 @@ export function TediRosterPanel({
 			{!isLocalSession() && <RuntimeGateNotice />}
 			{limit && <TediLimitNotice {...limit} />}
 
+			{showAddTedi && (
+				<PageAction>
+					<Button
+						render={
+							<OsRouterLink
+								to="/team/new"
+								search={{ channel: "telegram", mode: "basic" }}
+							/>
+						}
+					>
+						Add a tedi
+					</Button>
+				</PageAction>
+			)}
 			<ListLayout
 				toolbarProps={{
 					className:
@@ -172,19 +186,6 @@ export function TediRosterPanel({
 								</Select>
 							</>
 						) : null}
-						{showAddTedi && (
-							<Button
-								className="justify-self-start max-sm:justify-self-stretch sm:col-span-2 lg:ms-auto"
-								render={
-									<OsRouterLink
-										to="/team/new"
-										search={{ channel: "telegram", mode: "basic" }}
-									/>
-								}
-							>
-								Add a tedi
-							</Button>
-						)}
 						{!canCreate && (
 							<Text className="col-span-2" tone="secondary">
 								To add a tedi, ask an organization owner or admin.
@@ -196,7 +197,6 @@ export function TediRosterPanel({
 				<ListState
 					query={tedis}
 					label="tedis"
-					loadingLabel="Loading your team…"
 					rows={4}
 					isEmpty={total === 0}
 					empty={

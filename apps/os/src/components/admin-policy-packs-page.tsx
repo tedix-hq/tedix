@@ -86,7 +86,6 @@ export function AdminPolicyPacksPage() {
 
 	return (
 		<PageShell
-			width="bleed"
 			title="Rules for tedis"
 			description="A rule set decides what a tedi may do. Create a rule set, publish a new version when the rules change, and choose which version each tedi follows."
 			actions={

@@ -37,33 +37,33 @@ export function SitesPage() {
 
 	return (
 		<PageShell
-			width="full"
 			title={surface.label}
 			description={surface.description}
-			actions={canCreateCmsSite ? <SiteHealthMenu /> : undefined}
+			actions={
+				canCreateCmsSite ? (
+					<>
+						<Button
+							onClick={() => setCreateOpen((open) => !open)}
+							aria-expanded={createOpen}
+							aria-controls="create-cms-site"
+						>
+							<Plus size={16} />
+							New site
+						</Button>
+						<SiteHealthMenu />
+					</>
+				) : undefined
+			}
 		>
 			<ListLayout
 				toolbar={
-					<>
-						<SearchInput
-							aria-label="Search sites"
-							placeholder="Search by site or domain"
-							value={siteSearch}
-							onChange={(event) => setSiteSearch(event.target.value)}
-							containerClassName="w-full lg:w-72 lg:shrink-0"
-						/>
-						{canCreateCmsSite ? (
-							<Button
-								onClick={() => setCreateOpen((open) => !open)}
-								aria-expanded={createOpen}
-								aria-controls="create-cms-site"
-								className="self-start"
-							>
-								<Plus size={16} />
-								New site
-							</Button>
-						) : null}
-					</>
+					<SearchInput
+						aria-label="Search sites"
+						placeholder="Search by site or domain"
+						value={siteSearch}
+						onChange={(event) => setSiteSearch(event.target.value)}
+						containerClassName="w-full lg:w-72 lg:shrink-0"
+					/>
 				}
 			>
 				{__OS_FIXTURE_API__ ? (

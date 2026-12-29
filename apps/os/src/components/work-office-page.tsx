@@ -34,7 +34,6 @@ export function OfficeApp() {
 	});
 	return (
 		<PageShell
-			width="lg"
 			title="For you"
 			description={<OfficeSummary since={since} />}
 			announceDescription

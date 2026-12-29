@@ -6,7 +6,12 @@ import type {
 	WorkGraphNamingIssue,
 } from "@tedix/api-contract/schemas/work-graph-health";
 import { canAccessAdminSection } from "@/components/admin-layout";
-import { Banner, BannerAction } from "@/components/kumo/banner";
+import { Button } from "@/components/kumo/button";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -96,10 +101,13 @@ function workGraphIssues(report: WorkGraphHealthReportOutput) {
 
 function IssueList({ issues }: { issues: WorkGraphIssue[] }) {
 	return (
-		<ul aria-label="Work graph issues" className="grid gap-2">
+		<ul
+			aria-label="Work graph issues"
+			className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
+		>
 			{issues.map((issue) => (
-				<li key={issue.key} className="grid min-w-0 gap-1">
-					<Text as="span" role="label">
+				<li key={issue.key} className="grid min-w-0 gap-1 px-4 py-2.5">
+					<Text as="span" role="caption" tone="secondary">
 						{issue.label}: {issue.count}
 					</Text>
 					<ul className="grid min-w-0 gap-0.5">
@@ -134,35 +142,39 @@ function BlockerRanking({
 	blockers: OrgGraphHealthReportOutput["rootBlockers"];
 }) {
 	return (
-		<section aria-label="Top blockers" className="grid min-w-0 gap-1">
-			<Text as="h3" role="label">
-				Holding up the most work
-			</Text>
-			<ol className="grid min-w-0 gap-0.5">
-				{blockers.map((blocker) => (
-					<li
-						key={blocker.id}
-						className="flex min-w-0 items-baseline justify-between gap-3"
-					>
-						<Link
-							variant="record"
-							href={workItemHref(blocker.id)}
-							className="block min-w-0 truncate"
+		<LayerCard render={<section aria-label="Top blockers" />}>
+			<LayerCardSecondary>
+				<Text as="h2" role="label" weight="semibold" tone="strong">
+					Holding up the most work
+				</Text>
+			</LayerCardSecondary>
+			<LayerCardPrimary className="p-0">
+				<ol className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+					{blockers.map((blocker) => (
+						<li
+							key={blocker.id}
+							className="flex min-w-0 items-baseline justify-between gap-3 px-4 py-2.5"
 						>
-							{blocker.title}
-						</Link>
-						<Text
-							as="span"
-							role="caption"
-							tone="secondary"
-							className="shrink-0"
-						>
-							{blocker.downstreamBlockedCount} blocked
-						</Text>
-					</li>
-				))}
-			</ol>
-		</section>
+							<Link
+								variant="record"
+								href={workItemHref(blocker.id)}
+								className="block min-w-0 truncate"
+							>
+								{blocker.title}
+							</Link>
+							<Text
+								as="span"
+								role="caption"
+								tone="secondary"
+								className="shrink-0"
+							>
+								{blocker.downstreamBlockedCount} blocked
+							</Text>
+						</li>
+					))}
+				</ol>
+			</LayerCardPrimary>
+		</LayerCard>
 	);
 }
 
@@ -207,24 +219,34 @@ export function WorkGraphHealth() {
 	return (
 		<section aria-label="Work graph health" className="grid min-w-0 gap-3">
 			{issues.length > 0 && (
-				<>
-					<Banner
-						variant="alert"
-						icon={<Warning aria-hidden size={18} weight="fill" />}
-						title={`${total} ${total === 1 ? "problem" : "problems"} in your work`}
-						action={
-							isAdmin ? (
-								<BannerAction
-									loading={steward.isPending}
-									onClick={() => steward.mutate()}
-								>
-									Tidy up
-								</BannerAction>
-							) : undefined
-						}
-					/>
-					<IssueList issues={issues} />
-				</>
+				<LayerCard>
+					<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
+						<span className="flex items-center gap-2">
+							<Warning
+								aria-hidden
+								size={16}
+								weight="fill"
+								className="text-kumo-warning"
+							/>
+							<Text as="h2" role="label" weight="semibold" tone="strong">
+								{total} {total === 1 ? "problem" : "problems"} in your work
+							</Text>
+						</span>
+						{isAdmin ? (
+							<Button
+								variant="outline"
+								size="sm"
+								loading={steward.isPending}
+								onClick={() => steward.mutate()}
+							>
+								Tidy up
+							</Button>
+						) : null}
+					</LayerCardSecondary>
+					<LayerCardPrimary className="p-0">
+						<IssueList issues={issues} />
+					</LayerCardPrimary>
+				</LayerCard>
 			)}
 			{steward.isError && (
 				<Text role="body" tone="error" aria-live="polite">

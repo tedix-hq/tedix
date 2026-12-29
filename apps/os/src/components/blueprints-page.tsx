@@ -97,7 +97,6 @@ export function BlueprintsPage({
 
 	return (
 		<PageShell
-			width="bleed"
 			title={surface.label}
 			description={surface.description}
 			tabs={tabs}

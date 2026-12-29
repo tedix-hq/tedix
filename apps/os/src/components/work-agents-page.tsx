@@ -11,7 +11,7 @@ export function AgentsApp(props: Parameters<typeof AgentSessionsBoard>[0]) {
 		return <AgentSessionsBoard {...props} />;
 	}
 	return (
-		<PageShell width="xl" data-workspace-app-entry="agents" title="Sessions">
+		<PageShell data-workspace-app-entry="agents" title="Sessions">
 			{context.isError ? (
 				<LoadError
 					title="Agent session access could not be checked"

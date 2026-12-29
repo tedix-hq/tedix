@@ -490,20 +490,15 @@ html:has(.canvas-route-shell) {
 	.route-content
 	:is(
 		[data-slot="settings-scroll"],
-		[data-slot="page"]:not([data-full-height], .os-home-page)
+		[data-slot="page"]:not([data-full-height])
 	) {
 	scroll-padding-bottom: var(--quick-chat-clearance);
 }
 
 :root[data-quick-chat-launcher]
 	.route-content
-	[data-slot="page"]:not([data-full-height], .os-home-page) {
+	[data-slot="page"]:not([data-full-height]) {
 	padding-bottom: var(--quick-chat-clearance);
-}
-
-/* Keep Home's scroll viewport above the launcher, even before scrolling. */
-:root[data-quick-chat-launcher] .route-content .os-home-page {
-	margin-bottom: var(--quick-chat-clearance);
 }
 
 /*

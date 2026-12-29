@@ -182,7 +182,6 @@ export function AgentSessionsBoard({
 
 	return (
 		<PageShell
-			width="xl"
 			data-workspace-app-entry="agents"
 			title="Sessions"
 			description="See which sessions are working, waiting or need your help."

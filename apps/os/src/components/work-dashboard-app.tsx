@@ -380,7 +380,6 @@ export function WorkDashboardApp({
 
 	return (
 		<PageShell
-			width="full"
 			className="overflow-visible"
 			data-work-dashboard={scope.kind}
 			title={scopeName}

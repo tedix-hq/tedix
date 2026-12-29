@@ -495,7 +495,7 @@ export function HomeExecutionDetailView({
 
 	if (embedded) {
 		return (
-			<Page width="lg" className="flex-none gap-6 pt-0">
+			<Page width="full" className="flex-none gap-6 pt-0">
 				{personalSection}
 				{memorySection}
 				<PageSection aria-label="Response summary">

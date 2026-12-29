@@ -4,6 +4,11 @@ import { ArrowClockwise } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { cn } from "@/components/kumo/cn";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
@@ -393,39 +398,43 @@ export function WorkBlockers({
 	);
 	if (!blockedRows.length) return null;
 	return (
-		<div className="grid min-w-0 gap-2 px-2">
-			<Text as="h3" role="label" weight="semibold">
-				What’s holding up work
-			</Text>
-			<ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2">
-				{blockedRows.slice(0, 3).map((row) => (
-					<li key={row.id} className="min-w-0 wrap-anywhere">
-						<Link href={`/work/items/${row.id}`} variant="record">
-							{row.linkTitle ?? row.title}
-						</Link>
-						{row.creditStopped ? (
-							<WorkCreditStop retryItemId={row.id} />
-						) : (
-							<Text as="p" role="caption" tone="secondary">
-								{row.summary ?? row.reason}
-							</Text>
-						)}
-					</li>
-				))}
-			</ul>
-			{blockedRows.length > 3 && (
-				<Link
-					href={workHref({
-						tab: "in-progress",
-						project: search.project,
-						group: search.group,
-						q: search.q,
-					})}
-					variant="navigation"
-				>
-					See all accepted tasks
-				</Link>
-			)}
-		</div>
+		<LayerCard>
+			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
+				<Text as="h2" role="label" weight="semibold" tone="strong">
+					What’s holding up work
+				</Text>
+				{blockedRows.length > 3 && (
+					<Link
+						href={workHref({
+							tab: "in-progress",
+							project: search.project,
+							group: search.group,
+							q: search.q,
+						})}
+						variant="navigation"
+					>
+						See all accepted tasks
+					</Link>
+				)}
+			</LayerCardSecondary>
+			<LayerCardPrimary className="p-0">
+				<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+					{blockedRows.slice(0, 3).map((row) => (
+						<li key={row.id} className="min-w-0 px-4 py-2.5 wrap-anywhere">
+							<Link href={`/work/items/${row.id}`} variant="record">
+								{row.linkTitle ?? row.title}
+							</Link>
+							{row.creditStopped ? (
+								<WorkCreditStop retryItemId={row.id} />
+							) : (
+								<Text as="p" role="caption" tone="secondary">
+									{row.summary ?? row.reason}
+								</Text>
+							)}
+						</li>
+					))}
+				</ul>
+			</LayerCardPrimary>
+		</LayerCard>
 	);
 }

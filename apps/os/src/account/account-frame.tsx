@@ -136,7 +136,7 @@ export function AccountFrame({
 					label={ACCOUNT_PAGES.find((page) => page.path === activePath)?.label}
 				/>
 				<PageShell
-					width="lg"
+					width="md"
 					title={title}
 					description={description}
 					actions={actions}

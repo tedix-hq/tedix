@@ -51,7 +51,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { ListLayout } from "@/components/kumo/page-shell";
+import { ListLayout, PageAction } from "@/components/kumo/page-shell";
 import { ListNoMatches, ListEmpty } from "@/components/list-state";
 import { Loader } from "@/components/kumo/loader";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -401,19 +401,20 @@ function TeamMembersPanelBody({
 								<TooltipContent>Refresh members</TooltipContent>
 							</Tooltip>
 							{canManage ? (
-								<Button
-									disabled={isPersonalOrg}
-									onClick={() => setInviteClicked(true)}
-									size="sm"
-									title={
-										isPersonalOrg
-											? "Personal organizations do not support team invitations"
-											: undefined
-									}
-								>
-									<UserPlus className="size-4" />
-									Invite member
-								</Button>
+								<PageAction>
+									<Button
+										disabled={isPersonalOrg}
+										onClick={() => setInviteClicked(true)}
+										title={
+											isPersonalOrg
+												? "Personal organizations do not support team invitations"
+												: undefined
+										}
+									>
+										<UserPlus className="size-4" />
+										Invite member
+									</Button>
+								</PageAction>
 							) : null}
 						</div>
 					</>

@@ -44,7 +44,7 @@ export function catalogSetupHint(authTypes: readonly string[] | null): string {
 	}
 	if (methods.size === 1 && methods.has("NONE"))
 		return "You can use this app without signing in.";
-	return "You can review its tools and account requirements in Installed apps.";
+	return "You can review its tools and account requirements in Apps.";
 }
 
 export function CatalogInstallButton({

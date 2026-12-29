@@ -67,7 +67,6 @@ export function WorkspaceLibraryPage({
 
 	return (
 		<PageShell
-			width="bleed"
 			title={surface.label}
 			description={surface.description}
 			actions={

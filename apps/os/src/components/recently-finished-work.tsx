@@ -60,7 +60,7 @@ export function RecentlyFinishedWork({
 								<Link
 									href={`/work/items/${item.id}`}
 									variant="collection"
-									className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-none px-4 py-2.5"
+									className="flex w-full min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-none px-4 py-2.5"
 								>
 									<Text
 										as="span"

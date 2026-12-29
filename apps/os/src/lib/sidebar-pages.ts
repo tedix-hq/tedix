@@ -13,12 +13,12 @@ export const SIDEBAR_PAGES = {
 	},
 	usage: {
 		sections: ["budgets", "details"],
-		width: "xl",
+		width: "full",
 		failureTitle: "Usage unavailable",
 	},
 } as const satisfies Record<
 	OsSidebarPage,
-	{ sections: readonly string[]; width: string; failureTitle: string }
+	{ sections: readonly string[]; width: "full" | "md"; failureTitle: string }
 >;
 
 /** The sidebar page an address names, or null when it names none. */

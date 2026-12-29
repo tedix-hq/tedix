@@ -10,12 +10,14 @@ import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { cn } from "@/lib/utils";
 
-type PageWidth = "md" | "lg" | "xl" | "full" | "bleed";
+/**
+ * `full` for every list and detail page, so the title keeps one left edge from
+ * page to page; `md` for forms and settings; `bleed` for a chat or an open file.
+ */
+type PageWidth = "md" | "full" | "bleed";
 
 const pageWidths: Record<PageWidth, string> = {
 	md: "max-w-4xl",
-	lg: "max-w-5xl",
-	xl: "max-w-6xl",
 	full: "max-w-7xl",
 	bleed: "max-w-none",
 };
@@ -63,21 +65,15 @@ function Page({
 	);
 }
 
-function PageHeader({
-	className,
-	divided = false,
-	...props
-}: ComponentProps<"header"> & { divided?: boolean }) {
+function PageHeader({ className, ...props }: ComponentProps<"header">) {
 	return (
 		<header
 			data-slot="page-header"
-			data-divided={divided || undefined}
 			className={cn(
 				// Phones keep page actions compact beside the heading; they wrap to
 				// their own right-aligned row only when the heading needs the width.
 				"flex min-w-0 flex-wrap items-start justify-between gap-3 sm:items-baseline",
 				"[&>:not([data-slot=page-actions])]:min-w-0 [&>:not([data-slot=page-actions])]:flex-[1_1_14rem]",
-				divided && "border-kumo-line border-b pb-4",
 				"[&_.eyebrow]:!hidden",
 				className,
 			)}

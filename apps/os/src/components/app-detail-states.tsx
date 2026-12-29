@@ -15,9 +15,8 @@ export function AppDetailFrame(
 ) {
 	return (
 		<DetailLayout
-			width="lg"
 			className="lg:[--section-rail-inset:3rem]"
-			back={<PageBack render={<Link to="/apps" />}>Installed apps</PageBack>}
+			back={<PageBack render={<Link to="/apps" />}>Apps</PageBack>}
 			{...props}
 		/>
 	);
@@ -31,7 +30,7 @@ const appNotFound = (
 	<Empty
 		appearance="inline"
 		title="App not found"
-		description="Choose an app from Installed apps."
+		description="Choose an app from Apps."
 	/>
 );
 

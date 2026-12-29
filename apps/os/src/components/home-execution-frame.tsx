@@ -47,7 +47,6 @@ export function HomeExecutionFrame({
 	const delegation = delegationFromRun(run);
 	return (
 		<DetailLayout
-			width="lg"
 			back={
 				<PageBack
 					render={<Link href={`/chat?conversation=${run.conversationId}`} />}

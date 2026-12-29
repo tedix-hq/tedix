@@ -136,7 +136,8 @@ function useRecentItems() {
 	const failed = sources.filter((query) => query.isError && !query.data);
 	return {
 		items,
-		pending: items.length === 0 && sources.some((query) => query.isPending),
+		// Partial results re-sorted the list while people were reading it.
+		pending: sources.some((query) => query.isPending),
 		failed: failed.length > 0,
 		error: failed[0]?.error,
 		retrying: failed.some((query) => query.isFetching),
@@ -172,7 +173,7 @@ function RecentCard() {
 						className="px-4 py-3"
 						role="status"
 					>
-						<ListSkeleton />
+						<ListSkeleton rows={RECENT_LIMIT} rowClassName="h-10" />
 					</div>
 				) : items.length === 0 ? (
 					!failed && (
@@ -282,8 +283,6 @@ export function OsHome() {
 	const start = useFirstStep();
 	return (
 		<PageShell
-			className="os-home-page"
-			width="lg"
 			title={firstName ? `${salutation}, ${firstName}` : salutation}
 			description={
 				start?.untouched

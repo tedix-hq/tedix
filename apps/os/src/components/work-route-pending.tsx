@@ -39,7 +39,6 @@ export function ProjectBack() {
 export function WorkProjectPending() {
 	return (
 		<DetailLayout
-			width="full"
 			back={<ProjectBack />}
 			isPending
 			summary={<Skeleton className="h-28 w-full rounded-lg" />}
@@ -73,7 +72,6 @@ export function WorkCasePending() {
 export function HomeExecutionPending() {
 	return (
 		<DetailLayout
-			width="lg"
 			back={<PageBack render={<Link href="/chat" />}>Chat</PageBack>}
 			isPending
 		/>

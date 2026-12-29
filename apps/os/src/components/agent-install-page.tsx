@@ -10,8 +10,7 @@ export function AgentInstallPage() {
 	const kind = thisComputer();
 	return (
 		<PageShell
-			width="lg"
-			divided
+			width="md"
 			title="Set up this computer"
 			description={
 				kind === "other"

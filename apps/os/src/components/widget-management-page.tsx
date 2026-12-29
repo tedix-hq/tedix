@@ -59,7 +59,7 @@ export function WidgetManagementPage() {
 	if (context.isPending) return <WidgetLoading />;
 	if (context.isLoadingError)
 		return (
-			<PageShell title={widgetTitle} width="full">
+			<PageShell title={widgetTitle}>
 				<LoadError
 					title="Website chat settings unavailable"
 					error={context.error}
@@ -103,7 +103,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 	if (organizationQuery.isPending) return <WidgetLoading />;
 	if (organizationQuery.isLoadingError)
 		return (
-			<PageShell title={widgetTitle} width="full">
+			<PageShell title={widgetTitle}>
 				<LoadError
 					title="Website chat settings unavailable"
 					error={organizationQuery.error}
@@ -128,7 +128,6 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 			onValueChange={(value) => setTab(value as Tab)}
 		>
 			<PageShell
-				width="full"
 				title={widgetTitle}
 				description={`Customize your assistant, manage customer access, and review usage for ${organization.name}.`}
 				tabs={
