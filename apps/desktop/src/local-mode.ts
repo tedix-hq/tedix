@@ -60,6 +60,7 @@ import { findModelServer, taskSources } from "./local-task-sources";
 import { localAddress } from "./local-ports";
 import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
+import { answerNotifications, askingNotifications } from "./mac-notifications";
 import { chatReturnPage, isChatPopOut, showsChat } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
 import { reloadSaved, saveBeforeClose } from "./save-open-files";
@@ -341,6 +342,7 @@ async function openWorkspace(cloudflare: DemoCloudflare | null, chat = false) {
 						.loadURL(workspaceOrigin() + path)
 						.catch(() => {});
 				},
+				redrawToolbar,
 			);
 		}
 		if (window && bundled) loadWorkspace();
@@ -373,6 +375,11 @@ function handleAction(url: URL) {
 			break;
 		case "update":
 			clickUpdate();
+			break;
+		case "notices-on":
+		case "notices-later":
+			answerNotifications(url.host === "notices-on");
+			redrawToolbar();
 			break;
 		case "choose":
 			void showHome();
@@ -478,6 +485,7 @@ function drawToolbar(bar: NonNullable<typeof toolbar>) {
 		workspacePath === "/chat" ? undefined : settings().localFolder,
 		bar.chat,
 		update,
+		askingNotifications(),
 	);
 	// Loading the bar again would take the keyboard from the open file.
 	if (toolbar && toolbar.page === setupPage) {
@@ -496,6 +504,10 @@ export function showLocalUpdate(view: LocalUpdate, click: () => void): void {
 	const text = view.text.replace(/\s*\d+%$/, "");
 	if (view.kind === update.kind && text === update.text) return;
 	update = { kind: view.kind, text, label: view.label };
+	redrawToolbar();
+}
+
+function redrawToolbar() {
 	if (window && toolbar?.page === setupPage) drawToolbar(toolbar);
 }
 

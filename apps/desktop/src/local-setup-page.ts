@@ -172,7 +172,10 @@ export function workspaceToolbar(
 	folder: string | undefined,
 	chat: string,
 	update: LocalUpdate,
+	askNotices: boolean,
 ) {
+	if (askNotices)
+		return `<nav><span role="status">Get notified when a task on this Mac needs you?</span>${action("notices-on", "Turn on", true)}${action("notices-later", "Not now")}</nav>`;
 	const name = folder ? escape(basename(folder) || folder) : "";
 	const text = `On this Mac${name ? ` · ${name}` : ""} · ${chat}`;
 	return `<nav><span title="${text}">${text}</span>${toolbarUpdate(update)}${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Sign in or change setup")}</nav>`;

@@ -17,7 +17,7 @@ import {
 	taskSources,
 } from "./local-task-sources";
 import { runFolderTasks } from "./local-tasks";
-import { canNotify, wantNotifications } from "./mac-notifications";
+import { canNotify } from "./mac-notifications";
 import { saveSettings, settings } from "./setup-runtime";
 
 let folderTasks: AbortController | undefined;
@@ -36,6 +36,8 @@ export async function startLocalWorkspace(
 	cloudflare: DemoCloudflare | null,
 	progress: DemoProgress,
 	openPage: (path: string) => void,
+	/** The bar above the workspace offers Mac notifications from now on. */
+	offerNotices: () => void,
 ): Promise<string> {
 	const server = await findModelServer(settings().localModels?.modelKey);
 	await startBundledLocal(
@@ -70,8 +72,7 @@ export async function startLocalWorkspace(
 		folderTasks.signal,
 		{
 			needsApproval: (item, { workspaceId, chatId }) => {
-				wantNotifications();
-				if (!canNotify()) return;
+				if (!canNotify()) return offerNotices();
 				const notice = new Notification({
 					title: "A task needs your approval",
 					body: item.title,
