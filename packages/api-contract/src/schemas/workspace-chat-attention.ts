@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+	ReaderTodaySchema,
 	ResourceNewsChoiceSchema,
 	ResourceNewsTargetSchema,
 } from "./workspace-unread";
@@ -38,6 +39,10 @@ export const WorkspaceChatAttentionActionSchema = z.discriminatedUnion("type", [
 		type: z.literal("set_resource_news"),
 		target: ResourceNewsTargetSchema,
 		choice: ResourceNewsChoiceSchema,
+	}),
+	z.strictObject({
+		type: z.literal("notifications"),
+		today: ReaderTodaySchema.optional(),
 	}),
 	z.strictObject({ type: z.literal("settings") }),
 	z.strictObject({

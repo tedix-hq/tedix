@@ -100,8 +100,18 @@ export async function workspaceChatAttention(
 				target: action.target,
 				choice: action.choice,
 			});
-		case "settings":
-			return push.getStatus({});
+		case "notifications":
+			return unread.list({ today: action.today });
+		case "settings": {
+			const status = await push.getStatus({});
+			const active = activeWorkspaceMutes(status.preferences, Date.now());
+			return {
+				...status,
+				currentWorkspaceMuted: active.mutedWorkspaceIds.includes(
+					current.workspaceId,
+				),
+			};
+		}
 		case "test_notification":
 			return push.sendTest({});
 		case "mute": {

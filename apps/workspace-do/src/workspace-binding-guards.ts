@@ -116,6 +116,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"listSchedules",
 		"destinations",
 		"unread",
+		"listNotifications",
 		"readChat",
 		"notificationSettings",
 	],

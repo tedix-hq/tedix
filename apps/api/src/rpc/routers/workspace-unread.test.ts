@@ -755,7 +755,17 @@ describe("workspace unread API", () => {
 
 		await call({ type: "mute", workspaceId: WS, muted: true, hours: 1 });
 		await call({ type: "mute", muted: true });
+		expect(await call({ type: "settings" })).toMatchObject({
+			currentWorkspaceMuted: true,
+		});
 		await call({ type: "mute", muted: false });
+		await expect(
+			call({ type: "notifications" }, { workspaceId: WS }),
+		).rejects.toThrow("private workspace");
+		expect(await call({ type: "notifications" })).toMatchObject({
+			groups: expect.any(Array),
+			total: expect.any(Number),
+		});
 		expect(await call({ type: "settings" })).toMatchObject({
 			preferences: {
 				mutedWorkspaceIds: [WS],
