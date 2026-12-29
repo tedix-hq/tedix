@@ -736,6 +736,7 @@ export function wireWorkspaceDo(
 		queue,
 		runReports,
 		transfers,
+		staged,
 		keepaliveMs: KEEPALIVE_MS,
 		diagnostics,
 		forgetBrowserView,

@@ -89,6 +89,7 @@ export type ChatApproval = {
 	staged?: WorkspaceChatStagedCard;
 	/** A staged change nobody decided in time; nothing was applied. */
 	expired?: boolean;
+	withdrawn?: boolean;
 	/** Rejected because the staged change it built on was rejected. */
 	dependsOnRejected?: boolean;
 	execution?: {
@@ -406,6 +407,7 @@ export type WorkspaceChatState = {
 			decidedSeq: number;
 			automatic?: boolean;
 			expired?: boolean;
+			withdrawn?: boolean;
 			dependsOnRejected?: boolean;
 		}
 	>;

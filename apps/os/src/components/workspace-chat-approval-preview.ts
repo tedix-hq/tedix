@@ -7,6 +7,7 @@ export function approvalStatus(approval: ChatApproval) {
 	if (approval.execution?.status === "applied") return "Applied";
 	if (approval.execution?.status === "failed") return "Failed";
 	if (approval.execution?.status === "unknown") return "Unknown";
+	if (approval.withdrawn) return "Not done";
 	if (approval.decision === "deny") return "Denied";
 	if (approval.automatic) return "Applying…";
 	if (approval.decision === "approve") return "Approved";

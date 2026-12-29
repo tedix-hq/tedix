@@ -81,6 +81,10 @@ export async function runTediTask(
 		const state = await finishedReply(task, chat);
 		const next =
 			state.status === "finished" ? await task.takeFollowUp() : undefined;
+		if (state.status === "cancelled") {
+			const why = "You stopped Tedi in its chat.";
+			return { ok: false, text: why, hold: why };
+		}
 		if (!next)
 			return {
 				ok: state.status === "finished",
@@ -88,11 +92,9 @@ export async function runTediTask(
 					(state.status === "finished" ? state.reply : state.error) ??
 					"The chat ended without an answer.",
 				hold:
-					state.status === "cancelled"
-						? "You stopped Tedi in its chat."
-						: state.denied && !state.changed
-							? "Nothing was changed, because you said no."
-							: undefined,
+					state.denied && !state.changed
+						? "Nothing was changed, because you said no."
+						: undefined,
 			};
 		turnId = next.id;
 		text = next.body;

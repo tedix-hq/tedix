@@ -2055,7 +2055,24 @@ describe("managing conversations", () => {
 			actorKind: "user",
 		});
 		await vi.waitFor(() => expect(reads).toContain(callId), 10_000);
+		const approvalId = crypto.randomUUID();
+		const saved = (query: string, ...values: string[]) =>
+			runInDurableObject(ws, (_, { storage }) =>
+				storage.sql.exec(query, ...values).toArray(),
+			);
+		await saved(
+			"INSERT INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, status) SELECT ?, turn_id, conversation_id, 'step', 'folder', 'write', '[]', 'folder', 'hash', actor_id, actor_kind, 'pending' FROM turns WHERE turn_id = ?",
+			approvalId,
+			turnId,
+		);
 		expect(await ws.cancelTurn(privateScope, turnId)).toBe(true);
+		// A yes that comes after Stop must not carry out what was stopped.
+		expect(
+			await saved(
+				"SELECT status FROM approvals WHERE approval_id = ?",
+				approvalId,
+			),
+		).toEqual([{ status: "denied" }]);
 		await vi.waitFor(() =>
 			expect(stops).toMatchObject([
 				{ op: "stop", callId, userId: "fictional-builder" },

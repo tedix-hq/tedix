@@ -331,7 +331,9 @@ export function ApprovalCard({
 											? "The agent read this page."
 											: "The workspace applied this change."
 									: approval.decision === "deny"
-										? "The action was denied."
+										? approval.withdrawn
+											? "You stopped the reply, so this was not done."
+											: "The action was denied."
 										: approval.automatic
 											? "Applying…"
 											: approval.decision === "approve"
@@ -396,7 +398,7 @@ export function ApprovalCard({
 							Policy: {approval.policy}
 						</Text>
 					) : null}
-					{approval.decidedBy ? (
+					{approval.decidedBy && !approval.withdrawn ? (
 						<Text role="caption" tone="mono-secondary">
 							Decision by: {approval.decidedBy}
 						</Text>

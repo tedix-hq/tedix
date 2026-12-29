@@ -123,6 +123,7 @@ export function applyApprovalTurnEvent(
 					decidedSeq: event.seq,
 					...(event.automatic ? { automatic: true } : {}),
 					...(event.expired ? { expired: true } : {}),
+					...(event.withdrawn ? { withdrawn: true } : {}),
 					...(event.dependsOnRejected ? { dependsOnRejected: true } : {}),
 				},
 			};
@@ -138,6 +139,7 @@ export function applyApprovalTurnEvent(
 								decidedSeq: event.seq,
 								...(event.automatic ? { automatic: true } : {}),
 								...(event.expired ? { expired: true } : {}),
+								...(event.withdrawn ? { withdrawn: true } : {}),
 								...(event.dependsOnRejected ? { dependsOnRejected: true } : {}),
 							}
 						: approval,

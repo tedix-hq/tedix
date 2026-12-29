@@ -1,5 +1,6 @@
 import type { SqlActivityRecords } from "./activity-records";
 import type { SqlAccountabilityAdapter } from "./accountability-adapter";
+import type { StagedChanges } from "./staged-change-store";
 import {
 	facetDeadline,
 	PI_WAKE_RETRY_MS,
@@ -80,6 +81,7 @@ interface Host {
 		ReturnType<typeof createWorkspaceOutputTransfers>,
 		"outputTransfers" | "runOutputTransfer"
 	>;
+	readonly staged: Pick<StagedChanges, "get">;
 	readonly keepaliveMs: number;
 	bindScope(scope: WorkspaceScope): void;
 	diagnostics(
@@ -280,6 +282,7 @@ export function createWorkspaceAlarm(host: Host) {
 			if (!next) return true;
 			turn = next;
 		}
+		withdrawPausedCalls(turn);
 		stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
 		withdrawChatApprovals(
 			host,
@@ -288,6 +291,33 @@ export function createWorkspaceAlarm(host: Host) {
 			turn.turn_id,
 		);
 		return true;
+	}
+
+	/** A call that waits for a yes belongs to the reply; staged changes stay. */
+	function withdrawPausedCalls(turn: TurnRow) {
+		const at = new Date().toISOString();
+		for (const { approval_id: approvalId } of host.store.exec<{
+			approval_id: string;
+		}>(
+			"SELECT approval_id FROM approvals WHERE turn_id = ? AND status = 'pending'",
+			turn.turn_id,
+		)) {
+			if (host.staged.get(approvalId)) continue;
+			host.store.run(
+				"UPDATE approvals SET status = 'denied', decided_by = 'stopped', decided_at = ? WHERE approval_id = ? AND status = 'pending'",
+				at,
+				approvalId,
+			);
+			host.store.delete(`approval-wait:${approvalId}`);
+			host.events.append(turn.conversation_id, {
+				type: "approval.decided",
+				approvalId,
+				decision: "deny",
+				by: "stopped",
+				at,
+				withdrawn: true,
+			});
+		}
 	}
 
 	function failTurn(turnId: string, reason: unknown) {

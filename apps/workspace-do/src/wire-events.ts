@@ -298,6 +298,8 @@ export type WireEventBody =
 			automatic?: true;
 			/** A staged change nobody decided in time; nothing was applied. */
 			expired?: true;
+			/** The person stopped the reply that asked. */
+			withdrawn?: true;
 			/** Rejected because the staged change it built on was rejected. */
 			dependsOnRejected?: true;
 	  }
