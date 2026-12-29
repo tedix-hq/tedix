@@ -6,7 +6,12 @@ import {
 import { z } from "zod";
 import { halfCharacterPath } from "@tedix/api-contract/utils/half-character-path";
 import { callFailureText, unsavableTextError } from "./call-failure";
-import { stepFailure, turnFailure, turnFailureReason } from "./turn-failure";
+import {
+	plainTurnError,
+	stepFailure,
+	turnFailure,
+	turnFailureReason,
+} from "./turn-failure";
 
 test("refusals locate unpaired surrogates without repeating invalid text", () => {
 	const message = unsavableTextError([
@@ -104,6 +109,7 @@ test.each(RuntimeEntitlementDenialCodeSchema.options)(
 			"An organization owner can add one on Settings > Providers.",
 		);
 		expect(turnFailure(reason)).toEqual({ error: reason, errorKind: "other" });
+		expect(plainTurnError(reason)).not.toContain(code);
 	},
 );
 

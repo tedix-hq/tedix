@@ -5,6 +5,7 @@ import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog } from "./log";
 import type { WorkspaceStorage } from "./runtime";
+import { plainTurnError } from "./turn-failure";
 import type { WireEvent, WireEventBody } from "./wire-events";
 import type { HandOff } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -201,7 +202,7 @@ export function createWorkspaceChatParts(host: Host) {
 			status === "stopped"
 				? `${name}'s part was stopped.`
 				: status === "failed"
-					? `${name}'s part did not finish.${event.error ? ` ${event.error}` : ""}`
+					? `${name}'s part did not finish.${event.error ? ` ${plainTurnError(event.error)}` : ""}`
 					: event.error;
 		host.events.append(part.conversationId, {
 			type: "agent_run.ended",

@@ -108,6 +108,12 @@ export function turnFailure(error: string): {
 	};
 }
 
+/** A failure for a place that shows text only: a refusal without its code. */
+export function plainTurnError(error: string): string {
+	const denial = readRuntimeInferenceDenial(error);
+	return denial ? `${denial.reason} ${denial.detail}`.trim() : error;
+}
+
 /** Log-only reasons: never add these to the chat's shared TurnErrorKind. */
 export type TurnFailureReason =
 	| TurnErrorKind
