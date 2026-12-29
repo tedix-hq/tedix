@@ -2,7 +2,6 @@ import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/coll
 import { mergeOsCollaborationProposal as mergeProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
-import { indexCurrentOutputBody } from "@tedix/db/queries/workspace-feed/output-body-search";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
@@ -13,8 +12,6 @@ import {
 	type OutputBodyBucket,
 } from "./os-output-revision-body-store";
 import { excerptFromValue } from "./workspace-feed";
-import { outputBodySearchText } from "./os-output-search-text";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	INLINE_BODY_OFFLOADED,
 	storeRevisionBody,
@@ -23,23 +20,6 @@ import {
 import * as outputs from "./workspace-output-storage-reads";
 import { getWorkspaceOutputRuntime } from "./workspace-output-storage-runtime";
 import * as writes from "./workspace-output-storage-writes";
-
-async function indexSavedBody(
-	db: DbQueryClient,
-	revision: Pick<OsOutputRevisionRow, "organizationId" | "outputId" | "id">,
-	parsedContent: unknown,
-) {
-	try {
-		const text = outputBodySearchText(parsedContent);
-		if (text !== undefined) await indexCurrentOutputBody(db, revision, text);
-	} catch (error) {
-		// The save already succeeded; the backfill retries missing projections.
-		console.warn("output_body_search_index_pending", {
-			outputId: revision.outputId,
-			exception: safeExceptionTopology(error),
-		});
-	}
-}
 
 /** The body as stored: a sheet stays a chunk manifest until it is hydrated. */
 export async function readStoredOutputRevision(
@@ -127,7 +107,6 @@ export async function saveNewOutput(
 		// The workspace publishes the save to its feed once, with this text.
 		excerptFromValue(parsedContent),
 	);
-	await indexSavedBody(db, created.revision, parsedContent);
 	return { ...created, revision: { ...created.revision, content } };
 }
 
@@ -166,7 +145,6 @@ export async function saveOutputRevision(
 	if (!result.ok) return result;
 	const { output } = result;
 	if (result.revision.id === params.id) {
-		await indexSavedBody(db, result.revision, parsedContent);
 		const notice = notifyOutputRevision(
 			{
 				db,
@@ -202,7 +180,7 @@ export async function mergeOsCollaborationProposal(
 		proposal.sequence !== params.expectedSequence
 	)
 		return mergeProposal(db, params);
-	const { content, body, parsedContent } = await storeRevisionBody(bucket, {
+	const { content, body } = await storeRevisionBody(bucket, {
 		organizationId: proposal.organizationId,
 		outputId: proposal.documentId,
 		content: proposal.content,
@@ -216,8 +194,6 @@ export async function mergeOsCollaborationProposal(
 		writes.commitCollaborationOutput,
 	);
 	if (result.ok && "id" in result.revision) {
-		if ("outputId" in result.revision)
-			await indexSavedBody(db, result.revision, parsedContent);
 		const output = await outputs.getOsOutput(db, {
 			organizationId: proposal.organizationId,
 			outputId: proposal.documentId,

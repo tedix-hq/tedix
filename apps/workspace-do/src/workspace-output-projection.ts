@@ -7,7 +7,9 @@ import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-stor
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
+import { storedOutputBodySearchText } from "@tedix/workspace-feed/output-body-search-text";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
+import { readStoredBody } from "./data-port-output-body";
 import type { StagedChanges } from "./staged-change-store";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
@@ -261,6 +263,17 @@ export function createWorkspaceOutputProjection(host: Host) {
 					historical,
 					continuesBurst: continuesOutputAutosaveBurst(previous, saved),
 					excerpt: host.store.get<string>(excerptKey),
+					...(!historical &&
+					revision &&
+					(revision.bodyR2Key || revision.content) &&
+					(row.kind === "document" || row.kind === "presentation")
+						? {
+								readBodySearchText: async () =>
+									storedOutputBodySearchText(
+										await readStoredBody(host.env.R2_BUCKET, revision),
+									),
+							}
+						: {}),
 				});
 				host.store.delete(excerptKey);
 			};

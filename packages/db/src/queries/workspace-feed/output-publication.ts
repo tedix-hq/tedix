@@ -4,6 +4,7 @@ import type {
 	OsOutputRevisionRow,
 } from "../../tenant-store/outputs-schema";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
+import { indexCurrentOutputBody } from "./output-body-search";
 import {
 	applyWorkspaceChangeEvents,
 	getWorkspaceFeedCursor,
@@ -28,6 +29,7 @@ export async function publishOutputProjection(
 		continuesBurst?: boolean;
 		/** Searchable text of the saved body, when the writer knows it. */
 		excerpt?: string;
+		readBodySearchText?: () => Promise<string>;
 	} = {},
 ): Promise<void> {
 	if (!output.workspaceId) return;
@@ -48,14 +50,22 @@ export async function publishOutputProjection(
 	});
 	if (!options.historical && current && current.revision > revision.revision)
 		return;
+	const bodySearchText =
+		options.readBodySearchText &&
+		(current?.revisionId !== revision.id || current.bodySearchText == null)
+			? await options.readBodySearchText()
+			: undefined;
 	if (
 		current?.revisionId === revision.id &&
 		current.workspaceId === output.workspaceId &&
 		current.title === output.title &&
 		current.status === output.status &&
 		current.updatedAt >= output.updatedAt
-	)
+	) {
+		if (bodySearchText !== undefined)
+			await indexCurrentOutputBody(db, revision, bodySearchText);
 		return;
+	}
 	const excerpt = options.excerpt ?? current?.searchText;
 	const event = await appendWorkspaceFeedLedger(db, {
 		organizationId: output.organizationId,
@@ -91,9 +101,22 @@ export async function publishOutputProjection(
 			fromSeq: cursor + 1,
 			limit: 500,
 		});
-		const applied = await applyWorkspaceChangeEvents(db, page);
+		const applied = await applyWorkspaceChangeEvents(db, page, {
+			outputBodySearch:
+				bodySearchText === undefined
+					? undefined
+					: { seq: event.seq, text: bodySearchText },
+		});
 		if (applied.lastSeq <= cursor)
 			throw new Error("Workspace output projection did not advance");
+		if (
+			bodySearchText !== undefined &&
+			applied.outcomes.get(event.seq) === "applied"
+		)
+			return;
 		cursor = applied.lastSeq;
 	}
+	// Another consumer may already have applied the ledger entry.
+	if (bodySearchText !== undefined)
+		await indexCurrentOutputBody(db, revision, bodySearchText);
 }

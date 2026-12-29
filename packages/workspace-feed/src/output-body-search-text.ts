@@ -47,3 +47,14 @@ export function outputBodySearchText(value: unknown): string | undefined {
 		?.map((text) => text.replace(/[\s\u0000]+/g, " ").trim())
 		.join("\n");
 }
+
+/** Legacy plain text and wrapped uploads have no revision-bound block position. */
+export function storedOutputBodySearchText(content: string): string {
+	let value: unknown;
+	try {
+		value = JSON.parse(content);
+	} catch {
+		return "";
+	}
+	return outputBodySearchText(value) ?? "";
+}

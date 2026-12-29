@@ -18,6 +18,7 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
+import { publishOutputProjection } from "./output-publication";
 import {
 	applyWorkspaceChangeEvents,
 	getWorkspaceFeedCursor,
@@ -111,6 +112,79 @@ async function snapshotWorkspaceProjection(
 }
 
 describe("workspace feed", () => {
+	it("publishes the final Doc paragraph with the current revision and repairs an earlier publication", async () => {
+		const db = await fixture();
+		const actor = { createdByKind: "user", createdById: "user-1" } as const;
+		const createdAt = "2026-11-07T10:00:01.000Z";
+		const output = {
+			...scope,
+			...actor,
+			id: OUTPUT,
+			kind: "document",
+			status: "active",
+			title: "Elm itinerary",
+			currentRevisionId: "rev-1",
+			pinnedAt: null,
+			folderPath: null,
+			createdAt,
+			updatedAt: createdAt,
+		} as const;
+		const revision = {
+			...actor,
+			id: output.currentRevisionId,
+			organizationId: ORG,
+			outputId: OUTPUT,
+			revision: 1,
+			createdAt,
+			note: null,
+			skillRunId: null,
+			skillId: null,
+			agentTurnId: null,
+			accessEnvelope: null,
+			contentBytes: null,
+			contentSha256: null,
+			bodyR2Key: null,
+		};
+		const search = (phrase: string) =>
+			listWorkspaceOutputLibrary(
+				db,
+				{ organizationId: ORG, viewer },
+				{ search: phrase },
+			);
+		const body = (tail: string) =>
+			[
+				...Array.from({ length: 60 }, (_, i) => `Workshop session ${i + 1}`),
+				tail,
+			].join("\n");
+
+		await publishOutputProjection(db, output, revision, {
+			excerpt: "Sapphire windmill",
+		});
+		expect((await search("Sapphire windmill"))[0]?.match).toBeUndefined();
+		await publishOutputProjection(db, output, revision, {
+			readBodySearchText: async () => body("Sapphire windmill"),
+		});
+		expect((await search("Sapphire windmill"))[0]).toMatchObject({
+			index: { revision: 1, revisionId: "rev-1" },
+			match: { index: 60, snippet: "Sapphire windmill" },
+		});
+
+		const next = { ...revision, id: "rev-2", revision: 2 };
+		await publishOutputProjection(
+			db,
+			{ ...output, currentRevisionId: next.id },
+			next,
+			{
+				readBodySearchText: async () => body("Amber lighthouse"),
+			},
+		);
+		expect(await search("Sapphire windmill")).toEqual([]);
+		expect((await search("Amber lighthouse"))[0]).toMatchObject({
+			index: { revision: 2, revisionId: "rev-2" },
+			match: { index: 60, snippet: "Amber lighthouse" },
+		});
+	});
+
 	describe("applyWorkspaceChangeEvents", () => {
 		it("hides removed uploads from the library and search even with an active output index", async () => {
 			const db = await fixture();

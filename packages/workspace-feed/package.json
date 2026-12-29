@@ -9,6 +9,7 @@
 		"./event": "./src/event.ts",
 		"./consumer": "./src/consumer.ts",
 		"./output-revision-notice": "./src/output-revision-notice.ts",
+		"./output-body-search-text": "./src/output-body-search-text.ts",
 		"./sheet-blocks": "./src/sheet-blocks.ts",
 		"./sheet-block-manifest": "./src/sheet-block-manifest.ts",
 		"./sheet-block-store": "./src/sheet-block-store.ts"

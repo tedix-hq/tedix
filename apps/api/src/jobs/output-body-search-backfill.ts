@@ -7,9 +7,9 @@ import {
 	indexCurrentOutputBody,
 	listUnindexedOutputBodies,
 } from "@tedix/db/queries/workspace-feed/output-body-search";
+import { storedOutputBodySearchText } from "@tedix/workspace-feed/output-body-search-text";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { readOutputRevisionStorage } from "../services/os-output-revision-body-store";
-import { outputBodySearchText } from "../services/os-output-search-text";
 
 const CHECKPOINT = "output-body-search-backfill";
 
@@ -25,9 +25,7 @@ export async function backfillOutputBodySearch(env: CloudflareEnv) {
 				{ ...row, content: "" },
 				env.R2_BUCKET,
 			);
-			// A wrapped upload keeps its existing excerpt search and has no
-			// Doc or Slides passage to open.
-			const text = outputBodySearchText(JSON.parse(stored.content)) ?? "";
+			const text = storedOutputBodySearchText(stored.content);
 			await indexCurrentOutputBody(db, row, text);
 			indexed++;
 		} catch (error) {

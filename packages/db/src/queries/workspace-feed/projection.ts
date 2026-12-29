@@ -78,7 +78,10 @@ export async function getWorkspaceFeedCursor(
 export async function applyWorkspaceChangeEvents(
 	db: DbQueryClient,
 	events: readonly WorkspaceChangeEvent[],
-	options: { appliedAt?: string } = {},
+	options: {
+		appliedAt?: string;
+		outputBodySearch?: { seq: number; text: string };
+	} = {},
 ): Promise<ApplyWorkspaceChangeEventsResult> {
 	const outcomes = new Map<number, WorkspaceChangeOutcome>();
 	const first = events[0];
@@ -121,7 +124,14 @@ export async function applyWorkspaceChangeEvents(
 	if (run.length === 0) return { outcomes, applied: 0, lastSeq: cursor };
 
 	const statements = run.flatMap((event) =>
-		projectionStatements(db, event, appliedAt),
+		projectionStatements(
+			db,
+			event,
+			appliedAt,
+			event.seq === options.outputBodySearch?.seq
+				? options.outputBodySearch.text
+				: undefined,
+		),
 	);
 	const last = run[run.length - 1]!;
 	statements.push(
@@ -162,6 +172,7 @@ function projectionStatements(
 	db: DbQueryClient,
 	event: WorkspaceChangeEvent,
 	appliedAt: string,
+	bodySearchText?: string,
 ): BatchStatement[] {
 	const summary = event.summary;
 	const statements: BatchStatement[] = [];
@@ -223,13 +234,15 @@ function projectionStatements(
 				);
 		}
 	}
-	if (event.kind === "output") statements.push(...outputStatements(db, event));
+	if (event.kind === "output")
+		statements.push(...outputStatements(db, event, bodySearchText));
 	return statements;
 }
 
 function outputStatements(
 	db: DbQueryClient,
 	event: WorkspaceChangeEvent,
+	bodySearchText?: string,
 ): BatchStatement[] {
 	const summary = event.summary;
 	const createdBy = summary.createdBy ?? event.actor;
@@ -237,6 +250,12 @@ function outputStatements(
 	const rowId = `${event.id}:${event.revision}`;
 	// Publication can arrive out of revision order even though feed sequence is contiguous.
 	const isCurrent = sql<number>`CASE WHEN EXISTS (SELECT 1 FROM workspace_output_index WHERE organization_id = ${event.organizationId} AND output_id = ${event.id} AND is_current = 1 AND revision > ${event.revision}) THEN 0 ELSE 1 END`;
+	const indexedBody =
+		bodySearchText === undefined
+			? undefined
+			: sql<
+					string | null
+				>`CASE WHEN (${isCurrent}) = 1 THEN ${bodySearchText} END`;
 	const statements: BatchStatement[] = [
 		// Only one row per output serves the library and search.
 		db
@@ -264,6 +283,7 @@ function outputStatements(
 				title: summary.title ?? "",
 				status: summary.status ?? "active",
 				searchText: searchText ?? "",
+				bodySearchText: indexedBody,
 				note: summary.note ?? null,
 				outputCreatedByKind: createdBy.kind,
 				outputCreatedById: createdBy.id,
@@ -294,6 +314,7 @@ function outputStatements(
 					outputKind:
 						summary.outputKind ?? sql`${workspaceOutputIndex.outputKind}`,
 					searchText: searchText ?? sql`${workspaceOutputIndex.searchText}`,
+					...(indexedBody === undefined ? {} : { bodySearchText: indexedBody }),
 					note:
 						summary.note === undefined
 							? sql`${workspaceOutputIndex.note}`
