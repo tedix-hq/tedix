@@ -142,7 +142,13 @@ export function createSheetFind(ctx: FindContext) {
 						const formula = input.startsWith("=");
 						const hit = replacePattern
 							? !formula && replacePattern.test(input)
-							: test(formatWorkbookNumber(cell, state.draft!.workbook)) ||
+							: test(
+									formatWorkbookNumber(
+										cell,
+										state.draft!.workbook,
+										Boolean(item.pivot),
+									),
+								) ||
 								(!formula && test(input)) ||
 								(formula && findState.formulas && test(input));
 						if (!hit) return;

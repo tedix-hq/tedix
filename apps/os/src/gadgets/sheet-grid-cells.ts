@@ -67,7 +67,11 @@ export function createSheetGridCells(
 				output = td.firstElementChild as HTMLElement,
 				cell = line?.[col] ?? null,
 				f = cell?.format,
-				shown = formatWorkbookNumber(cell, state.draft!.workbook),
+				shown = formatWorkbookNumber(
+					cell,
+					state.draft!.workbook,
+					Boolean(s.pivot),
+				),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			if (output.textContent !== shown) output.textContent = shown;
 			// Numbers line up on the right unless the cell says otherwise.

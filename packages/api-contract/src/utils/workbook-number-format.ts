@@ -130,9 +130,20 @@ export function workbookDecimals(
 	return 2;
 }
 
+/** Suppress a noisy floating-point tail in computed text, preserving the value. */
+export function formatComputedWorkbookNumber(value: number): string {
+	if (!Number.isInteger(value)) {
+		const rounded = Number(value.toPrecision(15));
+		if (Math.abs(value - rounded) <= Math.abs(value) * (2 * Number.EPSILON))
+			return String(rounded);
+	}
+	return String(value);
+}
+
 export function formatWorkbookNumber(
 	cell: OsWorkbookCell | null,
 	context: WorkbookNumberContext = {},
+	isPivot = false,
 ): string {
 	const value = cell?.value ?? null;
 	if (value === null) return "";
@@ -164,13 +175,9 @@ export function formatWorkbookNumber(
 	}
 	if (format === "scientific") return value.toExponential(decimals ?? 4);
 	if (format === "automatic" && decimals === undefined) {
-		if (cell?.input.startsWith("=") && !Number.isInteger(value)) {
-			const rounded = Number(value.toPrecision(15));
-			// Strip a noisy tail only when rounding stays within a few floating-point steps.
-			if (Math.abs(value - rounded) <= Math.abs(value) * (2 * Number.EPSILON))
-				return String(rounded);
-		}
-		return String(value);
+		return isPivot || cell?.input.startsWith("=")
+			? formatComputedWorkbookNumber(value)
+			: String(value);
 	}
 	return new Intl.NumberFormat(context.locale, {
 		...(format === "currency"

@@ -16,11 +16,12 @@ const tabs = await startEditorTabs({
 		columns: [..."ABCDEFGHIJKL"],
 		rows: [
 			["ID", "Date", "Category", "Person", "Amount", "Notes"],
-			...Array.from({ length: 500 }, (_, index) => [
-				index + 1,
-				"2026-12-01",
-				...expenses[index % expenses.length]!,
-			]),
+			...Array.from({ length: 500 }, (_, index) => {
+				const [category, person, amount] = expenses[index % expenses.length]!;
+				// The last two Ada travel expenses leave a noisy Travel row total.
+				const cost = index === 490 ? 3.1 : index === 494 ? 3.2 : amount;
+				return [index + 1, "2026-12-01", category, person, cost];
+			}),
 		],
 	},
 });
@@ -75,9 +76,29 @@ try {
 	assert.deepEqual(saved.columns, ["Category", "Ada", "Ben", "Grand Total"]);
 	assert.deepEqual(saved.rows, [
 		["Meals", 125, 250, 375],
-		["Travel", 375, 500, 875],
-		["Grand Total", 500, 750, 1250],
+		["Travel", 375.3, 500, 875.3000000000001],
+		["Grand Total", 500.3, 750, 1250.3],
 	]);
+	await selectRange("D2");
+	assert.equal(
+		await frame
+			.getByRole("gridcell", { name: "D2", exact: true })
+			.locator("output")
+			.textContent(),
+		"875.3",
+	);
+	const copied = await frame.getByRole("grid").evaluate((grid) => {
+		const clipboardData = new DataTransfer();
+		grid.dispatchEvent(
+			new ClipboardEvent("copy", {
+				clipboardData,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+		return clipboardData.getData("text/plain");
+	});
+	assert.equal(copied, "875.3");
 
 	await frame.getByRole("tab", { name: "Sheet1" }).click();
 	await selectRange("C1:E501");

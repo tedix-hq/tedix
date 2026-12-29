@@ -94,7 +94,11 @@ export function WorkbookView({
 		currency: workbook.currency,
 	};
 	const display = (row: number, column: number) =>
-		formatWorkbookNumber(sheet.rows[row]?.[column] ?? null, context);
+		formatWorkbookNumber(
+			sheet.rows[row]?.[column] ?? null,
+			context,
+			Boolean(sheet.pivot),
+		);
 	const order = viewRowOrder(activeSheet, { sort, query, display });
 	const rowLimit = changedCells ? PREVIEW_ROWS : READ_VIEW_ROWS;
 	const columnLimit = changedCells ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
@@ -297,7 +301,11 @@ export function WorkbookView({
 															{changed ? (
 																<span className="sr-only">Changed cell: </span>
 															) : null}
-															{formatWorkbookNumber(cell, context)}
+															{formatWorkbookNumber(
+																cell,
+																context,
+																Boolean(sheet.pivot),
+															)}
 														</td>
 													);
 												})}

@@ -2,6 +2,7 @@ import {
 	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS as MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
+import { formatComputedWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { copyBounds, parseClipboardTable } from "../lib/sheet-grid";
 import { offsetFormula } from "../lib/workbook-references";
 import type { MenusContext } from "./sheet-menu-context";
@@ -62,7 +63,7 @@ export function bindSheetClipboard(ctx: MenusContext) {
 	}
 	function copySelection(cut = false) {
 		const b = bounds(),
-			data = copyBounds(sheet(), b);
+			data = copyBounds(sheet(), b, formatComputedWorkbookNumber);
 		state.copied = { data, row: b.rowStart, column: b.columnStart, cut };
 		return data.tsv;
 	}

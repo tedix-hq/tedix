@@ -130,9 +130,16 @@ export function jumpToDataEdge(
 	return inside(next) ? next : clampCoordinate(next, rows, columns);
 }
 
-function displayText(cell: OsWorkbookCell | null | undefined): string {
+function clipboardText(
+	cell: OsWorkbookCell | null | undefined,
+	isPivot: boolean,
+	formatComputed: (value: number) => string,
+): string {
 	if (!cell) return "";
-	if (!cell.input.startsWith("=")) return cell.input;
+	const formula = cell.input.startsWith("=");
+	if (typeof cell.value === "number" && (isPivot || formula))
+		return formatComputed(cell.value);
+	if (!formula) return cell.input;
 	return cell.value === null ? "" : String(cell.value);
 }
 
@@ -141,12 +148,21 @@ function tsvField(value: string): string {
 }
 
 /** Computed values of the range as TSV, the format every spreadsheet pastes. */
-export function boundsToTsv(sheet: OsWorkbookSheet, bounds: Bounds): string {
+function boundsToTsv(
+	sheet: OsWorkbookSheet,
+	bounds: Bounds,
+	formatComputed: (value: number) => string,
+): string {
 	const lines: string[] = [];
+	const isPivot = Boolean(sheet.pivot);
 	for (let row = bounds.rowStart; row <= bounds.rowEnd; row++) {
 		const fields: string[] = [];
 		for (let column = bounds.columnStart; column <= bounds.columnEnd; column++)
-			fields.push(tsvField(displayText(sheet.rows[row]?.[column])));
+			fields.push(
+				tsvField(
+					clipboardText(sheet.rows[row]?.[column], isPivot, formatComputed),
+				),
+			);
 		lines.push(fields.join("\t"));
 	}
 	return lines.join("\n");
@@ -161,6 +177,7 @@ export interface CopiedCells {
 export function copyBounds(
 	sheet: OsWorkbookSheet,
 	bounds: Bounds,
+	formatComputed: (value: number) => string,
 ): CopiedCells {
 	const cells: CopiedCells["cells"] = [];
 	for (let row = bounds.rowStart; row <= bounds.rowEnd; row++) {
@@ -178,7 +195,7 @@ export function copyBounds(
 		}
 		cells.push(line);
 	}
-	return { tsv: boundsToTsv(sheet, bounds), cells };
+	return { tsv: boundsToTsv(sheet, bounds, formatComputed), cells };
 }
 
 /** Find the next CSV separator outside formula arguments and quoted text. */

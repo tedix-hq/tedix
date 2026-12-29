@@ -149,7 +149,11 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				if (state.hiddenRows.has(row)) continue;
 				const cell = line?.[column];
 				if (!cell) continue;
-				const shown = formatWorkbookNumber(cell, state.draft!.workbook);
+				const shown = formatWorkbookNumber(
+					cell,
+					state.draft!.workbook,
+					Boolean(s.pivot),
+				);
 				if (!shown) continue;
 				const f = cell.format;
 				const weight = f?.bold ? 700 : isErrorValue(cell.value) ? 550 : 400;
