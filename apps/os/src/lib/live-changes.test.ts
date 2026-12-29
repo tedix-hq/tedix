@@ -4,7 +4,10 @@ import {
 	type QueryKey,
 	type QueryObserverOptions,
 } from "@tanstack/react-query";
-import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
+import type {
+	LiveChangeNotice,
+	RecentLiveChanges,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { expect, it, vi } from "vite-plus/test";
 import { installLiveQueryUpdates } from "./live-changes";
 import { LIVE_QUERY_META } from "./live-meta";
@@ -169,4 +172,69 @@ it("waits a full rate limit window before retrying a refused read", () => {
 		workRetryDelay(0, { code: "TOO_MANY_REQUESTS" }),
 	).toBeGreaterThanOrEqual(60_000);
 	expect(workRetryDelay(0, { status: 429 })).toBeGreaterThanOrEqual(60_000);
+});
+
+it("reads again only what changed between the first read and the connection", async () => {
+	// Past the changes the tests above announced.
+	vi.useFakeTimers({ now: Date.now() + 3_600_000 });
+	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+	let recent: RecentLiveChanges | undefined;
+	stream.mockImplementation(
+		async (_input, { signal }: { signal: AbortSignal }) =>
+			new ReadableStream<LiveChangeNotice | RecentLiveChanges>({
+				async start(controller) {
+					// The page reads, then the stream takes a second to connect.
+					await new Promise((resolve) => setTimeout(resolve, 1_000));
+					if (recent) controller.enqueue(recent);
+					controller.enqueue("connected");
+					signal.addEventListener("abort", () => controller.close(), {
+						once: true,
+					});
+				},
+			}),
+	);
+	const open = async (changes: RecentLiveChanges | undefined) => {
+		recent = changes;
+		const client = new QueryClient();
+		const reads = { work: 0, approvals: 0, workspaces: 0 };
+		const observe = (queryKey: QueryKey, name: keyof typeof reads) =>
+			new QueryObserver(client, {
+				queryKey,
+				queryFn: async () => ++reads[name],
+				meta: LIVE_QUERY_META,
+			}).subscribe(() => {});
+		const uninstall = installLiveQueryUpdates(client);
+		const stops = [
+			observe(osQuery.workItems.listAttemptProjection.key(), "work"),
+			observe(osQuery.tediApprovals.list.key(), "approvals"),
+			observe(osQuery.osWorkspaces.workspaces.list.key(), "workspaces"),
+		];
+		await vi.advanceTimersByTimeAsync(5_000);
+		uninstall();
+		for (const stop of stops) stop();
+		client.clear();
+		return reads;
+	};
+	try {
+		const quiet = { coveredMs: 60_000, changes: [] };
+		expect(await open(quiet)).toEqual({ work: 1, approvals: 1, workspaces: 1 });
+		const change = (ageMs: number) => ({
+			coveredMs: 60_000,
+			changes: [{ notice: "changed" as const, ageMs }],
+		});
+		// Someone changed a task after the page read it.
+		expect(await open(change(400))).toEqual({
+			work: 2,
+			approvals: 1,
+			workspaces: 1,
+		});
+		expect((await open(change(4_000))).work).toBe(1);
+		// Without a full account of that time, everything is read again.
+		const all = { work: 2, approvals: 2, workspaces: 2 };
+		expect(await open({ coveredMs: 500, changes: [] })).toEqual(all);
+		expect(await open(undefined)).toEqual(all);
+	} finally {
+		hidden.mockRestore();
+		vi.useRealTimers();
+	}
 });

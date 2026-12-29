@@ -519,3 +519,21 @@ export const LiveChangeNoticeSchema = z.enum([
 	...LIVE_CHANGE_TOPICS,
 ]);
 export type LiveChangeNotice = z.infer<typeof LiveChangeNoticeSchema>;
+
+/**
+ * Sent once before "connected": what changed in the last `coveredMs`, and how
+ * long ago. A screen that read a moment before it connected reads again only
+ * what changed since. A change may look newer than it is, never older.
+ */
+export const RecentLiveChangesSchema = z.object({
+	coveredMs: z.number(),
+	changes: z.array(
+		z.object({ notice: LiveChangeNoticeSchema, ageMs: z.number() }),
+	),
+});
+export type RecentLiveChanges = z.infer<typeof RecentLiveChangesSchema>;
+
+export const LiveChangeEventSchema = z.union([
+	LiveChangeNoticeSchema,
+	RecentLiveChangesSchema,
+]);

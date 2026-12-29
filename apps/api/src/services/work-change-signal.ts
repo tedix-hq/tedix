@@ -12,6 +12,8 @@ import type {
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
 import {
+	RECENT_CHANGES_HEADER,
+	type RecentChanges,
 	WORK_CHANGE_MESSAGE,
 	WORK_CHANGE_SUBSCRIBE_HEADER,
 } from "./work-change-protocol";
@@ -96,7 +98,11 @@ export function announceCoreChanges(
 				: "unreadOrgId" in change
 					? unreadSignal(change)
 					: undefined;
-		waitUntil(stub.announceWorkChange(topic).catch(() => undefined));
+		const forOrganization =
+			"supervisorOrgId" in change || "unreadOrgId" in change;
+		waitUntil(
+			stub.announceWorkChange(topic, forOrganization).catch(() => undefined),
+		);
 	}
 }
 
@@ -109,9 +115,12 @@ export class WorkChangeSubscription {
 	#closed = false;
 	#wake?: () => void;
 	readonly #socket: WebSocket;
+	/** What an organization's signal announced shortly before this subscription. */
+	readonly recent?: RecentChanges;
 
-	constructor(socket: WebSocket) {
+	constructor(socket: WebSocket, recent?: RecentChanges) {
 		this.#socket = socket;
+		this.recent = recent;
 		socket.addEventListener("message", (event) => {
 			const data: unknown = (event as MessageEvent).data;
 			this.#topics.add(
@@ -185,12 +194,23 @@ export async function subscribeToChangeSignal(
 	if (!stub) return null;
 	try {
 		const response = await stub.fetch("https://work-change/subscribe", {
-			headers: { Upgrade: "websocket", [WORK_CHANGE_SUBSCRIBE_HEADER]: "1" },
+			headers: {
+				Upgrade: "websocket",
+				[WORK_CHANGE_SUBSCRIBE_HEADER]: "1",
+				...("supervisorOrgId" in change && { [RECENT_CHANGES_HEADER]: "1" }),
+			},
 		});
 		const socket = response.webSocket;
 		if (response.status !== 101 || !socket) return null;
 		socket.accept();
-		return new WorkChangeSubscription(socket);
+		const recent =
+			"supervisorOrgId" in change
+				? response.headers.get(RECENT_CHANGES_HEADER)
+				: null;
+		return new WorkChangeSubscription(
+			socket,
+			recent ? (JSON.parse(recent) as RecentChanges) : undefined,
+		);
 	} catch {
 		return null;
 	}

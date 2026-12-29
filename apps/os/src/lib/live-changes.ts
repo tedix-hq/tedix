@@ -3,12 +3,16 @@
  * when something in the organization changes, and each reader reads again
  * through its own access-checked request.
  *
- * The order is subscribe, then list: "connected" means the server holds the
- * subscription, and every reader reads again after it, so no change falls
- * between a read and the subscription. The same covers every reconnect and a
- * tab coming back into view.
+ * "connected" means the server holds the subscription. Just before it, the
+ * server says what changed in the last two minutes. A reader whose data is
+ * older than such a change, or than those two minutes, reads again, so no
+ * change falls between a read and the subscription. The same covers every
+ * reconnect and a tab coming back into view.
  */
-import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
+import type {
+	LiveChangeNotice,
+	RecentLiveChanges,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	matchQuery,
 	type Query,
@@ -34,6 +38,24 @@ const listeners = new Set<Listener>();
 let state: LiveState = "connecting";
 let stream: AbortController | undefined;
 let reconnectAfter = 0;
+/** Every change since this moment is in `changedAt`. */
+let coveredFrom: number | undefined;
+const changedAt = new Map<LiveChangeNotice, number>();
+
+/** What changed since `time`, or undefined when that is not known. */
+function changesSince(time: number): Set<LiveChangeNotice> | undefined {
+	if (coveredFrom === undefined || time < coveredFrom) return undefined;
+	return new Set(
+		[...changedAt].filter(([, at]) => at >= time).map(([notice]) => notice),
+	);
+}
+
+function remember({ coveredMs, changes }: RecentLiveChanges) {
+	const now = Date.now();
+	coveredFrom = now - coveredMs;
+	for (const { notice, ageMs } of changes)
+		changedAt.set(notice, Math.max(changedAt.get(notice) ?? 0, now - ageMs));
+}
 
 function setState(next: LiveState) {
 	state = next;
@@ -47,12 +69,21 @@ async function follow(signal: AbortSignal) {
 		if (wait > 0) await waitToReconnect(signal, wait, { wakeOnline: false });
 		if (signal.aborted) return;
 		let connectedAt: number | undefined;
+		let recentKnown = false;
 		try {
 			for await (const notice of readEventStream(
 				(streamSignal) =>
 					osSupervisorStream(undefined, { signal: streamSignal }),
 				signal,
 			)) {
+				if (typeof notice === "object") {
+					remember(notice);
+					recentKnown = true;
+					continue;
+				}
+				if (notice === "connected") {
+					if (!recentKnown) coveredFrom = undefined;
+				} else if (notice !== "heartbeat") changedAt.set(notice, Date.now());
 				connectedAt ??= Date.now();
 				if (state !== "live") setState("live");
 				if (notice !== "heartbeat")
@@ -64,7 +95,7 @@ async function follow(signal: AbortSignal) {
 			if (delay !== undefined) reconnectAfter = Date.now() + delay;
 		}
 		if (signal.aborted) return;
-		// Every reconnect reads everything again, so a stream that keeps
+		// A reconnect can read everything again, so a stream that keeps
 		// failing right after it opens must not restart every second.
 		if (connectedAt && Date.now() - connectedAt >= SETTLED_STREAM_MS)
 			retry = 1_000;
@@ -221,8 +252,29 @@ const visibleWorkKeys = () => [
 export function installLiveQueryUpdates(client: QueryClient): () => void {
 	const cache = client.getQueryCache();
 	const live = new Set<string>();
+	/** When each query's latest read began; a failed read leaves old data. */
+	const readAt = new Map<string, number>();
 	let unsubscribe: (() => void) | undefined;
 	let release: ReturnType<typeof setTimeout> | undefined;
+
+	/** Could this query have missed a change made before the stream connected? */
+	const mayHaveMissed = (query: Query) => {
+		const { dataUpdatedAt } = query.state;
+		// Reads of the page's own loaders began before this was installed.
+		const began =
+			readAt.get(query.queryHash) ??
+			(dataUpdatedAt >= performance.timeOrigin ? performance.timeOrigin : 0);
+		const changes = changesSince(began);
+		if (!changes) return true;
+		const matches = (queryKey: typeof query.queryKey) =>
+			matchQuery({ queryKey }, query);
+		const topics = Object.keys(noticeKeys) as (keyof typeof noticeKeys)[];
+		const named = topics.filter((topic) => noticeKeys[topic]().some(matches));
+		if (named.some((topic) => changes.has(topic))) return true;
+		if (!independentWorkKeys().some(matches)) return changes.has("changed");
+		// No notice names this read: only its age can say it is old.
+		return !named.length && Date.now() - began > READS_GAP_MS;
+	};
 
 	const refresh = (
 		notices: ReadonlySet<LiveChangeNotice>,
@@ -241,7 +293,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			const matches = (queryKey: typeof query.queryKey) =>
 				matchQuery({ queryKey }, query);
 			return (
-				reconnect ||
+				(reconnect && mayHaveMissed(query)) ||
 				(workChanged &&
 					(awaited
 						? visibleKeys.some(matches)
@@ -267,7 +319,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		READS_GAP_MS,
 	);
 	const awaited = throttledNotices((notices) => {
-		// The catch-up after connecting reads everything "changed" would.
+		// The catch-up after connecting covers every change so far.
 		if (notices.has("connected")) reads.postpone();
 		return refresh(notices, true);
 	}, AWAITED_GAP_MS);
@@ -299,8 +351,20 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 	for (const query of cache.getAll())
 		if (query.meta?.live) live.add(query.queryHash);
 	const stopWatching = cache.subscribe((event) => {
-		if (event.type === "removed") live.delete(event.query.queryHash);
-		else if (
+		const { queryHash } = event.query;
+		if (event.type === "updated") {
+			if (event.action.type === "fetch") readAt.set(queryHash, Date.now());
+			else if (
+				event.action.type === "error" ||
+				event.action.type === "setState"
+			)
+				readAt.set(queryHash, 0);
+			return;
+		}
+		if (event.type === "removed") {
+			live.delete(queryHash);
+			readAt.delete(queryHash);
+		} else if (
 			(event.type === "observerAdded" ||
 				event.type === "observerOptionsUpdated") &&
 			(event.observer.options.meta?.live || live.has(event.query.queryHash))

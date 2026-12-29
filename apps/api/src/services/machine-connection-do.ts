@@ -31,6 +31,11 @@ import {
 	sendIfOpen,
 } from "./machine-connection-protocol";
 import {
+	RECENT_CHANGES_HEADER,
+	RECENT_CHANGES_KEY,
+	recentChanges,
+	type RecentChangesRecord,
+	recordChange,
 	WORK_CHANGE_MESSAGE,
 	WORK_CHANGE_SUBSCRIBE_HEADER,
 	WORK_CHANGE_TAG,
@@ -121,7 +126,22 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			return new Response("Expected a WebSocket upgrade", { status: 426 });
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.#state.acceptWebSocket(server, [WORK_CHANGE_TAG]);
-		return new Response(null, { status: 101, webSocket: client });
+		if (!request.headers.has(RECENT_CHANGES_HEADER))
+			return new Response(null, { status: 101, webSocket: client });
+		const now = Date.now();
+		const { kv } = this.#state.storage;
+		let record = kv.get<RecentChangesRecord>(RECENT_CHANGES_KEY);
+		if (!record) {
+			record = { since: now, at: {} };
+			kv.put(RECENT_CHANGES_KEY, record);
+		}
+		return new Response(null, {
+			status: 101,
+			webSocket: client,
+			headers: {
+				[RECENT_CHANGES_HEADER]: JSON.stringify(recentChanges(record, now)),
+			},
+		});
 	}
 
 	/** True when the socket belongs to the current lease. */
@@ -145,8 +165,20 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		this.#state.storage.kv.put(RECEIPTS_KEY, kept.slice(-RECEIPT_MAX));
 	}
 
-	/** A write to this object's Work Item committed: wake every waiter. */
-	async announceWorkChange(topic?: string): Promise<void> {
+	/**
+	 * A write this object stands for committed: wake every waiter. `remember`
+	 * keeps when it happened, for a subscriber that read just before it joined.
+	 */
+	async announceWorkChange(topic?: string, remember = false): Promise<void> {
+		if (remember) {
+			const { kv } = this.#state.storage;
+			const record = recordChange(
+				kv.get<RecentChangesRecord>(RECENT_CHANGES_KEY),
+				topic ?? WORK_CHANGE_MESSAGE,
+				Date.now(),
+			);
+			if (record) kv.put(RECENT_CHANGES_KEY, record);
+		}
 		for (const socket of this.#state.getWebSockets(WORK_CHANGE_TAG)) {
 			sendIfOpen(socket, topic ?? WORK_CHANGE_MESSAGE);
 		}

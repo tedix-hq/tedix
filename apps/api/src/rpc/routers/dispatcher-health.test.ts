@@ -411,7 +411,24 @@ describe("dispatcher health router", () => {
 					},
 				});
 				subscribers.set(name, socket);
-				return { status: 101, webSocket: socket };
+				return {
+					status: 101,
+					webSocket: socket,
+					headers: new Headers(
+						name.endsWith("org-1")
+							? {
+									"X-Tedix-Recent-Changes": JSON.stringify({
+										coveredMs: 60_000,
+										ages: {
+											changed: 900,
+											approvals: 5_000,
+											"unread-for:someone-else": 10,
+										},
+									}),
+								}
+							: undefined,
+					),
+				};
 			},
 			announceWorkChange: async (topic?: string) => {
 				subscribers
@@ -451,6 +468,14 @@ describe("dispatcher health router", () => {
 			announceCoreChanges(env, changes, () => {}),
 		);
 		try {
+			// Someone else's reading stays out of what this person hears.
+			expect((await primary.next()).value).toEqual({
+				coveredMs: 60_000,
+				changes: [
+					{ notice: "changed", ageMs: 900 },
+					{ notice: "approvals", ageMs: 5_000 },
+				],
+			});
 			expect((await primary.next()).value).toBe("connected");
 			expect((await other.next()).value).toBe("connected");
 			const otherNext = other.next().then((result) => result.value);

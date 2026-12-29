@@ -4,7 +4,7 @@ import { eventIterator, oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
 	DispatcherHealthReportSchema,
-	LiveChangeNoticeSchema,
+	LiveChangeEventSchema,
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
 	SupervisorActivityResultSchema,
@@ -78,7 +78,7 @@ export const dispatcherHealthContract = oc
 				// A live event stream for open Tedix OS screens; a tool call cannot hold it open. Agents read the same state with get_supervisor_activity.
 				mcp: { hidden: true },
 			})
-			.output(eventIterator(LiveChangeNoticeSchema)),
+			.output(eventIterator(LiveChangeEventSchema)),
 		getSupervisorActivity: oc
 			.route({
 				mcp: {

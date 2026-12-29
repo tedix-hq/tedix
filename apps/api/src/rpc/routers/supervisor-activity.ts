@@ -1,5 +1,9 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { LiveChangeNoticeSchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	type LiveChangeNotice,
+	LiveChangeNoticeSchema,
+	type RecentLiveChanges,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
@@ -10,6 +14,7 @@ import {
 	splitUnreadSignals,
 	subscribeToChangeSignal,
 } from "../../services/work-change-signal";
+import type { RecentChanges } from "../../services/work-change-protocol";
 import { readMemberOverrides } from "../descope-rbac-role";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";
@@ -84,6 +89,34 @@ async function unreadConcerns(
 		: true;
 }
 
+/** What changed shortly before the subscription, in the words of the notices. */
+async function recentNotices(
+	context: BaseContext,
+	organizationId: string,
+	membership: WatchMembership | undefined,
+	{ coveredMs, ages }: RecentChanges,
+): Promise<RecentLiveChanges> {
+	const changes = new Map<LiveChangeNotice, number>();
+	const add = (notice: LiveChangeNotice, ageMs: number) =>
+		changes.set(notice, Math.min(ageMs, changes.get(notice) ?? ageMs));
+	const { topics, ...unread } = splitUnreadSignals(Object.keys(ages));
+	const unreadMoved = await unreadConcerns(
+		context,
+		organizationId,
+		membership,
+		unread,
+	);
+	for (const [signal, ageMs] of Object.entries(ages)) {
+		if (topics.includes(signal))
+			add(LiveChangeNoticeSchema.safeParse(signal).data ?? "changed", ageMs);
+		else if (unreadMoved) add("unread", ageMs);
+	}
+	return {
+		coveredMs,
+		changes: [...changes].map(([notice, ageMs]) => ({ notice, ageMs })),
+	};
+}
+
 export const watchSupervisor = os.watchSupervisor
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async function* ({ context, signal }) {
@@ -109,6 +142,13 @@ export const watchSupervisor = os.watchSupervisor
 			if (memberId)
 				membership = { ...(await createCoreStore(context.env)), memberId };
 			if (!(await mayStillFollow(context, organizationId, membership))) return;
+			if (subscription.recent)
+				yield await recentNotices(
+					context,
+					organizationId,
+					membership,
+					subscription.recent,
+				);
 			yield "connected" as const;
 			const deadline = Date.now() + (membership ? MEMBER_STREAM_MS : STREAM_MS);
 			let sentAt = 0;
