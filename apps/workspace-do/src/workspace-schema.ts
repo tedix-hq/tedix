@@ -12,7 +12,7 @@ import {
 } from "./withheld-billing";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 21;
+export const WORKSPACE_SCHEMA_VERSION = 22;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (

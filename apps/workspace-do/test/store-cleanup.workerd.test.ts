@@ -25,6 +25,28 @@ import { personChatsName } from "../src/person-chats";
 
 const testEnv = env as unknown as WorkspaceEnv;
 
+test("a v21 workspace can check for pending approvals before the next tool call", async () => {
+	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	});
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		for (const column of ["approval_id", "reply_seq", "replied_at"])
+			storage.sql.exec(`ALTER TABLE binding_calls DROP COLUMN ${column}`);
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 21");
+	});
+	await evictDurableObject(ws);
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		expect(
+			storage.sql
+				.exec(
+					"SELECT approval_id, replied_at FROM binding_calls WHERE approval_id IS NOT NULL AND reply_seq IS NULL",
+				)
+				.toArray(),
+		).toEqual([]);
+	});
+});
+
 test("creates command rules on reopen of a pre-command-rule v5 store", async () => {
 	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
