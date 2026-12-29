@@ -7,6 +7,7 @@ import { storedLoginEnv } from "./cli-profiles";
 import { harnessPath } from "./harness-target";
 import type { ApiKeyProvider } from "./local-api-keys";
 import type { FolderWorkspace } from "./local-folder-workspace";
+import type { OpenRun } from "./local-tasks";
 import type { LocalModelPreferences } from "./local-model-client";
 import type { MacNotifications } from "./mac-notifications";
 import { findTedix, run, toolPath } from "./shell";
@@ -37,6 +38,8 @@ interface Settings {
 	localFolder?: string;
 	/** Each chosen folder's workspace in the local Tedix. */
 	localFolders?: Record<string, FolderWorkspace>;
+	/** Task runs whose end is not saved yet. */
+	localOpenRuns?: OpenRun[];
 	/**
 	 * The person chose Tedix on this Mac in the setup and has not signed in
 	 * since: a start opens it and leaves Tedix Cloud alone.

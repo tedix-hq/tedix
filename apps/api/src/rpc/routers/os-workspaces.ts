@@ -212,15 +212,14 @@ const useLocalFolder = authorOs.workspaces.useLocalFolder.handler(
 	},
 );
 
-const LocalTaskStepEvent = z
-	.object({
-		type: z.literal("step.started"),
-		seq: z.number(),
-		turnId: z.string(),
-		label: z.string(),
-	})
-	.nullable()
-	.catch(null);
+const LocalTaskEvent = z.object({
+	seq: z.number(),
+	type: z.string(),
+	turnId: z.string().optional(),
+	label: z.string().catch(""),
+	decision: z.string().optional(),
+	status: z.string().optional(),
+});
 
 async function localTaskScope(context: BaseContext, workspaceId: string) {
 	if (!localFolderConfig(env))
@@ -238,14 +237,16 @@ const localTask = readOs.workspaces.localTask.handler(
 		const turn = await runtime.readTurn(scope, input.turnId);
 		if (!turn) throw createError(ErrorCodes.NOT_FOUND, "This chat is gone.");
 		const { conversationId } = turn;
-		const [events, approvals] = await Promise.all([
+		const after = input.after ?? 0;
+		const [stored, approvals] = await Promise.all([
 			runtime.readEvents(scope, {
 				conversationId,
-				after: input.after ?? 0,
+				after,
 				limit: 200,
 			}),
 			runtime.personChatApprovals(scope, userId),
 		]);
+		const events = z.array(LocalTaskEvent).parse(stored);
 		return {
 			status: turn.status,
 			reply: turn.text,
@@ -253,14 +254,21 @@ const localTask = readOs.workspaces.localTask.handler(
 			approvals: approvals.filter(
 				(approval) => approval.conversationId === conversationId,
 			).length,
-			steps: z
-				.array(LocalTaskStepEvent)
-				.parse(events)
-				.flatMap((event) =>
-					event?.turnId === input.turnId
-						? [{ seq: event.seq, text: event.label }]
-						: [],
-				),
+			changed: events.some(
+				({ type, status }) =>
+					type === "approval.executed" && status === "applied",
+			),
+			denied: events.some(
+				({ type, decision }) =>
+					type === "approval.decided" && decision === "deny",
+			),
+			steps: events
+				.filter(
+					({ type, turnId }) =>
+						type === "step.started" && turnId === input.turnId,
+				)
+				.map(({ label }) => label),
+			next: events.at(-1)?.seq ?? after,
 		};
 	},
 );

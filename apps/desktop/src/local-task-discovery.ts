@@ -3,6 +3,7 @@ import type { TaskSource } from "./local-task-sources";
 
 export type WorkItem = {
 	id: string;
+	version: number;
 	title: string;
 	projectId: string | null;
 	description: string | null;

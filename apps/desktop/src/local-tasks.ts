@@ -10,7 +10,11 @@ import { call, LocalApiError } from "./local-rpc";
 import { listReadyFolderTasks, type WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import type { LocalTaskChat } from "@tedix/api-contract/schemas/local-folder";
-import { unfinishedTaskChat, runTediTask } from "./local-tedi-task";
+import {
+	RUN_LEFT_OPEN,
+	runTediTask,
+	unfinishedTaskChat,
+} from "./local-tedi-task";
 import { log } from "./log";
 import { run } from "./shell";
 
@@ -465,6 +469,19 @@ function runReport(
 	};
 }
 
+/** A run whose end is not saved yet. */
+export interface OpenRun {
+	id: string;
+	attemptId: string;
+	sessionId: string;
+}
+
+interface FolderTaskHooks {
+	needsApproval?: (item: WorkItem, chat: LocalTaskChat) => void;
+	/** Kept over a restart, so that a run the app left behind ends at once. */
+	openRuns?: { read(): OpenRun[]; write(runs: OpenRun[]): void };
+}
+
 /**
  * Runs the folder's accepted tasks assigned to an agent on this Mac until
  * `signal` aborts. Each task runs under an Attempt opened for an owner-host
@@ -475,8 +492,13 @@ export function runFolderTasks(
 	target: FolderWorkspace,
 	getSources: () => readonly TaskSource[] | Promise<readonly TaskSource[]>,
 	signal: AbortSignal,
-	needsApproval: (item: WorkItem, chat: LocalTaskChat) => void = () => {},
+	{ needsApproval, openRuns }: FolderTaskHooks = {},
 ): void {
+	const remember = (run: OpenRun) => openRuns?.write([...openRuns.read(), run]);
+	const forget = (attemptId: string) =>
+		openRuns?.write(
+			openRuns.read().filter((run) => run.attemptId !== attemptId),
+		);
 	const sessions = new Map<string, string>();
 	const busy = new Set<string>();
 	const refused = new Map<string, number>();
@@ -517,6 +539,9 @@ export function runFolderTasks(
 			sessionId,
 		);
 		log(`local tasks: ${source.executor} started task ${item.id}`);
+		// A coding app may outlive this app; its run ends when its claim does.
+		if (!("command" in source))
+			remember({ id: item.id, attemptId: attempt.id, sessionId });
 		const rejected = new AbortController();
 		const stop = new AbortController();
 		const left = AbortSignal.any([signal, rejected.signal]);
@@ -551,7 +576,7 @@ export function runFolderTasks(
 					pending = undefined;
 				});
 		}, HEARTBEAT_MS);
-		let outcome: { ok: boolean; text: string };
+		let outcome: { ok: boolean; text: string; hold?: string };
 		try {
 			taskSignal.throwIfAborted();
 			outcome =
@@ -568,7 +593,7 @@ export function runFolderTasks(
 										stop: stop.signal,
 										leave: left,
 										step: run.step,
-										needsApproval: (at) => needsApproval(item, at),
+										needsApproval: (at) => needsApproval?.(item, at),
 										takeFollowUp: run.takeFollowUp,
 									})
 								: source.executor === "local-model"
@@ -584,7 +609,7 @@ export function runFolderTasks(
 			clearInterval(heartbeat);
 		}
 		await Promise.all([pending, run.end()]);
-		if (rejected.signal.aborted) return;
+		if (rejected.signal.aborted) return forget(attempt.id);
 		const stopped = signal.aborted || stop.signal.aborted;
 		try {
 			await call(
@@ -592,15 +617,27 @@ export function runFolderTasks(
 				{
 					id: item.id,
 					attemptId: attempt.id,
-					outcome: stopped ? "cancelled" : outcome.ok ? "succeeded" : "failed",
+					outcome:
+						stopped || outcome.hold
+							? "cancelled"
+							: outcome.ok
+								? "succeeded"
+								: "failed",
 					summary: stopped
 						? stop.signal.aborted
 							? "Stopped from the task."
-							: "Tedix stopped running tasks in this folder."
+							: RUN_LEFT_OPEN
 						: outcome.text.trim().slice(0, SUMMARY_LIMIT) || "No reply text.",
 				},
 				sessionId,
 			);
+			forget(attempt.id);
+			if (outcome.hold && !stopped)
+				await call("workItems/updateSpecification", {
+					id: item.id,
+					expectedWorkItemVersion: item.version,
+					laneDispatch: { state: "held", reason: outcome.hold },
+				});
 		} catch (error) {
 			backOff(source, item, error);
 			log(
@@ -611,6 +648,20 @@ export function runFolderTasks(
 		log(
 			`local tasks: ${source.executor} ${outcome.ok ? "finished" : "failed"} task ${item.id}`,
 		);
+	};
+
+	const closeLeftRuns = async () => {
+		for (const { sessionId, ...run } of openRuns?.read() ?? []) {
+			await call(
+				"workItems/settleAttempt",
+				{ ...run, outcome: "cancelled", summary: RUN_LEFT_OPEN },
+				sessionId,
+			).catch((error: unknown) => {
+				// An answer means that this run has ended some other way.
+				if (!(error instanceof LocalApiError)) throw error;
+			});
+			forget(run.attemptId);
+		}
 	};
 
 	const poll = async () => {
@@ -645,8 +696,11 @@ export function runFolderTasks(
 	};
 
 	const loop = async () => {
+		let closed = false;
 		while (!signal.aborted) {
 			try {
+				if (!closed) await closeLeftRuns();
+				closed = true;
 				await poll();
 			} catch (error) {
 				// The local stack may be starting or gone; say so at most once a minute.

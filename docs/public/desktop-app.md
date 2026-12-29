@@ -70,7 +70,9 @@ choice.
 - **Tedi** works in a chat of the folder's workspace, with the model that
   answers chats there. It can read and change the folder's text files, and
   asks before a change unless you chose **Auto**. The task and a Mac
-  notification tell you when it waits for you. It does one task at a time.
+  notification tell you when it waits for you. If you say no and nothing was
+  changed, the task waits until you choose **Start again**. It does one task at
+  a time.
 - **A model on this Mac** gets the task, folder name and up to 100 visible
   names from the top of the folder when available. It cannot open the files.
   Start a chat model in Ollama, LM Studio or another compatible local server
@@ -323,8 +325,8 @@ and open Tedix there. Your current macOS user keeps its local workspaces and sig
 Keep Tedix open while a folder task runs. Closing the local window or
 switching folders can stop the run. Reopen the folder and check **Latest
 run** and any file changes before trying again.
-A task that Tedi was doing goes on in the same chat, about ten minutes after
-it was cut off.
+A task that Tedi was doing goes on in the same chat once the folder is open
+again.
 
 Tedix looks for a new version every hour, and again when you come back to
 its window after 15 minutes or more. It downloads a new version by itself.

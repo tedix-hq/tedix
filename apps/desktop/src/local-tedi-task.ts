@@ -10,6 +10,9 @@ const LIVE = new Set<LocalTaskResult["status"]>(["running", "waiting"]);
 
 type FollowUp = { id: string; body: string };
 
+/** The end of a run the app left behind: its chat goes on in the next run. */
+export const RUN_LEFT_OPEN = "Tedix was closed or went to another folder.";
+
 export interface TediTask {
 	chat: LocalTaskChat;
 	text: string;
@@ -40,13 +43,19 @@ export async function unfinishedTaskChat(
 	const { data } = await call<{
 		data: {
 			outcome: string | null;
+			summary: string | null;
 			metadata: { localChat?: LocalTaskChat } | null;
 		}[];
 	}>("workItems/listAttempts", { id: itemId, limit: 1 });
 	const last = data[0];
 	const chat = last?.metadata?.localChat;
 	if (!chat) return;
-	if (!last.outcome || last.outcome === "expired") return chat;
+	if (
+		!last.outcome ||
+		last.outcome === "expired" ||
+		last.summary === RUN_LEFT_OPEN
+	)
+		return chat;
 	const state = await read(chat).catch(() => null);
 	return state && LIVE.has(state.status) ? chat : undefined;
 }
@@ -54,10 +63,11 @@ export async function unfinishedTaskChat(
 /**
  * Does a task as a chat of the folder's workspace, with the folder access and
  * approval mode chats have there. Follow-ups become the chat's next messages.
+ * `hold` says why the task then waits for the person instead of being done.
  */
 export async function runTediTask(
 	task: TediTask,
-): Promise<{ ok: boolean; text: string }> {
+): Promise<{ ok: boolean; text: string; hold?: string }> {
 	let { turnId } = task.chat;
 	let { text } = task;
 	const { workspaceId, chatId } = task.chat;
@@ -76,6 +86,12 @@ export async function runTediTask(
 				text:
 					(state.status === "finished" ? state.reply : state.error) ??
 					"The chat ended without an answer.",
+				hold:
+					state.status === "cancelled"
+						? "You stopped Tedi in its chat."
+						: state.denied && !state.changed
+							? "Nothing was changed, because you said no."
+							: undefined,
 			};
 		turnId = next.id;
 		text = next.body;
@@ -84,6 +100,8 @@ export async function runTediTask(
 
 async function finishedReply(task: TediTask, chat: LocalTaskChat) {
 	let after = 0;
+	let changed = false;
+	let denied = false;
 	let asked = false;
 	let stopped = false;
 	for (;;) {
@@ -97,11 +115,16 @@ async function finishedReply(task: TediTask, chat: LocalTaskChat) {
 			});
 		}
 		const state = await read(chat, after);
-		for (const step of state.steps) {
-			after = Math.max(after, step.seq);
-			task.step(step.text);
+		const more = state.next > after;
+		after = state.next;
+		changed ||= state.changed;
+		denied ||= state.denied;
+		for (const step of state.steps) task.step(step);
+		if (!LIVE.has(state.status)) {
+			// The last events may come in several reads.
+			if (more) continue;
+			return { ...state, changed, denied };
 		}
-		if (!LIVE.has(state.status)) return state;
 		if (state.approvals && !asked) {
 			task.step("Waiting for your approval");
 			task.needsApproval(chat);

@@ -1,4 +1,4 @@
-import { Notification } from "electron";
+import { app, Notification } from "electron";
 import { basename } from "node:path";
 import {
 	folderWorkspacePath,
@@ -28,6 +28,8 @@ export function stopFolderTasks() {
 	folderTasks?.abort();
 	folderTasks = undefined;
 }
+// Ends the coding apps that work for this one.
+app.on("will-quit", stopFolderTasks);
 
 export async function startLocalWorkspace(
 	folder: string,
@@ -66,22 +68,28 @@ export async function startLocalWorkspace(
 			return sources;
 		},
 		folderTasks.signal,
-		(item, { workspaceId, chatId }) => {
-			wantNotifications();
-			if (!canNotify()) return;
-			const notice = new Notification({
-				title: "A task needs your approval",
-				body: item.title,
-			});
-			notices.add(notice);
-			notice.once("close", () => notices.delete(notice));
-			notice.once("click", () => {
-				notices.delete(notice);
-				openPage(
-					`/chat?conversation=${encodeURIComponent(`ws:${workspaceId}:${chatId}`)}`,
-				);
-			});
-			notice.show();
+		{
+			needsApproval: (item, { workspaceId, chatId }) => {
+				wantNotifications();
+				if (!canNotify()) return;
+				const notice = new Notification({
+					title: "A task needs your approval",
+					body: item.title,
+				});
+				notices.add(notice);
+				notice.once("close", () => notices.delete(notice));
+				notice.once("click", () => {
+					notices.delete(notice);
+					openPage(
+						`/chat?conversation=${encodeURIComponent(`ws:${workspaceId}:${chatId}`)}`,
+					);
+				});
+				notice.show();
+			},
+			openRuns: {
+				read: () => settings().localOpenRuns ?? [],
+				write: (localOpenRuns) => saveSettings({ localOpenRuns }),
+			},
 		},
 	);
 	return folderWorkspacePath(target);

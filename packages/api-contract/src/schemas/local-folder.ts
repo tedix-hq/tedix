@@ -183,7 +183,12 @@ export const LocalTaskResultSchema = z.object({
 	error: z.string().nullable(),
 	/** What the chat waits for the person to approve. */
 	approvals: z.number().int().nonnegative(),
-	steps: z.array(z.object({ seq: z.number().int(), text: z.string() })),
+	/** Whether an approved or automatic change went through, or one was denied. */
+	changed: z.boolean(),
+	denied: z.boolean(),
+	steps: z.array(z.string()),
+	/** Where the next read goes on, as its `after`. */
+	next: z.number().int(),
 });
 export type LocalTaskResult = z.infer<typeof LocalTaskResultSchema>;
 

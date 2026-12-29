@@ -241,6 +241,9 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 	const controller = new AbortController();
 	const settled = Promise.withResolvers<unknown>();
 	const chatCalls: unknown[] = [];
+	const ended: unknown[] = [];
+	const left = { id: task.id, attemptId: "attempt-1", sessionId: "session-0" };
+	let open = [left];
 	let stopped = false;
 	const respond = async (
 		url: Parameters<typeof fetch>[0],
@@ -267,7 +270,10 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 					reply: null,
 					error: null,
 					approvals: 0,
+					changed: false,
+					denied: false,
 					steps: [],
+					next: 0,
 				});
 			case "osWorkspaces/workspaces/runLocalTask":
 				chatCalls.push([json.action, json.turnId]);
@@ -278,6 +284,8 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 					pending: stopped ? [] : [{ id: "m1", kind: "stop", body: "" }],
 				});
 			case "workItems/settleAttempt":
+				ended.push([json.attemptId, json.outcome]);
+				if (json.attemptId === left.attemptId) return reply({});
 				settled.resolve(json);
 				controller.abort();
 				return reply({});
@@ -294,6 +302,7 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 			{ projectId: "project-1", workspaceId: "w", appId: "app-1" },
 			() => [{ executor: "tedi", label: "Tedi", model: "small" }],
 			controller.signal,
+			{ openRuns: { read: () => open, write: (runs) => (open = runs) } },
 		);
 		expect(await settled.promise).toMatchObject({
 			outcome: "cancelled",
@@ -303,6 +312,7 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 			["start", "turn-1"],
 			["stop", "turn-1"],
 		]);
+		expect(ended[0]).toEqual(["attempt-1", "cancelled"]);
 	} finally {
 		controller.abort();
 		fetchMock.mockRestore();
