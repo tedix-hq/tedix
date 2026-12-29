@@ -82,6 +82,7 @@ export function folderOptionsPage(
 	servers: Awaited<ReturnType<typeof discoverLocalModels>> = [],
 	selected = "",
 	advanced = false,
+	aiOn = false,
 ) {
 	const choices = servers.flatMap(({ provider, label, port, ids }) =>
 		ids.map((id) => {
@@ -107,7 +108,7 @@ export function folderOptionsPage(
 		<p>Each folder has its own workspace and tasks, kept on this Mac.${folder ? ` Folder: <strong>${escape(folder)}</strong>` : ""}</p>
 		<div class="actions">${open}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}</div>
 		<h2>AI (optional)</h2>
-		<p>To turn AI on, open Advanced and use a model on this Mac${keychainAvailable ? " or your own key from Anthropic or OpenAI" : ""}.</p>
+		<p>${aiOn ? "Chat is on. To use a different model, open Advanced." : `To turn AI on, open Advanced and use a model on this Mac${keychainAvailable ? " or your own key from Anthropic or OpenAI" : ""}.`}</p>
 		${memory}<details id="advanced"${advanced ? " open" : ""}><summary>Advanced</summary>
 		<p>Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>

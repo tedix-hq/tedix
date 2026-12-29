@@ -134,6 +134,7 @@ async function showHome(advanced = false) {
 				servers,
 				settings().localModels?.modelKey,
 				open,
+				Boolean(demoInference()),
 			),
 		);
 	render("Looking for agents and models on this Mac…", advanced);

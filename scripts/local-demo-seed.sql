@@ -118,7 +118,7 @@ INSERT INTO os_workspaces (
 	'00000000-0000-4000-8000-000000000007',
 	'00000000-0000-4000-8000-000000000001',
 	'Revenue Ops',
-	'Durable Workspace seeded for the credential-free local Tedix OS.',
+	'A sample workspace to try Tedix with.',
 	'active',
 	'user',
 	'local-demo-owner',

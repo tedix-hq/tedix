@@ -21,6 +21,7 @@ import {
 } from "../apps/os/dev/demo-pack";
 import opportunityCardsApp from "../apps/os/dev/demo-pack/opportunity-cards-app.json";
 import opportunityCardsManifest from "../apps/os/dev/demo-pack/opportunity-cards-manifest.json";
+import redditEventsApp from "../apps/os/dev/demo-pack/reddit-events-app.json";
 import cards from "../apps/os/dev/demo-pack/cards.json";
 import memoryFacts from "../apps/os/dev/demo-pack/memory-facts.json";
 import blueprint from "../apps/os/dev/demo-pack/work-blueprint.json";
@@ -65,8 +66,10 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 	const appId = uid(49, 14);
 	const appRevision = uid(50, 14);
 	const eventApp = uid(49, 20);
-	const eventRevision = uid(50, 20);
-	const eventSlot = "reddit-feed";
+	// Revision 1 had no page and a slot name the API refuses. Data seeded with
+	// it moves to this one below.
+	const eventRevision = uid(50, 21);
+	const eventSlot = "reddit_feed";
 	const connection = uid(71, 1);
 	const connectionResource = uid(70, 3);
 	const pollSkill = uid(72, 1);
@@ -87,17 +90,21 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		(sum, source) => sum + source.length,
 		0,
 	);
-	const eventFiles = {
-		"client.js": "",
-		"server.js":
-			"export class App { constructor(ctx) { this.ctx = ctx; } onEvent(event) { this.ctx.storage.kv.put('opportunity:' + event.id, event.data); } }",
-	};
-	const eventCode = JSON.stringify(eventFiles);
+	const eventCode = JSON.stringify(redditEventsApp);
+	const eventCodeLength = Object.values(redditEventsApp).reduce(
+		(sum, source) => sum + source.length,
+		0,
+	);
 	const eventHash = createHash("sha256").update(eventCode).digest("hex");
 	const eventManifest = {
 		entry: "tedix:runtime/v1",
 		resourceGrants: [{ slot: eventSlot, operations: ["connections.call"] }],
-		config: { version: 1 },
+		description: "Shows new Reddit posts as the feed delivers them.",
+		// Local Tedix runs no schedules, so the feed itself delivers nothing.
+		config: {
+			version: 1,
+			settings: { samplePosts: pollResult.events.map(({ data }) => data) },
+		},
 	};
 	sql.push(
 		`INSERT INTO os_workspaces (id, organization_id, name, description, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(APP_WORKSPACE)}, ${q(ORG)}, ${q(demoPackWorkspaces[0]!.name)}, ${q(demoPackWorkspaces[0]!.description)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
@@ -106,15 +113,17 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		`INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(appHash)}, ${q(appFiles)}, ${q(codeLength)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(appRevision)}, ${q(ORG)}, ${q(appId)}, '', ${q(codeLength)}, ${q(appHash)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(eventApp)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Reddit events', ${q(eventRevision)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
-		`INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, 1, ${json(eventManifest)}, 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
-		`INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(eventHash)}, ${q(eventCode)}, ${q(eventFiles["server.js"].length)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
-		`INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, '', ${q(eventFiles["server.js"].length)}, ${q(eventHash)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, 2, ${json(eventManifest)}, 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(eventHash)}, ${q(eventCode)}, ${q(eventCodeLength)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, '', ${q(eventCodeLength)}, ${q(eventHash)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`UPDATE os_gadgets SET current_revision_id = ${q(eventRevision)} WHERE id = ${q(eventApp)} AND current_revision_id = ${q(uid(50, 20))};`,
 		// The credential-free demo replays a recorded Reddit poll through the same skill result path.
 		`INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, created_at, updated_at) VALUES (${q(connection)}, 'local-demo-owner', ${q(ORG)}, 'reddit', 'Reddit demo feed', '[]', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, connection_instance_id, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(connectionResource)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, ${q(eventSlot)}, 'reddit', 'tenant', ${q(connection)}, 'feed', 'demo', 'Reddit demo feed', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES (${q(pollSkill)}, ${q(ORG)}, ${q(TEDI)}, 'Reddit demo poll', 'Recorded Reddit opportunities for the local demo.') ON CONFLICT DO NOTHING;`,
 		`INSERT INTO skill_runs (id, organization_id, skill_id, skill_revision, tedi_id, workflow_instance_id, runtime_environment, status, result, completed_at) VALUES (${q(uid(73, 1))}, ${q(ORG)}, ${q(pollSkill)}, 1, ${q(TEDI)}, 'local-demo-reddit-poll', 'development', 'completed', ${json(pollResult)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_connection_subscriptions (id, organization_id, gadget_id, connection_instance_id, connection_resource_id, event_type, poll_skill_id, poll_cursor_at) VALUES (${q(uid(74, 1))}, ${q(ORG)}, ${q(eventApp)}, ${q(connection)}, ${q(connectionResource)}, ${q(eventType)}, ${q(pollSkill)}, ${q(at(nowMs - DAY_MS))}) ON CONFLICT DO NOTHING;`,
+		`UPDATE os_workspace_resources SET slot = ${q(eventSlot)} WHERE id = ${q(connectionResource)} AND slot = 'reddit-feed';`,
 		// The Opportunities sheet's slot, and the sample tedi so its Agents view has a row.
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 1))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'opportunities', 'tedix', 'tenant', 'output', ${q(OPPORTUNITIES_SHEET)}, 'Opportunities sheet', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 2))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'tedix', 'tenant', 'tedi', ${q(TEDI)}, 'Local Tedi', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,

@@ -1,4 +1,4 @@
-import { computer, thisComputer } from "@/lib/this-computer";
+import { thisComputer } from "@/lib/this-computer";
 declare const __LOCAL_DEMO_ENABLED__: boolean;
 
 export function isLocalSession(): boolean {
@@ -20,7 +20,8 @@ export function desktopDemoChatOff(): string | undefined {
 		typeof navigator !== "undefined" &&
 		navigator.userAgent.includes("TedixDesktop/")
 	)
-		return `AI replies are off on this ${computer}. Choose Options above to set up chat.`;
+		// One short line: the message box in a narrow chat shows no second one.
+		return "AI is off. Turn it on in Options.";
 }
 
 /**
