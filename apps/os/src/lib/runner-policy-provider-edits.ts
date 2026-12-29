@@ -209,7 +209,11 @@ export function providerRemovalUses(input: {
 		if (servesModel)
 			uses.push({
 				key: `${purpose}:${model.ref}`,
-				label: `${purpose}: ${model.presentation?.displayName ?? model.label}`,
+				label: `${purpose}: ${model.presentation?.displayName ?? model.label}. ${
+					purpose === "Background model"
+						? "Chat titles and summaries stop until you choose another."
+						: "Schedules and chats where nobody picked a model then use Tedix’s default model, paid with Tedix credits."
+				}`,
 			});
 	}
 

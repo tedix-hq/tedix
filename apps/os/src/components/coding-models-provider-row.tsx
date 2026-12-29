@@ -15,12 +15,6 @@ import { type ProviderStatus, StatusBadge } from "./coding-models-status";
 import { KIND_LABELS, ProviderLogo } from "./coding-models-identity";
 import { type ProviderActions, ProviderMenu } from "./coding-models-actions";
 
-/** Bring the switch into view for a link that names it. */
-function showWhenLinked(element: HTMLElement | null) {
-	if (globalThis.location?.hash === "#tedix-credits")
-		element?.scrollIntoView({ block: "center" });
-}
-
 export function TedixCreditsRow({
 	off,
 	canEdit,
@@ -33,23 +27,21 @@ export function TedixCreditsRow({
 	onChange: (on: boolean) => void;
 }) {
 	return (
-		<div id="tedix-credits" ref={showWhenLinked}>
-			<SettingsRow
-				title="Tedix credits"
-				description={
-					off
-						? "Off. In Chat settings, choose a model that uses your own key, gateway or connected computer. Tedix won’t charge your credits."
-						: "On. Tedix may run AI for this organization and bill it to your credits. Turn off to use only your own subscriptions, keys and gateways."
-				}
-			>
-				<Switch
-					aria-label="Tedix credits"
-					checked={!off}
-					disabled={!canEdit || busy}
-					onCheckedChange={(checked) => onChange(checked === true)}
-				/>
-			</SettingsRow>
-		</div>
+		<SettingsRow
+			title="Tedix credits"
+			description={
+				off
+					? "Off. In Chat settings, choose a model that uses your own key, gateway or connected computer. Tedix won’t charge your credits."
+					: "On. Tedix may run AI for this organization and bill it to your credits. Turn off to use only your own subscriptions, keys and gateways."
+			}
+		>
+			<Switch
+				aria-label="Tedix credits"
+				checked={!off}
+				disabled={!canEdit || busy}
+				onCheckedChange={(checked) => onChange(checked === true)}
+			/>
+		</SettingsRow>
 	);
 }
 

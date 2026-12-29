@@ -3,6 +3,7 @@
  * answer them: turns, approval decisions, staged reads and queued changes.
  */
 
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import { osTimeZone } from "./format";
 import type { WorkspaceChatClient } from "./workspace-chat-client";
 import { type WorkspaceChatCore, publish, send } from "./workspace-chat-core";
@@ -170,6 +171,13 @@ export function sendTurn(
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),
 		...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
+		...(input.modelId !== undefined &&
+		runsOnOwnAi(
+			input.modelId,
+			core.state.models.find(({ id }) => id === input.modelId),
+		)
+			? { ownModel: true as const }
+			: {}),
 		...(input.reasoningEffort
 			? { reasoningEffort: input.reasoningEffort }
 			: {}),
@@ -380,6 +388,8 @@ export function handleServerError(
 	message: Extract<WorkspaceChatServerMessage, { type: "error" }>,
 ): void {
 	const error = { code: message.code, message: message.message };
+	// The refused model is gone, so the picker offers what is left.
+	if (message.models) core.state = { ...core.state, models: message.models };
 	if (message.requestId) {
 		core.historyRequests
 			.get(message.requestId)

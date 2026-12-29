@@ -77,7 +77,9 @@ export interface WorkspaceSocketHost {
 	readonly conversationRecipientTurn: (
 		conversationId: string,
 	) => TurnRow | undefined;
-	readonly conversationModelId: (conversationId: string) => string | null;
+	readonly conversationModel: (
+		conversationId: string,
+	) => { modelId: string; ownModel?: true } | null;
 	readonly approvals: Pick<
 		ReturnType<typeof createWorkspaceApprovals>,
 		"approveAllLike"

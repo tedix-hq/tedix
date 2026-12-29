@@ -68,9 +68,11 @@ function failureSentence(
 		return `${name} refused this key. Check that you copied all of it and that it is still active`;
 	if (http === 404)
 		return `The key works but cannot use ${model || "the test model"}`;
-	if (http === 429)
-		return `The key is valid but rate-limited or out of credit with ${name}`;
-	return `${name} did not answer the test call`;
+	if (http === 402 || http === 429)
+		return `The key is valid but rate-limited or out of credit with ${name}. Check the balance there, then test again`;
+	return http >= 500
+		? `${name} did not answer the test call. It may be down, so try again in a few minutes`
+		: `${name} refused the test call`;
 }
 
 /** The message inside a vendor's JSON error body, or null for any other text. */

@@ -63,7 +63,11 @@ export type WireControlFrame =
 			/** The person's approval mode in the subscribed conversation. */
 			approvalMode?: ApprovalModeState & { conversationId: string };
 			/** The model last asked for in the subscribed conversation. */
-			conversationModel?: { conversationId: string; modelId: string };
+			conversationModel?: {
+				conversationId: string;
+				modelId: string;
+				ownModel?: true;
+			};
 			commandRules?: WorkspaceCommandRule[];
 			/** The reader's own snooze, settle and unread state. */
 			chatStates?: WorkspaceChatPersonState[];
@@ -149,6 +153,8 @@ export type WireControlFrame =
 			message: string;
 			clientTurnId?: string;
 			requestId?: string;
+			/** The models offered now, when the message's own model is gone. */
+			models?: WorkspaceChatModelChoice[];
 	  };
 
 /** A request waiting for a person, as its `approval.requested` event told it. */

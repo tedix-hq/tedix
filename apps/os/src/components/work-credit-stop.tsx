@@ -40,11 +40,13 @@ export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
 	return (
 		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 			<Text as="span">{outOfCreditsText(renewal, canManage, "task")}</Text>
-			{outOfCreditsLinks({ canManage, trial }).map(({ label, href }) => (
-				<Link key={href} href={href}>
-					{label}
-				</Link>
-			))}
+			{outOfCreditsLinks({ canManage, trial, forTask: true }).map(
+				({ label, href }) => (
+					<Link key={href} href={href}>
+						{label}
+					</Link>
+				),
+			)}
 			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
 		</span>
 	);

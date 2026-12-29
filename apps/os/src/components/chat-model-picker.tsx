@@ -24,7 +24,7 @@ import {
 	formatModelsDevPrice,
 	indexModelsDev,
 } from "@tedix/api-contract/utils/models-dev";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 type PickerModel = Pick<
 	ModelCatalogModel,
@@ -36,7 +36,10 @@ type PickerModel = Pick<
 	| "gatewayPrice"
 	| "modelsDev"
 > &
-	Partial<Pick<ModelCatalogModel, "provider">>;
+	Partial<Pick<ModelCatalogModel, "provider">> & {
+		/** Whether its replies run on the person's own AI or on Tedix credits. */
+		ownAi?: boolean;
+	};
 
 function modelFacts(
 	model: PickerModel,
@@ -69,7 +72,13 @@ export function ChatModelPicker({
 	formatLabel,
 	extraRefs = [],
 	onToggle,
+	emptyLabel = "Auto",
+	footer,
 }: {
+	/** What the button reads while no model is chosen. */
+	emptyLabel?: string;
+	/** Shown after the models. */
+	footer?: ReactNode;
 	/** Further picks, each asked in a chat of its own. */
 	extraRefs?: readonly string[];
 	/** Shift-click: add or remove a further pick. */
@@ -94,7 +103,7 @@ export function ChatModelPicker({
 	const selected = models.find((model) => model.ref === selectedRef);
 	const label = extraRefs.length
 		? `${extraRefs.length + 1} models`
-		: (selected?.presentation?.displayName ?? selected?.label ?? "Auto");
+		: (selected?.presentation?.displayName ?? selected?.label ?? emptyLabel);
 	const [query, setQuery] = useState("");
 	const matches = chatModelFilter(query);
 	const visibleUnavailable = unavailable.filter(matches);
@@ -106,6 +115,16 @@ export function ChatModelPicker({
 		if (starredRefs.has(model.ref)) favoriteChoices.push(model);
 		else otherChoices.push(model);
 	}
+	// Who pays comes before which model: own AI first, then Tedix credits.
+	const byPayer = (
+		[
+			["Your own AI", otherChoices.filter(({ ownAi }) => ownAi === true)],
+			[
+				"Uses Tedix credits",
+				otherChoices.filter(({ ownAi }) => ownAi === false),
+			],
+		] as const
+	).filter(([, group]) => group.length > 0);
 	const renderChoice = (model: PickerModel & { reason?: string }) => {
 		const unavailable = model.reason !== undefined;
 		const starred = starredRefs.has(model.ref);
@@ -236,10 +255,25 @@ export function ChatModelPicker({
 									{favoriteChoices.map(renderChoice)}
 								</DropdownMenuGroup>
 							)}
-							{favoriteChoices.length > 0 && otherChoices.length > 0 && (
-								<DropdownMenuLabel>All models</DropdownMenuLabel>
+							{byPayer.length > 1 ? (
+								byPayer.map(([heading, group]) => (
+									<DropdownMenuGroup key={heading}>
+										<DropdownMenuLabel>{heading}</DropdownMenuLabel>
+										{group.map(renderChoice)}
+									</DropdownMenuGroup>
+								))
+							) : (
+								<>
+									{(favoriteChoices.length > 0 || byPayer[0]?.[0]) &&
+										otherChoices.length > 0 && (
+											<DropdownMenuLabel>
+												{byPayer[0]?.[0] ?? "All models"}
+											</DropdownMenuLabel>
+										)}
+									{otherChoices.map(renderChoice)}
+								</>
 							)}
-							{otherChoices.map(renderChoice)}
+							{footer}
 							{visibleUnavailable.length > 0 && (
 								<DropdownMenuLabel>Unavailable</DropdownMenuLabel>
 							)}

@@ -56,6 +56,7 @@ export function CodingModelsApp() {
 				details={details}
 				setDetails={setDetails}
 				onReplace={addDialog.replace}
+				onAddKey={() => addDialog.setKeyDialog({})}
 				toolbar={
 					<>
 						<Text tone="secondary">

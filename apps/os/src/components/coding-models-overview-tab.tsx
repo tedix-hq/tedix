@@ -20,6 +20,11 @@ import {
 	type QueryState,
 } from "./coding-models-shared";
 
+/** Claude Code and Codex answer the chats of the person signed in to them. */
+const answersOwnChats = ({ kind, executor }: RunnerProvider) =>
+	kind === "subscription" &&
+	(executor === "claude-code" || executor === "codex");
+
 export function OverviewTab({
 	id,
 	provider,
@@ -87,11 +92,13 @@ export function OverviewTab({
 						: provider.billing}
 				</Fact>
 				<Fact term="Chat">
-					{supportsChat(provider)
-						? provider.enabled
-							? "Available"
-							: "Off"
-						: "Unsupported"}
+					{!supportsChat(provider) && !answersOwnChats(provider)
+						? "Unsupported"
+						: !provider.enabled
+							? "Off"
+							: supportsChat(provider)
+								? "Available"
+								: "In your own chats, on your computer"}
 				</Fact>
 				{secret && (
 					<Fact term="Key">

@@ -1,4 +1,5 @@
 import { isOwnPlanModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
@@ -6,7 +7,8 @@ import {
 	refForWorkspaceModelId,
 	useChatEffortPreference,
 	useChatModelPreference,
-	workspaceChatModelId,
+	type ChatModelUse,
+	workspaceChatModel,
 	workspaceModelIdForRef,
 } from "@/lib/use-chat-model-preference";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -19,7 +21,7 @@ export function useWorkspaceConversationModel({
 	personChat,
 	state: {
 		conversationId: assignedId,
-		conversationModelId: openedWithModelId,
+		conversationModel: openedWith,
 		models,
 		turns,
 	},
@@ -29,7 +31,7 @@ export function useWorkspaceConversationModel({
 	personChat: boolean;
 	state: Pick<
 		WorkspaceChatState,
-		"conversationId" | "conversationModelId" | "models" | "turns"
+		"conversationId" | "conversationModel" | "models" | "turns"
 	>;
 }) {
 	// A new chat gets its id with the first message, before the pane follows.
@@ -43,7 +45,7 @@ export function useWorkspaceConversationModel({
 	});
 	const [pickedModel, setPickedModel] = useState<{
 		conversationId: string | null;
-		id: string;
+		use: ChatModelUse;
 	} | null>(null);
 	// The pick moves to the id the new chat gets. It must not wait under
 	// "no conversation" for the next new chat.
@@ -78,7 +80,18 @@ export function useWorkspaceConversationModel({
 	const saveModelPreference = modelPreference.save;
 	const selectModel = useCallback(
 		(value: string) => {
-			setPickedModel({ conversationId, id: value });
+			setPickedModel({
+				conversationId,
+				use: {
+					modelId: value,
+					...(runsOnOwnAi(
+						value,
+						models.find(({ id }) => id === value),
+					)
+						? { ownModel: true }
+						: {}),
+				},
+			});
 			setExtraModels([]);
 			// A pick in a person's chat stays in that chat: the remembered
 			// model belongs to the ordinary workspace chats. A person's own plan is
@@ -86,42 +99,47 @@ export function useWorkspaceConversationModel({
 			if (!personChat && !isOwnPlanModelId(value))
 				saveModelPreference(refForWorkspaceModelId(value));
 		},
-		[conversationId, personChat, saveModelPreference],
+		[conversationId, models, personChat, saveModelPreference],
 	);
 	const pickedHere =
-		pickedModel?.conversationId === conversationId ? pickedModel.id : null;
+		pickedModel?.conversationId === conversationId ? pickedModel.use : null;
 	// What a message asked for, by the id the picker lists. The name a reply
 	// carries is the provider's own and often matches no listed model. A report
 	// repeats the model of an earlier message, so it is not a newer choice.
-	const lastUsed =
-		turns.findLast(
-			(turn) => turn.requestedModelId && !turn.runReport && !turn.commandReport,
-		)?.requestedModelId ??
-		openedWithModelId ??
-		turns.findLast((turn) => turn.model)?.model ??
-		null;
-	const modelId = workspaceChatModelId({
+	const lastAsked = turns.findLast(
+		(turn) => turn.requestedModelId && !turn.runReport && !turn.commandReport,
+	);
+	const lastNamed = turns.findLast((turn) => turn.model)?.model;
+	const lastUsed: ChatModelUse | null = lastAsked?.requestedModelId
+		? { modelId: lastAsked.requestedModelId, ownModel: lastAsked.ownModel }
+		: (openedWith ??
+			// The provider's own name for a model says nothing about who pays.
+			(lastNamed && models.some(({ id }) => id === lastNamed)
+				? { modelId: lastNamed }
+				: null));
+	const rememberedId = workspaceModelIdForRef(
+		personChat
+			? (modelCatalog.data?.personChatModelRef ?? null)
+			: modelPreference.modelRef,
+	);
+	const { id: modelId, gone: goneModelId } = workspaceChatModel({
 		offered: models,
 		pickedHere,
 		lastUsed,
-		remembered: workspaceModelIdForRef(
-			personChat
-				? (modelCatalog.data?.personChatModelRef ?? null)
-				: modelPreference.modelRef,
-		),
+		remembered:
+			// An administrator's default is not this person's choice to repeat.
+			rememberedId &&
+			(!personChat || models.some(({ id }) => id === rememberedId))
+				? { modelId: rememberedId }
+				: null,
 	});
 	// A person's chat names a model only when the person picked one here or
 	// the conversation already has one. Otherwise the workspace applies the
 	// administrator's default, also when this page has not loaded it yet.
 	const sentModelId = personChat
-		? workspaceChatModelId({
-				offered: models.filter(
-					({ id }) => id === pickedHere || id === lastUsed,
-				),
-				pickedHere,
-				lastUsed,
-				remembered: null,
-			})
+		? modelId === pickedHere?.modelId || modelId === lastUsed?.modelId
+			? modelId
+			: undefined
 		: modelId;
 	// Until the default is known, the picker of a person's chat shows no
 	// model instead of the first offered one.
@@ -143,6 +161,8 @@ export function useWorkspaceConversationModel({
 			: [];
 	return {
 		shownModelId,
+		/** The person's own AI this chat ran on, now that it can't answer. */
+		goneModelId,
 		sentModelId:
 			extraModelIds.length || reasoningEffort ? modelId : sentModelId,
 		efforts,

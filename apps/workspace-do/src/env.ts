@@ -51,6 +51,8 @@ export interface TurnRequest {
 	};
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;
+	/** The sender's page showed this model as running on their own AI. */
+	ownModel?: true;
 	reasoningEffort?: ModelReasoningEffort;
 	attachments?: WorkspaceChatAttachmentInput[];
 	focus?: WorkspaceChatFocus;

@@ -159,6 +159,8 @@ export interface WorkspaceChatModelChoice {
 	id: string;
 	label: string;
 	reasoningEfforts?: ModelReasoningEffort[];
+	/** Whose account pays for its replies: the organization's own, or Tedix. */
+	payer?: ModelPayer;
 }
 
 /**

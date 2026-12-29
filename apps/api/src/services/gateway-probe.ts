@@ -59,6 +59,22 @@ const isWebPage = (response: Response, body = "") =>
 const notAGateway = (http: number) =>
 	`The address did not answer like a model gateway (HTTP ${http}). Check the gateway address.`;
 
+/** What a failed answer means and what to do next, before the gateway's own words. */
+function gatewayFailure(http: number, model?: string): string {
+	if (http === 401 || http === 403)
+		return `The gateway refused the key (HTTP ${http}). Check that you copied all of it and that it is still active.`;
+	if (http === 402 || http === 429)
+		return `The gateway account is out of credit or over its rate limit (HTTP ${http}). Check its balance, then try again.`;
+	if (http === 404 && model)
+		return `The gateway does not offer ${model} (HTTP 404). Name another model.`;
+	return http >= 500
+		? `The gateway did not answer the call (HTTP ${http}). It may be down, so try again in a few minutes.`
+		: `The gateway refused the call (HTTP ${http}). Check the details and try again.`;
+}
+
+const NO_ANSWER =
+	"The gateway did not answer. Check the address, or try again in a few minutes.";
+
 async function readGatewayJson(response: Response): Promise<unknown> {
 	const bytes = await readBytesCapped(response, MAX_JSON_BYTES);
 	if (!bytes) {
@@ -243,6 +259,8 @@ export async function probeGateway(input: {
 	let modelsError: string | undefined;
 	let listed = false;
 	let listStatus: Status | undefined;
+	// Naming a model does not help against a refused key or a gateway that is down.
+	let listFailure: string | undefined;
 	let listedPage: number | undefined;
 	try {
 		const response = await send(
@@ -264,16 +282,18 @@ export async function probeGateway(input: {
 		} else {
 			void response.body?.cancel().catch(() => undefined);
 			const failed = failedStatus(response.status);
+			if (failed !== "unreachable" || response.status >= 500)
+				listFailure = gatewayFailure(response.status);
 			modelsError =
-				failed === "rate_limited"
-					? `The gateway is throttling requests (HTTP ${response.status})`
-					: `The gateway has no model list (HTTP ${response.status})`;
+				listFailure ??
+				`The gateway has no model list (HTTP ${response.status})`;
 			if (failed === "auth_failed" || failed === "rate_limited")
 				listStatus = failed;
 		}
 	} catch (error) {
+		listFailure = NO_ANSWER;
 		modelsError = scrub(
-			error instanceof Error ? error.message : "Model list failed",
+			`${NO_ANSWER} ${error instanceof Error ? error.message : ""}`.trim(),
 			input.apiKey,
 			input.extraHeaders,
 		);
@@ -290,7 +310,8 @@ export async function probeGateway(input: {
 				latencyMs: 0,
 				error: listedPage
 					? notAGateway(listedPage)
-					: `${modelsError ? `${modelsError.replace(/\.$/, "")}. ` : ""}Name a model to test the gateway with.`,
+					: (listFailure ??
+						`${modelsError ? `${modelsError.replace(/\.$/, "")}. ` : ""}Name a model to test the gateway with.`),
 			},
 		};
 	const started = Date.now();
@@ -326,7 +347,7 @@ export async function probeGateway(input: {
 					error: webPage
 						? notAGateway(response.status)
 						: scrub(
-								`${status === "auth_failed" ? "The gateway refused the key" : "The gateway refused the call"} (HTTP ${response.status}). ${vendorMessage(body) ?? body}`,
+								`${gatewayFailure(response.status, model)} ${vendorMessage(body) ?? body}`.trim(),
 								input.apiKey,
 								input.extraHeaders,
 							),
@@ -350,7 +371,7 @@ export async function probeGateway(input: {
 				model,
 				latencyMs: Date.now() - started,
 				error: scrub(
-					error instanceof Error ? error.message : "Call failed",
+					`${NO_ANSWER} ${error instanceof Error ? error.message : ""}`.trim(),
 					input.apiKey,
 					input.extraHeaders,
 				),

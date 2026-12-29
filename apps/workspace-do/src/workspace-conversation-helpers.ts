@@ -201,19 +201,24 @@ export function createWorkspaceConversationHelpers(
 	 * picked one. A report repeats the model of the message it answers, so it
 	 * does not count as a pick.
 	 */
-	function conversationModelId(conversationId: string): string | null {
-		return (
-			host.store.exec<{ model_id: string }>(
-				`SELECT json_extract(e.body, '$.requestedModelId') AS model_id
+	/** The model the conversation's last message asked for. */
+	function conversationModel(
+		conversationId: string,
+	): { modelId: string; ownModel?: true } | null {
+		const [last] = host.store.exec<{ model_id: string; own: number | null }>(
+			`SELECT json_extract(e.body, '$.requestedModelId') AS model_id,
+				json_extract(e.body, '$.ownModel') AS own
 				FROM turns t JOIN events e ON e.seq = t.first_seq
 				WHERE t.conversation_id = ?
 				AND json_extract(e.body, '$.requestedModelId') IS NOT NULL
 				AND json_extract(e.body, '$.runReport') IS NULL
 				AND json_extract(e.body, '$.commandReport') IS NULL
 				ORDER BY t.first_seq DESC LIMIT 1`,
-				conversationId,
-			)[0]?.model_id ?? null
+			conversationId,
 		);
+		return last
+			? { modelId: last.model_id, ...(last.own ? { ownModel: true } : {}) }
+			: null;
 	}
 
 	function setTitle(conversationId: string, title: string) {
@@ -389,7 +394,7 @@ export function createWorkspaceConversationHelpers(
 		listConversationTurnIds,
 		conversationRecipientTurn,
 		conversationTediId,
-		conversationModelId,
+		conversationModel,
 		setTitle,
 		nameConversation,
 	};

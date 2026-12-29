@@ -983,7 +983,6 @@ it.each(["member", "admin"])(
 							"/admin/billing?tab=credit-packs",
 							"/admin/billing?tab=plan",
 							"/account/settings/models?add=key",
-							"/account/settings/models#tedix-credits",
 						]
 					: ["/team?tab=members&role=owner"],
 			);

@@ -93,6 +93,8 @@ export type WorkspaceChatClientMessage =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			/** This page shows the model as running on the person's own AI. */
+			ownModel?: true;
 			reasoningEffort?: ModelReasoningEffort;
 			/** Wait for the next turn instead of joining the working one. */
 			delivery?: "queue";
@@ -351,6 +353,8 @@ export type WorkspaceChatLedgerEvent =
 			fromAppId?: string;
 			/** The model id the message asked for; absent when it named none. */
 			requestedModelId?: string;
+			/** It ran on the person's or organization's own AI, not on Tedix credits. */
+			ownModel?: true;
 			reasoningEffort?: ModelReasoningEffort;
 	  })
 	| (Stamped & { type: "turn.model"; turnId: string; model: string })
@@ -723,7 +727,11 @@ export type WorkspaceChatControlMessage =
 			/** The person's approval mode in the subscribed conversation. */
 			approvalMode?: ApprovalModeState & { conversationId: string };
 			/** The model last asked for in the subscribed conversation. */
-			conversationModel?: { conversationId: string; modelId: string };
+			conversationModel?: {
+				conversationId: string;
+				modelId: string;
+				ownModel?: true;
+			};
 			commandRules?: WorkspaceCommandRule[];
 			/** The reader's own snooze, settle and unread state. */
 			chatStates?: WorkspaceChatPersonState[];
@@ -815,6 +823,8 @@ export type WorkspaceChatControlMessage =
 			message: string;
 			clientTurnId?: string;
 			requestId?: string;
+			/** The models offered now, when the message's own model is gone. */
+			models?: WorkspaceChatModelChoice[];
 	  };
 
 export type WorkspaceChatServerMessage =

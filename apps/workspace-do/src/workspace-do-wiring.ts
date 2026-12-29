@@ -568,7 +568,7 @@ export function wireWorkspaceDo(
 		readEvents: host.readEvents.bind(host),
 		conversationRecipientTurn: conversations.conversationRecipientTurn,
 		guestTurn,
-		conversationModelId: conversations.conversationModelId,
+		conversationModel: conversations.conversationModel,
 		approvals,
 		decideApprovals: host.decideApprovals.bind(host),
 		sendCommandRules,

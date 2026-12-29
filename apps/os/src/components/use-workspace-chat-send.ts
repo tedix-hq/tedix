@@ -54,6 +54,7 @@ export function useWorkspaceChatSend({
 	loadingRecipient,
 	pinnedTediId,
 	sentModelId,
+	modelGone = null,
 	reasoningEffort,
 	extraModelIds = NO_MODELS,
 	onSentToEachModel,
@@ -74,6 +75,8 @@ export function useWorkspaceChatSend({
 	loadingRecipient: boolean;
 	pinnedTediId: string | null;
 	sentModelId: string | undefined;
+	/** Why nothing is sent until the person chooses another model. */
+	modelGone?: string | null;
 	reasoningEffort?: Parameters<
 		WorkspaceChatClient["sendTurn"]
 	>[0]["reasoningEffort"];
@@ -93,10 +96,13 @@ export function useWorkspaceChatSend({
 		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
 		: null;
 	const chatOff =
-		localAiOff ?? (loadingRecipient ? "Loading recipient…" : planOff);
+		localAiOff ??
+		(loadingRecipient ? "Loading recipient…" : (planOff ?? modelGone));
 	// The message box stays open while the recipient loads: it holds the message.
 	const composerOff =
-		localAiOff ?? (loadingRecipient && !planEnded ? null : planOff);
+		localAiOff ??
+		(loadingRecipient && !planEnded ? null : planOff) ??
+		modelGone;
 	/** One new chat for each picked model; the pane follows the first pick. */
 	const sendToEachModel = useCallback(
 		(message: Parameters<WorkspaceChatClient["sendTurn"]>[0]) => {

@@ -221,10 +221,10 @@ function handleHello(
 			message.waiting,
 		),
 		models: message.models ?? core.state.models,
-		conversationModelId:
+		conversationModel:
 			message.conversationModel?.conversationId === core.conversationId
-				? message.conversationModel.modelId
-				: core.state.conversationModelId,
+				? message.conversationModel
+				: core.state.conversationModel,
 		approvalMode:
 			message.approvalMode?.conversationId === core.conversationId
 				? {

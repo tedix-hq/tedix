@@ -100,7 +100,6 @@ export function CreditsLowNotice({
 						{outOfCreditsLinks({
 							trial: credits.data?.accountStatus === "trial",
 							canManage,
-							hasOwnPlan: ownPlans.length > 0,
 							forTask,
 						}).map(({ label, href }) => (
 							<Link key={href} href={href} variant="prose">

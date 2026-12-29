@@ -24,6 +24,21 @@ owners can change everything on the page. Signed-in admins can add a new key
 or import gateways from OpenCode. Other changes need an owner. Everyone else
 has view access.
 
+## Three ways to use your own AI
+
+None of these uses Tedix credits. Under **Three ways to use your own AI**, the
+page shows the same choice.
+
+| Way                             | Good for                                | Who pays                           | What you need                                                               |
+| ------------------------------- | --------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
+| **Your Claude or ChatGPT plan** | Your own chats                          | You, with the plan you have        | Tedix open on your computer, with Claude Code or Codex connected            |
+| **An API key**                  | The whole team, tedis and schedules     | Your organization, to the provider | A key from a provider such as Anthropic. A Claude or ChatGPT plan has none. |
+| **A model on your computer**    | Your own chats that should stay private | Nobody                             | Tedix open on your computer, with LM Studio or Ollama running a model       |
+
+In a chat, open **Chat settings** and then **Model**. Models of your own are
+listed under **Your own AI**, the others under **Uses Tedix credits**. If your
+own model stops working, the chat says so and waits until you choose another.
+
 ## What the page shows
 
 From the top:
@@ -561,5 +576,10 @@ Add `--json` to either command for machine-readable output.
 Choose **Remove…** from the provider's **⋯** menu. Tedix first lists what
 still uses it, such as chat models, Work routes or machines, and asks you to
 confirm each one. Removing your own key or gateway also deletes its stored key.
+Chats that used its models stop: each one says that its model is gone and asks
+the person to choose another before it answers again. A schedule, or a chat
+where nobody picked a model, uses the chat default. If you remove the provider
+of your own chat default, those move to Tedix's default model, paid with Tedix
+credits, and the list says so.
 Providers that Tedix lists for every organization cannot be removed; turn
 them off instead.

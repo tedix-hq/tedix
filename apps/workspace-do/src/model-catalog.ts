@@ -90,6 +90,7 @@ export function catalogWorkspaceModels(
 			models.push({
 				id,
 				label: entry.label,
+				...(entry.payer ? { payer: entry.payer } : {}),
 				...(entry.reasoningEfforts?.length
 					? { reasoningEfforts: entry.reasoningEfforts }
 					: {}),

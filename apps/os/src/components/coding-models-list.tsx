@@ -43,6 +43,7 @@ import { SpendLimitDialog } from "./coding-models-usage-tab";
 import { CodingWorkDialog } from "./coding-models-coding-work-dialog";
 import { RemoveProviderDialog } from "./coding-models-remove-dialog";
 import { CodingModelRouting } from "./coding-model-routing";
+import { OwnAiGuide } from "./own-ai-guide";
 import { ProvidersStatusSummary } from "./coding-models-status-summary";
 import type { CodingModels } from "./use-coding-models";
 
@@ -59,12 +60,14 @@ export function CodingModelsList({
 	details,
 	setDetails,
 	toolbar,
+	onAddKey,
 	onReplace,
 }: {
 	models: CodingModels;
 	details: DetailsState;
 	setDetails: Dispatch<SetStateAction<DetailsState>>;
 	toolbar: ReactNode;
+	onAddKey: () => void;
 	onReplace: (id: string, provider: RunnerProvider) => void;
 }) {
 	const {
@@ -75,6 +78,7 @@ export function CodingModelsList({
 		catalogQuery,
 		catalogModels,
 		canEdit,
+		canImport,
 		message,
 		setMessage,
 		test,
@@ -225,6 +229,11 @@ export function CodingModelsList({
 								/>
 							)}
 						</PageSection>
+						<OwnAiGuide
+							open={yours.length === 0}
+							canAddKey={canImport}
+							onAddKey={onAddKey}
+						/>
 						{included.length > 0 && (
 							<PageSection
 								aria-label="Included with Tedix"

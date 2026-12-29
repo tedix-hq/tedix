@@ -382,7 +382,7 @@ it("names the chat default and requires confirmation of every use before removal
 		"Remove provider and key",
 	);
 	const uses = [
-		"Chat default model: Team chat model",
+		"Chat default model: Team chat model. Schedules and chats where nobody picked a model then use Tedix’s default model, paid with Tedix credits.",
 		`Routing rule Coding: ${modelRef}`,
 		`Pinned Work Draft a report: ${modelRef}`,
 		"Reported by Example Mac (Any computer)",

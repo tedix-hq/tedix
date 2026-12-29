@@ -4,6 +4,11 @@ import {
 	ModelRefSchema,
 	type ModelPayer,
 } from "./model-catalog";
+import {
+	isOwnComputerModelId,
+	isOwnPlanModelId,
+	OWN_PLAN_MODELS,
+} from "./runner-chat-turn";
 import platformDefault from "../assets/model-fallback.v1.json";
 
 const modelRef = ModelRefSchema;
@@ -163,9 +168,35 @@ function ownProviderName(ref: string): string {
 }
 
 /** The model as the provider names it: the ref without its provider or gateway. */
-function ownModelName(ref: string): string {
+export function ownModelName(ref: string): string {
 	const parts = ref.split("/");
 	return parts.slice(parts[0] === "gateway" ? 2 : 1).join("/") || ref;
+}
+
+/**
+ * Whether replies of a chat model run on the person's or organization's own
+ * AI. The id alone tells it for a model on a person's computer and for one
+ * that only an own key or gateway serves; for the rest the offer names it.
+ */
+export function runsOnOwnAi(
+	id: string,
+	offer?: { payer?: ModelPayer } | undefined,
+): boolean {
+	return (
+		isOwnComputerModelId(id) ||
+		/^(?:gateway|anthropic|openai|google)\//.test(id) ||
+		offer?.payer === "tenant"
+	);
+}
+
+/** Said when a chat's own model can no longer answer, before anything else may. */
+export function ownModelGoneText(id: string): string {
+	const name = isOwnPlanModelId(id)
+		? `${OWN_PLAN_MODELS[id].agent} on your computer`
+		: isOwnComputerModelId(id)
+			? "The model on your computer"
+			: ownModelName(id);
+	return `${name} is not available. Choose another model for this chat.`;
 }
 
 /**

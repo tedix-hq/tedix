@@ -1,3 +1,8 @@
+import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	ownModelGoneText,
+	runsOnOwnAi,
+} from "@tedix/api-contract/schemas/model-fallback";
 import {
 	isOwnComputerModelId,
 	isOwnPlanModelId,
@@ -46,6 +51,19 @@ import {
 	PRIVATE_MEMORY_CHAT,
 } from "./workspace-private-memory";
 
+/** The chat's model ran on someone's own AI and can't answer any more. */
+export class OwnModelGoneError extends Error {
+	readonly code = "model_unavailable";
+	constructor(
+		id: string,
+		/** What the person may choose instead. */
+		readonly offered: WorkspaceChatModelChoice[],
+	) {
+		super(ownModelGoneText(id));
+		this.name = "OwnModelGoneError";
+	}
+}
+
 interface Host {
 	readonly env: WorkspaceEnv;
 	readonly ctx: DurableObjectState;
@@ -65,7 +83,7 @@ interface Host {
 	readonly conversations: Pick<
 		ReturnType<typeof createWorkspaceConversations>,
 		| "assertConversationWritable"
-		| "conversationModelId"
+		| "conversationModel"
 		| "ensureConversation"
 		| "hasConversation"
 	>;
@@ -166,24 +184,51 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (!input.denialAcknowledgment) {
 				await host.refreshModelCatalog(scope.organizationId);
 				const models = host.configuredModels();
+				const localModels = async () =>
+					input.actorKind === "user" &&
+					!input.fromAppId &&
+					!input.resumeWorkItemId
+						? host.localChatModels(scope, input.actorId)
+						: [];
 				const isOffered = async (id: string) =>
-					isOwnComputerModelId(id)
-						? input.actorKind === "user" &&
-							!input.fromAppId &&
-							!input.resumeWorkItemId &&
-							(await host.localChatModels(scope, input.actorId)).some(
-								(model) => model.id === id,
-							)
-						: models.some((model) => model.id === id);
+					(isOwnComputerModelId(id) ? await localModels() : models).some(
+						(model) => model.id === id,
+					);
+				const onOwnAi = (id: string) =>
+					runsOnOwnAi(
+						id,
+						models.find((model) => model.id === id),
+					);
+				// A chat on someone's own AI never moves to Tedix credits by
+				// itself: the person chooses what answers instead.
+				const requireOwn = async (id: string) => {
+					if (!onOwnAi(id) || !(await isOffered(id)))
+						throw new OwnModelGoneError(id, [
+							...models,
+							...(await localModels()),
+						]);
+				};
 				// A member's message that names no model, such as one sent before
 				// the page knew the models, stays on the conversation's model.
 				if (!input.modelId && input.memberChat && input.conversationId) {
-					const kept = host.conversations.conversationModelId(
+					const kept = host.conversations.conversationModel(
 						input.conversationId,
 					);
-					if (kept && (await isOffered(kept)))
-						input = { ...input, modelId: kept };
+					if (kept && (kept.ownModel || runsOnOwnAi(kept.modelId)))
+						await requireOwn(kept.modelId);
+					if (kept && (await isOffered(kept.modelId)))
+						input = { ...input, modelId: kept.modelId };
 				}
+				if (
+					input.modelId &&
+					(input.ownModel || (input.memberChat && runsOnOwnAi(input.modelId)))
+				)
+					await requireOwn(input.modelId);
+				if (input.modelId)
+					input = {
+						...input,
+						ownModel: onOwnAi(input.modelId) ? true : undefined,
+					};
 				// A person's chat with a tedi, or in their own private workspace,
 				// uses the administrator's default for a person's chat, as do reports.
 				const personChat =
@@ -432,6 +477,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					? { checkoutContinuation: true as const }
 					: {}),
 				...(input.modelId ? { requestedModelId: input.modelId } : {}),
+				...(input.modelId && input.ownModel ? { ownModel: true as const } : {}),
 				...(input.reasoningEffort
 					? { reasoningEffort: input.reasoningEffort }
 					: {}),

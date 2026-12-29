@@ -286,6 +286,8 @@ export type ChatTurn = {
 	modelSeq?: number;
 	/** The model id the message asked for, as the picker lists it. */
 	requestedModelId?: string;
+	/** That model ran on the person's or organization's own AI. */
+	ownModel?: true;
 	reasoningEffort?: ModelReasoningEffort;
 	/**
 	 * Stable key for the assistant row from first token to settled message, so
@@ -354,7 +356,7 @@ export type WorkspaceChatState = {
 	 * The model last asked for in this conversation when it was opened. A long
 	 * reply can leave that message outside the loaded history.
 	 */
-	conversationModelId: string | null;
+	conversationModel: { modelId: string; ownModel?: true } | null;
 	/** This person's approval mode here; null until the object says. */
 	approvalMode: ApprovalModeState | null;
 	/** The goal the agent is working toward in this conversation. */

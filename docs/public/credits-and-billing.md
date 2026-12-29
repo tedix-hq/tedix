@@ -235,10 +235,11 @@ computer, they apply to these replies too.
 You see a plan only when your organization allows Claude or Codex under
 **Settings → Providers** and has no spend limit on it.
 
-You can also keep going without credits. In a chat, the stopped reply gives an
-owner or admin a link to add your organization's
-[own API key](./providers.md#add-your-own-key), and a link to the switch that
-turns Tedix credits off, so chat uses Claude Code on your own computer.
+You can also keep going without credits. In a chat, the stopped reply has the
+link **Use your own AI**. It explains
+[three ways](./providers.md#three-ways-to-use-your-own-ai): your own Claude or
+ChatGPT plan, an API key for the whole organization, or a model on your own
+computer.
 
 ## Switch Tedix credits off
 

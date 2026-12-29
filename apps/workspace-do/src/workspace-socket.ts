@@ -24,6 +24,7 @@ import {
 } from "./workspace-socket-frames";
 import { createChatHandlers } from "./workspace-socket-handlers-chat";
 import { createOutputHandlers } from "./workspace-socket-handlers-outputs";
+import { OwnModelGoneError } from "./workspace-turn-intake";
 import { createPresenceHandlers } from "./workspace-socket-handlers-presence";
 import type {
 	WorkspaceSocketAttachment,
@@ -413,6 +414,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						});
 				}
 			} catch (error) {
+				const ownModelGone = error instanceof OwnModelGoneError;
 				workspaceLog.warn("Workspace chat frame failed", {
 					event: "workspace.frame_failed",
 					frameType,
@@ -426,6 +428,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 							? "queued_message_change_failed"
 							: "failed",
 					message: error instanceof Error ? error.message : String(error),
+					...(ownModelGone ? { models: error.offered } : {}),
 					...(frame && "clientTurnId" in frame
 						? { clientTurnId: frame.clientTurnId }
 						: {}),

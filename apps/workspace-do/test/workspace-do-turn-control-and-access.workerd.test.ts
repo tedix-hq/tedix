@@ -1921,6 +1921,20 @@ describe("managing conversations", () => {
 		});
 		expect((await change({ type: "regenerate_title" })).status).toBe(409);
 		expect((await recent()).map((row) => row.title)).not.toContain("Leaked");
+		// Its next message waits for a choice; Tedix credits never take over.
+		const refusedTurn = crypto.randomUUID();
+		open.send({
+			type: "send_turn",
+			clientTurnId: refusedTurn,
+			conversationId: target,
+			text: "And then?",
+		});
+		await open.got({
+			type: "error",
+			clientTurnId: refusedTurn,
+			message: expect.stringContaining("Choose another model"),
+			models: expect.any(Array),
+		});
 		expect((await change({ type: "archive", archived: true })).status).toBe(
 			204,
 		);

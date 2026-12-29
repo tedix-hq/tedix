@@ -17,6 +17,9 @@ import {
 	ownComputerLimits,
 	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
+import { Link } from "@/components/kumo/link";
+import { ownModelGoneText } from "@tedix/api-contract/schemas/model-fallback";
+import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { Text } from "@/components/kumo/text";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
 import { CreditsLowNotice } from "./credits-low-notice";
@@ -268,6 +271,7 @@ export function WorkspaceChat({
 	// Tedi chats and private workspaces use the administrator's personal-chat default.
 	const {
 		shownModelId,
+		goneModelId,
 		sentModelId,
 		efforts,
 		reasoningEffort,
@@ -284,12 +288,13 @@ export function WorkspaceChat({
 		state: listOpen
 			? {
 					conversationId: null,
-					conversationModelId: null,
+					conversationModel: null,
 					models: state.models,
 					turns: [],
 				}
 			: state,
 	});
+	const modelGone = goneModelId ? ownModelGoneText(goneModelId) : null;
 	const { chatOff, composerOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({
 			sideChatParentId,
@@ -302,6 +307,7 @@ export function WorkspaceChat({
 			loadingRecipient,
 			pinnedTediId,
 			sentModelId,
+			modelGone,
 			reasoningEffort,
 			extraModelIds,
 			onSentToEachModel: clearExtraModels,
@@ -326,16 +332,19 @@ export function WorkspaceChat({
 			],
 			isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
 		);
+	const modelPicker = (
+		<WorkspaceModelPicker
+			offered={state.models}
+			selectedId={shownModelId}
+			onSelect={selectModel}
+			extraIds={extraModelIds}
+			onToggle={toggleModel}
+			disabled={connection.phase !== "open"}
+		/>
+	);
 	const modelControl = state.models.length ? (
 		<>
-			<WorkspaceModelPicker
-				offered={state.models}
-				selectedId={shownModelId}
-				onSelect={selectModel}
-				extraIds={extraModelIds}
-				onToggle={toggleModel}
-				disabled={connection.phase !== "open"}
-			/>
+			{modelPicker}
 			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
 				<Text role="caption" tone="secondary" className="w-0 min-w-full">
 					{`A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`}
@@ -384,6 +393,23 @@ export function WorkspaceChat({
 					onStartSideChat(question, appendConclusion, { ask: true })
 			: undefined;
 	const composerProps = {
+		disabledNotice: modelGone ? (
+			<Alert
+				variant="warning"
+				role="status"
+				data-own-model-gone
+				title="Choose what answers this chat"
+				description={
+					<>
+						{modelGone} Tedix did not switch to its own models.{" "}
+						<Link href={OWN_AI_LINK.href} variant="prose">
+							{OWN_AI_LINK.label}
+						</Link>
+					</>
+				}
+				action={modelPicker}
+			/>
+		) : undefined,
 		onDirectReadCreated,
 		client,
 		draftConversationId: conversationId ?? state.conversationId,

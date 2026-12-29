@@ -27,7 +27,7 @@ export function keepChat(workspaceId: string, state: WorkspaceChatState): void {
 		cursor,
 		turns,
 		lastEventAt: state.lastEventAt,
-		conversationModelId: state.conversationModelId,
+		conversationModel: state.conversationModel,
 		approvalMode: state.approvalMode,
 		goal: state.goal,
 		goalSeq: state.goalSeq,

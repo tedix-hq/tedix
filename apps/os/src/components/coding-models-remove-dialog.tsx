@@ -13,7 +13,7 @@ import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
-import { providerSecret } from "./coding-models-shared";
+import { providerSecret, supportsChat } from "./coding-models-shared";
 
 export function RemoveProviderDialog({
 	open,
@@ -110,7 +110,15 @@ export function RemoveProviderDialog({
 							</fieldset>
 						</>
 					) : (
-						<Text role="body">Nothing uses it right now.</Text>
+						<Text role="body">
+							No default, coding rule or open task uses it.
+						</Text>
+					)}
+					{provider && supportsChat(provider) && (
+						<Text role="body" tone="secondary">
+							Chats that use its models stop. Each one asks the person to choose
+							another model before it answers again.
+						</Text>
 					)}
 				</div>
 				<AlertDialogFooter>

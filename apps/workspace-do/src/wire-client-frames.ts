@@ -27,6 +27,8 @@ export type ClientFrame =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			/** The page showed this model as running on the sender's own AI. */
+			ownModel?: true;
 			reasoningEffort?: ModelReasoningEffort;
 			delivery?: "queue";
 			attachments?: WorkspaceChatAttachmentInput[];

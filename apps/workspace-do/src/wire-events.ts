@@ -97,6 +97,8 @@ export type WireEventBody =
 			commandReport?: true;
 			checkoutContinuation?: true;
 			requestedModelId?: string;
+			/** It ran on the person's or organization's own AI, not on Tedix credits. */
+			ownModel?: true;
 			reasoningEffort?: ModelReasoningEffort;
 			backgroundTask?: true;
 	  }

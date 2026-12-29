@@ -110,6 +110,7 @@ export function Composer({
 	onSend,
 	onDirectReadCreated,
 	disabledReason,
+	disabledNotice,
 	recipientLoading = false,
 	autoFocus,
 	busy,
@@ -169,6 +170,8 @@ export function Composer({
 	client: WorkspaceChatClient | null;
 	draftConversationId: string | null;
 	disabledReason: string | null;
+	/** Says why the box is off, with the way on. */
+	disabledNotice?: ReactNode;
 	/** Who answers is not known yet; a message sent now waits for it. */
 	recipientLoading?: boolean;
 	autoFocus: boolean;
@@ -740,7 +743,11 @@ export function Composer({
 				sendBlocked={read.isPending || shareCheck !== undefined}
 				disabledReason={disabledReason}
 				disabledNotice={
-					disabledReason === PLAN_ENDED_TITLE ? <PlanEndedNotice /> : undefined
+					disabledReason === PLAN_ENDED_TITLE ? (
+						<PlanEndedNotice />
+					) : disabledReason ? (
+						disabledNotice
+					) : undefined
 				}
 				hasAttachments={selected.length > 0 || quotes.quotes.length > 0}
 				uploadsBusy={uploads.busy || uploadingHeld}

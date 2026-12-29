@@ -375,6 +375,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			text: resumeWork ? "Resume linked task" : frame.text,
 			...(resumeWork ? { resumeWorkItemId: frame.resumeWorkItemId } : {}),
 			modelId: frame.modelId,
+			...(frame.ownModel === true ? { ownModel: true as const } : {}),
 			...(reasoningEffort ? { reasoningEffort } : {}),
 			...(frame.delivery === "queue" ? { delivery: "queue" as const } : {}),
 			attachments: resumeWork ? undefined : frame.attachments,

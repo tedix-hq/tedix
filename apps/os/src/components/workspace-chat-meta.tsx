@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ChatModelPicker } from "@/components/chat-model-picker";
+import { Link } from "@/components/kumo/link";
+import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
+import { isLocalSession } from "@/lib/local-inference";
+import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { osQuery } from "@/lib/os-query-options";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { refForWorkspaceModelId } from "@/lib/use-chat-model-preference";
@@ -21,7 +26,7 @@ export function WorkspaceModelPicker({
 	/** Further picks of a new chat, and Shift-click to change them. */
 	extraIds?: readonly string[];
 	onToggle?: (id: string) => void;
-	offered: readonly { id: string; label: string }[];
+	offered: readonly WorkspaceChatModelChoice[];
 	selectedId: string | undefined;
 	onSelect: (id: string) => void;
 	disabled: boolean;
@@ -39,10 +44,18 @@ export function WorkspaceModelPicker({
 	const byRef = new Map(
 		catalog.data?.models.map((model) => [model.ref, model]),
 	);
-	const choices = offered.map(({ id, label }) => {
+	const local = isLocalSession();
+	const choices = offered.map(({ id, label, payer }) => {
 		const entry = byRef.get(refForWorkspaceModelId(id));
 		// Workers AI sends the bare @cf/ id. Keep that value even when its catalog ref is namespaced.
-		return { ...entry, ref: id, label, modelId: entry?.modelId ?? id };
+		return {
+			...entry,
+			ref: id,
+			label,
+			modelId: entry?.modelId ?? id,
+			// Nobody pays Tedix for a copy that runs on this computer.
+			...(local ? {} : { ownAi: runsOnOwnAi(id, { payer }) }),
+		};
 	});
 	return (
 		<ChatModelPicker
@@ -55,6 +68,16 @@ export function WorkspaceModelPicker({
 			onToggle={onToggle}
 			disabled={disabled}
 			formatLabel={shortModelName}
+			emptyLabel="Choose a model"
+			footer={
+				!local && !choices.some(({ ownAi }) => ownAi) ? (
+					<span className="px-2 py-1 type-tedix-caption">
+						<Link href={OWN_AI_LINK.href} variant="prose">
+							{OWN_AI_LINK.label}
+						</Link>
+					</span>
+				) : undefined
+			}
 		/>
 	);
 }

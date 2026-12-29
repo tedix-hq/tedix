@@ -137,8 +137,8 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 						olderThanPage: true,
 					});
 			}
-			const conversationModelId = conversationId
-				? host.conversationModelId(conversationId)
+			const conversationModel = conversationId
+				? host.conversationModel(conversationId)
 				: null;
 			control(ws, {
 				type: "hello",
@@ -150,11 +150,11 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 					.waitingApprovals()
 					.filter(({ conversationId }) => mayOpen(conversationId)),
 				...(workspaceUsage ? { usage: workspaceUsage } : {}),
-				...(conversationId && conversationModelId
+				...(conversationId && conversationModel
 					? {
 							conversationModel: {
 								conversationId,
-								modelId: conversationModelId,
+								...conversationModel,
 							},
 						}
 					: {}),

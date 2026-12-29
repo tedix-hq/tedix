@@ -27,7 +27,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
-import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
+import { OWN_AI_LINK, outOfCreditsLinks } from "@/lib/out-of-credits-links";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import {
 	canManageCredits,
@@ -214,10 +214,9 @@ function refusalLinks(
 	code: RuntimeEntitlementDenialCode,
 	detail: string,
 	canManage: boolean,
-	hasOwnPlan: boolean,
 ): Array<{ label: string; href: string }> {
 	const providers = {
-		label: "Use your own key or plan",
+		label: "Open Providers",
 		href: settingsPagePath("models"),
 	};
 	const billing = { label: "Open Billing", href: "/admin/billing" };
@@ -226,13 +225,12 @@ function refusalLinks(
 			return outOfCreditsLinks({
 				trial: /\bTrial credits\b/.test(detail),
 				canManage,
-				hasOwnPlan,
 			});
 		case "tedix_credits_off":
-			return [providers];
+			return [OWN_AI_LINK];
 		case "provider_key_unavailable":
 		case "provider_spend_limit_reached":
-			return [{ ...providers, label: "Open Providers" }];
+			return [providers];
 		case "subscription_inactive":
 		case "billing_period_inactive":
 		case "billing_not_configured":
@@ -348,16 +346,13 @@ function TurnStopped({
 							</Text>
 						)
 					: denial
-						? refusalLinks(
-								denial.code,
-								denial.detail,
-								canManage === true,
-								onUseOwnPlan !== null && ownPlans.length > 0,
-							).map(({ label, href }) => (
-								<Text as="span" role="caption" key={href}>
-									<Link href={href}>{label}</Link>
-								</Text>
-							))
+						? refusalLinks(denial.code, denial.detail, canManage === true).map(
+								({ label, href }) => (
+									<Text as="span" role="caption" key={href}>
+										<Link href={href}>{label}</Link>
+									</Text>
+								),
+							)
 						: ownProvider && (
 								<Text as="span" role="caption">
 									<Link href={settingsPagePath("models")}>Open Providers</Link>

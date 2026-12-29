@@ -1709,7 +1709,7 @@ describe("WorkspaceChat", () => {
 			await click(document, '[aria-label="Model: Terra"]');
 			await act(async () =>
 				document
-					.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!
+					.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[0]!
 					.click(),
 			);
 			sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Again");
@@ -1737,15 +1737,54 @@ describe("WorkspaceChat", () => {
 			await expectVertex(fake);
 		});
 
+		it("sends nothing to a Tedix model once the chat's own model is gone, until one is picked", async () => {
+			const fake = fakeClient("c1");
+			fake.set({
+				state: { ...fake.getSnapshot().state, models: models.slice(0, 1) },
+			});
+			fake.feed([{ ...started, requestedModelId: vertex }]);
+			act(() =>
+				fake.feed([
+					{
+						seq: 2,
+						at,
+						conversationId: "c1",
+						type: "turn.finished",
+						turnId: "t1",
+						status: "done",
+						durationMs: 1,
+					},
+				]),
+			);
+			sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Again");
+			mount(fake);
+			const gone = host.querySelector("[data-own-model-gone]")!;
+			expect(gone.textContent).toContain("google/gemini-flash-lite");
+			await click(host, '[aria-label="Send"]');
+			expect(sendTurns(fake)).toEqual([]);
+			await click(gone, '[aria-label="Model: Choose a model"]');
+			await click(document, '[role="menuitemradio"]');
+			expect(host.querySelector("[data-own-model-gone]")).toBeNull();
+			await click(host, '[aria-label="Send"]');
+			expect(sendTurns(fake).at(-1)).toEqual([
+				"sendTurn",
+				expect.objectContaining({ modelId: "azure-openai/terra" }),
+			]);
+		});
+
 		it.each([
 			["its message", { requestedModelId: vertex }, null],
 			["the opening frame, when that message is not loaded", {}, vertex],
 		])(
 			"is read again from %s when the chat is reopened",
-			async (_from, asked, conversationModelId) => {
+			async (_from, asked, modelId) => {
 				const fake = fakeClient("c1");
 				fake.set({
-					state: { ...fake.getSnapshot().state, models, conversationModelId },
+					state: {
+						...fake.getSnapshot().state,
+						models,
+						conversationModel: modelId ? { modelId } : null,
+					},
 				});
 				fake.feed([
 					{ ...started, ...asked },
@@ -2443,7 +2482,10 @@ describe("WorkspaceChat", () => {
 		);
 		expect(
 			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-		).toEqual(["/team?tab=members&role=owner"]);
+		).toEqual([
+			"/account/settings/models#own-ai",
+			"/team?tab=members&role=owner",
+		]);
 	});
 	it("gives someone who manages billing a direct link for each way on when a trial runs out", () => {
 		queryClient.setQueryData<unknown>(
@@ -2479,8 +2521,7 @@ describe("WorkspaceChat", () => {
 		).toEqual([
 			"/admin/billing?tab=credit-packs",
 			"/admin/billing?tab=plan",
-			"/account/settings/models?add=key",
-			"/account/settings/models#tedix-credits",
+			"/account/settings/models#own-ai",
 		]);
 	});
 
@@ -2580,7 +2621,7 @@ describe("WorkspaceChat", () => {
 				);
 				await act(async () =>
 					document
-						.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!
+						.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[0]!
 						.click(),
 				);
 			}
@@ -2665,7 +2706,10 @@ describe("WorkspaceChat", () => {
 		const details = document.querySelector('[role="dialog"][data-open]');
 		expect(
 			[...details!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-		).toEqual(["/team?tab=members&role=owner"]);
+		).toEqual([
+			"/account/settings/models#own-ai",
+			"/team?tab=members&role=owner",
+		]);
 		expect(details!.textContent).not.toMatch(/\d/);
 		expect(host.querySelector("textarea")!.disabled).toBe(false);
 		await act(async () => {

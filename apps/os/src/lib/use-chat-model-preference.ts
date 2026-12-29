@@ -4,7 +4,11 @@
  * on this one. Both chats read and write the same value.
  */
 
-import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	parseModelRef,
+	type WorkspaceChatModelChoice,
+} from "@tedix/api-contract/schemas/model-catalog";
+import { runsOnOwnAi } from "@tedix/api-contract/schemas/model-fallback";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -26,23 +30,34 @@ export function refForWorkspaceModelId(id: string): string {
 	return id.startsWith("@cf/") ? `${WORKERS_AI_PREFIX}${id}` : id;
 }
 
+/** A model and, when known, that it ran on the person's own AI. */
+export type ChatModelUse = { modelId: string; ownModel?: true };
+
 /**
  * The model a workspace chat's picker shows. A choice made in this chat comes
  * first. A chat with messages stays on the model it last used; a new chat
- * starts on the person's remembered model. A model that is no longer offered
- * is skipped, ending at the first offered one.
+ * starts on the person's remembered model. A Tedix model that is no longer
+ * offered is skipped, ending at the first offered one. One on the person's or
+ * organization's own AI is never replaced: it is returned as `gone`, so the
+ * person chooses before anything uses Tedix credits.
  */
-export function workspaceChatModelId(input: {
-	offered: ReadonlyArray<{ id: string }>;
-	pickedHere: string | null;
-	lastUsed: string | null;
-	remembered: string | null;
-}): string | undefined {
-	const offered = (id: string | null) =>
-		id !== null && input.offered.some((model) => model.id === id);
-	for (const id of [input.pickedHere, input.lastUsed, input.remembered])
-		if (offered(id)) return id ?? undefined;
-	return input.offered[0]?.id;
+export function workspaceChatModel(input: {
+	offered: ReadonlyArray<Pick<WorkspaceChatModelChoice, "id" | "payer">>;
+	pickedHere: ChatModelUse | null;
+	lastUsed: ChatModelUse | null;
+	remembered: ChatModelUse | null;
+}): { id?: string; gone?: string } {
+	// Nothing is gone before the workspace has said what it offers.
+	if (!input.offered.length) return {};
+	for (const use of [input.pickedHere, input.lastUsed, input.remembered]) {
+		if (!use) continue;
+		const offer = input.offered.find(({ id }) => id === use.modelId);
+		const own = use.ownModel || runsOnOwnAi(use.modelId);
+		if (offer && (!own || runsOnOwnAi(offer.id, offer)))
+			return { id: offer.id };
+		if (own) return { gone: use.modelId };
+	}
+	return { id: input.offered[0]?.id };
 }
 
 // Saves run one at a time and only the newest pick is written, so two quick
