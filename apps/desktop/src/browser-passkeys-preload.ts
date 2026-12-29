@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { followClipboardReads } from "./browser-clipboard-reads";
 import { answerPermissionQueries } from "./browser-permission-queries";
 
 /**
@@ -56,4 +57,8 @@ contextBridge.executeInMainWorld({
 	args: [
 		(name: string) => ipcRenderer.invoke("browser-permission-askable", name),
 	],
+});
+contextBridge.executeInMainWorld({
+	func: followClipboardReads,
+	args: [() => ipcRenderer.send("browser-clipboard-read-failed")],
 });

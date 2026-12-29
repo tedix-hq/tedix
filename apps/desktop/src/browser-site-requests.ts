@@ -218,6 +218,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 	let waiting = 0;
 	/** Counts pages, so a question of an earlier page is never asked. */
 	let pages = 0;
+	let loadFailed = false;
 	let question: (Row & { words: Words; drop: () => void }) | null = null;
 	let note: Row | null = null;
 	let shownAt = 0;
@@ -238,6 +239,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 
 	/** Answers belong to the site in the address field, also for its frames. */
 	const site = () => {
+		if (loadFailed) return null;
 		const url = URL.parse(page.getURL().replace(/^blob:/, ""));
 		return url && /^https?:$/.test(url.protocol) ? url : null;
 	};
@@ -375,7 +377,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			const result = await answer.promise;
 			question = null;
 			if (!page.isDestroyed()) render();
-			return result;
+			return from === pages ? result : null;
 		});
 		turns = turn;
 		return turn;
@@ -459,6 +461,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		]);
 	}
 	async function decide(features: SiteFeature[], frame?: string) {
+		const from = pages;
 		const url = site();
 		if (!url || !features.length) {
 			setNote("This page has no web address, so it cannot ask for access.");
@@ -466,7 +469,6 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		}
 		const { origin, host: name } = url;
 		if (frame !== undefined) {
-			const from = pages;
 			if (!(await frameMay(frame, features)) || from !== pages) return false;
 		}
 		const having = (answer: boolean | undefined) =>
@@ -503,8 +505,12 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 					},
 				};
 			});
-			if (allowed === null) return false;
+			if (allowed === null || from !== pages || page.isDestroyed())
+				return false;
 			if (allowed !== undefined) answer(origin, asked, allowed);
+			// Allow was clicked in the toolbar. Chromium checks focus again before
+			// delivering the pending clipboard read to the page.
+			if (allowed && asked.includes("clipboard")) page.focus();
 			return !having(false).length && grant(features, !again);
 		});
 	}
@@ -690,14 +696,32 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			access.get(url.origin, feature) !== false,
 		);
 	});
-	page.on("did-navigate", () => {
+	page.ipc.on("browser-clipboard-read-failed", (event) => {
+		const url = site();
+		if (
+			event.senderFrame === page.mainFrame &&
+			url &&
+			host.tedi() === null &&
+			access.get(url.origin, "clipboard") === true
+		)
+			setNote(
+				`${url.host} has clipboard permission, but the browser could not read the clipboard. Click back into the page and try again.`,
+			);
+	});
+	function resetPage(failed: boolean) {
 		pages++;
+		loadFailed = failed;
 		inUse.clear();
 		locating = ownRequest = false;
 		note = null;
 		question?.drop();
+		question = null;
 		render();
 		renderSite();
+	}
+	page.on("did-navigate", () => resetPage(false));
+	page.on("did-fail-load", (_event, code, _description, _url, main) => {
+		if (main && code !== -3) resetPage(true);
 	});
 	const unsubscribe = access.subscribe(renderSite);
 	page.once("destroyed", () => {
