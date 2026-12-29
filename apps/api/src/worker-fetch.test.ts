@@ -16,11 +16,6 @@ vi.mock("@tedix/db/d1-ledger", () => ({
 	withD1Ledger: (_label: string, read: () => unknown) => read(),
 }));
 
-const sessionAuthFetch = vi.hoisted(() => vi.fn());
-vi.mock("./http/mcp-session-auth-app", () => ({
-	default: { fetch: sessionAuthFetch },
-}));
-
 const appDiscoveryFetch = vi.hoisted(() => vi.fn());
 vi.mock("./http/mcp-app-discovery-app", () => ({
 	default: { fetch: appDiscoveryFetch },
@@ -33,38 +28,7 @@ vi.mock("@tedix/db/queries/migration-inspection", () => ({
 beforeEach(() => {
 	vi.resetModules();
 	readAppliedPostgresMigrations.mockReset();
-	sessionAuthFetch.mockReset();
 	appDiscoveryFetch.mockReset();
-});
-
-async function sessionAuthRequest() {
-	const [{ serveFetch }, { bindMcpServicePrincipal }] = await Promise.all([
-		import("./worker-fetch"),
-		import("./service-principal"),
-	]);
-	const request = new Request(
-		"https://api.example.test/rpc/externalAgentIdentity/resolveSessionAuth",
-		{ method: "POST" },
-	);
-	bindMcpServicePrincipal(request);
-	return serveFetch(
-		request,
-		{ CORE_STORE: "postgres" } as CloudflareEnv,
-		{ waitUntil: vi.fn() } as unknown as ExecutionContext,
-	);
-}
-
-it("refuses a behind schema before opening a session auth connection", async () => {
-	readAppliedPostgresMigrations.mockResolvedValueOnce([]);
-	const log = vi.spyOn(console, "error").mockImplementation(() => {});
-	try {
-		const refused = await sessionAuthRequest();
-		expect(refused.status).toBe(503);
-		expect(await refused.json()).toMatchObject({ error: "schema_behind" });
-		expect(sessionAuthFetch).not.toHaveBeenCalled();
-	} finally {
-		log.mockRestore();
-	}
 });
 
 async function appDiscoveryRequest() {

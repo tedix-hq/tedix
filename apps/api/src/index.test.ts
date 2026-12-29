@@ -41,15 +41,6 @@ vi.mock("./http/mcp-app-discovery-app", () => ({
 	default: { fetch: () => new Response("app discovery handler") },
 }));
 
-vi.mock("./http/mcp-session-auth-app", () => ({
-	default: {
-		fetch: (_request: Request, _env: CloudflareEnv, ctx: ExecutionContext) => {
-			if (h.appBackground) ctx.waitUntil(h.appBackground);
-			return new Response("session auth handler");
-		},
-	},
-}));
-
 vi.mock("./services/identity-cache-invalidation", () => ({
 	invalidateIdentityCache: async () => {
 		h.identityInvalidations++;
@@ -111,17 +102,6 @@ const call = (url: string, init?: RequestInit) =>
 	worker.fetch(new Request(url, init), env, ctx);
 
 describe("apps/api entrypoint liveness short-circuit", () => {
-	it("routes cold MCP session auth without loading the general app", async () => {
-		const gateway = new McpEntrypoint(ctx, env);
-		const response = await gateway.fetch(
-			new Request("https://api/rpc/externalAgentIdentity/resolveSessionAuth", {
-				method: "POST",
-			}),
-		);
-		expect(await response.text()).toBe("session auth handler");
-		expect(h.evaluations).toBe(0);
-	});
-
 	it("reports the deploy-time release SHA on /health", async () => {
 		const res = await worker.fetch(
 			new Request("https://api.tedix.dev/health"),
@@ -377,53 +357,46 @@ describe("version-bound public API release manifest", () => {
 });
 
 describe("Postgres schema readiness", () => {
-	it.each([McpEntrypoint, InternalEntrypoint])(
-		"closes the %p session auth scope when tracked work settles",
-		async (Entrypoint) => {
-			const env = {
-				CORE_STORE: "postgres",
-				CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
-			} as CloudflareEnv;
-			const pending: Promise<unknown>[] = [];
-			const ctx = {
-				waitUntil: (promise: Promise<unknown>) => pending.push(promise),
-			} as ExecutionContext;
-			const entrypoint = new Entrypoint(ctx, env);
-			await entrypoint.fetch(new Request("https://api/health"));
-			await Promise.all(pending.splice(0));
-			const work = Promise.withResolvers<void>();
-			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-			h.appBackground = work.promise;
-			try {
-				const response = await entrypoint.fetch(
-					new Request(
-						"https://api/rpc/externalAgentIdentity/resolveSessionAuth",
-						{
-							method: "POST",
-						},
-					),
-				);
-				expect(await response.text()).toBe(
-					Entrypoint === McpEntrypoint
-						? "session auth handler"
-						: "from worker-app",
-				);
-				expect(pending).toHaveLength(2);
-				let closed = false;
-				const cleanup = pending.at(-1)!.then(() => (closed = true));
-				await vi.advanceTimersByTimeAsync(0);
-				expect(closed).toBe(false);
-				work.resolve();
-				await vi.advanceTimersByTimeAsync(0);
-				expect(closed).toBe(true);
-				await cleanup;
-			} finally {
-				work.resolve();
-				h.appBackground = undefined;
-				vi.useRealTimers();
-			}
-		},
-	);
+	it("closes the CMS session auth scope when tracked work settles", async () => {
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+		} as CloudflareEnv;
+		const pending: Promise<unknown>[] = [];
+		const ctx = {
+			waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+		} as ExecutionContext;
+		const entrypoint = new InternalEntrypoint(ctx, env);
+		await entrypoint.fetch(new Request("https://api/health"));
+		await Promise.all(pending.splice(0));
+		const work = Promise.withResolvers<void>();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		h.appBackground = work.promise;
+		try {
+			const response = await entrypoint.fetch(
+				new Request(
+					"https://api/rpc/externalAgentIdentity/resolveSessionAuth",
+					{
+						method: "POST",
+					},
+				),
+			);
+			expect(await response.text()).toBe("from worker-app");
+			expect(pending).toHaveLength(2);
+			let closed = false;
+			const cleanup = pending.at(-1)!.then(() => (closed = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(closed).toBe(false);
+			work.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(closed).toBe(true);
+			await cleanup;
+		} finally {
+			work.resolve();
+			h.appBackground = undefined;
+			vi.useRealTimers();
+		}
+	});
 
 	async function freshPostgresWorker() {
 		vi.resetModules();
@@ -493,50 +466,6 @@ describe("Postgres schema readiness", () => {
 		expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
 		await Promise.all(background);
 	});
-
-	it.each([true, false])(
-		"loads the grant app while checking schema but dispatches only after a current ledger (current=%s)",
-		async (current) => {
-			const ledger = Promise.withResolvers<string[]>();
-			const loaded = Promise.withResolvers<void>();
-			const handleGrant = vi.fn(() => new Response("grant handler"));
-			vi.doMock("./http/mcp-grant-app", () => {
-				loaded.resolve();
-				return { default: { fetch: handleGrant } };
-			});
-			const match = vi.fn(() => new Promise<Response>(() => {}));
-			vi.stubGlobal("caches", { default: { match, put: async () => {} } });
-			try {
-				const { gateway, background } = await freshPostgresWorker();
-				h.readAppliedPostgresMigrations.mockReturnValueOnce(ledger.promise);
-				const pending = gateway.fetch(
-					new Request("https://api/rpc/organizations/verifyMultiOrgMcpGrant", {
-						method: "POST",
-					}),
-				);
-				await loaded.promise;
-				expect(handleGrant).not.toHaveBeenCalled();
-				ledger.resolve(current ? [...REQUIRED_CORE_MIGRATIONS] : []);
-				const response = await pending;
-				expect(match).toHaveBeenCalledOnce();
-				expect(h.readAppliedPostgresMigrations).toHaveBeenCalledOnce();
-				if (current) {
-					expect(await response.text()).toBe("grant handler");
-					expect(handleGrant).toHaveBeenCalledOnce();
-				} else {
-					expect(handleGrant).not.toHaveBeenCalled();
-					expect(response.status).toBe(503);
-					expect(await response.json()).toMatchObject({
-						error: "schema_behind",
-					});
-				}
-				await Promise.all(background);
-			} finally {
-				vi.doUnmock("./http/mcp-grant-app");
-				vi.unstubAllGlobals();
-			}
-		},
-	);
 
 	it("lets new isolates skip the ledger read only after a passing check", async () => {
 		const stored = new Map<string, Response>();

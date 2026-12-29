@@ -20,41 +20,18 @@ export function isWorkAttemptHeartbeat(method: string, pathname: string) {
 	return method === "POST" && pathname === "/rpc/workItems/heartbeatAttempt";
 }
 
-const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
-const RESOLVE_SESSION_AUTH_PATH =
-	"/rpc/externalAgentIdentity/resolveSessionAuth";
-const loadMcpGrantApp = () => import("./http/mcp-grant-app");
-const loadSessionAuthApp = () => import("./http/mcp-session-auth-app");
-// Two default 5 s connect attempts alone can exhaust the entire MCP auth
-// budget. Leave time for the edge to retry this read on a fresh API request.
-const SESSION_AUTH_CONNECT_TIMEOUT_MS = 1_500;
-
-function mcpAppLoader(pathname: string) {
-	switch (pathname) {
-		case VERIFY_HUMAN_MCP_GRANT_PATH:
-			return loadMcpGrantApp;
-		case RESOLVE_SESSION_AUTH_PATH:
-			return loadSessionAuthApp;
-		case "/rpc/apps/getBySlugWithTools":
-			return () => import("./http/mcp-app-discovery-app");
-		default:
-			return undefined;
-	}
-}
-
 /**
  * Gateway reads whose handlers await every query and schedule background work
  * only through the tracked context. Their Postgres client closes once tracked
  * work settles, without the grace for untracked work: that 250 ms was most of
  * each call's Worker wall time (skills p50 310 ms with a 33 ms handler;
- * session auth p50 357 ms, 15 Dec). The MCP grant check runs on nearly every
- * Connect request; its only deferred write goes through the tracked `waitUntil`.
+ * session auth p50 357 ms, 15 Dec).
  */
 export const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
-	VERIFY_HUMAN_MCP_GRANT_PATH,
 	"/rpc/skills/listByApp",
 	"/rpc/skills/listSummariesByApps",
-	RESOLVE_SESSION_AUTH_PATH,
+	// The CMS asks here; the MCP gateway asks apps/gateway-auth.
+	"/rpc/externalAgentIdentity/resolveSessionAuth",
 ]);
 
 /**
@@ -118,17 +95,12 @@ export async function serveFetch(
 		);
 	}
 	// The general app still starts loading alongside the store modules.
-	let loadRequestApp =
+	const discovery =
 		request.method === "POST" &&
-		getServiceBindingPrincipal(request) === "mcp-edge"
-			? mcpAppLoader(pathname)
-			: undefined;
-	const loadAfterSchemaCheck = loadRequestApp === loadSessionAuthApp;
-	if (!loadRequestApp) {
-		const appReady = loadApp();
-		appReady.catch(() => {});
-		loadRequestApp = () => appReady;
-	}
+		pathname === "/rpc/apps/getBySlugWithTools" &&
+		getServiceBindingPrincipal(request) === "mcp-edge";
+	const generalApp = discovery ? undefined : loadApp();
+	generalApp?.catch(() => {});
 	const [
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
@@ -142,12 +114,12 @@ export async function serveFetch(
 			withCoreStore(
 				env,
 				async () => {
-					// Overlap the grant app's cold evaluation with the schema lookup.
-					// Only dispatch after readiness, so the grant can reuse the ledger
-					// connection and a missing migration still refuses the request.
+					// Overlap the app's cold evaluation with the schema lookup. Only
+					// dispatch after readiness, so the request can reuse the ledger
+					// connection and a missing migration still refuses it.
 					const schemaReady = postgresSchemaIssue(env, ctx);
-					const appReady = loadAfterSchemaCheck ? undefined : loadRequestApp();
-					appReady?.catch(() => {});
+					const appReady = generalApp ?? import("./http/mcp-app-discovery-app");
+					appReady.catch(() => {});
 					const issue = await schemaReady;
 					if (
 						issue &&
@@ -158,7 +130,7 @@ export async function serveFetch(
 						)
 					)
 						return Response.json(issue, { status: 503 });
-					const { default: handlers } = await (appReady ?? loadRequestApp());
+					const { default: handlers } = await appReady;
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
 				},
 				(promise) => ctx.waitUntil(promise),
@@ -172,11 +144,6 @@ export async function serveFetch(
 				`${request.method} ${pathname}`,
 				false,
 				firstQueryTimingStart,
-				loadRequestApp === loadSessionAuthApp
-					? SESSION_AUTH_CONNECT_TIMEOUT_MS
-					: undefined,
-				// A grant check uses query builders only.
-				loadRequestApp !== loadMcpGrantApp,
 			),
 		{
 			maxInFlight: 6,

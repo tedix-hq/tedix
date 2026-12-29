@@ -5,8 +5,8 @@
  * These groups keep the cold path small:
  *
  * - `start`: what the entrypoint evaluates when an isolate starts.
- * - `grant`: what the gateway's grant check loads, and nothing else.
- * - `request`: what other first requests load before their own router.
+ * - `store`: what requests load to open the core store.
+ * - `request`: what first requests load before their own router.
  * - `shared`: code that at least `SHARED_BY_ENTRIES` entry points need.
  * - `app`: everything else, split by exactly which entry points need it, so a
  *   request loads its own router's code and no other's.
@@ -29,18 +29,14 @@ export const WORKER_BUILD_DIR = join(appRoot, "dist/worker");
  * if a file listed here statically imports anything outside these groups.
  */
 const COLD_ENTRIES = {
-	/** All that a grant check, the gateway's tightest deadline, loads. */
-	grant: [
-		"apps/api/src/http/mcp-grant-app.ts",
+	store: [
 		"packages/db/src/d1-ledger.ts",
 		"packages/db/src/core-store/postgres.ts",
 		"packages/db/src/core-store/scope.ts",
 		"packages/db/src/queries/migration-inspection.ts",
 	],
-	/** What other first requests load as well. */
 	request: [
 		"apps/api/src/worker-app.ts",
-		"apps/api/src/http/mcp-session-auth-app.ts",
 		"apps/api/src/http/mcp-app-discovery-app.ts",
 		"apps/api/src/lib/provider-facts-cache.ts",
 		"apps/api/src/rpc/routers/descope-aih-env.ts",

@@ -61,9 +61,7 @@ map on demand and caches the serialized document for the life of the isolate.
 A new isolate also gates its first request on the Postgres schema check. Run
 that check inside the request's `withCoreStore` scope, so it reuses the
 request's connection instead of opening and closing a second one, and start
-loading `./worker-app` before awaiting it so the two overlap. The lightweight
-MCP grant app also loads in parallel, but only handles the request after the
-check passes. The MCP session app still loads after the check. Requests that
+loading `./worker-app` before awaiting it so the two overlap. Requests that
 reach a fresh isolate while it starts wait behind the first one's CPU, which
 shows as a 300–1000 ms wall time with almost no CPU. `core_schema_checked`
 logs `checkMs`. A check that loses its connection leaves the schema unknown:
@@ -74,9 +72,9 @@ connection.
 A new isolate also has to parse the Worker. `deploy:production` therefore builds
 separate modules (`scripts/build-worker.ts`, over the shared
 `scripts/split-worker-build.ts`), and the `new_module_registry` flag
-lets the runtime parse a module only when something imports it. What a grant
-check loads is its own group, `COLD_ENTRIES.grant`, and what other first requests
-load is `COLD_ENTRIES.request`. A module that either imports dynamically belongs
+lets the runtime parse a module only when something imports it. The modules
+that open the core store belong in `COLD_ENTRIES.store`. The other modules a
+first request loads belong in `COLD_ENTRIES.request`. A module that either imports dynamically belongs
 in its list. All other code is split by which entry points need it, so a first
 request loads its own router's code and no other's. Do not merge small files by
 size: merged files import each other, and then one router loads about 100 files
