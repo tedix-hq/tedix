@@ -50,11 +50,14 @@ export function screenInstructions(
 		" screenshot from the upper left. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions."
 	);
 }
-export function screenRequest(context: ScreenContext) {
+export function screenRequest(
+	context: ScreenContext,
+	model: "gpt-6.3-astra" | "gpt-6.2-astra" = "gpt-6.3-astra",
+) {
 	const { task, frame, history } = context;
 	const instructions = screenInstructions(context);
 	return {
-		model: "gpt-6.3-astra",
+		model,
 		store: false,
 		reasoning: { effort: "low" },
 		max_output_tokens: 1000,

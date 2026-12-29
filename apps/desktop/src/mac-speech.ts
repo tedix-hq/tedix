@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-
 // A recording goes to one destination only.
 export async function recognizeSpeech(
 	wav: unknown,
@@ -36,16 +34,4 @@ export async function recognizeSpeech(
 	return typeof result.text === "string"
 		? result.text.trim().slice(0, 2000)
 		: "";
-}
-export function speakLocally(text: string, signal: AbortSignal) {
-	return new Promise<void>((resolve, reject) => {
-		const speech = spawn("/usr/bin/say", [], {
-			signal,
-			stdio: ["pipe", "ignore", "ignore"],
-		});
-		speech.stdin.on("error", reject);
-		speech.once("error", reject);
-		speech.once("close", () => resolve());
-		speech.stdin.end(text.replaceAll("[[", " ").slice(0, 500));
-	});
 }

@@ -54,7 +54,7 @@ export async function fetchLedgerGatewayCompletion(
 		/** `<harness>:<session key>` of that session. */
 		sessionKey?: string;
 	} & (
-		| { screen: ScreenContext }
+		| { screen: ScreenContext; screenModel: "gpt-6.3-astra" | "gpt-6.2-astra" }
 		| { model: string; system: string; prompt: string }
 	),
 ): Promise<Response | null> {
@@ -67,7 +67,7 @@ export async function fetchLedgerGatewayCompletion(
 			: null;
 	const request =
 		"screen" in input
-			? screenRequest(input.screen)
+			? screenRequest(input.screen, input.screenModel)
 			: {
 					model: input.model,
 					instructions: input.system,

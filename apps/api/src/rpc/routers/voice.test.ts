@@ -91,16 +91,27 @@ it("binds screen planning to the signed-in member and refuses API keys and remot
 		client.planMacStep({ ...input, frame: "https://example.test/" }),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	expect(completion).not.toHaveBeenCalled();
-	completion.mockResolvedValue(
-		Response.json({
-			output: [
-				{ content: [{ type: "output_text", text: '{"action":"done"}' }] },
-			],
-		}),
-	);
+	completion
+		.mockResolvedValueOnce(new Response(null, { status: 429 }))
+		.mockResolvedValue(
+			Response.json({
+				output: [
+					{ content: [{ type: "output_text", text: '{"action":"done"}' }] },
+				],
+			}),
+		);
 	await expect(client.planMacStep(input)).resolves.toEqual({
 		step: '{"action":"done"}',
 	});
+	expect(completion.mock.calls.map(([, input]) => input.screenModel)).toEqual([
+		"gpt-6.3-astra",
+		"gpt-6.2-astra",
+	]);
+	completion.mockResolvedValue(new Response(null, { status: 429 }));
+	await expect(client.planMacStep(input)).rejects.toMatchObject({
+		code: "TOO_MANY_REQUESTS",
+	});
+	expect(completion).toHaveBeenCalledTimes(4);
 	expect(completion).toHaveBeenCalledWith(
 		context.env,
 		expect.objectContaining({

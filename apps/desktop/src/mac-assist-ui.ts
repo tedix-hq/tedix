@@ -12,7 +12,7 @@ declare const macVoice: {
 	takeover: (cb: (revision: number) => void) => void;
 	notice: (cb: (text: string) => void) => void;
 	listen: (wav: Uint8Array) => Promise<string>;
-	speak: (text: string) => Promise<void>;
+
 	compact: () => Promise<void>;
 	planStep: (
 		input: unknown,
@@ -194,7 +194,7 @@ macVoice.notice((text) => {
 const start = document.querySelector<HTMLButtonElement>("#start")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
-const reply = document.querySelector<HTMLAudioElement>("#reply")!;
+
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
 let stopped = false;
@@ -225,8 +225,7 @@ function finish(message?: string) {
 			"Task: " +
 			goal +
 			"\nResult: " +
-			(answer || message) +
-			"\nNext step: "
+			(answer || message)
 		).slice(0, 4000);
 		document.getElementById("transfer")!.hidden = false;
 	}
@@ -234,7 +233,7 @@ function finish(message?: string) {
 		for (const track of stream.getTracks()) track.stop();
 	send({ type: "session.close" });
 	connection?.close();
-	reply.srcObject = null;
+
 	revise.disabled = true;
 	start.disabled = true;
 	decide?.(false);
@@ -428,8 +427,7 @@ async function execute(task: string, version: number) {
 				lesson.hidden = false;
 				inking = false;
 				draw.textContent = "Draw";
-				if ((cloud || model.value) && !mute.hidden)
-					void macVoice.speak(request.guide).catch(() => {});
+
 				await new Promise<void>((resolve) => {
 					nextStep = () => {
 						nextStep = undefined;
@@ -593,9 +591,18 @@ async function share(task?: string) {
 								JSON.stringify({ priorQuestion: words, priorAnswer: response }),
 							);
 							if (conversation.length > 4) conversation.shift();
-							label.textContent = response;
-							label.title = response;
-							await macVoice.speak(response.replace(/^done:/, ""));
+							const result = response.replace(/^(done|blocked):\s*/, "");
+							label.textContent = label.title = result;
+							setTimeout(() => {
+								if (
+									!stopped &&
+									!muted &&
+									revision === v &&
+									label.textContent === result
+								)
+									label.textContent = cloud ? "Listening" : "Listening locally";
+							}, 6500);
+							return;
 						}
 						if (!stopped && !muted && revision === v)
 							label.textContent = cloud ? "Listening" : "Listening locally";
@@ -614,9 +621,7 @@ async function share(task?: string) {
 		}
 		const peer = new RTCPeerConnection();
 		connection = peer;
-		peer.addEventListener("track", ({ track }) => {
-			reply.srcObject = new MediaStream([track]);
-		});
+
 		peer.addEventListener("connectionstatechange", () => {
 			if (peer.connectionState === "failed")
 				finish("The voice connection ended. Reopen the window to try again.");

@@ -64,22 +64,36 @@ export const voiceContractRouter = voiceOs.router({
 					ErrorCodes.FORBIDDEN,
 					"Sign in to Tedix on this Mac.",
 				);
-			const { organizationId } = context;
+			const { organizationId, user } = context;
 			await requireUnrestrictedModelEgress(
 				context.db,
 				organizationId,
 				"Control Mac",
 				{ admitted: true },
 			);
-			const response = await fetchLedgerGatewayCompletion(context.env, {
-				organizationId,
-				userId: context.user.sub,
-				source: "control-mac",
-				billingSource: "kernel",
-				screen: input,
-			});
+			const plan = (screenModel: "gpt-6.3-astra" | "gpt-6.2-astra") =>
+				fetchLedgerGatewayCompletion(context.env, {
+					screenModel,
+					organizationId,
+					userId: user.sub,
+					source: "control-mac",
+					billingSource: "kernel",
+					screen: input,
+				});
+			let response = await plan("gpt-6.3-astra");
+			// A rate limit rejects the inference before any Mac action is proposed.
+			// Admit the second deployment separately against the same workspace policy.
+			if (response?.status === 429) {
+				await response.body?.cancel();
+				response = await plan("gpt-6.2-astra");
+			}
 			if (!response?.ok) {
 				await response?.body?.cancel();
+				if (response?.status === 429)
+					throw createError(
+						ErrorCodes.TOO_MANY_REQUESTS,
+						"Screen analysis is busy. Try again shortly.",
+					);
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Tedix Cloud could not read the screen.",

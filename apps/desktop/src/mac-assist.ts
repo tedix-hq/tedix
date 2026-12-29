@@ -1,5 +1,6 @@
 import { macCloud, type MacAccount } from "./mac-cloud";
-import { recognizeSpeech, speakLocally } from "./mac-speech";
+import { OsCallError } from "./os-call";
+import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { discoverLocalModels } from "./local-model-scan";
 import { randomUUID } from "node:crypto";
@@ -500,11 +501,6 @@ export function createMacAssist(
 				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)
 				: undefined,
 		);
-		handle("speak", (text) =>
-			turnSpeech && connected && !job && typeof text === "string"
-				? speakLocally(text, actionController.signal)
-				: undefined,
-		);
 		handle("planStep", async (value) => {
 			const command = value as {
 				input: { taskId: string; task: string };
@@ -541,7 +537,15 @@ export function createMacAssist(
 						error instanceof Error && error.name === "TimeoutError"
 							? "Screen analysis timed out. Check the screen before retrying."
 							: cloud
-								? "Tedix Cloud could not check the screen. Check your sign-in and workspace access."
+								? error instanceof OsCallError &&
+									error.code === "TOO_MANY_REQUESTS"
+									? "Screen analysis is busy. Try again shortly."
+									: error instanceof OsCallError &&
+										  error.code === "UNAUTHORIZED"
+										? "Sign in to Tedix and reopen Control Mac."
+										: error instanceof OsCallError && error.code === "FORBIDDEN"
+											? "Your workspace did not allow screen analysis."
+											: "Tedix Cloud couldn’t read the screen. Try again."
 								: "The model could not read the screen or returned an invalid action.",
 				}),
 			);

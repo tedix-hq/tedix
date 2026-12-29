@@ -53,11 +53,11 @@ Use **Teach me** to get pointers without allowing clicks.
 
 When you sign in to Tedix Cloud, Control Mac uses your account. It sends
 your request and screenshots to Cloud. Voice also sends recorded speech.
-Your Mac speaks the reply. Workspace permissions and credit limits apply.
+Replies appear on screen without playing speech. Workspace permissions and credit limits apply.
 
 If you chose **On This Mac**, open Control Mac settings to choose a running
 local vision model or configure your own Azure resource with Azure CLI.
-Local voice also needs whisper.cpp on port 8081 and a Mac voice.
+Local voice also needs whisper.cpp on port 8081.
 Choosing Azure sends requests to that provider.
 
 Allow screen recording, microphone access for voice, and Accessibility for
