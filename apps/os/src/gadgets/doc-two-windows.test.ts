@@ -15,6 +15,7 @@ import {
 	parseServerFrame,
 } from "@/collab/protocol";
 import { CollabRoom } from "@/collab/room";
+import { editableCopyContent } from "@/lib/office-file-copy";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";
@@ -38,7 +39,7 @@ afterAll(() => {
 });
 
 /** One stored file and its live room, with the delays a network adds. */
-function workspace(second = "Intro") {
+function workspace(second = "Intro", initial?: OsOutputContent) {
 	const paragraph = (text: string) => ({
 		type: "paragraph",
 		...(text ? { content: [{ type: "text", text }] } : {}),
@@ -48,11 +49,11 @@ function workspace(second = "Intro") {
 		content: [paragraph("Heading"), paragraph(second)],
 	};
 	const revisions: DocumentContent[] = [
-		{
+		(initial ?? {
 			kind: "document",
 			richText,
 			blocks: storedBlocks(richText as never),
-		} as DocumentContent,
+		}) as DocumentContent,
 	];
 	const read = (revision: number) => structuredClone(revisions[revision - 1]!);
 	const sockets: CollabSocket[] = [];
@@ -349,6 +350,55 @@ async function until(done: () => boolean, ms = 10_000) {
 		await wait(5);
 	}
 }
+
+it("accepts live edits in two windows on an imported Word document", async () => {
+	const picture = {
+		src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=",
+		width: 1,
+		height: 1,
+	};
+	const file = workspace(
+		"Page two",
+		editableCopyContent({
+			kind: "document",
+			format: "docx",
+			truncated: false,
+			blocks: [
+				{
+					type: "paragraph",
+					text: "Page one",
+					parts: [
+						{ type: "text", text: "Page one", bold: true },
+						{ type: "picture", picture },
+						{ type: "pageBreak" },
+					],
+				},
+				{ type: "paragraph", text: "Page two" },
+			],
+		}),
+	);
+	const a = await file.open("left");
+	const b = await file.open("right");
+	try {
+		for (const tab of [a, b]) {
+			expect(tab.root.querySelector("strong")?.textContent).toBe("Page one");
+			expect(
+				tab.root
+					.querySelector("p img[data-doc-inline-image]")
+					?.getAttribute("src"),
+			).toBe(picture.src);
+			expect(tab.root.querySelector("[data-doc-page-break]")).not.toBeNull();
+		}
+		a.editor.commands.setTextSelection(a.editor.state.doc.content.size - 1);
+		await a.type(" edited", 5);
+		await until(() => b.lines.at(-1) === "Page two edited");
+		expect(b.lines.at(-1)).toBe("Page two edited");
+		expect(b.editor.getJSON()).toEqual(a.editor.getJSON());
+	} finally {
+		a.close();
+		b.close();
+	}
+}, 15_000);
 
 /**
  * Two windows type three lines each. The second starts a line as soon as it

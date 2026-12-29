@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { ORPCError } from "@orpc/server";
 import {
 	OS_OUTPUT_ASSET_MAX_BYTES,
+	OS_OUTPUT_MAX_IMAGES,
 	isLargeEmbeddedImage,
 	listOutputImageSources,
 	outputAssetDigest,
@@ -73,7 +74,6 @@ function refuse(message: string): never {
 	throw new ORPCError("BAD_REQUEST", { message });
 }
 
-export const MAX_OUTPUT_IMAGES = 100;
 const IMAGE_QUOTA_KEY = "quota";
 const quotaEncoder = new TextEncoder();
 const quotaDecoder = new TextDecoder();
@@ -95,12 +95,13 @@ async function listExistingDigests(
 		const page = await bucket.list({
 			prefix,
 			cursor,
-			limit: MAX_OUTPUT_IMAGES,
+			limit: OS_OUTPUT_MAX_IMAGES,
 		});
 		for (const { key } of page.objects) {
 			if (key !== quotaKey) digests.push(key.slice(prefix.length));
 		}
-		if (!page.truncated || digests.length >= MAX_OUTPUT_IMAGES) return digests;
+		if (!page.truncated || digests.length >= OS_OUTPUT_MAX_IMAGES)
+			return digests;
 		if (!page.cursor)
 			throw new Error("Output asset list is missing its cursor");
 		cursor = page.cursor;
@@ -140,9 +141,9 @@ async function reserveOutputImage(
 		const digests =
 			storedDigests ?? (await listExistingDigests(bucket, prefix, key));
 		if (digests.includes(digest)) return;
-		if (digests.length >= MAX_OUTPUT_IMAGES)
+		if (digests.length >= OS_OUTPUT_MAX_IMAGES)
 			refuse(
-				`This file can store at most ${MAX_OUTPUT_IMAGES} distinct images.`,
+				`This file can store at most ${OS_OUTPUT_MAX_IMAGES} distinct images.`,
 			);
 		const value = quotaEncoder.encode(JSON.stringify([...digests, digest]));
 		const stored = await bucket.put(key, value.buffer, {

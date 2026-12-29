@@ -3,18 +3,23 @@ import type {
 	OfficeDocumentBlock,
 	OfficeFileContent,
 	OfficeSlide,
+	OfficeWordPart,
 } from "./office-file-read";
+import { officePictureReader } from "./office-pictures";
+import { OS_SLIDE_MAX_ELEMENTS } from "./os-output-limits";
 import {
 	attr,
 	childElements,
 	descendants,
 	firstChild,
+	firstDescendant,
 	folder,
 	localName,
 	parseXml,
 	relationshipId,
 	relationships,
 	relsPath,
+	xmlText,
 	type XmlElement,
 } from "./office-xml";
 import type { ZipReader } from "./office-zip";
@@ -25,7 +30,7 @@ function paragraphText(paragraph: XmlElement): string {
 		for (const child of element.children) {
 			if (typeof child === "string") continue;
 			const local = localName(child.name);
-			if (local === "t") text += textOf(child);
+			if (local === "t") text += xmlText(child);
 			else if (local === "tab") text += "\t";
 			else if (local === "br" || local === "cr") text += "\n";
 			else if (local === "del" || local === "instrText" || local === "pPr")
@@ -37,10 +42,92 @@ function paragraphText(paragraph: XmlElement): string {
 	return text;
 }
 
-function textOf(element: XmlElement): string {
-	return element.children
-		.map((child) => (typeof child === "string" ? child : textOf(child)))
-		.join("");
+function enabled(element: XmlElement | undefined) {
+	return !!element && !/^(0|false|off)$/i.test(attr(element, "val") ?? "");
+}
+
+async function wordParts(
+	paragraph: XmlElement,
+	pictures: ReturnType<typeof officePictureReader>,
+	rels: ReturnType<typeof relationships>,
+) {
+	const parts: OfficeWordPart[] = [];
+	const properties = firstChild(paragraph, "pPr");
+	if (properties && enabled(firstChild(properties, "pageBreakBefore")))
+		parts.push({ type: "pageBreak" });
+	const walk = async (element: XmlElement, bold = false) => {
+		for (const child of childElements(element)) {
+			switch (localName(child.name)) {
+				case "r":
+					await walk(
+						child,
+						enabled(firstChild(firstChild(child, "rPr") ?? child, "b")),
+					);
+					break;
+				case "t":
+				case "tab":
+				case "br":
+				case "cr": {
+					const name = localName(child.name);
+					if (name === "br" && attr(child, "type") === "page")
+						parts.push({ type: "pageBreak" });
+					else {
+						const text =
+							name === "t" ? xmlText(child) : name === "tab" ? "\t" : "\n";
+						const last = parts.at(-1);
+						if (last?.type === "text" && !!last.bold === bold)
+							last.text += text;
+						else if (text)
+							parts.push({
+								type: "text",
+								text,
+								...(bold ? { bold: true } : {}),
+							});
+					}
+					break;
+				}
+				case "drawing": {
+					const inline = firstChild(child, "inline");
+					if (!inline) {
+						pictures.skip();
+						break;
+					}
+					const picture = await pictures.read(
+						inline,
+						rels,
+						firstChild(inline, "docPr"),
+					);
+					if (picture) {
+						const extent = firstChild(inline, "extent");
+						const width = extent && Number(attr(extent, "cx")) / 9525;
+						const height = extent && Number(attr(extent, "cy")) / 9525;
+						if (
+							width &&
+							height &&
+							width > 0 &&
+							height > 0 &&
+							Math.max(width, height) <= 100_000
+						)
+							Object.assign(picture, { width, height });
+						parts.push({ type: "picture", picture });
+					}
+					break;
+				}
+				case "pict":
+					pictures.skip();
+					break;
+				case "del":
+				case "instrText":
+				case "pPr":
+				case "rPr":
+					break;
+				default:
+					await walk(child, bold);
+			}
+		}
+	};
+	await walk(paragraph);
+	return parts;
 }
 
 async function headingStyles(zip: ZipReader) {
@@ -83,23 +170,31 @@ function headingLevel(
 export async function readDocx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "blocks">,
+	forEditableCopy: boolean,
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
 	const styles = await headingStyles(zip);
-	const body = [...descendants(parseXml(xml), "body")][0];
+	const body = firstDescendant(parseXml(xml), "body");
+	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
+	const rels = relationships(
+		pictures ? await zip.text("word/_rels/document.xml.rels") : null,
+		"word/",
+	);
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
-	const push = (block: OfficeDocumentBlock) => {
-		if (blocks.length >= limits.blocks) truncated = true;
-		else blocks.push(block);
-	};
-	const walk = (element: XmlElement) => {
+	const walk = async (element: XmlElement) => {
 		for (const child of childElements(element)) {
+			if (blocks.length >= limits.blocks) {
+				truncated = true;
+				break;
+			}
 			const local = localName(child.name);
 			if (local === "p") {
 				const text = paragraphText(child).trim();
-				if (!text) continue;
+				const parts = pictures && (await wordParts(child, pictures, rels));
+				const rich = parts?.some((part) => part.type !== "text" || part.bold);
+				if (!text && !rich) continue;
 				const level = headingLevel(child, styles);
 				const list = child.children.some(
 					(node) =>
@@ -107,16 +202,27 @@ export async function readDocx(
 						localName(node.name) === "pPr" &&
 						firstChild(node, "numPr"),
 				);
-				push(
-					level
+				if (parts && rich && list && !level) {
+					const firstText = parts.findIndex((part) => part.type === "text");
+					if (firstText >= 0)
+						parts.splice(firstText, 0, { type: "text", text: "• " });
+				}
+				blocks.push({
+					...(level
 						? {
-								type: "heading",
+								type: "heading" as const,
 								level: Math.min(4, Math.max(1, level)) as 1 | 2 | 3 | 4,
 								text,
 							}
-						: { type: "paragraph", text: list ? `• ${text}` : text },
-				);
+						: { type: "paragraph" as const, text: list ? `• ${text}` : text }),
+					...(rich ? { parts } : {}),
+				});
 			} else if (local === "tbl") {
+				if (
+					pictures &&
+					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
+				)
+					pictures.skip();
 				const rows = childElements(child, "tr").map((row) =>
 					childElements(row, "tc").map((cell) =>
 						[...descendants(cell, "p")]
@@ -126,12 +232,18 @@ export async function readDocx(
 					),
 				);
 				if (rows.some((row) => row.some(Boolean)))
-					push({ type: "table", rows });
-			} else if (local !== "sectPr") walk(child);
+					blocks.push({ type: "table", rows });
+			} else if (local !== "sectPr") await walk(child);
 		}
 	};
-	if (body) walk(body);
-	return { kind: "document", format: "docx", truncated, blocks };
+	if (body) await walk(body);
+	return {
+		kind: "document",
+		format: "docx",
+		truncated,
+		blocks,
+		...(pictures?.omitted ? { omittedPictures: true } : {}),
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +264,7 @@ function placeholderType(shape: XmlElement) {
 export async function readPptx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "slides">,
+	forEditableCopy: boolean,
 ): Promise<OfficeFileContent> {
 	const presentationXml = await zip.text("ppt/presentation.xml");
 	if (!presentationXml)
@@ -161,6 +274,7 @@ export async function readPptx(
 		"ppt/",
 	);
 	const slides: OfficeSlide[] = [];
+	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
 	for (const id of descendants(parseXml(presentationXml), "sldId")) {
 		if (slides.length >= limits.slides) {
@@ -202,7 +316,33 @@ export async function readPptx(
 					.flatMap(shapeParagraphs)
 					.join("\n")
 			: "";
-		slides.push({ title, text, ...(notes ? { notes } : {}) });
+		const slidePictures: NonNullable<OfficeSlide["pictures"]> = [];
+		if (pictures) {
+			for (const shape of descendants(tree, "pic")) {
+				if (slidePictures.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
+					pictures.skip();
+					break;
+				}
+				const picture = await pictures.read(
+					shape,
+					slideRels,
+					firstDescendant(shape, "cNvPr"),
+				);
+				if (picture) slidePictures.push(picture);
+			}
+		}
+		slides.push({
+			title,
+			text,
+			...(notes ? { notes } : {}),
+			...(slidePictures.length ? { pictures: slidePictures } : {}),
+		});
 	}
-	return { kind: "slides", format: "pptx", truncated, slides };
+	return {
+		kind: "slides",
+		format: "pptx",
+		truncated,
+		slides,
+		...(pictures?.omitted ? { omittedPictures: true } : {}),
+	};
 }

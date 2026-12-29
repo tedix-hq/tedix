@@ -67,6 +67,7 @@ export function OfficeFilePreview({
 				const content = await readOfficeFile(
 					new Uint8Array(await response.arrayBuffer()),
 					format,
+					{ forEditableCopy: allowEditableCopy },
 				);
 				if (!cancelled) setLoaded({ status: "ready", content });
 			} catch (error) {
@@ -83,7 +84,7 @@ export function OfficeFilePreview({
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceId, resourceId, format]);
+	}, [workspaceId, resourceId, format, allowEditableCopy]);
 
 	if (loaded.status === "loading")
 		return (
@@ -182,8 +183,9 @@ function EditableCopy({
 					tone="warning"
 				>
 					{isWord
-						? "The editable copy keeps text, headings and basic tables. It leaves out images, page breaks and Word formatting such as bold text."
-						: "The editable copy keeps only slide titles, text, and speaker notes. Pictures and the original slide layout and formatting will not carry over. Download the original PowerPoint to keep them."}
+						? "The copy does not keep the original layout, headers and footers, or formatting such as fonts and table styles."
+						: "The copy does not keep the original slide layout, text formatting, charts, or animations."}
+					{content.omittedPictures && " Some pictures could not be copied."}
 					{content.truncated && " Only the start of this file can be copied."}
 				</Text>
 			)}

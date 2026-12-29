@@ -1,9 +1,5 @@
 import { Editor } from "@tiptap/core";
-import {
-	createLinkedImage,
-	Landed,
-	Placeholder,
-} from "./doc-engine-extensions";
+import { Landed, Placeholder } from "./doc-engine-extensions";
 import { documentExtensions } from "./doc-schema";
 
 export {
@@ -38,7 +34,7 @@ export function createDocEngine(options: {
 			},
 		},
 		extensions: [
-			...documentExtensions(createLinkedImage(options.element, readImage)),
+			...documentExtensions(options.element, readImage),
 			Placeholder,
 			Landed,
 		],

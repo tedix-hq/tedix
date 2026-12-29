@@ -1,23 +1,31 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
+import type {
+	OsDocumentBlock,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	OsWorkbookCell,
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
+import {
+	blocksFromRichText,
+	richTextFromBlocks,
+} from "@tedix/api-contract/utils/os-document";
 import {
 	OS_DECK_MAX_SLIDES,
+	OS_DOCUMENT_MAX_BLOCKS,
 	OS_SHEET_CELL_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import type {
 	OfficeCell,
+	OfficeDocumentBlock,
 	OfficeFileContent,
 } from "@tedix/api-contract/utils/office-file-read";
 import {
-	canonicalizeOutputContent,
+	deckFromProjection,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/os-output-content";
 import { columnLabel } from "./workbook-references";
@@ -79,43 +87,78 @@ function uniqueSheetName(name: string, used: Set<string>, index: number) {
 	return candidate;
 }
 
-function documentBlocks(
-	content: Extract<OfficeFileContent, { kind: "document" }>,
-): OsDocumentBlock[] {
-	const blocks: OsDocumentBlock[] = [];
-	for (const block of content.blocks) {
-		if (block.type === "heading")
-			blocks.push({ ...block, text: clip(block.text, 2_000) });
-		else if (block.type === "paragraph")
-			blocks.push({ type: "paragraph", text: clip(block.text, 20_000) });
-		else {
-			const width = Math.min(
-				64,
-				block.rows.reduce((max, row) => Math.max(max, row.length), 1),
+function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
+	if (block.type === "table") {
+		const width = Math.min(
+			64,
+			block.rows.reduce((max, row) => Math.max(max, row.length), 1),
+		);
+		const pad = (row: string[]) =>
+			Array.from({ length: width }, (_, index) =>
+				clip(row[index] ?? "", 4_000),
 			);
-			const pad = (row: string[]) =>
-				Array.from({ length: width }, (_, index) =>
-					clip(row[index] ?? "", 4_000),
-				);
-			const [head = [], ...rest] = block.rows;
-			// A long table continues as further tables under the same header row.
-			for (let start = 0; start === 0 || start < rest.length; start += 1_000)
-				blocks.push({
-					type: "table",
-					headers: pad(head),
-					rows: rest.slice(start, start + 1_000).map(pad),
-				});
+		const [head = [], ...rest] = block.rows;
+		const tables: OsDocumentBlock[] = [];
+		// A long table continues under the same header row.
+		for (let start = 0; start === 0 || start < rest.length; start += 1_000)
+			tables.push({
+				type: "table",
+				headers: pad(head),
+				rows: rest.slice(start, start + 1_000).map(pad),
+			});
+		return richTextFromBlocks(tables).content;
+	}
+	const max = block.type === "heading" ? 2_000 : 20_000;
+	if (!block.parts)
+		return richTextFromBlocks([{ ...block, text: clip(block.text, max) }])
+			.content;
+	const nodes: OsRichTextNode[] = [];
+	let inline: OsRichTextNode[] = [];
+	let remaining = max;
+	const flush = () => {
+		if (inline.length) {
+			nodes.push(
+				block.type === "heading"
+					? { type: "heading", attrs: { level: block.level }, content: inline }
+					: { type: "paragraph", content: inline },
+			);
+			inline = [];
+		}
+	};
+	for (const part of block.parts) {
+		if (part.type === "text") {
+			const text = clip(part.text, remaining);
+			remaining -= text.length;
+			for (const [index, line] of text.split("\n").entries()) {
+				if (index > 0) inline.push({ type: "hardBreak" });
+				if (line)
+					inline.push({
+						type: "text",
+						text: line,
+						...(part.bold ? { marks: [{ type: "bold" }] } : {}),
+					});
+			}
+		} else if (part.type === "pageBreak") {
+			flush();
+			nodes.push({ type: "pageBreak" });
+		} else {
+			const { width, height } = part.picture;
+			const scale = Math.min(1, 624 / width, 864 / height);
+			inline.push({
+				type: "inlineImage",
+				attrs: {
+					...part.picture,
+					width: Math.max(1, Math.round(width * scale)),
+					height: Math.max(1, Math.round(height * scale)),
+				},
+			});
 		}
 	}
-	return blocks.slice(0, 10_000);
+	flush();
+	return nodes;
 }
 
-/**
- * An editable Tedix sheet, doc or slides body for a read upload, in the shapes
- * the create path accepts: a workbook keeps every sheet, values and formulas;
- * a doc keeps headings, paragraphs and tables; slides keep titles, text and
- * speaker notes.
- */
+/** Convert an Office upload into the native Output content accepted by create. */
 export function editableCopyContent(
 	content: OfficeFileContent,
 ): OsOutputContent {
@@ -175,20 +218,63 @@ export function editableCopyContent(
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });
 	}
 	if (content.kind === "document") {
-		const blocks = documentBlocks(content);
+		const richText = {
+			type: "doc" as const,
+			content: content.blocks
+				.flatMap(documentNodes)
+				.slice(0, OS_DOCUMENT_MAX_BLOCKS),
+		};
 		return {
 			kind: "document",
 			includeTitleInWordExport: false,
-			blocks,
-			richText: richTextFromBlocks(blocks),
+			blocks: blocksFromRichText(richText),
+			richText,
 		};
 	}
-	return canonicalizeOutputContent({
-		kind: "presentation",
+	const outline = {
+		kind: "presentation" as const,
 		slides: content.slides.slice(0, OS_DECK_MAX_SLIDES).map((slide, index) => ({
 			title: clip(slide.title || `Slide ${index + 1}`, 300),
 			bullets: slide.text.slice(0, 30).map((line) => clip(line, 2_000)),
 			...(slide.notes ? { notes: clip(slide.notes, 4_000) } : {}),
 		})),
-	});
+	};
+	const deck = deckFromProjection(outline);
+	for (const [index, slide] of deck.slides.entries()) {
+		const pictures = content.slides[index]?.pictures;
+		if (!pictures?.length) continue;
+		const body = slide.elements.find((element) => element.type === "bullet");
+		if (body) body.width = 520;
+		const left = body ? 648 : 72;
+		const areaWidth = 1128 - left;
+		const columns = Math.ceil(Math.sqrt(pictures.length));
+		const rows = Math.ceil(pictures.length / columns);
+		const cellWidth = areaWidth / columns;
+		const cellHeight = 420 / rows;
+		for (const [pictureIndex, picture] of pictures.entries()) {
+			const scale = Math.min(
+				1,
+				(cellWidth - 8) / picture.width,
+				(cellHeight - 8) / picture.height,
+			);
+			const width = Math.max(1, picture.width * scale);
+			const height = Math.max(1, picture.height * scale);
+			slide.elements.push({
+				id: `${slide.id}-picture-${pictureIndex + 1}`,
+				type: "image",
+				src: picture.src,
+				...(picture.alt ? { text: picture.alt } : {}),
+				x:
+					left + (pictureIndex % columns) * cellWidth + (cellWidth - width) / 2,
+				y:
+					180 +
+					Math.floor(pictureIndex / columns) * cellHeight +
+					(cellHeight - height) / 2,
+				width,
+				height,
+				style: { fit: "contain" },
+			});
+		}
+	}
+	return { ...outline, deck };
 }

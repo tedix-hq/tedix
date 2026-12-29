@@ -1,10 +1,8 @@
 import "./output-views.css";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type {
-	OsRichTextDocument,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-document";
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
+import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
 import { DocumentReadImages, RichNode } from "@/components/document-read-node";
 import { outputImageQueryOptions } from "@/lib/query-options/workspaces";
 
@@ -19,23 +17,13 @@ export function DocumentPrint({
 	richText: OsRichTextDocument;
 	typeface?: "sans" | "serif" | "mono";
 }) {
-	const urls = useMemo(() => {
-		const urls = new Set<string>();
-		const collect = (nodes: OsRichTextNode[]) => {
-			for (const node of nodes) {
-				const source = node.attrs?.src;
-				if (
-					node.type === "image" &&
-					typeof source === "string" &&
-					/^(https:\/\/|tedix-asset:)/i.test(source)
-				)
-					urls.add(source);
-				if (node.content) collect(node.content);
-			}
-		};
-		collect(richText.content);
-		return [...urls];
-	}, [richText]);
+	const urls = useMemo(
+		() =>
+			listOutputImageSources({ kind: "document", richText }, (source) =>
+				/^(https:\/\/|tedix-asset:)/i.test(source),
+			),
+		[richText],
+	);
 	// Use the same scoped image cache as the editor, before the browser starts
 	// printing. Linked images are never requested directly by the print view.
 	const images = useQueries({

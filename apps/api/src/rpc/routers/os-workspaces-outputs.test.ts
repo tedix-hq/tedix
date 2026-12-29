@@ -2111,13 +2111,14 @@ describe("output linked images", () => {
 	});
 
 	it("rejects new image uploads at the file cap without writing and accepts repeats", async () => {
-		const { MAX_OUTPUT_IMAGES, outputAssetKey } =
-			await import("../../services/os-output-assets");
+		const { OS_OUTPUT_MAX_IMAGES } =
+			await import("@tedix/api-contract/utils/os-output-assets");
+		const { outputAssetKey } = await import("../../services/os-output-assets");
 		const target = await deck({ type: "text", text: "Nearly full" });
 		const scope = { organizationId: "org-1", outputId: target.outputId };
 		const bucket = workerEnv.R2_BUCKET;
 		// A file that predates the quota already holds all but one of its images.
-		for (let index = 0; index < MAX_OUTPUT_IMAGES - 1; index++) {
+		for (let index = 0; index < OS_OUTPUT_MAX_IMAGES - 1; index++) {
 			const digest = index.toString(16).padStart(64, "0");
 			await bucket.put(outputAssetKey(scope, digest), new ArrayBuffer(1));
 		}

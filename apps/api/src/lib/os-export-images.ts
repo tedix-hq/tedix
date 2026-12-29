@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import {
+	isDocumentImageNode,
 	listOutputImageSources,
 	outputAssetDigest,
 	visitOutputImageSources,
@@ -238,7 +239,10 @@ export async function inlineOsExportImages<T extends OsOutputContent>(
 		}
 	} else if (copy.kind === "document") {
 		const visit = async (node: OsRichTextNode) => {
-			if (node.type === "image" && typeof node.attrs?.src === "string") {
+			if (
+				isDocumentImageNode(node.type) &&
+				typeof node.attrs?.src === "string"
+			) {
 				node.attrs.src = await inline(node.attrs.src);
 			}
 			for (const child of node.content ?? []) await visit(child);

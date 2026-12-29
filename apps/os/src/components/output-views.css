@@ -499,6 +499,12 @@
 	.document-print pre {
 		white-space: pre-wrap;
 	}
+	.document-print .document-page-break {
+		break-after: page;
+		border: 0;
+		margin: 0;
+		height: 0;
+	}
 	html,
 	body {
 		height: auto !important;

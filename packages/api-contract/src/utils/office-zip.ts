@@ -60,10 +60,16 @@ export class ZipReader {
 	}
 
 	async text(name: string): Promise<string | null> {
+		const bytes = await this.bytes(name);
+		return bytes && new TextDecoder().decode(bytes);
+	}
+
+	async bytes(name: string, maxBytes = Infinity): Promise<Uint8Array | null> {
 		const entry = this.#entries.get(name);
 		if (!entry) return null;
 		if (entry.size === 0xffffffff || entry.compressedSize === 0xffffffff)
 			throw new Error("This file is too large to read.");
+		if (entry.size > maxBytes) return null;
 		if (this.#u32(entry.offset) !== 0x04034b50)
 			throw new Error("This file is damaged or is not an Office file.");
 		const start =
@@ -75,13 +81,14 @@ export class ZipReader {
 		const budget = this.#inflatedBytesLimit - this.#inflated;
 		let content: Uint8Array;
 		if (entry.method === 0) content = data;
-		else if (entry.method === 8) content = await inflate(data, budget);
+		else if (entry.method === 8)
+			content = await inflate(data, Math.min(budget, maxBytes));
 		else
 			throw new Error("This file uses a compression method Tedix cannot read.");
 		this.#inflated += content.length;
 		if (this.#inflated > this.#inflatedBytesLimit)
 			throw new Error("This file is too large to read.");
-		return new TextDecoder().decode(content);
+		return content.length <= maxBytes ? content : null;
 	}
 }
 

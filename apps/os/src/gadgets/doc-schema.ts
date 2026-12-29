@@ -20,7 +20,8 @@ import {
 
 /** Everything a document can hold. The editor and the workspace's room share it. */
 export const documentExtensions = (
-	image: ReturnType<typeof createLinkedImage> = createLinkedImage(),
+	element?: HTMLElement,
+	readImage?: (url: string) => Promise<string>,
 ) => [
 	StarterKit.configure({
 		link: { openOnClick: false, autolink: true },
@@ -38,10 +39,25 @@ export const documentExtensions = (
 	FontSize,
 	DocumentColor,
 	DocumentHighlight,
-	image,
+	createLinkedImage(element, readImage),
+	createLinkedImage(element, readImage, true),
 	TextAlign.configure({
 		types: ["heading", "paragraph"],
 		alignments: ["left", "center", "right", "justify"],
+	}),
+	Node.create({
+		name: "pageBreak",
+		group: "block",
+		atom: true,
+		parseHTML: () => [{ tag: "div[data-doc-page-break]" }],
+		renderHTML: () => [
+			"div",
+			{
+				"data-doc-page-break": "",
+				role: "separator",
+				"aria-label": "Page break",
+			},
+		],
 	}),
 	Node.create({
 		name: "workspaceFile",

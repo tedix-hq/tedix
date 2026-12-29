@@ -17,6 +17,9 @@ const parser = new XMLParser({
 	trimValues: false,
 });
 
+const PNG =
+	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
 // biome-ignore lint/suspicious/noExplicitAny: parsed OOXML is free-form XML.
 type XmlNode = Record<string, any>;
 
@@ -354,6 +357,82 @@ describe("xlsx export", () => {
 });
 
 describe("document rich formatting and images", () => {
+	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				includeTitleInWordExport: false,
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "paragraph",
+							content: [
+								{ type: "text", text: "Before", marks: [{ type: "bold" }] },
+								{ type: "inlineImage", attrs: { src: PNG, alt: "Example" } },
+								{ type: "text", text: "after" },
+							],
+						},
+						{ type: "pageBreak" },
+					],
+				},
+			},
+			"Filename",
+		);
+		expect(
+			await readOfficeFile(word, "docx", { forEditableCopy: true }),
+		).toMatchObject({
+			blocks: [
+				{
+					type: "paragraph",
+					parts: [
+						{ type: "text", text: "Before", bold: true },
+						{ type: "picture", picture: { src: PNG, alt: "Example" } },
+						{ type: "text", text: "after" },
+					],
+				},
+				{ type: "paragraph", parts: [{ type: "pageBreak" }] },
+			],
+		});
+	});
+
+	it("reads back an editable PowerPoint picture only on its own slide", async () => {
+		const presentation = normalizeOsOutputInput({
+			kind: "presentation",
+			slides: [
+				{ title: "First", bullets: [] },
+				{ title: "Second", bullets: [] },
+			],
+		});
+		if (presentation.kind !== "presentation" || !presentation.deck)
+			throw new Error("Expected a slide deck");
+		presentation.deck.slides[1]!.elements.push({
+			id: "picture",
+			type: "image",
+			src: PNG,
+			text: "Example",
+			x: 100,
+			y: 150,
+			width: 120,
+			height: 120,
+			style: {},
+		});
+		const pptx = await buildOsOutputOfficeExport(
+			"pptx",
+			presentation,
+			"Filename",
+		);
+		const read = await readOfficeFile(pptx, "pptx", { forEditableCopy: true });
+		expect(
+			read.kind === "slides" && read.slides.map((slide) => slide.pictures),
+		).toMatchObject([
+			undefined,
+			[{ src: PNG, alt: "Example", width: 1, height: 1 }],
+		]);
+	});
+
 	it("reopens an edited Word copy with its own headings and no filename heading", async () => {
 		const copy = normalizeOsOutputInput({
 			kind: "document",

@@ -48,30 +48,35 @@ export function richTextParagraphs(
 	if (indent > 0) inherited = { ...inherited, indent };
 	switch (node.type) {
 		case "table": {
+			let columns = 0;
 			const rows = (node.content ?? [])
-				.map(
-					(row) =>
-						`<w:tr>${(row.content ?? []).some((cell) => cell.type === "tableHeader") ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${(
-							row.content ?? []
-						)
-							.map((cell) => {
-								const width = Array.isArray(cell.attrs?.colwidth)
-									? Number(cell.attrs.colwidth[0])
-									: 0;
-								const span = Math.max(
-									1,
-									Math.min(64, Number(cell.attrs?.colspan) || 1),
-								);
-								const body = (cell.content ?? []).flatMap((child) =>
-									richTextParagraphs(child, assets),
-								);
-								return `<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
-							})
-							.join("")}</w:tr>`,
-				)
+				.map((row) => {
+					let rowColumns = 0;
+					const cells = (row.content ?? [])
+						.map((cell) => {
+							const width = Array.isArray(cell.attrs?.colwidth)
+								? Number(cell.attrs.colwidth[0])
+								: 0;
+							const span = Math.max(
+								1,
+								Math.min(64, Number(cell.attrs?.colspan) || 1),
+							);
+							rowColumns += span;
+							const body = (cell.content ?? []).flatMap((child) =>
+								richTextParagraphs(child, assets),
+							);
+							return `<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
+						})
+						.join("");
+					columns = Math.max(columns, rowColumns);
+					const header = row.content?.some(
+						(cell) => cell.type === "tableHeader",
+					);
+					return `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells}</w:tr>`;
+				})
 				.join("");
 			return [
-				`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="888888"/>`).join("")}</w:tblBorders></w:tblPr>${rows}</w:tbl>`,
+				`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="888888"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${"<w:gridCol/>".repeat(columns)}</w:tblGrid>${rows}</w:tbl>`,
 			];
 		}
 		case "taskList":
@@ -134,6 +139,8 @@ export function richTextParagraphs(
 		}
 		case "image":
 			return [paragraphXml(imageRunXml(node, assets), inherited)];
+		case "pageBreak":
+			return [paragraphXml('<w:r><w:br w:type="page"/></w:r>')];
 		case "horizontalRule":
 			return [paragraphXml("", { style: "HorizontalRule" })];
 		default: {

@@ -30,7 +30,8 @@ export function richTextToMarkdown(
 		nodes
 			.map((node) => {
 				if (node.type === "hardBreak") return "\\\n";
-				if (node.type === "image") return picture(node);
+				if (node.type === "image" || node.type === "inlineImage")
+					return picture(node);
 				if (node.type !== "text") return inline(node.content);
 				const marks = new Map(
 					(node.marks ?? []).map((mark) => [mark.type, mark.attrs]),

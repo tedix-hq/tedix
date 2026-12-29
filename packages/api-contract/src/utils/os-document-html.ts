@@ -149,6 +149,9 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 			return "<hr>";
 		case "hardBreak":
 			return "<br>";
+		case "pageBreak":
+			return '<div style="break-after:page" role="separator" aria-label="Page break"></div>';
+		case "inlineImage":
 		case "image": {
 			const source = typeof node.attrs?.src === "string" ? node.attrs.src : "";
 			if (!isExportImage(source)) return "";

@@ -478,6 +478,42 @@ describe("portable rich Doc client", () => {
 			text: `![Missing](${unavailable})\n\n![Available](${embedded})\n\n![Repeated](${unavailable})\n`,
 		});
 	});
+	it("keeps a Word copy's inline picture and page break after editing and reopening", async () => {
+		const picture = {
+			type: "inlineImage",
+			attrs: { src: `tedix-asset:${"a".repeat(64)}`, alt: "Imported picture" },
+		};
+		const test = fixture({
+			nodes: [
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Before", marks: [{ type: "bold" }] },
+						picture,
+					],
+				},
+				{ type: "pageBreak" },
+				paragraph("Page two"),
+			],
+		});
+		const { editor, mounted, close } = await test.mount();
+		editor.commands.insertContentAt(
+			editor.state.doc.content.size - 1,
+			" edited",
+		);
+		await mounted.save();
+		close();
+
+		const reopened = await test.mount();
+		expect(
+			reopened.root
+				.querySelector("p img[data-doc-inline-image]")
+				?.getAttribute("alt"),
+		).toBe("Imported picture");
+		expect(reopened.root.querySelector("[data-doc-page-break]")).not.toBeNull();
+		expect(reopened.root.querySelector("strong")?.textContent).toBe("Before");
+		expect(reopened.editor.getText()).toContain("Page two edited");
+	});
 	it("lets read-only users export without opening their tab draft", async () => {
 		const test = fixture({ role: "use" }),
 			{ root, editor } = await test.mount();

@@ -9,6 +9,43 @@ export const OS_OUTPUT_ASSET_SCHEME = "tedix-asset:";
 /** The largest image one file may store, in bytes. */
 export const OS_OUTPUT_ASSET_MAX_BYTES = 5 * 1024 * 1024;
 
+/** Maximum distinct images in one file's asset store. */
+export const OS_OUTPUT_MAX_IMAGES = 100;
+
+export function isDocumentImageNode(type: string): boolean {
+	return type === "image" || type === "inlineImage";
+}
+
+export function rasterImageSize(
+	bytes: Uint8Array,
+	kind: string,
+): { width: number; height: number } | undefined {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (kind === "png" && bytes.length >= 24)
+		return { width: view.getUint32(16), height: view.getUint32(20) };
+	if (kind === "gif" && bytes.length >= 10)
+		return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+	if (kind === "jpeg") {
+		let offset = 2;
+		while (offset + 8 < bytes.length && bytes[offset] === 0xff) {
+			const marker = bytes[offset + 1]!;
+			const length = view.getUint16(offset + 2);
+			if (
+				marker >= 0xc0 &&
+				marker <= 0xcf &&
+				![0xc4, 0xc8, 0xcc].includes(marker)
+			)
+				return {
+					height: view.getUint16(offset + 5),
+					width: view.getUint16(offset + 7),
+				};
+			if (length < 2) break;
+			offset += 2 + length;
+		}
+	}
+	return undefined;
+}
+
 /**
  * The longest embedded `data:` image a writer may send: the largest stored
  * image as base64 text, with room for the `data:` prefix. A save moves it out
@@ -99,7 +136,10 @@ export function visitOutputImageSources(
 			if (entry.canvas) slide(entry.canvas);
 	} else if (body?.kind === "document") {
 		const node = (entry: RichNode) => {
-			if (entry.type === "image" && typeof entry.attrs?.src === "string")
+			if (
+				isDocumentImageNode(entry.type) &&
+				typeof entry.attrs?.src === "string"
+			)
 				entry.attrs.src = visit(entry.attrs.src) ?? entry.attrs.src;
 			for (const child of entry.content ?? []) node(child);
 		};

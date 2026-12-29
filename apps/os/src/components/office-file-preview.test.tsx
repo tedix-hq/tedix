@@ -66,6 +66,13 @@ const previews = [
 	},
 ] satisfies { content: OfficeFileContent; selector: string; text: string }[];
 
+const picture = {
+	src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=",
+	width: 1,
+	height: 1,
+	alt: "Example",
+};
+
 it.each(previews)(
 	"renders $content.kind content through the file preview",
 	async ({ content, selector, text }) => {
@@ -96,11 +103,27 @@ it.each(previews)(
 	},
 );
 
-it("discloses Word copy losses before creating a separate editable file", async () => {
+it("copies a Word picture, bold text, a page break and a table into a separate editable file", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
-	const content = previews[1]!.content;
+	const content: OfficeFileContent = {
+		kind: "document",
+		format: "docx",
+		truncated: false,
+		blocks: [
+			{
+				type: "paragraph",
+				text: "Meeting notes",
+				parts: [
+					{ type: "text", text: "Meeting notes", bold: true },
+					{ type: "picture", picture },
+					{ type: "pageBreak" },
+				],
+			},
+			{ type: "table", rows: [["Topic"], ["Budget"]] },
+		],
+	};
 	vi.mocked(readOfficeFile).mockResolvedValueOnce(content);
 	createCopy.mockResolvedValueOnce({ output: { id: "copy" } });
 	const fetchFile = vi.fn().mockResolvedValue(new Response("file"));
@@ -124,9 +147,8 @@ it("discloses Word copy losses before creating a separate editable file", async 
 		const button = host.querySelector("button")!;
 		const notice = host.querySelector("p[id]");
 		expect(button.getAttribute("aria-describedby")).toBe(notice?.id);
-		expect(notice?.textContent).toContain(
-			"out images, page breaks and Word formatting",
-		);
+		expect(notice?.textContent).toContain("fonts and table styles");
+		expect(notice?.textContent).not.toMatch(/pictures|page breaks|bold/i);
 		expect(createCopy).not.toHaveBeenCalled();
 
 		await act(async () => button.click());
@@ -136,7 +158,24 @@ it("discloses Word copy losses before creating a separate editable file", async 
 			workspaceId: "workspace",
 			content: {
 				includeTitleInWordExport: false,
-				blocks: [{ type: "heading", level: 1, text: "Meeting notes" }],
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "paragraph",
+							content: [
+								{
+									type: "text",
+									text: "Meeting notes",
+									marks: [{ type: "bold" }],
+								},
+								{ type: "inlineImage", attrs: picture },
+							],
+						},
+						{ type: "pageBreak" },
+						{ type: "table" },
+					],
+				},
 			},
 		});
 		expect(fetchFile.mock.calls).toEqual([["/original.docx"]]);
@@ -147,11 +186,21 @@ it("discloses Word copy losses before creating a separate editable file", async 
 	}
 });
 
-it("discloses picture and layout loss before making an editable PowerPoint copy", async () => {
+it("copies a PowerPoint picture onto the correct editable slide and warns about layout", async () => {
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	const client = new QueryClient();
-	vi.mocked(readOfficeFile).mockResolvedValueOnce(previews[2]!.content);
+	createCopy.mockClear();
+	createCopy.mockResolvedValueOnce({ output: { id: "slides-copy" } });
+	vi.mocked(readOfficeFile).mockResolvedValueOnce({
+		kind: "slides",
+		format: "pptx",
+		truncated: false,
+		slides: [
+			{ title: "First", text: ["Body"] },
+			{ title: "Second", text: [], notes: "Notes", pictures: [picture] },
+		],
+	});
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("file")));
 
@@ -173,9 +222,26 @@ it("discloses picture and layout loss before making an editable PowerPoint copy"
 		expect(button?.textContent).toBe("Make an editable copy");
 		const warning = button?.previousElementSibling;
 		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
-		expect(warning?.textContent).toContain(
-			"Pictures and the original slide layout and formatting will not carry over.",
-		);
+		expect(warning?.textContent).toContain("original slide layout");
+		expect(warning?.textContent).not.toMatch(/pictures/i);
+		await act(async () => button?.click());
+		expect(createCopy.mock.calls[0]?.[0]).toMatchObject({
+			kind: "presentation",
+			content: {
+				deck: {
+					slides: [
+						{ elements: [{ type: "title" }, { type: "bullet" }] },
+						{
+							notes: "Notes",
+							elements: [
+								{ type: "title" },
+								{ type: "image", src: picture.src, text: picture.alt },
+							],
+						},
+					],
+				},
+			},
+		});
 	} finally {
 		await act(() => root.unmount());
 		client.clear();

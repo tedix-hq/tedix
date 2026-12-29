@@ -248,6 +248,9 @@ export function RichNode({
 			);
 		case "horizontalRule":
 			return <hr />;
+		case "pageBreak":
+			return <hr className="document-page-break" aria-label="Page break" />;
+		case "inlineImage":
 		case "image": {
 			const source = node.attrs?.src;
 			const src = safeImageSource(

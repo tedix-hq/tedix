@@ -1,7 +1,5 @@
-import type {
-	OsRichTextDocument,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-document";
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
+import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
@@ -35,15 +33,11 @@ export function createDocExport(context: {
 				const richText = context.editor!.getJSON() as OsRichTextDocument;
 				// Fetch each stored picture once, even if it appears more than once.
 				const stored = new Map<string, string>();
-				const collect = (nodes: OsRichTextNode[] = []) => {
-					for (const node of nodes) {
-						const src = node.type === "image" && node.attrs?.src;
-						if (typeof src === "string" && src.startsWith("tedix-asset:"))
-							stored.set(src, "");
-						collect(node.content);
-					}
-				};
-				collect(richText.content);
+				for (const src of listOutputImageSources(
+					{ kind: "document", richText },
+					(source) => source.startsWith("tedix-asset:"),
+				))
+					stored.set(src, "");
 				await Promise.all(
 					[...stored.keys()].map((url) =>
 						bridge

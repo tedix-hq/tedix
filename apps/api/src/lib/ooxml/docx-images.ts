@@ -1,37 +1,7 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { rasterImageSize } from "@tedix/api-contract/utils/os-output-assets";
 import { type DocumentAssets, REL_NS } from "./docx-package-types";
 import { xmlEscape } from "./zip";
-
-function imageSize(
-	bytes: Uint8Array,
-	kind: string,
-): { width: number; height: number } | undefined {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	if (kind === "png" && bytes.length >= 24)
-		return { width: view.getUint32(16), height: view.getUint32(20) };
-	if (kind === "gif" && bytes.length >= 10)
-		return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
-	if (kind === "jpeg") {
-		let offset = 2;
-		while (offset + 8 < bytes.length && bytes[offset] === 0xff) {
-			const marker = bytes[offset + 1]!;
-			const length = view.getUint16(offset + 2);
-			if (
-				[
-					0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd,
-					0xce, 0xcf,
-				].includes(marker)
-			)
-				return {
-					height: view.getUint16(offset + 5),
-					width: view.getUint16(offset + 7),
-				};
-			if (length < 2) break;
-			offset += 2 + length;
-		}
-	}
-	return undefined;
-}
 
 export function imageRunXml(
 	node: OsRichTextNode,
@@ -60,7 +30,7 @@ export function imageRunXml(
 		type: `${REL_NS}/image`,
 		target: name,
 	});
-	const intrinsic = imageSize(bytes, match[1]!);
+	const intrinsic = rasterImageSize(bytes, match[1]!);
 	const boundedDimension = (value: unknown) =>
 		typeof value === "number" &&
 		Number.isFinite(value) &&

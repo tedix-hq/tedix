@@ -1,4 +1,5 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { imageRunXml } from "./docx-images";
 import { type DocumentAssets, REL_NS } from "./docx-package-types";
 import { xmlEscape } from "./zip";
 
@@ -82,6 +83,7 @@ export function inlineRuns(
 	return nodes
 		.map((node) => {
 			if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
+			if (node.type === "inlineImage") return imageRunXml(node, assets);
 			if (typeof node.text === "string") {
 				const marks = new Set((node.marks ?? []).map((mark) => mark.type));
 				const style = node.marks?.find(

@@ -159,6 +159,8 @@ function markdownNode(node: OsRichTextNode): string {
 		}
 		case "image":
 			return `${renderRichTextNode(node)}\n\n`;
+		case "inlineImage":
+			return renderRichTextNode(node);
 		default:
 			return children;
 	}

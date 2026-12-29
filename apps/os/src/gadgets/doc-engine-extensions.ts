@@ -294,10 +294,26 @@ export function retryLinkedImages() {
 export function createLinkedImage(
 	element?: HTMLElement,
 	readImage?: (url: string) => Promise<string>,
+	inline = false,
 ) {
-	linkedRoot = element;
-	readLinked = readImage;
+	if (element) {
+		linkedRoot = element;
+		readLinked = readImage;
+	}
 	return Image.extend({
+		name: inline ? "inlineImage" : "image",
+		addCommands() {
+			return inline ? {} : (this.parent?.() ?? {});
+		},
+		parseHTML() {
+			return [
+				{
+					tag: inline
+						? "img[data-doc-inline-image]"
+						: "img[src]:not([data-doc-inline-image])",
+				},
+			];
+		},
 		addAttributes() {
 			return {
 				...this.parent?.(),
@@ -325,13 +341,16 @@ export function createLinkedImage(
 		},
 	}).configure({
 		allowBase64: true,
-		inline: false,
-		resize: {
-			enabled: true,
-			directions: ["bottom-right"],
-			minWidth: 80,
-			minHeight: 40,
-			alwaysPreserveAspectRatio: true,
-		},
+		inline,
+		HTMLAttributes: inline ? { "data-doc-inline-image": "" } : {},
+		resize: inline
+			? false
+			: {
+					enabled: true,
+					directions: ["bottom-right"],
+					minWidth: 80,
+					minHeight: 40,
+					alwaysPreserveAspectRatio: true,
+				},
 	});
 }
