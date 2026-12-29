@@ -1090,7 +1090,7 @@ describe("document rich formatting and images", () => {
 				},
 				{
 					type: "table",
-					footnoteCells: [
+					richCells: [
 						{
 							row: 0,
 							column: 0,
@@ -1354,7 +1354,7 @@ describe("document rich formatting and images", () => {
 		});
 	});
 
-	it("reads back an editable Word picture inside its paragraph, bold and a page break", async () => {
+	it("reads back an editable Word picture inside its paragraph, mixed emphasis and a page break", async () => {
 		const word = await buildOsOutputOfficeExport(
 			"docx",
 			{
@@ -1367,7 +1367,16 @@ describe("document rich formatting and images", () => {
 						{
 							type: "paragraph",
 							content: [
-								{ type: "text", text: "Before", marks: [{ type: "bold" }] },
+								{
+									type: "text",
+									text: "Before",
+									marks: [{ type: "bold" }, { type: "italic" }],
+								},
+								{
+									type: "text",
+									text: " now",
+									marks: [{ type: "underline" }, { type: "strike" }],
+								},
 								{ type: "inlineImage", attrs: { src: PNG, alt: "Example" } },
 								{ type: "text", text: "after" },
 							],
@@ -1385,7 +1394,8 @@ describe("document rich formatting and images", () => {
 				{
 					type: "paragraph",
 					parts: [
-						{ type: "text", text: "Before", bold: true },
+						{ type: "text", text: "Before", marks: ["bold", "italic"] },
+						{ type: "text", text: " now", marks: ["underline", "strike"] },
 						{ type: "picture", picture: { src: PNG, alt: "Example" } },
 						{ type: "text", text: "after" },
 					],

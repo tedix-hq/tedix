@@ -51,8 +51,10 @@ export interface OfficePicture {
 	alt?: string;
 }
 
+export type OfficeWordMark = "bold" | "italic" | "underline" | "strike";
+
 export type OfficeWordPart =
-	| { type: "text"; text: string; bold?: true }
+	| { type: "text"; text: string; marks?: OfficeWordMark[] }
 	| { type: "footnote"; text: string }
 	| { type: "pageBreak" }
 	| { type: "picture"; picture: OfficePicture };
@@ -71,7 +73,7 @@ export type OfficeDocumentBlock =
 			type: "table";
 			rows: string[][];
 			columnSpans?: number[][];
-			footnoteCells?: Array<{
+			richCells?: Array<{
 				row: number;
 				column: number;
 				parts: OfficeWordPart[];
@@ -182,8 +184,10 @@ export async function readOfficeFile(
 	{
 		forEditableCopy = false,
 		reviewWordChanges = false,
+		includeWordFormatting = false,
 	}: {
 		forEditableCopy?: boolean;
+		includeWordFormatting?: boolean;
 		/** Only for a review surface with access to the original Word file. */
 		reviewWordChanges?: boolean;
 	} = {},
@@ -198,6 +202,7 @@ export async function readOfficeFile(
 			OFFICE_READ_LIMITS,
 			forEditableCopy,
 			reviewWordChanges,
+			forEditableCopy || includeWordFormatting,
 		);
 	return readPptx(zip, OFFICE_READ_LIMITS, forEditableCopy);
 }

@@ -9,6 +9,7 @@ import type {
 	OfficeFileContent,
 	OfficeSlide,
 	OfficeWordComment,
+	OfficeWordMark,
 	OfficeWordPart,
 } from "./office-file-read";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
@@ -119,6 +120,27 @@ function enabled(element: XmlElement | undefined) {
 	return !!element && !/^(0|false|off)$/i.test(attr(element, "val") ?? "");
 }
 
+function wordMarks(run: XmlElement) {
+	const properties = firstChild(run, "rPr");
+	const marks: OfficeWordMark[] = [];
+	if (!properties) return marks;
+	if (enabled(firstChild(properties, "b"))) marks.push("bold");
+	if (enabled(firstChild(properties, "i"))) marks.push("italic");
+	const underline = firstChild(properties, "u");
+	if (underline && enabled(underline) && attr(underline, "val") !== "none")
+		marks.push("underline");
+	if (
+		enabled(firstChild(properties, "strike")) ||
+		enabled(firstChild(properties, "dstrike"))
+	)
+		marks.push("strike");
+	return marks;
+}
+
+function isRichPart(part: OfficeWordPart) {
+	return part.type !== "text" || !!part.marks?.length;
+}
+
 async function wordParts(
 	paragraph: XmlElement,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
@@ -129,14 +151,11 @@ async function wordParts(
 	const properties = firstChild(paragraph, "pPr");
 	if (properties && enabled(firstChild(properties, "pageBreakBefore")))
 		parts.push({ type: "pageBreak" });
-	const walk = async (element: XmlElement, bold = false) => {
+	const walk = async (element: XmlElement, marks: OfficeWordMark[] = []) => {
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
 				case "r":
-					await walk(
-						child,
-						enabled(firstChild(firstChild(child, "rPr") ?? child, "b")),
-					);
+					await walk(child, wordMarks(child));
 					break;
 				case "t":
 				case "tab":
@@ -149,13 +168,17 @@ async function wordParts(
 						const text =
 							name === "t" ? xmlText(child) : name === "tab" ? "\t" : "\n";
 						const last = parts.at(-1);
-						if (last?.type === "text" && !!last.bold === bold)
+						if (
+							last?.type === "text" &&
+							(last.marks?.length ?? 0) === marks.length &&
+							marks.every((mark, index) => last.marks?.[index] === mark)
+						)
 							last.text += text;
 						else if (text)
 							parts.push({
 								type: "text",
 								text,
-								...(bold ? { bold: true } : {}),
+								...(marks.length ? { marks } : {}),
 							});
 					}
 					break;
@@ -202,7 +225,7 @@ async function wordParts(
 				case "rPr":
 					break;
 				default:
-					await walk(child, bold);
+					await walk(child, marks);
 			}
 		}
 	};
@@ -304,6 +327,7 @@ export async function readDocx(
 	limits: Pick<typeof OFFICE_READ_LIMITS, "blocks">,
 	forEditableCopy: boolean,
 	reviewWordChanges: boolean,
+	includeFormatting: boolean,
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
@@ -335,6 +359,7 @@ export async function readDocx(
 		body && projectWordRevisions(body),
 		headings,
 		wordNumbering(styles, numbering),
+		includeFormatting,
 		proposedPictures,
 		rels,
 		limits.blocks,
@@ -351,6 +376,7 @@ export async function readDocx(
 					projectWordRevisions(body, true),
 					headings,
 					wordNumbering(styles, numbering),
+					includeFormatting,
 					previousPictures,
 					rels,
 					limits.blocks,
@@ -389,6 +415,7 @@ async function wordBlocks(
 	body: XmlElement | undefined,
 	headings: ReturnType<typeof headingStyles>,
 	numbering: ReturnType<typeof wordNumbering>,
+	includeFormatting: boolean,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
 	rels: ReturnType<typeof relationships>,
 	maxBlocks: number,
@@ -428,9 +455,10 @@ async function wordBlocks(
 				const list = numbering(child);
 				const label = list?.label ? `${list.label} ` : "";
 				const text = (label + raw.trim()).trimEnd();
-				const parts =
-					pictures && (await wordParts(child, pictures, rels, footnotes));
-				const rich = parts?.some((part) => part.type !== "text" || part.bold);
+				const parts = includeFormatting
+					? await wordParts(child, pictures, rels, footnotes)
+					: undefined;
+				const rich = parts?.some(isRichPart);
 				if (!text && !rich) continue;
 				const level = headingLevel(child, headings);
 				const ordered =
@@ -515,8 +543,8 @@ async function wordBlocks(
 					);
 				const rows: string[][] = [];
 				const columnSpans: number[][] = [];
-				const footnoteCells: NonNullable<
-					Extract<OfficeDocumentBlock, { type: "table" }>["footnoteCells"]
+				const richCells: NonNullable<
+					Extract<OfficeDocumentBlock, { type: "table" }>["richCells"]
 				> = [];
 				for (const row of childElements(child, "tr")) {
 					const cells: string[] = [];
@@ -532,7 +560,11 @@ async function wordBlocks(
 							if (label) listItems++;
 							return label;
 						});
-						if (footnotes.size && firstDescendant(cell, "footnoteReference")) {
+						if (
+							includeFormatting &&
+							(firstDescendant(cell, "rPr") ||
+								(footnotes.size && firstDescendant(cell, "footnoteReference")))
+						) {
 							const parts: OfficeWordPart[] = [];
 							for (const [index, paragraph] of paragraphs.entries()) {
 								const inline = (
@@ -548,8 +580,8 @@ async function wordBlocks(
 									});
 								for (const part of inline) parts.push(part);
 							}
-							if (parts.some((part) => part.type === "footnote"))
-								footnoteCells.push({
+							if (parts.some(isRichPart))
+								richCells.push({
 									row: rows.length,
 									column: cells.length,
 									parts,
@@ -569,11 +601,11 @@ async function wordBlocks(
 					rows.push(cells);
 					columnSpans.push(spans);
 				}
-				if (footnoteCells.length || rows.some((row) => row.some(Boolean)))
+				if (richCells.length || rows.some((row) => row.some(Boolean)))
 					blocks.push({
 						type: "table",
 						rows,
-						...(footnoteCells.length ? { footnoteCells } : {}),
+						...(richCells.length ? { richCells } : {}),
 						...(columnSpans.some((row) => row.some((span) => span > 1))
 							? { columnSpans }
 							: {}),

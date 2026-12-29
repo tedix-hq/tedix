@@ -92,7 +92,9 @@ function copyNotice(
 		content.kind === "document" &&
 		content.blocks.some((block) =>
 			block.type === "table"
-				? !!block.footnoteCells?.length
+				? block.richCells?.some((cell) =>
+						cell.parts.some((part) => part.type === "footnote"),
+					)
 				: block.parts?.some((part) => part.type === "footnote"),
 		)
 	)
@@ -180,6 +182,7 @@ export function OfficeFilePreview({
 					{
 						forEditableCopy: allowEditableCopy,
 						reviewWordChanges: allowEditableCopy,
+						includeWordFormatting: true,
 					},
 				);
 				if (!cancelled) setLoaded({ status: "ready", content });

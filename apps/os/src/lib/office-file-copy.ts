@@ -130,7 +130,7 @@ function documentTable(
 			rows: rest.slice(start, start + 1_000).map(pad),
 		});
 	const nodes = richTextFromBlocks(tables).content;
-	for (const { row, column, parts } of block.footnoteCells ?? []) {
+	for (const { row, column, parts } of block.richCells ?? []) {
 		const table = nodes[row === 0 ? 0 : Math.floor((row - 1) / 1_000)];
 		const rowIndex = row === 0 ? 0 : ((row - 1) % 1_000) + 1;
 		const cell = table?.content?.[rowIndex]?.content?.[column];
@@ -208,7 +208,9 @@ function wordParagraphNodes(
 					inline.push({
 						type: "text",
 						text: line,
-						...(part.bold ? { marks: [{ type: "bold" }] } : {}),
+						...(part.marks
+							? { marks: part.marks.map((type) => ({ type })) }
+							: {}),
 					});
 			}
 		} else if (part.type === "pageBreak") {

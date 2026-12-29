@@ -3,7 +3,10 @@ import {
 	officeSheetCellText,
 	spreadsheetColumnLabel,
 } from "@tedix/api-contract/utils/office-file-blocks";
-import type { OfficeFileContent } from "@tedix/api-contract/utils/office-file-read";
+import type {
+	OfficeFileContent,
+	OfficeWordPart,
+} from "@tedix/api-contract/utils/office-file-read";
 import { slideChartMarkup } from "@tedix/api-contract/utils/os-workbook-charts";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { KumoTabs } from "@/components/kumo/tabs";
@@ -109,6 +112,37 @@ export function SheetPreview({
 	);
 }
 
+function wordText(text: string, parts?: OfficeWordPart[]) {
+	if (!parts) return text;
+	const runs = parts.filter((part) => part.type === "text");
+	// Keep the original label on numbered paragraphs and preserve page breaks.
+	if (
+		runs
+			.map((run) => run.text)
+			.join("")
+			.trim() !== text
+	)
+		return text;
+	return runs.map(({ text, marks }, index) => (
+		<span
+			key={index}
+			style={{
+				fontWeight: marks?.includes("bold") ? "bold" : undefined,
+				fontStyle: marks?.includes("italic") ? "italic" : undefined,
+				textDecoration:
+					[
+						marks?.includes("underline") && "underline",
+						marks?.includes("strike") && "line-through",
+					]
+						.filter(Boolean)
+						.join(" ") || undefined,
+			}}
+		>
+			{text}
+		</span>
+	));
+}
+
 export function DocumentPreview({
 	blocks,
 }: {
@@ -120,6 +154,12 @@ export function DocumentPreview({
 				This document has no text.
 			</Text>
 		);
+	const cells = new Map<string, OfficeWordPart[]>();
+	blocks.forEach((block, index) => {
+		if (block.type === "table")
+			for (const cell of block.richCells ?? [])
+				cells.set(`${index}:${cell.row}:${cell.column}`, cell.parts);
+	});
 	return (
 		<article className="grid min-w-0 max-w-[52rem] gap-3">
 			{blocks.map((block, index) =>
@@ -130,11 +170,11 @@ export function DocumentPreview({
 						role={block.level === 1 ? "title" : "section"}
 						weight="semibold"
 					>
-						{block.text}
+						{wordText(block.text, block.parts)}
 					</Text>
 				) : block.type === "paragraph" ? (
 					<Text key={index} as="p" role="body" className="whitespace-pre-wrap">
-						{block.text}
+						{wordText(block.text, block.parts)}
 					</Text>
 				) : (
 					<Table
@@ -149,7 +189,10 @@ export function DocumentPreview({
 											key={column}
 											className="whitespace-pre-wrap wrap-anywhere"
 										>
-											{cell}
+											{wordText(
+												cell,
+												cells.get(`${index}:${rowIndex}:${column}`),
+											)}
 										</TableCell>
 									))}
 								</TableRow>

@@ -229,7 +229,11 @@ it("shows both versions before copying and submits only the chosen body and tabl
 		expect(vi.mocked(readOfficeFile)).toHaveBeenLastCalledWith(
 			expect.any(Uint8Array),
 			"docx",
-			{ forEditableCopy: false, reviewWordChanges: false },
+			{
+				forEditableCopy: false,
+				reviewWordChanges: false,
+				includeWordFormatting: true,
+			},
 		);
 		expect(host.textContent).not.toMatch(/\$9000|30 days/);
 		expect(host.querySelector("button")).toBeNull();
@@ -269,7 +273,11 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 				type: "paragraph",
 				text: "Meeting notes",
 				parts: [
-					{ type: "text", text: "Meeting notes", bold: true },
+					{
+						type: "text",
+						text: "Meeting notes",
+						marks: ["bold", "italic", "underline", "strike"],
+					},
 					{ type: "picture", picture },
 					{ type: "footnote", text: "Only at high water." },
 					{ type: "pageBreak" },
@@ -325,6 +333,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		const button = host.querySelector("button")!;
 		const notice = host.querySelector("p[id]");
 		expect(button.getAttribute("aria-describedby")).toBe(notice?.id);
+		const emphasis = host.querySelector<HTMLElement>("article p span");
+		expect(emphasis?.style.fontStyle).toBe("italic");
+		expect(emphasis?.style.textDecoration).toBe("underline line-through");
 		expect(notice?.textContent).toContain("imports 1 open comment");
 		expect(notice?.textContent).toContain(
 			"The copy leaves out 1 comment and 1 endnote.",
@@ -368,7 +379,12 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 								{
 									type: "text",
 									text: "Meeting notes",
-									marks: [{ type: "bold" }],
+									marks: [
+										{ type: "bold" },
+										{ type: "italic" },
+										{ type: "underline" },
+										{ type: "strike" },
+									],
 								},
 								{ type: "inlineImage", attrs: picture },
 								{
