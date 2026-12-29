@@ -27,6 +27,9 @@ export function parseInput<T>(
 export const unknownActionResult =
 	"This action may have happened. Check the affected file or service’s activity history before trying again. Do not retry automatically.";
 
+export const unsavedReadResult =
+	"This read ran, but its result could not be saved. It changed nothing, so you may run it again.";
+
 /** Why a call's arguments cannot be saved, or null when their text is whole. */
 export function unsavableTextError(args: unknown[]): string | null {
 	for (const [index, arg] of args.entries()) {

@@ -1,4 +1,5 @@
 import type { WorkspaceImageAttachment } from "./attachments";
+import { callFailureText, unknownActionResult } from "./call-failure";
 import type {
 	SandboxRunResult,
 	ScriptReplay,
@@ -47,17 +48,33 @@ export async function runTurnCode(
 	// However the run ends, its id stops being accepted before the
 	// model reads the result: code still executing after a timeout
 	// cannot change anything behind the model's back.
-	let result: SandboxRunResult | undefined;
-	let effects: CodeRunEffects | undefined;
-	try {
-		result = await sandbox.run({
+	const started = Date.now();
+	let result: SandboxRunResult = await sandbox
+		.run({
 			code,
 			env: codeRuns.env(runId, operationId),
 			timeoutMs: codeRuns.timeoutMs,
 			replay,
-		});
-	} finally {
-		effects = await codeRuns.end(runId, operationId, result?.paused === true);
+		})
+		.catch((error: unknown) => ({
+			ok: false,
+			logs: [],
+			error: callFailureText(error),
+			durationMs: Date.now() - started,
+		}));
+	let effects: CodeRunEffects | undefined;
+	try {
+		effects = await codeRuns.end(runId, operationId, result.paused === true);
+	} catch (error) {
+		// The script ran: its calls may have changed something.
+		const reason = callFailureText(error);
+		console.error("workspace_code_run_not_recorded", { error: reason });
+		result = {
+			...result,
+			ok: false,
+			paused: undefined,
+			error: `The script ran, but the record of its calls could not be read. ${unknownActionResult} Reported error: ${reason}`,
+		};
 	}
 	return {
 		...result,

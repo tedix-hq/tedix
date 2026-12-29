@@ -3,7 +3,11 @@ import {
 	readRuntimeInferenceDenial,
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { WHICH_PROJECT } from "./call-failure";
+import {
+	unknownActionResult,
+	unsavedReadResult,
+	WHICH_PROJECT,
+} from "./call-failure";
 import { STEP_LIMIT_NOTICE } from "./turn-result";
 import type { TurnErrorKind } from "./wire-events";
 
@@ -198,6 +202,14 @@ export function stepFailure(error: string): { error: string; detail: string } {
 		const question = `${WHICH_PROJECT} Answer in the chat to continue.`;
 		return { error: question, detail: question };
 	}
+	const detail = error.slice(0, STEP_DETAIL_CHARS);
+	if (error.includes(unknownActionResult))
+		return {
+			error: "This may already have happened. Check before trying again.",
+			detail,
+		};
+	if (error.includes(unsavedReadResult))
+		return { error: "The result could not be saved.", detail };
 	const plain = /approval required|approval_pending|waits for the person/i.test(
 		error,
 	)
@@ -207,5 +219,5 @@ export function stepFailure(error: string): { error: string; detail: string } {
 			: turnErrorKind(error) === "service"
 				? "A Tedix service was busy"
 				: "Didn't work";
-	return { error: plain, detail: error.slice(0, STEP_DETAIL_CHARS) };
+	return { error: plain, detail };
 }

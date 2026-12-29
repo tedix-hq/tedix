@@ -7,7 +7,12 @@ import {
 	type ScriptReply,
 } from "./workspace-binding-call";
 
-import { callFailureText, unknownActionResult } from "./call-failure";
+import {
+	callFailureText,
+	unknownActionResult,
+	unsavedReadResult,
+} from "./call-failure";
+import { isBindingName, isReadCall } from "./workspace-binding-guards";
 
 type Reply = Awaited<ReturnType<InvokeBinding>>;
 type Call = {
@@ -45,6 +50,57 @@ export function createBindingJournal(host: Host) {
 		active: () => boolean,
 		send: () => Promise<Reply>,
 	): Promise<ScriptReply> {
+		let hasRun = false;
+		try {
+			return await claimAndSend(
+				call,
+				active,
+				() => {
+					hasRun = true;
+				},
+				send,
+			);
+		} catch (error) {
+			if (!hasRun) throw error;
+			console.error("workspace_call_result_not_saved", {
+				tool: `${call.binding}.${call.method}`,
+				error: callFailureText(error),
+			});
+			return notSaved(call, error);
+		}
+	}
+
+	/** The call ran, but its result or place could not be saved. */
+	function notSaved(call: Call, error: unknown): ScriptReply {
+		const read =
+			isBindingName(call.binding) && isReadCall(call.binding, call.method);
+		const reason = ` Reported error: ${callFailureText(error)}`;
+		const reply = read
+			? { ok: false as const, error: unsavedReadResult + reason }
+			: { ...unknown, error: unknownActionResult + reason };
+		try {
+			if (read)
+				host.store.run(
+					"UPDATE binding_calls SET status = 'returned', result = ? WHERE turn_id = ? AND call_key = ? AND status = 'claimed'",
+					JSON.stringify(reply),
+					call.turnId,
+					call.callKey,
+				);
+			else markUnknown(call.runId, call.callKey, reply);
+			return inOrder(call, reply);
+		} catch {
+			// The storage is what failed. The script still gets the honest answer.
+			return reply;
+		}
+	}
+
+	async function claimAndSend(
+		call: Call,
+		active: () => boolean,
+		/** From here on the call has run, now or before this replay. */
+		ran: () => void,
+		send: () => Promise<Reply>,
+	): Promise<ScriptReply> {
 		const hash = await hashArguments([call.binding, call.method, call.args]);
 		if (!active()) return { ok: false, error: ENDED_CODE_RUN_ERROR };
 		const [previous] = host.store.exec<{
@@ -64,6 +120,7 @@ export function createBindingJournal(host: Host) {
 						"This script call changed during replay. Nothing was sent. Do not repeat the earlier action.",
 				});
 			if (previous.status === "held") return { held: true };
+			ran();
 			return inOrder(
 				call,
 				previous.result === null ? unknown : JSON.parse(previous.result),
@@ -78,40 +135,42 @@ export function createBindingJournal(host: Host) {
 			`${call.binding}.${call.method}`,
 			hash,
 		);
+		let reply: Reply;
 		try {
 			// The object's output gate commits the claim before any outbound call.
-			const reply = await send();
-			if (!active() || (!reply.ok && reply.unknown)) {
-				markUnknown(call.runId, call.callKey);
-				return inOrder(call, unknown);
-			}
-			if (!reply.ok && reply.held) {
-				const { held, ...refusal } = reply;
-				host.store.run(
-					"UPDATE binding_calls SET status = 'held', approval_id = ?, result = ? WHERE turn_id = ? AND call_key = ? AND status = 'claimed'",
-					held,
-					JSON.stringify(refusal),
-					call.turnId,
-					call.callKey,
-				);
-				return { held: true };
-			}
-			const [saved] = host.store.exec(
-				"UPDATE binding_calls SET status = 'returned', result = ? WHERE turn_id = ? AND call_key = ? AND status = 'claimed' RETURNING call_key",
-				JSON.stringify(reply),
-				call.turnId,
-				call.callKey,
-			);
-			return inOrder(call, saved ? reply : unknown);
+			ran();
+			reply = await send();
 		} catch (error) {
 			// The reason lets the model and the person check the right thing.
-			const reply = {
+			const failed = {
 				...unknown,
 				error: `${unknownActionResult} Reported error: ${callFailureText(error)}`,
 			};
-			markUnknown(call.runId, call.callKey, reply);
-			return inOrder(call, reply);
+			markUnknown(call.runId, call.callKey, failed);
+			return inOrder(call, failed);
 		}
+		if (!active() || (!reply.ok && reply.unknown)) {
+			markUnknown(call.runId, call.callKey);
+			return inOrder(call, unknown);
+		}
+		if (!reply.ok && reply.held) {
+			const { held, ...refusal } = reply;
+			host.store.run(
+				"UPDATE binding_calls SET status = 'held', approval_id = ?, result = ? WHERE turn_id = ? AND call_key = ? AND status = 'claimed'",
+				held,
+				JSON.stringify(refusal),
+				call.turnId,
+				call.callKey,
+			);
+			return { held: true };
+		}
+		const [saved] = host.store.exec(
+			"UPDATE binding_calls SET status = 'returned', result = ? WHERE turn_id = ? AND call_key = ? AND status = 'claimed' RETURNING call_key",
+			JSON.stringify(reply),
+			call.turnId,
+			call.callKey,
+		);
+		return inOrder(call, saved ? reply : unknown);
 	}
 
 	/**
@@ -176,7 +235,7 @@ export function createBindingJournal(host: Host) {
 	function markUnknown(
 		runId?: string,
 		callKey?: string,
-		reply?: typeof unknown,
+		reply?: Extract<Reply, { ok: false }>,
 	) {
 		host.ctx.storage.transactionSync(() => {
 			const rows = host.store.exec<{

@@ -656,6 +656,65 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 	});
 });
 
+test("a call that ran but could not save its result says so and is not sent again", async () => {
+	const own = { ...scope, workspaceId: "pilot-unsaved" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const turnId = crypto.randomUUID();
+	const conversationId = crypto.randomUUID();
+	await runInDurableObject(ws, async (object, { storage }) => {
+		const instance = object as WorkspaceDO;
+		storage.sql.exec(
+			"INSERT INTO conversations(id, created_at, updated_at) VALUES (?, 'now', 'now')",
+			conversationId,
+		);
+		storage.sql.exec(
+			"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind) VALUES (?, ?, 'now', 'running', 'u1', 'user')",
+			turnId,
+			conversationId,
+		);
+		instance.startCodeRun(own, turnId, "run", false);
+		// Every save after the call fails.
+		storage.sql.exec(
+			"CREATE TRIGGER refuse_save BEFORE UPDATE ON binding_calls BEGIN SELECT RAISE(ABORT, 'save refused'); END",
+		);
+		const change = {
+			turnId,
+			runId: "run",
+			callKey: JSON.stringify([turnId, "op", 1]),
+			binding: "chat",
+			method: "remind",
+			args: [{ text: "Review the result.", delayMinutes: 2 }],
+		};
+		const unsaved = {
+			ok: false,
+			unknown: true,
+			error: expect.stringContaining("This action may have happened"),
+		};
+		expect(await instance.callBinding(own, change)).toMatchObject(unsaved);
+		expect(await instance.callBinding(own, change)).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("This action may have happened"),
+		});
+		const read = await instance.callBinding(own, {
+			...change,
+			callKey: JSON.stringify([turnId, "op", 2]),
+			method: "listChats",
+			args: [],
+		});
+		expect(read).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("you may run it again"),
+		});
+		expect(read).not.toHaveProperty("unknown");
+		expect(
+			ofType(instance.readEvents(own, { conversationId }), "step.started"),
+		).toHaveLength(2);
+	});
+});
+
 test("code that ran out of time cannot change a file afterwards", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
