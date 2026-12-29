@@ -46,6 +46,14 @@ export type LocalFolderRequest = { workspaceId: string } & (
 	  }
 );
 
+/** A picture of the folder, or a page of a PDF, for a model that sees. */
+export interface FolderPicture {
+	mimeType: "image/jpeg";
+	/** Base64. */
+	data: string;
+	note?: string;
+}
+
 /** One change a chat made to a file of the folder. */
 export interface FolderChange {
 	path: string;

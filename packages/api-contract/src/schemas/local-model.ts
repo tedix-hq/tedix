@@ -132,6 +132,40 @@ async function isOllama(
 	}
 }
 
+/**
+ * Whether a model can look at pictures, from the server that runs it. Others
+ * than Ollama and LM Studio do not say, so for them the answer is no.
+ */
+export async function localModelSeesPictures(
+	baseUrl: string,
+	id: string,
+	apiKey?: string,
+): Promise<boolean> {
+	const signal = AbortSignal.timeout(3_000);
+	const ollama = await isOllama(baseUrl, signal);
+	const response = await (
+		ollama
+			? fetch(new URL("/api/show", baseUrl), {
+					method: "POST",
+					body: JSON.stringify({ model: id }),
+					redirect: "manual",
+					signal,
+				})
+			: fetch(new URL(`/api/v0/models/${encodeURIComponent(id)}`, baseUrl), {
+					headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+					redirect: "manual",
+					signal,
+				})
+	).catch(() => null);
+	const body = (await response?.json().catch(() => null)) as {
+		capabilities?: unknown;
+		type?: unknown;
+	} | null;
+	return Array.isArray(body?.capabilities)
+		? body.capabilities.includes("vision")
+		: body?.type === "vlm";
+}
+
 /** Keep both SDKs on the exact completion endpoint and reject redirects. */
 export function localModelFetch(
 	baseUrl: string,

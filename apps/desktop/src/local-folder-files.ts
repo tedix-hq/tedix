@@ -24,6 +24,7 @@ import {
 	folderChangeExcerpt,
 	isSecretFolderFile,
 } from "@tedix/api-contract/schemas/local-folder";
+import { folderMedia } from "./local-folder-media";
 import ignore, { type Ignore } from "ignore";
 
 /**
@@ -37,6 +38,8 @@ const SEARCH_LIMIT = 50;
 const SEARCH_FILE_BYTES = 1024 * 1024;
 const LINE_CHARS = 240;
 const TEXT_BYTES = 2 * 1024 * 1024;
+/** A photo or a PDF, which is made smaller or read for its text. */
+const MEDIA_BYTES = 50 * 1024 * 1024;
 /** One read, small enough for the memory of a model on this Mac. */
 const READ_LINES = 400;
 const READ_BYTES = 16 * 1024;
@@ -73,6 +76,29 @@ function text(value: unknown, name: string): string {
 function toolHost(env: unknown) {
 	return { env, agent: async () => ({}), models: {} } as never;
 }
+
+/** The part of a text from a line on, as large as one read of a file. */
+function textPart(text: string, startLine: unknown) {
+	const lines = text.split("\n");
+	const first = typeof startLine === "number" ? Math.max(1, startLine) : 1;
+	let last = first - 1;
+	let bytes = 0;
+	while (last < lines.length && last - first + 1 < READ_LINES) {
+		bytes += Buffer.byteLength(lines[last]!) + 1;
+		if (bytes > READ_BYTES && last >= first) break;
+		last++;
+	}
+	return {
+		text: lines
+			.slice(first - 1, last)
+			.join("\n")
+			.slice(0, READ_BYTES),
+		...(last < lines.length ? { note: partNote(lines.length, last + 1) } : {}),
+	};
+}
+
+const partNote = (lines: number | string, next: number) =>
+	`Only a part: the file has ${lines} lines. Continue with startLine ${next}.`;
 
 /** `edits` applied to `current` with Pi's matching, without touching a file. */
 async function edited(path: string, current: string, edits: unknown) {
@@ -303,6 +329,9 @@ export function folderFiles(changesDir: string) {
 				add(directory ? `${shown}/` : shown);
 				continue;
 			}
+			// A chat may look for a file by its name this way too.
+			if (!name && basename(path).toLowerCase().includes(wanted))
+				add(directory ? `${shown}/` : shown);
 			if (directory || link || isSecretFolderFile(path)) continue;
 			const info = await stat(path).catch(() => undefined);
 			if (!info?.isFile() || info.size > SEARCH_FILE_BYTES) continue;
@@ -332,9 +361,26 @@ export function folderFiles(changesDir: string) {
 		return { target, content };
 	}
 
+	/** A picture, or the text of a PDF or Word file. */
+	async function media(root: string, path: string, input: Input) {
+		const { target, exists } = await locate(root, path);
+		const info = exists ? await stat(target) : undefined;
+		if (!info?.isFile()) return;
+		if (info.size > MEDIA_BYTES) throw new Error(`${path} is too large here.`);
+		const page = typeof input.page === "number" ? input.page : undefined;
+		const found = await folderMedia(path, target, page);
+		if (!found) return;
+		const name = relative(root, target);
+		return "picture" in found
+			? { path: name, picture: found.picture }
+			: { path: name, ...textPart(found.text, input.startLine) };
+	}
+
 	async function read(folder: string, chat: string, input: Input) {
 		const root = await rootOf(folder);
 		const path = text(input.path, "path");
+		const shown = await media(root, path, input);
+		if (shown) return shown;
 		const { target, content } = await current(root, path);
 		if (content === undefined)
 			throw new Error(`There is no file ${path}. List the folder to see it.`);
@@ -356,7 +402,7 @@ export function folderFiles(changesDir: string) {
 			text: String(result.structuredOutput ?? ""),
 			...(lines
 				? {
-						note: `Only a part: the file has ${lines[2]} lines. Continue with startLine ${Number(lines[1]) + 1}.`,
+						note: partNote(lines[2]!, Number(lines[1]) + 1),
 					}
 				: {}),
 		};

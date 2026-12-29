@@ -34,6 +34,7 @@ import type {
 	WorkspaceEnv,
 	WorkspaceScope,
 } from "./env";
+import { localModelSeesPictures } from "@tedix/api-contract/schemas/local-model";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { localWorkspaceModel } from "./model";
 import {
@@ -383,7 +384,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		);
 		const local = isLocalChatModelId(input.modelId);
 		const nowIso = new Date().toISOString();
-		const smallModel = localWorkspaceModel(host.env, input.modelId) !== null;
+		const localModel = localWorkspaceModel(host.env, input.modelId);
+		const smallModel = localModel !== null;
 		const folderConfig = localFolderConfig(host.env);
 		const started = input.defaultTedi
 			? host.events.ofTurn(turnId, "turn.started")[0]
@@ -580,10 +582,15 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			...(smallModel
 				? { smallModel: { currentTime: currentTime(nowIso, input.timeZone) } }
 				: {}),
-			supportsImages:
-				!!input.modelId &&
-				resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===
-					"supported",
+			supportsImages: localModel
+				? await localModelSeesPictures(
+						localModel.config.baseUrl,
+						localModel.id,
+						localModel.config.apiKey,
+					)
+				: !!input.modelId &&
+					resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===
+						"supported",
 			systemPrompt: goal
 				? `${systemPrompt}\n\n${goalPrompt(goal.criterion)}`
 				: systemPrompt,

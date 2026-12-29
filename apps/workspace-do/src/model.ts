@@ -85,7 +85,14 @@ export function createWorkspaceModel(
 	const choices = configuredWorkspaceModels(env);
 	const modelId = requestedId ?? choices[0]?.id;
 	const local = localWorkspaceModel(env, modelId);
-	if (local) return createLocalModel(call, admission, local.config, local.id);
+	if (local)
+		return createLocalModel(
+			call,
+			admission,
+			local.config,
+			local.id,
+			supportsImages,
+		);
 	// Anthropic, OpenAI and Google (the Gemini API) run only on the
 	// organization's own key.
 	const vendor = /^(anthropic|openai|google)\/(.+)$/.exec(modelId ?? "");

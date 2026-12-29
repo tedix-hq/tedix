@@ -99,3 +99,40 @@ test("a change never overwrites what the person did meanwhile", async () => {
 	await files.undo(folder, created.changeId);
 	expect(await stat(join(folder, "new/a.txt")).catch(() => null)).toBeNull();
 });
+
+test.if(process.platform === "darwin")(
+	"reads a PDF's text, and a picture or a scan as a smaller picture",
+	async () => {
+		const sips = (...args: string[]) =>
+			Bun.spawnSync(["/usr/bin/sips", ...args], { stdout: "ignore" });
+		const line = join(base, "line.txt");
+		await writeFile(line, "Three boxes are missing");
+		const printed = Bun.spawnSync(["/usr/sbin/cupsfilter", line]).stdout;
+		await writeFile(join(folder, "order.pdf"), printed);
+		const photo = join(folder, "photo.png");
+		sips(
+			...["-s", "format", "png", "-z", "2000", "1500"],
+			...[join(folder, "order.pdf"), "--out", photo],
+		);
+		sips("-s", "format", "pdf", photo, "--out", join(folder, "scan.pdf"));
+
+		expect(await files.read(folder, "c", { path: "order.pdf" })).toMatchObject({
+			text: expect.stringContaining("Three boxes are missing"),
+		});
+		const { picture } = (await files.read(folder, "c", {
+			path: "photo.png",
+		})) as { picture: { data: string } };
+		const small = join(base, "small.jpg");
+		await writeFile(small, Buffer.from(picture.data, "base64"));
+		expect(
+			String(Bun.spawnSync(["/usr/bin/sips", "-g", "all", small]).stdout),
+		).toContain("pixelHeight: 1200");
+		expect(await files.read(folder, "c", { path: "scan.pdf" })).toMatchObject({
+			picture: { note: expect.stringContaining("page 1 of 1") },
+		});
+		await expect(
+			files.read(folder, "c", { path: "scan.pdf", page: 2 }),
+		).rejects.toThrow("has 1 pages");
+	},
+	30_000,
+);

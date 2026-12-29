@@ -18,7 +18,7 @@ import { buildWorkspaceBindings } from "./bindings";
 import { CommandRules, commandRuleScope } from "./command-rules";
 import type { MachineCallInput } from "./machine-rpc";
 import { localFolderConfig } from "@tedix/api-contract/schemas/local-folder";
-import { folderPort } from "./bindings/folder";
+import { folderPort, showFolderPicture } from "./bindings/folder";
 import { createWebPort } from "./web";
 import type { WorkspaceScope } from "./env";
 import type {
@@ -124,7 +124,12 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 		const folder = localFolderConfig(host.env);
 		return buildWorkspaceBindings({
 			folder: folder
-				? folderPort(folder, scope.workspaceId, turn.conversationId)
+				? folderPort(
+						folder,
+						scope.workspaceId,
+						turn.conversationId,
+						(path, data) => showFolderPicture(codeRun, path, data),
+					)
 				: undefined,
 			memory: host.memory,
 			memoryMode: async () => {

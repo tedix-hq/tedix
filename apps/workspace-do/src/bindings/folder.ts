@@ -2,6 +2,7 @@ import {
 	callLocalFolder,
 	type FolderChange,
 	type FolderChangePreview,
+	type FolderPicture,
 	isSecretFolderFile,
 	LocalFolderRefusal,
 	type LocalFolderConfig,
@@ -14,7 +15,9 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { FOLDER_SECRET_RESOURCE } from "../approval-modes";
 import type { BindingDeps } from "../bindings";
+import { IMAGE_COUNT } from "../attachments";
 import { CallNotApplied } from "../call-failure";
+import type { WorkspaceCodeRun } from "../workspace-binding-call";
 import { bindingCommon } from "./common";
 
 export type FolderPort = <T>(
@@ -22,15 +25,53 @@ export type FolderPort = <T>(
 	input: Record<string, unknown>,
 ) => Promise<T>;
 
+/** The chat keeps the pictures of one step together, in one stored value. */
+const PICTURE_CHARS = 1_200_000;
+
+export function showFolderPicture(
+	codeRun: WorkspaceCodeRun | undefined,
+	path: string,
+	data: string,
+): string | undefined {
+	if (!codeRun?.supportsImages)
+		return "This model cannot look at pictures. Tell the person that a model that can, such as qwen3-vl in Ollama, is needed for this file.";
+	const images = codeRun.imageAttachments;
+	const used = images.reduce(
+		(sum, image) => sum + (image.data?.length ?? 0),
+		0,
+	);
+	if (images.length >= IMAGE_COUNT || used + data.length > PICTURE_CHARS)
+		return "No more pictures fit in this step. Read this one in the next step.";
+	images.push({
+		resourceId: `folder:${path}`,
+		mimeType: "image/jpeg",
+		size: data.length,
+		data,
+	});
+}
+
 /** The chosen folder of this workspace, for the calls of one chat. */
 export function folderPort(
 	config: LocalFolderConfig,
 	workspaceId: string,
 	chat: string,
+	/** Shows a picture to the model, or says why it cannot. */
+	showPicture: (path: string, data: string) => string | undefined,
 ): FolderPort {
 	return async (op, input) => {
 		try {
-			return await callLocalFolder(config, { workspaceId, chat, op, input });
+			const answer = await callLocalFolder<{
+				path: string;
+				picture?: FolderPicture;
+			} | null>(config, { workspaceId, chat, op, input });
+			const picture = op === "read" ? answer?.picture : undefined;
+			if (!answer || !picture) return answer as never;
+			const refused = showPicture(answer.path, picture.data);
+			if (refused) throw new CallNotApplied(`${answer.path}: ${refused}`);
+			return {
+				path: answer.path,
+				note: `You see it with this result. ${picture.note ?? ""}`.trim(),
+			} as never;
 		} catch (error) {
 			if (error instanceof LocalFolderRefusal)
 				throw new CallNotApplied(error.message);

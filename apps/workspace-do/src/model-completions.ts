@@ -41,6 +41,7 @@ export function createLocalModel(
 	admission: InferenceAdmissionPort,
 	local: NonNullable<ReturnType<typeof localModelConfig>>,
 	localId: string,
+	supportsImages: boolean,
 ): ModelPort {
 	// The SDK keeps neither the server's reason nor whether it was reached.
 	let failure: LocalModelFailure | null = null;
@@ -73,7 +74,7 @@ export function createLocalModel(
 			api: "openai-completions",
 			provider: "local-openai",
 			baseUrl: local.baseUrl,
-			input: ["text"],
+			input: supportsImages ? ["text", "image"] : ["text"],
 			reasoning: false,
 			contextWindow: 32_768,
 			maxTokens: 8_192,
@@ -90,6 +91,7 @@ export function createLocalModel(
 	});
 	return {
 		...model,
+		supportsImages,
 		ownProviderFailed: () => failure && localModelFailedText(failure),
 	};
 }

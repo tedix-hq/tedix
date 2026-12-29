@@ -19,6 +19,8 @@ const SMALL_CONTEXT = 16_384;
 export const OLLAMA_CONTEXT = 32_768;
 /** Room for an answer when the request names none. */
 const ANSWER_TOKENS = 3_000;
+/** About what a picture of 1,200 pixels takes. */
+const PICTURE_TOKENS = 1_500;
 /** The chat's own instructions measure 4.6. */
 const CHARS_PER_TOKEN = 4.5;
 
@@ -28,6 +30,15 @@ function plainText(content: unknown): string {
 		: list(content)
 				.map((part) => (typeof part.text === "string" ? part.text : ""))
 				.join("");
+}
+
+/** The base64 of a message's pictures; Ollama takes no other address. */
+function pictures(content: unknown): string[] {
+	return list(content).flatMap((part) => {
+		const { url } = record(part.image_url);
+		const data = typeof url === "string" ? url.split(";base64,")[1] : undefined;
+		return data ? [data] : [];
+	});
 }
 
 function parsed(value: unknown): unknown {
@@ -43,7 +54,10 @@ function parsed(value: unknown): unknown {
 export function ollamaChatRequest(body: unknown): Json {
 	const request = record(body);
 	const toolNames = new Map<unknown, unknown>();
+	let seen = 0;
 	const messages = list(request.messages).map((message) => {
+		const images = pictures(message.content);
+		seen += images.length;
 		const calls = list(message.tool_calls).map((call) => {
 			const { name, arguments: input } = record(call.function);
 			toolNames.set(call.id, name);
@@ -52,6 +66,7 @@ export function ollamaChatRequest(body: unknown): Json {
 		return {
 			role: message.role === "developer" ? "system" : message.role,
 			content: plainText(message.content),
+			...(images.length ? { images } : {}),
 			...(calls.length ? { tool_calls: calls } : {}),
 			...(message.role === "tool"
 				? { tool_name: toolNames.get(message.tool_call_id) }
@@ -59,7 +74,9 @@ export function ollamaChatRequest(body: unknown): Json {
 		};
 	});
 	const format = record(request.response_format);
-	const chars = JSON.stringify([messages, request.tools ?? []]).length;
+	const chars = JSON.stringify([messages, request.tools ?? []], (key, value) =>
+		key === "images" ? undefined : value,
+	).length;
 	const maxTokens = request.max_completion_tokens ?? request.max_tokens;
 	return {
 		model: request.model,
@@ -75,6 +92,7 @@ export function ollamaChatRequest(body: unknown): Json {
 		options: {
 			num_ctx:
 				chars / CHARS_PER_TOKEN +
+					seen * PICTURE_TOKENS +
 					(typeof maxTokens === "number" ? maxTokens : ANSWER_TOKENS) <
 				SMALL_CONTEXT
 					? SMALL_CONTEXT
