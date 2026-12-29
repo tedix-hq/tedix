@@ -10,6 +10,8 @@ import {
 	watchRequest,
 	watchResult,
 } from "./mac-watch";
+/** What happened to a job, and the job to open. */
+type JobNews = { text: string; job?: string };
 declare const macVoice: {
 	desktopName: string;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
@@ -45,8 +47,9 @@ declare const macVoice: {
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
 	drop: (ticket: string) => Promise<void>;
-	handoff: (text: string) => Promise<string | undefined>;
-	told: (cb: (text: string) => void) => void;
+	handoff: (text: string) => Promise<JobNews | undefined>;
+	told: (cb: (news: JobNews) => void) => void;
+	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		task?: string;
@@ -82,12 +85,21 @@ declare const macVoice: {
 const setup = document.getElementById("setup")!;
 const label = document.getElementById("label")!;
 const caption = document.getElementById("caption")!;
+const openJob = document.querySelector<HTMLButtonElement>("#open-job")!;
+let shownJob: string | undefined;
+/** Offers to open this job in Tedix, or takes the offer away. */
+function offerJob(id?: string) {
+	shownJob = id;
+	openJob.hidden = !id;
+}
+openJob.onclick = () => shownJob && void macVoice.showJob(shownJob);
 function state(name: "listening" | "thinking" | "acting" | "needs-you") {
 	document.body.dataset.state = name;
 }
 function clearCaption() {
 	delete caption.dataset.finished;
 	caption.textContent = "";
+	offerJob();
 }
 caption.addEventListener("animationend", (event) => {
 	if (event.animationName === "dismissCaption" && caption.dataset.finished)
@@ -462,7 +474,9 @@ function tell(about: object, news: string) {
 	caption.textContent = news.replace(/^(done|blocked):\s*/, "");
 }
 macVoice.told((news) => {
-	if (!stopped) tell({ job: "handed over" }, news);
+	if (stopped) return;
+	tell({ job: "handed over" }, news.text);
+	offerJob(news.job);
 });
 const watchLine = document.getElementById("watch")!;
 let watching: { stop: () => void } | undefined;
@@ -537,7 +551,9 @@ async function drive(task: string, version: number, conversing = false) {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 	}
 	const handed = await macVoice.handoff(task).catch(() => undefined);
-	if (handed) return handed;
+	if (version !== revision || stopped) return handed?.text ?? "Task cancelled.";
+	offerJob(handed?.job);
+	if (handed) return handed.text;
 	const question = suggestQuestion(task);
 	if (question) {
 		const said = await lookAt(question, capturePicture()).catch(() => "");
@@ -967,7 +983,8 @@ async function share(task?: string) {
 						if (conversation.length > 4) conversation.shift();
 						const result = response.replace(/^(done|blocked):\s*/, "");
 						caption.textContent = result;
-						caption.dataset.finished = "true";
+						// A job stays until the next words, so there is time to open it.
+						if (!shownJob) caption.dataset.finished = "true";
 						state("listening");
 						label.textContent = remote
 							? "Listening · Live"

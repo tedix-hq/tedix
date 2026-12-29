@@ -4,10 +4,12 @@ import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
 import {
 	answerHandoff,
+	folderPlace,
 	handoffNews,
 	handoffRequest,
 	macHandoff,
 } from "./mac-handoff";
+import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
 import { type HeardBy, macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
@@ -70,10 +72,20 @@ export function createMacAssist(
 	draft?: (text: string) => Promise<string>,
 	account: () => MacAccount = () => "local",
 	openTedix?: () => void,
+	/** Shows a page of Tedix Cloud in the main window. */
+	openOsPage?: (path: string) => unknown,
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: (() => void) | undefined;
 	const input = macInput(root);
+	// The jobs outlive this panel, so "What is Codex doing?" works after reopening.
+	const handoff = macHandoff(
+		(request) =>
+			account() === "local"
+				? folderPlace(openFolder(), request, () => openTedix?.())
+				: cloudPlace(account, request, (path) => openOsPage?.(path)),
+		(job) => panel?.webContents.send("mac-assist:told", handoffNews(job)),
+	);
 	function install() {
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
@@ -642,16 +654,16 @@ export function createMacAssist(
 			const next = await plan(input, controller.signal);
 			return next.action ? "" : next.message;
 		});
-		// The jobs go on when Control Mac closes; the Tasks page shows them.
-		const handoff = macHandoff(openFolder, (ended) => {
-			if (active()) contents.send("mac-assist:told", handoffNews(ended));
-		});
-		controller.signal.addEventListener("abort", handoff.close, { once: true });
 		// "Ask Codex to …": the answer, or nothing when it is another request.
 		handle("handoff", (text) => {
 			if (background || job || typeof text !== "string") return;
-			const request = handoffRequest(text, handoff.agents());
-			return request && answerHandoff(handoff, request);
+			const request = handoffRequest(text, JOB_AGENTS);
+			// Without a job here, "What is it doing?" is about the screen.
+			if (!request || !(request.who || handoff.jobs().length)) return;
+			return answerHandoff(handoff, request);
+		});
+		handle("showJob", (id) => {
+			if (typeof id === "string") handoff.show(id);
 		});
 		handle("planStep", async (value) => {
 			const command = value as {

@@ -1,52 +1,78 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
 import type { ListWorkItemAttemptsResult } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
+import { OsCallError } from "./os-call";
+
+/** What Control Mac says, and the job it is about when there is one to open. */
+export type HandoffAnswer = { text: string; job?: string };
 
 /** What Control Mac says about a request, or an end, of a job. */
 export async function answerHandoff(
-	handoff: Pick<ReturnType<typeof macHandoff>, "start" | "jobs" | "stop">,
+	handoff: Pick<
+		ReturnType<typeof macHandoff>,
+		"start" | "jobs" | "stop" | "check"
+	>,
 	request: HandoffRequest,
-): Promise<string> {
+): Promise<HandoffAnswer> {
 	try {
 		if (request.do === "start") {
-			const started = await handoff.start(request.job, request.who);
-			return "missing" in started
-				? started.missing
-				: `${started.job.who} has the job: ${started.job.title}`;
+			const started = await handoff.start(request);
+			if ("missing" in started) return { text: started.missing };
+			const { job } = started;
+			return {
+				text: `${job.held ?? `${job.who} has the job`}: ${job.title}\nIn ${job.where}.`,
+				job: job.id,
+			};
 		}
-		const asked = request.who.toLowerCase();
+		const asked = request.who?.toLowerCase();
 		const mine = handoff
 			.jobs()
-			.filter(({ who }) => `${who.toLowerCase()} `.startsWith(`${asked} `));
-		if (request.do === "status")
-			return mine[0]
-				? handoffNews(mine[0])
-				: `${request.who} has no job from here.`;
-		const open = mine.filter(
-			({ state }) => state === "waiting" || state === "running",
-		);
-		if (!open.length) return `${request.who} has no job to stop.`;
+			.filter(
+				({ who }) => !asked || `${who.toLowerCase()} `.startsWith(`${asked} `),
+			);
+		const none = request.who ? `${request.who} has no job` : "There is no job";
+		if (request.do === "status") {
+			if (!mine[0]) return { text: `${none} from here.` };
+			return handoffNews(await handoff.check(mine[0].id));
+		}
+		const open = mine.filter(isOpen);
+		if (!open.length) return { text: `${none} to stop.` };
 		await Promise.all(open.map(({ id }) => handoff.stop(id)));
-		return `Stopping ${open[0]!.who}.`;
-	} catch {
-		return "Tedix on this Mac did not answer. Try again.";
+		return { text: `Stopping ${open[0]!.who}.` };
+	} catch (error) {
+		return {
+			text:
+				error instanceof OsCallError
+					? `Tedix did not do that: ${error.message}`
+					: "Tedix did not answer. Try again.",
+		};
 	}
 }
 
 const NEWS: Record<HandedJob["state"], string> = {
-	waiting: "will start soon",
+	waiting: "has not started yet",
 	running: "is working on it",
+	needs_you: "needs an answer from you",
 	done: "is done",
 	failed: "could not finish",
 	stopped: "was stopped",
 };
 
 /** "Codex is done: Fix the title. The title is fixed." */
-export const handoffNews = ({ who, title, state, answer }: HandedJob) =>
-	`${who} ${NEWS[state]}: ${title}${answer ? `\n${answer.slice(0, 300)}` : ""}`;
+export const handoffNews = ({
+	id,
+	who,
+	title,
+	state,
+	answer,
+}: HandedJob): HandoffAnswer => ({
+	text: `${who} ${NEWS[state]}: ${title}${answer ? `\n${answer.slice(0, 300)}` : ""}`,
+	job: id,
+});
 
 /** The folder whose tasks run on this Mac now, and who can do them. */
 export type OpenFolder = {
@@ -55,19 +81,41 @@ export type OpenFolder = {
 	sources: readonly Pick<TaskSource, "executor" | "label">[];
 };
 
+/** Where a job is posted, and who does it there. */
+export type JobPlace = {
+	/** As said to the person: "project Website". */
+	where: string;
+	agent: { label: string; reference: WorkExecutorReference };
+	filing: { projectId: string } | { workspaceId: string };
+	/** The job without the words that only name the place. */
+	job: string;
+	call: <T>(path: string, input: object) => Promise<T>;
+	/** Shows the job in Tedix. */
+	show: (id: string) => void;
+	/** A place on the network is asked less often. */
+	pollMs?: number;
+};
+
 export type HandedJob = {
 	id: string;
 	title: string;
 	/** Who does it, for example "Codex". */
 	who: string;
-	state: "waiting" | "running" | "done" | "failed" | "stopped";
+	where: string;
+	state: "waiting" | "running" | "needs_you" | "done" | "failed" | "stopped";
+	/** Why nobody starts it yet. */
+	held?: string;
 	/** What the agent answered, once the job has ended. */
 	answer?: string;
 };
 
 const POLL_MS = 3_000;
+const DAY_MS = 24 * 60 * 60_000;
 const TITLE_LIMIT = 200;
 const ENDED = ["failed", "expired", "finished", "cancelled"];
+const DONE = ["succeeded", "landed_unverified"];
+const isOpen = ({ state }: HandedJob) =>
+	state === "waiting" || state === "running" || state === "needs_you";
 
 const shortLabel = (label: string) => label.replace(/ on this Mac$/, "");
 
@@ -90,13 +138,33 @@ function findAgent(folder: OpenFolder, who: string) {
 	};
 }
 
+export type StartRequest = {
+	do: "start";
+	who: string;
+	job: string;
+	/** The project the sentence names, and the job without those words. */
+	project?: { name: string; job: string };
+};
 export type HandoffRequest =
-	| { do: "start"; who: string; job: string }
-	| { do: "status" | "stop"; who: string };
+	/** Without a name it is about the newest job. */
+	StartRequest | { do: "status" | "stop"; who?: string };
+
+/** "Fix the title in the Website project" → Website, "Fix the title". */
+function namedProject(job: string): StartRequest["project"] {
+	const quote = "[\"“„”']?";
+	for (const pattern of [
+		`^(?<job>.+?),? (?:in|for|im|fürs?) (?:the |das )?(?:project|projekt) ${quote}(?<name>[^,]+?)${quote}[.!]*$`,
+		`^(?<job>.+),? (?:in|for) (?:the|my|our) ${quote}(?<name>[^,]+?)${quote} project[.!]*$`,
+	]) {
+		const found = new RegExp(pattern, "i").exec(job)?.groups;
+		if (found) return { name: found.name!, job: found.job! };
+	}
+	return undefined;
+}
 
 /**
  * "Ask Codex to fix the title", "What is Codex doing?", "Stop Codex". Only for
- * agents that are here, so other sentences stay normal tasks.
+ * these agents, so other sentences stay normal tasks.
  */
 export function handoffRequest(
 	text: string,
@@ -115,23 +183,31 @@ export function handoffRequest(
 		.map((name) => name.replace(/[^\p{L}\p{N} ]/gu, "\\$&"));
 	if (!names.length) return undefined;
 	const who = `(?<who>${names.join("|")})`;
-	const find = (...patterns: string[]) => {
+	const find = (
+		...patterns: string[]
+	): Record<string, string | undefined> | undefined => {
 		for (const pattern of patterns) {
-			const found = new RegExp(`^${pattern}$`, "i").exec(said)?.groups;
-			if (found) return found;
+			const found = new RegExp(`^${pattern}$`, "i").exec(said);
+			if (found) return found.groups ?? {};
 		}
 		return undefined;
 	};
+	// "Tedi, open Mail" is said to Control Mac itself.
+	const called = names.filter((name) => name.toLowerCase() !== "tedi");
 	const status = find(
 		`(?:what(?:'s| is|’s) ${who} doing|how is ${who} (?:doing|getting on)|is ${who} (?:done|finished|ready)(?: yet)?)[?.!]*`,
+		"(?:what(?:'s| is|’s) (?:it|the agent) doing|how is (?:it|the job) going|is (?:it|the job) (?:done|finished)(?: yet)?)[?.!]*",
+		"(?:was macht (?:er|sie|es|der agent)(?: gerade)?|wie weit ist (?:er|sie|es|der auftrag))[?.!]*",
 		`(?:was macht ${who}(?: gerade)?|wie weit ist ${who}|ist ${who} (?:schon )?fertig)[?.!]*`,
 	);
-	if (status) return { do: "status", who: status.who! };
+	if (status) return { do: "status", ...(status.who && { who: status.who }) };
 	const stop = find(
 		`(?:stop|cancel) ${who}[.!]*`,
+		"(?:stop|cancel) (?:the|that|this) (?:job|agent)[.!]*",
+		"(?:stopp?|stoppe|beende) (?:den|diesen) (?:job|auftrag|agenten)[.!]*",
 		`(?:stopp?|stoppe|beende) ${who}[.!]*`,
 	);
-	if (stop) return { do: "stop", who: stop.who! };
+	if (stop) return { do: "stop", ...(stop.who && { who: stop.who }) };
 	const start = find(
 		`(?:ask|tell|get) ${who} to (?<job>.+)`,
 		`(?:have|let) ${who} (?<job>.+)`,
@@ -139,12 +215,51 @@ export function handoffRequest(
 		`lass ${who} (?<job>.+)`,
 		`(?:sag|sage|bitte) ${who},? (?:dass (?:er|sie|es) |er soll |sie soll )?(?<job>.+)`,
 		`${who} soll (?<job>.+)`,
-		`${who}[,:] (?<job>.+)`,
+		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
-	return start && { do: "start", who: start.who!, job: start.job! };
+	if (!start) return undefined;
+	const project = namedProject(start.job!);
+	return {
+		do: "start",
+		who: start.who!,
+		job: start.job!,
+		...(project && { project }),
+	};
+}
+
+/** The open folder on this Mac as a place for jobs. */
+export function folderPlace(
+	folder: OpenFolder | undefined,
+	{ who, job }: StartRequest,
+	show: () => void,
+): JobPlace | { missing: string } {
+	if (!folder)
+		return {
+			missing:
+				"Choose a folder to work in first. Then a coding app or a tedi can take this.",
+		};
+	const { agent, names } = findAgent(folder, who);
+	if (!agent)
+		return {
+			missing: names.length
+				? `${who ? `${who} is not ready on this Mac. ` : ""}Who should do it: ${new Intl.ListFormat("en", { type: "disjunction" }).format(names)}?`
+				: "No coding app or tedi is ready on this Mac yet.",
+		};
+	return {
+		where: `folder ${folder.name}`,
+		agent: {
+			label: agent.label,
+			reference: { type: "external_agent", id: agent.executor },
+		},
+		filing: { projectId: folder.target.projectId },
+		job,
+		call,
+		show,
+	};
 }
 
 async function lastRun(
+	{ call }: JobPlace,
 	id: string,
 ): Promise<ListWorkItemAttemptsResult["data"][number] | undefined> {
 	const { data } = await call<ListWorkItemAttemptsResult>(
@@ -159,77 +274,81 @@ async function lastRun(
 
 /**
  * Hands a longer job to a coding app or a tedi while Control Mac goes on
- * listening. Each job is a normal task of the open folder, so it stays on the
- * Tasks page and goes on when Control Mac closes.
+ * listening. Each job is a normal task, so it stays on the Work page and goes
+ * on when Control Mac or Tedix closes.
  */
 export function macHandoff(
-	openFolder: () => OpenFolder | undefined,
-	/** Called once for each job that ends. */
-	ended: (job: HandedJob) => void,
+	findPlace: (
+		request: StartRequest,
+	) => Promise<JobPlace | { missing: string }> | JobPlace | { missing: string },
+	/** Called once for each job that ends or asks something. */
+	news: (job: HandedJob) => void,
 	pollMs = POLL_MS,
 ) {
-	const jobs = new Map<string, HandedJob>();
-	const closed = new AbortController();
-	const open = ({ state }: HandedJob) =>
-		state === "waiting" || state === "running";
+	const jobs = new Map<string, { job: HandedJob; place: JobPlace }>();
 
-	const end = (
+	const change = (
 		job: HandedJob,
 		state: HandedJob["state"],
 		answer?: string | null,
 	) => {
-		if (!open(job)) return;
+		if (!isOpen(job) || job.state === state) return;
 		job.state = state;
-		if (answer) job.answer = answer;
-		if (!closed.signal.aborted) ended({ ...job });
+		delete job.held;
+		job.answer = answer || undefined;
+		if (state !== "waiting" && state !== "running") news({ ...job });
 	};
 
-	const watch = async (job: HandedJob) => {
-		while (open(job) && !closed.signal.aborted) {
+	const refresh = async (id: string) => {
+		const { job, place } = jobs.get(id)!;
+		if (!isOpen(job)) return;
+		const run = await lastRun(place, id);
+		if (!run) return;
+		if (!ENDED.includes(run.runtimeState)) {
+			change(job, "running");
+			return;
+		}
+		// A run that lost its computer goes back in line.
+		if (run.runtimeState === "expired" || run.outcome === "expired")
+			return change(job, "waiting");
+		if (run.outcome === "waiting_on_user")
+			return change(job, "needs_you", run.summary);
+		change(
+			job,
+			run.outcome && DONE.includes(run.outcome)
+				? "done"
+				: run.outcome === "cancelled"
+					? "stopped"
+					: "failed",
+			run.summary,
+		);
+	};
+
+	const watch = async (id: string) => {
+		const { job, place } = jobs.get(id)!;
+		const since = Date.now();
+		const often = place.pollMs ?? pollMs;
+		while (isOpen(job) && Date.now() - since < DAY_MS) {
 			// Tedix may be restarting: a read that fails is tried again.
-			const run = await lastRun(job.id).catch(() => undefined);
-			if (run && !ENDED.includes(run.runtimeState)) {
-				if (job.state === "waiting") job.state = "running";
-			} else if (run)
-				end(
-					job,
-					run.outcome === "succeeded"
-						? "done"
-						: run.outcome === "cancelled"
-							? "stopped"
-							: "failed",
-					run.summary,
-				);
-			await delay(pollMs, undefined, { signal: closed.signal }).catch(() => {});
+			await refresh(id).catch(() => {});
+			await delay(
+				place.pollMs && Date.now() - since > 10 * 60_000
+					? Math.max(often, 60_000)
+					: often,
+				undefined,
+				{ ref: false },
+			);
 		}
 	};
 
 	return {
-		/** Who can take a job now: the names to offer the person. */
-		agents: () => {
-			const folder = openFolder();
-			return folder ? findAgent(folder, "").names : [];
-		},
-		/** `job` is what the person asked for, in their words; `who` the agent they named. */
 		async start(
-			job: string,
-			who: string,
+			request: StartRequest,
 		): Promise<{ job: HandedJob } | { missing: string }> {
-			const text = job.trim();
-			if (!text) return { missing: "What should be done?" };
-			const folder = openFolder();
-			if (!folder)
-				return {
-					missing:
-						"Choose a folder to work in first. Then a coding app or a tedi can take this.",
-				};
-			const { agent, names } = findAgent(folder, who);
-			if (!agent)
-				return {
-					missing: names.length
-						? `Who should do it: ${new Intl.ListFormat("en", { type: "disjunction" }).format(names)}?`
-						: "No coding app or tedi is ready on this Mac yet.",
-				};
+			if (!request.job.trim()) return { missing: "What should be done?" };
+			const place = await findPlace(request);
+			if ("missing" in place) return place;
+			const text = place.job.trim();
 			const short = !text.includes("\n") && text.length <= TITLE_LIMIT;
 			const title = short
 				? text
@@ -237,45 +356,58 @@ export function macHandoff(
 						.split("\n", 1)[0]!
 						.trim()
 						.slice(0, TITLE_LIMIT - 1)}…`;
-			const created = await call<WorkItem>("workItems/create", {
+			const created = await place.call<WorkItem>("workItems/create", {
 				title,
 				...(short ? {} : { description: text.slice(0, 10_000) }),
-				executorReference: { type: "external_agent", id: agent.executor },
-				projectId: folder.target.projectId,
+				executorReference: place.agent.reference,
+				...place.filing,
 			});
-			await call("workItems/accept", {
-				id: created.id,
-				expectedWorkItemVersion: created.version,
-				acceptanceContract: { version: 1, doneLooksLike: title },
-			});
-			const handed: HandedJob = {
+			const job: HandedJob = {
 				id: created.id,
 				title,
-				who: agent.label,
+				who: place.agent.label,
+				where: place.where,
 				state: "waiting",
 			};
-			jobs.set(handed.id, handed);
-			void watch(handed);
-			return { job: { ...handed } };
+			jobs.set(job.id, { job, place });
+			try {
+				await place.call("workItems/accept", {
+					id: created.id,
+					expectedWorkItemVersion: created.version,
+					acceptanceContract: { version: 1, doneLooksLike: title },
+				});
+			} catch (error) {
+				// The job is posted; saying it failed would make the person repeat it.
+				job.held =
+					error instanceof OsCallError && error.code === "FORBIDDEN"
+						? "Posted. An owner or admin has to accept it before it starts"
+						: "Posted, but not started. Open it to start it";
+			}
+			void watch(job.id);
+			return { job: { ...job } };
 		},
-		/** The jobs handed over since Control Mac opened, newest first. */
+		/** The jobs handed over since Tedix opened, newest first. */
 		jobs: (): HandedJob[] =>
-			[...jobs.values()].reverse().map((job) => ({ ...job })),
+			[...jobs.values()].reverse().map(({ job }) => ({ ...job })),
+		/** One job as it is now. */
+		async check(id: string): Promise<HandedJob> {
+			await refresh(id);
+			return { ...jobs.get(id)!.job };
+		},
+		show(id: string): void {
+			jobs.get(id)?.place.show(id);
+		},
 		/** Stops one job. A job that has not started is taken back. */
 		async stop(id: string): Promise<void> {
-			const job = jobs.get(id);
-			if (!job || !open(job)) return;
-			const run = await lastRun(id);
-			if (run) {
-				// The runner ends the agent; the watch above then reports it.
-				if (!ENDED.includes(run.runtimeState))
-					await call("workItems/stopAttempt", { id });
-				return;
-			}
-			await call("workItems/cancel", { id, reason: "Stopped by voice." });
-			end(job, "stopped");
+			const { job, place } = jobs.get(id) ?? {};
+			if (!job || !place || !isOpen(job)) return;
+			await refresh(id);
+			if (!isOpen(job)) return;
+			// The runner ends the agent; the watch above then reports it.
+			if (job.state === "running")
+				return void (await place.call("workItems/stopAttempt", { id }));
+			await place.call("workItems/cancel", { id, reason: "Stopped by voice." });
+			change(job, "stopped");
 		},
-		/** Stops watching. The jobs themselves go on. */
-		close: () => closed.abort(),
 	};
 }

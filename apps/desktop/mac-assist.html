@@ -306,7 +306,7 @@
 				}
 			}
 			/* Keep review actions reachable in the fixed-height approval window. */
-			body:has(section:not([hidden])) :is(#caption, #watch) {
+			body:has(section:not([hidden])) :is(#caption, #watch, #open-job) {
 				display: none;
 			}
 			/* The native window sizes to the body plus 16px, capped at 264px
@@ -339,6 +339,12 @@
 				background: var(--surface);
 				border: 1px solid var(--line);
 				border-radius: 16px;
+				box-shadow: 0 3px 8px #0002;
+			}
+			#open-job {
+				display: block;
+				flex: none;
+				margin: 8px auto 0;
 				box-shadow: 0 3px 8px #0002;
 			}
 			#watch {
@@ -440,6 +446,7 @@
 			<button>Stop watching</button>
 		</div>
 		<div id="caption" role="status" dir="auto"></div>
+		<button id="open-job" hidden>Open in Tedix</button>
 		<section id="setup">
 			<div id="home">
 				<div class="line">

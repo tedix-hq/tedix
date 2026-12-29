@@ -217,6 +217,7 @@ const macAssist = createMacAssist(
 		return { session: view.session, page: view.getURL(), email: user.email };
 	},
 	reopenTedix,
+	(path) => openOsPage(path),
 );
 const desktopMenu = createDesktopMenu({
 	root,
