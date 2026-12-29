@@ -10,6 +10,7 @@ import { Label } from "@/components/kumo/label";
 import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
 import { errorMessage } from "@/lib/orpc-error";
+import { everyPage } from "@/lib/query-options/workspaces";
 const blank = (): OsReviewCard => ({
 	id: crypto.randomUUID(),
 	title: "",
@@ -56,11 +57,15 @@ export function CreateReviewBatch({
 					workspaceId,
 					gadgetId,
 				});
-				return osApi.osWorkspaces.outputs.list({
+				const input = {
 					workspaceId: detail.gadget.workspaceId,
-					status: "active",
+					status: "active" as const,
 					limit: 100,
-				});
+				};
+				const { list } = osApi.osWorkspaces.outputs;
+				return everyPage(await list(input), (offset) =>
+					list({ ...input, offset }),
+				);
 			})
 			.then(
 				(result) => {

@@ -209,6 +209,8 @@ export async function readFileText(
 	return parsed.success ? parsed.data : null;
 }
 
+const OUTPUT_PAGE = 500;
+
 export async function listOutputs(
 	host: OutputHost,
 	options?: {
@@ -218,13 +220,23 @@ export async function listOutputs(
 ): Promise<OutputSummary[]> {
 	const viewer = { userIds: [], workspaceIds: [host.deps.workspaceId] };
 	await host.deps.assertWorkspaceAuthority();
-	const owned = await listOsOutputs(
-		host.deps.tenant,
-		host.deps.organizationId,
-		viewer,
-		{ workspaceId: host.deps.workspaceId, ...options, limit: 500 },
-	);
-	const ids = new Set(owned.map((row) => row.id));
+	const ids = new Set<string>();
+	// The agent takes this for every file, so it never stops at one page.
+	for (let offset = 0; ; offset += OUTPUT_PAGE) {
+		const page = await listOsOutputs(
+			host.deps.tenant,
+			host.deps.organizationId,
+			viewer,
+			{
+				workspaceId: host.deps.workspaceId,
+				...options,
+				limit: OUTPUT_PAGE,
+				offset,
+			},
+		);
+		for (const row of page) ids.add(row.id);
+		if (page.length < OUTPUT_PAGE) break;
+	}
 	const rows = await Promise.all([...ids].map((id) => locateOutput(host, id)));
 	return rows
 		.filter(

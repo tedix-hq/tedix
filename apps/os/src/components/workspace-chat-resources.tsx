@@ -17,7 +17,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { SearchInput } from "@/components/kumo/search-input";
 import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
+
+/** More than the box shows at once gets a search field. */
+const SEARCHABLE_FILES = 8;
 
 /** Workspace resources remain subject to their existing access rules. */
 export function WorkspaceChatResources({
@@ -45,8 +49,23 @@ export function WorkspaceChatResources({
 	const activeFiles = (outputs.data?.items ?? []).filter(
 		(file) => file.status === "active",
 	);
+	const [query, setQuery] = useState("");
+	const searchable = activeFiles.length > SEARCHABLE_FILES;
+	const words = searchable
+		? query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
+		: [];
+	const shownFiles = activeFiles.filter((file) => {
+		const title = file.title.toLocaleLowerCase();
+		return words.every((word) => title.includes(word));
+	});
 	return (
-		<PopoverRoot open={open} onOpenChange={setOpen}>
+		<PopoverRoot
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (next) setQuery("");
+			}}
+		>
 			<Tooltip>
 				<TooltipTrigger
 					render={
@@ -89,32 +108,46 @@ export function WorkspaceChatResources({
 				) : outputs.isPending ? (
 					<LoadingArea className="h-16" size="base" label="Loading files" />
 				) : (
-					<div
-						className="grid max-h-48 grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto"
-						data-focus-ring="inset"
-						aria-label="Select message files"
-					>
-						{activeFiles.map((file) => (
-							<Button
-								key={file.id}
-								className="w-full min-w-0 justify-start"
-								title={file.title}
-								size="sm"
-								variant="ghost"
-								disabled={selectedIds.includes(file.id)}
-								onClick={() => {
-									onSelect({ outputId: file.id, title: file.title });
-									setOpen(false);
-								}}
-							>
-								<FileText aria-hidden size={14} className="shrink-0" />
-								<span className="min-w-0 truncate">{file.title}</span>
-							</Button>
-						))}
-						{activeFiles.length === 0 ? (
-							<Text role="caption">No files to select.</Text>
+					<>
+						{searchable ? (
+							<SearchInput
+								aria-label="Search files"
+								placeholder="Search files"
+								value={query}
+								onChange={(event) => setQuery(event.target.value)}
+							/>
 						) : null}
-					</div>
+						<div
+							className="grid max-h-48 grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto"
+							data-focus-ring="inset"
+							aria-label="Select message files"
+						>
+							{shownFiles.map((file) => (
+								<Button
+									key={file.id}
+									className="w-full min-w-0 justify-start"
+									title={file.title}
+									size="sm"
+									variant="ghost"
+									disabled={selectedIds.includes(file.id)}
+									onClick={() => {
+										onSelect({ outputId: file.id, title: file.title });
+										setOpen(false);
+									}}
+								>
+									<FileText aria-hidden size={14} className="shrink-0" />
+									<span className="min-w-0 truncate">{file.title}</span>
+								</Button>
+							))}
+							{shownFiles.length === 0 ? (
+								<Text role="caption">
+									{activeFiles.length === 0
+										? "No files to select."
+										: "No matching files."}
+								</Text>
+							) : null}
+						</div>
+					</>
 				)}
 				<input
 					ref={picker}
