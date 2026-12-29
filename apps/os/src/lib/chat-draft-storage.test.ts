@@ -81,3 +81,20 @@ it("saves no copy outside the window in a browser", async () => {
 	expect(localStorage.length).toBe(0);
 	expect((await new Window().open("ana")).read("c1")).toBe("");
 });
+
+it("returns text typed in a chat's own window to the window it left", async () => {
+	const left = new Map<string, string>();
+	vi.stubGlobal("name", "tedix-pop-out:c1");
+	vi.stubGlobal("opener", {
+		closed: false,
+		sessionStorage: {
+			setItem: (key: string, value: string) => left.set(key, value),
+		},
+	});
+	const own = await new Window().open("ana");
+	own.write("c1", "Typed in its own window");
+	expect([...left.values()]).toEqual(["Typed in its own window"]);
+	own.write("c1", "");
+	expect([...left.values()]).toEqual([""]);
+	vi.unstubAllGlobals();
+});

@@ -6,8 +6,12 @@ import {
 	DownloadSimple,
 	ShareNetwork,
 } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
-import { canPopOutChat, popOutChat } from "@/lib/desktop-pop-out";
+import { type ReactNode, useEffect } from "react";
+import {
+	canPopOutChat,
+	isPoppedOutWindow,
+	popOutChat,
+} from "@/lib/desktop-pop-out";
 import type {
 	ConversationChange,
 	WorkspaceChatClient,
@@ -68,6 +72,10 @@ export function WorkspaceChatHeader({
 }) {
 	const queryClient = useQueryClient();
 	const saveChat = useSaveWorkspaceChat();
+	// A chat's own window is named after the chat in the Window menu.
+	useEffect(() => {
+		if (title && isPoppedOutWindow()) document.title = title;
+	}, [title]);
 	const chatActions = useChatActions({
 		shared: true,
 		run: (id, change) => {

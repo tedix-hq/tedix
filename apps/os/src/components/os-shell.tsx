@@ -231,7 +231,8 @@ export function OsShell({
 		// A workspace opens its own palette (with workspace commands) from a
 		// document listener, which runs first and marks the event handled.
 		const handleShortcut = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || event.isComposing) return;
+			if (event.defaultPrevented || event.isComposing || isPoppedOutWindow())
+				return;
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
 				event.preventDefault();
 				setPaletteOpen((open) => !open);

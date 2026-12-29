@@ -71,6 +71,8 @@ export function ChatConversations() {
 	};
 	// A wide screen keeps its list beside the chat, so only a phone has to open it.
 	const showPhoneList = () => {
+		// A chat's own window has nothing left to show without its chat.
+		if (isPoppedOutWindow()) return window.close();
 		if (!window.matchMedia("(min-width: 768px)").matches)
 			setMobileListOpen(true);
 	};

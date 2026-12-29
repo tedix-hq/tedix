@@ -38,6 +38,15 @@ export function isPoppedOutWindow(): boolean {
 	return typeof window !== "undefined" && window.name.startsWith(WINDOW_NAME);
 }
 
+/**
+ * The app window that opened this chat's window, when this is one. It keeps
+ * the same unsent text, so the text is there when the chat returns.
+ */
+export function popOutOpener(): Window | null {
+	const opener = isPoppedOutWindow() ? (window.opener as Window | null) : null;
+	return opener && !opener.closed ? opener : null;
+}
+
 export function canPopOutChat(): boolean {
 	return (
 		typeof navigator !== "undefined" &&

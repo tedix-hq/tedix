@@ -1,6 +1,9 @@
+import { popOutOpener } from "./desktop-pop-out";
+
 /**
  * Where a chat's unsent text and attached files are kept. Every window has its
  * own copy in session storage, so two windows never change each other's text.
+ * A chat popped out into its own window also writes to the window it left.
  * Session storage ends when the Mac app quits, so the app also saves a copy in
  * local storage, under the signed-in account, for its next start.
  */
@@ -81,6 +84,7 @@ export function setChatDraftItem(key: string, value: string) {
 	}
 	const previous = sessionStorage.getItem(key);
 	sessionStorage.setItem(key, value);
+	popOutOpener()?.sessionStorage.setItem(key, value);
 	if (value) localStorage.setItem(saved, value);
 	// Another window may have saved its own text for this chat since.
 	else if (localStorage.getItem(saved) === previous)

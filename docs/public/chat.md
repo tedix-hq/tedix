@@ -566,4 +566,5 @@ can turn guest links off under **Guest links** in organization settings.
 
 In the desktop app, choose **Pop out into window** from **Chat actions**. The
 chat opens in its own window. Close that window, or choose **Bring back
-here**, to return it to the main window.
+here**, to return it to the main window. Text you have not sent comes
+back with it.

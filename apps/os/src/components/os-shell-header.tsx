@@ -11,6 +11,7 @@ import { SearchShortcut } from "@/components/os-shell-search-shortcut";
 import { SampleDataBadge } from "@/components/sample-data-badge";
 import { SupportGetHelp } from "@/components/support-get-help";
 import { TransportStatus } from "@/components/transport-status";
+import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { desktopShell } from "@/lib/desktop-shell";
 import { OS_COPY } from "@/shared/os-copy";
 import {
@@ -71,7 +72,7 @@ function TopbarSearch({
 /** Only the mobile sheet needs a hamburger; the rail owns its own trigger. */
 function MobileNavigationTrigger() {
 	const { isMobile, openMobile, toggleSidebar } = useSidebar();
-	if (!isMobile) return null;
+	if (!isMobile || isPoppedOutWindow()) return null;
 	return (
 		<WithTooltip label="Toggle navigation">
 			<Button
@@ -194,7 +195,7 @@ export function OsShellHeader({
 						</Suspense>
 					</>
 				)}
-				{!(chat && phone) && (
+				{!(chat && (phone || isPoppedOutWindow())) && (
 					<div
 						className={
 							workspaceWorkbench ? "contents max-sm:hidden" : "contents"
@@ -229,7 +230,7 @@ export function OsShellHeader({
 							}
 						/>
 						<DropdownMenuContent align="end">
-							{chat && (
+							{chat && !isPoppedOutWindow() && (
 								<DropdownMenuItem onClick={onOpenPalette}>
 									<MagnifyingGlass aria-hidden />
 									Search
