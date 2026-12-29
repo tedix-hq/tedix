@@ -41,7 +41,7 @@ export function WorkspaceArchiveDialog({
 			open={open}
 			onOpenChange={onOpenChange}
 			title={`Archive ${workspace.name}?`}
-			description="Nothing is deleted. You can restore it any time from Workspaces → Archived."
+			description="Archiving keeps the workspace. You can restore it from Workspaces → Archived until it’s permanently deleted."
 			confirmLabel="Archive workspace"
 			pendingLabel="Archiving…"
 			destructive

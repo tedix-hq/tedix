@@ -147,6 +147,9 @@ function showArchiveToast(
 	const options = canRestore
 		? {
 				duration: 10_000,
+				description: single?.outputId
+					? "You can also restore this file from Files → Archived until it’s permanently deleted."
+					: undefined,
 				actions: [{ children: "Undo", onClick: () => void undo() }],
 			}
 		: undefined;

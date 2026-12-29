@@ -143,7 +143,7 @@ export function TriageDialog({
 							{exit === "accept"
 								? "Say what done looks like and who owns the work. Pick a project, or leave it as No project and it goes to your Inbox."
 								: exit === "decline"
-									? "Declined work is cancelled. If you say why, the person who proposed it can see the reason."
+									? "Declining cancels this task. You can’t reopen it here. The person who proposed it can see your reason."
 									: exit === "duplicate"
 										? "Tedix links this proposal to the task that already covers it and cancels the proposal."
 										: "A snoozed proposal leaves these lists and comes back on its own."}
