@@ -13,6 +13,7 @@ import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import {
+	listGmailSenders,
 	outboundGmailCredential,
 	outboundMime,
 	sendOutboundGmail,
@@ -22,13 +23,16 @@ import {
 } from "../../services/outbound-gmail";
 import { human, record, save } from "./work-outbound-records";
 
-export async function listOutboundAccounts(context: BaseContext) {
+export async function listOutboundAccounts(
+	context: BaseContext,
+	from?: string,
+) {
 	await human(context);
 	const policy = await getOutboundPolicy(context.db, requireOrgId(context));
 	const accounts = await listConnectionInstances(context.db, {
 		userId: context.user!.sub!,
 	});
-	return Promise.all(
+	const choices = await Promise.all(
 		accounts
 			.filter((account) => account.providerId === policy.gmailProviderId)
 			.map(async (account) => {
@@ -39,8 +43,25 @@ export async function listOutboundAccounts(context: BaseContext) {
 						context,
 						account.providerId,
 						account.id,
-						"read",
+						from ? "compose" : "read",
 					);
+					if (from) {
+						const senders = await listGmailSenders(token);
+						const sender = senders.find(
+							(row) => row.sendAsEmail.toLowerCase() === from.toLowerCase(),
+						);
+						const primary = senders.find((row) => row.isPrimary);
+						if (!sender || !primary) return null;
+						const qualifier =
+							sender.treatAsAlias === false && !sender.isPrimary
+								? " (delegated address)"
+								: "";
+						return {
+							id: account.id,
+							label: primary.sendAsEmail + qualifier,
+							readAccess,
+						};
+					}
 					const response = await fetch(
 						"https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress",
 						{
@@ -56,11 +77,13 @@ export async function listOutboundAccounts(context: BaseContext) {
 					}
 					readAccess = await checkSentMailReadAccess(token);
 				} catch {
+					if (from) return null;
 					// Keep the account selectable so import can show its actual failure.
 				}
 				return { id: account.id, label, readAccess };
 			}),
 	);
+	return choices.filter((choice) => choice !== null);
 }
 
 export async function checkOutboundOutcome(
@@ -128,6 +151,7 @@ export async function prepareOutboundDelivery(
 	if (sender === "author_inbox") {
 		if (
 			draft.channel !== "email" ||
+			draft.from ||
 			author.type !== "tedi" ||
 			connectionInstanceId
 		)
@@ -193,7 +217,7 @@ export async function prepareOutboundDelivery(
 		policy.gmailProviderId,
 		connectionInstanceId,
 	);
-	return { send: () => sendOutboundGmail(token, raw) };
+	return { send: () => sendOutboundGmail(token, raw, draft.from) };
 }
 
 export async function deliverOutbound(

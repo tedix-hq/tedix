@@ -23,6 +23,13 @@ export const OutboundDraftSchema = z.strictObject({
 	channel: text.max(80),
 	topic: text.max(100),
 	recipient: text.max(500),
+	from: z
+		.email()
+		.max(254)
+		.optional()
+		.describe(
+			"For email, the exact Gmail address the owner must approve. Use a verified Send mail as address.",
+		),
 	subject: z.string().max(500).default(""),
 	/** Markdown is the portable rich-text projection; raw HTML is never executed. */
 	body: text.max(40_000),

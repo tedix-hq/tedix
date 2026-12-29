@@ -41,6 +41,31 @@ const draft = {
 	risks: [],
 };
 describe("outbound Gmail adapter", () => {
+	it("does not deliver an approved alias draft after Gmail revokes its sender", async () => {
+		const from = "team@example.test";
+		const raw = outboundMime({ ...draft, from });
+		expect(Buffer.from(raw, "base64url").toString()).toContain(
+			"From: team@example.test\r\n",
+		);
+		const request = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					sendAs: [{ sendAsEmail: from, verificationStatus: "accepted" }],
+				}),
+			)
+			.mockResolvedValueOnce(Response.json({ id: "draft_1" }))
+			.mockResolvedValueOnce(
+				Response.json({
+					sendAs: [{ sendAsEmail: from, verificationStatus: "pending" }],
+				}),
+			);
+		vi.stubGlobal("fetch", request);
+		await expect(
+			sendOutboundGmail("fictional-token", raw, from),
+		).rejects.toThrow(/not verified/);
+		expect(request).toHaveBeenCalledTimes(3);
+	});
 	it("bounds draft and send calls and reports a stalled send for reconciliation", async () => {
 		const signals: AbortSignal[] = [];
 		const request = vi.fn((_url: string, init: RequestInit) => {

@@ -8,6 +8,40 @@ const resourceTool = z.object({
 	auth: z.object({ type: z.literal("connection"), connectionId: z.string() }),
 });
 
+// Match the exact Google Discovery projection. In particular, do not allow
+// parameter remapping, path case changes, or static params to change the list.
+const taskPath = "tasks/v1/lists/:tasklist/tasks";
+const taskTool = z
+	.strictObject({
+		transport: z.literal("external"),
+		auth: z.object({ type: z.literal("connection"), connectionId: z.string() }),
+		baseUrl: z.literal("https://tasks.googleapis.com"),
+		endpoint: z.string(),
+		method: z.string(),
+		googleDiscovery: z.object({
+			service: z.literal("tasks"),
+			version: z.literal("v1"),
+			methodId: z.string(),
+		}),
+		requestBodyParam: z.literal("body").optional(),
+		requestContentType: z.literal("application/json").optional(),
+	})
+	.refine((tool) => {
+		const id = tool.googleDiscovery.methodId;
+		const write = id === "tasks.tasks.insert" || id === "tasks.tasks.patch";
+		const single = id === "tasks.tasks.get" || id === "tasks.tasks.patch";
+		return (
+			tool.endpoint === (single ? taskPath + "/:task" : taskPath) &&
+			tool.method === (write ? (single ? "PATCH" : "POST") : "GET") &&
+			!!tool.requestBodyParam === write &&
+			!!tool.requestContentType === write
+		);
+	})
+	.transform((tool) => ({
+		auth: tool.auth,
+		mcpToolName: tool.googleDiscovery.methodId,
+	}));
+
 /**
  * The same decision for discovery/binding (no arguments) and execution/replay.
  * The tenant's stored limits pick the reviewed provider profile; the profile
@@ -35,7 +69,11 @@ export function resolveConnectionResourceAccess(input: {
 		const allowed = new Set(next.data.map(key));
 		policy.data = policy.data.filter((resource) => allowed.has(key(resource)));
 	}
-	const config = resourceTool.safeParse(input.config);
+	const config = (
+		policy.data[0]?.resourceType === "google_task_list"
+			? taskTool
+			: resourceTool
+	).safeParse(input.config);
 	if (
 		!policy.data.length ||
 		!config.success ||

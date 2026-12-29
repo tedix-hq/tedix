@@ -58,6 +58,10 @@ export type CredentialAccountScope = z.infer<
 export const ConnectionAllowedResourcesSchema = z
 	.array(
 		z.discriminatedUnion("resourceType", [
+			z.strictObject({
+				resourceType: z.literal("google_task_list"),
+				resourceId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+			}),
 			z
 				.object({
 					resourceType: z.literal("notion_page"),

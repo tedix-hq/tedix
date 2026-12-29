@@ -68,8 +68,8 @@ const write = os.use(
 );
 
 export const outboundRouter = os.router({
-	accounts: read.accounts.handler(({ context }) =>
-		listOutboundAccounts(context),
+	accounts: read.accounts.handler(({ context, input }) =>
+		listOutboundAccounts(context, input.from),
 	),
 	get: read.get.handler(({ input, context }) =>
 		record(context, input.workItemId),

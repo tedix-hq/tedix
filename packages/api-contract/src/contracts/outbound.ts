@@ -53,7 +53,7 @@ export type OutboundActInput = z.output<typeof outboundActInput>;
 export const outboundContract = oc.errors(baseErrors).router({
 	accounts: oc
 		.route({ mcp: { hidden: true } })
-		.input(z.strictObject({}))
+		.input(z.strictObject({ from: z.email().max(254).optional() }))
 		.output(
 			z.array(
 				z.strictObject({
@@ -124,7 +124,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 	submit: oc
 		.route({
 			description:
-				"Stage an outbound draft for review in Decisions and continue independent work. Only the addressed human can approve delivery. Staged email drafts expire.",
+				"Stage an outbound draft for review in Decisions and continue independent work. Set draft.from to request a specific Gmail sender. Only the addressed human can approve delivery. Staged email drafts expire.",
 			mcp: {
 				tool: "submit_outbound_draft",
 				kind: "write",

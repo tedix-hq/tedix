@@ -12,6 +12,7 @@ import {
 	prepareExternalTransportRequest,
 } from "./external-transport-request";
 import {
+	GmailAccountRefused,
 	executeGmailDraftSend,
 	executeGmailRfc2822,
 } from "./external-transport-gmail";
@@ -103,6 +104,8 @@ export async function executeExternalTransport(
 		);
 	} catch (error) {
 		ctx.signal?.throwIfAborted();
+		if (error instanceof GmailAccountRefused)
+			return await answered({ status: 401, data: error.data });
 		if (error instanceof ExternalRequestInputError) {
 			return { data: { error: error.message }, status: 400 };
 		}

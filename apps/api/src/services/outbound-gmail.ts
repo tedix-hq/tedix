@@ -1,3 +1,7 @@
+import {
+	gmailSendAsPath,
+	verifiedGmailSenders,
+} from "@tedix/api-contract/utils/gmail-senders";
 import { Buffer } from "node:buffer";
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
@@ -84,12 +88,14 @@ export async function checkSentMailReadAccess(
 }
 
 export function outboundMime(
-	draft: Pick<OutboundDraft, "recipient" | "subject" | "body">,
+	draft: Pick<OutboundDraft, "recipient" | "subject" | "body" | "from">,
 ): string {
 	if (
 		!/^[^\s<>@,;\r\n]+@[^\s<>@,;\r\n]+\.[^\s<>@,;\r\n]+$/.test(
 			draft.recipient,
 		) ||
+		(draft.from !== undefined &&
+			!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(draft.from)) ||
 		/[\r\n]/.test(draft.subject)
 	)
 		throw createError(
@@ -98,7 +104,9 @@ export function outboundMime(
 		);
 	const encodedSubject = Buffer.from(draft.subject, "utf8").toString("base64");
 	const encodedBody = Buffer.from(draft.body, "utf8").toString("base64");
-	const message = `To: ${draft.recipient}\r\nSubject: =?UTF-8?B?${encodedSubject}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodedBody}`;
+	const message =
+		(draft.from ? "From: " + draft.from + "\r\n" : "") +
+		`To: ${draft.recipient}\r\nSubject: =?UTF-8?B?${encodedSubject}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodedBody}`;
 	return btoa(message)
 		.replace(/\+/g, "-")
 		.replace(/\//g, "_")
@@ -118,10 +126,38 @@ function gmailDraftFailure(status?: number): string {
 		: "Gmail did not prepare the email. Nothing was sent; try again.";
 }
 
+export async function listGmailSenders(token: string) {
+	const response = await fetch(
+		"https://gmail.googleapis.com/gmail/v1/users/me/" + gmailSendAsPath,
+		{
+			headers: { Authorization: "Bearer " + token },
+			signal: AbortSignal.timeout(5000),
+			redirect: "manual",
+		},
+	);
+	if (!response.ok)
+		throw new OutboundGmailNotSentError(
+			"Could not verify the sender. Check the selected Gmail account’s access. Nothing was sent.",
+		);
+	return verifiedGmailSenders(await response.json());
+}
+
+async function requireVerifiedSender(token: string, from: string) {
+	if (
+		!(await listGmailSenders(token)).some(
+			(sender) => sender.sendAsEmail.toLowerCase() === from.toLowerCase(),
+		)
+	)
+		throw new OutboundGmailNotSentError(
+			"This address is not verified for the selected Gmail account. Check Send mail as in Gmail settings. Nothing was sent.",
+		);
+}
+
 /** The returned id is the provider's sent-message receipt, never just a draft id. */
 export async function sendOutboundGmail(
 	token: string,
 	raw: string,
+	from?: string,
 ): Promise<string> {
 	const headers = {
 		Authorization: `Bearer ${token}`,
@@ -130,6 +166,7 @@ export async function sendOutboundGmail(
 	// A draft is never delivered, so every failure up to the send call is safe to retry.
 	let draft: { id?: string };
 	try {
+		if (from) await requireVerifiedSender(token, from);
 		const created = await fetch(
 			"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
 			{
@@ -142,6 +179,7 @@ export async function sendOutboundGmail(
 		if (!created.ok)
 			throw new OutboundGmailNotSentError(gmailDraftFailure(created.status));
 		draft = (await created.json()) as { id?: string };
+		if (draft.id && from) await requireVerifiedSender(token, from);
 	} catch (error) {
 		if (error instanceof OutboundGmailNotSentError) throw error;
 		throw new OutboundGmailNotSentError(gmailDraftFailure(), { cause: error });

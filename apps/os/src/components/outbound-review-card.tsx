@@ -66,7 +66,9 @@ export function OutboundReviewCard({
 	const [account, setAccount] = useState<string | null>(null);
 	const { copied, copy } = useCopyText();
 	const connections = useQuery({
-		...osQuery.workInteractions.outbound.accounts.queryOptions({ input: {} }),
+		...osQuery.workInteractions.outbound.accounts.queryOptions({
+			input: state.draft.from ? { from: state.draft.from } : {},
+		}),
 		enabled: state.draft.channel === "email",
 	});
 	const ready = reviewedOutbound(state);
@@ -78,7 +80,9 @@ export function OutboundReviewCard({
 	const open = pending && !expired;
 	const accounts = connections.data ?? [];
 	const authorInbox =
-		state.author.type === "tedi" ? "Authoring tedi’s inbox" : null;
+		!state.draft.from && state.author.type === "tedi"
+			? "Authoring tedi’s inbox"
+			: null;
 	const senderMailbox =
 		state.sender === "author_inbox"
 			? "the authoring tedi’s inbox"
@@ -92,8 +96,12 @@ export function OutboundReviewCard({
 								label: "Send",
 								intent: "approve" as const,
 								disabled: !ready,
-								confirm: `Send this email to ${state.draft.recipient} from the selected account?`,
-								confirmDisabled: !account,
+								confirm: `Send this email to ${state.draft.recipient} from ${state.draft.from ?? "the selected account"}?`,
+								confirmDisabled:
+									!account ||
+									(account === "author_inbox"
+										? !authorInbox
+										: !accounts.some((row) => row.id === account)),
 								confirmContent: (
 									<div className="grid gap-3">
 										<Select value={account} onValueChange={setAccount}>
@@ -129,8 +137,9 @@ export function OutboundReviewCard({
 											<p role="status">Loading your Gmail connections…</p>
 										) : !accounts.length && !authorInbox ? (
 											<p>
-												Connect Gmail and allow Tedix to write emails to send
-												from here.
+												{state.draft.from
+													? `No connected Gmail account could verify ${state.draft.from}. Check Send mail as in Gmail settings and allow Tedix to compose email.`
+													: "Connect Gmail and allow Tedix to write emails to send from here."}
 											</p>
 										) : null}
 										<Link href="/account/connections">
@@ -225,7 +234,9 @@ export function OutboundReviewCard({
 				content={
 					<div className="grid gap-3">
 						<p className="text-kumo-subtle">
-							{state.draft.channel} · To {state.draft.recipient}
+							{state.draft.channel}
+							{state.draft.from && ` · From ${state.draft.from}`} · To{" "}
+							{state.draft.recipient}
 						</p>
 						<ChatMarkdown content={state.draft.body} preserveLineBreaks />
 						{presentation && (

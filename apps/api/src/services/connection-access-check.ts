@@ -100,7 +100,30 @@ const notionProbe: AccessProbe = async (token, resource, fetchFn) => {
 	throw new Error(`Notion access probe returned ${response.status}`);
 };
 
-const ACCESS_PROBES: Record<string, AccessProbe> = { notion: notionProbe };
+const googleTaskListProbe: AccessProbe = async (token, resource, fetchFn) => {
+	const list = resourceCapabilityProfile("google_task_list")?.normalize(
+		resource.providerResourceId,
+	);
+	if (!list) throw new Error("Unrecognised Google Tasks list id");
+	const response = await guardedFetch(
+		"https://tasks.googleapis.com/tasks/v1/users/@me/lists/" +
+			list +
+			"?fields=id",
+		{
+			headers: { Authorization: "Bearer " + token },
+			signal: AbortSignal.timeout(5000),
+		},
+		fetchFn ? { fetchFn } : undefined,
+	);
+	if (response.ok) return (await response.json<{ id?: string }>()).id === list;
+	if (response.status === 403 || response.status === 404) return false;
+	throw new Error("Google Tasks access probe returned " + response.status);
+};
+
+const ACCESS_PROBES: Record<string, AccessProbe> = {
+	notion: notionProbe,
+	"google-tasks": googleTaskListProbe,
+};
 
 /**
  * Whether the reader could open the slot's resource with their own linked

@@ -165,9 +165,51 @@ const NOTION_PAGE_PROFILE: ResourceCapabilityProfile = {
 	normalize: notionPageId,
 };
 
+// A concrete list is the boundary. Never allow @default, moving tasks across
+// lists, enumerating other lists or replacing a whole task under this grant.
+const taskId = z.string().regex(/^[A-Za-z0-9_-]{1,256}$/);
+const taskFields = {
+	title: z.string().trim().min(1).max(1024).optional(),
+	notes: z.string().trim().min(1).max(8192).optional(),
+	due: z.iso.datetime().optional(),
+	status: z.enum(["needsAction", "completed"]).optional(),
+};
+const GOOGLE_TASK_LIST_PROFILE: ResourceCapabilityProfile = {
+	id: "google-tasks",
+	version: 1,
+	resourceType: "google_task_list",
+	tools: {
+		"tasks.tasks.list": z.strictObject({
+			tasklist: taskId,
+			maxResults: z.number().int().min(1).max(100).optional(),
+			pageToken: z.string().max(4096).optional(),
+			showCompleted: z.boolean().optional(),
+			showHidden: z.boolean().optional(),
+			dueMin: z.iso.datetime().optional(),
+			dueMax: z.iso.datetime().optional(),
+		}),
+		"tasks.tasks.get": z.strictObject({ tasklist: taskId, task: taskId }),
+		"tasks.tasks.insert": z.strictObject({
+			tasklist: taskId,
+			body: z.strictObject({ ...taskFields, title: taskFields.title.unwrap() }),
+		}),
+		"tasks.tasks.patch": z.strictObject({
+			tasklist: taskId,
+			task: taskId,
+			body: z
+				.strictObject(taskFields)
+				.refine((body) => Object.keys(body).length > 0),
+		}),
+	},
+	target: (_, args) =>
+		z.object({ tasklist: taskId }).safeParse(args).data?.tasklist ?? null,
+	normalize: (id) => taskId.safeParse(id).data ?? null,
+};
+
 const RESOURCE_PROFILES: Readonly<Record<string, ResourceCapabilityProfile>> = {
 	[GITHUB_REPOSITORY_PROFILE.resourceType]: GITHUB_REPOSITORY_PROFILE,
 	[NOTION_PAGE_PROFILE.resourceType]: NOTION_PAGE_PROFILE,
+	[GOOGLE_TASK_LIST_PROFILE.resourceType]: GOOGLE_TASK_LIST_PROFILE,
 };
 
 export function resourceCapabilityProfile(

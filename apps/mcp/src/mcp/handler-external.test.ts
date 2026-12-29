@@ -90,6 +90,42 @@ describe("external gateway retries", () => {
 });
 
 describe("external REST path parameters", () => {
+	it("authorizes a Tasks read against the same list and task used in its path", async () => {
+		const context = ctx({
+			auth: {
+				type: "connection",
+				connectionId: "google-tasks",
+				scope: "tenant",
+			},
+			method: "GET",
+			baseUrl: "https://tasks.googleapis.com",
+			endpoint: "tasks/v1/lists/:tasklist/tasks/:task",
+		});
+		const fetchConnectionToken = vi.fn(async () => ({ token: "test-token" }));
+		const provider = vi.fn(async () => Response.json({ id: "task_1" }));
+		vi.stubGlobal("fetch", provider);
+		const args = { tasklist: "List_A", task: "task_1" };
+		const result = await executeExternalTransport(
+			args,
+			context,
+			context.config,
+			context.config.endpoint,
+			{ fetchConnectionToken, fetchOrgConnectionToken: vi.fn() },
+		);
+		expect(result.status).toBe(200);
+		expect(fetchConnectionToken).toHaveBeenCalledWith(
+			context,
+			"google-tasks",
+			"tenant",
+			undefined,
+			undefined,
+			args,
+		);
+		expect(provider).toHaveBeenCalledWith(
+			"https://tasks.googleapis.com/tasks/v1/lists/List_A/tasks/task_1",
+			expect.objectContaining({ method: "GET" }),
+		);
+	});
 	it.each(["", ".", ".."])(
 		"rejects repo %j without sending a provider request",
 		async (repo) => {
@@ -354,6 +390,73 @@ const gmailCtx = (toolId: string) => ({
 });
 
 describe("gmail_send header validation", () => {
+	it("uses the selected Gmail identity and refuses a subsequently revoked alias", async () => {
+		const providerFetch = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					sendAs: [
+						{
+							sendAsEmail: "team@example.org",
+							verificationStatus: "accepted",
+							replyToAddress: "reply@example.org",
+						},
+					],
+				}),
+			)
+			.mockResolvedValueOnce(Response.json({ id: "sent_1" }))
+			.mockResolvedValueOnce(
+				Response.json({
+					sendAs: [
+						{ sendAsEmail: "team@example.org", verificationStatus: "pending" },
+					],
+				}),
+			);
+		vi.stubGlobal("fetch", providerFetch);
+		const send = () =>
+			new ToolHandler().execute(
+				{ from: "TEAM@example.org", to: "recipient@example.org", body: "Hi" },
+				gmailCtx("gmail_send"),
+			);
+		expect((await send()).status).toBe(200);
+		expect(
+			Buffer.from(
+				JSON.parse(providerFetch.mock.calls[1]![1].body).raw,
+				"base64url",
+			).toString(),
+		).toContain("From: team@example.org\r\nReply-To: reply@example.org");
+		expect((await send()).status).toBe(400);
+		expect(providerFetch).toHaveBeenCalledTimes(3);
+	});
+	it("checks a saved draft’s current sender before delivery", async () => {
+		const providerFetch = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					message: {
+						payload: {
+							headers: [{ name: "From", value: "Team <team@example.org>" }],
+						},
+					},
+				}),
+			)
+			.mockResolvedValueOnce(
+				Response.json({
+					sendAs: [{ sendAsEmail: "owner@example.org", isPrimary: true }],
+				}),
+			);
+		vi.stubGlobal("fetch", providerFetch);
+		const result = await new ToolHandler().execute(
+			{ id: "saved_1" },
+			ctx({
+				baseUrl: "https://gmail.googleapis.com",
+				endpoint: "gmail/v1/users/me/drafts/send",
+				bodyEncoding: "gmail-draft-send",
+			}),
+		);
+		expect(result.status).toBe(400);
+		expect(providerFetch).toHaveBeenCalledTimes(2);
+	});
 	it.each([
 		{ field: "subject", value: "Hi\r\nBcc: other@example.com" },
 		{ field: "to", value: "recipient@example.com\r" },

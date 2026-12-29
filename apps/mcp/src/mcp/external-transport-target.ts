@@ -147,7 +147,12 @@ export async function resolveExternalTransportTarget(
 				config.auth.credentialScope ?? config.auth.scope,
 				config.auth.scopes,
 				config.auth.credentialPreference,
-				params,
+				// Tasks list and task IDs are consumed by URL expansion. The vault
+				// needs both original IDs for its per-list decision on every call.
+				config.baseUrl === "https://tasks.googleapis.com" &&
+					endpoint === config.endpoint
+					? input
+					: params,
 			);
 			if (!credentialResult.token) {
 				return {

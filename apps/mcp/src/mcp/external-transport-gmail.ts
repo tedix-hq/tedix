@@ -1,3 +1,7 @@
+import {
+	gmailSendAsPath,
+	verifiedGmailSenders,
+} from "@tedix/api-contract/utils/gmail-senders";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { joinToolAddress } from "@tedix/mcp-shared/tool-address";
 import {
@@ -9,6 +13,76 @@ import type { ConnectionCredentialReceipt } from "./types";
 
 import { ExternalRequestInputError } from "./handler-external-request";
 import type { ExternalTransportTarget } from "./external-transport-target";
+
+const mailbox = "https://gmail.googleapis.com/gmail/v1/users/me";
+const address = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+export class GmailAccountRefused extends Error {
+	constructor(readonly data: unknown) {
+		super("Gmail refused the selected account.");
+	}
+}
+
+async function gmailMetadata(
+	path: string,
+	authorization: string,
+	signal: AbortSignal,
+) {
+	const response = await globalThis.fetch(mailbox + "/" + path, {
+		headers: { Authorization: authorization },
+		redirect: "manual",
+		signal,
+	});
+	if (response.status === 401)
+		throw new GmailAccountRefused(
+			await (await boundMcpResponse(response)).json().catch(() => ({})),
+		);
+	if (!response.ok)
+		throw new Error(
+			"Gmail could not verify the sender on this account. Check Gmail access before trying again.",
+		);
+	return (await boundMcpResponse(response)).json();
+}
+
+// Resolve again when an approved call runs. Gmail silently falls back to the
+// primary address when an alias has been revoked in the meantime.
+async function verifiedSender(
+	from: string,
+	authorization: string,
+	signal: AbortSignal,
+) {
+	if (!address.test(from))
+		throw new ExternalRequestInputError("Use one bare Gmail sender address.");
+	const sendAs = verifiedGmailSenders(
+		await gmailMetadata(gmailSendAsPath, authorization, signal),
+	);
+	const sender = sendAs.find(
+		(row) => row.sendAsEmail.toLowerCase() === from.toLowerCase(),
+	);
+	if (!sender || !address.test(sender.sendAsEmail))
+		throw new ExternalRequestInputError(
+			"This sender is not verified for the selected Gmail account. Check Send mail as in Gmail settings.",
+		);
+	const name =
+		sender.displayName ||
+		sendAs?.find((row) => row.isPrimary === true)?.displayName;
+	const label = name
+		? "=?UTF-8?B?" +
+			btoa(unescape(encodeURIComponent(name))) +
+			"?= <" +
+			sender.sendAsEmail +
+			">"
+		: sender.sendAsEmail;
+	const lines = ["From: " + label];
+	if (sender.replyToAddress) {
+		if (!address.test(sender.replyToAddress))
+			throw new ExternalRequestInputError(
+				"Check this sender’s Reply-To address in Gmail settings.",
+			);
+		lines.push("Reply-To: " + sender.replyToAddress);
+	}
+	return lines;
+}
 
 // Gmail RFC 5322 encoding transform — supports send, reply, reply_all, forward.
 // For reply/reply_all/forward: auto-resolves To, Subject, threadId, In-Reply-To,
@@ -145,7 +219,7 @@ export async function executeGmailRfc2822(
 	const body = String(params.body ?? "");
 
 	const lines: string[] = [
-		...(fromAddr ? [`From: ${fromAddr}`] : []),
+		...(fromAddr ? await verifiedSender(fromAddr, authHeader, signal) : []),
 		`To: ${toAddr}`,
 		`Subject: ${subject}`,
 		`MIME-Version: 1.0`,
@@ -240,6 +314,31 @@ export async function executeGmailDraftSend(
 			data: { error: "Missing required parameter: id" },
 			status: 400,
 		};
+	}
+	if (!/^[a-zA-Z0-9_-]{1,256}$/.test(draftId))
+		throw new ExternalRequestInputError("Invalid Gmail draft ID.");
+	const authorization = headers.Authorization ?? "";
+	const draft = (await gmailMetadata(
+		"drafts/" + draftId + "?format=metadata&fields=message(payload(headers))",
+		authorization,
+		signal,
+	)) as {
+		message?: {
+			payload?: { headers?: Array<{ name: string; value: string }> };
+		};
+	};
+	const fields = draft.message?.payload?.headers;
+	if (!Array.isArray(fields))
+		throw new Error("Gmail could not confirm the draft sender.");
+	const senders = fields.filter((h) => h.name.toLowerCase() === "from");
+	if (senders.length > 1)
+		throw new ExternalRequestInputError(
+			"Choose a single sender for this draft.",
+		);
+	if (senders.length) {
+		const value = senders[0]!.value.trim();
+		const from = /^[^<>\r\n]*<([^<>]+)>$/.exec(value)?.[1] ?? value;
+		await verifiedSender(from, authorization, signal);
 	}
 	const sendUrl = joinToolAddress(
 		config.baseUrl ?? "",
