@@ -15,7 +15,11 @@ import { describeBinding } from "./binding-declarations";
 import { toolResult } from "./turn-tool-results";
 import { DESCRIBE_BINDING_TOOL, RUN_CODE_TOOL } from "./prompt";
 import { turnContext } from "./turn-recovery";
-import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
+import {
+	repeatsFrom,
+	workspacePiModel,
+	workspacePiModels,
+} from "./workspace-pi-model";
 
 function reply(
 	content: Parameters<typeof fauxAssistantMessage>[0],
@@ -222,4 +226,24 @@ test("only identical successful binding lookups share a declaration across past 
 		turnContext({ ...input, recovering: true, priorSummary: "summary" })
 			.messages,
 	).toEqual(turn);
+});
+
+test("finds a passage repeated without end, not similar lines", () => {
+	const passage =
+		"I still can't find the exact text. I'll try to search for it in the file.\n\n";
+	const text = `Let me look.\n\n${passage.repeat(12)}`;
+	expect(text.slice(0, repeatsFrom(text)!)).toBe(`Let me look.\n\n${passage}`);
+	// Cut in the middle of a passage, as text arrives.
+	expect(repeatsFrom(text + passage.slice(0, 30))).not.toBeNull();
+	expect(repeatsFrom(`Let me look.\n\n${passage.repeat(11)}`)).toBeNull();
+	expect(repeatsFrom("| yes | no |     |\n".repeat(60))).toBeNull();
+	expect(repeatsFrom("-".repeat(2_000))).toBeNull();
+	expect(
+		repeatsFrom(
+			Array.from(
+				{ length: 60 },
+				(_, row) => `Box ${row} went to the shelf and was counted.`,
+			).join("\n"),
+		),
+	).toBeNull();
 });

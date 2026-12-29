@@ -37,6 +37,39 @@ export function reportedUsage(port: ModelPort, usage: Usage): Usage {
 	return { ...usage, totalTokens };
 }
 
+const REPEATS = 12;
+const PASSAGE_LIMIT = 1_000;
+const PASSAGE_WORDS = 4;
+
+/**
+ * Where the repeats start when `text` ends in one passage written `REPEATS`
+ * times in a row, or null. Only whole passages of words count, so table rules,
+ * empty rows and lines that differ in a number go on.
+ */
+export function repeatsFrom(text: string): number | null {
+	const recent = text.slice(-PASSAGE_LIMIT * REPEATS);
+	const end = recent.slice(-40);
+	if (end.length < 40) return null;
+	const earlier = recent.lastIndexOf(end, recent.length - end.length - 1);
+	const length = recent.length - end.length - earlier;
+	if (earlier < 0 || length > PASSAGE_LIMIT) return null;
+	const run = recent.slice(-length * REPEATS);
+	if (
+		run.length < length * REPEATS ||
+		run.slice(length) !== run.slice(0, -length) ||
+		(run.slice(0, length).match(/\p{L}{2,}/gu)?.length ?? 0) < PASSAGE_WORDS
+	)
+		return null;
+	// Repeats before the ones needed to notice them go too.
+	let start = text.length - run.length;
+	const passage = text.slice(start, start + length);
+	while (text.slice(start - length, start) === passage) start -= length;
+	return start + length;
+}
+
+const REPEATED_NOTE =
+	"\n\nI stopped here because I kept writing the same thing. Ask again in other words, or choose another model in the chat settings.";
+
 /**
  * The admitted model as Pi calls it. A reply with neither text nor a tool call
  * is asked for once more, with a shorter context, inside the same request, so
@@ -55,6 +88,8 @@ export function workspacePiModels(
 		message: AssistantMessage,
 	) => Promise<void>,
 	failed: (error: string, code?: string | null) => void,
+	/** End a reply that repeats itself, as small models can do without end. */
+	stopRepeats = false,
 ) {
 	const model: Model<Api> = {
 		...workspacePiModel,
@@ -79,7 +114,11 @@ export function workspacePiModels(
 		};
 		/** One provider call; null when the reply had nothing to show. */
 		const attempt = async (recovering: boolean) => {
-			const source = await stream(context, request, recovering);
+			const repeated = new AbortController();
+			const signal = request.signal
+				? AbortSignal.any([request.signal, repeated.signal])
+				: repeated.signal;
+			const source = await stream(context, { ...request, signal }, recovering);
 			let streamed = "";
 			for await (const event of source) {
 				await observe(event);
@@ -88,6 +127,24 @@ export function workspacePiModels(
 				// call starts its own message, so only its end is passed on.
 				if (event.type !== "done" && event.type !== "error" && !recovering)
 					events.push(event);
+				if (event.type !== "text_delta" || !stopRepeats) continue;
+				const cut = repeatsFrom(streamed);
+				if (cut === null) continue;
+				repeated.abort();
+				await observe({ ...event, delta: REPEATED_NOTE });
+				// The chat's memory keeps the passage once: a model that reads its
+				// own repeats goes on with them.
+				return {
+					...event.partial,
+					content: [
+						{
+							type: "text" as const,
+							text: streamed.slice(0, cut).trimEnd() + REPEATED_NOTE,
+						},
+					],
+					usage: noUsage,
+					stopReason: "stop" as const,
+				};
 			}
 			const reply = await source.result();
 			const message: AssistantMessage = {

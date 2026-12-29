@@ -261,6 +261,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 								if (code) this.ctx.storage.kv.put(modelErrorCode, code);
 								else this.ctx.storage.kv.delete(modelErrorCode);
 							},
+							Boolean(plan.smallModel),
 						);
 					},
 					registry: this.#registry(),
