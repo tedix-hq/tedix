@@ -110,6 +110,57 @@ const actionLabels = () =>
 		(button) => button.textContent,
 	);
 
+it.each([
+	["Take over", "handoff_accepted", true, "Yes."],
+	["Leave with current owner", "handoff_declined", true, "No."],
+	["Decide later", "handoff_declined", false, "Not now."],
+])(
+	"explains what %s does and sends the matching handoff reply",
+	async (label, responseKind, resolvesRequest, body) => {
+		const request = {
+			...preview.request,
+			workItemId: "33333333-3333-4333-8333-333333333333",
+			kind: "handoff" as const,
+			subject: "Take over the supplier review?",
+			prompt: "Can you take over the review and confirm the delivery date?",
+		};
+		respond.mockResolvedValueOnce({ status: "recorded" });
+		await mount({ requestId: request.id }, (client) =>
+			client.setQueryData(
+				workInteractionDetailQueryOptions(request.id).queryKey,
+				detail(request),
+			),
+		);
+		expect(host.textContent).toContain(request.prompt);
+		const buttons = [
+			...host.querySelectorAll<HTMLButtonElement>("[data-decision-option]"),
+		];
+		expect(buttons.map((button) => button.textContent)).toEqual([
+			"Take over",
+			"Leave with current owner",
+			"Decide later",
+		]);
+		expect(host.querySelector("[data-recommended]")?.textContent).toBe(
+			"Take over · Recommended",
+		);
+		expect(host.textContent).toContain("without changing the task's assignee");
+		expect(host.textContent).toContain("the requester gets your decline");
+		expect(host.textContent).toContain(
+			"refresh Needs you to answer later, with no scheduled reminder",
+		);
+		const button = buttons.find((button) => button.textContent === label)!;
+		await act(async () => button.click());
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				requestId: request.id,
+				responseKind,
+				resolvesRequest,
+				body,
+			}),
+		);
+	},
+);
+
 it("explains the scope of a pending personal access approval and sends the existing handoff response", async () => {
 	const request = {
 		...preview.request,

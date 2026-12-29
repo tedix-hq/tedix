@@ -15,6 +15,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { OS_COPY } from "@/shared/os-copy";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
+import { replyOnly } from "@tedix/api-contract/utils/decision-answer-copy";
 import { createElement, useContext, useEffect, type ReactNode } from "react";
 import { OutboundCard } from "@/components/outbound-card";
 import * as z from "zod";
@@ -31,6 +32,7 @@ import {
 	decisionCardActions,
 	manualStep,
 	offeredChoices,
+	taskHandoffActions,
 } from "@/components/decision-card-choices";
 import {
 	DecisionCardQuestion,
@@ -163,9 +165,17 @@ export function WorkInteractionDecisionContent({
 		);
 	const choices = offeredChoices.parse(request.metadata ?? {});
 	const access = connectionAccessDecision(request);
+	const approval = connectorApproval(request.metadata);
+	const taskHandoff =
+		request.kind === "handoff" &&
+		!access &&
+		!approval &&
+		request.metadata.source !== "work-run-block" &&
+		request.metadata.schema !== "commit-handoff-v1" &&
+		replyOnly(request);
 	const presentation = decisionCardPresentation(
 		request,
-		sourceCopy || Boolean(access),
+		sourceCopy || Boolean(access) || taskHandoff,
 	);
 	const unknownEffect =
 		presentation?.version === 2 && presentation.effectStatus === "unknown";
@@ -200,7 +210,6 @@ export function WorkInteractionDecisionContent({
 			? WorkProposalMetadataSchema.safeParse(request.metadata).data?.proposal
 			: undefined;
 	const proposal = request.kind === "handoff";
-	const approval = connectorApproval(request.metadata);
 	const handoff = choices.laneHandoff ?? choices.followThrough?.laneHandoff;
 	const lane = request.kind === "question" && Boolean(handoff);
 	const reminder = choices.laneNudge;
@@ -218,15 +227,17 @@ export function WorkInteractionDecisionContent({
 				{ id: "start", label: "Approve access", intent: "approve" as const },
 				{ id: "never", label: "Decline access", intent: "reject" as const },
 			]
-		: decisionCardActions({
-				approval,
-				lane,
-				proposal,
-				replyHandoff: proposal && !plan,
-				choices,
-				draft,
-				decision,
-			});
+		: taskHandoff && !plan
+			? taskHandoffActions
+			: decisionCardActions({
+					approval,
+					lane,
+					proposal,
+					replyHandoff: proposal && !plan,
+					choices,
+					draft,
+					decision,
+				});
 	const actions = unknownEffect
 		? offeredActions.map((action) => ({
 				...action,
@@ -236,7 +247,7 @@ export function WorkInteractionDecisionContent({
 		: offeredActions;
 	return createElement(
 		CardFaceContext.Provider,
-		{ value: sourceCopy || access ? null : face },
+		{ value: sourceCopy || access || taskHandoff ? null : face },
 		<div className="grid min-w-0 gap-3">
 			{readNotice}
 			{deliveryText ? <p className="text-kumo-subtle">{deliveryText}</p> : null}

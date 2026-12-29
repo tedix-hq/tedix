@@ -54,6 +54,31 @@ const offeredChoicesSchema = z.object({
 });
 export const offeredChoices = offeredChoicesSchema.catch({});
 
+export const taskHandoffActions: readonly DecisionCardAction[] = [
+	{
+		id: "start",
+		label: "Take over",
+		intent: "approve",
+		description:
+			"You agree to finish the task; Tedix sends your yes without changing the task's assignee.",
+		recommended: true,
+		acts: true,
+	},
+	{
+		id: "never",
+		label: "Leave with current owner",
+		intent: "reject",
+		description:
+			"The task stays with its current owner, and the requester gets your decline.",
+	},
+	{
+		id: "not-now",
+		label: "Decide later",
+		description:
+			"The task stays with its current owner; refresh Needs you to answer later, with no scheduled reminder.",
+	},
+];
+
 export function manualStep(metadata: unknown) {
 	const choices = offeredChoices.parse(metadata ?? {});
 	return Boolean(
