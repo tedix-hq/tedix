@@ -1,26 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createConnection, createServer, type Socket } from "node:net";
 import { sql } from "drizzle-orm";
-import postgres from "postgres";
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { createCoreStore } from "../../core-store/client";
-import { organizations as pgOrganizations } from "../../schema-pg/tables/access";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import {
-	osBlueprintRevisions as pgOsBlueprintRevisions,
-	osBlueprints as pgOsBlueprints,
-	osGadgetRevisions as pgOsGadgetRevisions,
-	osGadgets as pgOsGadgets,
-} from "../../schema-pg/tables/os-apps";
-import {
-	osWorkspaceEvents as pgOsWorkspaceEvents,
-	osWorkspaces as pgOsWorkspaces,
-	workspaceActivity as pgWorkspaceActivity,
-	workspaceFeedCursors as pgWorkspaceFeedCursors,
-	workspaceOutputIndex as pgWorkspaceOutputIndex,
-} from "../../schema-pg/tables/workspaces";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
-import { testPostgresUrl } from "../../test/test-postgres";
+	createIsolatedDatabase,
+	migratedTemplate,
+	testPostgresUrl,
+} from "../../test/test-postgres";
 import { applyWorkspaceChangeEvents } from "../workspace-feed/projection";
 import { importOsBlueprint } from "./blueprints";
 import { createOsGadget } from "./gadgets";
@@ -30,13 +18,13 @@ it(
 	"sends one protocol round trip per workspace write batch over real PostgreSQL",
 	{ timeout: 30_000 },
 	async () => {
-		const target = new URL(testPostgresUrl());
-		const schema = `lane7_wire_${randomUUID().replaceAll("-", "")}`;
-		const admin = postgres(target.href, {
-			ssl: false,
-			max: 1,
-			fetch_types: false,
-		});
+		const serverUrl = testPostgresUrl();
+		const database = await createIsolatedDatabase(
+			serverUrl,
+			await migratedTemplate(serverUrl),
+		);
+		onTestFinished(database.drop);
+		const target = new URL(database.url);
 		const frontend: string[] = [];
 		const backend: string[] = [];
 		const sockets = new Set<Socket>();
@@ -76,7 +64,6 @@ it(
 
 		let core: Awaited<ReturnType<typeof createCoreStore>> | undefined;
 		try {
-			await admin.unsafe(`CREATE SCHEMA "${schema}"`);
 			proxy.listen(0, "127.0.0.1");
 			await once(proxy, "listening");
 			const address = proxy.address();
@@ -87,7 +74,6 @@ it(
 			url.port = String(address.port);
 			url.searchParams.set("ssl", "false");
 			url.searchParams.set("sslmode", "disable");
-			url.searchParams.set("options", `-c search_path=${schema}`);
 
 			core = await createCoreStore({
 				CORE_STORE: "postgres",
@@ -95,27 +81,12 @@ it(
 			});
 			const db = core.db;
 
-			for (const table of [
-				pgOrganizations,
-				pgOsWorkspaces,
-				pgOsBlueprints,
-				pgOsBlueprintRevisions,
-				pgOsGadgets,
-				pgOsGadgetRevisions,
-				pgOsWorkspaceEvents,
-				pgWorkspaceFeedCursors,
-				pgWorkspaceActivity,
-				pgWorkspaceOutputIndex,
-			]) {
-				for (const ddl of pgTableDdl(table)) await db.run(sql.raw(ddl));
-			}
-
 			await db.run(
 				sql.raw(
 					`INSERT INTO organizations(id, name, slug) VALUES ('org-wire', 'Wire Org', 'org-wire')`,
 				),
 			);
-			await db.insert(pgOsWorkspaces).values({
+			await db.insert(osWorkspaces).values({
 				id: "ws-wire",
 				organizationId: "org-wire",
 				name: "Wire Workspace",
@@ -211,11 +182,6 @@ it(
 				await new Promise<void>((resolve, reject) =>
 					proxy.close((error) => (error ? reject(error) : resolve())),
 				);
-			try {
-				await admin.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-			} finally {
-				await admin.end();
-			}
 		}
 	},
 );

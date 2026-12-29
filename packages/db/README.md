@@ -233,8 +233,9 @@ only prerequisite. To use a server you already run, set `TEST_POSTGRES_URL`
 to its loopback URL; the setup then starts nothing.
 
 The real-wire batch checks (`src/core-store/batch-wire.test.ts` and
-`src/queries/os-workspaces/batch-wire.test.ts`) use the same server and
-create and remove their own schema. A TCP proxy decodes frontend Sync and
+`src/queries/os-workspaces/batch-wire.test.ts`) use the same server. The core
+check creates its own schema, and the workspace check copies the migrated
+database template. A TCP proxy decodes frontend Sync and
 backend ReadyForQuery messages to prove one protocol exchange for each
 batch, alongside ordered results, rollback and skipped later writes.
 `apps/core-copy/src/schema-install.test.ts` installs the bundled schema into
