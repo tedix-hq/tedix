@@ -2413,6 +2413,14 @@ describe("WorkspaceChat", () => {
 			"sendTurn",
 			{ modelId: "codex", retryOfTurnId: "t1" },
 		]);
+		// Once it is sent again, the refused try offers nothing more to press.
+		act(() =>
+			fake.feed([{ ...started, seq: 3, turnId: "t2", retryOfTurnId: "t1" }]),
+		);
+		expect(host.textContent).toContain(
+			"No reply. The message was sent again below.",
+		);
+		expect(host.textContent).not.toContain("Answer with Codex");
 	});
 	it("warns a member of low organization credits and keeps the message box open", async () => {
 		queryClient.setQueryData<unknown>(

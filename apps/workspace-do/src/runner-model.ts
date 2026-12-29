@@ -21,6 +21,11 @@ const SYSTEM_MAX_CHARS = 40_000;
 const TEXT_ONLY_NOTE =
 	" You have no tools in this reply: answer in text only, and never say you ran code, read files or took an action.";
 
+/** Reads in a row without the computer's connection before it counts as gone; a reconnect takes seconds. */
+const MISSED_READS_BEFORE_AWAY = 3;
+
+export type RunnerTurnState = "waiting" | "answering" | "away";
+
 export interface RunnerTurnPort {
 	queue(turn: {
 		system: string;
@@ -64,20 +69,24 @@ export function runnerTurnInput(
 		if (!text) return [];
 		return [`${message.role === "user" ? "Person" : "You"}: ${text}`];
 	});
+	// A message sent again after a refused reply is one message, not two.
+	const said = lines.filter(
+		(line, index) => !line.startsWith("Person: ") || line !== lines[index - 1],
+	);
 	const ask =
 		'\n\nReply to the person\'s last message above as "You". Write only the reply.';
 	const fits = (prompt: string) =>
 		prompt.length <= MACHINE_CHAT_TURN_PROMPT_MAX_CHARS &&
 		JSON.stringify({ system, prompt }).length <= budget;
 	let start = 0;
-	let prompt = lines.join("\n\n") + ask;
-	while (!fits(prompt) && start < lines.length - 1) {
+	let prompt = said.join("\n\n") + ask;
+	while (!fits(prompt) && start < said.length - 1) {
 		start += 1;
-		prompt = `(Earlier messages are left out.)\n\n${lines.slice(start).join("\n\n")}${ask}`;
+		prompt = `(Earlier messages are left out.)\n\n${said.slice(start).join("\n\n")}${ask}`;
 	}
 	if (!fits(prompt)) {
 		// One message larger than the bound: keep its end.
-		const last = lines.at(-1) ?? "";
+		const last = said.at(-1) ?? "";
 		prompt = `(The message is cut to its end.)\n\n${last.slice(-(budget / 2 - system.length))}${ask}`;
 	}
 	return { system, prompt };
@@ -124,13 +133,14 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 /**
  * Answer through the sender's computer. `onState` reports where the turn is:
- * waiting for the computer to pick it up, then answering on it.
+ * waiting for the computer to pick it up, answering on it, or away when the
+ * computer loses its connection while it answers.
  */
 export function runnerTurnModel(deps: {
 	port: RunnerTurnPort;
 	/** The computer model picked for the chat; without one, Claude Code answers. */
 	modelId?: string;
-	onState(machine: string, state: "waiting" | "answering"): void;
+	onState(machine: string, state: RunnerTurnState): void;
 	/** Poll interval; a test passes a short one. */
 	pollMs?: (elapsedMs: number) => number;
 }): ModelPort {
@@ -162,7 +172,15 @@ export function runnerTurnModel(deps: {
 		const { callId, machine } = queued;
 		deps.onState(machine, "waiting");
 		const started = Date.now();
-		let answering = false;
+		let state: RunnerTurnState = "waiting";
+		const report = (next: RunnerTurnState) => {
+			if (next === state) return;
+			state = next;
+			deps.onState(machine, next);
+		};
+		// A computer without an open connection only polls, so it is never "away".
+		let wasConnected = false;
+		let missedReads = 0;
 		for (;;) {
 			await sleep(pollMs(Date.now() - started), signal);
 			const read = await deps.port.read(callId);
@@ -171,9 +189,10 @@ export function runnerTurnModel(deps: {
 				throw new Error(read.message);
 			}
 			if (read.status !== "call") continue;
-			if (read.callStatus === "claimed" && !answering) {
-				answering = true;
-				deps.onState(machine, "answering");
+			if (read.callStatus === "claimed") {
+				wasConnected ||= read.connected === true;
+				missedReads = wasConnected && !read.connected ? missedReads + 1 : 0;
+				report(missedReads >= MISSED_READS_BEFORE_AWAY ? "away" : "answering");
 			}
 			if (read.callStatus === "claimed" && local && read.result)
 				onText(read.result);

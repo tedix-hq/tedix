@@ -442,7 +442,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		scope: WorkspaceScope,
 		turnId: string,
 		machine: string,
-		state: "waiting" | "answering",
+		state: "waiting" | "answering" | "away",
 	) {
 		await this.assertWorkspacePiTurn(scope, turnId);
 		this.svc.events.append(this.#turn(turnId)!.conversation_id, {

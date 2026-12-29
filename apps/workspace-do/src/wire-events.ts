@@ -428,7 +428,7 @@ export type WireEventBody =
 			type: "turn.runner";
 			turnId: string;
 			machine: string;
-			state: "waiting" | "answering";
+			state: "waiting" | "answering" | "away";
 	  }
 	| {
 			type: "turn.finished";

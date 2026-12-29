@@ -216,7 +216,8 @@ plan before you send a message.
 Before you choose it, know what such a reply needs and leaves out:
 
 - Tedix must be open and online on that computer. If it is offline, the message
-  waits up to 30 minutes; press Stop to take it back.
+  waits up to 30 minutes; press Stop to take it back. If it goes offline while
+  it answers, the chat says so; wait for it to come back, or stop and try again.
 - It reads the chat and the text of attached documents, though only the start of
   a long one. It can't see pictures.
 - It can't use your connected apps or change anything in Tedix.

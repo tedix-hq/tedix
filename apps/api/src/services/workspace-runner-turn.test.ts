@@ -46,6 +46,7 @@ vi.mock("./data-residency", async (importOriginal) => ({
 	authorizeRouteResidency: mocks.authorizeRouteResidency,
 }));
 vi.mock("./machine-connections", () => ({
+	machineConnected: vi.fn(async () => true),
 	pushMachineToolCalls: vi.fn(),
 }));
 vi.mock("./organization-machine-list", () => ({

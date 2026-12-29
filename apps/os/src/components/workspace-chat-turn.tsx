@@ -150,6 +150,7 @@ export function TurnView({
 	review,
 	onContinue,
 	onRetry,
+	sentAgain = false,
 	ownPlans = [],
 	onEdit,
 	onFork,
@@ -193,6 +194,8 @@ export function TurnView({
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
+	/** A later turn sent the same message again. */
+	sentAgain?: boolean;
 	/** The viewer's own plans that can answer this chat on their computer. */
 	ownPlans?: readonly OwnPlanModelId[];
 	/** "Edit from here" on this turn's message; `null` while busy. */
@@ -683,6 +686,7 @@ export function TurnView({
 					}
 					onContinue={onContinue}
 					onRetry={sendAgain}
+					sentAgain={sentAgain}
 					ownPlans={ownPlans}
 					onUseOwnPlan={sendAgain ? (plan) => onRetry?.(turn, plan) : null}
 				/>

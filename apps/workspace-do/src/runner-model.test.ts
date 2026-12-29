@@ -130,6 +130,46 @@ describe("runner turn model", () => {
 		});
 	});
 
+	test("says when the answering computer loses its connection, and when it is back", async () => {
+		const claimed = (connected: boolean): RunnerChatTurnResult => ({
+			status: "call",
+			callStatus: "claimed",
+			connected,
+		});
+		const lost = [claimed(false), claimed(false), claimed(false)];
+		const done: RunnerChatTurnResult = {
+			status: "call",
+			callStatus: "done",
+			result: "Hi",
+		};
+		const { model, states } = scripted([
+			claimed(true),
+			...lost,
+			claimed(true),
+			done,
+		]);
+		await model.stream(context).result();
+		expect(states).toEqual([
+			"mac:waiting",
+			"mac:answering",
+			"mac:away",
+			"mac:answering",
+		]);
+		// A computer that only polls holds no connection and is not "away".
+		const polling = scripted([...lost, done]);
+		await polling.model.stream(context).result();
+		expect(polling.states).toEqual(["mac:waiting", "mac:answering"]);
+	});
+
+	test("sends a message tried again after a refusal once", () => {
+		const user = context.messages[0]!;
+		expect(
+			runnerTurnInput({ ...context, messages: [user, user] }).prompt.match(
+				/Hello\?/g,
+			),
+		).toHaveLength(1);
+	});
+
 	test("identifies the offline computer when the call expires", async () => {
 		const { model } = scripted([{ status: "call", callStatus: "expired" }]);
 		const message = await model.stream(context).result();

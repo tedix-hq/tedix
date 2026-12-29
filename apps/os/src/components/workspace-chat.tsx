@@ -11,7 +11,6 @@ import {
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import {
 	OWN_COMPUTER_LIMITS,
-	OWN_COMPUTER_NEEDS,
 	ownComputerAnswers,
 } from "@/lib/own-computer-chat";
 import { Text } from "@/components/kumo/text";
@@ -304,8 +303,8 @@ export function WorkspaceChat({
 				disabled={connection.phase !== "open"}
 			/>
 			{state.models.some(({ id }) => isOwnComputerModelId(id)) && (
-				<Text role="caption" tone="secondary" className="max-w-64">
-					{`For a model on your computer: ${OWN_COMPUTER_NEEDS} ${OWN_COMPUTER_LIMITS}`}
+				<Text role="caption" tone="secondary" className="w-0 min-w-full">
+					{`A model on your computer needs Tedix open and online there. ${OWN_COMPUTER_LIMITS}`}
 				</Text>
 			)}
 		</>

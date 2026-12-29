@@ -153,6 +153,9 @@ export function renderThreadTurns(
 		...turnProps
 	}: TurnListProps,
 ) {
+	const sentAgain = new Set(
+		visibleTurns.flatMap(({ retryOfTurnId }) => retryOfTurnId ?? []),
+	);
 	return visibleTurns.slice(firstDrawn).map((turn, drawnIndex) => {
 		const index = firstDrawn + drawnIndex;
 		const last = index === visibleTurns.length - 1;
@@ -211,6 +214,7 @@ export function renderThreadTurns(
 						? onRetry
 						: null
 				}
+				sentAgain={sentAgain.has(turn.turnId)}
 				ownPlans={models.map(({ id }) => id).filter(isOwnPlanModelId)}
 				onEdit={onEdit && !turn.resumedWork ? () => onEdit(turn) : null}
 				onFork={onFork && turn.status !== "running" ? () => onFork(turn) : null}

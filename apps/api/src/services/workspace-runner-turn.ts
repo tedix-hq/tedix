@@ -25,7 +25,7 @@ import {
 	getTedixCreditsOff,
 } from "@tedix/db/queries/runner-policy";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
-import { pushMachineToolCalls } from "./machine-connections";
+import { machineConnected, pushMachineToolCalls } from "./machine-connections";
 import {
 	createQueuedMachineCall,
 	readQueuedMachineCall,
@@ -111,6 +111,14 @@ export async function useRunnerChatTurn(
 			return {
 				status: "call",
 				callStatus: call.status,
+				...(call.status === "claimed"
+					? {
+							connected: await machineConnected(env, {
+								orgId,
+								machineName: call.machineName,
+							}),
+						}
+					: {}),
 				...(call.result === null
 					? {}
 					: { result: cleanSavedText(call.result) }),

@@ -53,6 +53,13 @@ export function machineLabel(steps: ChatStep[]): string | null {
 		: "a connected computer";
 }
 
+/** The program and computer that answer a turn on the sender's own computer. */
+function runnerLabel(turn: ChatTurn, machine: string): string {
+	return isOwnPlanModelId(turn.requestedModelId)
+		? `${OWN_PLAN_MODELS[turn.requestedModelId].agent} on ${machine}`
+		: machine;
+}
+
 /** Time from the saved prompt to the completed answer, including tool calls. */
 export function TurnReplyTime({ turn }: { turn: ChatTurn }) {
 	const completedAt = turn.replyCompletedAt ?? turn.finishedAt;
@@ -66,7 +73,7 @@ export function TurnReplyTime({ turn }: { turn: ChatTurn }) {
 	const elapsed = Date.parse(completedAt) - Date.parse(turn.startedAt);
 	return elapsed >= 1_000 ? (
 		<Text role="control" tone="secondary">
-			Replied in {elapsedLabel(elapsed)}
+			{`Replied in ${elapsedLabel(elapsed)}${turn.runner ? ` · ${runnerLabel(turn, turn.runner.machine)}` : ""}`}
 		</Text>
 	) : null;
 }
@@ -98,6 +105,7 @@ export function TurnFooter({
 	reviewText,
 	onContinue,
 	onRetry,
+	sentAgain,
 	ownPlans,
 	onUseOwnPlan,
 }: {
@@ -107,6 +115,8 @@ export function TurnFooter({
 	replyActions?: ReactNode;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
+	/** A later turn sent the same message again. */
+	sentAgain: boolean;
 	/** The viewer's own plans that can answer this chat on their computer. */
 	ownPlans: readonly OwnPlanModelId[];
 	/** Sends a message refused for lack of credits to one of those plans. */
@@ -118,7 +128,11 @@ export function TurnFooter({
 	const waiting = turn.approvals.find((approval) => approval.decision === null);
 	return (
 		<>
-			{stopped ? (
+			{sentAgain && turn.status === "error" ? (
+				<Text role="control" tone="secondary">
+					No reply. The message was sent again below.
+				</Text>
+			) : stopped ? (
 				<TurnStopped
 					turn={turn}
 					onContinue={partialReply(turn) ? onContinue : null}
@@ -138,9 +152,9 @@ export function TurnFooter({
 					<Text role="control" tone="secondary">
 						{turn.runner.state === "waiting"
 							? `Waiting for your computer (${turn.runner.machine}). Tedix must be open and online there.`
-							: isOwnPlanModelId(turn.requestedModelId)
-								? `${OWN_PLAN_MODELS[turn.requestedModelId].agent} on ${turn.runner.machine} is answering…`
-								: `${turn.runner.machine} is answering…`}
+							: turn.runner.state === "away"
+								? `${turn.runner.machine} went offline while answering. If it comes back soon, the reply can still arrive. Or stop this reply and try again.`
+								: `${runnerLabel(turn, turn.runner.machine)} is answering…`}
 					</Text>
 				</div>
 			) : waiting && !waiting.staged ? null : turn.status === "waiting" ? (

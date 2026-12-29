@@ -73,6 +73,8 @@ export type RunnerChatTurnResult =
 	| {
 			status: "call";
 			callStatus: MachineToolCallStatus;
+			/** While the computer is answering: whether it holds its connection to Tedix. */
+			connected?: boolean;
 			result?: string;
 			error?: string;
 	  }

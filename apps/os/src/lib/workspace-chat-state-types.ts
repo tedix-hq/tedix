@@ -270,7 +270,7 @@ export type ChatTurn = {
 	goalEnd?: { ended: WorkspaceChatGoalEnd; reason?: string };
 	status: "running" | "retrying" | TurnStatus;
 	/** Tedix credits are off and the sender's own computer answers this turn. */
-	runner?: { machine: string; state: "waiting" | "answering" };
+	runner?: { machine: string; state: "waiting" | "answering" | "away" };
 	/** The reply moved from the organization's own key to Tedix credits. */
 	ownKeyFallback?: OwnKeyFallback;
 	approvalUrl?: string;

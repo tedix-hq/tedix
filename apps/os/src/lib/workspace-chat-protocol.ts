@@ -663,7 +663,7 @@ export type WorkspaceChatLedgerEvent =
 			type: "turn.runner";
 			turnId: string;
 			machine: string;
-			state: "waiting" | "answering";
+			state: "waiting" | "answering" | "away";
 	  })
 	| (Stamped & {
 			type: "turn.finished";
