@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
+import { KumoLinkProvider } from "@/components/kumo/link-provider";
 
 const file = vi.hoisted(() => ({
 	filename: "Fictional demo",
@@ -26,10 +27,12 @@ import { WorkspaceFilePreview } from "./workspace-file-preview";
 it("offers an uploaded HTML file as a download instead of rendering it", () => {
 	const container = document.createElement("div");
 	container.innerHTML = renderToStaticMarkup(
-		<WorkspaceFilePreview
-			workspaceId="fictional-workspace"
-			resourceId="fictional-resource"
-		/>,
+		<KumoLinkProvider>
+			<WorkspaceFilePreview
+				workspaceId="fictional-workspace"
+				resourceId="fictional-resource"
+			/>
+		</KumoLinkProvider>,
 	);
 	expect(container.querySelector("iframe")).toBeNull();
 	expect(

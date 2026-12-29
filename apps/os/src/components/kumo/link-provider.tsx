@@ -34,6 +34,8 @@ const KumoRouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 		// LinkProvider as `to`. Normalize both until upstream removes `to`.
 		const destination = href ?? to ?? "";
 		if (
+			// Let the browser handle downloads without navigating the app.
+			(props.download != null && props.download !== false) ||
 			destination.startsWith("#") ||
 			// The Worker answers /auth/ addresses (sign-in, sign-out). The client
 			// router has no such route, so they need a full page load.
