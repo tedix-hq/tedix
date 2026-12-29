@@ -3,6 +3,7 @@ import {
 	GadgetDrawn,
 	useGadgetTiming,
 } from "./use-gadget-timing";
+import { KeepAliveSlot } from "@/components/keep-alive";
 import { WorkspaceAppRunsInfo } from "@/components/workspace-app-runs-info";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -134,7 +135,6 @@ export function CanvasDocPanel({
 		showRuntimePreview,
 		openingFile,
 		openedRuntimePreview,
-		RuntimePreviewSlot,
 		gadgetViewOptions,
 		translation,
 		gadgetTheme,
@@ -369,8 +369,10 @@ export function CanvasDocPanel({
 					{isRuntimeApp &&
 					gadgetDetail.data?.currentRevision &&
 					(showRuntimePreview || (sharesFile && openedRuntimePreview)) ? (
-						<RuntimePreviewSlot
+						<KeepAliveSlot
 							id={`app:${workspaceId}:${gadgetDetail.data.gadget.id}`}
+							// A file's editor closes with its tab, so nobody seems to be in it.
+							keep={!sharesFile}
 							data-canvas-gadget-preview
 							data-canvas-runtime-app
 							className={`canvas-runtime-app ${
@@ -387,7 +389,7 @@ export function CanvasDocPanel({
 									translation={translation.channel}
 								/>
 							</GadgetTiming.Provider>
-						</RuntimePreviewSlot>
+						</KeepAliveSlot>
 					) : null}
 					{isRuntimeApp &&
 					effectiveGadgetView === "preview" &&

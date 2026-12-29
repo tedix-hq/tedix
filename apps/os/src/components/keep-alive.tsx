@@ -26,7 +26,8 @@ import { canMoveFrames } from "@/lib/open-frames";
  */
 interface KeepAliveStore {
 	show(id: string, node: ReactNode, slot: HTMLElement): void;
-	park(id: string): void;
+	/** Hide the piece, or close it when it is not to be kept. */
+	park(id: string, keep: boolean): void;
 }
 
 const KeepAliveContext = createContext<KeepAliveStore | null>(null);
@@ -71,7 +72,7 @@ export function KeepAliveProvider({ children }: { children: ReactNode }) {
 				entry.usedAt = ++clock.current;
 				render((n) => n + 1);
 			},
-			park(id) {
+			park(id, keep) {
 				const entry = entries.current.get(id);
 				const lot = parking.current as Movable | null;
 				if (!entry) return;
@@ -82,7 +83,10 @@ export function KeepAliveProvider({ children }: { children: ReactNode }) {
 				const parked = [...entries.current]
 					.filter(([, item]) => !item.shown)
 					.sort(([, a], [, b]) => b.usedAt - a.usedAt);
-				for (const [key, item] of parked.slice(MAX_PARKED)) {
+				const closing = keep
+					? parked.slice(MAX_PARKED)
+					: parked.filter(([key]) => key === id);
+				for (const [key, item] of closing) {
 					entries.current.delete(key);
 					// The content leaves first, so an app can still save.
 					setTimeout(() => item.host.remove());
@@ -109,13 +113,17 @@ export function KeepAliveProvider({ children }: { children: ReactNode }) {
 /**
  * Show `children` here and keep them alive under `id` after this slot
  * unmounts. A later slot with the same id picks the running content back up.
+ * With `keep` off the content closes with the slot. It may change while the
+ * slot is open without starting the content again.
  */
 export function KeepAliveSlot({
 	id,
+	keep = true,
 	children,
 	...props
 }: {
 	id: string;
+	keep?: boolean;
 	children: ReactNode;
 } & Omit<React.ComponentProps<"div">, "id" | "children">) {
 	const store = useContext(KeepAliveContext);
@@ -128,12 +136,14 @@ export function KeepAliveSlot({
 		[kept, store, id],
 	);
 	// Every render hands the latest content to the kept piece.
+	const keeps = useRef(keep);
 	useLayoutEffect(() => {
+		keeps.current = keep;
 		show(children);
 	});
 	useLayoutEffect(() => {
 		if (!kept) return;
-		return () => store.park(id);
+		return () => store.park(id, keeps.current);
 	}, [kept, store, id]);
 	return (
 		<div ref={slot} {...props}>

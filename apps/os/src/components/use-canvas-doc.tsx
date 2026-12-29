@@ -15,7 +15,6 @@ import {
 	documentSaveStatusLabel,
 	draftMatchesSavedText,
 } from "@/components/canvas-doc-commit";
-import { KeepAliveSlot } from "@/components/keep-alive";
 import { appRuntimeSettings } from "@/lib/app-runtime-context";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
 import { useWorkspaceGadgetTheme } from "@/lib/theme";
@@ -206,7 +205,6 @@ export function useCanvasDoc({
 	const [openedRuntimePreview, setOpenedRuntimePreview] = useState(false);
 	if (sharesFile && showRuntimePreview && !openedRuntimePreview)
 		setOpenedRuntimePreview(true);
-	const RuntimePreviewSlot = sharesFile ? "div" : KeepAliveSlot;
 	const gadgetViewOptions = useMemo(
 		() => gadgetViewOptionsFor(isRuntimeApp ? appDrafts.length : 0),
 		[appDrafts.length, isRuntimeApp],
@@ -509,7 +507,6 @@ export function useCanvasDoc({
 		showRuntimePreview,
 		openingFile,
 		openedRuntimePreview,
-		RuntimePreviewSlot,
 		gadgetViewOptions,
 		translation,
 		gadgetTheme,
