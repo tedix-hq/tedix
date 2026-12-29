@@ -11,6 +11,12 @@ import { requireOrgId } from "../../org-scope";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
 
+const OPERATOR_ACTION_WORDS = {
+	acceptance: "accept tasks",
+	completion: "complete tasks",
+	cancellation: "decline or cancel tasks",
+};
+
 export async function workItemOperatorAuthor(
 	context: BaseContext,
 	item: WorkItem,
@@ -44,7 +50,7 @@ export async function workItemOperatorAuthor(
 		return membership.userId;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
-		`Work Item ${action} requires an owner/admin or a delegated project member operator`,
+		`Your role in this organization does not allow this. Ask an owner or admin, or someone this task's project lets ${OPERATOR_ACTION_WORDS[action]}.`,
 	);
 }
 

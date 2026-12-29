@@ -4,9 +4,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { type GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useContext, useState } from "react";
+import { lazy, type ReactNode, Suspense, useContext, useState } from "react";
 import * as z from "zod";
 import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
+import { EXIT_LABELS } from "@/components/triage-options";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
@@ -34,6 +35,12 @@ import {
 } from "@/lib/work-display";
 
 export { type PrincipalNames, workOwnerName } from "@/lib/work-display";
+
+const TriageDialog = lazy(() =>
+	import("@/components/triage-dialog").then((module) => ({
+		default: module.TriageDialog,
+	})),
+);
 
 export function dispositionVariant(disposition: WorkItem["disposition"]) {
 	if (disposition === "completed") return "success" as const;
@@ -281,6 +288,7 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 }
 
 export function WorkItemAcceptance({ item }: { item: WorkItem }) {
+	const [declining, setDeclining] = useState(false);
 	const role = useOsOperationalContext().data?.authority?.role;
 	const client = useQueryClient();
 	const accept = useMutation({
@@ -299,12 +307,36 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 	});
 	// The API accepts for an organization owner or admin, whoever owns the
 	// Work: a tedi's proposal needs a person who may accept it.
-	if (role !== "owner" && role !== "admin") return null;
+	if (!role) return null;
+	if (role !== "owner" && role !== "admin")
+		return (
+			<Text role="label" tone="secondary">
+				An owner or admin accepts or declines this task.
+			</Text>
+		);
 	return (
 		<div className="grid gap-1">
-			<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
-				{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
-			</Button>
+			<div className="flex flex-wrap gap-2">
+				<Button disabled={accept.isPending} onClick={() => accept.mutate()}>
+					{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
+				</Button>
+				<Button
+					variant="outline"
+					disabled={accept.isPending}
+					onClick={() => setDeclining(true)}
+				>
+					{EXIT_LABELS.decline}
+				</Button>
+			</div>
+			{declining ? (
+				<Suspense fallback={null}>
+					<TriageDialog
+						exit="decline"
+						item={item}
+						onClose={() => setDeclining(false)}
+					/>
+				</Suspense>
+			) : null}
 			{accept.isError ? (
 				<Text role="label" tone="error">
 					{/* The API names what acceptance still needs. */}

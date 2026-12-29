@@ -22,6 +22,29 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
+const lastUsedKey = (workspaceId: string) =>
+	`tedix-workspace-task-project:${workspaceId}`;
+
+/** The linked project this browser last added a task to, while still linked. */
+function lastUsedProject(workspace?: {
+	id: string;
+	projects: { id: string }[];
+}): string | undefined {
+	if (!workspace) return undefined;
+	try {
+		const saved = localStorage.getItem(lastUsedKey(workspace.id));
+		return workspace.projects.find((project) => project.id === saved)?.id;
+	} catch {
+		return undefined;
+	}
+}
+
+function rememberProject(workspaceId: string, projectId: string) {
+	try {
+		localStorage.setItem(lastUsedKey(workspaceId), projectId);
+	} catch {}
+}
+
 /**
  * A person's own way to add a task. It is proposed like any other, and its
  * page opens next, where an owner or admin accepts it. From a workspace, its
@@ -29,13 +52,13 @@ import { useCanManageTedis } from "@/lib/tedi-permissions";
  */
 export function NewTaskDialog({
 	projectId: initialProjectId,
-	workspaceId,
+	workspace,
 	onClose,
 }: {
 	/** The project the Work page is filtered to. */
 	projectId?: string;
-	/** The workspace whose Work tab the task should appear in. */
-	workspaceId?: string;
+	/** The workspace whose Work tab the task should appear in, and its projects. */
+	workspace?: { id: string; projects: { id: string; name: string }[] };
 	onClose: () => void;
 }) {
 	const navigate = useNavigate();
@@ -44,12 +67,17 @@ export function NewTaskDialog({
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
 	const [projectName, setProjectName] = useState("");
-	const [picked, setPicked] = useState(initialProjectId);
+	// Fixed when the form opens: linking a first project must not change it.
+	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
+	const linked = inWorkspaceProjects ? workspace?.projects : undefined;
+	const [picked, setPicked] = useState(
+		() => initialProjectId ?? lastUsedProject(workspace),
+	);
 	const [search, setSearch] = useState("");
 	const [pickedLabel, setPickedLabel] = useState<string>();
 	const listInput = { limit: 100, status: "active" as const };
 	const projects = useQuery(
-		osQuery.projects.list.queryOptions({ input: listInput }),
+		osQuery.projects.list.queryOptions({ input: listInput, enabled: !linked }),
 	);
 	const found = useQuery({
 		...osQuery.projects.list.queryOptions({
@@ -57,7 +85,7 @@ export function NewTaskDialog({
 		}),
 		enabled: search.trim() !== "",
 	});
-	const listed = projects.data?.data ?? [];
+	const listed = linked ?? projects.data?.data ?? [];
 	const shown = search.trim() ? (found.data?.data ?? []) : listed;
 	const first = projects.isSuccess && listed.length === 0;
 	const projectId = picked ?? listed[0]?.id;
@@ -78,9 +106,9 @@ export function NewTaskDialog({
 				});
 			}
 			// Linked first, so a refused link leaves no task behind.
-			if (workspaceId && target) {
+			if (workspace && target && !linked) {
 				await osApi.osWorkspaces.work.attachProject({
-					workspaceId,
+					workspaceId: workspace.id,
 					projectId: target,
 				});
 				void queryClient.invalidateQueries({
@@ -96,7 +124,10 @@ export function NewTaskDialog({
 		onSuccess: (item) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 			onClose();
-			if (workspaceId) return;
+			if (workspace) {
+				if (projectId) rememberProject(workspace.id, projectId);
+				return;
+			}
 			void navigate({ href: `/work/items/${item.id}` });
 		},
 	});
@@ -136,13 +167,17 @@ export function NewTaskDialog({
 						placeholder="What the result should look like, and anything to know first."
 						value={description}
 					/>
-					{projects.isPending ? (
+					{linked?.length === 1 ? (
+						<Text role="label" tone="secondary">
+							Project: {linked[0]!.name}
+						</Text>
+					) : !linked && projects.isPending ? (
 						<Skeleton
 							aria-label="Loading projects"
 							className="h-9"
 							role="status"
 						/>
-					) : projects.isError ? (
+					) : !linked && projects.isError ? (
 						<LoadError
 							error={projects.error}
 							onRetry={() => void projects.refetch()}

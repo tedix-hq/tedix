@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/components/kumo/cn";
 import {
 	DataTable,
@@ -21,7 +20,7 @@ import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { Project } from "@tedix/api-contract/contracts/projects";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import { Link } from "@/components/kumo/link";
@@ -54,6 +53,7 @@ import {
 	workOwnerName,
 	type PrincipalNames,
 } from "./work-item-status";
+import { useCancelTask } from "./use-cancel-task";
 import { listRowProps, useListShortcuts } from "./use-list-shortcuts";
 
 type WorkItemSummary = Pick<
@@ -450,17 +450,7 @@ export function WorkTable({
 				description: errorMessage(error, "Refresh and try again."),
 			}),
 	});
-	const [cancelling, setCancelling] = useState<WorkItemRow | null>(null);
-	const [confirmOpen, setConfirmOpen] = useState(false);
-	const cancel = useMutation({
-		mutationFn: (item: WorkItemRow) =>
-			osApi.workItems.cancel({ id: item.id, reason: "Cancelled from Work" }),
-		onSuccess: async () => {
-			setConfirmOpen(false);
-			toast.success("Task cancelled");
-			await refresh();
-		},
-	});
+	const cancelTask = useCancelTask();
 	const inbox = useQuery({
 		...workNeedsYouInteractionsQueryOptions(),
 		enabled:
@@ -505,11 +495,7 @@ export function WorkTable({
 		<WorkRowActions
 			item={item}
 			onPriority={(row, value) => priority.mutate({ item: row, value })}
-			onCancel={(row) => {
-				cancel.reset();
-				setCancelling(row);
-				setConfirmOpen(true);
-			}}
+			onCancel={cancelTask.ask}
 		/>
 	);
 	return (
@@ -534,24 +520,7 @@ export function WorkTable({
 				)}
 				collectionLabel="Tasks"
 			/>
-			<ConfirmDialog
-				open={confirmOpen}
-				onOpenChange={setConfirmOpen}
-				title="Cancel this task?"
-				description={
-					cancelling
-						? `“${plainWorkText(cancelling.title)}” stops and leaves the open list. Its runs and history stay on the record.`
-						: ""
-				}
-				confirmLabel="Cancel task"
-				pendingLabel="Cancelling…"
-				retryLabel="Try again"
-				cancelLabel="Keep it"
-				destructive
-				isPending={cancel.isPending}
-				error={cancel.error}
-				onConfirm={() => cancelling && cancel.mutate(cancelling)}
-			/>
+			{cancelTask.dialog}
 		</>
 	);
 }

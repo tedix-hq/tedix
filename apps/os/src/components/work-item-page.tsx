@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
 import { Badge } from "@/components/kumo/badge";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
@@ -39,6 +42,7 @@ import {
 	WorkItemAcceptance,
 	WorkItemCompletion,
 } from "./work-item-status";
+import { useCancelTask } from "./use-cancel-task";
 import { useWorkItemWebMcpTools } from "./work-item-webmcp-tools";
 import {
 	PageControls,
@@ -102,6 +106,7 @@ export function WorkItemPage({
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
 	useDocumentTitle(item ? `${item.title} · Work` : "Task");
 	useWorkItemWebMcpTools(itemId);
+	const cancelTask = useCancelTask();
 
 	// Ledger failures must not prevent the task itself from appearing.
 	if (detail.isPending) return <WorkItemPending />;
@@ -117,8 +122,14 @@ export function WorkItemPage({
 		item.disposition === "accepted" && workDetail.canComplete === true;
 	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
+	const mayDecide = operatorRole === "owner" || operatorRole === "admin";
+	const canCancel =
+		mayDecide &&
+		item.disposition === "accepted" &&
+		latestAttempts.isSuccess &&
+		!hasActiveAttempt;
 	const canUndoFiling =
-		(operatorRole === "owner" || operatorRole === "admin") &&
+		mayDecide &&
 		item.disposition !== "completed" &&
 		item.disposition !== "cancelled" &&
 		!hasActiveAttempt &&
@@ -227,6 +238,17 @@ export function WorkItemPage({
 					>
 						Copy task ID
 					</DropdownMenuItem>
+					{canCancel ? (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem
+								variant="danger"
+								onClick={() => cancelTask.ask(item)}
+							>
+								Cancel task…
+							</DropdownMenuItem>
+						</>
+					) : null}
 				</>
 			}
 			tabs={
@@ -304,6 +326,7 @@ export function WorkItemPage({
 			) : (
 				<WorkItemRelations item={item} />
 			)}
+			{cancelTask.dialog}
 		</DetailLayout>
 	);
 }

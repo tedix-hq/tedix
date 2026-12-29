@@ -1,3 +1,4 @@
+import { Plus } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -32,6 +33,7 @@ export function WorkspaceWorkToolbar({
 	setBoardGrouping,
 	hideEmpty,
 	setHideEmpty,
+	openNewTask,
 	openProjectManager,
 }: {
 	linked: readonly { projectId: string }[];
@@ -51,15 +53,24 @@ export function WorkspaceWorkToolbar({
 	setBoardGrouping: (grouping: string) => void;
 	hideEmpty: boolean;
 	setHideEmpty: (hide: boolean) => void;
+	openNewTask: () => void;
 	openProjectManager: () => void;
 }) {
 	return (
 		<WorkspacePaneHeader
 			title="Work"
 			actions={
-				<Button variant="ghost" size="sm" onClick={openProjectManager}>
-					Manage projects
-				</Button>
+				<>
+					{linked.length ? (
+						<Button variant="ghost" size="sm" onClick={openNewTask}>
+							<Plus size={16} aria-hidden />
+							New task
+						</Button>
+					) : null}
+					<Button variant="ghost" size="sm" onClick={openProjectManager}>
+						Manage projects
+					</Button>
+				</>
 			}
 		>
 			<div className="flex flex-wrap items-center gap-2">

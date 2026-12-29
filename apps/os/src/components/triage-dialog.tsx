@@ -38,14 +38,15 @@ import { OS_COPY } from "@/shared/os-copy";
 export function TriageDialog({
 	exit,
 	item,
-	projectNames,
+	projectNames = new Map(),
 	viewerId,
 	onClose,
 }: {
 	exit: TriageExit;
 	item: TriageItem;
-	projectNames: ReadonlyMap<string, string>;
-	viewerId: string | undefined;
+	/** Needed to accept: the projects to choose from and who accepts. */
+	projectNames?: ReadonlyMap<string, string>;
+	viewerId?: string;
 	onClose: () => void;
 }) {
 	const client = useQueryClient();
@@ -73,15 +74,16 @@ export function TriageDialog({
 	const ready =
 		exit === "accept"
 			? Boolean(projectId && doneWhen.trim() && (!ownerMissing || viewerId))
-			: exit === "decline"
-				? Boolean(reason.trim())
-				: exit === "duplicate"
-					? Boolean(originalId)
-					: true;
+			: exit === "duplicate"
+				? Boolean(originalId)
+				: true;
 	const decide = useMutation({
 		mutationFn: async () => {
 			if (exit === "decline")
-				return osApi.workItems.decline({ id: item.id, reason: reason.trim() });
+				return osApi.workItems.decline({
+					id: item.id,
+					reason: reason.trim() || "No reason given.",
+				});
 			if (exit === "duplicate")
 				return osApi.workItems.markDuplicate({
 					id: item.id,
@@ -141,7 +143,7 @@ export function TriageDialog({
 							{exit === "accept"
 								? "Say what done looks like and who owns the work. Pick a project, or leave it as No project and it goes to your Inbox."
 								: exit === "decline"
-									? "Declined work is cancelled. Say why, so the person who proposed it can see the reason."
+									? "Declined work is cancelled. If you say why, the person who proposed it can see the reason."
 									: exit === "duplicate"
 										? "Tedix links this proposal to the task that already covers it and cancels the proposal."
 										: "A snoozed proposal leaves these lists and comes back on its own."}
@@ -199,7 +201,7 @@ export function TriageDialog({
 						</>
 					) : null}
 					{exit === "decline" ? (
-						<Field label="Reason">
+						<Field label="Reason (optional)">
 							{(id) => (
 								<Textarea
 									id={id}
@@ -311,7 +313,7 @@ export function TriageDialog({
 							disabled={decide.isPending}
 							onClick={onClose}
 						>
-							Keep in triage
+							Keep it
 						</Button>
 						<Button
 							type="submit"

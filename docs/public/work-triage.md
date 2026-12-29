@@ -36,9 +36,10 @@ and choose its project. If your organization has no project yet, name the first
 one there. The new task opens and is proposed like the others: an owner or
 admin accepts it on its page or in triage. You can also ask for a task in chat.
 
-In a workspace that has no tasks yet, its **Work** tab offers **New task** too.
-The project you choose or name there is linked to the workspace, so the task
-appears in the tab. Linking a project takes an owner or admin.
+A workspace's **Work** tab offers **New task** too, and the task appears in that
+tab. It goes into the project linked to the workspace; with several, you choose
+one. If none is linked yet, the project you choose or name is linked first,
+which takes an owner or admin.
 
 ## Open the view
 
@@ -68,9 +69,12 @@ proposals without a project**.
 
 ## Decide on a proposal
 
+You can also choose **Accept** or **Decline** on the task's own page. An accepted
+task that is not running has **Cancel task…** there, under **⋯**.
+
 In the **Decide** column, choose **Accept**, or open the arrow next to it for
 **Decline**, **Duplicate** or **Snooze**. Each opens a short form. Choose
-**Keep in triage** to close it without deciding.
+**Keep it** to close it without deciding.
 
 ### Accept
 
@@ -85,9 +89,8 @@ Accept when the work should be done.
 
 ### Decline
 
-Decline when the work should not be done. Write a **Reason**; it is required,
-and the person or agent who proposed the work can read it. Declined work is
-cancelled.
+Decline when the work should not be done. If you write a **Reason**, the person
+or agent who proposed the work can read it. Declined work is cancelled.
 
 ### Duplicate
 

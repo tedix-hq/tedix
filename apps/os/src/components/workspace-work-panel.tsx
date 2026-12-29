@@ -163,6 +163,7 @@ export function WorkspaceWorkPanel({
 				setBoardGrouping={setBoardGrouping}
 				hideEmpty={hideEmpty}
 				setHideEmpty={setHideEmpty}
+				openNewTask={() => setCreatingTask(true)}
 				openProjectManager={openProjectManager}
 			/>
 			<div className="grid gap-5 p-4 md:p-6">
@@ -296,7 +297,16 @@ export function WorkspaceWorkPanel({
 			{creatingTask ? (
 				<Suspense fallback={null}>
 					<NewTaskDialog
-						workspaceId={workspaceId}
+						projectId={
+							effectiveProjectId === "all" ? undefined : effectiveProjectId
+						}
+						workspace={{
+							id: workspaceId,
+							projects: linked.map((link) => ({
+								id: link.projectId,
+								name: projectName(link.projectId),
+							})),
+						}}
 						onClose={() => setCreatingTask(false)}
 					/>
 				</Suspense>
