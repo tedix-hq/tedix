@@ -1,12 +1,19 @@
 import { findTedixPersonByEmail } from "@tedix/db/queries/os-collaborators/people";
 import {
 	addOsShareLinkInvitee,
+	getOsShareMemberEmail,
 	listOsShareEmailOpens,
 	listOsShareLinkInvitees,
 	removeOsShareLinkInvitee,
+	setOsShareLinkInviteeRole,
 } from "@tedix/db/queries/os-share-guests";
 import { announceShareRecipient } from "@tedix/db/queries/shares-received";
-import type { OsShareLinkInviteeRow } from "@tedix/db/schema/os-shares";
+import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import type {
+	OsShareLinkInviteeRow,
+	OsShareLinkRow,
+} from "@tedix/db/schema/os-shares";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
 import { requireAudienceLink } from "./share-link-guards";
@@ -19,6 +26,7 @@ function mapInvitee(row: OsShareLinkInviteeRow) {
 		email: row.email,
 		userId: row.userId,
 		name: row.name,
+		fileRole: row.role ?? ("view" as const),
 		addedByKind: row.addedByKind,
 		addedById: row.addedById,
 		addedAt: row.addedAt,
@@ -55,14 +63,54 @@ export const inviteesList = audienceOs.shares.invitees.list.handler(
 	},
 );
 
+/** Commenting and editing are for one living file and a colleague by name. */
+async function requireFileRoleFits(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	person: { userId: string | null; email: string },
+) {
+	const refuse = (message: string) =>
+		createError(ErrorCodes.BAD_REQUEST, message);
+	if (link.resourceType !== "output" || link.access !== "invited")
+		throw refuse(
+			"Can comment and Can edit are for people invited by name to one file.",
+		);
+	if (link.revisionMode !== "living")
+		throw refuse(
+			"This link shows a saved version, which cannot change. Let it show the latest version first.",
+		);
+	const { organizationId } = link;
+	const member =
+		(person.userId &&
+			(await getOsShareMemberEmail(db, organizationId, {
+				userId: person.userId,
+			}))) ||
+		(await getOsShareMemberEmail(db, organizationId, {
+			email: person.email.trim().toLowerCase(),
+		}));
+	if (!member)
+		throw refuse(
+			"Only people in your organization can comment or edit. Others can view the file.",
+		);
+}
+
 /** Adds the person and tells them. The caller must be allowed to; see `requireAudienceLink`. */
 export async function inviteToShareLink(
 	context: BaseContext,
-	input: { shareId: string; email: string },
+	input: { shareId: string; email: string; fileRole?: OsShareFileRole },
 ) {
 	const link = await requireActiveShareLink(context, input.shareId);
 	const db = queryDb(context);
 	const person = await findTedixPersonByEmail(db, input.email);
+	if (input.fileRole && input.fileRole !== "view")
+		await requireFileRoleFits(db, link, {
+			userId: person?.userId ?? null,
+			email: input.email,
+		});
+	const role =
+		input.fileRole === undefined || input.fileRole === "view"
+			? null
+			: input.fileRole;
 	const creator = resolveCreator(context);
 	const row = await addOsShareLinkInvitee(db, {
 		id: crypto.randomUUID(),
@@ -71,11 +119,21 @@ export async function inviteToShareLink(
 		email: input.email.trim().toLowerCase(),
 		userId: person?.userId ?? null,
 		name: person?.name ?? null,
+		role,
 		addedByKind: creator.kind,
 		addedById: creator.id,
 		addedAt: new Date().toISOString(),
 		unread: true,
 	});
+	if (input.fileRole !== undefined && row.role !== role) {
+		await setOsShareLinkInviteeRole(db, {
+			organizationId: link.organizationId,
+			shareLinkId: link.id,
+			inviteeId: row.id,
+			role,
+		});
+		row.role = role;
+	}
 	await announceShareRecipient(db, link.organizationId, {
 		subject: row.userId,
 		email: row.email,

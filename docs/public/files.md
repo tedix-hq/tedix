@@ -115,7 +115,8 @@ Choose what the comment is about:
 You can also press ⌘⌥M on a Mac, or Ctrl+Alt+M. Write your comment and type
 **@** to name a teammate or a tedi. A person you name finds the comment in
 their [Inbox](./notifications.md). They must be able to open the workspace; if
-they cannot, Tedix tells you so.
+they cannot, and the file is not shared with them to comment or edit, Tedix
+tells you so.
 
 Commented text is marked, a commented cell has a corner, and a slide has a
 pin. Select **Comments** in the toolbar to read the comments beside the file.
@@ -132,10 +133,11 @@ comment stays in the list and shows what they last said. It shows the same
 when Tedix cannot tell for certain where the cells went, such as after one of
 several equal rows is deleted.
 
-Everyone who can open the file in its workspace sees its comments. People
+Everyone who can open the file in its workspace sees its comments, and so do
+people you share the file with as **Can comment** or **Can edit**. People
 with an organization role that can only read cannot write or resolve them.
-Comments are not part of the file: they never appear in share links, exports
-or print.
+Comments are not part of the file: they never appear in read-only links,
+exports or print.
 
 ## Versions
 
@@ -164,8 +166,20 @@ menu. Choose who can open the link, then **Create link**:
   signing in. Use this only for content that is safe to show outside your
   organization.
 
-Shared file links are read-only. The people who open a link can read the
-file but cannot change it. Under **More options** you can also choose:
+A link lets people read the file. With **Only people you invite**, you can also
+choose what each person may do, next to their name:
+
+- **Can view**: read the file. Everyone starts here.
+- **Can comment**: read the file, and write and answer comments.
+- **Can edit**: change the file, and comment.
+
+**Can comment** and **Can edit** are for people in your organization, on a link
+that shows the latest version. They cover this one document, sheet or
+presentation. The rest of your workspace stays closed to them. You can change
+someone's level at any time. Links for everyone in the organization and public
+links stay read-only.
+
+Under **More options** you can also choose:
 
 - **Link shows**: the **Latest version**, which follows later saves, or
   **This version**, which stays on the version you have now.
@@ -180,7 +194,8 @@ name, it appears in your **Inbox** until you open it. Files and apps stay in
 link is on and you are invited. You do not need to keep the link.
 
 If a colleague's invited-only link or private workspace does not open for you,
-select **Ask for access**. The request goes to the one person who can decide:
+select **Ask for access**. If you can read or comment on a file and need to
+change it, select **Ask to edit**. The request goes to the one person who can decide:
 the workspace's owner, or the admin who made the link. In a workspace where you
 have "Can use", select **Ask for "Can build"** to ask for more. The answer comes
 to your **Inbox**.

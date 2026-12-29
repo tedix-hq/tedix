@@ -33,7 +33,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { requireOutput } from "./workspace-guards";
+import { requireSharedOutput } from "./workspace-guards";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
@@ -129,7 +129,11 @@ async function renderExportBytes(
 
 export const outputsExport = authorOs.outputs.export.handler(
 	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
+		const output = await requireSharedOutput(
+			context,
+			input.outputId,
+			"comment",
+		);
 		if (
 			input.expectedWorkspaceId !== undefined &&
 			input.expectedWorkspaceId !== output.workspaceId

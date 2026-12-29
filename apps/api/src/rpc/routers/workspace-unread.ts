@@ -84,9 +84,24 @@ const WORK_MENTION_LIMIT = 50;
 const FILE_COMMENT_LIMIT = 50;
 const SHARE_LIMIT = 50;
 
+/** One comment on a file as an Inbox row. */
+function commentItem(
+	comment: Awaited<ReturnType<typeof listUnreadOutputCommentNotices>>[number],
+): WorkspaceUnreadItem {
+	return {
+		id: comment.id,
+		kind: comment.mentioned ? "file_mention" : "file_comment",
+		byAgent: comment.actorType !== "user",
+		actorId: comment.actorId,
+		occurredAt: comment.occurredAt,
+		outputId: comment.outputId,
+		title: comment.title,
+	};
+}
+
 /** Comments on files that name the reader or answer them, by workspace. */
 async function unreadFileComments(context: BaseContext) {
-	const { scope } = reader(context);
+	const { scope, readerIds } = reader(context);
 	const rows = await listUnreadOutputCommentNotices(
 		queryDb(context),
 		scope,
@@ -99,7 +114,9 @@ async function unreadFileComments(context: BaseContext) {
 		commentsWithNotices.slice(0, FILE_COMMENT_LIMIT),
 		(row) => workspaceIdOfFeedScope(row.workspaceId),
 	);
-	// The reader may have lost the workspace since they wrote there.
+	const outside: typeof commentsWithNotices = [];
+	// The reader may have lost the workspace since they wrote there, or may
+	// have only the file.
 	const groups = await Promise.all(
 		[...byWorkspace].map(async ([workspaceId, comments]) => {
 			if (!workspaceId) return null;
@@ -109,11 +126,33 @@ async function unreadFileComments(context: BaseContext) {
 					throw error;
 				},
 			);
+			if (!workspace) outside.push(...comments);
 			return workspace && { workspace, comments };
 		}),
 	);
+	const shared = outside.length
+		? await listSharesReceived(
+				queryDb(context),
+				{ ...scope, readerIds },
+				{ limit: SHARE_LIMIT },
+			)
+		: [];
+	const onSharedFiles = outside.flatMap((comment): WorkspaceUnreadItem[] => {
+		const file = shared.find(
+			({ resourceId }) => resourceId === comment.outputId,
+		);
+		return file
+			? [
+					{
+						...commentItem(comment),
+						path: `${shareLinkPath(file.publicId, file.title)}?passage=comment:${comment.id}`,
+					},
+				]
+			: [];
+	});
 	return {
 		groups: groups.filter((group) => group !== null),
+		onSharedFiles,
 		partial: commentsWithNotices.length > FILE_COMMENT_LIMIT,
 	};
 }
@@ -212,6 +251,7 @@ async function readUnreadNotices(context: BaseContext) {
 		workMentions.length +
 			taskUpdates.length +
 			shares.items.length +
+			comments.onSharedFiles.length +
 			accessRequests.length +
 			comments.groups.reduce((sum, group) => sum + group.comments.length, 0),
 	);
@@ -221,7 +261,7 @@ async function readUnreadNotices(context: BaseContext) {
 		workMentions,
 		taskUpdates,
 		fileComments: comments.groups,
-		shares: shares.items,
+		shares: [...comments.onSharedFiles, ...shares.items],
 		accessRequests,
 		partial:
 			partial ||
@@ -280,17 +320,7 @@ export const workspaceUnreadRouter = os.router({
 			});
 		}
 		for (const { workspace, comments } of fileComments) {
-			const items = comments.map((comment) => ({
-				id: comment.id,
-				kind: comment.mentioned
-					? ("file_mention" as const)
-					: ("file_comment" as const),
-				byAgent: comment.actorType !== "user",
-				actorId: comment.actorId,
-				occurredAt: comment.occurredAt,
-				outputId: comment.outputId,
-				title: comment.title,
-			}));
+			const items = comments.map(commentItem);
 			const group = groups.find((row) => row.workspaceId === workspace.id);
 			const latestAt = items[0]!.occurredAt;
 			if (group) {

@@ -269,6 +269,8 @@ export const osShareLinkInvitees = pgTable(
 				NonNullable<(typeof d1OsShareLinkInvitees.$inferSelect)["addedByKind"]>
 			>()
 			.notNull(),
+		/** What a named colleague may do with a file besides reading it. */
+		role: text("role").$type<"comment" | "edit">(),
 		addedById: text("added_by_id").notNull(),
 		addedAt: text("added_at")
 			.notNull()
@@ -1059,8 +1061,8 @@ export const osAccessRequests = pgTable(
 			enum: ["workspace", "share"],
 		}).notNull(),
 		resourceId: text("resource_id").notNull(),
-		/** The workspace role asked for; a link gives its own. */
-		role: text("role", { enum: ["use", "build"] }),
+		/** The access asked for; empty for a link that gives its own. */
+		role: text("role", { enum: ["use", "build", "comment", "edit"] }),
 		/** Both people by the id they sign in with. */
 		requesterUserId: text("requester_user_id").notNull(),
 		deciderUserId: text("decider_user_id").notNull(),

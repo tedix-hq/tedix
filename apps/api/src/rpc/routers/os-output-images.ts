@@ -19,7 +19,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { queryDb } from "./workspace-request-context";
-import { requireOutput } from "./workspace-guards";
+import { requireSharedOutput } from "./workspace-guards";
 import { requireDerivedRevisionAccess } from "./os-output-access";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 
@@ -58,8 +58,9 @@ function contentLinksImage(content: OsOutputContent, url: string): boolean {
 async function requireImageOutput(
 	context: BaseContext,
 	input: { outputId: string; workspaceId?: string },
+	need: "comment" | "edit" = "comment",
 ): Promise<OsOutputRow> {
-	const output = await requireOutput(context, input.outputId);
+	const output = await requireSharedOutput(context, input.outputId, need);
 	if (
 		input.workspaceId !== undefined &&
 		output.workspaceId !== input.workspaceId
@@ -101,7 +102,11 @@ export const outputsImage = readOs.outputs.image.handler(
 				);
 			return { dataUrl };
 		}
-		const output = await requireOutput(context, input.outputId);
+		const output = await requireSharedOutput(
+			context,
+			input.outputId,
+			"comment",
+		);
 		if (
 			input.workspaceId !== undefined &&
 			output.workspaceId !== input.workspaceId
@@ -148,7 +153,7 @@ export const outputsImage = readOs.outputs.image.handler(
 /** Store one image with a file so its content can name it by reference. */
 export const outputsUploadImage = authorOs.outputs.uploadImage.handler(
 	async ({ input, context }) => {
-		const output = await requireImageOutput(context, input);
+		const output = await requireImageOutput(context, input, "edit");
 		if (output.kind !== "presentation" && output.kind !== "document")
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

@@ -1,6 +1,7 @@
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	OsShareAccessSchema,
+	OsShareFileRoleSchema,
 	OsShareResourceTypeSchema,
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
@@ -25,6 +26,10 @@ export const OsShareOpenResultSchema = z.object({
 	needsEmailCode: z.boolean().optional(),
 	/** The signed-in person is not invited, and someone can invite them. */
 	mayAskForAccess: z.boolean().optional(),
+	/** What a signed-in colleague may do with this one file besides reading. */
+	fileRole: OsShareFileRoleSchema.optional(),
+	/** The person may ask for more than `fileRole`. */
+	mayAskForMore: z.boolean().optional(),
 	needsSignIn: z
 		.boolean()
 		.describe(

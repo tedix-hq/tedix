@@ -4,12 +4,22 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { FILE_ROLE_LABEL } from "@/components/share-limit-access";
 import { ROLE_LABEL } from "@/components/workspace-share-text";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { refreshUnread } from "@/lib/workspace-unread";
+
+/** What the person wants to do, before the name of the thing. */
+const ASKS = {
+	view: "open",
+	use: "open",
+	build: "work in",
+	comment: "comment on",
+	edit: "edit",
+};
 
 /** People asking this person for access, each answered with one click. */
 export function AccessRequests({
@@ -63,7 +73,7 @@ function AccessRequestRow({ request }: { request: OsAccessRequest }) {
 		<li className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
 			<div className="grid min-w-0 flex-1 basis-60 gap-0.5">
 				<Text as="p" role="control" className="m-0 wrap-anywhere">
-					{who} wants to {request.role ? "work in" : "open"}{" "}
+					{who} wants to {ASKS[request.role ?? "view"]}{" "}
 					<Link href={request.path}>{title}</Link>
 				</Text>
 				<Text
@@ -74,9 +84,9 @@ function AccessRequestRow({ request }: { request: OsAccessRequest }) {
 				>
 					{[
 						request.from.name ? request.from.email : null,
-						request.role
+						request.role === "use" || request.role === "build"
 							? `“${ROLE_LABEL[request.role]}”`
-							: "can read this one",
+							: `“${FILE_ROLE_LABEL[request.role ?? "view"]}”, this one only`,
 						relativeTime(request.askedAt),
 					]
 						.filter(Boolean)

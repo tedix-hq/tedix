@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { AppRuntimeRole } from "@tedix/api-contract/schemas/os-app-runtime";
 import { useAppRuntimeDrafts } from "@/components/app-runtime-draft-store";
 import { useAppRuntimeBridge } from "@/components/use-app-runtime-bridge";
@@ -29,6 +30,15 @@ function roleFromOpen(
 	return opened.isOwner ? "owner" : opened.role;
 }
 
+/**
+ * One file opened by a person who was given it by name and cannot open its
+ * workspace: what they may do, and the row that names the file.
+ */
+export type SharedFile = {
+	role: "use" | "build";
+	resource: OsWorkspaceResource;
+};
+
 export function useAppRuntimeHost({
 	workspaceId,
 	gadgetId,
@@ -39,6 +49,7 @@ export function useAppRuntimeHost({
 	liveRevisionId,
 	draftScopeId,
 	callServer,
+	sharedFile,
 }: {
 	workspaceId: string;
 	gadgetId: string;
@@ -49,18 +60,31 @@ export function useAppRuntimeHost({
 	liveRevisionId?: string;
 	draftScopeId?: string;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
+	sharedFile?: SharedFile;
 }) {
-	const resources = useQuery(workspaceResourcesQueryOptions(workspaceId));
+	const resources = useQuery({
+		...workspaceResourcesQueryOptions(workspaceId),
+		...(sharedFile && {
+			enabled: false,
+			initialData: {
+				items: [sharedFile.resource],
+				truncated: false,
+				nextOffset: null,
+			},
+		}),
+	});
 	const appDrafts = useAppRuntimeDrafts();
-	const opened = useQuery(workspaceOpenQueryOptions(workspaceId, gadgetId));
+	const opened = useQuery({
+		...workspaceOpenQueryOptions(workspaceId, gadgetId),
+		enabled: !sharedFile,
+	});
 	const passing = usePassingFailures(`${workspaceId}:${gadgetId}`, [
 		{ id: "opened", answer: readAnswer(opened) },
 		{ id: "resources", answer: readAnswer(resources) },
 	]);
-	const role = roleFromOpen(
-		opened.data,
-		opened.isError && !passing.has("opened"),
-	);
+	const role =
+		sharedFile?.role ??
+		roleFromOpen(opened.data, opened.isError && !passing.has("opened"));
 	const appearance = usePresentationAppearance();
 	const context = useMemo(
 		() =>
@@ -123,13 +147,21 @@ export function useAppRuntimeHost({
 		getKnownRevision,
 		patchOutput,
 		readOutputChanges,
-	} = useAppRuntimeOutputRevisions(workspaceId, role, boundOutputs);
+	} = useAppRuntimeOutputRevisions(
+		workspaceId,
+		role,
+		boundOutputs,
+		sharedFile !== undefined,
+	);
 	// Ask again until there is an answer, and once more for everything when
 	// there is: access may have changed meanwhile.
 	const interrupted = passing.size + passingOutputs.size > 0;
 	const recheck = useRef(() => {});
 	recheck.current = () => {
-		for (const read of [opened, resources, ...outputReads])
+		for (const read of [
+			...(sharedFile ? [] : [opened, resources]),
+			...outputReads,
+		])
 			void read.refetch({ cancelRefetch: false });
 	};
 	const wasInterrupted = useRef(false);

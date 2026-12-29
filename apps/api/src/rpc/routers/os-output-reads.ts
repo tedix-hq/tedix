@@ -24,7 +24,11 @@ import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
 import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
 import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import { queryDb, resolveCreator } from "./workspace-request-context";
-import { requireOutput, requireWorkspace } from "./workspace-guards";
+import {
+	requireOutput,
+	requireSharedOutput,
+	requireWorkspace,
+} from "./workspace-guards";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
 import {
 	canReadDerivedRevision,
@@ -233,9 +237,10 @@ export const outputsGet = readOs.outputs.get.handler(
 			context.serverTiming?.push(`${name};dur=${now - mark}`);
 			mark = now;
 		};
-		const output = await requireOutput(
+		const output = await requireSharedOutput(
 			context,
 			input.outputId,
+			"comment",
 			"outputs.read",
 			input.workspaceId,
 		);

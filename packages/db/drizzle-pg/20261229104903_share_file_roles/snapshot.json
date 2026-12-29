@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "39138399-faad-4c2b-9fd0-e262b94a6821",
+	"prevIds": ["c8612541-47aa-42f2-a2e5-5aa82fd5c7e0"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "os_share_link_invitees", "role"],
+			"writes": [
+				"s|col|public.os_share_link_invitees.role",
+				"n|col|public.os_share_link_invitees.role",
+				"e|col|public.os_share_link_invitees.role"
+			],
+			"reads": ["n|tbl|public.os_share_link_invitees", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_link_invitees",
+				"name": "role",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

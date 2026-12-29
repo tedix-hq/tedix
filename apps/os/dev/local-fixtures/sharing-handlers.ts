@@ -251,19 +251,24 @@ export const sharingHandlers: Record<string, (input: never) => unknown> = {
 	"osShares/shares/invitees/add": (input: {
 		shareId: string;
 		email: string;
+		fileRole?: OsShareInvitee["fileRole"];
 	}) => {
 		findLocalShareLink(input.shareId);
 		const email = input.email.trim().toLowerCase();
 		const existing = (localShareInvitees.get(input.shareId) ?? []).find(
 			(invitee) => invitee.email === email,
 		);
-		if (existing) return { invitee: existing };
+		if (existing) {
+			if (input.fileRole) existing.fileRole = input.fileRole;
+			return { invitee: existing };
+		}
 		const invitee: OsShareInvitee = {
 			id: crypto.randomUUID(),
 			shareLinkId: input.shareId,
 			email,
 			userId: null,
 			name: null,
+			fileRole: input.fileRole ?? "view",
 			addedByKind: "user",
 			addedById: "local-you",
 			addedAt: now(),

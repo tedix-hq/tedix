@@ -182,6 +182,13 @@ export type OsShareRevisionMode = z.infer<typeof OsShareRevisionModeSchema>;
 export type OsShareAccess = z.infer<typeof OsShareAccessSchema>;
 export type OsShareLink = z.infer<typeof OsShareLinkSchema>;
 
+/**
+ * What a person invited to a file may do. Commenting and editing are for a
+ * colleague signed in to the same organization; everyone else reads.
+ */
+export const OsShareFileRoleSchema = z.enum(["view", "comment", "edit"]);
+export type OsShareFileRole = z.infer<typeof OsShareFileRoleSchema>;
+
 /** One person on an `invited` link's list, by email or by Tedix user id. */
 export const OsShareInviteeSchema = z.object({
 	id: z.string().uuid(),
@@ -192,6 +199,9 @@ export const OsShareInviteeSchema = z.object({
 		.nullable()
 		.describe("Tedix user id when the person already has an account"),
 	name: z.string().nullable(),
+	fileRole: OsShareFileRoleSchema.describe(
+		"What the person may do with a shared file; view for apps",
+	),
 	addedByKind: OsCreatedByKindSchema,
 	addedById: z.string(),
 	addedAt: z.string(),

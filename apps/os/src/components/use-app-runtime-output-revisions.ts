@@ -14,6 +14,9 @@ import {
 	outputDetailQueryOptions,
 } from "@/lib/query-options/workspaces";
 
+/** How often a file opened alone is checked for other people's changes. */
+export const ALONE_CHECK_MS = 5_000;
+
 /** The newest saved revision of a file this tab has heard of. */
 type KnownRevision = { revisionId: string; revision: number };
 
@@ -21,6 +24,8 @@ export function useAppRuntimeOutputRevisions(
 	workspaceId: string,
 	role: AppRuntimeRole | null,
 	boundOutputs: readonly OsWorkspaceResource[],
+	/** A file opened without its workspace has no live notices: ask instead. */
+	alone = false,
 ) {
 	const outputReads = useQueries({
 		queries: boundOutputs.map((resource) => ({
@@ -109,11 +114,12 @@ export function useAppRuntimeOutputRevisions(
 	// that connection comes back, because notices sent meanwhile are gone.
 	const outputList = useQuery({
 		...canvasOutputsQueryOptions(workspaceId),
-		enabled: boundOutputs.length > 0 && role !== null && role !== "viewer",
+		enabled:
+			!alone && boundOutputs.length > 0 && role !== null && role !== "viewer",
 	});
 	const refetchOutputList = outputList.refetch;
 	useEffect(() => {
-		if (!boundIds || role === null || role === "viewer") return;
+		if (alone || !boundIds || role === null || role === "viewer") return;
 		const bound = new Set(boundIds.split(","));
 		return subscribeOutputRevisionNotices(workspaceId, (event) => {
 			if (event.type === "resync") void refetchOutputList();
@@ -123,7 +129,7 @@ export function useAppRuntimeOutputRevisions(
 					revision: event.revision,
 				});
 		});
-	}, [boundIds, notice, refetchOutputList, role, workspaceId]);
+	}, [alone, boundIds, notice, refetchOutputList, role, workspaceId]);
 	// A re-read list that names a revision this tab has not heard of: ask
 	// which revision that is. The answer is a few bytes, not the file.
 	const listReadAt = outputList.dataUpdatedAt;
@@ -222,6 +228,24 @@ export function useAppRuntimeOutputRevisions(
 		},
 		[notice],
 	);
+
+	useEffect(() => {
+		if (!alone || !boundIds || role === null || role === "viewer") return;
+		const timer = setInterval(() => {
+			if (document.visibilityState !== "visible") return;
+			for (const outputId of boundIds.split(",")) {
+				const known = knownRevisions.current[outputId];
+				if (known && !pendingSaves.current[outputId])
+					void readOutputChanges({
+						workspaceId,
+						outputId,
+						slot: "",
+						sinceRevision: known.revision,
+					}).catch(() => undefined);
+			}
+		}, ALONE_CHECK_MS);
+		return () => clearInterval(timer);
+	}, [alone, boundIds, readOutputChanges, role, workspaceId]);
 
 	return {
 		outputReads,

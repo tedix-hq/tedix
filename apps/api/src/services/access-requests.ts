@@ -1,4 +1,5 @@
 import type { OsAccessRequest } from "@tedix/api-contract/schemas/os-collaborators";
+import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	type AccessRequestRow,
 	listAccessRequestsToDecide,
@@ -20,7 +21,7 @@ import {
 	shareAccessDecider,
 	workspaceAccessDecider,
 } from "../lib/access-decider";
-import { isActive } from "../lib/os-share-guest-access";
+import { isActive, sharedFileRole } from "../lib/os-share-guest-access";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";
@@ -50,7 +51,12 @@ const nobodyDecides = () =>
 
 export async function askForAccess(
 	context: BaseContext,
-	input: { workspaceId?: string; role: OsCollaboratorRole; publicId?: string },
+	input: {
+		workspaceId?: string;
+		role: OsCollaboratorRole;
+		publicId?: string;
+		fileRole: OsShareFileRole;
+	},
 ): Promise<{ askedAt: string; isNew: boolean }> {
 	const requesterUserId = await requirePerson(context);
 	const organizationId = requireOrgId(context);
@@ -68,7 +74,7 @@ export async function askForAccess(
 		? await shareTarget(
 				context,
 				organizationId,
-				input.publicId,
+				{ publicId: input.publicId, fileRole: input.fileRole },
 				requesterUserId,
 			)
 		: await workspaceTarget(context, organizationId, input, requesterUserId);
@@ -136,7 +142,7 @@ async function workspaceTarget(
 async function shareTarget(
 	context: BaseContext,
 	organizationId: string,
-	publicId: string,
+	{ publicId, fileRole }: { publicId: string; fileRole: OsShareFileRole },
 	requesterUserId: string,
 ) {
 	const link = await getOsShareLinkByPublicId(context.db, publicId);
@@ -147,13 +153,23 @@ async function shareTarget(
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "This link does not open anything");
 	const [requester] = await listTedixPeople(context.db, [requesterUserId]);
+	const invited = await isOsShareLinkInvitee(context.db, {
+		link,
+		userId: requesterUserId,
+		email: requester?.email ?? null,
+	});
+	const role =
+		fileRole === "view" || link.resourceType !== "output" ? null : fileRole;
+	const has = invited
+		? await sharedFileRole(context.db, {
+				organizationId,
+				outputId: link.resourceId,
+				userId: requesterUserId,
+			})
+		: null;
 	if (
 		link.access !== "invited" ||
-		(await isOsShareLinkInvitee(context.db, {
-			link,
-			userId: requesterUserId,
-			email: requester?.email ?? null,
-		}))
+		(invited && (role === null || has === "edit" || has === role))
 	)
 		throw createError(ErrorCodes.BAD_REQUEST, "You already have this access");
 	const deciderUserId = await shareAccessDecider(context.db, link);
@@ -161,7 +177,7 @@ async function shareTarget(
 	return {
 		resourceType: "share" as const,
 		resourceId: link.id,
-		role: null,
+		role,
 		deciderUserId,
 		title: "a shared file",
 	};
@@ -254,7 +270,13 @@ export async function answerAccessRequest(
 		});
 	// New access comes with its own "shared with you" notice; more access to a
 	// workspace the person has does not.
-	if (!(await move("open", status, !input.give || request.role === "build")))
+	if (
+		!(await move(
+			"open",
+			status,
+			!input.give || !["use", null].includes(request.role),
+		))
+	)
 		throw gone();
 	if (input.give) {
 		try {
@@ -272,7 +294,7 @@ export async function answerAccessRequest(
 				await addWorkspaceCollaborator(context, {
 					workspaceId: request.resourceId,
 					email: requester.email,
-					role: request.role ?? "use",
+					role: request.role === "build" ? "build" : "use",
 				});
 			else {
 				const { inviteToShareLink } =
@@ -280,6 +302,9 @@ export async function answerAccessRequest(
 				await inviteToShareLink(context, {
 					shareId: request.resourceId,
 					email: requester.email,
+					...(request.role === "comment" || request.role === "edit"
+						? { fileRole: request.role }
+						: {}),
 				});
 			}
 		} catch (error) {

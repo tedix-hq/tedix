@@ -11,6 +11,7 @@ import {
 import {
 	OsShareAccessSchema,
 	OsShareAudienceSchema,
+	OsShareFileRoleSchema,
 	OsShareChangeSchema,
 	osShareEditRefusal,
 	OsShareInviteeSchema,
@@ -20,6 +21,7 @@ import {
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
 } from "@tedix/api-contract/schemas/os-share-links";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsShareGuestRefusalSchema } from "@tedix/api-contract/schemas/os-share-open";
 import {
 	OsReviewBatchSchema,
@@ -356,6 +358,25 @@ export const osSharesContract = oc
 						share: OsShareLinkSchema,
 						/** The link's plaintext secret, returned only here; never retrievable again. */
 						token: z.string(),
+					}),
+				),
+			openFile: oc
+				.route({
+					method: "GET",
+					path: "/files/{outputId}/editor",
+					summary: "Open the editor of one file shared with you",
+					description:
+						"For a file a colleague let you comment on or edit without its workspace. Returns what you may do and the editor's page code. Read and change the file itself with the usual file operations.",
+					mcp: { hidden: true, scope: "mcp:apps.read" },
+				})
+				.input(z.strictObject({ outputId: z.string().uuid() }))
+				.output(
+					z.object({
+						fileRole: OsShareFileRoleSchema.exclude(["view"]),
+						workspaceId: z.string().uuid(),
+						slot: z.string(),
+						manifest: OsGadgetManifestSchema,
+						files: z.record(z.string(), z.string()),
 					}),
 				),
 			received: oc
@@ -701,7 +722,7 @@ export const osSharesContract = oc
 						path: "/shares/{shareId}/invitees",
 						summary: "Invite a person to a share link",
 						description:
-							"Adds an email to the link's invite list. A matching Tedix account is bound by user id as well, so the person is admitted whichever identity their session carries. Adding the same email twice returns the existing row.",
+							"Adds an email to the link's invite list. A matching Tedix account is bound by user id as well, so the person is admitted whichever identity their session carries. Adding the same email twice returns the existing row, with `fileRole` changed when it is given.",
 						mcp: {
 							hidden: true,
 							retired: true,
@@ -714,6 +735,9 @@ export const osSharesContract = oc
 						inviteeScopeInput
 							.extend({
 								email: z.string().trim().toLowerCase().email().max(320),
+								fileRole: OsShareFileRoleSchema.optional().describe(
+									"For a file: what this person may do. Comment and edit need a member of the same organization. Leave out to keep what they have.",
+								),
 							})
 							.strict(),
 					)

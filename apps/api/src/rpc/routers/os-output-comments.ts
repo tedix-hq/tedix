@@ -52,11 +52,12 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { sharedFileRole } from "../../lib/os-share-guest-access";
 import { requireDerivedRevisionAccess } from "./os-output-access";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
 import { mentionedTedisIn } from "./work-items/comment-helpers";
 import type { z } from "zod";
-import { requireOutput } from "./workspace-guards";
+import { requireSharedOutput } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
@@ -66,7 +67,7 @@ const authorOs = authed.use(AUTHZ.osAuthor);
 
 /** Comments quote the file, so reading them needs what reading the file does. */
 async function requireReadableOutput(context: BaseContext, outputId: string) {
-	const output = await requireOutput(context, outputId);
+	const output = await requireSharedOutput(context, outputId, "comment");
 	const revision =
 		output.currentRevisionId && output.workspaceId
 			? await readOutputRevisionRow(queryDb(context), {
@@ -323,7 +324,12 @@ async function peopleToTell(
 				context.db,
 				{ organizationId, workspaceId: workspace.id },
 				{ actorId: descopeUserId ?? userId, actorKind: "user" },
-			)) === "build";
+			)) === "build" ||
+			(await sharedFileRole(context.db, {
+				organizationId,
+				outputId: output.id,
+				userId: descopeUserId ?? userId,
+			})) !== null;
 		if (mayOpen) notices.set(userId, { userId, mentioned: true });
 		else cannotOpen.push(userId);
 	}

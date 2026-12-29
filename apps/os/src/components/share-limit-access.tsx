@@ -11,6 +11,7 @@ import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+	OsShareFileRole,
 	OsShareLink,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
@@ -21,6 +22,13 @@ export const ROLE_LABEL: Record<OsShareRole, string> = {
 	use: "Can use",
 	edit: "Can edit",
 	build: "Can build",
+};
+
+/** What one invited person may do with a file. */
+export const FILE_ROLE_LABEL: Record<OsShareFileRole, string> = {
+	view: "Can view",
+	comment: "Can comment",
+	edit: "Can edit",
 };
 
 const ROLE_VERB: Record<OsShareRole, string> = {

@@ -1,0 +1,1 @@
+ALTER TABLE "os_share_link_invitees" ADD COLUMN "role" text;

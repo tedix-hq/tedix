@@ -6,6 +6,7 @@ import type { OsBlueprintRow } from "@tedix/db/schema/os-blueprints";
 import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
+import { sharedFileRole } from "../../lib/os-share-guest-access";
 import {
 	assertOsWorkspaceChildVisible,
 	assertOsWorkspaceVisible,
@@ -156,4 +157,35 @@ export async function requireOutput(
 		OS_OUTPUT_NOT_FOUND_MESSAGE,
 	);
 	return output;
+}
+
+/**
+ * `requireOutput`, also for a person who was given this one file by name and
+ * may not open its workspace. Only operations on the file itself call it.
+ */
+export async function requireSharedOutput(
+	context: BaseContext,
+	outputId: string,
+	need: "comment" | "edit",
+	...rest: [operation?: WorkflowOutputOperation, workspaceId?: string]
+): Promise<OsOutputRow> {
+	try {
+		return await requireOutput(context, outputId, ...rest);
+	} catch (error) {
+		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		if (
+			!userId ||
+			context.workspaceFileSourceId ||
+			!(error instanceof ORPCError) ||
+			error.code !== ErrorCodes.NOT_FOUND
+		)
+			throw error;
+		const db = queryDb(context);
+		const organizationId = requireOrgId(context);
+		const role = await sharedFileRole(db, { organizationId, outputId, userId });
+		if (role !== "edit" && role !== need) throw error;
+		const output = await getOsOutput(db, { organizationId, outputId });
+		if (output?.status !== "active") throw error;
+		return output;
+	}
 }

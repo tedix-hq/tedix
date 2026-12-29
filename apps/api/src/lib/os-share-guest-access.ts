@@ -15,7 +15,9 @@ import {
 } from "@tedix/api-contract/utils/app-runtime";
 import {
 	getOsShareCreatorName,
+	getOsShareMemberEmail,
 	isOsShareLinkInvitee,
+	listOsShareFileRoles,
 	isOsShareEmailInvited,
 } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
@@ -438,34 +440,16 @@ export async function recipientMayOpen(
 	identifyRecipient?: IdentifyOsShareRecipient,
 	verifiedEmail?: string | null,
 ): Promise<boolean> {
-	// A link minted before its workspace became private stops working; one
-	// made on purpose for a single file or app there keeps opening.
-	const workspaceId = await linkWorkspaceId(db, link);
-	if (workspaceId) {
-		const workspace = await getOsWorkspace(db, {
-			organizationId: link.organizationId,
-			workspaceId,
-		});
-		if (stoppedByPrivateWorkspace(link, workspace)) return false;
-	}
 	if (
-		link.access === "organization" &&
-		!(
-			authorizeRecipient &&
-			(await authorizeRecipient(link, effectiveRole(link)))
-		)
+		!(await linkAdmitsPerson(
+			db,
+			link,
+			authorizeRecipient,
+			identifyRecipient,
+			verifiedEmail,
+		))
 	)
 		return false;
-	if (link.access === "invited") {
-		if (verifiedEmail) {
-			if (!(await isOsShareEmailInvited(db, link.id, verifiedEmail)))
-				return false;
-		} else {
-			const identity = identifyRecipient ? await identifyRecipient() : null;
-			if (!identity || !(await isOsShareLinkInvitee(db, { link, ...identity })))
-				return false;
-		}
-	}
 	if (link.resourceType !== "output") {
 		// The invite list is the boundary for an invited app or workspace link;
 		// its people need no membership in the organization.
@@ -506,4 +490,74 @@ export async function recipientMayOpen(
 	return Boolean(
 		authorizeRecipient && (await authorizeRecipient(link, effectiveRole(link))),
 	);
+}
+
+/** Whether the link works at all and its audience includes this person. */
+async function linkAdmitsPerson(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	authorizeRecipient?: AuthorizeOsShareRecipient,
+	identifyRecipient?: IdentifyOsShareRecipient,
+	verifiedEmail?: string | null,
+): Promise<boolean> {
+	// A link minted before its workspace became private stops working; one
+	// made on purpose for a single file or app there keeps opening.
+	const workspaceId = await linkWorkspaceId(db, link);
+	if (workspaceId) {
+		const workspace = await getOsWorkspace(db, {
+			organizationId: link.organizationId,
+			workspaceId,
+		});
+		if (stoppedByPrivateWorkspace(link, workspace)) return false;
+	}
+	if (
+		link.access === "organization" &&
+		!(
+			authorizeRecipient &&
+			(await authorizeRecipient(link, effectiveRole(link)))
+		)
+	)
+		return false;
+	if (link.access === "invited") {
+		if (verifiedEmail) {
+			if (!(await isOsShareEmailInvited(db, link.id, verifiedEmail)))
+				return false;
+		} else {
+			const identity = identifyRecipient ? await identifyRecipient() : null;
+			if (!identity || !(await isOsShareLinkInvitee(db, { link, ...identity })))
+				return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * What a member of the organization may do with one file that was shared with
+ * them by name, without entering its workspace: the check that opens the link,
+ * answered for the level next to their name. Links anyone can open and saved
+ * versions only show the file.
+ */
+export async function sharedFileRole(
+	db: DbQueryClient,
+	person: { organizationId: string; outputId: string; userId: string },
+): Promise<"comment" | "edit" | null> {
+	const { organizationId, userId } = person;
+	const email = await getOsShareMemberEmail(db, organizationId, { userId });
+	if (!email) return null;
+	const now = new Date().toISOString();
+	for (const { link, inviteeRole } of await listOsShareFileRoles(db, {
+		...person,
+		email,
+	}))
+		if (
+			isActive(link, now) &&
+			link.revisionMode === "living" &&
+			!link.policyMaxRole &&
+			(await linkAdmitsPerson(db, link, undefined, async () => ({
+				userId,
+				email,
+			})))
+		)
+			return inviteeRole;
+	return null;
 }

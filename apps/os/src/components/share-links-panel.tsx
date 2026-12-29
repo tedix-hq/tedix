@@ -269,7 +269,14 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			) : null}
 			<UndoNotice undo={settings.undo} />
 			{link?.access === "invited" ? (
-				<InviteList shareId={link.id} noun={noun} organization={organization} />
+				<InviteList
+					shareId={link.id}
+					noun={noun}
+					organization={organization}
+					fileRoles={
+						resourceType === "output" && link.revisionMode === "living"
+					}
+				/>
 			) : null}
 			{link?.access === "invited" &&
 			resourceType === "gadget" &&

@@ -4,6 +4,7 @@ import { OrganizationMark } from "@/shared/organization-mark";
 import { ArrowRight } from "@phosphor-icons/react";
 import type {
 	OsShareAccess,
+	OsShareFileRole,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
@@ -44,7 +45,21 @@ const CatalogSurfaceApp = lazy(() =>
 	})),
 );
 
+const SharedFileEditor = lazy(() =>
+	import("./shared-file-editor").then((module) => ({
+		default: module.SharedFileEditor,
+	})),
+);
+const AskForAccess = lazy(() =>
+	import("./ask-for-access").then((module) => ({
+		default: module.AskForAccess,
+	})),
+);
+
 export type SharePayload = {
+	/** What a signed-in colleague may do with the one file they were given. */
+	fileRole?: OsShareFileRole;
+	mayAskForMore?: boolean;
 	organization?: { name: string; logoUrl: string | null } | null;
 	share: {
 		id: string;
@@ -291,6 +306,23 @@ export function SharedResourceView({
 						resourceType: "workspace" as const,
 						resourceId: resource.workspace.id,
 					};
+	const readView = resource.type === "output" && (
+		<div
+			className="shared-reader-output flex-1 lg:min-h-0 lg:overflow-y-auto"
+			data-shared-output
+		>
+			<OutputContentView
+				content={resource.revision.content}
+				hideSpeakerNotes={payload.share.access === "anyone_with_link"}
+				renderFile={() => (
+					<SharedFileView
+						sessionToken={sessionToken}
+						outputId={resource.output.id}
+					/>
+				)}
+			/>
+		</div>
+	);
 	return (
 		// Desktop is a full-height app whose panes scroll on their own; on small
 		// screens the page scrolls normally. The content is full width below the
@@ -331,13 +363,15 @@ export function SharedResourceView({
 					</Text>
 					<Text as="p" role="label" tone="secondary" className="m-0">
 						{subtitle} ·{" "}
-						{role === "build"
+						{role === "build" || payload.fileRole === "edit"
 							? "You can edit"
-							: role === "edit"
-								? "You can change this app's files"
-								: role === "use"
-									? "You can use apps and read files"
-									: "You can read"}
+							: payload.fileRole === "comment"
+								? "You can comment"
+								: role === "edit"
+									? "You can change this app's files"
+									: role === "use"
+										? "You can use apps and read files"
+										: "You can read"}
 						{payload.share.revisionMode === "pinned"
 							? " · Saved version"
 							: " · Updates appear here"}
@@ -345,6 +379,17 @@ export function SharedResourceView({
 				</div>
 				<div className="flex shrink-0 items-center gap-1" data-share-bar-tools>
 					{!embedded ? <GuestThemeButton compact /> : null}
+					{payload.mayAskForMore && !embedded && payload.share.publicId ? (
+						<Suspense fallback={null}>
+							<AskForAccess
+								target={{
+									publicId: payload.share.publicId,
+									fileRole: "edit",
+								}}
+								label="Ask to edit"
+							/>
+						</Suspense>
+					) : null}
 					{payload.canManage ? <ShareControls {...shareResource} /> : null}
 				</div>
 			</header>
@@ -383,21 +428,23 @@ export function SharedResourceView({
 					appView={appView}
 				/>
 			) : resource.type === "output" ? (
-				<div
-					className="shared-reader-output flex-1 lg:min-h-0 lg:overflow-y-auto"
-					data-shared-output
-				>
-					<OutputContentView
-						content={resource.revision.content}
-						hideSpeakerNotes={payload.share.access === "anyone_with_link"}
-						renderFile={() => (
-							<SharedFileView
-								sessionToken={sessionToken}
-								outputId={resource.output.id}
-							/>
-						)}
-					/>
-				</div>
+				(payload.fileRole === "comment" || payload.fileRole === "edit") &&
+				!embedded &&
+				!(
+					resource.revision.content.kind === "document" &&
+					resource.revision.content.file
+				) ? (
+					<Suspense fallback={<LoadingArea label="Opening editor" />}>
+						<SharedFileEditor
+							key={payload.fileRole}
+							outputId={resource.output.id}
+							title={resource.output.title}
+							fallback={readView}
+						/>
+					</Suspense>
+				) : (
+					readView
+				)
 			) : dashboard ? (
 				<div className="min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto">
 					{dashboardConfig?.success ? (

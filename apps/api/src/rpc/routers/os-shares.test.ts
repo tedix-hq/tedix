@@ -17,6 +17,7 @@ import {
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
+	osWorkspaces,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -802,6 +803,94 @@ describe("shares.invitees", () => {
 		await expect(
 			h.org1.shares.invitees.list({ shareId }),
 		).resolves.toMatchObject({ items: [{ id: outsider.id }] });
+	});
+
+	it("lets a colleague comment on or edit one file, and nothing else in its workspace", async () => {
+		const h = await harness();
+		const input = await seedOutput(h);
+		const { output } = await h.outputs.outputs.get({
+			outputId: input.resourceId,
+		});
+		const { output: other } = await h.outputs.outputs.create({
+			workspaceId: output.workspaceId!,
+			kind: "document",
+			title: "Salaries",
+			content: { kind: "document", blocks: [] },
+		});
+		await h.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" })
+			.where(eq(osWorkspaces.id, output.workspaceId!));
+		await h.db.insert(organizationMembers).values({
+			id: "m-kai",
+			organizationId: "org-1",
+			userId: "kai-user",
+			email: "kai@example.test",
+			name: "Kai",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const { share } = await h.org1.shares.create({
+			...input,
+			access: "invited",
+		});
+		const shareId = share.id;
+		await h.db
+			.update(osShareLinks)
+			.set({ standalone: true })
+			.where(eq(osShareLinks.id, shareId));
+		const allow = (fileRole: "view" | "comment" | "edit") =>
+			h.org1.shares.invitees.add({
+				shareId,
+				email: "kai@example.test",
+				fileRole,
+			});
+		const kai = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({
+				...h,
+				organizationId: "org-1",
+				sub: "kai-user",
+				userId: "kai-user",
+				permissions: ["os:read", "os:author"],
+			}),
+		}).outputs;
+		const outputId = input.resourceId;
+		const save = (id = outputId) =>
+			kai.revise({
+				outputId: id,
+				content: {
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "Changed" }],
+				},
+			});
+
+		await allow("view");
+		await rejects(kai.get({ outputId }), "NOT_FOUND");
+		await rejects(save(), "NOT_FOUND");
+
+		await allow("comment");
+		expect((await kai.get({ outputId })).output.title).toBe("Launch brief");
+		await rejects(save(), "NOT_FOUND");
+
+		await allow("edit");
+		expect((await save()).revision.revision).toBe(2);
+		await rejects(kai.get({ outputId: other.id }), "NOT_FOUND");
+		await rejects(save(other.id), "NOT_FOUND");
+		await rejects(kai.archive({ outputId }), "NOT_FOUND");
+
+		await rejects(
+			h.org1.shares.invitees.add({
+				shareId,
+				email: "stranger@elsewhere.test",
+				fileRole: "comment",
+			}),
+			"BAD_REQUEST",
+		);
+		await h.org1.shares.setDisabled({ shareId, disabled: true });
+		await rejects(kai.get({ outputId }), "NOT_FOUND");
+		await rejects(save(), "NOT_FOUND");
 	});
 
 	it("shows a named person what is shared with them only while it opens", async () => {

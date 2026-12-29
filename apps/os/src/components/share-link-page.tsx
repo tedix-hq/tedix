@@ -165,7 +165,7 @@ export function ShareLinkPage({
 				// it opens; only the id resolves it.
 				const slug = opened.payload.share?.slug;
 				if (!preview && slug) {
-					const path = shareLinkPath(id, slug);
+					const path = shareLinkPath(id, slug) + window.location.search;
 					if (window.location.href !== new URL(path, url.origin).href)
 						window.history.replaceState(window.history.state, "", path);
 				}

@@ -47,7 +47,10 @@ import {
 	AppRuntimeSurfaces,
 	useAppRuntimeSurfaces,
 } from "@/components/app-runtime-surfaces";
-import { useAppRuntimeHost } from "@/components/use-app-runtime-host";
+import {
+	type SharedFile,
+	useAppRuntimeHost,
+} from "@/components/use-app-runtime-host";
 import { osApi } from "@/lib/api";
 import { appClientErrorStatusQueryOptions } from "@/lib/query-options/workspace-apps";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
@@ -109,6 +112,7 @@ export function AppRuntimeSandbox({
 	translation,
 	colorMode,
 	renderWork,
+	sharedFile,
 }: {
 	workspaceId: string;
 	gadget: Pick<OsGadget, "id" | "name">;
@@ -128,6 +132,8 @@ export function AppRuntimeSandbox({
 	translation?: AppRuntimeTranslationChannel;
 	colorMode?: OsThemeMode;
 	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
+	/** The file is open on its own, outside its workspace. */
+	sharedFile?: SharedFile;
 }) {
 	const { mode: workspaceGadgetMode } = useWorkspaceGadgetTheme(workspaceId);
 	const effectiveColorMode = colorMode ?? workspaceGadgetMode;
@@ -156,6 +162,7 @@ export function AppRuntimeSandbox({
 		liveRevisionId,
 		draftScopeId,
 		callServer,
+		sharedFile,
 	});
 	const surfaces = useAppRuntimeSurfaces(manifest);
 	const { setCatalogSurface } = surfaces;
@@ -336,6 +343,7 @@ export function AppRuntimeSandbox({
 				: undefined,
 		kind: commentedKind ?? "document",
 		linkedCommentId: parseCommentPassage(passage),
+		alone: sharedFile !== undefined,
 	});
 	const editorOpening =
 		context.settings.readySignal === true ? (
@@ -366,6 +374,7 @@ export function AppRuntimeSandbox({
 		!attachedFile &&
 		!sourceDenied &&
 		!draftScopeId &&
+		!sharedFile &&
 		(role === "build" || role === "owner") &&
 		context.grants.some(
 			(grant) =>
@@ -539,7 +548,8 @@ export function AppRuntimeSandbox({
 						!portableDoc ||
 						!legacyResource ||
 						boundContent?.kind !== "document" ||
-						attachedFile
+						attachedFile ||
+						(sharedFile && method === "doc.pickWorkspaceFile")
 					)
 						return { ok: false, error: "not_permitted" };
 					if (method === "doc.pickWorkspaceFile") {

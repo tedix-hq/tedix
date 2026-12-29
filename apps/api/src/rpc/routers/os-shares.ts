@@ -1,5 +1,6 @@
 import { chatsCreate, chatsDecide, chatsGet, chatsStop } from "./share-chat";
 import { osShareReviewsRouter } from "./os-share-reviews";
+import { sharedFileOpen } from "./shared-file-editor";
 import { inviteesAdd, inviteesList, inviteesRemove } from "./share-invitees";
 import {
 	sharesList,
@@ -27,6 +28,7 @@ export const osSharesContractRouter = osSharesOs.router({
 			decide: chatsDecide,
 		},
 		create: sharesCreate,
+		openFile: sharedFileOpen,
 		received: sharesReceived,
 		list: sharesList,
 		update: sharesUpdate,

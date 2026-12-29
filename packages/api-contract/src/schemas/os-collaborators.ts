@@ -223,9 +223,12 @@ export const OsAccessRequestSchema = z.object({
 	title: z.string(),
 	/** Opens what they ask for. */
 	path: z.string().startsWith("/"),
-	role: OsCollaboratorRoleSchema.nullable().describe(
-		"The workspace access they ask for; null for a file or app link, which gives its own",
-	),
+	role: z
+		.enum(["use", "build", "comment", "edit"])
+		.nullable()
+		.describe(
+			"The access they ask for; null for a link that gives its own, such as reading a file",
+		),
 	askedAt: z.string(),
 });
 export type OsAccessRequest = z.infer<typeof OsAccessRequestSchema>;

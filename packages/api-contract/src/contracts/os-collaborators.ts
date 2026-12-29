@@ -3,7 +3,10 @@ import "../utils/mcp-route-meta";
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
-import { OS_SHARE_PUBLIC_ID_PATTERN } from "../schemas/os-share-links";
+import {
+	OS_SHARE_PUBLIC_ID_PATTERN,
+	OsShareFileRoleSchema,
+} from "../schemas/os-share-links";
 import {
 	OsAccessRequestSchema,
 	OsAffectedCollaboratorSchema,
@@ -406,6 +409,9 @@ export const osCollaboratorsContract = oc
 						workspaceId: workspaceId.optional(),
 						role: OsCollaboratorRoleSchema.default("use"),
 						publicId: z.string().regex(OS_SHARE_PUBLIC_ID_PATTERN).optional(),
+						fileRole: OsShareFileRoleSchema.default("view").describe(
+							"With publicId of a file: ask to comment on it or edit it",
+						),
 					})
 					.strict()
 					.refine(

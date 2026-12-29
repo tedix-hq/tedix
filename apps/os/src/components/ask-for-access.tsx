@@ -12,7 +12,9 @@ export function AskForAccess({
 	target,
 	label = "Ask for access",
 }: {
-	target: { workspaceId: string; role: "use" | "build" } | { publicId: string };
+	target:
+		| { workspaceId: string; role: "use" | "build" }
+		| { publicId: string; fileRole?: "comment" | "edit" };
 	label?: string;
 }) {
 	const ask = useMutation(osQuery.osCollaborators.askAccess.mutationOptions());

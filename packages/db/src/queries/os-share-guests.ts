@@ -1,5 +1,5 @@
 import { isMemberSubject } from "./member-subject";
-import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
@@ -110,6 +110,65 @@ export async function addOsShareLinkInvitee(
 	const row = rows[0];
 	if (!row) throw new Error("OS share link invitee insert returned no row");
 	return row;
+}
+
+export async function setOsShareLinkInviteeRole(
+	db: DbQueryClient,
+	params: OsShareLinkScopeParams & {
+		inviteeId: string;
+		role: OsShareLinkInviteeRow["role"];
+	},
+): Promise<void> {
+	await db
+		.update(osShareLinkInvitees)
+		.set({ role: params.role })
+		.where(
+			and(
+				eq(osShareLinkInvitees.organizationId, params.organizationId),
+				eq(osShareLinkInvitees.shareLinkId, params.shareLinkId),
+				eq(osShareLinkInvitees.id, params.inviteeId),
+			),
+		);
+}
+
+/**
+ * The invited-only links that name a person as someone who may comment on or
+ * edit one file, the one that allows more first. Whether a link still opens
+ * is for the caller to check.
+ */
+export function listOsShareFileRoles(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		outputId: string;
+		userId: string;
+		email: string;
+	},
+) {
+	return db
+		.select({
+			link: osShareLinks,
+			inviteeRole: sql<"comment" | "edit">`${osShareLinkInvitees.role}`.as(
+				"invitee_role",
+			),
+		})
+		.from(osShareLinkInvitees)
+		.innerJoin(
+			osShareLinks,
+			eq(osShareLinks.id, osShareLinkInvitees.shareLinkId),
+		)
+		.where(
+			and(
+				eq(osShareLinks.organizationId, params.organizationId),
+				eq(osShareLinks.resourceType, "output"),
+				eq(osShareLinks.resourceId, params.outputId),
+				eq(osShareLinks.access, "invited"),
+				isNull(osShareLinks.revokedAt),
+				isNotNull(osShareLinkInvitees.role),
+				sql`(${osShareLinkInvitees.userId} = ${params.userId} or ${osShareLinkInvitees.email} = ${params.email.trim().toLowerCase()})`,
+			),
+		)
+		.orderBy(desc(osShareLinkInvitees.role));
 }
 
 export async function removeOsShareLinkInvitee(

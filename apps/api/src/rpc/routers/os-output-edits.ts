@@ -26,7 +26,7 @@ import {
 	resolveCreator,
 	resolveProducer,
 } from "./workspace-request-context";
-import { requireOutput } from "./workspace-guards";
+import { requireOutput, requireSharedOutput } from "./workspace-guards";
 import { revisionConflict } from "./workspace-errors";
 import {
 	resolveAccessEnvelope,
@@ -51,7 +51,7 @@ const authorOs = authed.use(AUTHZ.osAuthor);
 export const outputsPatch = authorOs.outputs.patch.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
-		const output = await requireOutput(context, input.outputId);
+		const output = await requireSharedOutput(context, input.outputId, "edit");
 		if (
 			input.expectedWorkspaceId !== undefined &&
 			input.expectedWorkspaceId !== output.workspaceId
@@ -67,7 +67,7 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 			);
 		return saveOsOutputPatch(queryDb(context), {
 			output,
-			reloadOutput: () => requireOutput(context, input.outputId),
+			reloadOutput: () => requireSharedOutput(context, input.outputId, "edit"),
 			currentRevision: (row) => requireCurrentOutputRevision(context, row),
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
 			baseRevision: input.baseRevision,
@@ -85,7 +85,11 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 
 export const outputsChanges = readOs.outputs.changes.handler(
 	async ({ input, context }) => {
-		const output = await requireOutput(context, input.outputId);
+		const output = await requireSharedOutput(
+			context,
+			input.outputId,
+			"comment",
+		);
 		return osOutputChangesSince(queryDb(context), {
 			output,
 			current: await requireCurrentOutputRevision(

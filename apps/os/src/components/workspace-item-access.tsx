@@ -1,3 +1,4 @@
+import { FILE_ROLE_LABEL } from "@/components/share-limit-access";
 import { Globe, UsersThree } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -182,7 +183,10 @@ function itemAccessRows(input: {
 				key: `invitee:${invitee.id}`,
 				name: invitee.name ?? invitee.email ?? "Someone",
 				detail: invitee.name && invitee.email ? invitee.email : undefined,
-				through: THROUGH_LINK,
+				through:
+					input.itemType === "output"
+						? `${FILE_ROLE_LABEL[invitee.fileRole]} · ${THROUGH_LINK}`
+						: THROUGH_LINK,
 			});
 		}
 	return rows;

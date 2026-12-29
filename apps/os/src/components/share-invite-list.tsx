@@ -14,6 +14,9 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { FILE_ROLE_LABEL } from "./share-limit-access";
+import { KumoSelect } from "@/components/kumo/select";
+import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
 import { osApi } from "@/lib/api";
 import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
@@ -26,6 +29,7 @@ type InviteeRemoval = {
 	inviteeId: string;
 	email: string | null;
 	label: string;
+	fileRole: OsShareFileRole;
 	impact: ShareImpact;
 };
 
@@ -34,6 +38,8 @@ export function InviteList(props: {
 	shareId: string;
 	noun: string;
 	organization: string;
+	/** Each colleague may also comment on or edit the file. */
+	fileRoles?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const inviteesQuery = shareInviteesQueryOptions(props.shareId);
@@ -65,6 +71,11 @@ export function InviteList(props: {
 		onSuccess: () => setEmail(""),
 		onSettled: () => void refresh(),
 	});
+	const setRole = useMutation({
+		mutationFn: (input: { email: string; fileRole: OsShareFileRole }) =>
+			osApi.osShares.shares.invitees.add({ shareId: props.shareId, ...input }),
+		onSettled: () => refresh(),
+	});
 	const remove = useMutation({
 		mutationFn: (target: InviteeRemoval) =>
 			osApi.osShares.shares.invitees.remove({
@@ -83,6 +94,9 @@ export function InviteList(props: {
 								osApi.osShares.shares.invitees.add({
 									shareId: props.shareId,
 									email: removedEmail,
+									...(target.fileRole === "view"
+										? {}
+										: { fileRole: target.fileRole }),
 								}),
 						}
 					: null,
@@ -101,7 +115,9 @@ export function InviteList(props: {
 				Invited people
 			</Text>
 			<Text as="p" tone="secondary" className="m-0">
-				Invitees don’t need a Tedix account.
+				{props.fileRoles
+					? "Invitees don’t need a Tedix account to view. People in your organization can also comment or edit, in this file only."
+					: "Invitees don’t need a Tedix account."}
 			</Text>
 			<form
 				className="flex gap-2"
@@ -131,6 +147,11 @@ export function InviteList(props: {
 			{add.isError ? (
 				<Text role="label" tone="error" className="m-0" aria-live="polite">
 					{shareErrorText(add.error, "Couldn't add that person.")}
+				</Text>
+			) : null}
+			{setRole.isError ? (
+				<Text role="label" tone="error" className="m-0" aria-live="polite">
+					{shareErrorText(setRole.error, "Couldn't change that.")}
 				</Text>
 			) : null}
 			{invitees.isPending ? (
@@ -170,6 +191,25 @@ export function InviteList(props: {
 								>
 									{label}
 								</Text>
+								{props.fileRoles && invitee.userId && invitee.email ? (
+									<KumoSelect
+										aria-label={`What ${label} can do`}
+										size="sm"
+										className="w-36 shrink-0"
+										disabled={setRole.isPending}
+										value={
+											setRole.isPending &&
+											setRole.variables.email === invitee.email
+												? setRole.variables.fileRole
+												: invitee.fileRole
+										}
+										onValueChange={(fileRole) => {
+											if (fileRole && fileRole !== invitee.fileRole)
+												setRole.mutate({ email: invitee.email!, fileRole });
+										}}
+										items={FILE_ROLE_LABEL}
+									/>
+								) : null}
 								<Button
 									variant="ghost"
 									size="sm"
@@ -180,6 +220,7 @@ export function InviteList(props: {
 											inviteeId: invitee.id,
 											email: invitee.email,
 											label,
+											fileRole: invitee.fileRole,
 										})
 									}
 								>

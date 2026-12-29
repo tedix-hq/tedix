@@ -1871,6 +1871,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osShares/shares/openFile": { hidden: true, scope: "mcp:apps.read" },
 	"osShares/shares/received": {
 		tool: "list_files_shared_with_me",
 		kind: "read",

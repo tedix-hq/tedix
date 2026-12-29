@@ -41,7 +41,11 @@ import {
 	resolveCreator,
 	resolveProducer,
 } from "./workspace-request-context";
-import { requireOutput, requireWorkspace } from "./workspace-guards";
+import {
+	requireOutput,
+	requireSharedOutput,
+	requireWorkspace,
+} from "./workspace-guards";
 import { revisionConflict } from "./workspace-errors";
 import {
 	canReadDerivedRevision,
@@ -311,7 +315,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 export const outputsRevise = authorOs.outputs.revise.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
-		const output = await requireOutput(context, input.outputId);
+		const output = await requireSharedOutput(context, input.outputId, "edit");
 		if (
 			input.expectedWorkspaceId !== undefined &&
 			input.expectedWorkspaceId !== output.workspaceId

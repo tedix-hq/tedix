@@ -27,6 +27,7 @@ import {
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import { shareAccessDecider } from "./access-decider";
 import { markShareLinkOpened } from "@tedix/db/queries/shares-received";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -38,7 +39,9 @@ import {
 	type IdentifyOsShareRecipient,
 	isActive,
 	publicShareSenderName,
+	linkWorkspaceId,
 	recipientMayOpen,
+	sharedFileRole,
 	shareableOutputRevision,
 } from "./os-share-guest-access";
 import {
@@ -211,6 +214,47 @@ function resourceTitle(resource: NonNullable<ShareResourceResult>): string {
 	return (resource.workspace as { name: string }).name;
 }
 
+/** What a signed-in colleague may do with the file, and whether to offer asking for more. */
+async function namedFileAccess(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	identifyRecipient?: IdentifyOsShareRecipient,
+): Promise<Pick<OsShareOpenResult, "fileRole" | "mayAskForMore">> {
+	if (
+		link.access !== "invited" ||
+		link.resourceType !== "output" ||
+		link.revisionMode !== "living"
+	)
+		return {};
+	const identity = await identifyRecipient?.();
+	const { organizationId } = link;
+	if (!identity || !(await getOsShareMemberEmail(db, organizationId, identity)))
+		return {};
+	const workspaceId = await linkWorkspaceId(db, link);
+	const workspace = workspaceId
+		? await getOsWorkspace(db, { organizationId, workspaceId })
+		: null;
+	const [fileRole, opensWorkspace] = await Promise.all([
+		sharedFileRole(db, {
+			organizationId,
+			outputId: link.resourceId,
+			userId: identity.userId,
+		}),
+		workspace?.visibility === "private"
+			? loadWorkspaceAccess(db, workspace, identity.userId).then(
+					({ role }) => role === "build",
+				)
+			: true,
+	]);
+	return {
+		fileRole: fileRole ?? "view",
+		mayAskForMore:
+			fileRole !== "edit" &&
+			!opensWorkspace &&
+			(await shareAccessDecider(db, link)) !== null,
+	};
+}
+
 type ShareResourceResult = Awaited<ReturnType<typeof readOsSharedResource>>;
 
 async function sessionResponse(
@@ -219,8 +263,12 @@ async function sessionResponse(
 	sessionToken?: string,
 	mayManage?: ManageOsShareCheck,
 	knownRevisionId?: string,
+	identifyRecipient?: IdentifyOsShareRecipient,
 ): Promise<Response> {
-	const resource = await readOsSharedResource(db, link, knownRevisionId);
+	const [resource, fileAccess] = await Promise.all([
+		readOsSharedResource(db, link, knownRevisionId),
+		namedFileAccess(db, link, identifyRecipient),
+	]);
 	if (!resource) return notFound();
 	const body: Omit<OsShareOpenResult, "resource"> = {
 		needsSignIn: false,
@@ -235,6 +283,7 @@ async function sessionResponse(
 			slug: osShareTitleSlug(resourceTitle(resource)),
 		},
 		canManage: mayManage ? await mayManage(link) : false,
+		...fileAccess,
 		...(sessionToken ? { sessionToken } : {}),
 	};
 	return noStoreJson({ ...body, resource });
@@ -310,7 +359,14 @@ export async function openOsShareSession(
 			email: verifiedEmail ?? null,
 		});
 	}
-	return sessionResponse(db, currentLink, sessionToken, mayManage);
+	return sessionResponse(
+		db,
+		currentLink,
+		sessionToken,
+		mayManage,
+		undefined,
+		identifyRecipient,
+	);
 }
 
 /** Exchange a reusable link secret for a short-lived, independently revocable session. */
@@ -509,5 +565,6 @@ export async function handleOsShareSessionRead(
 		knownRevisionId && knownRevisionId.length <= 100
 			? knownRevisionId
 			: undefined,
+		identifyRecipient,
 	);
 }

@@ -85,6 +85,7 @@ export function useOutputComments({
 	outputId,
 	kind,
 	linkedCommentId,
+	alone = false,
 }: {
 	workspaceId: string;
 	/** Undefined while this view shows no file that can have comments. */
@@ -92,6 +93,8 @@ export function useOutputComments({
 	kind: CommentedKind;
 	/** A comment the page was opened for, such as from a notice. */
 	linkedCommentId?: string;
+	/** No live connection to the workspace: comments are read again regularly. */
+	alone?: boolean;
 }) {
 	const client = useQueryClient();
 	// Counts the editor's starts: a restarted editor is told everything again.
@@ -121,6 +124,7 @@ export function useOutputComments({
 	const list = useQuery({
 		...options,
 		enabled: outputId !== undefined && ready > 0,
+		refetchInterval: alone ? 10_000 : false,
 	});
 	const { queryKey } = options;
 	const key = JSON.stringify(queryKey);

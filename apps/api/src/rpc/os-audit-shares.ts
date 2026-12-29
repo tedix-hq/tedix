@@ -146,6 +146,7 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 			inviteeId: fields(output.invitee).id,
 			email: fields(output.invitee).email ?? null,
 			userId: fields(output.invitee).userId ?? null,
+			fileRole: fields(output.invitee).fileRole ?? null,
 		}),
 	},
 	"shares.invitees.remove": {
