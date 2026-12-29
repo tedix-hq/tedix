@@ -69,7 +69,12 @@ export type SharePayload = {
 		| {
 				type: "output";
 				output: { id: string; title: string };
-				revision: { id: string; revision: number; content: OsOutputContent };
+				revision: {
+					id: string;
+					revision: number;
+					content: OsOutputContent;
+					contentKey?: string;
+				};
 		  };
 	sessionToken?: string;
 };
@@ -355,6 +360,7 @@ export function SharedResourceView({
 				>
 					<OutputContentView
 						content={resource.revision.content}
+						hideSpeakerNotes={payload.share.access === "anyone_with_link"}
 						renderFile={() => (
 							<SharedFileView
 								sessionToken={sessionToken}

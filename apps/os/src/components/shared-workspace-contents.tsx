@@ -275,6 +275,7 @@ export function SharedWorkspaceContents(props: {
 							<div className="shared-reader-output" data-shared-output>
 								<OutputContentView
 									content={opened.content}
+									hideSpeakerNotes
 									renderFile={() => (
 										<SharedFileView
 											sessionToken={props.sessionToken}

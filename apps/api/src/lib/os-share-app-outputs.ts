@@ -8,10 +8,7 @@ import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resour
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { loadAppRuntimeRevision } from "../services/os-app-runtime-code";
-import {
-	parseOutputContentWithImages,
-	readOutputAsset,
-} from "../services/os-output-assets";
+import { readOutputAsset } from "../services/os-output-assets";
 import {
 	EMPTY_OUTPUT_ACCESS_ENVELOPE,
 	osOutputChangesSince,
@@ -29,6 +26,10 @@ import {
 	guestAppRefusal,
 	shareableOutputRevision,
 } from "./os-share-guest-access";
+import {
+	omitSharedSpeakerNotes,
+	readSharedOutputContent,
+} from "./os-share-resource-read";
 
 /**
  * Read a granted Output for the guest's client. Only slots the manifest
@@ -37,7 +38,7 @@ import {
  */
 export async function readGuestAppSlot(
 	db: DbQueryClient,
-	scope: Pick<GuestAppScope, "organizationId" | "workspaceId">,
+	scope: Pick<GuestAppScope, "organizationId" | "workspaceId" | "shareAccess">,
 	grants: ReadonlyArray<{ slot: string; operations: readonly string[] }>,
 	slot: string,
 ) {
@@ -101,7 +102,7 @@ function sourceless(revision: Pick<OsOutputRevisionRow, "accessEnvelope">) {
 }
 
 async function guestFileRead(
-	scope: Pick<GuestAppScope, "workspaceId">,
+	scope: Pick<GuestAppScope, "workspaceId" | "shareAccess">,
 	output: { id: string; title: string; kind: string },
 	revision: OsOutputRevisionRow,
 ) {
@@ -117,7 +118,7 @@ async function guestFileRead(
 		revision: {
 			id: revision.id,
 			revision: revision.revision,
-			content: await parseOutputContentWithImages(revision),
+			content: await readSharedOutputContent(revision, scope.shareAccess),
 		},
 	};
 }
@@ -282,6 +283,10 @@ export async function handleGuestAppChanges(
 			current: file.revision,
 			sinceRevision: Number(sinceRevision),
 			canReadRevision: async (revision) => sourceless(revision),
+			projectContent:
+				call.scope.shareAccess === "anyone_with_link"
+					? omitSharedSpeakerNotes
+					: undefined,
 		}),
 	);
 }

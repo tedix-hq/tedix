@@ -25,11 +25,13 @@ import { SlidePresenter } from "@/components/slide-presenter";
 export function DeckReadView({
 	content,
 	onEdit,
+	hideSpeakerNotes,
 	changedSlides,
 	passageIndex,
 }: {
 	content: Extract<OsOutputContent, { kind: "presentation" }>;
 	onEdit?: () => void;
+	hideSpeakerNotes?: boolean;
 	changedSlides?: ReadonlySet<string>;
 	passageIndex?: number;
 }) {
@@ -168,7 +170,7 @@ export function DeckReadView({
 				</div>
 				<div className="deck-read-footer grid justify-items-center gap-3">
 					{controls}
-					{slide.notes ? (
+					{!hideSpeakerNotes && slide.notes ? (
 						<Text
 							role="body"
 							tone="secondary"
@@ -183,6 +185,7 @@ export function DeckReadView({
 				<SlidePresenter
 					deck={deck}
 					slideId={slide.id}
+					hideSpeakerNotes={hideSpeakerNotes}
 					onNavigate={setActiveSlideId}
 					onExit={() => setPresenting(false)}
 				/>

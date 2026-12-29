@@ -176,7 +176,10 @@ export function ShareLinkPage({
 								sessionToken: opened.sessionToken,
 								// A file whose version has not changed is not sent again.
 								...(shown?.type === "output"
-									? { knownRevisionId: shown.revision.id }
+									? {
+											knownRevisionId:
+												shown.revision.contentKey ?? shown.revision.id,
+										}
 									: {}),
 							},
 						);

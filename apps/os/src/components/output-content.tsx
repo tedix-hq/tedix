@@ -23,6 +23,7 @@ export function OutputContentView({
 	onEdit,
 	renderFile,
 	allowFileEmbeds = !renderFile,
+	hideSpeakerNotes,
 	stagedMarks,
 	passageIndex,
 	cellLocation,
@@ -36,6 +37,7 @@ export function OutputContentView({
 	 */
 	renderFile?: (file: DocumentFile) => ReactNode;
 	allowFileEmbeds?: boolean;
+	hideSpeakerNotes?: boolean;
 	stagedMarks?: StagedOutputMarks;
 	passageIndex?: number;
 	cellLocation?: string;
@@ -78,6 +80,7 @@ export function OutputContentView({
 				<DeckReadView
 					content={content}
 					onEdit={onEdit}
+					hideSpeakerNotes={hideSpeakerNotes}
 					changedSlides={stagedMarks?.slides}
 					passageIndex={passageIndex}
 				/>

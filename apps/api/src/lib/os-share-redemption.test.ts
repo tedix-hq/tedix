@@ -1,4 +1,5 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
@@ -23,6 +24,7 @@ import { listOsShareEmailOpens } from "@tedix/db/queries/os-share-guests";
 import { createOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
+	readFullOutputRevision,
 	saveNewOutput,
 	saveOutputRevision,
 } from "../services/workspace-output-revisions";
@@ -33,6 +35,7 @@ import {
 	handleOsShareOpen,
 	handleOsSharePreview,
 	handleOsShareRedemption,
+	handleOsShareSessionOutput,
 	handleOsShareSessionRead,
 	hashOsShareToken,
 } from "./os-share-redemption";
@@ -429,6 +432,134 @@ describe("handleOsSharePreview", () => {
 });
 
 describe("handleOsShareRedemption", () => {
+	it("omits both copies of speaker notes on public slide reads without changing saved revisions", async () => {
+		const db = await fixture();
+		const scope = { organizationId: "org-1", outputId: "out-1" };
+		const workspaceId = "slides-workspace";
+		const accessEnvelope = JSON.stringify({ version: 1, sources: [] });
+		const firstNote = "Synthetic orchid rehearsal note";
+		const nextNote = "Synthetic violet rehearsal note";
+		const deck = (title: string, notes: string) =>
+			JSON.stringify(
+				canonicalizeOutputContent({
+					kind: "presentation",
+					slides: [
+						{ title: "Introduction", bullets: [] },
+						{ title, bullets: [], notes },
+					],
+				}),
+			);
+		await db.insert(osWorkspaces).values({
+			...accountability,
+			id: workspaceId,
+			name: "Public slides workspace",
+			status: "active",
+			updatedAt: accountability.createdAt,
+		});
+		await saveNewOutput(
+			db,
+			{
+				...accountability,
+				id: scope.outputId,
+				workspaceId,
+				kind: "presentation",
+				title: "Public slides",
+				status: "active",
+				currentRevisionId: "rev-1",
+				updatedAt: accountability.createdAt,
+			},
+			{
+				...accountability,
+				...scope,
+				id: "rev-1",
+				revision: 1,
+				content: deck("Public slide one", firstNote),
+				note: null,
+				accessEnvelope,
+			},
+		);
+		await seedShare(db);
+		const opened = await openById(db);
+		const readPublic = async (response: Response, title: string) => {
+			expect(response.status).toBe(200);
+			const raw = await response.text();
+			expect(raw).toContain(title);
+			expect(raw).not.toContain('"notes":');
+			expect(raw).not.toContain(firstNote);
+			expect(raw).not.toContain(nextNote);
+			return JSON.parse(raw);
+		};
+		const { sessionToken, resource } = await readPublic(
+			opened,
+			"Public slide one",
+		);
+		const readSession = (knownRevisionId?: string) =>
+			handleOsShareSessionRead(
+				db,
+				sessionToken,
+				undefined,
+				undefined,
+				undefined,
+				knownRevisionId,
+			);
+		// Older tabs identify the unfiltered content by the bare revision ID.
+		await readPublic(
+			await readSession(resource.revision.id),
+			"Public slide one",
+		);
+		expect(
+			(await (await readSession(resource.revision.contentKey)).json()).resource
+				.revision,
+		).toMatchObject({ unchanged: true });
+
+		await saveOutputRevision(db, {
+			...accountability,
+			...scope,
+			id: "rev-2",
+			content: deck("Updated public slide", nextNote),
+			accessEnvelope,
+		});
+		await readPublic(
+			await readSession(resource.revision.contentKey),
+			"Updated public slide",
+		);
+		await readPublic(await readSession(), "Updated public slide");
+
+		const pinned = await seedShare(db, {
+			publicId: "1111111111111111111111",
+			revisionMode: "pinned",
+			pinnedRevisionId: "rev-1",
+		});
+		await readPublic(
+			await handleOsShareRedemption(db, pinned),
+			"Public slide one",
+		);
+
+		const workspaceLink = await seedShare(db, {
+			publicId: "2222222222222222222222",
+			resourceType: "workspace",
+			resourceId: workspaceId,
+		});
+		const workspace = await handleOsShareRedemption(db, workspaceLink);
+		expect(workspace.status).toBe(200);
+		const guest = (await workspace.json()).sessionToken;
+		await readPublic(
+			await handleOsShareSessionOutput(db, guest, scope.outputId),
+			"Updated public slide",
+		);
+
+		for (const [revisionId, notes] of [
+			["rev-1", firstNote],
+			["rev-2", nextNote],
+		] as const) {
+			const saved = await readFullOutputRevision(db, { ...scope, revisionId });
+			expect(JSON.parse(saved!.content)).toMatchObject({
+				slides: [{}, { notes }],
+				deck: { slides: [{}, { notes }] },
+			});
+		}
+	});
+
 	it("fails closed for protected output bytes until the exact envelope is authorized", async () => {
 		const { db, token } = await outputShare(
 			{},

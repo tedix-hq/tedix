@@ -39,6 +39,7 @@ export function SlidePresenter({
 	slideId,
 	onNavigate,
 	onExit,
+	hideSpeakerNotes,
 	hasSelection = false,
 	onDeselect,
 }: {
@@ -46,11 +47,13 @@ export function SlidePresenter({
 	slideId: string;
 	onNavigate: (slideId: string) => void;
 	onExit: () => void;
+	hideSpeakerNotes?: boolean;
 	hasSelection?: boolean;
 	onDeselect?: () => void;
 }) {
 	const [jumpOpen, setJumpOpen] = useState(false);
-	const [showNotes, setShowNotes] = useState(false);
+	const [notesOpen, setNotesOpen] = useState(false);
+	const showNotes = !hideSpeakerNotes && notesOpen;
 	const jumpTriggerRef = useRef<HTMLButtonElement>(null);
 	const jumpFinalFocusRef = useRef(true);
 	const index = Math.max(
@@ -137,14 +140,16 @@ export function SlidePresenter({
 				}}
 			>
 				<div className="absolute top-4 right-4 z-10 flex gap-2">
-					<Button
-						size="sm"
-						variant="secondary"
-						aria-pressed={showNotes}
-						onClick={() => setShowNotes((visible) => !visible)}
-					>
-						<Notepad size={14} /> Notes
-					</Button>
+					{!hideSpeakerNotes && (
+						<Button
+							size="sm"
+							variant="secondary"
+							aria-pressed={showNotes}
+							onClick={() => setNotesOpen((visible) => !visible)}
+						>
+							<Notepad size={14} /> Notes
+						</Button>
+					)}
 					<Button
 						size="sm"
 						variant="secondary"

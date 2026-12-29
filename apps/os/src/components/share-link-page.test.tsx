@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@/lib/api", () => ({
@@ -109,6 +110,78 @@ it("resumes this tab's session instead of opening the link again", async () => {
 	expect(window.sessionStorage.getItem(`tedix.os.share.${OTHER_ID}`)).toBe(
 		"other",
 	);
+});
+
+it("keeps speaker notes out of a public deck reader and presenter after updates and reload", async () => {
+	await import("./shared-resource-page");
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	const deck = (revision: number, title: string, notes: string) => {
+		const base = opened();
+		return opened({
+			share: {
+				...base.share,
+				resourceType: "output",
+				access: "anyone_with_link",
+			},
+			resource: {
+				type: "output",
+				output: { id: "slides", title: "Synthetic presentation" },
+				revision: {
+					id: `rev-${revision}`,
+					contentKey: `public-slides-v1:rev-${revision}`,
+					revision,
+					content: canonicalizeOutputContent({
+						kind: "presentation",
+						slides: [
+							{ title: "Intro", bullets: [] },
+							{ title, bullets: [], notes },
+						],
+					}),
+				},
+			},
+		});
+	};
+	const initial = deck(1, "Visible slide", "Synthetic orchid note");
+	const updated = deck(2, "Updated slide", "Synthetic violet note");
+	// Even an older response holding notes must never render them on this page.
+	vi.mocked(fetch)
+		.mockResolvedValueOnce(json(initial))
+		.mockResolvedValueOnce(json(updated))
+		.mockResolvedValueOnce(json(updated));
+	const click = async (button: HTMLButtonElement) => {
+		await act(async () => button.click());
+	};
+	const first = await renderPage();
+	await click(
+		first.querySelector('button[aria-label="Slide 2: Visible slide"]')!,
+	);
+	expect(first.textContent).toContain("Visible slide");
+	expect(first.textContent).not.toContain("Synthetic orchid note");
+
+	await act(async () => vi.advanceTimersByTimeAsync(3000));
+	expect(fetch).toHaveBeenLastCalledWith(
+		"/api/os-shared/session",
+		expect.objectContaining({
+			body: JSON.stringify({
+				sessionToken: SESSION,
+				knownRevisionId: "public-slides-v1:rev-1",
+			}),
+		}),
+	);
+	expect(first.textContent).toContain("Updated slide");
+	expect(first.textContent).not.toContain("Synthetic violet note");
+	await click(first.querySelector('button[aria-label="Present"]')!);
+	const presenter = document.querySelector('[aria-label="Presentation mode"]');
+	expect(presenter?.textContent).toContain("Updated slide");
+	expect(presenter?.textContent).not.toContain("Notes");
+	cleanups.pop()?.();
+
+	const reloaded = await renderPage();
+	await click(
+		reloaded.querySelector('button[aria-label="Slide 2: Updated slide"]')!,
+	);
+	expect(reloaded.textContent).toContain("Updated slide");
+	expect(reloaded.textContent).not.toContain("Synthetic violet note");
 });
 
 it("keeps the permanent share open after a 503 and stops after three consecutive failures", async () => {

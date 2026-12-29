@@ -27,7 +27,6 @@ import {
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
-import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -43,6 +42,7 @@ import {
 import {
 	guestCopyOverrides,
 	readOsSharedResource,
+	readSharedOutputContent,
 	shareEnvelope,
 } from "./os-share-resource-read";
 
@@ -185,7 +185,7 @@ export async function handleOsShareSessionOutput(
 		revision: {
 			id: shared.revision.id,
 			revision: shared.revision.revision,
-			content: await parseOutputContentWithImages(shared.revision),
+			content: await readSharedOutputContent(shared.revision, link.access),
 		},
 	});
 }

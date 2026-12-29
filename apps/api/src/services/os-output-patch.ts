@@ -230,6 +230,7 @@ export async function osOutputChangesSince(
 		current: OsOutputRevisionRow;
 		sinceRevision: number;
 		canReadRevision: (revision: OsOutputRevisionRow) => Promise<boolean>;
+		projectContent?: (content: OsOutputContent) => void;
 	},
 ) {
 	const { output, current } = input;
@@ -277,6 +278,7 @@ export async function osOutputChangesSince(
 	const content = editableStoredContent(
 		manifest ? await hydrateOutputRevision(current) : current,
 	);
+	input.projectContent?.(content);
 	const started = await readFullOutputRevision(db, {
 		organizationId: output.organizationId,
 		outputId: output.id,
@@ -285,6 +287,7 @@ export async function osOutputChangesSince(
 	if (!started || !(await input.canReadRevision(started)))
 		return { ...answer, patch: null, content };
 	const since = editableStoredContent(started);
+	input.projectContent?.(since);
 	if (since.kind !== content.kind || content.kind === "video")
 		return { ...answer, patch: null, content };
 	return { ...answer, patch: diffOutputContent(since, content) };

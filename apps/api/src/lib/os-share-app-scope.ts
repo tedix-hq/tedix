@@ -33,6 +33,7 @@ export interface GuestAppScope {
 	gadgetId: string;
 	revisionId: string;
 	shareLinkId: string;
+	shareAccess: OsShareLinkRow["access"];
 	shareSessionId: string;
 	workspaceName: string;
 	verifiedEmail?: string | null;
@@ -171,6 +172,7 @@ export async function resolveGuestAppLinkScope(
 		gadgetId: gadget.id,
 		revisionId,
 		shareLinkId: link.id,
+		shareAccess: link.access,
 		shareSessionId: session.id,
 		verifiedEmail: session.verifiedEmail,
 		// The link's own role must say edit: a build link that policy limited

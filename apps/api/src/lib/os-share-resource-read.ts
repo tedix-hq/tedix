@@ -1,7 +1,11 @@
 import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
 /** The resource a Tedix OS share link shows: its output, app or workspace. */
 
-import type { OsShareRole } from "@tedix/api-contract/schemas/os-share-links";
+import type {
+	OsShareAccess,
+	OsShareRole,
+} from "@tedix/api-contract/schemas/os-share-links";
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations/records";
 import {
 	getOsGadget,
@@ -223,11 +227,29 @@ async function readWorkspace(
 	};
 }
 
-/**
- * `knownRevisionId` is the revision an open page already shows: when it is
- * still the one the link opens, its body (with every embedded image) is not
- * read and sent again; the answer says `unchanged` instead.
- */
+/** Project freshly parsed content for a public link without changing storage. */
+export function omitSharedSpeakerNotes(content: unknown): void {
+	if (isRecord(content) && content.kind === "presentation") {
+		// Both lists can contain notes, including in older outline-only saves.
+		for (const slides of [content.slides, asRecord(content.deck)?.slides]) {
+			if (!Array.isArray(slides)) continue;
+			for (const slide of slides) {
+				if (isRecord(slide)) delete slide.notes;
+			}
+		}
+	}
+}
+
+export async function readSharedOutputContent(
+	revision: Parameters<typeof parseOutputContentWithImages>[0],
+	access: OsShareAccess,
+) {
+	const content = await parseOutputContentWithImages(revision);
+	if (access === "anyone_with_link") omitSharedSpeakerNotes(content);
+	return content;
+}
+
+/** Skip resending a body (including images) when the reader already has it. */
 async function readOutput(
 	db: DbQueryClient,
 	link: OsShareLinkRow,
@@ -249,6 +271,11 @@ async function readOutput(
 			})
 		: null;
 	if (!revision || revision.outputId !== output.id) return null;
+	// An open tab may still have an unfiltered copy of this exact revision.
+	const contentKey =
+		link.access === "anyone_with_link" && output.kind === "presentation"
+			? `public-slides-v1:${revision.id}`
+			: undefined;
 	return {
 		type: "output" as const,
 		output: {
@@ -261,9 +288,10 @@ async function readOutput(
 		revision: {
 			id: revision.id,
 			revision: revision.revision,
-			...(knownRevisionId === revision.id
+			...(contentKey ? { contentKey } : {}),
+			...(knownRevisionId === (contentKey ?? revision.id)
 				? { unchanged: true as const }
-				: { content: await parseOutputContentWithImages(revision) }),
+				: { content: await readSharedOutputContent(revision, link.access) }),
 			createdAt: revision.createdAt,
 		},
 		openPath: null,

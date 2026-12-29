@@ -4,7 +4,11 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../test/workspace-test-core";
-import { saveNewOutput } from "../services/workspace-output-revisions";
+import {
+	saveNewOutput,
+	saveOutputRevision,
+} from "../services/workspace-output-revisions";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createRouterClient } from "@orpc/server";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { DbClient } from "@tedix/db/client";
@@ -326,6 +330,74 @@ describe("share-link guests on a runtime app", () => {
 			policyReason: "policy",
 			policyRestrictedAt: "2026-10-25T10:00:00.000Z",
 		});
+	});
+
+	it("omits speaker notes from public app slot reads, historical revisions and changes", async () => {
+		const { db } = await fixture();
+		const presentationId = crypto.randomUUID();
+		const firstRevisionId = crypto.randomUUID();
+		const scope = { organizationId: "org-1", outputId: presentationId };
+		const firstNote = "Synthetic amber rehearsal note";
+		const secondNote = "Synthetic jade rehearsal note";
+		const accessEnvelope = JSON.stringify({ version: 1, sources: [] });
+		const slides = (title: string, notes: string) =>
+			JSON.stringify(
+				canonicalizeOutputContent({
+					kind: "presentation",
+					slides: [{ title, bullets: [], notes }],
+				}),
+			);
+		await saveNewOutput(
+			db,
+			{
+				id: presentationId,
+				organizationId: scope.organizationId,
+				workspaceId,
+				kind: "presentation",
+				title: "Public slot presentation",
+				currentRevisionId: firstRevisionId,
+				...by,
+			},
+			{
+				...scope,
+				id: firstRevisionId,
+				revision: 1,
+				content: slides("Original public title", firstNote),
+				accessEnvelope,
+				...by,
+			},
+		);
+		await db
+			.update(osWorkspaceResources)
+			.set({ providerResourceId: presentationId })
+			.where(eq(osWorkspaceResources.slot, readGrant.slot));
+		const { sessionToken } = await guest(db);
+		const requested = { sessionToken, slot: readGrant.slot };
+		await saveOutputRevision(db, {
+			...scope,
+			id: crypto.randomUUID(),
+			content: slides("Updated public title", secondNote),
+			accessEnvelope,
+			...by,
+		});
+		for (const [response, title] of [
+			[await handleGuestAppRead(db, requested), "Updated public title"],
+			[
+				await handleGuestAppRevision(db, { ...requested, revision: 1 }),
+				"Original public title",
+			],
+			[
+				await handleGuestAppChanges(db, { ...requested, sinceRevision: 1 }),
+				"Updated public title",
+			],
+		] as const) {
+			expect(response.status).toBe(200);
+			const raw = await response.text();
+			expect(raw).toContain(title);
+			expect(raw).not.toContain('"notes":');
+			expect(raw).not.toContain(firstNote);
+			expect(raw).not.toContain(secondNote);
+		}
 	});
 
 	it("gives the guest a TSX client and the modules it imports, never the server module", async () => {
