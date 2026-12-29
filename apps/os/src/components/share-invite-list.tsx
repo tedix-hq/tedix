@@ -101,7 +101,7 @@ export function InviteList(props: {
 				Invited people
 			</Text>
 			<Text as="p" tone="secondary" className="m-0">
-				Invitees need no account. They enter a code sent to their email.
+				Invitees don’t need a Tedix account.
 			</Text>
 			<form
 				className="flex gap-2"

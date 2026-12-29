@@ -98,5 +98,5 @@ export function accessHint(
 		return "Anyone who has the address can open it, without signing in.";
 	if (access === "organization")
 		return `People in ${organization} open it after signing in with their ${organization} account.`;
-	return "Only the people you add can open it, after signing in with that email address.";
+	return "Only people you add can open this link. They enter a code sent to the email address you add.";
 }
