@@ -465,6 +465,14 @@ export async function mountDocClient(
 		closePop(linkForm);
 	};
 	page.addEventListener("click", (event) => {
+		const { editor: current } = session;
+		if (event.target === page && current?.isEditable) {
+			// The empty page below the text belongs to the text.
+			const text = current.view.dom.getBoundingClientRect();
+			if (event.clientX >= text.left && event.clientY >= text.bottom)
+				current.commands.focus("end");
+			return;
+		}
 		const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(
 			".tiptap a[href]",
 		);
