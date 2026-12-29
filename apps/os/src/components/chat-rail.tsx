@@ -1,4 +1,4 @@
-import { ChatCircleDots, Monitor, X } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, X } from "@phosphor-icons/react";
 import {
 	type PointerEvent,
 	type ReactNode,
@@ -12,7 +12,7 @@ import {
 import { AppLoading } from "@/components/app-loading";
 import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
-import { Text } from "@/components/kumo/text";
+import { ChatSurfacePicker } from "./chat-surface-picker";
 import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
 import {
 	ChatPanelMenuItems,
@@ -28,7 +28,6 @@ import {
 	personTabFloats,
 } from "./desktop-browser-mini";
 import {
-	PersonBrowserMenu,
 	PersonBrowserSlot,
 	PersonBrowserTab,
 	usePersonBrowserTabs,
@@ -146,6 +145,7 @@ export function useChatRail({
 	const [macTab, setMacTab] = useState<string | null>(null);
 	const { browserDocked, setBrowserDocked, saveBrowserDocked } =
 		useBrowserDock();
+	const [expanded, setExpanded] = useState(false);
 	const [open, setOpenState] = useState(() => stored(OPEN_KEY) === "open");
 	const setOpen = (next: boolean) => {
 		setOpenState(next);
@@ -305,8 +305,8 @@ export function useChatRail({
 			chatPanel: null,
 		};
 	}
-	const covers =
-		open && (!desktop || (room !== null && room < MIN_WIDTH + CHAT_MIN_WIDTH));
+	const fits = desktop && (room === null || room >= MIN_WIDTH + CHAT_MIN_WIDTH);
+	const covers = open && (!fits || expanded);
 	// A narrow screen floats the live browser and shows a side chat as a sheet.
 	const showsBrowser = desktop && browserDocked;
 	const tabs = [
@@ -356,6 +356,16 @@ export function useChatRail({
 					publish: (items) => setPublished({ chat: chatKey, items }),
 				}
 			: null;
+	const picker = {
+		personal: personBrowser.available,
+		browser:
+			cloudBrowser && !personBrowser.available && !showsBrowser
+				? () => dockBrowser(true)
+				: undefined,
+		sideChat: onNewSideChat,
+		panel: chatPanel,
+		items: published.chat === chatKey ? published.items : undefined,
+	};
 	const panel = (
 		<aside
 			aria-label="Side panel"
@@ -408,17 +418,15 @@ export function useChatRail({
 							}}
 						/>
 					))}
-					leadingItems={
-						<PersonBrowserMenu available={personBrowser.available} />
-					}
-					canOpenBrowser={Boolean(cloudBrowser) && !personBrowser.available}
+					leadingItems={<ChatSurfacePicker key={chatKey} menu {...picker} />}
+					customPicker
 					onDockBrowser={() => dockBrowser(true)}
 					onFloatBrowser={() => dockBrowser(false)}
 					onShowBrowser={() => {
 						setActive("browser");
 						chatTabs.select(null);
 					}}
-					onNewSideChat={onNewSideChat}
+					onNewSideChat={undefined}
 					onShowSideChat={(id) => {
 						sideChat?.show(id);
 						setActive("side");
@@ -445,6 +453,19 @@ export function useChatRail({
 					}
 				/>
 				<span className="flex-1" />
+				<Button
+					aria-label={expanded ? "Restore side panel" : "Expand side panel"}
+					hidden={!fits}
+					size="icon-sm"
+					variant="ghost"
+					onClick={() => setExpanded(!expanded)}
+				>
+					{expanded ? (
+						<ArrowsInSimple aria-hidden />
+					) : (
+						<ArrowsOutSimple aria-hidden />
+					)}
+				</Button>
 				<Button
 					aria-label="Close side panel"
 					size="icon-sm"
@@ -495,33 +516,7 @@ export function useChatRail({
 			{tabs.length === 0 &&
 			personBrowser.tabs.length === 0 &&
 			chatTabs.tabs.length === 0 ? (
-				<div className="grid flex-1 place-content-center justify-items-center gap-3 p-6 text-center">
-					<Text role="caption" tone="secondary">
-						Watch the browser while it works, or ask something on the side
-						without interrupting this chat.
-					</Text>
-					<div className="flex gap-2">
-						{cloudBrowser && !personBrowser.available ? (
-							<Button
-								size="sm"
-								variant="secondary"
-								onClick={() => dockBrowser(true)}
-							>
-								<Monitor aria-hidden />
-								Browser
-							</Button>
-						) : null}
-						<Button
-							disabled={!onNewSideChat}
-							size="sm"
-							variant="secondary"
-							onClick={onNewSideChat}
-						>
-							<ChatCircleDots aria-hidden />
-							Side chat
-						</Button>
-					</div>
-				</div>
+				<ChatSurfacePicker key={chatKey} visible={open} {...picker} />
 			) : null}
 		</aside>
 	);

@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
+import { ChatSurfacePicker } from "./chat-surface-picker";
 import { useChatRail } from "./chat-rail";
 import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 
@@ -201,7 +202,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	expect(fetchMock).not.toHaveBeenCalled();
 	await act(async () => {
 		Array.from(host.querySelectorAll("button"))
-			.find((button) => button.textContent === "Browser")!
+			.find((button) => button.getAttribute("aria-label") === "Browser")!
 			.click();
 	});
 	expect(
@@ -272,4 +273,38 @@ it("opens the cloud browser over a narrow screen, which has no side panel", asyn
 			.click(),
 	);
 	expect(document.querySelector('[role="dialog"][data-open]')).toBeNull();
+});
+
+it("opens the selected subagent from the current chat with the panel shortcut", async () => {
+	const open = vi.fn();
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<ChatSurfacePicker
+				personal={false}
+				panel={{ open, publish: vi.fn() }}
+				items={{
+					runs: [{ workItemId: "task", title: "Research", executor: "codex" }],
+					files: [],
+				}}
+			/>,
+		),
+	);
+	const group = host.querySelector('[aria-label="Open a surface"]')!;
+	await act(async () => {
+		group.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "a", bubbles: true }),
+		);
+	});
+	await act(async () =>
+		Array.from(host.querySelectorAll("button"))
+			.find((b) => b.textContent === "Research")!
+			.click(),
+	);
+	expect(open).toHaveBeenCalledWith({
+		kind: "run",
+		id: "task",
+		title: "Research",
+		executor: "codex",
+	});
 });

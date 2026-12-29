@@ -29,6 +29,7 @@ export function SidePanelTabs({
 	shown,
 	compact = false,
 	leadingTabs,
+	customPicker,
 	leadingItems,
 	trailingTabs,
 	trailingItems,
@@ -55,6 +56,7 @@ export function SidePanelTabs({
 	compact?: boolean;
 	/** Tabs and menu items of the host, before these. */
 	leadingTabs?: ReactNode;
+	customPicker?: boolean;
 	leadingItems?: ReactNode;
 	/** Tabs and menu items of the host, after these. */
 	trailingTabs?: ReactNode;
@@ -112,6 +114,7 @@ export function SidePanelTabs({
 				{trailingTabs}
 			</div>
 			<SidePanelMenu
+				customPicker={customPicker}
 				leadingItems={leadingItems}
 				trailingItems={trailingItems}
 				onDockBrowser={
@@ -130,6 +133,7 @@ export function SidePanelTabs({
 
 /** The plus menu that opens a browser or a side chat in the panel. */
 export function SidePanelMenu({
+	customPicker,
 	leadingItems,
 	trailingItems,
 	onDockBrowser,
@@ -139,6 +143,7 @@ export function SidePanelMenu({
 	onShowSideChat,
 }: {
 	/** Menu items of the host, before these. */
+	customPicker?: boolean;
 	leadingItems?: ReactNode;
 	/** Menu items of the host, after these. */
 	trailingItems?: ReactNode;
@@ -167,10 +172,12 @@ export function SidePanelMenu({
 						{browserLive ? "Dock Tedi browser" : "Browser"}
 					</DropdownMenuItem>
 				) : null}
-				<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
-					<ChatCircleDots aria-hidden />
-					Side chat
-				</DropdownMenuItem>
+				{!customPicker ? (
+					<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
+						<ChatCircleDots aria-hidden />
+						Side chat
+					</DropdownMenuItem>
+				) : null}
 				{closedSideChats.map((tab) => (
 					<DropdownMenuItem key={tab.id} onClick={() => onShowSideChat(tab.id)}>
 						Reopen {tab.title || "Side chat"}
