@@ -63,6 +63,7 @@ it("keeps a failed episode and its proven recovery linked to the cited fact", as
 			taskType: "review",
 			cohort: "operator",
 			totalEpisodes: 2,
+			direction: "improved",
 			baseline: { successRate: 0, averageSteps: 1 },
 			recent: { successRate: 1, averageSteps: 1 },
 		},
@@ -125,4 +126,62 @@ it("keeps a failed episode and its proven recovery linked to the cited fact", as
 		staleFacts: 3,
 		contradictions: 1,
 	});
+});
+
+it("counts faster runs as improvement only when runs still succeed", async () => {
+	const { db, pg, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	const access = { orgId: "example-org", tediId: "example-tedi" };
+	await pg
+		.insert(organizations)
+		.values({ id: access.orgId, name: "Example", slug: "example" });
+	await pg.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
+		id: access.tediId,
+		organizationId: access.orgId,
+		name: "Example",
+		slug: "example",
+	});
+
+	const started = Date.now() - 60_000;
+	await pg.insert(tediRationaleRecords).values(
+		(["failure", "success"] as const).flatMap((outcomeStatus) =>
+			[3000, 3000, 1000, 1000].map((duration, index) => {
+				const id = `${outcomeStatus}-${index}`;
+				const createdAt = started + index * 5000;
+				return {
+					...access,
+					id,
+					action: "Review",
+					rationale: "Checked the dependency",
+					workItemId: "work",
+					evidence: { taskType: outcomeStatus },
+					outcomeStatus,
+					proofRef:
+						outcomeStatus === "success"
+							? { kind: "run" as const, ref: id }
+							: null,
+					createdAt: new Date(createdAt).toISOString(),
+					completedAt: new Date(createdAt + duration).toISOString(),
+					toolCallRefs: ["call"],
+				};
+			}),
+		),
+	);
+
+	const { curves } = await getTaskTypeLearningCurves(db, access);
+	expect(curves).toMatchObject([
+		{
+			taskType: "failure",
+			direction: "flat",
+			baseline: { successRate: 0, averageDurationMs: 3000 },
+			recent: { successRate: 0, averageDurationMs: 1000 },
+		},
+		{
+			taskType: "success",
+			direction: "improved",
+			baseline: { successRate: 1, averageDurationMs: 3000 },
+			recent: { successRate: 1, averageDurationMs: 1000 },
+		},
+	]);
 });

@@ -323,6 +323,8 @@ export async function getTaskTypeLearningCurves(
 		const improved = Boolean(
 			baseline &&
 			recent &&
+			recent.successRate > 0 &&
+			recent.successRate >= baseline.successRate &&
 			(recent.successRate >=
 				baseline.successRate + LEARNING_TREND_THRESHOLDS.successGain ||
 				recent.averageSteps <=
