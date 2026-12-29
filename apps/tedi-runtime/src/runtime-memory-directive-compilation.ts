@@ -89,11 +89,7 @@ export async function onCompileDirectives(
 		...readDailyLogQueue(this).map((r) => r.entry),
 	];
 	const fallback = await compileDailyLogDirectives(daily);
-	let merged = [...directives, ...fallback];
-	if (!merged.length)
-		merged = this.directivesLoaded
-			? this.compiledDirectives
-			: await this.getDirectiveStore().load();
+	const merged = [...directives, ...fallback];
 	await this.runtimeAdmission()?.assertAcceptedTurn({ runId: admittedRunId });
 	await this.getDirectiveStore().save(merged);
 	this.ctx.storage.kv.put(

@@ -158,6 +158,8 @@ export interface MemoryLearnResult {
 
 export interface MemorySearchOptions {
 	recordAccess?: false;
+	/** The chat being answered; adds what was learned in chats its reader can open. */
+	sessionKey?: string | null;
 	/** Transport cap; a turn's recall passes its own budget. */
 	timeoutMs?: number;
 }

@@ -13,6 +13,8 @@ const BLOCKED_REVIEW_STATUSES = new Set([
 export type MemorySearchFactEligibility = {
 	orgId: string;
 	tediId?: string;
+	/** The query already checked who can open the chat a fact came from. */
+	readsChats?: boolean;
 	domainId?: string;
 	factType?: FactType;
 	minConfidence?: number;
@@ -69,5 +71,9 @@ export function isMemorySearchFactEligible(
 	// every tedi's private facts.
 	if (fact.visibility === "org" || fact.visibility === "shared") return true;
 	if (!options.tediId) return false;
-	return fact.visibility === "private" && fact.tediId === options.tediId;
+	return (
+		(fact.visibility === "private" ||
+			(fact.visibility === "workspace" && options.readsChats === true)) &&
+		fact.tediId === options.tediId
+	);
 }

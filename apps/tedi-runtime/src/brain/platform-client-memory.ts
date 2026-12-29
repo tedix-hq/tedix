@@ -1,3 +1,4 @@
+import { chatSessionKey } from "@tedix/api-contract/utils/runtime-identity";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import type {
 	EditTediCoreMemoryOutput,
@@ -67,6 +68,8 @@ export const memoryMethods = {
 				includeRelated: false,
 			},
 			options?.timeoutMs,
+			undefined,
+			{ chatSession: chatSessionKey(options?.sessionKey) },
 		);
 	},
 

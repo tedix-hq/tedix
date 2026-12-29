@@ -253,3 +253,19 @@ export function canonicalizeAgentSessionKey(input: {
 	}
 	return parts.join(":");
 }
+
+/** Names the chat a tedi is answering in, on its runtime's memory calls. */
+export const CHAT_SESSION_HEADER = "X-Tedix-Chat-Session";
+
+/**
+ * The session of a chat only some people can open: a workspace chat, or a Home
+ * chat the tedi was picked in. Work, mail and schedules are not one.
+ */
+export function chatSessionKey(
+	sessionKey: string | null | undefined,
+): string | undefined {
+	return sessionKey &&
+		/^(?:workspace:|agent:main:chat-)[\w:-]+$/.test(sessionKey)
+		? sessionKey
+		: undefined;
+}

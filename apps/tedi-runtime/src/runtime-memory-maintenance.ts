@@ -169,6 +169,10 @@ export async function onCompileBrainDigest(
 		if (timeout) clearTimeout(timeout);
 	}
 	if (!digest) {
+		// Too little is left to summarize, so the earlier summary goes as well.
+		await this.getBrainDigestStore().clear();
+		this.brainDigest = null;
+		this.brainDigestLoaded = true;
 		this.ctx.storage.kv.put(resultKey, {
 			task: "isolate-brain-digest",
 			empty: true,

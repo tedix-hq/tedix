@@ -63,6 +63,12 @@ export class DoBrainDigestStore {
 		}
 	}
 
+	/** Forget the digest when nothing is left to summarize. */
+	async clear(): Promise<void> {
+		this.ensureSchema();
+		this.runner.sql`DELETE FROM brain_digest WHERE id = ${DIGEST_ROW_ID}`;
+	}
+
 	/** Full-replace the single canonical digest row. */
 	async save(digest: BrainDigest): Promise<void> {
 		this.ensureSchema();

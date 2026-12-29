@@ -50,8 +50,8 @@ async function mapWithConcurrency<T, R>(
  *
  * Reads the tedi's domains + per-domain memory facts via the platform, groups
  * them by domain, and distills them into a reference digest via the injected
- * `LlmClient`. Returns `null` when there are too few facts (<3) so young tedis
- * are unaffected, or falls back to a deterministic non-LLM digest if the LLM
+ * `LlmClient`. Returns `null` when there are too few facts (<3), and throws when
+ * they could not be read, or falls back to a deterministic non-LLM digest if the LLM
  * call yields nothing. A billing refusal propagates so the caller can defer
  * and keep its prior digest. No side effects — callers persist/cache as needed.
  */
@@ -66,6 +66,7 @@ export async function compileBrainDigest(
 		confidence?: number;
 	}>;
 	let allDomainNames: string[] = [];
+	let searchError: unknown;
 
 	try {
 		const domainMap = await platform
@@ -84,7 +85,11 @@ export async function compileBrainDigest(
 		const searchResults = await mapWithConcurrency(
 			queries,
 			MAX_PARALLEL_MEMORY_SEARCHES,
-			(q) => platform.memorySearch(q, perQuery).catch(() => ({ results: [] })),
+			(q) =>
+				platform.memorySearch(q, perQuery).catch((error: unknown) => {
+					searchError = error;
+					return { results: [] };
+				}),
 		);
 
 		const seen = new Set<string>();
@@ -119,13 +124,17 @@ export async function compileBrainDigest(
 		facts.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
 		facts = facts.slice(0, MAX_FACTS);
 	} catch (err) {
-		console.log(
-			`[brain-bridge] Brain digest: fetch skipped (${err instanceof Error ? err.message : String(err)})`,
-		);
-		return null;
+		searchError = err;
+		facts = [];
 	}
 
 	if (facts.length < 3) {
+		// Null means "nothing to summarize" and drops the saved digest. A read
+		// that failed is not that.
+		if (searchError)
+			throw new Error("Brain digest memory could not be read", {
+				cause: searchError,
+			});
 		console.log(
 			`[brain-bridge] Brain digest: only ${facts.length} facts, need 3+ — skipping`,
 		);

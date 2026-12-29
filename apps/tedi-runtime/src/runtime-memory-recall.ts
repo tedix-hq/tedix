@@ -379,6 +379,7 @@ export async function brainDigestAddendum(
 				? await platform.memorySearch(query, limit, {
 						...(learningDisabled ? { recordAccess: false as const } : {}),
 						timeoutMs,
+						sessionKey,
 					})
 				: null;
 		},

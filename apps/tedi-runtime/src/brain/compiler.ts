@@ -76,10 +76,8 @@ export async function compileDirectives(
 			outcomeStatus: r.outcomeStatus,
 		}));
 	} catch (err) {
-		logger.log(
-			`[brain-bridge] Compiler: rationale fetch skipped (${err instanceof Error ? err.message : String(err)})`,
-		);
-		return [];
+		// An empty list replaces the saved directives, so a failed read is not one.
+		throw new Error("Directive decisions could not be read", { cause: err });
 	}
 
 	const completed = filterCompleted(records);

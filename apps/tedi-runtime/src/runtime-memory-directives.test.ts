@@ -77,11 +77,24 @@ assert.equal((saved as unknown[]).length, 1);
 assert.ok(rows.get("memory:lastDirectiveCompileAt"));
 
 rows.set("memory:daily:recent", []);
-await onCompileDirectives.call(host, "empty-cycle");
+const readable = host.getPlatformClient;
+host.getPlatformClient = async () => ({
+	getRationaleChain: async () => {
+		throw new Error("unavailable");
+	},
+});
+await onCompileDirectives.call(host, "failed-read").catch(() => {});
 assert.equal(
 	(saved as unknown[]).length,
 	1,
-	"an empty cycle preserves prior learned directives",
+	"a failed read preserves prior learned directives",
+);
+host.getPlatformClient = readable;
+await onCompileDirectives.call(host, "empty-cycle");
+assert.equal(
+	(saved as unknown[]).length,
+	0,
+	"directives go when nothing readable supports them any more",
 );
 
 const db = new Database(":memory:");

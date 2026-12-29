@@ -326,6 +326,7 @@ export async function guestTurnLearn(
 			runId,
 			sessionKey,
 			origin: "chat",
+			...(input.tediOwnerUserId ? {} : { staysInChat: true, dailyLog: false }),
 			...(executionEvidence.length > 0 ? { executionEvidence } : {}),
 		});
 		return { accepted: true };

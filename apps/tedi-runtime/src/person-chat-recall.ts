@@ -73,6 +73,7 @@ export async function personChatMemoryAddendum(
 									? { recordAccess: false as const }
 									: {}),
 								timeoutMs,
+								sessionKey,
 							})
 						: null;
 				},

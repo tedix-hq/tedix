@@ -21,6 +21,8 @@ export interface TurnMemoryEffectsInput {
 	toolCallRefs?: string[];
 	/** Canonical, content-free tool outcomes captured before trace consumption. */
 	executionEvidence?: ObserverToolExecutionEvidence[];
+	/** See `BridgeTurnInput.staysInChat`. */
+	staysInChat?: boolean;
 	/** Await the bridge inline (workflow commit needs completion ordering). */
 	awaitBridge?: boolean;
 	/** Workflow commit logs only genuine inserts. */
@@ -67,6 +69,7 @@ export function planTurnMemoryEffects(
 		...(input.learningMode !== undefined
 			? { learningMode: input.learningMode }
 			: {}),
+		...(input.staysInChat ? { staysInChat: true } : {}),
 		...(input.traceId ? { traceId: input.traceId } : {}),
 	};
 	if (
@@ -81,6 +84,9 @@ export function planTurnMemoryEffects(
 	return {
 		payload,
 		awaitBridge: input.awaitBridge === true,
-		dailyLog: input.dailyLog !== false,
+		// The daily log is one file for every chat.
+		dailyLog:
+			input.dailyLog !== false &&
+			!input.sessionKey.startsWith("agent:main:chat-"),
 	};
 }

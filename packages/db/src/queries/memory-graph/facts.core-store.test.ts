@@ -4,6 +4,7 @@ import {
 	memoryEntityResolutions,
 } from "../../schema-pg/tables/memory";
 import { tedis } from "../../schema-pg/tables/tedis";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import { consolidateMemory } from "./consolidation";
 import { readConsolidation } from "./consolidation-format";
 import { getEdgesForFacts, getRelatedFactsForFacts } from "./edges";
@@ -963,5 +964,61 @@ describe("Postgres facts", () => {
 			limit: 20,
 		});
 		expect(idsOf(visible)).not.toContain("mined-missing");
+	});
+
+	it("recalls what a chat taught only for readers of that chat", async () => {
+		await db.insert(osWorkspaces).values(
+			(["private", "org"] as const).map((visibility) => ({
+				id: `chat-${visibility}`,
+				...org,
+				name: `Chat ${visibility}`,
+				visibility,
+				ownerUserId: "river",
+				createdByKind: "user" as const,
+				createdById: "river",
+			})),
+		);
+		for (const [id, sourceSessionId] of [
+			["from-private", "workspace:chat-private"],
+			["from-org", "workspace:chat-org"],
+			["from-home", "agent:main:chat-0f"],
+			["from-unknown", "tedi:guest:1"],
+		] as const)
+			await addFact({
+				id,
+				tediId: "tedi",
+				content: `Quokka launch detail ${id}`,
+				visibility: "workspace",
+				sourceSessionId,
+			});
+		const recalled = async (
+			chatReader?: Parameters<typeof lexicalRecall>[1]["chatReader"],
+		) => {
+			const scope = { ...org, tediId: "tedi", chatReader };
+			const found = await lexicalRecall(db, scope, "quokka launch", 5_000);
+			const hydrated = await hydrateRecall(
+				db,
+				scope,
+				["from-private", "from-org", "from-home", "from-unknown"],
+				5_000,
+			);
+			expect(idsOf(hydrated).sort()).toEqual(
+				found.map((item) => item.factId).sort(),
+			);
+			return idsOf(hydrated).sort();
+		};
+		expect(await recalled()).toEqual([]);
+		expect(await recalled({ userIds: ["river"] })).toEqual([
+			"from-org",
+			"from-private",
+		]);
+		expect(
+			await recalled({ userIds: [], sessionKey: "agent:main:chat-0f" }),
+		).toEqual(["from-home", "from-org"]);
+		expect(
+			idsOf(await getActiveFacts(db, org)).filter((id) =>
+				id.startsWith("from-"),
+			),
+		).toEqual([]);
 	});
 });

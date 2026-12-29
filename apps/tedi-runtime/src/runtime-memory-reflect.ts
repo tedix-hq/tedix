@@ -77,6 +77,7 @@ export async function runBridgeTurnInner(
 				platformClient.forRequest({
 					signal,
 					traceId: payload.traceId ?? payload.runId,
+					sessionKey: payload.sessionKey ?? payload.user.sessionKey,
 				}),
 				`${payload.runId}:memory`,
 			);
@@ -89,12 +90,21 @@ export async function runBridgeTurnInner(
 			);
 			return;
 		}
+		// A picked tedi's Home chat is one person's, whoever the tedi belongs to.
+		const staysInChat =
+			payload.staysInChat ||
+			Boolean(
+				(payload.sessionKey ?? payload.user.sessionKey)?.startsWith(
+					"agent:main:chat-",
+				),
+			);
 		// Each optional stage gets a client bound to its own abort signal.
 		const platformFor = (stageSignal: AbortSignal) =>
 			this.admittedEffectPort(
 				platformClient.forRequest({
 					signal: stageSignal,
 					traceId: payload.traceId ?? payload.runId,
+					sessionKey: payload.sessionKey ?? payload.user.sessionKey,
 				}),
 				`${payload.runId}:memory`,
 			);
@@ -259,6 +269,7 @@ export async function runBridgeTurnInner(
 						platform: platformFor(stageSignal),
 						dedup: this.getDedupStore(),
 						learningBudgetSignal: stageSignal,
+						...(staysInChat ? { entities: false as const } : {}),
 						currentTask: parsed.currentTasks?.[0],
 						sourceEvidence: buildMemorySourceEvidence(
 							observerUser,
@@ -315,30 +326,32 @@ export async function runBridgeTurnInner(
 			// detect patterns recurring ACROSS turns against the rolling buffer
 			// and promote them to draft/improved muscle-memory skills. DO SQLite
 			// backs the per-pattern dedup, so it is idempotent.
-			runLearningStage(
-				parallelStageContext,
-				"crystallizer",
-				async (stageSignal) => {
-					const crystalStore = this.getCrystallizationStore();
-					crystalStore.bufferObservations(
-						parsed.observations,
-						payload.assistant.ts,
-					);
-					const crystallized = await runCrystallization({
-						observations: crystalStore.loadBufferedObservations(),
-						platform: platformFor(stageSignal),
-						stateStore: crystalStore,
-					});
-					if (crystallized > 0) {
-						console.log(
-							`[isolate-crystallizer] crystallized=${crystallized} tedi=${this.state.slug}`,
-						);
-					}
-				},
-			),
+			staysInChat
+				? undefined
+				: runLearningStage(
+						parallelStageContext,
+						"crystallizer",
+						async (stageSignal) => {
+							const crystalStore = this.getCrystallizationStore();
+							crystalStore.bufferObservations(
+								parsed.observations,
+								payload.assistant.ts,
+							);
+							const crystallized = await runCrystallization({
+								observations: crystalStore.loadBufferedObservations(),
+								platform: platformFor(stageSignal),
+								stateStore: crystalStore,
+							});
+							if (crystallized > 0) {
+								console.log(
+									`[isolate-crystallizer] crystallized=${crystallized} tedi=${this.state.slug}`,
+								);
+							}
+						},
+					),
 			// Promote confirmed task intents through the canonical Work Items API.
 			// The local store keeps promotion idempotent; provider sync is separate.
-			parsed.taskIntents && parsed.taskIntents.length > 0
+			!staysInChat && parsed.taskIntents && parsed.taskIntents.length > 0
 				? runLearningStage(
 						parallelStageContext,
 						"task_promotion",
@@ -413,6 +426,7 @@ export async function runBridgeTurnInner(
 			rationaleRecordIds,
 			artifactIds: collectedArtifactIds,
 		};
+		if (staysInChat) return;
 		await runLearningStage(
 			stageContext,
 			"trace_bundle",

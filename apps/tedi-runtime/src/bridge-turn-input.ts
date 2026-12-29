@@ -33,6 +33,11 @@ export interface BridgeTurnInput {
 	sessionKey?: string;
 	/** Disable all adaptive after-turn learning side effects for this turn. */
 	learningMode?: AdaptiveLearningMode;
+	/**
+	 * An organization tedi answered in a chat others cannot open. It keeps the
+	 * facts and the decision with that chat and makes nothing shared of it.
+	 */
+	staysInChat?: boolean;
 	/** Home Work Item served by this delegated turn, when present. */
 	workItemId?: string;
 }

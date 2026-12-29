@@ -8,6 +8,7 @@ import {
 	type FactType,
 	findCurrentFactsByTopicKey,
 } from "@tedix/db/queries/memory-graph/facts";
+import { chatMemoryReader } from "../../../services/chat-memory-reader";
 import {
 	boundRecall,
 	HYBRID_RECALL_BUDGET_MS,
@@ -68,6 +69,7 @@ const searchProcedure = authed.search
 		const tediId =
 			context.tediId ??
 			(named && readsPrivateMemoryOf(named, context) ? named.id : undefined);
+		const chatReader = await chatMemoryReader(context, inputTediId);
 		const topicKey = rawTopicKey?.trim() || undefined;
 		const query = rawQuery?.trim() || topicKey || "";
 		const requestedTopK = topK ?? 10;
@@ -131,6 +133,7 @@ const searchProcedure = authed.search
 					recallMemoryFacts(context.db, {
 						organizationId: orgId,
 						tediId,
+						chatReader,
 						query,
 						domainIds: domainId ? [domainId] : undefined,
 						factTypes: factType ? [factType] : undefined,
@@ -165,6 +168,7 @@ const searchProcedure = authed.search
 					{
 						organizationId: orgId,
 						tediId,
+						chatReader,
 						includeGraphAnchors,
 					},
 					candidateResults.map((r) => r.factId),
@@ -179,6 +183,7 @@ const searchProcedure = authed.search
 					!isMemorySearchFactEligible(fact, {
 						orgId,
 						tediId,
+						readsChats: Boolean(chatReader),
 						domainId,
 						factType: factType as FactType | undefined,
 						minConfidence,

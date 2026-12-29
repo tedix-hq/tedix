@@ -244,4 +244,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261229162647_person-task-deadline-cards",
 	"20261229171529_work-items-repeating",
 	"20261229174947_drop-identity-routing-triggers",
+	"20261229175322_memory-learned-in-chats",
 ];

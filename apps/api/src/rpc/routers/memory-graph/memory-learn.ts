@@ -36,6 +36,7 @@ import {
 	resolveReviewStatus,
 	resolveUsePolicy,
 } from "./memory-fact-review";
+import { organizationTediChat } from "../../../services/chat-memory-reader";
 import { getHeader } from "./memory-search-logging";
 import {
 	linkRelatedLearnFacts,
@@ -83,13 +84,20 @@ export const learn = authed.learn
 			tediId: input.tediId ?? context.tediId ?? forwardedTediId,
 			metadata: inputMetadata ?? undefined,
 		});
-		const { tediId: factTediId, visibility } = resolveMemoryFactOwnership({
+		const chatSession = await organizationTediChat(context, input.tediId);
+		const owner = resolveMemoryFactOwnership({
 			memoryScope,
 			inputTediId: input.tediId,
 			contextTediId: context.tediId,
 			forwardedTediId,
 			visibility: input.visibility,
 		});
+		// What an organization tedi learns in a chat is read back only for people
+		// who can open that chat.
+		const factTediId = chatSession?.tediId ?? owner.tediId;
+		const visibility = chatSession ? ("workspace" as const) : owner.visibility;
+		const sourceSessionId =
+			chatSession?.sessionKey ?? input.sourceSessionId ?? null;
 
 		// Keep the stored content hash stable so existing facts still deduplicate
 		// when the new fact has the same owner, scope, and visibility.
@@ -98,7 +106,7 @@ export const learn = authed.learn
 			context.db,
 			{ organizationId: orgId },
 			contentHash,
-			{ tediId: factTediId, memoryScope, visibility },
+			{ tediId: factTediId, memoryScope, visibility, sourceSessionId },
 		);
 		if (existingByHash) {
 			// Exact duplicate — boost existing fact instead of creating a new one
@@ -133,13 +141,16 @@ export const learn = authed.learn
 			memoryScope,
 			usePolicy,
 		});
-		const topicKey = deriveTopicKey(
-			{
-				topicKey: input.topicKey,
-				metadata: inputMetadata ?? undefined,
-			},
-			orgId,
-		);
+		// A chat's own fact replaces nothing outside that chat.
+		const topicKey = chatSession
+			? null
+			: deriveTopicKey(
+					{
+						topicKey: input.topicKey,
+						metadata: inputMetadata ?? undefined,
+					},
+					orgId,
+				);
 		const qualityInput = {
 			factId,
 			content: input.content,
@@ -207,7 +218,7 @@ export const learn = authed.learn
 			confidence: input.confidence,
 			priority: memoryScope === "graph" ? "background" : input.priority,
 			source: resolvedSource,
-			sourceSessionId: input.sourceSessionId ?? null,
+			sourceSessionId,
 			sourceUrl: input.sourceUrl ?? null,
 			sourceHash: contentHash,
 			metadata: inputMetadata,
@@ -290,7 +301,7 @@ export const learn = authed.learn
 			status: "probation",
 			validFrom: now,
 			source: resolvedSource,
-			sourceSessionId: input.sourceSessionId ?? null,
+			sourceSessionId,
 			sourceUrl: input.sourceUrl ?? null,
 			sourceHash: contentHash,
 			topicKey,

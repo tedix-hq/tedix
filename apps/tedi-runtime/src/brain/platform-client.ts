@@ -1,3 +1,7 @@
+import {
+	CHAT_SESSION_HEADER,
+	chatSessionKey,
+} from "@tedix/api-contract/utils/runtime-identity";
 import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
 /**
  * PlatformClient — Tedix oRPC API contract + HTTP implementation.
@@ -103,6 +107,8 @@ export interface PlatformClientRequest {
 			retryDelayMs?: number | ((attempt: number) => number);
 			/** Aborts this call alongside the request-scoped signal. */
 			signal?: AbortSignal;
+			/** The chat this call answers in. */
+			chatSession?: string;
 		},
 	): Promise<T>;
 	getRationaleChain(limit: number): Promise<RationaleChainResult>;
@@ -124,6 +130,7 @@ export class HttpPlatformClient implements PlatformClient {
 	private readonly fetchImpl: typeof fetch;
 	/** Episode trace bound to the active turn (P0.2). Null = out-of-turn. */
 	private episodeTrace: string | null = null;
+	private chatSession: string | undefined;
 	private requestSignal?: AbortSignal;
 	private readonly config: PlatformClientConfig;
 
@@ -175,10 +182,13 @@ export class HttpPlatformClient implements PlatformClient {
 	forRequest(context: {
 		signal: AbortSignal;
 		traceId: string;
+		/** The chat this run answers in; what it learns stays with that chat. */
+		sessionKey?: string | null;
 	}): HttpPlatformClient {
 		const scoped = new HttpPlatformClient(this.config, this.accessKeyExchange);
 		scoped.requestSignal = context.signal;
 		scoped.episodeTrace = context.traceId;
+		scoped.chatSession = chatSessionKey(context.sessionKey);
 		return scoped;
 	}
 
@@ -531,6 +541,7 @@ export class HttpPlatformClient implements PlatformClient {
 			retryDelayMs?: number | ((attempt: number) => number);
 			/** Aborts this call alongside the request-scoped signal. */
 			signal?: AbortSignal;
+			chatSession?: string;
 		},
 	): Promise<T> {
 		const signal =
@@ -539,6 +550,8 @@ export class HttpPlatformClient implements PlatformClient {
 				: (options?.signal ?? this.requestSignal);
 		signal?.throwIfAborted();
 		const headers = await this.getHeaders();
+		const chatSession = options?.chatSession ?? this.chatSession;
+		if (chatSession) headers[CHAT_SESSION_HEADER] = chatSession;
 		signal?.throwIfAborted();
 		const procedurePath = procedure.replace(/\./g, "/");
 		// Keep cognitive writes on the active turn's trace.

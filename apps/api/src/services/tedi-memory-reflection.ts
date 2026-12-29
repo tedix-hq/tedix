@@ -91,7 +91,9 @@ export function quietConversations(
 		if (
 			!key.startsWith("agent:") ||
 			key.startsWith("agent:main:repository-observer:") ||
-			key.startsWith("agent:main:cron:")
+			key.startsWith("agent:main:cron:") ||
+			// One person's Home chat must not become memory everybody meets.
+			key.startsWith("agent:main:chat-")
 		)
 			continue;
 		const list = byConversation.get(event.conversationId) ?? [];

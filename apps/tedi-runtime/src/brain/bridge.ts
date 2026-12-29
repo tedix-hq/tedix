@@ -141,6 +141,8 @@ export interface BridgeOptions {
 	dedup: DedupStore;
 	/** Aborts when the bridge stage of the learning pass spends its budget. */
 	learningBudgetSignal?: AbortSignal;
+	/** False keeps entity names, which are shared by all chats, out of it. */
+	entities?: boolean;
 	currentTask?: string;
 	/** The bounded turn the Observer saw; request-only evidence for the quality judgment. */
 	sourceEvidence?: MemorySourceEvidence;
@@ -369,13 +371,16 @@ export async function bridgeObservations(
 	}
 
 	// Entity bridging ----------------------------------------------------------
-	const entityBridged = await bridgeEntities({
-		bridgedObservations,
-		platform,
-		dedup,
-		learningBudgetSignal,
-		logger,
-	});
+	const entityBridged =
+		options.entities === false
+			? 0
+			: await bridgeEntities({
+					bridgedObservations,
+					platform,
+					dedup,
+					learningBudgetSignal,
+					logger,
+				});
 
 	if ((bridged > 0 || entityBridged > 0) && dedup.flush) {
 		await dedup.flush();
