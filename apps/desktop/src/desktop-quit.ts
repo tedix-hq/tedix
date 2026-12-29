@@ -2,6 +2,7 @@ import { app, globalShortcut, powerMonitor, WebContentsView } from "electron";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { windowState } from "./desktop-window-state";
 import { stopBundledLocal } from "./local-service";
+import { stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
 import { startExitGuard } from "./quit-guard";
 import { runnersRunning } from "./runner-state";
@@ -50,7 +51,8 @@ export function registerQuitHandlers({
 		startExitGuard(process.pid, 8);
 		quitTimer = setTimeout(() => {
 			log("quit: still open five seconds after the runners stopped; exiting");
-			// This exit skips will-quit, which stops the local server.
+			// This exit skips will-quit, which stops both.
+			stopFolderTasks();
 			stopBundledLocal();
 			app.exit(0);
 		}, 5000);
