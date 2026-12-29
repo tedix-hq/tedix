@@ -209,6 +209,11 @@ export function NeedsYouCard({
 										? `Written by ${sanitizeUntrustedText(rule.authorName)}`
 										: "Author name unavailable"}
 								</Text>
+								<Text as="p" role="body">
+									Approve this rule if every tedi in your organization should
+									follow it; otherwise, decline it to keep it from taking
+									effect.
+								</Text>
 								<PendingRuleActions key={rule.revision} rule={rule} />
 							</li>
 						))}

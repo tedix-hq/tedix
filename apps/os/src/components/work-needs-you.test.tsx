@@ -261,46 +261,52 @@ it("lists a handed-in result once in Work and keeps the Inbox review actions", a
 	expect(host.querySelector(`[href="/work/items/${item.id}"]`)).toBeNull();
 });
 
-it("shows the author's name to an Inbox approver and clears the rule after approval", async () => {
-	client.setDefaultOptions({ queries: { enabled: false } });
-	rulesApi.listPendingApprovals.mockResolvedValue({
-		rules: [
-			{
-				id: "rule-1",
-				text: "Include the task link.",
-				revision: 2,
-				authorName: "Casey Reed",
-			},
-		],
-		nextOffset: null,
-	});
-	rulesApi.approve.mockImplementation(async () => {
+it.each([
+	{ label: "Approve", mutation: "approve" },
+	{ label: "Decline", mutation: "retire" },
+] as const)(
+	"clears a pending Inbox rule after $label",
+	async ({ label, mutation }) => {
+		client.setDefaultOptions({ queries: { enabled: false } });
 		rulesApi.listPendingApprovals.mockResolvedValue({
-			rules: [],
+			rules: [
+				{
+					id: "rule-1",
+					text: "Include the task link.",
+					revision: 2,
+					authorName: "Casey Reed",
+				},
+			],
 			nextOffset: null,
 		});
-	});
-	const inbox = <NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />;
-	await render(inbox);
-	expect(rulesApi.listPendingApprovals).not.toHaveBeenCalled();
-	access.role = "owner";
-	await render(<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />);
-	await vi.waitFor(() =>
-		expect(host.textContent).toContain("Written by Casey Reed"),
-	);
-	expect(host.textContent).toContain("Rule waiting: Include the task link.");
-	const approve = Array.from(host.querySelectorAll("button")).find(
-		(button) => button.textContent === "Approve",
-	)!;
-	await act(async () => approve.click());
-	expect(rulesApi.approve).toHaveBeenCalledWith(
-		{ ruleId: "rule-1", expectedRevision: 2 },
-		expect.anything(),
-	);
-	await vi.waitFor(() =>
-		expect(host.textContent).not.toContain("Rule waiting:"),
-	);
-});
+		rulesApi[mutation].mockImplementation(async () => {
+			rulesApi.listPendingApprovals.mockResolvedValue({
+				rules: [],
+				nextOffset: null,
+			});
+		});
+		const inbox = <NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />;
+		await render(inbox);
+		expect(rulesApi.listPendingApprovals).not.toHaveBeenCalled();
+		access.role = "owner";
+		await render(<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />);
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Written by Casey Reed"),
+		);
+		expect(host.textContent).toContain("Rule waiting: Include the task link.");
+		const action = Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === label,
+		)!;
+		await act(async () => action.click());
+		expect(rulesApi[mutation]).toHaveBeenCalledWith(
+			{ ruleId: "rule-1", expectedRevision: 2 },
+			expect.anything(),
+		);
+		await vi.waitFor(() =>
+			expect(host.textContent).not.toContain("Rule waiting:"),
+		);
+	},
+);
 
 it.each([
 	{ role: "viewer", code: "FORBIDDEN", warns: false },

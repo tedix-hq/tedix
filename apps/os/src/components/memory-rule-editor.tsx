@@ -118,11 +118,14 @@ function useRuleMutationOptions() {
 	};
 }
 
-function useRuleDecisions(options: ReturnType<typeof useRuleMutationOptions>) {
+function useRuleDecisions(
+	options: ReturnType<typeof useRuleMutationOptions>,
+	retireMessage = "Rule retired",
+) {
 	const retire = useMutation({
 		...osQuery.rules.retire.mutationOptions(),
 		...options,
-		onSuccess: () => toast.success("Rule retired"),
+		onSuccess: () => toast.success(retireMessage),
 	});
 	const approve = useMutation({
 		...osQuery.rules.approve.mutationOptions(),
@@ -137,7 +140,10 @@ export function PendingRuleActions({
 }: {
 	rule: Pick<Rule, "id" | "revision">;
 }) {
-	const { retire, approve } = useRuleDecisions(useRuleMutationOptions());
+	const { retire, approve } = useRuleDecisions(
+		useRuleMutationOptions(),
+		"Rule declined",
+	);
 	const busy = retire.isPending || approve.isPending;
 	const change = { ruleId: rule.id, expectedRevision: rule.revision };
 	return (
@@ -150,7 +156,7 @@ export function PendingRuleActions({
 				disabled={busy}
 				onClick={() => retire.mutate(change)}
 			>
-				Retire
+				Decline
 			</Button>
 		</div>
 	);
