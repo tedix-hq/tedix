@@ -182,6 +182,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 	};
 	grid.onkeydown = (event) => {
 		if (
+			event.target !== grid ||
 			event.isComposing ||
 			state.editing ||
 			!state.draft ||
@@ -242,12 +243,9 @@ export function createSheetCommands(ctx: CommandsContext) {
 					};
 			choose(point.row, point.column, event.shiftKey);
 			reveal();
-		} else if (event.key === "Tab" || event.key === "Enter") {
+		} else if (event.key === "Enter") {
 			event.preventDefault();
-			advance(
-				event.key === "Tab" ? "horizontal" : "vertical",
-				event.shiftKey ? -1 : 1,
-			);
+			advance("vertical", event.shiftKey ? -1 : 1);
 		} else if (event.key === "Home" || event.key === "End") {
 			event.preventDefault();
 			choose(

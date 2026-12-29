@@ -6,8 +6,10 @@ import type { MenuItem } from "./sheet-menu-popover";
 const SHORTCUTS: [string, string][] = [
 	["Arrows", "Move; hold Shift to select a range"],
 	["Ctrl/⌘ Arrows", "Jump to the edge of the data"],
-	["Enter or F2", "Edit the cell; Escape cancels"],
-	["Tab, Enter", "Move on, staying inside a selected range"],
+	["F2 or typing", "Edit the cell; Escape cancels"],
+	["Tab / Shift+Tab", "Leave the grid when not editing a cell"],
+	["Tab / Shift+Tab while editing", "Save and move right or left"],
+	["Enter / Shift+Enter", "Move down or up; save first if editing"],
 	["Ctrl/⌘ C, X, V", "Copy, cut and paste"],
 	["Ctrl/⌘ Z, Shift Z", "Undo and redo"],
 	["Ctrl/⌘ B, I, U", "Bold, italic and underline"],
