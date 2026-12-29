@@ -393,6 +393,52 @@ describe("workspace agent data storage", () => {
 		});
 	});
 
+	test("an agent that rewrites a document keeps what people suggested in it", async () => {
+		await runInDurableObject(workspace(scope), async (_instance, state) => {
+			seedTenantWorkspaces(state.storage.sql, scope);
+			const data = port(createTenantStoreDb(state.storage), true, {
+				bucket: testEnv.R2_BUCKET,
+				commitOutput: (_outputId, write) => write(),
+				notifyOutputRevision: async () => {},
+			});
+			const suggested = {
+				type: "doc" as const,
+				content: [
+					{
+						type: "paragraph",
+						content: [
+							{
+								type: "text",
+								text: "More",
+								marks: [
+									{
+										type: "suggestInsert",
+										attrs: { by: "p_1", name: "Sam", at: "2026-12-29" },
+									},
+								],
+							},
+						],
+					},
+				],
+			};
+			const { id } = await data.createOutput({
+				title: "Notes",
+				content: { kind: "document", blocks: [], suggested },
+				actorId: "person-1",
+			});
+			await data.reviseOutput({
+				outputId: id,
+				content: {
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "From the agent" }],
+				},
+				expectedRevision: 1,
+				actorId: "person-1",
+			});
+			expect((await data.getOutput(id))?.content).toMatchObject({ suggested });
+		});
+	});
+
 	test("limits step and message text returned by readRun, and leaves billing figures out", async () => {
 		const { data, seedRun, userId, now } = await liveRunFixture();
 		const { workItemId, attemptId } = await seedRun("codex");

@@ -10,6 +10,7 @@ import {
 	listOsOutputRevisions,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { CallNotApplied, parseInput } from "./call-failure";
+import { keepSuggestions } from "@tedix/api-contract/utils/os-output-input";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	sheetBlockManifest,
@@ -393,9 +394,12 @@ export async function reviseOutput(
 ): Promise<OutputDetail> {
 	const existing = await getOutput(host, input.outputId);
 	if (!existing) throw new CallNotApplied("Output not found");
-	const content = canonicalizeOutputContent(
+	const written = canonicalizeOutputContent(
 		parseInput(OsOutputContentInputSchema, input.content),
 	);
+	const content = existing.content
+		? keepSuggestions(written, existing.content)
+		: written;
 	if (content.kind !== existing.kind)
 		throw new CallNotApplied(
 			`Output is a ${existing.kind}; a ${content.kind} body cannot revise it`,
