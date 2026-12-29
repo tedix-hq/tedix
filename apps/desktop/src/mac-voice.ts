@@ -5,7 +5,6 @@ import {
 	app,
 	BrowserWindow,
 	desktopCapturer,
-	globalShortcut,
 	ipcMain,
 	powerMonitor,
 	screen,
@@ -20,7 +19,6 @@ import {
 } from "./mac-voice-azure-connect";
 import { createMacVoiceReview } from "./mac-voice-review";
 
-const shortcut = "Alt+Shift+Space";
 const finderTool = {
 	type: "function",
 	name: "use_finder",
@@ -48,9 +46,8 @@ export function createMacVoice(root: string) {
 		ipcMain.on("mac-voice:stop", (event) => {
 			if (event.sender === panel?.webContents) close();
 		});
-		globalShortcut.register(shortcut, open);
+
 		app.once("will-quit", () => {
-			globalShortcut.unregister(shortcut);
 			close();
 		});
 		powerMonitor.on("lock-screen", close);

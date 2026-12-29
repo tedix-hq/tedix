@@ -1,7 +1,32 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const appRoot = join(import.meta.dirname, "..");
+if (process.platform === "darwin") {
+	const dir = join(appRoot, "out/mac-control");
+	mkdirSync(dir, { recursive: true });
+	for (const arch of process.env.DESKTOP_SOURCE_SHA
+		? ["arm64", "x64"]
+		: [process.arch]) {
+		const build = Bun.spawnSync(
+			[
+				"xcrun",
+				"swiftc",
+				"-target",
+				(arch === "arm64" ? "arm64" : "x86_64") + "-apple-macosx13.0",
+				"native/mac-control/main.swift",
+				"-o",
+				join(dir, arch),
+			],
+			{ cwd: appRoot, stderr: "inherit" },
+		);
+		if (build.exitCode) process.exit(build.exitCode);
+	}
+	await Bun.write(
+		join(dir, "LICENSE"),
+		Bun.file(join(appRoot, "native/mac-control/LICENSE")),
+	);
+}
 const integrationsRoot = join(appRoot, "src", "integrations");
 let configExpr = "undefined";
 if (existsSync(integrationsRoot)) {
@@ -33,6 +58,7 @@ const proc = Bun.spawnSync(
 		"src/main.ts",
 		"src/preload.ts",
 		"src/mac-voice-preload.ts",
+		"src/mac-assist-preload.ts",
 		"src/browser-passkeys-preload.ts",
 		"src/sign-in-preload.ts",
 		"--outdir",

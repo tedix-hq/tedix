@@ -29,6 +29,7 @@ const OPEN_OVERLAY = `[...document.querySelectorAll(
 
 export function createDesktopWindows({
 	root,
+	openMacVoice,
 	localPage,
 	getAppSignIn,
 	getInputBar,
@@ -44,6 +45,7 @@ export function createDesktopWindows({
 }: {
 	root: string;
 	localPage: WebPreferences;
+	openMacVoice?: () => void;
 	getAppSignIn: () => AppSignIn;
 	getInputBar: () => BrowserWindow | undefined;
 	getQuestionWindow: () => BrowserWindow | undefined;
@@ -387,6 +389,7 @@ export function createDesktopWindows({
 		cloudWaits,
 		createMainWindow: () =>
 			createMainWindow({
+				openMacVoice,
 				root,
 				localPage,
 				cloudWaits,

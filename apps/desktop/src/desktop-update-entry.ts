@@ -3,7 +3,7 @@ import type { UpdateView } from "./api";
 import { windowState } from "./desktop-window-state";
 import { log } from "./log";
 
-const ROOM = 48;
+const macLauncher = process.platform === "darwin";
 /** The page's sidebar takes 200 ms to open or close. */
 const SIDEBAR_MOVE_MS = 300;
 const SIDEBAR_CHANGE = `new Promise((resolve) => {
@@ -57,18 +57,26 @@ export function createUpdateEntry({
 	 * The Tedix OS page keeps the space above its account row free while the
 	 * entry is there: the app adds the room and finds where it ended up.
 	 */
-	let roomRule: { key: Promise<string>; zoom: number } | undefined;
+	let roomRule:
+		| { key: Promise<string>; zoom: number; room: number }
+		| undefined;
 	function makeRoom(on: boolean, again = false): void {
 		const contents = windowState.os?.webContents;
 		if (!contents || contents.isDestroyed()) return;
 		const zoom = contents.getZoomFactor();
-		if (!again && (on ? roomRule?.zoom === zoom : !roomRule)) return;
+		const room = macLauncher && updateView().kind !== "hidden" ? 88 : 48;
+		if (
+			!again &&
+			(on ? roomRule?.zoom === zoom && roomRule.room === room : !roomRule)
+		)
+			return;
 		const old = again ? undefined : roomRule;
 		roomRule = on
 			? {
 					zoom,
+					room,
 					key: contents.insertCSS(
-						`[data-sidebar="footer"] { padding-top: ${ROOM / zoom}px !important; }`,
+						`[data-sidebar="footer"] { padding-top: ${room / zoom}px !important; }`,
 					),
 				}
 			: undefined;
@@ -80,7 +88,7 @@ export function createUpdateEntry({
 	async function findSidebar(): Promise<void> {
 		const contents = windowState.os?.webContents;
 		if (!contents || contents.isDestroyed()) return;
-		const shown = updateView().kind !== "hidden";
+		const shown = macLauncher || updateView().kind !== "hidden";
 		makeRoom(shown);
 		if (!shown) {
 			overlay.sidebarSpot = null;
@@ -126,7 +134,7 @@ export function createUpdateEntry({
 	async function watchSidebar(): Promise<void> {
 		const contents = windowState.os?.webContents;
 		if (watchingSidebar || !contents || contents.isDestroyed()) return;
-		if (updateView().kind === "hidden") return;
+		if (!macLauncher && updateView().kind === "hidden") return;
 		watchingSidebar = true;
 		try {
 			if (

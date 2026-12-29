@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:"
+		/>
+		<title>Talk to your Mac</title>
+		<style>
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 8px 10px;
+				color: #0c2437;
+				font: 14px/1.45 system-ui;
+				user-select: none;
+				overflow: hidden;
+			}
+			header,
+			section {
+				background: #f8fbff;
+				border: 1px solid #fff9;
+				border-radius: 22px;
+				box-shadow:
+					0 3px 9px #0e294c30,
+					0 0 0 1px #19496816;
+			}
+			header {
+				height: 50px;
+				border-radius: 26px;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				padding: 6px 7px 6px 17px;
+				background: linear-gradient(112deg, #b6f2ff, #98dcff 60%, #c9eeff);
+				-webkit-app-region: drag;
+			}
+			#label {
+				flex: 1;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				font-weight: 550;
+			}
+			button {
+				color: inherit;
+				border: 0;
+				background: #deebf6;
+				font: 600 13px system-ui;
+				cursor: pointer;
+				border-radius: 22px;
+				padding: 9px 12px;
+				-webkit-app-region: no-drag;
+			}
+			button:disabled {
+				opacity: 0.5;
+				cursor: default;
+			}
+			button:hover:enabled {
+				filter: brightness(0.93);
+			}
+			header button {
+				display: grid;
+				place-items: center;
+				width: 36px;
+				height: 36px;
+				padding: 0;
+				background: transparent;
+			}
+			header button:hover:enabled {
+				background: #ffffff80;
+			}
+			#stop,
+			#run,
+			#start,
+			#allow {
+				background: #0b2232;
+				color: white;
+			}
+			#stop:after {
+				content: "";
+				width: 12px;
+				height: 12px;
+				background: white;
+				border-radius: 3px;
+			}
+			#mute[aria-pressed="true"] {
+				background: #fee1de;
+				color: #9e2520;
+			}
+			#mute[aria-pressed="false"] .slash {
+				display: none;
+			}
+			section {
+				padding: 16px 19px;
+				margin-top: 8px;
+			}
+			h1 {
+				font-size: 18px;
+				margin: 0;
+			}
+			p {
+				margin: 6px 0 12px;
+			}
+			textarea,
+			select {
+				width: 100%;
+				box-sizing: border-box;
+				font: inherit;
+				border: 1px solid #aac2d9;
+				border-radius: 10px;
+				padding: 8px;
+				margin: 0 0 8px;
+				resize: none;
+				background: white;
+				color: #132739;
+			}
+			#status {
+				overflow: auto;
+				max-height: 92px;
+				overflow-wrap: anywhere;
+				user-select: text;
+				font-size: 13px;
+				color: #37536c;
+			}
+			#description {
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+				overflow: auto;
+				max-height: 58px;
+				margin: 0 0 10px;
+				user-select: text;
+			}
+			#review {
+				padding: 12px 16px;
+			}
+			footer {
+				display: flex;
+				justify-content: flex-end;
+				gap: 7px;
+			}
+			[hidden] {
+				display: none !important;
+			}
+		</style>
+		<script defer src="out/mac-assist-ui.js"></script>
+	</head>
+	<body>
+		<header>
+			<svg
+				width="20"
+				height="20"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2.4"
+				stroke-linecap="round"
+			>
+				<path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />
+			</svg>
+			<span id="label" role="status">Control Mac</span>
+			<button
+				id="revise"
+				hidden
+				title="Interrupt actions"
+				aria-label="Interrupt actions"
+				disabled
+			>
+				<svg
+					width="18"
+					height="18"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+				>
+					<path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12" />
+				</svg>
+			</button>
+			<button
+				id="mute"
+				hidden
+				title="Mute microphone"
+				aria-label="Mute microphone"
+				aria-pressed="false"
+			>
+				<svg
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+				>
+					<rect x="9" y="2" width="6" height="13" rx="3" />
+					<path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3" />
+					<path class="slash" d="M3 3l18 18" />
+				</svg>
+			</button>
+			<button
+				id="stop"
+				title="Stop sharing (⌥⇧Space)"
+				aria-label="Stop sharing"
+			></button>
+		</header>
+		<section id="setup">
+			<h1>Control Mac</h1>
+			<p id="info">
+				Voice shares the main display and microphone with Azure. Text shares
+				screenshots with the selected model. Review actions here.
+			</p>
+			<textarea
+				id="prompt"
+				rows="3"
+				maxlength="2000"
+				aria-label="Mac task"
+				placeholder="Type a task, like “Open Calculator”"
+			></textarea>
+			<select id="model" aria-label="Screen model for text tasks">
+				<option value="">Azure · GPT-6.3 Astra</option>
+			</select>
+			<label id="scopeChoice" hidden
+				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
+			></label>
+			<p id="status" role="status">Checking Mac permissions…</p>
+			<footer>
+				<button id="start" disabled>Start voice</button
+				><button id="run" disabled>Run text</button>
+			</footer>
+		</section>
+		<section id="review" hidden>
+			<div
+				id="intent"
+				style="
+					font-weight: 600;
+					max-height: 42px;
+					overflow: auto;
+					overflow-wrap: anywhere;
+					margin-bottom: 4px;
+				"
+			></div>
+			<div
+				id="scope"
+				style="font-size: 12px; color: #395471; margin-bottom: 6px"
+			></div>
+			<p id="description"></p>
+			<footer>
+				<button id="deny">Cancel</button><button id="allow">Allow once</button
+				><button id="task" hidden>Allow task</button>
+			</footer>
+		</section>
+		<audio id="reply" autoplay></audio>
+	</body>
+</html>

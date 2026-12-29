@@ -1,0 +1,458 @@
+export {};
+declare const macVoice: {
+	access: (request: boolean) => Promise<boolean>;
+	share: () => Promise<boolean>;
+	compact: () => Promise<void>;
+	prepare: (
+		input: unknown,
+		revision: number,
+	) => Promise<
+		| { ticket: string; description: string; automatic: boolean; app?: string }
+		| { message: string }
+		| undefined
+	>;
+	approve: (ticket: string, allowTask: boolean) => Promise<string>;
+	options: () => Promise<{ task?: string; models: string[]; app?: string }>;
+	connect: (
+		sdp: string | null,
+		model?: string,
+		automatic?: boolean,
+	) => Promise<{ sdp?: string; error?: string }>;
+	cancelActions: () => Promise<number>;
+	finder: (action: string, revision: number) => Promise<string>;
+	end: (message: string) => Promise<void>;
+	stop: () => void;
+};
+
+const setup = document.getElementById("setup")!;
+const label = document.getElementById("label")!;
+const mute = document.querySelector<HTMLButtonElement>("#mute")!;
+const review = document.getElementById("review")!;
+let muted = false;
+let decide: ((allow: boolean | "task") => void) | undefined;
+function ask(description: string, task: string, app?: string) {
+	document.getElementById("intent")!.textContent = task;
+	document.getElementById("task")!.hidden = !app;
+	document.getElementById("scope")!.textContent = app
+		? "Allow task permits more edits in this " +
+			app +
+			" window for this request, up to 2 minutes."
+		: "";
+	document.getElementById("description")!.textContent = description;
+	review.hidden = false;
+	return new Promise<boolean | "task">((resolve) => {
+		const timer = setTimeout(() => decide?.(false), 30000);
+		decide = (allowed) => {
+			clearTimeout(timer);
+			decide = undefined;
+			review.hidden = true;
+			resolve(allowed);
+		};
+	});
+}
+document.getElementById("task")!.onclick = () => decide?.("task");
+document.getElementById("allow")!.onclick = () => decide?.(true);
+document.getElementById("deny")!.onclick = () => decide?.(false);
+mute.onclick = () => {
+	muted = !muted;
+	for (const stream of streams)
+		for (const track of stream.getAudioTracks()) track.enabled = !muted;
+	mute.setAttribute("aria-pressed", String(muted));
+	mute.title = muted ? "Unmute microphone" : "Mute microphone";
+	mute.setAttribute("aria-label", mute.title);
+	label.textContent = muted
+		? "Muted · Screen shared"
+		: "Listening · Screen shared";
+	if (muted) void interrupt();
+};
+const run = document.querySelector<HTMLButtonElement>("#run")!;
+const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+const model = document.querySelector<HTMLSelectElement>("#model")!;
+let agent = false;
+const start = document.querySelector<HTMLButtonElement>("#start")!;
+const revise = document.querySelector<HTMLButtonElement>("#revise")!;
+const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
+const reply = document.querySelector<HTMLAudioElement>("#reply")!;
+let connection: RTCPeerConnection | undefined;
+let events: RTCDataChannel | undefined;
+let stopped = false;
+let revision = 0;
+let heardRequest = false;
+let advancing = Promise.resolve();
+const streams: MediaStream[] = [];
+const delegations = new Map<string, { revision: number; offset: number }>();
+const calls = new Set<string>();
+
+function send(event: object) {
+	if (events?.readyState === "open") events.send(JSON.stringify(event));
+}
+
+function finish(message?: string) {
+	stopped = true;
+	for (const stream of streams)
+		for (const track of stream.getTracks()) track.stop();
+	send({ type: "session.close" });
+	connection?.close();
+	reply.srcObject = null;
+	revise.disabled = true;
+	start.disabled = true;
+	decide?.(false);
+	setup.hidden = false;
+	mute.hidden = revise.hidden = true;
+	label.textContent = "Sharing stopped";
+	start.hidden = run.hidden = prompt.hidden = model.hidden = true;
+	document.getElementById("info")!.hidden = true;
+	document.getElementById("scopeChoice")!.hidden = true;
+	if (message) {
+		statusMessage.textContent = message;
+		void macVoice.end(message).catch(() => {});
+	} else macVoice.stop();
+}
+
+function interrupt() {
+	// Invalidate queued work immediately, before the IPC round trip.
+	revision++;
+	heardRequest = false;
+	decide?.(false);
+	advancing = advancing.then(async () => {
+		await macVoice.cancelActions();
+	});
+	return advancing;
+}
+
+type LiveEvent = {
+	type: string;
+	offset_ms?: number;
+	start_ms?: number;
+	delegation?: { id: string };
+	delegation_id?: string;
+	event?: {
+		type: string;
+		item?: { type: string; name: string; call_id: string; arguments: string };
+	};
+};
+
+async function receive(event: LiveEvent) {
+	if (stopped) return;
+	if (event.type === "error") {
+		finish(
+			"Azure reported a voice session error. Reopen Talk to your Mac to try again.",
+		);
+		return;
+	}
+	if (event.type === "session.started") {
+		setup.hidden = true;
+		mute.hidden = revise.hidden = false;
+		label.textContent = "Listening · Screen shared";
+		await macVoice.compact();
+		revise.disabled = false;
+	}
+	if (event.type === "session.delegation.created" && event.delegation?.id) {
+		const id = event.delegation.id;
+		if (delegations.has(id)) return;
+		const offset = event.offset_ms ?? Infinity;
+		delegations.set(id, { revision: -1, offset });
+		await advancing;
+		delegations.set(id, { revision, offset });
+	}
+	if (
+		event.type === "session.input_transcript.delta" &&
+		event.start_ms !== undefined &&
+		[...delegations.values()].some(
+			(task) => task.revision === revision && event.start_ms! > task.offset,
+		)
+	)
+		void interrupt();
+	if (event.type === "session.input_transcript.delta" && !muted)
+		heardRequest = true;
+
+	const item = event.event?.item;
+	const task = event.delegation_id && delegations.get(event.delegation_id);
+	if (
+		event.type !== "response.event" ||
+		event.event?.type !== "response.output_item.done" ||
+		item?.type !== "function_call" ||
+		!item.call_id ||
+		calls.has(item.call_id)
+	)
+		return;
+	calls.add(item.call_id);
+	await advancing;
+	let result = "This action was unavailable or interrupted.";
+	if (
+		task &&
+		task.revision === revision &&
+		!stopped &&
+		!muted &&
+		heardRequest &&
+		(item.name === "control_mac" || item.name === "use_finder")
+	) {
+		try {
+			// One delegation may drive many steps. A retry needs fresh speech.
+			heardRequest = false;
+			const input = JSON.parse(item.arguments);
+			if (item.name === "use_finder")
+				result = await macVoice.finder(input.action, task.revision);
+			else result = await drive(input.task, task.revision);
+		} catch {
+			result = "Could not perform the Mac action.";
+		}
+	}
+	if (stopped) return;
+	if (!muted && task && task.revision === revision) {
+		label.textContent = result;
+		label.title = result;
+		setTimeout(() => {
+			if (label.textContent === result && !muted && !stopped)
+				label.textContent = "Listening · Screen shared";
+		}, 3500);
+	}
+	send({
+		type: "response.item.create",
+		item: {
+			type: "function_call_output",
+			call_id: item.call_id,
+			output: result,
+		},
+	});
+	send({ type: "response.create" });
+}
+
+const monitor = document.createElement("video");
+monitor.muted = true;
+let driving = false;
+async function drive(task: string, version: number) {
+	if (driving) return "A task is already running.";
+	driving = true;
+	const current = () => !stopped && !muted && revision === version;
+	const taskId = crypto.randomUUID();
+	const history: string[] = [];
+	const canvas = document.createElement("canvas");
+	try {
+		for (let i = 0; i < 24 && current(); i++) {
+			label.textContent = "Checking screen · Step " + (i + 1);
+			if (i) await new Promise((r) => setTimeout(r, 500));
+			if (!current()) break;
+			const scale = Math.min(
+				1,
+				1440 / monitor.videoWidth,
+				1200 / monitor.videoHeight,
+			);
+			canvas.width = Math.round(monitor.videoWidth * scale);
+			canvas.height = Math.round(monitor.videoHeight * scale);
+			canvas
+				.getContext("2d")!
+				.drawImage(monitor, 0, 0, canvas.width, canvas.height);
+			const request = await macVoice.prepare(
+				{
+					taskId,
+					task,
+					history,
+					width: canvas.width,
+					height: canvas.height,
+					frame: canvas.toDataURL("image/jpeg", 0.88),
+				},
+				version,
+			);
+			if (!current()) break;
+			if (!request) return "The request was interrupted.";
+			if ("message" in request) {
+				if (!request.message.startsWith("wait:")) return request.message;
+				history.push("waited");
+				continue;
+			}
+			label.textContent = request.automatic
+				? request.description
+				: "Review action · Sharing";
+			if (request.automatic) await new Promise((r) => setTimeout(r, 450));
+			const decision =
+				request.automatic ||
+				(await ask(request.description, task, request.app));
+			if (!decision) {
+				if (current()) {
+					label.textContent = "Cancelled · Screen shared";
+					await interrupt();
+				}
+				break;
+			}
+			if (!current()) break;
+			const outcome = await macVoice.approve(
+				request.ticket,
+				decision === "task",
+			);
+			if (!outcome.startsWith("Action sent")) return outcome;
+			history.push(request.description);
+		}
+		return current()
+			? "Step limit reached. Ask to continue."
+			: "Cancelled. Wait for a new request.";
+	} catch {
+		return current()
+			? "Could not check the screen. Try again."
+			: "Task cancelled.";
+	} finally {
+		driving = false;
+	}
+}
+function waitForIce(peer: RTCPeerConnection) {
+	if (peer.iceGatheringState === "complete") return Promise.resolve();
+	return new Promise<void>((resolve) => {
+		const done = () => {
+			clearTimeout(timeout);
+			peer.removeEventListener("icegatheringstatechange", changed);
+			resolve();
+		};
+		const changed = () => {
+			if (peer.iceGatheringState === "complete") done();
+		};
+		const timeout = setTimeout(done, 2_500);
+		peer.addEventListener("icegatheringstatechange", changed);
+	});
+}
+
+async function share(task?: string) {
+	run.disabled = prompt.disabled = model.disabled = true;
+	statusMessage.textContent = task
+		? "Connecting main display…"
+		: "Connecting microphone and main display…";
+	start.disabled = true;
+
+	try {
+		if (!(await macVoice.share()))
+			throw new Error(
+				"Allow Screen Recording for Tedix in System Settings, then reopen.",
+			);
+		const screen = await navigator.mediaDevices.getDisplayMedia({
+			video: { frameRate: { max: 10 } },
+			audio: false,
+		});
+		streams.push(screen);
+		if (stopped) return finish();
+		monitor.srcObject = screen;
+		await monitor.play();
+		if (stopped) return finish();
+		if (task) {
+			screen.getVideoTracks()[0]!.onended = () => finish();
+			const result = await macVoice.connect(
+				null,
+				model.value,
+				document.querySelector<HTMLInputElement>("#automatic")!.checked,
+			);
+			if (result.error) throw Error(result.error);
+			if (stopped) return;
+			setup.hidden = true;
+			revise.disabled = revise.hidden = false;
+			await macVoice.compact();
+			const outcome = await drive(task, revision);
+			if (!stopped) finish(outcome);
+			return;
+		}
+		const microphone = await navigator.mediaDevices.getUserMedia({
+			audio: { echoCancellation: true },
+			video: false,
+		});
+		streams.push(microphone);
+		if (stopped) return finish();
+		for (const stream of streams)
+			for (const track of stream.getTracks())
+				track.addEventListener("ended", () =>
+					finish("Sharing ended. Reopen Talk to your Mac to start again."),
+				);
+		const peer = new RTCPeerConnection();
+		connection = peer;
+		peer.addEventListener("track", ({ track }) => {
+			reply.srcObject = new MediaStream([track]);
+		});
+		peer.addEventListener("connectionstatechange", () => {
+			if (peer.connectionState === "failed")
+				finish("The voice connection ended. Reopen the window to try again.");
+		});
+		peer.addTransceiver(microphone.getAudioTracks()[0]!, {
+			direction: "sendrecv",
+			streams: [microphone],
+		});
+		const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
+			direction: "sendonly",
+			streams: [screen],
+		});
+		const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+			(codec) => codec.mimeType.toLowerCase() === "video/h264",
+		);
+		if (h264?.length) video.setCodecPreferences(h264);
+		events = peer.createDataChannel("oai-events");
+		events.addEventListener("message", ({ data }) => {
+			if (typeof data !== "string") return;
+			void Promise.resolve()
+				.then(() => receive(JSON.parse(data) as LiveEvent))
+				.catch(() => finish("The voice session ended unexpectedly."));
+		});
+		await peer.setLocalDescription(await peer.createOffer());
+		await waitForIce(peer);
+		const result = await macVoice.connect(peer.localDescription?.sdp ?? "");
+		if (!result.sdp)
+			throw new Error(result.error ?? "Could not connect to Azure.");
+		if (stopped) return;
+		await peer.setRemoteDescription({ type: "answer", sdp: result.sdp });
+		setTimeout(() => {
+			if (!stopped && revise.disabled)
+				finish("Azure did not start the voice session.");
+		}, 15_000);
+	} catch (error) {
+		finish(error instanceof Error ? error.message : "Could not start sharing.");
+	}
+}
+
+document.querySelector("#stop")!.addEventListener("click", () => finish());
+document.addEventListener("keydown", (event) => {
+	if (event.key === "Escape") finish();
+});
+revise.onclick = () => {
+	void interrupt();
+	label.textContent = muted
+		? "Muted · Screen shared"
+		: "Interrupted · Screen shared";
+};
+async function access(request: boolean) {
+	const allowed = await macVoice.access(request);
+	if (stopped) return;
+	start.disabled = false;
+	start.hidden = allowed && (agent || !!model.value);
+	run.disabled = !allowed || !prompt.value.trim();
+	prompt.oninput = () => {
+		run.disabled = !allowed || !prompt.value.trim();
+	};
+	model.onchange = () => {
+		start.hidden = allowed && (agent || !!model.value);
+	};
+	run.onclick = () => void share(prompt.value.trim());
+	start.textContent = allowed ? "Start voice" : "Enable Accessibility";
+	statusMessage.textContent = allowed
+		? agent
+			? "Only run requests you trust. The caller receives the result."
+			: "Text keeps the mic off. Mute keeps sharing. Voice opens Downloads without review."
+		: "Allow Tedix in System Settings → Privacy & Security → Accessibility.";
+	start.onclick = () => void (allowed ? share() : access(true));
+}
+window.addEventListener("focus", () => {
+	if (!setup.hidden && !start.disabled && !stopped) void access(false);
+});
+void macVoice.options().then((options) => {
+	for (const id of options.models) model.add(new Option(id, id));
+	if (options.task) {
+		agent = true;
+		if (options.app) {
+			document.getElementById("scopeChoice")!.hidden = false;
+			document.getElementById("scopeName")!.textContent =
+				"Allow routine edits in the current " +
+				options.app +
+				" window for this task (2 min).";
+		}
+		prompt.value = options.task;
+		prompt.readOnly = true;
+		document.querySelector("h1")!.textContent = "Agent request";
+		document.getElementById("info")!.textContent =
+			"A program on this Mac requested control. Run shares the main display with the selected model. Stop declines.";
+		run.textContent = "Run request";
+	}
+	return access(false);
+});

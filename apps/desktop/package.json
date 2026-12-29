@@ -9,7 +9,7 @@
 	"scripts": {
 		"clean": "rm -rf out dist local-workspace",
 		"bundle:local": "bun scripts/package-local-workspace.ts",
-		"compile": "if [ -n \"$DESKTOP_SOURCE_SHA\" ]; then bun run bundle:local arm64 x64 || exit; fi; bun scripts/compile-main.ts && bun scripts/fetch-keyring.ts && bun build src/onboarding.ts src/update-button.ts src/question-window.ts src/input-bar.ts src/login-banner.ts src/local-settings.ts src/sign-in-page.ts src/mac-voice-ui.ts --outdir out --target browser && bun build ui.css --outdir out --target browser && bun scripts/package-agent-plugins.ts",
+		"compile": "if [ -n \"$DESKTOP_SOURCE_SHA\" ]; then bun run bundle:local arm64 x64 || exit; fi; bun scripts/compile-main.ts && bun scripts/fetch-keyring.ts && bun build src/onboarding.ts src/update-button.ts src/question-window.ts src/input-bar.ts src/login-banner.ts src/local-settings.ts src/sign-in-page.ts src/mac-voice-ui.ts src/mac-assist-ui.ts --root src --outdir out --target browser && bun build ui.css --outdir out --target browser && bun scripts/package-agent-plugins.ts",
 		"dev": "bun run compile && node node_modules/electron/install.js && electron .",
 		"dev:watch": "bun scripts/dev-watch.ts",
 		"build:local": "bun scripts/package.ts local",
@@ -55,13 +55,16 @@
 			"question.html",
 			"input.html",
 			"mac-voice.html",
+			"mac-launch.html",
+			"mac-assist.html",
 			"sign-in-import.html",
 			"ui.css",
 			"assets/icon.png",
 			"package.json"
 		],
 		"asarUnpack": [
-			"out/keyring/**"
+			"out/keyring/**",
+			"out/mac-control/**"
 		],
 		"extraResources": [
 			{

@@ -30,6 +30,7 @@ import {
 } from "./local-service";
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
+import { createMacAssist } from "./mac-assist";
 import { createMacVoice } from "./mac-voice";
 import { isOsPage } from "./navigation";
 import {
@@ -162,6 +163,7 @@ const {
 	openOsPage,
 	zoomItems,
 } = createDesktopWindows({
+	openMacVoice: () => macAssist.open(),
 	root,
 	localPage,
 	getAppSignIn: (): AppSignIn => desktopSignIn.appSignIn,
@@ -205,6 +207,7 @@ const getHelp = createGetHelp({
 	closeSettings,
 });
 
+const macAssist = createMacAssist(root);
 const macVoice = createMacVoice(root);
 const desktopMenu = createDesktopMenu({
 	root,
@@ -276,6 +279,7 @@ else {
 	});
 	void app.whenReady().then(async () => {
 		macVoice.install();
+		macAssist.install();
 		if (placesWindows())
 			startDesktopBrowser(windowState, log, {
 				enableAgentSocket: app.isPackaged,

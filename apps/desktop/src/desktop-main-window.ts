@@ -55,6 +55,7 @@ export type MainWindowUpdates = Pick<
  */
 export function createMainWindow({
 	root,
+	openMacVoice,
 	localPage,
 	cloudWaits,
 	updateDock,
@@ -68,6 +69,7 @@ export function createMainWindow({
 }: {
 	root: string;
 	localPage: WebPreferences;
+	openMacVoice?: () => void;
 	cloudWaits: () => boolean;
 	updateDock: () => void;
 	clearTrayCount: () => void;
@@ -102,6 +104,30 @@ export function createMainWindow({
 	guardLocalViewNavigation(button.webContents);
 	window.contentView.addChildView(button);
 	void button.webContents.loadFile(join(root, "update.html"));
+	const launcher =
+		process.platform === "darwin" && openMacVoice
+			? new WebContentsView({
+					webPreferences: {
+						sandbox: true,
+						contextIsolation: true,
+						nodeIntegration: false,
+						preload: join(root, "out", "mac-assist-preload.cjs"),
+					},
+				})
+			: undefined;
+	if (launcher && openMacVoice) {
+		launcher.setBackgroundColor("#00000000");
+		launcher.setVisible(false);
+		guardLocalViewNavigation(launcher.webContents);
+		launcher.webContents.ipc.on("mac-assist:launch", (event) => {
+			if (event.senderFrame === launcher.webContents.mainFrame) openMacVoice();
+		});
+		window.contentView.addChildView(launcher);
+		void launcher.webContents.loadFile(join(root, "mac-launch.html"));
+		window.once("closed", () => {
+			if (!launcher.webContents.isDestroyed()) launcher.webContents.close();
+		});
+	}
 	const banner = new WebContentsView({ webPreferences: localPage });
 	windowState.loginBanner = banner;
 	banner.setVisible(false);
@@ -142,6 +168,24 @@ export function createMainWindow({
 						? "the sidebar is moving"
 						: "";
 		const shown = kind !== "hidden" && !held;
+		if (launcher) {
+			const slot = overlay.sidebarSpot;
+			const rail = slot?.rail;
+			const w = slot ? (rail ? 32 : slot.width) : 144;
+			launcher.setVisible(
+				!windowState.settingsView?.getVisible() &&
+					!overlay.sidebarMoving &&
+					!restartOverlay.view?.getVisible(),
+			);
+			launcher.setBounds({
+				x: slot ? slot.x + Math.round((slot.width - w) / 2) : 12,
+				y: slot
+					? bannerHeight + slot.y + 8 + (shown ? 40 : 0)
+					: height - 44 - (shown ? 40 : 0),
+				width: w,
+				height: 32,
+			});
+		}
 		button.setVisible(shown);
 		noteEntry(kind, text, place, held);
 		if (!shown) return;
