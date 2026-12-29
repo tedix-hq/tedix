@@ -111,10 +111,12 @@ export function RemoveProviderDialog({
 						</>
 					) : (
 						<Text role="body">
-							No default, coding rule or open task uses it.
+							{provider && !provider.enabled
+								? "It is turned off, so what used its models has already stopped."
+								: "No default, coding rule or open task uses it."}
 						</Text>
 					)}
-					{provider && supportsChat(provider) && (
+					{provider?.enabled && supportsChat(provider) && (
 						<Text role="body" tone="secondary">
 							Chats that use its models stop. Each one asks the person to choose
 							another model before it answers again.
