@@ -118,7 +118,7 @@ function cost(row: ChatModelRow): string {
 		row.inputCreditsPerMillion === null ||
 		row.outputCreditsPerMillion === null
 	)
-		return "credits: —";
+		return "Tedix credits, price not listed";
 	const price = {
 		inputPerMillion: row.inputCreditsPerMillion,
 		outputPerMillion: row.outputCreditsPerMillion,

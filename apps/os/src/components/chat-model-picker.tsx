@@ -1,6 +1,7 @@
 import { chatModelFilter } from "@/lib/model-selection";
 import { formatCount } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -193,24 +194,26 @@ export function ChatModelPicker({
 						if (model.ref !== selectedRef) onToggle(model.ref);
 					}}
 					disabled={unavailable}
-					className="min-w-0 flex-1"
+					// The reason stays readable; only the name looks switched off.
+					className="min-w-0 flex-1 data-disabled:opacity-100"
 					value={model.ref}
 					title={[model.modelId, context].filter(Boolean).join(" · ")}
 				>
 					<span className="grid min-w-0 flex-1">
-						<span className="truncate">
+						<span className={cn("truncate", unavailable && "text-kumo-subtle")}>
 							{name}
-							{unavailable && " (unavailable)"}
 							{extraRefs.includes(model.ref) && " · also asked"}
 							{model.ref === defaultRef && (
 								<span className="text-kumo-subtle"> · Default</span>
 							)}
 						</span>
-						{[
-							model.reason,
-							model.presentation?.note ?? modelUse(model),
-							modelCost(model, listed),
-						].map(
+						{(unavailable
+							? [model.reason, modelUse(model)]
+							: [
+									model.presentation?.note ?? modelUse(model),
+									modelCost(model, listed),
+								]
+						).map(
 							(line, index) =>
 								line && (
 									<span
@@ -370,9 +373,11 @@ export function ChatModelPicker({
 						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
 							{choices.some((model) => model.ref === defaultRef) &&
 								"Not sure? Keep the default. "}
-							{choices.some(
-								(model) => model.creditPrice && !paidByOwnAi(model),
-							) && "1M tokens is about 750,000 words read or written."}
+							{!isLocalSession() &&
+								choices.some(
+									(model) => model.creditPrice && !paidByOwnAi(model),
+								) &&
+								"1M tokens is about 750,000 words read or written."}
 						</span>
 					)}
 					{onToggle && (
