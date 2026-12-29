@@ -131,11 +131,12 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 	for (const task of tasks.slice(0, PAGE_SIZE)) {
 		const repeat = taskRepeat(task.metadata);
 		if (!repeat) continue;
+		const doer = doers.get(humanHandInAssignee(task) ?? "");
 		items.push({
 			kind: "task",
 			id: task.id,
 			name: task.title,
-			source: doers.get(humanHandInAssignee(task) ?? "")?.name ?? "A person",
+			source: doer?.name || doer?.email || "A person",
 			enabled: true,
 			cron: "cron" in repeat ? repeat.cron : null,
 			...("afterDoneDays" in repeat
