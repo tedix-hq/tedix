@@ -273,6 +273,10 @@ function failedStep(failure: Failure, retry: () => unknown): [Node[], Node[]] {
 			`${name} has no key in your Keychain`,
 			`Open ${name} once, sign in to a site, then try again.`,
 		],
+		"keychain-unavailable": [
+			"Tedix could not open your Keychain",
+			"This is a fault in this version of Tedix. Nothing was brought over. Check for a Tedix update, or bring sign-ins from Safari or Firefox.",
+		],
 		unreadable: [
 			`Tedix could not read ${name}’s sign-ins`,
 			`Quit ${name} and try again.`,

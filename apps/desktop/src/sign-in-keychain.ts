@@ -5,6 +5,8 @@
  */
 import { join } from "node:path";
 import { app } from "electron";
+import { log } from "./log";
+import { KeychainUnavailable } from "./sign-in-import";
 
 type Binding = {
 	AsyncEntry: new (
@@ -17,16 +19,20 @@ type Binding = {
 export const keychain = {
 	async read(service: string, account: string) {
 		const loaded = { exports: {} as Binding };
-		// scripts/fetch-keyring.ts puts it there.
-		process.dlopen(
-			loaded,
-			join(
-				app.getAppPath(),
-				"out",
-				"keyring",
-				`keyring.darwin-${process.arch}.node`,
-			),
+		// scripts/fetch-keyring.ts puts it there. It stays a file of its own in the
+		// app, so the release signs it: macOS refuses another developer's module.
+		const path = join(
+			app.getAppPath(),
+			"out",
+			"keyring",
+			`keyring.darwin-${process.arch}.node`,
 		);
+		try {
+			process.dlopen(loaded, path);
+		} catch (error) {
+			log(`Keychain module did not load: ${error}`);
+			throw new KeychainUnavailable();
+		}
 		return new loaded.exports.AsyncEntry(service, account).getPassword();
 	},
 };

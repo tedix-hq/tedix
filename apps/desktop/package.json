@@ -57,6 +57,9 @@
 			"assets/icon.png",
 			"package.json"
 		],
+		"asarUnpack": [
+			"out/keyring/**"
+		],
 		"extraResources": [
 			{
 				"from": "out/tedix-plugin",

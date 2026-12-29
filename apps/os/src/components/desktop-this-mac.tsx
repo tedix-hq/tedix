@@ -60,18 +60,18 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 	return (
 		<PanelGroup title="Browser permissions">
 			{error && (
-				<p role="alert">
+				<p className="px-4 py-3 type-tedix-body text-kumo-danger" role="alert">
 					Couldn’t update saved permissions. Reopen Settings and try again.
 				</p>
 			)}
 			{!rows.length && !error && (
-				<p>
+				<p className="px-4 py-3 type-tedix-body text-kumo-subtle">
 					No saved sites on this {computer}. When you share a browser tab with a
-					Tedi, choose Always allow to save the site.
+					Tedi, choose Remember for this workspace to save the site.
 				</p>
 			)}
 			{rows.length > 0 && (
-				<p>
+				<p className="px-4 py-3 type-tedix-body text-kumo-subtle">
 					{rows.some((row) => row.covers === "actions")
 						? "Each Tedi here can click, type and read on its site in a tab you share with it. Tedix still asks in the tab before a step that may send, buy, delete or give access."
 						: "Each Tedi here can read and scroll on its site in a tab you share with it. Update Tedix Desktop to allow more."}

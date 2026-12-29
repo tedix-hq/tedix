@@ -43,9 +43,13 @@ export type Failure =
 	| "disk-access"
 	| "keychain-denied"
 	| "keychain-missing"
+	| "keychain-unavailable"
 	| "unreadable";
 export type Listed = { sites: SiteRow[] } | { failure: Failure };
 export type Brought = { sites: BroughtSite[] } | { failure: Failure };
+
+/** This app could not ask the Keychain at all; nobody refused. */
+export class KeychainUnavailable extends Error {}
 
 type Cookies = Pick<Electron.Cookies, "get" | "set" | "remove" | "flushStore">;
 
@@ -151,8 +155,13 @@ export function signInImport(host: ImportHost) {
 						source.keychain!.service,
 						source.keychain!.account,
 					);
-				} catch {
-					return { failure: "keychain-denied" };
+				} catch (error) {
+					return {
+						failure:
+							error instanceof KeychainUnavailable
+								? "keychain-unavailable"
+								: "keychain-denied",
+					};
 				}
 				if (!secret) return { failure: "keychain-missing" };
 				key = chromiumKey(secret);
