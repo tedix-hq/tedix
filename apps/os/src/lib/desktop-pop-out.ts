@@ -9,6 +9,9 @@ import { holdReload } from "@/lib/background-reload";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 
 export const DESKTOP_POP_OUT_MARK = "TedixPopOut/1";
+const BRING_BACK_MARK = "TedixBringBack/1";
+/** The same words in the main window and in the chat's own window. */
+export const BRING_BACK_LABEL = "Bring back to the main window";
 const WINDOW_NAME = "tedix-pop-out";
 const CLOSED_CHECK_MS = 500;
 
@@ -75,6 +78,21 @@ export function bringChatBack(chat: string): void {
 	windows.get(chat)?.close();
 	windows.delete(chat);
 	changed();
+}
+
+/** Whether this is a chat's own window in an app that can return it. */
+export function canReturnChat(): boolean {
+	return isPoppedOutWindow() && navigator.userAgent.includes(BRING_BACK_MARK);
+}
+
+/**
+ * From the chat's own window: the app shows the chat in the main window, also
+ * when that one is closed, and this window goes away.
+ */
+export function returnChat(workspaceId: string, conversationId: string): void {
+	const chat = tediChatConversationId(workspaceId, conversationId);
+	window.open(`/chat?conversation=${encodeURIComponent(chat)}&popout=back`);
+	window.close();
 }
 
 /** Whether this window gave the chat its own window. */

@@ -588,6 +588,7 @@ can turn guest links off under **Guest links** in organization settings.
 ## Pop a chat out into its own window
 
 In the desktop app, choose **Pop out into window** from **Chat actions**. The
-chat opens in its own window. Close that window, or choose **Bring back
-here**, to return it to the main window. Text you have not sent comes
-back with it.
+chat opens in its own window. To return it, choose **Bring back to the
+main window** in either window, or close the chat's window. The button in the
+chat's window also opens the main window if you closed it. Text you have not
+sent comes back with it.

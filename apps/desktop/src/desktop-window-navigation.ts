@@ -6,6 +6,7 @@ import { isSignInFinish } from "./desktop-sign-in-state";
 import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import {
+	chatReturnPage,
 	isChatPopOut,
 	isSessionHandoff,
 	isDesktopOauthHandoff,
@@ -34,10 +35,12 @@ export function createWindowNavigation({
 	openAppLink,
 	signIn,
 	updateDock,
+	showChat,
 }: {
 	openAppLink: (link: string | undefined) => void;
 	signIn: () => Promise<void>;
 	updateDock: () => void;
+	showChat: (page: string) => void;
 }) {
 	function leaveOsForBrowser(event: Electron.Event, url: string): void {
 		if (isSignInFinish(url)) {
@@ -119,7 +122,7 @@ export function createWindowNavigation({
 
 	function configureOsNavigation(contents: Electron.WebContents): void {
 		contents.setUserAgent(
-			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1 TedixPopOut/1`,
+			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1 TedixPopOut/1 TedixBringBack/1`,
 		);
 		contents.on("will-navigate", (event, url) => {
 			const page = contents.getURL();
@@ -167,6 +170,12 @@ export function createWindowNavigation({
 							"Check that the app is installed on this computer.",
 						),
 					);
+				return { action: "deny" };
+			}
+			// The chat's own window closes itself once it has asked for this.
+			const chat = chatReturnPage(url, contents.getURL());
+			if (chat) {
+				showChat(chat);
 				return { action: "deny" };
 			}
 			// One chat in its own window, in the same signed-in session.

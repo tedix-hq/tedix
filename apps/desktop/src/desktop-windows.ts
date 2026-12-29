@@ -16,7 +16,7 @@ import { createRestartOverlay } from "./desktop-restart-overlay";
 import { createWindowNavigation, osPageUrl } from "./desktop-window-navigation";
 import { osOrigin, windowColour, windowState } from "./desktop-window-state";
 import { windowZoomItems } from "./desktop-window-zoom";
-import { isOsHost, isOsPage } from "./navigation";
+import { isOsHost, isOsPage, showsChat } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import { windowFile } from "./window-bounds";
@@ -61,6 +61,7 @@ export function createDesktopWindows({
 		openAppLink,
 		signIn,
 		updateDock,
+		showChat,
 	});
 	const restartOverlay = createRestartOverlay(root, localPage);
 	const { showRestarting, hideRestarting, pageBack } = restartOverlay;
@@ -360,6 +361,16 @@ export function createDesktopWindows({
 		void refresh();
 		if (cloudWaits()) void refreshSetup(true, true);
 		else void refreshSetupAndResume();
+	}
+
+	/** Shows a chat in the Tedix window, without a reload when it is there. */
+	function showChat(page: string): void {
+		showMain();
+		closeSettings();
+		const contents = windowState.os?.webContents;
+		if (!contents || contents.isDestroyed()) return;
+		if (!showsChat(contents.getURL(), page))
+			void contents.loadURL(page).catch(() => {});
 	}
 
 	/** Shows a Tedix OS page in the Tedix window, in the organization open now. */

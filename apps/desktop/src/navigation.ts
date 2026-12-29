@@ -48,13 +48,37 @@ export function reopenableOsPage(url: string): string | undefined {
 
 /** The one page the OS view opens as a window of its own: a single chat. */
 export function isChatPopOut(url: string, opener: string): boolean {
+	return isChatPage(url, opener, "1");
+}
+
+/** The page to show in the main window when a chat's own window asks. */
+export function chatReturnPage(url: string, from: string): string | undefined {
+	const chat = URL.parse(url)?.searchParams.get("conversation");
+	if (!chat || !isChatPage(url, from, "back")) return;
+	return `${new URL(url).origin}/chat?conversation=${encodeURIComponent(chat)}`;
+}
+
+/** Whether both addresses are this chat, in the same organization. */
+export function showsChat(page: string, chat: string): boolean {
+	const open = URL.parse(page);
+	const wanted = URL.parse(chat);
+	return (
+		!!open &&
+		open.origin === wanted?.origin &&
+		open.pathname === "/chat" &&
+		open.searchParams.get("conversation") ===
+			wanted.searchParams.get("conversation")
+	);
+}
+
+function isChatPage(url: string, opener: string, popout: string): boolean {
 	const target = URL.parse(url);
 	return (
 		!!target &&
 		isOsPage(url) &&
 		target.origin === URL.parse(opener)?.origin &&
 		target.pathname === "/chat" &&
-		target.searchParams.get("popout") === "1"
+		target.searchParams.get("popout") === popout
 	);
 }
 

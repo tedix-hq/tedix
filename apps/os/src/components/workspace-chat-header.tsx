@@ -1,5 +1,6 @@
 import {
 	ArrowLeft,
+	ArrowSquareIn,
 	ArrowSquareOut,
 	ArrowsLeftRight,
 	ChatCircleDots,
@@ -8,9 +9,12 @@ import {
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect } from "react";
 import {
+	BRING_BACK_LABEL,
 	canPopOutChat,
+	canReturnChat,
 	isPoppedOutWindow,
 	popOutChat,
+	returnChat,
 } from "@/lib/desktop-pop-out";
 import type {
 	ConversationChange,
@@ -200,6 +204,17 @@ export function WorkspaceChatHeader({
 				{embedded && conversationId ? (
 					// A phone keeps the room for the title; the menu has it there.
 					<ChatFindButton className="max-sm:hidden" />
+				) : null}
+				{conversationId && canReturnChat() ? (
+					<Button
+						aria-label={BRING_BACK_LABEL}
+						onClick={() => returnChat(workspaceId, conversationId)}
+						size="icon-sm"
+						title={BRING_BACK_LABEL}
+						variant="ghost"
+					>
+						<ArrowSquareIn aria-hidden />
+					</Button>
 				) : null}
 				{embedded || actions.length ? (
 					<ChatActionsMenu showDetails={embedded && !!conversationId}>

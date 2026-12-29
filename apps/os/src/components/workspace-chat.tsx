@@ -39,7 +39,11 @@ import {
 } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
 import { Empty } from "@/components/kumo/empty";
-import { bringChatBack, useChatPoppedOut } from "@/lib/desktop-pop-out";
+import {
+	BRING_BACK_LABEL,
+	bringChatBack,
+	useChatPoppedOut,
+} from "@/lib/desktop-pop-out";
 import {
 	GuestRequests,
 	GuestShareDialog,
@@ -522,7 +526,7 @@ export function WorkspaceChat({
 					title="This chat is open in its own window"
 					contents={
 						<Button onClick={() => bringChatBack(poppedChat)} variant="outline">
-							Bring back here
+							{BRING_BACK_LABEL}
 						</Button>
 					}
 				/>

@@ -7,7 +7,9 @@ import {
 	mainPageAllowed,
 	recoveryPage,
 	workLinkPage,
+	chatReturnPage,
 	isChatPopOut,
+	showsChat,
 } from "./navigation";
 import {
 	taskNoticeDestination,
@@ -142,6 +144,21 @@ test("only the open organization's chat pops out into a window", () => {
 	);
 	assert.equal(isChatPopOut(`https://example.com${chat}`, opener), false);
 	assert.equal(isChatPopOut("https://acme.os.tedix.dev/chat", opener), false);
+});
+
+test("a chat's own window returns only its organization's chat", () => {
+	const from =
+		"https://acme.os.tedix.dev/chat?conversation=ws%3Aw%3Ac&popout=1";
+	const back = "/chat?conversation=ws%3Aw%3Ac&popout=back";
+	const page = chatReturnPage(`https://acme.os.tedix.dev${back}`, from);
+	assert.equal(page, "https://acme.os.tedix.dev/chat?conversation=ws%3Aw%3Ac");
+	assert.equal(
+		chatReturnPage(`https://other.os.tedix.dev${back}`, from),
+		undefined,
+	);
+	assert.equal(chatReturnPage(from, from), undefined);
+	assert.ok(showsChat(`${page}&view=files`, page!));
+	assert.ok(!showsChat("https://acme.os.tedix.dev/work", page!));
 });
 
 test("only OS pages can hand off to a native thread", async () => {
