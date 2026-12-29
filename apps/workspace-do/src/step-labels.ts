@@ -257,6 +257,11 @@ export function stepLabel(
 			exportFile: "Exporting a template",
 			importFile: "Importing a template",
 		},
+		sharing: {
+			people: "Reading who this is shared with",
+			addPerson: "Sharing with a person",
+			removePerson: "Removing a person's access",
+		},
 		sites: {
 			list: "Listing websites",
 			createWebsite: "Creating a website",

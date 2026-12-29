@@ -2,7 +2,7 @@ import type { WorkspaceChatActionName } from "@tedix/api-contract/schemas/worksp
 import type { MethodPolicy } from "@tedix/agent-governance/wrap-binding";
 
 /**
- * How each template, app run, file comment and website action is decided:
+ * How each template, app run, file comment, sharing and website action is decided:
  * - `read` runs.
  * - `change` follows the chat's approval mode, like any workspace change.
  * - `ask` waits for the person in every mode: it publishes, removes, reaches
@@ -47,6 +47,10 @@ const CHAT_ACTIONS: Record<
 	"outputs.comments": { gate: "read" },
 	"outputs.comment": { gate: "change" },
 	"outputs.resolveComment": { gate: "change" },
+	"sharing.people": { gate: "read" },
+	// The Share dialog adds at once and asks before it removes.
+	"sharing.addPerson": { gate: "change" },
+	"sharing.removePerson": { gate: "ask" },
 	"sites.list": { gate: "read", privateOnly: true },
 	"sites.createWebsite": { gate: "ask", privateOnly: true },
 	"sites.pages": { gate: "read", privateOnly: true },
@@ -102,7 +106,12 @@ export function chatActionNeedsPrivateWorkspace(name: WorkspaceChatActionName) {
 	return CHAT_ACTIONS[name].privateOnly === true;
 }
 
-export type ChatActionBinding = "apps" | "blueprints" | "outputs" | "sites";
+export type ChatActionBinding =
+	| "apps"
+	| "blueprints"
+	| "outputs"
+	| "sharing"
+	| "sites";
 
 /** The method names one binding offers, in declared order. */
 export function chatActionMethods(binding: ChatActionBinding) {

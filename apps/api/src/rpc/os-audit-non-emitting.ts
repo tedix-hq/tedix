@@ -21,6 +21,10 @@ export const OS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 		"read-only cleanup preview; dryRun is forced and nothing is deleted",
 	"osShares.shares.previewChange":
 		"read-only preview of who a share change would affect; changes nothing",
+	"osShares.shares.people.add":
+		"runs shares.create and shares.invitees.add, which write the audit rows",
+	"osShares.shares.people.remove":
+		"runs shares.invitees.remove, which writes the audit row",
 	// Presentation-only, per-user, and not org state: favorites and recency live
 	// in user_configs and govern nothing.
 	"osWorkspaces.workspacePreferences.setFavorite":

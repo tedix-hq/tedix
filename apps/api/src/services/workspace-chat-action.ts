@@ -19,6 +19,10 @@ import {
 	ErrorCodes,
 } from "../rpc/orpc";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import type {
+	OsShareInvitee,
+	OsShareLink,
+} from "@tedix/api-contract/schemas/os-share-links";
 import type { OsOutputCommentList } from "@tedix/api-contract/schemas/os-output-comments";
 import { z, ZodError } from "zod";
 import { workspaceSenderContext } from "./workspace-sender";
@@ -342,10 +346,105 @@ async function outputCommentAction(
 	};
 }
 
+/** The file, app or folder of this workspace a sharing action names. */
+async function sharedThing({ context, workspaceId, input }: ActionCall) {
+	const { outputId, appId, folderPath } = z
+		.object({
+			outputId: z.uuid().optional(),
+			appId: z.uuid().optional(),
+			folderPath: z.string().min(1).optional(),
+		})
+		.refine(
+			(row) =>
+				[row.outputId, row.appId, row.folderPath].filter(Boolean).length === 1,
+			"Give exactly one of outputId, appId and folderPath",
+		)
+		.parse(input);
+	if (folderPath)
+		return {
+			target: {
+				resourceType: "folder" as const,
+				resourceId: workspaceId,
+				folderPath,
+			},
+			title: folderPath,
+		};
+	const target = {
+		resourceType: outputId ? ("output" as const) : ("gadget" as const),
+		resourceId: (outputId ?? appId)!,
+	};
+	const { requireResource } = await import("../rpc/routers/share-link-guards");
+	const { resource, title } = await requireResource(
+		context,
+		target.resourceType,
+		target.resourceId,
+	);
+	// People who can open this chat may not hold the sender's other files.
+	if (!("workspaceId" in resource) || resource.workspaceId !== workspaceId)
+		throw createError(ErrorCodes.NOT_FOUND, "This is not in this workspace");
+	return { target, title };
+}
+
+async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
+	const { input, run } = call;
+	const { target } = await sharedThing(call);
+	const { osSharesContractRouter } = await import("../rpc/routers/os-shares");
+	const { shares } = osSharesContractRouter;
+	const person = input.person;
+	if (name === "sharing.removePerson")
+		return run(shares.people.remove, { ...target, person });
+	if (name === "sharing.addPerson") {
+		const added = await run(shares.people.add, {
+			...target,
+			person,
+			fileRole: input.level,
+		});
+		if (added.status !== "added") return added;
+		const { invitee, url, status } = added;
+		return {
+			status,
+			name: invitee.name,
+			email: invitee.email,
+			level: invitee.fileRole,
+			url,
+		};
+	}
+	const { items } = (await run(shares.list, {
+		resourceType: target.resourceType,
+		resourceId: target.resourceId,
+	})) as { items: OsShareLink[] };
+	const now = Date.now();
+	const links = items.filter(
+		(link) =>
+			link.folderPath ===
+				("folderPath" in target ? target.folderPath : undefined) &&
+			!link.revokedAt &&
+			!link.disabledAt &&
+			!link.stoppedByPrivateWorkspace &&
+			(!link.expiresAt || Date.parse(link.expiresAt) > now),
+	);
+	const people = await Promise.all(
+		links
+			.filter(({ access }) => access === "invited")
+			.map(({ id }) => run(shares.invitees.list, { shareId: id })),
+	);
+	return {
+		people: people
+			.flatMap(({ items: rows }) => rows as OsShareInvitee[])
+			.map(({ name: known, email, fileRole }) => ({
+				name: known,
+				email,
+				level: fileRole,
+			})),
+		links: links.map(({ url, access }) => ({ url, access })),
+	};
+}
+
 function runAction(name: WorkspaceChatActionName, request: ActionCall) {
 	if (name.startsWith("apps.")) return appAction(name, request);
 	if (name.startsWith("blueprints.")) return blueprintAction(name, request);
 	if (name.startsWith("outputs.")) return outputCommentAction(name, request);
+	if (name.startsWith("sharing.")) return sharingAction(name, request);
 	return websiteAction(name, request);
 }
 
@@ -368,6 +467,8 @@ async function describeAction(
 			),
 		);
 	}
+	if (name.startsWith("sharing."))
+		return `${(await sharedThing(request)).title}: remove ${String(input.person)}`;
 	if (name.startsWith("apps.") && typeof input.appId === "string") {
 		const { osWorkspacesContractRouter } =
 			await import("../rpc/routers/os-workspaces");

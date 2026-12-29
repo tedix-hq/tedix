@@ -304,8 +304,8 @@ interface Memory {
  * create makes a private workspace. Pass visibility "org" only when the person wants every member to open it.
  * Archiving, removing a project link and creating one for everyone ask the person in every approval mode.
  * Changing project links needs a role that can change Work. "Approval required" means nothing changed yet.
- * A person does these in Tedix OS, so name the control instead: share a workspace or change who has access (Share in
- * the workspace), what the agent may do (Edit workspace), and delete for good (Workspaces, Archived, Delete permanently).
+ * A person does these in Tedix OS, so name the control instead: share a whole workspace or change who has access to it (Share in
+ * the workspace; one file, app or folder goes through env.sharing), what the agent may do (Edit workspace), and delete for good (Workspaces, Archived, Delete permanently).
  * Example:
  *   const { workspaces } = await env.workspaces.list({ search: "Launch" });
  *   if (workspaces.length === 1) return env.workspaces.update({ workspaceId: workspaces[0].id, name: "Spring launch" });

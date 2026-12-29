@@ -177,16 +177,27 @@ export async function requireAudienceLink(
 	shareId: string,
 ) {
 	const found = await requireLink(context, shareId);
+	await requireAudience(context, found.isPrivate, () =>
+		linkWorkspaceId(queryDb(context), found.link),
+	);
+	return found;
+}
 
-	let allowed = found.isPrivate;
+/** The same check for a file, app or folder that may not have a link yet. */
+export async function requireAudience(
+	context: BaseContext,
+	isPrivate: boolean,
+	workspaceIdOf: () => Promise<string | null>,
+) {
+	let allowed = isPrivate;
 	if (context.authType === "user") {
 		allowed ||= userHoldsPermission(context, "os:admin");
 	} else {
 		const callerId = await resolveOsWorkspaceOwnerCandidate(context);
 		allowed = false;
 		if (callerId) {
-			if (found.isPrivate) {
-				const workspaceId = await linkWorkspaceId(queryDb(context), found.link);
+			if (isPrivate) {
+				const workspaceId = await workspaceIdOf();
 				allowed =
 					workspaceId !== null &&
 					(await readWorkspaceSessionRole(
@@ -212,7 +223,6 @@ export async function requireAudienceLink(
 			ErrorCodes.FORBIDDEN,
 			"Only an organization owner or admin can change who this link reaches",
 		);
-	return found;
 }
 
 export async function requirePinnedRevision(

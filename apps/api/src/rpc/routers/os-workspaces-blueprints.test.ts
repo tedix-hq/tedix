@@ -992,6 +992,83 @@ describe("blueprint gallery", () => {
 		}
 	});
 
+	it("shares only this workspace's files, apps and folders with a named person from chat", async () => {
+		const { workspaceChatAction } =
+			await import("../../services/workspace-chat-action");
+		await c.env.db.insert(organizationMembers).values({
+			id: "member-kai",
+			organizationId: "org-1",
+			userId: "kai-user",
+			email: "kai@example.test",
+			name: "Kai Berg",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const make = async (name: string) => {
+			const { workspace } = await c.org1.workspaces.create({
+				name,
+				visibility: "private",
+			});
+			const { output } = await c.org1.outputs.create({
+				workspaceId: workspace.id,
+				kind: "sheet",
+				title: "Orders",
+			});
+			return { workspaceId: workspace.id, outputId: output.id };
+		};
+		const [{ workspaceId, outputId }, elsewhere] = [
+			await make("Sales"),
+			await make("Elsewhere"),
+		];
+		await c.org1.outputs.setFolder({ outputId, folderPath: "Shared" });
+		const chat = (action: string, input: Record<string, unknown>) =>
+			withCoreStore(c.env, () =>
+				workspaceChatAction(c.env, {
+					organizationId: "org-1",
+					workspaceId,
+					turnId: crypto.randomUUID(),
+					userId: "user-1",
+					phase: "run",
+					action,
+					input,
+				}),
+			);
+		const person = "Kai";
+		expect(
+			await chat("sharing.addPerson", {
+				outputId: elsewhere.outputId,
+				person,
+			}),
+		).toMatchObject({ status: "refused" });
+		expect(
+			await chat("sharing.addPerson", { outputId, person, level: "comment" }),
+		).toMatchObject({
+			status: "ok",
+			value: { status: "added", email: "kai@example.test", level: "comment" },
+		});
+		expect(
+			await chat("sharing.addPerson", { folderPath: "Shared", person }),
+		).toMatchObject({ status: "ok", value: { status: "added" } });
+		expect(await chat("sharing.people", { outputId })).toMatchObject({
+			status: "ok",
+			value: { people: [{ name: "Kai Berg", level: "comment" }] },
+		});
+		// The folder holding the file is still shared.
+		expect(
+			await chat("sharing.removePerson", { outputId, person }),
+		).toMatchObject({
+			status: "ok",
+			value: {
+				status: "removed",
+				stillOpensThrough: ["folder"],
+			},
+		});
+		expect(await chat("sharing.people", { outputId })).toMatchObject({
+			value: { people: [] },
+		});
+	});
+
 	it("adds a gallery app and switches its automatic run from chat with the sender's own access", async () => {
 		const { workspaceChatAction } =
 			await import("../../services/workspace-chat-action");

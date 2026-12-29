@@ -2,6 +2,7 @@ import { chatsCreate, chatsDecide, chatsGet, chatsStop } from "./share-chat";
 import { osShareReviewsRouter } from "./os-share-reviews";
 import { sharedFileOpen } from "./shared-file-editor";
 import { inviteesAdd, inviteesList, inviteesRemove } from "./share-invitees";
+import { sharePeopleAdd, sharePeopleRemove } from "./share-people";
 import {
 	sharesList,
 	sharesPreviewChange,
@@ -38,6 +39,7 @@ export const osSharesContractRouter = osSharesOs.router({
 		setDisabled: sharesSetDisabled,
 		restrict: sharesRestrict,
 		delete: sharesDelete,
+		people: { add: sharePeopleAdd, remove: sharePeopleRemove },
 		invitees: {
 			list: inviteesList,
 			add: inviteesAdd,

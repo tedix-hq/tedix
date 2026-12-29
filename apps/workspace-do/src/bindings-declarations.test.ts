@@ -662,7 +662,7 @@ test("publishing, removing and automatic runs always wait for the person, and or
 
 	// Every declared method exists, so describe_binding never offers a dead one.
 	const { env } = setup();
-	for (const binding of ["apps", "blueprints", "sites"] as const)
+	for (const binding of ["apps", "blueprints", "sharing", "sites"] as const)
 		expect(
 			[...BINDING_DECLARATIONS[binding].matchAll(/^  (\w+)\(/gm)]
 				.map((match) => match[1]!)
@@ -678,6 +678,7 @@ test("publishing, removing and automatic runs always wait for the person, and or
 		["blueprints", "setVisibility"],
 		["blueprints", "archive"],
 		["blueprints", "deleteArchived"],
+		["sharing", "removePerson"],
 		["sites", "createWebsite"],
 		["sites", "publishPage"],
 		["sites", "upsertDocsSite"],

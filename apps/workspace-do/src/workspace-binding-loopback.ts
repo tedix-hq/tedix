@@ -819,6 +819,15 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	readiness(...args: unknown[]) {
 		return this.#call("readiness", args);
 	}
+	people(...args: unknown[]) {
+		return this.#call("people", args);
+	}
+	addPerson(...args: unknown[]) {
+		return this.#call("addPerson", args);
+	}
+	removePerson(...args: unknown[]) {
+		return this.#call("removePerson", args);
+	}
 	contentSources(...args: unknown[]) {
 		return this.#call("contentSources", args);
 	}

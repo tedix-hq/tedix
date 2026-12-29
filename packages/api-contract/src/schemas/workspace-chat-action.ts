@@ -2,7 +2,7 @@ import { z } from "zod";
 import { JsonRecordSchema } from "./work-item-fields";
 
 /**
- * The template, app run, file comment and website actions workspace chat can take as the
+ * The template, app run, file comment, sharing and website actions workspace chat can take as the
  * person who sent the message. Each one is a named product action; the API
  * runs it through the same procedure the matching screen calls.
  */
@@ -34,6 +34,9 @@ export const WORKSPACE_CHAT_ACTIONS = [
 	"outputs.comments",
 	"outputs.comment",
 	"outputs.resolveComment",
+	"sharing.people",
+	"sharing.addPerson",
+	"sharing.removePerson",
 	"sites.list",
 	"sites.createWebsite",
 	"sites.pages",

@@ -1927,6 +1927,20 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:apps.admin",
 	},
+	"osShares/shares/people/add": {
+		tool: "add_person_to_share",
+		kind: "write",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
+	},
+	"osShares/shares/people/remove": {
+		tool: "remove_person_from_share",
+		kind: "destructive",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
+	},
 	"osShares/shares/invitees/list": {
 		tool: "list_os_share_invitees",
 		kind: "read",

@@ -806,6 +806,68 @@ describe("shares.invitees", () => {
 		).resolves.toMatchObject({ items: [{ id: outsider.id }] });
 	});
 
+	it("shares with one person by name, asks when a name fits two, and takes it back", async () => {
+		const h = await harness();
+		const input = await seedOutput(h);
+		const people = [
+			["org-1", "Kai Berg", "kai.berg@example.test"],
+			["org-1", "Kai Holm", "kai.holm@example.test"],
+			["org-1", "Joanna Lind", "joanna@example.test"],
+			["org-2", "Mira Dahl", "mira@elsewhere.test"],
+		] as const;
+		await h.db.insert(organizationMembers).values(
+			people.map(([organizationId, name, email]) => ({
+				id: email,
+				organizationId,
+				userId: email,
+				email,
+				name,
+				role: "member" as const,
+				status: "active" as const,
+				kind: "human" as const,
+			})),
+		);
+		const { people: named, list } = h.org1.shares;
+		const add = (person: string, fileRole?: "view" | "edit") =>
+			named.add({ ...input, person, fileRole });
+
+		await rejects(
+			h.author.shares.people.add({ ...input, person: "Kai Berg" }),
+			"FORBIDDEN",
+		);
+		expect(await add("Kai")).toEqual({
+			status: "which_person",
+			people: [
+				{ name: "Kai Berg", email: "kai.berg@example.test" },
+				{ name: "Kai Holm", email: "kai.holm@example.test" },
+			],
+		});
+		// A name that only nearly fits is asked about, never shared.
+		expect(await add("Anna")).toMatchObject({ status: "which_person" });
+		await rejects(add("mira@elsewhere.test"), "NOT_FOUND");
+		expect((await list(input)).items).toEqual([]);
+
+		const added = await add("kai berg", "edit");
+		expect(added).toMatchObject({
+			status: "added",
+			invitee: { userId: "kai.berg@example.test", fileRole: "edit" },
+		});
+		await add("kai.holm@example.test");
+		const { items } = await list(input);
+		expect(items).toMatchObject([{ access: "invited" }]);
+
+		expect(await named.remove({ ...input, person: "Kai" })).toMatchObject({
+			status: "which_person",
+		});
+		expect(await named.remove({ ...input, person: "Berg" })).toMatchObject({
+			status: "removed",
+			email: "kai.berg@example.test",
+		});
+		expect(
+			(await h.org1.shares.invitees.list({ shareId: items[0]!.id })).items,
+		).toMatchObject([{ email: "kai.holm@example.test", fileRole: "view" }]);
+	});
+
 	it("lets a colleague comment on or edit one file, and nothing else in its workspace", async () => {
 		const h = await harness();
 		const input = await seedOutput(h);

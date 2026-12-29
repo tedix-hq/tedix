@@ -185,6 +185,12 @@ Under **More options** you can also choose:
   **This version**, which stays on the version you have now.
 - A **note** for yourself and an optional **expiry date**.
 
+You can also ask in the workspace's chat, for example **Share the launch brief
+with Kai so they can comment** or **Stop sharing this with Kai**. It works for a
+file, an app and a folder, and for people in your organization. The agent acts
+with your access. If more than one person fits the name, it asks which one you
+mean. Before it takes someone's access away, it asks you to confirm.
+
 To share a whole folder, open its **…** menu in the workspace's **Files** panel
 and choose **Share folder…**. Select **Create link**, then add people by email.
 They can read every file in the folder and in the folders inside it, and any

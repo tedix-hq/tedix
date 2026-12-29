@@ -298,6 +298,7 @@ export function buildWorkspaceBindings(
 		},
 		blueprints: buildChatActions(deps, "blueprints", "blueprint"),
 		sites: buildChatActions(deps, "sites", "site"),
+		sharing: buildChatActions(deps, "sharing", "share"),
 		resources: buildResourcesBinding(deps),
 		workspaces: buildWorkspaceManagementBinding(deps, common),
 		accounts: buildAccountsBinding(deps),

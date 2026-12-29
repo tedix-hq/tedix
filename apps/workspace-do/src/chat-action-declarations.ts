@@ -65,6 +65,24 @@ interface Blueprints {
   /** Import such a copy as a private draft. */
   importFile(input: { export: Record<string, unknown>; name?: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
 }`.trim(),
+	sharing: `
+/**
+ * Share one file, app or folder of this workspace with people in the organization by name, as the Share button does.
+ * Calls run as the person who sent this message, with their access. Only when the person asks for it.
+ * Give exactly one of outputId, appId and folderPath. person is a name or an email address.
+ * "which_person" means nothing changed: more than one person fits, or only nearly. Ask which one is meant, then call again with that email.
+ * Nobody outside the organization, public links and whole workspaces: a person does these with Share in the workspace.
+ */
+type SharedThing = { outputId: string } | { appId: string } | { folderPath: string };
+type WhichPerson = { status: "which_person"; people: Array<{ name: string | null; email: string }> };
+interface Sharing {
+  /** Who can open it by name, and its links. An empty people list does not mean nobody else can: members of the workspace can too. Read-only. */
+  people(input: SharedThing): Promise<{ people: Array<{ name: string | null; email: string | null; level: "view" | "comment" | "edit" }>; links: Array<{ url: string; access: "anyone_with_link" | "organization" | "invited" }> }>;
+  /** Give one person access; they are told. level is for a file only: "view" (the default), "comment" or "edit". Call it again to change the level. Say who got which level and give the url. */
+  addPerson(input: SharedThing & { person: string; level?: "view" | "comment" | "edit" }): Promise<{ status: "added"; name: string | null; email: string | null; level: "view" | "comment" | "edit"; url: string } | WhichPerson>;
+  /** Take one person's access away. Always waits for the person on a card. If stillOpensThrough is not empty, say how they can still open it. */
+  removePerson(input: SharedThing & { person: string }): Promise<{ status: "removed"; name: string | null; email: string | null; stillOpensThrough: Array<"workspace" | "folder" | "link"> } | WhichPerson>;
+}`.trim(),
 	sites: `
 /**
  * The organization's websites and documentation sites. Works only in a workspace nobody but the sender can open; calls run with that person's access.

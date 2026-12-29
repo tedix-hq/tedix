@@ -46,7 +46,7 @@ type Method = (input?: unknown) => Promise<unknown>;
 export function buildChatActions(
 	deps: BindingDeps,
 	binding: ChatActionBinding,
-	resource: "app" | "blueprint" | "output" | "site",
+	resource: "app" | "blueprint" | "output" | "share" | "site",
 ): Record<string, Method> {
 	const methods = chatActionMethods(binding);
 	const nameOf = (method: string) =>
@@ -69,7 +69,7 @@ export function buildChatActions(
 			async (input = {}) => {
 				if (!deps.chatAction)
 					throw new CallNotApplied(
-						"Templates, app runs, file comments and websites need a message a person sent themself",
+						"Templates, app runs, file comments, sharing and websites need a message a person sent themself",
 					);
 				if (!isRecord(input))
 					throw new CallNotApplied("Give the arguments as one object");

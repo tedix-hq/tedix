@@ -162,6 +162,36 @@ const listShareInput = z.strictObject({
 		),
 });
 
+const sharePersonInput = z.strictObject({
+	resourceType: z
+		.enum(["output", "gadget", "folder"])
+		.describe("What to share: a file (output), an app (gadget) or a folder"),
+	resourceId: z
+		.string()
+		.uuid()
+		.describe("Id of the file or app; for a folder, its workspace"),
+	folderPath: OsOutputFolderPathSchema.optional().describe(
+		"Folder to share; required for a folder and only for a folder",
+	),
+	person: z
+		.string()
+		.trim()
+		.min(1)
+		.max(320)
+		.describe("The person's name or email address"),
+});
+const folderPathFits = (input: z.infer<typeof sharePersonInput>) =>
+	(input.resourceType === "folder") === (input.folderPath !== undefined);
+const FOLDER_PATH_REFUSAL = {
+	path: ["folderPath"],
+	message: "Give a folder path for a folder, and only for a folder",
+};
+/** More than one person matches, or only nearly: ask which one is meant. */
+const whichPersonOutput = z.object({
+	status: z.literal("which_person"),
+	people: z.array(z.object({ name: z.string().nullable(), email: z.string() })),
+});
+
 const inviteeScopeInput = z.object({ shareId: z.string().uuid() });
 
 /** Internal and MCP projection only; no REST publication. */
@@ -717,6 +747,79 @@ export const osSharesContract = oc
 				})
 				.input(z.object({ shareId: z.string().uuid() }))
 				.output(z.object({ deleted: z.literal(true) })),
+			people: oc.router({
+				add: oc
+					.route({
+						method: "POST",
+						path: "/people",
+						summary: "Share a file, app or folder with a person by name",
+						description:
+							"Gives one member of your organization access to one file, app or folder, and tells them. It uses the newest link that admits only invited people and makes one when there is none. For a file, `fileRole` says what they may do; adding someone again with another `fileRole` changes it. When the name fits more than one person it changes nothing and returns `which_person`: ask which one is meant, then call again with that email address.",
+						mcp: {
+							tool: "add_person_to_share",
+							kind: "write",
+							scope: "mcp:apps.write",
+							endpointScope: true,
+							approvedMachineScopes: ["apps:write"],
+						},
+					})
+					.input(
+						sharePersonInput
+							.extend({
+								fileRole: OsShareFileRoleSchema.optional().describe(
+									"For a file: view, comment or edit. Leave out to let them view, or to keep what they have.",
+								),
+							})
+							.refine(folderPathFits, FOLDER_PATH_REFUSAL)
+							.refine(
+								(input) => input.resourceType === "output" || !input.fileRole,
+								{
+									path: ["fileRole"],
+									message: "Only a file has the levels view, comment and edit",
+								},
+							),
+					)
+					.output(
+						z.discriminatedUnion("status", [
+							z.object({
+								status: z.literal("added"),
+								shareId: z.string().uuid(),
+								url: z.string(),
+								invitee: OsShareInviteeSchema,
+							}),
+							whichPersonOutput,
+						]),
+					),
+				remove: oc
+					.route({
+						method: "POST",
+						path: "/people/remove",
+						summary: "Stop sharing a file, app or folder with a person",
+						description:
+							"Takes one person off the links that admit only invited people to this file, app or folder. `stillOpensThrough` names other ways they can still open it: the workspace, a shared folder, or a link for a wider group. When the name fits more than one invited person it changes nothing and returns `which_person`.",
+						mcp: {
+							tool: "remove_person_from_share",
+							kind: "destructive",
+							scope: "mcp:apps.write",
+							endpointScope: true,
+							approvedMachineScopes: ["apps:write"],
+						},
+					})
+					.input(sharePersonInput.refine(folderPathFits, FOLDER_PATH_REFUSAL))
+					.output(
+						z.discriminatedUnion("status", [
+							z.object({
+								status: z.literal("removed"),
+								name: z.string().nullable(),
+								email: z.string().nullable(),
+								stillOpensThrough: z.array(
+									z.enum(["workspace", "folder", "link"]),
+								),
+							}),
+							whichPersonOutput,
+						]),
+					),
+			}),
 			invitees: oc.router({
 				list: oc
 					.route({
