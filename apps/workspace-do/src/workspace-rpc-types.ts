@@ -1,3 +1,4 @@
+import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	ChatGroups,
 	ChatGroupsChange,
@@ -284,6 +285,10 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
 	): Promise<string[]>;
+	ownPlanMisses(
+		scope: WorkspaceScope,
+		outputId: string,
+	): Promise<OwnPlanMiss | null>;
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,

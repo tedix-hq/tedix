@@ -412,6 +412,9 @@ export class InternalEntrypoint
 			conversationId,
 		);
 	}
+	ownPlanMisses(scope: WorkspaceScope, outputId: string) {
+		return workspaceStub(this.env, scope).ownPlanMisses(scope, outputId);
+	}
 	hasConversation(scope: WorkspaceScope, conversationId: string) {
 		return workspaceStub(this.env, scope).hasConversation(
 			scope,

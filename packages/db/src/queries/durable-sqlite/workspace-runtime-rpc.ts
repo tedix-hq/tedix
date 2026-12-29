@@ -1,3 +1,4 @@
+import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
 import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 /**
  * The calls the API makes on the workspace Worker's service binding. That
@@ -172,6 +173,10 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		conversationId: string,
 	): Promise<void>;
+	ownPlanMisses(
+		scope: WorkspaceScope,
+		outputId: string,
+	): Promise<OwnPlanMiss | null>;
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,

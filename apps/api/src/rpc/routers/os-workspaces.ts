@@ -243,6 +243,9 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		confirmChatFileUpload: deferred(
 			async () => (await import("./os-workspace-files")).confirmChatFileUpload,
 		),
+		checkFileForOwnPlan: deferred(
+			async () => (await import("./os-workspace-files")).checkFileForOwnPlan,
+		),
 		saveChatFile: deferred(
 			async () => (await import("./os-workspace-files")).saveChatFile,
 		),

@@ -18,6 +18,7 @@ import {
 	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
 import { Text } from "@/components/kumo/text";
+import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { refusedForCredits } from "./workspace-chat-turn-status";
 import { isLocalSession } from "@/lib/local-inference";
@@ -836,15 +837,29 @@ export function WorkspaceChat({
 				}
 				notice={(files) =>
 					isOwnComputerModelId(chosenPlan) ? (
-						<Text role="caption" tone="secondary" data-own-computer>
-							{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(files) ? `${missedFiles(files)} ` : ""}Change this in Chat settings.`}
-						</Text>
+						<OwnPlanCheckedFiles
+							workspaceId={workspaceId}
+							files={isOwnPlanModelId(chosenPlan) ? files : []}
+						>
+							{(checked) => (
+								<Text role="caption" tone="secondary" data-own-computer>
+									{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(checked) ? `${missedFiles(checked)} ` : ""}Change this in Chat settings.`}
+								</Text>
+							)}
+						</OwnPlanCheckedFiles>
 					) : !composerProps.draftConversationId && canWarnAboutCredits ? (
-						<CreditsLowNotice
-							ownPlans={ownPlans}
-							missedFiles={missedFiles(files)}
-							onUseOwnPlan={selectModel}
-						/>
+						<OwnPlanCheckedFiles
+							workspaceId={workspaceId}
+							files={ownPlans.length ? files : []}
+						>
+							{(checked) => (
+								<CreditsLowNotice
+									ownPlans={ownPlans}
+									missedFiles={missedFiles(checked)}
+									onUseOwnPlan={selectModel}
+								/>
+							)}
+						</OwnPlanCheckedFiles>
 					) : undefined
 				}
 				usage={

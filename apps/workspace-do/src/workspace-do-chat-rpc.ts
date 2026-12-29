@@ -228,6 +228,11 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		return this.svc.turnPlanning.personChatApprovals(userId);
 	}
 
+	/** What a reply on a person's own computer misses of a workspace file. */
+	ownPlanMisses(scope: WorkspaceScope, outputId: string) {
+		return this.svc.turnIntake.ownPlanMisses(scope, outputId);
+	}
+
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
 		return this.svc.conversations.hasConversation(scope, conversationId);
 	}

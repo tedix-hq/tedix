@@ -58,6 +58,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		moveConversation: true,
 		outputQuery: true,
 		ownedMemory: true,
+		ownPlanMisses: true,
 		ownedMemoryProjection: true,
 		ownedTediMemory: true,
 		ownedTediMemoryMove: true,

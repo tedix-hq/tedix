@@ -156,6 +156,16 @@ export const resourcesContract = oc.router({
 				),
 			}),
 		),
+	checkFileForOwnPlan: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/chat-files/own-plan",
+			summary:
+				"Check what Claude Code or Codex on a person's own computer misses of a workspace file",
+		})
+		.route({ mcp: { hidden: true } })
+		.input(workspaceIdInput.extend({ outputId: z.string().min(1).max(200) }))
+		.output(z.object({ ownPlanMisses: OwnPlanMissSchema.nullable() })),
 	saveChatFile: oc
 		.route({
 			method: "POST",

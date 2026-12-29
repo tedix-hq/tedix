@@ -11,6 +11,7 @@ import {
 	workspaceFileMimeMatches,
 	workspaceFileSignature,
 } from "../../lib/workspace-files";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 import type { BaseContext } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -77,6 +78,22 @@ export const confirmChatFileUpload =
 			input.parts,
 		);
 	});
+
+/** Asked when a person picks a workspace file for a chat on their own plan. */
+export const checkFileForOwnPlan = read.resources.checkFileForOwnPlan.handler(
+	async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			ownPlanMisses: await requireWorkspaceRuntime(context.env).ownPlanMisses(
+				{
+					organizationId: workspace.organizationId,
+					workspaceId: workspace.id,
+				},
+				input.outputId,
+			),
+		};
+	},
+);
 
 export const saveChatFile = author.resources.saveChatFile.handler(
 	async ({ input, context }) => {

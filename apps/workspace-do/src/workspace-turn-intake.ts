@@ -7,6 +7,7 @@ import {
 	WORKSPACE_GOAL_MAX_CHARS,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	OWN_PLAN_FILE_TYPES,
@@ -491,5 +492,28 @@ export function createWorkspaceTurnIntake(host: Host) {
 		});
 	}
 
-	return { sendTurn };
+	/** The same reading as a message with only this file, before it is sent. */
+	async function ownPlanMisses(
+		scope: WorkspaceScope,
+		outputId: string,
+	): Promise<OwnPlanMiss | null> {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(scope);
+			const { attachments } = await resolveAttachments(
+				host.dataPort(scope, "user"),
+				[{ outputId }],
+				(file, canReadChatUpload) =>
+					workspaceImageAttachment(
+						host.env.SKILL_ARTIFACTS,
+						scope,
+						file,
+						canReadChatUpload,
+						OWN_PLAN_FILE_TYPES["claude-code"],
+					),
+			);
+			return attachments[0]?.ownPlanMisses ?? null;
+		});
+	}
+
+	return { sendTurn, ownPlanMisses };
 }

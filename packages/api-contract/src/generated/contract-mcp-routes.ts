@@ -2167,6 +2167,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osWorkspaces/resources/checkFileForOwnPlan": { hidden: true },
 	"osWorkspaces/resources/saveChatFile": {
 		tool: "save_os_workspace_chat_file",
 		kind: "write",
