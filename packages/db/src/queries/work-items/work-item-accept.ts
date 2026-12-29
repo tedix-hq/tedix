@@ -39,7 +39,7 @@ import {
 	buildInboxProjectStatements,
 	getProjectByIdForOrganization,
 } from "../projects/crud";
-import { resolveWorkItemSteward } from "./stewardship";
+import { resolveStartingSteward, resolveWorkItemSteward } from "./stewardship";
 import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
 import { acceptanceRefusal, missingForAcceptance } from "./acceptance-rule";
 import {
@@ -169,13 +169,21 @@ export async function acceptWorkItem(
 				stewardId: prior.stewardId ?? undefined,
 			})
 		: {};
+	const startingSteward =
+		prior.executorType || prior.executorId || prior.dispatchState === "held"
+			? {}
+			: await resolveStartingSteward(db, prior);
+	const stewardStarts = Boolean(startingSteward.stewardId);
 	const executorReference =
 		prior.executorType && prior.executorId
 			? { type: prior.executorType, id: prior.executorId }
-			: // Accepted Work of any kind with no executor would be listed by no lane.
-				({ type: "external_agent", id: "any-local" } as const);
+			: stewardStarts
+				? undefined
+				: // Accepted Work of any kind with no executor would be listed by no lane.
+					({ type: "external_agent", id: "any-local" } as const);
 	const executor = executorReference?.id;
 	const dispatch =
+		executorReference !== undefined &&
 		prior.dispatchState !== "held" &&
 		isLaneReadyExecutorReference(executorReference);
 	const receiptId = crypto.randomUUID();
@@ -236,6 +244,7 @@ export async function acceptWorkItem(
 			executorType: executorReference?.type,
 			executorId: executorReference?.id,
 			...stewardship,
+			...startingSteward,
 			riskLevel,
 			reviewPolicy: normalizeWorkReviewPolicy(params.reviewPolicy),
 			reviewerId: params.approvalReviewerId,
@@ -259,6 +268,8 @@ export async function acceptWorkItem(
 					? { reviewSkippedByUser: params.reviewPolicy === "none" }
 					: {}),
 				...(dispatch ? { laneDispatchReceiptId: receiptId } : {}),
+				// Work routing hands it to its steward, so no computer is offered it.
+				...(stewardStarts ? { stewardStarts: true } : {}),
 			},
 			acceptanceContract: params.acceptanceContract,
 			acceptedAt,

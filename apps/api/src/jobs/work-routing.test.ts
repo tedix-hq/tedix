@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { workRoutingCommentId } from "@tedix/db/queries/work-items/work-routing";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { routeOrganizationWork } from "./work-routing";
 
@@ -16,7 +17,7 @@ const policy = {
 async function fixture() {
 	const { db, engine } = await migratedCoreFixture();
 	await engine.exec(`
-		INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
+		INSERT INTO organizations(id,name,slug,metadata) VALUES('orchard','Orchard','orchard','${JSON.stringify({ workStewardship: policy })}');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${WREN}','orchard','Wren','wren','active');
 	`);
 	const contract = JSON.stringify({ version: 1, doneLooksLike: "A memo" });
@@ -27,6 +28,18 @@ async function fixture() {
 		 ('memo2','orchard','Summarize partner newsletters',NULL,'accepted','research',$1,'2026-10-26T08:02:00.000Z','revision-1')`,
 		[contract, T0],
 	);
+	// Acceptance itself must leave the task to its steward.
+	await engine.exec(
+		"UPDATE work_items SET disposition='proposed', accountable_owner_type='user', accountable_owner_id='owner' WHERE id='memo'",
+	);
+	const accepted = await acceptWorkItem(db, {
+		orgId: "orchard",
+		workItemId: "memo",
+		actor: { type: "user", id: "owner" },
+		acceptanceContract: { version: 1, doneLooksLike: "A memo" },
+		allowMissingProject: true,
+	});
+	expect(accepted).toMatchObject({ executorId: null, stewardId: WREN });
 	const send = vi.fn(async (_request: Request) =>
 		Response.json({ accepted: true, run_id: "run-memo" }),
 	);

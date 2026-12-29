@@ -5,6 +5,7 @@ import { projects, workItems } from "../../schema-pg/tables/work";
 import { WorkStewardshipPolicySchema } from "@tedix/api-contract/schemas/work-stewardship";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import type { WorkItem } from "../../schema/work-items";
 import type { CreateWorkItemParams } from "./work-item-create";
 
 /** Defaults confer stewardship only; admission and acceptance remain separate. */
@@ -61,19 +62,57 @@ export async function resolveWorkItemSteward(
 		policy.workKindStewards[params.workKind ?? "other"] ||
 		policy.defaultTediId;
 	if (!candidate) return {};
+	return activeTediSteward(db, params.orgId, candidate);
+}
+
+async function activeTediSteward(
+	db: DbQueryClient,
+	orgId: string,
+	tediId: string,
+): Promise<{ stewardType?: "tedi"; stewardId?: string }> {
 	const [tedi] = await db
 		.select({ id: tedis.id })
 		.from(tedis)
 		.where(
 			and(
-				eq(tedis.id, candidate),
-				eq(tedis.organizationId, params.orgId),
+				eq(tedis.id, tediId),
+				eq(tedis.organizationId, orgId),
 				eq(tedis.status, "active"),
 				isNull(tedis.retiredAt),
 			),
 		)
 		.limit(1);
 	return tedi ? { stewardType: "tedi", stewardId: tedi.id } : {};
+}
+
+/**
+ * The tedi that work routing will hand this task to once it is accepted, when
+ * the organization lets its steward tedis start tasks that are not coding.
+ */
+export async function resolveStartingSteward(
+	db: DbQueryClient,
+	item: Pick<
+		WorkItem,
+		"orgId" | "projectId" | "workKind" | "stewardType" | "stewardId"
+	>,
+): Promise<{ stewardType?: "tedi"; stewardId?: string }> {
+	if (item.workKind === "coding") return {};
+	const [organization] = await db
+		.select({ metadata: organizations.metadata })
+		.from(organizations)
+		.where(eq(organizations.id, item.orgId))
+		.limit(1);
+	const policy = WorkStewardshipPolicySchema.safeParse(
+		organization?.metadata?.workStewardship,
+	).data;
+	if (!policy?.enabled || !policy.autoRoute?.enabled) return {};
+	if (item.stewardType !== "tedi" || !item.stewardId)
+		return resolveWorkItemSteward(db, {
+			orgId: item.orgId,
+			projectId: item.projectId ?? undefined,
+			workKind: item.workKind,
+		});
+	return activeTediSteward(db, item.orgId, item.stewardId);
 }
 
 /**

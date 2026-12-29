@@ -72,6 +72,7 @@ export function buildWorkItemDispatchClauses(
 				isNull(items.executorType),
 				isNull(items.executorId),
 				isNull(items.dispatchState),
+				sql`${jsonRead(items.metadata, ["stewardStarts"])} IS NULL`,
 			)
 		: undefined;
 	// One clause per executor, each on type and id, so a type filter keeps
