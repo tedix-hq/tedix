@@ -93,22 +93,8 @@
 	position: sticky;
 	z-index: 2;
 	top: 0;
-	display: flex;
 	flex: none;
-	align-items: center;
 	margin-bottom: 8px;
-	padding-inline-start: 8px;
-	border-radius: 8px;
-	background: var(--color-kumo-tint, var(--muted));
-}
-
-.workspace-outputs-selection-count {
-	overflow: hidden;
-	min-width: 0;
-	flex: 1 1 auto;
-	font-size: var(--text-tedix-label);
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .workspace-outputs-search.workspace-outputs-search {

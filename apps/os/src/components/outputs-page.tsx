@@ -1,5 +1,6 @@
 import "./outputs-page.css";
 import { NewResourceMenu } from "@/components/create-document-dialog";
+import { FileSelectionBar } from "@/components/file-selection-bar";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Collection } from "@/components/kumo/page";
@@ -12,6 +13,8 @@ import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { OutputCard } from "@/components/output-card";
 import { DeleteOutputDialog, RenameDialog } from "@/components/output-dialogs";
+import { MoveToFolderDialog } from "@/components/output-folder-dialog";
+import { MoveOutputDialog } from "@/components/output-move-dialog";
 import {
 	creatorLabel,
 	type FileSort,
@@ -49,6 +52,7 @@ import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useLibraryApps } from "@/lib/use-library-apps";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOutputLibraryMutations } from "@/lib/use-output-library-mutations";
+import { useOutputLibrarySelection } from "@/lib/use-output-library-selection";
 import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -79,6 +83,13 @@ export function OutputsPage() {
 	const [sort, setSort] = useState<FileSort>("updated");
 	const [layout, setLayout] = useState(initialLayout);
 	const [visibleLimit, setVisibleLimit] = useState(OUTPUT_LIBRARY_PAGE_SIZE);
+	const selection = useOutputLibrarySelection();
+	const [move, setMove] = useState<{
+		destination: "folder" | "workspace";
+		files: { outputId: string; title: string }[];
+		sourceIds: string[];
+		currentFolder?: string | null;
+	} | null>(null);
 	const [shareTarget, setShareTarget] = useState<{
 		item: OsOutputLibraryItem;
 		trigger: HTMLButtonElement | null;
@@ -138,6 +149,7 @@ export function OutputsPage() {
 		deleteDependents,
 		setDeleteDependents,
 	} = useOutputLibraryMutations(outputLibraryOptions, archivedLibraryOptions);
+	const fileActionsBusy = selection.busy || archive.isPending || isRestoring;
 	const normalizedQuery = trimmedQuery.toLocaleLowerCase();
 	const matchesSearch = (item: OsOutputLibraryItem) =>
 		[
@@ -194,6 +206,38 @@ export function OutputsPage() {
 		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 	}, [kind, normalizedQuery, scope, sort]);
 	const displayedOutputs = visibleOutputs.slice(0, visibleLimit);
+	const selecting = canEdit && selection.ids !== null;
+	const selected = selecting
+		? displayedOutputs.filter(({ output }) => selection.ids?.has(output.id))
+		: [];
+	// Moving requires a source workspace for every file. Folder paths only
+	// name a shared destination when every file is in the same workspace.
+	const sourceIds = [
+		...new Set(
+			selected.flatMap(({ workspace }) =>
+				workspace?.status === "active" ? [workspace.id] : [],
+			),
+		),
+	];
+	const canMove =
+		kind !== "archived" &&
+		selected.length > 0 &&
+		selected.every(({ workspace }) => workspace?.status === "active");
+	const startMove = (destination: "folder" | "workspace") =>
+		setMove({
+			destination,
+			files: selected.map(({ output }) => ({
+				outputId: output.id,
+				title: output.title,
+			})),
+			sourceIds,
+			currentFolder:
+				selected.length === 1
+					? (selected[0]?.output.folderPath ?? null)
+					: undefined,
+		});
+	const onMoved = (files: readonly { outputId: string }[]) =>
+		selection.remove(files.map(({ outputId }) => outputId));
 	const displayedApps = visibleApps.slice(
 		0,
 		Math.max(0, visibleLimit - displayedOutputs.length),
@@ -340,21 +384,46 @@ export function OutputsPage() {
 								containerClassName="min-w-40 flex-1 sm:max-w-xs"
 								aria-label="Search files"
 								value={query}
-								onChange={(event) => setQuery(event.target.value)}
+								onChange={(event) => {
+									selection.clear();
+									setQuery(event.target.value);
+								}}
 								placeholder="Search files"
 							/>
 							<ScopeSelect
 								value={scope}
 								counts={scopeCounts}
-								onChange={setScope}
+								onChange={(value) => {
+									selection.clear();
+									setScope(value);
+								}}
 							/>
-							<SortSelect value={sort} onChange={setSort} />
+							<SortSelect
+								value={sort}
+								onChange={(value) => {
+									selection.clear();
+									setSort(value);
+								}}
+							/>
+							{canEdit && displayedOutputs.length > 0 && !selecting ? (
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={fileActionsBusy}
+									onClick={() => selection.select([])}
+								>
+									Select
+								</Button>
+							) : null}
 						</div>
 						<div className="flex w-full min-w-0 items-center gap-2">
 							<Tabs
 								className="min-w-0 flex-1"
 								value={kind}
-								onValueChange={(value) => setKind(value as KindFilter)}
+								onValueChange={(value) => {
+									selection.clear();
+									setKind(value as KindFilter);
+								}}
 							>
 								<TabsList aria-label="Filter by type" variant="filter">
 									{KIND_FILTERS.filter(
@@ -398,6 +467,41 @@ export function OutputsPage() {
 					</>
 				}
 			>
+				{selecting && (
+					<FileSelectionBar
+						count={selected.length}
+						className="sticky top-0 z-20"
+						busy={fileActionsBusy}
+						actions={[
+							{
+								control: "selectAll",
+								run: displayedOutputs.length
+									? () => selection.select(displayedOutputs)
+									: undefined,
+							},
+							{
+								control: "moveFolder",
+								hidden: !canMove || sourceIds.length !== 1,
+								run: () => startMove("folder"),
+							},
+							{
+								control: "moveWorkspace",
+								hidden: !canMove,
+								run: () => startMove("workspace"),
+							},
+							{
+								control: kind === "archived" ? "restore" : "archive",
+								run: selected.length
+									? () =>
+											kind === "archived"
+												? selection.restore(selected)
+												: selection.archive(selected)
+									: undefined,
+							},
+							{ control: "clear", run: selection.clear },
+						]}
+					/>
+				)}
 				{(kind === "all" || kind === "app") && apps.failed && (
 					<LoadError
 						title={
@@ -452,7 +556,7 @@ export function OutputsPage() {
 									hasFilters
 										? "Try a different search or sharing filter."
 										: kind === "archived"
-											? "Files you archive appear here, and you can restore them from the ⋯ menu."
+											? "Files you archive appear here."
 											: "Use New to create a file, or open a workspace to browse what’s there."
 								}
 								action={
@@ -479,6 +583,21 @@ export function OutputsPage() {
 										key={item.output.id}
 										item={item}
 										layout={layout}
+										selection={
+											selecting
+												? {
+														checked:
+															selection.ids?.has(item.output.id) ?? false,
+														busy: fileActionsBusy,
+														toggle: () => selection.toggle(item.output.id),
+													}
+												: undefined
+										}
+										onSelect={
+											canEdit && !fileActionsBusy
+												? () => selection.select([item])
+												: undefined
+										}
 										affordance={affordanceOf(item)}
 										onOpenStandalone={() => openStandaloneOutput(item)}
 										onOpenReadOnly={() => openReadOnlyOutput(item)}
@@ -492,7 +611,7 @@ export function OutputsPage() {
 											setShareOpen(true);
 										}}
 										onArchive={() => {
-											if (!archive.isPending)
+											if (!fileActionsBusy)
 												archive.mutate({ outputId: item.output.id });
 										}}
 										onRestore={() => restoreOutput(item.output.id)}
@@ -553,6 +672,25 @@ export function OutputsPage() {
 					</Text>
 				) : null}
 			</ListLayout>
+			{move?.destination === "workspace" && (
+				<MoveOutputDialog
+					workspaceId={null}
+					excludeWorkspaceIds={move.sourceIds}
+					files={move.files}
+					onClose={() => setMove(null)}
+					onMoved={onMoved}
+				/>
+			)}
+			{move?.destination === "folder" && (
+				<MoveToFolderDialog
+					workspaceId={move.sourceIds[0]!}
+					currentFolder={move.currentFolder}
+					folders={[]}
+					files={move.files}
+					onClose={() => setMove(null)}
+					onMoved={onMoved}
+				/>
+			)}
 			<RenameDialog
 				item={renameTarget}
 				busy={rename.isPending}

@@ -28,12 +28,15 @@ import {
 	Archive,
 	ArrowCounterClockwise,
 	ArrowSquareOut,
+	CheckSquare,
+	Checks,
 	DotsThree,
 	Eye,
 	FolderOpen,
 	LockKey,
 	PencilSimple,
 	ShareNetwork,
+	Square,
 	Trash,
 } from "@phosphor-icons/react";
 import { useRouter } from "@tanstack/react-router";
@@ -50,6 +53,7 @@ type OutputActions = {
 	onArchive: () => void;
 	onRestore: () => void;
 	restoreDisabled: boolean;
+	onSelect?: () => void;
 	/** Set only where the person may permanently delete (os:admin). */
 	onDelete?: () => void;
 };
@@ -79,6 +83,11 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					</DropdownMenuTrigger>
 				</WithTooltip>
 				<DropdownMenuContent align="end">
+					{props.onSelect && (
+						<DropdownMenuItem onClick={props.onSelect}>
+							<Checks size={14} /> Select
+						</DropdownMenuItem>
+					)}
 					{contentAvailable && opensInWorkspace ? (
 						<>
 							{/* Slides get a real read-only view. Other files keep the
@@ -131,9 +140,13 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 }
 
 export function OutputCard(
-	props: OutputActions & { item: OsOutputLibraryItem; layout: Layout },
+	props: OutputActions & {
+		item: OsOutputLibraryItem;
+		layout: Layout;
+		selection?: { checked: boolean; busy: boolean; toggle: () => void };
+	},
 ) {
-	const { item, layout, ...actions } = props;
+	const { item, layout, selection, ...actions } = props;
 	const router = useRouter();
 	const type = fileType(item);
 	const Icon = type.icon;
@@ -142,7 +155,27 @@ export function OutputCard(
 	const cardLabel = contentAvailable
 		? actions.affordance.cardLabel
 		: `${item.output.title} — source access unavailable`;
-	const menu = <OutputMenu item={item} {...actions} />;
+	const controls = selection ? (
+		<span className="output-card-actions flex shrink-0">
+			<Button
+				size="icon"
+				variant="ghost"
+				className="output-card-open !static after:absolute after:inset-px after:content-['']"
+				aria-label={`Select ${item.output.title}`}
+				aria-pressed={selection.checked}
+				disabled={selection.busy}
+				onClick={selection.toggle}
+			>
+				{selection.checked ? (
+					<CheckSquare size={20} weight="fill" aria-hidden />
+				) : (
+					<Square size={20} aria-hidden />
+				)}
+			</Button>
+		</span>
+	) : (
+		<OutputMenu item={item} {...actions} />
+	);
 	const { target, openLabel } = actions.affordance;
 	const href =
 		target.kind === "workspace"
@@ -156,27 +189,28 @@ export function OutputCard(
 					params: { outputId: target.outputId },
 					search: openLabel === "View" ? { view: READ_ONLY_OUTPUT_VIEW } : {},
 				}).href;
-	const title = contentAvailable ? (
-		<Link
-			href={href}
-			variant="record"
-			aria-label={cardLabel}
-			className="output-card-record w-fit max-w-full wrap-anywhere type-tedix-body aria-[current=page]:font-medium"
-		>
-			{item.output.title}
-		</Link>
-	) : (
-		<Text as="span" role="body" className="wrap-anywhere">
-			{item.output.title}
-		</Text>
-	);
+	const title =
+		contentAvailable && !selection ? (
+			<Link
+				href={href}
+				variant="record"
+				aria-label={cardLabel}
+				className="output-card-record w-fit max-w-full wrap-anywhere type-tedix-body aria-[current=page]:font-medium"
+			>
+				{item.output.title}
+			</Link>
+		) : (
+			<Text as="span" role="body" className="wrap-anywhere">
+				{item.output.title}
+			</Text>
+		);
 	if (layout === "list") {
 		return (
 			<ResourceCard
 				asListItem
 				layout="list"
 				label={cardLabel}
-				disabled={!contentAvailable}
+				disabled={!contentAvailable && !selection}
 			>
 				<IconFrame>
 					<Icon size={18} />
@@ -215,7 +249,7 @@ export function OutputCard(
 				>
 					{relativeTime(item.output.updatedAt)}
 				</time>
-				{menu}
+				{controls}
 			</ResourceCard>
 		);
 	}
@@ -224,7 +258,7 @@ export function OutputCard(
 			asListItem
 			bodyClassName="grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3"
 			label={cardLabel}
-			disabled={!contentAvailable}
+			disabled={!contentAvailable && !selection}
 			preview={
 				item.preview.kind === "metadata" ? (
 					<FileSummaryPreview item={item} uploadKind={item.fileKind} />
@@ -232,7 +266,7 @@ export function OutputCard(
 					<OutputPreview preview={item.preview} />
 				)
 			}
-			actions={menu}
+			actions={controls}
 		>
 			<>
 				<IconFrame size="sm">

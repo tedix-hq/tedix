@@ -1,4 +1,5 @@
 import { ListSkeleton } from "@/components/list-skeleton";
+import { FileSelectionBar } from "@/components/file-selection-bar";
 import { FileUnreadDot } from "@/components/unread-badge";
 import { OS_COPY } from "@/shared/os-copy";
 import {
@@ -12,12 +13,8 @@ import {
 	type WorkspaceOutputsPanelItem,
 } from "@/components/workspace-outputs-model";
 import {
-	Archive,
-	ArrowsLeftRight,
 	Books,
-	Checks,
 	FileText,
-	FolderSimplePlus,
 	Kanban,
 	PushPin,
 	Robot,
@@ -25,7 +22,6 @@ import {
 	SquaresFour,
 	Table as TableIcon,
 	Tray,
-	X,
 } from "@phosphor-icons/react";
 import {
 	type CSSProperties,
@@ -44,7 +40,6 @@ import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
-	WithTooltip,
 } from "@/components/kumo/tooltip";
 import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
@@ -493,69 +488,21 @@ export function WorkspaceOutputsList({
 				/>
 			) : null}
 			{hasSelection && !railed ? (
-				<div
-					role="toolbar"
-					aria-label="Selected files"
+				<FileSelectionBar
+					count={selectedItems.length}
 					className="workspace-outputs-selection"
-				>
-					<span className="workspace-outputs-selection-count" role="status">
-						{selectedItems.length} selected
-					</span>
-					<WithTooltip label="Select all">
-						<Button
-							aria-label="Select all"
-							size="icon-sm"
-							variant="ghost"
-							onClick={() =>
-								setSelection(new Set(orderedItems.map((item) => item.key)))
-							}
-						>
-							<Checks aria-hidden size={16} />
-						</Button>
-					</WithTooltip>
-					<WithTooltip label="Move to folder">
-						<Button
-							aria-label="Move to folder"
-							size="icon-sm"
-							variant="ghost"
-							disabled={!bulkActions.moveFolder}
-							onClick={bulkActions.moveFolder}
-						>
-							<FolderSimplePlus aria-hidden size={16} />
-						</Button>
-					</WithTooltip>
-					<WithTooltip label="Move to workspace">
-						<Button
-							aria-label="Move to workspace"
-							size="icon-sm"
-							variant="ghost"
-							disabled={!bulkActions.move}
-							onClick={bulkActions.move}
-						>
-							<ArrowsLeftRight aria-hidden size={16} />
-						</Button>
-					</WithTooltip>
-					<WithTooltip label="Archive">
-						<Button
-							aria-label="Archive"
-							size="icon-sm"
-							variant="ghost"
-							onClick={bulkActions.archive}
-						>
-							<Archive aria-hidden size={16} />
-						</Button>
-					</WithTooltip>
-					<WithTooltip label="Clear selection">
-						<Button
-							aria-label="Clear selection"
-							size="icon-sm"
-							variant="ghost"
-							onClick={clearSelection}
-						>
-							<X aria-hidden size={16} />
-						</Button>
-					</WithTooltip>
-				</div>
+					actions={[
+						{
+							control: "selectAll",
+							run: () =>
+								setSelection(new Set(orderedItems.map((item) => item.key))),
+						},
+						{ control: "moveFolder", run: bulkActions.moveFolder },
+						{ control: "moveWorkspace", run: bulkActions.move },
+						{ control: "archive", run: bulkActions.archive },
+						{ control: "clear", run: clearSelection },
+					]}
+				/>
 			) : null}
 			{loading ? (
 				<div className="workspace-outputs-skeleton" aria-hidden>

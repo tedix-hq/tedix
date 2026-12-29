@@ -34,12 +34,15 @@ type MoveFile = { outputId: string; title: string };
 export function MoveOutputDialog({
 	files,
 	workspaceId,
+	excludeWorkspaceIds,
 	onClose,
 	onMoved,
 }: {
 	files: readonly MoveFile[];
 	/** Where the file is now; left out of the choices. */
 	workspaceId: string | null;
+	/** Other source workspaces to leave out when moving a mixed selection. */
+	excludeWorkspaceIds?: readonly string[];
 	onClose: () => void;
 	onMoved?: (files: MoveFile[], target: { id: string; name: string }) => void;
 }) {
@@ -54,7 +57,9 @@ export function MoveOutputDialog({
 		placeholderData: keepPreviousData,
 	});
 	const choices = (workspaces.data?.items ?? []).filter(
-		(workspace) => workspace.id !== workspaceId,
+		(workspace) =>
+			workspace.id !== workspaceId &&
+			!excludeWorkspaceIds?.includes(workspace.id),
 	);
 	const single = files.length === 1 ? files[0] : undefined;
 	const subject = single ? `“${single.title}”` : `${files.length} files`;

@@ -15,7 +15,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		userProfile: { getMine: async () => ({ id: "me" }) },
 		osWorkspaces: {
-			outputs: { library },
+			outputs: { library, restore: vi.fn() },
 			workspaces: { list: workspaces },
 			gadgets: { list: apps },
 		},
@@ -40,6 +40,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 }));
 vi.mock("@/lib/use-output-library-mutations", () => ({
 	useOutputLibraryMutations: () => ({
+		archive: { isPending: false },
 		rename: { isPending: false },
 		remove: { isPending: false },
 	}),
