@@ -9,8 +9,11 @@
  * `usage`, `pong`, `refused` and `ended`.
  */
 import { DurableObject } from "cloudflare:workers";
+import { runtimeInferenceDenialReason } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { RuntimeVoiceReceipt } from "@tedix/voice/billing";
 import { z } from "zod";
+import { DataResidencyError } from "../services/data-residency";
+import { VoiceCreditRefusal } from "../services/voice-credit-pricing";
 import { readPlatformServiceToken } from "./edge-auth";
 import { logKernelVoiceFailure } from "./kernel-voice-log";
 import {
@@ -324,15 +327,34 @@ export class KernelVoiceInputDO extends DurableObject<CloudflareEnv> {
 }
 
 /** A refusal by credits, limits or data residency, not a fault. */
-function isRefusal(error: unknown): error is Error & { code: string } {
+function isRefusal(
+	error: unknown,
+): error is VoiceCreditRefusal | DataResidencyError {
 	return (
-		error instanceof Error &&
-		(error.name === "VoiceCreditRefusal" || error.name === "DataResidencyError")
+		error instanceof VoiceCreditRefusal || error instanceof DataResidencyError
 	);
 }
 
+const CREDITS_OFF =
+	"Tedix credits are off for this organization, and live sessions need them. An organization owner can switch them on in Settings > Providers.";
+/** Where the general wording speaks of chat replies or own keys. */
+const LIVE_REFUSALS: Partial<Record<string, string>> = {
+	monthly_credit_limit_reached:
+		"There aren't enough Tedix credits left for a live session. An organization owner can buy a credit pack in Billing.",
+	tedix_credits_off: CREDITS_OFF,
+	TEDIX_CREDITS_OFF: CREDITS_OFF,
+};
+
 function refusal(error: unknown): { code: string; message: string } {
-	if (isRefusal(error)) return { code: error.code, message: error.message };
+	if (isRefusal(error))
+		return {
+			code: error.code,
+			message:
+				LIVE_REFUSALS[error.code] ??
+				(error instanceof VoiceCreditRefusal
+					? runtimeInferenceDenialReason(error.code)
+					: error.message.replace(`${error.code}: `, "")),
+		};
 	logKernelVoiceFailure("live_session.start_failed", error);
 	return {
 		code: "unavailable",

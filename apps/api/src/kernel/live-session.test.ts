@@ -96,15 +96,15 @@ describe("live session", () => {
 		await expect(live.start(receipt(1), "v=0")).resolves.toEqual({
 			sdp: "v=0 answer",
 		});
-		for (const seconds of [15, 120, 240, 300, 480]) await usage(seconds);
-		provider.seconds = 500;
+		for (const seconds of [15, 120, 150, 180]) await usage(seconds);
+		provider.seconds = 200;
 		await live.end("stopped");
 		expect(charged).toEqual([
-			{ hold: "hold-1", seconds: 240 },
-			{ hold: "hold-2", seconds: 240 },
+			{ hold: "hold-1", seconds: 120 },
+			{ hold: "hold-2", seconds: 60 },
 			{ hold: "hold-3", seconds: 20 },
 		]);
-		expect(ended).toEqual([{ reason: "stopped", seconds: 500 }]);
+		expect(ended).toEqual([{ reason: "stopped", seconds: 200 }]);
 		expect(stored.state).toBeNull();
 	});
 
@@ -176,7 +176,7 @@ describe("live session", () => {
 			confirms: false,
 		});
 		await live.start(receipt(1), "v=0");
-		await usage(60);
+		await usage(50);
 		const failed = expect(live.end("stopped")).rejects.toThrow("confirm");
 		await vi.advanceTimersByTimeAsync(5_000);
 		await failed;
@@ -185,14 +185,14 @@ describe("live session", () => {
 		provider.confirms = true;
 		live.tick();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(charged).toEqual([{ hold: "hold-1", seconds: 60 }]);
+		expect(charged).toEqual([{ hold: "hold-1", seconds: 50 }]);
 		expect(stored.state).toBeNull();
 	});
 
 	it("recovers a stored session after a restart", async () => {
 		const first = setup();
 		await first.live.start(receipt(1), "v=0");
-		await first.usage(75);
+		await first.usage(45);
 		const second = setup();
 		second.provider.seconds = 90;
 		await second.live.recover(first.stored.state!);

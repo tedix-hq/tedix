@@ -11,10 +11,13 @@ import type {
 	VoiceUsageMeasurement,
 } from "@tedix/voice/billing";
 
-/** Credits are held for this many seconds at a time. */
-export const LIVE_PART_SECONDS = 300;
+/**
+ * Credits are held for this many seconds at a time. Most sessions are short,
+ * and a person with few credits left can still start one.
+ */
+export const LIVE_PART_SECONDS = 120;
 /** Usage arrives about once a minute: take the next part this much earlier. */
-const LIVE_PART_MARGIN_SECONDS = 75;
+const LIVE_PART_MARGIN_SECONDS = 65;
 /** A hold lives ten minutes; replace it before that, however little was used. */
 const LIVE_PART_MAX_AGE_MS = 8 * 60_000;
 /** Without a working hold for this long, the session ends. */
