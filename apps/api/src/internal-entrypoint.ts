@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
 import type { WorkstationLeasePayloadStore } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
+import { READ_BATCH_PATH } from "@tedix/api-contract/utils/read-batch";
 import { postgresSchemaIssue } from "./core-schema";
 import { announceCoreChanges } from "./services/work-change-signal";
 import { loadApp, tracked } from "./worker-dispatch";
@@ -160,6 +161,11 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	override async fetch(request: Request): Promise<Response> {
 		const fetchEnteredAt = Date.now();
 		const { pathname } = new URL(request.url);
+		if (request.method === "POST" && pathname === READ_BATCH_PATH) {
+			loadApp(fetchEnteredAt).catch(() => {});
+			const { serveReadBatch } = await import("./http/read-batch");
+			return serveReadBatch(request, (read) => this.fetch(read));
+		}
 		const catalogDetail =
 			request.method === "POST" && pathname === "/rpc/catalog/getBySlug";
 		const firstQueryTimingStart = catalogDetail

@@ -84,6 +84,13 @@ export const osApi: RouterContractClient<ApiContract> =
 		credentials: "include",
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
+		// The local fixtures and the launcher's sign-in calls answer one by one.
+		// `openItem` is already the combined answer for a file or app link, and
+		// the page shows nothing before it arrives.
+		batchReads:
+			tenant.kind === "tenant" || (useLocalDemo && !useLocalFixtures)
+				? { alone: ["osWorkspaces/workspaces/openItem"] }
+				: undefined,
 	});
 
 /** Keep cancellation attached after the server sends the stream headers. */

@@ -24,6 +24,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { RetryLinkPlugin } from "@orpc/client/plugins";
 import type { RouterContract, RouterContractClient } from "@orpc/contract";
+import { readBatching } from "./read-batching";
 
 export type FetchFunction = (
 	input: Parameters<typeof fetch>[0],
@@ -67,6 +68,12 @@ export interface LinkOptions {
 	 * Omitted means the caller owns the deadline.
 	 */
 	timeoutMs?: number;
+
+	/**
+	 * Send queries that start together as one request, except the procedures
+	 * named in `alone`. Only the OS origin serves batches.
+	 */
+	batchReads?: { alone?: readonly string[] };
 }
 
 export function withRequestTimeout(
@@ -158,12 +165,24 @@ export function createLink(options: LinkOptions) {
 	const path =
 		`${target.pathname}${target.search}${target.hash}` as `/${string}`;
 
+	const batching = options.batchReads
+		? readBatching({
+				path,
+				timeoutMs,
+				fetch: customFetch,
+				alone: options.batchReads.alone,
+			})
+		: undefined;
+
 	return new RPCLink({
 		origin: target.origin,
 		url: path,
 		// Keep retry support available through per-call context, but fail closed by
 		// default: every oRPC procedure uses POST and may be a non-idempotent write.
-		plugins: [new RetryLinkPlugin({ default: { retry: 0, retryDelay: 500 } })],
+		plugins: [
+			new RetryLinkPlugin({ default: { retry: 0, retryDelay: 500 } }),
+			...(batching?.plugins ?? []),
+		],
 		headers: async () => {
 			const dynamicHeaders = getHeaders ? await getHeaders() : {};
 			return {
@@ -171,7 +190,7 @@ export function createLink(options: LinkOptions) {
 				...dynamicHeaders,
 			};
 		},
-		fetch: customFetch,
+		fetch: batching?.fetch ?? customFetch,
 	});
 }
 
@@ -205,6 +224,12 @@ export interface ClientOptions {
 	 * Omitted means the caller owns the deadline.
 	 */
 	timeoutMs?: number;
+
+	/**
+	 * Send queries that start together as one request, except the procedures
+	 * named in `alone`. Only the OS origin serves batches.
+	 */
+	batchReads?: { alone?: readonly string[] };
 }
 
 /**
@@ -240,6 +265,7 @@ export function getApiClient<T extends RouterContract>(
 		credentials: options?.credentials,
 		fetch: options?.fetch,
 		timeoutMs: options?.timeoutMs,
+		batchReads: options?.batchReads,
 	});
 	return createORPCClient(link);
 }

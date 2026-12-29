@@ -6,6 +6,7 @@
 	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
+		"./utils/read-batch": "./src/utils/read-batch.ts",
 		"./utils/session-destinations": "./src/utils/session-destinations.ts",
 		"./utils/desktop-shell": "./src/utils/desktop-shell.ts",
 		"./utils/local-machine-devices": "./src/utils/local-machine-devices.ts",
