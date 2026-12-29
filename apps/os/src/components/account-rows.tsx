@@ -8,6 +8,7 @@ import {
 	appNames,
 	friendlyProviderName,
 	type AccountGroup,
+	type AccountStatus,
 } from "@/components/account-list-model";
 import type { AccountListProps } from "@/components/account-list-props";
 import { ProviderLogo, StatusLine } from "@/components/account-status-line";
@@ -77,23 +78,18 @@ export function AvailableRow({
 	);
 }
 
-function accountUsage(row: ConnectionInventoryRow): string | null {
+export function accountUsage(
+	row: ConnectionInventoryRow,
+	status: AccountStatus,
+): string {
 	const count = new Set(row.references.map((reference) => reference.appId))
 		.size;
-	if (row.referencesComplete) return `${count} ${count === 1 ? "app" : "apps"}`;
-	return count ? `${count}+ apps` : null;
-}
-
-export function AccountUsage({ row }: { row: ConnectionInventoryRow }) {
-	const usage = accountUsage(row);
-	return usage ? (
-		<>
-			<span className="sr-only">Used by </span>
-			{usage}
-		</>
-	) : (
-		<span title="App usage unknown">Unknown</span>
-	);
+	const unchecked = status.kind === "unchecked";
+	if (!row.referencesComplete && count === 0)
+		return unchecked ? "App list unavailable" : "App usage unknown";
+	const total = row.referencesComplete ? count : `${count}+`;
+	const apps = total === 1 ? "app" : "apps";
+	return unchecked ? `${total} compatible ${apps}` : `Used by ${total} ${apps}`;
 }
 
 /**
@@ -119,7 +115,6 @@ export function AccountDetailsButton({
 	const name = friendlyProviderName(provider);
 	const label = accountLabel(row);
 	const status = accountStatus(row, props.isChecking);
-	const usage = accountUsage(row);
 	const selected =
 		accounts.find(
 			(account) => (account.connectionInstanceId ?? "") === selectedId,
@@ -135,7 +130,7 @@ export function AccountDetailsButton({
 				aria-label={
 					accounts.length > 1 ? `${name} ${label} details` : `${name} details`
 				}
-				aria-description={`${label}. ${status.label}. ${usage ? `Used by ${usage}` : "App usage unknown"}.`}
+				aria-description={`${label}. ${status.label}. ${accountUsage(row, status)}.`}
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				onClick={() => {
@@ -254,6 +249,7 @@ export function AccountGroupRow({
 	row,
 	...props
 }: AccountListProps & { group: AccountGroup; row: ConnectionInventoryRow }) {
+	const status = accountStatus(row, props.isChecking);
 	return (
 		<li
 			data-account-group={group.provider.appId}
@@ -267,16 +263,12 @@ export function AccountGroupRow({
 				className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 sm:gap-3 sm:px-2"
 			>
 				<AccountName group={group} row={row} />
-				<StatusLine status={accountStatus(row, props.isChecking)} compact />
-				<span className="shrink-0 whitespace-nowrap font-normal text-kumo-subtle type-tedix-caption sm:min-w-24 sm:text-right">
-					<AccountUsage row={row} />
+				<StatusLine status={status} compact />
+				<span className="max-w-28 shrink-0 text-right font-normal text-kumo-subtle type-tedix-caption sm:min-w-24">
+					{accountUsage(row, status)}
 				</span>
 			</AccountDetailsButton>
-			<AccountActions
-				row={row}
-				status={accountStatus(row, props.isChecking)}
-				props={props}
-			/>
+			<AccountActions row={row} status={status} props={props} />
 		</li>
 	);
 }

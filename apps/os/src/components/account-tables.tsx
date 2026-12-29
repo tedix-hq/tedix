@@ -14,7 +14,7 @@ import {
 	AccountDetailsButton,
 	AccountGroupRow,
 	AccountName,
-	AccountUsage,
+	accountUsage,
 	AvailableRow,
 	compatibleApps,
 } from "@/components/account-rows";
@@ -71,10 +71,11 @@ export function AccountRowsTable({
 					),
 				},
 				{
-					header: "Used by",
+					header: "Apps",
 					width: "8rem",
-					cellClassName: "text-kumo-subtle",
-					accessor: ({ row }) => <AccountUsage row={row} />,
+					cellClassName: "whitespace-normal text-kumo-subtle",
+					accessor: ({ row }) =>
+						accountUsage(row, accountStatus(row, props.isChecking)),
 				},
 			]}
 			rowActions={({ row }) => (

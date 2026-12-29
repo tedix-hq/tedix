@@ -1,4 +1,7 @@
-import { ConnectionInventoryRowSchema } from "@tedix/api-contract/schemas/connection-inventory";
+import {
+	ConnectionInventoryRowSchema,
+	type ConnectionInventoryRow,
+} from "@tedix/api-contract/schemas/connection-inventory";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -68,8 +71,13 @@ it("lets people close and reopen Available to connect with no connected accounts
 		);
 
 	try {
+		const references: ConnectionInventoryRow["references"] = [
+			{ appId: "planner", appSlug: "planner", source: "app" },
+		];
 		await render(
-			groupAccounts([{ ...availableAccount, accountState: "unknown" }]),
+			groupAccounts([
+				{ ...availableAccount, accountState: "unknown", references },
+			]),
 			false,
 			true,
 		);
@@ -78,6 +86,47 @@ it("lets people close and reopen Available to connect with no connected accounts
 				?.textContent,
 		).toContain("Checking…");
 		expect(container.textContent).not.toContain("Connected accounts");
+		for (const selector of [
+			"tr:has([data-account-row])",
+			"li[data-account-row]",
+		]) {
+			const row = container.querySelector(selector);
+			expect(row?.textContent).toContain("1 compatible app");
+			expect(row?.textContent).not.toContain("Used by");
+			expect(
+				row
+					?.querySelector("[aria-description]")
+					?.getAttribute("aria-description"),
+			).toContain("1 compatible app");
+		}
+
+		await render(
+			groupAccounts([
+				{
+					...availableAccount,
+					accountState: "present",
+					connection: {
+						appId: "calendar",
+						providerName: "Calendar",
+						status: "connected",
+						connectedAt: null,
+						tokenExpiresAt: null,
+						scopes: [],
+						tokenScope: "tenant",
+					},
+					references,
+				},
+			]),
+		);
+		for (const selector of [
+			"tr:has([data-account-row])",
+			"li[data-account-row]",
+		]) {
+			expect(container.querySelector(selector)?.textContent).toContain(
+				"Used by 1 app",
+			);
+		}
+
 		await render();
 		expect(container.textContent).not.toContain("Status not verified");
 		expect(container.textContent).not.toContain("Connected accounts");

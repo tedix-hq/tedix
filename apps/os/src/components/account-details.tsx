@@ -98,7 +98,9 @@ export function AccountDetails({
 				)}
 				<PermissionDetails row={row} />
 			</DetailSection>
-			<DetailSection title="Used by">
+			<DetailSection
+				title={status.kind === "unchecked" ? "Apps that can use it" : "Used by"}
+			>
 				{apps.size > 0 && (
 					<ul className="m-0 list-none p-0">
 						{[...apps.values()].map((app) => (
@@ -114,9 +116,17 @@ export function AccountDetails({
 					</ul>
 				)}
 				{!row.referencesComplete ? (
-					<Text tone="secondary">Some app usage could not be checked.</Text>
+					<Text tone="secondary">
+						{status.kind === "unchecked"
+							? "The app list may be incomplete."
+							: "Some app usage could not be checked."}
+					</Text>
 				) : apps.size === 0 ? (
-					<Text tone="secondary">No apps use this account.</Text>
+					<Text tone="secondary">
+						{status.kind === "unchecked"
+							? "No apps listed"
+							: "No apps use this account."}
+					</Text>
 				) : null}
 				<AccountAppSelection accounts={accounts} props={props} />
 			</DetailSection>
