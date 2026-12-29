@@ -26,7 +26,6 @@ export type WorkListReadinessFilter = "ready" | "not_ready";
 
 /** Accepted Work a readiness count or filter evaluates before it says it is partial. */
 const WORK_LIST_READINESS_LIMIT = 500;
-const LIST_PAGE = 100;
 
 interface WorkListReadinessEntry {
 	row: WorkListReadiness;
@@ -237,23 +236,18 @@ export async function scanWorkListReadiness(
 		options.excludeDisposition === "accepted"
 	)
 		return { rows: [], counts };
-	const listPage = (offset: number) =>
-		listWorkItemsPage(db, {
+	const first = await listWorkItemsPage(
+		db,
+		{
 			...options,
 			disposition: "accepted",
 			excludeDisposition: undefined,
-			limit: LIST_PAGE,
-			offset,
-		});
-	const first = await listPage(0);
-	const items: WorkItem[] = [...first.data];
-	counts.truncated = first.total > WORK_LIST_READINESS_LIMIT;
-	const wanted = Math.min(first.total, WORK_LIST_READINESS_LIMIT);
-	if (first.data.length && wanted > first.data.length) {
-		const offsets: number[] = [];
-		for (let o = LIST_PAGE; o < wanted; o += LIST_PAGE) offsets.push(o);
-		for (const offset of offsets) items.push(...(await listPage(offset)).data);
-	}
+			limit: WORK_LIST_READINESS_LIMIT,
+		},
+		WORK_LIST_READINESS_LIMIT,
+	);
+	const items = first.data;
+	counts.truncated = first.total > items.length;
 	const readiness = await readWorkListReadiness(db, {
 		orgId: options.orgId,
 		workItemIds: items.map((item) => item.id),

@@ -312,7 +312,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			expect(result.size).toBe(52);
 			expect(result.get(workItemIds[50]!)?.row.ready).toBe(false);
 			expect(peak).toBe(2);
-			// Only the item statement runs per 50; the other reads run once.
+			// Each side read runs once for the whole list.
 			expect(historyQueries).toBe(1);
 		} finally {
 			spy.mockRestore();

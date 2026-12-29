@@ -124,7 +124,7 @@ export async function listWorkItemReadinessProjection(
 	observedAt: string;
 }> {
 	const observedAt = params.observedAt ?? new Date().toISOString();
-	// Named items are one result, with item statements read in pages of 50.
+	// Named items are one result, read in one statement.
 	const limit = params.workItemIds
 		? params.workItemIds.length
 		: Math.min(Math.max(1, Math.trunc(params.limit ?? 25)), 50);
@@ -246,14 +246,8 @@ export async function listWorkItemReadinessProjection(
 				desc(workItems.id),
 			)
 			.limit(take);
-	const rowPages = params.workItemIds
-		? await readTogether(
-				chunkForBoundParams([...new Set(params.workItemIds)], 50).map((ids) =>
-					readRows(ids, ids.length),
-				),
-			)
-		: [await readRows(undefined, limit + 1)];
-	const rows = rowPages.flat();
+	const ids = params.workItemIds && [...new Set(params.workItemIds)];
+	const rows = await readRows(ids, ids ? ids.length : limit + 1);
 	const hasMore = rows.length > limit;
 	const items = rows.slice(0, limit).map(normalizeWorkItemRow);
 	if (items.length === 0)
@@ -439,11 +433,9 @@ export async function listWorkItemReadinessProjection(
 	const budgets = new Set(envelopes.map((row) => row.workItemId));
 	// On overflow, preserve the original cap independently for each item page.
 	const approvalPages =
-		approvals.length > approvalCap && rowPages.length > 1
+		approvals.length > approvalCap && items.length > 50
 			? await readTogether(
-					rowPages
-						.filter((page) => page.length > 0)
-						.map((page) => readApprovals(page.map((row) => row.id))),
+					chunkForBoundParams(itemIds, 50).map((ids) => readApprovals(ids)),
 				)
 			: [approvals];
 	const approvalsByItem = new Map<string, typeof approvals>();

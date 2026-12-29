@@ -77,10 +77,14 @@ export interface ListWorkItemsPageResult {
 export async function listWorkItemsPage(
 	db: DbQueryClient,
 	options: ListWorkItemsPageOptions,
+	maxLimit = 100,
 ): Promise<ListWorkItemsPageResult> {
 	const storeWorkItems = workItems;
 	const storeWorkItemOrgCounts = workItemOrgCounts;
-	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 100);
+	const limit = Math.min(
+		Math.max(Math.trunc(options.limit ?? 50), 1),
+		maxLimit,
+	);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
 	const { where, filtered, defaultLane } = buildWorkItemListFilters(
 		db,
