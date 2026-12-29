@@ -25,19 +25,66 @@ const MODEL_TIMEOUT_MS = 10 * 60_000;
 const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
 const LISTING_TIMEOUT_MS = 3_000;
+/** How much of an earlier question or answer goes along with a follow-up. */
+const EARLIER_LIMIT = 5_000;
 
 function brief(item: WorkItem): string {
 	const description = item.description?.trim();
 	return description ? `${item.title}\n\n${description}` : item.title;
 }
 
+/** The task this one follows, as "Make a follow-up task" links it. */
+const FOLLOWS = /\]\(\/work\/items\/([0-9a-f-]{36})\)/;
+
+/** The task's text, with the task it follows and that one's answer. */
+async function taskText(item: WorkItem): Promise<string> {
+	const earlier = FOLLOWS.exec(item.description ?? "")?.[1];
+	if (!earlier) return brief(item);
+	try {
+		const [{ workItem }, { data }] = await Promise.all([
+			call<{ workItem: WorkItem }>("workItems/getById", { id: earlier }),
+			call<{ data: { outcome: string | null; summary: string | null }[] }>(
+				"workItems/listAttempts",
+				{ id: earlier, limit: 1 },
+			),
+		]);
+		const answer =
+			data[0]?.outcome === "succeeded" ? data[0].summary : undefined;
+		return `${brief(item)}\n\n${conversation([{ asked: brief(workItem), answer }], "The earlier task")}`;
+	} catch (error) {
+		log(
+			`local tasks: could not read the task that ${item.id} follows: ${error instanceof Error ? error.message : error}`,
+		);
+		return brief(item);
+	}
+}
+
+interface Turn {
+	asked: string;
+	answer?: string | null;
+}
+
+function conversation(turns: readonly Turn[], asked: string): string {
+	return turns
+		.map(
+			(turn) =>
+				`${asked}:\n${turn.asked.slice(0, EARLIER_LIMIT)}\n\nThe answer:\n${turn.answer?.trim().slice(0, EARLIER_LIMIT) || "None: it was stopped before it answered."}`,
+		)
+		.join("\n\n");
+}
+
+/** A follow-up for an agent that starts fresh each time: what was said, then what is new. */
+function followUpText(turns: readonly Turn[], next: string): string {
+	return `${conversation(turns.length > 4 ? [turns[0]!, ...turns.slice(-3)] : turns, "The person asked")}\n\nChanges from before are already in the folder. The person now adds this; do only what it asks:\n${next}`;
+}
+
 async function runClaude(
 	source: Extract<TaskSource, { executor: "claude-code" }>,
 	folder: string,
-	item: WorkItem,
+	task: string,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const prompt = folderPrompt(item);
+	const prompt = folderPrompt(task);
 	const result = await run(
 		source.command,
 		[
@@ -83,8 +130,8 @@ async function runClaude(
 	};
 }
 
-function folderPrompt(item: WorkItem): string {
-	return `This task was posted in the Tedix workspace for this folder.\n\n${brief(item)}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
+function folderPrompt(task: string): string {
+	return `This task was posted in the Tedix workspace for this folder.\n\n${task}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
 }
 
 /**
@@ -96,7 +143,7 @@ function folderPrompt(item: WorkItem): string {
 async function runCodex(
 	source: Extract<TaskSource, { executor: "codex" }>,
 	folder: string,
-	item: WorkItem,
+	task: string,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
 	const scratch = await mkdtemp(join(tmpdir(), "tedix-codex-"));
@@ -120,7 +167,7 @@ async function runCodex(
 				"never",
 				"--output-last-message",
 				reply,
-				`${folderPrompt(item)} You can write only in this folder and your commands have no internet. If the task needs more, do not search for a way around it: say what is missing and why.`,
+				`${folderPrompt(task)} You can write only in this folder and your commands have no internet. If the task needs more, do not search for a way around it: say what is missing and why.`,
 			],
 			{
 				cwd: folder,
@@ -236,7 +283,7 @@ export function openCodeAnswer(output: string): {
 async function runOpenCode(
 	source: Extract<TaskSource, { executor: "opencode" }>,
 	folder: string,
-	item: WorkItem,
+	task: string,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
 	const scratch = await mkdtemp(join(tmpdir(), "tedix-opencode-"));
@@ -267,7 +314,7 @@ async function runOpenCode(
 				...(process.env.OPENCODE_MODEL
 					? ["--model", process.env.OPENCODE_MODEL]
 					: []),
-				folderPrompt(item),
+				folderPrompt(task),
 			],
 			{
 				cwd: folder,
@@ -297,7 +344,7 @@ async function runOpenCode(
  * person answers its privacy prompt, so the listing gives up after a moment
  * and the task goes on without it.
  */
-async function modelPrompt(folder: string, item: WorkItem): Promise<string> {
+async function modelPrompt(folder: string, task: string): Promise<string> {
 	const names = await Promise.race([
 		readdir(folder).catch(() => null),
 		new Promise<null>((resolve) =>
@@ -310,16 +357,16 @@ async function modelPrompt(folder: string, item: WorkItem): Promise<string> {
 		: visible.length
 			? ` Its top level holds: ${visible.join(", ")}.`
 			: " It looks empty.";
-	return `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files.${listing}\n\n${brief(item)}\n\nReply with the result for the person who posted the task.`;
+	return `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files.${listing}\n\n${task}\n\nReply with the result for the person who posted the task.`;
 }
 
 async function runApiKey(
 	source: Extract<TaskSource, { provider: ApiKeyProvider }>,
 	folder: string,
-	item: WorkItem,
+	task: string,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const content = await modelPrompt(folder, item);
+	const content = await modelPrompt(folder, task);
 	const text = await askApiKeyModel(
 		source,
 		content.slice(0, 48_000),
@@ -331,10 +378,10 @@ async function runApiKey(
 async function runModel(
 	source: Extract<TaskSource, { executor: "local-model" }>,
 	folder: string,
-	item: WorkItem,
+	task: string,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const content = await modelPrompt(folder, item);
+	const content = await modelPrompt(folder, task);
 	const text = await streamLocalModelReply(
 		{
 			provider: source.provider,
@@ -417,6 +464,7 @@ function runReport(
 ) {
 	const steps: { seq: number; at: number; kind: string; text: string }[] = [];
 	const followUps: { id: string; body: string }[] = [];
+	let onInterrupt: (() => void) | undefined;
 	const seen = new Set<string>();
 	let applied: string[] = [];
 	let seq = 0;
@@ -425,7 +473,12 @@ function runReport(
 		const batch = steps.slice(0, 50);
 		const done = applied;
 		const { pending } = await call<{
-			pending: { id: string; kind: string; body: string }[];
+			pending: {
+				id: string;
+				kind: string;
+				body: string;
+				interrupt?: boolean;
+			}[];
 		}>(
 			"workItems/appendAttemptSteps",
 			{ id, attemptId, steps: batch, appliedMessageIds: done.slice(0, 50) },
@@ -439,7 +492,10 @@ function runReport(
 			if (message.kind === "stop") {
 				applied.push(message.id);
 				onStop();
-			} else followUps.push(message);
+			} else {
+				followUps.push(message);
+				if (message.interrupt) onInterrupt?.();
+			}
 		}
 	};
 	const flush = () =>
@@ -459,7 +515,14 @@ function runReport(
 				text: text.slice(0, 500),
 			});
 		},
-		takeFollowUp() {
+		/** Called when a follow-up should not wait for the current answer. */
+		set interrupted(listener: () => void) {
+			onInterrupt = listener;
+		},
+		/** The next follow-up, after a last look for one sent just now. */
+		async takeFollowUp() {
+			await sending;
+			await flush();
 			const next = followUps.shift();
 			if (next) applied.push(next.id);
 			return next;
@@ -470,6 +533,64 @@ function runReport(
 			if (steps.length || applied.length) await flush();
 		},
 	};
+}
+
+function answer(
+	source: Exclude<TaskSource, { executor: "tedi" }>,
+	folder: string,
+	task: string,
+	signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+	switch (source.executor) {
+		case "claude-code":
+			return runClaude(source, folder, task, signal);
+		case "codex":
+			return runCodex(source, folder, task, signal);
+		case "opencode":
+			return runOpenCode(source, folder, task, signal);
+		case "local-model":
+			return runModel(source, folder, task, signal);
+		default:
+			return runApiKey(source, folder, task, signal);
+	}
+}
+
+/**
+ * Does the task, then each follow-up sent to the run. No agent here keeps a
+ * session, so a follow-up starts it again with what was asked and answered.
+ */
+async function answerWithFollowUps(
+	source: Exclude<TaskSource, { executor: "tedi" }>,
+	folder: string,
+	task: string,
+	run: ReturnType<typeof runReport>,
+	signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+	const turns: Turn[] = [];
+	let asked = task;
+	for (;;) {
+		const interrupt = new AbortController();
+		run.interrupted = () => interrupt.abort();
+		const outcome = await answer(
+			source,
+			folder,
+			turns.length ? followUpText(turns, asked) : asked,
+			AbortSignal.any([signal, interrupt.signal]),
+		).catch((error: unknown) => ({
+			ok: false,
+			text: error instanceof Error ? error.message : "The agent stopped early.",
+		}));
+		if (signal.aborted) return outcome;
+		const next = await run.takeFollowUp();
+		if (!next || signal.aborted) return outcome;
+		// The task page keeps the last answer; the earlier ones stay in its steps.
+		if (!interrupt.signal.aborted) run.step(outcome.text, "message");
+		turns.push({
+			asked,
+			answer: interrupt.signal.aborted ? undefined : outcome.text,
+		});
+		asked = next.body;
+	}
 }
 
 /** A run whose end is not saved yet. */
@@ -582,26 +703,19 @@ export function runFolderTasks(
 		let outcome: { ok: boolean; text: string; hold?: string };
 		try {
 			taskSignal.throwIfAborted();
+			const text = await taskText(item);
 			outcome =
-				source.executor === "claude-code"
-					? await runClaude(source, folder, item, taskSignal)
-					: source.executor === "codex"
-						? await runCodex(source, folder, item, taskSignal)
-						: source.executor === "opencode"
-							? await runOpenCode(source, folder, item, taskSignal)
-							: source.executor === "tedi"
-								? await runTediTask({
-										chat: chat!,
-										text: brief(item),
-										stop: stop.signal,
-										leave: left,
-										step: run.step,
-										needsApproval: (at) => needsApproval?.(item, at),
-										takeFollowUp: run.takeFollowUp,
-									})
-								: source.executor === "local-model"
-									? await runModel(source, folder, item, taskSignal)
-									: await runApiKey(source, folder, item, taskSignal);
+				source.executor === "tedi"
+					? await runTediTask({
+							chat: chat!,
+							text,
+							stop: stop.signal,
+							leave: left,
+							step: run.step,
+							needsApproval: (at) => needsApproval?.(item, at),
+							takeFollowUp: run.takeFollowUp,
+						})
+					: await answerWithFollowUps(source, folder, text, run, taskSignal);
 		} catch (error) {
 			outcome = {
 				ok: false,

@@ -1,3 +1,6 @@
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 
 const log = mock<(line: string) => void>();
@@ -316,6 +319,87 @@ test("goes on with the chat of a run the app left open, and Stop ends it", async
 	} finally {
 		controller.abort();
 		fetchMock.mockRestore();
+	}
+}, 10_000);
+
+test("a coding app gets the task it follows, then a follow-up with its first answer", async () => {
+	const folder = await mkdtemp(join(tmpdir(), "tedix-follow-up-"));
+	const command = join(folder, "claude");
+	// Answers with the prompt it got.
+	await writeFile(
+		command,
+		`#!${process.execPath}\nconsole.log(JSON.stringify({ result: "ANSWER " + process.argv[3] }));\n`,
+	);
+	await chmod(command, 0o755);
+	const earlierId = "0f0e0d0c-1111-4222-8333-444455556666";
+	const controller = new AbortController();
+	const settled = Promise.withResolvers<{ outcome: string; summary: string }>();
+	let sent = false;
+	const applied: string[] = [];
+	const respond = async (
+		url: Parameters<typeof fetch>[0],
+		init?: RequestInit,
+	) => {
+		const path = String(url).replace("http://localhost:8790/rpc/", "");
+		const { json } = JSON.parse(String(init?.body));
+		const reply = (value: unknown) => Response.json({ json: value });
+		switch (path) {
+			case "workItems/list":
+				return reply({
+					data: [
+						{
+							...task,
+							description: `This follows [an earlier task](/work/items/${earlierId}), which is finished.`,
+							executorId: "claude-code",
+						},
+					],
+				});
+			case "externalAgentIdentity/openOwnerHostSession":
+				return reply({ session: { id: "session-1" } });
+			case "workItems/startAttempt":
+				return reply({ attempt: { id: "attempt-1" } });
+			case "workItems/getById":
+				expect(json.id).toBe(earlierId);
+				return reply({
+					workItem: { title: "Count the boxes", description: null },
+				});
+			case "workItems/listAttempts":
+				return reply({ data: [{ outcome: "succeeded", summary: "9 boxes" }] });
+			case "workItems/appendAttemptSteps": {
+				applied.push(...json.appliedMessageIds);
+				const pending = sent
+					? []
+					: [{ id: "m1", kind: "follow_up", body: "Now the lids" }];
+				sent = true;
+				return reply({ pending });
+			}
+			case "workItems/settleAttempt":
+				settled.resolve(json);
+				controller.abort();
+				return reply({});
+			default:
+				throw new Error(`Unexpected request: ${path}`);
+		}
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(respond, { preconnect: fetch.preconnect }),
+	);
+	try {
+		runFolderTasks(
+			folder,
+			{ projectId: "project-1", workspaceId: "w", appId: "app-1" },
+			() => [{ executor: "claude-code", label: "Claude Code", command }],
+			controller.signal,
+		);
+		const { outcome, summary } = await settled.promise;
+		expect(outcome).toBe("succeeded");
+		for (const part of ["Count the boxes", "9 boxes", "ANSWER", "Now the lids"])
+			expect(summary).toContain(part);
+		expect(applied).toEqual(["m1"]);
+	} finally {
+		controller.abort();
+		fetchMock.mockRestore();
+		await rm(folder, { recursive: true, force: true });
 	}
 }, 10_000);
 

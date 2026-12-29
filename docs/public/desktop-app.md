@@ -95,6 +95,11 @@ Read the answer under **Latest run**. It should say three boxes are missing
 and include a question about them. Check the numbers even if the run says
 **Succeeded**.
 
+To add something while the task runs, open the task and use **Send a
+follow-up**. The agent reads it when it finishes its current answer. Tedi
+reads it in the same chat. For a finished task, choose **Make a follow-up
+task**: the agent then also gets the earlier task and its answer.
+
 If you only see **Me**, you can still keep a list of tasks here. Open and
 sign in to a supported agent app or start a local model, then reopen the
 folder to see the new choices.

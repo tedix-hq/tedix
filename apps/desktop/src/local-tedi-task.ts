@@ -23,7 +23,7 @@ export interface TediTask {
 	step(text: string): void;
 	/** Says once per wait that the chat needs the person's approval. */
 	needsApproval(chat: LocalTaskChat): void;
-	takeFollowUp(): FollowUp | undefined;
+	takeFollowUp(): Promise<FollowUp | undefined>;
 }
 
 const read = (chat: LocalTaskChat, after?: number) =>
@@ -79,7 +79,8 @@ export async function runTediTask(
 			text,
 		});
 		const state = await finishedReply(task, chat);
-		const next = state.status === "finished" ? task.takeFollowUp() : undefined;
+		const next =
+			state.status === "finished" ? await task.takeFollowUp() : undefined;
 		if (!next)
 			return {
 				ok: state.status === "finished",
