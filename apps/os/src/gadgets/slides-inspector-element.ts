@@ -35,7 +35,8 @@ export function buildElementFields(
 ) {
 	const { field } = fields;
 	const type = element.type;
-	const linkedChart = Boolean(element.props?.sheetChart);
+	const snapshot = element.props?.sheetChartSnapshot;
+	const sheetChart = Boolean(element.props?.sheetChart || snapshot);
 	const edit: EditElement = (make, together = "") =>
 		mutate(() => {
 			const current = selected();
@@ -48,7 +49,12 @@ export function buildElementFields(
 	} = createElementFieldBuilders(type, selected, edit, fields, basics, extras);
 
 	buildContentFields();
-	if (!linkedChart && (type === "image" || type === "svg" || type === "logo")) {
+	if (snapshot) {
+		const description = document.createElement("p");
+		description.textContent = "Sheet chart snapshot · Last saved values";
+		basics.append(description);
+	}
+	if (!sheetChart && (type === "image" || type === "svg" || type === "logo")) {
 		const replace = document.createElement("button");
 		replace.type = "button";
 		replace.className = "wide";
@@ -93,7 +99,7 @@ export function buildElementFields(
 		);
 	buildAdvancedStyleFields();
 
-	if (!linkedChart && (type === "image" || type === "svg"))
+	if (!sheetChart && (type === "image" || type === "svg"))
 		field(
 			extras,
 			"Image source",
@@ -102,7 +108,7 @@ export function buildElementFields(
 				stored(value, (src) => edit((current) => ({ ...current, src }))),
 			{ wide: true },
 		);
-	if (type === "svg" && !linkedChart)
+	if (type === "svg" && !sheetChart)
 		field(
 			extras,
 			"SVG markup",

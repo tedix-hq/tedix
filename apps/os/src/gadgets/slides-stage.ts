@@ -39,8 +39,12 @@ export function createSlidesStage(ctx: SlidesContext) {
 	/** The deck logo this slide shows, if any. */
 	const logoOf = (slide: OsPresentationCanvasSlide) =>
 		slideDeckLogo(state.deck, state.deck?.slides.indexOf(slide) ?? 0);
-	const elementLabel = (element: OsPresentationElement) =>
-		`${ELEMENT_NAMES[element.type]}: ${(element.text || element.props?.title || "Visual").slice(0, 80)}`;
+	const elementLabel = (element: OsPresentationElement) => {
+		const name = element.props?.sheetChartSnapshot
+			? "Sheet chart snapshot (last saved values)"
+			: ELEMENT_NAMES[element.type];
+		return `${name}: ${(element.text || element.props?.title || "Visual").slice(0, 80)}`;
+	};
 
 	function cssBox(node: HTMLElement, element: OsPresentationElement) {
 		const next = slideElementStyle(

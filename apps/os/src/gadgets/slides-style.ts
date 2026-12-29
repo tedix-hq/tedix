@@ -85,6 +85,7 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-app .slides-thumbnail:active:not(:disabled){transform:none}
 .slides-thumb:hover .slides-thumbnail{border-color:color-mix(in srgb,var(--fg) 34%,transparent)}
 .slides-thumb.current .slides-thumbnail{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary)}
+.slides-thumb.chosen:not(.current) .slides-thumbnail{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
 .slides-thumb-actions{position:absolute;top:4px;right:4px;display:flex;gap:2px;opacity:0;transition:opacity .12s var(--ease)}
 .slides-thumb:hover .slides-thumb-actions,.slides-thumb:focus-within .slides-thumb-actions{opacity:1}
 .slides-app .slides-thumb-actions button{display:grid;place-items:center;width:22px;height:22px;padding:0;border-radius:6px;color:var(--fg);background:var(--surface);box-shadow:0 1px 3px #0000002e}

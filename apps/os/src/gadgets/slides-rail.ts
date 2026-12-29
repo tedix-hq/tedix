@@ -31,6 +31,8 @@ export function createSlidesRail(ctx: SlidesContext) {
 	const slideSearch = find<HTMLInputElement>("#slide-search");
 	const slideMatches = find("#slide-matches");
 	let railOrder: string | undefined, railCurrent: string | undefined;
+	let chosen = new Set<string>();
+	let anchor: string | undefined;
 	const thumbs = new Map<
 		string,
 		{
@@ -103,6 +105,52 @@ export function createSlidesRail(ctx: SlidesContext) {
 		} else return;
 		event.stopPropagation();
 	};
+	const visibleSlides = () =>
+		(state.deck?.slides ?? []).filter(
+			(slide) => !thumbs.get(slide.id)?.item.hidden,
+		);
+
+	function markSelected() {
+		const current = active()?.id;
+		for (const [id, entry] of thumbs) {
+			entry.item.classList.toggle("current", current === id);
+			entry.item.classList.toggle("chosen", chosen.has(id));
+			entry.select.setAttribute("aria-pressed", String(chosen.has(id)));
+			entry.select.tabIndex = current === id ? 0 : -1;
+		}
+	}
+
+	function choose(
+		index: number,
+		event: MouseEvent | KeyboardEvent,
+		focus: boolean,
+	) {
+		const slide = state.deck?.slides[index];
+		if (!slide) return;
+		const { id } = slide;
+		const visible = visibleSlides();
+		const start = visible.findIndex((row) => row.id === anchor);
+		const end = visible.indexOf(slide);
+		let selection: Set<string>;
+		let from = id;
+		if (event.shiftKey && start >= 0 && end >= 0) {
+			selection = new Set(
+				visible
+					.slice(Math.min(start, end), Math.max(start, end) + 1)
+					.map((row) => row.id),
+			);
+			from = anchor!;
+		} else if (event.metaKey || event.ctrlKey) {
+			selection = new Set(chosen);
+			if (selection.has(id) && selection.size > 1) selection.delete(id);
+			else selection.add(id);
+		} else selection = new Set([id]);
+		selectSlide(index, focus);
+		chosen = selection;
+		anchor = from;
+		markSelected();
+	}
+
 	// Quick actions that float above the selection.
 	function thumb(id: string) {
 		const item = document.createElement("div");
@@ -141,7 +189,7 @@ export function createSlidesRail(ctx: SlidesContext) {
 		item.append(number, select, actions);
 		const index = () =>
 			state.deck?.slides.findIndex((slide) => slide.id === id) ?? 0;
-		select.onclick = () => selectSlide(index());
+		select.onclick = (event) => choose(index(), event, false);
 		select.onkeydown = (event) => {
 			const visible = (state.deck?.slides ?? []).flatMap((slide, at) =>
 				thumbs.get(slide.id)?.item.hidden ? [] : [at],
@@ -157,10 +205,17 @@ export function createSlidesRail(ctx: SlidesContext) {
 				if (!item.draggable) return;
 				moveSlide(id, at + by);
 				thumbs.get(id)?.select.focus();
-			} else if (by) selectSlide(visible[visible.indexOf(at) + by] ?? at, true);
-			else if (event.key === "Home") selectSlide(visible[0] ?? at, true);
-			else if (event.key === "End") selectSlide(visible.at(-1) ?? at, true);
+			} else if (by)
+				choose(visible[visible.indexOf(at) + by] ?? at, event, true);
+			else if (event.key === "Home") choose(visible[0] ?? at, event, true);
+			else if (event.key === "End") choose(visible.at(-1) ?? at, event, true);
 			else if (
+				(event.metaKey || event.ctrlKey) &&
+				event.key.toLowerCase() === "a"
+			) {
+				chosen = new Set(visibleSlides().map((slide) => slide.id));
+				markSelected();
+			} else if (
 				(event.metaKey || event.ctrlKey) &&
 				event.key.toLowerCase() === "d"
 			) {
@@ -279,10 +334,6 @@ export function createSlidesRail(ctx: SlidesContext) {
 						`${action.title} ${index + 1}: ${caption}`,
 					);
 			}
-			const chosen = current === slide.id;
-			entry.item.classList.toggle("current", chosen);
-			entry.select.setAttribute("aria-pressed", String(chosen));
-			entry.select.tabIndex = chosen ? 0 : -1;
 			if (reflow) {
 				if (!previous) {
 					if (nav.firstChild !== entry.item) nav.prepend(entry.item);
@@ -313,10 +364,13 @@ export function createSlidesRail(ctx: SlidesContext) {
 			}
 		if (current !== railCurrent) {
 			railCurrent = current;
+			anchor = current;
+			chosen = new Set(current ? [current] : []);
 			if (current)
 				thumbs.get(current)?.item.scrollIntoView?.({ block: "nearest" });
 		}
 		filterRail();
+		markSelected();
 	}
 	/** Show only the slides that match the search; reordering waits until it is cleared. */
 	function filterRail() {
@@ -340,10 +394,16 @@ export function createSlidesRail(ctx: SlidesContext) {
 	function resetRail() {
 		thumbs.clear();
 		railOrder = undefined;
+		railCurrent = anchor = undefined;
+		chosen.clear();
 		nav.replaceChildren();
 	}
 	return {
 		renderRail,
+		selectedSlides: () => {
+			const selected = visibleSlides().filter((slide) => chosen.has(slide.id));
+			return selected.length ? selected : active() ? [active()!] : [];
+		},
 		resetRail,
 		focusThumb: (id: string) => thumbs.get(id)?.select.focus(),
 		thumbCaption: (id: string) => thumbs.get(id)?.caption.textContent,

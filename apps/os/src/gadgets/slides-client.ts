@@ -12,6 +12,7 @@ import {
 	type SlidesContext,
 } from "./slides-context";
 import { mountPeoplePlaces } from "./people-places";
+import { createSlidesClipboard } from "./slides-clipboard";
 import { createSlidesComments } from "./slides-comments";
 import { createSlidesEdit } from "./slides-edit";
 import { createSlidesFind } from "./slides-find";
@@ -254,6 +255,7 @@ export async function mountSlidesClient(
 	};
 	const {
 		renderRail,
+		selectedSlides,
 		resetRail,
 		focusThumb,
 		thumbCaption,
@@ -291,6 +293,7 @@ export async function mountSlidesClient(
 		addElement,
 		addSlide,
 		duplicateSlide,
+		placeSlides,
 		deleteSlide,
 		moveSlide,
 		selectSlide,
@@ -323,6 +326,12 @@ export async function mountSlidesClient(
 	const { dispose: disposeKeyboard } = createSlidesKeyboard(
 		shared,
 		slideFind.show,
+	);
+	const disposeClipboard = createSlidesClipboard(
+		shared,
+		selectedSlides,
+		placeSlides,
+		storeImage,
 	);
 
 	// ---- Controls and rendering ----
@@ -411,6 +420,7 @@ export async function mountSlidesClient(
 		button("format").disabled = !state.available;
 		button("present").disabled = !state.available || !slide;
 		button("more").disabled = !state.available || state.exporting;
+		button("copy-slides").disabled = !state.available || state.loading;
 		notes.disabled = !write || !slide;
 		nav
 			.querySelectorAll<HTMLButtonElement>("[data-act]")
@@ -476,6 +486,7 @@ export async function mountSlidesClient(
 		disconnectSync();
 		disposeMenus();
 		disposeKeyboard();
+		disposeClipboard();
 		disposeImages();
 		disposeTables();
 		charts.dispose();

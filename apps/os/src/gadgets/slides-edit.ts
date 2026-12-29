@@ -120,25 +120,27 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		// Ready for arrow keys and typing shortcuts straight away.
 		stage.focus({ preventScroll: true });
 	}
-	function placeSlide(slide: OsPresentationCanvasSlide, after?: string) {
+	function placeSlides(added: OsPresentationCanvasSlide[], after?: string) {
+		const first = added[0];
+		if (!first) return;
 		mutate(() => {
 			const slides = [...state.deck!.slides];
 			const index = slides.findIndex((row) => row.id === after);
-			slides.splice(index < 0 ? slides.length : index + 1, 0, slide);
-			state.deck = { ...state.deck!, activeSlideId: slide.id, slides };
-			state.viewedId = slide.id;
+			slides.splice(index < 0 ? slides.length : index + 1, 0, ...added);
+			state.deck = { ...state.deck!, activeSlideId: first.id, slides };
+			state.viewedId = first.id;
 			ctx.selectOnly();
 			state.lastNav = Date.now();
 		});
 	}
 	function addSlide(layout?: NewSlideLayout) {
 		if ((state.deck?.slides.length ?? 0) < OS_DECK_MAX_SLIDES)
-			placeSlide(newCanvasSlide(layout), ctx.active()?.id);
+			placeSlides([newCanvasSlide(layout)], ctx.active()?.id);
 	}
 	function duplicateSlide(id: string) {
 		const slide = state.deck?.slides.find((row) => row.id === id);
 		if (slide && state.deck!.slides.length < OS_DECK_MAX_SLIDES)
-			placeSlide(duplicateCanvasSlide(slide), id);
+			placeSlides([duplicateCanvasSlide(slide)], id);
 	}
 	function deleteSlide(id: string) {
 		const index =
@@ -244,6 +246,7 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		insertElement,
 		addSlide,
 		duplicateSlide,
+		placeSlides,
 		deleteSlide,
 		moveSlide,
 		selectSlide,

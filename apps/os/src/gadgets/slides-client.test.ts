@@ -57,7 +57,7 @@ function editInspectorText(text: string) {
 	input.dispatchEvent(new Event("change"));
 }
 
-function fixture(withLateSlide = false, slideName = "One") {
+function fixture(withLateSlide = false, slideName = "One", file = output) {
 	let denied = false;
 	let draftGate: Promise<void> | undefined;
 	let revision = 3;
@@ -126,7 +126,7 @@ function fixture(withLateSlide = false, slideName = "One") {
 			};
 			if (method === "context")
 				return {
-					workspaceId: output.workspaceId,
+					workspaceId: file.workspaceId,
 					role: "owner",
 					settings: { slot: "slides" },
 					grants: [
@@ -154,7 +154,7 @@ function fixture(withLateSlide = false, slideName = "One") {
 			if (method === "outputs.readRevision") {
 				const requested = input.revision ?? revision;
 				return {
-					output,
+					output: file,
 					revision: {
 						revision: requested,
 						content: structuredClone(stored.get(requested)),
@@ -171,13 +171,13 @@ function fixture(withLateSlide = false, slideName = "One") {
 				);
 				if (next.kind !== "presentation") throw new Error("Wrong content kind");
 				save(next);
-				return { output, revision: { revision }, catchUp: null };
+				return { output: file, revision: { revision }, catchUp: null };
 			}
 			if (method === "outputs.changes") {
 				const since = stored.get(input.sinceRevision);
 				if (!since) throw new Error("Output revision not found");
 				return {
-					output,
+					output: file,
 					revision: { revision, createdByKind: "user" },
 					patch: diffOutputContent(since, content),
 				};
@@ -259,6 +259,146 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("pastes a slide range across workspaces with its own images and unlinked chart snapshots", async () => {
+		const source = fixture();
+		const original = source.content().deck!;
+		const first = original.slides[0]!;
+		const baseElement = first.elements[0]!;
+		const originalRef = `tedix-asset:${"a".repeat(64)}`;
+		const destinationRef = `tedix-asset:${"b".repeat(64)}`;
+		const image = `data:image/png;base64,${"ABCD".repeat(600)}`;
+		const linkedChart = {
+			outputId: output.id,
+			sheetId: "sales",
+			chartId: "total",
+		};
+		source.seed({
+			...original,
+			slides: [
+				{
+					...first,
+					backgroundImage: originalRef,
+					elements: [
+						baseElement,
+						{
+							...baseElement,
+							type: "shape",
+							id: "shape-1",
+							text: "Shape label",
+						},
+						{
+							...baseElement,
+							type: "table",
+							id: "table-1",
+							props: { rows: [["Cell"]] },
+						},
+					],
+				},
+				{
+					...first,
+					id: "slide-2",
+					name: "Chart slide",
+					elements: [
+						{
+							...baseElement,
+							id: "chart-1",
+							type: "svg",
+							src: originalRef,
+							props: { sheetChart: linkedChart },
+						},
+					],
+				},
+			],
+		});
+		const sourceCall = source.call.getMockImplementation()!;
+		source.call.mockImplementation((method, args) =>
+			method === "outputs.image"
+				? Promise.resolve({ dataUrl: image })
+				: sourceCall(method, args),
+		);
+		const origin = await mount(source);
+		const thumbs =
+			document.querySelectorAll<HTMLButtonElement>(".slides-thumbnail");
+		thumbs[0]!.click();
+		thumbs[1]!.dispatchEvent(
+			new MouseEvent("click", { shiftKey: true, bubbles: true }),
+		);
+		expect(
+			[...thumbs].every(
+				(thumb) => thumb.getAttribute("aria-pressed") === "true",
+			),
+		).toBe(true);
+		let text = "";
+		const originalClipboard = Object.getOwnPropertyDescriptor(
+			navigator,
+			"clipboard",
+		);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: {
+				writeText: async (payload: string) => {
+					text = payload;
+				},
+			},
+		});
+		try {
+			button("copy-slides").click();
+			await vi.waitFor(() => expect(status()).toContain("2 slides copied"));
+		} finally {
+			if (originalClipboard)
+				Object.defineProperty(navigator, "clipboard", originalClipboard);
+			else Reflect.deleteProperty(navigator, "clipboard");
+		}
+		expect(text).not.toContain(originalRef);
+		expect(text).not.toContain(linkedChart.outputId);
+		origin.close();
+
+		const destination = fixture(false, "Destination", {
+			id: "44444444-4444-4444-8444-444444444444",
+			workspaceId: "33333333-3333-4333-8333-333333333333",
+			title: "Destination",
+		});
+		const destinationCall = destination.call.getMockImplementation()!;
+		destination.call.mockImplementation(async (method, args) => {
+			if (method === "outputs.uploadImage")
+				return { reference: destinationRef };
+			if (method === "outputs.image") return { dataUrl: image };
+			return destinationCall(method, args);
+		});
+		const { app } = await mount(destination);
+		const paste = new Event("paste", { bubbles: true, cancelable: true });
+		Object.defineProperty(paste, "clipboardData", {
+			value: { getData: () => text },
+		});
+		document.querySelector(".slides-stage")!.dispatchEvent(paste);
+		await vi.waitFor(() => expect(status()).toContain("last saved values"));
+		expect(
+			destination.call.mock.calls.filter(
+				([method]) => method === "outputs.uploadImage",
+			),
+		).toEqual([["outputs.uploadImage", { slot: "slides", dataUrl: image }]]);
+		await app.save();
+		const [, pasted, chartSlide] = destination.content().deck!.slides;
+		expect(pasted!.id).not.toBe(first.id);
+		expect(pasted).toMatchObject({
+			notes: "Preserved notes",
+			backgroundImage: destinationRef,
+			elements: [
+				{ text: "Original title" },
+				{ text: "Shape label" },
+				{ props: { rows: [["Cell"]] } },
+			],
+		});
+		expect(chartSlide!.elements[0]).toMatchObject({
+			src: destinationRef,
+			props: { sheetChartSnapshot: true },
+		});
+		expect(chartSlide!.elements[0]!.props?.sheetChart).toBeUndefined();
+		button("undo").click();
+		await app.save();
+		expect(destination.content().deck!.slides).toHaveLength(1);
+	});
+
 	it("replaces literal matches across a deck and saves one undo step", async () => {
 		const api = fixture();
 		const original = api.content().deck!;

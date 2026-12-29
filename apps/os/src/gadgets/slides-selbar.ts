@@ -157,6 +157,7 @@ export function createSlidesSelbar(
 		if (
 			one &&
 			!one.props?.sheetChart &&
+			!one.props?.sheetChartSnapshot &&
 			(one.type === "image" || one.type === "svg" || one.type === "logo")
 		)
 			parts.push(

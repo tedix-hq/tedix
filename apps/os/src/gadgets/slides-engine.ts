@@ -146,10 +146,11 @@ export function newSlideElement(
 
 export function duplicateCanvasSlide(
 	slide: OsPresentationCanvasSlide,
+	name = `${slide.name} copy`.slice(0, 200),
 ): OsPresentationCanvasSlide {
 	const copy = structuredClone(slide);
 	copy.id = `slide-${crypto.randomUUID()}`;
-	copy.name = `${slide.name} copy`.slice(0, 200);
+	copy.name = name;
 	copy.nameMode = slideNameFollowsTitle(slide) ? "title" : "custom";
 	copy.elements = copy.elements.map((element) => ({
 		...element,

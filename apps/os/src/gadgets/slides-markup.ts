@@ -95,7 +95,7 @@ export function slidesShellHtml(mac: boolean) {
 			`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
 	).join(
 		"",
-	)}<hr><button role="menuitem" id="show-find">Find and replace</button><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
+	)}<hr><button role="menuitem" id="show-find">Find and replace</button><button role="menuitem" id="copy-slides">Copy slides</button><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
 <section class="slides-find" id="slides-find" role="search" aria-label="Find and replace" hidden>
 <div><input id="find-text" aria-label="Find in presentation" placeholder="Find in presentation" autocomplete="off"><button type="button" id="find-previous" aria-label="Previous match">↑</button><button type="button" id="find-next" aria-label="Next match">↓</button><button type="button" id="close-find" aria-label="Close find and replace">×</button></div>
 <div id="replace-row"><input id="replace-text" aria-label="Replace with" placeholder="Replace with" autocomplete="off"><button type="button" id="replace-one">Replace</button><button type="button" id="replace-all">Replace all</button></div>
@@ -131,6 +131,10 @@ export function slidesShellHtml(mac: boolean) {
 		["Delete the selected element", "Delete"],
 		["Undo, redo", `${keys("Z")} ${keys("Z", true)}`],
 		["Find and replace", keys("H", true)],
+		[
+			"Copy and paste selected slides",
+			`${keys("C")} ${keys("V")} · Shift-click for a range`,
+		],
 		[
 			"Comment on the selected element or the slide",
 			mac ? "⌥⌘M" : "Ctrl+Alt+M",

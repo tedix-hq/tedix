@@ -90,6 +90,12 @@ export const OsPresentationElementPropsSchema = z.object({
 	sheetChart: OsSheetChartSourceSchema.optional().describe(
 		"Source for an explicit refresh of an embedded chart snapshot. Reading or exporting the slide uses its stored image and does not read or share the source sheet.",
 	),
+	sheetChartSnapshot: z
+		.literal(true)
+		.optional()
+		.describe(
+			"The saved image of a Sheet chart copied without its source link.",
+		),
 	eyebrow: z.string().max(300).optional(),
 	title: z.string().max(2_000).optional(),
 	body: z.string().max(OS_SLIDE_MAX_TEXT_CHARS).optional(),
