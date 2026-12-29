@@ -516,7 +516,13 @@ export async function readXlsx(
 		["1", "true"].includes(attr(element, "date1904") ?? ""),
 	);
 	const sheets: OfficeSheet[] = [];
-	const losses = forEditableCopy
+	const losses:
+		| (NonNullable<OfficeFileContent["copyLosses"]> & {
+				charts: number;
+				mergedRanges: number;
+				pictures: number;
+		  })
+		| undefined = forEditableCopy
 		? { charts: 0, mergedRanges: 0, pictures: 0 }
 		: undefined;
 	const chartWarnings = new Set<string>();
@@ -531,12 +537,15 @@ export async function readXlsx(
 		const target = rels.get(relationshipId(sheet) ?? "")?.target;
 		const xml = target ? await zip.text(target) : null;
 		if (xml === null) continue;
+		if (losses && ["hidden", "veryHidden"].includes(attr(sheet, "state") ?? ""))
+			losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
 		const { truncated: sheetTruncated, ...read } = readWorksheet(
 			xml,
 			strings,
 			styles,
 			date1904,
 			limits,
+			losses,
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
 		const charts = await readSheetCharts(
@@ -577,6 +586,7 @@ function readWorksheet(
 	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	losses?: OfficeFileContent["copyLosses"],
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
@@ -604,6 +614,16 @@ function readWorksheet(
 	scanXml(xml, {
 		open(name, attrs) {
 			const local = localName(name);
+			if (losses) {
+				if (local === "autoFilter") losses.filters = (losses.filters ?? 0) + 1;
+				if (local === "conditionalFormatting")
+					losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
+				if (
+					(local === "row" || local === "col") &&
+					/^(1|true)$/i.test(attrs.hidden ?? "")
+				)
+					losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
+			}
 			if (local === "mergeCell" && attrs.ref?.includes(":")) {
 				const range = chartCellRange(attrs.ref, "");
 				if (

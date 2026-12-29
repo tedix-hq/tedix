@@ -72,6 +72,15 @@ function copyNotice(
 		count(loss.backgrounds, "slide background"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (loss.hiddenRanges)
+		messages.push(
+			"The copy shows data hidden in Excel. Check hidden rows, columns and sheets before sharing.",
+		);
+	if (loss.filters) messages.push("Excel filters are removed from the copy.");
+	if (loss.conditionalFormats)
+		messages.push(
+			"The copy leaves out conditional formatting, including colors based on cell values.",
+		);
 	if (loss.textFormats)
 		messages.push(
 			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,

@@ -50,7 +50,12 @@ const previews = [
 			kind: "sheet",
 			format: "xlsx",
 			truncated: false,
-			copyLosses: { textFormats: 2 },
+			copyLosses: {
+				textFormats: 2,
+				filters: 1,
+				hiddenRanges: 1,
+				conditionalFormats: 1,
+			},
 			sheets: [
 				{
 					name: "Ledger",
@@ -142,9 +147,13 @@ it.each(previews)(
 				const noticeId = host
 					.querySelector("button")
 					?.getAttribute("aria-describedby");
-				expect(host.querySelector(`[id="${noticeId}"]`)?.textContent).toContain(
+				const notice = host.querySelector(`[id="${noticeId}"]`)?.textContent;
+				expect(notice).toContain(
 					"2 TEXT formulas with unsupported date or time formats",
 				);
+				expect(notice).toContain("data hidden in Excel");
+				expect(notice).toContain("Excel filters");
+				expect(notice).toContain("conditional formatting");
 			}
 		} finally {
 			await act(() => root.unmount());
