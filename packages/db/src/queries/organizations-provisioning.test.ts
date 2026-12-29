@@ -127,6 +127,8 @@ describe("createOrganization", () => {
 		expect(await db.select().from(organizationMembers)).toMatchObject([
 			{
 				...creator,
+				// Nobody gave a name, so the membership has the one made of the address.
+				name: "Owner",
 				organizationId: created.id,
 				role: "owner",
 				status: "active",
