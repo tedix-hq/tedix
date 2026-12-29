@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { suggestQuestion } from "./mac-suggest";
+import { screenQuestion, suggestQuestion } from "./mac-suggest";
 
 test("only the plain question gets a suggestion", () => {
 	for (const text of [
@@ -17,4 +17,22 @@ test("only the plain question gets a suggestion", () => {
 		"Was ist das für ein Knopf?",
 	])
 		expect(suggestQuestion(text)).toBeUndefined();
+});
+
+test("a question is read off the picture, a request is not", () => {
+	for (const text of [
+		"Is Show details visible?",
+		"What is visible?",
+		"How many files are selected",
+		"Wo ist der Knopf zum Speichern?",
+	])
+		expect(screenQuestion(text)).toContain("Do not act");
+	for (const text of [
+		"Click Show details",
+		"Can you open Mail?",
+		"How about opening Mail?",
+		"Island",
+		"Zeig mir die Rechnungen",
+	])
+		expect(screenQuestion(text)).toBeUndefined();
 });

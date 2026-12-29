@@ -1,6 +1,6 @@
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn } from "./mac-turns";
-import { suggestQuestion } from "./mac-suggest";
+import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { glance, macGuard, type Place } from "./mac-picture";
@@ -457,10 +457,14 @@ monitor.muted = true;
 let previous = Promise.resolve("");
 const conversation: string[] = [];
 /** Asks about the picture. The answer is text, never an action. */
-const lookAt = (question: string, canvas: HTMLCanvasElement) =>
+const lookAt = (
+	question: string,
+	canvas: HTMLCanvasElement,
+	history: string[] = [],
+) =>
 	macVoice.look({
 		task: question,
-		history: [],
+		history,
 		width: canvas.width,
 		height: canvas.height,
 		frame: canvas.toDataURL("image/jpeg", 0.88),
@@ -499,7 +503,7 @@ async function watchFor(
 				? undefined
 				: glance(monitor, capture.value ? 0 : 0.035),
 		picture: capturePicture,
-		look: lookAt,
+		look: (question, picture) => lookAt(question, picture),
 		show: (line) => {
 			if (watching !== watch) return;
 			watchLine.querySelector("span")!.textContent = line;
@@ -562,6 +566,15 @@ async function drive(task: string, version: number, conversing = false) {
 			return (
 				said || "I can't tell from this picture. Try asking in other words."
 			);
+	}
+	const about = teach.checked ? undefined : screenQuestion(task);
+	if (about) {
+		const said = await lookAt(
+			about,
+			capturePicture(),
+			conversation.slice(),
+		).catch(() => undefined);
+		if (said?.startsWith("done:")) return said;
 	}
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {

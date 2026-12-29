@@ -5,9 +5,14 @@ import {
 	screenRequest,
 	type ScreenContext,
 } from "@tedix/api-contract/utils/mac-control";
+import {
+	ollamaChatRequest,
+	ollamaChatResponse,
+} from "@tedix/api-contract/utils/ollama-chat";
 import { createInterface } from "node:readline";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
+import type { LocalModelProvider } from "./local-model-client";
 
 export const controlTool = {
 	type: "function",
@@ -247,16 +252,36 @@ export function macInput(root: string) {
 	};
 }
 
+/** A model on this Mac that can read pictures. */
+export type LocalScreenModel = {
+	port: number;
+	model: string;
+	provider: LocalModelProvider;
+};
+/** An answer about the picture. The model server allows no action in it. */
+const answerSchema = {
+	...stepSchema,
+	properties: {
+		...stepSchema.properties,
+		action: { type: "string", enum: ["done", "blocked", "wait"] },
+	},
+};
+
 export function screenPlanner(
 	backend:
 		| {
 				cloud: (context: ScreenContext, signal: AbortSignal) => Promise<string>;
 		  }
 		| { resource: string; key: string }
-		| { local: { port: number; model: string } },
+		| { local: LocalScreenModel },
 	teach = false,
 ) {
-	return async (value: unknown, signal: AbortSignal) => {
+	return async (
+		value: unknown,
+		signal: AbortSignal,
+		/** The person only asks about the picture. */
+		look = false,
+	) => {
 		const { task, frame, history, width, height } = value as {
 			task: string;
 			frame: string;
@@ -283,12 +308,18 @@ export function screenPlanner(
 			json = await backend.cloud(context, signal);
 		} else {
 			const instructions = screenInstructions(context, !!local);
-			const response = await fetch(
+			const ollama = local?.provider === "ollama";
+			const schema = look ? answerSchema : stepSchema;
+			const request = (body: object) =>
+				JSON.stringify(ollama ? ollamaChatRequest(body) : body);
+			const answer = await fetch(
 				"resource" in backend
 					? "https://" +
 							backend.resource +
 							".openai.azure.com/openai/v1/responses"
-					: "http://127.0.0.1:" + backend.local.port + "/v1/chat/completions",
+					: "http://127.0.0.1:" +
+							backend.local.port +
+							(ollama ? "/api/chat" : "/v1/chat/completions"),
 				{
 					method: "POST",
 					redirect: "error",
@@ -302,7 +333,7 @@ export function screenPlanner(
 						signal,
 						AbortSignal.timeout(local ? 60000 : 25000),
 					]),
-					body: JSON.stringify(
+					body: request(
 						local
 							? {
 									model: local.model,
@@ -314,7 +345,7 @@ export function screenPlanner(
 											role: "system",
 											content:
 												instructions +
-												` Follow the current request literally. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${stepSchema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
+												` Follow the current request literally. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
 										},
 										{
 											role: "user",
@@ -335,7 +366,7 @@ export function screenPlanner(
 										json_schema: {
 											name: "step",
 											strict: true,
-											schema: stepSchema,
+											schema,
 										},
 									},
 								}
@@ -343,6 +374,9 @@ export function screenPlanner(
 					),
 				},
 			);
+			const response = ollama
+				? await ollamaChatResponse(answer, false)
+				: answer;
 			if (!response.ok)
 				throw Error("Screen analysis failed (" + response.status + ")");
 			const result = (await response.json()) as {

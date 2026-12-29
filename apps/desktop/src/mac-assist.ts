@@ -24,6 +24,7 @@ import {
 	macInput,
 	windowAction,
 	controlTool,
+	type LocalScreenModel,
 	screenPlanner,
 	parseAction,
 	repeatsInput,
@@ -651,7 +652,7 @@ export function createMacAssist(
 				(job && (!until || input.task !== watchQuestion(until)))
 			)
 				return;
-			const next = await plan(input, controller.signal);
+			const next = await plan(input, controller.signal, true);
 			return next.action ? "" : next.message;
 		});
 		// "Ask Codex to …": the answer, or nothing when it is another request.
@@ -950,7 +951,7 @@ export function createMacAssist(
 				return "Action failed. Check the active app and Accessibility permission.";
 			}
 		});
-		const models = new Map<string, { port: number; model: string }>();
+		const models = new Map<string, LocalScreenModel>();
 		const preferences = join(
 			app.getPath("userData"),
 			cloud ? "mac-assist-cloud.json" : "mac-assist.json",
@@ -998,6 +999,7 @@ export function createMacAssist(
 				for (const model of server.ids)
 					models.set(server.label + " · " + model, {
 						port: server.port,
+						provider: server.provider,
 						model,
 					});
 			autoRoutine = saved?.routine === true;
