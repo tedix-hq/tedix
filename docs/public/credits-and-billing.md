@@ -180,8 +180,10 @@ left than the longest answer could cost, Tedix sets aside what is left and
 limits the length of the answer to that. A long answer can then stop early.
 
 A reply starts only when the credits left cover your message and a short
-answer. When they do not, chat says so, and **Billing** shows **Too few credits
-left to start a reply** with the same ways to continue. Long chats need more
+answer. When they do not, chat says so under your message, which stays in the
+chat so you can choose **Try again** later. Owners and admins get a link to each
+way to continue. Members are told who can help. **Billing** shows **Too few
+credits left to start a reply** with the same ways to continue. Long chats need more
 credits to start, so a new chat can still work when a long one does not. The
 chat tells you when that is the case.
 
@@ -195,13 +197,13 @@ credits stops. Work starts again when:
 - the next billing month starts, if your plan includes monthly credits or
   pay-as-you-go is on. The message gives the date.
 
-During a trial, buy a credit pack to continue. Pay-as-you-go needs a plan, and
+During a trial, buy a credit pack or choose a plan to continue. Pay-as-you-go needs a plan, and
 trial credits do not renew.
 
-You can also keep going without credits. In a chat, the stopped reply links to
-**Settings → Providers**, where an owner can add your organization's
-[own API key](./providers.md#add-your-own-key) or switch Tedix credits off, so
-chat uses Claude Code on your own computer.
+You can also keep going without credits. In a chat, the stopped reply gives an
+owner or admin a link to add your organization's
+[own API key](./providers.md#add-your-own-key), and a link to the switch that
+turns Tedix credits off, so chat uses Claude Code on your own computer.
 
 ## Switch Tedix credits off
 

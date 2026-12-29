@@ -467,7 +467,12 @@ export function useCodingModelAddDialog() {
 	}>({ open: false, kind: "subscription" });
 	const [keyDialog, setKeyDialog] = useState<{
 		replacing?: { id: string; name: string; settings: ProviderKeySettings };
-	} | null>(null);
+	} | null>(() =>
+		// A link from a reply that ran out of credits opens the key form directly.
+		new URLSearchParams(globalThis.location?.search).get("add") === "key"
+			? {}
+			: null,
+	);
 	const [gatewayDialog, setGatewayDialog] = useState<{
 		replacing?: {
 			id: string;
@@ -544,10 +549,11 @@ export function CodingModelAddDialog({
 		saveKey,
 		saveGateway,
 		importGateways,
+		canImport,
 	} = models;
 	return (
 		<>
-			{keyDialog && (
+			{keyDialog && canImport && (
 				<ProviderKeyDialog
 					open
 					replacing={keyDialog.replacing?.settings}

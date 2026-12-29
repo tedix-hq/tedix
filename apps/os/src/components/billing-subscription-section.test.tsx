@@ -115,7 +115,7 @@ describe("a plan out of credits", () => {
 	it("shows how to continue on a paid plan without included credits, and promises no renewal", () => {
 		for (const { alert } of outOfCredits("active", 0)) {
 			expect(alert).toContain("Startup plan includes no AI credits");
-			expect(alert).toContain("buy a credit pack or turn on pay-as-you-go");
+			expect(alert).toContain("buy a credit pack, turn on pay-as-you-go");
 			expect(alert).toContain("your organization's own API key");
 			expect(alert).toContain("Buy credits");
 			expect(alert).not.toContain("renew");
@@ -153,7 +153,8 @@ describe("a plan out of credits", () => {
 			expect(alert).toMatch(/until your included credits renew on \w+ \d+/);
 		for (const { alert } of outOfCredits("trial", 100)) {
 			expect(alert).toContain("Trial credits do not renew");
-			expect(alert).not.toContain("pay-as-you-go");
+			expect(alert).toContain("Choose a plan");
+			expect(alert).not.toMatch(/pay-as-you-go/i);
 		}
 	});
 });

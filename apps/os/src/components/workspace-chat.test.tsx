@@ -2255,7 +2255,7 @@ describe("WorkspaceChat", () => {
 		expect(stopped.textContent).not.toMatch(/123456|987654/);
 		expect(stopped.querySelector("a")).toBeNull();
 	});
-	it("links a reply refused for lack of credits to an own key and Billing", () => {
+	it("tells a member who can help when credits run out, without figures or billing links", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		act(() =>
@@ -2268,7 +2268,7 @@ describe("WorkspaceChat", () => {
 					type: "turn.finished",
 					turnId: "t1",
 					status: "error",
-					error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Credits and caps renew on January 8, 2027 (UTC).`,
+					error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Only 2 credits are left, and this needs at least 6. An organization owner can buy a credit pack in Billing. Credits and caps renew on January 8, 2027 (UTC).`,
 					errorKind: "other",
 					durationMs: 1000,
 				},
@@ -2278,10 +2278,51 @@ describe("WorkspaceChat", () => {
 			'[data-testid="workspace-chat-turn-stopped"]',
 		)!;
 		expect(stopped.textContent).toContain("renew on January 8, 2027");
-		expect(stopped.textContent).not.toContain("monthly_credit_limit_reached");
+		expect(stopped.textContent).toContain("Ask an organization owner or admin");
+		expect(stopped.textContent).not.toMatch(
+			/monthly_credit_limit_reached|Only 2|at least 6|buy a credit pack/,
+		);
 		expect(
 			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-		).toEqual(["/account/settings/models", "/admin/billing"]);
+		).toEqual(["/team?tab=members"]);
+	});
+	it("gives someone who manages billing a direct link for each way on when a trial runs out", () => {
+		queryClient.setQueryData<unknown>(
+			operationalContextQueryOptions().queryKey,
+			{ authority: { role: "admin", permissions: ["billing:manage"] } },
+		);
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					seq: 2,
+					at,
+					conversationId: "c1",
+					type: "turn.finished",
+					turnId: "t1",
+					status: "error",
+					error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Only 2 credits are left, and this needs at least 6. An organization owner can buy a credit pack in Billing. Trial credits do not renew.`,
+					errorKind: "other",
+					durationMs: 1000,
+				},
+			]),
+		);
+		const stopped = host.querySelector(
+			'[data-testid="workspace-chat-turn-stopped"]',
+		)!;
+		expect(stopped.textContent).toContain(
+			"Only 2 credits are left, and this needs at least 6. Trial credits do not renew.",
+		);
+		expect(
+			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+		).toEqual([
+			"/admin/billing?tab=credit-packs",
+			"/admin/billing?tab=plan",
+			"/account/settings/models?add=key",
+			"/account/settings/models#tedix-credits",
+		]);
 	});
 
 	it("restores the selected conversation draft before the socket connects", () => {

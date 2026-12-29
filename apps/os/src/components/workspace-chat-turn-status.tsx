@@ -170,9 +170,33 @@ function withoutRetryAdvice(line: string): string {
 	return kept.join(" ") || "This reply stopped.";
 }
 
+/**
+ * A reply refused for lack of credits, for the person reading it. The links
+ * below it are the ways on, so advice in the saved text is left out. Someone
+ * who cannot manage billing learns who can help, without the figures.
+ */
+function outOfCreditsText(detail: string, canManage: boolean): string {
+	const sentences = (detail.match(/.+?[.!?]+(?=\s|$)/gs) ?? []).map(
+		(sentence) => sentence.trim(),
+	);
+	const facts = sentences.filter((sentence) =>
+		canManage
+			? !/^(An organization owner|On Settings|They can)\b/.test(sentence)
+			: /^Credits and caps renew\b/.test(sentence),
+	);
+	return [
+		canManage
+			? "There aren’t enough Tedix credits left for this reply."
+			: "Your organization doesn’t have enough Tedix credits left for this reply. Ask an organization owner or admin to add credits, then try again.",
+		...facts,
+	].join(" ");
+}
+
 /** The pages where a refused reply can be put right, most direct first. */
 function refusalLinks(
 	code: RuntimeEntitlementDenialCode,
+	detail: string,
+	canManage: boolean,
 ): Array<{ label: string; href: string }> {
 	const providers = {
 		label: "Use your own key or plan",
@@ -181,7 +205,29 @@ function refusalLinks(
 	const billing = { label: "Open Billing", href: "/admin/billing" };
 	switch (code) {
 		case "monthly_credit_limit_reached":
-			return [providers, billing];
+			return canManage
+				? [
+						{
+							label: "Buy credits",
+							href: "/admin/billing?tab=credit-packs",
+						},
+						// A trial cannot turn on pay-as-you-go; it chooses a plan first.
+						/\bTrial credits\b/.test(detail)
+							? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
+							: {
+									label: "Pay-as-you-go",
+									href: "/admin/billing?tab=limits",
+								},
+						{
+							label: "Use your own API key",
+							href: `${providers.href}?add=key`,
+						},
+						{
+							label: "Use Claude Code on your computer",
+							href: `${providers.href}#tedix-credits`,
+						},
+					]
+				: [{ label: "See who can help", href: "/team?tab=members" }];
 		case "tedix_credits_off":
 			return [providers];
 		case "provider_key_unavailable":
@@ -237,11 +283,13 @@ function TurnStopped({
 			? turn.errorKind === "step_ceiling"
 				? "Step limit reached."
 				: "Stopped."
-			: denial
-				? `${denial.reason} ${denial.detail}`.trim()
-				: reason
-					? reason
-					: "Something went wrong, so this reply stopped. Try again.";
+			: denial?.code === "monthly_credit_limit_reached"
+				? outOfCreditsText(denial.detail, canManage === true)
+				: denial
+					? `${denial.reason} ${denial.detail}`.trim()
+					: reason
+						? reason
+						: "Something went wrong, so this reply stopped. Try again.";
 	const line = onRetry || onContinue ? said : withoutRetryAdvice(said);
 	const lastStep = turn.steps.at(-1);
 	const failedStep = !cap && lastStep?.status === "error" ? lastStep : null;
@@ -271,11 +319,13 @@ function TurnStopped({
 							</Text>
 						)
 					: denial
-						? refusalLinks(denial.code).map(({ label, href }) => (
-								<Text as="span" role="caption" key={href}>
-									<Link href={href}>{label}</Link>
-								</Text>
-							))
+						? refusalLinks(denial.code, denial.detail, canManage === true).map(
+								({ label, href }) => (
+									<Text as="span" role="caption" key={href}>
+										<Link href={href}>{label}</Link>
+									</Text>
+								),
+							)
 						: null}
 			</div>
 			{failed ? (
