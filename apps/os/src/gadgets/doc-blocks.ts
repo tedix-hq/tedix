@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { copyDocumentNode } from "../lib/document-formatting";
 import type { Node as DocNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -143,7 +144,7 @@ function moveSection(editor: Editor, index: number, by: -1 | 1): boolean {
 /** Put a copy of `unit` right after it. */
 export function duplicateUnit(editor: Editor, unit: Unit) {
 	const end = unit.pos + unit.node.nodeSize;
-	const tr = editor.state.tr.insert(end, unit.node.copy(unit.node.content));
+	const tr = editor.state.tr.insert(end, copyDocumentNode(unit.node));
 	tr.setSelection(TextSelection.near(tr.doc.resolve(end + 1)));
 	editor.view.dispatch(tr.scrollIntoView());
 }
@@ -303,7 +304,7 @@ function duplicateSelected(editor: Editor) {
 		to = blockStart(editor, range.to + 1);
 	const tr = editor.state.tr.insert(
 		to,
-		editor.state.doc.slice(from, to).content,
+		editor.state.doc.slice(from, to).content.content.map(copyDocumentNode),
 	);
 	const size = range.to - range.from + 1;
 	tr.setMeta(selectionKey, { from: range.from + size, to: range.to + size });

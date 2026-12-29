@@ -12,10 +12,18 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 		view?: typeof READ_ONLY_OUTPUT_VIEW;
 		passage?: string;
 		cell?: string;
+		heading?: string;
 	} => ({
 		...(search.view === READ_ONLY_OUTPUT_VIEW
 			? {
 					view: READ_ONLY_OUTPUT_VIEW,
+					heading:
+						typeof search.heading === "string" &&
+						/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+							search.heading,
+						)
+							? search.heading
+							: undefined,
 					cell:
 						typeof search.cell === "string" &&
 						/^\d{1,16}:\d{1,2}:\d{1,5}:\d{1,3}$/.test(search.cell)

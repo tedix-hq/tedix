@@ -23,6 +23,7 @@ export function mountDocBlockHandles(context: {
 	addList: (name: "bulletList" | "orderedList" | "taskList") => unknown;
 	page: HTMLElement;
 	blockMenu: HTMLElement;
+	copyHeadingLink?: (unit: Unit) => void;
 	handle: HTMLButtonElement;
 	addButton: HTMLButtonElement;
 	gutter: HTMLElement;
@@ -419,6 +420,12 @@ export function mountDocBlockHandles(context: {
 				);
 			}),
 		];
+		if (
+			!several &&
+			unit.node.type.name === "heading" &&
+			context.copyHeadingLink
+		)
+			items.push(action("Copy link", "", () => context.copyHeadingLink!(unit)));
 		// A table also offers its header row and even widths.
 		const table =
 			!several && unit.node.type.name === "table" ? unit.node : undefined;

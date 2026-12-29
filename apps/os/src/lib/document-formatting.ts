@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import { Fragment, type Node as DocNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import { INDENT_STEP_PX, MAX_INDENT } from "@/lib/output-models";
 
@@ -57,13 +58,26 @@ export function documentBlockStart(editor: Editor, index: number): number {
 	return start;
 }
 
+/** A duplicate keeps formatting, but links still belong to the original heading. */
+export function copyDocumentNode(node: DocNode): DocNode {
+	if (node.type.name === "heading" && node.attrs.headingId)
+		return node.type.create(
+			{ ...node.attrs, headingId: null },
+			node.content,
+			node.marks,
+		);
+	return node.childCount
+		? node.copy(Fragment.fromArray(node.children.map(copyDocumentNode)))
+		: node;
+}
+
 /** Put a copy of top-level block `index` right after it, and the caret in it. */
 export function duplicateDocumentBlock(editor: Editor, index: number): boolean {
 	const { doc } = editor.state;
 	if (!editor.isEditable || index < 0 || index >= doc.childCount) return false;
 	const node = doc.child(index),
 		end = documentBlockStart(editor, index) + node.nodeSize;
-	const tr = editor.state.tr.insert(end, node.copy(node.content));
+	const tr = editor.state.tr.insert(end, copyDocumentNode(node));
 	tr.setSelection(TextSelection.near(tr.doc.resolve(end + 1)));
 	editor.view.dispatch(tr.scrollIntoView());
 	editor.view.focus();
@@ -77,6 +91,12 @@ export const DocumentFormatting = Extension.create({
 			{
 				types: ["heading"],
 				attributes: {
+					headingId: {
+						default: null,
+						rendered: false,
+						parseHTML: () => null,
+						keepOnSplit: false,
+					},
 					variant: {
 						default: null,
 						parseHTML: (element) =>

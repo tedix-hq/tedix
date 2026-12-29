@@ -130,6 +130,11 @@ export function RichNode({
 			const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4";
 			return (
 				<Tag
+					data-heading-id={
+						typeof node.attrs?.headingId === "string"
+							? node.attrs.headingId
+							: undefined
+					}
 					style={style}
 					className={node.attrs?.variant === "title" ? "doc-title" : undefined}
 				>

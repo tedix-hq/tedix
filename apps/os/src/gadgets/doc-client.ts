@@ -23,6 +23,7 @@ import { mountDocToolbar } from "./doc-toolbar";
 import { mountDocWorkspaceFiles } from "./doc-workspace-files";
 
 type Context = {
+	documentUrl?: string;
 	workspaceId: string;
 	role: string;
 	settings: { slot: string };
@@ -437,6 +438,53 @@ export async function mountDocClient(
 		isDragging: () => isDragging(),
 	});
 	const { isDragging } = mountDocBlockHandles({
+		copyHeadingLink: context.documentUrl
+			? async (unit) => {
+					const { editor } = session;
+					if (
+						!editor?.isEditable ||
+						editor.state.doc.nodeAt(unit.pos) !== unit.node
+					)
+						return say("The heading changed. Open its menu again.");
+					const id = unit.node.attrs.headingId || crypto.randomUUID();
+					if (!unit.node.attrs.headingId)
+						editor.view.dispatch(
+							editor.state.tr.setNodeAttribute(unit.pos, "headingId", id),
+						);
+					const url = new URL(context.documentUrl!);
+					url.searchParams.set("heading", id);
+					const savedLink = async () => {
+						if (session.dirty) await save();
+						if (
+							!session.loaded?.revision.content.richText.content.some(
+								(node) =>
+									node.type === "heading" && node.attrs?.headingId === id,
+							)
+						)
+							throw new Error("Save the heading before copying its link.");
+						return url.href;
+					};
+					try {
+						// Safari needs the clipboard request during the click, even when
+						// its contents depend on a save that hasn't finished yet.
+						if (
+							typeof ClipboardItem !== "undefined" &&
+							navigator.clipboard?.write
+						)
+							await navigator.clipboard.write([
+								new ClipboardItem({
+									"text/plain": savedLink().then(
+										(text) => new Blob([text], { type: "text/plain" }),
+									),
+								}),
+							]);
+						else await navigator.clipboard.writeText(await savedLink());
+						say("Heading link copied.", false, [], true);
+					} catch (error) {
+						say(reason(error, "Could not copy the heading link."), true);
+					}
+				}
+			: undefined,
 		get editor() {
 			return session.editor;
 		},

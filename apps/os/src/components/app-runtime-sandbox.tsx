@@ -410,6 +410,18 @@ export function AppRuntimeSandbox({
 					: undefined
 			}
 			onCall={async (method, args) => {
+				if (
+					method === "context" &&
+					portableDoc &&
+					!sourceDenied &&
+					legacyResource
+				) {
+					const documentUrl = new URL(
+						`/outputs/${legacyResource.providerResourceId}?view=read`,
+						window.location.origin,
+					).href;
+					return { ok: true, value: { ...context, documentUrl } };
+				}
 				if (method === "slides.printContent") {
 					if (
 						!officeEditor ||
