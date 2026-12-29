@@ -1,5 +1,6 @@
 import { listenLocally } from "./mac-audio";
 declare const macVoice: {
+	desktopName: string;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	share: (config: object) => Promise<boolean>;
@@ -175,8 +176,7 @@ capture.onchange = async () => {
 			? "Choose a window from the list. Keep it in front."
 			: "No windows available. Check Screen Recording permission.";
 	} catch {
-		hint.textContent =
-			"Allow Screen & System Audio Recording for Tedix Nightly, then reopen the app.";
+		hint.textContent = `Could not list windows. Check Screen & System Audio Recording for ${macVoice.desktopName}, then reopen the app.`;
 	} finally {
 		capture.disabled = false;
 	}

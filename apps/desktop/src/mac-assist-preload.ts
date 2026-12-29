@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { desktopName } from "./channel";
 
 if (location.pathname.endsWith("/mac-launch.html")) {
 	window.addEventListener("DOMContentLoaded", () =>
@@ -8,6 +9,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 	);
 } else
 	contextBridge.exposeInMainWorld("macVoice", {
+		desktopName,
 		openTedix: () => ipcRenderer.invoke("mac-assist:openTedix"),
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),

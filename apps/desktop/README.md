@@ -33,12 +33,16 @@ From the repository root, run `bun install --frozen-lockfile` once.
 - Run `bun run --cwd apps/desktop dev:watch` to open Tedix Dev. Editing
   desktop source, assets, HTML or CSS rebuilds and restarts Electron.
   Press Ctrl+C to stop the watcher.
-- Run `bun run --cwd apps/desktop build:local` to build an ad-hoc signed
+- Run `bun run --cwd apps/desktop build:local` to build a locally signed
   app for this Mac and install it at `~/Applications/Tedix Local Build.app`.
   Quit the previous local build before rebuilding. Open the installed copy
   with `env -u ELECTRON_RUN_AS_NODE open "$HOME/Applications/Tedix Local Build.app"`. This build fetches
   the published CLI and bundles the on-this-Mac workspace from the committed
   source (`HEAD`), so commit first and expect a long first build.
+  The first build creates a private signing keychain and its password under
+  `~/Library/Application Support/Tedix Local Signing`. Keep that folder private
+  and in place. Switching from an ad-hoc build or losing this identity can
+  require granting macOS permissions again. Local builds skip notarization.
 
 Tedix Nightly and Tedix Local Build each have their own macOS profile and
 browser sign-in link. They run the CLI bundled in the app for desktop

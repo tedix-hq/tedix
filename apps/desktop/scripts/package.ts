@@ -156,6 +156,11 @@ if (local) {
 	try {
 		const next = join(staging, bundle);
 		execFileSync("ditto", [source, next]);
+		execFileSync(
+			"/bin/bash",
+			[join(import.meta.dirname, "sign-local.sh"), next],
+			{ stdio: "inherit" },
+		);
 		if (existsSync(installed)) renameSync(installed, previous);
 		try {
 			renameSync(next, installed);
