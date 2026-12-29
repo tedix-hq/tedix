@@ -10,6 +10,7 @@ export function buildMemoryBinding(
 	deps: Pick<
 		BindingDeps,
 		| "memory"
+		| "memoryMode"
 		| "actor"
 		| "source"
 		| "compliance"
@@ -41,6 +42,11 @@ export function buildMemoryBinding(
 					value: input.value,
 					provenance: provenance(),
 				}),
+			mode: () => {
+				if (!deps.memoryMode)
+					throw new CallNotApplied("Workspace memory mode is unavailable");
+				return deps.memoryMode();
+			},
 			read: (key: string) => adapter().read(key),
 			list: (prefix?: string) => adapter().list(prefix),
 			history: (key: string) => adapter().history(key),
@@ -71,6 +77,7 @@ export function buildMemoryBinding(
 			onRecorded: deps.onRecorded,
 			resource: "memory",
 			methods: {
+				mode: { riskTier: "read", blastRadius: "none" },
 				write,
 				read: { riskTier: "read", blastRadius: "none" },
 				list: { riskTier: "read", blastRadius: "none" },

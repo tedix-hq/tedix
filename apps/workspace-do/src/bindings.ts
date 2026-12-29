@@ -131,6 +131,7 @@ export interface BindingDeps {
 	compliance: ComplianceAdapter;
 	accountability: AccountabilityAdapter;
 	memory?: SqlMemoryAdapter;
+	memoryMode?: () => Promise<ReturnType<SqlMemoryAdapter["memoryMode"]>>;
 	actor: Actor;
 	source: Source;
 	onRecorded?: (record: ChangeRecord) => void;

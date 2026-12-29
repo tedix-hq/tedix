@@ -1,3 +1,4 @@
+import { memberAgentDefaults } from "./member-agent-defaults";
 import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import {
@@ -126,6 +127,21 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 				? folderPort(folder, scope.workspaceId, turn.conversationId)
 				: undefined,
 			memory: host.memory,
+			memoryMode: async () => {
+				// Match readBrief without returning lessons or personal preferences.
+				if (
+					!policy.personSent ||
+					!accountActor ||
+					!(await host.onlyOpenableBy(scope, accountActor.id))
+				)
+					return "manual";
+				const defaults = await memberAgentDefaults(
+					host.env,
+					scope,
+					accountActor.id,
+				).catch(() => undefined);
+				return host.memory.memoryMode(defaults?.privateLearning);
+			},
 			data,
 			createTaskResult: taskId
 				? async (input, expectedVersion) => {

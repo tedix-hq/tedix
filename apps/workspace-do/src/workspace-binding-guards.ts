@@ -74,7 +74,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	],
 	web: ["fetch"],
 	machine: ["list", "read"],
-	memory: ["read", "list", "history"],
+	memory: ["mode", "read", "list", "history"],
 	organization: [
 		"searchMemory",
 		"openMemory",

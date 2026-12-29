@@ -248,6 +248,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	write(...args: unknown[]) {
 		return this.#call("write", args);
 	}
+	mode(...args: unknown[]) {
+		return this.#call("mode", args);
+	}
 	history(...args: unknown[]) {
 		return this.#call("history", args);
 	}

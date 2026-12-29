@@ -1,5 +1,6 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
+import { toolResults } from "./workspace-do-suite";
 import { expect, test } from "vite-plus/test";
 import {
 	collectFrames,
@@ -159,6 +160,12 @@ test("only the opted-in member and organization can use personal chat, backgroun
 						(event) => "turnId" in event && event.turnId === id,
 					);
 				}
+				await action(
+					"export default async env => ({capture: await env.memory.mode()})",
+				);
+				expect(await toolResults(ws, scope, conversationId)).toContain(
+					"automatic",
+				);
 				await ws.scriptAccountReads(scope, [
 					{ status: "approval_required", approvalId: crypto.randomUUID() },
 				]);

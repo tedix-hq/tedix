@@ -285,6 +285,8 @@ interface MemoryRevision {
 }
 interface MemoryEntry {key:string;current:MemoryRevision;approved?:MemoryRevision}
 interface Memory {
+  /** Current workspace memory capture setting shown in Catch up. */
+  mode():Promise<"automatic"|"manual"|"off">;
   /** Stores a pending revision. Actor and source come from this turn, never from input. */
   write(input:{key:string;value:unknown}):Promise<MemoryRevision>;
   /** current is the newest revision; use approved for reviewed knowledge. */
