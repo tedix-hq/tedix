@@ -101,7 +101,7 @@ export type WorkspaceChatUpload = {
 };
 
 /** Uploads run a few at a time, so a hundred files do not start at once. */
-const UPLOADS_AT_ONCE = 8;
+const UPLOADS_AT_ONCE = 24;
 let running = 0;
 const waiting: (() => void)[] = [];
 async function inTurn<T>(upload: () => Promise<T>): Promise<T> {
