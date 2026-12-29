@@ -1,3 +1,4 @@
+import { macSpeechFrames } from "./mac-listener";
 import { macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
@@ -519,6 +520,22 @@ export function createMacAssist(
 			grant = undefined;
 			initial = undefined;
 		});
+		const speech = macSpeechFrames(root);
+		controller.signal.addEventListener("abort", speech.close, { once: true });
+		handle("pcm", (data) =>
+			turnSpeech && connected && !job ? speech.write(data) : [],
+		);
+		const voiceReady = async (automatic: unknown) => {
+			turnSpeech = !job && automatic === undefined;
+			const onDevice =
+				turnSpeech &&
+				(await speech.selectLanguages(
+					app.getPreferredSystemLanguages(),
+					controller.signal,
+				));
+			connected = active();
+			return { ready: connected, onDevice };
+		};
 		handle("listen", (wav) =>
 			turnSpeech && connected && !job
 				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)
@@ -876,18 +893,14 @@ export function createMacAssist(
 				} catch {
 					return { error: "Sign in to Tedix Cloud and reopen Control Mac." };
 				}
-				turnSpeech = !job;
 				plan = screenPlanner({ cloud: cloud.plan }, teach);
-				connected = true;
-				return { ready: true };
+				return voiceReady(automatic);
 			}
 			if (text && model) {
 				const local = models.get(model);
 				if (!local) return { error: "Select a running local vision model." };
-				turnSpeech = !job;
 				plan = screenPlanner({ local }, teach);
-				connected = true;
-				return { ready: true };
+				return voiceReady(automatic);
 			}
 			const resource = resourceName;
 			const azure = findCommand("az");

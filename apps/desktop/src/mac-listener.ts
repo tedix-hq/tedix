@@ -136,3 +136,55 @@ export function macSpeech(root: string) {
 		},
 	};
 }
+
+// Drain events on the next microphone frame. Closing discards unfinished
+// sentences, including any result still queued when the person muted.
+export function macSpeechFrames(root: string) {
+	const speech = macSpeech(root);
+	let names: string[] = [];
+	let listener: MacListener | undefined;
+	let events: SpeechEvent[] = [];
+	function close() {
+		listener?.close();
+		listener = undefined;
+		events = [];
+	}
+	return {
+		close,
+		async selectLanguages(preferred: string[], signal: AbortSignal) {
+			const languages = [...new Set([...preferred, "en-US", "de-DE"])];
+			const available = await speech.languages(
+				languages,
+				AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+			);
+			if (signal.aborted || available[languages[0]!] !== "ready") return false;
+			names = languages
+				.filter((name) => available[name] === "ready")
+				.filter(
+					(name, i, all) =>
+						all.findIndex(
+							(other) => other.split("-")[0] === name.split("-")[0],
+						) === i,
+				)
+				.slice(0, 2);
+			return true;
+		},
+		write(data: unknown) {
+			if (data === null) {
+				close();
+				return [];
+			}
+			if (
+				!names.length ||
+				!(data instanceof Uint8Array) ||
+				data.byteLength !== 2048
+			)
+				throw Error("Invalid microphone frame");
+			listener ??= speech.listen(names, (event) => events.push(event));
+			listener.write(data);
+			const pending = events;
+			events = [];
+			return pending;
+		},
+	};
+}

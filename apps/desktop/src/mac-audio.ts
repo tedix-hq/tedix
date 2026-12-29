@@ -32,6 +32,7 @@ export async function listenLocally(
 	turn: (wav: Uint8Array) => Promise<void>,
 	speechStarted: () => void,
 	level: (value: number) => void,
+	streamFrame: (frame: Uint8Array) => boolean,
 ) {
 	const audio = new AudioContext({ sampleRate: 16000 });
 	const source = audio.createMediaStreamSource(stream),
@@ -53,6 +54,7 @@ export async function listenLocally(
 		for (const sample of chunk) energy += sample * sample;
 		const rms = Math.sqrt(energy / chunk.length);
 		level(Math.min(1, rms * 10));
+		if (streamFrame(encodeSpeech(chunk).subarray(44))) return;
 		if (rms > 0.015) {
 			if (!voiced) speechStarted();
 			voiced++;

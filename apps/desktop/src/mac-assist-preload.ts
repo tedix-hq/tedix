@@ -10,6 +10,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 } else
 	contextBridge.exposeInMainWorld("macVoice", {
 		desktopName,
+		pcm: (data: Uint8Array | null) =>
+			ipcRenderer.invoke("mac-assist:pcm", data),
 		openTedix: () => ipcRenderer.invoke("mac-assist:openTedix"),
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),

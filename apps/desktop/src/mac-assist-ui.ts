@@ -1,7 +1,10 @@
+import type { SpeechEvent } from "./mac-listener";
+import { macTurn } from "./mac-turns";
 import { macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 declare const macVoice: {
 	desktopName: string;
+	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	share: (config: object) => Promise<boolean>;
@@ -42,7 +45,7 @@ declare const macVoice: {
 		sdp: string | null,
 		model?: string,
 		automatic?: boolean,
-	) => Promise<{ sdp?: string; error?: string }>;
+	) => Promise<{ sdp?: string; error?: string; onDevice?: boolean }>;
 	cancelActions: () => Promise<number>;
 	finder: (action: string, revision: number) => Promise<string>;
 	end: (message: string) => Promise<void>;
@@ -95,6 +98,7 @@ function ask(description: string, task: string, app?: string) {
 document.getElementById("task")!.onclick = () => decide?.("task");
 document.getElementById("allow")!.onclick = () => decide?.(true);
 document.getElementById("deny")!.onclick = () => decide?.(false);
+let resetSpeech: (() => void) | undefined;
 mute.onclick = () => {
 	muted = !muted;
 	for (const stream of streams)
@@ -107,6 +111,7 @@ mute.onclick = () => {
 		: "Listening · Screen shared";
 	state(muted ? "needs-you" : "listening");
 	if (muted) {
+		resetSpeech?.();
 		clearCaption();
 		document.body.style.setProperty("--level", "0");
 		void interrupt();
@@ -604,60 +609,119 @@ async function share(task?: string) {
 		if (cloud || model.value) {
 			const result = await macVoice.connect(null, model.value);
 			if (result.error) throw Error(result.error);
+			if (stopped) return;
 			setup.hidden = true;
 			revise.disabled = revise.hidden = mute.hidden = false;
 			await macVoice.compact();
 			label.textContent = cloud ? "Listening" : "Listening locally";
 			state("listening");
 			let speechRevision = revision;
-			cleanup = await listenLocally(
-				microphone,
-				() => stopped || muted,
-				async (wav) => {
-					const v = speechRevision;
-					await advancing;
-					if (stopped || muted || revision !== v) return;
-					try {
-						state("thinking");
+			const started = () => {
+				void interrupt();
+				speechRevision = revision;
+				clearCaption();
+				state("listening");
+				label.textContent = cloud ? "Listening" : "Listening locally";
+			};
+			const turn = async (input: Uint8Array | string) => {
+				const v = speechRevision;
+				await advancing;
+				if (stopped || muted || revision !== v) return;
+				try {
+					state("thinking");
+					if (typeof input !== "string")
 						label.textContent = cloud
 							? "Transcribing…"
 							: "Transcribing locally…";
-						const words = await macVoice.listen(wav);
-						if (stopped || muted || revision !== v) return;
-						if (words && macCommand(words, { apps: [] })?.type === "stop") {
-							finish();
-							return;
-						}
-						if (words) {
-							const response = await drive(words, v);
-							if (stopped || muted || revision !== v) return;
-							conversation.push(
-								JSON.stringify({ priorQuestion: words, priorAnswer: response }),
-							);
-							if (conversation.length > 4) conversation.shift();
-							const result = response.replace(/^(done|blocked):\s*/, "");
-							caption.textContent = result;
-							caption.dataset.finished = "true";
-						}
-						state("listening");
-						label.textContent = cloud ? "Listening" : "Listening locally";
-					} catch {
-						if (!stopped && !muted && revision === v)
-							finish(
-								cloud
-									? "Voice unavailable. Check your Tedix Cloud connection or type a task."
-									: "Check local speech on port 8081 and your Mac voice.",
-							);
-					}
-				},
-				() => {
-					void interrupt();
-					speechRevision = revision;
+					const words =
+						typeof input === "string" ? input : await macVoice.listen(input);
+					if (stopped || muted || revision !== v) return;
 					clearCaption();
+					if (words && macTurn(words) === "stop") {
+						state("listening");
+						label.textContent = "Cancelled · Listening";
+						return;
+					}
+					if (words && macCommand(words, { apps: [] })?.type === "stop") {
+						finish();
+						return;
+					}
+					if (words) {
+						const response = await drive(words, v);
+						if (stopped || muted || revision !== v) return;
+						conversation.push(
+							JSON.stringify({ priorQuestion: words, priorAnswer: response }),
+						);
+						if (conversation.length > 4) conversation.shift();
+						const result = response.replace(/^(done|blocked):\s*/, "");
+						caption.textContent = result;
+						caption.dataset.finished = "true";
+					}
 					state("listening");
 					label.textContent = cloud ? "Listening" : "Listening locally";
-				},
+				} catch {
+					if (!stopped && !muted && revision === v)
+						finish(
+							cloud
+								? "Voice unavailable. Check your Tedix Cloud connection or type a task."
+								: "Check local speech on port 8081 and your Mac voice.",
+						);
+				}
+			};
+			let onDevice = result.onDevice;
+			let generation = 0;
+			let utterance: number | undefined;
+			resetSpeech = () => {
+				generation++;
+				utterance = undefined;
+				if (onDevice) void macVoice.pcm(null).catch(() => {});
+			};
+			const frame = (pcm: Uint8Array) => {
+				if (!onDevice) return false;
+				const current = generation;
+				void macVoice
+					.pcm(pcm)
+					.then((events) => {
+						if (stopped || muted || current !== generation) return;
+						for (const event of events) {
+							if (event.type === "closed") {
+								resetSpeech?.();
+								onDevice = false;
+								clearCaption();
+								label.textContent = "Speech service changed · Please repeat";
+								return;
+							}
+							if (event.type === "speech_started") {
+								utterance = event.utterance;
+								started();
+							} else if (
+								event.type === "partial" &&
+								event.utterance === utterance &&
+								revision === speechRevision
+							) {
+								caption.textContent = event.text;
+							} else if (
+								event.type === "final" &&
+								event.utterance === utterance
+							) {
+								utterance = undefined;
+								void turn(event.text);
+							}
+						}
+					})
+					.catch(() => {
+						if (!stopped && current === generation)
+							finish("Microphone connection interrupted.");
+					});
+				return true;
+			};
+			cleanup = await listenLocally(
+				microphone,
+				() => stopped || muted,
+				turn,
+				started,
 				(level) => document.body.style.setProperty("--level", String(level)),
+				frame,
 			);
 			if (stopped) cleanup();
 			return;
