@@ -286,10 +286,14 @@ export function useCanvasWorkspaceData({
 		() => excludeMediaFileEditors(linkedOutputEditors, mediaFiles),
 		[linkedOutputEditors, mediaFiles],
 	);
+	// A complete source list already says which files are images, video, audio
+	// or PDF, so a file only waits for the library when that list was cut short.
 	const outputEditorsReady =
 		gadgets.data !== undefined &&
 		(resources.data !== undefined || resources.isError) &&
-		(outputLibrary.data !== undefined || outputLibrary.isError);
+		(resources.data?.truncated === false ||
+			outputLibrary.data !== undefined ||
+			outputLibrary.isError);
 	const selectedAppId = selectedWorkspaceAppId(selectedDoc);
 	const appTitlesPending = resources.isPending || outputs.isPending;
 	const namedApps = useMemo(
