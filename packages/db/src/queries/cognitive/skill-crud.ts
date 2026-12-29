@@ -214,6 +214,7 @@ export async function updateSkillEntry(
 				(updates.lifecycleState != null
 					? paceLayerForLifecycle(updates.lifecycleState)
 					: current.paceLayer);
+			const detachingOwner = updates.tediId === null && current.tediId !== null;
 			const promotion =
 				options?.promotion === true ||
 				(updates.lifecycleState != null &&
@@ -222,7 +223,7 @@ export async function updateSkillEntry(
 						updates.lifecycleState,
 					)) ||
 				layer !== current.paceLayer ||
-				(updates.tediId === null && current.tediId !== null);
+				detachingOwner;
 			if (promotion) {
 				// Certification belongs to the evaluated content. Edit first, then evaluate and promote.
 				const substantiveEdit = (
@@ -241,7 +242,16 @@ export async function updateSkillEntry(
 						options?.force === true &&
 							options.forceAuthority?.kind === "operator",
 					);
-				if (!returning) {
+				// A saved instruction-only draft has no workflow to certify.
+				const turningOnInstructions =
+					(current.lifecycleState ?? "draft") === "draft" &&
+					updates.lifecycleState === "active" &&
+					updates.paceLayer === undefined &&
+					!options?.promotion &&
+					!detachingOwner &&
+					!substantiveEdit &&
+					current.files?.["scripts/workflow.ts"] === undefined;
+				if (!returning && !turningOnInstructions) {
 					await assertSkillPaceLayerEval(
 						db,
 						current,
@@ -262,6 +272,11 @@ export async function updateSkillEntry(
 					current.updatedAt === null
 						? isNull(skillEntries.updatedAt)
 						: eq(skillEntries.updatedAt, current.updatedAt),
+					turningOnInstructions
+						? current.files === null
+							? isNull(skillEntries.files)
+							: eq(skillEntries.files, current.files)
+						: undefined,
 				)!;
 			}
 		}

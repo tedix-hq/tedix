@@ -752,6 +752,39 @@ describe("sweepExpiredDraftSkills", () => {
 });
 
 describe("pace-layer eval and TTL policy", () => {
+	it("turns on saved instructions without certification, but still gates adding a workflow", async () => {
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({
+			id: "written",
+			lifecycleState: "draft",
+			tediId: null,
+			files: null,
+		});
+		await expect(
+			updateSkillEntry(
+				db,
+				"written",
+				{
+					lifecycleState: "active",
+					files: { "scripts/workflow.ts": "export default {}" },
+					revision: 2,
+				},
+				operatorForce,
+			),
+		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
+		await updateSkillEntry(
+			db,
+			"written",
+			{ lifecycleState: "active", revision: 2 },
+			operatorForce,
+		);
+		expect(await skillRow("written")).toMatchObject({
+			lifecycleState: "active",
+			paceLayer: "differentiation",
+			revision: 2,
+		});
+	});
+
 	it("honors the layer's certification policy for operator force", async () => {
 		const { db, engine, insertSkill, insertCertification, skillRow } =
 			await fixture();
@@ -1004,10 +1037,10 @@ describe("eval promotion write predicate", () => {
 		expect((await setup.skillRow("candidate")).lifecycleState).toBe("draft");
 	});
 
-	it("reports a concurrent timestamp change even when promotion has an eval gate", async () => {
+	it("rejects instruction-only activation if a workflow is added before the write", async () => {
 		const setup = await fixture((query) =>
 			/^update "skill_entries"/i.test(query)
-				? "UPDATE skill_entries SET updated_at = '2026-07-02T00:00:00.000Z'"
+				? `UPDATE skill_entries SET files = '{"scripts/workflow.ts":"export default {}"}'`
 				: undefined,
 		);
 		await setup.insertSkill({

@@ -289,7 +289,7 @@ export function SkillsPage({
 													variant="default"
 													onClick={() => setShowNewSkill(true)}
 												>
-													<Plus size={14} /> New skill in Chat
+													<Plus size={14} /> New skill
 												</Button>
 											</>
 										) : null}
