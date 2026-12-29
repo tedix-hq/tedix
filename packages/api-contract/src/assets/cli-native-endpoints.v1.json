@@ -26,6 +26,7 @@
 		"dispatcherHealth/setRunnerPolicy",
 		"dispatcherHealth/testProviderKey",
 		"dispatcherHealth/testRunnerGateway",
+		"machines/claimSharedBrowserCalls",
 		"machines/claimToolCalls",
 		"machines/list",
 		"machines/listToolCalls",
