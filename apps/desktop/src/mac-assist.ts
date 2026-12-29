@@ -1,3 +1,4 @@
+import { openMacLive, type MacLive } from "./mac-live";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
@@ -569,8 +570,44 @@ export function createMacAssist(
 					controller.signal,
 				));
 			connected = active();
-			return { ready: connected, onDevice };
+			return { ready: connected, onDevice, live: turnSpeech && !!cloud };
 		};
+		let live: MacLive | undefined;
+		handle("live", async (sdp) => {
+			if (
+				!cloud ||
+				!turnSpeech ||
+				!connected ||
+				job ||
+				live ||
+				typeof sdp !== "string" ||
+				!sdp.startsWith("v=0") ||
+				sdp.length > 64000
+			)
+				return { error: "Reopen Control Mac to start live voice." };
+			const session = openMacLive(
+				cloud.current,
+				{
+					acting: () => acting,
+					ended(reason, message) {
+						if (live !== session) return;
+						live = undefined;
+						if (active() && !contents.isDestroyed())
+							contents.send("mac-assist:live-ended", reason, message);
+					},
+				},
+				controller.signal,
+			);
+			live = session;
+			const answer = await session.start(sdp, teach);
+			if ("error" in answer && live === session) live = undefined;
+			return answer;
+		});
+		handle("disconnect", () => {
+			const session = live;
+			live = undefined;
+			session?.stop();
+		});
 		handle("listen", (wav) =>
 			turnSpeech && connected && !job
 				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)

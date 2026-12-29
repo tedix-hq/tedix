@@ -31,6 +31,12 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		save: (config: unknown) => ipcRenderer.invoke("mac-assist:save", config),
 		windows: () => ipcRenderer.invoke("mac-assist:windows"),
 		done: () => ipcRenderer.invoke("mac-assist:done"),
+		live: (sdp: string) => ipcRenderer.invoke("mac-assist:live", sdp),
+		disconnect: () => ipcRenderer.invoke("mac-assist:disconnect"),
+		liveEnded: (callback: (reason: string, message: string) => void) =>
+			ipcRenderer.on("mac-assist:live-ended", (_, reason, message) =>
+				callback(reason, message),
+			),
 		listen: (wav: Uint8Array) => ipcRenderer.invoke("mac-assist:listen", wav),
 
 		draft: (text: string) => ipcRenderer.invoke("mac-assist:draft", text),

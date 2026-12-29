@@ -60,7 +60,15 @@ declare const macVoice: {
 		sdp: string | null,
 		model?: string,
 		automatic?: boolean,
-	) => Promise<{ sdp?: string; error?: string; onDevice?: boolean }>;
+	) => Promise<{
+		sdp?: string;
+		error?: string;
+		onDevice?: boolean;
+		live?: boolean;
+	}>;
+	live: (sdp: string) => Promise<{ sdp?: string; error?: string }>;
+	disconnect: () => Promise<void>;
+	liveEnded: (cb: (reason: string, message: string) => void) => void;
 	cancelActions: () => Promise<number>;
 	finder: (action: string, revision: number) => Promise<string>;
 	end: (message: string) => Promise<void>;
@@ -243,6 +251,7 @@ const start = document.querySelector<HTMLButtonElement>("#start")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
 
+let liveRevision: number | undefined;
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
 let stopped = false;
@@ -316,6 +325,7 @@ function interrupt() {
 }
 
 type LiveEvent = {
+	delta?: string;
 	type: string;
 	offset_ms?: number;
 	start_ms?: number;
@@ -561,6 +571,7 @@ async function execute(task: string, version: number) {
 				{
 					taskId,
 					task,
+					by: version === liveRevision ? "live" : undefined,
 					history,
 					width: canvas.width,
 					height: canvas.height,
@@ -665,6 +676,59 @@ function waitForIce(peer: RTCPeerConnection) {
 	});
 }
 
+async function openPeer(
+	microphone: MediaStream,
+	screen: MediaStream,
+	handle: (event: LiveEvent) => Promise<void>,
+) {
+	const peer = new RTCPeerConnection();
+	connection = peer;
+
+	peer.addEventListener("connectionstatechange", () => {
+		if (!stopped && connection === peer && peer.connectionState === "failed")
+			finish("The voice connection ended. Reopen the window to try again.");
+	});
+	peer.addTransceiver(microphone.getAudioTracks()[0]!, {
+		direction: "sendrecv",
+		streams: [microphone],
+	});
+	const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
+		direction: "sendonly",
+		streams: [screen],
+	});
+	const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+		(codec) => codec.mimeType.toLowerCase() === "video/h264",
+	);
+	if (h264?.length) video.setCodecPreferences(h264);
+	events = peer.createDataChannel("oai-events");
+	events.addEventListener("close", () => {
+		if (!stopped && connection === peer)
+			finish("Live voice disconnected. Sharing stopped.");
+	});
+	events.addEventListener("message", ({ data }) => {
+		if (connection !== peer || typeof data !== "string") return;
+		void Promise.resolve()
+			.then(() =>
+				connection === peer ? handle(JSON.parse(data) as LiveEvent) : undefined,
+			)
+			.catch(() => finish("The voice session ended unexpectedly."));
+	});
+	await peer.setLocalDescription(await peer.createOffer());
+	await waitForIce(peer);
+	if (stopped || connection !== peer) return;
+	const offer = peer.localDescription?.sdp ?? "";
+	const result = cloud
+		? await macVoice.live(offer)
+		: await macVoice.connect(offer);
+	if (stopped || connection !== peer) return;
+	if (!result.sdp)
+		throw new Error(result.error ?? "Could not connect to Azure.");
+	await peer.setRemoteDescription({ type: "answer", sdp: result.sdp });
+	setTimeout(() => {
+		if (connection === peer && !stopped && events?.readyState !== "open")
+			finish("Azure did not start the voice session.");
+	}, 15_000);
+}
 async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
 	if (!cloud && !model.value && !resource.value.trim()) {
@@ -742,7 +806,83 @@ async function share(task?: string) {
 			label.textContent = cloud ? "Listening" : "Listening locally";
 			state("listening");
 			let speechRevision = revision;
+			let remote = false,
+				wake = false;
+			let transcript = "",
+				reply = "";
+			const seen = new Set<string>();
+			const disconnect = () => {
+				remote = false;
+				connection?.close();
+				connection = undefined;
+				events = undefined;
+				transcript = reply = "";
+				liveRevision = undefined;
+			};
+			// Live owns transcription while connected. Only a fresh transcript
+			// paired with an unseen delegation may enter the normal approval path.
+			const online = async (event: LiveEvent) => {
+				if (!remote || stopped || muted || speechRevision !== revision) return;
+				if (event.type === "error")
+					return finish("Live voice stopped. Please try again.");
+				if (event.type === "session.input_transcript.delta" && event.delta) {
+					if (!transcript) {
+						if (liveRevision === revision) started();
+						clearCaption();
+						reply = "";
+					}
+					if (
+						typeof event.delta !== "string" ||
+						transcript.length + event.delta.length > 2000
+					)
+						return finish("Please start again with a shorter request.");
+					transcript += event.delta;
+					caption.textContent = transcript;
+					return;
+				}
+				if (event.type === "session.output_transcript.delta" && event.delta) {
+					transcript = "";
+					reply = (reply + event.delta).slice(-2000);
+					caption.textContent = reply;
+					return;
+				}
+				const id = event.delegation?.id;
+				if (event.type !== "session.delegation.created" || !id || seen.has(id))
+					return;
+				seen.add(id);
+				const words = transcript.trim();
+				transcript = "";
+				if (!words) return;
+				const v = revision;
+				liveRevision = v;
+				const response = await turn(words);
+				if (!stopped && !muted && remote && v === revision)
+					send({
+						type: "session.thinking.append",
+						delegation_id: id,
+						content: (response || "Cancelled").slice(0, 450),
+					});
+			};
+			const startLive = async () => {
+				resetSpeech?.();
+				remote = true;
+				label.textContent = "Connecting live voice…";
+				try {
+					await openPeer(microphone, screen, online);
+					if (!stopped && !muted && remote)
+						label.textContent = "Listening · Live";
+				} catch (error) {
+					disconnect();
+					if (stopped) return;
+					await macVoice.disconnect();
+					if (!result.onDevice) throw error;
+					label.textContent = "Listening on this Mac";
+					caption.textContent =
+						error instanceof Error ? error.message : "Live voice unavailable.";
+				}
+			};
 			const started = () => {
+				if (!remote || liveRevision === revision) transcript = reply = "";
 				void interrupt();
 				speechRevision = revision;
 				clearCaption();
@@ -783,6 +923,13 @@ async function share(task?: string) {
 						const result = response.replace(/^(done|blocked):\s*/, "");
 						caption.textContent = result;
 						caption.dataset.finished = "true";
+						state("listening");
+						label.textContent = remote
+							? "Listening · Live"
+							: cloud
+								? "Listening"
+								: "Listening locally";
+						return response;
 					}
 					state("listening");
 					label.textContent = cloud ? "Listening" : "Listening locally";
@@ -795,16 +942,44 @@ async function share(task?: string) {
 						);
 				}
 			};
+			const localTurn = async (input: string | Uint8Array) => {
+				if (remote) return;
+				const v = speechRevision;
+				const response = await turn(input);
+				if (wake && response && !stopped && !muted && v === revision) {
+					wake = false;
+					void startLive().catch(() =>
+						finish("Live voice could not reconnect."),
+					);
+				}
+			};
+			if (result.live) {
+				macVoice.liveEnded((reason, message) => {
+					if (stopped || !remote) return;
+					disconnect();
+					if (reason !== "idle") return finish(message);
+					resetSpeech?.();
+					wake = true;
+					label.textContent = muted
+						? "Muted · Screen shared"
+						: "Listening · Live paused";
+				});
+				await startLive();
+				if (stopped) return;
+			}
 			let onDevice = result.onDevice;
 			let generation = 0;
 			let utterance: number | undefined;
 			resetSpeech = () => {
 				generation++;
+				transcript = reply = "";
 				utterance = undefined;
 				if (onDevice) void macVoice.pcm(null).catch(() => {});
 			};
 			const frame = (pcm: Uint8Array) => {
-				if (!onDevice) return false;
+				// Keep local sound detection for interruption, but never submit
+				// its recording while the live peer owns the microphone.
+				if (remote || !onDevice) return false;
 				const current = generation;
 				void macVoice
 					.pcm(pcm)
@@ -832,7 +1007,7 @@ async function share(task?: string) {
 								event.utterance === utterance
 							) {
 								utterance = undefined;
-								void turn(event.text);
+								void localTurn(event.text);
 							}
 						}
 					})
@@ -845,7 +1020,7 @@ async function share(task?: string) {
 			cleanup = await listenLocally(
 				microphone,
 				() => stopped || muted,
-				turn,
+				localTurn,
 				started,
 				(level) => document.body.style.setProperty("--level", String(level)),
 				frame,
@@ -853,43 +1028,7 @@ async function share(task?: string) {
 			if (stopped) cleanup();
 			return;
 		}
-		const peer = new RTCPeerConnection();
-		connection = peer;
-
-		peer.addEventListener("connectionstatechange", () => {
-			if (peer.connectionState === "failed")
-				finish("The voice connection ended. Reopen the window to try again.");
-		});
-		peer.addTransceiver(microphone.getAudioTracks()[0]!, {
-			direction: "sendrecv",
-			streams: [microphone],
-		});
-		const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
-			direction: "sendonly",
-			streams: [screen],
-		});
-		const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
-			(codec) => codec.mimeType.toLowerCase() === "video/h264",
-		);
-		if (h264?.length) video.setCodecPreferences(h264);
-		events = peer.createDataChannel("oai-events");
-		events.addEventListener("message", ({ data }) => {
-			if (typeof data !== "string") return;
-			void Promise.resolve()
-				.then(() => receive(JSON.parse(data) as LiveEvent))
-				.catch(() => finish("The voice session ended unexpectedly."));
-		});
-		await peer.setLocalDescription(await peer.createOffer());
-		await waitForIce(peer);
-		const result = await macVoice.connect(peer.localDescription?.sdp ?? "");
-		if (!result.sdp)
-			throw new Error(result.error ?? "Could not connect to Azure.");
-		if (stopped) return;
-		await peer.setRemoteDescription({ type: "answer", sdp: result.sdp });
-		setTimeout(() => {
-			if (!stopped && revise.disabled)
-				finish("Azure did not start the voice session.");
-		}, 15_000);
+		await openPeer(microphone, screen, receive);
 	} catch (error) {
 		finish(error instanceof Error ? error.message : "Could not start sharing.");
 	}
@@ -943,7 +1082,7 @@ async function access(request: boolean) {
 		: cloud
 			? "Tedix Cloud receives your request and screenshots of " +
 				scope +
-				". Voice also sends audio."
+				". Live voice streams your microphone and the shared screen to Azure and uses Tedix credits."
 			: "Voice shares your microphone and " +
 				scope +
 				" with " +
