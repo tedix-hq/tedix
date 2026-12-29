@@ -22,19 +22,19 @@ import { ProviderLogo, StatusLine } from "@/components/account-status-line";
 import { DataTable } from "@/components/kumo/data-table";
 import { Text } from "@/components/kumo/text";
 
-export type ConnectedAccountRow = {
+export type AccountTableRow = {
 	key: string;
 	group: AccountGroup;
 	row: ConnectionInventoryRow;
 };
 
-/** Connected accounts as table rows; phones get the same rows as a list. */
-export function ConnectedAccountsTable({
+/** Phones get the same account rows as a list. */
+export function AccountRowsTable({
 	rows,
 	label,
 	...props
 }: AccountListProps & {
-	rows: ConnectedAccountRow[];
+	rows: AccountTableRow[];
 	label: string;
 }) {
 	return (

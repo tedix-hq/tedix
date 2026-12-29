@@ -38,14 +38,15 @@ it("lets people close and reopen Available to connect with no connected accounts
 	const render = (
 		groups = groupAccounts([availableAccount]),
 		availableOpen = false,
+		isChecking = false,
 	) =>
 		act(async () =>
 			root.render(
 				<AccountList
-					owner="organization"
+					owner="personal"
 					groups={groups}
 					availableOpen={availableOpen}
-					isChecking={false}
+					isChecking={isChecking}
 					onCheck={noop}
 					canManage={() => true}
 					deniedReason={() => ""}
@@ -67,7 +68,23 @@ it("lets people close and reopen Available to connect with no connected accounts
 		);
 
 	try {
+		await render(
+			groupAccounts([{ ...availableAccount, accountState: "unknown" }]),
+			false,
+			true,
+		);
+		expect(
+			container.querySelector('[aria-label="Status not verified"]')
+				?.textContent,
+		).toContain("Checking…");
+		expect(container.textContent).not.toContain("Connected accounts");
 		await render();
+		expect(container.textContent).not.toContain("Status not verified");
+		expect(container.textContent).not.toContain("Connected accounts");
+		expect(
+			container.querySelector('[aria-label="Available to connect"]')
+				?.textContent,
+		).toContain("Calendar");
 		const trigger = container.querySelector<HTMLButtonElement>(
 			'[aria-label="Available to connect"] button[aria-expanded]',
 		);
