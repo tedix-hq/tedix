@@ -169,6 +169,13 @@ of contents prints on A4. In a Word export it is Word's own table of contents.
 Word asks to update it when you open the file, and fills in the page numbers.
 A table of contents in a Word file stays one when you make an editable copy.
 
+## Caption and align a picture
+
+Select a picture in a document. The bar above it aligns the picture left,
+center or right. **Caption** adds a line under it for what it shows, or goes
+to the one it has. A picture and its caption stay on the same page in a PDF and
+in print. Word files keep captions and alignment in both directions.
+
 ## Suggest changes to a document
 
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,

@@ -44,11 +44,13 @@ export const Placeholder = Extension.create({
 								? node.attrs.variant === "title"
 									? "Title"
 									: `Heading ${node.attrs.level}`
-								: outer === "listItem"
-									? "List"
-									: outer === "taskItem"
-										? "To-do"
-										: "";
+								: node.attrs.caption
+									? "Caption"
+									: outer === "listItem"
+										? "List"
+										: outer === "taskItem"
+											? "To-do"
+											: "";
 						return text ? hint($from.before(), $from.after(), text) : null;
 					},
 				},

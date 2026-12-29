@@ -217,6 +217,16 @@ function suggested(change: OfficeWordChange) {
 
 function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	const nodes = blockNodes(block);
+	if (block.type === "heading" || block.type === "paragraph") {
+		const { align, caption } = block;
+		for (const node of nodes)
+			if (node.type === block.type && (align || caption))
+				node.attrs = {
+					...node.attrs,
+					...(align ? { textAlign: align } : {}),
+					...(caption && node.type === "paragraph" ? { caption } : {}),
+				};
+	}
 	if (!block.change) return nodes;
 	const { block: suggest } = suggested(block.change);
 	for (const node of nodes) {

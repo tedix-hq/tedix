@@ -107,6 +107,21 @@ export const DocumentFormatting = Extension.create({
 				},
 			},
 			{
+				types: ["paragraph"],
+				attributes: {
+					/** The line under a picture that says what it shows. */
+					caption: {
+						default: null,
+						// The next line is ordinary text again.
+						keepOnSplit: false,
+						parseHTML: (element) =>
+							/\b(?:doc-caption|MsoCaption)\b/.test(element.className) || null,
+						renderHTML: ({ caption }) =>
+							caption ? { class: "doc-caption" } : {},
+					},
+				},
+			},
+			{
 				types: INDENTABLE,
 				attributes: {
 					indent: {
@@ -175,7 +190,7 @@ export function applyDocumentStyle(editor: Editor, style: DocumentStyle) {
 			chain.setCodeBlock();
 			break;
 		default:
-			chain.setParagraph();
+			chain.setParagraph().updateAttributes("paragraph", { caption: null });
 	}
 	chain.run();
 }

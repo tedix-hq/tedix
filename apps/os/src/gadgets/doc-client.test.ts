@@ -726,6 +726,44 @@ describe("portable rich Doc client", () => {
 		expect(reopened.root.querySelector("strong")?.textContent).toBe("Before");
 		expect(reopened.editor.getText()).toContain("Page two edited");
 	});
+	it("writes a caption under a picture and goes on with ordinary text after it", async () => {
+		const { editor, root } = await fixture({
+			nodes: [
+				{
+					type: "image",
+					attrs: { src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" },
+				},
+				paragraph("After"),
+			],
+		}).mount();
+		editor.commands.setNodeSelection(0);
+		const bar = root.querySelector(".doc-picture-bar")!;
+		const press = (name: string) =>
+			[...bar.querySelectorAll("button")]
+				.find((node) => node.getAttribute("aria-label") === name)!
+				.click();
+		press("Caption");
+		editor.commands.insertContent("The site");
+		editor.commands.setNodeSelection(0);
+		press("Align center");
+		press("Caption");
+		editor.commands.enter();
+		editor.commands.insertContent("Next");
+		expect(
+			editor
+				.getJSON()
+				.content.map(({ attrs, content }) => [
+					attrs?.caption ?? null,
+					attrs?.textAlign ?? null,
+					(content?.[0] as { text?: string } | undefined)?.text,
+				]),
+		).toEqual([
+			[null, "center", undefined],
+			[true, "center", "The site"],
+			[null, "center", "Next"],
+			[null, null, "After"],
+		]);
+	});
 	it("lists the headings in a table of contents and follows them as they change", async () => {
 		const heading = (text: string, attrs: object) => ({
 			type: "heading",

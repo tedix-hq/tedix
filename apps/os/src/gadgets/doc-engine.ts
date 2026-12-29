@@ -4,6 +4,7 @@ import { Landed, Placeholder } from "./doc-engine-extensions";
 import { DocContents } from "./doc-contents";
 import { DocCopy } from "./doc-copy";
 import { DocSuggesting } from "./doc-suggest";
+import { DocPictures } from "./doc-pictures";
 import { DocFind } from "./doc-find";
 import { cleanPastedHtml, markdownSlice } from "./doc-paste";
 import { documentExtensions } from "@tedix/document-model/schema";
@@ -46,6 +47,7 @@ export function createDocEngine(options: {
 			DocFind,
 			DocCopy,
 			DocContents,
+			DocPictures,
 			DocSuggesting,
 		],
 	});

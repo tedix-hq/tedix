@@ -48,7 +48,13 @@ export async function buildDocx(
 		assets.changes = wordChanges(rich);
 	}
 	assets.contents = documentContents(rich);
-	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
+	const body = rich.flatMap((node, index) =>
+		richTextParagraphs(
+			node,
+			assets,
+			rich[index + 1]?.attrs?.caption ? { keepNext: true } : {},
+		),
+	);
 	const first = text[0];
 	// A document that opens with its own title does not get it twice.
 	const opensWithTitle =

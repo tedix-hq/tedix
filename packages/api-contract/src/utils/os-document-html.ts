@@ -149,7 +149,7 @@ export function renderRichTextNode(
 			return `<li>${node.attrs?.checked === true ? "☑" : "☐"} ${children}</li>`;
 		case "paragraph":
 			// A paragraph left blank is a line of space in the editor.
-			return `<p${alignment}>${children.trim() ? children : "<br>"}</p>`;
+			return `<p${node.attrs?.caption ? ' class="doc-caption"' : ""}${alignment}>${children.trim() ? children : "<br>"}</p>`;
 		case "bulletList":
 			return `<ul>${children}</ul>`;
 		case "orderedList": {
@@ -195,7 +195,13 @@ export function renderRichTextNode(
 						: "";
 				})
 				.join("");
-			return `<img src="${escapeHtml(source)}" alt="${escapeHtml(alt)}"${dimensions}>`;
+			const { textAlign } = node.attrs ?? {};
+			const side =
+				node.type === "image" &&
+				(textAlign === "center" || textAlign === "right")
+					? ` style="display:block;margin-left:auto${textAlign === "center" ? ";margin-right:auto" : ""}"`
+					: "";
+			return `<img src="${escapeHtml(source)}" alt="${escapeHtml(alt)}"${dimensions}${side}>`;
 		}
 		default:
 			return children;

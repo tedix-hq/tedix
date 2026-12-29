@@ -24,6 +24,10 @@ const featureCss = `
 [data-doc-page-break]{margin:1.5em 0;border-top:1px dashed var(--edge);color:var(--mut);font-size:12px;text-align:center}
 [data-doc-page-break]::after{content:"Page break"}
 .doc-contents{margin:0 0 1em;display:grid;justify-items:start}.doc-contents a{color:inherit;text-decoration:none;cursor:pointer;padding:.15em 0;border-radius:4px}.doc-contents a:hover{text-decoration:underline}.doc-contents a[data-level="2"]{margin-left:1.5em}.doc-contents a[data-level="3"]{margin-left:3em}.doc-contents p{color:var(--mut);margin:0}.doc-contents.ProseMirror-selectednode{outline:2px solid var(--pri);outline-offset:4px;border-radius:4px}
+.doc-picture-bar{position:absolute;z-index:3;transform:translateX(-50%);display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);box-shadow:0 4px 14px #0002}.doc-picture-bar[hidden]{display:none}.doc-picture-bar button{min-width:28px;height:28px;padding:0 6px;border:0;border-radius:5px;background:none;color:inherit;font:inherit;font-size:13px;display:grid;place-items:center;cursor:pointer}.doc-picture-bar button:is(:hover,[aria-pressed=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
+@media(pointer:coarse){.doc-picture-bar button{min-width:44px;height:44px}}
+.tiptap [data-resize-container]:has(img[style*="center"]){justify-content:center}.tiptap [data-resize-container]:has(img[style*="right"]){justify-content:flex-end}
+.tiptap .doc-caption{font-size:.875em;color:var(--mut)}
 [data-doc-workspace-file]{display:grid;place-items:center;height:clamp(180px,40vw,300px);margin:12px 0;border:1px solid var(--line);border-radius:8px;color:var(--mut)}
 .doc-page{transition:max-width .32s var(--ease)}
 .doc-page[data-typeface=sans] .tiptap{font-family:var(--tedix-font,system-ui,sans-serif);font-size:16px;line-height:1.65}

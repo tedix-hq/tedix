@@ -93,7 +93,12 @@ function lineStyles(was: LineFormat, { type, attrs }: DocNode): string[] {
 	const differs = (name: string) =>
 		(attrs[name] ?? null) !== (was.attrs[name] ?? null);
 	const styles: string[] = [];
-	if (type.name !== was.type || differs("level") || differs("variant"))
+	if (
+		type.name !== was.type ||
+		differs("level") ||
+		differs("variant") ||
+		differs("caption")
+	)
 		styles.push(
 			type.name === "heading"
 				? attrs.variant === "title"
@@ -101,7 +106,9 @@ function lineStyles(was: LineFormat, { type, attrs }: DocNode): string[] {
 					: `heading ${attrs.level}`
 				: type.name === "codeBlock"
 					? "code"
-					: "normal text",
+					: attrs.caption
+						? "a caption"
+						: "normal text",
 		);
 	if (differs("textAlign"))
 		styles.push(

@@ -311,6 +311,7 @@ type MarkdownNode = {
 	lang?: string | null;
 	url?: string;
 	alt?: string | null;
+	title?: string | null;
 	ordered?: boolean | null;
 	start?: number | null;
 	checked?: boolean | null;
@@ -367,9 +368,12 @@ function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
 				return [{ type: "tableOfContents" }];
 			const nodes: OsRichTextNode[] = [];
 			for (const child of children()) {
-				if (child.type === "image") nodes.push(child);
+				if (child.type === "image" || child.attrs?.caption) nodes.push(child);
 				else {
-					if (nodes.at(-1)?.type !== "paragraph")
+					if (
+						nodes.at(-1)?.type !== "paragraph" ||
+						nodes.at(-1)?.attrs?.caption
+					)
 						nodes.push({ type: "paragraph", content: [] });
 					nodes.at(-1)!.content!.push(child);
 				}
@@ -391,6 +395,15 @@ function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
 		case "image":
 			return [
 				{ type: "image", attrs: { src: node.url ?? "", alt: node.alt ?? "" } },
+				...(node.title
+					? [
+							{
+								type: "paragraph",
+								attrs: { caption: true },
+								content: textNode(node.title),
+							},
+						]
+					: []),
 			];
 		case "blockquote":
 			return [{ type: "blockquote", content: blockNodes(children()) }];

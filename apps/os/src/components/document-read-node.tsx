@@ -241,7 +241,14 @@ export function RichNode({
 		case "hardBreak":
 			return <br />;
 		case "paragraph":
-			return <p style={style}>{children}</p>;
+			return (
+				<p
+					style={style}
+					className={node.attrs?.caption ? "doc-caption" : undefined}
+				>
+					{children}
+				</p>
+			);
 		case "bulletList":
 			return <ul>{children}</ul>;
 		case "orderedList":
@@ -302,6 +309,16 @@ export function RichNode({
 			return src ? (
 				<img
 					src={src}
+					style={
+						style.textAlign === "center" || style.textAlign === "right"
+							? {
+									display: "block",
+									marginLeft: "auto",
+									marginRight:
+										style.textAlign === "center" ? "auto" : undefined,
+								}
+							: undefined
+					}
 					width={
 						typeof node.attrs?.width === "number" && node.attrs.width > 0
 							? node.attrs.width

@@ -331,6 +331,17 @@ function wordFootnotes(xml: string | null) {
 	return notes;
 }
 
+/** Every language of Word calls this style "caption" inside the file. */
+function captionStyles(styles: XmlElement) {
+	const ids = new Set<string>();
+	for (const style of descendants(styles, "style"))
+		if (
+			/^caption$/i.test(attr(firstChild(style, "name") ?? style, "val") ?? "")
+		)
+			ids.add(attr(style, "styleId") ?? "");
+	return ids;
+}
+
 function headingStyles(styles: XmlElement) {
 	const levels = new Map<string, number>();
 	for (const style of descendants(styles, "style")) {
@@ -344,6 +355,26 @@ function headingStyles(styles: XmlElement) {
 		else if (outline) levels.set(id, Number(attr(outline, "val") ?? 0) + 1);
 	}
 	return levels;
+}
+
+const ALIGNMENTS: Record<string, "center" | "right" | "justify"> = {
+	center: "center",
+	right: "right",
+	end: "right",
+	both: "justify",
+};
+/** Where a line stands, and whether it is a caption. */
+function lineLayout(paragraph: XmlElement, captions: ReadonlySet<string>) {
+	const properties = firstChild(paragraph, "pPr");
+	const side = properties && firstChild(properties, "jc");
+	const align = side && ALIGNMENTS[attr(side, "val") ?? ""];
+	const style = properties && firstChild(properties, "pStyle");
+	return {
+		...(align ? { align } : {}),
+		...(style && captions.has(attr(style, "val") ?? "")
+			? { caption: true as const }
+			: {}),
+	};
 }
 
 function headingLevel(
@@ -422,6 +453,7 @@ export async function readDocx(
 		`word/${type}.xml`;
 	const styles = parseXml((await zip.text(part("styles"))) ?? "");
 	const headings = headingStyles(styles);
+	const captions = captionStyles(styles);
 	const numbering = parseXml((await zip.text(part("numbering"))) ?? "");
 	const wordComments = forEditableCopy
 		? await readWordComments(zip, rels)
@@ -439,6 +471,7 @@ export async function readDocx(
 	const { listItems, ...proposed } = await wordBlocks(
 		body && projectWordRevisions(body),
 		headings,
+		captions,
 		wordNumbering(styles, numbering),
 		includeFormatting,
 		proposedPictures,
@@ -456,6 +489,7 @@ export async function readDocx(
 			? await wordBlocks(
 					projectWordRevisions(body, true),
 					headings,
+					captions,
 					wordNumbering(styles, numbering),
 					includeFormatting,
 					previousPictures,
@@ -470,6 +504,7 @@ export async function readDocx(
 			? await wordBlocks(
 					body,
 					headings,
+					captions,
 					wordNumbering(styles, numbering),
 					true,
 					officePictureReader(zip),
@@ -523,6 +558,7 @@ function startsContents(paragraph: XmlElement): boolean {
 async function wordBlocks(
 	body: XmlElement | undefined,
 	headings: ReturnType<typeof headingStyles>,
+	captions: ReadonlySet<string>,
 	numbering: ReturnType<typeof wordNumbering>,
 	includeFormatting: boolean,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
@@ -670,6 +706,7 @@ async function wordBlocks(
 								...(ordered ? { ordered } : {}),
 							}),
 					...(rich ? { parts } : {}),
+					...(includeFormatting ? lineLayout(child, captions) : {}),
 					...changed(change),
 					...(comments.length ? { comments } : {}),
 				});

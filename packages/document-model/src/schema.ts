@@ -138,7 +138,7 @@ export const documentExtensions = (
 		renderText: ({ node }) => documentFootnoteLabel(node.attrs.text),
 	}),
 	TextAlign.configure({
-		types: ["heading", "paragraph"],
+		types: ["heading", "paragraph", "image"],
 		alignments: ["left", "center", "right", "justify"],
 	}),
 	Node.create({

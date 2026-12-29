@@ -79,6 +79,8 @@ const DOCUMENT_CSS = `
 	article :is(aside, details > div) > :last-child { margin-bottom: 0; }
 	article img { border-radius: 6px; }
 	article aside, article details { break-inside: avoid; }
+	article .doc-caption { font-size: .875em; color: rgba(26,26,26,.62); }
+	article :has(+ .doc-caption) { break-after: avoid; }
 	.doc-contents { margin: 0 0 1em; }
 	.doc-contents a { display: flex; align-items: baseline; gap: .4em; padding: .15em 0; color: inherit; text-decoration: none; break-inside: avoid; }
 	.doc-contents a[data-level="2"] { padding-left: 1.5em; }

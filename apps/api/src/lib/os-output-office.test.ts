@@ -1662,6 +1662,42 @@ describe("document rich formatting and images", () => {
 		});
 	});
 
+	it("keeps a picture's caption with it and reads both back where they stood", async () => {
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						{ type: "image", attrs: { src: PNG, textAlign: "center" } },
+						{
+							type: "paragraph",
+							attrs: { caption: true, textAlign: "center" },
+							content: [{ type: "text", text: "The site" }],
+						},
+					],
+				},
+			},
+			"Offer",
+		);
+		expect(
+			strFromU8(unzipSync(word)["word/document.xml"]!).match(/<w:keepNext\/>/g),
+		).toHaveLength(1);
+		const file = await readOfficeFile(word, "docx", { forEditableCopy: true });
+		const copy = editableCopyContent(file as never, "Offer") as unknown as {
+			richText: { content: OsRichTextNode[] };
+		};
+		expect(copy.richText.content.slice(-2)).toMatchObject([
+			{ attrs: { textAlign: "center" }, content: [{ type: "inlineImage" }] },
+			{
+				attrs: { textAlign: "center", caption: true },
+				content: [{ text: "The site" }],
+			},
+		]);
+	});
+
 	it("writes a table of contents Word can update and reads it back as one", async () => {
 		const heading = (text: string, attrs: object) => ({
 			type: "heading",

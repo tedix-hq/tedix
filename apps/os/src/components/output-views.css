@@ -270,6 +270,16 @@
 	text-underline-offset: 3px;
 }
 
+.document-prose .doc-caption {
+	font-size: 0.875em;
+	color: color-mix(in srgb, var(--tedix-document-ink) 62%, transparent);
+}
+
+/* A picture and its caption stay on one page. */
+.document-prose :has(+ .doc-caption) {
+	break-after: avoid;
+}
+
 .document-prose .doc-contents a {
 	display: flex;
 	align-items: baseline;

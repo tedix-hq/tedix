@@ -22,6 +22,8 @@ interface ParagraphOptions {
 	alignment?: string;
 	/** Block indent level outside lists; 40 CSS px (600 twips) per level. */
 	indent?: number;
+	/** On the same page as the next line: a picture with its caption. */
+	keepNext?: boolean;
 	/** Where a page number at the right edge ends, in twips. */
 	numberAt?: number;
 	/** The tracked change of the mark that ends it. */
@@ -52,6 +54,7 @@ function lineOptions(
 				? "Title"
 				: headingStyle(Number.isFinite(level) ? level : 1);
 	} else if (type === "codeBlock") options.style = "CodeBlock";
+	else if (attrs.caption) options.style = "Caption";
 	return options;
 }
 
@@ -70,6 +73,7 @@ export function paragraphXml(
 function paragraphProperties(options: ParagraphOptions): string {
 	return [
 		options.style ? `<w:pStyle w:val="${options.style}"/>` : "",
+		options.keepNext ? "<w:keepNext/>" : "",
 		options.numId
 			? `<w:numPr><w:ilvl w:val="${options.level ?? 0}"/><w:numId w:val="${options.numId}"/></w:numPr>`
 			: "",

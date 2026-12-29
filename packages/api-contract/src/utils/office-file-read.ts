@@ -83,7 +83,13 @@ export type OfficeWordPart = { change?: OfficeWordChange } & (
 
 /** `change` is about the break before a line, or about a whole table. */
 export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
-	| ({ parts?: OfficeWordPart[]; comments?: OfficeWordComment[] } & (
+	| ({
+			parts?: OfficeWordPart[];
+			comments?: OfficeWordComment[];
+			align?: "center" | "right" | "justify";
+			/** Word's "Caption" style. */
+			caption?: true;
+	  } & (
 			| { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
 			| {
 					type: "paragraph";
