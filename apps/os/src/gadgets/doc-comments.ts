@@ -272,7 +272,10 @@ export function mountDocComments({
 			stopped ||
 			!comments.state?.canComment ||
 			selection.empty ||
-			!editor.view.hasFocus() ||
+			!(editor.isEditable
+				? editor.view.hasFocus()
+				: // Text that is only read is selected without ever having focus.
+					document.getSelection()?.isCollapsed === false) ||
 			!passageOf(editor.state.doc, selection)?.text.trim()
 		) {
 			add.hidden = true;

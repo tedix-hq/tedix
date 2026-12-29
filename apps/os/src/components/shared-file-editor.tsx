@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMemo, type ReactNode } from "react";
 import { AppLoading } from "@/components/app-loading";
+import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { AppRuntimeSandbox } from "@/components/app-runtime-sandbox";
 import type { SharedFile } from "@/components/use-app-runtime-host";
 import { osQuery } from "@/lib/os-query-options";
@@ -42,18 +43,20 @@ export function SharedFileEditor({
 	if (!data || !sharedFile) return <AppLoading label="Opening editor" />;
 	return (
 		<div className="flex min-h-[70dvh] min-w-0 flex-1 flex-col lg:min-h-0">
-			<AppRuntimeSandbox
-				workspaceId={data.workspaceId}
-				gadget={{ id: outputId, name: title }}
-				manifest={data.manifest}
-				revision={1}
-				files={data.files}
-				passage={
-					new URLSearchParams(window.location.search).get("passage") ??
-					undefined
-				}
-				sharedFile={sharedFile}
-			/>
+			<AppRuntimeDraftProvider scope={outputId}>
+				<AppRuntimeSandbox
+					workspaceId={data.workspaceId}
+					gadget={{ id: outputId, name: title }}
+					manifest={data.manifest}
+					revision={1}
+					files={data.files}
+					passage={
+						new URLSearchParams(window.location.search).get("passage") ??
+						undefined
+					}
+					sharedFile={sharedFile}
+				/>
+			</AppRuntimeDraftProvider>
 		</div>
 	);
 }
