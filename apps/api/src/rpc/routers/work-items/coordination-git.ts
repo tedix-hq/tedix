@@ -18,8 +18,6 @@ import {
 	listRelationsProcedure,
 	runWorkGraphStewardProcedure,
 } from "./work-graph-reads";
-import { getByIdProcedure } from "./work-item-get";
-import { listProcedure } from "./work-item-list";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
@@ -117,10 +115,6 @@ export const addRelationProcedure = authOs.addRelation.handler(
 		}
 	},
 );
-
-export const listRoute = skipOutputValidation(listProcedure);
-
-export const getByIdRoute = skipOutputValidation(getByIdProcedure);
 
 export const getWorkGraphHealthRoute = skipOutputValidation(
 	getWorkGraphHealthProcedure,

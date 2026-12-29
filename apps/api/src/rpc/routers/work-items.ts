@@ -1,262 +1,233 @@
-import {
-	listCliProjectionProcedure,
-	getCheckpointProjectionProcedure,
-} from "./work-items/work-cli-projections";
-import { getManyProcedure } from "./work-items/work-item-list";
-import { listCommentsProcedure } from "./work-items/work-item-get";
-import {
-	authorizeOwnedChannelProcedure,
-	revokeOwnedChannelProcedure,
-} from "./work-items/owned-channel";
-/**
- * work-items router composition.
- * Capability handlers and shared policy live in ./work-items/.
- */
-import {
-	setParentProcedure,
-	removeRelationProcedure,
-	addRelationProcedure,
-	getByIdRoute,
-	getOrgGraphHealthRoute,
-	getWorkGraphHealthRoute,
-	listActivityRoute,
-	attachWorkItemSourceRoute,
-	listWorkItemSourcesRoute,
-	reconcileWorkItemSourcesRoute,
-	listRelationsRoute,
-	listRoute,
-	runWorkGraphStewardRoute,
-} from "./work-items/coordination-git";
-import { createProcedure } from "./work-items/work-item-create";
-import {
-	addCommentProcedure,
-	deleteCommentProcedure,
-	editCommentProcedure,
-} from "./work-items/lifecycle-marketing";
-import { closeoutDelegatedProcedure } from "./work-items/delegated-closeout";
-import {
-	acceptTriageProcedure,
-	declineProcedure,
-	listTriageProcedure,
-	markDuplicateProcedure,
-	getProposalVerdictProcedure,
-	reverseProposalVerdictProcedure,
-	snoozeProcedure,
-} from "./work-items/triage";
-import {
-	listAgentRunsProcedure,
-	tellPersonAboutAgentRunProcedure,
-} from "./work-items/agent-runs";
-import {
-	appendAttemptStepsProcedure,
-	copySettledAttemptStepsProcedure,
-	listAttemptStepsProcedure,
-	sendAttemptMessageProcedure,
-	stopAttemptProcedure,
-} from "./work-items/attempt-steps";
-import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
-import { requestWorkPlatformApprovalProcedure } from "./work-items/platform-approval";
-import { requestWorkGmailDraftProcedure } from "./work-items/gmail-draft-approval";
-import { readAttemptResourceProcedure } from "./work-items/resource-read-grants";
-import { acceptProcedure } from "./work-items/work-item-accept";
-import {
-	cancelFactoryWorkItemProcedure,
-	sendBackHandInProcedure,
-	decideEscalatedReviewProcedure,
-	openHistoricalCheckProcedure,
-	restoreFilingProcedure,
-	restoreWithdrawnProposalProcedure,
-} from "./work-items/work-item-review";
-import { completeProcedure } from "./work-items/work-item-complete";
-import {
-	getAdmissionSpecificationProcedure,
-	replaceAdmissionSpecificationProcedure,
-} from "./work-items/factory-lifecycle";
-import { updateSpecificationProcedure } from "./work-items/work-item-update-specification";
-import { getReadinessProcedure } from "./work-items/work-item-readiness";
-import {
-	heartbeatAttemptProcedure,
-	settleAttemptProcedure,
-} from "./work-items/attempt-heartbeat-settle";
-import {
-	pauseAttemptProcedure,
-	resumeAttemptProcedure,
-} from "./work-items/attempt-pause-resume";
-import { listAttemptsProcedure } from "./work-items/attempt-list";
-import { startAttemptProcedure } from "./work-items/attempt-start";
-import {
-	listAttemptCliProjectionProcedure,
-	grantLaneAttemptProcedure,
-} from "./work-items/work-item-attempts";
-import {
-	listEventCliProjectionProcedure,
-	listEventsProcedure,
-	listEvidenceCliProjectionProcedure,
-	listEvidenceProcedure,
-	previewEvidenceProcedure,
-	submitEvidenceProcedure,
-} from "./work-items/work-item-evidence";
-import {
-	putResourcePoolProcedure,
-	putBudgetEnvelopeProcedure,
-	listResourcePoolsProcedure,
-	listBudgetEnvelopesProcedure,
-} from "./work-items/work-resource-pools";
+import { deferred } from "../deferred";
+import { skipOutputValidation } from "../orpc";
 import { workItemsOs } from "./work-items/work-authorization";
-import { fileAgentReviewProcedure } from "./work-items/agent-review";
-import {
-	getAgentScorecardProcedure,
-	getAttemptOutcomeSummaryProcedure,
-	getItemVerificationOutcomesProcedure,
-	getLeadTimeProcedure,
-	getVerificationOutcomesProcedure,
-	listAttemptProjectionProcedure,
-	listReadinessProjectionProcedure,
-	listRecoveryProjectionProcedure,
-} from "./work-items/factory-projections";
-import {
-	attachCaseWorkItemProcedure,
-	detachCaseWorkItemProcedure,
-	createCaseProcedure,
-	getCaseProcedure,
-	addCaseCommentProcedure,
-	listCasesProcedure,
-	updateCaseProcedure,
-	reopenCaseProcedure,
-	moveCaseProcedure,
-} from "./work-items/cases";
-import {
-	inspectAttemptRepositoryProcedure,
-	probeAttemptChangesProcedure,
-	reportAttemptRepositoryInspectionProcedure,
-} from "./work-items/workstation-inspection";
-import {
-	openAttemptWorkstationPreviewProcedure,
-	revokeAttemptWorkstationPreviewProcedure,
-} from "./work-items/workstation-preview";
-import { readAttemptRepositoryProcedure } from "./work-items/repository-read";
-import {
-	initializeRepositoryCandidateProcedure,
-	readRepositoryCandidateProcedure,
-	submitRepositoryCandidateProcedure,
-	sealRepositoryCandidateProcedure,
-} from "./work-items/repository-draft";
-import {
-	applyRepositoryCandidateProcedure,
-	reconcileRepositoryCandidateProcedure,
-} from "./work-items/repository-candidate-publication";
-import { reviewAttemptRepositoryProcedure } from "./work-items/repository-review";
-import { recordDelegationAutonomyFeedbackProcedure } from "./work-items/delegation-autonomy";
-import { waitProcedure } from "./work-items/wait";
-import { matchRulesProcedure } from "./work-items/rules";
+
+/** A first Work read need not evaluate handlers for unrelated actions. */
+function fromModule<T>(load: () => Promise<T>) {
+	return <K extends keyof T>(name: K) =>
+		deferred(async () => (await load())[name]);
+}
+
+const cli = fromModule(() => import("./work-items/work-cli-projections"));
+const attempts = fromModule(() => import("./work-items/work-item-attempts"));
+const evidence = fromModule(() => import("./work-items/work-item-evidence"));
+const channels = fromModule(() => import("./work-items/owned-channel"));
+const projections = fromModule(
+	() => import("./work-items/factory-projections"),
+);
+const cases = fromModule(() => import("./work-items/cases"));
+const coordination = fromModule(() => import("./work-items/coordination-git"));
+const review = fromModule(() => import("./work-items/work-item-review"));
+const lifecycle = fromModule(() => import("./work-items/factory-lifecycle"));
+const pools = fromModule(() => import("./work-items/work-resource-pools"));
+const triage = fromModule(() => import("./work-items/triage"));
+const comments = fromModule(() => import("./work-items/lifecycle-marketing"));
+const settlement = fromModule(
+	() => import("./work-items/attempt-heartbeat-settle"),
+);
+const pauseResume = fromModule(
+	() => import("./work-items/attempt-pause-resume"),
+);
+const steps = fromModule(() => import("./work-items/attempt-steps"));
+const runs = fromModule(() => import("./work-items/agent-runs"));
+const inspection = fromModule(
+	() => import("./work-items/workstation-inspection"),
+);
+const preview = fromModule(() => import("./work-items/workstation-preview"));
+const draft = fromModule(() => import("./work-items/repository-draft"));
+const publication = fromModule(
+	() => import("./work-items/repository-candidate-publication"),
+);
 
 export const workItemsContractRouter = workItemsOs.router({
-	recordDelegationAutonomyFeedback: recordDelegationAutonomyFeedbackProcedure,
-	fileAgentReview: fileAgentReviewProcedure,
-	listCliProjection: listCliProjectionProcedure,
-	getCheckpointProjection: getCheckpointProjectionProcedure,
-	listAttemptCliProjection: listAttemptCliProjectionProcedure,
-	listEvidenceCliProjection: listEvidenceCliProjectionProcedure,
-	listEventCliProjection: listEventCliProjectionProcedure,
-	authorizeOwnedChannel: authorizeOwnedChannelProcedure,
-	revokeOwnedChannel: revokeOwnedChannelProcedure,
-	create: createProcedure,
-	list: listRoute,
-	listReadinessProjection: listReadinessProjectionProcedure,
-	createCase: createCaseProcedure,
-	listCases: listCasesProcedure,
-	getCase: getCaseProcedure,
-	addCaseComment: addCaseCommentProcedure,
-	updateCase: updateCaseProcedure,
-	reopenCase: reopenCaseProcedure,
-	moveCase: moveCaseProcedure,
-	attachCaseWorkItem: attachCaseWorkItemProcedure,
-	detachCaseWorkItem: detachCaseWorkItemProcedure,
-
-	getById: getByIdRoute,
-	listComments: listCommentsProcedure,
-	getMany: getManyProcedure,
-	getWorkGraphHealth: getWorkGraphHealthRoute,
-	runWorkGraphSteward: runWorkGraphStewardRoute,
-	getOrgGraphHealth: getOrgGraphHealthRoute,
-	listRelations: listRelationsRoute,
-	listActivity: listActivityRoute,
-	getAgentScorecard: getAgentScorecardProcedure,
-	getAttemptOutcomeSummary: getAttemptOutcomeSummaryProcedure,
-	getItemVerificationOutcomes: getItemVerificationOutcomesProcedure,
-	getLeadTime: getLeadTimeProcedure,
-	getVerificationOutcomes: getVerificationOutcomesProcedure,
-	listAttemptProjection: listAttemptProjectionProcedure,
-	listRecoveryProjection: listRecoveryProjectionProcedure,
-	attachWorkItemSource: attachWorkItemSourceRoute,
-
-	listWorkItemSources: listWorkItemSourcesRoute,
-	reconcileWorkItemSources: reconcileWorkItemSourcesRoute,
-	updateSpecification: updateSpecificationProcedure,
-	decideEscalatedReview: decideEscalatedReviewProcedure,
-	openHistoricalCheck: openHistoricalCheckProcedure,
-	restoreFiling: restoreFilingProcedure,
-	restoreWithdrawnProposal: restoreWithdrawnProposalProcedure,
-	replaceAdmissionSpecification: replaceAdmissionSpecificationProcedure,
-	grantLaneAttempt: grantLaneAttemptProcedure,
-	getAdmissionSpecification: getAdmissionSpecificationProcedure,
-	readAttemptResource: readAttemptResourceProcedure,
-	putResourcePool: putResourcePoolProcedure,
-	putBudgetEnvelope: putBudgetEnvelopeProcedure,
-	listResourcePools: listResourcePoolsProcedure,
-	listBudgetEnvelopes: listBudgetEnvelopesProcedure,
-	accept: acceptProcedure,
-	getReadiness: getReadinessProcedure,
-	matchRules: matchRulesProcedure,
-	cancel: cancelFactoryWorkItemProcedure,
-	decline: declineProcedure,
-	acceptTriage: acceptTriageProcedure,
-	markDuplicate: markDuplicateProcedure,
-	getProposalVerdict: getProposalVerdictProcedure,
-	reverseProposalVerdict: reverseProposalVerdictProcedure,
-	snooze: snoozeProcedure,
-	listTriage: listTriageProcedure,
-	complete: completeProcedure,
-	sendBackHandIn: sendBackHandInProcedure,
-	closeoutDelegated: closeoutDelegatedProcedure,
-	addComment: addCommentProcedure,
-	editComment: editCommentProcedure,
-	deleteComment: deleteCommentProcedure,
-	setParent: setParentProcedure,
-	removeRelation: removeRelationProcedure,
-	addRelation: addRelationProcedure,
-	startAttempt: startAttemptProcedure,
-	heartbeatAttempt: heartbeatAttemptProcedure,
-	pauseAttempt: pauseAttemptProcedure,
-	resumeAttempt: resumeAttemptProcedure,
-	issueAttemptProviderCredential: issueAttemptProviderCredentialProcedure,
-	requestPlatformApproval: requestWorkPlatformApprovalProcedure,
-	requestGmailDraft: requestWorkGmailDraftProcedure,
-	appendAttemptSteps: appendAttemptStepsProcedure,
-	listAttemptSteps: listAttemptStepsProcedure,
-	copySettledAttemptSteps: copySettledAttemptStepsProcedure,
-	sendAttemptMessage: sendAttemptMessageProcedure,
-	stopAttempt: stopAttemptProcedure,
-	listAgentRuns: listAgentRunsProcedure,
-	tellPersonAboutAgentRun: tellPersonAboutAgentRunProcedure,
-	settleAttempt: settleAttemptProcedure,
-	listAttempts: listAttemptsProcedure,
-	inspectAttemptRepository: inspectAttemptRepositoryProcedure,
-	probeAttemptChanges: probeAttemptChangesProcedure,
-	reportAttemptRepositoryInspection: reportAttemptRepositoryInspectionProcedure,
-	openAttemptWorkstationPreview: openAttemptWorkstationPreviewProcedure,
-	revokeAttemptWorkstationPreview: revokeAttemptWorkstationPreviewProcedure,
-	readAttemptRepository: readAttemptRepositoryProcedure,
-	initializeRepositoryCandidate: initializeRepositoryCandidateProcedure,
-	readRepositoryCandidate: readRepositoryCandidateProcedure,
-	submitRepositoryCandidate: submitRepositoryCandidateProcedure,
-	sealRepositoryCandidate: sealRepositoryCandidateProcedure,
-	applyRepositoryCandidate: applyRepositoryCandidateProcedure,
-	reconcileRepositoryCandidate: reconcileRepositoryCandidateProcedure,
-	reviewAttemptRepository: reviewAttemptRepositoryProcedure,
-	submitEvidence: submitEvidenceProcedure,
-	listEvidence: listEvidenceProcedure,
-	previewEvidence: previewEvidenceProcedure,
-	listEvents: listEventsProcedure,
-	wait: waitProcedure,
+	getById: deferred(async () =>
+		skipOutputValidation(
+			(await import("./work-items/work-item-get")).getByIdProcedure,
+		),
+	),
+	list: deferred(async () =>
+		skipOutputValidation(
+			(await import("./work-items/work-item-list")).listProcedure,
+		),
+	),
+	listComments: deferred(
+		async () =>
+			(await import("./work-items/work-item-get")).listCommentsProcedure,
+	),
+	getMany: deferred(
+		async () => (await import("./work-items/work-item-list")).getManyProcedure,
+	),
+	listCliProjection: cli("listCliProjectionProcedure"),
+	getCheckpointProjection: cli("getCheckpointProjectionProcedure"),
+	listAttemptCliProjection: attempts("listAttemptCliProjectionProcedure"),
+	listEvidenceCliProjection: evidence("listEvidenceCliProjectionProcedure"),
+	listEventCliProjection: evidence("listEventCliProjectionProcedure"),
+	recordDelegationAutonomyFeedback: deferred(
+		async () =>
+			(await import("./work-items/delegation-autonomy"))
+				.recordDelegationAutonomyFeedbackProcedure,
+	),
+	fileAgentReview: deferred(
+		async () =>
+			(await import("./work-items/agent-review")).fileAgentReviewProcedure,
+	),
+	authorizeOwnedChannel: channels("authorizeOwnedChannelProcedure"),
+	revokeOwnedChannel: channels("revokeOwnedChannelProcedure"),
+	create: deferred(
+		async () => (await import("./work-items/work-item-create")).createProcedure,
+	),
+	listReadinessProjection: projections("listReadinessProjectionProcedure"),
+	createCase: cases("createCaseProcedure"),
+	listCases: cases("listCasesProcedure"),
+	getCase: cases("getCaseProcedure"),
+	addCaseComment: cases("addCaseCommentProcedure"),
+	updateCase: cases("updateCaseProcedure"),
+	reopenCase: cases("reopenCaseProcedure"),
+	moveCase: cases("moveCaseProcedure"),
+	attachCaseWorkItem: cases("attachCaseWorkItemProcedure"),
+	detachCaseWorkItem: cases("detachCaseWorkItemProcedure"),
+	getWorkGraphHealth: coordination("getWorkGraphHealthRoute"),
+	runWorkGraphSteward: coordination("runWorkGraphStewardRoute"),
+	getOrgGraphHealth: coordination("getOrgGraphHealthRoute"),
+	listRelations: coordination("listRelationsRoute"),
+	listActivity: coordination("listActivityRoute"),
+	getAgentScorecard: projections("getAgentScorecardProcedure"),
+	getAttemptOutcomeSummary: projections("getAttemptOutcomeSummaryProcedure"),
+	getItemVerificationOutcomes: projections(
+		"getItemVerificationOutcomesProcedure",
+	),
+	getLeadTime: projections("getLeadTimeProcedure"),
+	getVerificationOutcomes: projections("getVerificationOutcomesProcedure"),
+	listAttemptProjection: projections("listAttemptProjectionProcedure"),
+	listRecoveryProjection: projections("listRecoveryProjectionProcedure"),
+	attachWorkItemSource: coordination("attachWorkItemSourceRoute"),
+	listWorkItemSources: coordination("listWorkItemSourcesRoute"),
+	reconcileWorkItemSources: coordination("reconcileWorkItemSourcesRoute"),
+	updateSpecification: deferred(
+		async () =>
+			(await import("./work-items/work-item-update-specification"))
+				.updateSpecificationProcedure,
+	),
+	decideEscalatedReview: review("decideEscalatedReviewProcedure"),
+	openHistoricalCheck: review("openHistoricalCheckProcedure"),
+	restoreFiling: review("restoreFilingProcedure"),
+	restoreWithdrawnProposal: review("restoreWithdrawnProposalProcedure"),
+	replaceAdmissionSpecification: lifecycle(
+		"replaceAdmissionSpecificationProcedure",
+	),
+	grantLaneAttempt: attempts("grantLaneAttemptProcedure"),
+	getAdmissionSpecification: lifecycle("getAdmissionSpecificationProcedure"),
+	readAttemptResource: deferred(
+		async () =>
+			(await import("./work-items/resource-read-grants"))
+				.readAttemptResourceProcedure,
+	),
+	putResourcePool: pools("putResourcePoolProcedure"),
+	putBudgetEnvelope: pools("putBudgetEnvelopeProcedure"),
+	listResourcePools: pools("listResourcePoolsProcedure"),
+	listBudgetEnvelopes: pools("listBudgetEnvelopesProcedure"),
+	accept: deferred(
+		async () => (await import("./work-items/work-item-accept")).acceptProcedure,
+	),
+	getReadiness: deferred(
+		async () =>
+			(await import("./work-items/work-item-readiness")).getReadinessProcedure,
+	),
+	matchRules: deferred(
+		async () => (await import("./work-items/rules")).matchRulesProcedure,
+	),
+	cancel: review("cancelFactoryWorkItemProcedure"),
+	decline: triage("declineProcedure"),
+	acceptTriage: triage("acceptTriageProcedure"),
+	markDuplicate: triage("markDuplicateProcedure"),
+	getProposalVerdict: triage("getProposalVerdictProcedure"),
+	reverseProposalVerdict: triage("reverseProposalVerdictProcedure"),
+	snooze: triage("snoozeProcedure"),
+	listTriage: triage("listTriageProcedure"),
+	complete: deferred(
+		async () =>
+			(await import("./work-items/work-item-complete")).completeProcedure,
+	),
+	sendBackHandIn: review("sendBackHandInProcedure"),
+	closeoutDelegated: deferred(
+		async () =>
+			(await import("./work-items/delegated-closeout"))
+				.closeoutDelegatedProcedure,
+	),
+	addComment: comments("addCommentProcedure"),
+	editComment: comments("editCommentProcedure"),
+	deleteComment: comments("deleteCommentProcedure"),
+	setParent: coordination("setParentProcedure"),
+	removeRelation: coordination("removeRelationProcedure"),
+	addRelation: coordination("addRelationProcedure"),
+	startAttempt: deferred(
+		async () =>
+			(await import("./work-items/attempt-start")).startAttemptProcedure,
+	),
+	heartbeatAttempt: settlement("heartbeatAttemptProcedure"),
+	pauseAttempt: pauseResume("pauseAttemptProcedure"),
+	resumeAttempt: pauseResume("resumeAttemptProcedure"),
+	issueAttemptProviderCredential: deferred(
+		async () =>
+			(await import("./work-items/attempt-provider-credential"))
+				.issueAttemptProviderCredentialProcedure,
+	),
+	requestPlatformApproval: deferred(
+		async () =>
+			(await import("./work-items/platform-approval"))
+				.requestWorkPlatformApprovalProcedure,
+	),
+	requestGmailDraft: deferred(
+		async () =>
+			(await import("./work-items/gmail-draft-approval"))
+				.requestWorkGmailDraftProcedure,
+	),
+	appendAttemptSteps: steps("appendAttemptStepsProcedure"),
+	listAttemptSteps: steps("listAttemptStepsProcedure"),
+	copySettledAttemptSteps: steps("copySettledAttemptStepsProcedure"),
+	sendAttemptMessage: steps("sendAttemptMessageProcedure"),
+	stopAttempt: steps("stopAttemptProcedure"),
+	listAgentRuns: runs("listAgentRunsProcedure"),
+	tellPersonAboutAgentRun: runs("tellPersonAboutAgentRunProcedure"),
+	settleAttempt: settlement("settleAttemptProcedure"),
+	listAttempts: deferred(
+		async () =>
+			(await import("./work-items/attempt-list")).listAttemptsProcedure,
+	),
+	inspectAttemptRepository: inspection("inspectAttemptRepositoryProcedure"),
+	probeAttemptChanges: inspection("probeAttemptChangesProcedure"),
+	reportAttemptRepositoryInspection: inspection(
+		"reportAttemptRepositoryInspectionProcedure",
+	),
+	openAttemptWorkstationPreview: preview(
+		"openAttemptWorkstationPreviewProcedure",
+	),
+	revokeAttemptWorkstationPreview: preview(
+		"revokeAttemptWorkstationPreviewProcedure",
+	),
+	readAttemptRepository: deferred(
+		async () =>
+			(await import("./work-items/repository-read"))
+				.readAttemptRepositoryProcedure,
+	),
+	initializeRepositoryCandidate: draft(
+		"initializeRepositoryCandidateProcedure",
+	),
+	readRepositoryCandidate: draft("readRepositoryCandidateProcedure"),
+	submitRepositoryCandidate: draft("submitRepositoryCandidateProcedure"),
+	sealRepositoryCandidate: draft("sealRepositoryCandidateProcedure"),
+	applyRepositoryCandidate: publication("applyRepositoryCandidateProcedure"),
+	reconcileRepositoryCandidate: publication(
+		"reconcileRepositoryCandidateProcedure",
+	),
+	reviewAttemptRepository: deferred(
+		async () =>
+			(await import("./work-items/repository-review"))
+				.reviewAttemptRepositoryProcedure,
+	),
+	submitEvidence: evidence("submitEvidenceProcedure"),
+	listEvidence: evidence("listEvidenceProcedure"),
+	previewEvidence: evidence("previewEvidenceProcedure"),
+	listEvents: evidence("listEventsProcedure"),
+	wait: deferred(async () => (await import("./work-items/wait")).waitProcedure),
 });
