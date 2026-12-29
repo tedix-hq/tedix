@@ -30,6 +30,7 @@ import {
 	Suspense,
 	type ReactNode,
 } from "react";
+import { cn } from "@/components/kumo/cn";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
 import { PresentationPrint } from "@/components/presentation-print";
@@ -713,7 +714,16 @@ export function AppRuntimeSandbox({
 			) : officeEditor ? (
 				<div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[860px]:flex-row">
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col">{frame}</div>
+						{/* Beside comments the file gives up its minimum height: with a
+						    phone's keyboard open it would cover the comment box. */}
+						<div
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1 flex-col",
+								comments.panel && "[&_iframe]:min-h-0!",
+							)}
+						>
+							{frame}
+						</div>
 						{comments.panel && <OutputCommentsPanel {...comments.panel} />}
 					</div>
 				</div>

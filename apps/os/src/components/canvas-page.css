@@ -986,6 +986,14 @@
 		padding-block: 0;
 	}
 
+	/* One open file is already named in the header above this bar. */
+	.canvas-workpiece-tabs[data-single] {
+		display: none;
+	}
+	.canvas-workpiece-bar:has(> .canvas-workpiece-tabs[data-single]) {
+		justify-content: flex-end;
+	}
+
 	.canvas-workpiece-actions .canvas-document-actions {
 		padding: 0;
 	}

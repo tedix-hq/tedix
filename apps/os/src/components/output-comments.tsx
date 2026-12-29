@@ -327,7 +327,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 	return (
 		<aside
 			aria-label="Comments"
-			className="flex max-h-[55%] min-h-48 shrink-0 flex-col border-kumo-line border-t bg-kumo-base @min-[860px]:max-h-none @min-[860px]:w-80 @min-[860px]:border-t-0 @min-[860px]:border-l"
+			className="flex max-h-[55%] min-h-48 shrink-0 [[data-touch-keyboard]_&]:max-h-[85%] flex-col border-kumo-line border-t bg-kumo-base @min-[860px]:max-h-none @min-[860px]:w-80 @min-[860px]:border-t-0 @min-[860px]:border-l"
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) props.close();
 			}}

@@ -168,6 +168,10 @@ export function CanvasWorkpieceTabs({
 				if (doc && key !== selectedKey) onSelect(doc);
 			}}
 			data-focus-ring="inset"
+			data-single={
+				(opened.length === 1 && !renamingKey && !rename?.newEditorId) ||
+				undefined
+			}
 			className="canvas-workpiece-tabs data-[orientation=horizontal]:flex-row"
 		>
 			<TabsList
