@@ -114,10 +114,16 @@ export async function searchWorkItemContent(
 		const match = pattern.exec(shown);
 		if (!match) return [];
 		const start = Math.max(0, match.index - 30);
+		const found = match.index + match[0].length;
+		// Cut between words, so a result never starts or ends inside one.
+		let before = shown.slice(start, match.index);
+		if (start > 0) before = before.replace(/^\S*\s+/, "… ");
+		let after = shown.slice(found, found + 70);
+		if (found + 70 < shown.length) after = after.replace(/\s+\S*$/, " …");
 		return [
 			{
 				...hit,
-				snippet: shown.slice(start, match.index + query.length + 70).trim(),
+				snippet: (before + match[0] + after).trim(),
 			},
 		];
 	});

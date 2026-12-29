@@ -190,6 +190,7 @@ export function TedixByosLoginScreen({
 				Tedix is for businesses only. By continuing, you confirm you are signing
 				up for a business and agree to the Tedix{" "}
 				<Link
+					variant="prose"
 					href="https://tedix.dev/privacy/"
 					target="_blank"
 					rel="noreferrer"
@@ -197,7 +198,12 @@ export function TedixByosLoginScreen({
 					Privacy Policy
 				</Link>{" "}
 				and{" "}
-				<Link href="https://tedix.dev/terms/" target="_blank" rel="noreferrer">
+				<Link
+					variant="prose"
+					href="https://tedix.dev/terms/"
+					target="_blank"
+					rel="noreferrer"
+				>
 					Terms of Service
 				</Link>
 				.

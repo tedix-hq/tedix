@@ -78,7 +78,7 @@ describe("Work title search on Postgres", () => {
 				workItemId: "visible",
 				commentId: null,
 				title: "Task",
-				snippet: expect.stringMatching(/Amethyst: NARWHAL$/),
+				snippet: "… background background Amethyst: NARWHAL",
 			},
 		]);
 		expect(await search("apricot lighthouse")).toEqual([
