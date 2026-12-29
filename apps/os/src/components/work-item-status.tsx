@@ -50,6 +50,7 @@ export function dispositionVariant(disposition: WorkItem["disposition"]) {
 }
 
 export function WorkItemStatusSummary({
+	humanStepShown,
 	disposition,
 	accountableOwnerType,
 	accountableOwnerId,
@@ -70,6 +71,8 @@ export function WorkItemStatusSummary({
 }: {
 	/** False where the page header already shows the status badge. */
 	showStatus?: boolean;
+	/** The header already shows the current human review or requested changes. */
+	humanStepShown?: boolean;
 	/** Runtime state of the newest Attempt, when one is known. */
 	attemptState?: string | null;
 	/** How the newest run ended, when it has. */
@@ -127,7 +130,7 @@ export function WorkItemStatusSummary({
 				</Text>
 			) : null}
 			{checkLine}
-			{disposition === "proposed" ? (
+			{humanStepShown ? null : disposition === "proposed" ? (
 				<div className="flex flex-wrap items-center gap-3">
 					<Text as="p" tone="secondary">
 						{OS_COPY.work.needsAcceptance(firstName)}

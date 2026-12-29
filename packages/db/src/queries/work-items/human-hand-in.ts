@@ -45,7 +45,7 @@ export async function handInHumanTask(
 			: [];
 	const members = organizationMembers;
 	const recipients = await db
-		.select({ id: members.userId, name: members.name })
+		.select({ id: members.userId, name: members.name, role: members.role })
 		.from(members)
 		.where(
 			and(
@@ -83,8 +83,14 @@ export async function handInHumanTask(
 					humanHandInBy: userId,
 					humanHandInReceipt: receipt,
 					humanHandInRecipients: recipients.map((row) => row.id),
-					humanHandInReviewerNames: recipients.flatMap((row) =>
-						row.name ? [row.name] : [],
+					humanHandInReviewerNames: recipients.map(
+						(row) =>
+							row.name?.trim() ||
+							(item.reviewPolicy === "approval"
+								? "the assigned approver"
+								: row.role === "member"
+									? "a project member allowed to complete tasks"
+									: `an organization ${row.role}`),
 					),
 					humanHandInNote: note ?? null,
 				},

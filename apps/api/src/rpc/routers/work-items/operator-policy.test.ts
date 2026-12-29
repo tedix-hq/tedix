@@ -11,6 +11,7 @@ import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { assertWorkOperatorGrant } from "./operator-policy";
 import { getByIdProcedure } from "./work-item-get";
+import { getReadinessProcedure } from "./work-item-readiness";
 import { listProcedure } from "./work-item-list";
 import { runWorkGraphStewardProcedure } from "./work-graph-reads";
 import {
@@ -203,7 +204,7 @@ describe("project member Work operators", () => {
 	});
 	it("routes a member's hand-in to the operator without giving the member completion rights", async () => {
 		const { context, sql } = await fixture();
-		await sql.exec(`INSERT INTO organization_members(id,organization_id,user_id,email,name,role,status) VALUES ('a','org','admin','admin@example.test','Operator','admin','active');
+		await sql.exec(`INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('a','org','admin','admin@example.test','admin','active');
 			${signInIdentities({ admin: "admin-subject" })}
 			UPDATE work_items SET disposition='accepted', executor_type='human', executor_id='human', review_policy='none';`);
 		const operator = {
@@ -228,6 +229,12 @@ describe("project member Work operators", () => {
 			reviewPolicy: "none",
 			metadata: { humanHandInBy: "member", humanHandInRecipients: ["admin"] },
 		});
+		for (const caller of [context, operator]) {
+			const readiness = await call(getReadinessProcedure, caller, { id });
+			expect(readiness.reasons[0]?.detail).toBe(
+				"Waiting for review: an organization admin.",
+			);
+		}
 		const inbox = (caller: BaseContext) =>
 			call(listProcedure, caller, { awaitingApprovalBy: "me" });
 		expect((await inbox(operator)).data.map((row) => row.id)).toEqual([id]);

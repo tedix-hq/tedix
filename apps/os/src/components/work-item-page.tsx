@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
 import {
 	awaitsHumanTaskOperator,
+	humanHandInStep,
 	workCompletionNeedsCheckNote,
 } from "@tedix/api-contract/schemas/work-item-detail";
 import { WorkHumanHandIn } from "./work-human-hand-in";
-import { workOwnerName } from "@/lib/work-display";
+import { WorkActorOwnerContext } from "./work-actor-avatar";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Badge } from "@/components/kumo/badge";
 import {
@@ -116,6 +118,7 @@ export function WorkItemPage({
 	const workDetail = detail.data;
 	const item = workDetail?.workItem;
 	const principalNames = useWorkPrincipalNames(item?.orgId);
+	const viewerId = useContext(WorkActorOwnerContext);
 	const latestAttempts = useQuery(workItemAttemptsQueryOptions(itemId));
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
 	useDocumentTitle(item ? `${item.title} · Work` : "Task");
@@ -174,12 +177,16 @@ export function WorkItemPage({
 		workDetail.checklistStates?.map((workChecklist) => ({
 			metadata: { workChecklist },
 		})) ?? workDetail.comments;
-	const nextStep =
-		workChecklist(item.description ?? "", checklistUpdates).find(
-			(task) => !task.checked,
-		)?.text ??
-		runNextStep ??
-		OS_COPY.work.noNextStep;
+	const humanStep = humanHandInStep(item);
+	const nextStep = humanStep
+		? humanStep.reviewers
+			? "Review the handed-in result"
+			: "Make the requested changes and hand in the task again"
+		: (workChecklist(item.description ?? "", checklistUpdates).find(
+				(task) => !task.checked,
+			)?.text ??
+			runNextStep ??
+			OS_COPY.work.noNextStep);
 	const primaryAction =
 		item.disposition === "proposed" ? (
 			<WorkItemAcceptance item={item} />
@@ -240,16 +247,13 @@ export function WorkItemPage({
 						typeof item.metadata?.humanHandInBy === "string" && (
 							<li>
 								Handed in by{" "}
-								{workOwnerName(
-									"user",
-									item.metadata.humanHandInBy,
-									principalNames,
-								)}
-								{item.disposition === "accepted" &&
-									((Array.isArray(item.metadata.humanHandInReviewerNames) &&
-										item.metadata.humanHandInReviewerNames.length > 0 &&
-										` · Waiting for ${item.metadata.humanHandInReviewerNames.join(", ")}`) ||
-										" · Waiting for a task reviewer")}
+								{viewerId === item.metadata.humanHandInBy
+									? "you"
+									: (principalNames.get(
+											`user:${item.metadata.humanHandInBy}`,
+										) ?? "the assigned person")}
+								{humanStep?.reviewers &&
+									` · ${humanStep.label}: ${humanStep.reviewers}`}
 								{typeof item.metadata.humanHandInNote === "string" &&
 									` · ${item.metadata.humanHandInNote}`}
 							</li>
@@ -327,6 +331,7 @@ export function WorkItemPage({
 		>
 			{tab === "overview" ? (
 				<WorkItemOverview
+					humanStepShown={!!humanStep}
 					detail={workDetail}
 					principalNames={principalNames}
 					readiness={readiness.data}

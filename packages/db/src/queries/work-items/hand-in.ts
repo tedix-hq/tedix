@@ -1,5 +1,8 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { awaitsHumanTaskOperator } from "@tedix/api-contract/schemas/work-item-detail";
+import {
+	awaitsHumanTaskOperator,
+	humanHandInStep,
+} from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	workAttempts,
 	workItemComments,
@@ -591,6 +594,9 @@ export function workReviewWaitDetail(
 	checkWait?: string,
 ): string | undefined {
 	if (!item.handedInAt || item.disposition !== "accepted") return;
+	const humanStep = humanHandInStep(item);
+	if (humanStep?.reviewers)
+		return `${humanStep.label}: ${humanStep.reviewers}.`;
 	if (workReviewPolicy(item) === "approval")
 		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
 	if (awaitsEscalatedReviewDecision(item))

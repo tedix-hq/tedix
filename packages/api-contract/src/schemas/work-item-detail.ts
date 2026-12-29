@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isRecord } from "../utils/is-record";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
 import { WorkItemCommentPageSchema } from "./work-item-comments";
 import { ListWorkItemRelationsResultSchema } from "./work-item-graph";
@@ -147,6 +148,47 @@ export function awaitsHumanTaskOperator(item: HumanTask) {
 		item.metadata?.destructive !== true &&
 		typeof item.metadata?.humanHandInBy === "string"
 	);
+}
+
+/** The current human step comes from one Work revision, including after send-back. */
+export function humanHandInStep(item: Partial<HumanTask>) {
+	if (
+		item.disposition !== "accepted" ||
+		item.executorType !== "human" ||
+		typeof item.metadata?.humanHandInBy !== "string" ||
+		item.reviewOfWorkItemId ||
+		item.metadata.reviewStep ||
+		item.handedInAttemptId ||
+		(item.reviewPolicy !== "none" && item.reviewPolicy !== "approval")
+	)
+		return;
+	if (!item.handedInAt) {
+		const feedback = item.metadata.handInFeedback;
+		if (isRecord(feedback) && typeof feedback.reason === "string")
+			return { label: "Sent back for changes", changes: feedback.reason };
+		return;
+	}
+	const approval = item.reviewPolicy === "approval";
+	const labels = item.metadata.humanHandInReviewerNames;
+	const names = Array.isArray(labels)
+		? labels.filter(
+				(label): label is string => typeof label === "string" && !!label.trim(),
+			)
+		: [];
+	const recipients = item.metadata.humanHandInRecipients;
+	// Older hand-ins omitted recipients without names. Use the permission rule
+	// rather than suggesting that only the named subset can act.
+	const reviewers =
+		names.length &&
+		(!Array.isArray(recipients) || names.length === recipients.length)
+			? [...new Set(names)].join(", ")
+			: approval
+				? "the assigned approver"
+				: "an organization owner, admin, or project member allowed to complete tasks";
+	return {
+		label: approval ? "Waiting for approval" : "Waiting for review",
+		reviewers,
+	};
 }
 
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({

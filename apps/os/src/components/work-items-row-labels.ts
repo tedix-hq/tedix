@@ -1,4 +1,5 @@
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
+import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
 import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
@@ -85,6 +86,19 @@ export function nextWorkAction(
 			missing: null,
 		};
 	if (item.disposition !== "accepted") return null;
+	const humanStep = humanHandInStep(item);
+	if (humanStep)
+		return {
+			label: humanStep.label,
+			who:
+				humanStep.reviewers ??
+				names?.get(`user:${item.executorId}`) ??
+				"Assigned person",
+			since: item.handedInAt ?? item.updatedAt,
+			missing:
+				humanStep.changes ??
+				(item.reviewDueAt ? `Due ${workDate(item.reviewDueAt)}` : null),
+		};
 	if (item.handedInAt)
 		return {
 			label:

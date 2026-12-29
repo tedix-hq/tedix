@@ -35,6 +35,7 @@ import {
 import { WorkRequestCheck } from "./work-request-check";
 
 export function WorkItemOverview({
+	humanStepShown,
 	detail,
 	principalNames,
 	readiness,
@@ -42,6 +43,7 @@ export function WorkItemOverview({
 	latestAttempts,
 	checklistUpdates,
 }: {
+	humanStepShown: boolean;
 	detail: GetWorkItemResult;
 	principalNames: PrincipalNames;
 	readiness:
@@ -69,6 +71,7 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			<WorkItemStatusSummary
+				humanStepShown={humanStepShown}
 				showStatus={false}
 				disposition={item.disposition}
 				accountableOwnerType={item.accountableOwnerType}
