@@ -73,6 +73,7 @@ function machineToolRisk(tool: StoredMachineToolName) {
 			? ("read" as const)
 			: tool === "run_command" ||
 				  tool === "push_branch" ||
+				  tool === "control_mac" ||
 				  tool === "browser_tab" ||
 				  tool === "terminal_open" ||
 				  tool === "terminal_write"

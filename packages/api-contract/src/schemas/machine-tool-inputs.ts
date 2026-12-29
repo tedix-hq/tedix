@@ -333,6 +333,7 @@ export const BrowserRouteSchema = z.strictObject({
 	tab: z.string().max(128).optional(),
 });
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
+	control_mac: z.strictObject({ task: z.string().trim().min(1).max(2000) }),
 	browser_tab: BrowserActionSchema,
 	read_file: z
 		.strictObject({

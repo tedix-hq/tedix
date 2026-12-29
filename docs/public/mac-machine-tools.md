@@ -94,6 +94,34 @@ who linked a Mac, or an owner or admin, can choose **Revoke**. Tedix then
 removes the Mac from the list and sends it no more requests until someone links
 it again from the Desktop app on that Mac.
 
+## Control Mac in Tedix Desktop
+
+Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
+Choose **Start voice** to share your microphone and main display with Azure.
+Mute keeps sharing the screen. Stop ends the session. Voice can open Downloads
+or reveal the newest PDF there immediately. For other tasks, review the proposed
+actions. macOS must allow Accessibility and Screen Recording, plus Microphone
+for voice.
+
+For a silent task, type what you want and choose **Run text**. The selected
+model receives screenshots of your entire main display. Close private windows
+first. Azure uses the Azure CLI sign-in and the resource name in
+`TEDIX_AZURE_VOICE_RESOURCE` at Desktop launch. For local text tasks choose a
+trusted local vision model that accepts images and structured JSON through
+the OpenAI-compatible chat endpoint. Tedix does not switch to Azure if it fails.
+
+A local agent can run `tedix -w connect control-mac "Open Calculator" --json`.
+A tedi with machine writes enabled can request a task through
+`use_machine_mac`. Keep your Mac unlocked. Check the request before choosing
+**Run request**. The calling program receives a short result that can include
+what the model read. Linked requests also go through Tedix machine records.
+Direct voice and text sessions do not add a chat to your tedi.
+
+**Allow once** permits one action. **Allow task** lets the model continue
+routine edits in that window for up to two minutes. It can misjudge an
+action, so watch the screen. Stop if anything looks wrong. Agent requests
+expire after two minutes. Check the result before retrying.
+
 ## Ask a tedi to use the browser or screen on your Mac
 
 In a chat with the tedi, name your linked Mac, the page or app it may use, and

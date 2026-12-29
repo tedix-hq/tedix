@@ -1,4 +1,5 @@
 import { answerChatTurnWithCodex } from "./codex-chat-turn";
+import { controlMac } from "./machine-mac";
 import { desktopBrowser } from "./machine-browser";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -80,6 +81,19 @@ export function machineToolHandlers(options: {
 			? {
 					...workspaces.handlers,
 					browser_tab: desktopBrowser(options.organization),
+					control_mac: async (
+						input: MachineToolInput,
+						context?: MachineCommandContext,
+					) => {
+						if (
+							context?.requestedBy?.type !== "tedi" ||
+							typeof input.task !== "string"
+						)
+							throw Error("A tedi and a Mac task are required.");
+						return JSON.stringify(
+							await controlMac(input.task, context.signal, homeDir),
+						);
+					},
 					...options.terminals?.handlers(workspaces.location),
 					clean_storage,
 					run_review: (

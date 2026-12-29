@@ -145,6 +145,15 @@ export async function dispatchParsedCommand(
 		process.exitCode = await runDoctor(options);
 		return;
 	}
+	if (command === "control-mac") {
+		const { controlMac } = await import("./machine-mac");
+		const result = await controlMac(
+			options.prompt?.trim() || options.positionals?.join(" ") || "",
+		);
+		console.log(options.json ? JSON.stringify(result) : result.message);
+		if (!result.message.startsWith("done:")) process.exitCode = 1;
+		return;
+	}
 	if (command === "open") {
 		// Local: builds the page address and opens it; no login or gateway call.
 		const { runOpen } = await import("./open");

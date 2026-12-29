@@ -1,3 +1,4 @@
+import { macControlAvailable } from "./machine-mac";
 import { desktopBrowserAvailable } from "./machine-browser";
 import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -103,10 +104,12 @@ export function machineToolsIdentity(
 									(name) => name !== "read_image" || supportsMachineImageRead,
 								),
 								...MACHINE_WRITE_TOOL_NAMES.filter((name) =>
-									name === "browser_tab"
-										? desktopBrowserAvailable()
-										: !isMachineTerminalTool(name) ||
-											supportsMachineTerminals(),
+									name === "control_mac"
+										? macControlAvailable()
+										: name === "browser_tab"
+											? desktopBrowserAvailable()
+											: !isMachineTerminalTool(name) ||
+												supportsMachineTerminals(),
 								),
 							]
 						: []),

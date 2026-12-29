@@ -172,6 +172,14 @@ export const WORK_COMMANDS: readonly TopLevelCommandSpec[] = [
 		output: HUMAN_JSON,
 	},
 	{
+		name: "control-mac",
+		argHint: "<task> [--json]",
+		surface: "local",
+		summary: "Request a task in Control Mac on this desktop",
+		mutability: "write",
+		output: HUMAN_JSON,
+	},
+	{
 		name: "open",
 		argHint: "[work|run] <id> [--print]",
 		surface: "local",
