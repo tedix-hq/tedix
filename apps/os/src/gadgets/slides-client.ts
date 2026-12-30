@@ -398,7 +398,9 @@ export async function mountSlidesClient(
 			slide = active();
 		const help = write
 			? "Select an element to move or resize it. Double-click text to write. Arrow keys move the selected element; Shift moves by 10 pixels. Press Enter to format the selected element. Drop or paste a picture, Sheet chart or cells onto the canvas."
-			: "Use the slide list to move between slides, or choose Present.";
+			: editable && state.available
+				? "Choose Edit to make changes, or Present to show your slides."
+				: "Use the slide list to move between slides, or choose Present.";
 		const canvasHelp = find("#slides-help");
 		if (canvasHelp.textContent !== help) canvasHelp.textContent = help;
 		find("#slides-editing-shortcuts").hidden = !write;
