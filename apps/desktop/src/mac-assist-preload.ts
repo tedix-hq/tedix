@@ -57,6 +57,9 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		cancelDownload: () => ipcRenderer.invoke("mac-assist:cancelDownload"),
 		downloading: (callback: (part: number) => void) =>
 			ipcRenderer.on("mac-assist:downloading", (_, part) => callback(part)),
+		hear: (on: boolean) => ipcRenderer.invoke("mac-assist:hear", on),
+		sound: (callback: (part?: Uint8Array) => void) =>
+			ipcRenderer.on("mac-assist:sound", (_, part) => callback(part)),
 		notice: (callback: (message: string) => void) =>
 			ipcRenderer.on("mac-assist:notice", (_, message) => callback(message)),
 		told: (callback: (news: { text: string; job?: string }) => void) =>

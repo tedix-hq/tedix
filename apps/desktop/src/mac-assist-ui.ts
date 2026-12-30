@@ -9,6 +9,7 @@ import {
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
+import { withSound } from "./mac-sound";
 import {
 	glance,
 	type Glance,
@@ -100,6 +101,8 @@ declare const macVoice: {
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
 		speak: boolean;
+		/** The live voice also hears what this Mac plays. */
+		sound: boolean;
 		/** Keys and names of what stays out of the picture. */
 		hidden?: [string, string][];
 		/** Empty with a single display. The main one has no id. */
@@ -120,6 +123,10 @@ declare const macVoice: {
 	live: (sdp: string) => Promise<{ sdp?: string; error?: string }>;
 	disconnect: () => Promise<void>;
 	liveEnded: (cb: (reason: string, message: string) => void) => void;
+	/** Starts or ends hearing what this Mac plays. */
+	hear: (on: boolean) => Promise<boolean>;
+	/** Without a part it ended by itself. */
+	sound: (cb: (part?: Uint8Array) => void) => void;
 	cancelActions: () => Promise<number>;
 	finder: (action: string, revision: number) => Promise<string>;
 	end: (message: string) => Promise<void>;
@@ -221,6 +228,7 @@ mute.onclick = () => {
 		? "Muted · Screen shared"
 		: "Listening · Screen shared";
 	state(muted ? "needs-you" : "listening");
+	hearMac(!muted);
 	if (muted) {
 		resetSpeech?.();
 		clearCaption();
@@ -238,7 +246,42 @@ const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
 const routine = document.querySelector<HTMLInputElement>("#routine")!;
 const aloud = document.querySelector<HTMLInputElement>("#speak")!;
+const sound = document.querySelector<HTMLInputElement>("#sound")!;
 let hears = false;
+let mixed: ReturnType<typeof withSound> | undefined;
+/** The live session is hearing what this Mac plays. */
+let hearing = false;
+let hearingEnds: ReturnType<typeof setTimeout> | undefined;
+/** A film must not keep the live session open after the person has left. */
+const HEARING_MS = 2 * 60_000;
+/** What the live session writes down later than this was not said by a person. */
+const SPOKE_MS = 3_000;
+/** Goes on for a while after each request, and only in a live session. */
+function hearMac(on: boolean) {
+	clearTimeout(hearingEnds);
+	const wanted = on && !!mixed && !!connection && !muted && !stopped;
+	if (wanted) hearingEnds = setTimeout(() => hearMac(false), HEARING_MS);
+	if (wanted === hearing) return;
+	hearing = wanted;
+	document.getElementById("sound-on")!.hidden = !hearing;
+	void macVoice
+		.hear(hearing)
+		.catch(() => false)
+		.then((hears) => {
+			if (!hears && wanted) hearMac(false);
+		});
+}
+macVoice.sound((part) => {
+	if (!part) {
+		hearMac(false);
+		const note = document.getElementById("sound-note")!;
+		note.textContent = wording(
+			"The sound stopped. Check in System Settings that Tedix may record the screen and system audio.",
+			"Der Ton ist weg. Prüfe in den Systemeinstellungen, ob Tedix Bildschirm und Systemaudio aufnehmen darf.",
+		);
+		note.hidden = false;
+	} else if (hearing) mixed?.play(part);
+});
 let spokenLanguage = navigator.language;
 let speaking = false;
 /**
@@ -406,6 +449,7 @@ save.onclick = async () => {
 				teach: teach.checked,
 				routine: routine.checked,
 				speak: aloud.checked,
+				sound: sound.checked,
 				display: sharedDisplay(),
 				hide: [...hide.keys()],
 			}))
@@ -570,6 +614,8 @@ function finish(message?: string) {
 	clearCaption();
 	delete document.body.dataset.state;
 	cleanup?.();
+	hearMac(false);
+	mixed?.close();
 	watching?.stop();
 	nextStep?.();
 	settings.hidden = home.hidden = true;
@@ -897,7 +943,7 @@ function capturePicture() {
  * words come up to 0.3 s after the voice, and planning sooner misses them.
  */
 const QUIET_MS = 300;
-let loudAt = 0;
+let loudAt = -Infinity;
 let heardSoFar: { text: string; version: number } | undefined;
 let prepared:
 	| { id: string; words: string; history: string; canvas: HTMLCanvasElement }
@@ -1451,6 +1497,7 @@ async function share(task?: string) {
 				remote = false;
 				connection?.close();
 				connection = undefined;
+				hearMac(false);
 				events = undefined;
 				transcript = reply = "";
 				liveRevision = undefined;
@@ -1462,7 +1509,10 @@ async function share(task?: string) {
 				if (event.type === "error")
 					return finish("Live voice stopped. Please try again.");
 				if (event.type === "session.input_transcript.delta" && event.delta) {
+					// A film that says "open the mail" is not a request.
+					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
 					if (!transcript) {
+						hearMac(true);
 						if (liveRevision === revision) started();
 						clearCaption();
 						reply = "";
@@ -1493,7 +1543,15 @@ async function share(task?: string) {
 				seen.add(id);
 				const words = transcript.trim();
 				transcript = "";
-				if (!words) return;
+				if (!words) {
+					if (mixed)
+						send({
+							type: "session.thinking.append",
+							delegation_id: id,
+							content: "Nobody asked for this. It was the sound of the Mac.",
+						});
+					return;
+				}
 				const heard = early.whole("live " + sentence, words);
 				if (heard === "more") started();
 				const v = revision;
@@ -1511,7 +1569,10 @@ async function share(task?: string) {
 				remote = true;
 				label.textContent = "Connecting live voice…";
 				try {
-					await openPeer(microphone, screen, online);
+					if (sound.checked && !mixed)
+						streams.push((mixed = withSound(microphone)).stream);
+					await openPeer(mixed?.stream ?? microphone, screen, online);
+					hearMac(true);
 					if (!stopped && !muted && remote)
 						label.textContent = "Listening · Live";
 				} catch (error) {
@@ -1846,6 +1907,9 @@ void macVoice.options().then((options) => {
 	teach.checked = options.teach;
 	routine.checked = options.routine;
 	aloud.checked = options.speak;
+	sound.checked = options.sound;
+	// Only the live voice can listen to it.
+	document.getElementById("sound-choice")!.hidden = !cloud;
 	hears = options.hears;
 	for (const { id, name, chosen } of options.displays ?? []) {
 		const option = id ? new Option(name, DISPLAY + id) : capture.options[0]!;

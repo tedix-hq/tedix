@@ -154,6 +154,14 @@ Turn on **Read answers aloud** in **Settings** to hear answers in a voice of
 your Mac. Control Mac does not listen while it speaks. Use **Stop** or
 **Option + Shift + Space** to end it.
 
+With Tedix Cloud you can turn on **Let it hear this Mac's sound** in
+**Settings** and ask about a film, a call or a song while you talk. It is off
+until you choose it. A sign shows while Control Mac hears the sound: during a
+voice session, for two minutes after each time you speak. If you share one
+window, it hears only that app. It does not hear apps you hide. The sound goes
+to the same live voice service as your own voice. Tedix does not save the sound.
+What is said in a film does not start a task.
+
 Ask “Show me how to export this” or “Where is the search field?” to be shown the
 way. Control Mac points at one step, waits until you did it, then points at the
 next. It does not click or type. Say “done” or choose **Next step** if it does

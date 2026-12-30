@@ -5,9 +5,13 @@
 //   mac-screen list               the open windows, as JSON
 //   mac-screen stream <display>   JPEG pictures, each after its length in four
 //                                 bytes; length 0 means nothing changed
+//   mac-screen sound              what the Mac plays: 16-bit mono at 24 kHz, in
+//                                 parts, each after its length in four bytes
 //
-// `stream` reads {"apps":[bundle ids],"windows":[window numbers]} as its first
-// line and ends when its input closes.
+// `stream` and `sound` read {"apps":[bundle ids],"windows":[window numbers]} as
+// their first line and end when their input closes. Hidden apps, and apps with
+// a hidden window, are not heard either. "own" is the process to leave out, and
+// "only" the window whose app is the only one to hear.
 import AppKit
 import ScreenCaptureKit
 
@@ -63,6 +67,8 @@ func remainder(_ area: CGRect, _ other: CGRect) -> [CGRect] {
 struct Hidden: Decodable {
     let apps: [String]
     let windows: [UInt32]
+    var own: Int32?
+    var only: UInt32?
 }
 
 final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
@@ -207,6 +213,92 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+/// Nothing is kept: every part goes straight to the app that started this.
+final class Sound: NSObject, SCStreamOutput, SCStreamDelegate {
+    let hidden: Hidden
+    let queue = DispatchQueue(label: "sound")
+    var display: SCDisplay!
+    var stream: SCStream!
+    var timer: DispatchSourceTimer?
+    /// Apps with a hidden window.
+    var partly = Set<String>()
+    var silenced = Set<Int32>()
+    var updating = false
+
+    init(_ hidden: Hidden) { self.hidden = hidden }
+
+    func isSilent(_ app: SCRunningApplication) -> Bool {
+        app.processID == hidden.own || hidden.apps.contains(app.bundleIdentifier) || partly.contains(app.bundleIdentifier)
+    }
+
+    func filter(_ content: SCShareableContent) -> SCContentFilter {
+        if let only = hidden.only {
+            guard let app = content.windows.first(where: { $0.windowID == only })?.owningApplication else { fail("window") }
+            return SCContentFilter(display: display, including: [app], exceptingWindows: [])
+        }
+        let apps = content.applications.filter(isSilent)
+        silenced = Set(apps.map(\.processID))
+        return SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
+    }
+
+    func start() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard let first = content.displays.first else { fail("display") }
+        display = first
+        partly = Set(content.windows.filter { hidden.windows.contains($0.windowID) }.compactMap { $0.owningApplication?.bundleIdentifier })
+        let settings = SCStreamConfiguration()
+        settings.capturesAudio = true
+        settings.sampleRate = 24_000
+        settings.channelCount = 1
+        // Pictures cannot be switched off, so as few and small as possible.
+        settings.width = 2
+        settings.height = 2
+        settings.minimumFrameInterval = CMTime(value: 10, timescale: 1)
+        stream = SCStream(filter: filter(content), configuration: settings, delegate: self)
+        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        guard hidden.only == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(200))
+        timer.setEventHandler { [self] in tick() }
+        timer.resume()
+        self.timer = timer
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) { fail("stopped") }
+
+    /// A hidden app that opens later is silent before its sound goes out.
+    func tick() {
+        guard !updating, openWindows().contains(where: {
+            guard !silenced.contains($0.pid), let name = bundle($0.pid) else { return false }
+            return hidden.apps.contains(name) || partly.contains(name)
+        }) else { return }
+        updating = true
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { [self] content, _ in
+            guard let content else { fail("content") }
+            queue.async { [self] in
+                stream.updateContentFilter(filter(content)) { [self] error in
+                    if error != nil { fail("filter") }
+                    queue.async { [self] in updating = false }
+                }
+            }
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio, !updating else { return }
+        try? sample.withAudioBufferList { list, _ in
+            guard let data = list.first?.mData else { return }
+            let count = Int(list.first!.mDataByteSize) / MemoryLayout<Float32>.size
+            let waves = data.bindMemory(to: Float32.self, capacity: count)
+            var part = [Int16](repeating: 0, count: count)
+            for i in 0..<count { part[i] = Int16(max(-1, min(1, waves[i])) * 32_767) }
+            var length = UInt32(count * 2).bigEndian
+            FileHandle.standardOutput.write(Data(bytes: &length, count: 4) + part.withUnsafeBytes { Data($0) })
+        }
+    }
+}
+
 let arguments = CommandLine.arguments
 if arguments.count == 2 && arguments[1] == "list" {
     let windows = openWindows().filter { $0.layer == 0 && $0.frame.width > 60 && $0.frame.height > 60 }.map {
@@ -215,7 +307,8 @@ if arguments.count == 2 && arguments[1] == "list" {
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: windows))
     exit(0)
 }
-guard arguments.count == 3, arguments[1] == "stream", let id = UInt32(arguments[2]),
+let sound = arguments.count == 2 && arguments[1] == "sound"
+guard sound || arguments.count == 3 && arguments[1] == "stream", let id = sound ? 0 : UInt32(arguments[2]),
       let line = readLine(), let hidden = try? JSONDecoder().decode(Hidden.self, from: Data(line.utf8)) else { fail("usage") }
 signal(SIGPIPE, SIG_DFL)
 Thread.detachNewThread {
@@ -224,8 +317,8 @@ Thread.detachNewThread {
 }
 // Connects to the window server, which reading windows needs.
 _ = NSApplication.shared
-let pictures = Pictures(hidden)
+let pictures = Pictures(hidden), sounds = Sound(hidden)
 Task {
-    do { try await pictures.start(id) } catch { fail("start: \(error)") }
+    do { try await sound ? sounds.start() : pictures.start(id) } catch { fail("start: \(error)") }
 }
 RunLoop.main.run()

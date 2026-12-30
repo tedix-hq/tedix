@@ -705,6 +705,7 @@ export function createMacAssist(
 					acting: () => acting,
 					ended(reason, message) {
 						if (live !== session) return;
+						deafen();
 						live = undefined;
 						if (active() && !contents.isDestroyed())
 							contents.send("mac-assist:live-ended", reason, message);
@@ -717,7 +718,35 @@ export function createMacAssist(
 			if ("error" in answer && live === session) live = undefined;
 			return answer;
 		});
+		let hearing: AbortController | undefined;
+		const deafen = () => {
+			hearing?.abort();
+			hearing = undefined;
+		};
+		controller.signal.addEventListener("abort", deafen, { once: true });
+		// What this Mac plays, for the live session only and never stored. The page
+		// asks for it if the person has switched it on in Settings.
+		handle("hear", (on) => {
+			deafen();
+			if (on !== true || !live) return false;
+			hearing = new AbortController();
+			const { signal } = hearing;
+			pictures.sound(
+				hiding,
+				selected,
+				(part) => {
+					if (!signal.aborted && !contents.isDestroyed())
+						contents.send("mac-assist:sound", part);
+				},
+				() => {
+					if (!contents.isDestroyed()) contents.send("mac-assist:sound");
+				},
+				signal,
+			);
+			return true;
+		});
 		handle("disconnect", () => {
+			deafen();
 			const session = live;
 			live = undefined;
 			session?.stop();
@@ -1208,6 +1237,7 @@ export function createMacAssist(
 				routine: boolean;
 				teach: boolean;
 				speak: boolean;
+				sound: boolean;
 				/** Missing: the main one. */
 				display?: number;
 				hide: HiddenKey[];
@@ -1220,6 +1250,7 @@ export function createMacAssist(
 				typeof config.model !== "string" ||
 				typeof config.teach !== "boolean" ||
 				typeof config.speak !== "boolean" ||
+				typeof config.sound !== "boolean" ||
 				typeof config.routine !== "boolean" ||
 				(!cloud &&
 					(config.model
@@ -1238,6 +1269,7 @@ export function createMacAssist(
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
 					speak: config.speak,
+					sound: config.sound,
 					display: config.display ?? "main",
 					hide: [...hiding].filter(([key]) => key.startsWith("app:")),
 					routine: job ? autoRoutine : config.routine,
@@ -1367,6 +1399,7 @@ export function createMacAssist(
 					)),
 				teach: saved?.teach === true,
 				speak: saved?.speak === true,
+				sound: saved?.sound === true,
 				routine: autoRoutine,
 				hidden: [...hiding],
 				...found,

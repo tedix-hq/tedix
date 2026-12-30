@@ -41,7 +41,7 @@ export function savedHidden(value: unknown): Hidden {
 	);
 }
 
-/** Splits what the helper writes into pictures. Empty: nothing changed. */
+/** Splits what the helper writes into its parts. Empty: nothing changed. */
 export function readPictures(receive: (picture: Uint8Array) => void) {
 	let rest = Buffer.alloc(0);
 	return (chunk: Buffer) => {
@@ -62,6 +62,32 @@ export function macScreen(root: string) {
 		"mac-screen",
 		process.arch,
 	);
+	const left = (hidden: Hidden) => {
+		const values = (kind: string) =>
+			[...hidden.keys()]
+				.filter((key) => key.startsWith(kind))
+				.map((key) => key.slice(kind.length));
+		return { apps: values("app:"), windows: values("window:").map(Number) };
+	};
+	function run(
+		args: string[],
+		input: object,
+		receive: (part: Uint8Array) => void,
+		ended: () => void,
+		signal: AbortSignal,
+	) {
+		const child = spawn(helper, args, {
+			stdio: ["pipe", "pipe", "ignore"],
+			signal,
+		});
+		child.stdin.on("error", () => {});
+		child.stdin.write(`${JSON.stringify(input)}\n`);
+		child.stdout.on("data", readPictures(receive));
+		child.on("error", () => {});
+		child.once("close", () => {
+			if (!signal.aborted) ended();
+		});
+	}
 	return {
 		windows: (signal: AbortSignal) =>
 			new Promise<Hidden>((resolve, reject) => {
@@ -71,30 +97,27 @@ export function macScreen(root: string) {
 				});
 			}),
 		/** Ends with `signal`. `ended` runs if it ends by itself. */
-		stream(
+		stream: (
 			display: number,
 			hidden: Hidden,
 			receive: (picture: Uint8Array) => void,
 			ended: () => void,
 			signal: AbortSignal,
-		) {
-			const child = spawn(helper, ["stream", String(display)], {
-				stdio: ["pipe", "pipe", "ignore"],
+		) => run(["stream", String(display)], left(hidden), receive, ended, signal),
+		/** What the Mac plays, or one app: 16-bit mono at 24 kHz. Not Tedix. */
+		sound: (
+			hidden: Hidden,
+			only: number,
+			receive: (part: Uint8Array) => void,
+			ended: () => void,
+			signal: AbortSignal,
+		) =>
+			run(
+				["sound"],
+				{ ...left(hidden), own: process.pid, ...(only ? { only } : {}) },
+				receive,
+				ended,
 				signal,
-			});
-			const values = (kind: string) =>
-				[...hidden.keys()]
-					.filter((key) => key.startsWith(kind))
-					.map((key) => key.slice(kind.length));
-			child.stdin.on("error", () => {});
-			child.stdin.write(
-				`${JSON.stringify({ apps: values("app:"), windows: values("window:").map(Number) })}\n`,
-			);
-			child.stdout.on("data", readPictures(receive));
-			child.on("error", () => {});
-			child.once("close", () => {
-				if (!signal.aborted) ended();
-			});
-		},
+			),
 	};
 }
