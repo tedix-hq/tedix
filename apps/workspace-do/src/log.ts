@@ -34,6 +34,12 @@ export type WorkspaceLogFields = {
 	historyMessages: number;
 	imageAttachments: number;
 	historyBytes: number;
+	piEntries: number;
+	piMessages: number;
+	scriptPendingMs: number;
+	scriptLogChars: number;
+	scriptResultChars: number;
+	coldWake: boolean;
 	interrupted: number;
 	retryCount: number;
 	durationMs: number;

@@ -198,8 +198,25 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			);
 		},
 		run: async () => {
+			const { turnId } = this.#turn().plan;
+			const started = Date.now();
+			workspaceLog.info("Workspace Pi wake entered Lifecycle", {
+				event: "workspace.pi_phase",
+				stage: "alarm-start",
+				traceId: turnId,
+				scriptPendingMs:
+					this.#scriptStartedAt === undefined
+						? undefined
+						: started - this.#scriptStartedAt,
+			});
 			await this.#prepareModel();
 			await this.#lifecycle.alarm();
+			workspaceLog.info("Workspace Pi wake left Lifecycle", {
+				event: "workspace.pi_phase",
+				stage: "alarm-end",
+				traceId: turnId,
+				durationMs: Date.now() - started,
+			});
 		},
 		background: (work) => this.ctx.waitUntil(work),
 	});
@@ -222,6 +239,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	/** The turn whose move to Tedix credits is already in the chat. */
 	#shownFallback?: string;
 	#running?: Promise<WorkspacePiResult>;
+	#scriptStartedAt?: number;
 	/** When each step up to the turn's first words ended; logged once. */
 	#steps?: {
 		startedAt: number;
@@ -722,10 +740,28 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			sequence: 0,
 			entry: 0,
 		};
+		const started = Date.now();
+		workspaceLog.info("Workspace Pi reading its active transcript", {
+			event: "workspace.pi_phase",
+			stage: "transcript-start",
+			traceId: plan.turnId,
+		});
+		const transcript = await this.#pi.messages();
+		workspaceLog.info("Workspace Pi read its active transcript", {
+			event: "workspace.pi_phase",
+			stage: "transcript-end",
+			traceId: plan.turnId,
+			durationMs: Date.now() - started,
+			piEntries: transcript.length,
+			piMessages: transcript.reduce(
+				(count, entry) => count + (entry.model?.length ?? 0),
+				0,
+			),
+		});
 		// Only the first user input comes from the person. Corrections enter
 		// separately through #withAdded. Keep the internal progress check private.
 		let firstInput = true;
-		const entries = (await this.#pi.messages()).map((entry) => ({
+		const entries = transcript.map((entry) => ({
 			id: entry.id,
 			messages: (entry.model ?? []).filter((message) => {
 				if (message.role !== "user") return message.role !== "system";
@@ -1016,22 +1052,30 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		script: SavedScript,
 	) {
 		const started = Date.now();
-		const run = await this.runScript(
-			plan,
-			code,
-			String(taskId),
-			script.replay,
-		).catch((error: unknown) => ({
-			ok: false,
-			logs: [] as string[],
-			error: callFailureText(error),
+		this.#scriptStartedAt = started;
+		const run = await this.runScript(plan, code, String(taskId), script.replay)
+			.catch((error: unknown) => ({
+				ok: false,
+				logs: [] as string[],
+				error: callFailureText(error),
+				durationMs: Date.now() - started,
+				unknownCalls: undefined,
+				paused: undefined,
+				waitsFor: undefined,
+				files: [] as string[],
+				imageAttachments: [] as WorkspaceImageAttachment[],
+			}))
+			.finally(() => {
+				this.#scriptStartedAt = undefined;
+			});
+		workspaceLog.info("Workspace Pi received a sandbox reply", {
+			event: "workspace.pi_phase",
+			stage: "sandbox-return",
+			traceId: plan.turnId,
 			durationMs: Date.now() - started,
-			unknownCalls: undefined,
-			paused: undefined,
-			waitsFor: undefined,
-			files: [] as string[],
-			imageAttachments: [] as WorkspaceImageAttachment[],
-		}));
+			scriptLogChars: run.logs.reduce((count, line) => count + line.length, 0),
+			imageAttachments: run.imageAttachments.length,
+		});
 		// A replay answers from the record, so it does not read these again.
 		script.files.push(...run.files);
 		script.images.push(...run.imageAttachments);
@@ -1047,6 +1091,12 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		if (script.images.length)
 			this.ctx.storage.kv.put(images(callId), script.images);
 		const rendered = renderRun(run);
+		workspaceLog.info("Workspace Pi rendered a sandbox reply", {
+			event: "workspace.pi_phase",
+			stage: "sandbox-rendered",
+			traceId: plan.turnId,
+			scriptResultChars: rendered.length,
+		});
 		const unknown = Boolean(run.unknownCalls?.length);
 		if (unknown || run.error?.startsWith("Approval required"))
 			this.ctx.storage.kv.put(heldAction, true);
@@ -1071,9 +1121,35 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	/** Answers "unreadable" when the turn it should go on with is lost. */
 	async drive(): Promise<"unreadable" | undefined> {
+		const started = Date.now();
+		const coldWake = this.#active === undefined;
+		workspaceLog.info("Workspace Pi drive started", {
+			event: "workspace.pi_phase",
+			stage: "drive-start",
+			traceId: this.#active?.plan.turnId,
+			coldWake,
+			scriptPendingMs:
+				this.#scriptStartedAt === undefined
+					? undefined
+					: started - this.#scriptStartedAt,
+		});
 		this.#active ??= this.#savedTurn();
 		if (!this.#active && this.ctx.storage.kv.get(lostTurn)) return "unreadable";
+		if (coldWake)
+			workspaceLog.info("Workspace Pi read its saved turn", {
+				event: "workspace.pi_phase",
+				stage: "checkpoint-end",
+				traceId: this.#active?.plan.turnId,
+				historyMessages: this.#active?.plan.history.length,
+				durationMs: Date.now() - started,
+			});
 		await this.#wake.fired();
+		workspaceLog.info("Workspace Pi drive finished", {
+			event: "workspace.pi_phase",
+			stage: "drive-end",
+			traceId: this.#active?.plan.turnId,
+			durationMs: Date.now() - started,
+		});
 	}
 
 	async notifyApproval(turnId: string, wait: PiApprovalWait) {
