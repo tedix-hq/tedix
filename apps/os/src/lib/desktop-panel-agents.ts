@@ -145,7 +145,7 @@ export function agentConnectionProblem(input: {
 		expiry <= input.now
 	)
 		return {
-			text: "Your Tedix sign-in has ended. Sign in again before running tasks.",
+			text: "Not signed in to Tedix. Sign in before running tasks.",
 			action: "signin",
 		};
 	if (expiry <= input.now + 10 * 60_000)

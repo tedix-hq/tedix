@@ -172,6 +172,8 @@ async function showHome(advanced = false) {
 		settings().localModels?.modelKey,
 		servers,
 	);
+	// When the saved model is gone, offer the best of those that are left.
+	const shown = server ?? (await findModelServer(undefined, servers));
 	const sources = await taskSources(server);
 	if (window !== owner || setupPage !== page) return;
 	const unavailable = Boolean(!server && settings().localModels?.modelKey);
@@ -180,15 +182,17 @@ async function showHome(advanced = false) {
 	if (window !== owner || setupPage !== page) return;
 	render(
 		(unavailable
-			? `Your last model is unavailable. ${servers.some(({ ids }) => ids.length) ? "Choose an available model below. " : ""}`
+			? `Your last model is unavailable. ${shown ? "Choose an available model below. " : ""}`
 			: "") +
 			(sources.length
 				? `Found: ${sources.map(({ label }) => label).join(", ")}.`
-				: `No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models. In Ollama, ${SUGGESTED_LOCAL_MODEL} is a good first model: it can chat and do tasks, and needs about 7 GB of memory.`),
+				: shown
+					? ""
+					: `No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models. In Ollama, ${SUGGESTED_LOCAL_MODEL} is a good first model: it can chat and do tasks, and needs about 7 GB of memory.`),
 		open,
 		servers,
 		// The one chats use, also when nobody has chosen.
-		server && `${server.provider}:${server.port}:${server.ids[0]}`,
+		shown && `${shown.provider}:${shown.port}:${shown.ids[0]}`,
 	);
 }
 

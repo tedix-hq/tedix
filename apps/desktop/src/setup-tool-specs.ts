@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,6 +21,21 @@ import {
 /** How long OpenCode 2 gets to load its plugins and reach their servers. */
 const OPENCODE_LOAD_MS = 8_000;
 
+/** Whether OpenCode's own settings name the Tedix plugin. */
+function openCodeHasTedix(): boolean {
+	const folder = join(
+		process.env.XDG_CONFIG_HOME || join(homedir(), ".config"),
+		"opencode",
+	);
+	return ["opencode.jsonc", "opencode.json"].some((file) => {
+		try {
+			return readFileSync(join(folder, file), "utf8").includes("tedix");
+		} catch {
+			return false;
+		}
+	});
+}
+
 /**
  * What `opencode mcp list` says. OpenCode 2 answers before it has loaded the
  * Tedix plugin, so this asks one private server until the plugin is there.
@@ -35,6 +51,8 @@ export async function listOpenCodeConnections(
 		return run(command, ["mcp", "list"], options);
 	const closed = new AbortController();
 	const env = { OPENCODE_PASSWORD: randomUUID() };
+	// Without the plugin there is nothing to wait for.
+	const expected = openCodeHasTedix();
 	const address = Promise.withResolvers<string | undefined>();
 	const server = run(command, ["serve", "--stdio", "--port", "0"], {
 		env,
@@ -57,7 +75,11 @@ export async function listOpenCodeConnections(
 				env,
 				timeoutMs: OPENCODE_LOAD_MS,
 			});
-			if (!list.ok || !/^No MCP servers|\btedix\s+pending/m.test(list.output))
+			if (
+				!expected ||
+				!list.ok ||
+				!/^No MCP servers|\btedix\s+pending/m.test(list.output)
+			)
 				break;
 			await delay(300);
 		} while (!closed.signal.aborted);
