@@ -2,10 +2,13 @@ import {
 	atLocalClock,
 	nextRunAfter,
 } from "@tedix/api-contract/utils/chat-schedule-time";
+import type { OsChatScheduleRun } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { privateMemoryReader } from "./workspace-private-memory";
 import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
 import type { WorkspaceStorage } from "./runtime";
+import type { TurnRow } from "./workspace-chat-rows";
+import { plainTurnError, turnFailure } from "./turn-failure";
 
 export const PRIVATE_TASK_NOTICE =
 	"Background tasks cannot read this chat because it contains private organization memory. Schedule the task in a new chat. Reminders still work here.";
@@ -25,6 +28,9 @@ const scheduleInput = z
 		"Give either delayMinutes or at, such as 2027-01-04T09:00.",
 	);
 const idInput = z.strictObject({ id: z.uuid() });
+const runNowInput = idInput.extend({
+	failedTurnId: z.string().min(1).max(200).optional(),
+});
 const updateInput = idInput
 	.extend({
 		text: scheduleInput.shape.text.optional(),
@@ -60,6 +66,74 @@ export interface ChatScheduleRow {
 	time_zone: string | null;
 }
 
+export const scheduleTurnResults = {
+	running: "running",
+	finished: "completed",
+	failed: "failed",
+	cancelled: "canceled",
+	waiting: "awaiting_approval",
+} as const satisfies Record<TurnRow["status"], OsChatScheduleRun["status"]>;
+
+export const scheduleTurnPrefix = (id: string) => `chat-schedule:${id}:`;
+
+export function scheduleFailureReason(
+	storage: WorkspaceStorage,
+	conversationId: string,
+	turnId: string,
+	rawError: string | null,
+): string {
+	// Prefer the safe text already shown in the answer. The event may have aged
+	// out; the turn row keeps the error, which must be translated before use.
+	const [event] = storage.exec<{ reason: string | null }>(
+		`SELECT json_extract(body, '$.error') AS reason FROM events
+		 WHERE turn_id = ? AND conversation_id = ? AND type = 'turn.finished'
+		 ORDER BY seq DESC LIMIT 1`,
+		turnId,
+		conversationId,
+	);
+	return plainTurnError(
+		event?.reason ??
+			(rawError ? turnFailure(rawError).error : "No reason was recorded."),
+	);
+}
+
+export function pastScheduleRuns(
+	storage: WorkspaceStorage,
+	schedule: Pick<
+		ChatScheduleRow,
+		"id" | "conversation_id" | "kind" | "repeat_ms"
+	>,
+): OsChatScheduleRun[] | undefined {
+	if (schedule.kind !== "task" || !schedule.repeat_ms) return undefined;
+	const prefix = scheduleTurnPrefix(schedule.id);
+	// The suffix is a numeric due time. An indexed range avoids workerd's
+	// short LIKE/GLOB pattern limit.
+	return storage
+		.exec<Pick<TurnRow, "turn_id" | "started_at" | "status" | "error">>(
+			`SELECT turn_id, started_at, status, error FROM turns
+			 WHERE turn_id >= ? AND turn_id < ? AND conversation_id = ? AND actor_kind = 'service'
+			 ORDER BY started_at DESC, turn_id DESC LIMIT 20`,
+			`${prefix}0`,
+			`${prefix}:`,
+			schedule.conversation_id,
+		)
+		.map((row) => ({
+			turnId: row.turn_id,
+			startedAt: row.started_at,
+			status: scheduleTurnResults[row.status],
+			...(row.status === "failed"
+				? {
+						reason: scheduleFailureReason(
+							storage,
+							schedule.conversation_id,
+							row.turn_id,
+							row.error,
+						),
+					}
+				: {}),
+		}));
+}
+
 /** The time zone of the person's browser when they last wrote here. */
 export const personTimeZoneKey = (actorId: string) =>
 	`person-time-zone:${actorId}`;
@@ -88,6 +162,7 @@ export function chatSchedules(
 		conversationId: string;
 		actorId: string;
 		tediId: string | null;
+		workspaceId?: string;
 	},
 	armAlarm: (dueAt: number) => Promise<void>,
 ) {
@@ -253,18 +328,52 @@ export function chatSchedules(
 						: now;
 			return save(row, { ...row, due_at, paused: 0 });
 		},
-		runScheduleNow: (input: unknown) => {
-			const row = own(parseInput(idInput, input).id);
-			if (row.paused)
+		runScheduleNow: async (input: unknown) => {
+			const { id, failedTurnId } = parseInput(runNowInput, input);
+			const row = own(id);
+			if (row.paused && !failedTurnId)
 				throw new CallNotApplied("Resume this schedule before running it.");
-			return save(row, { ...row, due_at: Date.now() });
+			if (
+				failedTurnId &&
+				(row.kind !== "task" ||
+					!row.repeat_ms ||
+					!failedTurnId.startsWith(scheduleTurnPrefix(id)) ||
+					!storage.exec(
+						`SELECT turn_id FROM turns WHERE turn_id = ? AND conversation_id = ?
+						 AND actor_kind = 'service' AND status = 'failed'`,
+						failedTurnId,
+						row.conversation_id,
+					).length)
+			)
+				throw new CallNotApplied(
+					"No failed run of this repeating task has that ID.",
+				);
+			checkTask(row.kind);
+			const now = Date.now();
+			// The due time is part of the turn ID. Do not reuse an existing turn.
+			const dueAt = storage.exec(
+				"SELECT turn_id FROM turns WHERE turn_id = ?",
+				`${scheduleTurnPrefix(id)}${now}`,
+			).length
+				? now + 1
+				: now;
+			await armAlarm(dueAt);
+			if (own(id).paused && !failedTurnId)
+				throw new CallNotApplied("Resume this schedule before running it.");
+			checkTask(row.kind);
+			storage.run(
+				"UPDATE chat_schedules SET due_at = ?, paused = 0 WHERE id = ?",
+				dueAt,
+				id,
+			);
+			return { id, nextAt: new Date(dueAt).toISOString() };
 		},
 		remind: (input: unknown) => schedule("reminder", input),
 		scheduleTask: (input: unknown) => schedule("task", input),
 		listSchedules: () =>
 			storage
 				.exec<ChatScheduleRow>(
-					`SELECT id, kind, text, due_at, repeat_ms, paused FROM chat_schedules
+					`SELECT id, conversation_id, kind, text, due_at, repeat_ms, paused FROM chat_schedules
 					 WHERE conversation_id = ? AND actor_id = ? ORDER BY due_at LIMIT ?`,
 					turn.conversationId,
 					turn.actorId,
@@ -277,6 +386,16 @@ export function chatSchedules(
 					nextAt: row.paused ? null : new Date(row.due_at).toISOString(),
 					paused: Boolean(row.paused),
 					repeatMinutes: row.repeat_ms ? row.repeat_ms / MINUTE : null,
+					pastRuns: pastScheduleRuns(storage, row)?.map((run) => ({
+						...run,
+						answerHref: turn.workspaceId
+							? `/chat?${new URLSearchParams({
+									workspace: turn.workspaceId,
+									conversation: `ws:${turn.workspaceId}:${turn.conversationId}`,
+									message: run.turnId,
+								})}`
+							: undefined,
+					})),
 				})),
 		cancelSchedule: (input: unknown) => {
 			const { id } = parseInput(idInput, input);

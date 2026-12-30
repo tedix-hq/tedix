@@ -55,7 +55,7 @@ import {
 	seedCore,
 	coreSql,
 } from "./storage-fence-setup";
-import { newWorkspace, toolResults } from "./workspace-do-suite";
+import { codeReturn, newWorkspace, toolResults } from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -759,6 +759,128 @@ test("a task pauses once if the chat became private after scheduling", async () 
 		removed: true,
 	});
 });
+
+test.each([undefined, "tedi1"])(
+	"the browser and chat can read and retry repeating task runs (tedi: %s)",
+	async (tediId) => {
+		const own = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		if (tediId)
+			await fixtureSql(
+				"UPDATE tedis SET status = 'active' WHERE id = ?",
+				tediId,
+			).run();
+		const ws = workspace(own);
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const { conversationId } = await runCode(
+			ws,
+			own,
+			"Check the count every hour.",
+			'export default ({chat}) => chat.scheduleTask({text:"Check the count.",delayMinutes:60,repeatMinutes:60})',
+			{ tediId },
+		);
+		const [schedule] = await ws.listPersonSchedules(own, "u1");
+		const { id } = schedule!;
+		const read = () => ws.listPersonSchedules(own, "u1", conversationId);
+		const runNow = async () => {
+			expect(await runDurableObjectAlarm(ws)).toBe(true);
+			return runInDurableObject(
+				ws,
+				(_, state) =>
+					state.storage.sql
+						.exec<{ last_turn_id: string }>(
+							"SELECT last_turn_id FROM chat_schedules WHERE id = ?",
+							id,
+						)
+						.one().last_turn_id,
+			);
+		};
+		await ws.scriptModel(own, [{ text: "Seven boxes." }]);
+		await ws.changePersonSchedule(own, "u1", id, { action: "run_now" });
+		const completedTurnId = await runNow();
+		await expectFinished(ws, own, completedTurnId, "Seven boxes.");
+
+		await ws.scriptModel(own, [{ text: "", stopReason: "error" }]);
+		await ws.changePersonSchedule(own, "u1", id, { action: "run_now" });
+		const failedTurnId = await runNow();
+		expect(await ws.awaitTurn(own, failedTurnId, 20_000)).toMatchObject({
+			status: "failed",
+		});
+		const failure = ofType(
+			await conversationEvents(ws, own, conversationId),
+			"turn.finished",
+		).find((event) => event.turnId === failedTurnId);
+		expect(failure?.error).toBeTruthy();
+		const pastRuns = [
+			{
+				turnId: failedTurnId,
+				startedAt: expect.any(String),
+				status: "failed",
+				reason: failure?.error,
+			},
+			{
+				turnId: completedTurnId,
+				startedAt: expect.any(String),
+				status: "completed",
+			},
+		];
+		expect(await read()).toMatchObject([{ id, pastRuns }]);
+		expect(await ws.listPersonSchedules(own, "u1")).toMatchObject([
+			{ lastResult: { status: "failed", reason: failure?.error } },
+		]);
+		expect(await ws.listPersonSchedules(own, "u2", conversationId)).toEqual([]);
+		expect(
+			await ws.listPersonSchedules(own, "u1", crypto.randomUUID()),
+		).toEqual([]);
+		expect(
+			await ws.changePersonSchedule(own, "u2", id, {
+				action: "run_now",
+				failedTurnId,
+			}),
+		).toEqual({ updated: false });
+		await expectRpcFailure(
+			() =>
+				ws.changePersonSchedule(own, "u1", id, {
+					action: "run_now",
+					failedTurnId: completedTurnId,
+				}),
+			"No failed run",
+		);
+
+		await ws.changePersonSchedule(own, "u1", id, { action: "pause" });
+		const agent = await runCode(
+			ws,
+			own,
+			"Show the task’s past runs and run the failed one again.",
+			`export default async ({chat}) => {
+				const [schedule] = await chat.listSchedules();
+				const failed = schedule.pastRuns.find(run => run.status === "failed");
+				await chat.runScheduleNow({id: schedule.id, failedTurnId: failed.turnId});
+				return schedule.pastRuns;
+			}`,
+			{ conversationId, tediId },
+		);
+		const agentRuns = await codeReturn(ws, own, conversationId, agent.turnId);
+		expect(agentRuns).toMatchObject(pastRuns);
+		for (const run of agentRuns)
+			expect(
+				new URL(run.answerHref, "https://example.test").searchParams.get(
+					"message",
+				),
+			).toBe(run.turnId);
+
+		await ws.scriptModel(own, [{ text: "Eight boxes." }]);
+		const retriedTurnId = await runNow();
+		expect(retriedTurnId).not.toBe(failedTurnId);
+		await expectFinished(ws, own, retriedTurnId, "Eight boxes.");
+		expect(await read()).toMatchObject([
+			{
+				paused: false,
+				pastRuns: [{ turnId: retriedTurnId, status: "completed" }, ...pastRuns],
+			},
+		]);
+	},
+);
 
 test("a tedi changes, pauses, resumes and runs its own task, and answers the run", async () => {
 	await privateTo(scope, "u1");

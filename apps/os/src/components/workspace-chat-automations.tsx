@@ -21,6 +21,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { nextRunLine } from "@/lib/workspace-schedules";
+import { WorkspaceChatAutomationRuns } from "./workspace-chat-automation-runs";
 
 const UNITS = { minute: 1, hour: 60, day: 1_440 } as const;
 type Unit = keyof typeof UNITS;
@@ -100,6 +101,8 @@ export function WorkspaceChatAutomations({
 						<Automation
 							key={item.id}
 							item={item}
+							workspaceId={workspaceId}
+							conversationId={conversationId}
 							busy={change.isPending}
 							onChange={(next) =>
 								change.mutateAsync({ id: item.id, change: next }).then(
@@ -126,10 +129,14 @@ export function WorkspaceChatAutomations({
 
 function Automation({
 	item,
+	workspaceId,
+	conversationId,
 	busy,
 	onChange,
 }: {
 	item: OsChatSchedule;
+	workspaceId: string;
+	conversationId: string;
 	busy: boolean;
 	onChange: (change: Change) => Promise<boolean>;
 }) {
@@ -211,6 +218,15 @@ function Automation({
 					variant="ghost"
 				/>
 			</div>
+			<WorkspaceChatAutomationRuns
+				item={item}
+				workspaceId={workspaceId}
+				conversationId={conversationId}
+				busy={busy}
+				onRetry={(failedTurnId) =>
+					void onChange({ action: "run_now", failedTurnId })
+				}
+			/>
 			<ConfirmDialog
 				open={removing}
 				onOpenChange={setRemoving}

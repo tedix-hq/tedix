@@ -66,6 +66,7 @@ Later, in this chat:
 await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes
 await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets you do a task later
 Both take repeatMinutes only when the person wants it repeated. listSchedules() and cancelSchedule({ id }) are there too.
+For past runs, use env.chat.listSchedules() and link to each answer with its answerHref. To run a failed task again when asked, use env.chat.runScheduleNow({ id, failedTurnId }); this also resumes a paused task.
 Web:
 await env.web.fetch("https://…") → { title, text }: one page by its address. You cannot search the web.
 A chart or table under your answer:

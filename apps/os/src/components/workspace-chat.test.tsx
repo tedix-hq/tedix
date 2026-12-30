@@ -90,6 +90,8 @@ import {
 	workspaceWorkOfferProjectsQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
+import { validateChatSearch } from "@/lib/canvas-search";
+import { WorkspaceChatAutomationRuns } from "./workspace-chat-automation-runs";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -624,6 +626,60 @@ describe("LinkedWorkCard", () => {
 			),
 		).toBe(false);
 	});
+});
+
+it("links each past automation run to its own answer and retries only the failed run", () => {
+	const workspaceId = "355fa208-df58-4ccc-9a2e-686d064f2426";
+	const id = "e0d42955-c6ec-4506-81d4-cd8b6fdb21e1";
+	const failedId = `chat-schedule:${id}:1798480000000`;
+	const completedId = `chat-schedule:${id}:1798476400000`;
+	const retry = vi.fn();
+	act(() =>
+		root.render(
+			<WorkspaceChatAutomationRuns
+				workspaceId={workspaceId}
+				conversationId="c1"
+				busy={false}
+				onRetry={retry}
+				item={{
+					id,
+					kind: "task",
+					text: "Check the count",
+					repeatMinutes: 60,
+					nextRunAt: null,
+					paused: true,
+					pastRuns: [
+						{
+							turnId: failedId,
+							startedAt: at,
+							status: "failed",
+							reason: "The model took too long to answer.",
+						},
+						{ turnId: completedId, startedAt: at, status: "completed" },
+					],
+				}}
+			/>,
+		),
+	);
+	const button = (label: string) =>
+		[...host.querySelectorAll("button")].find(
+			(element) => element.textContent === label,
+		);
+	act(() => button("Past runs")!.click());
+	expect(host.textContent).toContain("The model took too long to answer.");
+	expect(host.textContent).toContain("Completed");
+	const destinations = [...host.querySelectorAll("a")].map((link) =>
+		validateChatSearch(Object.fromEntries(new URL(link.href).searchParams)),
+	);
+	expect(destinations).toEqual(
+		[failedId, completedId].map((message) => ({
+			workspace: workspaceId,
+			conversation: `ws:${workspaceId}:c1`,
+			message,
+		})),
+	);
+	act(() => button("Resume and run again")!.click());
+	expect(retry).toHaveBeenCalledExactlyOnceWith(failedId);
 });
 
 describe("WorkspaceChat", () => {

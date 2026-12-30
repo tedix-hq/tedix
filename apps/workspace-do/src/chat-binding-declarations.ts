@@ -95,16 +95,16 @@ interface Chat {
   remind(input: { text: string; delayMinutes?: number; at?: string; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
   /** Have an agent do something in this chat later, timed like remind. Not for a task a person does: that is env.work.create with forMe. You answer each run, with workspace service permissions: no personal accounts, memory or connected tools. */
   scheduleTask(input: { text: string; delayMinutes?: number; at?: string; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
-  /** List and cancel schedules created by the sender in this conversation. */
-  listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string | null; paused: boolean; repeatMinutes: number | null }>>;
+  /** List schedules created by the sender in this conversation. Repeating tasks include their latest runs, with plain failure reasons and links to their answers. */
+  listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string | null; paused: boolean; repeatMinutes: number | null; pastRuns?: Array<{ turnId: string; startedAt: string; status: "running" | "completed" | "failed" | "canceled" | "awaiting_approval"; reason?: string; answerHref?: string }> }>>;
   cancelSchedule(input: { id: string }): Promise<{ cancelled: boolean }>;
   /** Change your own task or a reminder. A new repeatMinutes counts from now unless delayMinutes or at names the next run. */
   updateSchedule(input: { id: string; text?: string; delayMinutes?: number; at?: string; repeatMinutes?: number }): Promise<{ id: string; nextAt: string | null }>;
   pauseSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
   /** Runs missed while paused are skipped. */
   resumeSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
-  /** Moves the next run to after this reply. Cancelling now cancels the queued run too. A one-time schedule is removed when it fires. */
-  runScheduleNow(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
+  /** Moves the next run to after this reply. To run again after a failure, pass the failed run's turnId from listSchedules as failedTurnId. This also resumes a paused repeating task; say so when the person asks to retry. Cancelling now cancels the queued run too. A one-time schedule is removed when it fires. */
+  runScheduleNow(input: { id: string; failedTurnId?: string }): Promise<{ id: string; nextAt: string | null }>;
   ask(input: { text: string; choices: string[]; recommended?: string }): Promise<{ asked: true; message: string }>;
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;
   handPart(input: { tedi: string; part: string }): Promise<{ started: string; message: string }>;

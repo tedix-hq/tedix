@@ -25,8 +25,16 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 	protected abstract override readonly svc: OutputRpcServices &
 		Pick<WorkspaceServices, "chatSchedules" | "personChats" | "moves">;
 
-	listPersonSchedules(scope: WorkspaceScope, userId: string) {
-		return this.svc.chatSchedules.listPersonSchedules(scope, userId);
+	listPersonSchedules(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId?: string,
+	) {
+		return this.svc.chatSchedules.listPersonSchedules(
+			scope,
+			userId,
+			conversationId,
+		);
 	}
 
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {

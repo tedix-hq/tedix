@@ -29,7 +29,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type {
 	OsChatScheduleChange,
-	OsScheduleRow,
+	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	GuestChatMessage,
@@ -242,18 +242,8 @@ interface WorkspaceChatRuntime {
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,
-	): Promise<
-		Array<{
-			id: string;
-			conversationId: string;
-			kind: "reminder" | "task";
-			text: string;
-			repeatMinutes: number | null;
-			nextRunAt: string;
-			paused: boolean;
-			lastResult?: OsScheduleRow["lastResult"];
-		}>
-	>;
+		conversationId?: string,
+	): Promise<PersonChatSchedule[]>;
 	changePersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,

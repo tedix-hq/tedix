@@ -288,8 +288,16 @@ export class InternalEntrypoint
 	personChatApprovals(scope: WorkspaceScope, userId: string) {
 		return workspaceStub(this.env, scope).personChatApprovals(scope, userId);
 	}
-	listPersonSchedules(scope: WorkspaceScope, userId: string) {
-		return workspaceStub(this.env, scope).listPersonSchedules(scope, userId);
+	listPersonSchedules(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId?: string,
+	) {
+		return workspaceStub(this.env, scope).listPersonSchedules(
+			scope,
+			userId,
+			conversationId,
+		);
 	}
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
 		return workspaceStub(this.env, scope).cancelPersonSchedule(

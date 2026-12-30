@@ -664,6 +664,7 @@ export function workspaceChatBindingDeps(
 							conversationId: turn.conversationId,
 							actorId: accountActor.id,
 							tediId: started.tedi_id,
+							workspaceId: scope.workspaceId,
 						},
 						async (dueAt) => {
 							await host.scheduleAlarm(dueAt);

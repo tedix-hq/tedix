@@ -160,6 +160,20 @@ export const ListOsChatSchedulesInputSchema = z.strictObject({
 	conversationId: z.string().min(1).max(200),
 });
 
+const OsChatScheduleRunSchema = z.strictObject({
+	turnId: z.string(),
+	startedAt: z.string(),
+	status: z.enum([
+		"running",
+		"completed",
+		"failed",
+		"canceled",
+		"awaiting_approval",
+	]),
+	reason: z.string().optional(),
+});
+export type OsChatScheduleRun = z.infer<typeof OsChatScheduleRunSchema>;
+
 /** One reminder or repeating task the signed-in person has in a chat. */
 export const OsChatScheduleSchema = z.strictObject({
 	id: z.uuid(),
@@ -171,8 +185,13 @@ export const OsChatScheduleSchema = z.strictObject({
 	nextRunAt: z.string().nullable(),
 	paused: z.boolean(),
 	lastResult: scheduleRow.lastResult,
+	pastRuns: z.array(OsChatScheduleRunSchema).optional(),
 });
 export type OsChatSchedule = z.infer<typeof OsChatScheduleSchema>;
+export type PersonChatSchedule = OsChatSchedule & {
+	conversationId: string;
+	nextRunAt: string;
+};
 
 /** The changes a person can make to a chat schedule, one at a time. */
 export const OsChatScheduleChangeSchema = z.discriminatedUnion("action", [
@@ -183,7 +202,10 @@ export const OsChatScheduleChangeSchema = z.discriminatedUnion("action", [
 	}),
 	z.strictObject({ action: z.literal("pause") }),
 	z.strictObject({ action: z.literal("resume") }),
-	z.strictObject({ action: z.literal("run_now") }),
+	z.strictObject({
+		action: z.literal("run_now"),
+		failedTurnId: z.string().min(1).max(200).optional(),
+	}),
 ]);
 export type OsChatScheduleChange = z.infer<typeof OsChatScheduleChangeSchema>;
 

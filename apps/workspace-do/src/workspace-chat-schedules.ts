@@ -1,13 +1,17 @@
 import { nextRunAfter } from "@tedix/api-contract/utils/chat-schedule-time";
 import type {
 	OsChatScheduleChange,
-	OsScheduleRow,
+	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { ownProviderNeedsPerson } from "@tedix/api-contract/schemas/model-fallback";
 import { privateMemoryReader } from "./workspace-private-memory";
 import {
 	chatSchedules,
+	pastScheduleRuns,
 	PRIVATE_TASK_NOTICE,
+	scheduleFailureReason,
+	scheduleTurnPrefix,
+	scheduleTurnResults,
 	type ChatScheduleRow,
 } from "./chat-schedules";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
@@ -37,20 +41,13 @@ interface Host {
 	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
-const turnResults = {
-	running: "running",
-	finished: "completed",
-	failed: "failed",
-	cancelled: "canceled",
-	waiting: "awaiting_approval",
-} as const satisfies Record<
-	TurnRow["status"],
-	NonNullable<OsScheduleRow["lastResult"]>["status"]
->;
-
 /** Reminders and recurring tasks set in a chat: listing, cancelling and delivering them when due. */
 export function createWorkspaceChatSchedules(host: Host) {
-	function listPersonSchedules(scope: WorkspaceScope, userId: string) {
+	function listPersonSchedules(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId?: string,
+	): PersonChatSchedule[] {
 		host.bindScope(scope);
 		return host.store
 			.exec<
@@ -67,13 +64,18 @@ export function createWorkspaceChatSchedules(host: Host) {
 					last_fired_at: string | null;
 					turn_status: TurnRow["status"] | null;
 					finished_at: string | null;
+					error: string | null;
+					last_turn_id: string | null;
 				}
 			>(
-				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.due_at, s.paused, s.last_fired_at, t.status AS turn_status, t.finished_at
+				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.due_at, s.paused, s.last_fired_at,
+				        t.status AS turn_status, t.finished_at, t.error, s.last_turn_id
 				 FROM chat_schedules s
 				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
-				 WHERE s.actor_id = ? ORDER BY s.due_at, s.id`,
+				 WHERE s.actor_id = ? ${conversationId === undefined ? "" : "AND s.conversation_id = ?"}
+				 ORDER BY s.due_at, s.id`,
 				userId,
+				...(conversationId === undefined ? [] : [conversationId]),
 			)
 			.map((row) => ({
 				id: row.id,
@@ -85,12 +87,25 @@ export function createWorkspaceChatSchedules(host: Host) {
 				nextRunAt: new Date(row.due_at).toISOString(),
 				lastResult: row.turn_status
 					? {
-							status: turnResults[row.turn_status],
+							status: scheduleTurnResults[row.turn_status],
 							at: row.finished_at ?? row.last_fired_at,
+							...(row.turn_status === "failed" && row.last_turn_id
+								? {
+										reason: scheduleFailureReason(
+											host.store,
+											row.conversation_id,
+											row.last_turn_id,
+											row.error,
+										),
+									}
+								: {}),
 						}
 					: row.kind === "reminder" && row.last_fired_at
 						? { status: "reminder_posted" as const, at: row.last_fired_at }
 						: null,
+				...(conversationId === undefined
+					? {}
+					: { pastRuns: pastScheduleRuns(host.store, row) }),
 			}));
 	}
 
@@ -109,7 +124,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 				userId,
 			)[0];
 		const row = find();
-		if (!row || (change.action === "run_now" && row.paused))
+		if (
+			!row ||
+			(change.action === "run_now" && row.paused && !change.failedTurnId)
+		)
 			return { updated: false };
 		const schedules = chatSchedules(
 			host.store,
@@ -135,7 +153,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 					await schedules.resumeSchedule({ id });
 					break;
 				case "run_now":
-					await schedules.runScheduleNow({ id });
+					await schedules.runScheduleNow({
+						id,
+						failedTurnId: change.failedTurnId,
+					});
 			}
 		} catch (error) {
 			// It ran for the last time or was cancelled while this was saved.
@@ -246,7 +267,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 					schedule.due_at,
 				).length > 0;
 			if (!active()) continue;
-			const turnId = `chat-schedule:${schedule.id}:${schedule.due_at}`;
+			const turnId = `${scheduleTurnPrefix(schedule.id)}${schedule.due_at}`;
 			if (
 				access === "allowed" &&
 				schedule.kind === "task" &&

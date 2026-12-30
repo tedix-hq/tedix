@@ -79,6 +79,7 @@ export async function listChatSchedules(
 	const rows = await requireWorkspaceRuntime(context.env).listPersonSchedules(
 		scope,
 		userId,
+		input.conversationId,
 	);
 	return {
 		items: rows
@@ -91,6 +92,7 @@ export async function listChatSchedules(
 				nextRunAt: row.paused ? null : row.nextRunAt,
 				paused: row.paused,
 				lastResult: row.lastResult,
+				pastRuns: row.pastRuns,
 			})),
 	};
 }

@@ -12,7 +12,7 @@ import type { GuestChatRead } from "./workspace-guest-chat";
 import type { ParentChat } from "./workspace-side-chat";
 import type {
 	OsChatScheduleChange,
-	OsScheduleRow,
+	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ChangeRecord,
@@ -245,18 +245,8 @@ export interface WorkspaceRpc
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,
-	): Promise<
-		Array<{
-			id: string;
-			conversationId: string;
-			kind: "reminder" | "task";
-			text: string;
-			repeatMinutes: number | null;
-			nextRunAt: string;
-			paused: boolean;
-			lastResult?: OsScheduleRow["lastResult"];
-		}>
-	>;
+		conversationId?: string,
+	): Promise<PersonChatSchedule[]>;
 	changePersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,
