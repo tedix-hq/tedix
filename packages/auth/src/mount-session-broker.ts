@@ -106,6 +106,7 @@ export function mountSessionBroker(
 	options?: {
 		installationOsOrigin?: string;
 		customHost?: SessionBrokerCustomHost;
+		defaultLogoutRedirect?: string;
 		renewal?: boolean;
 	},
 ) {
@@ -141,6 +142,7 @@ export function mountSessionBroker(
 				customHost: options?.customHost,
 				broker,
 				correlationCookie,
+				defaultLogoutRedirect: options?.defaultLogoutRedirect,
 				failureRedirectPath: policy.failureRedirectPath,
 				preserveSessionOnFailure: renewal,
 				currentSubject,

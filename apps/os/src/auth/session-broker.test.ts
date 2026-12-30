@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { validateToken } from "@tedix/auth/jwt";
+import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -221,6 +222,112 @@ describe("OS broker status", () => {
 		const cookies = response?.headers.getSetCookie().join("\n") ?? "";
 		expect(cookies).toContain(`${CLI_BROKER_SESSION_COOKIE}=;`);
 		expect(cookies).toContain(`${CLI_BROKER_CORRELATION_COOKIE}=;`);
+	});
+});
+
+describe("sign-in after OS logout", () => {
+	const previousOrigin = "https://acme.os.tedix.dev";
+	const launcherOrigin = "https://os.tedix.dev";
+	const nextOrigin = "https://other.os.tedix.dev";
+	const intentId = "a".repeat(43);
+
+	async function journey(
+		origin: string,
+		tenantId: string | null,
+		query: string,
+		result: Awaited<ReturnType<SessionBrokerRpc["exchangeCode"]>>,
+	) {
+		const createIntent = vi.fn<SessionBrokerRpc["createIntent"]>(async () => ({
+			authorizeUrl: `https://auth.tedix.dev/tedix/session/authorize?intent=${intentId}`,
+			intentId,
+			expiresAt: Math.floor(Date.now() / 1000) + 60,
+		}));
+		const brokerEnv = {
+			OS_SESSION_BROKER: { createIntent, exchangeCode: async () => result },
+		};
+		const handle = (path: string, headers: HeadersInit) =>
+			handleOsSessionBroker(
+				new Request(`${origin}/auth/session-broker/${path}`, { headers }),
+				brokerEnv,
+				resolveOsTenant(new URL(origin).hostname),
+				tenantId,
+			);
+		const start = await handle(`start?${query}`, {
+			"Sec-Fetch-Site": "same-origin",
+		});
+		expect(start?.status).toBe(302);
+		const correlation = start!.headers.getSetCookie()[0]!.split(";")[0]!;
+		const callback = await handle(`callback?intent=${intentId}&code=code`, {
+			Cookie: correlation,
+		});
+		return { intent: createIntent.mock.calls[0]![0], callback: callback! };
+	}
+
+	it("verifies a second account without selecting the previous account's organization", async () => {
+		const logout = await journey(previousOrigin, "T-acme", "operation=logout", {
+			kind: "logout",
+		});
+		expect(logout.callback.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^__Host-tedix-os-session=;/),
+		);
+		const landing = new URL(
+			logout.callback.headers.get("Location")!,
+			previousOrigin,
+		);
+		expect(landing.href).toBe(`${launcherOrigin}/`);
+
+		// This person's only tenant is T-other. Their first verified session must
+		// work on the chooser without first requesting a session for T-acme.
+		const nextSession = {
+			kind: "session" as const,
+			sessionJwt: "other-user-jwt",
+			expiresAt: Math.floor(Date.now() / 1000) + 600,
+			subject: "other-user",
+			tenantId: "T-other",
+		};
+		const signIn = await journey(
+			landing.origin,
+			null,
+			"redirect_to=%2F",
+			nextSession,
+		);
+		expect(signIn.intent).toMatchObject({
+			operation: "resume_session",
+			tenantId: null,
+			targetOrigin: launcherOrigin,
+		});
+		expect(signIn.callback.headers.get("Location")).toBe("/");
+		expect(signIn.callback.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^__Host-tedix-os-session=other-user-jwt;/),
+		);
+
+		const deepLink = "/workspace/123?panel=files";
+		const query = new URLSearchParams({ redirect_to: deepLink }).toString();
+		const allowed = await journey(nextOrigin, "T-other", query, nextSession);
+		expect(allowed.intent).toMatchObject({
+			operation: "issue_session",
+			tenantId: "T-other",
+		});
+		expect(allowed.callback.headers.get("Location")).toBe(deepLink);
+		const denied = await journey(previousOrigin, "T-acme", query, nextSession);
+		expect(denied.callback.headers.get("Location")).toBe(
+			"/?error=session_unavailable",
+		);
+		expect(denied.callback.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^__Host-tedix-os-session=;/),
+		);
+	});
+
+	it("keeps the explicit desktop account-switch destination", async () => {
+		const destination = "/auth/desktop/sign-in?state=desktop-key";
+		const query = new URLSearchParams({
+			operation: "logout",
+			redirect_to: destination,
+		}).toString();
+		const { callback } = await journey(previousOrigin, "T-acme", query, {
+			kind: "logout",
+		});
+		expect(callback.headers.get("Location")).toBe(destination);
 	});
 });
 

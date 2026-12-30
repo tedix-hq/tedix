@@ -41,6 +41,8 @@ export interface StartProductSessionBrokerInput extends ProductSessionBrokerOpti
 }
 
 export interface FinishProductSessionBrokerInput extends ProductSessionBrokerOptions {
+	/** Server-owned destination for a successful logout with no explicit path. */
+	defaultLogoutRedirect?: string;
 	preserveSessionOnFailure?: boolean;
 	currentSubject?: string;
 	request: Request;
@@ -360,10 +362,13 @@ export async function finishProductSessionBroker(
 		});
 		const headers = new Headers();
 		headers.append("Set-Cookie", expireCookie(input.correlationCookie));
+		let destination = correlation.redirectPath;
 		if (correlation.operation === "logout") {
 			if (result.kind !== "logout")
 				throw new Error("Unexpected session result");
 			headers.append("Set-Cookie", expireCookie(input.productCookie));
+			if (destination === "/" && input.defaultLogoutRedirect)
+				destination = input.defaultLogoutRedirect;
 		} else {
 			if (result.kind !== "session")
 				throw new Error("Unexpected logout result");
@@ -388,7 +393,7 @@ export async function finishProductSessionBroker(
 				),
 			);
 		}
-		return redirectResponse(correlation.redirectPath, headers);
+		return redirectResponse(destination, headers);
 	} catch {
 		return callbackFailure(
 			input.correlationCookie,

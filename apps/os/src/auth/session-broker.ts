@@ -2,9 +2,10 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { validateUserSession } from "@tedix/auth/user-session";
 import { mountSessionBroker } from "@tedix/auth/mount-session-broker";
 import { resolveProductSession } from "@tedix/auth/product-session-cookies";
-import type {
-	SessionBrokerCustomHost,
-	SessionBrokerRpc,
+import {
+	SESSION_BROKER_LOGIN_ORIGIN,
+	type SessionBrokerCustomHost,
+	type SessionBrokerRpc,
 } from "@tedix/auth/session-broker";
 import type { resolveOsTenant } from "@/shared/os-tenant";
 import {
@@ -157,6 +158,12 @@ export async function handleOsSessionBroker(
 	const mounted = mountSessionBroker(cli ? "cli" : "os", broker, {
 		installationOsOrigin: env.OS_URL,
 		customHost,
+		// Clear the tenant cookie on its own host, then start the next sign-in
+		// at the launcher without selecting the previous person's organization.
+		defaultLogoutRedirect:
+			!cli && host.kind === "tenant"
+				? new URL("/", env.OS_URL ?? SESSION_BROKER_LOGIN_ORIGIN).href
+				: undefined,
 		renewal: renewalStart || renewalCallback,
 	});
 	// authz: public — login-flow callback: the broker verifies the one-time code and correlation cookie itself.
@@ -216,7 +223,7 @@ export async function handleOsSessionBroker(
 			operation: "logout",
 			// The CLI authorization page must retain its loopback callback params
 			// through an account switch, otherwise signing out abandons the pending
-			// terminal login. Product logout continues to land at the launcher.
+			// terminal login.
 			// The desktop app's sign-in page offers "Use a different account": it
 			// returns there with the app's key so the next person can confirm.
 			redirectPath:
