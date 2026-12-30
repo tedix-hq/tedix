@@ -59,7 +59,18 @@ export function SchedulesApp() {
 			input: (page: number) => ({ page }),
 			initialPageParam: 0,
 			getNextPageParam: (page) => page.nextPage ?? undefined,
-			refetchInterval: () => (Date.now() < followRunUntil ? 2000 : false),
+			refetchInterval: (query) => {
+				if (Date.now() < followRunUntil) return 2000;
+				const skillRunning = query.state.data?.pages.some((page) =>
+					page.items.some(
+						(row) =>
+							row.kind === "skill" &&
+							(row.lastResult?.status === "queued" ||
+								row.lastResult?.status === "running"),
+					),
+				);
+				return skillRunning ? 10_000 : false;
+			},
 		}),
 	);
 	const change = useMutation({

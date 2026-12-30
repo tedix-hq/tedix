@@ -35,6 +35,7 @@ export interface SkillRunRow {
 	createdAt: string | null;
 	completedAt: string | null;
 	pausedAt: string | null;
+	createdBy: string | null;
 }
 
 export function skillRunEnvironmentMatches(
@@ -118,6 +119,7 @@ export function mapSkillRunRow(
 		createdAt: row.started_at,
 		completedAt: row.completed_at,
 		pausedAt: row.paused_at,
+		createdBy: row.created_by,
 	};
 }
 

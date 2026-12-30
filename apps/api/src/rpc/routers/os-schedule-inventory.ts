@@ -12,7 +12,7 @@ import {
 	listTriggeredRuntimeApps,
 } from "@tedix/db/queries/os-workspaces/app-triggers";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
-import { listScheduledSkillRunResults } from "@tedix/db/queries/skill-runs/reports";
+import { listLatestSkillScheduleRunResults } from "@tedix/db/queries/skill-runs/reports";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { listTediRoster } from "@tedix/db/queries/tedi-roster";
@@ -83,29 +83,34 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			limit: PAGE_SIZE + 1,
 		}),
 	]);
-	const runs = await listScheduledSkillRunResults(
+	const runs = await listLatestSkillScheduleRunResults(
 		context.db,
 		organizationId,
 		context.env.ENVIRONMENT,
-		skills.schedules.flatMap((skill) =>
-			skill.lastRunId ? [skill.lastRunId] : [],
-		),
+		skills.schedules.map((skill) => skill.skillId),
+		excludedProject ?? undefined,
 	);
-	const runsById = new Map(runs.map((run) => [run.id, run]));
+	const runsBySkillId = new Map(runs.map((run) => [run.skillId, run]));
 	const items: OsScheduleRow[] = skills.schedules.map((skill) => {
-		const run = skill.lastRunId ? runsById.get(skill.lastRunId) : undefined;
-		const lastResult: OsScheduleRow["lastResult"] = skill.lastBudgetBlockedAt
-			? { status: "budget_blocked", at: skill.lastBudgetBlockedAt }
-			: skill.lastError
-				? { status: "failed", at: null }
-				: run?.skillId === skill.skillId
-					? {
-							status: run.status,
-							at: run.at ?? skill.lastFireAt,
-							skillRunId: run.id,
-							...(run.skipReason ? { reason: run.skipReason } : {}),
-						}
-					: null;
+		const run = runsBySkillId.get(skill.skillId);
+		const dispatchProblemAt =
+			skill.lastBudgetBlockedAt ?? (skill.lastError ? skill.updatedAt : null);
+		const runIsNewer =
+			run?.startedAt &&
+			dispatchProblemAt &&
+			Date.parse(run.startedAt) > Date.parse(dispatchProblemAt);
+		let lastResult: OsScheduleRow["lastResult"] = null;
+		if (skill.lastBudgetBlockedAt && !runIsNewer)
+			lastResult = { status: "budget_blocked", at: skill.lastBudgetBlockedAt };
+		else if (skill.lastError && !runIsNewer)
+			lastResult = { status: "failed", at: null };
+		else if (run)
+			lastResult = {
+				status: run.status,
+				at: run.at ?? (run.createdBy === "schedule" ? skill.lastFireAt : null),
+				skillRunId: run.id,
+				...(run.skipReason ? { reason: run.skipReason } : {}),
+			};
 		return {
 			kind: "skill",
 			id: skill.skillId,

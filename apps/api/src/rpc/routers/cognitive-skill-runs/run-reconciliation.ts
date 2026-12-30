@@ -112,6 +112,8 @@ export async function reconcileSkillRunWithEngine(
 			const observation = {
 				orgId,
 				run,
+				createdBy: run.createdBy,
+				epoch: remote.executionEpoch ?? run.executionEpoch ?? 0,
 				errorPreview: text?.slice(0, 500) || null,
 				observedAt: remote.completedAt ?? new Date().toISOString(),
 			};
@@ -120,7 +122,6 @@ export async function reconcileSkillRunWithEngine(
 				reports.push(
 					recordSkillRunEvent(context.db, {
 						...observation,
-						epoch: remote.executionEpoch ?? run.executionEpoch ?? 0,
 						status: remote.status,
 						traceId: episodeTraceId(context.headers) ?? undefined,
 					}),

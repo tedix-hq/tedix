@@ -69,6 +69,7 @@ export async function finishWorkflowExecution(
 				return;
 			const observation = {
 				orgId,
+				createdBy: row.createdBy,
 				run: {
 					id: runId,
 					tediId: row.tediId,

@@ -9,9 +9,11 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
 import { skillRunReconcileOrder } from "../../schema/cognitive";
-import { skillRuns } from "../../schema-pg/tables/skills";
+import { skillRuns, skillSchedules } from "../../schema-pg/tables/skills";
 import { tediCallCosts as calls } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,
@@ -61,19 +63,24 @@ export async function getSkillRun(
 	return rows[0];
 }
 
-/** Read only the statuses of the runs recorded by the scheduler. */
-export async function listScheduledSkillRunResults(
-	db: DbClient,
+/** Read the latest non-test run for each visible schedule. */
+export async function listLatestSkillScheduleRunResults(
+	db: DbQueryClient,
 	organizationId: string,
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
-	runIds: string[],
+	skillIds: string[],
+	excludedProjectId?: string,
 ) {
-	if (runIds.length === 0) return [];
-	return db
+	if (skillIds.length === 0) return [];
+	const params = sql`coalesce(${skillRuns.params}::text, '')`;
+	const startedAt = sql`replace(${skillRuns.startedAt}, ' ', 'T')`;
+	const ranked = db
 		.select({
 			id: skillRuns.id,
 			skillId: skillRuns.skillId,
 			status: skillRuns.status,
+			startedAt: skillRuns.startedAt,
+			createdBy: skillRuns.createdBy,
 			skipReason: sql<
 				string | null
 			>`case when ${skillRuns.status} = 'skipped' then ${skillRuns.error} end`.as(
@@ -84,17 +91,52 @@ export async function listScheduledSkillRunResults(
 			>`coalesce(${skillRuns.completedAt}, ${skillRuns.startedAt})`.as(
 				"result_at",
 			),
+			rank: sql<number>`row_number() over (
+				partition by ${skillRuns.skillId}
+				order by ${startedAt} DESC NULLS LAST, ${skillRuns.id} DESC
+			)`.as("result_rank"),
 		})
 		.from(skillRuns)
+		.innerJoin(
+			skillSchedules,
+			and(
+				eq(skillSchedules.skillId, skillRuns.skillId),
+				eq(skillSchedules.organizationId, skillRuns.organizationId),
+				eq(skillSchedules.tediId, skillRuns.tediId),
+			),
+		)
 		.where(
 			and(
 				eq(skillRuns.organizationId, organizationId),
 				skillRunEnvironmentCondition(runtimeEnvironment),
-				eq(skillRuns.createdBy, "schedule"),
-				// bound-params: the last run of each schedule on one ten-row page
-				inArray(skillRuns.id, runIds),
+				sql`${skillRuns.certification} IS NOT TRUE`,
+				// bound-params: the skill ids from one ten-row page of schedules
+				inArray(skillRuns.skillId, skillIds),
+				excludedProjectId
+					? sql`strpos(${params}, ${excludedProjectId}) = 0
+						AND NOT EXISTS (
+							SELECT 1 FROM ${workItems}
+							WHERE ${workItems.orgId} = ${skillRuns.organizationId}
+								AND ${workItems.projectId} = ${excludedProjectId}
+								AND (${workItems.id} = ${skillRuns.workItemId}
+									OR strpos(${params}, ${workItems.id}) > 0)
+						)`
+					: undefined,
 			),
-		);
+		)
+		.as("ranked_skill_runs");
+	return db
+		.select({
+			id: ranked.id,
+			skillId: ranked.skillId,
+			status: ranked.status,
+			startedAt: ranked.startedAt,
+			createdBy: ranked.createdBy,
+			skipReason: ranked.skipReason,
+			at: ranked.at,
+		})
+		.from(ranked)
+		.where(eq(ranked.rank, 1));
 }
 
 /** Attribute provider receipts by exact workflow run and organization, across restarts. */

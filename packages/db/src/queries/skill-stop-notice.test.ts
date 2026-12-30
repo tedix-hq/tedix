@@ -8,6 +8,7 @@ import {
 	raiseSkillStoppedNotice,
 } from "./skill-stop-notice";
 import { recordSkillRunOutcome } from "./skill-usage";
+import { createSkillRunFailedWorkItem } from "./skill-runs/terminal";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { respondToWorkInteraction } from "./work-items/interaction-responses";
 
@@ -54,6 +55,7 @@ async function seed(
 			error: string | null,
 			workItemId?: string,
 			createdBy = "schedule",
+			reportFailure = false,
 		) => {
 			await engine.query(
 				`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, created_by, work_item_id, started_at, completed_at)
@@ -69,8 +71,39 @@ async function seed(
 					T0,
 				],
 			);
-			await recordSkillRunOutcome(db, id);
+			const stamp = recordSkillRunOutcome(db, id);
+			if (!reportFailure) {
+				await stamp;
+				return;
+			}
+			await Promise.all([
+				stamp,
+				createSkillRunFailedWorkItem(
+					{ db, env: {} },
+					{
+						orgId: "org",
+						run: {
+							id,
+							skillId: SKILL,
+							tediId: "tedi",
+							skillSlug: "daily-research",
+							workflowInstanceId: `wf-${id}`,
+						},
+						createdBy,
+						epoch: 0,
+						errorPreview: error,
+						observedAt: T0,
+					},
+				),
+			]);
 		},
+		proposals: async () =>
+			(
+				await engine.query(
+					"SELECT title FROM work_items WHERE source_intent_id = $1",
+					[`skill-run-failed:${SKILL}`],
+				)
+			).rows,
 		notices: async () =>
 			(
 				await engine.query<{
@@ -93,6 +126,35 @@ async function seed(
 }
 
 describe("skill stopped notice", () => {
+	it("files one daily notice when the outcome and proposal recorders run together", async () => {
+		const { recordRun, notices, proposals } = await seed();
+		await recordRun("run-1", "Source unavailable", undefined, "schedule", true);
+		expect(await proposals()).toEqual([]);
+		expect(await notices()).toMatchObject([
+			{
+				target_id: "u-pat",
+				prompt: expect.stringContaining("Reason: Source unavailable"),
+				metadata: { runId: "run-1" },
+			},
+		]);
+		expect((await notices())[0]?.prompt).toContain("](/work/runs/run-1)");
+	});
+
+	it.each([
+		["*/15 * * * *", "schedule"],
+		["0 8 * * *", "user:pat"],
+	])(
+		"keeps the proposal for an uncovered failure (%s, %s)",
+		async (cron, source) => {
+			const { recordRun, notices, proposals } = await seed({ cron });
+			await recordRun("run-1", "Source unavailable", undefined, source, true);
+			expect(await notices()).toHaveLength(0);
+			expect(await proposals()).toEqual([
+				{ title: "Skill run failed: daily-research" },
+			]);
+		},
+	);
+
 	it("puts the first weekly failure in the owner's inbox and starts a new streak after success", async () => {
 		const { engine, db, recordRun, notices, lifecycle } = await seed({
 			cron: "0 8 * * 1",

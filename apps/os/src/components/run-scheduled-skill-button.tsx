@@ -50,7 +50,12 @@ export function RunScheduledSkillButton({
 				});
 			}
 		},
-		onSuccess: () => setRunToConfirm(null),
+		onSuccess: () => {
+			setRunToConfirm(null);
+			void queryClient.invalidateQueries({
+				queryKey: osQuery.osWorkspaces.schedules.listAll.key(),
+			});
+		},
 		onSettled: () =>
 			Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.skillRuns() }),

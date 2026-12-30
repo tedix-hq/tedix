@@ -10,6 +10,8 @@ import type { PlatformDomainEnv } from "@tedix/worker-kit/platform-hosts";
 import { DEFAULT_COGNITIVE_RUNTIME_BACKEND } from "@tedix/api-contract/utils/runtime-events";
 import { insertTediRuntimeEvent } from "../tedi-runtime-event-writes";
 import { updateTediRuntimeActivity } from "../tedis";
+import { hasScheduledFailureNotice } from "../skill-stop-notice";
+import { recordSkillRunOutcome } from "../skill-usage";
 
 type RunIdentity = {
 	id: string;
@@ -119,6 +121,8 @@ export async function createSkillRunFailedWorkItem(
 	input: {
 		orgId: string;
 		run: RunIdentity;
+		createdBy: string | null;
+		epoch: number;
 		errorPreview: string | null;
 		observedAt: string;
 	},
@@ -129,6 +133,25 @@ export async function createSkillRunFailedWorkItem(
 		SKILL_RUN_ALERT_FIXTURE_SLUGS.has(input.run.skillSlug)
 	) {
 		return;
+	}
+
+	if (input.createdBy === "schedule" && input.epoch === 0) {
+		// A status read can race the runtime between the terminal write and the
+		// notice. Give the canonical outcome recorder a chance to finish it first.
+		try {
+			await recordSkillRunOutcome(context.db, input.run.id);
+		} catch (error) {
+			console.warn("[skill-runs] scheduled failure outcome not recorded", {
+				error: error instanceof Error ? error.name : "unknown",
+			});
+		}
+		if (
+			await hasScheduledFailureNotice(context.db, {
+				organizationId: input.orgId,
+				runId: input.run.id,
+			})
+		)
+			return;
 	}
 
 	// Dedup key is per skill, not per run or error class: a skill that fails on a

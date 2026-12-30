@@ -34,10 +34,31 @@ import { workInteractions } from "../schema-pg/tables/work-interactions";
 /** `metadata.schema` of the "skill stopped" inbox item. */
 export const SKILL_STOPPED_SCHEMA = "tedix.skill-stopped.v1";
 
+/** A notice for this exact run, even if the streak ended or the owner dismissed it. */
+export async function hasScheduledFailureNotice(
+	db: DbQueryClient,
+	input: { organizationId: string; runId: string },
+): Promise<boolean> {
+	const [notice] = await db
+		.select({ id: workInteractions.id })
+		.from(workInteractions)
+		.where(
+			and(
+				eq(workInteractions.orgId, input.organizationId),
+				eq(workInteractions.targetType, "user"),
+				sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${SKILL_STOPPED_SCHEMA}`,
+				sql`${jsonRead(workInteractions.metadata, ["stopCause"])} = 'failed_runs'`,
+				sql`${jsonRead(workInteractions.metadata, ["runId"])} = ${input.runId}`,
+			),
+		)
+		.limit(1);
+	return Boolean(notice);
+}
+
 export interface RaiseSkillStoppedNoticeInput {
 	organizationId: string;
 	skillId: string;
-	cause: { kind: "failed_runs" | "inactive" };
+	cause: { kind: "failed_runs"; runId: string } | { kind: "inactive" };
 	now: string;
 }
 
@@ -298,7 +319,7 @@ export async function raiseSkillStoppedNotice(
 						: 3,
 				)
 			: null;
-	if (input.cause.kind === "failed_runs" && !streak)
+	if (input.cause.kind === "failed_runs" && streak?.runId !== input.cause.runId)
 		return { raised: false, reason: "below_threshold" };
 	const id = streak
 		? await failureNoticeId(input.skillId, streak.successId)

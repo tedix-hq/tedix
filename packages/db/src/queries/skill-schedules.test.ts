@@ -8,6 +8,7 @@ import {
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getGovernedLearningScheduleStates } from "./flywheel/cron-executions";
+import { listLatestSkillScheduleRunResults } from "./skill-runs/reports";
 import {
 	advanceSkillScheduleToSlot,
 	listDueSkillSchedules,
@@ -59,6 +60,36 @@ describe("skill schedules", () => {
 		onTestFinished(fixture.close);
 		({ db, engine } = fixture);
 		await engine.exec(seedSchedules);
+	});
+
+	it("shows an operator's newer run even if the timer has never fired", async () => {
+		await engine.exec(`
+			INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at, created_by, params, certification) VALUES
+				(1, 'manual', 'org-1', 'skill-1', 'tedi-1', 'wf-manual', 'production', 'completed', '2026-11-12 08:01:00', 'user:pat', '{}', false),
+				(1, 'staging', 'org-1', 'skill-1', 'tedi-1', 'wf-staging', 'staging', 'failed', '2026-11-12T08:02:00.000Z', 'user:pat', '{}', false),
+				(1, 'other-tedi', 'org-1', 'skill-1', 'tedi-2', 'wf-other-tedi', 'production', 'failed', '2026-11-12T08:03:00.000Z', 'user:pat', '{}', false),
+				(1, 'private', 'org-1', 'skill-1', 'tedi-1', 'wf-private', 'production', 'failed', '2026-11-12T08:04:00.000Z', 'user:pat', '{"projectId":"private-project"}', false),
+				(1, 'test', 'org-1', 'skill-1', 'tedi-1', 'wf-test', 'production', 'failed', '2026-11-12T08:05:00.000Z', 'user:pat', '{}', true);
+		`);
+		const results = () =>
+			listLatestSkillScheduleRunResults(
+				db,
+				"org-1",
+				"production",
+				["skill-1"],
+				"private-project",
+			);
+		expect(await results()).toMatchObject([
+			{ id: "manual", status: "completed" },
+		]);
+
+		await engine.exec(`
+			INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at, created_by, error)
+			VALUES (1, 'scheduled', 'org-1', 'skill-1', 'tedi-1', 'wf-scheduled', 'production', 'skipped', '2026-11-12T08:06:00.000Z', 'schedule', 'Tedi paused');
+		`);
+		expect(await results()).toMatchObject([
+			{ id: "scheduled", status: "skipped", skipReason: "Tedi paused" },
+		]);
 	});
 
 	it("moves a timer to its local slot once without overwriting run history", async () => {

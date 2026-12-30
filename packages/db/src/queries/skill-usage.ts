@@ -262,9 +262,10 @@ export async function recordSkillRunOutcome(
 		true,
 	);
 	// Notice timing is independent of lifecycle review and demotion. A retry of
-	// the same scheduled run is not another scheduled fire.
+	// the same scheduled run is not another scheduled fire. A duplicate stamp
+	// can still finish the notice if its first recorder is busy or stopped.
 	if (
-		result.recorded &&
+		(result.recorded || result.reason === "duplicate") &&
 		!success &&
 		run.createdBy === "schedule" &&
 		executionEpoch === 0
@@ -274,7 +275,7 @@ export async function recordSkillRunOutcome(
 			const notice = await raiseSkillStoppedNotice(db, {
 				organizationId: run.organizationId,
 				skillId: run.skillId,
-				cause: { kind: "failed_runs" },
+				cause: { kind: "failed_runs", runId: run.id },
 				now: new Date().toISOString(),
 			});
 			if (

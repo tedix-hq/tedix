@@ -53,6 +53,7 @@ export async function getSkillRunRow(db: DbClient, runId: string) {
 			started_at: skillRuns.startedAt,
 			completed_at: skillRuns.completedAt,
 			paused_at: skillRuns.pausedAt,
+			created_by: skillRuns.createdBy,
 		})
 		.from(skillRuns)
 		.where(eq(skillRuns.id, runId))

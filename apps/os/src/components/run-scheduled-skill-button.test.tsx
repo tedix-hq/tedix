@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { osQuery } from "@/lib/os-query-options";
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 
 (
@@ -56,6 +57,7 @@ async function renderRunButton() {
 			</QueryClientProvider>,
 		),
 	);
+	return client;
 }
 
 async function click(label: string) {
@@ -68,7 +70,8 @@ async function click(label: string) {
 
 it("starts an ordinary skill without destructive confirmation", async () => {
 	runWorkflow.mockResolvedValue({ deduplicated: false });
-	await renderRunButton();
+	const client = await renderRunButton();
+	const invalidate = vi.spyOn(client, "invalidateQueries");
 	await click("Run now");
 
 	await act(async () =>
@@ -84,6 +87,9 @@ it("starts an ordinary skill without destructive confirmation", async () => {
 		}),
 	);
 	expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+	expect(invalidate).toHaveBeenCalledWith({
+		queryKey: osQuery.osWorkspaces.schedules.listAll.key(),
+	});
 });
 
 it("sends destructive confirmation only after acceptance, never after cancelling", async () => {
